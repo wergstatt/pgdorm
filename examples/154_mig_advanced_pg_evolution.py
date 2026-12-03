@@ -34,7 +34,7 @@ class RoomCategoryEvolved(IntEnum):
     CAPSULE = 2
     PRIVATE = 3
     PENTHOUSE = 4
-    LOFT = 5
+    SUITE = 5
 
 
 class EvolvedCategories:
@@ -64,7 +64,7 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
     # Initial sync seeds canonical RoomCategoryType + Region (self-FK), FrontDeskNote & DoorEvent.
     await pgm.sync_schema(pool, BASE_TABLES, title="init_estate")
 
-    # Evolve RoomCategoryType in place: rename POD->CAPSULE & add LOFT at LockMode.NONE!
+    # Evolve RoomCategoryType in place: rename POD->CAPSULE & add SUITE at LockMode.NONE!
     plan = await pgm.plan_migration(pool, EVOLVED_TABLES, title="evolve_categories")
     locks = [(s.op_kind, s.lock_mode.name) for s in plan.steps]
     print(f"type_table evolution locks: {locks}")

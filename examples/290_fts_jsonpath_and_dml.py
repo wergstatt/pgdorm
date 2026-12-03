@@ -5,40 +5,9 @@ from decimal import Decimal
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
-from pgdorm import Col
-from schema import ACT1_TABLES, DATABASE_URL, Guest, GuestReview
+from schema import ACT1_TABLES, DATABASE_URL, Guest, GuestReview, GuestReviewArchive, Region
 
 SCHEMA = "ex_fts_jsonpath_and_dml"
-
-
-class GuestReviewFeatured(pg.Table):
-    guest_review_featured_id: Col[int] = pg.pk(default=pg.identity())
-    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
-    title: Col[str] = pg.col()
-    score: Col[Decimal] = pg.col()
-
-
-class GuestReviewArchive(pg.Table):
-    guest_review_archive_id: Col[int] = pg.pk(default=pg.identity())
-    title: Col[str] = pg.col()
-    score: Col[Decimal] = pg.col()
-
-
-class HerdPair(pg.Table):
-    herd_pair_id: Col[int] = pg.pk(default=pg.identity())
-    code: Col[str] = pg.col(unique=True)
-    partner_id: Col[int | None] = pg.col(default=None)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.ForeignKey(
-                local_refs=(cls.partner_id,),
-                ref_cols=(cls.herd_pair_id,),
-                deferrable=True,
-                initially_deferred=True,
-            ),
-        )
 
 
 async def full_text_search(pool: pg.Pool) -> None:
@@ -156,7 +125,7 @@ async def ordered_and_percentile_aggregates(pool: pg.Pool) -> None:
 
 
 async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
-    # 1. INSERT ... SELECT
+    # 1. INSERT ... SELECT into canonical GuestReviewArchive
     src = (
         pg.select(GuestReview)
         .columns(GuestReview.guest_id, GuestReview.title, GuestReview.score)
@@ -164,45 +133,63 @@ async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
     )
     async with pool.trace() as tr_ins:
         inserted = await pool.all(
-            pg.insert(GuestReviewFeatured).from_select(src).returning(GuestReviewFeatured.title)
+            pg.insert(GuestReviewArchive)
+            .from_select(
+                src,
+                columns=(
+                    GuestReviewArchive.guest_id,
+                    GuestReviewArchive.title,
+                    GuestReviewArchive.score,
+                ),
+            )
+            .returning(GuestReviewArchive.title)
         )
     assert tr_ins.rtts == 1
 
-    # 2. UPDATE ... FROM
+    # 2. UPDATE ... FROM on canonical GuestReview (flag featured reviews)
     async with pool.trace() as tr_upd:
         boosted = await pool.all(
-            pg.update(GuestReviewFeatured)
+            pg.update(GuestReview)
             .from_(Guest)
-            .set(score=GuestReviewFeatured.score + Decimal("5.00"))
+            .set(featured=True, score=GuestReview.score + Decimal("5.00"))
             .where(
                 pg.and_(
-                    GuestReviewFeatured.guest_id == Guest.guest_id,
+                    GuestReview.guest_id == Guest.guest_id,
                     Guest.peanut_points >= 200,
                 )
             )
-            .returning(GuestReviewFeatured.title, GuestReviewFeatured.score)
+            .returning(GuestReview.title, GuestReview.score)
         )
     assert tr_upd.rtts == 1
 
     # 3. Writable CTE: DELETE ... USING ... RETURNING -> INSERT ... SELECT in 1 RTT.
     purged = pg.cte(
         "purged",
-        pg.delete(GuestReviewFeatured)
+        pg.delete(GuestReview)
         .using(Guest)
         .where(
             pg.and_(
-                GuestReviewFeatured.guest_id == Guest.guest_id,
-                GuestReviewFeatured.score >= Decimal("90.00"),
+                GuestReview.guest_id == Guest.guest_id,
+                GuestReview.score >= Decimal("90.00"),
             )
         )
-        .returning(GuestReviewFeatured.title, GuestReviewFeatured.score),
+        .returning(GuestReview.guest_id, GuestReview.title, GuestReview.score),
     )
     async with pool.trace() as tr_wcte:
         archived = await pool.all(
             pg.with_(
                 purged,
                 query=pg.insert(GuestReviewArchive)
-                .from_select(pg.select(purged).columns(purged.col("title"), purged.col("score")))
+                .from_select(
+                    pg.select(purged).columns(
+                        purged.col("guest_id"), purged.col("title"), purged.col("score")
+                    ),
+                    columns=(
+                        GuestReviewArchive.guest_id,
+                        GuestReviewArchive.title,
+                        GuestReviewArchive.score,
+                    ),
+                )
                 .returning(GuestReviewArchive.title, GuestReviewArchive.score),
             )
         )
@@ -215,31 +202,30 @@ async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
 
 
 async def deferrable_foreign_keys(pool: pg.Pool) -> None:
-    # Self-referencing pair inserted in a single transaction: INITIALLY DEFERRED
+    # Self-referencing Region pair inserted in a single transaction: INITIALLY DEFERRED
     # validates the circular FK at COMMIT rather than per-statement.
     async with pool.transaction() as tx:
         await tx.execute(
             pg.insert_many(
-                HerdPair,
+                Region,
                 [
-                    HerdPair(herd_pair_id=10, code="ALPHA", partner_id=20),
-                    HerdPair(herd_pair_id=20, code="BETA", partner_id=10),
+                    Region(region_id=100, code="ALPHA", name="Alpha Ring", parent_region_id=200),
+                    Region(region_id=200, code="BETA", name="Beta Ring", parent_region_id=100),
                 ],
             )
         )
     pairs = await pool.all(
-        pg.select(HerdPair)
-        .columns(HerdPair.code, HerdPair.partner_id)
-        .order_by(HerdPair.herd_pair_id.asc())
+        pg.select(Region)
+        .columns(Region.code, Region.parent_region_id)
+        .where((Region.region_id == 100) | (Region.region_id == 200))
+        .order_by(Region.region_id.asc())
     )
     print(f"deferrable fk: {pairs}")
-    # => deferrable fk: [('ALPHA', 20), ('BETA', 10)]
+    # => deferrable fk: [('ALPHA', 200), ('BETA', 100)]
 
 
 async def run(pool: pg.Pool) -> None:
-    await pool.create_all(
-        *ACT1_TABLES, GuestReview, GuestReviewFeatured, GuestReviewArchive, HerdPair
-    )
+    await pool.create_all(*ACT1_TABLES, GuestReview, GuestReviewArchive)
     await seed_lisbon_dorm(pool)
     guests = await pool.all(pg.select(Guest).order_by(Guest.guest_id.asc()))
     first, second = guests[0], guests[1]

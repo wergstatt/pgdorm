@@ -140,9 +140,19 @@ class Region(pg.Table):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
-    parent_region_id: Col[int | None] = pg.self_fk(
-        on_delete=pg.enums.OnDelete.SET_NULL, default=None
-    )
+    parent_region_id: Col[int | None] = pg.col(default=None)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.ForeignKey(
+                local_refs=(cls.parent_region_id,),
+                ref_cols=(cls.region_id,),
+                on_delete=pg.enums.OnDelete.SET_NULL,
+                deferrable=True,
+                initially_deferred=True,
+            ),
+        )
 
 
 class Dormitory(pg.Table):
@@ -325,9 +335,9 @@ class DoorEvent(pg.Table):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory)
-    room_number: Col[Code]
+    room_id: Col[int] = pg.fk(Room)
     badge_code: Col[str]
-    species_code: Col[str]
+    species: Col[Species] = pg.fk(SpeciesType)
     granted: Col[bool]
     weight_kg: Col[float]
     tariff_eur: Col[Money]
@@ -344,8 +354,17 @@ class GuestReview(pg.Table):
     title: Col[str]
     body: Col[str]
     score: Col[Decimal]
+    featured: Col[bool] = pg.col(default=False)
     meta: Col[pg.Jsonb[dict[str, object]]] = pg.col(default_factory=dict)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+
+
+class GuestReviewArchive(pg.Table):
+    guest_review_archive_id: Col[int] = pg.pk(default=pg.identity())
+    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
+    title: Col[str]
+    score: Col[Decimal]
+    archived_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
 class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
@@ -396,12 +415,14 @@ ACT4_TABLES: tuple[type[pg.Table], ...] = (
     FrontDeskNote,
     DoorEvent,
     GuestReview,
+    GuestReviewArchive,
 )
 
 ALL_TABLES: tuple[type[pg.Table], ...] = (
     *ACT2_TABLES,
     DoorEvent,
     GuestReview,
+    GuestReviewArchive,
 )
 
 TEMP_TABLES: tuple[type[pg.Table], ...] = (StageGuestFeed,)
@@ -430,6 +451,7 @@ INTERNSHIP_STEPS: tuple[tuple[str, tuple[type[pg.Table], ...]], ...] = (
             FrontDeskNote,
             DoorEvent,
             GuestReview,
+            GuestReviewArchive,
         ),
     ),
 )

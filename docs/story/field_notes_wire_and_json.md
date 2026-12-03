@@ -5,7 +5,7 @@
 
 `Direct Slot Hydration` · `pool.json(mode="client"|"server")` · `copy_to_arrow()` · `ts_match() & jsonb_path_exists()` · `INSERT ... SELECT`
 
-▶ Run it yourself: [`examples/159_wire_slots_and_json_modes.py`](../../examples/159_wire_slots_and_json_modes.py)
+▶ Run it yourself: [`examples/168_wire_slots_and_json_modes.py`](../../examples/168_wire_slots_and_json_modes.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -22,7 +22,7 @@ When your Python code needs domain objects, `pool.all(Guest)` uses **Direct Slot
 When the consumer is Polars, DuckDB, or PyArrow, `pool.copy_to_arrow()` streams PostgreSQL `COPY (...) TO STDOUT` directly into Arrow buffers with zero per-row Python object allocation:
 
 <!-- dorm:code wire_slots_and_json_modes#slot_hydration_vs_columnar_arrow -->
-```python title="examples/159_wire_slots_and_json_modes.py · slot_hydration_vs_columnar_arrow" hl_lines="8 17"
+```python title="examples/168_wire_slots_and_json_modes.py · slot_hydration_vs_columnar_arrow" hl_lines="8 17"
 async def slot_hydration_vs_columnar_arrow(pool: pg.Pool) -> None:
     # 1. Direct Slot Hydration: Rust decodes PG v3 binary DataRow frames directly into
     #    __slots__ descriptors (zero __dict__, ~380 B/row, 1 RTT).
@@ -55,7 +55,7 @@ When an API endpoint only needs UTF-8 JSON bytes, hydrating Python objects just 
 | `mode="server"` | **Server JSON Aggregation** in PostgreSQL (`COALESCE(json_agg(row_to_json(...)), '[]'::json)`) | Single JSON text column | JSON number (`95.0`) | Near-zero Python/Rust CPU for shaped/nested API payloads |
 
 <!-- dorm:code wire_slots_and_json_modes#client_vs_server_json_modes -->
-```python title="examples/159_wire_slots_and_json_modes.py · client_vs_server_json_modes" hl_lines="22"
+```python title="examples/168_wire_slots_and_json_modes.py · client_vs_server_json_modes" hl_lines="22"
 async def client_vs_server_json_modes(pool: pg.Pool) -> None:
     q = (
         pg.select(GuestReview)
@@ -97,7 +97,7 @@ The concierge desk needs full-text search across guest reviews (`GuestReview`), 
 - **1-RTT archival**: `pg.insert(GuestReviewArchive).from_select(src).returning(...)`.
 
 <!-- dorm:code wire_slots_and_json_modes#concierge_search_and_archival -->
-```python title="examples/159_wire_slots_and_json_modes.py · concierge_search_and_archival" hl_lines="16 29"
+```python title="examples/168_wire_slots_and_json_modes.py · concierge_search_and_archival" hl_lines="16 38"
 async def concierge_search_and_archival(pool: pg.Pool) -> None:
     # 1. Full-text search + jsonpath metadata filter in 1 RTT.
     query_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
@@ -123,7 +123,16 @@ async def concierge_search_and_archival(pool: pg.Pool) -> None:
     )
     async with pool.trace() as tr_arch:
         archived = await pool.all(
-            pg.insert(GuestReviewArchive).from_select(src).returning(GuestReviewArchive.title)
+            pg.insert(GuestReviewArchive)
+            .from_select(
+                src,
+                columns=(
+                    GuestReviewArchive.guest_id,
+                    GuestReviewArchive.title,
+                    GuestReviewArchive.score,
+                ),
+            )
+            .returning(GuestReviewArchive.title)
         )
     print(f"archived ({tr_arch.rtts} RTT): {archived}")
     # => archived (1 RTT): [('VIP Mud Spa Request',)]

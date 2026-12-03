@@ -33,9 +33,9 @@ class DoorEvent(pg.Table):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory)
-    room_number: Col[Code]
+    room_id: Col[int] = pg.fk(Room)
     badge_code: Col[str]
-    species_code: Col[str]
+    species: Col[Species] = pg.fk(SpeciesType)
     granted: Col[bool]
     weight_kg: Col[float]
     tariff_eur: Col[Money]

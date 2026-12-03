@@ -8,17 +8,17 @@ import pyarrow as pa
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
-from pgdorm import Col
-from schema import ACT1_TABLES, DATABASE_URL, Guest, GuestReview, LoyaltyTier, StayPreferences
+from schema import (
+    ACT1_TABLES,
+    DATABASE_URL,
+    Guest,
+    GuestReview,
+    GuestReviewArchive,
+    LoyaltyTier,
+    StayPreferences,
+)
 
 SCHEMA = "ex_wire_slots_and_json_modes"
-
-
-class GuestReviewArchive(pg.Table):
-    guest_review_archive_id: Col[int] = pg.pk(default=pg.identity())
-    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
-    title: Col[str] = pg.col()
-    score: Col[Decimal] = pg.col()
 
 
 async def slot_hydration_vs_columnar_arrow(pool: pg.Pool) -> None:
@@ -89,7 +89,16 @@ async def concierge_search_and_archival(pool: pg.Pool) -> None:
     )
     async with pool.trace() as tr_arch:
         archived = await pool.all(
-            pg.insert(GuestReviewArchive).from_select(src).returning(GuestReviewArchive.title)
+            pg.insert(GuestReviewArchive)
+            .from_select(
+                src,
+                columns=(
+                    GuestReviewArchive.guest_id,
+                    GuestReviewArchive.title,
+                    GuestReviewArchive.score,
+                ),
+            )
+            .returning(GuestReviewArchive.title)
         )
     print(f"archived ({tr_arch.rtts} RTT): {archived}")
     # => archived (1 RTT): [('VIP Mud Spa Request',)]

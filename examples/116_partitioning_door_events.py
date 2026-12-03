@@ -6,12 +6,14 @@ from decimal import Decimal
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
-from schema import ACT4_TABLES, DATABASE_URL, DoorEvent
+from schema import ACT4_TABLES, DATABASE_URL, DoorEvent, Species
 
 SCHEMA = "ex_partitioning_door_events"
 
 
-async def setup_partitions_and_events(pool: pg.Pool, dormitory_id: int) -> None:
+async def setup_partitions_and_events(
+    pool: pg.Pool, dormitory_id: int, room_ids: list[int]
+) -> None:
     await pool.create_partition(
         DoorEvent,
         name="door_event_2026_05",
@@ -36,9 +38,9 @@ async def setup_partitions_and_events(pool: pg.Pool, dormitory_id: int) -> None:
                 DoorEvent(
                     scanned_at=datetime(2026, 5, 18, 21, 0, tzinfo=UTC),
                     dormitory_id=dormitory_id,
-                    room_number="101",
+                    room_id=room_ids[0],
                     badge_code="MAY-01",
-                    species_code="pygmy",
+                    species=Species.PYGMY,
                     granted=True,
                     weight_kg=1850.0,
                     tariff_eur=Decimal("45.00"),
@@ -46,9 +48,9 @@ async def setup_partitions_and_events(pool: pg.Pool, dormitory_id: int) -> None:
                 DoorEvent(
                     scanned_at=datetime(2026, 6, 12, 8, 30, tzinfo=UTC),
                     dormitory_id=dormitory_id,
-                    room_number="304",
+                    room_id=room_ids[1],
                     badge_code="JUN-01",
-                    species_code="mammoth",
+                    species=Species.MAMMOTH,
                     granted=True,
                     weight_kg=8100.0,
                     tariff_eur=Decimal("250.00"),
@@ -56,9 +58,9 @@ async def setup_partitions_and_events(pool: pg.Pool, dormitory_id: int) -> None:
                 DoorEvent(
                     scanned_at=datetime(2026, 8, 1, 14, 0, tzinfo=UTC),
                     dormitory_id=dormitory_id,
-                    room_number="203",
+                    room_id=room_ids[2],
                     badge_code="AUG-DEF",
-                    species_code="savanna",
+                    species=Species.SAVANNA,
                     granted=True,
                     weight_kg=5400.0,
                     tariff_eur=Decimal("120.00"),
@@ -82,8 +84,8 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
         .tag("examples.partition_june_only")
     )
     june_rows = await pool.all(june_q)
-    print("June scans:", [(r.badge_code, r.species_code) for r in june_rows])
-    # => June scans: [('JUN-01', 'mammoth')]
+    print("June scans:", [(r.badge_code, r.species.name) for r in june_rows])
+    # => June scans: [('JUN-01', 'MAMMOTH')]
 
     plan = await pool.explain(june_q)
     plan_text = plan.summary()
@@ -95,8 +97,8 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
 
 async def run(pool: pg.Pool) -> None:
     await pool.create_all(*ACT4_TABLES)
-    dorm, _, _ = await seed_lisbon_dorm(pool)
-    await setup_partitions_and_events(pool, dorm.dormitory_id)
+    dorm, rooms, _ = await seed_lisbon_dorm(pool)
+    await setup_partitions_and_events(pool, dorm.dormitory_id, [r.room_id for r in rooms])
     await verify_partition_pruning(pool)
 
 

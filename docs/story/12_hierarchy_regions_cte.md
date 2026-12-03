@@ -42,9 +42,19 @@ class Region(pg.Table):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
-    parent_region_id: Col[int | None] = pg.self_fk(
-        on_delete=pg.enums.OnDelete.SET_NULL, default=None
-    )
+    parent_region_id: Col[int | None] = pg.col(default=None)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.ForeignKey(
+                local_refs=(cls.parent_region_id,),
+                ref_cols=(cls.region_id,),
+                on_delete=pg.enums.OnDelete.SET_NULL,
+                deferrable=True,
+                initially_deferred=True,
+            ),
+        )
 ```
 <!-- /dorm:schema -->
 

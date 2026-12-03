@@ -1,11 +1,11 @@
 # Chapter 16 — The Polar Bears Arrive
 
 <!-- dorm:hero -->
-**Act IV · Chapter 16** · 🕛 Month 6 · 07:00 · ⏱ 8 min read · 🥜🥜🥜◌◌
+**Act IV · Chapter 16** · 🕛 Month 6 · 07:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
 `copy_from_arrow()` · `on_error="ignore"` · `pool.arrow()` · `copy_to_arrow()`
 
-▶ Run it yourself: [`examples/156_arrow_polars_analytics.py`](../../examples/156_arrow_polars_analytics.py)
+▶ Run it yourself: [`examples/168_arrow_polars_analytics.py`](../../examples/168_arrow_polars_analytics.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=arctic -->
@@ -35,7 +35,7 @@ Moving analytical datasets between PostgreSQL and Polars through Python dicts or
 First, prepare May and June partitions on `DoorEvent`:
 
 <!-- dorm:code arrow_polars_analytics#create_monthly_partitions -->
-```python title="examples/156_arrow_polars_analytics.py · create_monthly_partitions"
+```python title="examples/168_arrow_polars_analytics.py · create_monthly_partitions"
 async def create_monthly_partitions(pool: pg.Pool) -> None:
     await pool.create_partition(
         DoorEvent,
@@ -55,8 +55,8 @@ async def create_monthly_partitions(pool: pg.Pool) -> None:
 `pool.copy_from_arrow(DoorEvent, scans_df)` consumes any Arrow-compatible producer (`polars.DataFrame`, `pyarrow.Table`, DuckDB relation) over the Arrow C Data Interface and streams PostgreSQL binary `COPY` directly from Rust:
 
 <!-- dorm:code arrow_polars_analytics#ingest_door_scans -->
-```python title="examples/156_arrow_polars_analytics.py · ingest_door_scans" hl_lines="42 61"
-async def ingest_door_scans(pool: pg.Pool, dormitory_id: int) -> None:
+```python title="examples/168_arrow_polars_analytics.py · ingest_door_scans" hl_lines="53 72"
+async def ingest_door_scans(pool: pg.Pool, dormitory_id: int, room_ids: list[int]) -> None:
     # Columnar ingest directly from Polars via PostgreSQL COPY FROM STDIN (FORMAT binary).
     scans_df = pl.DataFrame(
         {
@@ -71,9 +71,20 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int) -> None:
                 dtype=pl.Datetime("us", "UTC"),
             ),
             "dormitory_id": pl.Series([dormitory_id] * 5, dtype=pl.Int64),
-            "room_number": ["304", "101", "304", "203", "304"],
+            "room_id": pl.Series(
+                [room_ids[1], room_ids[0], room_ids[1], room_ids[2], room_ids[1]], dtype=pl.Int64
+            ),
             "badge_code": ["TRUNK-01", "TRUNK-02", "TRUNK-03", "TRUNK-01", "TRUNK-02"],
-            "species_code": ["savanna", "pygmy", "mammoth", "savanna", "pygmy"],
+            "species": pl.Series(
+                [
+                    int(Species.SAVANNA),
+                    int(Species.PYGMY),
+                    int(Species.MAMMOTH),
+                    int(Species.SAVANNA),
+                    int(Species.PYGMY),
+                ],
+                dtype=pl.Int32,
+            ),
             "granted": [True, True, False, True, True],
             "weight_kg": [5400.5, 1850.0, 8200.0, 5410.0, 1860.5],
             "tariff_eur": pl.Series(
@@ -105,9 +116,9 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int) -> None:
         {
             "scanned_at": ["2026-06-03T08:00:00Z", "not-a-timestamp"],
             "dormitory_id": [dormitory_id, dormitory_id],
-            "room_number": ["101", "101"],
+            "room_id": [room_ids[0], room_ids[0]],
             "badge_code": ["TRUNK-09", "TRUNK-BAD"],
-            "species_code": ["forest", "forest"],
+            "species": [int(Species.FOREST), int(Species.FOREST)],
             "granted": [True, True],
             "weight_kg": [3200.0, 3100.0],
             "tariff_eur": ["75.00", "75.00"],
@@ -130,7 +141,7 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int) -> None:
 Reading back into Polars works two ways: `pool.arrow(query)` for parameterized queries (1 RTT over the extended query protocol), and `pool.copy_to_arrow(query, batch_size=...)` for bulk exports over `COPY TO STDOUT (FORMAT binary)` (decoded in Rust into fixed-size Arrow batches with zero Python row objects):
 
 <!-- dorm:code arrow_polars_analytics#analyze_with_polars -->
-```python title="examples/156_arrow_polars_analytics.py · analyze_with_polars" hl_lines="22 25 26 27 38 42"
+```python title="examples/168_arrow_polars_analytics.py · analyze_with_polars" hl_lines="22 26 27 28 39 43"
 async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
     # Parameterized Extended Query -> zero-copy Arrow C Stream (__arrow_c_stream__) -> Polars.
     june_granted = (
@@ -147,14 +158,15 @@ async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
         stream = await pool.arrow(june_granted)
     june_df = pl.DataFrame(stream)
     by_species = (
-        june_df.group_by("species_code")
+        june_df.group_by("species")
         .agg(pl.len().alias("scans"), pl.col("weight_kg").mean().alias("avg_kg"))
-        .sort("species_code")
+        .sort("species")
     )
     print(f"June granted scans: {june_df.height} rows in {tr.rtts} RTT")
     # => June granted scans: 3 rows in 1 RTT
     for row in by_species.iter_rows(named=True):
-        print(f"  {row['species_code']}: {row['scans']} scan(s), avg {row['avg_kg']:.1f} kg")
+        name = Species(row["species"]).name.lower()
+        print(f"  {name}: {row['scans']} scan(s), avg {row['avg_kg']:.1f} kg")
         # =>   forest: 1 scan(s), avg 3200.0 kg
         # =>   pygmy: 1 scan(s), avg 1860.5 kg
         # =>   savanna: 1 scan(s), avg 5410.0 kg
