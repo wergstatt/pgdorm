@@ -6,6 +6,35 @@ See [Hello Dorm](../story/01_hello_dorm.md), [Column Types & DDL](../story/04_co
 
 ---
 
+## Python → PostgreSQL Type Map {#python-to-postgresql-type-map}
+
+Every `pg.Col[T]` annotation resolves statically to a deterministic PostgreSQL column type:
+
+| Python Annotation (`pg.Col[...]`) | PostgreSQL Type | Notes |
+| :--- | :--- | :--- |
+| `bool` | `boolean` (`bool`) | `NOT NULL` by default |
+| `int` | `bigint` (`int8`) | Default entity PK & integer width |
+| `pg.Int2` / `pg.Int4` / `pg.BigInt` | `smallint` / `integer` / `bigint` | Explicit integer widths (`int2` / `int4` / `int8`) |
+| `float` / `pg.Float4` | `double precision` (`float8`) / `real` (`float4`) | IEEE-754 floating point |
+| `Decimal` / `pg.Numeric(p, s)` / `col(precision=p, scale=s)` | `numeric` / `numeric(p, s)` | Exact fixed-point decimal |
+| `str` / `pg.MaxLen(n)` / `col(max_len=n)` | `text` / `varchar(n)` | Unbounded `text` unless bounded |
+| `bytes` | `bytea` | Binary wire pass-through |
+| `UUID` | `uuid` | Pair with `pg.uuidv7()` or `pg.uuidv4()` |
+| `date` / `time` | `date` / `time` | Calendar date / time-of-day |
+| `datetime` | `timestamptz` | Timezone-aware by default |
+| `pg.Timestamp` | `timestamp` | Naive `TIMESTAMP WITHOUT TIME ZONE` |
+| `timedelta` | `interval` | Native PostgreSQL interval |
+| `IPv4Address` / `IPv6Address` / `IPv4Interface` / `IPv6Interface` | `inet` | `ipaddress` stdlib types |
+| `T \| None` | *nullable* `<pg_type>` | Omit `\| None` for `NOT NULL` |
+| `list[T]` | `<pg_type>[]` | 1-D arrays only (multi-dimensional arrays are rejected) |
+| `IntEnum` (with `pg.TypeTable`) | `integer` (`int4`) | `StrEnum` columns raise `SchemaLintError` |
+| `pg.Range[int \| date \| datetime]` | `int8range` / `daterange` / `tstzrange` | `pg.Range[pg.Int4]` → `int4range` |
+| `pg.Json[T]` / `pg.Jsonb[T]` | `json` / `jsonb` | `dict`/`list` in base wheel; dataclass/Pydantic targets need `pgdorm[pydantic]` |
+| `pg.TsVector` | `tsvector` | Full-text search vector (often paired with `pg.Generated`) |
+| `Annotated[str, pg.CustomType(pg_type="...")]` | Arbitrary PG / extension type | e.g., `citext`, `ltree`, `vector(384)`, or legacy `DOMAIN`s |
+
+---
+
 ## Tables & Columns
 
 ### `Table` {#Table}
