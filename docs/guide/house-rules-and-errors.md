@@ -2,7 +2,7 @@
 
 `pgdorm` catches schema mistakes, ambiguous joins, accidental full-table wipes, and invalid SQL shapes **before a query ever touches PostgreSQL**. If you or your AI coding agent (Cursor, Claude Code, Antigravity) hit a linter or runtime exception, find the error below for the exact cause and idiomatic fix.
 
-> **Tip for AI agents:** Load [`/llms.txt`](../llms.txt) into your agent's context so it follows these rules automatically. For full exception signatures and inheritance, see the [Errors & Linters Reference](../reference/errors-and-linters.md).
+> For full exception signatures and inheritance, see the [Errors & Linters Reference](../reference/errors-and-linters.md).
 
 ## Quick Symptom-to-Fix Index
 

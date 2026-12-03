@@ -9,7 +9,6 @@ from docsgen.bench_interactive import render_duration_svg_files
 from docsgen.bench_orm import chart_files as orm_chart_files
 from docsgen.cases import RENDERERS as LADDER_RENDERERS
 from docsgen.examples import discover_examples
-from docsgen.llms import llms_files
 from docsgen.paths import (
     BENCH_README,
     DOCS_DIR,
@@ -206,8 +205,6 @@ def planned_changes() -> list[Change]:
     for path, svg in (*avatar_files().items(), *charts.items()):
         _append_if_changed(changes, path, svg)
     _append_if_changed(changes, EXAMPLES_README, render_examples_readme())
-    for path, content in llms_files().items():
-        _append_if_changed(changes, path, content)
     _append_if_changed(changes, URLS_TXT_PATH, render_urls_manifest())
     return changes
 

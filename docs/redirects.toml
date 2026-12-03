@@ -1,5 +1,3 @@
 [redirects]
 "/guide/hall-of-shame/" = "../../story/hall_of_shame/"
-"/pgdorm/llms.txt" = "../llms.txt"
-"/pgdorm/llms-full.txt" = "../llms-full.txt"
 "/reference/migrations-and-assimilation/" = "../migrations-runner/"
