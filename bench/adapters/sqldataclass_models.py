@@ -1,4 +1,4 @@
-"""SQLDataclass table models for all 11 benchmark scenarios."""
+"""SQLDataclass table models for all benchmark scenarios."""
 
 from datetime import datetime
 from decimal import Decimal
@@ -30,9 +30,9 @@ class _SdBase(SQLDataclass, metaclass=_Py315Meta):
 
 
 class SdEvent(_SdBase, table=True):
-    __tablename__ = "bench_event"
+    __tablename__ = "door_event"
 
-    bench_event_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
+    door_event_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
     category: str = Field(sa_type=Text())
     code: int = Field(sa_type=Integer(), index=True)
     amount: Decimal = Field(sa_type=Numeric(12, 2))
@@ -41,11 +41,11 @@ class SdEvent(_SdBase, table=True):
 
 
 class SdCharge(_SdBase, table=True):
-    __tablename__ = "bench_charge"
+    __tablename__ = "checkout_charge"
 
-    bench_charge_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
-    bench_booking_id: int = Field(
-        foreign_key="bench_booking.bench_booking_id", sa_type=BigInteger(), index=True
+    checkout_charge_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
+    checkout_booking_id: int = Field(
+        foreign_key="checkout_booking.checkout_booking_id", sa_type=BigInteger(), index=True
     )
     description: str = Field(sa_type=Text())
     quantity: int = Field(sa_type=Integer())
@@ -53,9 +53,9 @@ class SdCharge(_SdBase, table=True):
 
 
 class SdBooking(_SdBase, table=True):
-    __tablename__ = "bench_booking"
+    __tablename__ = "checkout_booking"
 
-    bench_booking_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
+    checkout_booking_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
     reference_code: str = Field(sa_type=Text())
     guest_name: str = Field(sa_type=Text())
     nights: int = Field(sa_type=Integer())
@@ -64,9 +64,9 @@ class SdBooking(_SdBase, table=True):
 
 
 class SdFeedItem(_SdBase, table=True):
-    __tablename__ = "bench_feed_item"
+    __tablename__ = "rate_feed"
 
-    bench_feed_item_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
+    rate_feed_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
     sku: str = Field(sa_type=Text(), unique=True)
     label: str = Field(sa_type=Text())
     rate: Decimal = Field(sa_type=Numeric(10, 2))
@@ -74,117 +74,101 @@ class SdFeedItem(_SdBase, table=True):
 
 
 class SdTenantItem(_SdBase, table=True):
-    __tablename__ = "bench_tenant_item"
+    __tablename__ = "front_desk_note"
 
-    bench_tenant_item_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
+    front_desk_note_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
     tenant_id: str = Field(sa_type=Text(), index=True)
     code: str = Field(sa_type=Text(), unique=True)
     balance: Decimal = Field(sa_type=Numeric(12, 2))
 
 
 class SdSkuSummary(_SdBase, table=True):
-    __tablename__ = "bench_sku_summary"
+    __tablename__ = "revenue_summary"
 
-    bench_sku_summary_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
+    revenue_summary_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
     bucket_key: str = Field(sa_type=Text(), unique=True)
     event_count: int = Field(sa_type=Integer())
     total_amount: Decimal = Field(sa_type=Numeric(14, 2))
     avg_amount: Decimal = Field(sa_type=Numeric(12, 2))
 
 
-# ── Workload 11: 7-Table Elephant Dormitory Stay Graph ───────────────────────
+# ── Workload 11: 8-Table Elephant Dormitory Stay Graph ───────────────────────
 
 
-class SdStayRegion(_SdBase, table=True):
-    __tablename__ = "stay_region"
+class SdRegion(_SdBase, table=True):
+    __tablename__ = "region"
 
-    stay_region_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
+    region_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
     code: str = Field(sa_type=Text(), unique=True)
     name: str = Field(sa_type=Text())
 
 
-class SdStayDormitory(_SdBase, table=True):
-    __tablename__ = "stay_dormitory"
+class SdDormitory(_SdBase, table=True):
+    __tablename__ = "dormitory"
 
-    stay_dormitory_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
-    stay_region_id: int = Field(
-        foreign_key="stay_region.stay_region_id", sa_type=BigInteger(), index=True
-    )
+    dormitory_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
+    region_id: int = Field(foreign_key="region.region_id", sa_type=BigInteger(), index=True)
     name: str = Field(sa_type=Text())
-    region: SdStayRegion | None = Relationship(default=None, join_type=JoinType.INNER)
+    region: SdRegion | None = Relationship(default=None, join_type=JoinType.INNER)
 
 
-class SdStayRoom(_SdBase, table=True):
-    __tablename__ = "stay_room"
+class SdRoom(_SdBase, table=True):
+    __tablename__ = "room"
 
-    stay_room_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
-    stay_dormitory_id: int = Field(
-        foreign_key="stay_dormitory.stay_dormitory_id", sa_type=BigInteger(), index=True
+    room_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
+    dormitory_id: int = Field(
+        foreign_key="dormitory.dormitory_id", sa_type=BigInteger(), index=True
     )
-    room_number: str = Field(sa_type=Text())
+    number: str = Field(sa_type=Text())
     floor: int = Field(sa_type=Integer())
-    dormitory: SdStayDormitory | None = Relationship(default=None, join_type=JoinType.INNER)
+    dormitory: SdDormitory | None = Relationship(default=None, join_type=JoinType.INNER)
 
 
-class SdStayRoomAssignment(_SdBase, table=True):
-    __tablename__ = "stay_room_assignment"
+class SdGuest(_SdBase, table=True):
+    __tablename__ = "guest"
 
-    stay_room_assignment_id: int | None = Field(
-        default=None, primary_key=True, sa_type=BigInteger()
-    )
-    stay_room_id: int = Field(
-        foreign_key="stay_room.stay_room_id", sa_type=BigInteger(), index=True
-    )
+    guest_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
+    first_name: str = Field(sa_type=Text())
+    last_name: str = Field(sa_type=Text())
+    loyalty_tier_id: int = Field(sa_type=Integer())
+
+
+class SdRoomAssignment(_SdBase, table=True):
+    __tablename__ = "room_assignment"
+
+    room_assignment_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
+    booking_id: int = Field(foreign_key="booking.booking_id", sa_type=BigInteger(), index=True)
+    room_id: int = Field(foreign_key="room.room_id", sa_type=BigInteger(), index=True)
     assigned_label: str = Field(sa_type=Text())
-    room: SdStayRoom | None = Relationship(default=None, join_type=JoinType.INNER)
-
-
-class SdStayGuest(_SdBase, table=True):
-    __tablename__ = "stay_guest"
-
-    stay_guest_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
-    name: str = Field(sa_type=Text())
-    tier: str = Field(sa_type=Text())
+    room: SdRoom | None = Relationship(default=None, join_type=JoinType.INNER)
 
 
 class SdStayCharge(_SdBase, table=True):
-    __tablename__ = "stay_charge"
+    __tablename__ = "charge"
 
-    stay_charge_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
-    stay_booking_id: int = Field(
-        foreign_key="stay_booking.stay_booking_id", sa_type=BigInteger(), index=True
-    )
+    charge_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
+    booking_id: int = Field(foreign_key="booking.booking_id", sa_type=BigInteger(), index=True)
     description: str = Field(sa_type=Text())
-    amount_eur: Decimal = Field(sa_type=Numeric(12, 2))
+    amount: Decimal = Field(sa_type=Numeric(12, 2))
 
 
 class SdStayPayment(_SdBase, table=True):
-    __tablename__ = "stay_payment"
+    __tablename__ = "payment"
 
-    stay_payment_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
-    stay_booking_id: int = Field(
-        foreign_key="stay_booking.stay_booking_id", sa_type=BigInteger(), index=True
-    )
-    method: str = Field(sa_type=Text())
-    paid_eur: Decimal = Field(sa_type=Numeric(12, 2))
+    payment_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
+    booking_id: int = Field(foreign_key="booking.booking_id", sa_type=BigInteger(), index=True)
+    payment_method_id: int = Field(sa_type=Integer())
+    amount: Decimal = Field(sa_type=Numeric(12, 2))
 
 
 class SdStayBooking(_SdBase, table=True):
-    __tablename__ = "stay_booking"
+    __tablename__ = "booking"
 
-    stay_booking_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
-    stay_guest_id: int = Field(
-        foreign_key="stay_guest.stay_guest_id", sa_type=BigInteger(), index=True
-    )
-    stay_room_assignment_id: int = Field(
-        foreign_key="stay_room_assignment.stay_room_assignment_id", sa_type=BigInteger(), index=True
-    )
+    booking_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger())
+    guest_id: int = Field(foreign_key="guest.guest_id", sa_type=BigInteger(), index=True)
     reference_code: str = Field(sa_type=Text(), unique=True)
-    status: str = Field(sa_type=Text())
+    status_id: int = Field(sa_type=Integer())
     nights: int = Field(sa_type=Integer())
-    guest: SdStayGuest | None = Relationship(default=None, join_type=JoinType.INNER)
-    room_assignment: SdStayRoomAssignment | None = Relationship(
-        default=None, join_type=JoinType.INNER
-    )
+    guest: SdGuest | None = Relationship(default=None, join_type=JoinType.INNER)
     charges: list[SdStayCharge] = Relationship()
     payments: list[SdStayPayment] = Relationship()

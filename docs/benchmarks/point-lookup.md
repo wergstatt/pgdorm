@@ -2,7 +2,7 @@
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 10 · Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md)
 
-Fetch **1 single row by primary key** using a fresh, un-prepared query (`pg.select(StayGuest).where(StayGuest.stay_guest_id == gid)`), without pre-compiling.
+Fetch **1 single row by primary key** using a fresh, un-prepared query (`pg.select(Guest).where(Guest.guest_id == gid)`), without pre-compiling.
 
 This is the simplest everyday ORM query — and an **honest trade-off** where lightweight peers can match or beat ad-hoc `pgdorm` on client CPU: every un-prepared `pgdorm` call builds a fresh typed Python AST and crosses the PyO3 boundary to compile deterministic Rust IR, SQL, and a ShapeHash. Pre-compiling the hot lookup once with `pg.prepare()` removes that per-call AST compilation cost entirely (shown alongside as `pgdorm (pg.prepare())`).
 
@@ -27,8 +27,8 @@ This is the simplest everyday ORM query — and an **honest trade-off** where li
 > [!TIP]
 > **🦀 Ferris' basement: When to reach for `pg.prepare()` (or `in_any()`)**
 >
-> - **Single-row hot endpoints**: hoist `GET_GUEST = pg.prepare(pg.select(StayGuest).where(StayGuest.stay_guest_id == pg.param("gid", int)))` to module scope once and bind `GET_GUEST.bind(gid=gid)` at request time — cutting client CPU instructions roughly in half while keeping 100% static typing (see the [Prepared Queries Guide](../guide/prepared-queries.md)).
-> - **Loops over known IDs**: whenever you already have a list of IDs, `StayGuest.stay_guest_id.in_any(ids)` collapses 50 sequential RTTs into **1 RTT** with a single constant `= ANY($1)` prepared shape.
+> - **Single-row hot endpoints**: hoist `GET_GUEST = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))` to module scope once and bind `GET_GUEST.bind(gid=gid)` at request time — cutting client CPU instructions roughly in half while keeping 100% static typing (see the [Prepared Queries Guide](../guide/prepared-queries.md)).
+> - **Loops over known IDs**: whenever you already have a list of IDs, `Guest.guest_id.in_any(ids)` collapses 50 sequential RTTs into **1 RTT** with a single constant `= ANY($1)` prepared shape.
 
 ## Contender implementations
 
@@ -41,17 +41,12 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 **pgdorm** `0.10.0` (pgdorm-wire (Rust)) · **1 RTT** · **817k** instr · 0.77 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
-_PREP_STAY_GUEST = pg.prepare(
-    pg.select(StayGuest).where(StayGuest.stay_guest_id == pg.param("gid", int))
-)
-
-
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
     assert self._pool is not None
     out: list[str] = []
     for gid in ids:
-        row = await self._pool.one(pg.select(StayGuest).where(StayGuest.stay_guest_id == gid))
-        out.append(row.name)
+        row = await self._pool.one(pg.select(Guest).where(Guest.guest_id == gid))
+        out.append(f"{row.first_name} {row.last_name}")
     return out
 
 
@@ -59,8 +54,8 @@ async def point_lookup_guests_prepared(self, ids: list[int]) -> list[str]:
     assert self._pool is not None
     out: list[str] = []
     for gid in ids:
-        row = await self._pool.one(_PREP_STAY_GUEST.bind(gid=gid))
-        out.append(row.name)
+        row = await self._pool.one(_PREP_GUEST.bind(gid=gid))
+        out.append(f"{row.first_name} {row.last_name}")
     return out
 ```
 
@@ -77,9 +72,9 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
     out: list[str] = []
     async with self._session_factory() as s:
         for gid in ids:
-            row = await s.get(SaStayGuest, gid)
+            row = await s.get(SaGuest, gid)
             assert row is not None
-            out.append(row.name)
+            out.append(f"{row.first_name} {row.last_name}")
     return out
 ```
 
@@ -96,9 +91,9 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
     out: list[str] = []
     async with self._session_factory() as s:
         for gid in ids:
-            row = await s.get(SmStayGuest, gid)
+            row = await s.get(SmGuest, gid)
             assert row is not None
-            out.append(row.name)
+            out.append(f"{row.first_name} {row.last_name}")
     return out
 ```
 
@@ -112,12 +107,12 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 ```python title="bench/adapters/stay_sqldataclass.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
     assert self._engine is not None
-    tbl = SdStayGuest.__table__
+    tbl = SdGuest.__table__
     out: list[str] = []
     with self._engine.connect() as conn:
         for gid in ids:
-            rows = SdStayGuest.load_all(conn, where=tbl.c.stay_guest_id == gid)
-            out.append(rows[0].name)
+            rows = SdGuest.load_all(conn, where=tbl.c.guest_id == gid)
+            out.append(f"{rows[0].first_name} {rows[0].last_name}")
     return out
 ```
 
@@ -130,8 +125,12 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 
 ```python title="bench/adapters/stay_django.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
-    _, _, _, _, guest_m, _, _, _ = build_django_stay_models()
-    return [guest_m.objects.get(pk=gid).name for gid in ids]
+    _, _, _, guest_m, _, _, _, _ = build_django_stay_models()
+    out: list[str] = []
+    for gid in ids:
+        g = guest_m.objects.get(pk=gid)
+        out.append(f"{g.first_name} {g.last_name}")
+    return out
 ```
 
 </details>
@@ -145,8 +144,8 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
     out: list[str] = []
     for gid in ids:
-        row = await TStayGuest.get(stay_guest_id=gid)
-        out.append(row.name)
+        row = await TGuest.get(guest_id=gid)
+        out.append(f"{row.first_name} {row.last_name}")
     return out
 ```
 
@@ -159,12 +158,12 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 
 ```python title="bench/adapters/stay_piccolo.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
-    _, _, _, _, guest_t, _, _, _ = self._stay_tables
+    _, _, _, guest_t, _, _, _, _ = self._stay_tables
     out: list[str] = []
     for gid in ids:
-        row = await guest_t.objects().where(guest_t.stay_guest_id == gid).first()
+        row = await guest_t.objects().where(guest_t.guest_id == gid).first()
         assert row is not None
-        out.append(str(row.name))
+        out.append(f"{row.first_name} {row.last_name}")
     return out
 ```
 
@@ -177,8 +176,12 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 
 ```python title="bench/adapters/stay_peewee.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
-    _, _, _, _, guest_m, _, _, _ = self._stay_models
-    return [str(guest_m.get_by_id(gid).name) for gid in ids]
+    _, _, _, guest_m, _, _, _, _ = self._stay_models
+    out: list[str] = []
+    for gid in ids:
+        g = guest_m.get_by_id(gid)
+        out.append(f"{g.first_name} {g.last_name}")
+    return out
 ```
 
 </details>

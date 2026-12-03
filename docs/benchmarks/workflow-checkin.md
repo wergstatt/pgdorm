@@ -6,7 +6,7 @@ A real-world, **network-dominant** check-in workflow inside a single PostgreSQL 
 
 1. **Wave 1 — 3 independent reads** (guest profile, assigned room + floor, and the guest's prior stay count).
 2. **Python business rules** (compute floor-adjusted nightly rate, loyalty-tier discount, city tax, repeat-guest service fee, and loyalty tier promotion).
-3. **Wave 2 — 6 writes + `COMMIT`** (insert `stay_booking`, 3 itemized `stay_charge` rows, 1 `stay_payment`, update `stay_guest.tier`, and commit).
+3. **Wave 2 — 6 writes + `COMMIT`** (insert `booking`, 3 itemized `charge` rows, 1 `payment`, update `guest.loyalty_tier_id`, and commit).
 
 Because Wave 2 genuinely depends on Python business logic computed from Wave 1, **2 network round-trips** is the physical lower bound. Conventional ORMs execute each statement sequentially (`BEGIN`, 3 `SELECT`s, `INSERT booking`, `INSERT charges`, `INSERT payment`, `UPDATE guest`, `COMMIT`), burning **9–10 RTTs** per request — nearly **100 ms of pure wire waiting** at 10 ms/RTT. `pgdorm` fuses Wave 1 (`BEGIN` + 3 reads) into **RTT 1** and Wave 2 (`INSERT booking` + 3× `currval()` charges + payment + `UPDATE guest` + `COMMIT`) into **RTT 2**.
 
@@ -47,70 +47,67 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 **pgdorm** `0.10.0` (pgdorm-wire (Rust)) · **2 RTTs** · **5.0M** instr · 3.25 ms · [`pgdorm_adapter.py`](../../bench/adapters/workflow_pgdorm.py)
 
 ```python title="bench/adapters/workflow_pgdorm.py"
-_PREP_WF_GUEST = pg.prepare(
-    pg.select(StayGuest).where(StayGuest.stay_guest_id == pg.param("gid", int))
-)
+_PREP_WF_GUEST = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))
 
 
 _PREP_WF_ROOM = pg.prepare(
-    pg.select(StayRoomAssignment)
-    .join(StayRoom)
-    .columns(StayRoom.floor, StayRoom.room_number)
-    .where(StayRoomAssignment.stay_room_assignment_id == pg.param("aid", int))
+    pg.select(RoomAssignment)
+    .join(Room)
+    .columns(Room.floor, Room.number)
+    .where(RoomAssignment.room_assignment_id == pg.param("aid", int))
 )
 
 
 _PREP_WF_PRIOR = pg.prepare(
-    pg.select(StayBooking)
-    .columns(StayBooking.stay_booking_id)
-    .where(StayBooking.stay_guest_id == pg.param("gid", int))
+    pg.select(Booking)
+    .columns(Booking.booking_id)
+    .where(Booking.guest_id == pg.param("gid", int))
     .limit(10)
 )
 
 
 _PREP_WF_BOOKING = pg.prepare(
-    lambda gid, aid, ref, nights: (
-        pg.insert(StayBooking)
+    lambda gid, ref, nights: (
+        pg.insert(Booking)
         .values(
-            StayBooking(
-                stay_guest_id=gid,
-                stay_room_assignment_id=aid,
+            Booking(
+                guest_id=gid,
                 reference_code=ref,
-                status="checked_in",
+                status_id=int(BookingStatus.CHECKED_IN),
                 nights=nights,
             )
         )
-        .returning(StayBooking.stay_booking_id)
+        .returning(Booking.booking_id)
     )
 )
 
 
 _PREP_WF_CHARGE = pg.prepare(
-    lambda desc, amount: pg.insert(StayCharge).values(
-        StayCharge(
-            stay_booking_id=pg.currval(StayBooking.stay_booking_id),
+    lambda desc, amount: pg.insert(Charge).values(
+        Charge(
+            booking_id=pg.currval(Booking.booking_id),
             description=desc,
-            amount_eur=amount,
+            amount=amount,
         )
     )
 )
 
 
 _PREP_WF_PAYMENT = pg.prepare(
-    lambda amount: pg.insert(StayPayment).values(
-        StayPayment(
-            stay_booking_id=pg.currval(StayBooking.stay_booking_id),
-            method="card",
-            paid_eur=amount,
+    lambda amount: pg.insert(Payment).values(
+        Payment(
+            booking_id=pg.currval(Booking.booking_id),
+            payment_method_id=int(PaymentMethod.CARD),
+            amount=amount,
         )
     )
 )
 
 
 _PREP_WF_TIER = pg.prepare(
-    pg.update(StayGuest)
-    .set(tier=pg.param("tier", str))
-    .where(StayGuest.stay_guest_id == pg.param("gid", int))
+    pg.update(Guest)
+    .set(loyalty_tier_id=pg.param("tier", int))
+    .where(Guest.guest_id == pg.param("gid", int))
 )
 
 
@@ -121,19 +118,17 @@ async def workflow_checkin(
     async with self._pool.transaction() as tx:
         # Wave 1 (1 RTT): lazy BEGIN + 3 independent reads fused into one Sync.
         async with tx.pipeline() as read_pipe:
-            h_guest = read_pipe.add(
-                pg.select(StayGuest).where(StayGuest.stay_guest_id == guest_id)
-            )
+            h_guest = read_pipe.add(pg.select(Guest).where(Guest.guest_id == guest_id))
             h_room = read_pipe.add(
-                pg.select(StayRoomAssignment)
-                .join(StayRoom)
-                .columns(StayRoom.floor, StayRoom.room_number)
-                .where(StayRoomAssignment.stay_room_assignment_id == assignment_id)
+                pg.select(RoomAssignment)
+                .join(Room)
+                .columns(Room.floor, Room.number)
+                .where(RoomAssignment.room_assignment_id == assignment_id)
             )
             h_prior = read_pipe.add(
-                pg.select(StayBooking)
-                .columns(StayBooking.stay_booking_id)
-                .where(StayBooking.stay_guest_id == guest_id)
+                pg.select(Booking)
+                .columns(Booking.booking_id)
+                .where(Booking.guest_id == guest_id)
                 .limit(10)
             )
         guest = h_guest.one()
@@ -141,7 +136,7 @@ async def workflow_checkin(
         charges, total_eur, new_tier = compute_checkin_billing(
             floor=floor,
             room_number=room_number,
-            tier=guest.tier,
+            loyalty_tier_id=guest.loyalty_tier_id,
             prior_count=len(h_prior.all()),
             nights=nights,
         )
@@ -149,41 +144,38 @@ async def workflow_checkin(
         # Wave 2 (1 RTT): INSERT booking + 3 charges + payment + UPDATE guest + COMMIT.
         async with tx.pipeline(commit=True) as write_pipe:
             h_bk = write_pipe.add(
-                pg.insert(StayBooking)
+                pg.insert(Booking)
                 .values(
-                    StayBooking(
-                        stay_guest_id=guest_id,
-                        stay_room_assignment_id=assignment_id,
+                    Booking(
+                        guest_id=guest_id,
                         reference_code=ref_code,
-                        status="checked_in",
+                        status_id=int(BookingStatus.CHECKED_IN),
                         nights=nights,
                     )
                 )
-                .returning(StayBooking.stay_booking_id)
+                .returning(Booking.booking_id)
             )
             for desc, amount in charges:
                 write_pipe.add(
-                    pg.insert(StayCharge).values(
-                        StayCharge(
-                            stay_booking_id=pg.currval(StayBooking.stay_booking_id),
+                    pg.insert(Charge).values(
+                        Charge(
+                            booking_id=pg.currval(Booking.booking_id),
                             description=desc,
-                            amount_eur=amount,
+                            amount=amount,
                         )
                     )
                 )
             write_pipe.add(
-                pg.insert(StayPayment).values(
-                    StayPayment(
-                        stay_booking_id=pg.currval(StayBooking.stay_booking_id),
-                        method="card",
-                        paid_eur=total_eur,
+                pg.insert(Payment).values(
+                    Payment(
+                        booking_id=pg.currval(Booking.booking_id),
+                        payment_method_id=int(PaymentMethod.CARD),
+                        amount=total_eur,
                     )
                 )
             )
             write_pipe.add(
-                pg.update(StayGuest)
-                .set(tier=new_tier)
-                .where(StayGuest.stay_guest_id == guest_id)
+                pg.update(Guest).set(loyalty_tier_id=new_tier).where(Guest.guest_id == guest_id)
             )
     return h_bk.one()[0], total_eur
 
@@ -202,15 +194,13 @@ async def workflow_checkin_prepared(
         charges, total_eur, new_tier = compute_checkin_billing(
             floor=floor,
             room_number=room_number,
-            tier=guest.tier,
+            loyalty_tier_id=guest.loyalty_tier_id,
             prior_count=len(h_prior.all()),
             nights=nights,
         )
         async with tx.pipeline(commit=True) as write_pipe:
             h_bk = write_pipe.add(
-                _PREP_WF_BOOKING.bind(
-                    gid=guest_id, aid=assignment_id, ref=ref_code, nights=nights
-                )
+                _PREP_WF_BOOKING.bind(gid=guest_id, ref=ref_code, nights=nights)
             )
             for desc, amount in charges:
                 write_pipe.add(_PREP_WF_CHARGE.bind(desc=desc, amount=amount))
@@ -232,56 +222,48 @@ async def workflow_checkin(
 ) -> tuple[int, Decimal]:
     assert self._session_factory is not None
     async with self._session_factory() as s, s.begin():
-        guest = await s.get(SaStayGuest, guest_id)
+        guest = await s.get(SaGuest, guest_id)
         assert guest is not None
         room_row = (
             await s.execute(
-                select(SaStayRoom.floor, SaStayRoom.room_number)
-                .join(
-                    SaStayRoomAssignment,
-                    SaStayRoomAssignment.stay_room_id == SaStayRoom.stay_room_id,
-                )
-                .where(SaStayRoomAssignment.stay_room_assignment_id == assignment_id)
+                select(SaRoom.floor, SaRoom.number)
+                .join(SaRoomAssignment, SaRoomAssignment.room_id == SaRoom.room_id)
+                .where(SaRoomAssignment.room_assignment_id == assignment_id)
             )
         ).one()
         prior_ids = (
             await s.scalars(
-                select(SaStayBooking.stay_booking_id)
-                .where(SaStayBooking.stay_guest_id == guest_id)
-                .limit(10)
+                select(SaBooking.booking_id).where(SaBooking.guest_id == guest_id).limit(10)
             )
         ).all()
         charges, total_eur, new_tier = compute_checkin_billing(
             floor=int(room_row[0]),
             room_number=str(room_row[1]),
-            tier=guest.tier,
+            loyalty_tier_id=guest.loyalty_tier_id,
             prior_count=len(prior_ids),
             nights=nights,
         )
-        bk = SaStayBooking(
-            stay_guest_id=guest_id,
-            stay_room_assignment_id=assignment_id,
+        bk = SaBooking(
+            guest_id=guest_id,
             reference_code=ref_code,
-            status="checked_in",
+            status_id=int(BookingStatus.CHECKED_IN),
             nights=nights,
         )
         s.add(bk)
         await s.flush()
         for desc, amount in charges:
-            s.add(
-                SaStayCharge(
-                    stay_booking_id=bk.stay_booking_id, description=desc, amount_eur=amount
-                )
-            )
+            s.add(SaCharge(booking_id=bk.booking_id, description=desc, amount=amount))
         s.add(
-            SaStayPayment(stay_booking_id=bk.stay_booking_id, method="card", paid_eur=total_eur)
+            SaPayment(
+                booking_id=bk.booking_id,
+                payment_method_id=int(PaymentMethod.CARD),
+                amount=total_eur,
+            )
         )
         await s.execute(
-            update(SaStayGuest)
-            .where(SaStayGuest.stay_guest_id == guest_id)
-            .values(tier=new_tier)
+            update(SaGuest).where(SaGuest.guest_id == guest_id).values(loyalty_tier_id=new_tier)
         )
-        return int(bk.stay_booking_id), total_eur
+        return int(bk.booking_id), total_eur
 ```
 
 </details>
@@ -297,57 +279,53 @@ async def workflow_checkin(
 ) -> tuple[int, Decimal]:
     assert self._session_factory is not None
     async with self._session_factory() as s, s.begin():
-        guest = await s.get(SmStayGuest, guest_id)
+        guest = await s.get(SmGuest, guest_id)
         assert guest is not None
         room_row = (
             await s.execute(
-                select(col(SmStayRoom.floor), col(SmStayRoom.room_number))
-                .join(
-                    SmStayRoomAssignment,
-                    col(SmStayRoomAssignment.stay_room_id) == col(SmStayRoom.stay_room_id),
-                )
-                .where(col(SmStayRoomAssignment.stay_room_assignment_id) == assignment_id)
+                select(col(SmRoom.floor), col(SmRoom.number))
+                .join(SmRoomAssignment, col(SmRoomAssignment.room_id) == col(SmRoom.room_id))
+                .where(col(SmRoomAssignment.room_assignment_id) == assignment_id)
             )
         ).one()
         prior_ids = (
             await s.scalars(
-                select(col(SmStayBooking.stay_booking_id))
-                .where(col(SmStayBooking.stay_guest_id) == guest_id)
+                select(col(SmBooking.booking_id))
+                .where(col(SmBooking.guest_id) == guest_id)
                 .limit(10)
             )
         ).all()
         charges, total_eur, new_tier = compute_checkin_billing(
             floor=int(room_row[0]),
             room_number=str(room_row[1]),
-            tier=guest.tier,
+            loyalty_tier_id=guest.loyalty_tier_id,
             prior_count=len(prior_ids),
             nights=nights,
         )
-        bk = SmStayBooking(
-            stay_guest_id=guest_id,
-            stay_room_assignment_id=assignment_id,
+        bk = SmBooking(
+            guest_id=guest_id,
             reference_code=ref_code,
-            status="checked_in",
+            status_id=int(BookingStatus.CHECKED_IN),
             nights=nights,
         )
         s.add(bk)
         await s.flush()
-        assert bk.stay_booking_id is not None
+        assert bk.booking_id is not None
         for desc, amount in charges:
-            s.add(
-                SmStayCharge(
-                    stay_booking_id=bk.stay_booking_id, description=desc, amount_eur=amount
-                )
-            )
+            s.add(SmCharge(booking_id=bk.booking_id, description=desc, amount=amount))
         s.add(
-            SmStayPayment(stay_booking_id=bk.stay_booking_id, method="card", paid_eur=total_eur)
+            SmPayment(
+                booking_id=bk.booking_id,
+                payment_method_id=int(PaymentMethod.CARD),
+                amount=total_eur,
+            )
         )
         await s.execute(
-            update(SmStayGuest)
-            .where(col(SmStayGuest.stay_guest_id) == guest_id)
-            .values(tier=new_tier)
+            update(SmGuest)
+            .where(col(SmGuest.guest_id) == guest_id)
+            .values(loyalty_tier_id=new_tier)
         )
-        return int(bk.stay_booking_id), total_eur
+        return int(bk.booking_id), total_eur
 ```
 
 </details>
@@ -362,30 +340,28 @@ async def workflow_checkin(
     self, guest_id: int, assignment_id: int, ref_code: str, nights: int
 ) -> tuple[int, Decimal]:
     assert self._engine is not None
-    g_t = SdStayGuest.__table__
-    a_t = SdStayRoomAssignment.__table__
-    r_t = SdStayRoom.__table__
+    g_t = SdGuest.__table__
+    a_t = SdRoomAssignment.__table__
+    r_t = SdRoom.__table__
     b_t = SdStayBooking.__table__
     c_t = SdStayCharge.__table__
     p_t = SdStayPayment.__table__
     with self._engine.begin() as conn:
-        guest = SdStayGuest.load_all(conn, where=g_t.c.stay_guest_id == guest_id)[0]
+        guest = SdGuest.load_all(conn, where=g_t.c.guest_id == guest_id)[0]
         room_row = conn.execute(
-            select(r_t.c.floor, r_t.c.room_number)
-            .select_from(a_t.join(r_t, a_t.c.stay_room_id == r_t.c.stay_room_id))
-            .where(a_t.c.stay_room_assignment_id == assignment_id)
+            select(r_t.c.floor, r_t.c.number)
+            .select_from(a_t.join(r_t, a_t.c.room_id == r_t.c.room_id))
+            .where(a_t.c.room_assignment_id == assignment_id)
         ).one()
         prior_ids = (
-            conn.execute(
-                select(b_t.c.stay_booking_id).where(b_t.c.stay_guest_id == guest_id).limit(10)
-            )
+            conn.execute(select(b_t.c.booking_id).where(b_t.c.guest_id == guest_id).limit(10))
             .scalars()
             .all()
         )
         charges, total_eur, new_tier = compute_checkin_billing(
             floor=int(room_row[0]),
             room_number=str(room_row[1]),
-            tier=guest.tier,
+            loyalty_tier_id=guest.loyalty_tier_id,
             prior_count=len(prior_ids),
             nights=nights,
         )
@@ -393,26 +369,31 @@ async def workflow_checkin(
             conn.execute(
                 insert(b_t)
                 .values(
-                    stay_guest_id=guest_id,
-                    stay_room_assignment_id=assignment_id,
+                    guest_id=guest_id,
                     reference_code=ref_code,
-                    status="checked_in",
+                    status_id=int(BookingStatus.CHECKED_IN),
                     nights=nights,
                 )
-                .returning(b_t.c.stay_booking_id)
+                .returning(b_t.c.booking_id)
             ).scalar_one()
         )
         conn.execute(
             insert(c_t),
             [
-                {"stay_booking_id": bk_id, "description": desc, "amount_eur": amt}
+                {"booking_id": bk_id, "description": desc, "amount": amt}
                 for desc, amt in charges
             ],
         )
         conn.execute(
-            insert(p_t).values(stay_booking_id=bk_id, method="card", paid_eur=total_eur)
+            insert(p_t).values(
+                booking_id=bk_id,
+                payment_method_id=int(PaymentMethod.CARD),
+                amount=total_eur,
+            )
         )
-        conn.execute(update(g_t).where(g_t.c.stay_guest_id == guest_id).values(tier=new_tier))
+        conn.execute(
+            update(g_t).where(g_t.c.guest_id == guest_id).values(loyalty_tier_id=new_tier)
+        )
         return bk_id, total_eur
 ```
 
@@ -427,35 +408,34 @@ async def workflow_checkin(
 async def workflow_checkin(
     self, guest_id: int, assignment_id: int, ref_code: str, nights: int
 ) -> tuple[int, Decimal]:
-    _, _, _, asn_m, guest_m, bk_m, ch_m, pm_m = build_django_stay_models()
+    _, _, _, guest_m, bk_m, asn_m, ch_m, pm_m = build_django_stay_models()
     with transaction.atomic():
         guest = guest_m.objects.get(pk=guest_id)
         asn = asn_m.objects.select_related("room").get(pk=assignment_id)
         prior_ids = list(
-            bk_m.objects.filter(guest_id=guest_id).values_list("stay_booking_id", flat=True)[
-                :10
-            ]
+            bk_m.objects.filter(guest_id=guest_id).values_list("booking_id", flat=True)[:10]
         )
         charges, total_eur, new_tier = compute_checkin_billing(
             floor=asn.room.floor,
-            room_number=asn.room.room_number,
-            tier=guest.tier,
+            room_number=asn.room.number,
+            loyalty_tier_id=guest.loyalty_tier_id,
             prior_count=len(prior_ids),
             nights=nights,
         )
         bk = bk_m.objects.create(
             guest_id=guest_id,
-            room_assignment_id=assignment_id,
             reference_code=ref_code,
-            status="checked_in",
+            status_id=int(BookingStatus.CHECKED_IN),
             nights=nights,
         )
         ch_m.objects.bulk_create(
-            [ch_m(booking=bk, description=desc, amount_eur=amt) for desc, amt in charges]
+            [ch_m(booking=bk, description=desc, amount=amt) for desc, amt in charges]
         )
-        pm_m.objects.create(booking=bk, method="card", paid_eur=total_eur)
-        guest_m.objects.filter(pk=guest_id).update(tier=new_tier)
-        return int(bk.stay_booking_id), total_eur
+        pm_m.objects.create(
+            booking=bk, payment_method_id=int(PaymentMethod.CARD), amount=total_eur
+        )
+        guest_m.objects.filter(pk=guest_id).update(loyalty_tier_id=new_tier)
+        return int(bk.booking_id), total_eur
 ```
 
 </details>
@@ -470,40 +450,39 @@ async def workflow_checkin(
     self, guest_id: int, assignment_id: int, ref_code: str, nights: int
 ) -> tuple[int, Decimal]:
     async with in_transaction():
-        guest = await TStayGuest.get(stay_guest_id=guest_id)
-        asn = await TStayRoomAssignment.get(
-            stay_room_assignment_id=assignment_id
-        ).select_related("room")
+        guest = await TGuest.get(guest_id=guest_id)
+        asn = await TRoomAssignment.get(room_assignment_id=assignment_id).select_related("room")
         prior_ids = (
-            await TStayBooking.filter(guest_id=guest_id)
+            await TBooking.filter(guest_id=guest_id)
             .limit(10)
-            .values_list("stay_booking_id", flat=True)
+            .values_list("booking_id", flat=True)
         )
         charges, total_eur, new_tier = compute_checkin_billing(
             floor=asn.room.floor,
-            room_number=asn.room.room_number,
-            tier=guest.tier,
+            room_number=asn.room.number,
+            loyalty_tier_id=guest.loyalty_tier_id,
             prior_count=len(prior_ids),
             nights=nights,
         )
-        bk = await TStayBooking.create(
+        bk = await TBooking.create(
             guest_id=guest_id,
-            room_assignment_id=assignment_id,
             reference_code=ref_code,
-            status="checked_in",
+            status_id=int(BookingStatus.CHECKED_IN),
             nights=nights,
         )
-        await TStayCharge.bulk_create(
+        await TCharge.bulk_create(
             [
-                TStayCharge(booking_id=bk.stay_booking_id, description=desc, amount_eur=amt)
+                TCharge(booking_id=bk.booking_id, description=desc, amount=amt)
                 for desc, amt in charges
             ]
         )
-        await TStayPayment.create(
-            booking_id=bk.stay_booking_id, method="card", paid_eur=total_eur
+        await TPayment.create(
+            booking_id=bk.booking_id,
+            payment_method_id=int(PaymentMethod.CARD),
+            amount=total_eur,
         )
-        await TStayGuest.filter(stay_guest_id=guest_id).update(tier=new_tier)
-        return int(bk.stay_booking_id), total_eur
+        await TGuest.filter(guest_id=guest_id).update(loyalty_tier_id=new_tier)
+        return int(bk.booking_id), total_eur
 ```
 
 </details>
@@ -517,41 +496,42 @@ async def workflow_checkin(
 async def workflow_checkin(
     self, guest_id: int, assignment_id: int, ref_code: str, nights: int
 ) -> tuple[int, Decimal]:
-    _, _, _, asn_t, guest_t, bk_t, ch_t, pm_t = self._stay_tables
+    _, _, _, guest_t, bk_t, asn_t, ch_t, pm_t = self._stay_tables
     async with guest_t._meta.db.transaction():
-        guest = await guest_t.objects().where(guest_t.stay_guest_id == guest_id).first()
+        guest = await guest_t.objects().where(guest_t.guest_id == guest_id).first()
         assert guest is not None
         asn = (
             await asn_t.objects(asn_t.room)
-            .where(asn_t.stay_room_assignment_id == assignment_id)
+            .where(asn_t.room_assignment_id == assignment_id)
             .first()
         )
         assert asn is not None
-        prior_rows = (
-            await bk_t.select(bk_t.stay_booking_id).where(bk_t.guest == guest_id).limit(10)
-        )
+        prior_rows = await bk_t.select(bk_t.booking_id).where(bk_t.guest == guest_id).limit(10)
         charges, total_eur, new_tier = compute_checkin_billing(
             floor=int(asn.room.floor),
-            room_number=str(asn.room.room_number),
-            tier=str(guest.tier),
+            room_number=str(asn.room.number),
+            loyalty_tier_id=int(guest.loyalty_tier_id),
             prior_count=len(prior_rows),
             nights=nights,
         )
         bk_rows = await bk_t.insert(
             bk_t(
                 guest=guest_id,
-                room_assignment=assignment_id,
                 reference_code=ref_code,
-                status="checked_in",
+                status_id=int(BookingStatus.CHECKED_IN),
                 nights=nights,
             )
-        ).returning(bk_t.stay_booking_id)
-        bk_id = int(bk_rows[0]["stay_booking_id"])
+        ).returning(bk_t.booking_id)
+        bk_id = int(bk_rows[0]["booking_id"])
         await ch_t.insert(
-            *[ch_t(booking=bk_id, description=desc, amount_eur=amt) for desc, amt in charges]
+            *[ch_t(booking=bk_id, description=desc, amount=amt) for desc, amt in charges]
         )
-        await pm_t.insert(pm_t(booking=bk_id, method="card", paid_eur=total_eur))
-        await guest_t.update({guest_t.tier: new_tier}).where(guest_t.stay_guest_id == guest_id)
+        await pm_t.insert(
+            pm_t(booking=bk_id, payment_method_id=int(PaymentMethod.CARD), amount=total_eur)
+        )
+        await guest_t.update({guest_t.loyalty_tier_id: new_tier}).where(
+            guest_t.guest_id == guest_id
+        )
         return bk_id, total_eur
 ```
 
@@ -567,41 +547,42 @@ async def workflow_checkin(
     self, guest_id: int, assignment_id: int, ref_code: str, nights: int
 ) -> tuple[int, Decimal]:
     assert self._db is not None
-    _, _, room_m, asn_m, guest_m, bk_m, ch_m, pm_m = self._stay_models
+    _, _, room_m, guest_m, bk_m, asn_m, ch_m, pm_m = self._stay_models
     with self._db.atomic():
         guest = guest_m.get_by_id(guest_id)
         asn = (
             asn_m.select(asn_m, room_m)
             .join(room_m)
-            .where(asn_m.stay_room_assignment_id == assignment_id)
+            .where(asn_m.room_assignment_id == assignment_id)
             .get()
         )
         prior_ids = list(
-            bk_m.select(bk_m.stay_booking_id).where(bk_m.guest == guest_id).limit(10).tuples()
+            bk_m.select(bk_m.booking_id).where(bk_m.guest == guest_id).limit(10).tuples()
         )
         charges, total_eur, new_tier = compute_checkin_billing(
             floor=int(asn.room.floor),
-            room_number=str(asn.room.room_number),
-            tier=str(guest.tier),
+            room_number=str(asn.room.number),
+            loyalty_tier_id=int(guest.loyalty_tier_id),
             prior_count=len(prior_ids),
             nights=nights,
         )
         bk = bk_m.create(
             guest=guest_id,
-            room_assignment=assignment_id,
             reference_code=ref_code,
-            status="checked_in",
+            status_id=int(BookingStatus.CHECKED_IN),
             nights=nights,
         )
         ch_m.insert_many(
             [
-                {"booking": bk.stay_booking_id, "description": desc, "amount_eur": amt}
+                {"booking": bk.booking_id, "description": desc, "amount": amt}
                 for desc, amt in charges
             ]
         ).execute()
-        pm_m.create(booking=bk.stay_booking_id, method="card", paid_eur=total_eur)
-        guest_m.update(tier=new_tier).where(guest_m.stay_guest_id == guest_id).execute()
-        return int(bk.stay_booking_id), total_eur
+        pm_m.create(
+            booking=bk.booking_id, payment_method_id=int(PaymentMethod.CARD), amount=total_eur
+        )
+        guest_m.update(loyalty_tier_id=new_tier).where(guest_m.guest_id == guest_id).execute()
+        return int(bk.booking_id), total_eur
 ```
 
 </details>

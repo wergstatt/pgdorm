@@ -27,7 +27,7 @@ from bench.dataset import (
 
 
 class _TEvent(Model):
-    bench_event_id = fields.BigIntField(primary_key=True)
+    door_event_id = fields.BigIntField(primary_key=True)
     category = fields.TextField()
     code = fields.IntField()
     amount = fields.DecimalField(max_digits=12, decimal_places=2)
@@ -35,11 +35,11 @@ class _TEvent(Model):
     recorded_at = fields.DatetimeField()
 
     class Meta:
-        table = "bench_event"
+        table = "door_event"
 
 
 class _TBooking(Model):
-    bench_booking_id = fields.BigIntField(primary_key=True)
+    checkout_booking_id = fields.BigIntField(primary_key=True)
     reference_code = fields.TextField()
     guest_name = fields.TextField()
     nights = fields.IntField()
@@ -48,14 +48,14 @@ class _TBooking(Model):
     charges: fields.ReverseRelation[_TCharge]
 
     class Meta:
-        table = "bench_booking"
+        table = "checkout_booking"
 
 
 class _TCharge(Model):
-    bench_charge_id = fields.BigIntField(primary_key=True)
-    bench_booking = fields.ForeignKeyField(
+    checkout_charge_id = fields.BigIntField(primary_key=True)
+    checkout_booking = fields.ForeignKeyField(
         "bench._TBooking",
-        source_field="bench_booking_id",
+        source_field="checkout_booking_id",
         related_name="charges",
         on_delete=fields.CASCADE,
         db_index=True,
@@ -65,40 +65,40 @@ class _TCharge(Model):
     unit_price = fields.DecimalField(max_digits=12, decimal_places=2)
 
     class Meta:
-        table = "bench_charge"
+        table = "checkout_charge"
 
 
 class _TFeedItem(Model):
-    bench_feed_item_id = fields.BigIntField(primary_key=True)
+    rate_feed_id = fields.BigIntField(primary_key=True)
     sku = fields.CharField(max_length=64, unique=True)
     label = fields.TextField()
     rate = fields.DecimalField(max_digits=10, decimal_places=2)
     active = fields.BooleanField()
 
     class Meta:
-        table = "bench_feed_item"
+        table = "rate_feed"
 
 
 class _TTenantItem(Model):
-    bench_tenant_item_id = fields.BigIntField(primary_key=True)
+    front_desk_note_id = fields.BigIntField(primary_key=True)
     tenant_id = fields.CharField(max_length=64)
     code = fields.CharField(max_length=64, unique=True)
     balance = fields.DecimalField(max_digits=12, decimal_places=2)
 
     class Meta:
-        table = "bench_tenant_item"
+        table = "front_desk_note"
         indexes = (("tenant_id", "code"),)
 
 
 class _TSkuSummary(Model):
-    bench_sku_summary_id = fields.BigIntField(primary_key=True)
+    revenue_summary_id = fields.BigIntField(primary_key=True)
     bucket_key = fields.CharField(max_length=64, unique=True)
     event_count = fields.IntField()
     total_amount = fields.DecimalField(max_digits=14, decimal_places=2)
     avg_amount = fields.DecimalField(max_digits=12, decimal_places=2)
 
     class Meta:
-        table = "bench_sku_summary"
+        table = "revenue_summary"
 
 
 class TortoiseAdapter(TortoiseStayMixin, OrmAdapter):
@@ -176,7 +176,7 @@ class TortoiseAdapter(TortoiseStayMixin, OrmAdapter):
             await _TCharge.bulk_create(
                 [
                     _TCharge(
-                        bench_booking_id=b.bench_booking_id,
+                        checkout_booking_id=b.checkout_booking_id,
                         description=c.description,
                         quantity=c.quantity,
                         unit_price=c.unit_price,
@@ -184,7 +184,7 @@ class TortoiseAdapter(TortoiseStayMixin, OrmAdapter):
                     for c in charges
                 ]
             )
-        return int(b.bench_booking_id), len(charges)
+        return int(b.checkout_booking_id), len(charges)
 
     async def bulk_insert_events(self, rows: list[EventInput]) -> int:
         objs = [
@@ -206,14 +206,14 @@ class TortoiseAdapter(TortoiseStayMixin, OrmAdapter):
         return len(rows)
 
     async def bulk_read_events(self) -> Sequence[Any]:
-        return await _TEvent.all().order_by("bench_event_id")
+        return await _TEvent.all().order_by("door_event_id")
 
     async def api_json_events(self, limit: int) -> bytes:
         rows = (
             await _TEvent.all()
-            .order_by("bench_event_id")
+            .order_by("door_event_id")
             .limit(limit)
-            .values("bench_event_id", "category", "code", "amount", "active", "recorded_at")
+            .values("door_event_id", "category", "code", "amount", "active", "recorded_at")
         )
         return json.dumps(rows, default=json_default).encode("utf-8")
 
@@ -231,10 +231,10 @@ class TortoiseAdapter(TortoiseStayMixin, OrmAdapter):
                 for b, _ in items
             ]
             await _TBooking.bulk_create(bookings, batch_size=500)
-            loaded = await _TBooking.all().order_by("bench_booking_id")
+            loaded = await _TBooking.all().order_by("checkout_booking_id")
             charges = [
                 _TCharge(
-                    bench_booking_id=b_obj.bench_booking_id,
+                    checkout_booking_id=b_obj.checkout_booking_id,
                     description=c.description,
                     quantity=c.quantity,
                     unit_price=c.unit_price,
@@ -245,14 +245,14 @@ class TortoiseAdapter(TortoiseStayMixin, OrmAdapter):
             await _TCharge.bulk_create(charges, batch_size=1000)
 
     async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
-        bookings = await _TBooking.all().prefetch_related("charges").order_by("bench_booking_id")
+        bookings = await _TBooking.all().prefetch_related("charges").order_by("checkout_booking_id")
         return [(b.reference_code, len(b.charges)) for b in bookings]
 
     async def export_events_to_polars(self) -> pl.DataFrame:
         rows = (
             await _TEvent.all()
-            .order_by("bench_event_id")
-            .values("bench_event_id", "category", "code", "amount", "active", "recorded_at")
+            .order_by("door_event_id")
+            .values("door_event_id", "category", "code", "amount", "active", "recorded_at")
         )
         return pl.DataFrame(rows)
 
@@ -317,7 +317,7 @@ class TortoiseAdapter(TortoiseStayMixin, OrmAdapter):
                 "SELECT set_config('role', $1, true), set_config('app.tenant_id', $2, true)",
                 [RLS_ROLE, tenant_id],
             )
-            rows = await _TTenantItem.all().using_db(conn).order_by("bench_tenant_item_id")
+            rows = await _TTenantItem.all().using_db(conn).order_by("front_desk_note_id")
             await (
                 _TTenantItem.filter(code=target_code)
                 .using_db(conn)
@@ -327,17 +327,17 @@ class TortoiseAdapter(TortoiseStayMixin, OrmAdapter):
         return len(rows), Decimal(updated.balance)
 
     async def nested_json_bookings(self) -> bytes:
-        bookings = await _TBooking.all().prefetch_related("charges").order_by("bench_booking_id")
+        bookings = await _TBooking.all().prefetch_related("charges").order_by("checkout_booking_id")
         payload = [
             {
-                "bench_booking_id": b.bench_booking_id,
+                "checkout_booking_id": b.checkout_booking_id,
                 "reference_code": b.reference_code,
                 "guest_name": b.guest_name,
                 "nights": b.nights,
                 "total_eur": b.total_eur,
                 "charges": [
                     {
-                        "bench_charge_id": c.bench_charge_id,
+                        "checkout_charge_id": c.checkout_charge_id,
                         "description": c.description,
                         "quantity": c.quantity,
                         "unit_price": c.unit_price,

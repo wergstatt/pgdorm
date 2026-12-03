@@ -29,7 +29,7 @@ This is a **genuine, everyday architectural trade-off where Identity Map ORMs ou
 > [!TIP]
 > **🦀 Ferris' basement: Why `pgdorm` stays stateless — and the idiomatic pattern**
 >
-> `pgdorm` omits an Identity Map on purpose so queries never return stale cached rows after concurrent updates or `RETURNING` mutations, and memory never balloons across long-lived loops ([Field Note 1](../story/field_notes_uow_and_identity_map.md)). When multiple service helpers need the same entities in a single request, fetch them once at the request boundary (e.g., `pg.select(StayGuest).where(StayGuest.stay_guest_id.in_any(ids))` in **1 RTT**) and pass the immutable slotted models down explicitly.
+> `pgdorm` omits an Identity Map on purpose so queries never return stale cached rows after concurrent updates or `RETURNING` mutations, and memory never balloons across long-lived loops ([Field Note 1](../story/field_notes_uow_and_identity_map.md)). When multiple service helpers need the same entities in a single request, fetch them once at the request boundary (e.g., `pg.select(Guest).where(Guest.guest_id.in_any(ids))` in **1 RTT**) and pass the immutable slotted models down explicitly.
 
 ## Contender implementations
 
@@ -48,8 +48,8 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
     async with self._pool.transaction() as tx:
         for _layer in range(3):
             for gid in ids:
-                row = await tx.one(pg.select(StayGuest).where(StayGuest.stay_guest_id == gid))
-                out.append(row.name)
+                row = await tx.one(pg.select(Guest).where(Guest.guest_id == gid))
+                out.append(f"{row.first_name} {row.last_name}")
     return out
 ```
 
@@ -64,14 +64,14 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
     assert self._session_factory is not None
     out: list[str] = []
-    kept: list[SaStayGuest] = []
+    kept: list[SaGuest] = []
     async with self._session_factory() as s:
         for _layer in range(3):
             for gid in ids:
-                row = await s.get(SaStayGuest, gid)
+                row = await s.get(SaGuest, gid)
                 assert row is not None
                 kept.append(row)
-                out.append(row.name)
+                out.append(f"{row.first_name} {row.last_name}")
     return out
 ```
 
@@ -86,14 +86,14 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
     assert self._session_factory is not None
     out: list[str] = []
-    kept: list[SmStayGuest] = []
+    kept: list[SmGuest] = []
     async with self._session_factory() as s:
         for _layer in range(3):
             for gid in ids:
-                row = await s.get(SmStayGuest, gid)
+                row = await s.get(SmGuest, gid)
                 assert row is not None
                 kept.append(row)
-                out.append(row.name)
+                out.append(f"{row.first_name} {row.last_name}")
     return out
 ```
 
@@ -107,13 +107,13 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 ```python title="bench/adapters/stay_sqldataclass.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
     assert self._engine is not None
-    tbl = SdStayGuest.__table__
+    tbl = SdGuest.__table__
     out: list[str] = []
     with self._engine.connect() as conn:
         for _layer in range(3):
             for gid in ids:
-                rows = SdStayGuest.load_all(conn, where=tbl.c.stay_guest_id == gid)
-                out.append(rows[0].name)
+                rows = SdGuest.load_all(conn, where=tbl.c.guest_id == gid)
+                out.append(f"{rows[0].first_name} {rows[0].last_name}")
     return out
 ```
 
@@ -126,12 +126,13 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 
 ```python title="bench/adapters/stay_django.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
-    _, _, _, _, guest_m, _, _, _ = build_django_stay_models()
+    _, _, _, guest_m, _, _, _, _ = build_django_stay_models()
     out: list[str] = []
     with transaction.atomic():
         for _layer in range(3):
             for gid in ids:
-                out.append(guest_m.objects.get(pk=gid).name)
+                g = guest_m.objects.get(pk=gid)
+                out.append(f"{g.first_name} {g.last_name}")
     return out
 ```
 
@@ -148,8 +149,8 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
     async with in_transaction():
         for _layer in range(3):
             for gid in ids:
-                row = await TStayGuest.get(stay_guest_id=gid)
-                out.append(row.name)
+                row = await TGuest.get(guest_id=gid)
+                out.append(f"{row.first_name} {row.last_name}")
     return out
 ```
 
@@ -162,14 +163,14 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 
 ```python title="bench/adapters/stay_piccolo.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
-    _, _, _, _, guest_t, _, _, _ = self._stay_tables
+    _, _, _, guest_t, _, _, _, _ = self._stay_tables
     out: list[str] = []
     async with guest_t._meta.db.transaction():
         for _layer in range(3):
             for gid in ids:
-                row = await guest_t.objects().where(guest_t.stay_guest_id == gid).first()
+                row = await guest_t.objects().where(guest_t.guest_id == gid).first()
                 assert row is not None
-                out.append(str(row.name))
+                out.append(f"{row.first_name} {row.last_name}")
     return out
 ```
 
@@ -183,12 +184,13 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 ```python title="bench/adapters/stay_peewee.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
     assert self._db is not None
-    _, _, _, _, guest_m, _, _, _ = self._stay_models
+    _, _, _, guest_m, _, _, _, _ = self._stay_models
     out: list[str] = []
     with self._db.atomic():
         for _layer in range(3):
             for gid in ids:
-                out.append(str(guest_m.get_by_id(gid).name))
+                g = guest_m.get_by_id(gid)
+                out.append(f"{g.first_name} {g.last_name}")
     return out
 ```
 

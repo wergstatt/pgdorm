@@ -32,9 +32,9 @@ class _SMBase(SQLModel):
 
 
 class _SMEvent(_SMBase, table=True):
-    __tablename__ = "bench_event"
+    __tablename__ = "door_event"
 
-    bench_event_id: int | None = Field(
+    door_event_id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     category: str
@@ -45,9 +45,9 @@ class _SMEvent(_SMBase, table=True):
 
 
 class _SMBooking(_SMBase, table=True):
-    __tablename__ = "bench_booking"
+    __tablename__ = "checkout_booking"
 
-    bench_booking_id: int | None = Field(
+    checkout_booking_id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     reference_code: str
@@ -59,15 +59,15 @@ class _SMBooking(_SMBase, table=True):
 
 
 class _SMCharge(_SMBase, table=True):
-    __tablename__ = "bench_charge"
+    __tablename__ = "checkout_charge"
 
-    bench_charge_id: int | None = Field(
+    checkout_charge_id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
-    bench_booking_id: int = Field(
+    checkout_booking_id: int = Field(
         sa_column=Column(
             BigInteger,
-            ForeignKey("bench_booking.bench_booking_id", ondelete="CASCADE"),
+            ForeignKey("checkout_booking.checkout_booking_id", ondelete="CASCADE"),
             nullable=False,
             index=True,
         )
@@ -80,9 +80,9 @@ class _SMCharge(_SMBase, table=True):
 
 
 class _SMFeedItem(_SMBase, table=True):
-    __tablename__ = "bench_feed_item"
+    __tablename__ = "rate_feed"
 
-    bench_feed_item_id: int | None = Field(
+    rate_feed_id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     sku: str = Field(unique=True)
@@ -92,10 +92,10 @@ class _SMFeedItem(_SMBase, table=True):
 
 
 class _SMTenantItem(_SMBase, table=True):
-    __tablename__ = "bench_tenant_item"
-    __table_args__ = (Index("idx_bench_tenant_item_tenant_code", "tenant_id", "code"),)
+    __tablename__ = "front_desk_note"
+    __table_args__ = (Index("idx_front_desk_note_tenant_code", "tenant_id", "code"),)
 
-    bench_tenant_item_id: int | None = Field(
+    front_desk_note_id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     tenant_id: str
@@ -104,9 +104,9 @@ class _SMTenantItem(_SMBase, table=True):
 
 
 class _SMSkuSummary(_SMBase, table=True):
-    __tablename__ = "bench_sku_summary"
+    __tablename__ = "revenue_summary"
 
-    bench_sku_summary_id: int | None = Field(
+    revenue_summary_id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
     )
     bucket_key: str = Field(unique=True)
@@ -146,17 +146,17 @@ class SqlModelAdapter(SmWorkflowMixin, SmStayMixin, SqlAlchemyFamilyBase):
             )
             s.add(b)
             await s.flush()
-            assert b.bench_booking_id is not None
+            assert b.checkout_booking_id is not None
             for c in charges:
                 s.add(
                     _SMCharge(
-                        bench_booking_id=b.bench_booking_id,
+                        checkout_booking_id=b.checkout_booking_id,
                         description=c.description,
                         quantity=c.quantity,
                         unit_price=c.unit_price,
                     )
                 )
-        return b.bench_booking_id, len(charges)
+        return b.checkout_booking_id, len(charges)
 
     async def bulk_insert_events(self, rows: list[EventInput]) -> int:
         assert self._session_factory is not None
@@ -176,13 +176,13 @@ class SqlModelAdapter(SmWorkflowMixin, SmStayMixin, SqlAlchemyFamilyBase):
     async def bulk_read_events(self) -> Sequence[Any]:
         assert self._session_factory is not None
         async with self._session_factory() as s:
-            return (await s.exec(select(_SMEvent).order_by(col(_SMEvent.bench_event_id)))).all()
+            return (await s.exec(select(_SMEvent).order_by(col(_SMEvent.door_event_id)))).all()
 
     async def api_json_events(self, limit: int) -> bytes:
         assert self._session_factory is not None
         async with self._session_factory() as s:
             rows = (
-                await s.exec(select(_SMEvent).order_by(col(_SMEvent.bench_event_id)).limit(limit))
+                await s.exec(select(_SMEvent).order_by(col(_SMEvent.door_event_id)).limit(limit))
             ).all()
         return _TA_SM_EVENTS.dump_json(rows)
 
@@ -193,7 +193,7 @@ class SqlModelAdapter(SmWorkflowMixin, SmStayMixin, SqlAlchemyFamilyBase):
                 await s.exec(
                     select(_SMBooking)
                     .options(selectinload(_SMBooking.charges))  # type: ignore[arg-type]
-                    .order_by(col(_SMBooking.bench_booking_id))
+                    .order_by(col(_SMBooking.checkout_booking_id))
                 )
             ).all()
         return [(b.reference_code, len(b.charges)) for b in bookings]
@@ -201,7 +201,7 @@ class SqlModelAdapter(SmWorkflowMixin, SmStayMixin, SqlAlchemyFamilyBase):
     async def export_events_to_polars(self) -> pl.DataFrame:
         assert self._session_factory is not None
         async with self._session_factory() as s:
-            rows = (await s.exec(select(_SMEvent).order_by(col(_SMEvent.bench_event_id)))).all()
+            rows = (await s.exec(select(_SMEvent).order_by(col(_SMEvent.door_event_id)))).all()
         return pl.DataFrame([r.model_dump() for r in rows])
 
     async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
@@ -232,7 +232,7 @@ class SqlModelAdapter(SmWorkflowMixin, SmStayMixin, SqlAlchemyFamilyBase):
                     deltas.append(("UPDATE", row.sku, prev.rate, row.rate))
                     to_update.append(
                         {
-                            "bench_feed_item_id": prev.bench_feed_item_id,
+                            "rate_feed_id": prev.rate_feed_id,
                             "label": row.label,
                             "rate": row.rate,
                             "active": row.active,
@@ -267,9 +267,7 @@ class SqlModelAdapter(SmWorkflowMixin, SmStayMixin, SqlAlchemyFamilyBase):
                 )
             )
             rows = (
-                await s.exec(
-                    select(_SMTenantItem).order_by(col(_SMTenantItem.bench_tenant_item_id))
-                )
+                await s.exec(select(_SMTenantItem).order_by(col(_SMTenantItem.front_desk_note_id)))
             ).all()
             new_bal = await s.scalar(
                 sa.update(_SMTenantItem)
@@ -287,7 +285,7 @@ class SqlModelAdapter(SmWorkflowMixin, SmStayMixin, SqlAlchemyFamilyBase):
                 await s.exec(
                     select(_SMBooking)
                     .options(selectinload(_SMBooking.charges))  # type: ignore[arg-type]
-                    .order_by(col(_SMBooking.bench_booking_id))
+                    .order_by(col(_SMBooking.checkout_booking_id))
                 )
             ).all()
         return TA_BOOKINGS_NESTED.dump_json(bookings)

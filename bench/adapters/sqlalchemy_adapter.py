@@ -40,9 +40,9 @@ class _Base(DeclarativeBase):
 
 
 class _Event(_Base):
-    __tablename__ = "bench_event"
+    __tablename__ = "door_event"
 
-    bench_event_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    door_event_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     category: Mapped[str] = mapped_column(Text, nullable=False)
     code: Mapped[int] = mapped_column(Integer, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
@@ -51,9 +51,11 @@ class _Event(_Base):
 
 
 class _Booking(_Base):
-    __tablename__ = "bench_booking"
+    __tablename__ = "checkout_booking"
 
-    bench_booking_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    checkout_booking_id: Mapped[int] = mapped_column(
+        BigInteger, primary_key=True, autoincrement=True
+    )
     reference_code: Mapped[str] = mapped_column(Text, nullable=False)
     guest_name: Mapped[str] = mapped_column(Text, nullable=False)
     nights: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -63,12 +65,14 @@ class _Booking(_Base):
 
 
 class _Charge(_Base):
-    __tablename__ = "bench_charge"
+    __tablename__ = "checkout_charge"
 
-    bench_charge_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    bench_booking_id: Mapped[int] = mapped_column(
+    checkout_charge_id: Mapped[int] = mapped_column(
+        BigInteger, primary_key=True, autoincrement=True
+    )
+    checkout_booking_id: Mapped[int] = mapped_column(
         BigInteger,
-        ForeignKey("bench_booking.bench_booking_id", ondelete="CASCADE"),
+        ForeignKey("checkout_booking.checkout_booking_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -80,11 +84,9 @@ class _Charge(_Base):
 
 
 class _FeedItem(_Base):
-    __tablename__ = "bench_feed_item"
+    __tablename__ = "rate_feed"
 
-    bench_feed_item_id: Mapped[int] = mapped_column(
-        BigInteger, primary_key=True, autoincrement=True
-    )
+    rate_feed_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     sku: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     label: Mapped[str] = mapped_column(Text, nullable=False)
     rate: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
@@ -92,10 +94,10 @@ class _FeedItem(_Base):
 
 
 class _TenantItem(_Base):
-    __tablename__ = "bench_tenant_item"
-    __table_args__ = (Index("idx_bench_tenant_item_tenant_code", "tenant_id", "code"),)
+    __tablename__ = "front_desk_note"
+    __table_args__ = (Index("idx_front_desk_note_tenant_code", "tenant_id", "code"),)
 
-    bench_tenant_item_id: Mapped[int] = mapped_column(
+    front_desk_note_id: Mapped[int] = mapped_column(
         BigInteger, primary_key=True, autoincrement=True
     )
     tenant_id: Mapped[str] = mapped_column(Text, nullable=False)
@@ -104,9 +106,9 @@ class _TenantItem(_Base):
 
 
 class _SkuSummary(_Base):
-    __tablename__ = "bench_sku_summary"
+    __tablename__ = "revenue_summary"
 
-    bench_sku_summary_id: Mapped[int] = mapped_column(
+    revenue_summary_id: Mapped[int] = mapped_column(
         BigInteger, primary_key=True, autoincrement=True
     )
     bucket_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
@@ -118,7 +120,7 @@ class _SkuSummary(_Base):
 class _EventOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    bench_event_id: int
+    door_event_id: int
     category: str
     code: int
     amount: Decimal
@@ -160,13 +162,13 @@ class SqlAlchemyAdapter(SaWorkflowMixin, SaStayMixin, SqlAlchemyFamilyBase):
             for c in charges:
                 s.add(
                     _Charge(
-                        bench_booking_id=b.bench_booking_id,
+                        checkout_booking_id=b.checkout_booking_id,
                         description=c.description,
                         quantity=c.quantity,
                         unit_price=c.unit_price,
                     )
                 )
-        return b.bench_booking_id, len(charges)
+        return b.checkout_booking_id, len(charges)
 
     async def bulk_insert_events(self, rows: list[EventInput]) -> int:
         assert self._session_factory is not None
@@ -186,13 +188,13 @@ class SqlAlchemyAdapter(SaWorkflowMixin, SaStayMixin, SqlAlchemyFamilyBase):
     async def bulk_read_events(self) -> Sequence[Any]:
         assert self._session_factory is not None
         async with self._session_factory() as s:
-            return (await s.scalars(select(_Event).order_by(_Event.bench_event_id))).all()
+            return (await s.scalars(select(_Event).order_by(_Event.door_event_id))).all()
 
     async def api_json_events(self, limit: int) -> bytes:
         assert self._session_factory is not None
         async with self._session_factory() as s:
             rows = (
-                await s.scalars(select(_Event).order_by(_Event.bench_event_id).limit(limit))
+                await s.scalars(select(_Event).order_by(_Event.door_event_id).limit(limit))
             ).all()
         return _TA_EVENTS.dump_json(rows)
 
@@ -203,7 +205,7 @@ class SqlAlchemyAdapter(SaWorkflowMixin, SaStayMixin, SqlAlchemyFamilyBase):
                 await s.scalars(
                     select(_Booking)
                     .options(selectinload(_Booking.charges))
-                    .order_by(_Booking.bench_booking_id)
+                    .order_by(_Booking.checkout_booking_id)
                 )
             ).all()
         return [(b.reference_code, len(b.charges)) for b in bookings]
@@ -215,13 +217,13 @@ class SqlAlchemyAdapter(SaWorkflowMixin, SaStayMixin, SqlAlchemyFamilyBase):
                 (
                     await s.execute(
                         select(
-                            _Event.bench_event_id,
+                            _Event.door_event_id,
                             _Event.category,
                             _Event.code,
                             _Event.amount,
                             _Event.active,
                             _Event.recorded_at,
-                        ).order_by(_Event.bench_event_id)
+                        ).order_by(_Event.door_event_id)
                     )
                 )
                 .mappings()
@@ -257,7 +259,7 @@ class SqlAlchemyAdapter(SaWorkflowMixin, SaStayMixin, SqlAlchemyFamilyBase):
                     deltas.append(("UPDATE", row.sku, prev.rate, row.rate))
                     to_update.append(
                         {
-                            "bench_feed_item_id": prev.bench_feed_item_id,
+                            "rate_feed_id": prev.rate_feed_id,
                             "label": row.label,
                             "rate": row.rate,
                             "active": row.active,
@@ -292,7 +294,7 @@ class SqlAlchemyAdapter(SaWorkflowMixin, SaStayMixin, SqlAlchemyFamilyBase):
                 )
             )
             rows = (
-                await s.scalars(select(_TenantItem).order_by(_TenantItem.bench_tenant_item_id))
+                await s.scalars(select(_TenantItem).order_by(_TenantItem.front_desk_note_id))
             ).all()
             new_bal = await s.scalar(
                 sa.update(_TenantItem)
@@ -310,7 +312,7 @@ class SqlAlchemyAdapter(SaWorkflowMixin, SaStayMixin, SqlAlchemyFamilyBase):
                 await s.scalars(
                     select(_Booking)
                     .options(selectinload(_Booking.charges))
-                    .order_by(_Booking.bench_booking_id)
+                    .order_by(_Booking.checkout_booking_id)
                 )
             ).all()
         return TA_BOOKINGS_NESTED.dump_json(bookings)

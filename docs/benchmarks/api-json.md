@@ -41,20 +41,20 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 **pgdorm** `0.10.0` (pgdorm-wire (Rust)) · **1 RTT** · **6.3M** instr (`pool.json()`) / **57.0M** instr (OLTP+Pydantic) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
-_TA_EVENTS = TypeAdapter(list[BenchEvent])
+_TA_EVENTS = TypeAdapter(list[DoorEvent])
 
 
 async def api_json_events(self, limit: int) -> bytes:
     assert self._pool is not None
     return await self._pool.json(
-        pg.select(BenchEvent).order_by(BenchEvent.bench_event_id.asc()).limit(limit)
+        pg.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()).limit(limit)
     )
 
 
 async def api_json_server(self, limit: int) -> bytes:
     assert self._pool is not None
     return await self._pool.json(
-        pg.select(BenchEvent).order_by(BenchEvent.bench_event_id.asc()).limit(limit),
+        pg.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()).limit(limit),
         mode=pg.enums.JsonMode.SERVER,
     )
 
@@ -62,7 +62,7 @@ async def api_json_server(self, limit: int) -> bytes:
 async def api_json_events_pydantic(self, limit: int) -> bytes:
     assert self._pool is not None
     rows = await self._pool.all(
-        pg.select(BenchEvent).order_by(BenchEvent.bench_event_id.asc()).limit(limit)
+        pg.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()).limit(limit)
     )
     return _TA_EVENTS.dump_json(rows)
 ```
@@ -79,7 +79,7 @@ async def api_json_events(self, limit: int) -> bytes:
     assert self._session_factory is not None
     async with self._session_factory() as s:
         rows = (
-            await s.scalars(select(_Event).order_by(_Event.bench_event_id).limit(limit))
+            await s.scalars(select(_Event).order_by(_Event.door_event_id).limit(limit))
         ).all()
     return _TA_EVENTS.dump_json(rows)
 ```
@@ -96,7 +96,7 @@ async def api_json_events(self, limit: int) -> bytes:
     assert self._session_factory is not None
     async with self._session_factory() as s:
         rows = (
-            await s.exec(select(_SMEvent).order_by(col(_SMEvent.bench_event_id)).limit(limit))
+            await s.exec(select(_SMEvent).order_by(col(_SMEvent.door_event_id)).limit(limit))
         ).all()
     return _TA_SM_EVENTS.dump_json(rows)
 ```
@@ -114,7 +114,7 @@ async def api_json_events(self, limit: int) -> bytes:
     with self._engine.connect() as conn:
         rows = load_all(
             conn,
-            select(SdEvent.__table__).order_by(SdEvent.__table__.c.bench_event_id).limit(limit),
+            select(SdEvent.__table__).order_by(SdEvent.__table__.c.door_event_id).limit(limit),
             SdEvent,
         )
     return _EVENT_LIST_ADAPTER.dump_json(rows)
@@ -131,8 +131,8 @@ async def api_json_events(self, limit: int) -> bytes:
 async def api_json_events(self, limit: int) -> bytes:
     assert self._Event is not None
     rows = list(
-        self._Event.objects.order_by("bench_event_id").values(
-            "bench_event_id", "category", "code", "amount", "active", "recorded_at"
+        self._Event.objects.order_by("door_event_id").values(
+            "door_event_id", "category", "code", "amount", "active", "recorded_at"
         )[:limit]
     )
     return json.dumps(rows, default=json_default).encode("utf-8")
@@ -149,9 +149,9 @@ async def api_json_events(self, limit: int) -> bytes:
 async def api_json_events(self, limit: int) -> bytes:
     rows = (
         await _TEvent.all()
-        .order_by("bench_event_id")
+        .order_by("door_event_id")
         .limit(limit)
-        .values("bench_event_id", "category", "code", "amount", "active", "recorded_at")
+        .values("door_event_id", "category", "code", "amount", "active", "recorded_at")
     )
     return json.dumps(rows, default=json_default).encode("utf-8")
 ```
@@ -167,14 +167,14 @@ async def api_json_events(self, limit: int) -> bytes:
 async def api_json_events(self, limit: int) -> bytes:
     rows = (
         await self._Event.select(
-            self._Event.bench_event_id,
+            self._Event.door_event_id,
             self._Event.category,
             self._Event.code,
             self._Event.amount,
             self._Event.active,
             self._Event.recorded_at,
         )
-        .order_by(self._Event.bench_event_id)
+        .order_by(self._Event.door_event_id)
         .limit(limit)
     )
     return json.dumps(rows, default=json_default).encode("utf-8")
@@ -189,7 +189,7 @@ async def api_json_events(self, limit: int) -> bytes:
 
 ```python title="bench/adapters/peewee_adapter.py"
 async def api_json_events(self, limit: int) -> bytes:
-    rows = list(_PWEvent.select().order_by(_PWEvent.bench_event_id).limit(limit).dicts())
+    rows = list(_PWEvent.select().order_by(_PWEvent.door_event_id).limit(limit).dicts())
     return json.dumps(rows, default=json_default).encode("utf-8")
 ```
 

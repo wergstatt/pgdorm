@@ -61,7 +61,7 @@ async def _ensure_guests_seeded(adapter: OrmAdapter, cfg: ScaleConfig, needed: i
     await adapter.seed_stay_graph(dataset)
     ids = await adapter.list_stay_guest_ids(needed)
     if len(ids) < needed:
-        msg = f"expected >= {needed} seeded stay_guest rows, got {len(ids)}"
+        msg = f"expected >= {needed} seeded guest rows, got {len(ids)}"
         raise AssertionError(msg)
     return ids[:needed]
 

@@ -119,7 +119,7 @@ class SqlAlchemyFamilyBase(OrmAdapter):
             ids = (
                 await s.scalars(
                     insert(self._booking_cls).returning(
-                        self._booking_cls.__table__.c.bench_booking_id
+                        self._booking_cls.__table__.c.checkout_booking_id
                     ),
                     booking_dicts(items),
                 )

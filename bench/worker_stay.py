@@ -67,7 +67,8 @@ async def _wire_audit_stay(
         select_shapes = {
             _normalize_sql(sql)
             for sql in shape_snap.sql_statements
-            if "SELECT" in sql.upper() and "STAY_" in sql.upper()
+            if "SELECT" in sql.upper()
+            and any(tbl in sql.upper() for tbl in ("BOOKING", "CHARGE", "PAYMENT"))
         }
         return wire, len(select_shapes)
     finally:

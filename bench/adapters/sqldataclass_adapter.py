@@ -130,7 +130,7 @@ class SqlDataclassAdapter(SdWorkflowMixin, SdStayMixin, OrmAdapter):
                         nights=booking.nights,
                         total_eur=booking.total_eur,
                     )
-                    .returning(SdBooking.__table__.c.bench_booking_id)
+                    .returning(SdBooking.__table__.c.checkout_booking_id)
                 ).scalar_one()
             )
             insert_many(
@@ -138,7 +138,7 @@ class SqlDataclassAdapter(SdWorkflowMixin, SdStayMixin, OrmAdapter):
                 SdCharge,
                 [
                     {
-                        "bench_booking_id": bid,
+                        "checkout_booking_id": bid,
                         "description": c.description,
                         "quantity": c.quantity,
                         "unit_price": c.unit_price,
@@ -173,7 +173,7 @@ class SqlDataclassAdapter(SdWorkflowMixin, SdStayMixin, OrmAdapter):
         with self._engine.connect() as conn:
             return load_all(
                 conn,
-                select(SdEvent.__table__).order_by(SdEvent.__table__.c.bench_event_id),
+                select(SdEvent.__table__).order_by(SdEvent.__table__.c.door_event_id),
                 SdEvent,
             )
 
@@ -182,7 +182,7 @@ class SqlDataclassAdapter(SdWorkflowMixin, SdStayMixin, OrmAdapter):
         with self._engine.connect() as conn:
             rows = load_all(
                 conn,
-                select(SdEvent.__table__).order_by(SdEvent.__table__.c.bench_event_id).limit(limit),
+                select(SdEvent.__table__).order_by(SdEvent.__table__.c.door_event_id).limit(limit),
                 SdEvent,
             )
         return _EVENT_LIST_ADAPTER.dump_json(rows)
@@ -194,7 +194,9 @@ class SqlDataclassAdapter(SdWorkflowMixin, SdStayMixin, OrmAdapter):
         with self._engine.begin() as conn:
             ids = list(
                 conn.execute(
-                    insert(SdBooking.__table__).returning(SdBooking.__table__.c.bench_booking_id),
+                    insert(SdBooking.__table__).returning(
+                        SdBooking.__table__.c.checkout_booking_id
+                    ),
                     booking_dicts(items),
                 ).scalars()
             )
@@ -203,7 +205,7 @@ class SqlDataclassAdapter(SdWorkflowMixin, SdStayMixin, OrmAdapter):
     async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
         assert self._engine is not None
         with self._engine.connect() as conn:
-            bookings = SdBooking.load_all(conn, order_by=SdBooking.__table__.c.bench_booking_id)
+            bookings = SdBooking.load_all(conn, order_by=SdBooking.__table__.c.checkout_booking_id)
         return [(b.reference_code, len(b.charges)) for b in bookings]
 
     async def export_events_to_polars(self) -> pl.DataFrame:
@@ -211,7 +213,7 @@ class SqlDataclassAdapter(SdWorkflowMixin, SdStayMixin, OrmAdapter):
         with self._engine.connect() as conn:
             rows = load_all(
                 conn,
-                select(SdEvent.__table__).order_by(SdEvent.__table__.c.bench_event_id),
+                select(SdEvent.__table__).order_by(SdEvent.__table__.c.door_event_id),
                 SdEvent,
             )
         return pl.DataFrame(
@@ -275,7 +277,7 @@ class SqlDataclassAdapter(SdWorkflowMixin, SdStayMixin, OrmAdapter):
         with self._engine.begin() as conn:
             conn.execute(text(f"SET LOCAL ROLE {RLS_ROLE}"))
             conn.execute(text("SELECT set_config('app.tenant_id', :tid, true)"), {"tid": tenant_id})
-            items = load_all(conn, select(tbl).order_by(tbl.c.bench_tenant_item_id), SdTenantItem)
+            items = load_all(conn, select(tbl).order_by(tbl.c.front_desk_note_id), SdTenantItem)
             new_bal = Decimal(
                 conn.execute(
                     update(tbl)
@@ -289,7 +291,7 @@ class SqlDataclassAdapter(SdWorkflowMixin, SdStayMixin, OrmAdapter):
     async def nested_json_bookings(self) -> bytes:
         assert self._engine is not None
         with self._engine.connect() as conn:
-            bookings = SdBooking.load_all(conn, order_by=SdBooking.__table__.c.bench_booking_id)
+            bookings = SdBooking.load_all(conn, order_by=SdBooking.__table__.c.checkout_booking_id)
         return _BOOKING_LIST_ADAPTER.dump_json(bookings)
 
     async def seed_summaries(self, rows: list[SummaryInput]) -> None:

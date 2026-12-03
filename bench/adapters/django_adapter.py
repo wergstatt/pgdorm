@@ -100,7 +100,7 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
 
     def _define_models(self) -> None:
         class _DJEvent(models.Model):
-            bench_event_id = models.BigAutoField(primary_key=True)
+            door_event_id = models.BigAutoField(primary_key=True)
             category = models.TextField()
             code = models.IntegerField()
             amount = models.DecimalField(max_digits=12, decimal_places=2)
@@ -109,10 +109,10 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
 
             class Meta:
                 app_label = "bench"
-                db_table = "bench_event"
+                db_table = "door_event"
 
         class _DJBooking(models.Model):
-            bench_booking_id = models.BigAutoField(primary_key=True)
+            checkout_booking_id = models.BigAutoField(primary_key=True)
             reference_code = models.TextField()
             guest_name = models.TextField()
             nights = models.IntegerField()
@@ -120,13 +120,13 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
 
             class Meta:
                 app_label = "bench"
-                db_table = "bench_booking"
+                db_table = "checkout_booking"
 
         class _DJCharge(models.Model):
-            bench_charge_id = models.BigAutoField(primary_key=True)
-            bench_booking = models.ForeignKey(
+            checkout_charge_id = models.BigAutoField(primary_key=True)
+            checkout_booking = models.ForeignKey(
                 _DJBooking,
-                db_column="bench_booking_id",
+                db_column="checkout_booking_id",
                 related_name="charges",
                 on_delete=models.CASCADE,
                 db_index=True,
@@ -137,10 +137,10 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
 
             class Meta:
                 app_label = "bench"
-                db_table = "bench_charge"
+                db_table = "checkout_charge"
 
         class _DJFeedItem(models.Model):
-            bench_feed_item_id = models.BigAutoField(primary_key=True)
+            rate_feed_id = models.BigAutoField(primary_key=True)
             sku = models.TextField(unique=True)
             label = models.TextField()
             rate = models.DecimalField(max_digits=10, decimal_places=2)
@@ -148,23 +148,23 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
 
             class Meta:
                 app_label = "bench"
-                db_table = "bench_feed_item"
+                db_table = "rate_feed"
 
         class _DJTenantItem(models.Model):
-            bench_tenant_item_id = models.BigAutoField(primary_key=True)
+            front_desk_note_id = models.BigAutoField(primary_key=True)
             tenant_id = models.TextField()
             code = models.TextField(unique=True)
             balance = models.DecimalField(max_digits=12, decimal_places=2)
 
             class Meta:
                 app_label = "bench"
-                db_table = "bench_tenant_item"
+                db_table = "front_desk_note"
                 indexes: ClassVar[list[models.Index]] = [
-                    models.Index(fields=["tenant_id", "code"], name="idx_bench_tenant_item_tc")
+                    models.Index(fields=["tenant_id", "code"], name="idx_front_desk_note_tc")
                 ]
 
         class _DJSkuSummary(models.Model):
-            bench_sku_summary_id = models.BigAutoField(primary_key=True)
+            revenue_summary_id = models.BigAutoField(primary_key=True)
             bucket_key = models.TextField(unique=True)
             event_count = models.IntegerField()
             total_amount = models.DecimalField(max_digits=14, decimal_places=2)
@@ -172,7 +172,7 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
 
             class Meta:
                 app_label = "bench"
-                db_table = "bench_sku_summary"
+                db_table = "revenue_summary"
 
         self._Event = _DJEvent
         self._Booking = _DJBooking
@@ -242,7 +242,7 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
             self._Charge.objects.bulk_create(
                 [
                     self._Charge(
-                        bench_booking_id=b.bench_booking_id,
+                        checkout_booking_id=b.checkout_booking_id,
                         description=c.description,
                         quantity=c.quantity,
                         unit_price=c.unit_price,
@@ -250,7 +250,7 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
                     for c in charges
                 ]
             )
-        return int(b.bench_booking_id), len(charges)
+        return int(b.checkout_booking_id), len(charges)
 
     async def bulk_insert_events(self, rows: list[EventInput]) -> int:
         assert self._Event is not None
@@ -274,13 +274,13 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
 
     async def bulk_read_events(self) -> Sequence[Any]:
         assert self._Event is not None
-        return list(self._Event.objects.order_by("bench_event_id"))
+        return list(self._Event.objects.order_by("door_event_id"))
 
     async def api_json_events(self, limit: int) -> bytes:
         assert self._Event is not None
         rows = list(
-            self._Event.objects.order_by("bench_event_id").values(
-                "bench_event_id", "category", "code", "amount", "active", "recorded_at"
+            self._Event.objects.order_by("door_event_id").values(
+                "door_event_id", "category", "code", "amount", "active", "recorded_at"
             )[:limit]
         )
         return json.dumps(rows, default=json_default).encode("utf-8")
@@ -304,7 +304,7 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
             )
             charges = [
                 self._Charge(
-                    bench_booking_id=b_obj.bench_booking_id,
+                    checkout_booking_id=b_obj.checkout_booking_id,
                     description=c.description,
                     quantity=c.quantity,
                     unit_price=c.unit_price,
@@ -317,15 +317,15 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
     async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
         assert self._Booking is not None
         bookings: Any = list(
-            self._Booking.objects.prefetch_related("charges").order_by("bench_booking_id")
+            self._Booking.objects.prefetch_related("charges").order_by("checkout_booking_id")
         )
         return [(b.reference_code, len(list(b.charges.all()))) for b in bookings]
 
     async def export_events_to_polars(self) -> pl.DataFrame:
         assert self._Event is not None
         rows = list(
-            self._Event.objects.order_by("bench_event_id").values(
-                "bench_event_id", "category", "code", "amount", "active", "recorded_at"
+            self._Event.objects.order_by("door_event_id").values(
+                "door_event_id", "category", "code", "amount", "active", "recorded_at"
             )
         )
         return pl.DataFrame(rows)
@@ -404,7 +404,7 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
                     "SELECT set_config('role', %s, true), set_config('app.tenant_id', %s, true)",
                     [RLS_ROLE, tenant_id],
                 )
-            rows = list(self._TenantItem.objects.order_by("bench_tenant_item_id"))
+            rows = list(self._TenantItem.objects.order_by("front_desk_note_id"))
             self._TenantItem.objects.filter(code=target_code).update(balance=F("balance") + delta)
             updated: Any = self._TenantItem.objects.get(code=target_code)
         return len(rows), Decimal(updated.balance)
@@ -412,18 +412,18 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
     async def nested_json_bookings(self) -> bytes:
         assert self._Booking is not None
         bookings: Any = list(
-            self._Booking.objects.prefetch_related("charges").order_by("bench_booking_id")
+            self._Booking.objects.prefetch_related("charges").order_by("checkout_booking_id")
         )
         payload = [
             {
-                "bench_booking_id": b.bench_booking_id,
+                "checkout_booking_id": b.checkout_booking_id,
                 "reference_code": b.reference_code,
                 "guest_name": b.guest_name,
                 "nights": b.nights,
                 "total_eur": b.total_eur,
                 "charges": [
                     {
-                        "bench_charge_id": c.bench_charge_id,
+                        "checkout_charge_id": c.checkout_charge_id,
                         "description": c.description,
                         "quantity": c.quantity,
                         "unit_price": c.unit_price,

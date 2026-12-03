@@ -1,13 +1,12 @@
-"""Workload 11 (7-table Stay Graph) models and select_related/prefetch_related mixin for Django."""
+"""Workload 11 (8-table Dormitory Stay Graph) models and eager-load mixin for Django."""
 
 from collections.abc import Sequence
 from typing import Any
 
 from django.db import models, transaction
-from django.db.models import Prefetch
 
 from bench.adapters.workflow_django import DjangoWorkflowMixin
-from bench.stay_graph import StayGraphDataset
+from bench.stay_graph import BookingStatus, StayGraphDataset
 
 _STAY_MODELS: tuple[Any, ...] | None = None
 
@@ -17,109 +16,111 @@ def build_django_stay_models() -> tuple[Any, ...]:
     if _STAY_MODELS is not None:
         return _STAY_MODELS
 
-    class DjStayRegion(models.Model):
-        stay_region_id = models.BigAutoField(primary_key=True)
+    class DjRegion(models.Model):
+        region_id = models.BigAutoField(primary_key=True)
         code = models.TextField(unique=True)
         name = models.TextField()
 
         class Meta:
             app_label = "bench"
-            db_table = "stay_region"
+            db_table = "region"
 
-    class DjStayDormitory(models.Model):
-        stay_dormitory_id = models.BigAutoField(primary_key=True)
-        region = models.ForeignKey(
-            DjStayRegion, on_delete=models.CASCADE, db_column="stay_region_id"
-        )
+    class DjDormitory(models.Model):
+        dormitory_id = models.BigAutoField(primary_key=True)
+        region = models.ForeignKey(DjRegion, on_delete=models.CASCADE, db_column="region_id")
         name = models.TextField()
 
         class Meta:
             app_label = "bench"
-            db_table = "stay_dormitory"
+            db_table = "dormitory"
 
-    class DjStayRoom(models.Model):
-        stay_room_id = models.BigAutoField(primary_key=True)
+    class DjRoom(models.Model):
+        room_id = models.BigAutoField(primary_key=True)
         dormitory = models.ForeignKey(
-            DjStayDormitory, on_delete=models.CASCADE, db_column="stay_dormitory_id"
+            DjDormitory, on_delete=models.CASCADE, db_column="dormitory_id"
         )
-        room_number = models.TextField()
+        number = models.TextField()
         floor = models.IntegerField()
 
         class Meta:
             app_label = "bench"
-            db_table = "stay_room"
+            db_table = "room"
 
-    class DjStayRoomAssignment(models.Model):
-        stay_room_assignment_id = models.BigAutoField(primary_key=True)
-        room = models.ForeignKey(DjStayRoom, on_delete=models.CASCADE, db_column="stay_room_id")
-        assigned_label = models.TextField()
-
-        class Meta:
-            app_label = "bench"
-            db_table = "stay_room_assignment"
-
-    class DjStayGuest(models.Model):
-        stay_guest_id = models.BigAutoField(primary_key=True)
-        name = models.TextField()
-        tier = models.TextField()
+    class DjGuest(models.Model):
+        guest_id = models.BigAutoField(primary_key=True)
+        first_name = models.TextField()
+        last_name = models.TextField()
+        loyalty_tier_id = models.IntegerField()
 
         class Meta:
             app_label = "bench"
-            db_table = "stay_guest"
+            db_table = "guest"
 
-    class DjStayBooking(models.Model):
-        stay_booking_id = models.BigAutoField(primary_key=True)
-        guest = models.ForeignKey(DjStayGuest, on_delete=models.CASCADE, db_column="stay_guest_id")
-        room_assignment = models.ForeignKey(
-            DjStayRoomAssignment, on_delete=models.CASCADE, db_column="stay_room_assignment_id"
-        )
+    class DjBooking(models.Model):
+        booking_id = models.BigAutoField(primary_key=True)
+        guest = models.ForeignKey(DjGuest, on_delete=models.CASCADE, db_column="guest_id")
         reference_code = models.TextField(unique=True)
-        status = models.TextField()
+        status_id = models.IntegerField()
         nights = models.IntegerField()
 
         class Meta:
             app_label = "bench"
-            db_table = "stay_booking"
+            db_table = "booking"
 
-    class DjStayCharge(models.Model):
-        stay_charge_id = models.BigAutoField(primary_key=True)
-        booking = models.ForeignKey(
-            DjStayBooking,
+    class DjRoomAssignment(models.Model):
+        room_assignment_id = models.BigAutoField(primary_key=True)
+        booking = models.OneToOneField(
+            DjBooking,
             on_delete=models.CASCADE,
-            db_column="stay_booking_id",
+            db_column="booking_id",
+            related_name="room_assignment",
+        )
+        room = models.ForeignKey(DjRoom, on_delete=models.CASCADE, db_column="room_id")
+        assigned_label = models.TextField()
+
+        class Meta:
+            app_label = "bench"
+            db_table = "room_assignment"
+
+    class DjCharge(models.Model):
+        charge_id = models.BigAutoField(primary_key=True)
+        booking = models.ForeignKey(
+            DjBooking,
+            on_delete=models.CASCADE,
+            db_column="booking_id",
             related_name="charge_rows",
         )
         description = models.TextField()
-        amount_eur = models.DecimalField(max_digits=12, decimal_places=2)
+        amount = models.DecimalField(max_digits=12, decimal_places=2)
 
         class Meta:
             app_label = "bench"
-            db_table = "stay_charge"
+            db_table = "charge"
 
-    class DjStayPayment(models.Model):
-        stay_payment_id = models.BigAutoField(primary_key=True)
+    class DjPayment(models.Model):
+        payment_id = models.BigAutoField(primary_key=True)
         booking = models.ForeignKey(
-            DjStayBooking,
+            DjBooking,
             on_delete=models.CASCADE,
-            db_column="stay_booking_id",
+            db_column="booking_id",
             related_name="payment_rows",
         )
-        method = models.TextField()
-        paid_eur = models.DecimalField(max_digits=12, decimal_places=2)
+        payment_method_id = models.IntegerField()
+        amount = models.DecimalField(max_digits=12, decimal_places=2)
 
         class Meta:
             app_label = "bench"
-            db_table = "stay_payment"
+            db_table = "payment"
 
     _STAY_MODELS = (
-        DjStayRegion,
-        DjStayDormitory,
-        DjStayRoom,
-        DjStayRoomAssignment,
-        DjStayGuest,
-        DjStayBooking,
-        DjStayCharge,
-        DjStayPayment,
+        DjRegion,
+        DjDormitory,
+        DjRoom,
+        DjGuest,
+        DjBooking,
+        DjRoomAssignment,
+        DjCharge,
+        DjPayment,
     )
     return _STAY_MODELS
 
@@ -132,7 +133,7 @@ class DjangoStayMixin(DjangoWorkflowMixin):
                 model.objects.all().delete()
 
     async def seed_stay_graph(self, dataset: StayGraphDataset) -> None:
-        reg_m, dorm_m, room_m, asn_m, guest_m, bk_m, ch_m, pm_m = build_django_stay_models()
+        reg_m, dorm_m, room_m, guest_m, bk_m, asn_m, ch_m, pm_m = build_django_stay_models()
         with transaction.atomic():
             regs = reg_m.objects.bulk_create(
                 [reg_m(code=r.code, name=r.name) for r in dataset.regions]
@@ -144,31 +145,41 @@ class DjangoStayMixin(DjangoWorkflowMixin):
                 [
                     room_m(
                         dormitory=dorms[r.dormitory_idx],
-                        room_number=r.room_number,
+                        number=r.number,
                         floor=r.floor,
                     )
                     for r in dataset.rooms
                 ]
             )
             guests = guest_m.objects.bulk_create(
-                [guest_m(name=g.name, tier=g.tier) for g in dataset.guests]
-            )
-            asns = asn_m.objects.bulk_create(
                 [
-                    asn_m(room=rooms[a.room_idx], assigned_label=a.assigned_label)
-                    for a in dataset.assignments
+                    guest_m(
+                        first_name=g.first_name,
+                        last_name=g.last_name,
+                        loyalty_tier_id=g.loyalty_tier_id,
+                    )
+                    for g in dataset.guests
                 ]
             )
             bks = bk_m.objects.bulk_create(
                 [
                     bk_m(
                         guest=guests[b.guest_idx],
-                        room_assignment=asns[b.assignment_idx],
                         reference_code=b.reference_code,
-                        status=b.status,
+                        status_id=b.status_id,
                         nights=b.nights,
                     )
                     for b in dataset.bookings
+                ]
+            )
+            asn_m.objects.bulk_create(
+                [
+                    asn_m(
+                        booking=bks[a.booking_idx],
+                        room=rooms[a.room_idx],
+                        assigned_label=a.assigned_label,
+                    )
+                    for a in dataset.assignments
                 ]
             )
             ch_m.objects.bulk_create(
@@ -176,7 +187,7 @@ class DjangoStayMixin(DjangoWorkflowMixin):
                     ch_m(
                         booking=bks[c.booking_idx],
                         description=c.description,
-                        amount_eur=c.amount_eur,
+                        amount=c.amount,
                     )
                     for c in dataset.charges
                 ]
@@ -185,51 +196,65 @@ class DjangoStayMixin(DjangoWorkflowMixin):
                 [
                     pm_m(
                         booking=bks[p.booking_idx],
-                        method=p.method,
-                        paid_eur=p.paid_eur,
+                        payment_method_id=p.payment_method_id,
+                        amount=p.amount,
                     )
                     for p in dataset.payments
                 ]
             )
 
     async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
-        _, _, _, _, _, bk_m, ch_m, pm_m = build_django_stay_models()
-        return list(
-            bk_m.objects.filter(
-                status="active",
-                room_assignment__room__dormitory__region__code__in=region_codes,
+        _, _, _, _, _, asn_m, ch_m, pm_m = build_django_stay_models()
+        asns = list(
+            asn_m.objects.filter(
+                booking__status_id=int(BookingStatus.CONFIRMED),
+                room__dormitory__region__code__in=region_codes,
             )
             .select_related(
-                "guest",
-                "room_assignment",
-                "room_assignment__room",
-                "room_assignment__room__dormitory",
-                "room_assignment__room__dormitory__region",
+                "booking",
+                "booking__guest",
+                "room",
+                "room__dormitory",
+                "room__dormitory__region",
             )
-            .prefetch_related(
-                Prefetch("charge_rows", queryset=ch_m.objects.all(), to_attr="charges"),
-                Prefetch("payment_rows", queryset=pm_m.objects.all(), to_attr="payments"),
-            )
-            .order_by("stay_booking_id")
+            .order_by("booking_id")
         )
+        if not asns:
+            return []
+        bk_ids = [a.booking_id for a in asns]
+        ch_map: dict[int, list[Any]] = {}
+        for ch in ch_m.objects.filter(booking_id__in=bk_ids):
+            ch_map.setdefault(ch.booking_id, []).append(ch)
+        pm_map: dict[int, list[Any]] = {}
+        for pm in pm_m.objects.filter(booking_id__in=bk_ids):
+            pm_map.setdefault(pm.booking_id, []).append(pm)
+        out = []
+        for asn in asns:
+            bk = asn.booking
+            bk.room_assignment = asn
+            bk.charges = ch_map.get(bk.booking_id, [])
+            bk.payments = pm_map.get(bk.booking_id, [])
+            out.append(bk)
+        return out
 
     async def list_stay_guest_ids(self, limit: int) -> list[int]:
-        _, _, _, _, guest_m, _, _, _ = build_django_stay_models()
-        return list(
-            guest_m.objects.order_by("stay_guest_id").values_list("stay_guest_id", flat=True)[
-                :limit
-            ]
-        )
+        _, _, _, guest_m, _, _, _, _ = build_django_stay_models()
+        return list(guest_m.objects.order_by("guest_id").values_list("guest_id", flat=True)[:limit])
 
     async def point_lookup_guests(self, ids: list[int]) -> list[str]:
-        _, _, _, _, guest_m, _, _, _ = build_django_stay_models()
-        return [guest_m.objects.get(pk=gid).name for gid in ids]
+        _, _, _, guest_m, _, _, _, _ = build_django_stay_models()
+        out: list[str] = []
+        for gid in ids:
+            g = guest_m.objects.get(pk=gid)
+            out.append(f"{g.first_name} {g.last_name}")
+        return out
 
     async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
-        _, _, _, _, guest_m, _, _, _ = build_django_stay_models()
+        _, _, _, guest_m, _, _, _, _ = build_django_stay_models()
         out: list[str] = []
         with transaction.atomic():
             for _layer in range(3):
                 for gid in ids:
-                    out.append(guest_m.objects.get(pk=gid).name)
+                    g = guest_m.objects.get(pk=gid)
+                    out.append(f"{g.first_name} {g.last_name}")
         return out

@@ -35,10 +35,10 @@ def rls_setup_ddl(schema: str) -> tuple[str, ...]:
         f'GRANT USAGE ON SCHEMA "{schema}" TO {RLS_ROLE}',
         f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "{schema}" TO {RLS_ROLE}',
         f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "{schema}" TO {RLS_ROLE}',
-        f'ALTER TABLE "{schema}"."bench_tenant_item" ENABLE ROW LEVEL SECURITY',
-        f'ALTER TABLE "{schema}"."bench_tenant_item" FORCE ROW LEVEL SECURITY',
+        f'ALTER TABLE "{schema}"."front_desk_note" ENABLE ROW LEVEL SECURITY',
+        f'ALTER TABLE "{schema}"."front_desk_note" FORCE ROW LEVEL SECURITY',
         (
-            f'CREATE POLICY tenant_isolation ON "{schema}"."bench_tenant_item" '
+            f'CREATE POLICY tenant_isolation ON "{schema}"."front_desk_note" '
             "USING (tenant_id = current_setting('app.tenant_id', true)) "
             "WITH CHECK (tenant_id = current_setting('app.tenant_id', true))"
         ),
@@ -85,7 +85,7 @@ def charge_dicts(
     ids: Sequence[int],
     items: list[tuple[BookingInput, list[ChargeInput]]],
     *,
-    fk_key: str = "bench_booking_id",
+    fk_key: str = "checkout_booking_id",
 ) -> list[dict[str, Any]]:
     return [
         {
@@ -122,7 +122,7 @@ def summary_dicts(rows: list[SummaryInput]) -> list[dict[str, Any]]:
 class ChargeOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    bench_charge_id: int
+    checkout_charge_id: int
     description: str
     quantity: int
     unit_price: Decimal
@@ -131,7 +131,7 @@ class ChargeOut(BaseModel):
 class BookingNestedOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    bench_booking_id: int
+    checkout_booking_id: int
     reference_code: str
     guest_name: str
     nights: int

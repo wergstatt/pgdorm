@@ -42,14 +42,14 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 async def export_events_to_polars(self) -> pl.DataFrame:
     assert self._pool is not None
     stream = await self._pool.copy_to_arrow(
-        pg.select(BenchEvent).order_by(BenchEvent.bench_event_id.asc())
+        pg.select(DoorEvent).order_by(DoorEvent.door_event_id.asc())
     )
     return pl.DataFrame(stream)
 
 
 async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
     assert self._pool is not None
-    return await self._pool.copy_from_arrow(BenchEvent, df)
+    return await self._pool.copy_from_arrow(DoorEvent, df)
 ```
 
 </details>
@@ -67,13 +67,13 @@ async def export_events_to_polars(self) -> pl.DataFrame:
             (
                 await s.execute(
                     select(
-                        _Event.bench_event_id,
+                        _Event.door_event_id,
                         _Event.category,
                         _Event.code,
                         _Event.amount,
                         _Event.active,
                         _Event.recorded_at,
-                    ).order_by(_Event.bench_event_id)
+                    ).order_by(_Event.door_event_id)
                 )
             )
             .mappings()
@@ -103,7 +103,7 @@ async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
 async def export_events_to_polars(self) -> pl.DataFrame:
     assert self._session_factory is not None
     async with self._session_factory() as s:
-        rows = (await s.exec(select(_SMEvent).order_by(col(_SMEvent.bench_event_id)))).all()
+        rows = (await s.exec(select(_SMEvent).order_by(col(_SMEvent.door_event_id)))).all()
     return pl.DataFrame([r.model_dump() for r in rows])
 
 
@@ -130,7 +130,7 @@ async def export_events_to_polars(self) -> pl.DataFrame:
     with self._engine.connect() as conn:
         rows = load_all(
             conn,
-            select(SdEvent.__table__).order_by(SdEvent.__table__.c.bench_event_id),
+            select(SdEvent.__table__).order_by(SdEvent.__table__.c.door_event_id),
             SdEvent,
         )
     return pl.DataFrame(
@@ -167,8 +167,8 @@ async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
 async def export_events_to_polars(self) -> pl.DataFrame:
     assert self._Event is not None
     rows = list(
-        self._Event.objects.order_by("bench_event_id").values(
-            "bench_event_id", "category", "code", "amount", "active", "recorded_at"
+        self._Event.objects.order_by("door_event_id").values(
+            "door_event_id", "category", "code", "amount", "active", "recorded_at"
         )
     )
     return pl.DataFrame(rows)
@@ -193,8 +193,8 @@ async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
 async def export_events_to_polars(self) -> pl.DataFrame:
     rows = (
         await _TEvent.all()
-        .order_by("bench_event_id")
-        .values("bench_event_id", "category", "code", "amount", "active", "recorded_at")
+        .order_by("door_event_id")
+        .values("door_event_id", "category", "code", "amount", "active", "recorded_at")
     )
     return pl.DataFrame(rows)
 
@@ -216,13 +216,13 @@ async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
 ```python title="bench/adapters/piccolo_adapter.py"
 async def export_events_to_polars(self) -> pl.DataFrame:
     rows = await self._Event.select(
-        self._Event.bench_event_id,
+        self._Event.door_event_id,
         self._Event.category,
         self._Event.code,
         self._Event.amount,
         self._Event.active,
         self._Event.recorded_at,
-    ).order_by(self._Event.bench_event_id)
+    ).order_by(self._Event.door_event_id)
     return pl.DataFrame(rows)
 
 
@@ -245,7 +245,7 @@ async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
 
 ```python title="bench/adapters/peewee_adapter.py"
 async def export_events_to_polars(self) -> pl.DataFrame:
-    rows = list(_PWEvent.select().order_by(_PWEvent.bench_event_id).dicts())
+    rows = list(_PWEvent.select().order_by(_PWEvent.door_event_id).dicts())
     return pl.DataFrame(rows)
 
 
