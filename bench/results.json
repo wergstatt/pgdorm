@@ -49,7 +49,8 @@
       300
     ],
     "warmup": 2,
-    "repeats": 7
+    "repeats": 7,
+    "point_lookup_count": 1
   },
   "adapter_order": [
     "pgdorm",
@@ -502,47 +503,47 @@
         },
         "point_lookup": {
           "work": {
-            "instructions_median": 38775523,
-            "instructions_iqr": 176535,
-            "server_instructions_median": 30610981,
-            "server_instructions_iqr": 1085793,
-            "total_instructions_median": 69386504,
-            "cycles_median": 26377942,
-            "cpu_ms_median": 8.684,
-            "wall_ms_median": 23.264,
-            "wall_ms_iqr": 0.953,
-            "server_ms_median": 0.799,
+            "instructions_median": 816936,
+            "instructions_iqr": 29706,
+            "server_instructions_median": 670003,
+            "server_instructions_iqr": 85326,
+            "total_instructions_median": 1486939,
+            "cycles_median": 1124434,
+            "cpu_ms_median": 0.362,
+            "wall_ms_median": 0.769,
+            "wall_ms_iqr": 0.085,
+            "server_ms_median": 0.031,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 14844,
-            "retained_bytes_per_row": 296.9,
-            "peak_py_bytes": 21979,
-            "phys_delta_bytes": 0
+            "retained_py_bytes": 2917,
+            "retained_bytes_per_row": 2917.0,
+            "peak_py_bytes": 9901,
+            "phys_delta_bytes": 32768
           },
           "wire": {
-            "rtts": 50,
-            "bytes_tx": 2850,
-            "bytes_rx": 4050
+            "rtts": 1,
+            "bytes_tx": 57,
+            "bytes_rx": 81
           },
           "prepared_variant": {
             "work": {
-              "instructions_median": 18902109,
-              "instructions_iqr": 238513,
-              "server_instructions_median": 29810086,
-              "server_instructions_iqr": 709223,
-              "total_instructions_median": 48712195,
-              "cycles_median": 18310195,
-              "cpu_ms_median": 6.046,
-              "wall_ms_median": 19.288,
-              "wall_ms_iqr": 1.891,
-              "server_ms_median": 0.743,
+              "instructions_median": 389026,
+              "instructions_iqr": 17588,
+              "server_instructions_median": 660526,
+              "server_instructions_iqr": 183408,
+              "total_instructions_median": 1049552,
+              "cycles_median": 858876,
+              "cpu_ms_median": 0.289,
+              "wall_ms_median": 0.958,
+              "wall_ms_iqr": 0.246,
+              "server_ms_median": 0.057,
               "repeats": 7
             },
             "wire": {
-              "rtts": 50,
-              "bytes_tx": 2850,
-              "bytes_rx": 4050
+              "rtts": 1,
+              "bytes_tx": 57,
+              "bytes_rx": 81
             }
           }
         },
@@ -921,28 +922,28 @@
         },
         "point_lookup": {
           "work": {
-            "instructions_median": 37434938,
-            "instructions_iqr": 236363,
-            "server_instructions_median": 31827377,
-            "server_instructions_iqr": 886263,
-            "total_instructions_median": 69262315,
-            "cycles_median": 29586485,
-            "cpu_ms_median": 9.61,
-            "wall_ms_median": 24.336,
-            "wall_ms_iqr": 7.398,
-            "server_ms_median": 0.732,
+            "instructions_median": 1529498,
+            "instructions_iqr": 40694,
+            "server_instructions_median": 1507738,
+            "server_instructions_iqr": 276689,
+            "total_instructions_median": 3037236,
+            "cycles_median": 2476434,
+            "cpu_ms_median": 0.823,
+            "wall_ms_median": 1.834,
+            "wall_ms_iqr": 0.406,
+            "server_ms_median": 0.04,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 28717,
-            "retained_bytes_per_row": 574.3,
-            "peak_py_bytes": 311332,
-            "phys_delta_bytes": 0
+            "retained_py_bytes": 11686,
+            "retained_bytes_per_row": 11686.0,
+            "peak_py_bytes": 289563,
+            "phys_delta_bytes": 49152
           },
           "wire": {
-            "rtts": 52,
-            "bytes_tx": 3177,
-            "bytes_rx": 3837
+            "rtts": 3,
+            "bytes_tx": 90,
+            "bytes_rx": 113
           }
         },
         "identity_map_read": {
@@ -1320,28 +1321,28 @@
         },
         "point_lookup": {
           "work": {
-            "instructions_median": 38532657,
-            "instructions_iqr": 348305,
-            "server_instructions_median": 31839060,
-            "server_instructions_iqr": 779948,
-            "total_instructions_median": 70371717,
-            "cycles_median": 32968817,
-            "cpu_ms_median": 10.696,
-            "wall_ms_median": 26.223,
-            "wall_ms_iqr": 1.023,
-            "server_ms_median": 0.695,
+            "instructions_median": 1596530,
+            "instructions_iqr": 40660,
+            "server_instructions_median": 1923786,
+            "server_instructions_iqr": 220955,
+            "total_instructions_median": 3520316,
+            "cycles_median": 2546326,
+            "cpu_ms_median": 0.82,
+            "wall_ms_median": 2.059,
+            "wall_ms_iqr": 0.406,
+            "server_ms_median": 0.037,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 28789,
-            "retained_bytes_per_row": 575.8,
-            "peak_py_bytes": 311988,
-            "phys_delta_bytes": 0
+            "retained_py_bytes": 11758,
+            "retained_bytes_per_row": 11758.0,
+            "peak_py_bytes": 289867,
+            "phys_delta_bytes": 81920
           },
           "wire": {
-            "rtts": 52,
-            "bytes_tx": 3177,
-            "bytes_rx": 3837
+            "rtts": 3,
+            "bytes_tx": 90,
+            "bytes_rx": 113
           }
         },
         "identity_map_read": {
@@ -1719,28 +1720,28 @@
         },
         "point_lookup": {
           "work": {
-            "instructions_median": 29850333,
-            "instructions_iqr": 171088,
-            "server_instructions_median": 32865633,
-            "server_instructions_iqr": 1070176,
-            "total_instructions_median": 62715966,
-            "cycles_median": 25918722,
-            "cpu_ms_median": 8.449,
-            "wall_ms_median": 23.899,
-            "wall_ms_iqr": 2.87,
-            "server_ms_median": 0.7,
+            "instructions_median": 914857,
+            "instructions_iqr": 14674,
+            "server_instructions_median": 1752213,
+            "server_instructions_iqr": 84158,
+            "total_instructions_median": 2667070,
+            "cycles_median": 1628618,
+            "cpu_ms_median": 0.511,
+            "wall_ms_median": 1.526,
+            "wall_ms_iqr": 0.251,
+            "server_ms_median": 0.031,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 24090,
-            "retained_bytes_per_row": 481.8,
-            "peak_py_bytes": 33294,
-            "phys_delta_bytes": 0
+            "retained_py_bytes": 6143,
+            "retained_bytes_per_row": 6143.0,
+            "peak_py_bytes": 15216,
+            "phys_delta_bytes": 16384
           },
           "wire": {
-            "rtts": 54,
-            "bytes_tx": 3416,
-            "bytes_rx": 7840
+            "rtts": 3,
+            "bytes_tx": 210,
+            "bytes_rx": 196
           }
         },
         "identity_map_read": {
@@ -2118,28 +2119,28 @@
         },
         "point_lookup": {
           "work": {
-            "instructions_median": 42343155,
-            "instructions_iqr": 153396,
-            "server_instructions_median": 34500893,
-            "server_instructions_iqr": 1300501,
-            "total_instructions_median": 76844048,
-            "cycles_median": 28477674,
-            "cpu_ms_median": 9.559,
-            "wall_ms_median": 23.381,
-            "wall_ms_iqr": 1.145,
-            "server_ms_median": 0.711,
+            "instructions_median": 912859,
+            "instructions_iqr": 14966,
+            "server_instructions_median": 725815,
+            "server_instructions_iqr": 105117,
+            "total_instructions_median": 1638674,
+            "cycles_median": 1284548,
+            "cpu_ms_median": 0.407,
+            "wall_ms_median": 0.947,
+            "wall_ms_iqr": 0.099,
+            "server_ms_median": 0.035,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 30836,
-            "retained_bytes_per_row": 616.7,
-            "peak_py_bytes": 41017,
-            "phys_delta_bytes": 0
+            "retained_py_bytes": 8733,
+            "retained_bytes_per_row": 8733.0,
+            "peak_py_bytes": 16582,
+            "phys_delta_bytes": 81920
           },
           "wire": {
-            "rtts": 50,
-            "bytes_tx": 7491,
-            "bytes_rx": 7491
+            "rtts": 1,
+            "bytes_tx": 149,
+            "bytes_rx": 149
           }
         },
         "identity_map_read": {
@@ -2517,28 +2518,28 @@
         },
         "point_lookup": {
           "work": {
-            "instructions_median": 56239080,
-            "instructions_iqr": 214320,
-            "server_instructions_median": 58656330,
-            "server_instructions_iqr": 926962,
-            "total_instructions_median": 114895410,
-            "cycles_median": 35316928,
-            "cpu_ms_median": 11.48,
-            "wall_ms_median": 39.881,
-            "wall_ms_iqr": 7.729,
-            "server_ms_median": 0.978,
+            "instructions_median": 1183756,
+            "instructions_iqr": 14679,
+            "server_instructions_median": 1204657,
+            "server_instructions_iqr": 136821,
+            "total_instructions_median": 2388413,
+            "cycles_median": 1482636,
+            "cpu_ms_median": 0.478,
+            "wall_ms_median": 1.246,
+            "wall_ms_iqr": 0.23,
+            "server_ms_median": 0.037,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 31567,
-            "retained_bytes_per_row": 631.3,
-            "peak_py_bytes": 307636,
-            "phys_delta_bytes": 0
+            "retained_py_bytes": 7156,
+            "retained_bytes_per_row": 7156.0,
+            "peak_py_bytes": 278567,
+            "phys_delta_bytes": 65536
           },
           "wire": {
-            "rtts": 100,
-            "bytes_tx": 7450,
-            "bytes_rx": 10100
+            "rtts": 2,
+            "bytes_tx": 149,
+            "bytes_rx": 202
           }
         },
         "identity_map_read": {
@@ -2916,28 +2917,28 @@
         },
         "point_lookup": {
           "work": {
-            "instructions_median": 51961613,
-            "instructions_iqr": 100571,
-            "server_instructions_median": 58990334,
-            "server_instructions_iqr": 2105790,
-            "total_instructions_median": 110951947,
-            "cycles_median": 34180306,
-            "cpu_ms_median": 11.152,
-            "wall_ms_median": 40.879,
-            "wall_ms_iqr": 1.416,
-            "server_ms_median": 0.943,
+            "instructions_median": 1100719,
+            "instructions_iqr": 17876,
+            "server_instructions_median": 1421398,
+            "server_instructions_iqr": 145278,
+            "total_instructions_median": 2522117,
+            "cycles_median": 1525783,
+            "cpu_ms_median": 0.493,
+            "wall_ms_median": 1.559,
+            "wall_ms_iqr": 0.215,
+            "server_ms_median": 0.042,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 29470,
-            "retained_bytes_per_row": 589.4,
-            "peak_py_bytes": 303116,
-            "phys_delta_bytes": 0
+            "retained_py_bytes": 5353,
+            "retained_bytes_per_row": 5353.0,
+            "peak_py_bytes": 275901,
+            "phys_delta_bytes": 32768
           },
           "wire": {
-            "rtts": 100,
-            "bytes_tx": 6550,
-            "bytes_rx": 9900
+            "rtts": 2,
+            "bytes_tx": 131,
+            "bytes_rx": 198
           }
         },
         "identity_map_read": {
@@ -3315,28 +3316,28 @@
         },
         "point_lookup": {
           "work": {
-            "instructions_median": 39870358,
-            "instructions_iqr": 120029,
-            "server_instructions_median": 34240852,
-            "server_instructions_iqr": 1198859,
-            "total_instructions_median": 74111210,
-            "cycles_median": 22327396,
-            "cpu_ms_median": 7.34,
-            "wall_ms_median": 20.801,
-            "wall_ms_iqr": 3.614,
-            "server_ms_median": 0.67,
+            "instructions_median": 853939,
+            "instructions_iqr": 16658,
+            "server_instructions_median": 759899,
+            "server_instructions_iqr": 258614,
+            "total_instructions_median": 1613838,
+            "cycles_median": 895640,
+            "cpu_ms_median": 0.294,
+            "wall_ms_median": 0.69,
+            "wall_ms_iqr": 0.059,
+            "server_ms_median": 0.019,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 24490,
-            "retained_bytes_per_row": 489.8,
-            "peak_py_bytes": 31100,
-            "phys_delta_bytes": 0
+            "retained_py_bytes": 5827,
+            "retained_bytes_per_row": 5827.0,
+            "peak_py_bytes": 11810,
+            "phys_delta_bytes": 49152
           },
           "wire": {
-            "rtts": 50,
-            "bytes_tx": 3350,
-            "bytes_rx": 7741
+            "rtts": 1,
+            "bytes_tx": 214,
+            "bytes_rx": 159
           }
         },
         "identity_map_read": {

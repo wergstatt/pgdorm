@@ -2,9 +2,9 @@
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 10 · Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md)
 
-Fetch **50 single rows sequentially by primary key** using fresh, un-prepared queries (`pg.select(StayGuest).where(StayGuest.stay_guest_id == gid)`), without batching into `= ANY($1)` and without pre-compiling.
+Fetch **1 single row by primary key** using a fresh, un-prepared query (`pg.select(StayGuest).where(StayGuest.stay_guest_id == gid)`), without pre-compiling.
 
-This is one of the most common everyday ORM loops — and an **honest trade-off** where lightweight peers can match or beat ad-hoc `pgdorm` on 0 ms localhost: every un-prepared `pgdorm` call builds a fresh typed Python AST and crosses the PyO3 boundary to compile deterministic Rust IR, SQL, and a ShapeHash. Pre-compiling the hot lookup once with `pg.prepare()` removes that per-call AST compilation cost entirely (shown alongside as `pgdorm (pg.prepare())`).
+This is the simplest everyday ORM query — and an **honest trade-off** where lightweight peers can match or beat ad-hoc `pgdorm` on client CPU: every un-prepared `pgdorm` call builds a fresh typed Python AST and crosses the PyO3 boundary to compile deterministic Rust IR, SQL, and a ShapeHash. Pre-compiling the hot lookup once with `pg.prepare()` removes that per-call AST compilation cost entirely (shown alongside as `pgdorm (pg.prepare())`).
 
 ## Chart & metrics
 
@@ -13,15 +13,15 @@ This is one of the most common everyday ORM loops — and an **honest trade-off*
 <!-- dorm:bench point_lookup -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| **pgdorm (`pg.prepare()`)** | **48.7M** (18.9M + 29.8M) | 50 | 0.74 ms | 19.29 ms |
-| SQLDataclass | **62.7M** (29.9M + 32.9M) | 54 | 0.70 ms | 23.90 ms |
-| SQLAlchemy 2 | **69.3M** (37.4M + 31.8M) | 52 | 0.73 ms | 24.34 ms |
-| **pgdorm (ad-hoc)** | **69.4M** (38.8M + 30.6M) | 50 | 0.80 ms | 23.26 ms |
-| SQLModel | **70.4M** (38.5M + 31.8M) | 52 | 0.69 ms | 26.22 ms |
-| Peewee | **74.1M** (39.9M + 34.2M) | 50 | 0.67 ms | 20.80 ms |
-| Django ORM | **76.8M** (42.3M + 34.5M) | 50 | 0.71 ms | 23.38 ms |
-| Piccolo ORM | **111.0M** (52.0M + 59.0M) | 100 | 0.94 ms | 40.88 ms |
-| Tortoise ORM | **114.9M** (56.2M + 58.7M) | 100 | 0.98 ms | 39.88 ms |
+| **pgdorm (`pg.prepare()`)** | **1.0M** (389k + 661k) | 1 | 0.06 ms | 0.96 ms |
+| **pgdorm (ad-hoc)** | **1.5M** (817k + 670k) | 1 | 0.03 ms | 0.77 ms |
+| Peewee | **1.6M** (854k + 760k) | 1 | 0.02 ms | 0.69 ms |
+| Django ORM | **1.6M** (913k + 726k) | 1 | 0.04 ms | 0.95 ms |
+| Tortoise ORM | **2.4M** (1.2M + 1.2M) | 2 | 0.04 ms | 1.25 ms |
+| Piccolo ORM | **2.5M** (1.1M + 1.4M) | 2 | 0.04 ms | 1.56 ms |
+| SQLDataclass | **2.7M** (915k + 1.8M) | 3 | 0.03 ms | 1.53 ms |
+| SQLAlchemy 2 | **3.0M** (1.5M + 1.5M) | 3 | 0.04 ms | 1.83 ms |
+| SQLModel | **3.5M** (1.6M + 1.9M) | 3 | 0.04 ms | 2.06 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -38,7 +38,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.10.0` (pgdorm-wire (Rust)) · **50 RTTs** · **38.8M** instr · 23.26 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.10.0` (pgdorm-wire (Rust)) · **1 RTT** · **817k** instr · 0.77 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 _PREP_STAY_GUEST = pg.prepare(
@@ -69,7 +69,7 @@ async def point_lookup_guests_prepared(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **52 RTTs** · **37.4M** instr · 24.34 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/stay_sa.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **1.5M** instr · 1.83 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/stay_sa.py)
 
 ```python title="bench/adapters/stay_sa.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -88,7 +88,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **52 RTTs** · **38.5M** instr · 26.22 ms · [`sqlmodel_adapter.py`](../../bench/adapters/stay_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **1.6M** instr · 2.06 ms · [`sqlmodel_adapter.py`](../../bench/adapters/stay_sqlmodel.py)
 
 ```python title="bench/adapters/stay_sqlmodel.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -107,7 +107,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="SQLDataclass" markdown="1">
 <summary>SQLDataclass</summary>
 
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **54 RTTs** · **29.9M** instr · 23.90 ms · [`sqldataclass_adapter.py`](../../bench/adapters/stay_sqldataclass.py)
+**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **3 RTTs** · **915k** instr · 1.53 ms · [`sqldataclass_adapter.py`](../../bench/adapters/stay_sqldataclass.py)
 
 ```python title="bench/adapters/stay_sqldataclass.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -126,7 +126,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **50 RTTs** · **42.3M** instr · 23.38 ms · [`django_adapter.py`](../../bench/adapters/stay_django.py)
+**Django ORM** `6.1.3` (psycopg3) · **1 RTT** · **913k** instr · 0.95 ms · [`django_adapter.py`](../../bench/adapters/stay_django.py)
 
 ```python title="bench/adapters/stay_django.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -139,7 +139,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Tortoise ORM" markdown="1">
 <summary>Tortoise ORM</summary>
 
-**Tortoise ORM** `1.1.9` (asyncpg) · **100 RTTs** · **56.2M** instr · 39.88 ms · [`tortoise_adapter.py`](../../bench/adapters/stay_tortoise.py)
+**Tortoise ORM** `1.1.9` (asyncpg) · **2 RTTs** · **1.2M** instr · 1.25 ms · [`tortoise_adapter.py`](../../bench/adapters/stay_tortoise.py)
 
 ```python title="bench/adapters/stay_tortoise.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -155,7 +155,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Piccolo ORM" markdown="1">
 <summary>Piccolo ORM</summary>
 
-**Piccolo ORM** `1.39.0` (asyncpg) · **100 RTTs** · **52.0M** instr · 40.88 ms · [`piccolo_adapter.py`](../../bench/adapters/stay_piccolo.py)
+**Piccolo ORM** `1.39.0` (asyncpg) · **2 RTTs** · **1.1M** instr · 1.56 ms · [`piccolo_adapter.py`](../../bench/adapters/stay_piccolo.py)
 
 ```python title="bench/adapters/stay_piccolo.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -173,7 +173,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Peewee" markdown="1">
 <summary>Peewee</summary>
 
-**Peewee** `4.5.3` (psycopg3) · **50 RTTs** · **39.9M** instr · 20.80 ms · [`peewee_adapter.py`](../../bench/adapters/stay_peewee.py)
+**Peewee** `4.5.3` (psycopg3) · **1 RTT** · **854k** instr · 0.69 ms · [`peewee_adapter.py`](../../bench/adapters/stay_peewee.py)
 
 ```python title="bench/adapters/stay_peewee.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:

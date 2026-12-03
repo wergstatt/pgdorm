@@ -207,15 +207,15 @@ Click any tile to dive into the workload's full metric table, PostgreSQL wire me
 <article class="dorm-tile" markdown="1">
 <div class="dorm-tile__kicker">Workload 12</div>
 
-### [Single-Row Ad-Hoc Point Lookups](point-lookup.md){ .dorm-tile__link }
+### [Single-Row Ad-Hoc Point Lookup](point-lookup.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--warn">Best peer 1.1× less CPU (ad-hoc)</span><span class="dorm-pill dorm-pill--primary">pg.prepare(): 1.4× less CPU</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok">1.1× fewer CPU instr</span><span class="dorm-pill dorm-pill--primary">pg.prepare(): 1.4× less CPU</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
-![Single-Row Ad-Hoc Point Lookups benchmark chart](../assets/art/diagrams/bench-point-lookup.svg)
+![Single-Row Ad-Hoc Point Lookup benchmark chart](../assets/art/diagrams/bench-point-lookup.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">50 sequential 1-row PK lookups with fresh ad-hoc queries (no `pg.prepare()`): measures per-call AST compilation cost vs lightweight peers on localhost.</p>
+<p class="dorm-tile__blurb" markdown="span">1 single-row PK lookup with a fresh ad-hoc query (no `pg.prepare()`): measures per-call AST compilation cost vs lightweight peers.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>

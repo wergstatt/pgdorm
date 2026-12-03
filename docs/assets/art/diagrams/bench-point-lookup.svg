@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 376" role="img" aria-label="Single-row ad-hoc point lookups total CPU instructions across ORMs.">
-<title>12. Single-Row Ad-Hoc Point Lookups (50 PKs) — Total CPU: Client + PG</title>
+<title>12. Single-Row Ad-Hoc Point Lookups (1 PKs) — Total CPU: Client + PG</title>
 <desc>Fresh un-prepared query per row: per-call AST compilation vs lightweight peers</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
@@ -20,18 +20,18 @@
 <pattern id="bench-point-lookup-hatch-pgdorm" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-primary,#3b4bdb)" stroke-width="2" stroke-opacity="0.85"/></pattern>
 <pattern id="bench-point-lookup-hatch-fast" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-ok,#0c8f78)" stroke-width="2" stroke-opacity="0.85"/></pattern>
 <pattern id="bench-point-lookup-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#5d6579)" stroke-width="2" stroke-opacity="0.65"/></pattern>
-<clipPath id="bench-point-lookup-clip-0"><rect x="162" y="72" width="112.8" height="18" rx="4"/></clipPath>
-<clipPath id="bench-point-lookup-clip-1"><rect x="162" y="102" width="145.2" height="18" rx="4"/></clipPath>
-<clipPath id="bench-point-lookup-clip-2"><rect x="162" y="132" width="160.4" height="18" rx="4"/></clipPath>
-<clipPath id="bench-point-lookup-clip-3"><rect x="162" y="162" width="160.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-point-lookup-clip-4"><rect x="162" y="192" width="162.9" height="18" rx="4"/></clipPath>
-<clipPath id="bench-point-lookup-clip-5"><rect x="162" y="222" width="171.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-point-lookup-clip-6"><rect x="162" y="252" width="177.9" height="18" rx="4"/></clipPath>
-<clipPath id="bench-point-lookup-clip-7"><rect x="162" y="282" width="256.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-point-lookup-clip-0"><rect x="162" y="72" width="79.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-point-lookup-clip-1"><rect x="162" y="102" width="112.4" height="18" rx="4"/></clipPath>
+<clipPath id="bench-point-lookup-clip-2"><rect x="162" y="132" width="121.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-point-lookup-clip-3"><rect x="162" y="162" width="123.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-point-lookup-clip-4"><rect x="162" y="192" width="180.5" height="18" rx="4"/></clipPath>
+<clipPath id="bench-point-lookup-clip-5"><rect x="162" y="222" width="190.6" height="18" rx="4"/></clipPath>
+<clipPath id="bench-point-lookup-clip-6"><rect x="162" y="252" width="201.5" height="18" rx="4"/></clipPath>
+<clipPath id="bench-point-lookup-clip-7"><rect x="162" y="282" width="229.5" height="18" rx="4"/></clipPath>
 <clipPath id="bench-point-lookup-clip-8"><rect x="162" y="312" width="266.0" height="18" rx="4"/></clipPath>
 </defs>
 <rect width="760" height="376" class="b-bg"/>
-<text x="20" y="28" class="b-h">12. Single-Row Ad-Hoc Point Lookups (50 PKs) — Total CPU: Client + PG</text>
+<text x="20" y="28" class="b-h">12. Single-Row Ad-Hoc Point Lookups (1 PKs) — Total CPU: Client + PG</text>
 <text x="20" y="48" class="b-s">Fresh un-prepared query per row: per-call AST compilation vs lightweight peers</text>
 <line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
 <rect x="604" y="39" width="12" height="10" rx="2" class="b-pgdorm"/>
@@ -41,74 +41,74 @@
 <text x="152" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm (pg.prepare())</text>
 <rect x="162" y="72" width="266" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-point-lookup-clip-0)">
-<rect x="162" y="72" width="43.8" height="18" class="b-fast"/>
-<rect x="205.8" y="72" width="69.0" height="18" fill="url(#bench-point-lookup-hatch-fast)"/>
-<line x1="205.8" y1="72" x2="205.8" y2="90" class="b-div"/>
+<rect x="162" y="72" width="29.4" height="18" class="b-fast"/>
+<rect x="191.4" y="72" width="49.9" height="18" fill="url(#bench-point-lookup-hatch-fast)"/>
+<line x1="191.4" y1="72" x2="191.4" y2="90" class="b-div"/>
 </g>
-<text x="438" y="85.0" class="b-val">48.7M (18.9M+29.8M)<tspan class="b-sub">  (50 RTT, 19.29 ms)</tspan></text>
-<text x="152" y="115.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
+<text x="438" y="85.0" class="b-val">1.0M (389k+661k)<tspan class="b-sub">  (1 RTT, 0.96 ms)</tspan></text>
+<text x="152" y="115.0" text-anchor="end" class="b-lbl-b">pgdorm (ad-hoc)</text>
 <rect x="162" y="102" width="266" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-point-lookup-clip-1)">
-<rect x="162" y="102" width="69.1" height="18" class="b-peer"/>
-<rect x="231.1" y="102" width="76.1" height="18" fill="url(#bench-point-lookup-hatch-peer)"/>
-<line x1="231.1" y1="102" x2="231.1" y2="120" class="b-div"/>
+<rect x="162" y="102" width="61.7" height="18" class="b-pgdorm"/>
+<rect x="223.7" y="102" width="50.6" height="18" fill="url(#bench-point-lookup-hatch-pgdorm)"/>
+<line x1="223.7" y1="102" x2="223.7" y2="120" class="b-div"/>
 </g>
-<text x="438" y="115.0" class="b-val">62.7M (29.9M+32.9M)<tspan class="b-sub">  (54 RTT, 23.90 ms)</tspan></text>
-<text x="152" y="145.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<text x="438" y="115.0" class="b-val">1.5M (817k+670k)<tspan class="b-sub">  (1 RTT, 0.77 ms)</tspan></text>
+<text x="152" y="145.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="162" y="132" width="266" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-point-lookup-clip-2)">
-<rect x="162" y="132" width="86.7" height="18" class="b-peer"/>
-<rect x="248.7" y="132" width="73.7" height="18" fill="url(#bench-point-lookup-hatch-peer)"/>
-<line x1="248.7" y1="132" x2="248.7" y2="150" class="b-div"/>
+<rect x="162" y="132" width="64.5" height="18" class="b-peer"/>
+<rect x="226.5" y="132" width="57.4" height="18" fill="url(#bench-point-lookup-hatch-peer)"/>
+<line x1="226.5" y1="132" x2="226.5" y2="150" class="b-div"/>
 </g>
-<text x="438" y="145.0" class="b-val">69.3M (37.4M+31.8M)<tspan class="b-sub">  (52 RTT, 24.34 ms)</tspan></text>
-<text x="152" y="175.0" text-anchor="end" class="b-lbl-b">pgdorm (ad-hoc)</text>
+<text x="438" y="145.0" class="b-val">1.6M (854k+760k)<tspan class="b-sub">  (1 RTT, 0.69 ms)</tspan></text>
+<text x="152" y="175.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="162" y="162" width="266" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-point-lookup-clip-3)">
-<rect x="162" y="162" width="89.8" height="18" class="b-pgdorm"/>
-<rect x="251.8" y="162" width="70.9" height="18" fill="url(#bench-point-lookup-hatch-pgdorm)"/>
-<line x1="251.8" y1="162" x2="251.8" y2="180" class="b-div"/>
+<rect x="162" y="162" width="69.0" height="18" class="b-peer"/>
+<rect x="231.0" y="162" width="54.8" height="18" fill="url(#bench-point-lookup-hatch-peer)"/>
+<line x1="231.0" y1="162" x2="231.0" y2="180" class="b-div"/>
 </g>
-<text x="438" y="175.0" class="b-val">69.4M (38.8M+30.6M)<tspan class="b-sub">  (50 RTT, 23.26 ms)</tspan></text>
-<text x="152" y="205.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<text x="438" y="175.0" class="b-val">1.6M (913k+726k)<tspan class="b-sub">  (1 RTT, 0.95 ms)</tspan></text>
+<text x="152" y="205.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="162" y="192" width="266" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-point-lookup-clip-4)">
-<rect x="162" y="192" width="89.2" height="18" class="b-peer"/>
-<rect x="251.2" y="192" width="73.7" height="18" fill="url(#bench-point-lookup-hatch-peer)"/>
-<line x1="251.2" y1="192" x2="251.2" y2="210" class="b-div"/>
+<rect x="162" y="192" width="89.4" height="18" class="b-peer"/>
+<rect x="251.4" y="192" width="91.0" height="18" fill="url(#bench-point-lookup-hatch-peer)"/>
+<line x1="251.4" y1="192" x2="251.4" y2="210" class="b-div"/>
 </g>
-<text x="438" y="205.0" class="b-val">70.4M (38.5M+31.8M)<tspan class="b-sub">  (52 RTT, 26.22 ms)</tspan></text>
-<text x="152" y="235.0" text-anchor="end" class="b-lbl">Peewee</text>
+<text x="438" y="205.0" class="b-val">2.4M (1.2M+1.2M)<tspan class="b-sub">  (2 RTT, 1.25 ms)</tspan></text>
+<text x="152" y="235.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="162" y="222" width="266" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-point-lookup-clip-5)">
-<rect x="162" y="222" width="92.3" height="18" class="b-peer"/>
-<rect x="254.3" y="222" width="79.3" height="18" fill="url(#bench-point-lookup-hatch-peer)"/>
-<line x1="254.3" y1="222" x2="254.3" y2="240" class="b-div"/>
+<rect x="162" y="222" width="83.2" height="18" class="b-peer"/>
+<rect x="245.2" y="222" width="107.4" height="18" fill="url(#bench-point-lookup-hatch-peer)"/>
+<line x1="245.2" y1="222" x2="245.2" y2="240" class="b-div"/>
 </g>
-<text x="438" y="235.0" class="b-val">74.1M (39.9M+34.2M)<tspan class="b-sub">  (50 RTT, 20.80 ms)</tspan></text>
-<text x="152" y="265.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<text x="438" y="235.0" class="b-val">2.5M (1.1M+1.4M)<tspan class="b-sub">  (2 RTT, 1.56 ms)</tspan></text>
+<text x="152" y="265.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
 <rect x="162" y="252" width="266" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-point-lookup-clip-6)">
-<rect x="162" y="252" width="98.0" height="18" class="b-peer"/>
-<rect x="260.0" y="252" width="79.9" height="18" fill="url(#bench-point-lookup-hatch-peer)"/>
-<line x1="260.0" y1="252" x2="260.0" y2="270" class="b-div"/>
+<rect x="162" y="252" width="69.1" height="18" class="b-peer"/>
+<rect x="231.1" y="252" width="132.4" height="18" fill="url(#bench-point-lookup-hatch-peer)"/>
+<line x1="231.1" y1="252" x2="231.1" y2="270" class="b-div"/>
 </g>
-<text x="438" y="265.0" class="b-val">76.8M (42.3M+34.5M)<tspan class="b-sub">  (50 RTT, 23.38 ms)</tspan></text>
-<text x="152" y="295.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<text x="438" y="265.0" class="b-val">2.7M (915k+1.8M)<tspan class="b-sub">  (3 RTT, 1.53 ms)</tspan></text>
+<text x="152" y="295.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="162" y="282" width="266" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-point-lookup-clip-7)">
-<rect x="162" y="282" width="120.3" height="18" class="b-peer"/>
-<rect x="282.3" y="282" width="136.6" height="18" fill="url(#bench-point-lookup-hatch-peer)"/>
-<line x1="282.3" y1="282" x2="282.3" y2="300" class="b-div"/>
+<rect x="162" y="282" width="115.6" height="18" class="b-peer"/>
+<rect x="277.6" y="282" width="113.9" height="18" fill="url(#bench-point-lookup-hatch-peer)"/>
+<line x1="277.6" y1="282" x2="277.6" y2="300" class="b-div"/>
 </g>
-<text x="438" y="295.0" class="b-val">111.0M (52.0M+59.0M)<tspan class="b-sub">  (100 RTT, 40.88 ms)</tspan></text>
-<text x="152" y="325.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
+<text x="438" y="295.0" class="b-val">3.0M (1.5M+1.5M)<tspan class="b-sub">  (3 RTT, 1.83 ms)</tspan></text>
+<text x="152" y="325.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="162" y="312" width="266" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-point-lookup-clip-8)">
-<rect x="162" y="312" width="130.2" height="18" class="b-peer"/>
-<rect x="292.2" y="312" width="135.8" height="18" fill="url(#bench-point-lookup-hatch-peer)"/>
-<line x1="292.2" y1="312" x2="292.2" y2="330" class="b-div"/>
+<rect x="162" y="312" width="120.6" height="18" class="b-peer"/>
+<rect x="282.6" y="312" width="145.4" height="18" fill="url(#bench-point-lookup-hatch-peer)"/>
+<line x1="282.6" y1="312" x2="282.6" y2="330" class="b-div"/>
 </g>
-<text x="438" y="325.0" class="b-val">114.9M (56.2M+58.7M)<tspan class="b-sub">  (100 RTT, 39.88 ms)</tspan></text>
+<text x="438" y="325.0" class="b-val">3.5M (1.6M+1.9M)<tspan class="b-sub">  (3 RTT, 2.06 ms)</tspan></text>
 <text x="20" y="366" class="b-s">Honest trade-off: ad-hoc pgdorm compiles AST each call; pg.prepare() removes it.</text>
 </svg>
