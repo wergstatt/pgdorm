@@ -5,15 +5,18 @@ import uuid
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
-from schema import ACT2_TABLES, DATABASE_URL, CleaningTask, Guest, Room, Task
+from schema import (
+    ACT2_TABLES,
+    DATABASE_URL,
+    CleaningTask,
+    Dormitory,
+    FrontDeskNote,
+    Guest,
+    Room,
+    Task,
+)
 
 SCHEMA = "ex_transactions_locks_queue"
-
-
-class ShiftNote(pg.Table, optimistic_lock=True):
-    shift_note_id: pg.Col[int] = pg.pk(default=pg.identity())
-    room_number: pg.Col[str] = pg.col(unique=True)
-    body: pg.Col[str] = pg.col()
 
 
 async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
@@ -131,42 +134,52 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
         # => sofia saw remaining unclaimed task: None
 
 
-async def optimistic_locking_with_xmin(pool: pg.Pool) -> None:
+async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Room) -> None:
     # optimistic_lock=True hydrates PostgreSQL's built-in `xmin` system column (zero version col).
     note = await pool.one(
-        pg.insert(ShiftNote)
-        .values(ShiftNote(room_number="101", body="Extra peanuts"))
-        .returning(ShiftNote)
+        pg.insert(FrontDeskNote)
+        .values(
+            FrontDeskNote(
+                dormitory_id=dorm.dormitory_id,
+                room_id=room.room_id,
+                message="Extra peanuts",
+            )
+        )
+        .returning(FrontDeskNote)
     )
     # Two night clerks read the same row; Oskar commits first, advancing PostgreSQL's `xmin`.
     oskar_copy = await pool.one(
-        pg.select(ShiftNote).where(ShiftNote.shift_note_id == note.shift_note_id)
+        pg.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == note.front_desk_note_id)
     )
     maya_stale = await pool.one(
-        pg.select(ShiftNote).where(ShiftNote.shift_note_id == note.shift_note_id)
+        pg.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == note.front_desk_note_id)
     )
-    await pool.update_versioned(oskar_copy, pg.Patch(ShiftNote, body="Extra peanuts + fresh hay"))
+    await pool.update_versioned(
+        oskar_copy, pg.Patch(FrontDeskNote, message="Extra peanuts + fresh hay")
+    )
 
     # Maya's stale `xmin` is rejected cleanly with OptimisticLockError instead of clobbering Oskar.
     try:
-        await pool.update_versioned(maya_stale, pg.Patch(ShiftNote, body="Quiet floor"))
+        await pool.update_versioned(maya_stale, pg.Patch(FrontDeskNote, message="Quiet floor"))
     except pg.OptimisticLockError:
         fresh = await pool.one(
-            pg.select(ShiftNote).where(ShiftNote.shift_note_id == note.shift_note_id)
+            pg.select(FrontDeskNote).where(
+                FrontDeskNote.front_desk_note_id == note.front_desk_note_id
+            )
         )
         merged = await pool.update_versioned(
-            fresh, pg.Patch(ShiftNote, body=f"{fresh.body}; quiet floor")
+            fresh, pg.Patch(FrontDeskNote, message=f"{fresh.message}; quiet floor")
         )
-        print(f"optimistic retry succeeded: {merged.body}")
+        print(f"optimistic retry succeeded: {merged.message}")
         # => optimistic retry succeeded: Extra peanuts + fresh hay; quiet floor
 
 
 async def run(pool: pg.Pool) -> None:
-    await pool.create_all(*ACT2_TABLES, ShiftNote)
-    _, rooms, guests = await seed_lisbon_dorm(pool)
+    await pool.create_all(*ACT2_TABLES)
+    dorm, rooms, guests = await seed_lisbon_dorm(pool)
     await savepoints_and_advisory_lock(pool, guests[0])
     await housekeeping_queue_and_notify(pool, rooms)
-    await optimistic_locking_with_xmin(pool)
+    await optimistic_locking_with_xmin(pool, dorm, rooms[0])
 
 
 async def main() -> None:

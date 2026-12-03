@@ -34,20 +34,20 @@ Nightly batch syncs are the classic place where `for`-loops turn into 30-minute 
 
 Temporary staging tables don't need a permanent `<table_name>_id` primary key (`temp=True` is an explicit exemption). Setting `on_commit=pg.enums.OnCommit.DROP` ensures PostgreSQL drops the table automatically when the transaction finishes — required whenever you sit behind a transaction pooler like PgBouncer:
 
-<!-- dorm:code staging_and_merge_import#StageGuestFeed -->
-```python title="examples/092_staging_and_merge_import.py · StageGuestFeed"
+<!-- dorm:schema StageGuestFeed -->
+```python title="examples/schema.py · StageGuestFeed"
 class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
-    email: pg.Col[str] = pg.col()
-    first_name: pg.Col[str] = pg.col()
-    last_name: pg.Col[str] = pg.col()
-    species: pg.Col[Species] = pg.col()
-    country: pg.Col[str | None] = pg.col(default=None)
-    loyalty_tier: pg.Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
-    peanut_points: pg.Col[int] = pg.col(default=0)
-    preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
-    marketing_opt_in: pg.Col[bool] = pg.col(default=False)
+    email: Col[str]
+    first_name: Col[str]
+    last_name: Col[str]
+    species: Col[Species]
+    country: Col[str | None] = pg.col(default=None)
+    loyalty_tier: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
+    peanut_points: Col[int] = pg.col(default=0)
+    preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+    marketing_opt_in: Col[bool] = pg.col(default=False)
 ```
-<!-- /dorm:code -->
+<!-- /dorm:schema -->
 
 ## 2. Stage, index, analyze, and `MERGE … RETURNING` in 1 RTT
 

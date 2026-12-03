@@ -184,7 +184,7 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
 
 ## 3. Optimistic concurrency with PostgreSQL `xmin` (`OptimisticLockError`)
 
-When two clerks edit the same record over an HTTP form (where you cannot hold a `FOR UPDATE` row lock across user think-time), declare `optimistic_lock=True` on the table and update with `pool.update_versioned(row, patch)`. `pgdorm` hydrates PostgreSQL's built-in `xmin` transaction-ID system column automatically and checks `WHERE pk = $1 AND xmin = $2` in **1 RTT** — zero manual `version` column needed:
+When two clerks edit the same `FrontDeskNote` over an HTTP form (where you cannot hold a `FOR UPDATE` row lock across user think-time), declare `optimistic_lock=True` on the table and update with `pool.update_versioned(row, patch)`. `pgdorm` hydrates PostgreSQL's built-in `xmin` transaction-ID system column automatically and checks `WHERE pk = $1 AND xmin = $2` in **1 RTT** — zero manual `version` column needed:
 
 <!-- dorm:code transactions_locks_queue#optimistic_locking_with_xmin -->
 ```python title="examples/183_transactions_locks_queue.py · optimistic_locking_with_xmin" hl_lines="28"

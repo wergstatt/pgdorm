@@ -239,7 +239,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
 
 ## 3. Extension & custom PostgreSQL types (`pg.CustomType`)
 
-When your schema uses a PostgreSQL extension type (`citext`, `ltree`, `vector(384)`, or a custom `DOMAIN`), wrap the Python carrier type in `Annotated[..., pg.CustomType(pg_type="<pg_type>")]`:
+When your schema uses a PostgreSQL extension type (`citext`, `ltree`, `vector(384)`, or a custom `DOMAIN`), wrap the Python carrier type in `Annotated[..., pg.CustomType(pg_type="<pg_type>")]`. Here `DirectoryEntry` is a standalone custom-type side example (not part of the core Dormitory schema):
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#story04_custom_type -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · story04_custom_type"

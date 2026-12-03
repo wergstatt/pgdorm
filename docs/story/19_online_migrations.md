@@ -11,9 +11,9 @@
 <!-- dorm:comic scene=launch -->
 > *Launch Day, 12:00. The lobby is packed with arriving elephants, and hardware engineering just delivered the new RFID badge scanners.*
 >
-> **📝 Management:** "Add a unique `rfid_tag` and a positive `tusk_span_cm` check to `dorm_badge` right now — WITHOUT blocking live check-ins!"
+> **📝 Management:** "Add a unique `badge_code` and a positive `tusk_span_cm` check to `guest` right now — WITHOUT blocking live check-ins!"
 >
-> **🐼 Panda (smug):** Easy! Run `ALTER TABLE dorm_badge ADD COLUMN ... UNIQUE CHECK (...)` right in production! Wait… why did every checkout request just hang?
+> **🐼 Panda (smug):** Easy! Run `ALTER TABLE guest ADD COLUMN ... UNIQUE CHECK (...)` right in production! Wait… why did every checkout request just hang?
 >
 > **🦀 Ferris (worried):** Because a plain `CREATE UNIQUE INDEX` or `ADD CONSTRAINT CHECK` takes an `ACCESS EXCLUSIVE` or `SHARE` lock across the entire table scan! Plan it into online-safe steps instead.
 
@@ -21,9 +21,9 @@
 
 Schema changes under live traffic are where careless DDL causes outages. `pgdorm.migrate` (`pgm`) inspects the live PostgreSQL catalog, diffs it against your Python tables, flags destructive hazards, and expands changes into **lock-friendly online steps**:
 
-1. create the initial `dorm_badge` table and record migration `0001_init` in `_pgdorm`,
+1. create the canonical `guest` table (plus its lookup tables) and record migration `0001_init` in `_pgdorm`,
 2. prove idempotency (`replan.is_empty == True`) and zero catalog drift (`check_drift().in_sync == True`),
-3. evolve `V1.DormBadge` → `V2.DormBadge` using `CREATE UNIQUE INDEX CONCURRENTLY`, `ADD CONSTRAINT … NOT VALID`, and `VALIDATE CONSTRAINT` — keeping every live row and every lobby request moving.
+3. evolve canonical `Guest` → `V2.Guest` using `CREATE UNIQUE INDEX CONCURRENTLY`, `ADD CONSTRAINT … NOT VALID`, and `VALIDATE CONSTRAINT` — keeping every live row and every lobby request moving.
 
 > [!WARNING]
 > **🐼 The Panda's plan**
@@ -34,17 +34,12 @@ Schema changes under live traffic are where careless DDL causes outages. `pgdorm
 
 ![Blocking ACCESS EXCLUSIVE migration versus online-safe CONCURRENTLY index and NOT VALID then VALIDATE constraint steps](../assets/art/diagrams/online-migration.svg)
 
-Here is `V1.DormBadge` alongside `V2.DormBadge` (adding `rfid_tag` with a unique index and `tusk_span_cm` with a `CHECK` constraint):
+Here is canonical `Guest` from `examples/schema.py` alongside `V2.Guest` (adding `badge_code` with a unique index and `tusk_span_cm` with a `CHECK` constraint):
 
-<!-- dorm:code online_migrations#V1 -->
-```python title="examples/108_online_migrations.py · V1"
-class V1:
-    class DormBadge(pg.Table):
-        dorm_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
-        code: pg.Col[str] = pg.col(unique=True)
-        holder_name: pg.Col[str] = pg.col()
+<!-- dorm:schema Guest -->
+```python title="examples/schema.py · Guest"
 ```
-<!-- /dorm:code -->
+<!-- /dorm:schema -->
 
 <!-- dorm:code online_migrations#V2 -->
 ```python title="examples/108_online_migrations.py · V2"

@@ -4,21 +4,9 @@ import asyncio
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
-from schema import ACT1_TABLES, DATABASE_URL, Guest, LoyaltyTier, Species, StayPreferences
+from schema import ACT1_TABLES, DATABASE_URL, Guest, Species, StageGuestFeed
 
 SCHEMA = "ex_staging_and_merge_import"
-
-
-class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
-    email: pg.Col[str] = pg.col()
-    first_name: pg.Col[str] = pg.col()
-    last_name: pg.Col[str] = pg.col()
-    species: pg.Col[Species] = pg.col()
-    country: pg.Col[str | None] = pg.col(default=None)
-    loyalty_tier: pg.Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
-    peanut_points: pg.Col[int] = pg.col(default=0)
-    preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
-    marketing_opt_in: pg.Col[bool] = pg.col(default=False)
 
 
 async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
