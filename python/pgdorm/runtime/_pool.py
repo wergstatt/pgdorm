@@ -31,6 +31,7 @@ from pgdorm.query import (
     select_expr,
 )
 from pgdorm.query import cast as sql_cast
+from pgdorm.runtime._connect_spec import ConnectSpec
 from pgdorm.runtime._exec_helpers import validate_retry_args
 from pgdorm.runtime._executors import (
     Connection,
@@ -180,26 +181,24 @@ class ReadPool(_ReadExecutor):
                 await user_cb(Connection(rust_sess, search_path=default_schema))
 
             wrapped_hook = _run_after_connect
-
-        rust_pool = await RustPool.connect(
-            {
-                "dsn": dsn,
-                "max_size": max_size,
-                "search_path": wire_search_path,
-                "pool_mode": pool_mode,
-                "prepared_statements": prepared_statements,
-                "prepare_threshold": prepare_threshold,
-                "acquire_timeout": acquire_timeout,
-                "max_waiting": max_waiting,
-                "max_queries": max_queries,
-                "max_lifetime": max_lifetime,
-                "idle_timeout": idle_timeout,
-                "test_before_acquire": test_before_acquire,
-                "application_name": application_name,
-                "after_connect": wrapped_hook,
-                "password": password,
-            }
+        spec = ConnectSpec(
+            dsn=dsn,
+            max_size=max_size,
+            search_path=wire_search_path,
+            pool_mode=pool_mode,
+            prepared_statements=prepared_statements,
+            prepare_threshold=prepare_threshold,
+            acquire_timeout=acquire_timeout,
+            max_waiting=max_waiting,
+            max_queries=max_queries,
+            max_lifetime=max_lifetime,
+            idle_timeout=idle_timeout,
+            test_before_acquire=test_before_acquire,
+            application_name=application_name,
+            after_connect=wrapped_hook,
+            password=password,
         )
+        rust_pool = await RustPool.connect(spec)
         pool = cls(rust_pool, search_path=default_schema, pool_mode=pool_mode, owns_pool=True)
         if telemetry is not None:
             pool.set_telemetry(telemetry)

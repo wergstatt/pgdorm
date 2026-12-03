@@ -30,6 +30,19 @@ from pgdorm.migrate._plan._seq_helpers import sequence_ddls_for_columns
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class CreateTableDdlSpec:
+    schema: str
+    name: str
+    columns: list[tuple[str, str, bool, bool, str | None, str | None, bool]]
+    pk_columns: list[str]
+    uniques: list[tuple[str, list[str]]]
+    temporals: list[tuple[str, list[str], str, bool]]
+    fks: list[tuple[str, list[str], str | None, str, list[str], str | None, bool, bool]]
+    checks: list[tuple[str, str]]
+    partition_by: tuple[str, list[str]] | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class CreateSchema(_BaseOp):
     op_kind: ClassVar[str] = "create_schema"
     schema: str
@@ -138,20 +151,20 @@ class CreateTable(_BaseOp):
         ddls = [
             *seq_before,
             RustCompiledDdl.create_table(
-                {
-                    "schema": eff_schema,
-                    "name": tbl.name,
-                    "columns": [col_spec(c) for c in tbl.columns],
-                    "pk_columns": list(tbl.pk_columns()),
-                    "uniques": [(u.name, list(u.columns)) for u in tbl.unique_constraints],
-                    "temporals": [
+                CreateTableDdlSpec(
+                    schema=eff_schema,
+                    name=tbl.name,
+                    columns=[col_spec(c) for c in tbl.columns],
+                    pk_columns=list(tbl.pk_columns()),
+                    uniques=[(u.name, list(u.columns)) for u in tbl.unique_constraints],
+                    temporals=[
                         (t.name, list(t.columns), t.range_column, t.is_primary_key)
                         for t in tbl.temporal_constraints
                     ],
-                    "fks": [fk_spec(fk) for fk in tbl.foreign_keys if fk.name not in defer],
-                    "checks": [(c.name, c.expr_sql) for c in tbl.checks],
-                    "partition_by": part,
-                }
+                    fks=[fk_spec(fk) for fk in tbl.foreign_keys if fk.name not in defer],
+                    checks=[(c.name, c.expr_sql) for c in tbl.checks],
+                    partition_by=part,
+                )
             ),
             *seq_after,
             *(

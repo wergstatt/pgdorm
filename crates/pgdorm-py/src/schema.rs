@@ -290,7 +290,6 @@ impl From<PyDdlFkSpec> for DdlFk {
 }
 
 #[derive(FromPyObject)]
-#[pyo3(from_item_all)]
 pub(crate) struct PyCreateTableSpec {
     pub(crate) schema: String,
     pub(crate) name: String,
