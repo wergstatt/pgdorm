@@ -358,6 +358,11 @@
 /migrations/03_versioned_migrations/#2-rendering-applying-a-code-defined-migration
 /migrations/03_versioned_migrations/#3-detecting-renames-bundling-a-migrationapp
 /migrations/03_versioned_migrations/#4-checksum-history-divergence-guards
+/migrations/03_versioned_migrations/#5-production-project-layout-mode-a-vs-mode-b-deploys
+/migrations/03_versioned_migrations/#choosing-mode-a-sync_schema-vs-mode-b-upgrade_schema
+/migrations/03_versioned_migrations/#recommended-directory-layout-mode-b
+/migrations/03_versioned_migrations/#self-contained-snapshot-ops-vs-model-class-bound-ops
+/migrations/03_versioned_migrations/#running-upgrades-in-ci-deploy-multi-replica-startup
 /migrations/03_versioned_migrations/#what-postgresql-actually-received
 /migrations/04_backfills_expand_contract/
 /migrations/04_backfills_expand_contract/#chapter-4-moving-elephants-mid-renovation
