@@ -105,6 +105,8 @@ nav:
   - "Home": index.md
   - "Get Started":
       - "Before Your First Shift": guide/first-shift.md
+      - "Migrations Quickstart": guide/migrations-quickstart.md
+      - "Migration Cookbook": migrations/cookbook.md
       - "House Rules & Error Fixes": guide/house-rules-and-errors.md
       - "Coming From Another ORM?": guide/coming-from-other-orms.md
       - "Building Libraries on pgdorm": guide/library-authors.md
