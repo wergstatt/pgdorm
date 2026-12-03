@@ -534,7 +534,7 @@ RETURNING "shift_note_id", "room_number", "body", "xmin";
 <!-- /dorm:dives -->
 
 > [!NOTE]
-> **Also in `pgdorm`:** Collapse `SELECT ... FOR UPDATE SKIP LOCKED` + `UPDATE` into a single statement using `WriteCte` (`pg.write_cte`) and `Update.from_` — see [Field Note 6 · Search, JSON & Advanced DML](field_notes_search_json_and_dml.md).
+> **Also in `pgdorm`:** Collapse `SELECT ... FOR UPDATE SKIP LOCKED` + `UPDATE` into a single statement using `WriteCte` (`pg.cte("claimed", dml_stmt)`) and `Update.from_` — see [Field Note 6 · Search, JSON & Advanced DML](field_notes_search_json_and_dml.md).
 
 > [!NOTE]
 > **📝 Sticky note from Management**

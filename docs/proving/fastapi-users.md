@@ -10,7 +10,10 @@
 
 ## Direct Slot-Backed Models (Zero Wrapper Boilerplate)
 
-With `strict_pk=False`, `AuthUser` and `OAuthAccount` satisfy FastAPI-Users' `UserOAuthProtocol` and `OAuthAccountProtocol` directly — no `_to_user()` mapping layer and no `__dict__` overhead:
+With `strict_pk=False`, `AuthUser` and `OAuthAccount` satisfy FastAPI-Users' `UserOAuthProtocol` and `OAuthAccountProtocol` directly — no `_to_user()` mapping layer and no `__dict__` overhead.
+
+> [!WARNING]
+> **Test-harness caveat (`_OAUTH_ACCOUNTS`):** `FastAPI-Users` mutates `user.oauth_accounts` as a Python list attribute on the model object. Because `pg.Table` models are `__slots__`-backed, the conformance adapter below stores that transient list in a module-level dict `_OAUTH_ACCOUNTS` solely to satisfy the upstream test protocol. **Do not copy `_OAUTH_ACCOUNTS` into production** — in a real app, load `(user, oauth_accounts)` explicitly via `pool.split_load(...)` or wrap them in a per-request dataclass.
 
 <!-- dorm:test-code tests/cases/fastapi_users/db.py#models -->
 ```python title="tests/cases/fastapi_users/db.py · models"

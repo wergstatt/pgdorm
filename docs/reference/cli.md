@@ -16,7 +16,7 @@ pgdorm [--app MODULE:ATTR] [--config PATH] [--dsn DSN] [--schema SCHEMA]
 
 | Flag | Type / Values | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--app` | `module.path:attr` | `[tool.pgdorm].app` | Dotted Python target pointing to a `pg.MigrationApp` (not required for `doctor`, `audit-schema`, `scaffold`). |
+| `--app` | `module.path:attr` | `[tool.pgdorm].app` | Dotted Python target pointing to a `pgm.MigrationApp` (not required for `doctor`, `audit-schema`, `scaffold`). |
 | `--config` | `PATH` | `./pyproject.toml` | Path to `pyproject.toml` containing `[tool.pgdorm]`. |
 | `--dsn` | `str` | `$DATABASE_URL` or `[tool.pgdorm].dsn` | PostgreSQL connection DSN. |
 | `--schema` | `str` | App schema / `public` | Override the target PostgreSQL schema. |
@@ -77,7 +77,7 @@ Zero-file declarative sync: compute the diff, execute online DDL with lock-timeo
 
 ### `upgrade`
 
-Apply code-defined `pg.Migration` values registered on the `MigrationApp` in version order, verifying checksums against `_pgdorm`.
+Apply code-defined `pgm.Migration` values registered on the `MigrationApp` in version order, verifying checksums against `_pgdorm`.
 
 - `--allow-destructive`: Permit destructive operations in pending migrations.
 - `--allow-breaking`: Permit breaking operations in pending migrations.
@@ -99,7 +99,7 @@ Print the migration history stored in the `_pgdorm` ledger table.
 
 ### `render`
 
-Render a code-defined `pg.Migration` Python value from the current schema diff to stdout.
+Render a code-defined `pgm.Migration` Python value from the current schema diff to stdout.
 
 - `--version` (default `"0001"`): Migration version string.
 - `--name` (default `"auto"`): Migration name.
@@ -117,7 +117,7 @@ Introspect a live PostgreSQL schema and generate `pgdorm` `Table` models plus an
 
 - `--mode` (`assimilate` | `bind`, default `assimilate`): Generate idiomatic `pgdorm` models with rename/modernize mappings (`assimilate`) or bind to existing physical names (`bind`).
 - `--type-table` (repeatable): Mark specific lookup tables to scaffold as `pg.TypeTable` subclasses.
-- `--modernize`: Upgrade legacy column types (e.g. `serial` -> `IDENTITY`, `varchar` -> `text`) in the generated models.
+- `--modernize`: Upgrade legacy UUID primary-key defaults (`gen_random_uuid()` / `uuid_generate_v4()`) to `pg.uuidv7()` in the generated models (renamed `SERIAL` PKs always auto-upgrade to `IDENTITY`).
 - `--surrogate-pk` (`bigint` | `uuidv7`, default `bigint`): Surrogate primary key type for tables lacking a compliant `<table_name>_id` key.
 - `--out` (`PATH`, default stdout): Write generated Python module to a file instead of stdout.
 

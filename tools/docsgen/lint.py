@@ -6,6 +6,7 @@ from docsgen.cast import CAST, character
 from docsgen.code_fence_check import check_no_unlinked_python
 from docsgen.examples import EXAMPLE_FILE_RE, discover_examples
 from docsgen.paths import ART_DIR, ASSETS_DIR, DOCS_DIR, MKDOCS_YML, REPO_ROOT
+from docsgen.prose_api_check import check_prose_api_names
 from docsgen.reference_check import check_reference
 from docsgen.regions import REGION_KINDS, find_regions, strip_regions, unclosed_markers
 from docsgen.renovation_pages import RENOVATION_ACTS
@@ -255,6 +256,7 @@ def check_all() -> list[str]:
         errors += check_markdown(src, text)
         errors += timeless_errors(src, text)
         errors += check_no_unlinked_python(src, text)
+        errors += check_prose_api_names(src, text)
     errors += check_assets(texts)
     errors += check_no_rasters()
     errors += check_token_contrast()

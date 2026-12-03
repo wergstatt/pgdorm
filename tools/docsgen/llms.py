@@ -108,7 +108,7 @@ def render_llms_txt() -> str:
         "- `JoinLintError`: Ambiguous or unindexed FK join -> specify explicit `on=`, add index, "
         "or `.allow_seq_scan(reason=...)`.",
         "- `UnsafeDmlError`: `UPDATE`/`DELETE` without `WHERE` -> add `.where(...)` or "
-        "`.allow_unfiltered()`.",
+        '`.allow_full_table(reason="...")`.',
         "- `NoResultError` / `MultipleResultsError`: `.one()` cardinality mismatch -> use "
         "`.one_or_none()` or `.all()`.",
         "- `UniqueViolationError` / `ExclusionViolationError`: Constraint conflict -> handle "

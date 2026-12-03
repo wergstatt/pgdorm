@@ -9,11 +9,11 @@ SQLModel combines SQLAlchemy and Pydantic — which means existing SQLModel data
 3. Unindexed foreign keys (`Field(foreign_key=...)` does not add an index unless `index=True` is set).
 4. An `alembic_version` table from Alembic migrations.
 
-`pgdorm scaffold` preserves your existing `INT4` (`pg.Int4`) PK width and `SERIAL` `nextval(...)` defaults so zero table rewrites occur, while freeing your hot OLTP paths from Pydantic model allocation (and letting you keep `pg.Create[T]` / `pg.Patch[T]` strictly at FastAPI edges — see [Chapter 18](../../story/18_web_api_and_telemetry.md)).
+`pgdorm scaffold` preserves your existing `INT4` (`pg.Int4`) PK width and upgrades `SERIAL` PKs in place to `pg.pk(default=pg.identity())` (`migrate_serial_to_identity=True`) so zero table rewrites occur, while freeing your hot OLTP paths from Pydantic model allocation (and letting you keep `pg.Create[T]` / `pg.Patch[T]` strictly at FastAPI edges — see [Chapter 18](../../story/18_web_api_and_telemetry.md)).
 
 ## 1. Before & After — Table-by-Table Schema Comparison
 
-Notice that `Account.account_id`, `Order.order_id`, and `Tag.tag_id` accurately keep `pg.Int4` + `pg.default_expr("nextval(...)")` so existing 32-bit foreign keys stay binary-compatible without an invasive `INT4` → `BIGINT` table rewrite:
+Notice that `Account.account_id`, `Order.order_id`, and `Tag.tag_id` accurately keep `pg.Int4` + `pg.pk(default=pg.identity())` (`migrate_serial_to_identity=True`) so existing 32-bit foreign keys stay binary-compatible without an invasive `INT4` → `BIGINT` table rewrite:
 
 <!-- dorm:assimilation-case frameworks/03_sqlmodel compare -->
 <div class="dorm-compare" markdown="1">

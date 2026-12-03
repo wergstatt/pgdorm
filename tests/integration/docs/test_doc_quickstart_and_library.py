@@ -1,6 +1,7 @@
 """Live PostgreSQL 18 integration tests for quickstart and library-author doc snippets."""
 
 from collections.abc import AsyncIterator, Iterator
+from uuid import uuid4
 
 import pytest
 
@@ -121,15 +122,22 @@ async def claim_idempotent(pool: pg.Pool, job_id: int) -> bool:
 @pytest.fixture(scope="session")
 def example_pg_dsn() -> Iterator[str]:
     with postgres_container(image=PG18_IMAGE) as pg_container:
-        yield pg_container.get_connection_url().replace("postgresql+psycopg2://", "postgresql://")
+        yield pg_container.get_connection_url()
 
 
 @pytest.fixture
 async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
-    async with await pg.Pool.connect(example_pg_dsn) as pool:
-        test_db = TestDB(pool, schema="public")
-        await test_db.create_all(*LIB_REGISTRY.tables)
-        yield test_db
+    schema = f"t_{uuid4().hex[:12]}"
+    async with await pg.Pool.connect(example_pg_dsn) as admin:
+        await admin.create_schema(schema)
+    try:
+        async with await pg.Pool.connect(example_pg_dsn, search_path=schema) as pool:
+            test_db = TestDB(pool, schema=schema)
+            await test_db.create_all(*LIB_REGISTRY.tables)
+            yield test_db
+    finally:
+        async with await pg.Pool.connect(example_pg_dsn) as admin:
+            await admin.drop_schema(schema, cascade=True)
 
 
 # --- /doc:lib_conftest ---

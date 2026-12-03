@@ -22,7 +22,7 @@
 - `QueryBuildError`: Invalid query/DML AST -> fix builder arguments or types.
 - `SchemaLintError`: Table/PK/TypeTable naming violation -> use singular `snake_case`, `<table_name>_id`, and `*Type` suffix.
 - `JoinLintError`: Ambiguous or unindexed FK join -> specify explicit `on=`, add index, or `.allow_seq_scan(reason=...)`.
-- `UnsafeDmlError`: `UPDATE`/`DELETE` without `WHERE` -> add `.where(...)` or `.allow_unfiltered()`.
+- `UnsafeDmlError`: `UPDATE`/`DELETE` without `WHERE` -> add `.where(...)` or `.allow_full_table(reason="...")`.
 - `NoResultError` / `MultipleResultsError`: `.one()` cardinality mismatch -> use `.one_or_none()` or `.all()`.
 - `UniqueViolationError` / `ExclusionViolationError`: Constraint conflict -> handle or use `.on_conflict_do_update()`.
 

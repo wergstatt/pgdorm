@@ -61,7 +61,7 @@ def _import_attr[T](target: str, expected: type[T], *, kind: str, label: str) ->
 
 
 def import_migration_app(target: str) -> MigrationApp:
-    return _import_attr(target, MigrationApp, kind="app", label="pg.MigrationApp")
+    return _import_attr(target, MigrationApp, kind="app", label="pgm.MigrationApp")
 
 
 def import_adoption_map(target: str) -> AdoptionMap:
@@ -75,7 +75,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--app",
-        help="Dotted Python target 'module:attr' pointing to a `pg.MigrationApp` "
+        help="Dotted Python target 'module:attr' pointing to a `pgm.MigrationApp` "
         "(default: [tool.pgdorm].app in pyproject.toml).",
     )
     parser.add_argument(
@@ -112,7 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sync.add_argument("--allow-breaking", action="store_true")
     p_sync.add_argument("--allow-drift", action="store_true")
 
-    p_up = sub.add_parser("upgrade", help="Apply code-defined `pg.Migration` values.")
+    p_up = sub.add_parser("upgrade", help="Apply code-defined `pgm.Migration` values.")
     p_up.add_argument("--allow-destructive", action="store_true")
     p_up.add_argument("--allow-breaking", action="store_true")
 
@@ -124,7 +124,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("history", help="Print DB-stored migration history.")
 
-    p_ren = sub.add_parser("render", help="Render a `pg.Migration` Python value from current diff.")
+    p_ren = sub.add_parser(
+        "render", help="Render a `pgm.Migration` Python value from current diff."
+    )
     p_ren.add_argument("--version", default="0001")
     p_ren.add_argument("--name", default="auto")
     p_ren.add_argument("--var-name", default=None)

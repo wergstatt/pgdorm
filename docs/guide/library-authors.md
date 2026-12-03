@@ -120,7 +120,7 @@ async def claim_idempotent(pool: pg.Pool, job_id: int) -> bool:
 
 ### Telemetry (`TelemetryHook` & `set_telemetry`)
 
-`pgdorm` ships zero built-in OpenTelemetry or logging adapters. Instead, host applications register a lightweight `TelemetryHook` via `pg.set_telemetry(hook)` (see [Runtime & Pool Reference](../reference/runtime-and-pool.md)). As a library author, attach `.tag("my_lib.<operation>")` to every query you build — `pgdorm` emits `/* op:my_lib.<operation> */` and forwards the tag to the host's telemetry hook automatically.
+`pgdorm` ships zero built-in OpenTelemetry or logging adapters. Instead, host applications register a lightweight `TelemetryHook` via `pool.set_telemetry(hook)` or `Pool.connect(..., telemetry=hook)` (see [Runtime & Pool Reference](../reference/runtime-and-pool.md)). As a library author, attach `.tag("my_lib.<operation>")` to every query you build — `pgdorm` emits `/* op:my_lib.<operation> */` and forwards the tag to the host's telemetry hook automatically.
 
 ### `PoolMode` Capability Contract (`DIRECT` vs `TRANSACTION`)
 
@@ -151,15 +151,22 @@ Install the optional `pgdorm[testing]` extra in your package's dev dependencies 
 @pytest.fixture(scope="session")
 def example_pg_dsn() -> Iterator[str]:
     with postgres_container(image=PG18_IMAGE) as pg_container:
-        yield pg_container.get_connection_url().replace("postgresql+psycopg2://", "postgresql://")
+        yield pg_container.get_connection_url()
 
 
 @pytest.fixture
 async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
-    async with await pg.Pool.connect(example_pg_dsn) as pool:
-        test_db = TestDB(pool, schema="public")
-        await test_db.create_all(*LIB_REGISTRY.tables)
-        yield test_db
+    schema = f"t_{uuid4().hex[:12]}"
+    async with await pg.Pool.connect(example_pg_dsn) as admin:
+        await admin.create_schema(schema)
+    try:
+        async with await pg.Pool.connect(example_pg_dsn, search_path=schema) as pool:
+            test_db = TestDB(pool, schema=schema)
+            await test_db.create_all(*LIB_REGISTRY.tables)
+            yield test_db
+    finally:
+        async with await pg.Pool.connect(example_pg_dsn) as admin:
+            await admin.drop_schema(schema, cascade=True)
 ```
 <!-- /dorm:test-code -->
 
