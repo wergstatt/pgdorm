@@ -11,6 +11,7 @@ mod connectors;
 mod focus;
 mod graph;
 mod layout;
+mod metrics;
 mod style;
 
 use std::collections::HashSet;

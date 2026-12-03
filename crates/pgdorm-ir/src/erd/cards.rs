@@ -89,6 +89,13 @@ pub(super) fn render_card(
     for (ci, col) in card.table.columns.iter().enumerate() {
         render_column_row(svg, card, ci, col);
     }
+    if let Some(dy) = card.pk_divider_y {
+        let _ = writeln!(
+            svg,
+            "      <line class=\"footer-line\" x1=\"{x}\" y1=\"{dy}\" x2=\"{}\" y2=\"{dy}\"/>",
+            x + w
+        );
+    }
     render_card_footers(svg, card);
 
     svg.push_str("    </g>\n");
@@ -139,9 +146,12 @@ fn column_badge(
 }
 
 fn render_column_row(svg: &mut String, card: &CardLayout<'_>, ci: usize, col: &ColumnDef) {
-    let (x, y, w) = (card.x, card.y, card.w);
-    let ry = y + HEADER_H + (ci as i32) * ROW_H;
-    let cy = ry + ROW_H / 2;
+    let (x, w) = (card.x, card.w);
+    let cy = *card
+        .col_y
+        .get(col.name.as_str())
+        .unwrap_or(&(card.y + HEADER_H + (ci as i32) * ROW_H + ROW_H / 2));
+    let ry = cy - ROW_H / 2;
     if ci % 2 == 1 {
         let _ = writeln!(
             svg,
@@ -205,8 +215,8 @@ fn render_card_footers(svg: &mut String, card: &CardLayout<'_>) {
         return;
     }
     let (x, y, w, h) = (card.x, card.y, card.w, card.h);
-    let fy = y + HEADER_H + (card.table.columns.len() as i32) * ROW_H;
-    let fh = h - (fy - y);
+    let fh = 12 + (card.footers.len() as i32) * FOOTER_LINE_H;
+    let fy = y + h - fh;
     let _ = writeln!(
         svg,
         "      <rect class=\"footer-bg\" x=\"{x}\" y=\"{fy}\" width=\"{w}\" height=\"{fh}\"/>"
@@ -216,13 +226,14 @@ fn render_card_footers(svg: &mut String, card: &CardLayout<'_>) {
         "      <line class=\"footer-line\" x1=\"{x}\" y1=\"{fy}\" x2=\"{}\" y2=\"{fy}\"/>",
         x + w
     );
-    for (ii, label) in card.footers.iter().enumerate() {
-        let ty = fy + 7 + (ii as i32) * FOOTER_LINE_H + FOOTER_LINE_H / 2;
+    for (ii, entry) in card.footers.iter().enumerate() {
+        let ty = fy + 6 + (ii as i32) * FOOTER_LINE_H + FOOTER_LINE_H / 2;
         let _ = writeln!(
             svg,
-            "      <text class=\"footer-text\" x=\"{}\" y=\"{ty}\" dominant-baseline=\"central\">{}</text>",
+            "      <text class=\"footer-text\" x=\"{}\" y=\"{ty}\" dominant-baseline=\"central\"><title>{}</title>{}</text>",
             x + 12,
-            xml_escape(label)
+            xml_escape(&entry.full),
+            xml_escape(&entry.display)
         );
     }
 }

@@ -3,7 +3,7 @@ use std::fmt::Write;
 
 use crate::schema::{ForeignKeyDef, TableDef};
 
-use super::layout::{CardLayout, ErdLayout};
+use super::layout::{CardLayout, ErdLayout, GutterSpan};
 use super::style::{xml_escape, HEADER_H};
 
 pub(super) struct FkLabel {
@@ -12,33 +12,53 @@ pub(super) struct FkLabel {
     text: String,
 }
 
+fn gutter_mid(gutters: &[GutterSpan], g: usize, fallback: i32) -> i32 {
+    gutters
+        .get(g)
+        .map_or(fallback, |span| (span.left + span.right) / 2)
+}
+
 fn route_fk_edge(
+    layout: &ErdLayout<'_>,
+    fk_idx: usize,
     child: &CardLayout<'_>,
     parent: &CardLayout<'_>,
     y1: i32,
     y2: i32,
     channel_slot: &mut HashMap<(i32, i32), i32>,
 ) -> (i32, i32, i32, i32, i32, i32, i32) {
+    let mid_corridor = layout
+        .fk_edge_ids
+        .get(&(child.idx, fk_idx))
+        .and_then(|&eid| layout.dummy_y.get(&(eid, parent.rank + 1)))
+        .copied()
+        .unwrap_or_else(|| {
+            ((y1 + y2) / 2).clamp(
+                layout.top_corridor_y,
+                layout.bottom_corridor_y.max(y1.max(y2)),
+            )
+        });
     if parent.x + parent.w < child.x {
         let (sx, tx) = (child.x, parent.x + parent.w);
         let slot = channel_slot.entry((tx, sx)).or_insert(0);
         let offset = ((*slot % 5) - 2) * 14;
         *slot += 1;
-        let mx = (sx + tx) / 2 + offset;
-        (sx, tx, -1, 1, mx, mx, (y1 + y2) / 2)
+        let mx = gutter_mid(&layout.gutters, child.rank, (sx + tx) / 2) + offset;
+        (sx, tx, -1, 1, mx, mx, mid_corridor)
     } else if child.x + child.w < parent.x {
         let (sx, tx) = (child.x + child.w, parent.x);
         let slot = channel_slot.entry((sx, tx)).or_insert(0);
         let offset = ((*slot % 5) - 2) * 14;
         *slot += 1;
-        let mx = (sx + tx) / 2 + offset;
-        (sx, tx, 1, -1, mx, mx, (y1 + y2) / 2)
+        let mx = gutter_mid(&layout.gutters, parent.rank, (sx + tx) / 2) + offset;
+        (sx, tx, 1, -1, mx, mx, mid_corridor)
     } else {
         let (sx, tx) = (child.x + child.w, parent.x + parent.w);
         let slot = channel_slot.entry((sx, sx)).or_insert(0);
-        let mx = sx.max(tx) + 46 + (*slot * 14);
+        let base = gutter_mid(&layout.gutters, child.rank + 1, sx.max(tx) + 46);
+        let mx = base + (*slot * 14);
         *slot += 1;
-        (sx, tx, 1, 1, mx, mx, (y1 + y2) / 2)
+        (sx, tx, 1, 1, mx, mx, mid_corridor)
     }
 }
 
@@ -47,7 +67,7 @@ pub(super) fn render_fk_connectors(svg: &mut String, layout: &ErdLayout<'_>) -> 
     let mut channel_slot: HashMap<(i32, i32), i32> = HashMap::new();
 
     for child in &layout.layouts {
-        for fk in &child.table.foreign_keys {
+        for (fk_idx, fk) in child.table.foreign_keys.iter().enumerate() {
             let Some(parent_glob) = layout.index.resolve_fk_target(child.table, fk) else {
                 continue;
             };
@@ -75,7 +95,7 @@ pub(super) fn render_fk_connectors(svg: &mut String, layout: &ErdLayout<'_>) -> 
             });
             let is_one_to_one = is_one_to_one_fk(child.table, fk);
             let (x1, x2, dir1, dir2, mid_x, lx, ly) =
-                route_fk_edge(child, parent, y1, y2, &mut channel_slot);
+                route_fk_edge(layout, fk_idx, child, parent, y1, y2, &mut channel_slot);
 
             if fk.columns.len() > 1 {
                 let stub_x = x1 + dir1 * 18;
