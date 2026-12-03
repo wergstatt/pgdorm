@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-03T10:44:04+00:00",
+  "generated_at": "2026-12-03T13:05:56+00:00",
   "environment": {
     "os": "Darwin 25.6.0",
     "arch": "arm64",
     "python": "3.15.2",
     "wheel_tag": "cp315-cp315-macosx_26_0_arm64",
-    "vcs_revision": "wokxnuppllyx/401e1a3aa593"
+    "vcs_revision": "lnynrmrotppu/1880f42a7b26"
   },
   "contender_order": [
     "pgdorm",
@@ -21,17 +21,17 @@
     "pgdorm": {
       "key": "pgdorm",
       "label": "pgdorm",
-      "version": "0.10.0",
+      "version": "0.10.5",
       "driver": "built-in Rust wire",
       "package_count": 1,
-      "orm_wheel_bytes": 2707381,
+      "orm_wheel_bytes": 2042713,
       "driver_wheel_bytes": 0,
       "deps_wheel_bytes": 0,
-      "total_wheel_bytes": 2707381,
-      "orm_unpacked_bytes": 6571890,
+      "total_wheel_bytes": 2042713,
+      "orm_unpacked_bytes": 4244595,
       "driver_unpacked_bytes": 0,
       "deps_unpacked_bytes": 0,
-      "total_unpacked_bytes": 6571890,
+      "total_unpacked_bytes": 4244595,
       "extras_label": "all",
       "extras_wheel_bytes": 40014584,
       "extras_unpacked_bytes": 137432013,
@@ -39,11 +39,11 @@
       "packages": [
         {
           "name": "pgdorm",
-          "version": "0.10.0",
+          "version": "0.10.5",
           "bucket": "orm",
-          "wheel_filename": "pgdorm-0.10.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
-          "wheel_bytes": 2707381,
-          "unpacked_bytes": 6571890
+          "wheel_filename": "pgdorm-0.10.5-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
+          "wheel_bytes": 2042713,
+          "unpacked_bytes": 4244595
         },
         {
           "name": "pyarrow",

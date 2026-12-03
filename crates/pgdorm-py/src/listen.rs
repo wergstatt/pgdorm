@@ -26,7 +26,7 @@ impl PyListener {
     #[pyo3(signature = (timeout_ms=None))]
     fn recv<'py>(&self, py: Python<'py>, timeout_ms: Option<u64>) -> PyResult<Bound<'py, PyAny>> {
         let inner = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let mut guard = inner.lock().await;
             let Some(listener) = guard.as_mut() else {
                 return Ok(None::<(i32, String, String)>);
@@ -38,7 +38,7 @@ impl PyListener {
 
     fn listen<'py>(&self, py: Python<'py>, channel: String) -> PyResult<Bound<'py, PyAny>> {
         let inner = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let mut guard = inner.lock().await;
             if let Some(listener) = guard.as_mut() {
                 listener.listen(&channel).await.map_err(wire_err_to_py)?;
@@ -49,7 +49,7 @@ impl PyListener {
 
     fn unlisten<'py>(&self, py: Python<'py>, channel: String) -> PyResult<Bound<'py, PyAny>> {
         let inner = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let mut guard = inner.lock().await;
             if let Some(listener) = guard.as_mut() {
                 listener.unlisten(&channel).await.map_err(wire_err_to_py)?;
@@ -60,7 +60,7 @@ impl PyListener {
 
     fn close<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let inner = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let mut guard = inner.lock().await;
             guard.take();
             Ok(())

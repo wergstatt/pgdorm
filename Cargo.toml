@@ -13,13 +13,21 @@ edition = "2021"
 rust-version = "1.95"
 license = "MIT"
 repository = "https://gitlab.com/wergstatt/pgdorm"
-homepage = "https://wergstatt.gitlab.io/pgdorm/"
+homepage = "https://pgdorm.wergstatt.eu/"
 
 [profile.release]
-opt-level = 3
-lto = "thin"
+opt-level = "z"
+lto = "fat"
 codegen-units = 1
 strip = true
+
+# Keep hot SQL compilation and wire decoding at full -O3 while dependencies
+# (tokio, rustls, arrow, pyo3 glue) optimize for size.
+[profile.release.package.pgdorm-compiler]
+opt-level = 3
+
+[profile.release.package.pgdorm-wire]
+opt-level = 3
 
 [workspace.dependencies]
 pgdorm-ir = { path = "crates/pgdorm-ir" }
@@ -46,7 +54,6 @@ thiserror = "2.0"
 tokio = { version = "1.44", features = ["io-util", "net", "rt-multi-thread", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 uuid = { version = "1.16", features = ["v4", "v7"] }
-webpki-roots = "1.0"
 
 [workspace.lints.rust]
 unused_crate_dependencies = "deny"

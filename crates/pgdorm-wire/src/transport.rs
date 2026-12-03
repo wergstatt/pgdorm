@@ -286,18 +286,15 @@ fn build_root_store(root_cert: &SslRootCert) -> Result<RootCertStore, WireError>
                 )));
             }
         }
-        SslRootCert::System => {
+        SslRootCert::Default | SslRootCert::System => {
             let loaded = rustls_native_certs::load_native_certs();
             let (added, _ignored) = store.add_parsable_certificates(loaded.certs);
             if added == 0 {
                 return Err(WireError::Protocol(format!(
-                    "sslrootcert=system found no valid OS root certificates (errors: {:?})",
+                    "OS root certificate store yielded no valid certificates (errors: {:?})",
                     loaded.errors
                 )));
             }
-        }
-        SslRootCert::WebPki => {
-            store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         }
     }
     Ok(store)
@@ -376,7 +373,7 @@ pub(crate) fn build_tls_config(config: &PgConfig) -> Result<Arc<ClientConfig>, W
                 .with_custom_certificate_verifier(Arc::new(CaOnlyVerifier { inner: webpki }));
             finish_client_config(builder, client_identity)?
         }
-        SslMode::Require if !matches!(config.sslrootcert, SslRootCert::WebPki) => {
+        SslMode::Require if !matches!(config.sslrootcert, SslRootCert::Default) => {
             let roots = Arc::new(build_root_store(&config.sslrootcert)?);
             let webpki = tokio_rustls::rustls::client::WebPkiServerVerifier::builder_with_provider(
                 roots,

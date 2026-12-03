@@ -341,7 +341,7 @@ Independent upstream throughput (`rows/sec`, higher is better) and transitive in
 
 ### [Package & Wheel Footprint (8 ORMs)](package-footprint.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Lower MiB is better</span><span class="dorm-pill dorm-pill--muted">pgdorm: 2.58 MiB · +38.16 MiB [all] optional</span><span class="dorm-pill dorm-pill--ok">Smallest: Tortoise ORM (1.19 MiB)</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Lower MiB is better</span><span class="dorm-pill dorm-pill--muted">pgdorm: 1.95 MiB · +38.16 MiB [all] optional</span><span class="dorm-pill dorm-pill--ok">Smallest: Tortoise ORM (1.19 MiB)</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Package and wheel download footprint across 8 Python ORMs](../assets/art/diagrams/bench-footprint-wheel.svg)

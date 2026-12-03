@@ -100,7 +100,7 @@ impl PyTx {
 
     fn savepoint<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let tx = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let mut guard = tx.lock().await;
             guard.savepoint().await.map_err(wire_err_to_py)
         })
@@ -108,7 +108,7 @@ impl PyTx {
 
     fn release_savepoint<'py>(&self, py: Python<'py>, name: String) -> PyResult<Bound<'py, PyAny>> {
         let tx = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let mut guard = tx.lock().await;
             guard.release_savepoint(&name).await.map_err(wire_err_to_py)
         })
@@ -120,7 +120,7 @@ impl PyTx {
         name: String,
     ) -> PyResult<Bound<'py, PyAny>> {
         let tx = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let mut guard = tx.lock().await;
             guard
                 .rollback_to_savepoint(&name)
@@ -143,7 +143,7 @@ impl PyTx {
 
     fn commit<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let tx = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let mut guard = tx.lock().await;
             guard.commit().await.map_err(wire_err_to_py)
         })
@@ -151,7 +151,7 @@ impl PyTx {
 
     fn rollback<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let tx = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let mut guard = tx.lock().await;
             guard.rollback().await.map_err(wire_err_to_py)
         })
@@ -189,7 +189,7 @@ impl PyRowStream {
     fn next_batch<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let inner = Arc::clone(&self.inner);
         let hydrate_cls = self.hydrate_cls.as_ref().map(|c| c.clone_ref(py));
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let mut backend = inner.lock().await;
             let batch_opt = match &mut *backend {
                 RowStreamBackend::Pool(s) => s.next_batch().await.map_err(wire_err_to_py)?,
@@ -217,7 +217,7 @@ impl PyRowStream {
 
     fn close<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let inner = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let mut backend = inner.lock().await;
             match std::mem::replace(&mut *backend, RowStreamBackend::Closed) {
                 RowStreamBackend::Pool(mut s) => s.close(),

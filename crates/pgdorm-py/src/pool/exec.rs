@@ -42,7 +42,7 @@ impl ExecTarget {
         query: PyCompiledQuery,
         hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let res = self.run_compiled(&query.inner).await?;
             hydrate_query_result(res, hydrate_cls)
         })
@@ -55,7 +55,7 @@ impl ExecTarget {
         single_object: bool,
         server_mode: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let res = self.run_compiled(&query.inner).await?;
             if server_mode {
                 extract_server_json_bytes(res, single_object)
@@ -70,7 +70,7 @@ impl ExecTarget {
         py: Python<'py>,
         query: PyCompiledQuery,
     ) -> PyResult<Bound<'py, PyAny>> {
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let res = self.run_compiled(&query.inner).await?;
             let batch = query_result_to_record_batch(&res).map_err(wire_err_to_py)?;
             Ok(PyArrowStream::from_single_batch(batch))
@@ -86,7 +86,7 @@ impl ExecTarget {
     ) -> PyResult<Bound<'py, PyAny>> {
         let parsed_cols: Vec<(String, pgdorm_ir::PgType)> =
             columns.into_iter().map(|(n, ty)| (n, ty.0)).collect();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let (schema, batches) = match self {
                 Self::Pool(pool) => pool
                     .copy_to_arrow(&copy_sql, &parsed_cols, batch_size)
@@ -115,7 +115,7 @@ impl ExecTarget {
     ) -> PyResult<Bound<'py, PyAny>> {
         let parsed_types: Vec<pgdorm_ir::PgType> = col_types.into_iter().map(|ty| ty.0).collect();
         let batches = extract_arrow_batches(source)?;
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             match self {
                 Self::Pool(pool) => pool
                     .copy_from_arrow(
@@ -152,7 +152,7 @@ impl ExecTarget {
         hydrate_classes: Option<Vec<Option<Py<PyAny>>>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let compiled: Vec<CompiledQuery> = queries.into_iter().map(|q| q.inner).collect();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let results = match self {
                 Self::Pool(pool) => pool
                     .query_pipeline(&compiled)
@@ -175,7 +175,7 @@ impl ExecTarget {
         py: Python<'py>,
         ddl: PyCompiledDdl,
     ) -> PyResult<Bound<'py, PyAny>> {
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             match self {
                 Self::Pool(pool) => pool.execute_simple(&ddl.sql).await.map_err(wire_err_to_py),
                 Self::Tx(tx) => {
@@ -196,7 +196,7 @@ impl ExecTarget {
         if batch_size == 0 {
             return Err(PyValueError::new_err("batch_size must be >= 1"));
         }
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let backend = match self {
                 Self::Pool(pool) => {
                     let stream = pool

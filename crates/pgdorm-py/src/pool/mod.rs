@@ -76,7 +76,7 @@ impl PySession {
     ) -> PyResult<Bound<'py, PyAny>> {
         let slot = Arc::clone(&self.conn);
         let compiled = query.inner;
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let mut guard = slot.lock().await;
             let conn = guard.as_mut().ok_or_else(|| {
                 wire_err_to_py(WireError::Protocol("after_connect session closed".into()))
@@ -203,7 +203,7 @@ impl PyPool {
         let hook = wrap_after_connect(py, opts.after_connect)?;
 
         let (sp_single, sp_multi) = split_search_path(opts.search_path);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let mut cfg = PgConfig::from_dsn(&dsn, sp_single).map_err(wire_err_to_py)?;
             cfg.search_path_schemas = sp_multi;
             let mut cfg = cfg
@@ -321,7 +321,7 @@ impl PyPool {
     /// so `PooledConn::drop` hygiene can be verified without exposing raw SQL execution.
     fn _debug_leave_conn_in_tx<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let pool = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             pool.execute_simple("BEGIN").await.map_err(wire_err_to_py)?;
             Ok(())
         })
@@ -416,7 +416,7 @@ impl PyPool {
         buffers: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
         let pool = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             pool.explain_compiled(&query.inner, disable_seqscan, analyze, buffers)
                 .await
                 .map_err(wire_err_to_py)
@@ -425,7 +425,7 @@ impl PyPool {
 
     fn listen<'py>(&self, py: Python<'py>, channels: Vec<String>) -> PyResult<Bound<'py, PyAny>> {
         let pool = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let listener = pool.listen(&channels).await.map_err(wire_err_to_py)?;
             Ok(PyListener::new(listener))
         })
@@ -460,7 +460,7 @@ impl PyPool {
             max_savepoints,
         };
         let pool = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        crate::spawn_py_future(py, async move {
             let tx = pool.begin(opts).await.map_err(wire_err_to_py)?;
             Ok(PyTx {
                 inner: Arc::new(AsyncMutex::new(tx)),
