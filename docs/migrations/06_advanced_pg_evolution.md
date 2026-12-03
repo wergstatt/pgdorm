@@ -50,9 +50,19 @@ class Region(pg.Table):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
-    parent_region_id: Col[int | None] = pg.self_fk(
-        on_delete=pg.enums.OnDelete.SET_NULL, default=None
-    )
+    parent_region_id: Col[int | None] = pg.col(default=None)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.ForeignKey(
+                local_refs=(cls.parent_region_id,),
+                ref_cols=(cls.region_id,),
+                on_delete=pg.enums.OnDelete.SET_NULL,
+                deferrable=True,
+                initially_deferred=True,
+            ),
+        )
 ```
 <!-- /dorm:schema -->
 
@@ -76,9 +86,9 @@ class DoorEvent(pg.Table):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory)
-    room_number: Col[Code]
+    room_id: Col[int] = pg.fk(Room)
     badge_code: Col[str]
-    species_code: Col[str]
+    species: Col[Species] = pg.fk(SpeciesType)
     granted: Col[bool]
     weight_kg: Col[float]
     tariff_eur: Col[Money]
@@ -100,7 +110,7 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
     # Initial sync seeds canonical RoomCategoryType + Region (self-FK), FrontDeskNote & DoorEvent.
     await pgm.sync_schema(pool, BASE_TABLES, title="init_estate")
 
-    # Evolve RoomCategoryType in place: rename POD->CAPSULE & add LOFT at LockMode.NONE!
+    # Evolve RoomCategoryType in place: rename POD->CAPSULE & add SUITE at LockMode.NONE!
     plan = await pgm.plan_migration(pool, EVOLVED_TABLES, title="evolve_categories")
     locks = [(s.op_kind, s.lock_mode.name) for s in plan.steps]
     print(f"type_table evolution locks: {locks}")

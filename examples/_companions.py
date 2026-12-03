@@ -26,24 +26,6 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         reason="Legacy hostel stay table snapshots (V1/V2) during assimilation.",
     ),
     CompanionEntry(
-        example_slug="fts_jsonpath_and_dml",
-        class_name="GuestReviewArchive",
-        category=CompanionCategory.DML_ARCHIVE,
-        reason="Archive destination for writable CTE DELETE ... RETURNING -> INSERT.",
-    ),
-    CompanionEntry(
-        example_slug="fts_jsonpath_and_dml",
-        class_name="GuestReviewFeatured",
-        category=CompanionCategory.DML_ARCHIVE,
-        reason="Featured review destination for DML pipeline demonstration.",
-    ),
-    CompanionEntry(
-        example_slug="fts_jsonpath_and_dml",
-        class_name="HerdPair",
-        category=CompanionCategory.TYPE_DEMO,
-        reason="Deferrable self-referencing FK constraint demonstration.",
-    ),
-    CompanionEntry(
         example_slug="hall_of_shame",
         class_name="ConciergeItem",
         category=CompanionCategory.COUNTER_EXAMPLE,
@@ -186,11 +168,5 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         class_name="RoomCategoryType",
         category=CompanionCategory.MIGRATION_STATE,
         reason="V2 RoomCategoryType with added enum member.",
-    ),
-    CompanionEntry(
-        example_slug="wire_slots_and_json_modes",
-        class_name="GuestReviewArchive",
-        category=CompanionCategory.DML_ARCHIVE,
-        reason="Archive destination for wire/slot DML benchmark demonstration.",
     ),
 )

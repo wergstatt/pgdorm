@@ -14,10 +14,10 @@ SCHEMA = "ex_type_table_evolution"
 
 class RoomCategoryV2(IntEnum):
     BUNK = 1
-    POD = 2
-    THERMAL_SUITE = 3
+    CAPSULE = 2
+    PRIVATE = 3
     PENTHOUSE = 4
-    ICE_GROTTO = 5
+    SUITE = 5
 
 
 class V2:
@@ -93,46 +93,46 @@ async def add_and_rename_lock_free(pool: pg.Pool) -> None:
         )
     )
 
-    # 2. Plan V1 -> V2: adding ICE_GROTTO and renaming PRIVATE -> THERMAL_SUITE is pure DML
+    # 2. Plan V1 -> V2: adding SUITE and renaming POD -> CAPSULE is pure DML
     #    (SyncTypeTable, LockMode.NONE) — zero ALTER TYPE, zero ACCESS EXCLUSIVE lock.
     plan = await pgm.plan_migration(pool, (Region, Dormitory, V2.RoomCategoryType, V2Tables.Room))
     locks = sorted({step.lock_mode.name for step in plan.steps})
     print(f"evolution plan: steps={len(plan.steps)}, locks={locks}")
     # => evolution plan: steps=1, locks=['NONE']
 
-    # 3. Apply the new category and immediately insert an ICE_GROTTO room in the SAME tx!
+    # 3. Apply the new category and immediately insert a SUITE room in the SAME tx!
     #    (Native PG ENUMs reject using a newly added value in the same tx with SQLSTATE 55P04.)
     async with pool.trace() as tr, pool.transaction() as tx:
         await tx.execute(
             pg.insert(V2.RoomCategoryType).values(
                 V2.RoomCategoryType(
-                    room_category_type_id=RoomCategoryV2.ICE_GROTTO,
-                    code="ice_grotto",
+                    room_category_type_id=RoomCategoryV2.SUITE,
+                    code="suite",
                 )
             )
         )
         await tx.execute(
             pg.update(V2.RoomCategoryType)
-            .set(code="thermal_suite")
-            .where(V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.THERMAL_SUITE)
+            .set(code="capsule")
+            .where(V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.CAPSULE)
         )
-        grotto = await tx.one(
+        suite = await tx.one(
             pg.insert(V2Tables.Room)
             .values(
                 V2Tables.Room(
                     dormitory_id=dorm.dormitory_id,
                     number="401",
                     floor=4,
-                    category=RoomCategoryV2.ICE_GROTTO,
+                    category=RoomCategoryV2.SUITE,
                     max_guests=4,
                 )
             )
             .returning(V2Tables.Room)
         )
-    print(f"same-tx add+use: {grotto.number}={grotto.category.name} ({tr.rtts} RTTs)")
-    # => same-tx add+use: 401=ICE_GROTTO (4 RTTs)
+    print(f"same-tx add+use: {suite.number}={suite.category.name} ({tr.rtts} RTTs)")
+    # => same-tx add+use: 401=SUITE (4 RTTs)
 
-    # 4. Room 301 still points to INT4 key 3 — now named THERMAL_SUITE with zero table rewrite.
+    # 4. Room 201 still points to INT4 key 2 — now named CAPSULE with zero table rewrite.
     rows = await pool.all(
         pg.select(V2Tables.Room)
         .join(V2.RoomCategoryType)
@@ -141,31 +141,31 @@ async def add_and_rename_lock_free(pool: pg.Pool) -> None:
     )
     board = ", ".join(f"{num}:{code}" for num, code in rows)
     print(f"board: {board}")
-    # => board: 101:bunk, 201:pod, 301:thermal_suite, 401:ice_grotto
+    # => board: 101:bunk, 201:capsule, 301:private, 401:suite
 
 
 async def retire_category_safely(pool: pg.Pool) -> None:
-    # 1. PostgreSQL's Foreign Key blocks retiring POD while room 201 still references it.
+    # 1. PostgreSQL's Foreign Key blocks retiring CAPSULE while room 201 still references it.
     try:
         await pool.execute(
             pg.delete(V2.RoomCategoryType).where(
-                V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.POD
+                V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.CAPSULE
             )
         )
     except pg.ForeignKeyViolationError as exc:
         print(f"orphan blocked: sqlstate={exc.sqlstate} table={exc.table_name}")
         # => orphan blocked: sqlstate=23503 table=room
 
-    # 2. Reassign room 201 and DELETE POD atomically in 1 RTT — zero table rewrite.
+    # 2. Reassign room 201 and DELETE CAPSULE atomically in 1 RTT — zero table rewrite.
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         pipe.add(
             pg.update(V2Tables.Room)
-            .set(category=RoomCategoryV2.THERMAL_SUITE)
-            .where(V2Tables.Room.category == RoomCategoryV2.POD)
+            .set(category=RoomCategoryV2.PRIVATE)
+            .where(V2Tables.Room.category == RoomCategoryV2.CAPSULE)
         )
         pipe.add(
             pg.delete(V2.RoomCategoryType).where(
-                V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.POD
+                V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.CAPSULE
             )
         )
     remaining = [

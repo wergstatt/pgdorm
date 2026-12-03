@@ -5,7 +5,7 @@
 
 `__arrow_c_stream__` · `ETL / EtLT` · `Reverse ETL` · `DuckDB & Parquet`
 
-▶ Run it yourself: [`examples/144_arrow_duckdb_lakehouse.py`](../../examples/144_arrow_duckdb_lakehouse.py)
+▶ Run it yourself: [`examples/157_arrow_duckdb_lakehouse.py`](../../examples/157_arrow_duckdb_lakehouse.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=arctic -->
@@ -42,8 +42,8 @@ In this chapter, Maya wires up a complete **ETL + analytical extract + Parquet a
 First, an **ETL / EtLT ingest** step prepares a typed Polars DataFrame (`Datetime("us", "UTC")`, `Decimal(10, 2)`, `list[str]`) and loads it into PostgreSQL's `door_event_2026_07` partition via `copy_from_arrow()`:
 
 <!-- dorm:code arrow_duckdb_lakehouse#etl_ingest_from_polars -->
-```python title="examples/144_arrow_duckdb_lakehouse.py · etl_ingest_from_polars" hl_lines="34"
-async def etl_ingest_from_polars(pool: pg.Pool, dormitory_id: int) -> None:
+```python title="examples/157_arrow_duckdb_lakehouse.py · etl_ingest_from_polars" hl_lines="44"
+async def etl_ingest_from_polars(pool: pg.Pool, dormitory_id: int, room_ids: list[int]) -> None:
     await pool.create_partition(
         DoorEvent,
         name="door_event_2026_07",
@@ -62,9 +62,19 @@ async def etl_ingest_from_polars(pool: pg.Pool, dormitory_id: int) -> None:
                 dtype=pl.Datetime("us", "UTC"),
             ),
             "dormitory_id": pl.Series([dormitory_id] * 4, dtype=pl.Int64),
-            "room_number": ["304", "101", "203", "304"],
+            "room_id": pl.Series(
+                [room_ids[1], room_ids[0], room_ids[2], room_ids[1]], dtype=pl.Int64
+            ),
             "badge_code": ["TRUNK-01", "TRUNK-02", "TRUNK-03", "TRUNK-04"],
-            "species_code": ["savanna", "pygmy", "forest", "mammoth"],
+            "species": pl.Series(
+                [
+                    int(Species.SAVANNA),
+                    int(Species.PYGMY),
+                    int(Species.FOREST),
+                    int(Species.MAMMOTH),
+                ],
+                dtype=pl.Int32,
+            ),
             "granted": [True, True, True, True],
             "weight_kg": [5400.0, 1850.0, 3200.0, 8100.0],
             "tariff_eur": pl.Series(
@@ -85,8 +95,8 @@ async def etl_ingest_from_polars(pool: pg.Pool, dormitory_id: int) -> None:
 Next, Maya extracts the partitioned table from PostgreSQL into DuckDB, runs analytical SQL, writes a Parquet snapshot (verified in Polars), and executes a **Reverse ETL** write-back straight from DuckDB into PostgreSQL — preserving `Decimal(10, 2)`, UTC timestamps, and `TEXT[]` tag arrays end to end:
 
 <!-- dorm:code arrow_duckdb_lakehouse#lakehouse_audit_and_reverse_etl -->
-```python title="examples/144_arrow_duckdb_lakehouse.py · lakehouse_audit_and_reverse_etl" hl_lines="26 29 30 31 32 44 68"
-async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int) -> None:
+```python title="examples/157_arrow_duckdb_lakehouse.py · lakehouse_audit_and_reverse_etl" hl_lines="26 30 31 32 33 46 70"
+async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int, room_id: int) -> None:
     # 1. Extract (PostgreSQL -> Arrow -> DuckDB): decode COPY BINARY in Rust with zero Python
     #    row objects, hand off the Arrow C Stream zero-copy, and register it in DuckDB.
     pg_stream = await pool.copy_to_arrow(
@@ -101,19 +111,20 @@ async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int) -> N
     report = con.sql(
         """
         SELECT
-            species_code,
+            species,
             COUNT(*) AS scans,
             CAST(ROUND(AVG(weight_kg), 1) AS DOUBLE) AS avg_kg,
             SUM(tariff_eur) AS total_eur
         FROM duck_events
-        GROUP BY species_code
+        GROUP BY species
         ORDER BY total_eur DESC
         """
     )
     print("DuckDB analytical summary:")
     # => DuckDB analytical summary:
-    for species_code, scans, avg_kg, total_eur in report.fetchall():
-        print(f"  {species_code}: {scans} scan(s), {avg_kg} kg, EUR {total_eur}")
+    for species_id, scans, avg_kg, total_eur in report.fetchall():
+        species_name = Species(species_id).name.lower()
+        print(f"  {species_name}: {scans} scan(s), {avg_kg} kg, EUR {total_eur}")
         # =>   mammoth: 1 scan(s), 8100.0 kg, EUR 250.00
         # =>   savanna: 1 scan(s), 5400.0 kg, EUR 120.00
         # =>   forest: 1 scan(s), 3200.0 kg, EUR 85.00
@@ -125,9 +136,10 @@ async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int) -> N
         duck_events.write_parquet(str(parquet_path))
         archive_df = pl.read_parquet(parquet_path)
         heaviest = archive_df.sort("weight_kg", descending=True).row(0, named=True)
+        heaviest_name = Species(heaviest["species"]).name.lower()
         print(
             f"Parquet archive verified in Polars: {archive_df.height} rows, "
-            f"heaviest={heaviest['species_code']} ({heaviest['weight_kg']:.0f} kg)"
+            f"heaviest={heaviest_name} ({heaviest['weight_kg']:.0f} kg)"
         )
         # => Parquet archive verified in Polars: 4 rows, heaviest=mammoth (8100 kg)
 
@@ -138,9 +150,9 @@ async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int) -> N
         SELECT
             TIMESTAMPTZ '2026-07-06 08:00:00+00' AS scanned_at,
             CAST({dormitory_id} AS BIGINT) AS dormitory_id,
-            '304' AS room_number,
+            CAST({room_id} AS BIGINT) AS room_id,
             'AUDIT-SYNC-1' AS badge_code,
-            'pygmy' AS species_code,
+            CAST({int(Species.PYGMY)} AS INTEGER) AS species,
             TRUE AS granted,
             1900.0::DOUBLE AS weight_kg,
             CAST(45.00 AS DECIMAL(10, 2)) AS tariff_eur,

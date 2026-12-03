@@ -5,7 +5,7 @@
 
 `PartitionBy.range()` · `create_partition()` · `default partition` · `partition pruning`
 
-▶ Run it yourself: [`examples/114_partitioning_door_events.py`](../../examples/114_partitioning_door_events.py)
+▶ Run it yourself: [`examples/116_partitioning_door_events.py`](../../examples/116_partitioning_door_events.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -42,9 +42,9 @@ class DoorEvent(pg.Table):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory)
-    room_number: Col[Code]
+    room_id: Col[int] = pg.fk(Room)
     badge_code: Col[str]
-    species_code: Col[str]
+    species: Col[Species] = pg.fk(SpeciesType)
     granted: Col[bool]
     weight_kg: Col[float]
     tariff_eur: Col[Money]
@@ -59,8 +59,10 @@ class DoorEvent(pg.Table):
 Now create the monthly partitions, add a catch-all default partition, and insert events spanning May, June, and August:
 
 <!-- dorm:code partitioning_door_events#setup_partitions_and_events -->
-```python title="examples/114_partitioning_door_events.py · setup_partitions_and_events" hl_lines="58"
-async def setup_partitions_and_events(pool: pg.Pool, dormitory_id: int) -> None:
+```python title="examples/116_partitioning_door_events.py · setup_partitions_and_events" hl_lines="60"
+async def setup_partitions_and_events(
+    pool: pg.Pool, dormitory_id: int, room_ids: list[int]
+) -> None:
     await pool.create_partition(
         DoorEvent,
         name="door_event_2026_05",
@@ -85,9 +87,9 @@ async def setup_partitions_and_events(pool: pg.Pool, dormitory_id: int) -> None:
                 DoorEvent(
                     scanned_at=datetime(2026, 5, 18, 21, 0, tzinfo=UTC),
                     dormitory_id=dormitory_id,
-                    room_number="101",
+                    room_id=room_ids[0],
                     badge_code="MAY-01",
-                    species_code="pygmy",
+                    species=Species.PYGMY,
                     granted=True,
                     weight_kg=1850.0,
                     tariff_eur=Decimal("45.00"),
@@ -95,9 +97,9 @@ async def setup_partitions_and_events(pool: pg.Pool, dormitory_id: int) -> None:
                 DoorEvent(
                     scanned_at=datetime(2026, 6, 12, 8, 30, tzinfo=UTC),
                     dormitory_id=dormitory_id,
-                    room_number="304",
+                    room_id=room_ids[1],
                     badge_code="JUN-01",
-                    species_code="mammoth",
+                    species=Species.MAMMOTH,
                     granted=True,
                     weight_kg=8100.0,
                     tariff_eur=Decimal("250.00"),
@@ -105,9 +107,9 @@ async def setup_partitions_and_events(pool: pg.Pool, dormitory_id: int) -> None:
                 DoorEvent(
                     scanned_at=datetime(2026, 8, 1, 14, 0, tzinfo=UTC),
                     dormitory_id=dormitory_id,
-                    room_number="203",
+                    room_id=room_ids[2],
                     badge_code="AUG-DEF",
-                    species_code="savanna",
+                    species=Species.SAVANNA,
                     granted=True,
                     weight_kg=5400.0,
                     tariff_eur=Decimal("120.00"),
@@ -132,7 +134,7 @@ async def setup_partitions_and_events(pool: pg.Pool, dormitory_id: int) -> None:
 Let's query June scans and inspect the live PostgreSQL plan to confirm May is never even touched:
 
 <!-- dorm:code partitioning_door_events#verify_partition_pruning -->
-```python title="examples/114_partitioning_door_events.py · verify_partition_pruning" hl_lines="13 20"
+```python title="examples/116_partitioning_door_events.py · verify_partition_pruning" hl_lines="13 20"
 async def verify_partition_pruning(pool: pg.Pool) -> None:
     june_q = (
         pg.select(DoorEvent)
@@ -144,8 +146,8 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
         .tag("examples.partition_june_only")
     )
     june_rows = await pool.all(june_q)
-    print("June scans:", [(r.badge_code, r.species_code) for r in june_rows])
-    # => June scans: [('JUN-01', 'mammoth')]
+    print("June scans:", [(r.badge_code, r.species.name) for r in june_rows])
+    # => June scans: [('JUN-01', 'MAMMOTH')]
 
     plan = await pool.explain(june_q)
     plan_text = plan.summary()
