@@ -1,11 +1,11 @@
 # Chapter 8 — Buying the Building Next Door
 
 <!-- dorm:hero -->
-**Act III · Chapter 8** · 🕛 Year 2 · Autumn · 17:30 · ⏱ 7 min read · 🥜🥜🥜🥜◌
+**Act III · Chapter 8** · 🕛 Year 2 · Autumn · 17:30 · ⏱ 9 min read · 🥜🥜🥜🥜◌
 
 `audit_schema()` · `scaffold_from_db()` · `AdoptionMap` · `plan_adoption()` · `split_plan_phases()`
 
-▶ Run it yourself: [`examples/141_mig_adopting_legacy_schemas.py`](../../examples/141_mig_adopting_legacy_schemas.py)
+▶ Run it yourself: [`examples/195_mig_adopting_legacy_schemas.py`](../../examples/195_mig_adopting_legacy_schemas.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=launch -->
@@ -37,7 +37,7 @@ Greenfield databases are easy — real teams inherit production PostgreSQL schem
 Notice how `Legacy.RoomKinds` and `Legacy.Bunks` have plural names, bare `id` PKs, and `auto_index=False`, whereas `Assimilated.RoomKind` and `Assimilated.Bunk` obey every `pgdorm` convention so `JOIN ... USING (room_kind_id)` works automatically:
 
 <!-- dorm:code mig_adopting_legacy_schemas#Legacy -->
-```python title="examples/141_mig_adopting_legacy_schemas.py · Legacy"
+```python title="examples/195_mig_adopting_legacy_schemas.py · Legacy"
 class Legacy:
     # Mimics a legacy PostgreSQL schema: plural names, bare `id` PKs, and an unindexed FK.
     class RoomKinds(pg.Table, strict_pk=False):
@@ -47,7 +47,7 @@ class Legacy:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#LegacyBunks -->
-```python title="examples/141_mig_adopting_legacy_schemas.py · LegacyBunks"
+```python title="examples/195_mig_adopting_legacy_schemas.py · LegacyBunks"
 class LegacyBunks:
     class Bunks(pg.Table, strict_pk=False):
         id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -59,7 +59,7 @@ class LegacyBunks:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#Assimilated -->
-```python title="examples/141_mig_adopting_legacy_schemas.py · Assimilated"
+```python title="examples/195_mig_adopting_legacy_schemas.py · Assimilated"
 class Assimilated:
     class RoomKind(pg.Table):
         room_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -68,7 +68,7 @@ class Assimilated:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#AssimilatedBunk -->
-```python title="examples/141_mig_adopting_legacy_schemas.py · AssimilatedBunk"
+```python title="examples/195_mig_adopting_legacy_schemas.py · AssimilatedBunk"
 class AssimilatedBunk:
     class Bunk(pg.Table):
         bunk_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -82,7 +82,7 @@ class AssimilatedBunk:
 ## 2. Auditing & comparing `--mode bind` vs `--mode assimilate`
 
 <!-- dorm:code mig_adopting_legacy_schemas#audit_and_compare_scaffold_modes -->
-```python title="examples/141_mig_adopting_legacy_schemas.py · audit_and_compare_scaffold_modes" hl_lines="19 21 30"
+```python title="examples/195_mig_adopting_legacy_schemas.py · audit_and_compare_scaffold_modes" hl_lines="19 21 30"
 async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
     # 1. Seed the acquired hostel's legacy schema with live rows.
     await pool.create_all(Legacy.RoomKinds, LegacyBunks.Bunks)
@@ -121,7 +121,7 @@ async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
 `pgm.plan_adoption()` compiles table/column renames into Phase 2 (atomic transactional DDL) and online `CREATE INDEX CONCURRENTLY` into Phase 4 (autocommit post-commit steps). When unmanaged SQL views or triggers reference renamed tables, `pgm.execute_plan_tx()` + `pgm.finalize_external()` let you wrap Phase 1 (`DROP VIEW`), Phase 2 (`execute_plan_tx`), and Phase 3 (`CREATE VIEW`) inside one atomic external transaction before running Phase 4 online steps and recording the `_pgdorm` snapshot:
 
 <!-- dorm:code mig_adopting_legacy_schemas#plan_and_execute_adoption -->
-```python title="examples/141_mig_adopting_legacy_schemas.py · plan_and_execute_adoption" hl_lines="26 47"
+```python title="examples/195_mig_adopting_legacy_schemas.py · plan_and_execute_adoption" hl_lines="26 47"
 async def plan_and_execute_adoption(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
@@ -172,11 +172,76 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
+## 4. Brownfield escape hatches (`legacy_*`) & rename impact checks
+
+Real legacy schemas often carry opaque SQL `CHECK` constraints, partial-index `WHERE` predicates, or `GENERATED` expressions that cannot be rewritten to typed `Expr[bool]` on day one. `pgdorm.migrate` isolates those behind explicit, migration-only escape hatches — `pgm.legacy_check(...)`, `pgm.legacy_where(...)`, and `pgm.legacy_generated(...)` — so you can keep zero drift while migrating incrementally.
+
+And when a legacy framework concatenated table names (like Peewee's `ordertag` → `order_tag`), name the target in `pgm.TableMapping` and run `pgm.detect_rename_impacts()` first to surface any unmanaged views, triggers, or routines referencing the old name (see also [Pattern 6 — Renaming Concatenated Table Names](../assimilation/patterns/table-renames.md)):
+
+<!-- dorm:code mig_adopting_legacy_schemas#LegacyTariff -->
+```python title="examples/195_mig_adopting_legacy_schemas.py · LegacyTariff"
+class LegacyTariff(pg.Table):
+    """Brownfield escape hatches for legacy SQL predicates that predate typed Expr[bool]."""
+
+    legacy_tariff_id: pg.Col[int] = pg.pk(default=pg.identity())
+    code: pg.Col[str] = pg.col()
+    cents: pg.Col[int] = pg.col()
+    code_upper: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pgm.legacy_generated(cls.code_upper, "upper(code)"),)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pgm.legacy_check("cents >= 0 AND length(code) > 0"),
+            pg.Index(cls.code, where=pgm.legacy_where("cents > 0")),
+        )
+```
+<!-- /dorm:code -->
+
+<!-- dorm:code mig_adopting_legacy_schemas#brownfield_escape_hatches_and_rename_impacts -->
+```python title="examples/195_mig_adopting_legacy_schemas.py · brownfield_escape_hatches_and_rename_impacts" hl_lines="14 31"
+async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
+    # 1. Brownfield escape hatches let you adopt existing SQL checks/partials/generated cols
+    #    with zero drift until you rewrite them as typed pg.Check / pg.Index(where=...) Exprs.
+    await pgm.sync_schema(
+        pool,
+        (Assimilated.RoomKind, AssimilatedBunk.Bunk, LegacyTariff),
+        version="0002_legacy_tariff",
+        name="legacy_tariff",
+    )
+    drift = await pgm.check_drift(
+        pool, tables=(Assimilated.RoomKind, AssimilatedBunk.Bunk, LegacyTariff)
+    )
+    print(f"legacy_* escape hatches in_sync={drift.in_sync}")
+    # => legacy_* escape hatches in_sync=True
+
+    # 2. Before renaming a table in AdoptionMap, check downstream views/triggers/routines.
+    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
+    assert isinstance(schema_name, str)
+    live = await pgm.introspect_schema(pool, schema_name)
+    extras = await pgm.introspect_catalog_extras(pool, schema_name)
+    rename_map = pgm.AdoptionMap(
+        tables={
+            "legacy_tariff": pgm.TableMapping(
+                target="tariff",
+                columns={"legacy_tariff_id": "tariff_id"},
+            )
+        }
+    )
+    warnings = pgm.detect_rename_impacts(rename_map, live, extras)
+    print(f"rename impact warnings={len(warnings)}")
+    # => rename impact warnings=0
+```
+<!-- /dorm:code -->
+
 ## What PostgreSQL actually received
 
 <!-- dorm:wire mig_adopting_legacy_schemas -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 147 statements in 58 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 243 statements in 100 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/mig_adopting_legacy_schemas.sql
@@ -606,7 +671,7 @@ FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
 -- → 3 rows
 
--- … 101 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
+-- … 197 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
 ```
 
 </details>
