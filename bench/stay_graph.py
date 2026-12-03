@@ -225,3 +225,46 @@ def verify_stay_graph(stays: Sequence[Any], expected: list[StayDigestRow]) -> No
             f"deep_join_graph mismatch: got {len(actual)} stays (first={actual[:2]}), "
             f"expected {len(expected)} stays (first={expected[:2]})"
         )
+
+
+def compute_checkin_billing(
+    *,
+    floor: int,
+    room_number: str,
+    tier: str,
+    prior_count: int,
+    nights: int,
+) -> tuple[tuple[tuple[str, Decimal], ...], Decimal, str]:
+    """Pure Python billing calculation between Wave 1 reads and Wave 2 writes."""
+    nightly = Decimal("80.00") + Decimal("15.00") * floor
+    rate_mult = {
+        "platinum": Decimal("0.80"),
+        "gold": Decimal("0.90"),
+        "silver": Decimal("0.95"),
+    }.get(tier, Decimal("1.00"))
+    room_total = (nightly * nights * rate_mult).quantize(Decimal("0.01"))
+    city_tax = (Decimal("3.50") * nights).quantize(Decimal("0.01"))
+    service_fee = Decimal("7.50") if prior_count > 0 else Decimal("12.50")
+    charges = (
+        (f"nightly:{room_number}", room_total),
+        ("city_tax", city_tax),
+        ("service_fee", service_fee),
+    )
+    total = room_total + city_tax + service_fee
+    new_tier = "platinum" if prior_count >= 3 else ("gold" if prior_count >= 1 else tier)
+    return charges, total, new_tier
+
+
+def compute_escalation_decision(
+    *,
+    region_code: str,
+    floor: int,
+    nights: int,
+) -> tuple[Decimal, str]:
+    """Pure Python policy decision after 5 strictly data-dependent lookup hops."""
+    high_priority = region_code in TARGET_REGION_CODES or floor >= 3
+    surcharge = (
+        (Decimal("12.50") * nights).quantize(Decimal("0.01")) if high_priority else Decimal("15.00")
+    )
+    new_status = "escalated_priority" if high_priority else "escalated_standard"
+    return surcharge, new_status

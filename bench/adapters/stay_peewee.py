@@ -5,6 +5,7 @@ from typing import Any
 
 import peewee as pw
 
+from bench.adapters.workflow_peewee import PeeweeWorkflowMixin
 from bench.stay_graph import StayGraphDataset
 
 
@@ -120,7 +121,7 @@ def build_peewee_stay_models(db_proxy: pw.DatabaseProxy) -> tuple[Any, ...]:
     )
 
 
-class PeeweeStayMixin:
+class PeeweeStayMixin(PeeweeWorkflowMixin):
     _db: pw.PostgresqlDatabase | None
     _stay_models: tuple[Any, ...]
 

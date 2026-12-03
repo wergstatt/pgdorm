@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Any
 
 import duckdb
 import polars as pl
@@ -13,6 +13,7 @@ from pydantic import TypeAdapter
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from bench.adapters.stay_pgdorm import STAY_TABLES, PgdormStayMixin
+from bench.adapters.workflow_pgdorm import PgdormWorkflowMixin
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
 from bench.dataset import (
     BookingInput,
@@ -28,66 +29,66 @@ from pgdorm import Col
 
 class BenchEvent(pg.Table):
     bench_event_id: Col[int] = pg.pk(default=pg.identity())
-    category: Col[str] = pg.col()
-    code: Col[pg.Int4] = pg.col()
-    amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
-    active: Col[bool] = pg.col()
-    recorded_at: Col[datetime] = pg.col()
+    category: Col[str]
+    code: Col[pg.Int4]
+    amount: Col[Decimal] = pg.col(precision=12, scale=2)
+    active: Col[bool]
+    recorded_at: Col[datetime]
 
 
 class BenchBooking(pg.Table):
     bench_booking_id: Col[int] = pg.pk(default=pg.identity())
-    reference_code: Col[str] = pg.col()
-    guest_name: Col[str] = pg.col()
-    nights: Col[pg.Int4] = pg.col()
-    total_eur: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
+    reference_code: Col[str]
+    guest_name: Col[str]
+    nights: Col[pg.Int4]
+    total_eur: Col[Decimal] = pg.col(precision=12, scale=2)
 
 
 class BenchCharge(pg.Table):
     bench_charge_id: Col[int] = pg.pk(default=pg.identity())
-    bench_booking_id: Col[int] = pg.fk(BenchBooking.bench_booking_id, on_delete="cascade")
-    description: Col[str] = pg.col()
-    quantity: Col[pg.Int4] = pg.col()
-    unit_price: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
+    bench_booking_id: Col[int] = pg.fk(BenchBooking, on_delete="cascade")
+    description: Col[str]
+    quantity: Col[pg.Int4]
+    unit_price: Col[Decimal] = pg.col(precision=12, scale=2)
 
 
 class BenchFeedItem(pg.Table):
     bench_feed_item_id: Col[int] = pg.pk(default=pg.identity())
     sku: Col[str] = pg.col(unique=True)
-    label: Col[str] = pg.col()
-    rate: Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
-    active: Col[bool] = pg.col()
+    label: Col[str]
+    rate: Col[Decimal] = pg.col(precision=10, scale=2)
+    active: Col[bool]
 
 
 class BenchFeedStage(pg.Table, temp=True, on_commit="drop"):
-    sku: Col[str] = pg.col()
-    label: Col[str] = pg.col()
-    rate: Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
-    active: Col[bool] = pg.col()
+    sku: Col[str]
+    label: Col[str]
+    rate: Col[Decimal] = pg.col(precision=10, scale=2)
+    active: Col[bool]
 
 
 class BenchTenantItem(pg.Table):
     bench_tenant_item_id: Col[int] = pg.pk(default=pg.identity())
-    tenant_id: Col[str] = pg.col()
+    tenant_id: Col[str]
     code: Col[str] = pg.col(unique=True)
-    balance: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
+    balance: Col[Decimal] = pg.col(precision=12, scale=2)
 
-    __constraints__ = (pg.Index(tenant_id, code),)
+    __constraints__ = (pg.Index("tenant_id", "code"),)
 
 
 class BenchSkuSummary(pg.Table):
     bench_sku_summary_id: Col[int] = pg.pk(default=pg.identity())
     bucket_key: Col[str] = pg.col(unique=True)
-    event_count: Col[pg.Int4] = pg.col()
-    total_amount: Col[Annotated[Decimal, pg.Numeric(precision=14, scale=2)]] = pg.col()
-    avg_amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
+    event_count: Col[pg.Int4]
+    total_amount: Col[Decimal] = pg.col(precision=14, scale=2)
+    avg_amount: Col[Decimal] = pg.col(precision=12, scale=2)
 
 
 class BenchSummaryStage(pg.Table, temp=True, on_commit="delete_rows"):
-    bucket_key: Col[str] = pg.col()
-    event_count: Col[pg.Int4] = pg.col()
-    total_amount: Col[Annotated[Decimal, pg.Numeric(precision=14, scale=2)]] = pg.col()
-    avg_amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
+    bucket_key: Col[str]
+    event_count: Col[pg.Int4]
+    total_amount: Col[Decimal] = pg.col(precision=14, scale=2)
+    avg_amount: Col[Decimal] = pg.col(precision=12, scale=2)
 
 
 _PREP_BOOKING = pg.prepare(
@@ -144,7 +145,6 @@ _MERGE_SUMMARY_STMT = (
     )
 )
 
-
 _TA_EVENTS = TypeAdapter(list[BenchEvent])
 _CHARGES_REL = pg.SplitRelation(
     name="charges",
@@ -168,7 +168,7 @@ _MERGE_FEED_STMT = (
 )
 
 
-class PgdormAdapter(PgdormStayMixin, OrmAdapter):
+class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
     name = "pgdorm"
     label = "pgdorm"
     driver = "pgdorm-wire (Rust)"
