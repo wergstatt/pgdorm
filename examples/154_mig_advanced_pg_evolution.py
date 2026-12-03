@@ -19,7 +19,7 @@ from schema import (
 
 SCHEMA = "ex_mig_advanced_pg_evolution"
 
-V1_TABLES: tuple[type[pg.Table], ...] = (
+BASE_TABLES: tuple[type[pg.Table], ...] = (
     RoomCategoryType,
     Region,
     Dormitory,
@@ -29,7 +29,7 @@ V1_TABLES: tuple[type[pg.Table], ...] = (
 )
 
 
-class RoomCategoryV2(IntEnum):
+class RoomCategoryEvolved(IntEnum):
     BUNK = 1
     CAPSULE = 2
     PRIVATE = 3
@@ -37,13 +37,13 @@ class RoomCategoryV2(IntEnum):
     LOFT = 5
 
 
-class V2:
-    class RoomCategoryType(pg.TypeTable, enum=RoomCategoryV2):
-        room_category_type_id: pg.Col[RoomCategoryV2] = pg.pk()
+class EvolvedCategories:
+    class RoomCategoryType(pg.TypeTable, enum=RoomCategoryEvolved):
+        room_category_type_id: pg.Col[RoomCategoryEvolved] = pg.pk()
 
 
-V2_TABLES = replace_tables(V1_TABLES, V2.RoomCategoryType)
-V3_TABLES: tuple[type[pg.Table], ...] = (*V2_TABLES, Rate)
+EVOLVED_TABLES = replace_tables(BASE_TABLES, EvolvedCategories.RoomCategoryType)
+WITH_RATE_TABLES: tuple[type[pg.Table], ...] = (*EVOLVED_TABLES, Rate)
 
 M_RLS = pgm.Migration(
     version="20260601_aaaaaa",
@@ -62,17 +62,19 @@ M_RLS = pgm.Migration(
 
 async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
     # Initial sync seeds canonical RoomCategoryType + Region (self-FK), FrontDeskNote & DoorEvent.
-    await pgm.sync_schema(pool, V1_TABLES, title="estate_v1")
+    await pgm.sync_schema(pool, BASE_TABLES, title="init_estate")
 
-    # Evolve RoomCategoryType V1 -> V2: rename POD->CAPSULE & add LOFT with LockMode.NONE!
-    plan = await pgm.plan_migration(pool, V2_TABLES, title="cats_v2")
+    # Evolve RoomCategoryType in place: rename POD->CAPSULE & add LOFT at LockMode.NONE!
+    plan = await pgm.plan_migration(pool, EVOLVED_TABLES, title="evolve_categories")
     locks = [(s.op_kind, s.lock_mode.name) for s in plan.steps]
     print(f"type_table evolution locks: {locks}")
     # => type_table evolution locks: [('sync_type_table', 'NONE')]
 
-    await pgm.sync_schema(pool, V2_TABLES, title="cats_v2")
+    await pgm.sync_schema(pool, EVOLVED_TABLES, title="evolve_categories")
     cats = await pool.all(
-        pg.select(V2.RoomCategoryType).order_by(V2.RoomCategoryType.room_category_type_id.asc())
+        pg.select(EvolvedCategories.RoomCategoryType).order_by(
+            EvolvedCategories.RoomCategoryType.room_category_type_id.asc()
+        )
     )
     print(f"synced: {[(c.room_category_type_id.value, c.code) for c in cats]}")
     # => synced: [(1, 'bunk'), (2, 'capsule'), (3, 'private'), (4, 'penthouse'), (5, 'loft')]
@@ -101,7 +103,9 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
             (pgm.PgNamespace.nspname == schema_name) & (pgm.PgClass.relname == "front_desk_note")
         )
     )
-    live = await pgm.introspect_schema(pool, schema_name, type_tables=(V2.RoomCategoryType,))
+    live = await pgm.introspect_schema(
+        pool, schema_name, type_tables=(EvolvedCategories.RoomCategoryType,)
+    )
     door_snap = live.tables["door_event"]
     print(f"rls applied={[r.slug for r in applied]} relrowsecurity={note_rel.relrowsecurity}")
     # => rls applied=['<UTC_VER>_enable_front_desk_note_rls'] relrowsecurity=True
@@ -121,12 +125,12 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     # => explicit extension applied=['<UTC_VER>_install_pg_trgm']
 
     # 2. Automatic inference: adding canonical Rate (TemporalUnique) infers `btree_gist`.
-    plan = await pgm.plan_migration(pool, V3_TABLES, title="add_rates")
+    plan = await pgm.plan_migration(pool, WITH_RATE_TABLES, title="add_rates")
     op_kinds = [s.op_kind for s in plan.steps]
     print(f"temporal table plan ops={op_kinds}")
     # => temporal table plan ops=['create_table', 'create_table', 'create_table']
     m_rates = pgm.Migration(version=plan.version, title=plan.title, ops=plan.ops)
-    await pgm.upgrade_schema(pool, (M_RLS, m_ext, m_rates), tables=V3_TABLES)
+    await pgm.upgrade_schema(pool, (M_RLS, m_ext, m_rates), tables=WITH_RATE_TABLES)
 
 
 async def run(pool: pg.Pool) -> None:

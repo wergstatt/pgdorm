@@ -337,10 +337,13 @@
 /migrations/01_blueprints_and_sync/
 /migrations/01_blueprints_and_sync/#chapter-1-opening-the-blueprints
 /migrations/01_blueprints_and_sync/#the-mission
-/migrations/01_blueprints_and_sync/#1-the-v1-and-v2-blueprints
-/migrations/01_blueprints_and_sync/#2-reading-pg_catalog-and-baselining-an-existing-schema
-/migrations/01_blueprints_and_sync/#3-declarative-sync-mode-a-and-the-_pgdorm-ledger
-/migrations/01_blueprints_and_sync/#4-three-way-drift-detection-drifterror-ignore_tables-allow_drift
+/migrations/01_blueprints_and_sync/#1-configure-once-edit-modelspy-in-place
+/migrations/01_blueprints_and_sync/#2-everyday-edits-add-update-and-delete-a-column
+/migrations/01_blueprints_and_sync/#2a-add-a-column-and-a-new-table
+/migrations/01_blueprints_and_sync/#2b-update-a-column-metadata-only-widening-default-change
+/migrations/01_blueprints_and_sync/#2c-delete-a-column-destructive-guardrail
+/migrations/01_blueprints_and_sync/#3-adopting-an-existing-schema-pg_catalog-and-the-_pgdorm-ledger
+/migrations/01_blueprints_and_sync/#4-three-way-drift-detection-pgdorm-drift-ignore-table-allow-drift
 /migrations/01_blueprints_and_sync/#what-postgresql-actually-received
 /migrations/02_online_ddl_and_hazards/
 /migrations/02_online_ddl_and_hazards/#chapter-2-knocking-down-walls-safely
@@ -356,7 +359,7 @@
 /migrations/03_versioned_migrations/
 /migrations/03_versioned_migrations/#chapter-3-signed-work-orders
 /migrations/03_versioned_migrations/#the-mission
-/migrations/03_versioned_migrations/#1-v1-and-v2-models-a-column-rename
+/migrations/03_versioned_migrations/#1-editing-guest-in-place-a-column-rename
 /migrations/03_versioned_migrations/#2-rendering-applying-a-code-defined-migration
 /migrations/03_versioned_migrations/#3-detecting-renames-bundling-a-migrationapp
 /migrations/03_versioned_migrations/#4-checksum-history-divergence-guards
@@ -369,7 +372,7 @@
 /migrations/04_backfills_expand_contract/
 /migrations/04_backfills_expand_contract/#chapter-4-moving-elephants-mid-renovation
 /migrations/04_backfills_expand_contract/#the-mission
-/migrations/04_backfills_expand_contract/#1-three-schema-milestones-v1-v2expanded-v3final
+/migrations/04_backfills_expand_contract/#1-editing-guest-across-two-milestones-expand-contract
 /migrations/04_backfills_expand_contract/#2-zero-raw-sql-data-backfills-with-runpython
 /migrations/04_backfills_expand_contract/#3-running-all-four-stages-apply_ddl-and-apply_ops
 /migrations/04_backfills_expand_contract/#what-postgresql-actually-received
@@ -386,7 +389,7 @@
 /migrations/06_advanced_pg_evolution/
 /migrations/06_advanced_pg_evolution/#chapter-6-wings-policies-living-lookups
 /migrations/06_advanced_pg_evolution/#the-mission
-/migrations/06_advanced_pg_evolution/#1-living-lookups-typetable-deferrable-fks-and-partitioned-tables
+/migrations/06_advanced_pg_evolution/#1-living-lookups-typetable-self-fks-and-partitioned-tables
 /migrations/06_advanced_pg_evolution/#2-evolving-typetable-lookups-at-lockmodenone
 /migrations/06_advanced_pg_evolution/#3-deferrable-foreign-keys-rls-policies-and-partitioned-catalog-parity
 /migrations/06_advanced_pg_evolution/#4-extensions-explicit-pgmcreateextension-and-inferred-btree_gist

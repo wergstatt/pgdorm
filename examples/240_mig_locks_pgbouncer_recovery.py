@@ -28,7 +28,7 @@ from schema import (
 
 SCHEMA = "ex_mig_locks_pgbouncer_recovery"
 
-V1_TABLES: tuple[type[pg.Table], ...] = (
+BASE_TABLES: tuple[type[pg.Table], ...] = (
     Region,
     SpeciesType,
     LoyaltyTierType,
@@ -40,7 +40,7 @@ V1_TABLES: tuple[type[pg.Table], ...] = (
 )
 
 
-class V2:
+class AfterNotNull:
     class Guest(pg.Table):
         guest_id: pg.Col[int] = pg.pk(default=pg.identity())
         public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
@@ -67,11 +67,11 @@ class V2:
             return (pg.Index(cls.last_name, cls.guest_id),)
 
 
-class V3:
+class AfterNote:
     class Booking(pg.Table):
         booking_id: pg.Col[int] = pg.pk(default=pg.identity())
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-        primary_guest_id: pg.Col[int] = pg.fk(V2.Guest)
+        primary_guest_id: pg.Col[int] = pg.fk(AfterNotNull.Guest)
         status: pg.Col[BookingStatus] = pg.fk(BookingStatusType, default=BookingStatus.CONFIRMED)
         channel: pg.Col[BookingChannel] = pg.fk(BookingChannelType, default=BookingChannel.DIRECT)
         stay: pg.Col[pg.Range[date]]
@@ -80,12 +80,12 @@ class V3:
         created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
-V2_TABLES = replace_tables(V1_TABLES, V2.Guest)
-V3_TABLES = replace_tables(V2_TABLES, V3.Booking)
+NOT_NULL_TABLES = replace_tables(BASE_TABLES, AfterNotNull.Guest)
+WITH_NOTE_TABLES = replace_tables(NOT_NULL_TABLES, AfterNote.Booking)
 
 
 async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
-    await pgm.sync_schema(pool, V1_TABLES, title="init_bookings")
+    await pgm.sync_schema(pool, BASE_TABLES, title="init_bookings")
     (dorm_id,) = await pool.one(
         pg.insert(Dormitory)
         .values(
@@ -159,19 +159,19 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     await pgm.execute_step(pool, nn_plan.steps[0])
 
     # check_drift() detects BOTH broken catalog artifacts immediately!
-    drift = await pgm.check_drift(pool, tables=V1_TABLES)
+    drift = await pgm.check_drift(pool, tables=BASE_TABLES)
     print(f"invalid_indexes={drift.invalid_indexes}")
     # => invalid_indexes=(('booking', 'idx_booking_guest_bad'),)
     print(f"unvalidated_constraints={drift.unvalidated_constraints}")
     # => unvalidated_constraints=(('guest', 'guest_phone_not_null'),)
 
     # Plan + sync: pgdorm drops the invalid index and validates NOT NULL automatically!
-    plan = await pgm.plan_migration(pool, V2_TABLES, title="recover")
+    plan = await pgm.plan_migration(pool, NOT_NULL_TABLES, title="recover")
     print(f"recovery ops: {[op.op_kind for op in plan.ops]}")
     # => recovery ops: ['drop_index', 'validate_constraint']
 
-    await pgm.sync_schema(pool, V2_TABLES, title="recover", allow_drift=True)
-    clean = await pgm.check_drift(pool, tables=V2_TABLES)
+    await pgm.sync_schema(pool, NOT_NULL_TABLES, title="recover", allow_drift=True)
+    clean = await pgm.check_drift(pool, tables=NOT_NULL_TABLES)
     print(f"recovered in_sync={clean.in_sync} invalid={clean.invalid_indexes}")
     # => recovered in_sync=True invalid=()
 
@@ -200,7 +200,7 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
     )
 
     try:
-        await pgm.sync_schema(pool, V3_TABLES, title="contend")
+        await pgm.sync_schema(pool, WITH_NOTE_TABLES, title="contend")
     except pgm.MigrationLockError:
         print("blocked by active PgBouncer-safe lease: MigrationLockError")
         # => blocked by active PgBouncer-safe lease: MigrationLockError
@@ -214,7 +214,7 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
             & (pgm.MigrationRecord.version == lease_ver)
         )
     )
-    rec = await pgm.sync_schema(pool, V3_TABLES, title="add_confirmation_note")
+    rec = await pgm.sync_schema(pool, WITH_NOTE_TABLES, title="add_confirmation_note")
     assert rec is not None
     print(f"lease reclaimed -> {rec.slug} status={rec.migration_status_id.name}")
     # => lease reclaimed -> <UTC_VER>_add_confirmation_note status=APPLIED

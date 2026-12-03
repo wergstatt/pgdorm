@@ -21,10 +21,10 @@ from schema import (
 
 SCHEMA = "ex_mig_versioned_migrations"
 
-V1_TABLES: tuple[type[pg.Table], ...] = (SpeciesType, LoyaltyTierType, Guest)
+BASE_TABLES: tuple[type[pg.Table], ...] = (SpeciesType, LoyaltyTierType, Guest)
 
 
-class V2:
+class RenamedPhone:
     class Guest(pg.Table):
         guest_id: pg.Col[int] = pg.pk(default=pg.identity())
         public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
@@ -51,12 +51,12 @@ class V2:
             return (pg.Index(cls.last_name, cls.guest_id),)
 
 
-V2_TABLES = replace_tables(V1_TABLES, V2.Guest)
+RENAMED_TABLES = replace_tables(BASE_TABLES, RenamedPhone.Guest)
 
 
 async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
-    # 1. Dry-run V1 and render a reviewable Python Migration constant to commit into Git.
-    plan1 = await pgm.plan_migration(pool, V1_TABLES, title="init_guests")
+    # 1. Dry-run the initial schema and render a reviewable Python Migration constant for Git.
+    plan1 = await pgm.plan_migration(pool, BASE_TABLES, title="init_guests")
     rendered = pgm.render_python_migration(plan1, var_name="M_INIT_GUESTS")
     first_line = next(ln for ln in rendered.splitlines() if ln.startswith("M_INIT_GUESTS"))
     print(f"rendered: {first_line}")
@@ -64,8 +64,8 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
 
     m_init = pgm.Migration(version=plan1.version, title=plan1.title, ops=plan1.ops)
     applied = await pgm.upgrade_schema(pool, (m_init,))
-    print(f"applied v1: {[(r.slug, r.migration_mode_id.name) for r in applied]}")
-    # => applied v1: [('<UTC_VER>_init_guests', 'VERSIONED')]
+    print(f"applied init: {[(r.slug, r.migration_mode_id.name) for r in applied]}")
+    # => applied init: [('<UTC_VER>_init_guests', 'VERSIONED')]
 
     # Seed a live Guest row before renaming `phone` -> `contact_phone`.
     await pool.execute(
@@ -89,7 +89,7 @@ async def detect_and_apply_explicit_rename(
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
     live = await pgm.introspect_schema(pool, schema_name)
-    desired = pgm.snapshot_from_tables(*V2_TABLES, schema=schema_name)
+    desired = pgm.snapshot_from_tables(*RENAMED_TABLES, schema=schema_name)
     candidates = pgm.detect_potential_renames(live, desired)
     print(f"rename hints: {candidates}")
     # => rename hints: (('guest', 'phone', 'contact_phone'),)
@@ -101,11 +101,13 @@ async def detect_and_apply_explicit_rename(
         ops=(pgm.rename_column(Guest, old="phone", new="contact_phone"),),
     )
     app = pgm.MigrationApp(
-        tables=V2_TABLES,
+        tables=RENAMED_TABLES,
         migrations=(*migrations, m_rename),
     )
     applied = await pgm.upgrade_schema(pool, app.migrations, tables=app.tables, allow_breaking=True)
-    guest = await pool.one(pg.select(V2.Guest).where(V2.Guest.email == "pip@borneo.org"))
+    guest = await pool.one(
+        pg.select(RenamedPhone.Guest).where(RenamedPhone.Guest.email == "pip@borneo.org")
+    )
     print(f"upgraded={[r.slug for r in applied]} preserved={guest.contact_phone!r}")
     # => upgraded=['<UTC_VER>_rename_phone_to_contact_phone'] preserved='+60-89-555-010'
     return list(app.migrations)
