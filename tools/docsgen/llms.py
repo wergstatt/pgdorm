@@ -13,6 +13,7 @@ SITE_URL = "https://pgdorm.wergstatt.eu"
 _COMIC_BLOCK_RE = re.compile(r"<!-- dorm:comic\b.*?<!-- /dorm:comic -->\n?", re.DOTALL)
 _SKIP_BLOCK_RE = re.compile(r"<!-- site:skip -->.*?<!-- /site:skip -->\n?", re.DOTALL)
 _NAV_BLOCK_RE = re.compile(r"<!-- dorm:nav\b.*?<!-- /dorm:nav -->\n?", re.DOTALL)
+_DORM_MARKER_RE = re.compile(r"<!-- /?dorm:[^>]*-->\n?")
 _SVG_BLOCK_RE = re.compile(r"<svg\b[^>]*>.*?</svg>", re.DOTALL)
 _MULTI_BLANK_RE = re.compile(r"\n{3,}")
 
@@ -51,10 +52,11 @@ def _page_url(doc_path: str) -> str:
 
 
 def strip_for_llm(text: str) -> str:
-    """Remove comic strips, nav pagers, site-skip blocks, and inline SVGs for clean LLM tokens."""
+    """Remove comic strips, nav pagers, dorm markers, site-skip blocks, and SVGs for clean tokens."""
     out = _COMIC_BLOCK_RE.sub("", text)
     out = _SKIP_BLOCK_RE.sub("", out)
     out = _NAV_BLOCK_RE.sub("", out)
+    out = _DORM_MARKER_RE.sub("", out)
     out = _SVG_BLOCK_RE.sub("", out)
     return _MULTI_BLANK_RE.sub("\n\n", out).strip()
 
@@ -125,8 +127,18 @@ def render_llms_txt() -> str:
         "Proving Grounds",
     )
     for section in sections_order:
-        if section in {"Assimilation", "Benchmarks", "Proving Grounds"}:
+        if section in {"Benchmarks", "Proving Grounds"}:
             sec_pages = [p for p in PAGES if p.section == section and p.path.endswith("/index.md")]
+        elif section == "Assimilation":
+            sec_pages = [
+                p
+                for p in PAGES
+                if p.section == section
+                and (
+                    p.path in {"assimilation/index.md", "assimilation/deal-breakers.md"}
+                    or p.path.startswith("assimilation/frameworks/")
+                )
+            ]
         else:
             sec_pages = [p for p in PAGES if p.section == section and p.kind != "act"]
         if not sec_pages:
@@ -140,9 +152,9 @@ def render_llms_txt() -> str:
 
 
 def render_llms_full_txt(docs_dir: Path = DOCS_DIR) -> str:
-    """Concatenate token-clean Markdown of Guides and Reference pages."""
+    """Concatenate token-clean Markdown of Guides, Reference, and Assimilation pages."""
     chunks: list[str] = [
-        "# pgdorm -- Full Guides & Reference (LLM Edition)",
+        "# pgdorm -- Full Guides, Reference & Assimilation (LLM Edition)",
         "",
         f"Canonical site: {SITE_URL}/",
         "",
@@ -152,6 +164,8 @@ def render_llms_full_txt(docs_dir: Path = DOCS_DIR) -> str:
         for p in PAGES
         if p.section in {"Get Started", "Reference"}
         or p.path in {"story/schema_reference.md", "story/hall_of_shame.md"}
+        or p.path in {"assimilation/index.md", "assimilation/deal-breakers.md"}
+        or p.path.startswith("assimilation/patterns/")
     ]
     for p in selected:
         src = docs_dir / p.path
