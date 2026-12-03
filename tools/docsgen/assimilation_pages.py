@@ -70,6 +70,14 @@ ASSIMILATION_PAGES: tuple[Page, ...] = (
         group="Hard Patterns (Pure SQL)",
     ),
     Page(
+        path="assimilation/patterns/table-renames.md",
+        title="Renaming Concatenated Table Names",
+        nav="Renaming Table Names",
+        kind="ref",
+        section="Assimilation",
+        group="Hard Patterns (Pure SQL)",
+    ),
+    Page(
         path="assimilation/deal-breakers.md",
         title="Deal Breakers & Support Matrix",
         nav="Deal Breakers & Matrix",

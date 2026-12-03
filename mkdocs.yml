@@ -190,6 +190,7 @@ nav:
           - "Views, Triggers & GIN Indexes": assimilation/patterns/unmanaged-objects.md
           - "Enums, Timestamps & Defaults": assimilation/patterns/types-and-defaults.md
           - "Composite & Natural PKs": assimilation/patterns/composite-and-natural-pks.md
+          - "Renaming Table Names": assimilation/patterns/table-renames.md
       - "Deal Breakers & Matrix": assimilation/deal-breakers.md
       - "Real-World Benchmark Schemas":
           - "pgbench (TPC-B-Like)": assimilation/corpora/pgbench.md

@@ -1,6 +1,7 @@
 import ast
 import json
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -40,6 +41,18 @@ def _exec_models(code: str) -> tuple[pgm.MigrationApp, pgm.AdoptionMap, dict[str
     assert isinstance(adoption, pgm.AdoptionMap)
     pg.Registry(*app.tables).freeze()
     return app, adoption, ns
+
+
+def _customize_mapping(
+    mapping: pgm.TableMapping, *, target: str | None, serial: bool
+) -> pgm.TableMapping:
+    """Apply a case's `rename_tables` / `migrate_serial_tables` overrides to a scaffolded rule."""
+    serial = mapping.migrate_serial_to_identity or serial
+    if target is None:
+        return replace(mapping, migrate_serial_to_identity=serial)
+    old_pk, new_pk = f"{mapping.target}_id", f"{target}_id"
+    columns = frozendict({s: new_pk if d == old_pk else d for s, d in mapping.columns.items()})
+    return replace(mapping, target=target, columns=columns, migrate_serial_to_identity=serial)
 
 
 def _normalize_schema(text: str, schema: str) -> str:
@@ -132,18 +145,11 @@ async def test_onboarding_sql_case(
         ignore_tables=ignore_tables,
     )
     migrate_serial_tables = frozenset(str(t) for t in cfg.get("migrate_serial_tables", ()))
-    if migrate_serial_tables:
+    rename_tables = {str(src): str(dst) for src, dst in cfg.get("rename_tables", {}).items()}
+    if migrate_serial_tables or rename_tables:
         updated_tables = {
-            src: (
-                pgm.TableMapping(
-                    target=m.target,
-                    columns=m.columns,
-                    as_type_table=m.as_type_table,
-                    pk_strategy=m.pk_strategy,
-                    migrate_serial_to_identity=True,
-                )
-                if src in migrate_serial_tables
-                else m
+            src: _customize_mapping(
+                m, target=rename_tables.get(src), serial=src in migrate_serial_tables
             )
             for src, m in scaf.adoption_map.tables.items()
         }

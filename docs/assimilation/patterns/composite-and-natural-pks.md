@@ -577,5 +577,5 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_vabejtly" ON "public"."user_role" ("
 
 | Previous | Next |
 | :--- | ---: |
-| [← Enums, Timestamps & Defaults](types-and-defaults.md) | [Deal Breakers & Matrix →](../deal-breakers.md) |
+| [← Enums, Timestamps & Defaults](types-and-defaults.md) | [Renaming Table Names →](table-renames.md) |
 <!-- /dorm:nav -->
