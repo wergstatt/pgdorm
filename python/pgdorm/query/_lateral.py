@@ -1,8 +1,8 @@
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TypedDict, overload
+from typing import overload
 
-from pgdorm._pgdorm import RustCompiledQuery, RustExpr
+from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import JoinKind, LateralJoinKind, _require_enum
 from pgdorm.model import ColBase, Expr, PgValue, QueryBuildError, Table, unwrap_table_alias
 from pgdorm.query._joins import (
@@ -18,18 +18,6 @@ from pgdorm.query._joins import (
     TableSource,
     resolve_join,
 )
-
-
-class RichJoinSpec(TypedDict, total=False):
-    kind: str
-    schema: str | None
-    table: str
-    alias: str | None
-    using_cols: list[str] | None
-    on_pairs: list[tuple[str, str, str, str]] | None
-    on_expr: RustExpr | None
-    extra_filter: RustExpr | None
-    lateral_subquery: RustCompiledQuery | None
 
 
 def encode_from_tables(

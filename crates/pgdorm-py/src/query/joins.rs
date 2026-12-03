@@ -14,43 +14,17 @@ use crate::query::PyCompiledQuery;
 
 pub(super) type PyFromTableSpec = (Option<String>, String, Option<String>, bool);
 
-pub(super) type PyJoinTupleSpec = (
-    String,
-    Option<String>,
-    String,
-    Option<String>,
-    Option<Vec<String>>,
-    Option<Vec<(String, String, String, String)>>,
-    Option<PyExpr>,
-);
-
 #[derive(FromPyObject)]
-#[pyo3(from_item_all)]
-pub(super) struct PyRichJoinSpec {
+pub(super) struct PyJoinSpec {
     pub(super) kind: String,
-    #[pyo3(default)]
     pub(super) schema: Option<String>,
-    #[pyo3(default)]
     pub(super) table: String,
-    #[pyo3(default)]
     pub(super) alias: Option<String>,
-    #[pyo3(default)]
     pub(super) using_cols: Option<Vec<String>>,
-    #[pyo3(default)]
     pub(super) on_pairs: Option<Vec<(String, String, String, String)>>,
-    #[pyo3(default)]
     pub(super) on_expr: Option<PyExpr>,
-    #[pyo3(default)]
     pub(super) extra_filter: Option<PyExpr>,
-    #[pyo3(default)]
     pub(super) lateral_subquery: Option<PyCompiledQuery>,
-}
-
-#[allow(clippy::large_enum_variant)]
-#[derive(FromPyObject)]
-pub(super) enum PyJoinItem {
-    Tuple(PyJoinTupleSpec),
-    Rich(PyRichJoinSpec),
 }
 
 fn parse_join_kind(kind_str: &str) -> PyResult<JoinKind> {
@@ -77,79 +51,43 @@ pub(super) fn parse_from_tables(tables: Option<Vec<PyFromTableSpec>>) -> Vec<Fro
         .collect()
 }
 
-pub(super) fn parse_join_clauses(joins: Option<Vec<PyJoinItem>>) -> PyResult<Vec<JoinClause>> {
+pub(super) fn parse_join_clauses(joins: Option<Vec<PyJoinSpec>>) -> PyResult<Vec<JoinClause>> {
     let mut clauses = Vec::new();
-    for item in joins.unwrap_or_default() {
-        let clause = match item {
-            PyJoinItem::Tuple((
-                kind_str,
-                schema,
-                table,
-                alias,
-                using_cols,
-                on_pairs,
-                extra_filter,
-            )) => {
-                let kind = parse_join_kind(&kind_str)?;
-                let condition = if let Some(u) = using_cols {
-                    JoinCondition::Using(u)
-                } else if let Some(on) = on_pairs {
-                    JoinCondition::On(on)
-                } else if matches!(kind, JoinKind::Cross) {
-                    JoinCondition::None
-                } else {
+    for j in joins.unwrap_or_default() {
+        let kind = parse_join_kind(&j.kind)?;
+        let lateral_subquery = match j.lateral_subquery {
+            Some(q) => match q.ast {
+                Some(QueryAst::Select(sel)) => Some(sel),
+                _ => {
                     return Err(PyValueError::new_err(
-                        "join requires using_cols or on_pairs",
-                    ));
-                };
-                JoinClause {
-                    kind,
-                    schema,
-                    table,
-                    alias,
-                    condition,
-                    extra_filter: extra_filter.map(|e| e.inner),
-                    lateral_subquery: None,
+                        "LATERAL join requires a SELECT subquery",
+                    ))
                 }
-            }
-            PyJoinItem::Rich(r) => {
-                let kind = parse_join_kind(&r.kind)?;
-                let lateral_subquery = match r.lateral_subquery {
-                    Some(q) => match q.ast {
-                        Some(QueryAst::Select(sel)) => Some(sel),
-                        _ => {
-                            return Err(PyValueError::new_err(
-                                "LATERAL join requires a SELECT subquery",
-                            ))
-                        }
-                    },
-                    None => None,
-                };
-                let condition = if let Some(u) = r.using_cols {
-                    JoinCondition::Using(u)
-                } else if let Some(on) = r.on_pairs {
-                    JoinCondition::On(on)
-                } else if let Some(expr) = r.on_expr {
-                    JoinCondition::OnExpr(expr.inner)
-                } else if matches!(kind, JoinKind::Cross) || lateral_subquery.is_some() {
-                    JoinCondition::None
-                } else {
-                    return Err(PyValueError::new_err(
-                        "join requires using_cols, on_pairs, or on_expr",
-                    ));
-                };
-                JoinClause {
-                    kind,
-                    schema: r.schema,
-                    table: r.table,
-                    alias: r.alias,
-                    condition,
-                    extra_filter: r.extra_filter.map(|e| e.inner),
-                    lateral_subquery,
-                }
-            }
+            },
+            None => None,
         };
-        clauses.push(clause);
+        let condition = if let Some(u) = j.using_cols {
+            JoinCondition::Using(u)
+        } else if let Some(on) = j.on_pairs {
+            JoinCondition::On(on)
+        } else if let Some(expr) = j.on_expr {
+            JoinCondition::OnExpr(expr.inner)
+        } else if matches!(kind, JoinKind::Cross) || lateral_subquery.is_some() {
+            JoinCondition::None
+        } else {
+            return Err(PyValueError::new_err(
+                "join requires using_cols, on_pairs, or on_expr",
+            ));
+        };
+        clauses.push(JoinClause {
+            kind,
+            schema: j.schema,
+            table: j.table,
+            alias: j.alias,
+            condition,
+            extra_filter: j.extra_filter.map(|e| e.inner),
+            lateral_subquery,
+        });
     }
     Ok(clauses)
 }

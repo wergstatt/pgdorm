@@ -8,6 +8,7 @@ from pgdorm.query._compile_select import (
     relation_filter,
     resolve_schema,
 )
+from pgdorm.query._compile_specs import LateralJsonbCompileSpec
 from pgdorm.query._compose import Cte, LateralJsonb, SetOpBase, WithQuery, WriteCte, WriteWithQuery
 from pgdorm.query._insert_select import InsertSourceQuery
 from pgdorm.query._select import Executable, Select
@@ -115,21 +116,21 @@ def compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> Rus
         stmt._child, qualifier="_c", include_user_filters=use_user_filters
     )
     return RustCompiledQuery.compile_lateral_jsonb(
-        {
-            "parent_schema": resolve_schema(stmt._parent, search_path),
-            "parent_table": stmt._parent.__pg_table__,
-            "parent_cols": [c.name for c in stmt._parent_cols],
-            "parent_key": stmt._parent_key.name,
-            "child_schema": resolve_schema(stmt._child, search_path),
-            "child_table": stmt._child.__pg_table__,
-            "child_fk": stmt._child_fk.name,
-            "json_fields": list(stmt._json_fields),
-            "alias": stmt._alias,
-            "child_order_by": stmt._child_order_by or None,
-            "parent_filter": eff_parent_filter._rust if eff_parent_filter is not None else None,
-            "child_filter": eff_child_filter._rust if eff_child_filter is not None else None,
-            "order_by": stmt._order_by or None,
-            "limit": stmt._limit,
-            "tag": stmt._tag,
-        }
+        LateralJsonbCompileSpec(
+            parent_schema=resolve_schema(stmt._parent, search_path),
+            parent_table=stmt._parent.__pg_table__,
+            parent_cols=[c.name for c in stmt._parent_cols],
+            parent_key=stmt._parent_key.name,
+            child_schema=resolve_schema(stmt._child, search_path),
+            child_table=stmt._child.__pg_table__,
+            child_fk=stmt._child_fk.name,
+            json_fields=list(stmt._json_fields),
+            alias=stmt._alias,
+            child_order_by=stmt._child_order_by or None,
+            parent_filter=eff_parent_filter._rust if eff_parent_filter is not None else None,
+            child_filter=eff_child_filter._rust if eff_child_filter is not None else None,
+            order_by=stmt._order_by or None,
+            limit=stmt._limit,
+            tag=stmt._tag,
+        )
     )

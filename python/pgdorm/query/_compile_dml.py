@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import Literal, assert_never
+from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType
 from pgdorm.model import ColBase, CtiSubtypeInfo, ExprBase, ParamRefBase, PgValue, Table
@@ -10,6 +10,16 @@ from pgdorm.query._compile_select import (
     compile_select,
     relation_filter,
     resolve_schema,
+)
+from pgdorm.query._compile_specs import (
+    InsertCompileSpec,
+    InsertManyCompileSpec,
+    InsertParam,
+    MergeCompileSpec,
+    MergeSourceSpec,
+    OnConflictWireSpec,
+    UpdateCompileSpec,
+    UpdateParam,
 )
 from pgdorm.query._cti import compile_cti_insert
 from pgdorm.query._dml import (
@@ -35,25 +45,10 @@ from pgdorm.query._merge import (
 )
 from pgdorm.query._select import CurrvalRef, UnsafeDmlError, UpdateValue
 
-type _InsertParam = PgValue | tuple[str | None, str, str] | tuple[str, RustPgType]
-type _UpdateParam = PgValue | RustExpr
-type _OnConflictWire = (
-    tuple[Literal["do_nothing"], list[str], None]
-    | tuple[
-        Literal["do_update"],
-        list[str],
-        tuple[list[str], list[_UpdateParam], list[RustPgType | str], RustExpr | None],
-    ]
-    | tuple[Literal["do_select"], list[str], str | None]
-)
-type _MergeSourceWire = (
-    tuple[Literal["table"], tuple[str | None, str, bool]]
-    | tuple[Literal["select"], RustCompiledQuery]
-    | tuple[
-        Literal["unnest"],
-        tuple[list[str], list[RustPgType | str], list[list[PgValue]]],
-    ]
-)
+type _InsertParam = InsertParam
+type _UpdateParam = UpdateParam
+type _OnConflictWire = OnConflictWireSpec
+type _MergeSourceWire = MergeSourceSpec
 
 
 def _encode_set_pairs(
@@ -149,16 +144,16 @@ def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> Rus
         types.append(c.rust_pg_type)
     on_conflict = _compile_on_conflict(tbl, stmt._on_conflict)
     return RustCompiledQuery.compile_insert(
-        {
-            "schema": schema,
-            "table": tbl.__pg_table__,
-            "columns": ins_cols,
-            "values": vals,
-            "value_types": types,
-            "returning": stmt._returning,
-            "on_conflict": on_conflict,
-            "tag": stmt._tag,
-        }
+        InsertCompileSpec(
+            schema=schema,
+            table=tbl.__pg_table__,
+            columns=ins_cols,
+            values=vals,
+            value_types=types,
+            returning=stmt._returning,
+            on_conflict=on_conflict,
+            tag=stmt._tag,
+        )
     )
 
 
@@ -213,17 +208,17 @@ def compile_insert_many[T: Table](
         raise ValueError("insert_many requires at least 1 row")
     on_conflict = _compile_on_conflict(tbl, stmt._on_conflict)
     return RustCompiledQuery.compile_insert_many(
-        {
-            "schema": resolve_schema(tbl, search_path),
-            "table": tbl.__pg_table__,
-            "columns": im_cols,
-            "column_types": col_types,
-            "column_arrays": col_arrays,
-            "returning": stmt._returning,
-            "tag": stmt._tag,
-            "column_defaults": col_defaults,
-            "on_conflict": on_conflict,
-        }
+        InsertManyCompileSpec(
+            schema=resolve_schema(tbl, search_path),
+            table=tbl.__pg_table__,
+            columns=im_cols,
+            column_types=col_types,
+            column_arrays=col_arrays,
+            returning=stmt._returning,
+            tag=stmt._tag,
+            column_defaults=col_defaults,
+            on_conflict=on_conflict,
+        )
     )
 
 
@@ -258,19 +253,19 @@ def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> Rus
         relation_filter(tbl, include_user_filters=(stmt._unfiltered_reason is None)), stmt._filter
     )
     return RustCompiledQuery.compile_update(
-        {
-            "schema": resolve_schema(tbl, search_path),
-            "table": tbl.__pg_table__,
-            "set_columns": set_cols,
-            "set_values": set_vals,
-            "set_types": set_types,
-            "from_tables": encode_from_tables(
+        UpdateCompileSpec(
+            schema=resolve_schema(tbl, search_path),
+            table=tbl.__pg_table__,
+            set_columns=set_cols,
+            set_values=set_vals,
+            set_types=set_types,
+            from_tables=encode_from_tables(
                 stmt._from_tables, resolve_schema_fn=lambda s: resolve_schema(s, search_path)
             ),
-            "filter": eff_filter._rust if eff_filter is not None else None,
-            "returning": stmt._returning or None,
-            "tag": stmt._tag,
-        }
+            filter=eff_filter._rust if eff_filter is not None else None,
+            returning=stmt._returning or None,
+            tag=stmt._tag,
+        )
     )
 
 
@@ -334,14 +329,14 @@ def compile_merge[TargetT: Table, SourceT: Table](
         tbl, qualifier="t", include_user_filters=(stmt._unfiltered_reason is None)
     )
     return RustCompiledQuery.compile_merge(
-        {
-            "target_schema": resolve_schema(tbl, search_path),
-            "target_table": tbl.__pg_table__,
-            "source": source_spec,
-            "on_pairs": list(stmt._on),
-            "clauses": clauses,
-            "returning": stmt._returning,
-            "target_filter": target_rel_f._rust if target_rel_f is not None else None,
-            "tag": stmt._tag,
-        }
+        MergeCompileSpec(
+            target_schema=resolve_schema(tbl, search_path),
+            target_table=tbl.__pg_table__,
+            source=source_spec,
+            on_pairs=list(stmt._on),
+            clauses=clauses,
+            returning=stmt._returning,
+            target_filter=target_rel_f._rust if target_rel_f is not None else None,
+            tag=stmt._tag,
+        )
     )
