@@ -11,21 +11,21 @@ def test_index_sort_orders_from_static_helpers_field_specs_and_cols() -> None:
         rank: pg.Col[int | None] = pg.col(default=None)
 
         __constraints__ = (
-            pg.Index("tenant_id", pg.Index.desc("created_at"), name="idx_event_tenant_created"),
+            pg.Index("tenant_id", pg.Index.desc("created_at")),
             pg.Index(
                 pg.Index.asc("tenant_id", nulls_first=True),
                 pg.Index.desc("rank", nulls_last=True),
-                name="idx_event_nulls",
             ),
-            pg.Index(pg.Index.desc("created_at"), name="idx_event_field_desc"),
-            pg.Index(pg.Index.asc("tenant_id"), name="idx_event_default_asc"),
+            pg.Index(pg.Index.desc("created_at")),
+            pg.Index(pg.Index.asc("tenant_id")),
         )
 
-    by_name = {idx.name: idx for idx in AuditEvent.__pg_resolved_indexes__}
-    assert by_name["idx_event_tenant_created"].column_orders == ("", "DESC")
-    assert by_name["idx_event_nulls"].column_orders == ("ASC NULLS FIRST", "DESC NULLS LAST")
-    assert by_name["idx_event_field_desc"].column_orders == ("DESC",)
-    assert by_name["idx_event_default_asc"].column_orders == ()
+    idxs = AuditEvent.__pg_resolved_indexes__
+    assert all(idx.name.startswith("ix_") and len(idx.name) == 11 for idx in idxs)
+    assert idxs[0].column_orders == ("", "DESC")
+    assert idxs[1].column_orders == ("ASC NULLS FIRST", "DESC NULLS LAST")
+    assert idxs[2].column_orders == ("DESC",)
+    assert idxs[3].column_orders == ()
 
 
 def test_index_accepts_col_order_spec_and_rejects_conflicting_nulls() -> None:
@@ -37,9 +37,7 @@ def test_index_accepts_col_order_spec_and_rejects_conflicting_nulls() -> None:
         metric_view_id: pg.Col[int] = pg.pk(default=pg.identity())
         recorded_at: pg.Col[str] = pg.col()
 
-        __constraints__ = (
-            pg.Index(BaseMetric.recorded_at.desc(nulls_last=True), name="idx_metric_recorded"),
-        )
+        __constraints__ = (pg.Index(BaseMetric.recorded_at.desc(nulls_last=True)),)
 
     assert MetricView.__pg_resolved_indexes__[0].column_orders == ("DESC NULLS LAST",)
 
@@ -49,9 +47,7 @@ def test_index_accepts_col_order_spec_and_rejects_conflicting_nulls() -> None:
             bad_expr_index_id: pg.Col[int] = pg.pk(default=pg.identity())
             recorded_at: pg.Col[str] = pg.col()
 
-            __constraints__ = (
-                pg.Index(pg.func("lower", BaseMetric.recorded_at).desc(), name="idx_bad_expr"),
-            )
+            __constraints__ = (pg.Index(pg.func("lower", BaseMetric.recorded_at).desc()),)
 
     with pytest.raises(ValueError, match="nulls_first=True and nulls_last=True"):
 
@@ -62,6 +58,5 @@ def test_index_accepts_col_order_spec_and_rejects_conflicting_nulls() -> None:
             __constraints__ = (
                 pg.Index(
                     pg.Index.desc("recorded_at", nulls_first=True, nulls_last=True),
-                    name="idx_bad_metric",
                 ),
             )

@@ -43,6 +43,81 @@ pub fn clamp_pg_ident(name: &str) -> String {
     format!("{prefix}_{digest}")
 }
 
+/// Deterministically generate `<kind>_<8 lowercase a-z chars>` from SHA-256 of `(table, kind, parts...)`.
+pub fn auto_pg_ident(kind: &str, table: &str, parts: &[&str]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update((table.len() as u32).to_be_bytes());
+    hasher.update(table.as_bytes());
+    hasher.update((kind.len() as u32).to_be_bytes());
+    hasher.update(kind.as_bytes());
+    for part in parts {
+        hasher.update((part.len() as u32).to_be_bytes());
+        hasher.update(part.as_bytes());
+    }
+    let digest = hasher.finalize();
+    let mut val = u64::from_be_bytes([
+        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
+    ]);
+    let mut out = String::with_capacity(kind.len() + 9);
+    out.push_str(kind);
+    out.push('_');
+    for _ in 0..8 {
+        out.push((b'a' + (val % 26) as u8) as char);
+        val /= 26;
+    }
+    out
+}
+
+pub fn auto_pk_ident(table: &str, cols: &[&str]) -> String {
+    auto_pg_ident("pk", table, cols)
+}
+
+pub fn auto_uq_ident(table: &str, cols: &[&str]) -> String {
+    auto_pg_ident("uq", table, cols)
+}
+
+pub fn auto_fk_ident(table: &str, cols: &[&str], ref_table: &str, ref_cols: &[&str]) -> String {
+    let mut parts = Vec::with_capacity(cols.len() + ref_cols.len() + 2);
+    parts.extend_from_slice(cols);
+    parts.push("->");
+    parts.push(ref_table);
+    parts.extend_from_slice(ref_cols);
+    auto_pg_ident("fk", table, &parts)
+}
+
+pub fn auto_ix_ident(
+    table: &str,
+    cols: &[&str],
+    orders: &[&str],
+    unique: bool,
+    where_sql: Option<&str>,
+) -> String {
+    let mut parts = Vec::with_capacity(cols.len() + orders.len() + 5);
+    parts.extend_from_slice(cols);
+    parts.push("|");
+    parts.extend_from_slice(orders);
+    parts.push("|");
+    parts.push(if unique { "u" } else { "n" });
+    parts.push("|");
+    parts.push(where_sql.map_or("", str::trim));
+    auto_pg_ident("ix", table, &parts)
+}
+
+pub fn auto_ck_ident(table: &str, expr_sql: &str) -> String {
+    auto_pg_ident("ck", table, &[expr_sql.trim()])
+}
+
+pub fn auto_temporal_ident(table: &str, cols: &[&str], range_col: &str, is_pk: bool) -> String {
+    let mut parts = Vec::with_capacity(cols.len() + 1);
+    parts.extend_from_slice(cols);
+    parts.push(range_col);
+    auto_pg_ident(if is_pk { "tp" } else { "tu" }, table, &parts)
+}
+
+pub fn auto_nn_ident(table: &str, col: &str) -> String {
+    auto_pg_ident("nn", table, &[col])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,5 +141,24 @@ mod tests {
         let mut buf = String::from("SELECT ");
         push_quoted_ident(&mut buf, "weird\"col");
         assert_eq!(buf, "SELECT \"weird\"\"col\"");
+    }
+
+    #[test]
+    fn auto_pg_ident_is_short_lowercase_alpha_and_deterministic() {
+        let uq = auto_uq_ident("account", &["email"]);
+        assert_eq!(uq.len(), 11);
+        assert!(uq.starts_with("uq_"));
+        assert!(uq[3..].bytes().all(|b| b.is_ascii_lowercase()));
+        assert_eq!(uq, auto_uq_ident("account", &["email"]));
+        assert_ne!(uq, auto_uq_ident("account", &["name"]));
+        assert_ne!(uq, auto_pk_ident("account", &["email"]));
+        assert!(
+            auto_fk_ident("order", &["account_id"], "account", &["account_id"]).starts_with("fk_")
+        );
+        assert!(auto_ix_ident("order", &["account_id"], &[], false, None).starts_with("ix_"));
+        assert!(auto_ck_ident("room", "max_guests > 0").starts_with("ck_"));
+        assert!(auto_temporal_ident("stay", &["room_id"], "during", true).starts_with("tp_"));
+        assert!(auto_temporal_ident("stay", &["room_id"], "during", false).starts_with("tu_"));
+        assert!(auto_nn_ident("room", "code").starts_with("nn_"));
     }
 }

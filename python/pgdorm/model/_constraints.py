@@ -32,7 +32,6 @@ class GeneratedSpec:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Check:
     expr_sql: str
-    name: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -129,7 +128,6 @@ class ForeignKey:
     ref_cols: tuple[ColRefArg, ...]
     on_delete: ReferentialAction | SetNull | None = None
     auto_index: bool = True
-    name: str | None = None
     deferrable: bool = False
     initially_deferred: bool = False
 
@@ -151,11 +149,9 @@ class PrimaryKey:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Unique:
     col_refs: tuple[ColRefArg, ...]
-    name: str | None = None
 
-    def __init__(self, first: ColRefArg, *rest: ColRefArg, name: str | None = None) -> None:
+    def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None:
         object.__setattr__(self, "col_refs", (first, *rest))
-        object.__setattr__(self, "name", name)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -163,7 +159,6 @@ class Index:
     """Declarative table-level B-tree index (composite, unique, sort order, and `where=`)."""
 
     col_refs: tuple[IndexColArg, ...]
-    name: str | None = None
     unique: bool = False
     where_sql: str | None = None
 
@@ -171,12 +166,10 @@ class Index:
         self,
         first: IndexColArg,
         *rest: IndexColArg,
-        name: str | None = None,
         unique: bool = False,
         where: str | None = None,
     ) -> None:
         object.__setattr__(self, "col_refs", (first, *rest))
-        object.__setattr__(self, "name", name)
         object.__setattr__(self, "unique", unique)
         object.__setattr__(self, "where_sql", where)
 
@@ -192,21 +185,17 @@ class Index:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class TemporalPrimaryKey:
     col_refs: tuple[ColRefArg, ...]
-    name: str | None = None
 
-    def __init__(self, first: ColRefArg, *rest: ColRefArg, name: str | None = None) -> None:
+    def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None:
         object.__setattr__(self, "col_refs", (first, *rest))
-        object.__setattr__(self, "name", name)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class TemporalUnique:
     col_refs: tuple[ColRefArg, ...]
-    name: str | None = None
 
-    def __init__(self, first: ColRefArg, *rest: ColRefArg, name: str | None = None) -> None:
+    def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None:
         object.__setattr__(self, "col_refs", (first, *rest))
-        object.__setattr__(self, "name", name)
 
 
 type TableConstraint = (

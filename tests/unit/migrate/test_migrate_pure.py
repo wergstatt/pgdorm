@@ -1,3 +1,4 @@
+from dataclasses import replace
 from decimal import Decimal
 from enum import IntEnum
 from types import MappingProxyType
@@ -258,8 +259,8 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
         tags: pg.Col[list[str]] = pg.col()
         score: pg.Col[Annotated[Decimal, pg.Numeric(precision=12)]] = pg.col()
         __constraints__ = (
-            pg.Index(tags, name="idx_rich_tags", where="TRUE"),
-            pg.Check(expr_sql="(('a)b'))::text = 'a)b'", name="chk_paren_lit"),
+            pg.Index(tags, where="TRUE"),
+            pg.Check(expr_sql="(('a)b'))::text = 'a)b'"),
         )
 
     snap = pgm.snapshot_from_tables(
@@ -287,22 +288,36 @@ def test_changed_check_expression_with_stable_name_is_migrated() -> None:
         class UnitWidget(pg.Table):
             unit_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
             qty: pg.Col[int] = pg.col()
-            __constraints__ = (pg.Check(expr_sql="qty > 0", name="chk_unit_widget_qty"),)
+            __constraints__ = (pg.Check(expr_sql="qty > 0"),)
 
     class V2:
         class UnitWidget(pg.Table):
             unit_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
             qty: pg.Col[int] = pg.col()
-            __constraints__ = (pg.Check(expr_sql="qty > 10", name="chk_unit_widget_qty"),)
+            __constraints__ = (pg.Check(expr_sql="qty > 10"),)
 
     ops = _diff_tables((V1.UnitWidget,), (V2.UnitWidget,))
+    old_name = V1.UnitWidget.__pg_resolved_checks__[0].name
     drop_idx = next(
-        i
-        for i, op in enumerate(ops)
-        if isinstance(op, pgm.DropConstraint) and op.name == "chk_unit_widget_qty"
+        i for i, op in enumerate(ops) if isinstance(op, pgm.DropConstraint) and op.name == old_name
     )
     add_idx = next(i for i, op in enumerate(ops) if isinstance(op, pgm.AddCheck))
     assert drop_idx < add_idx, ops
+
+    # Same-name legacy check whose expression changed in a snapshot also emits Drop + Add.
+    s1 = pgm.snapshot_from_tables(V1.UnitWidget, schema="public")
+    t1 = s1.tables["unit_widget"]
+    c1 = pgm.CheckSnapshot(name="legacy_qty_chk", expr_sql="qty > 0")
+    c2 = pgm.CheckSnapshot(name="legacy_qty_chk", expr_sql="qty > 10")
+    cur = pgm.SchemaSnapshot(schema="public", tables={"unit_widget": replace(t1, checks=(c1,))})
+    des = pgm.SchemaSnapshot(schema="public", tables={"unit_widget": replace(t1, checks=(c2,))})
+    legacy_ops = pgm.diff_snapshots(cur, des)
+    assert any(
+        isinstance(op, pgm.DropConstraint) and op.name == "legacy_qty_chk" for op in legacy_ops
+    )
+    assert any(
+        isinstance(op, pgm.AddCheck) and op.check.expr_sql == "qty > 10" for op in legacy_ops
+    )
 
 
 def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
@@ -335,12 +350,10 @@ def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
     assert V1.Circle.__pg_table__ == V2.Circle.__pg_table__ == V2.Square.__pg_table__
     ops = _diff_tables((UnitShapeType, V1.UnitFigure), (UnitShapeType, V2.UnitFigure))
     assert any(isinstance(op, pgm.AddColumn) and op.column.name == "side" for op in ops)
-    added_checks = {op.check.name for op in ops if isinstance(op, pgm.AddCheck)}
-    assert {
-        "chk_unit_figure_unit_shape_id_variants",
-        "chk_unit_figure_circle",
-        "chk_unit_figure_square",
-    } <= added_checks, ops
+    added_checks = {op.check.expr_sql for op in ops if isinstance(op, pgm.AddCheck)}
+    assert any("unit_shape_id" in expr and "1, 2" in expr for expr in added_checks), ops
+    assert any("side" in expr for expr in added_checks), ops
+    assert any("radius" in expr for expr in added_checks), ops
 
 
 def test_changed_generated_column_expression_is_detected() -> None:

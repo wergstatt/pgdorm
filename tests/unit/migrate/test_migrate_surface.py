@@ -413,8 +413,8 @@ def test_snapshot_from_tables_covers_all_table_shapes() -> None:
         __constraints__ = (
             pg.Unique("code", "parent_covered_id"),
             pg.TemporalPrimaryKey("full_features_id", "span"),
-            pg.Index("parent_covered_id", name="idx_ff_cov"),
-            pg.Index("code", name="idx_ff_partial", where="code <> ''"),
+            pg.Index("parent_covered_id"),
+            pg.Index("code", where="code <> ''"),
         )
 
     snap = pgm.snapshot_from_tables(
@@ -443,9 +443,6 @@ def test_snapshot_from_tables_covers_all_table_shapes() -> None:
     assert on_dels["parent_covered_id"] is None
     assert on_dels["parent_no_idx_id"] == "CASCADE"
     assert len(ff.temporal_constraints) == 1
-    assert any(i.name == "idx_ff_partial" and i.where_sql is not None for i in ff.indexes)
-    assert not any(i.name == "idx_full_features_parent_covered_id" for i in ff.indexes)
-    assert any(
-        i.name == "idx_full_features_parent_set_null_id" and i.where_sql is not None
-        for i in ff.indexes
-    )
+    assert any(i.columns == ("code",) and i.where_sql is not None for i in ff.indexes)
+    assert len([i for i in ff.indexes if i.columns == ("parent_covered_id",)]) == 1
+    assert any(i.columns == ("parent_set_null_id",) and i.where_sql is not None for i in ff.indexes)

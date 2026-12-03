@@ -18,7 +18,7 @@ class _TuskV1:
         stay_duration: Col[timedelta] = pg.col()
         checked_in_at: Col[datetime] = pg.col()
 
-        __indexes__ = (pg.Index(guest_email, checked_in_at, name="ix_fn_tusk_stay_latest"),)
+        __indexes__ = (pg.Index(guest_email, checked_in_at),)
 
 
 class _TuskV2:
@@ -30,11 +30,10 @@ class _TuskV2:
         checked_in_at: Col[datetime] = pg.col()
         folio_ref: Col[str | None] = pg.col(default=None, unique=True)
 
-        __indexes__ = (pg.Index(guest_email, checked_in_at, name="ix_fn_tusk_stay_latest"),)
+        __indexes__ = (pg.Index(guest_email, checked_in_at),)
         __constraints__ = (
             pg.Check(
                 expr_sql="stay_duration > INTERVAL '0 seconds'",
-                name="ck_fn_tusk_stay_positive_duration",
             ),
         )
 

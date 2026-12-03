@@ -564,8 +564,8 @@ class UnitIdxBook(pg.Table):
     unit_idx_author_id: pg.Col[int] = pg.fk(UnitIdxAuthor.unit_idx_author_id, auto_index=False)
     other_col: pg.Col[int] = pg.col()
     __constraints__ = (
-        pg.Index(other_col, name="idx_unit_book_other"),
-        pg.Index(unit_idx_author_id, name="idx_unit_book_by_author"),
+        pg.Index(other_col),
+        pg.Index(unit_idx_author_id),
     )
 
 

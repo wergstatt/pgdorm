@@ -363,7 +363,7 @@ def test_sti_uuid_empty_variant_cti_defaults_and_table_pk_refs() -> None:
         a_id: pg.Col[int] = pg.col()
         __constraints__ = (
             pg.PrimaryKey("k_id"),
-            pg.Unique(CompositePkParent.a_id, name="uq_col_ref"),
+            pg.Unique(CompositePkParent.a_id),
         )
 
     assert StrRefPk.k_id.primary_key
@@ -769,16 +769,15 @@ def test_strict_naming_and_anti_duplication_guardrails() -> None:
         class Node(SameName.Node, joined=True):
             extra: pg.Col[str] = pg.col()
 
-    # G3/G4: Duplicate index and constraint names on a single table
+    # Duplicate index and constraint definitions on a single table
     with pytest.raises(pg.SchemaLintError, match="Duplicate index name"):
 
         class DupIdxTbl(pg.Table):
             dup_idx_tbl_id: pg.Col[int] = pg.pk()
             a: pg.Col[str] = pg.col()
-            b: pg.Col[str] = pg.col()
             __constraints__ = (
-                pg.Index(a, name="idx_same"),
-                pg.Index(b, name="idx_same"),
+                pg.Index(a),
+                pg.Index(a),
             )
 
     with pytest.raises(pg.SchemaLintError, match="Duplicate constraint name"):
@@ -786,27 +785,33 @@ def test_strict_naming_and_anti_duplication_guardrails() -> None:
         class DupConTbl(pg.Table):
             dup_con_tbl_id: pg.Col[int] = pg.pk()
             a: pg.Col[str] = pg.col()
-            b: pg.Col[str] = pg.col()
             __constraints__ = (
-                pg.Unique(a, name="con_same"),
-                pg.Check(expr_sql="b <> ''", name="con_same"),
+                pg.Unique(a),
+                pg.Unique(a),
             )
 
-    # G3 cross-table: Schema-wide duplicate index name across two tables
+    # Same column names on different tables receive distinct auto-hashed index names
     class IdxTableOne(pg.Table):
         idx_table_one_id: pg.Col[int] = pg.pk()
         code: pg.Col[str] = pg.col()
-        __constraints__ = (pg.Index(code, name="idx_shared_collision"),)
+        __constraints__ = (pg.Index(code),)
 
     class IdxTableTwo(pg.Table):
         idx_table_two_id: pg.Col[int] = pg.pk()
         code: pg.Col[str] = pg.col()
-        __constraints__ = (pg.Index(code, name="idx_shared_collision"),)
+        __constraints__ = (pg.Index(code),)
 
+    assert (
+        IdxTableOne.__pg_resolved_indexes__[0].name != IdxTableTwo.__pg_resolved_indexes__[0].name
+    )
+    assert pg.to_svg_erd(IdxTableOne, IdxTableTwo).startswith("<svg")
+
+    # Cross-table schema-wide collision guard still fires if two tables share a resolved index name
+    IdxTableTwo.__pg_resolved_indexes__ = IdxTableOne.__pg_resolved_indexes__
     with pytest.raises(pg.SchemaLintError, match="Duplicate index name"):
         pg.to_svg_erd(IdxTableOne, IdxTableTwo)
 
-    # G3 auto-FK index collision with explicit index on another table
+    # Auto-FK index is distinct and deterministic
     class FkTarget(pg.Table):
         fk_target_id: pg.Col[int] = pg.pk()
 
@@ -814,13 +819,7 @@ def test_strict_naming_and_anti_duplication_guardrails() -> None:
         fk_child_id: pg.Col[int] = pg.pk()
         fk_target_id: pg.Col[int] = pg.fk(FkTarget.fk_target_id)
 
-    class ExplicitStealer(pg.Table):
-        explicit_stealer_id: pg.Col[int] = pg.pk()
-        x: pg.Col[int] = pg.col()
-        __constraints__ = (pg.Index(x, name="idx_fk_child_fk_target_id"),)
-
-    with pytest.raises(pg.SchemaLintError, match="Duplicate index name"):
-        pg.Registry(FkTarget, FkChild, ExplicitStealer).freeze()
+    pg.Registry(FkTarget, FkChild).freeze()
 
     # G6b: Duplicate TypeTable backing the same Enum in the same schema
     class DupEnumOneType(pg.TypeTable, enum=OtherKind):

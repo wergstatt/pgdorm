@@ -279,7 +279,6 @@ pub(super) fn format_column_ddl(col: &DdlColumn) -> String {
         name: &col.name,
         type_sql: &type_sql,
         nullable: col.nullable,
-        inline_unique: false,
         identity: col.identity,
         default_sql: col.default_sql.as_deref(),
         generated_expr: col.generated_expr.as_deref(),

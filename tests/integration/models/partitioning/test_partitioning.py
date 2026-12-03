@@ -86,7 +86,7 @@ async def test_list_hash_partitioning_and_temporal_unique(pg_db: TestDB) -> None
         slot_reservation_id: pg.Col[int] = pg.pk(default=pg.identity())
         resource_id: pg.Col[int] = pg.col()
         span: pg.Col[pg.Range[int]] = pg.col()
-        __constraints__ = (pg.TemporalUnique(resource_id, span, name="uq_slot_no_overlap"),)
+        __constraints__ = (pg.TemporalUnique(resource_id, span),)
 
     await pg_db.create_all(RegionEvent, ShardedEvent, SlotReservation)
     await pg_db.create_partition(RegionEvent, name="region_event_eu", for_values="IN ('eu')")

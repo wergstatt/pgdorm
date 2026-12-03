@@ -67,13 +67,11 @@ class Migration(Table, schema=PGDORM_SCHEMA):
     __constraints__ = (
         Index(
             "target_schema",
-            name="_pgdorm_mig_one_running",
             unique=True,
             where=f"migration_status_id = {int(MigrationStatusEnum.RUNNING)}",
         ),
         Index(
             "target_schema",
-            name="_pgdorm_mig_one_root",
             unique=True,
             where=(
                 f"(parent_version IS NULL) AND "
@@ -83,7 +81,6 @@ class Migration(Table, schema=PGDORM_SCHEMA):
         Index(
             "target_schema",
             "parent_version",
-            name="_pgdorm_mig_linear_parent",
             unique=True,
             where=(
                 f"(parent_version IS NOT NULL) AND "
@@ -93,7 +90,6 @@ class Migration(Table, schema=PGDORM_SCHEMA):
         Index(
             "target_schema",
             "version",
-            name="_pgdorm_mig_unique_applied",
             unique=True,
             where=f"migration_status_id = {int(MigrationStatusEnum.APPLIED)}",
         ),

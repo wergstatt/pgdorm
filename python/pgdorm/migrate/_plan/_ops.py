@@ -12,7 +12,6 @@ from pgdorm.migrate._catalog import (
     MigrationStep,
     SchemaSnapshot,
     UniqueSnapshot,
-    clamp_pg_ident,
     dataclass_to_json_dict,
     normalize_pg_type,
     normalize_sql_expr,
@@ -58,7 +57,16 @@ from pgdorm.migrate._plan._ops_table import (
     DropTable,
     RenameTable,
 )
-from pgdorm.model import ColBase, JsonObject, Table
+from pgdorm.model import (
+    ColBase,
+    JsonObject,
+    Table,
+    auto_ck_ident,
+    auto_ix_ident,
+    auto_nn_ident,
+    auto_pk_ident,
+    auto_uq_ident,
+)
 
 __all__ = [
     "AddCheck",
@@ -219,9 +227,7 @@ def _col_info(col: ColBase) -> tuple[str, ColumnSnapshot]:
         name=col.name,
         pg_type=normalize_pg_type(col.pg_type),
         nullable=col.nullable,
-        not_null_constraint=(
-            None if col.nullable else clamp_pg_ident(f"{owner.__pg_table__}_{col.name}_not_null")
-        ),
+        not_null_constraint=None if col.nullable else auto_nn_ident(owner.__pg_table__, col.name),
         not_null_validated=True,
         primary_key=col.primary_key,
         identity=col.identity,
@@ -277,7 +283,7 @@ def create_index(
 ) -> CreateIndex:
     tname = _table_name(table)
     col_names = tuple(c if isinstance(c, str) else c.name for c in columns)
-    idx_name = name or clamp_pg_ident(f"idx_{tname}_{'_'.join(col_names)}")
+    idx_name = name or auto_ix_ident(tname, col_names, unique=unique, where_sql=where_sql)
     partitioned = not isinstance(table, str) and table.__pg_partition_by__ is not None
     return CreateIndex(
         table=tname,
@@ -299,7 +305,7 @@ def add_unique(
 ) -> AddUnique:
     tname = _table_name(table)
     col_names = tuple(c if isinstance(c, str) else c.name for c in columns)
-    uq_name = name or clamp_pg_ident(f"{tname}_{'_'.join(col_names)}_key")
+    uq_name = name or auto_uq_ident(tname, col_names)
     return AddUnique(table=tname, unique=UniqueSnapshot(name=uq_name, columns=col_names))
 
 
@@ -310,7 +316,7 @@ def add_primary_key(
 ) -> AddPrimaryKey:
     tname = _table_name(table)
     col_names = tuple(c if isinstance(c, str) else c.name for c in columns)
-    pk_name = name or clamp_pg_ident(f"{tname}_pkey")
+    pk_name = name or auto_pk_ident(tname, col_names)
     return AddPrimaryKey(table=tname, name=pk_name, columns=col_names)
 
 
@@ -321,11 +327,10 @@ def restart_identity(
     return RestartIdentity(table=_table_name(table), column=cname, start_with=start_with)
 
 
-def add_check(table: type[Table] | str, *, name: str, expr_sql: str) -> AddCheck:
-    return AddCheck(
-        table=_table_name(table),
-        check=CheckSnapshot(name=name, expr_sql=expr_sql, validated=True),
-    )
+def add_check(table: type[Table] | str, *, expr_sql: str, name: str | None = None) -> AddCheck:
+    tname = _table_name(table)
+    cname = name or auto_ck_ident(tname, expr_sql)
+    return AddCheck(table=tname, check=CheckSnapshot(name=cname, expr_sql=expr_sql, validated=True))
 
 
 def create_schema(schema: str, *, if_not_exists: bool = True) -> CreateSchema:
@@ -341,26 +346,14 @@ def enable_rls(table: type[Table] | str, *, force: bool = True) -> EnableRls:
 
 
 def create_policy(
-    table: type[Table] | str,
-    *,
-    name: str,
-    using_sql: str,
-    with_check_sql: str | None = None,
+    table: type[Table] | str, *, name: str, using_sql: str, with_check_sql: str | None = None
 ) -> CreatePolicy:
     return CreatePolicy(
-        table=_table_name(table),
-        name=name,
-        using_sql=using_sql,
-        with_check_sql=with_check_sql,
+        table=_table_name(table), name=name, using_sql=using_sql, with_check_sql=with_check_sql
     )
 
 
-def grant_schema(
-    schema: str,
-    *,
-    role: str,
-    scope: GrantScopeName = "schema_usage",
-) -> GrantSchema:
+def grant_schema(schema: str, *, role: str, scope: GrantScopeName = "schema_usage") -> GrantSchema:
     return GrantSchema(schema=schema, role=role, scope=scope)
 
 
@@ -384,22 +377,18 @@ def sync_type_table(table: type[Table]) -> SyncTypeTable:
 
 def op_to_dict(op: MigrationOp) -> JsonObject:
     if isinstance(op, RunPython):
-        fn_mod = getattr(op.fn, "__module__", "")
-        fn_qual = getattr(op.fn, "__qualname__", repr(op.fn))
+        fn = op.fn
         return {
             "op": op.op_kind,
             "name": op.name,
-            "fn": f"{fn_mod}.{fn_qual}",
+            "fn": f"{getattr(fn, '__module__', '')}.{getattr(fn, '__qualname__', repr(fn))}",
             "target_table": op.target_table,
         }
     return {"op": op.op_kind, **dataclass_to_json_dict(op)}
 
 
 def compute_checksum(version: str, name: str, ops: Sequence[MigrationOp]) -> str:
-    payload = {
-        "version": version,
-        "name": name,
-        "ops": [op_to_dict(op) for op in ops],
-    }
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()
+    payload = {"version": version, "name": name, "ops": [op_to_dict(op) for op in ops]}
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()

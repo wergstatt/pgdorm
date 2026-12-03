@@ -61,11 +61,11 @@
     "fan_in": [
       [
         "pgdorm.model",
-        46
+        48
       ],
       [
         "pgdorm._pgdorm",
-        39
+        40
       ],
       [
         "pgdorm.migrate._catalog",
@@ -83,7 +83,7 @@
     "fan_out": [
       [
         "pgdorm.model",
-        14
+        15
       ],
       [
         "pgdorm.migrate._assimilate._runner",
@@ -276,7 +276,7 @@
       [
         "pgdorm.migrate._plan",
         "pgdorm.model",
-        1
+        3
       ],
       [
         "pgdorm.migrate._plan",
@@ -286,7 +286,7 @@
       [
         "pgdorm.model",
         "pgdorm._pgdorm",
-        6
+        7
       ],
       [
         "pgdorm.query",
@@ -353,7 +353,7 @@
       "pgdorm.migrate._cli": 6,
       "pgdorm.migrate._exec": 4,
       "pgdorm.migrate._plan": 17,
-      "pgdorm.model": 20,
+      "pgdorm.model": 21,
       "pgdorm.query": 20,
       "pgdorm.runtime": 10,
       "pgdorm.testing": 1,

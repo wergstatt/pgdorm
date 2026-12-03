@@ -183,7 +183,7 @@ async def test_schema_override_partitioned_unique_and_pk_drift(
             sensor: pg.Col[str] = pg.col()
             __constraints__ = (
                 pg.PrimaryKey("reading_id", "day"),
-                pg.Unique("sensor", "day", name="uq_reading_sensor_day"),
+                pg.Unique("sensor", "day"),
             )
 
         return Reading

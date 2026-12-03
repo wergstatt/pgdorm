@@ -140,12 +140,11 @@ class Room(pg.Table):
 
     __constraints__ = (
         pg.Unique(dormitory_id, number),
-        pg.Check(expr_sql="max_guests BETWEEN 1 AND 8", name="room_max_guests"),
-        pg.Check(expr_sql="max_weight_kg >= 500", name="room_min_load"),
+        pg.Check(expr_sql="max_guests BETWEEN 1 AND 8"),
+        pg.Check(expr_sql="max_weight_kg >= 500"),
         pg.Index(
             dormitory_id,
             category,
-            name="idx_room_available_by_category",
             where="out_of_service IS FALSE",
         ),
     )

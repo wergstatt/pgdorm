@@ -30,8 +30,8 @@ class V3Final:
         family_name: pg.Col[str] = pg.col()
 
         __constraints__ = (
-            pg.Check(expr_sql="length(given_name) > 0", name="guest_card_given_nonempty"),
-            pg.Index(family_name, name="idx_guest_card_family"),
+            pg.Check(expr_sql="length(given_name) > 0"),
+            pg.Index(family_name),
         )
 
 

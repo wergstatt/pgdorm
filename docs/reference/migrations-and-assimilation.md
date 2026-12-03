@@ -1322,7 +1322,7 @@ ValidateConstraint(*, table: str, name: str)
 
 <!-- dorm:sig pgdorm.migrate:add_check -->
 ```python title="signature"
-def add_check(table: type[Table] | str, *, name: str, expr_sql: str) -> AddCheck: ...
+def add_check(table: type[Table] | str, *, expr_sql: str, name: str | None = None) -> AddCheck: ...
 ```
 <!-- /dorm:sig -->
 
@@ -1397,11 +1397,7 @@ Public `create_index` export from `pgdorm.migrate`.
 <!-- dorm:sig pgdorm.migrate:create_policy -->
 ```python title="signature"
 def create_policy(
-    table: type[Table] | str,
-    *,
-    name: str,
-    using_sql: str,
-    with_check_sql: str | None = None,
+    table: type[Table] | str, *, name: str, using_sql: str, with_check_sql: str | None = None
 ) -> CreatePolicy: ...
 ```
 <!-- /dorm:sig -->
@@ -1462,12 +1458,7 @@ Public `enable_rls` export from `pgdorm.migrate`.
 
 <!-- dorm:sig pgdorm.migrate:grant_schema -->
 ```python title="signature"
-def grant_schema(
-    schema: str,
-    *,
-    role: str,
-    scope: GrantScopeName = "schema_usage",
-) -> GrantSchema: ...
+def grant_schema(schema: str, *, role: str, scope: GrantScopeName = "schema_usage") -> GrantSchema: ...
 ```
 <!-- /dorm:sig -->
 

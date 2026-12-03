@@ -196,7 +196,13 @@ mod tests {
         assert!(svg.contains("→ species_type"));
         assert!(svg.contains("Lookup Type Tables (*_type)"));
         assert!(svg.contains("NUMERIC(12, 2)"));
-        assert!(svg.contains("idx_posts_author_id"));
+        assert!(svg.contains(&crate::auto_ix_ident(
+            "posts",
+            &["author_id"],
+            &[],
+            false,
+            Some("\"author_id\" IS NOT NULL")
+        )));
         assert!(svg.contains("1:N · cascade"));
         assert!(svg.contains("class=\"fk-opt\""));
         assert!(svg.contains("Legend:"));

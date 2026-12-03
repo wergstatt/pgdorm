@@ -2,6 +2,13 @@ from collections.abc import Callable, Sequence
 from enum import Enum
 from typing import Literal, Protocol
 
+from pgdorm.model._auto_ident import (
+    auto_ck_ident,
+    auto_fk_ident,
+    auto_ix_ident,
+    auto_temporal_ident,
+    auto_uq_ident,
+)
 from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
     Check,
@@ -82,9 +89,7 @@ def _resolve_col_ref(
     return name
 
 
-def _register_constraint_name(cls: SchemaTableCls, cname: str | None, seen: set[str]) -> None:
-    if cname is None:
-        return
+def _register_constraint_name(cls: SchemaTableCls, cname: str, seen: set[str]) -> None:
     if cname in seen:
         raise SchemaLintError(
             f"Duplicate constraint name {cname!r} on table {cls.__name__!r} ({cls.__pg_table__!r})."
@@ -118,7 +123,7 @@ def _resolve_foreign_key_constraint(
             on_del = constraint.on_delete
             on_del_cols = ()
     return ResolvedForeignKey(
-        name=constraint.name,
+        name=auto_fk_ident(cls.__pg_table__, local_cols, ref_owner.__pg_table__, ref_cols),
         columns=local_cols,
         ref_schema=ref_owner.__pg_schema__,
         ref_table=ref_owner.__pg_table__,
@@ -167,7 +172,13 @@ def _resolve_index_constraint(
     col_names = tuple(c for c, _ in resolved)
     orders = tuple(o for _, o in resolved)
     column_orders = orders if any(orders) else ()
-    final_idx_name = constraint.name or f"idx_{cls.__pg_table__}_{'_'.join(col_names)}"
+    final_idx_name = auto_ix_ident(
+        cls.__pg_table__,
+        col_names,
+        column_orders,
+        unique=constraint.unique,
+        where_sql=constraint.where_sql,
+    )
     if final_idx_name in seen_index_names:
         raise SchemaLintError(
             f"Duplicate index name {final_idx_name!r} on table {cls.__name__!r} "
@@ -183,9 +194,12 @@ def _resolve_index_constraint(
     )
 
 
-def _collect_inline_fks(columns: dict[str, ColBase], order: list[str]) -> list[ResolvedForeignKey]:
+def _collect_inline_fks(
+    table_name: str, columns: dict[str, ColBase], order: list[str]
+) -> list[ResolvedForeignKey]:
     return [
         ResolvedForeignKey(
+            name=auto_fk_ident(table_name, (c.name,), c.fk.ref_table, (c.fk.ref_column,)),
             columns=(c.name,),
             ref_schema=c.fk.ref_schema,
             ref_table=c.fk.ref_table,
@@ -209,7 +223,7 @@ def resolve_constraints(
     def _resolve_ref(ref: ColRefArg) -> str:
         return _resolve_col_ref(cls.__name__, ref, columns, spec_id_to_name)
 
-    resolved_fks = _collect_inline_fks(columns, order)
+    resolved_fks = _collect_inline_fks(cls.__pg_table__, columns, order)
     resolved_uniques: list[ResolvedUnique] = []
     resolved_indexes: list[ResolvedIndex] = []
     resolved_temporal: list[ResolvedTemporal] = []
@@ -217,7 +231,8 @@ def resolve_constraints(
     seen_index_names: set[str] = set()
 
     for chk in cls.__pg_resolved_checks__:
-        _register_constraint_name(cls, chk.name, seen_constraint_names)
+        if chk.name is not None:  # pragma: no branch
+            _register_constraint_name(cls, chk.name, seen_constraint_names)
 
     explicit_pk_order: list[str] = []
     raw_constraints: Sequence[TableConstraint] = cls.__dict__.get("__constraints__", ())
@@ -229,33 +244,35 @@ def resolve_constraints(
                     columns[cname].primary_key = True
                     if cname not in explicit_pk_order:
                         explicit_pk_order.append(cname)
-            case Unique(name=uq_name, col_refs=refs):
+            case Unique(col_refs=refs):
+                ucols = tuple(_resolve_ref(r) for r in refs)
+                uq_name = auto_uq_ident(cls.__pg_table__, ucols)
                 _register_constraint_name(cls, uq_name, seen_constraint_names)
-                resolved_uniques.append(
-                    ResolvedUnique(name=uq_name, columns=tuple(_resolve_ref(r) for r in refs))
-                )
+                resolved_uniques.append(ResolvedUnique(name=uq_name, columns=ucols))
             case Index():
                 resolved_indexes.append(
                     _resolve_index_constraint(cls, constraint, _resolve_ref, seen_index_names)
                 )
-            case Check(name=chk_name, expr_sql=expr_sql):
+            case Check(expr_sql=expr_sql):
+                chk_name = auto_ck_ident(cls.__pg_table__, expr_sql)
                 _register_constraint_name(cls, chk_name, seen_constraint_names)
                 cls.__pg_resolved_checks__.append(ResolvedCheck(name=chk_name, expr_sql=expr_sql))
             case ForeignKey():
-                _register_constraint_name(cls, constraint.name, seen_constraint_names)
-                resolved_fks.append(_resolve_foreign_key_constraint(cls, constraint, _resolve_ref))
-            case (
-                TemporalPrimaryKey(name=t_name, col_refs=refs)
-                | TemporalUnique(name=t_name, col_refs=refs)
-            ):
-                _register_constraint_name(cls, t_name, seen_constraint_names)
+                rfk = _resolve_foreign_key_constraint(cls, constraint, _resolve_ref)
+                assert rfk.name is not None
+                _register_constraint_name(cls, rfk.name, seen_constraint_names)
+                resolved_fks.append(rfk)
+            case TemporalPrimaryKey(col_refs=refs) | TemporalUnique(col_refs=refs):
                 names = tuple(_resolve_ref(ref) for ref in refs)
+                is_pk = isinstance(constraint, TemporalPrimaryKey)
+                t_name = auto_temporal_ident(cls.__pg_table__, names[:-1], names[-1], is_pk=is_pk)
+                _register_constraint_name(cls, t_name, seen_constraint_names)
                 resolved_temporal.append(
                     ResolvedTemporal(
                         name=t_name,
                         columns=names[:-1],
                         range_column=names[-1],
-                        is_primary_key=isinstance(constraint, TemporalPrimaryKey),
+                        is_primary_key=is_pk,
                     )
                 )
             case _:
@@ -293,6 +310,12 @@ def resolve_table_index_names(cls: SchemaTableCls) -> tuple[str, ...]:
             continue
         if any(_is_leftmost_prefix(fk.columns, c) for c in (*covered, *added_fk_prefixes)):
             continue
-        names.append(f"idx_{cls.__pg_table__}_{'_'.join(fk.columns)}")
+        col0 = fk.columns[0]
+        where_sql = (
+            f'"{col0.replace('"', '""')}" IS NOT NULL'
+            if len(fk.columns) == 1 and cls.__pg_columns__[col0].nullable
+            else None
+        )
+        names.append(auto_ix_ident(cls.__pg_table__, fk.columns, where_sql=where_sql))
         added_fk_prefixes.append(fk.columns)
     return tuple(names)

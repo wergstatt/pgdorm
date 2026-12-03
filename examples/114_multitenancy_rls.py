@@ -17,7 +17,7 @@ class DeskNote(pg.Table):
     room_number: pg.Col[str] = pg.col()
     message: pg.Col[str] = pg.col()
 
-    __constraints__ = (pg.Index(dorm_code, room_number, name="idx_desk_note_tenant_room"),)
+    __constraints__ = (pg.Index(dorm_code, room_number),)
 
 
 async def configure_rls(pool: pg.Pool) -> None:
