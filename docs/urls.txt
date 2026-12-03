@@ -396,6 +396,7 @@
 /assimilation/#views-triggers-gin-indexes-dorm-tile__link
 /assimilation/#native-enums-timestamps-defaults-dorm-tile__link
 /assimilation/#composite-pks-natural-keys-self-cycles-dorm-tile__link
+/assimilation/#renaming-concatenated-table-names-dorm-tile__link
 /assimilation/#unsupported-features-support-matrix-dorm-tile__link
 /assimilation/#pathway-c-real-world-benchmark-schemas
 /assimilation/#pgbench-tpc-b-like-dorm-tile__link
@@ -475,6 +476,12 @@
 /assimilation/patterns/composite-and-natural-pks/#before-after-table-by-table-comparison
 /assimilation/patterns/composite-and-natural-pks/#live-audit
 /assimilation/patterns/composite-and-natural-pks/#compiled-assimilation-sql
+/assimilation/patterns/table-renames/
+/assimilation/patterns/table-renames/#pattern-6-renaming-concatenated-table-names
+/assimilation/patterns/table-renames/#what-this-pattern-demonstrates
+/assimilation/patterns/table-renames/#before-after-table-by-table-comparison
+/assimilation/patterns/table-renames/#live-audit-report
+/assimilation/patterns/table-renames/#phased-assimilation-plan
 /assimilation/deal-breakers/
 /assimilation/deal-breakers/#deal-breakers-full-compatibility-matrix
 /assimilation/deal-breakers/#what-counts-as-a-deal-breaker-and-your-two-options

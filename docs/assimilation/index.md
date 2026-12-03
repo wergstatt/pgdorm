@@ -245,6 +245,18 @@ Every framework eventually meets raw PostgreSQL reality: legacy `SERIAL` sequenc
 <div class="dorm-tile__cta" aria-hidden="true">Inspect pattern & SQL →</div>
 </article>
 
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Pattern 06 · Lost Word Boundaries</div>
+
+### [Renaming Concatenated Table Names](patterns/table-renames.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">14 audit findings</span><span class="dorm-pill dorm-pill--ok">21 TX + 4 online steps</span></div>
+
+<p class="dorm-tile__blurb" markdown="span">Turn Peewee-style ordertag / shippingaddress into order_tag / shipping_address by naming the target in the AdoptionMap; renames, PKs and FKs follow in one plan.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Inspect pattern & SQL →</div>
+</article>
+
 <article class="dorm-tile dorm-tile--danger" markdown="1">
 <div class="dorm-tile__kicker">Deal Breakers · Exit Code 3</div>
 
