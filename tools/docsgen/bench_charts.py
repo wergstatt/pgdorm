@@ -1,4 +1,4 @@
-"""Theme-aware SVG bar chart renderers with optional stacked client + PG server hatching."""
+"""Theme-aware SVG bar chart renderers with 3-part Client / PG Server / Network shading."""
 
 from dataclasses import dataclass
 from html import escape, unescape
@@ -8,9 +8,10 @@ _MONO = '"JetBrains Mono",ui-monospace,Menlo,monospace'
 _SVG_STYLE = (
     ".b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}\n"
     ".b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}\n"
-    ".b-div{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1;stroke-opacity:0.85}\n"
+    ".b-div{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1.2;stroke-opacity:0.9}\n"
     ".b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}\n"
-    ".b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.55}\n"
+    ".b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.58}\n"
+    ".b-row{cursor:pointer}.b-row:hover .b-track,.b-row:focus .b-track{fill-opacity:0.75}\n"
     f".b-h{{font:750 15px {_SANS};fill:var(--dorm-d-ink,#10131f)}}\n"
     f".b-s{{font:500 11.5px {_SANS};fill:var(--dorm-d-muted,#5d6579)}}\n"
     f".b-sh{{font:700 12px {_SANS};fill:var(--dorm-d-ink,#10131f)}}\n"
@@ -18,9 +19,9 @@ _SVG_STYLE = (
     f".b-lbl-b{{font:700 12px {_SANS};fill:var(--dorm-d-primary,#3b4bdb)}}\n"
     f".b-lbl-ok{{font:700 12px {_SANS};fill:var(--dorm-d-ok,#0c8f78)}}\n"
     f".b-val{{font:600 11px {_MONO};fill:var(--dorm-d-ink,#10131f)}}\n"
-    f".b-sub{{font:500 10.5px {_MONO};fill:var(--dorm-d-muted,#5d6579)}}"
+    f".b-sub{{font:500 10.5px {_MONO};fill:var(--dorm-d-muted,#5d6579)}}\n"
+    f".b-axis{{font:500 10px {_MONO};fill:var(--dorm-d-muted,#5d6579)}}"
 )
-
 _TONE_SPECS: tuple[tuple[str, str, str], ...] = (
     ("pgdorm", "var(--dorm-d-primary,#3b4bdb)", "0.85"),
     ("fast", "var(--dorm-d-ok,#0c8f78)", "0.85"),
@@ -34,8 +35,10 @@ class BarRow:
     value: float
     value_text: str
     server_value: float = 0.0
+    network_value: float = 0.0
     note: str = ""
     tone: str = "peer"
+    tooltip: str = ""
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -47,7 +50,24 @@ class DualBarRow:
     right_text: str
     left_server_value: float = 0.0
     right_server_value: float = 0.0
+    left_network_value: float = 0.0
+    right_network_value: float = 0.0
     tone: str = "peer"
+    left_tooltip: str = ""
+    right_tooltip: str = ""
+
+
+def fmt_duration_ms(ms: float) -> str:
+    """Adaptive millisecond precision: 3 decimals for <0.1ms, 2 for <10ms, 1 for <100ms."""
+    if ms <= 0.0:
+        return "0 ms"
+    if ms < 0.1:
+        return f"{ms:.3f} ms"
+    if ms < 10.0:
+        return f"{ms:.2f} ms"
+    if ms < 100.0:
+        return f"{ms:.1f} ms"
+    return f"{ms:,.0f} ms"
 
 
 def _esc(s: str) -> str:
@@ -55,24 +75,14 @@ def _esc(s: str) -> str:
 
 
 def _tone_key(tone: str) -> str:
-    if tone in ("fast", "pgdorm"):
-        return tone
-    return "peer"
-
-
-def _bar_class(tone: str) -> str:
-    return f"b-{_tone_key(tone)}"
+    return tone if tone in ("fast", "pgdorm") else "peer"
 
 
 def _label_class(tone: str) -> str:
-    if tone == "fast":
-        return "b-lbl-ok"
-    if tone == "pgdorm":
-        return "b-lbl-b"
-    return "b-lbl"
+    return "b-lbl-ok" if tone == "fast" else ("b-lbl-b" if tone == "pgdorm" else "b-lbl")
 
 
-def _hatch_patterns(id_prefix: str) -> list[str]:
+def _bar_patterns(id_prefix: str, *, include_dots: bool) -> list[str]:
     out: list[str] = []
     for key, color, opacity in _TONE_SPECS:
         out.append(
@@ -80,67 +90,165 @@ def _hatch_patterns(id_prefix: str) -> list[str]:
             f'width="6" height="6" patternTransform="rotate(45)">'
             f'<rect width="6" height="6" fill="{color}" fill-opacity="0.16"/>'
             f'<line x1="0" y1="0" x2="0" y2="6" stroke="{color}" '
-            f'stroke-width="2" stroke-opacity="{opacity}"/>'
-            f"</pattern>"
+            f'stroke-width="2" stroke-opacity="{opacity}"/></pattern>'
         )
+        if include_dots:
+            out.append(
+                f'<pattern id="{id_prefix}-dots-{key}" patternUnits="userSpaceOnUse" '
+                f'width="6" height="6">'
+                f'<rect width="6" height="6" fill="{color}" fill-opacity="0.10"/>'
+                f'<circle cx="2" cy="2" r="1.15" fill="{color}" fill-opacity="0.62"/>'
+                f'<circle cx="5" cy="5" r="1.15" fill="{color}" fill-opacity="0.62"/></pattern>'
+            )
     return out
 
 
-def _render_legend(id_prefix: str, w: int) -> list[str]:
-    lx = w - 156
-    return [
+def _render_legend(id_prefix: str, w: int, *, has_network: bool) -> list[str]:
+    lx = w - (248 if has_network else 172)
+    out = [
         f'<rect x="{lx}" y="39" width="12" height="10" rx="2" class="b-pgdorm"/>',
         f'<text x="{lx + 16}" y="48" class="b-s">Client</text>',
         f'<rect x="{lx + 62}" y="39" width="12" height="10" rx="2" '
         f'fill="url(#{id_prefix}-hatch-pgdorm)"/>',
         f'<text x="{lx + 78}" y="48" class="b-s">PG Server</text>',
     ]
+    if has_network:
+        out += [
+            f'<rect x="{lx + 148}" y="39" width="12" height="10" rx="2" '
+            f'fill="url(#{id_prefix}-dots-pgdorm)"/>',
+            f'<text x="{lx + 164}" y="48" class="b-s">Network</text>',
+        ]
+    return out
 
 
-def _render_bar(
-    *,
+def _bar_svg(
     x: float,
     y: float,
     total_w: float,
     bar_h: int,
-    value: float,
-    server_value: float,
+    vals: tuple[float, float, float],
     tone: str,
-    id_prefix: str,
+    prefix: str,
     clip_id: str,
     defs: list[str],
 ) -> list[str]:
-    bar_cls = _bar_class(tone)
-    if server_value <= 0.0 or value <= 0.0:
+    val, sv, nv = vals
+    tkey = _tone_key(tone)
+    if (sv <= 0.0 and nv <= 0.0) or val <= 0.0:
         return [
             f'<rect x="{x}" y="{y}" width="{total_w:.1f}" height="{bar_h}" rx="4" '
-            f'class="{bar_cls}"/>'
+            f'class="b-{tkey}"/>'
         ]
-    s_ratio = min(1.0, max(0.0, server_value / value))
-    server_w = total_w * s_ratio
-    client_w = total_w - server_w
-    tkey = _tone_key(tone)
+    cw = total_w * (max(0.0, val - sv - nv) / val)
+    sw = total_w * (max(0.0, sv) / val)
+    nw = max(0.0, total_w - cw - sw)
     defs.append(
         f'<clipPath id="{clip_id}">'
-        f'<rect x="{x}" y="{y}" width="{total_w:.1f}" height="{bar_h}" rx="4"/>'
-        f"</clipPath>"
+        f'<rect x="{x}" y="{y}" width="{total_w:.1f}" height="{bar_h}" rx="4"/></clipPath>'
     )
     parts = [f'<g clip-path="url(#{clip_id})">']
-    if client_w > 0.0:
-        parts.append(
-            f'<rect x="{x}" y="{y}" width="{client_w:.1f}" height="{bar_h}" class="{bar_cls}"/>'
-        )
-    parts.append(
-        f'<rect x="{x + client_w:.1f}" y="{y}" width="{server_w:.1f}" height="{bar_h}" '
-        f'fill="url(#{id_prefix}-hatch-{tkey})"/>'
+    cur = x
+    segs = (
+        (cw, f'class="b-{tkey}"'),
+        (sw, f'fill="url(#{prefix}-hatch-{tkey})"'),
+        (nw, f'fill="url(#{prefix}-dots-{tkey})"'),
     )
-    if client_w > 1.0 and server_w > 1.0:
-        div_x = x + client_w
-        parts.append(
-            f'<line x1="{div_x:.1f}" y1="{y}" x2="{div_x:.1f}" y2="{y + bar_h}" class="b-div"/>'
-        )
+    for seg_w, attr in segs:
+        if seg_w <= 0.0:
+            continue
+        if cur > x + 1.0:
+            parts.append(
+                f'<line x1="{cur:.1f}" y1="{y}" x2="{cur:.1f}" y2="{y + bar_h}" class="b-div"/>'
+            )
+        parts.append(f'<rect x="{cur:.1f}" y="{y}" width="{seg_w:.1f}" height="{bar_h}" {attr}/>')
+        cur += seg_w
     parts.append("</g>")
     return parts
+
+
+def _axis_ticks(x: float, width: float, y: float, max_v: float, unit_fmt: str) -> list[str]:
+    mid_v = max_v / 2.0
+    lbls = (
+        ("0", fmt_duration_ms(mid_v), fmt_duration_ms(max_v))
+        if unit_fmt == "ms"
+        else ("0", f"{mid_v:.1f}", f"{max_v:.1f}")
+    )
+    return [
+        f'<text x="{x:.1f}" y="{y:.1f}" class="b-axis">{escape(lbls[0])}</text>',
+        f'<text x="{x + width / 2:.1f}" y="{y:.1f}" text-anchor="middle" '
+        f'class="b-axis">{escape(lbls[1])}</text>',
+        f'<text x="{x + width:.1f}" y="{y:.1f}" text-anchor="end" '
+        f'class="b-axis">{escape(lbls[2])}</text>',
+    ]
+
+
+def _chart_chrome(
+    w: int, h: int, title: str, subtitle: str, prefix: str, *, has_stacked: bool, has_net: bool
+) -> list[str]:
+    body = [
+        f'<rect width="{w}" height="{h}" class="b-bg"/>',
+        f'<text x="20" y="28" class="b-h">{_esc(title)}</text>',
+        f'<text x="20" y="48" class="b-s">{_esc(subtitle)}</text>',
+        f'<line x1="20" y1="60" x2="{w - 20}" y2="60" class="b-line"/>',
+    ]
+    if has_stacked:
+        body.extend(_render_legend(prefix, w, has_network=has_net))
+    return body
+
+
+def _assemble_svg(
+    w: int, h: int, aria: str, title: str, sub: str, defs: list[str], body: list[str]
+) -> str:
+    header = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" '
+        f'role="img" aria-label="{_esc(aria)}">',
+        f"<title>{_esc(title)}</title>",
+        f"<desc>{_esc(sub)}</desc>",
+        "<style>",
+        _SVG_STYLE,
+        "</style>",
+    ]
+    if defs:
+        header.extend(["<defs>", *defs, "</defs>"])
+    return "\n".join([*header, *body, "</svg>\n"])
+
+
+def _val_svg(x: int, mid_y: float, text: str, *, show: bool, note: str = "") -> str:
+    if not show:
+        return ""
+    sub = f'<tspan class="b-sub">{escape(f"  ({note})")}</tspan>' if note else ""
+    return f'<text x="{x}" y="{mid_y:.1f}" class="b-val">{escape(text)}{sub}</text>'
+
+
+def _bar_cell_svg(
+    box: tuple[int, int, int, int],
+    max_p: float,
+    vals: tuple[float, float, float],
+    meta: tuple[str, str, str, str, str],
+    extras: tuple[str, str, str],
+    defs: list[str],
+) -> list[str]:
+    px, pw, y, bar_h = box
+    label, tone, txt, tip, clip_id = meta
+    prefix, val_svg, lbl_svg = extras
+    fill_w = max(5.0, (vals[0] / max_p) * pw)
+    out = ['<g class="b-row">', f"<title>{escape(tip or f'{label}: {txt}')}</title>"]
+    if lbl_svg:
+        out.append(lbl_svg)
+    out += [
+        f'<rect x="{px}" y="{y}" width="{pw}" height="{bar_h}" rx="4" class="b-track"/>',
+        *_bar_svg(px, y, fill_w, bar_h, vals, tone, prefix, clip_id, defs),
+    ]
+    if val_svg:
+        out.append(val_svg)
+    out.append("</g>")
+    return out
+
+
+def _dual_layout(*, show_values: bool, has_stacked: bool) -> tuple[int, int, int, int]:
+    if not show_values:
+        return 136, 286, 446, 286
+    return (132, 165, 445, 165) if has_stacked else (152, 200, 468, 200)
 
 
 def render_single_chart(
@@ -151,70 +259,33 @@ def render_single_chart(
     rows: list[BarRow],
     footer: str,
     id_prefix: str = "chart",
+    show_values: bool = True,
+    axis_unit: str = "",
 ) -> str:
-    has_stacked = any(r.server_value > 0.0 for r in rows)
+    has_net = any(r.network_value > 0.0 for r in rows)
+    has_stacked = has_net or any(r.server_value > 0.0 for r in rows)
     w, top, row_h, bar_h = 760, 72, 30, 18
-    bar_x, bar_w = (162, 266) if has_stacked else (178, 340)
-    h = top + len(rows) * row_h + 34
+    bar_x, bar_w = (166, 566) if not show_values else ((162, 266) if has_stacked else (178, 340))
+    h = top + len(rows) * row_h + 34 + (18 if (not show_values and axis_unit) else 0)
     max_v = max((r.value for r in rows), default=1.0) or 1.0
-
-    defs: list[str] = _hatch_patterns(id_prefix) if has_stacked else []
-    body: list[str] = [
-        f'<rect width="{w}" height="{h}" class="b-bg"/>',
-        f'<text x="20" y="28" class="b-h">{_esc(title)}</text>',
-        f'<text x="20" y="48" class="b-s">{_esc(subtitle)}</text>',
-        f'<line x1="20" y1="60" x2="{w - 20}" y2="60" class="b-line"/>',
-    ]
-    if has_stacked:
-        body.extend(_render_legend(id_prefix, w))
-
+    defs = _bar_patterns(id_prefix, include_dots=has_net) if has_stacked else []
+    body = _chart_chrome(w, h, title, subtitle, id_prefix, has_stacked=has_stacked, has_net=has_net)
     for idx, row in enumerate(rows):
-        y = top + idx * row_h
-        fill_w = max(6.0, (row.value / max_v) * bar_w)
-        mid_y = y + bar_h / 2 + 4
-        body.append(
+        y, mid_y = top + idx * row_h, top + idx * row_h + bar_h / 2 + 4
+        lbl = (
             f'<text x="{bar_x - 10}" y="{mid_y:.1f}" text-anchor="end" '
             f'class="{_label_class(row.tone)}">{escape(row.label)}</text>'
         )
-        body.append(
-            f'<rect x="{bar_x}" y="{y}" width="{bar_w}" height="{bar_h}" rx="4" class="b-track"/>'
+        val = _val_svg(bar_x + bar_w + 10, mid_y, row.value_text, show=show_values, note=row.note)
+        meta = (row.label, row.tone, row.value_text, row.tooltip, f"{id_prefix}-clip-{idx}")
+        vals = (row.value, row.server_value, row.network_value)
+        body += _bar_cell_svg(
+            (bar_x, bar_w, y, bar_h), max_v, vals, meta, (id_prefix, val, lbl), defs
         )
-        body.extend(
-            _render_bar(
-                x=bar_x,
-                y=y,
-                total_w=fill_w,
-                bar_h=bar_h,
-                value=row.value,
-                server_value=row.server_value,
-                tone=row.tone,
-                id_prefix=id_prefix,
-                clip_id=f"{id_prefix}-clip-{idx}",
-                defs=defs,
-            )
-        )
-        val_x = bar_x + bar_w + 10
-        note_part = f"  ({row.note})" if row.note else ""
-        body.append(
-            f'<text x="{val_x}" y="{mid_y:.1f}" class="b-val">{escape(row.value_text)}'
-            f'<tspan class="b-sub">{escape(note_part)}</tspan></text>'
-        )
-
+    if not show_values and axis_unit:
+        body.extend(_axis_ticks(bar_x, bar_w, top + len(rows) * row_h + 10, max_v, axis_unit))
     body.append(f'<text x="20" y="{h - 10}" class="b-s">{escape(footer)}</text>')
-    header = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" role="img" '
-        f'aria-label="{escape(unescape(aria_label))}">',
-        f"<title>{escape(unescape(title))}</title>",
-        f"<desc>{escape(unescape(subtitle))}</desc>",
-        "<style>",
-        _SVG_STYLE,
-        "</style>",
-    ]
-    if defs:
-        header.append("<defs>")
-        header.extend(defs)
-        header.append("</defs>")
-    return "\n".join([*header, *body, "</svg>\n"])
+    return _assemble_svg(w, h, aria_label, title, subtitle, defs, body)
 
 
 def render_dual_chart(
@@ -227,93 +298,42 @@ def render_dual_chart(
     rows: list[DualBarRow],
     footer: str,
     id_prefix: str = "chart",
+    show_values: bool = True,
+    axis_unit: str = "",
 ) -> str:
-    has_stacked = any(r.left_server_value > 0.0 or r.right_server_value > 0.0 for r in rows)
+    has_net = any(r.left_network_value > 0.0 or r.right_network_value > 0.0 for r in rows)
+    has_stacked = has_net or any(
+        r.left_server_value > 0.0 or r.right_server_value > 0.0 for r in rows
+    )
     w, top, row_h, bar_h = 760, 92, 30, 18
-    if has_stacked:
-        lx, lw = 132, 165
-        rx, rw = 445, 165
-    else:
-        lx, lw = 152, 200
-        rx, rw = 468, 200
-    h = top + len(rows) * row_h + 34
+    lx, lw, rx, rw = _dual_layout(show_values=show_values, has_stacked=has_stacked)
+    h = top + len(rows) * row_h + 34 + (18 if (not show_values and axis_unit) else 0)
     max_l = max((r.left_value for r in rows), default=1.0) or 1.0
     max_r = max((r.right_value for r in rows), default=1.0) or 1.0
-
-    defs: list[str] = _hatch_patterns(id_prefix) if has_stacked else []
-    body: list[str] = [
-        f'<rect width="{w}" height="{h}" class="b-bg"/>',
-        f'<text x="20" y="28" class="b-h">{_esc(title)}</text>',
-        f'<text x="20" y="48" class="b-s">{_esc(subtitle)}</text>',
-        f'<line x1="20" y1="60" x2="{w - 20}" y2="60" class="b-line"/>',
+    defs = _bar_patterns(id_prefix, include_dots=has_net) if has_stacked else []
+    body = _chart_chrome(w, h, title, subtitle, id_prefix, has_stacked=has_stacked, has_net=has_net)
+    body += [
         f'<text x="{lx}" y="79" class="b-sh">{_esc(left_heading)}</text>',
         f'<text x="{rx}" y="79" class="b-sh">{_esc(right_heading)}</text>',
     ]
-    if has_stacked:
-        body.extend(_render_legend(id_prefix, w))
-
     for idx, row in enumerate(rows):
-        y = top + idx * row_h
-        mid_y = y + bar_h / 2 + 4
-        fl = max(6.0, (row.left_value / max_l) * lw)
-        fr = max(6.0, (row.right_value / max_r) * rw)
+        y, mid_y = top + idx * row_h, top + idx * row_h + bar_h / 2 + 4
         body.append(
             f'<text x="{lx - 10}" y="{mid_y:.1f}" text-anchor="end" '
             f'class="{_label_class(row.tone)}">{escape(row.label)}</text>'
         )
-        body.append(
-            f'<rect x="{lx}" y="{y}" width="{lw}" height="{bar_h}" rx="4" class="b-track"/>'
+        lv = (row.left_value, row.left_server_value, row.left_network_value)
+        rv = (row.right_value, row.right_server_value, row.right_network_value)
+        lm = (row.label, row.tone, row.left_text, row.left_tooltip, f"{id_prefix}-clip-l-{idx}")
+        rm = (row.label, row.tone, row.right_text, row.right_tooltip, f"{id_prefix}-clip-r-{idx}")
+        lval = _val_svg(lx + lw + 6, mid_y, row.left_text, show=show_values)
+        rval = _val_svg(rx + rw + 6, mid_y, row.right_text, show=show_values)
+        body += _bar_cell_svg((lx, lw, y, bar_h), max_l, lv, lm, (id_prefix, lval, ""), defs)
+        body += _bar_cell_svg((rx, rw, y, bar_h), max_r, rv, rm, (id_prefix, rval, ""), defs)
+    if not show_values and axis_unit:
+        ay = top + len(rows) * row_h + 10
+        body += _axis_ticks(lx, lw, ay, max_l, axis_unit) + _axis_ticks(
+            rx, rw, ay, max_r, axis_unit
         )
-        body.extend(
-            _render_bar(
-                x=lx,
-                y=y,
-                total_w=fl,
-                bar_h=bar_h,
-                value=row.left_value,
-                server_value=row.left_server_value,
-                tone=row.tone,
-                id_prefix=id_prefix,
-                clip_id=f"{id_prefix}-clip-l-{idx}",
-                defs=defs,
-            )
-        )
-        body.append(
-            f'<text x="{lx + lw + 6}" y="{mid_y:.1f}" class="b-val">{escape(row.left_text)}</text>'
-        )
-        body.append(
-            f'<rect x="{rx}" y="{y}" width="{rw}" height="{bar_h}" rx="4" class="b-track"/>'
-        )
-        body.extend(
-            _render_bar(
-                x=rx,
-                y=y,
-                total_w=fr,
-                bar_h=bar_h,
-                value=row.right_value,
-                server_value=row.right_server_value,
-                tone=row.tone,
-                id_prefix=id_prefix,
-                clip_id=f"{id_prefix}-clip-r-{idx}",
-                defs=defs,
-            )
-        )
-        body.append(
-            f'<text x="{rx + rw + 6}" y="{mid_y:.1f}" class="b-val">{escape(row.right_text)}</text>'
-        )
-
     body.append(f'<text x="20" y="{h - 10}" class="b-s">{escape(footer)}</text>')
-    header = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" role="img" '
-        f'aria-label="{escape(unescape(aria_label))}">',
-        f"<title>{escape(unescape(title))}</title>",
-        f"<desc>{escape(unescape(subtitle))}</desc>",
-        "<style>",
-        _SVG_STYLE,
-        "</style>",
-    ]
-    if defs:
-        header.append("<defs>")
-        header.extend(defs)
-        header.append("</defs>")
-    return "\n".join([*header, *body, "</svg>\n"])
+    return _assemble_svg(w, h, aria_label, title, subtitle, defs, body)

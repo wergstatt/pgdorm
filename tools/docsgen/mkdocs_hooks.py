@@ -4,7 +4,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from docsgen import callouts, comics, components, llms, urls
+from docsgen import bench_interactive, callouts, comics, components, llms, urls
 from docsgen.cast import CAST
 from docsgen.paths import DOCS_DIR
 from docsgen.render import stats
@@ -39,6 +39,7 @@ def on_page_content(html: str, *, page: Any, config: Any, files: Any) -> str:
     _ = (config, files)
     base = components.site_base(page.url)
     out = components.inline_diagrams(html)
+    out = bench_interactive.inject_bench_ui(out, page.url)
     out = components.upgrade_report_checklists(out)
     out = components.make_scrollwraps_focusable(out)
     return components.link_first_glossary_abbrs(out, page.url, base)

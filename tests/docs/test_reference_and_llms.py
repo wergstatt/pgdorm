@@ -8,6 +8,7 @@ import pytest
 import pgdorm.testing as pg_testing
 from docsgen import (
     bench_charts,
+    bench_interactive,
     code_fence_check,
     components,
     lint,
@@ -243,3 +244,46 @@ def test_dorm_sig_and_test_code_sync_and_pass_fence_check(tmp_path: Path) -> Non
     assert "def select(" in rendered
     assert '```python title="tests/unit/docs/test_doc_guide_snippets.py' in rendered
     assert code_fence_check.check_no_unlinked_python(doc, rendered) == []
+
+
+def test_fmt_duration_ms_and_three_part_interactive_bench_ui() -> None:
+    assert bench_charts.fmt_duration_ms(0.0) == "0 ms"
+    assert bench_charts.fmt_duration_ms(0.0164) == "0.016 ms"
+    assert bench_charts.fmt_duration_ms(0.774) == "0.77 ms"
+    assert bench_charts.fmt_duration_ms(23.44) == "23.4 ms"
+    assert bench_charts.fmt_duration_ms(145.6) == "146 ms"
+
+    svg = bench_charts.render_single_chart(
+        aria_label="Point Lookup",
+        title="Point Lookup",
+        subtitle="Duration @ 1 ms",
+        rows=[
+            bench_charts.BarRow(
+                label="pgdorm",
+                value=1.77,
+                server_value=0.12,
+                network_value=1.0,
+                value_text="1.77 ms",
+                tone="pgdorm",
+                tooltip="pgdorm: 1.77 ms",
+            )
+        ],
+        footer="Hover bars",
+        id_prefix="bench-point-lookup",
+        show_values=False,
+        axis_unit="ms",
+    )
+    assert "bench-point-lookup-hatch-pgdorm" in svg
+    assert "bench-point-lookup-dots-pgdorm" in svg
+    assert '<text x="732.0"' in svg
+    assert "1.77 ms" in svg
+
+    sample_html = svg.replace("<svg ", '<svg class="dorm-diagram" ', 1)
+    enhanced = bench_interactive.inject_bench_ui(sample_html, "benchmarks/point-lookup/")
+    assert 'class="dorm-bbar"' in enhanced
+    assert 'data-bench-scenario="point_lookup"' in enhanced
+    assert 'id="dorm-bench-data"' in enhanced
+    assert 'id="dorm-btip"' in enhanced
+    assert (
+        bench_interactive.inject_bench_ui(sample_html, "benchmarks/orm-benchmarks/") == sample_html
+    )
