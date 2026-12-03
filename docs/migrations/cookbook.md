@@ -131,7 +131,7 @@ Every `pgdorm init` project includes `tests/test_migrations.py`, and `pgdorm`'s 
 ```python title="tests/integration/migrations/test_starter_e2e.py · test_starter_project_cli_end_to_end"
 @pytest.mark.integration
 async def test_starter_project_cli_end_to_end(
-    pg_db: pg.Pool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    pg_db: TestDB, pg_info: PgContainerInfo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Copy `starter/`, render initial migration offline, upgrade live PG, verify 0 drift."""
     work = tmp_path / "starter_copy"
@@ -147,6 +147,8 @@ async def test_starter_project_cli_end_to_end(
             [
                 "--app",
                 "dorm.db:APP",
+                "--schema",
+                pg_db.schema,
                 "render",
                 "--offline",
                 "--title",
@@ -167,8 +169,28 @@ async def test_starter_project_cli_end_to_end(
     db_mod = importlib.import_module("dorm.db")
     app: pgm.MigrationApp = db_mod.APP
     assert len(app.migrations) == 1
-    await pgm.upgrade_schema(pg_db, app.migrations, tables=app.tables)
-    report = await pgm.check_drift(pg_db, tables=app.tables)
+    await pgm.upgrade_schema(pg_db, app.migrations, schema=pg_db.schema, tables=app.tables)
+    report = await pgm.check_drift(pg_db, schema=pg_db.schema, tables=app.tables)
     assert report.in_sync
+
+    # Live render with --rename flag (no-op rename when already in sync) exercises live rename path.
+    assert (
+        await pgm.run_cli(
+            [
+                "--app",
+                "dorm.db:APP",
+                "--dsn",
+                pg_info.dsn,
+                "--schema",
+                pg_db.schema,
+                "render",
+                "--title",
+                "live_rename_noop",
+                "--rename",
+                "guest.phone=contact_phone",
+            ]
+        )
+        == 0
+    )
 ```
 <!-- /dorm:test-code -->
