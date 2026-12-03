@@ -7,6 +7,7 @@ from piccolo.columns import ForeignKey, Integer, Numeric, Serial, Text
 from piccolo.engine.postgres import PostgresEngine
 from piccolo.table import Table
 
+from bench.adapters.workflow_piccolo import PiccoloWorkflowMixin
 from bench.stay_graph import StayGraphDataset
 
 
@@ -75,7 +76,7 @@ def build_piccolo_stay_tables(engine: PostgresEngine) -> tuple[Any, ...]:
     )
 
 
-class PiccoloStayMixin:
+class PiccoloStayMixin(PiccoloWorkflowMixin):
     _stay_tables: tuple[Any, ...]
 
     async def clear_stay_graph(self) -> None:

@@ -30,6 +30,7 @@ from bench.adapters.sqldataclass_models import (
     SdTenantItem,
 )
 from bench.adapters.stay_sqldataclass import SdStayMixin
+from bench.adapters.workflow_sqldataclass import SdWorkflowMixin
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
 from bench.dataset import (
     BookingInput,
@@ -51,7 +52,7 @@ def _psycopg_dsn(dsn: str) -> str:
     return dsn
 
 
-class SqlDataclassAdapter(SdStayMixin, OrmAdapter):
+class SqlDataclassAdapter(SdWorkflowMixin, SdStayMixin, OrmAdapter):
     name = "sqldataclass"
     label = "SQLDataclass"
     driver = "psycopg3 (sync)"

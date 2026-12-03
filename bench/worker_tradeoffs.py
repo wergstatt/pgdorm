@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlparse
 
 from bench.base import OrmAdapter
 from bench.dataset import ScaleConfig
@@ -11,17 +11,11 @@ from bench.metrics import measure_memory, measure_work
 from bench.proxy import PgWireProxy, WireStats
 from bench.server_counters import ServerProbes
 from bench.stay_graph import make_stay_graph_dataset
-
-
-def rewrite_dsn_for_proxy(dsn: str, proxy_port: int) -> str:
-    parsed = urlparse(dsn)
-    auth = ""
-    if parsed.username:
-        auth = parsed.username
-        if parsed.password is not None:
-            auth += f":{parsed.password}"
-        auth += "@"
-    return urlunparse(parsed._replace(netloc=f"{auth}127.0.0.1:{proxy_port}"))
+from bench.worker_workflows import (
+    WORKFLOW_RUNNERS,
+    WORKFLOW_SCENARIO_NAMES,
+    rewrite_dsn_for_proxy,
+)
 
 
 async def _measure_wire(
@@ -166,8 +160,13 @@ async def run_identity_map_read(
     }
 
 
-TRADEOFF_SCENARIO_NAMES: tuple[str, ...] = ("point_lookup", "identity_map_read")
+TRADEOFF_SCENARIO_NAMES: tuple[str, ...] = (
+    "point_lookup",
+    "identity_map_read",
+    *WORKFLOW_SCENARIO_NAMES,
+)
 TRADEOFF_RUNNERS = {
     "point_lookup": run_point_lookup,
     "identity_map_read": run_identity_map_read,
+    **WORKFLOW_RUNNERS,
 }

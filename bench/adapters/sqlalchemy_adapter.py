@@ -30,6 +30,7 @@ from bench.adapters._common import (
 )
 from bench.adapters._sa_base import PG_MAX_PARAMS, SqlAlchemyFamilyBase
 from bench.adapters.stay_sa import SaStayMixin, StaySaBase
+from bench.adapters.workflow_sa import SaWorkflowMixin
 from bench.base import RLS_ROLE, MergeDelta, SummaryRow
 from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput
 
@@ -128,7 +129,7 @@ class _EventOut(BaseModel):
 _TA_EVENTS = TypeAdapter(list[_EventOut])
 
 
-class SqlAlchemyAdapter(SaStayMixin, SqlAlchemyFamilyBase):
+class SqlAlchemyAdapter(SaWorkflowMixin, SaStayMixin, SqlAlchemyFamilyBase):
     name = "sqlalchemy"
     label = "SQLAlchemy 2"
     _metadata = _Base.metadata

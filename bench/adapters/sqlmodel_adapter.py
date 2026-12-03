@@ -22,6 +22,7 @@ from bench.adapters._common import (
 )
 from bench.adapters._sa_base import PG_MAX_PARAMS, SqlAlchemyFamilyBase
 from bench.adapters.stay_sqlmodel import SmStayMixin
+from bench.adapters.workflow_sqlmodel import SmWorkflowMixin
 from bench.base import RLS_ROLE, MergeDelta, SummaryRow
 from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput
 
@@ -117,7 +118,7 @@ class _SMSkuSummary(_SMBase, table=True):
 _TA_SM_EVENTS = TypeAdapter(list[_SMEvent])
 
 
-class SqlModelAdapter(SmStayMixin, SqlAlchemyFamilyBase):
+class SqlModelAdapter(SmWorkflowMixin, SmStayMixin, SqlAlchemyFamilyBase):
     name = "sqlmodel"
     label = "SQLModel"
     _metadata = SQLModel.metadata

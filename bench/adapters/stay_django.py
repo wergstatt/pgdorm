@@ -6,6 +6,7 @@ from typing import Any
 from django.db import models, transaction
 from django.db.models import Prefetch
 
+from bench.adapters.workflow_django import DjangoWorkflowMixin
 from bench.stay_graph import StayGraphDataset
 
 _STAY_MODELS: tuple[Any, ...] | None = None
@@ -123,7 +124,7 @@ def build_django_stay_models() -> tuple[Any, ...]:
     return _STAY_MODELS
 
 
-class DjangoStayMixin:
+class DjangoStayMixin(DjangoWorkflowMixin):
     async def clear_stay_graph(self) -> None:
         models_tuple = build_django_stay_models()
         with transaction.atomic():

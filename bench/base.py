@@ -158,6 +158,23 @@ class OrmAdapter(ABC):
     @abstractmethod
     async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]: ...
 
+    # Scenarios 14 & 15 ("The Multi-Step Workflow"): pipelineable 2-wave vs strictly serial chain
+    @abstractmethod
+    async def list_stay_workflow_seeds(self) -> tuple[int, int, int]: ...
+
+    @abstractmethod
+    async def workflow_checkin(
+        self, guest_id: int, assignment_id: int, ref_code: str, nights: int
+    ) -> tuple[int, Decimal]: ...
+
+    async def workflow_checkin_prepared(
+        self, guest_id: int, assignment_id: int, ref_code: str, nights: int
+    ) -> tuple[int, Decimal]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, str]: ...
+
 
 def verify_nested_json_payload(
     payload: bytes, expected_parents: int, expected_children: int

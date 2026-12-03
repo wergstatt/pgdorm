@@ -7,6 +7,7 @@ from tortoise import fields
 from tortoise.models import Model
 from tortoise.transactions import in_transaction
 
+from bench.adapters.workflow_tortoise import TortoiseWorkflowMixin
 from bench.stay_graph import StayGraphDataset
 
 
@@ -104,7 +105,7 @@ class TStayPayment(Model):
         table = "stay_payment"
 
 
-class TortoiseStayMixin:
+class TortoiseStayMixin(TortoiseWorkflowMixin):
     async def clear_stay_graph(self) -> None:
         async with in_transaction():
             for model in (

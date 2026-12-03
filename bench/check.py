@@ -33,6 +33,8 @@ EXPECTED_RTTS: dict[str, int] = {
     "rls_tenant_query": 1,
     "nested_json_api": 1,
     "deep_join_graph": 2,
+    "workflow_checkin": 2,
+    "workflow_escalation": 6,
 }
 MAX_RETAINED_BYTES_PER_ROW = 450.0
 MAX_ARROW_PEAK_PY_BYTES = 65_536
@@ -102,18 +104,24 @@ def check_invariants(
     return errors
 
 
+def _check_variant_rtts(
+    scenarios: dict[str, Any], name: str, variant: str, expected: int
+) -> list[str]:
+    sc = scenarios.get(name)
+    if sc is None or variant not in sc:
+        return []
+    actual = int(sc[variant]["wire"]["rtts"])
+    if actual != expected:
+        return [f"{name}.{variant}: expected {expected} wire RTT(s), got {actual}"]
+    return []
+
+
 def _check_optional_scenarios(scenarios: dict[str, Any]) -> list[str]:
-    errors: list[str] = []
-    if "prepared_variant" in scenarios["pipeline_tx"]:
-        prep_rtts = int(scenarios["pipeline_tx"]["prepared_variant"]["wire"]["rtts"])
-        if prep_rtts != 1:
-            errors.append(f"pipeline_tx.prepared_variant: expected 1 wire RTT, got {prep_rtts}")
-
-    if "server_json_variant" in scenarios["api_json"]:
-        srv_rtts = int(scenarios["api_json"]["server_json_variant"]["wire"]["rtts"])
-        if srv_rtts != 1:
-            errors.append(f"api_json.server_json_variant: expected 1 wire RTT, got {srv_rtts}")
-
+    errors = [
+        *_check_variant_rtts(scenarios, "pipeline_tx", "prepared_variant", 1),
+        *_check_variant_rtts(scenarios, "workflow_checkin", "prepared_variant", 2),
+        *_check_variant_rtts(scenarios, "api_json", "server_json_variant", 1),
+    ]
     if "reverse_etl_duckdb" in scenarios:
         retl_rtts = int(scenarios["reverse_etl_duckdb"]["wire"]["rtts"])
         if retl_rtts > 5:
