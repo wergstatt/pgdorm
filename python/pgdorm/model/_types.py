@@ -18,8 +18,6 @@ from typing import (
 )
 from uuid import UUID
 
-lazy from pydantic import TypeAdapter
-
 type JsonScalar = bool | int | float | str | None
 type JsonValue = JsonScalar | Sequence[JsonValue] | Mapping[str, JsonValue]
 type JsonObject = dict[str, JsonValue]
@@ -208,10 +206,7 @@ class Numeric:
             else f"numeric({self.precision})"
         )
         return replace(
-            inner,
-            pg_type=pg_ty,
-            numeric_precision=self.precision,
-            numeric_scale=self.scale,
+            inner, pg_type=pg_ty, numeric_precision=self.precision, numeric_scale=self.scale
         )
 
 
@@ -239,9 +234,14 @@ class ResolvedColType:
 
 
 def _build_json_adapter(elem: TypeFormLike) -> JsonAdapterProto | None:
-    if isinstance(elem, type) and (is_dataclass(elem) or hasattr(elem, "model_validate")):
-        return TypeAdapter(elem)
-    return None
+    if not (isinstance(elem, type) and (is_dataclass(elem) or hasattr(elem, "model_validate"))):
+        return None
+    try:  # pydantic is the optional `pgdorm[pydantic]` extra; only typed JSON targets need it
+        from pydantic import TypeAdapter
+    except ImportError as exc:
+        msg = f"Json/Jsonb[{elem.__name__}] validates through pydantic: uv add 'pgdorm[pydantic]'"
+        raise SchemaLintError(msg) from exc
+    return TypeAdapter(elem)
 
 
 SCALAR_PG_TYPES: frozendict[object, str] = frozendict(

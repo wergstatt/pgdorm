@@ -1467,13 +1467,17 @@ wheels = [
 [[package]]
 name = "pgdorm"
 source = { editable = "." }
-dependencies = [
-    { name = "pydantic" },
-]
 
 [package.optional-dependencies]
+all = [
+    { name = "pyarrow" },
+    { name = "pydantic" },
+]
 arrow = [
     { name = "pyarrow" },
+]
+pydantic = [
+    { name = "pydantic" },
 ]
 testing = [
     { name = "syrupy" },
@@ -1512,6 +1516,7 @@ dev = [
     { name = "polars" },
     { name = "pre-commit" },
     { name = "pyarrow" },
+    { name = "pydantic" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-cov" },
@@ -1527,12 +1532,13 @@ docs = [
 
 [package.metadata]
 requires-dist = [
+    { name = "pgdorm", extras = ["arrow", "pydantic"], marker = "extra == 'all'" },
     { name = "pyarrow", marker = "extra == 'arrow'", specifier = ">=18.0" },
-    { name = "pydantic", specifier = ">=2.10" },
+    { name = "pydantic", marker = "extra == 'pydantic'", specifier = ">=2.10" },
     { name = "syrupy", marker = "extra == 'testing'", specifier = ">=4.8" },
     { name = "testcontainers", extras = ["postgres"], marker = "extra == 'testing'", specifier = ">=4.9" },
 ]
-provides-extras = ["arrow", "testing"]
+provides-extras = ["all", "arrow", "pydantic", "testing"]
 
 [package.metadata.requires-dev]
 bench = [
@@ -1566,6 +1572,7 @@ dev = [
     { name = "polars", specifier = ">=1.25" },
     { name = "pre-commit", specifier = ">=4.0" },
     { name = "pyarrow", specifier = ">=18.0" },
+    { name = "pydantic", specifier = ">=2.10" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-asyncio", specifier = ">=0.25" },
     { name = "pytest-cov", specifier = ">=6.0" },
