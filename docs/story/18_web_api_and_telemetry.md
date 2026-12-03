@@ -1,11 +1,11 @@
 # Chapter 18 — The Booking Desk API
 
 <!-- dorm:hero -->
-**Act V · Chapter 18** · 🕛 Launch Day · 08:00 · ⏱ 7 min read · 🥜🥜◌◌◌
+**Act V · Chapter 18** · 🕛 Launch Day · 08:00 · ⏱ 8 min read · 🥜🥜◌◌◌
 
 `pg.Create[T]` · `pg.Patch[T]` · `pool.json()` · `pool.stats()` · `.tag()`
 
-▶ Run it yourself: [`examples/117_web_api_and_telemetry.py`](../../examples/117_web_api_and_telemetry.py)
+▶ Run it yourself: [`examples/135_web_api_and_telemetry.py`](../../examples/135_web_api_and_telemetry.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=launch -->
@@ -33,7 +33,7 @@ Glue code between an ORM and a web framework is where subtle drift hides: add a 
 First, a tiny response shape for the `PATCH` route so we can inspect which fields were actually touched:
 
 <!-- dorm:code web_api_and_telemetry#PatchGuestOut -->
-```python title="examples/117_web_api_and_telemetry.py · PatchGuestOut"
+```python title="examples/135_web_api_and_telemetry.py · PatchGuestOut"
 class PatchGuestOut(BaseModel):
     full_name: str
     phone: str | None
@@ -44,7 +44,7 @@ class PatchGuestOut(BaseModel):
 Now build the three routes — notice `Guest` itself is both the database table **and** the FastAPI response model:
 
 <!-- dorm:code web_api_and_telemetry#build_app -->
-```python title="examples/117_web_api_and_telemetry.py · build_app"
+```python title="examples/135_web_api_and_telemetry.py · build_app"
 def build_app(pool: pg.Pool) -> FastAPI:
     app = FastAPI(title="The Elephant Dormitory Desk API")
 
@@ -92,7 +92,7 @@ def build_app(pool: pg.Pool) -> FastAPI:
 Using `httpx.ASGITransport`, Maya exercises all three routes in-process and checks live pool telemetry:
 
 <!-- dorm:code web_api_and_telemetry#exercise_desk_api -->
-```python title="examples/117_web_api_and_telemetry.py · exercise_desk_api" hl_lines="23 32 38 43"
+```python title="examples/135_web_api_and_telemetry.py · exercise_desk_api" hl_lines="23 32 38 43"
 async def exercise_desk_api(pool: pg.Pool) -> None:
     app = build_app(pool)
     transport = httpx.ASGITransport(app=app)
@@ -151,11 +151,38 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
 >
 > Use `pool.all(...)` / `pool.one(...)` whenever your Python code needs to inspect fields, run business logic, or branch on types. Use `pool.json(...)` on read-only passthrough endpoints (like search listings or dashboards) where Python was only going to serialize the rows straight back to JSON anyway — skipping object allocation and Pydantic serialization slashes CPU time and memory pressure.
 
+## 3. Launch pre-flight & N+1 diagnostics (`pg.doctor()` & `NPlusOnePattern`)
+
+Before cutting over traffic, Maya wires two built-in production safeguards into her startup hook and CI smoke tests:
+
+- **`await pg.doctor(pool, write_probe=True)`**: verifies genuine upstream PostgreSQL capabilities, wire protocol, and rolled-back `pg_temp`/`UNNEST`/`RETURNING OLD/NEW` probes in one structured `DoctorReport`.
+- **`tr.n_plus_1_patterns(threshold=3)`**: groups repeated identical `ShapeHash` queries inside `pool.trace()` into structured `NPlusOnePattern` alerts so accidental N+1 loops fail CI before reaching production.
+
+<!-- dorm:code web_api_and_telemetry#preflight_doctor_and_n_plus_one -->
+```python title="examples/135_web_api_and_telemetry.py · preflight_doctor_and_n_plus_one" hl_lines="6 15"
+async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
+    # 1. Pre-flight check: verify PG engine baseline, protocol, and rolled-back write probes.
+    report = await pg.doctor(pool, write_probe=True)
+    assert report.ok
+    print(f"doctor pre-flight: ok={report.ok} ({len(report.checks)} checks passed)")
+    # => doctor pre-flight: ok=True (13 checks passed)
+
+    # 2. Catch an accidental N+1 query loop before launch with trace().n_plus_1_patterns().
+    async with pool.trace() as tr:
+        for _ in range(3):
+            await pool.all(pg.select(Guest).where(Guest.email == "raja@savanna.org"))
+    patterns = tr.n_plus_1_patterns(threshold=3)
+    assert len(patterns) == 1
+    print(f"N+1 detector flagged: {patterns[0].count}x same SQL shape")
+    # => N+1 detector flagged: 3x same SQL shape
+```
+<!-- /dorm:code -->
+
 ## What PostgreSQL actually received
 
 <!-- dorm:wire web_api_and_telemetry -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 3 statements in 3 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 25 statements in 18 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/web_api_and_telemetry.sql
@@ -195,6 +222,135 @@ SELECT
 FROM "guest"
 ORDER BY "guest_id" ASC
 /* op:api.list_guests_raw */;
+-- → 1 row
+
+-- ── round trip 4 ──
+SELECT current_setting($1), current_setting($2);
+-- → 1 row
+
+-- ── round trip 5 · 4 statements pipelined ──
+BEGIN READ ONLY;
+SELECT $1;
+-- → 1 row
+SELECT $1;
+-- → 1 row
+COMMIT;
+
+-- ── round trip 6 ──
+SELECT $1;
+-- → 1 row
+
+-- ── round trip 7 ──
+SELECT $1;
+-- → 1 row
+
+-- ── round trip 8 · 3 statements pipelined ──
+BEGIN READ ONLY;
+SELECT set_config($1, $2, true);
+-- → 1 row
+SELECT current_setting($1, $2);
+-- → 1 row
+
+-- ── round trip 9 ──
+COMMIT;
+
+-- ── round trip 10 ──
+SELECT uuidv7();
+-- → 1 row
+
+-- ── round trip 11 ──
+SELECT "oid", "nspname"
+FROM "pg_catalog"."pg_namespace"
+WHERE "nspname" = $1;
+-- → 1 row
+
+-- ── round trip 12 ──
+SELECT "extname", "extversion"
+FROM "pg_catalog"."pg_extension"
+WHERE "extname" = ANY($1);
+-- → 2 rows
+
+-- ── round trip 13 · 3 statements pipelined ──
+BEGIN;
+CREATE TEMP TABLE IF NOT EXISTS "pgdorm_doctor_stage" ("code" TEXT NOT NULL, "val" BIGINT NOT NULL) ON COMMIT DROP;
+INSERT INTO "pg_temp"."pgdorm_doctor_stage" ("code", "val")
+SELECT u.c0, u.c1
+FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
+ORDER BY u.ord;
+-- → 2 affected
+
+-- ── round trip 14 ──
+UPDATE "pg_temp"."pgdorm_doctor_stage"
+SET "val" = $1
+WHERE "code" = $2
+RETURNING OLD."val", NEW."val";
+-- → 1 row
+
+-- ── round trip 15 ──
+SELECT has_database_privilege(current_database(), $1);
+-- → 1 row
+
+-- ── round trip 16 ──
+SELECT
+  "guest_id",
+  "public_id",
+  "email",
+  "first_name",
+  "last_name",
+  "full_name",
+  "species",
+  "phone",
+  "country",
+  "birth_date",
+  "loyalty_tier",
+  "peanut_points",
+  "preferences",
+  "marketing_opt_in",
+  "created_at"
+FROM "guest"
+WHERE "email" = $1;
+-- → 1 row
+
+-- ── round trip 17 ──
+SELECT
+  "guest_id",
+  "public_id",
+  "email",
+  "first_name",
+  "last_name",
+  "full_name",
+  "species",
+  "phone",
+  "country",
+  "birth_date",
+  "loyalty_tier",
+  "peanut_points",
+  "preferences",
+  "marketing_opt_in",
+  "created_at"
+FROM "guest"
+WHERE "email" = $1;
+-- → 1 row
+
+-- ── round trip 18 ──
+SELECT
+  "guest_id",
+  "public_id",
+  "email",
+  "first_name",
+  "last_name",
+  "full_name",
+  "species",
+  "phone",
+  "country",
+  "birth_date",
+  "loyalty_tier",
+  "peanut_points",
+  "preferences",
+  "marketing_opt_in",
+  "created_at"
+FROM "guest"
+WHERE "email" = $1;
 -- → 1 row
 ```
 

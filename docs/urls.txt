@@ -226,6 +226,7 @@
 /story/18_web_api_and_telemetry/#the-mission
 /story/18_web_api_and_telemetry/#1-fastapi-endpoints-with-createt-patcht-and-pooljson
 /story/18_web_api_and_telemetry/#2-exercise-the-api-and-inspect-poolstats
+/story/18_web_api_and_telemetry/#3-launch-pre-flight-n1-diagnostics-pgdoctor-nplusonepattern
 /story/18_web_api_and_telemetry/#what-postgresql-actually-received
 /story/19_online_migrations/
 /story/19_online_migrations/#chapter-19-renovating-while-open

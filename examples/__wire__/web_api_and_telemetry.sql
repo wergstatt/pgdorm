@@ -118,3 +118,138 @@ SELECT
 FROM "guest"
 ORDER BY "guest_id" ASC
 /* op:api.list_guests_raw */
+
+-- flush 22 · 1 RTT
+-- [1] → 1 row
+SELECT current_setting($1), current_setting($2)
+
+-- flush 23 · 1 RTT
+-- [1]
+BEGIN READ ONLY
+-- [2] → 1 row
+SELECT $1
+-- [3] → 1 row
+SELECT $1
+-- [4]
+COMMIT
+
+-- flush 24 · 1 RTT
+-- [1] → 1 row
+SELECT $1
+
+-- flush 25 · 1 RTT
+-- [1] → 1 row
+SELECT $1
+
+-- flush 26 · 1 RTT
+-- [1]
+BEGIN READ ONLY
+-- [2] → 1 row
+SELECT set_config($1, $2, true)
+-- [3] → 1 row
+SELECT current_setting($1, $2)
+
+-- flush 27 · 1 RTT
+-- [1]
+COMMIT
+
+-- flush 28 · 1 RTT
+-- [1] → 1 row
+SELECT uuidv7()
+
+-- flush 29 · 1 RTT
+-- [1] → 1 row
+SELECT "oid", "nspname"
+FROM "pg_catalog"."pg_namespace"
+WHERE "nspname" = $1
+
+-- flush 30 · 1 RTT
+-- [1] → 2 rows
+SELECT "extname", "extversion"
+FROM "pg_catalog"."pg_extension"
+WHERE "extname" = ANY($1)
+
+-- flush 31 · 1 RTT
+-- [1]
+BEGIN
+-- [2]
+CREATE TEMP TABLE IF NOT EXISTS "pgdorm_doctor_stage" ("code" TEXT NOT NULL, "val" BIGINT NOT NULL) ON COMMIT DROP
+-- [3] → 2 affected
+INSERT INTO "pg_temp"."pgdorm_doctor_stage" ("code", "val")
+SELECT u.c0, u.c1
+FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
+ORDER BY u.ord
+
+-- flush 32 · 1 RTT
+-- [1] → 1 row
+UPDATE "pg_temp"."pgdorm_doctor_stage"
+SET "val" = $1
+WHERE "code" = $2
+RETURNING OLD."val", NEW."val"
+
+-- flush 33 · 1 RTT
+-- [1] → 1 row
+SELECT has_database_privilege(current_database(), $1)
+
+-- flush 34 · 1 RTT
+-- [1] → 1 row
+SELECT
+  "guest_id",
+  "public_id",
+  "email",
+  "first_name",
+  "last_name",
+  "full_name",
+  "species",
+  "phone",
+  "country",
+  "birth_date",
+  "loyalty_tier",
+  "peanut_points",
+  "preferences",
+  "marketing_opt_in",
+  "created_at"
+FROM "guest"
+WHERE "email" = $1
+
+-- flush 35 · 1 RTT
+-- [1] → 1 row
+SELECT
+  "guest_id",
+  "public_id",
+  "email",
+  "first_name",
+  "last_name",
+  "full_name",
+  "species",
+  "phone",
+  "country",
+  "birth_date",
+  "loyalty_tier",
+  "peanut_points",
+  "preferences",
+  "marketing_opt_in",
+  "created_at"
+FROM "guest"
+WHERE "email" = $1
+
+-- flush 36 · 1 RTT
+-- [1] → 1 row
+SELECT
+  "guest_id",
+  "public_id",
+  "email",
+  "first_name",
+  "last_name",
+  "full_name",
+  "species",
+  "phone",
+  "country",
+  "birth_date",
+  "loyalty_tier",
+  "peanut_points",
+  "preferences",
+  "marketing_opt_in",
+  "created_at"
+FROM "guest"
+WHERE "email" = $1
