@@ -632,3 +632,29 @@ def test_scaffold_opinionated_sugar_inlining_and_edge_cases() -> None:
         "pg.ForeignKey(('parent_tenant_id', 'parent_node_id'), "
         "('tenant_id', 'profile_id'), auto_index=False)"
     ) in bound.code
+    # FK covered by PK/UNIQUE leftmost prefix does NOT suppress explicit indexes in bind mode.
+    covered_tbl = pgm.TableSnapshot(
+        name="link_item",
+        columns=(
+            pgm.ColumnSnapshot(name="account_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="seq", pg_type="integer", primary_key=True),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="fk_link_acc",
+                columns=("account_id",),
+                ref_schema="app",
+                ref_table="account",
+                ref_columns=("account_id",),
+            ),
+        ),
+        indexes=(pgm.IndexSnapshot(name="ix_redundant_acc", columns=("account_id",)),),
+    )
+    cov_snap = pgm.SchemaSnapshot(
+        schema="app", tables={"account": account, "link_item": covered_tbl}
+    )
+    cov_code = pgm.scaffold_models(cov_snap, mode="bind").code
+    assert (
+        "account_id: pg.Col[int] = pg.col(index=True)" in cov_code
+        or "pg.Index('account_id')" in cov_code
+    )

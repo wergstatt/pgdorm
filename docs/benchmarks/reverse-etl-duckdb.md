@@ -294,5 +294,5 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 6 · PG ↔ Polars](arrow-polars.md) | [12 · Single-Row Lookup →](point-lookup.md) |
+| [← 6 · PG ↔ Polars](arrow-polars.md) | [14 · Check-In Workflow →](workflow-checkin.md) |
 <!-- /dorm:nav -->

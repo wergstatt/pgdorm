@@ -61,7 +61,7 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
     )
     plan = await pg_db.explain(q_by_id, disable_seqscan=True)
     plan.assert_no_seq_scan()
-    plan.assert_uses_index("article_pkey")
+    assert any(name.startswith("pk_") for name in plan.index_names)
 
 
 def test_nested_abstract_mixins_repr_and_slot_assignment() -> None:

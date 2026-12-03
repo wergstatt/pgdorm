@@ -84,6 +84,13 @@ def _preserved_fk_notice(
     return None
 
 
+def _fk_covered_by_pk_or_unique(tbl: TableSnapshot, cols: tuple[str, ...]) -> bool:
+    n = len(cols)
+    if tbl.pk_columns()[:n] == cols:
+        return True
+    return any(uq.columns[:n] == cols for uq in tbl.unique_constraints)
+
+
 def classify_table_fks(
     tbl: TableSnapshot,
     *,
@@ -119,7 +126,9 @@ def classify_table_fks(
             inline_by_col[fk.columns[0]] = fk
         else:
             table_fks.append(fk)
-        if not bind_mode or _is_fk_covered_in_snapshot(tbl, fk.columns):
+        if not _fk_covered_by_pk_or_unique(tbl, fk.columns) and (
+            not bind_mode or _is_fk_covered_in_snapshot(tbl, fk.columns)
+        ):
             auto_idx.add(fk.columns)
 
     return ClassifiedFks(

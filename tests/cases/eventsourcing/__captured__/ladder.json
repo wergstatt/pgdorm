@@ -26,9 +26,9 @@
     "status": "pass"
   },
   "5_assimilate": {
-    "detail": "2 assimilation ops applied cleanly, 0 blockers, 0 residual ops",
+    "detail": "4 assimilation ops applied cleanly, 0 blockers, 0 residual ops",
     "impact_warnings": 0,
-    "planned_ops": 2,
+    "planned_ops": 4,
     "residual_ops": 0,
     "status": "pass"
   },

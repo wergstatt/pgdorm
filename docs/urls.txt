@@ -508,6 +508,9 @@
 /benchmarks/#multi-tenant-rls-request-dorm-tile__link
 /benchmarks/#postgresql-polars-bridge-dorm-tile__link
 /benchmarks/#reverse-etl-via-duckdb-dorm-tile__link
+/benchmarks/#the-multi-step-workflow
+/benchmarks/#check-in-billing-workflow-dorm-tile__link
+/benchmarks/#sequential-chain-escalation-dorm-tile__link
 /benchmarks/#honest-trade-offs
 /benchmarks/#single-row-ad-hoc-point-lookup-dorm-tile__link
 /benchmarks/#repeated-pk-service-lookups-dorm-tile__link
@@ -563,6 +566,14 @@
 /benchmarks/reverse-etl-duckdb/#10-reverse-etl-via-duckdb-reverse_etl_duckdb
 /benchmarks/reverse-etl-duckdb/#chart-metrics
 /benchmarks/reverse-etl-duckdb/#contender-implementations
+/benchmarks/workflow-checkin/
+/benchmarks/workflow-checkin/#14-check-in-billing-workflow-workflow_checkin
+/benchmarks/workflow-checkin/#chart-metrics
+/benchmarks/workflow-checkin/#contender-implementations
+/benchmarks/workflow-escalation/
+/benchmarks/workflow-escalation/#15-sequential-chain-escalation-workflow_escalation
+/benchmarks/workflow-escalation/#chart-metrics
+/benchmarks/workflow-escalation/#contender-implementations
 /benchmarks/point-lookup/
 /benchmarks/point-lookup/#12-single-row-ad-hoc-point-lookups-point_lookup
 /benchmarks/point-lookup/#chart-metrics

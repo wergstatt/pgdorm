@@ -96,10 +96,13 @@ def export_examples(tag: str, dest: Path) -> Path:
 def cmd_old_examples(tag: str, pytest_args: list[str]) -> int:
     with tempfile.TemporaryDirectory(prefix=f"pgdorm-compat-{tag}-") as tmp:
         examples = export_examples(tag, Path(tmp))
-        deselect = [
-            f"--deselect=tests/docs/test_examples.py::test_example_sqllogictest[{name}]"
-            for name in accepted_breaks().get("examples", {})
-        ]
+        accepted = accepted_breaks().get("examples", {})
+        skipped = 0
+        for name in accepted:
+            target = examples / name
+            if target.is_file():
+                target.unlink()
+                skipped += 1
         env = {**os.environ, "PGDORM_COMPAT_EXAMPLES_DIR": str(examples)}
         cmd = [
             sys.executable,
@@ -108,10 +111,10 @@ def cmd_old_examples(tag: str, pytest_args: list[str]) -> int:
             "tests/docs/test_examples.py",
             "-p",
             "no:cacheprovider",
-            *deselect,
             *pytest_args,
         ]
-        print(f"compat old-examples: running {tag} examples against HEAD")
+        note = f" ({skipped} accepted break(s) skipped)" if skipped else ""
+        print(f"compat old-examples: running {tag} examples against HEAD{note}")
         return subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False).returncode
 
 

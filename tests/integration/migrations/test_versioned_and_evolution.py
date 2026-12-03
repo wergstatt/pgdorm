@@ -221,12 +221,16 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
             ),
         )
         live_with_default = await pgm.introspect_schema(pg_db, pg_db.schema)
-        fks = {fk.name: fk for fk in live_with_default.tables["ticket"].foreign_keys}
-        assert fks["fk_ticket_assignee"].on_delete == 'SET NULL ("assignee_code")'
-        assert any(
-            fk.ref_schema == ref_schema and fk.ref_table == "ref_tenant" for fk in fks.values()
+        fks_by_cols = {fk.columns: fk for fk in live_with_default.tables["ticket"].foreign_keys}
+        assert (
+            fks_by_cols[("ref_tenant_id", "assignee_code")].on_delete
+            == 'SET NULL ("assignee_code")'
         )
-        assert fks["fk_ticket_fallback_default"].on_delete == "SET DEFAULT"
+        assert any(
+            fk.ref_schema == ref_schema and fk.ref_table == "ref_tenant"
+            for fk in fks_by_cols.values()
+        )
+        assert fks_by_cols[("fallback_owner_id",)].on_delete == "SET DEFAULT"
     finally:
         await pgm.apply_ddl(pg_db, pgm.drop_schema(ref_schema, if_exists=True, cascade=True))
 

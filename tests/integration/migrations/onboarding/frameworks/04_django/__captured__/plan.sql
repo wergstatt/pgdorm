@@ -1,5 +1,5 @@
 -- pgdorm Assimilation Plan: 0001_assimilate (04_django)
--- Checksum: 55321e0114364110c7e82fe0886aa76f0d254990dce93b1b019364bdf6e0847e
+-- Checksum: df6ce4996a8ae86c239dd4ab7ac5dddaf16d8511a62e24788a54ddd46439f3f3
 -- Ignored tables: django_content_type, django_migrations
 -- Preserved unmanaged objects: 0
 
@@ -35,9 +35,7 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Drop index billing_order_tags_order_id_idx
-DROP INDEX CONCURRENTLY IF EXISTS "public"."billing_order_tags_order_id_idx";
--- [post-2] (NONE) Sync TypeTable seeds for billing_orderstatus_type
+-- [post-1] (NONE) Sync TypeTable seeds for billing_orderstatus_type
 -- (Parameterized query executed automatically by pgm.finalize_external())
 INSERT INTO "public"."billing_orderstatus_type" ("billing_orderstatus_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6)

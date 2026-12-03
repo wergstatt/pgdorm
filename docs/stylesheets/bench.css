@@ -165,8 +165,10 @@
   display: none;
 }
 
+.md-typeset .dorm-btip strong,
 .dorm-btip strong {
   font-weight: 700;
+  color: var(--dorm-paper);
 }
 
 .dorm-btip span {

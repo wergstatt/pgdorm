@@ -167,8 +167,16 @@ async def test_savepoints_subxact_guardrail_and_retry_transaction(pg_db: TestDB)
                     .values(Account(tenant_id="t1", code="SP-1", name="Duplicate"))
                     .returning(Account)
                 )
+        from pgdorm.migrate import snapshot_from_tables
+
+        acc_uq = (
+            snapshot_from_tables(Account, schema=pg_db.schema)
+            .tables["account"]
+            .unique_constraints[0]
+            .name
+        )
         assert uq_exc.value.sqlstate == "23505"
-        assert uq_exc.value.constraint == "account_code_key"
+        assert uq_exc.value.constraint == acc_uq
 
         # Savepoints 2 & 3 succeed within limit
         async with tx.savepoint():
@@ -299,9 +307,13 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
         .where(LedgerEntry.account_id == acc.account_id)
         .tag("pipelining.ledger_by_account")
     )
+    from pgdorm.migrate import snapshot_from_tables
+
     plan_fk = await pg_db.explain(q_fk, disable_seqscan=True)
     plan_fk.assert_no_seq_scan()
-    plan_fk.assert_uses_index("idx_ledger_entry_account_id")
+    le_snap = snapshot_from_tables(Account, LedgerEntry, schema=pg_db.schema).tables["ledger_entry"]
+    fk_idx = next(i.name for i in le_snap.indexes if i.columns == ("account_id",))
+    plan_fk.assert_uses_index(fk_idx)
 
     q_any = (
         pg.select(AuditEvent)
@@ -310,7 +322,7 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
     )
     plan_any = await pg_db.explain(q_any, disable_seqscan=True)
     plan_any.assert_no_seq_scan()
-    plan_any.assert_uses_index("audit_event_pkey")
+    assert any(name.startswith("pk_") for name in plan_any.index_names)
 
 
 async def test_pipeline_explicit_flush_rows_affected_and_handle_guards(pg_db: TestDB) -> None:

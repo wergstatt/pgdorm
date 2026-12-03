@@ -211,6 +211,46 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 </div>
 
+## The Multi-Step Workflow
+
+<p class="dorm-bgroup__blurb">Network-dominant workflows: pipelineable 2-wave vs strictly serial 6-hop chains.</p>
+
+<div class="dorm-mosaic" markdown="1">
+
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Workload 14</div>
+
+### [Check-In & Billing Workflow](workflow-checkin.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="workflow_checkin">pgdorm 3.1× faster · 3.58 ms</span></div>
+
+<div class="dorm-tile__chart" markdown="1">
+![Check-In & Billing Workflow benchmark chart](../assets/art/diagrams/bench-workflow-checkin.svg)
+</div>
+
+<p class="dorm-tile__blurb" markdown="span">3 independent reads → Python billing rules → 6 writes + commit: 2-RTT pipelined waves vs 9–10 RTT sequential peers.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
+</article>
+
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Workload 15</div>
+
+### [Sequential Chain Escalation](workflow-escalation.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="workflow_escalation">pgdorm 1.4× faster · 7.65 ms</span></div>
+
+<div class="dorm-tile__chart" markdown="1">
+![Sequential Chain Escalation benchmark chart](../assets/art/diagrams/bench-workflow-escalation.svg)
+</div>
+
+<p class="dorm-tile__blurb" markdown="span">5 strictly data-dependent lookup hops → Python policy → write + commit: 6 RTTs (pipelined final write) vs 8–10 RTTs — showing the network floor.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
+</article>
+
+</div>
+
 ## Honest Trade-Offs
 
 <p class="dorm-bgroup__blurb">Everyday cases where stateless architecture or ad-hoc AST compilation costs more.</p>

@@ -211,6 +211,9 @@ nav:
           - "8 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
           - "6 · PG ↔ Polars": benchmarks/arrow-polars.md
           - "10 · Reverse ETL DuckDB": benchmarks/reverse-etl-duckdb.md
+      - "The Multi-Step Workflow":
+          - "14 · Check-In Workflow": benchmarks/workflow-checkin.md
+          - "15 · Escalation Chain": benchmarks/workflow-escalation.md
       - "Honest Trade-Offs":
           - "12 · Single-Row Lookup": benchmarks/point-lookup.md
           - "13 · Identity Map Reads": benchmarks/identity-map-read.md

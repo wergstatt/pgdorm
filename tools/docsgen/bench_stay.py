@@ -21,6 +21,12 @@ from docsgen.bench_tradeoffs import (
     render_tradeoffs_tile,
     tradeoff_pills,
 )
+from docsgen.bench_workflows import (
+    WORKFLOW_META_KWARGS,
+    WORKFLOW_SCENARIO_KEYS,
+    render_workflow_table,
+    workflow_pills,
+)
 from docsgen.paths import BENCH_DIR, DIAGRAMS_DIR
 
 EXTRA_META_KWARGS: tuple[dict[str, Any], ...] = (
@@ -40,6 +46,7 @@ EXTRA_META_KWARGS: tuple[dict[str, Any], ...] = (
         "story_label": "Field Note 3 · Nested Hydration & Graphs",
     },
     *TRADEOFF_META_KWARGS,
+    *WORKFLOW_META_KWARGS,
 )
 DEEP_JOIN_META_KWARGS = EXTRA_META_KWARGS[0]
 
@@ -55,6 +62,9 @@ def maybe_add_deep_join_chart(
 
 
 def adapter_path_for(scenario_key: str, name: str) -> Path:
+    if scenario_key in WORKFLOW_SCENARIO_KEYS:
+        mod = "workflow_sa" if name == "sqlalchemy" else f"workflow_{name}"
+        return BENCH_DIR / "adapters" / f"{mod}.py"
     if scenario_key in {"deep_join_graph", "point_lookup", "identity_map_read"}:
         mod = "stay_sa" if name == "sqlalchemy" else f"stay_{name}"
         return BENCH_DIR / "adapters" / f"{mod}.py"
@@ -64,6 +74,8 @@ def adapter_path_for(scenario_key: str, name: str) -> Path:
 def deep_join_pills(
     pg_sc: dict[str, Any], peers: list[dict[str, Any]], key: str = "deep_join_graph"
 ) -> list[tuple[str, str]]:
+    if key in WORKFLOW_SCENARIO_KEYS:
+        return workflow_pills(key, pg_sc, peers)
     if key in {"point_lookup", "identity_map_read"}:
         return tradeoff_pills(key, pg_sc, peers)
     best_cpu = min(instr_key(p) for p in peers)
@@ -119,6 +131,8 @@ def render_deep_join_chart(
 def render_extra_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any]]]) -> str:
     if section == "deep_join_graph":
         return render_deep_join_table(adapters)
+    if section in WORKFLOW_SCENARIO_KEYS:
+        return render_workflow_table(section, adapters)
     if section in {"point_lookup", "identity_map_read"}:
         return render_tradeoff_table(section, adapters)
     raise KeyError(f"Unknown bench region section: {section!r}")

@@ -42,6 +42,7 @@ class BillingOrderTag(pg.Table):
     tag_id: pg.Col[int] = pg.fk(BillingTag, on_delete='cascade')
     __constraints__ = (
         pg.Unique('order_id', 'tag_id'),
+        pg.Index('order_id'),
     )
 
 
