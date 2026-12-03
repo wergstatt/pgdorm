@@ -179,10 +179,10 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
 
 **What just happened**
 
-- `pool.transaction(local_settings={"role": RLS_ROLE, "app.dorm_code": "LIS"})` compiles `set_config('role', $1, true)` and `set_config('app.dorm_code', $2, true)`. The `true` flag means **transaction-local** (`SET LOCAL`): the moment `COMMIT` or `ROLLBACK` runs, PostgreSQL resets every setting automatically — 100% safe for Rocco's transaction pooler!
+- `pool.transaction(local_settings={"role": RLS_ROLE, "app.dormitory_id": str(lis_id)})` compiles `set_config('role', $1, true)` and `set_config('app.dormitory_id', $2, true)`. The `true` flag means **transaction-local** (`SET LOCAL`): the moment `COMMIT` or `ROLLBACK` runs, PostgreSQL resets every setting automatically — 100% safe for Rocco's transaction pooler!
 - Fused with `tx.pipeline(commit=True)`, `BEGIN` + `set_config` + `INSERT` + `COMMIT` all cross the wire in **1 RTT** (`tr.rtts == 1`).
-- Reading `pg.select(DeskNote)` with **no `.where(...)` clause at all** returns only Lisbon's note for Lisbon and only Porto's note for Porto.
-- When Lisbon attempts to insert a row tagged `dorm_code="OPO"`, PostgreSQL's `WITH CHECK` policy rejects it with SQLSTATE `42501` (`insufficient_privilege`).
+- Reading `pg.select(FrontDeskNote)` with **no `.where(...)` clause at all** returns only Lisbon's note for Lisbon and only Porto's note for Porto.
+- When Lisbon attempts to insert a row tagged `dormitory_id=opo_id`, PostgreSQL's `WITH CHECK` policy rejects it with SQLSTATE `42501` (`insufficient_privilege`).
 
 > [!TIP]
 > **🦀 Ferris' basement: PgBouncer transaction-pooling hygiene**

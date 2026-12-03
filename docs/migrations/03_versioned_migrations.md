@@ -187,7 +187,7 @@ Point `[tool.pgdorm]` in `pyproject.toml` at your app once:
 
 ```toml
 [tool.pgdorm]
-app = "app.migrations:APP"
+app = "myapp.db:APP"
 ```
 
 ### Self-contained snapshot ops vs. model-class-bound ops
@@ -203,10 +203,10 @@ app = "app.migrations:APP"
 Run `pgdorm upgrade` as a dedicated **pre-deploy release step** (Kubernetes `Job`, GitLab CI deploy stage, or Fly/Render `release_command`) rather than inside every web worker's startup:
 
 ```bash
-pgdorm --dsn "$DATABASE_URL" upgrade --lock-timeout 2s --lock-retries 3
+pgdorm --dsn "$DATABASE_URL" upgrade
 ```
 
-If multiple replicas *do* invoke `upgrade_schema()` concurrently, `_pgdorm.migration` acquires a database-backed lease (`MigrationLeaseError` on contention, configurable via `lease_seconds`) so two runners never double-apply the same revision.
+Configure lock timeouts and retries directly on `MigrationApp(lock_timeout="2s", lock_retries=3)` (or `upgrade_schema(...)`). If multiple replicas *do* invoke `upgrade_schema()` concurrently, `_pgdorm.migration` acquires a database-backed lease (`MigrationLockError` on contention, configurable via `lease_seconds`) so two runners never double-apply the same revision.
 
 ## What PostgreSQL actually received
 

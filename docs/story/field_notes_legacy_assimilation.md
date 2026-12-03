@@ -62,14 +62,14 @@ async def audit_and_scaffold_hostel(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `audit_schema()` verified zero blockers on the assimilated `tusk_stay` table, and `scaffold_from_db(mode=pgm.enums.ScaffoldMode.ASSIMILATE, assimilate_enums=True)` emitted `class TuskStay(pg.Table):` with `timedelta` mapped to PostgreSQL `interval`.
-- Hardening `tusk_stay` with a unique `folio_ref` and a positive-duration `CHECK` constraint planned `CREATE UNIQUE INDEX CONCURRENTLY`, `ADD CONSTRAINT ... NOT VALID`, and `VALIDATE CONSTRAINT` — keeping Tusk Inn's check-in desk online throughout the migration.
+- `audit_schema()` verified zero blockers on the assimilated `bunk_stay` table, and `scaffold_from_db(mode=pgm.enums.ScaffoldMode.ASSIMILATE, assimilate_enums=True)` emitted `class BunkStay(pg.Table):` with `timedelta` mapped to PostgreSQL `interval`.
+- Hardening `bunk_stay` with a unique `folio_ref` and a positive-duration `CHECK` constraint planned `CREATE UNIQUE INDEX CONCURRENTLY`, `ADD CONSTRAINT ... NOT VALID`, and `VALIDATE CONSTRAINT` — keeping Tusk Inn's check-in desk online throughout the migration.
 
 ---
 
 ## 2. `SELECT DISTINCT ON` deduplication & structured `PostgresError`
 
-Tusk Inn's guest history has multiple stays per email. PostgreSQL's `SELECT DISTINCT ON (guest_email)` (via `.distinct(TuskStay.guest_email)`) returns the single latest stay per guest in **1 RTT** — and when a caller tries to insert a zero-second stay, `pgdorm` raises a typed `CheckViolationError` with structured PostgreSQL protocol fields (`sqlstate`, `table_name`, `constraint_name`, `detail`):
+Tusk Inn's guest history has multiple stays per email. PostgreSQL's `SELECT DISTINCT ON (guest_email)` (via `.distinct(BunkStayV2.BunkStay.guest_email)`) returns the single latest stay per guest in **1 RTT** — and when a caller tries to insert a zero-second stay, `pgdorm` raises a typed `CheckViolationError` with structured PostgreSQL protocol fields (`sqlstate`, `table_name`, `constraint_name`, `detail`):
 
 <!-- dorm:code assimilating_legacy_hostel#distinct_on_and_structured_errors -->
 ```python title="examples/154_assimilating_legacy_hostel.py · distinct_on_and_structured_errors" hl_lines="45 62"

@@ -120,7 +120,7 @@ class AddColumn(_TableOp):
                     "already contains rows."
                 ),
                 suggestion=(
-                    "Add as nullable, backfill via RunPython, then use pg.set_not_null(...) for "
+                    "Add as nullable, backfill via RunPython, then use pgm.set_not_null(...) for "
                     "online NOT VALID validation."
                 ),
             )

@@ -215,7 +215,7 @@ FROM "guest";
 > [!NOTE]
 > **📝 Sticky note from Management**
 >
-> *"Porto's front desk just saw Lisbon's private desk notes because someone forgot a `WHERE dorm_code = 'OPO'`. NEVER AGAIN. Enforce tenant isolation inside PostgreSQL itself — and don't break Rocco's pooler!"*
+> *"Porto's front desk just saw Lisbon's private desk notes because someone forgot a `WHERE dormitory_id = ...`. NEVER AGAIN. Enforce tenant isolation inside PostgreSQL itself — and don't break Rocco's pooler!"*
 
 <!-- dorm:nav -->
 ---
