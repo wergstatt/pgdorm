@@ -17,6 +17,7 @@ from pgdorm.query._by_name import (
     apply_explicit_conflict_sets,
     auto_conflict_sets,
 )
+from pgdorm.query._compile_specs import InsertFromSelectCompileSpec
 from pgdorm.query._compose import SetOpBase, WithQuery
 from pgdorm.query._select import (
     Executable,
@@ -210,13 +211,13 @@ def compile_insert_from_select[T: Table](
 ) -> RustCompiledQuery:
     compiled_source = compile_source(stmt._source)
     return RustCompiledQuery.compile_insert_from_select(
-        {
-            "schema": schema,
-            "table": stmt._table.__pg_table__,
-            "columns": list(stmt._columns),
-            "source": compiled_source,
-            "returning": stmt._returning,
-            "on_conflict": compile_on_conflict(stmt._table, stmt._on_conflict),
-            "tag": stmt._tag,
-        }
+        InsertFromSelectCompileSpec(
+            schema=schema,
+            table=stmt._table.__pg_table__,
+            columns=list(stmt._columns),
+            source=compiled_source,
+            returning=stmt._returning,
+            on_conflict=compile_on_conflict(stmt._table, stmt._on_conflict),
+            tag=stmt._tag,
+        )
     )

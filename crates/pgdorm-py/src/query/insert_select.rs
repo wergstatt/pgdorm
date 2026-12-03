@@ -13,18 +13,13 @@ use crate::query::PyCompiledQuery;
 use crate::schema::{parse_table_def, PyTableIrSpec};
 
 #[derive(FromPyObject)]
-#[pyo3(from_item_all)]
 pub(super) struct PyInsertFromSelectSpec<'py> {
-    #[pyo3(default)]
     pub(super) schema: Option<String>,
     pub(super) table: String,
     pub(super) columns: Vec<String>,
     pub(super) source: PyCompiledQuery,
-    #[pyo3(default)]
     pub(super) returning: Vec<PyReturningSpec>,
-    #[pyo3(default)]
     pub(super) on_conflict: Option<Bound<'py, PyAny>>,
-    #[pyo3(default)]
     pub(super) tag: Option<String>,
 }
 

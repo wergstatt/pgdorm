@@ -1,9 +1,11 @@
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, RustPgType, qualify_table
 from pgdorm.enums import CopyOnError, _require_enum
 from pgdorm.model import ColBase, Expr, ExprBase, PgValue, StiVariantInfo, Table
+from pgdorm.query._compile_specs import JoinCompileSpec, SelectCompileSpec
 from pgdorm.query._joins import (
     CrossJoin,
     CteSource,
@@ -16,7 +18,6 @@ from pgdorm.query._joins import (
     TableSource,
     UsingJoin,
 )
-from pgdorm.query._lateral import RichJoinSpec
 from pgdorm.query._select import (
     AllTableCols,
     QueryRow,
@@ -199,39 +200,41 @@ def relation_filter(
 
 def _compile_join_spec(
     j: JoinSpec, *, search_path: str | None, include_user_filters: bool = True
-) -> RichJoinSpec:
-    spec: RichJoinSpec = {"kind": j.kind}
+) -> JoinCompileSpec:
+    spec = JoinCompileSpec(kind=j.kind)
     match j.target:
         case TableSource(table=j_tbl, alias=j_alias):
-            spec["schema"] = resolve_schema(j_tbl, search_path)
-            spec["table"] = j_tbl.__pg_table__
-            spec["alias"] = j_alias
             rel_f = relation_filter(
                 j_tbl, qualifier=j_alias, include_user_filters=include_user_filters
             )
-            spec["extra_filter"] = rel_f._rust if rel_f is not None else None
+            spec = replace(
+                spec,
+                schema=resolve_schema(j_tbl, search_path),
+                table=j_tbl.__pg_table__,
+                alias=j_alias,
+                extra_filter=rel_f._rust if rel_f is not None else None,
+            )
         case CteSource(name=cte_name):
-            spec["table"] = cte_name
+            spec = replace(spec, table=cte_name)
         case LateralSource(subquery=sub, alias=lat_alias):
             if not isinstance(sub, Select):
                 raise TypeError(f"pg.lateral() expects a Select query, got {type(sub).__name__}")
-            spec["table"] = ""
-            spec["alias"] = lat_alias
-            spec["lateral_subquery"] = compile_select(sub, search_path=search_path)
+            spec = replace(
+                spec, alias=lat_alias, lateral_subquery=compile_select(sub, search_path=search_path)
+            )
         case _:
             assert_never(j.target)
     match j.predicate:
         case UsingJoin(cols=ucols):
-            spec["using_cols"] = list(ucols)
+            return replace(spec, using_cols=list(ucols))
         case OnJoin(pairs=opairs):
-            spec["on_pairs"] = list(opairs)
+            return replace(spec, on_pairs=list(opairs))
         case OnExprJoin(expr=oexpr):
-            spec["on_expr"] = oexpr._rust
+            return replace(spec, on_expr=oexpr._rust)
         case CrossJoin():
-            pass
+            return spec
         case _:
             assert_never(j.predicate)
-    return spec
 
 
 def _distinct_spec(distinct: tuple[RustExpr, ...] | None) -> list[RustExpr] | None:
@@ -302,49 +305,44 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
         else None
     )
     return RustCompiledQuery.compile_select(
-        {
-            "schema": schema,
-            "table": table_name,
-            "columns": cols,
-            "joins": joins_spec,
-            "filter": eff_filter._rust if eff_filter is not None else None,
-            "order_by": stmt._order_by or None,
-            "limit": stmt._limit,
-            "tag": stmt._tag,
-            "table_alias": table_alias,
-            "select_exprs": select_exprs,
-            "group_by": stmt._group_by or None,
-            "having": stmt._having._rust if stmt._having is not None else None,
-            "qualify": stmt._qualify._rust if stmt._qualify is not None else None,
-            "for_lock": stmt._for_lock,
-            "is_cte_ref": isinstance(stmt._source, CteSource),
-            "distinct": _distinct_spec(stmt._distinct),
-        }
+        SelectCompileSpec(
+            schema=schema,
+            table=table_name,
+            columns=cols,
+            joins=joins_spec,
+            filter=eff_filter._rust if eff_filter is not None else None,
+            order_by=stmt._order_by or None,
+            limit=stmt._limit,
+            tag=stmt._tag,
+            table_alias=table_alias,
+            select_exprs=select_exprs,
+            group_by=stmt._group_by or None,
+            having=stmt._having._rust if stmt._having is not None else None,
+            qualify=stmt._qualify._rust if stmt._qualify is not None else None,
+            for_lock=stmt._for_lock,
+            is_cte_ref=isinstance(stmt._source, CteSource),
+            distinct=_distinct_spec(stmt._distinct),
+        )
     )
 
 
 def exists[RetT](sub: Select[RetT]) -> Expr[bool]:
-    """Build a typed PostgreSQL `EXISTS (SELECT ...)` predicate (E2)."""
     return Expr(RustExpr.exists(compile_select(sub, search_path=None), False))
 
 
 def not_exists[RetT](sub: Select[RetT]) -> Expr[bool]:
-    """Build a typed PostgreSQL `NOT EXISTS (SELECT ...)` predicate (E2)."""
     return Expr(RustExpr.exists(compile_select(sub, search_path=None), True))
 
 
 def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> Expr[PgValue]:
-    """Build a typed PostgreSQL scalar subquery `(SELECT ...)` expression (E2)."""
     return Expr(RustExpr.scalar_subquery(compile_select(sub, search_path=None)), pg_type=pg_type)
 
 
 def in_subquery[RetT](lhs: ColBase | ExprBase, sub: Select[RetT]) -> Expr[bool]:
-    """Build a typed PostgreSQL `lhs IN (SELECT ...)` predicate (E2)."""
     lhs_rust = lhs._rust_col() if isinstance(lhs, ColBase) else lhs._rust
     return Expr(RustExpr.in_subquery(lhs_rust, compile_select(sub, search_path=None), False))
 
 
 def not_in_subquery[RetT](lhs: ColBase | ExprBase, sub: Select[RetT]) -> Expr[bool]:
-    """Build a typed PostgreSQL `lhs NOT IN (SELECT ...)` predicate (E2)."""
     lhs_rust = lhs._rust_col() if isinstance(lhs, ColBase) else lhs._rust
     return Expr(RustExpr.in_subquery(lhs_rust, compile_select(sub, search_path=None), True))
