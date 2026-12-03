@@ -49,7 +49,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
         pg.insert(V1.DormBadge).values(V1.DormBadge(code="BADGE-01", holder_name="Jumbo Kalahari"))
     )
 
-    # 2. Plan v1 -> v2 online: inspects hazards and expands into online-safe PG 18 steps
+    # 2. Plan v1 -> v2 online: inspects hazards and expands into online-safe steps
     #    (CREATE UNIQUE INDEX CONCURRENTLY + ADD CHECK NOT VALID + VALIDATE CONSTRAINT).
     plan_v2 = await pgm.plan_migration(
         pool,

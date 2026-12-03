@@ -31,7 +31,7 @@ FIELD_NOTE_PAGES: tuple[Page, ...] = (
         difficulty=3,
         features=("TypeTable", "SyncTypeTable", "LockMode.NONE", "FK 23503", "assimilate_enums"),
         pitch=(
-            "Lock-free enum evolution on PostgreSQL 18: adding, renaming, and retiring categories "
+            "Lock-free enum evolution on PostgreSQL: adding, renaming, and retiring categories "
             "via TypeTable DML vs. native CREATE TYPE ... AS ENUM rewrites."
         ),
         scene="basement",

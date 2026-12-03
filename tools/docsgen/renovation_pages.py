@@ -138,7 +138,7 @@ RENOVATION_PAGES: tuple[Page, ...] = (
             "view_dependency",
         ),
         pitch=(
-            "Expand DDL into CONCURRENTLY and PG 18+ NOT VALID steps, "
+            "Expand DDL into CONCURRENTLY and NOT VALID steps, "
             "block table rewrites and drops, and guard dependent views."
         ),
         scene="lobby",

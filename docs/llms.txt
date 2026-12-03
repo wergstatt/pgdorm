@@ -11,7 +11,7 @@
 
 ## The 5 House Rules
 
-1. **100% PostgreSQL 18+**: Baseline is `server_version_num >= 180_000`; PG 19+ features are capability-gated.
+1. **100% PostgreSQL 18+**: Baseline is `server_version_num >= 180_000`; newer-server features are capability-gated.
 2. **Zero raw SQL execution**: `query_raw`, `execute_raw`, `pg.sql`, `pg.raw`, `pg.RunSql` do not exist. Use typed ORM primitives (`pg.select`, `pg.insert`, `pg.update`, `pg.delete`, `pg.merge`, `pg.func`, `pg.cast`, `pg.lit`, `pg.select_expr`).
 3. **1-RTT & constant SQL shape**: Use `col.in_any(vals)` (`= ANY($1)`), `pg.insert_many()` (`UNNEST WITH ORDINALITY`), and `pool.pipeline()` so PostgreSQL caches one prepared statement per shape.
 4. **Strict 1-to-1 naming**: Class `OrderItem` maps to `order_item` (no `name=` overrides). Permanent tables declare `<table_name>_id` (`Col[int]` -> `BIGINT`; `TypeTable` -> `INTEGER` + unique `code`).

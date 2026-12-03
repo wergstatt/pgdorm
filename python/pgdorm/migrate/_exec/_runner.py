@@ -419,7 +419,7 @@ async def plan_migration(
     online: bool = True,
     ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationPlan:
-    """Dry-run diff of `tables` against live `pg_catalog` and compile PG 18 online steps."""
+    """Dry-run diff of `tables` against live `pg_catalog` and compile online steps."""
     _require_write_pool(pool)
     target_schema = _resolve_schema(pool, schema)
     live = await introspect_schema(

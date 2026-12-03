@@ -11,7 +11,7 @@ This 9-table order-entry schema (`warehouse`, `district`, `customer`, `history`,
 - **Composite foreign keys referencing composite primary keys** (`orders → customer`, `order_line → orders`, `order_line → stock`), which require exact drop-FK → swap-PK → re-add-FK dependency ordering during full assimilation so PostgreSQL never raises `2BP01` or silently drops constraints.
 - **Keyless append table** (`history`) and fixed-width `character(N)` + `numeric(p,s)` columns.
 
-| Verification Rung | Mode | Result on Live PG 18 |
+| Verification Rung | Mode | Result on Live PostgreSQL |
 | :--- | :--- | :---: |
 | Catalog audit (`audit-schema`) | Read-only | ✅ `migratable=True`, 0 false `UNINDEXED_FK` |
 | Zero-DDL bind (`scaffold --mode bind`) | Bind-as-is | ✅ `plan_migration().ops == ()` |

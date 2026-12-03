@@ -16,7 +16,7 @@ class _RollbackScratch(Exception):
 
 
 async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> SchemaSnapshot:
-    """Canonicalize CHECK/DEFAULT/generated expressions via PG 18 inside a rolled-back temp tx."""
+    """Canonicalize CHECK/DEFAULT/generated expressions on the server in a rolled-back temp tx."""
     targets = [
         tbl
         for tbl in desired.tables.values()

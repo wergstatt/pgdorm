@@ -25,7 +25,7 @@ async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
 ```
 <!-- /dorm:test-code -->
 
-## Adoption Ladder (Live PG 18)
+## Adoption Ladder (Live PostgreSQL)
 
 <!-- dorm:case-ladder apscheduler -->
 | Status | Rung | Today | Blocked by |

@@ -286,7 +286,7 @@ def postgres_container(
     dbname: str = "pgdorm",
     command: str | None = None,
 ) -> PostgresContainer:
-    """Build a configured `testcontainers` PostgreSQL container (`driver=None`, PG 18 default)."""
+    """Build a configured `testcontainers` PostgreSQL container (`driver=None`, `PG18_IMAGE`)."""
     container = PostgresContainer(
         image=image,
         username=username,

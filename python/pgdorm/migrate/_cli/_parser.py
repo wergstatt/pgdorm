@@ -58,7 +58,7 @@ def import_adoption_map(target: str) -> AdoptionMap:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pgdorm",
-        description="PostgreSQL 18+ self-hosted (_pgdorm) migration CLI for pgdorm.",
+        description="PostgreSQL self-hosted (_pgdorm) migration CLI for pgdorm.",
     )
     parser.add_argument(
         "--app",
@@ -90,7 +90,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="Show latest applied migration, drift, and pending op count.")
 
-    p_plan = sub.add_parser("plan", help="Dry-run schema diff and print PG 18 compiled steps.")
+    p_plan = sub.add_parser("plan", help="Dry-run schema diff and print PostgreSQL compiled steps.")
     p_plan.add_argument("--name", default="sync")
 
     p_sync = sub.add_parser("sync", help="Zero-file declarative sync encoded directly in _pgdorm.")
@@ -117,7 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ren.add_argument("--var-name", default=None)
 
     p_doc = sub.add_parser(
-        "doctor", help="Probe live PostgreSQL 18+ compatibility (works without --app)."
+        "doctor", help="Probe live PostgreSQL compatibility (works without --app)."
     )
     p_doc.add_argument(
         "--write-probe",
@@ -132,7 +132,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run probes with unnamed statements (for max_prepared_statements=0 proxies).",
     )
 
-    p_as = sub.add_parser("audit-schema", help="Audit a PG 18+ schema for assimilation readiness.")
+    p_as = sub.add_parser(
+        "audit-schema", help="Audit a PostgreSQL schema for assimilation readiness."
+    )
     p_as.add_argument(
         "--no-definitions",
         dest="include_definitions",
@@ -141,7 +143,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Omit live SQL definitions for unmanaged views, triggers, and routines in JSON.",
     )
 
-    p_scaf = sub.add_parser("scaffold", help="Generate Python 3.15+ pgdorm models + AdoptionMap.")
+    p_scaf = sub.add_parser("scaffold", help="Generate pgdorm models + AdoptionMap.")
     p_scaf.add_argument("--mode", choices=("assimilate", "bind"), default="assimilate")
     p_scaf.add_argument("--type-table", dest="type_tables", action="append", default=[])
     p_scaf.add_argument("--modernize", action="store_true")

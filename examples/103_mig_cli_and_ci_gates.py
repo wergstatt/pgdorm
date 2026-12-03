@@ -44,7 +44,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     assert isinstance(schema_name, str)
     common = ("--dsn", dsn, "--schema", schema_name, "--app", f"{__name__}:APP")
 
-    # 1. Preflight PostgreSQL 18+ capability probe (works without --app!).
+    # 1. Preflight PostgreSQL capability probe (works without --app!).
     rc_doc, out_doc = await _cli("--dsn", dsn, "--json", "doctor", "--write-probe")
     doc = json.loads(out_doc)
     print(f"doctor rc={rc_doc} ok={doc['ok']} major>={doc['server_version_num'] // 10000}")

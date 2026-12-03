@@ -9,7 +9,7 @@
 >
 > **🦀 Ferris (worried):** Put the crowbar down, Panda. `pgdorm.migrate` reads PostgreSQL's own `pg_catalog`, plans lock-safe online steps, guards against hazards, and records every single change in `_pgdorm`.
 
-**The Renovations** is the companion narrative to [The Story](../story/index.md), guiding you through every corner of `pgdorm.migrate` and the `pgdorm` CLI in learning-graph order. Every chapter is backed by a standalone runnable script in [`examples/`](../../examples/README.md) executed against live PostgreSQL 18+ with verified `# =>` outputs and captured wire SQL.
+**The Renovations** is the companion narrative to [The Story](../story/index.md), guiding you through every corner of `pgdorm.migrate` and the `pgdorm` CLI in learning-graph order. Every chapter is backed by a standalone runnable script in [`examples/`](../../examples/README.md) executed against live PostgreSQL with verified `# =>` outputs and captured wire SQL.
 
 <div class="dorm-progress" data-track="renovations" data-chapters="8"></div>
 
@@ -28,7 +28,7 @@
 | Ch. | Renovation | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
 | 1 | [Opening the Blueprints](01_blueprints_and_sync.md) | Query pg_catalog with typed models, baseline an existing schema, sync declaratively, and catch out-of-band drift. | `baseline_schema()` `plan_migration()` `sync_schema()` |
-| 2 | [Knocking Down Walls Safely](02_online_ddl_and_hazards.md) | Expand DDL into CONCURRENTLY and PG 18+ NOT VALID steps, block table rewrites and drops, and guard dependent views. | `LockMode` `HazardLevel` `UnsafeMigrationError` |
+| 2 | [Knocking Down Walls Safely](02_online_ddl_and_hazards.md) | Expand DDL into CONCURRENTLY and NOT VALID steps, block table rewrites and drops, and guard dependent views. | `LockMode` `HazardLevel` `UnsafeMigrationError` |
 
 ## [Act II — Planned Renovations](act2/index.md)
 

@@ -24,7 +24,7 @@ _SNAPSHOT_TYPES = (
 
 
 def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None) -> str:
-    """Render a self-contained, `ty`-clean `pgm.Migration` data value from `plan`."""
+    """Render a self-contained, type-check-clean `pgm.Migration` data value from `plan`."""
     ident = var_name or (
         "M_" + re.sub(r"[^0-9A-Za-z]+", "_", f"{plan.version}_{plan.name}").strip("_").upper()
     )

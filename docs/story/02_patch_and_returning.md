@@ -96,7 +96,7 @@ Loyalty points are where lost updates hide. Instead of reading the balance into 
 <!-- dorm:code patch_and_returning#credit_points -->
 ```python title="examples/154_patch_and_returning.py · credit_points" hl_lines="11"
 async def credit_points(pool: pg.Pool, guest_id: int) -> None:
-    # Server-side arithmetic prevents lost updates; PG 18 RETURNING OLD/NEW reports both in 1 RTT.
+    # Server-side arithmetic prevents lost updates; RETURNING OLD/NEW reports both in 1 RTT.
     async with pool.trace() as tr:
         before, after = await pool.one(
             pg.update(Guest)

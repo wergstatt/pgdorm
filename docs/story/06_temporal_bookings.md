@@ -120,7 +120,7 @@ async def guard_room_assignments(
     print(f"room {penthouse.number} booked back-to-back: [Jul 10, Jul 13) and [Jul 13, Jul 16)")
     # => room 304 booked back-to-back: [Jul 10, Jul 13) and [Jul 13, Jul 16)
 
-    # Bram tries to book [Jul 12, Jul 14) on the same room — rejected by PG 18 WITHOUT OVERLAPS.
+    # Bram tries to book [Jul 12, Jul 14) on the same room — rejected by WITHOUT OVERLAPS.
     try:
         await pool.execute(
             pg.insert(RoomAssignment).values(

@@ -86,7 +86,7 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
     print("direct parents:", ", ".join(pairs))
     # => direct parents: EU<-ROOT, IBER<-EU, PT<-IBER, ES<-IBER, PT-LIS<-PT, ES-MAD<-ES
 
-    # 2. WITH RECURSIVE + PG 14 SEARCH DEPTH FIRST + CYCLE protection (100% typed ORM).
+    # 2. WITH RECURSIVE + SEARCH DEPTH FIRST + CYCLE protection (100% typed ORM).
     region_tree = pg.recursive_cte(
         "region_tree",
         base=pg.select(Region)

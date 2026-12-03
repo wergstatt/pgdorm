@@ -2,20 +2,20 @@
 
 Already comfortable with SQLAlchemy 2, SQLModel, Django ORM, Prisma, Supabase SDK, or Psycopg 3? Welcome — this page translates your mental model onto **pgdorm** in five minutes so you can jump straight to the chapters you care about.
 
-Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? Read **[The Zero-SQL Hall of Shame](../story/hall_of_shame.md)** for side-by-side Python, compiled SQL, and live PG 18+ `EXPLAIN` proofs, or browse exact signatures in the **[API Reference](../reference/index.md)**.
+Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? Read **[The Zero-SQL Hall of Shame](../story/hall_of_shame.md)** for side-by-side Python, compiled SQL, and live PostgreSQL `EXPLAIN` proofs, or browse exact signatures in the **[API Reference](../reference/index.md)**.
 
 ## The three biggest shifts
 
 1. **No Session, no identity map, no hidden lazy loads.** Models are lightweight `__slots__` objects. A `Guest` never quietly fires a SQL query when you access an attribute. If you want related rows, ask explicitly with `.join(...)` or `pool.split_load(...)` (see [Chapter 5](../story/05_joins_and_folios.md)), or read the full side-by-side comparison against SQLAlchemy 2 `AsyncSession` in [Field Note 1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md).
 2. **PostgreSQL only — by design.** Instead of lowest-common-denominator abstractions across five SQL dialects, pgdorm builds directly on modern PostgreSQL primitives (`RETURNING OLD/NEW`, `WITHOUT OVERLAPS`, `uuidv7()`, virtual generated columns, `MERGE … RETURNING`, `COPY BINARY`, `LISTEN/NOTIFY`, `UNNEST WITH ORDINALITY`, and `= ANY($1)`).
-3. **Zero raw SQL execution.** There is no `text()`, `raw()`, or `execute_raw()`. Every feature — from recursive CTEs with `SEARCH`/`CYCLE` to `LATERAL` top-K, `ROLLUP`/`QUALIFY`, RLS policies, and online migrations — is expressed in typed Python so your editor (`ty` / `mypy`) catches type errors before runtime.
+3. **Zero raw SQL execution.** There is no `text()`, `raw()`, or `execute_raw()`. Every feature — from recursive CTEs with `SEARCH`/`CYCLE` to `LATERAL` top-K, `ROLLUP`/`QUALIFY`, RLS policies, and online migrations — is expressed in typed Python so your editor and type checker catches type errors before runtime.
 
 ## Quick stack comparison (SQLModel, Prisma, Supabase SDK & classic ORMs)
 
 | Stack | How it works | What changes in `pgdorm` |
 | :--- | :--- | :--- |
 | **SQLModel** | Pydantic + SQLAlchemy `Session` wrapper | Models are zero-`__dict__` `__slots__` classes (no Pydantic overhead on DB reads); `pg.Create[T]` / `pg.Patch[T]` generate API DTOs on demand; Rust wire client replaces Python driver + Session tracking. |
-| **Prisma** | External schema DSL (`.prisma`) + codegen | Pure Python `pg.Table` classes are the single source of truth — no separate DSL or codegen step, and native PG 18+ primitives (`MERGE`, `SKIP LOCKED`, `WITHOUT OVERLAPS`, `LATERAL`) work without `$queryRaw`. |
+| **Prisma** | External schema DSL (`.prisma`) + codegen | Pure Python `pg.Table` classes are the single source of truth — no separate DSL or codegen step, and native PostgreSQL primitives (`MERGE`, `SKIP LOCKED`, `WITHOUT OVERLAPS`, `LATERAL`) work without `$queryRaw`. |
 | **Supabase SDK (`postgrest-py`)** | HTTP REST calls through PostgREST | Direct binary PostgreSQL v3 wire protocol in Rust: multi-statement transactions (`tx.pipeline(commit=True)`), `FOR UPDATE SKIP LOCKED`, `pg_temp` staging, and `local_settings=` RLS in **1 RTT** (and still works seamlessly against hosted Supabase + Supavisor via `pool_mode="transaction"`). |
 | **SQLAlchemy 2 / Django / Psycopg 3** | Unit-of-work ORM or raw SQL strings | Explicit queries with zero implicit lazy loads, constant-shape prepared statements (`= ANY($1)` / `UNNEST`), compile-time `JoinLintError` / `UnsafeDmlError` guardrails, and 1-RTT pipelining. |
 

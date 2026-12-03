@@ -13,7 +13,7 @@
 >
 > **👩‍💻 Maya (neutral):** Every time a feature asks for `websearch_to_tsquery`, `LATERAL`, `UPDATE ... FROM`, or a writable CTE, other ORMs tell us to fall back to `text("...")`.
 >
-> **🦀 Ferris (smug):** Not here. Every one of those is a first-class, statically typed AST node in `pgdorm`, compiled in Rust to canonical 1-RTT PostgreSQL 18+ SQL.
+> **🦀 Ferris (smug):** Not here. Every one of those is a first-class, statically typed AST node in `pgdorm`, compiled in Rust to canonical 1-RTT PostgreSQL.
 
 ## 1. Full-Text Search (`to_tsvector`, `websearch_to_tsquery`, `ts_rank_cd`)
 

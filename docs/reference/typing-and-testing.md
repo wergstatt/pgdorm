@@ -1,6 +1,6 @@
 # Typing & Testing Reference
 
-Public typing primitives in `pgdorm.typing` (strictly types, protocols, and aliases — zero runtime helper functions) and zero-mock PostgreSQL 18+ test helpers in `pgdorm.testing`.
+Public typing primitives in `pgdorm.typing` (strictly types, protocols, and aliases — zero runtime helper functions) and zero-mock PostgreSQL test helpers in `pgdorm.testing`.
 
 For usage guides, see [Testing Your App](../story/20_testing_your_app.md) and [Library Authors](../guide/library-authors.md).
 
@@ -8,7 +8,7 @@ For usage guides, see [Testing Your App](../story/20_testing_your_app.md) and [L
 
 ## `pgdorm.typing` — Typing-Only Protocols & Aliases
 
-These symbols are exported exclusively from `pgdorm.typing` for static type checking (`ty --error unused-ignore-comment` and `mypy --strict`) and generic library code.
+These symbols are exported exclusively from `pgdorm.typing` for static type checking and generic library code.
 
 ### `ArrowStreamExportable` {#ArrowStreamExportable}
 
@@ -47,7 +47,7 @@ type CopyOnError = Literal["stop", "ignore", "set_null"]
 ```
 <!-- /dorm:sig -->
 
-PostgreSQL 18+ `COPY ... (ON_ERROR ...)` error-handling mode.
+`COPY ... (ON_ERROR ...)` error-handling mode.
 
 ### `DdlLockMode` {#DdlLockMode}
 
@@ -241,7 +241,7 @@ All remaining symbols in `pgdorm.typing.__all__` are direct re-exports of public
 
 ## `pgdorm.testing` — Zero-Mock Test Helpers
 
-`pgdorm` enforces a zero-mock testing pyramid against live PostgreSQL 18+. Import these helpers from `pgdorm.testing` (`testcontainers` is lazily imported via PEP 810).
+`pgdorm` enforces a zero-mock testing pyramid against live PostgreSQL. Import these helpers from `pgdorm.testing` (`testcontainers` is lazily imported via PEP 810).
 
 ### `PG18_IMAGE` {#PG18_IMAGE}
 

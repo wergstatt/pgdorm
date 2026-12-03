@@ -23,7 +23,7 @@ return [int(r[0]) for r in inserted]
 ```
 <!-- /dorm:test-code -->
 
-## Adoption Ladder (Live PG 18)
+## Adoption Ladder (Live PostgreSQL)
 
 <!-- dorm:case-ladder eventsourcing -->
 | Status | Rung | Today | Blocked by |

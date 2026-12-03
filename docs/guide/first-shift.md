@@ -1,12 +1,12 @@
 # Before Your First Shift
 
-Never run PostgreSQL or `pgdorm` on your machine before? Sixty seconds from now you'll have a live PostgreSQL 18+ container humming on localhost and your first typed query running — no repo clone required.
+Never run PostgreSQL or `pgdorm` on your machine before? Sixty seconds from now you'll have a live PostgreSQL container humming on localhost and your first typed query running — no repo clone required.
 
 ## 60-Second Single-File Quickstart
 
-**Requirements:** **Python 3.15+** (`abi3t` free-threaded wheels) and **PostgreSQL 18+** (Docker, OrbStack, Colima, or local install).
+**Requirements:** **Python 3.15+** (`abi3t` free-threaded wheels) and **PostgreSQL 18 or newer** (Docker, OrbStack, Colima, or local install).
 
-### 1. Install Python 3.15 + `pgdorm` and start PostgreSQL 18+
+### 1. Install Python 3.15 + `pgdorm` and start PostgreSQL
 
 ```bash
 uv python install 3.15
@@ -66,10 +66,10 @@ Hit a linter or runtime error? Jump to **[House Rules & Error Fixes](house-rules
 
 Want to run all 20 standalone tutorial chapters from **The Elephant Dormitory** locally?
 
-### What you need
+### Requirements
 
 - **Python 3.15+** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships free-threaded `abi3t` wheels)
-- **PostgreSQL 18+** (run `pgdorm doctor` to verify server compatibility)
+- **PostgreSQL 18 or newer** (run `pgdorm doctor` to verify server compatibility)
 - **`uv`** (recommended Python package manager)
 - **Rust toolchain** (`rustup` / `cargo`, minimum edition in [`Cargo.toml`](../../Cargo.toml)) — only needed when building from source inside a repo clone
 

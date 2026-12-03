@@ -97,7 +97,7 @@ class Pool(_WriteExecutor, ReadPool):
 ```
 <!-- /dorm:sig -->
 
-Async PostgreSQL 18+ connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
+Async PostgreSQL connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
 
 - **`pool_mode="transaction"`**: Enables PgBouncer transaction-pooling hygiene (omits startup `options`, injects `set_config('search_path', ..., true)` inside transactions, rejects `on_commit="delete_rows"`).
 - **`one` / `one_or_none`**: Raise `NoResultError` (for `one`) or `MultipleResultsError` (for both).
@@ -173,7 +173,7 @@ class ReadPool(_ReadExecutor):
 ```
 <!-- /dorm:sig -->
 
-Read-only view returned by `Pool.read_only()`. Statically restricts execution to `ReadQuery[RetT]` statements (`ty` / `mypy --strict` reject `Insert`, `Update`, `Delete`, and `Merge`).
+Read-only view returned by `Pool.read_only()`. Statically restricts execution to `ReadQuery[RetT]` statements (type checkers reject `Insert`, `Update`, `Delete`, and `Merge`).
 
 ### `PoolMode` {#PoolMode}
 
@@ -552,7 +552,7 @@ async def doctor(pool: ReadPool, *, write_probe: bool = False) -> DoctorReport: 
 ```
 <!-- /dorm:sig -->
 
-Runs non-destructive PostgreSQL 18+ readiness checks against `pool` (server version, TLS, SCRAM channel binding, pooler compatibility, `search_path`, and an optional `write_probe=True` round-trip). Returns a `DoctorReport`.
+Runs non-destructive PostgreSQL readiness checks against `pool` (server version, TLS, SCRAM channel binding, pooler compatibility, `search_path`, and an optional `write_probe=True` round-trip). Returns a `DoctorReport`.
 
 ### `DoctorReport` {#DoctorReport}
 

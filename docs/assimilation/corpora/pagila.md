@@ -9,7 +9,7 @@ Pagila (PostgreSQL License) is the canonical rich-PostgreSQL sample schema — 1
 - **Custom aggregate (`group_concat`), triggers, and 7 views** — safely inventoried as unmanaged objects without crashing `pg_get_functiondef()` on `prokind = 'a'`.
 - **Circular foreign keys** (`store.manager_staff_id ↔ staff.store_id`) preserved via `preserved_constraints=(...)` so `plan_migration()` never drops an FK.
 
-| Verification Rung | Mode | Result on Live PG 18 |
+| Verification Rung | Mode | Result on Live PostgreSQL |
 | :--- | :--- | :---: |
 | Catalog audit (`audit-schema`) | Read-only | ✅ `migratable=True` (aggregates, views, triggers, partitions inventoried) |
 | Zero-DDL bind (`scaffold --mode bind`) | Bind-as-is | ✅ `plan_migration().ops == ()` (**zero DDL, all FKs & partitions intact**) |

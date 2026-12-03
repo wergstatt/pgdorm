@@ -40,7 +40,7 @@ __all__ = ["ScaffoldResult", "scaffold_models", "snake_to_pascal"]
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ScaffoldResult:
-    """Generated compliant Python 3.15+ `pgdorm` models and paired `AdoptionMap`."""
+    """Generated compliant `pgdorm` models and paired `AdoptionMap`."""
 
     code: str
     adoption_map: AdoptionMap
@@ -223,7 +223,7 @@ def scaffold_models(
     mode: ScaffoldMode = "assimilate",
     emit_app: bool = True,
 ) -> ScaffoldResult:
-    """Generate Python 3.15+ `pg.Table` / `pg.TypeTable` code from a schema snapshot."""
+    """Generate `pg.Table` / `pg.TypeTable` code from a schema snapshot."""
     bind_mode = mode == "bind"
     eff_adoption = (
         adoption

@@ -1,4 +1,4 @@
-# Partitioned keycard door events streamed zero-copy between PG 18 and Polars via Arrow.
+# Partitioned keycard door events streamed zero-copy between PostgreSQL and Polars via Arrow.
 
 import asyncio
 from datetime import UTC, datetime
@@ -70,8 +70,8 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int) -> None:
     print(f"ingested {copied} keycard scans across 2 monthly partitions")
     # => ingested 5 keycard scans across 2 monthly partitions
 
-    # PG 17/18 on_error="ignore" silently drops corrupted sensor rows instead of aborting COPY.
-    # (On PG 19+, pgdorm also supports on_error="set_null" for nullable columns.)
+    # on_error="ignore" silently drops corrupted sensor rows instead of aborting COPY.
+    # (Servers that support it also accept on_error="set_null" for nullable columns.)
     noisy_feed: Any = pl.DataFrame(
         {
             "scanned_at": ["2026-06-03T08:00:00Z", "not-a-timestamp"],

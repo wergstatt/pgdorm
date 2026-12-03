@@ -1,6 +1,6 @@
 # CLI Reference
 
-Command-line interface for `pgdorm` migrations, drift detection, schema assimilation, and live PostgreSQL 18+ compatibility checks (`python -m pgdorm` or `pgdorm`).
+Command-line interface for `pgdorm` migrations, drift detection, schema assimilation, and live PostgreSQL compatibility checks (`python -m pgdorm` or `pgdorm`).
 
 For guided workflows, see **[The Foreman's Toolkit (CLI & CI)](../migrations/07_cli_and_ci_gates.md)**, [First Shift](../guide/first-shift.md), and [Schema Assimilation](../assimilation/index.md).
 
@@ -51,7 +51,7 @@ ignore_tables = ["legacy_audit"]
 
 ### `doctor`
 
-Probe live PostgreSQL 18+ compatibility without requiring `--app`. Checks server version (`>= 180000`), wire protocol capabilities, and optional write-path features.
+Probe live PostgreSQL compatibility without requiring `--app`. Checks server version (`>= 180000`), wire protocol capabilities, and optional write-path features.
 
 - `--write-probe`: Also exercise `pg_temp`, `UNNEST`, and `RETURNING OLD/NEW` inside a rolled-back transaction.
 - `--no-prepared-statements`: Run probes using unnamed statements (for proxies with `max_prepared_statements = 0`).
@@ -62,7 +62,7 @@ Show the latest applied migration in `_pgdorm`, whether live `pg_catalog` has dr
 
 ### `plan`
 
-Dry-run the schema diff between live `pg_catalog` and the `MigrationApp` target tables, printing the compiled PostgreSQL 18+ DDL steps and lock levels.
+Dry-run the schema diff between live `pg_catalog` and the `MigrationApp` target tables, printing the compiled PostgreSQL DDL steps and lock levels.
 
 - `--name` (default `"sync"`): Human-readable name for the planned migration.
 
@@ -107,13 +107,13 @@ Render a code-defined `pg.Migration` Python value from the current schema diff t
 
 ### `audit-schema`
 
-Audit a live PostgreSQL 18+ schema for assimilation readiness (works without `--app`). Reports unmanaged views, triggers, routines, enum types, and `TypeTable` candidates. Exits `0` if migratable or `3` if blockers exist.
+Audit a live PostgreSQL schema for assimilation readiness (works without `--app`). Reports unmanaged views, triggers, routines, enum types, and `TypeTable` candidates. Exits `0` if migratable or `3` if blockers exist.
 
 - `--no-definitions`: Omit live SQL definitions for unmanaged views, triggers, and routines from JSON output.
 
 ### `scaffold`
 
-Introspect a live PostgreSQL 18+ schema and generate Python 3.15+ `pgdorm` `Table` models plus an `AdoptionMap` (works without `--app`).
+Introspect a live PostgreSQL schema and generate `pgdorm` `Table` models plus an `AdoptionMap` (works without `--app`).
 
 - `--mode` (`assimilate` | `bind`, default `assimilate`): Generate idiomatic `pgdorm` models with rename/modernize mappings (`assimilate`) or bind to existing physical names (`bind`).
 - `--type-table` (repeatable): Mark specific lookup tables to scaffold as `pg.TypeTable` subclasses.

@@ -141,7 +141,7 @@ def recursive_cte(
     search: tuple[Literal["depth", "breadth"], Sequence[str], str] | None = None,
     cycle: tuple[Sequence[str], str, str] | None = None,
 ) -> Cte:
-    """Declare a SELECT-only `WITH RECURSIVE` CTE with optional PG 14 `SEARCH` / `CYCLE`."""
+    """Declare a SELECT-only `WITH RECURSIVE` CTE with optional `SEARCH` / `CYCLE`."""
     checked_base = _ensure_select_only(base, "pg.recursive_cte(base=...)")
     ref = CteRef(name=name)
     checked_step = _ensure_select_only(step(ref), "pg.recursive_cte(step=...)")

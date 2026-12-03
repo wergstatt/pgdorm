@@ -11,10 +11,10 @@ from docsgen.regions import REGION_KINDS, find_regions, strip_regions, unclosed_
 from docsgen.renovation_pages import RENOVATION_ACTS
 from docsgen.story import ACTS, PAGES
 from docsgen.sync import markdown_sources, planned_changes
+from docsgen.timeless import timeless_errors
 
 _LEGACY_RE = re.compile(r"\{\{\s*(code|schema|erd):")
 _HARDCODED_EXAMPLE_RE = re.compile(r"\b\d{3}_[a-z][a-z0-9_]*\.py\b")
-_PINNED_PG18_RE = re.compile(r"\bPostgreSQL 18(?!\+)")
 _EMPTY_ALT_MD_RE = re.compile(r"!\[\s*\]\(")
 _IMG_TAG_RE = re.compile(r"<img\b[^>]*>")
 _SVG_ROOT_RE = re.compile(r"<svg\b[^>]*>", re.DOTALL)
@@ -248,22 +248,12 @@ def check_no_rasters(docs_dir: Path = DOCS_DIR, site_dir: Path | None = None) ->
     return errors
 
 
-def check_pg_version_claims(src: Path, text: str) -> list[str]:
-    """Keep documentation claims general ('PostgreSQL' or 'PostgreSQL 18+'), not 'PostgreSQL 18'."""
-    if _PINNED_PG18_RE.search(text):
-        return [
-            f"{_rel(src)}: pinned 'PostgreSQL 18' claim "
-            "(generalize to 'PostgreSQL' or 'PostgreSQL 18+')"
-        ]
-    return []
-
-
 def check_all() -> list[str]:
     errors = check_registry()
     texts = {src: src.read_text(encoding="utf-8") for src in markdown_sources()}
     for src, text in texts.items():
         errors += check_markdown(src, text)
-        errors += check_pg_version_claims(src, text)
+        errors += timeless_errors(src, text)
         errors += check_no_unlinked_python(src, text)
     errors += check_assets(texts)
     errors += check_no_rasters()

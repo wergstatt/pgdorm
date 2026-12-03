@@ -33,8 +33,7 @@ _CFG_TEST_RE = re.compile(r"#\[cfg\([^)]*\btest\b[^)]*\)\]")
 _FONT_MONO = '"JetBrains Mono",ui-monospace,Menlo,monospace'
 _FONT_SANS = 'Geist,system-ui,-apple-system,"Segoe UI",sans-serif'
 
-# Theme-aware palette matching `archmap/svg.py`. Each category lists its slices in a fixed
-# reading order with one distinct shade apiece, so the ORM / migrations split stays visible.
+# Fixed slice order and one shade apiece keep the ORM / migrations split visible.
 _COLORS: frozendict[str, str] = frozendict(
     {
         "Core": "#3b4bdb",
@@ -57,14 +56,8 @@ _SLICES: frozendict[str, tuple[tuple[str, str], ...]] = frozendict(
             ("architecture & support", "#48d6bc"),
             ("Rust tests", "#075e4f"),
         ),
-        "Docs & Examples": (
-            ("docs (.md/.css/.js)", "#e68a19"),
-            ("examples (.py/.sql)", "#f59e0b"),
-        ),
-        "Tools & Bench": (
-            ("tools (.py)", "#7b8ba1"),
-            ("bench (.py)", "#94a3b8"),
-        ),
+        "Docs & Examples": (("docs (.md/.css/.js)", "#e68a19"), ("examples (.py/.sql)", "#f59e0b")),
+        "Tools & Bench": (("tools (.py)", "#7b8ba1"), ("bench (.py)", "#94a3b8")),
     }
 )
 _MIGRATION_TEST_DIRS = frozenset({"migrate", "migrations"})
@@ -88,25 +81,21 @@ class Category:
         return sum(s.sloc for s in self.slices)
 
 
-def _brace_delta(line: str) -> int:
-    return line.count("{") - line.count("}")
-
-
 def _step_rust_line(
     line: str, in_test: bool, pending_cfg: bool, depth: int
 ) -> tuple[bool, bool, bool, int]:
     """Return `(is_test_line, in_test, pending_cfg, depth)` for a non-blank Rust line."""
     if in_test:
-        depth += _brace_delta(line)
+        depth += line.count("{") - line.count("}")
         return True, depth > 0, False, depth
     if _CFG_TEST_RE.search(line):
         if "{" in line:
-            depth = _brace_delta(line)
+            depth = line.count("{") - line.count("}")
             return True, depth > 0, False, depth
         return True, False, True, depth
     if pending_cfg:
         if "{" in line:
-            depth = _brace_delta(line)
+            depth = line.count("{") - line.count("}")
             return True, depth > 0, False, depth
         return True, False, ";" not in line, depth
     return False, False, False, depth

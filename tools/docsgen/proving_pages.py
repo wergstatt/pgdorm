@@ -5,13 +5,13 @@ from docsgen.story_types import Page
 PROVING_PAGES: tuple[Page, ...] = (
     Page(
         path="proving/index.md",
-        title="Proving Grounds — Drop-In Python Backends on Live PostgreSQL 18+",
+        title="Proving Grounds — Drop-In Python Backends on Live PostgreSQL",
         nav="Proving Grounds",
         kind="ref",
         section="Proving Grounds",
         description=(
             "Five real open-source Python backends running end-to-end on pgdorm against live "
-            "PostgreSQL 18+: LangGraph Checkpointer, LangGraph Store, FastAPI-Users, "
+            "PostgreSQL: LangGraph Checkpointer, LangGraph Store, FastAPI-Users, "
             "APScheduler 4, and Python eventsourcing."
         ),
     ),
@@ -24,7 +24,7 @@ PROVING_PAGES: tuple[Page, ...] = (
         group="Case Studies",
         description=(
             "Real LangGraph StateGraph workflows running end-to-end on pgdorm via "
-            "PgdormCheckpointSaver: 1-RTT aput and zero-N+1 history on PostgreSQL 18+."
+            "PgdormCheckpointSaver: 1-RTT aput and zero-N+1 history on PostgreSQL."
         ),
     ),
     Page(

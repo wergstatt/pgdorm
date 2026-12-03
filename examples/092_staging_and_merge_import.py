@@ -1,4 +1,4 @@
-# Ephemeral pg_temp staging (ON COMMIT DROP) fused with PG 18 MERGE ... RETURNING in 1 RTT.
+# Ephemeral pg_temp staging (ON COMMIT DROP) fused with MERGE ... RETURNING in 1 RTT.
 
 import asyncio
 
@@ -48,7 +48,7 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
 
 async def merge_nightly_ota_feed(pool: pg.Pool) -> None:
     # Nightly travel-agency feed: update existing guests' surname/country, insert newcomers,
-    # and report exact INSERT/UPDATE actions plus OLD -> NEW deltas via PG 18 MERGE RETURNING.
+    # and report exact INSERT/UPDATE actions plus OLD -> NEW deltas via MERGE RETURNING.
     feed_rows = [
         StageGuestFeed(
             email="jumbo@savanna.org",
