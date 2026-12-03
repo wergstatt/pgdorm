@@ -108,13 +108,11 @@ You should see Jumbo Kalahari check in, get looked up, upgrade to `SILVER`, and 
 
 ### Verify the whole book
 
-Want to run all 20 tutorial chapters against your local PostgreSQL and check every output and wire SQL snapshot? Two advanced chapters in the book demonstrate optional PostgreSQL features (`btree_gist` for `WITHOUT OVERLAPS` temporal keys in [Chapter 6](../story/06_temporal_bookings.md) and a non-superuser role for Row-Level Security in [Chapter 14](../story/14_multitenancy_rls.md)) -- neither is required for normal `pgdorm` apps, only to run the full 20-chapter suite:
+Want to run all 20 tutorial chapters against your local PostgreSQL and check every output and wire SQL snapshot? One advanced chapter needs a non-superuser role for Row-Level Security ([Chapter 14](../story/14_multitenancy_rls.md)). Normal `pgdorm` apps don't need it; create it once to run the full suite:
 
 ```bash
-# Optional: only needed to run the temporal-keys (Act II) and RLS (Ch. 14) chapters
-docker exec -i dorm-pg psql -U postgres \
-  -c "CREATE EXTENSION IF NOT EXISTS btree_gist;" \
-  -c "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;"
+# Optional: only needed to run the RLS chapter (Ch. 14)
+docker exec -i dorm-pg psql -U postgres -c "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;"
 
 uv run --no-sync pytest tests/docs/test_examples.py -v
 ```
@@ -5464,8 +5462,8 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
         severity=AuditSeverity.UNMANAGED,
         support_status="unmanaged",
         title="Installed PostgreSQL extension",
-        summary="Extensions are cluster/database-level objects outside table migrations.",
-        action="Ensure the extension stays installed in every target environment.",
+        summary="Extension installed inside the app schema; DROP SCHEMA ... CASCADE removes it.",
+        action="pgdorm creates the extensions its models need (btree_gist) in `public`.",
         auto_fixable=False,
         doc_anchor="unmanaged-objects",
     ),
@@ -5888,6 +5886,20 @@ class CreatePolicy(_TableOp):
 
 CreatePolicy(*, table: str, name: str, using_sql: str, with_check_sql: str | None = None)
 
+### `CreateExtension` {#CreateExtension}
+
+<!-- dorm:sig pgdorm.migrate:CreateExtension -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreateExtension(_BaseOp):
+    op_kind: ClassVar[str] = "create_extension"
+    name: str
+    schema: str = EXTENSION_SCHEMA
+```
+<!-- /dorm:sig -->
+
+Installs a database-wide extension the schema needs, with `CREATE EXTENSION IF NOT EXISTS ... WITH SCHEMA "public"`. You rarely write it yourself: `snapshot_from_tables()` records the extensions your models need (today `btree_gist`, for `WITHOUT OVERLAPS` keys that include a scalar column), and `diff_snapshots()` plans this op ahead of the tables that depend on it. `pool.create_all()` installs the same extensions. pgdorm never drops an extension, because other schemas in the database may rely on it; `check_drift()` reports a required extension that has gone missing.
+
 ### `CreateSchema` {#CreateSchema}
 
 <!-- dorm:sig pgdorm.migrate:CreateSchema -->
@@ -6109,7 +6121,8 @@ Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`.
 <!-- dorm:sig pgdorm.migrate:MigrationOp -->
 ```python title="signature"
 type MigrationOp = (
-    CreateSchema
+    CreateExtension
+    | CreateSchema
     | DropSchema
     | CreateTable
     | DropTable
@@ -6309,9 +6322,7 @@ Build an `AddColumn` op directly from a typed `Table.col` descriptor.
 <!-- dorm:sig pgdorm.migrate:add_primary_key -->
 ```python title="signature"
 def add_primary_key(
-    table: type[Table] | str,
-    *columns: ColBase | str,
-    name: str | None = None,
+    table: type[Table] | str, *columns: ColBase | str, name: str | None = None
 ) -> AddPrimaryKey: ...
 ```
 <!-- /dorm:sig -->
@@ -6323,9 +6334,7 @@ Public `add_primary_key` export from `pgdorm.migrate`.
 <!-- dorm:sig pgdorm.migrate:add_unique -->
 ```python title="signature"
 def add_unique(
-    table: type[Table] | str,
-    *columns: ColBase | str,
-    name: str | None = None,
+    table: type[Table] | str, *columns: ColBase | str, name: str | None = None
 ) -> AddUnique: ...
 ```
 <!-- /dorm:sig -->
@@ -6435,10 +6444,7 @@ Public `grant_schema` export from `pgdorm.migrate`.
 <!-- dorm:sig pgdorm.migrate:rename_column -->
 ```python title="signature"
 def rename_column(
-    table: type[Table] | str,
-    *,
-    old: ColBase | str,
-    new: ColBase | str,
+    table: type[Table] | str, *, old: ColBase | str, new: ColBase | str
 ) -> RenameColumn: ...
 ```
 <!-- /dorm:sig -->
@@ -7530,6 +7536,7 @@ class SchemaSnapshot:
     schema: str
     tables: Mapping[str, TableSnapshot]
     view_dependencies: tuple[ViewDependencySnapshot, ...] = ()
+    extensions: tuple[str, ...] = ()
 ```
 <!-- /dorm:sig -->
 
@@ -8328,7 +8335,7 @@ Discriminator
 : A column identifying which subtype a polymorphic row belongs to. `pgdorm` forbids string discriminators: `pg.discriminator(...)` must reference a `TypeTable` primary key, and variants must be `IntEnum` members. See [Chapter 7](../story/07_inheritance_payments_tasks.md).
 
 <span id="gist"></span>Exclusion constraint / `WITHOUT OVERLAPS` (GiST)
-: A native PostgreSQL temporal constraint (`PRIMARY KEY (room_id, stay WITHOUT OVERLAPS)` or `UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (requiring `btree_gist` for scalar key columns) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
+: A native PostgreSQL temporal constraint (`PRIMARY KEY (room_id, stay WITHOUT OVERLAPS)` or `UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (scalar key columns use the `btree_gist` extension, which pgdorm installs for you) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
 
 Partial index
 : An index with a `WHERE` predicate (for example `WHERE out_of_service IS FALSE`) that indexes only the active subset of rows, staying smaller and faster. See [Chapter 4](../story/04_column_types_and_ddl.md).

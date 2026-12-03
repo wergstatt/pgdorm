@@ -11,7 +11,7 @@ Discriminator
 : A column identifying which subtype a polymorphic row belongs to. `pgdorm` forbids string discriminators: `pg.discriminator(...)` must reference a `TypeTable` primary key, and variants must be `IntEnum` members. See [Chapter 7](../story/07_inheritance_payments_tasks.md).
 
 <span id="gist"></span>Exclusion constraint / `WITHOUT OVERLAPS` (GiST)
-: A native PostgreSQL temporal constraint (`PRIMARY KEY (room_id, stay WITHOUT OVERLAPS)` or `UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (requiring `btree_gist` for scalar key columns) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
+: A native PostgreSQL temporal constraint (`PRIMARY KEY (room_id, stay WITHOUT OVERLAPS)` or `UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (scalar key columns use the `btree_gist` extension, which pgdorm installs for you) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
 
 Partial index
 : An index with a `WHERE` predicate (for example `WHERE out_of_service IS FALSE`) that indexes only the active subset of rows, staying smaller and faster. See [Chapter 4](../story/04_column_types_and_ddl.md).

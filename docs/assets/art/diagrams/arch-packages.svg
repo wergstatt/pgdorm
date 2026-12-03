@@ -1,4 +1,4 @@
-<!-- archmap source sha256=bce806a03ca3be9cc4e53b6240684600c133270d2108c6a27949a70e8c2c99a4 -->
+<!-- archmap source sha256=f0770cd72e83ce740cc51f44fce8e76a52536b8dc5f91b5ed7708ed7209606b5 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 307.00 690.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:409px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -68,7 +68,7 @@
 <title>pgdorm.runtime</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M141.03,-203.04C141.03,-203.04 80.97,-203.04 80.97,-203.04 75.51,-203.04 70.05,-197.58 70.05,-192.12 70.05,-192.12 70.05,-181.2 70.05,-181.2 70.05,-175.74 75.51,-170.28 80.97,-170.28 80.97,-170.28 141.03,-170.28 141.03,-170.28 146.49,-170.28 151.95,-175.74 151.95,-181.2 151.95,-181.2 151.95,-192.12 151.95,-192.12 151.95,-197.58 146.49,-203.04 141.03,-203.04"/>
 <text xml:space="preserve" text-anchor="middle" x="111" y="-189.71" font-family="Courier,monospace" font-size="11.00">runtime</text>
-<text xml:space="preserve" text-anchor="middle" x="111" y="-176.21" font-family="Courier,monospace" font-size="11.00">10 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="111" y="-176.21" font-family="Courier,monospace" font-size="11.00">11 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm&#45;&gt;pgdorm.runtime</title>
@@ -101,7 +101,7 @@
 <title>pgdorm.migrate._plan</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M215.16,-336.56C215.16,-336.56 134.84,-336.56 134.84,-336.56 129.38,-336.56 123.92,-331.1 123.92,-325.64 123.92,-325.64 123.92,-314.72 123.92,-314.72 123.92,-309.26 129.38,-303.8 134.84,-303.8 134.84,-303.8 215.16,-303.8 215.16,-303.8 220.61,-303.8 226.07,-309.26 226.07,-314.72 226.07,-314.72 226.07,-325.64 226.07,-325.64 226.07,-331.1 220.61,-336.56 215.16,-336.56"/>
 <text xml:space="preserve" text-anchor="middle" x="175" y="-323.23" font-family="Courier,monospace" font-size="11.00">migrate._plan</text>
-<text xml:space="preserve" text-anchor="middle" x="175" y="-309.73" font-family="Courier,monospace" font-size="11.00">17 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="175" y="-309.73" font-family="Courier,monospace" font-size="11.00">18 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._plan&#45;&gt;pgdorm.migrate._catalog</title>
@@ -150,7 +150,7 @@
 <title>pgdorm.model</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M141.03,-89.52C141.03,-89.52 80.97,-89.52 80.97,-89.52 75.51,-89.52 70.05,-84.06 70.05,-78.6 70.05,-78.6 70.05,-67.68 70.05,-67.68 70.05,-62.22 75.51,-56.76 80.97,-56.76 80.97,-56.76 141.03,-56.76 141.03,-56.76 146.49,-56.76 151.95,-62.22 151.95,-67.68 151.95,-67.68 151.95,-78.6 151.95,-78.6 151.95,-84.06 146.49,-89.52 141.03,-89.52"/>
 <text xml:space="preserve" text-anchor="middle" x="111" y="-76.19" font-family="Courier,monospace" font-size="11.00">model</text>
-<text xml:space="preserve" text-anchor="middle" x="111" y="-62.69" font-family="Courier,monospace" font-size="11.00">25 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="111" y="-62.69" font-family="Courier,monospace" font-size="11.00">26 modules</text>
 </g>
 <g class="node k&#45;rust">
 <title>pgdorm._pgdorm</title>

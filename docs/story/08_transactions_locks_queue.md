@@ -187,7 +187,7 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
 <summary>🔭 What PostgreSQL received: 33 statements in 25 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 53 statements omitted · full transcript in examples/__wire__/transactions_locks_queue.sql
+-- ⚙ schema setup (create_all): 54 statements omitted · full transcript in examples/__wire__/transactions_locks_queue.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;

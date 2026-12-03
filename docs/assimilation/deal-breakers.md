@@ -251,7 +251,7 @@ Never altered, dropped, or versioned in `_pgdorm`; live SQL definitions are expo
 | `VIEW_PRESENT` | `unmanaged` | **Views and materialized views** — Views are left unmanaged; column renames or type changes may require recreating. | Use the external-TX bridge (`psycopg3`) to recreate impacted views atomically. |
 | `UNMANAGED_INDEX_PRESENT` | `unmanaged` | **Non-B-tree (GIN/GiST/BRIN/Hash), expression, or `INCLUDE` index** — Recorded in `TableSnapshot.unmanaged_indexes` and never dropped by diffing. | Preserved automatically; verify expression predicates if columns are renamed. |
 | `RLS_POLICY_PRESENT` | `unmanaged` | **Existing Row-Level Security policies** — Existing RLS policies are preserved untouched during schema diffing. | Review policy expressions if referenced columns are renamed. |
-| `EXTENSION_PRESENT` | `unmanaged` | **Installed PostgreSQL extension** — Extensions are cluster/database-level objects outside table migrations. | Ensure the extension stays installed in every target environment. |
+| `EXTENSION_PRESENT` | `unmanaged` | **Installed PostgreSQL extension** — Extension installed inside the app schema; DROP SCHEMA ... CASCADE removes it. | pgdorm creates the extensions its models need (btree_gist) in `public`. |
 | `LEGACY_MIGRATION_TABLE` | `unmanaged` | **Third-party migration ledger table** — Detected legacy tool ledger (`alembic_version`, `django_migrations`, etc.). | Auto-added to `ignore_tables` so `pgdorm.migrate` leaves it untouched. |
 | `EXCLUSION_CONSTRAINT` | `unmanaged` | **Exclusion constraint (`EXCLUDE USING ...`)** — Arbitrary `EXCLUDE USING` constraints are preserved untouched during diffing. | Preserved automatically; replace overlaps with `WITHOUT OVERLAPS` if desired. |
 

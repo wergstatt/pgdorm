@@ -174,7 +174,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
 
 <!-- dorm:wire type_table_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 22 statements in 12 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 23 statements in 12 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 6 statements omitted · full transcript in examples/__wire__/type_table_evolution.sql
@@ -207,7 +207,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 2 rows
 
--- ── round trip 4 · 7 statements pipelined ──
+-- ── round trip 4 · 8 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -275,6 +275,10 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC;
+-- → 3 rows
 SELECT "suite_tier_type_id", "nightly_rate", "code"
 FROM "suite_tier_type"
 ORDER BY "suite_tier_type_id" ASC;

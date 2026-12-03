@@ -44,6 +44,7 @@ from pgdorm.runtime._executors import (
     _ReadExecutor,
     _WriteExecutor,
 )
+from pgdorm.runtime._extensions import install_required_extensions
 from pgdorm.runtime._pipeline import PipeHandle, Pipeline
 from pgdorm.runtime._split import (
     SplitRelationProto,
@@ -448,8 +449,8 @@ class Pool(_WriteExecutor, ReadPool):
 
     async def create_all(self, *tables: type[Table]) -> list[str]:
         validate_schema_set(tables)
-        executed: list[str] = []
         async with self.transaction() as tx:
+            executed = await install_required_extensions(tx, tables)
             for tbl in tables:
                 ddls = RustCompiledDdl.create_table_from_ir(
                     tbl._to_ir_spec(),
@@ -461,10 +462,8 @@ class Pool(_WriteExecutor, ReadPool):
                     except PostgresError as err:
                         if err.sqlstate == "42704" and 'access method "gist"' in err.message:
                             raise SchemaLintError(
-                                f"Table {tbl.__name__!r} uses a GiST/WITHOUT OVERLAPS constraint "
-                                "that requires the `btree_gist` extension (or a GiST operator "
-                                "class for the key column). Run "
-                                "`CREATE EXTENSION IF NOT EXISTS btree_gist;` as a privileged role."
+                                f"Table {tbl.__name__!r}: a WITHOUT OVERLAPS key column type "
+                                "has no GiST operator class, even with `btree_gist`."
                             ) from err
                         raise
                     executed.append(ddl.sql)

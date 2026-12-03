@@ -264,7 +264,7 @@ INNER JOIN "_pgdorm_cti_1" USING ("task_id");
 <summary>🔭 What PostgreSQL received: 16 statements in 15 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 53 statements omitted · full transcript in examples/__wire__/inheritance_payments_tasks.sql
+-- ⚙ schema setup (create_all): 54 statements omitted · full transcript in examples/__wire__/inheritance_payments_tasks.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;

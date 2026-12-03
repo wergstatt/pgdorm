@@ -495,8 +495,8 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
         severity=AuditSeverity.UNMANAGED,
         support_status="unmanaged",
         title="Installed PostgreSQL extension",
-        summary="Extensions are cluster/database-level objects outside table migrations.",
-        action="Ensure the extension stays installed in every target environment.",
+        summary="Extension installed inside the app schema; DROP SCHEMA ... CASCADE removes it.",
+        action="pgdorm creates the extensions its models need (btree_gist) in `public`.",
         auto_fixable=False,
         doc_anchor="unmanaged-objects",
     ),
@@ -919,6 +919,20 @@ class CreatePolicy(_TableOp):
 
 CreatePolicy(*, table: str, name: str, using_sql: str, with_check_sql: str | None = None)
 
+### `CreateExtension` {#CreateExtension}
+
+<!-- dorm:sig pgdorm.migrate:CreateExtension -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreateExtension(_BaseOp):
+    op_kind: ClassVar[str] = "create_extension"
+    name: str
+    schema: str = EXTENSION_SCHEMA
+```
+<!-- /dorm:sig -->
+
+Installs a database-wide extension the schema needs, with `CREATE EXTENSION IF NOT EXISTS ... WITH SCHEMA "public"`. You rarely write it yourself: `snapshot_from_tables()` records the extensions your models need (today `btree_gist`, for `WITHOUT OVERLAPS` keys that include a scalar column), and `diff_snapshots()` plans this op ahead of the tables that depend on it. `pool.create_all()` installs the same extensions. pgdorm never drops an extension, because other schemas in the database may rely on it; `check_drift()` reports a required extension that has gone missing.
+
 ### `CreateSchema` {#CreateSchema}
 
 <!-- dorm:sig pgdorm.migrate:CreateSchema -->
@@ -1140,7 +1154,8 @@ Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`.
 <!-- dorm:sig pgdorm.migrate:MigrationOp -->
 ```python title="signature"
 type MigrationOp = (
-    CreateSchema
+    CreateExtension
+    | CreateSchema
     | DropSchema
     | CreateTable
     | DropTable
@@ -1340,9 +1355,7 @@ Build an `AddColumn` op directly from a typed `Table.col` descriptor.
 <!-- dorm:sig pgdorm.migrate:add_primary_key -->
 ```python title="signature"
 def add_primary_key(
-    table: type[Table] | str,
-    *columns: ColBase | str,
-    name: str | None = None,
+    table: type[Table] | str, *columns: ColBase | str, name: str | None = None
 ) -> AddPrimaryKey: ...
 ```
 <!-- /dorm:sig -->
@@ -1354,9 +1367,7 @@ Public `add_primary_key` export from `pgdorm.migrate`.
 <!-- dorm:sig pgdorm.migrate:add_unique -->
 ```python title="signature"
 def add_unique(
-    table: type[Table] | str,
-    *columns: ColBase | str,
-    name: str | None = None,
+    table: type[Table] | str, *columns: ColBase | str, name: str | None = None
 ) -> AddUnique: ...
 ```
 <!-- /dorm:sig -->
@@ -1466,10 +1477,7 @@ Public `grant_schema` export from `pgdorm.migrate`.
 <!-- dorm:sig pgdorm.migrate:rename_column -->
 ```python title="signature"
 def rename_column(
-    table: type[Table] | str,
-    *,
-    old: ColBase | str,
-    new: ColBase | str,
+    table: type[Table] | str, *, old: ColBase | str, new: ColBase | str
 ) -> RenameColumn: ...
 ```
 <!-- /dorm:sig -->
@@ -2561,6 +2569,7 @@ class SchemaSnapshot:
     schema: str
     tables: Mapping[str, TableSnapshot]
     view_dependencies: tuple[ViewDependencySnapshot, ...] = ()
+    extensions: tuple[str, ...] = ()
 ```
 <!-- /dorm:sig -->
 

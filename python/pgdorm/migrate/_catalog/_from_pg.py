@@ -23,6 +23,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgAttribute,
     PgClass,
     PgConstraint,
+    PgExtension,
     PgIndex,
     PgNamespace,
     PgPartitionedTable,
@@ -69,14 +70,8 @@ async def _resolve_external_fk_targets(
     rel_name_by_oid: dict[int, tuple[str, str]],
     attname_by_rel: dict[int, dict[int, str]],
 ) -> None:
-    """Resolve cross-schema FK targets in 1 optional pipelined wave (0 RTTs if same-schema)."""
-    ext_ref_oids = sorted(
-        {
-            as_int(row[5])
-            for row in con_rows
-            if row[2] == "f" and as_int(row[5]) > 0 and as_int(row[5]) not in rel_name_by_oid
-        }
-    )
+    fk_refs = {as_int(row[5]) for row in con_rows if row[2] == "f"}
+    ext_ref_oids = sorted(o for o in fk_refs if o > 0 and o not in rel_name_by_oid)
     if not ext_ref_oids:
         return
     async with conn.pipeline() as ext_pipe:
@@ -387,6 +382,7 @@ async def introspect_schema(
             .where(PgPartitionedTable.partrelid.in_any(table_oids))
         )
         h_vdeps = pipe.add(build_view_deps_query(table_oids))
+        h_exts = pipe.add(select(PgExtension).order_by(PgExtension.extname.asc()))
         for tbl in type_tables:
             if tbl.__pg_is_type_table__ and tbl.__pg_table__ in present_names:
                 pk_name = f"{tbl.__pg_table__}_id"
@@ -445,4 +441,5 @@ async def introspect_schema(
             type_seeds=live_seeds.get(rel.relname, ()),
         )
     vdeps = parse_view_deps(h_vdeps.all(), rel_name_by_oid, attname_by_rel)
-    return SchemaSnapshot(schema=schema, tables=tables, view_dependencies=vdeps)
+    exts = tuple(e.extname for e in h_exts.all())
+    return SchemaSnapshot(schema=schema, tables=tables, view_dependencies=vdeps, extensions=exts)

@@ -34,13 +34,7 @@ Checking "is this room free?" in Python before inserting a booking is a classic 
 ## 1. PostgreSQL `WITHOUT OVERLAPS` primary keys
 
 > [!NOTE]
-> **Optional PostgreSQL extension (`btree_gist`):** Ordinary `pgdorm` tables require zero extensions. Only databases that declare `pg.TemporalPrimaryKey` or `pg.TemporalUnique` (`WITHOUT OVERLAPS`) combining a scalar key (`room_id`) with a range (`stay`) need `btree_gist` enabled once per database:
->
-> ```sql
-> CREATE EXTENSION IF NOT EXISTS btree_gist;
-> ```
->
-> If it isn't installed yet, `create_all()` fails cleanly with a `SchemaLintError` reminding you to enable it.
+> **The `btree_gist` extension, handled for you:** a `WITHOUT OVERLAPS` key that combines a scalar column (`room_id`) with a range (`stay`) needs PostgreSQL's `btree_gist` extension. `create_all()` and planned migrations install it automatically (`CREATE EXTENSION IF NOT EXISTS`, which needs no superuser for this extension). Ordinary tables need no extensions at all.
 
 ![Half-open date ranges allowing back-to-back stays while WITHOUT OVERLAPS rejects overlapping dates](../assets/art/diagrams/overlaps.svg)
 
@@ -232,7 +226,7 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
 <summary>🔭 What PostgreSQL received: 12 statements in 11 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 53 statements omitted · full transcript in examples/__wire__/temporal_bookings.sql
+-- ⚙ schema setup (create_all): 54 statements omitted · full transcript in examples/__wire__/temporal_bookings.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;

@@ -174,7 +174,7 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_adopting_legacy_schemas -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 139 statements in 58 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 147 statements in 58 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/mig_adopting_legacy_schemas.sql
@@ -205,7 +205,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 2 rows
 
--- ── round trip 4 · 6 statements pipelined ──
+-- ── round trip 4 · 7 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -273,6 +273,10 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC;
+-- → 3 rows
 
 -- ── round trip 5 · 4 statements pipelined ──
 SELECT
@@ -364,7 +368,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 2 rows
 
--- ── round trip 8 · 6 statements pipelined ──
+-- ── round trip 8 · 7 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -432,6 +436,10 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC;
+-- → 3 rows
 
 -- ── round trip 9 · 4 statements pipelined ──
 SELECT
@@ -523,7 +531,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 2 rows
 
--- ── round trip 12 · 6 statements pipelined ──
+-- ── round trip 12 · 7 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -591,8 +599,12 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC;
+-- → 3 rows
 
--- … 96 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
+-- … 101 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
 ```
 
 </details>

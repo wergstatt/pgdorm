@@ -24,6 +24,7 @@ from pgdorm.model import (
     auto_pk_ident,
     auto_temporal_ident,
     auto_uq_ident,
+    required_extensions,
     validate_schema_set,
 )
 
@@ -244,4 +245,5 @@ def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot:
             continue
         snap = _snapshot_one_table(tbl, schema)
         table_snaps[snap.name] = snap
-    return SchemaSnapshot(schema=schema, tables=table_snaps)
+    exts = required_extensions(tables)
+    return SchemaSnapshot(schema=schema, tables=table_snaps, extensions=exts)

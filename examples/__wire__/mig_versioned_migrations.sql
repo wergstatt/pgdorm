@@ -177,22 +177,26 @@ INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "v
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
 -- [7] → 3 rows
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC
+-- [8] → 3 rows
 SELECT "migration_mode_type_id", "code"
 FROM "_pgdorm"."migration_mode_type"
 ORDER BY "migration_mode_type_id" ASC
--- [8] → 4 rows
+-- [9] → 4 rows
 SELECT "migration_status_type_id", "code"
 FROM "_pgdorm"."migration_status_type"
 ORDER BY "migration_status_type_id" ASC
--- [9] → 7 rows
+-- [10] → 7 rows
 SELECT "migration_event_type_id", "code"
 FROM "_pgdorm"."migration_event_type"
 ORDER BY "migration_event_type_id" ASC
--- [10] → 4 rows
+-- [11] → 4 rows
 SELECT "hazard_level_type_id", "code"
 FROM "_pgdorm"."hazard_level_type"
 ORDER BY "hazard_level_type_id" ASC
--- [11] → 5 rows
+-- [12] → 5 rows
 SELECT "lock_mode_type_id", "code"
 FROM "_pgdorm"."lock_mode_type"
 ORDER BY "lock_mode_type_id" ASC
@@ -335,6 +339,10 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
+-- [7] → 3 rows
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC
 
 -- flush 21 · 1 RTT
 -- [1] → 1 row
@@ -449,6 +457,10 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
+-- [7] → 3 rows
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC
 
 -- flush 27 · 1 RTT
 -- [1] → 1 row
@@ -610,22 +622,26 @@ INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "v
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
 -- [7] → 3 rows
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC
+-- [8] → 3 rows
 SELECT "migration_mode_type_id", "code"
 FROM "_pgdorm"."migration_mode_type"
 ORDER BY "migration_mode_type_id" ASC
--- [8] → 4 rows
+-- [9] → 4 rows
 SELECT "migration_status_type_id", "code"
 FROM "_pgdorm"."migration_status_type"
 ORDER BY "migration_status_type_id" ASC
--- [9] → 7 rows
+-- [10] → 7 rows
 SELECT "migration_event_type_id", "code"
 FROM "_pgdorm"."migration_event_type"
 ORDER BY "migration_event_type_id" ASC
--- [10] → 4 rows
+-- [11] → 4 rows
 SELECT "hazard_level_type_id", "code"
 FROM "_pgdorm"."hazard_level_type"
 ORDER BY "hazard_level_type_id" ASC
--- [11] → 5 rows
+-- [12] → 5 rows
 SELECT "lock_mode_type_id", "code"
 FROM "_pgdorm"."lock_mode_type"
 ORDER BY "lock_mode_type_id" ASC
@@ -768,6 +784,10 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
+-- [7] → 3 rows
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC
 
 -- flush 46 · 1 RTT
 -- [1] → 1 row

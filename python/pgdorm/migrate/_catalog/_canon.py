@@ -121,4 +121,4 @@ async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> 
             for chk in tbl.checks
         )
         new_tables[tname] = replace(tbl, columns=new_cols, checks=new_checks)
-    return SchemaSnapshot(schema=desired.schema, tables=new_tables)
+    return replace(desired, tables=new_tables)

@@ -35,6 +35,7 @@ from pgdorm.migrate._plan._ops_constraint import (
     AddTemporalConstraint,
     AddUnique,
 )
+from pgdorm.migrate._plan._ops_extension import CreateExtension
 from pgdorm.migrate._plan._ops_index import (
     CreateIndex,
     DropConstraint,
@@ -79,6 +80,7 @@ __all__ = [
     "AlterColumnExpression",
     "AlterColumnType",
     "AnalyzeTable",
+    "CreateExtension",
     "CreateIndex",
     "CreatePolicy",
     "CreateSchema",
@@ -130,7 +132,8 @@ __all__ = [
 ]
 
 type MigrationOp = (
-    CreateSchema
+    CreateExtension
+    | CreateSchema
     | DropSchema
     | CreateTable
     | DropTable
@@ -250,10 +253,7 @@ def drop_column(table: type[Table] | str, column: ColBase | str) -> DropColumn:
 
 
 def rename_column(
-    table: type[Table] | str,
-    *,
-    old: ColBase | str,
-    new: ColBase | str,
+    table: type[Table] | str, *, old: ColBase | str, new: ColBase | str
 ) -> RenameColumn:
     old_name = old if isinstance(old, str) else old.name
     new_name = new if isinstance(new, str) else new.name
@@ -299,9 +299,7 @@ def create_index(
 
 
 def add_unique(
-    table: type[Table] | str,
-    *columns: ColBase | str,
-    name: str | None = None,
+    table: type[Table] | str, *columns: ColBase | str, name: str | None = None
 ) -> AddUnique:
     tname = _table_name(table)
     col_names = tuple(c if isinstance(c, str) else c.name for c in columns)
@@ -310,9 +308,7 @@ def add_unique(
 
 
 def add_primary_key(
-    table: type[Table] | str,
-    *columns: ColBase | str,
-    name: str | None = None,
+    table: type[Table] | str, *columns: ColBase | str, name: str | None = None
 ) -> AddPrimaryKey:
     tname = _table_name(table)
     col_names = tuple(c if isinstance(c, str) else c.name for c in columns)

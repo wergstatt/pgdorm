@@ -4,6 +4,8 @@ mod alter;
 pub(crate) mod sequence;
 mod table;
 
+pub use table::compile_create_extension;
+
 use std::fmt::Arguments;
 
 use crate::ddl::{format_column_def, qualify_table, quote_ident, ColumnDdlSpec};

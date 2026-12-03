@@ -65,6 +65,16 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
     )
 }
 
+/// `CREATE EXTENSION` for an extension the schema needs. Extensions are database-wide, so the
+/// schema is pinned: a later `DROP SCHEMA ... CASCADE` of an app schema must not take it away.
+pub fn compile_create_extension(name: &str, schema: &str) -> String {
+    format!(
+        "CREATE EXTENSION IF NOT EXISTS {} WITH SCHEMA {}",
+        quote_ident(name),
+        quote_ident(schema)
+    )
+}
+
 pub(super) fn compile_schema_and_table_ddl(stmt: &DdlStmt) -> String {
     match stmt {
         DdlStmt::CreateSchema {
