@@ -61,12 +61,11 @@ def find_example_by_slug(slug: str, examples_dir: Path = EXAMPLES_DIR) -> Path:
     return matches[0]
 
 
-def _symbol_bounds(
-    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
-    lines: list[str],
-) -> tuple[int, int]:
+def _symbol_bounds(node: ast.stmt, lines: list[str]) -> tuple[int, int]:
     start = node.lineno - 1
-    if node.decorator_list:
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and (
+        node.decorator_list
+    ):
         start = min(start, *(d.lineno - 1 for d in node.decorator_list))
     # Pull immediately adjacent leading `#` comments (stops on blank line or code).
     while start > 0 and lines[start - 1].lstrip().startswith("#"):
@@ -77,8 +76,16 @@ def _symbol_bounds(
     return start, end
 
 
+def _assigns(node: ast.stmt, symbol: str) -> bool:
+    if isinstance(node, ast.AnnAssign):
+        return isinstance(node.target, ast.Name) and node.target.id == symbol
+    if isinstance(node, ast.Assign):
+        return any(isinstance(t, ast.Name) and t.id == symbol for t in node.targets)
+    return False
+
+
 def extract_symbol_source(path: Path, symbol: str) -> str:
-    """Extract a top-level def/async def/class (including its leading comment block) via AST."""
+    """Extract a top-level def/class/assignment (with its leading comment block) via AST."""
     source = path.read_text(encoding="utf-8")
     lines = source.splitlines()
     tree = ast.parse(source, filename=str(path))
@@ -87,6 +94,9 @@ def extract_symbol_source(path: Path, symbol: str) -> str:
             isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
             and node.name == symbol
         ):
+            start, end = _symbol_bounds(node, lines)
+            return "\n".join(lines[start:end])
+        if _assigns(node, symbol):
             start, end = _symbol_bounds(node, lines)
             return "\n".join(lines[start:end])
     raise KeyError(f"Symbol {symbol!r} not found in {path.name}")

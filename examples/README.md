@@ -21,6 +21,7 @@ Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` c
 | Lines | Script | Story Chapter | Summary |
 | :---: | :--- | :--- | :--- |
 | `078` | [`078_testing_your_app.py`](./078_testing_your_app.py) | [Ch. 20 — Moby's Test Lab](../docs/story/20_testing_your_app.md) | Testing your pgdorm app: RTT budgets, EXPLAIN index assertions, SQL checks, and live ERDs. |
+| `083` | [`083_mig_internship.py`](./083_mig_internship.py) | [Renovations Ch. 0 — The Internship](../docs/migrations/00_internship.md) | The Internship: grow the Elephant Dormitory schema from its first table, one migration per step. |
 | `092` | [`092_staging_and_merge_import.py`](./092_staging_and_merge_import.py) | [Ch. 13 — The Nightly Feed](../docs/story/13_staging_and_merge_import.md) | Ephemeral pg_temp staging (ON COMMIT DROP) fused with MERGE ... RETURNING in 1 RTT. |
 | `097` | [`097_hello_dorm.py`](./097_hello_dorm.py) | [Ch. 1 — First Check-In](../docs/story/01_hello_dorm.md) | Open The Elephant Dormitory and run basic create, read, update, and delete queries. |
 | `103` | [`103_mig_cli_and_ci_gates.py`](./103_mig_cli_and_ci_gates.py) | [Renovations Ch. 7 — The Foreman's Toolkit](../docs/migrations/07_cli_and_ci_gates.md) | Operational pgdorm CLI & CI gates: doctor, plan, render, sync, status, history, drift & --json. |

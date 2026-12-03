@@ -249,7 +249,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-ir/src/numeric.rs` | 363 |
 | `python/pgdorm/migrate/_exec/_ledger.py` | 359 |
 | `python/pgdorm/runtime/_doctor.py` | 358 |
-| `python/pgdorm/migrate/__init__.py` | 355 |
+| `python/pgdorm/migrate/__init__.py` | 357 |
 | `crates/pgdorm-py/src/query/mod.rs` | 354 |
 
 </details>
