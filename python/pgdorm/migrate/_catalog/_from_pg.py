@@ -281,7 +281,7 @@ async def introspect_schema(
     ignore_tables: frozenset[str] = frozenset(),
     type_tables: Sequence[type[Table]] = (),
 ) -> SchemaSnapshot:
-    """Introspect live PG 18+ `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries."""
+    """Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries."""
     rel_rows = await conn.all(
         select(PgClass)
         .join(PgNamespace)

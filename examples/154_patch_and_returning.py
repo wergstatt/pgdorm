@@ -1,4 +1,4 @@
-# Tri-state UNSET patches, PG 18 RETURNING OLD/NEW, unsafe-DML guard, and typed constraint errors.
+# Tri-state UNSET patches, RETURNING OLD/NEW, unsafe-DML guard, and typed constraint errors.
 
 import asyncio
 from datetime import date
@@ -60,7 +60,7 @@ async def check_in_pip(pool: pg.Pool) -> tuple[Dormitory, Guest]:
 
 
 async def credit_points(pool: pg.Pool, guest_id: int) -> None:
-    # Server-side arithmetic prevents lost updates; PG 18 RETURNING OLD/NEW reports both in 1 RTT.
+    # Server-side arithmetic prevents lost updates; RETURNING OLD/NEW reports both in 1 RTT.
     async with pool.trace() as tr:
         before, after = await pool.one(
             pg.update(Guest)

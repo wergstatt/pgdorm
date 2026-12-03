@@ -1,6 +1,6 @@
 # Reference
 
-Hand-crafted API reference covering every public export of `pgdorm`, `pgdorm.typing`, `pgdorm.migrate`, `pgdorm.testing`, and the `pgdorm` CLI. Signatures are checked against Python 3.15 syntax on every build, and symbol coverage is verified bidirectionally against each package's `__all__`.
+Hand-crafted API reference covering every public export of `pgdorm`, `pgdorm.typing`, `pgdorm.migrate`, `pgdorm.testing`, and the `pgdorm` CLI. Signatures are checked against the source on every build, and symbol coverage is verified bidirectionally against each package's `__all__`.
 
 For concepts, tutorials, and end-to-end walkthroughs, start with [First Shift](../guide/first-shift.md) or [The Elephant Dormitory Story](../story/index.md).
 
@@ -11,15 +11,12 @@ For concepts, tutorials, and end-to-end walkthroughs, start with [First Shift](.
 | `pgdorm` | Core ORM surface: models, types, query/DML builders, expressions, runtime pool, and typed exceptions | [Models & Types](models-and-types.md), [Queries & DML](queries-and-dml.md), [Expressions & Functions](expressions-and-functions.md), [Runtime & Pool](runtime-and-pool.md), [Errors & Linters](errors-and-linters.md) |
 | `pgdorm.typing` | Strictly typed protocols, type aliases, and helper types (zero runtime helper functions) | [Typing](typing-and-testing.md) |
 | `pgdorm.migrate` | Online schema migrations, AST diffing, lock-timeout guards, and rollback planning | [Migrations](migrations-and-assimilation.md) |
-| `pgdorm.testing` | Zero-mock test helpers, PostgreSQL 18+ container factories, and schema isolation fixtures | [Testing](typing-and-testing.md) |
+| `pgdorm.testing` | Zero-mock test helpers, PostgreSQL container factories, and schema isolation fixtures | [Testing](typing-and-testing.md) |
 | `pgdorm` CLI | Command-line migration runner, schema inspection, and `doctor` diagnostics | [CLI](cli.md) |
 
 ## Type-Checker Guarantees
 
-`pgdorm` targets **Python 3.15+** natively (PEP 649 deferred annotations, PEP 695 `type` aliases, PEP 800 `@typing.disjoint_base`, PEP 810 `lazy import`, built-in `frozendict`) and is continuously verified against both:
-
-- **`ty --error unused-ignore-comment`**
-- **`mypy --strict`**
+The public API is written in modern, fully annotated Python and checked in strict mode, so standard type checkers infer precise types with no stubs or plugins.
 
 All `Table` subclasses are slot-backed (`__slots__`, zero `__dict__`), query builders propagate row and column types through `Select[T]`, `Executable[RetT]`, and `ReadQuery[RetT]`, and read-only pools (`ReadPool` / `ReadTransaction`) statically reject write statements at type-check time.
 

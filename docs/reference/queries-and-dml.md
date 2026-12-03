@@ -1,6 +1,6 @@
 # Queries & DML
 
-`pgdorm` compiles typed Python query and DML builders into deterministic PostgreSQL 18+ SQL and a `ShapeHash` in Rust — with zero raw SQL execution.
+`pgdorm` compiles typed Python query and DML builders into deterministic PostgreSQL and a `ShapeHash` in Rust — with zero raw SQL execution.
 
 See [Patch & Returning](../story/02_patch_and_returning.md), [Bulk Insert & Upsert](../story/03_bulk_insert_and_upsert.md), [Joins & Folios](../story/05_joins_and_folios.md), [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md), and [Staging & Merge Import](../story/13_staging_and_merge_import.md).
 
@@ -156,7 +156,7 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]): ...
 ```
 <!-- /dorm:sig -->
 
-Immutable `UPDATE` builder supporting `SET`, `Patch[T]`, `FROM`, and PostgreSQL 18+ `RETURNING OLD.* / NEW.*`.
+Immutable `UPDATE` builder supporting `SET`, `Patch[T]`, `FROM`, and `RETURNING OLD.* / NEW.*`.
 
 ### `Assign` {#Assign}
 
@@ -200,7 +200,7 @@ def merge[T: Table](target: type[T]) -> Merge[T, Table]: ...
 ```
 <!-- /dorm:sig -->
 
-Starts a PostgreSQL 18+ `MERGE INTO <target>` builder. See [Staging & Merge Import](../story/13_staging_and_merge_import.md).
+Starts a `MERGE INTO <target>` builder. See [Staging & Merge Import](../story/13_staging_and_merge_import.md).
 
 ### `Merge` {#Merge}
 
@@ -251,7 +251,7 @@ def old[T: PgValue](col: Col[T]) -> ReturningRef[T]: ...
 ```
 <!-- /dorm:sig -->
 
-References PostgreSQL 18+ `OLD.<column>` inside `Update.returning(...)`, `Delete.returning(...)`, or `Merge.returning(...)`. See [Patch & Returning](../story/02_patch_and_returning.md).
+References `OLD.<column>` inside `Update.returning(...)`, `Delete.returning(...)`, or `Merge.returning(...)`. See [Patch & Returning](../story/02_patch_and_returning.md).
 
 ### `new` {#new}
 
@@ -261,7 +261,7 @@ def new[T: PgValue](col: Col[T]) -> ReturningRef[T]: ...
 ```
 <!-- /dorm:sig -->
 
-References PostgreSQL 18+ `NEW.<column>` inside `Insert.returning(...)`, `Update.returning(...)`, or `Merge.returning(...)`.
+References `NEW.<column>` inside `Insert.returning(...)`, `Update.returning(...)`, or `Merge.returning(...)`.
 
 ### `Returning` {#Returning}
 
@@ -655,7 +655,7 @@ class CompiledQuery:
 ```
 <!-- /dorm:sig -->
 
-Deterministic Rust compilation output containing canonical SQL, 64-bit `shape_hash`, PostgreSQL parameter type OIDs/names, and PG 19 capability flag.
+Deterministic Rust compilation output containing canonical SQL, 64-bit `shape_hash`, PostgreSQL parameter type OIDs/names, and newer-server capability flag.
 
 ### `prepare` {#prepare}
 

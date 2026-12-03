@@ -54,7 +54,7 @@ async with self._pool.pipeline() as pipe:
 ```
 <!-- /dorm:test-code -->
 
-## Adoption Ladder (Live PG 18)
+## Adoption Ladder (Live PostgreSQL)
 
 <!-- dorm:case-ladder langgraph_store -->
 | Status | Rung | Today | Blocked by |

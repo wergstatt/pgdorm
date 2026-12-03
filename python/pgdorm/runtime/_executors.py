@@ -341,7 +341,7 @@ class _WriteExecutor(_ReadExecutor):
 
 
 class ReadTransaction(_ReadExecutor):
-    """Read-only transaction backed by `BEGIN READ ONLY` (mutations rejected by `ty` and PG)."""
+    """Read-only transaction (`BEGIN READ ONLY`); writes fail statically and on the server."""
 
     __slots__ = ("_pool_mode", "_rust", "_search_path")
 

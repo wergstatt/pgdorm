@@ -7,11 +7,11 @@
 /guide/first-shift/
 /guide/first-shift/#before-your-first-shift
 /guide/first-shift/#60-second-single-file-quickstart
-/guide/first-shift/#1-install-python-315-pgdorm-and-start-postgresql-18
+/guide/first-shift/#1-install-python-315-pgdorm-and-start-postgresql
 /guide/first-shift/#2-define-a-pgtable-model-and-run-your-first-query
 /guide/first-shift/#the-5-house-rules-and-feed-pgdormllmstxt-to-your-ai-agent
 /guide/first-shift/#optional-clone-the-dormitory-repo-to-run-the-20-chapter-book
-/guide/first-shift/#what-you-need
+/guide/first-shift/#requirements
 /guide/first-shift/#clone-and-build-the-rust-extension
 /guide/first-shift/#run-chapter-1-live-from-your-clone
 /guide/first-shift/#verify-the-whole-book
@@ -263,7 +263,7 @@
 /story/field_notes_wire_and_json/#field-note-5-straight-from-the-wire-slot-hydration-json-modes-concierge-search
 /story/field_notes_wire_and_json/#1-direct-slot-hydration-vs-columnar-arrow
 /story/field_notes_wire_and_json/#2-wire-json-transcoding-modeclient-vs-server-json-aggregation-modeserver
-/story/field_notes_wire_and_json/#3-postgresql-18-concierge-search-1-rtt-archival
+/story/field_notes_wire_and_json/#3-postgresql-concierge-search-1-rtt-archival
 /story/field_notes_search_json_and_dml/
 /story/field_notes_search_json_and_dml/#field-note-6-search-jsonpath-lateral-multi-table-dml
 /story/field_notes_search_json_and_dml/#1-full-text-search-to_tsvector-websearch_to_tsquery-ts_rank_cd
@@ -600,7 +600,7 @@
 /benchmarks/orm-benchmarks/#4-dive-deeper-exact-per-operation-numbers-ak
 /benchmarks/orm-benchmarks/#5-environment-how-to-reproduce
 /proving/
-/proving/#proving-grounds-drop-in-python-backends-on-live-postgresql-18
+/proving/#proving-grounds-drop-in-python-backends-on-live-postgresql
 /proving/#1-1-rtt-pipelined-state-auth
 /proving/#langgraph-checkpointer-dorm-tile__link
 /proving/#langgraph-store-dorm-tile__link
@@ -625,7 +625,7 @@
 /proving/langgraph-store/
 /proving/langgraph-store/#langgraph-store-on-pgdorm-1-rtt-fused-abatch-long-term-memory
 /proving/langgraph-store/#before-vs-after
-/proving/langgraph-store/#adoption-ladder-live-pg-18
+/proving/langgraph-store/#adoption-ladder-live-postgresql
 /proving/langgraph-store/#source-tests
 /proving/fastapi-users/
 /proving/fastapi-users/#fastapi-users-on-pgdorm-zero-sqlalchemy-zero-greenlet-1-rtt-oauth2-jwt
@@ -642,12 +642,12 @@
 /proving/apscheduler/
 /proving/apscheduler/#apscheduler-4-on-pgdorm-1-rtt-release_job-skip-locked-listennotify
 /proving/apscheduler/#before-vs-after
-/proving/apscheduler/#adoption-ladder-live-pg-18
+/proving/apscheduler/#adoption-ladder-live-postgresql
 /proving/apscheduler/#source-tests
 /proving/eventsourcing/
 /proving/eventsourcing/#python-eventsourcing-on-pgdorm-1-rtt-unnest-event-store-keyset-log
 /proving/eventsourcing/#before-vs-after
-/proving/eventsourcing/#adoption-ladder-live-pg-18
+/proving/eventsourcing/#adoption-ladder-live-postgresql
 /proving/eventsourcing/#source-tests
 /reference/
 /reference/#reference

@@ -1,7 +1,7 @@
-# Proving Grounds — Drop-In Python Backends on Live PostgreSQL 18+
+# Proving Grounds — Drop-In Python Backends on Live PostgreSQL
 
 > [!NOTE]
-> **Anyone can pass their own tutorial.** The Proving Grounds hold every featured backend to **Rung 7**: full schema assimilation, upstream's own runtime executing unmodified against live PostgreSQL 18+, and a measurable **1-RTT wire win** verified by `pool.trace()`.
+> **Anyone can pass their own tutorial.** The Proving Grounds hold every featured backend to **Rung 7**: full schema assimilation, upstream's own runtime executing unmodified against live PostgreSQL, and a measurable **1-RTT wire win** verified by `pool.trace()`.
 
 > **🦀 Ferris (smug):** Five real Python frameworks. Zero mocks. Every round trip counted on the wire.
 
@@ -89,7 +89,7 @@ Every backend above starts from **upstream's unmodified SQL schema** and walks t
 2. **Bind** (`scaffold_from_db(mode="bind")`) — generate typed models matching the live schema with 0 residual ops.
 3. **Fresh build** (`Pool.create_all`) — recreate an empty database from the models alone.
 4. **Assimilate** (`plan_adoption`) — migrate plural tables, `SERIAL` PKs, and native PG enums onto idiomatic `pgdorm` `Table` & `TypeTable` models with **0 blockers and 0 residual ops**.
-5. **Run upstream's own code** — execute the real framework unmodified against live PostgreSQL 18+ and assert `tr.rtts == 1` on the hot path.
+5. **Run upstream's own code** — execute the real framework unmodified against live PostgreSQL and assert `tr.rtts == 1` on the hot path.
 
 > [!TIP]
 > **Continuous Upstream Conformance (`giants.lock.toml`)**

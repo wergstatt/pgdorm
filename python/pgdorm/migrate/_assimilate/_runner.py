@@ -57,7 +57,7 @@ async def plan_adoption(
     online: bool = True,
     allow_unmapped_drops: bool = False,
 ) -> AdoptionPlan:
-    """Introspect live PG 18 catalog, validate `adoption`, and compile an assimilation plan."""
+    """Introspect live catalog, validate `adoption`, and compile an assimilation plan."""
     target_schema = schema or pool._search_path or "public"
     live = await introspect_schema(pool, target_schema)
     extras = await introspect_catalog_extras(pool, target_schema, include_definitions=True)
@@ -282,7 +282,7 @@ async def scaffold_from_db(
     surrogate_pk: SurrogatePkType = "bigint",
     emit_app: bool = True,
 ) -> ScaffoldResult:
-    """Introspect live PostgreSQL and scaffold Python 3.15+ models (`assimilate` or `bind`)."""
+    """Introspect live PostgreSQL and scaffold `pgdorm` models (`assimilate` or `bind`)."""
     target_schema = schema or pool._search_path or "public"
     live = await introspect_schema(pool, target_schema)
     extras = await introspect_catalog_extras(pool, target_schema, include_definitions=False)

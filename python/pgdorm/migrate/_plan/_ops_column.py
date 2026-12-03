@@ -120,7 +120,7 @@ class AddColumn(_TableOp):
                 ),
                 suggestion=(
                     "Add as nullable, backfill via RunPython, then use pg.set_not_null(...) for "
-                    "PG 18 online NOT VALID validation."
+                    "online NOT VALID validation."
                 ),
             )
         if is_volatile_default(col.default_sql):
@@ -160,7 +160,7 @@ class AddColumn(_TableOp):
                     f"Adding STORED generated column {t}.{col.name} rewrites the table under "
                     "ACCESS EXCLUSIVE lock."
                 ),
-                suggestion="Use PG 18 default VIRTUAL generated column instead.",
+                suggestion="Use default VIRTUAL generated column instead.",
             )
         return None
 

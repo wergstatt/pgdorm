@@ -12,13 +12,13 @@ Canonical site: https://wergstatt.gitlab.io/pgdorm/
 
 # Before Your First Shift
 
-Never run PostgreSQL or `pgdorm` on your machine before? Sixty seconds from now you'll have a live PostgreSQL 18+ container humming on localhost and your first typed query running -- no repo clone required.
+Never run PostgreSQL or `pgdorm` on your machine before? Sixty seconds from now you'll have a live PostgreSQL container humming on localhost and your first typed query running -- no repo clone required.
 
 ## 60-Second Single-File Quickstart
 
-**Requirements:** **Python 3.15+** (`abi3t` free-threaded wheels) and **PostgreSQL 18+** (Docker, OrbStack, Colima, or local install).
+**Requirements:** **Python 3.15+** (`abi3t` free-threaded wheels) and **PostgreSQL 18 or newer** (Docker, OrbStack, Colima, or local install).
 
-### 1. Install Python 3.15 + `pgdorm` and start PostgreSQL 18+
+### 1. Install Python 3.15 + `pgdorm` and start PostgreSQL
 
 ```bash
 uv python install 3.15
@@ -78,10 +78,10 @@ Hit a linter or runtime error? Jump to **[House Rules & Error Fixes](house-rules
 
 Want to run all 20 standalone tutorial chapters from **The Elephant Dormitory** locally?
 
-### What you need
+### Requirements
 
 - **Python 3.15+** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships free-threaded `abi3t` wheels)
-- **PostgreSQL 18+** (run `pgdorm doctor` to verify server compatibility)
+- **PostgreSQL 18 or newer** (run `pgdorm doctor` to verify server compatibility)
 - **`uv`** (recommended Python package manager)
 - **Rust toolchain** (`rustup` / `cargo`, minimum edition in [`Cargo.toml`](../../Cargo.toml)) -- only needed when building from source inside a repo clone
 
@@ -399,20 +399,20 @@ For the full exception class hierarchy and SQLSTATE mapping, see [Errors & Linte
 
 Already comfortable with SQLAlchemy 2, SQLModel, Django ORM, Prisma, Supabase SDK, or Psycopg 3? Welcome -- this page translates your mental model onto **pgdorm** in five minutes so you can jump straight to the chapters you care about.
 
-Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? Read **[The Zero-SQL Hall of Shame](../story/hall_of_shame.md)** for side-by-side Python, compiled SQL, and live PG 18+ `EXPLAIN` proofs, or browse exact signatures in the **[API Reference](../reference/index.md)**.
+Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? Read **[The Zero-SQL Hall of Shame](../story/hall_of_shame.md)** for side-by-side Python, compiled SQL, and live PostgreSQL `EXPLAIN` proofs, or browse exact signatures in the **[API Reference](../reference/index.md)**.
 
 ## The three biggest shifts
 
 1. **No Session, no identity map, no hidden lazy loads.** Models are lightweight `__slots__` objects. A `Guest` never quietly fires a SQL query when you access an attribute. If you want related rows, ask explicitly with `.join(...)` or `pool.split_load(...)` (see [Chapter 5](../story/05_joins_and_folios.md)), or read the full side-by-side comparison against SQLAlchemy 2 `AsyncSession` in [Field Note 1 | Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md).
 2. **PostgreSQL only -- by design.** Instead of lowest-common-denominator abstractions across five SQL dialects, pgdorm builds directly on modern PostgreSQL primitives (`RETURNING OLD/NEW`, `WITHOUT OVERLAPS`, `uuidv7()`, virtual generated columns, `MERGE ... RETURNING`, `COPY BINARY`, `LISTEN/NOTIFY`, `UNNEST WITH ORDINALITY`, and `= ANY($1)`).
-3. **Zero raw SQL execution.** There is no `text()`, `raw()`, or `execute_raw()`. Every feature -- from recursive CTEs with `SEARCH`/`CYCLE` to `LATERAL` top-K, `ROLLUP`/`QUALIFY`, RLS policies, and online migrations -- is expressed in typed Python so your editor (`ty` / `mypy`) catches type errors before runtime.
+3. **Zero raw SQL execution.** There is no `text()`, `raw()`, or `execute_raw()`. Every feature -- from recursive CTEs with `SEARCH`/`CYCLE` to `LATERAL` top-K, `ROLLUP`/`QUALIFY`, RLS policies, and online migrations -- is expressed in typed Python so your editor and type checker catches type errors before runtime.
 
 ## Quick stack comparison (SQLModel, Prisma, Supabase SDK & classic ORMs)
 
 | Stack | How it works | What changes in `pgdorm` |
 | :--- | :--- | :--- |
 | **SQLModel** | Pydantic + SQLAlchemy `Session` wrapper | Models are zero-`__dict__` `__slots__` classes (no Pydantic overhead on DB reads); `pg.Create[T]` / `pg.Patch[T]` generate API DTOs on demand; Rust wire client replaces Python driver + Session tracking. |
-| **Prisma** | External schema DSL (`.prisma`) + codegen | Pure Python `pg.Table` classes are the single source of truth -- no separate DSL or codegen step, and native PG 18+ primitives (`MERGE`, `SKIP LOCKED`, `WITHOUT OVERLAPS`, `LATERAL`) work without `$queryRaw`. |
+| **Prisma** | External schema DSL (`.prisma`) + codegen | Pure Python `pg.Table` classes are the single source of truth -- no separate DSL or codegen step, and native PostgreSQL primitives (`MERGE`, `SKIP LOCKED`, `WITHOUT OVERLAPS`, `LATERAL`) work without `$queryRaw`. |
 | **Supabase SDK (`postgrest-py`)** | HTTP REST calls through PostgREST | Direct binary PostgreSQL v3 wire protocol in Rust: multi-statement transactions (`tx.pipeline(commit=True)`), `FOR UPDATE SKIP LOCKED`, `pg_temp` staging, and `local_settings=` RLS in **1 RTT** (and still works seamlessly against hosted Supabase + Supavisor via `pool_mode="transaction"`). |
 | **SQLAlchemy 2 / Django / Psycopg 3** | Unit-of-work ORM or raw SQL strings | Explicit queries with zero implicit lazy loads, constant-shape prepared statements (`= ANY($1)` / `UNNEST`), compile-time `JoinLintError` / `UnsafeDmlError` guardrails, and 1-RTT pipelining. |
 
@@ -513,7 +513,7 @@ async def enqueue_job(tx: Transaction, queue: str, payload: dict[str, object]) -
 ```
 <!-- /dorm:test-code -->
 
-Because `Transaction` satisfies `ReadPool`, `get_job(tx, ...)` and `get_job(pool, ...)` both type-check cleanly under `ty` and `mypy --strict`.
+Because `Transaction` satisfies `ReadPool`, `get_job(tx, ...)` and `get_job(pool, ...)` both type-check cleanly under a strict type checker.
 
 ---
 
@@ -589,9 +589,9 @@ Host applications frequently run behind PgBouncer or Supavisor in transaction-po
 
 ## 6. Downstream Pytest Harness (`pgdorm.testing`)
 
-Install the optional `pgdorm[testing]` extra in your package's dev dependencies to reuse `pgdorm`'s zero-mock PostgreSQL 18+ test harness in your own `conftest.py` (see [Typing & Testing Reference](../reference/typing-and-testing.md)):
+Install the optional `pgdorm[testing]` extra in your package's dev dependencies to reuse `pgdorm`'s zero-mock PostgreSQL test harness in your own `conftest.py` (see [Typing & Testing Reference](../reference/typing-and-testing.md)):
 
-- **`PG18_IMAGE`** & **`postgres_container(...)`**: Launches a stock PostgreSQL 18+ container (lazy-imports `testcontainers`).
+- **`PG18_IMAGE`** & **`postgres_container(...)`**: Launches a stock PostgreSQL container at the supported baseline (lazy-imports `testcontainers`).
 - **`TestDB`**: Per-test isolated schema fixture (`t_<hex>`) so parallel pytest workers never collide.
 - **`assert_compiles(query, expected_sql)`**: Fast, zero-Docker unit assertion for verifying compiled SQL shapes.
 - **`make_syrupy_extension(...)`**: Deterministic snapshot extension for pinning SQL and `EXPLAIN` plans in CI.
@@ -617,8 +617,8 @@ async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
 ## 7. Type-Checker Guarantees & Wheel Packaging
 
 - **`py.typed` marker**: `pgdorm` ships inline type annotations and a strict `_pgdorm.pyi` stub with zero `Any` leaks.
-- **Strict type checkers**: Verified in CI against both **`ty`** (with `--error unused-ignore-comment`) and **`mypy --strict`**.
-- **Python 3.15+ `abi3t` wheels**: The Rust core (`pgdorm-py`) compiles against the Python 3.15+ free-threaded stable ABI (`abi3t-py315`), supporting both standard and free-threaded CPython builds without recompiling per minor release.
+- **Strict type checkers**: The public API is fully annotated and checked in strict mode, so your type checker sees precise types without stubs or plugins.
+- **Stable-ABI wheels**: The Rust core compiles against the free-threading-compatible stable ABI, supporting both standard and free-threaded CPython builds without recompiling per minor release.
 
 ---
 
@@ -1126,13 +1126,13 @@ class StageBookingImport(pg.Table, temp=True, on_commit="drop"):
 >
 > ** Panda (smug):** Sure, typed ORM queries work for cute check-ins. Now try timezone business-hour buckets, gap-and-island streaks, recursive `CUBE` rollups, hybrid full-text + JSONPath, `SKIP LOCKED` write CTEs, and `LATERAL` percentiles -- *without* raw SQL!
 >
-> ** Ferris (smug):** Hold my coffee. Six production monsters, zero SQL strings, 1 round trip each, and `ty` + `mypy --strict` verified.
+> ** Ferris (smug):** Hold my coffee. Six production monsters, zero SQL strings, 1 round trip each, and every line strictly type-checked.
 >
 > ** Maya (happy):** Wait -- you actually built a Hall of Shame of the wildest things you can force through `pgdorm`?
 
-> *What's the wildest thing you might expect to write in `pgdorm` under a strict zero-raw-SQL & O(1)-SQL-shape policy -- and proof that it still compiles to 1-RTT canonical PostgreSQL 18+ SQL.*
+> *What's the wildest thing you might expect to write in `pgdorm` under a strict zero-raw-SQL & O(1)-SQL-shape policy -- and proof that it still compiles to 1-RTT canonical PostgreSQL.*
 
-`pgdorm` intentionally has **no** `text()`, `raw()`, `execute_raw()`, or `query_raw()` escape hatch. Every query in this page is a live-verified, 1-RTT PostgreSQL 18+ statement from the `hall_of_shame` example, type-checked with `ty` and `mypy --strict`.
+`pgdorm` intentionally has **no** `text()`, `raw()`, `execute_raw()`, or `query_raw()` escape hatch. Every query in this page is a live-verified, 1-RTT PostgreSQL statement from the `hall_of_shame` example, strictly type-checked.
 
 ---
 
@@ -1140,7 +1140,7 @@ class StageBookingImport(pg.Table, temp=True, on_commit="drop"):
 
 Classify UTC timestamps in Lisbon local time into `"weekend"`, `"business"`, or `"after_hours"` in 1 RTT:
 
-- `pg.extract("ISODOW", ...)` and `pg.extract("HOUR", ...)` return `Expr[Decimal]` because PostgreSQL's `EXTRACT` returns `numeric`. `ty` and `mypy --strict` therefore require explicit `Decimal(6)` / `Decimal(9)` bounds instead of silently mixing `int` and `numeric`.
+- `pg.extract("ISODOW", ...)` and `pg.extract("HOUR", ...)` return `Expr[Decimal]` because PostgreSQL's `EXTRACT` returns `numeric`. Strict type checkers therefore require explicit `Decimal(6)` / `Decimal(9)` bounds instead of silently mixing `int` and `numeric`.
 - `.in_any([Decimal(6), Decimal(7)])` emits `= ANY($2)` with a single typed array parameter instead of variable-length `IN ($2, $3)`, preserving O(1) prepared-statement shapes.
 
 **Equivalent Raw SQL:**
@@ -1184,7 +1184,7 @@ async def exhibit_business_hours(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-**Exact live wire SQL PostgreSQL 18+ received (1 RTT):**
+**Exact SQL PostgreSQL received on the wire (1 RTT):**
 
 <!-- dorm:sql hall_of_shame match="EXTRACT(ISODOW" -->
 ```sql
@@ -1283,7 +1283,7 @@ async def exhibit_gap_and_island(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-**Exact live wire SQL PostgreSQL 18+ received (1 RTT):**
+**Exact SQL PostgreSQL received on the wire (1 RTT):**
 
 <!-- dorm:sql hall_of_shame match='WITH "ordered"' -->
 ```sql
@@ -1394,7 +1394,7 @@ async def exhibit_recursive_cube(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-**Exact live wire SQL PostgreSQL 18+ received (1 RTT):**
+**Exact SQL PostgreSQL received on the wire (1 RTT):**
 
 <!-- dorm:sql hall_of_shame match='WITH RECURSIVE "wing_tree"' -->
 ```sql
@@ -1483,7 +1483,7 @@ async def exhibit_hybrid_fts_jsonpath(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-**Exact live wire SQL PostgreSQL 18+ received (1 RTT):**
+**Exact SQL PostgreSQL received on the wire (1 RTT):**
 
 <!-- dorm:sql hall_of_shame match="ts_rank_cd" -->
 ```sql
@@ -1593,7 +1593,7 @@ async def exhibit_queue_claim_and_archive(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-**Exact live wire SQL PostgreSQL 18+ received (1 RTT each):**
+**Exact SQL PostgreSQL received on the wire (1 RTT each):**
 
 <!-- dorm:sql hall_of_shame match="FOR UPDATE SKIP LOCKED" -->
 ```sql
@@ -1702,7 +1702,7 @@ async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-**Exact live wire SQL PostgreSQL 18+ received (1 RTT):**
+**Exact SQL PostgreSQL received on the wire (1 RTT):**
 
 <!-- dorm:sql hall_of_shame match="LEFT JOIN LATERAL" -->
 ```sql
@@ -1746,7 +1746,7 @@ When your database owns views, triggers, or PL/pgSQL functions alongside `pgdorm
 
 # Reference
 
-Hand-crafted API reference covering every public export of `pgdorm`, `pgdorm.typing`, `pgdorm.migrate`, `pgdorm.testing`, and the `pgdorm` CLI. Signatures are checked against Python 3.15 syntax on every build, and symbol coverage is verified bidirectionally against each package's `__all__`.
+Hand-crafted API reference covering every public export of `pgdorm`, `pgdorm.typing`, `pgdorm.migrate`, `pgdorm.testing`, and the `pgdorm` CLI. Signatures are checked against the source on every build, and symbol coverage is verified bidirectionally against each package's `__all__`.
 
 For concepts, tutorials, and end-to-end walkthroughs, start with [First Shift](../guide/first-shift.md) or [The Elephant Dormitory Story](../story/index.md).
 
@@ -1757,15 +1757,12 @@ For concepts, tutorials, and end-to-end walkthroughs, start with [First Shift](.
 | `pgdorm` | Core ORM surface: models, types, query/DML builders, expressions, runtime pool, and typed exceptions | [Models & Types](models-and-types.md), [Queries & DML](queries-and-dml.md), [Expressions & Functions](expressions-and-functions.md), [Runtime & Pool](runtime-and-pool.md), [Errors & Linters](errors-and-linters.md) |
 | `pgdorm.typing` | Strictly typed protocols, type aliases, and helper types (zero runtime helper functions) | [Typing](typing-and-testing.md) |
 | `pgdorm.migrate` | Online schema migrations, AST diffing, lock-timeout guards, and rollback planning | [Migrations](migrations-and-assimilation.md) |
-| `pgdorm.testing` | Zero-mock test helpers, PostgreSQL 18+ container factories, and schema isolation fixtures | [Testing](typing-and-testing.md) |
+| `pgdorm.testing` | Zero-mock test helpers, PostgreSQL container factories, and schema isolation fixtures | [Testing](typing-and-testing.md) |
 | `pgdorm` CLI | Command-line migration runner, schema inspection, and `doctor` diagnostics | [CLI](cli.md) |
 
 ## Type-Checker Guarantees
 
-`pgdorm` targets **Python 3.15+** natively (PEP 649 deferred annotations, PEP 695 `type` aliases, PEP 800 `@typing.disjoint_base`, PEP 810 `lazy import`, built-in `frozendict`) and is continuously verified against both:
-
-- **`ty --error unused-ignore-comment`**
-- **`mypy --strict`**
+The public API is written in modern, fully annotated Python and checked in strict mode, so standard type checkers infer precise types with no stubs or plugins.
 
 All `Table` subclasses are slot-backed (`__slots__`, zero `__dict__`), query builders propagate row and column types through `Select[T]`, `Executable[RetT]`, and `ReadQuery[RetT]`, and read-only pools (`ReadPool` / `ReadTransaction`) statically reject write statements at type-check time.
 
@@ -1792,7 +1789,7 @@ All `Table` subclasses are slot-backed (`__slots__`, zero `__dict__`), query bui
 
 # Models & Types
 
-`pgdorm` models are slot-backed Python 3.15 classes (`__slots__`, zero `__dict__`) that compile directly to PostgreSQL 18+ DDL and Rust IR specs.
+`pgdorm` models are slot-backed Python classes (`__slots__`, zero `__dict__`) that compile directly to PostgreSQL DDL and Rust IR specs.
 
 See [Hello Dorm](../story/01_hello_dorm.md), [Column Types & DDL](../story/04_column_types_and_ddl.md), [Temporal Bookings](../story/06_temporal_bookings.md), [Inheritance, Payments & Tasks](../story/07_inheritance_payments_tasks.md), and [Partitioning Door Events](../story/15_partitioning_door_events.md).
 
@@ -1949,7 +1946,7 @@ def uuidv7(*, client_generated: bool = False) -> ServerDefault: ...
 ```
 <!-- /dorm:sig -->
 
-Returns a PostgreSQL 18+ native `DEFAULT uuidv7()` server default (or a client-generated UUIDv7 default when `client_generated=True`). See [Column Types & DDL](../story/04_column_types_and_ddl.md).
+Returns a native `DEFAULT uuidv7()` server default (or a client-generated UUIDv7 default when `client_generated=True`). See [Column Types & DDL](../story/04_column_types_and_ddl.md).
 
 ### `new_uuidv7` {#new_uuidv7}
 
@@ -1974,7 +1971,7 @@ def generated(
 ```
 <!-- /dorm:sig -->
 
-Declares a PostgreSQL 18+ generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`). Excluded from `__init__` and `INSERT` payloads.
+Declares a generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`). Excluded from `__init__` and `INSERT` payloads.
 
 ### `uuidv4` {#uuidv4}
 
@@ -2103,7 +2100,7 @@ class TemporalPrimaryKey:
 ```
 <!-- /dorm:sig -->
 
-Declares a PostgreSQL 18+ `PRIMARY KEY (..., <range_col> WITHOUT OVERLAPS)` constraint. Exempts the table from the single-column `<table_name>_id` lint rule. See [Temporal Bookings](../story/06_temporal_bookings.md).
+Declares a PostgreSQL `PRIMARY KEY (..., <range_col> WITHOUT OVERLAPS)` constraint. Exempts the table from the single-column `<table_name>_id` lint rule. See [Temporal Bookings](../story/06_temporal_bookings.md).
 
 ### `TemporalUnique` {#TemporalUnique}
 
@@ -2115,7 +2112,7 @@ class TemporalUnique:
 ```
 <!-- /dorm:sig -->
 
-Declares a PostgreSQL 18+ `UNIQUE (..., <range_col> WITHOUT OVERLAPS)` constraint.
+Declares a PostgreSQL `UNIQUE (..., <range_col> WITHOUT OVERLAPS)` constraint.
 
 ### `PartitionBy` {#PartitionBy}
 
@@ -2465,7 +2462,7 @@ def min_postgres_version() -> int: ...
 ```
 <!-- /dorm:sig -->
 
-Returns the minimum supported PostgreSQL `server_version_num` (`180000` for PostgreSQL 18+.0).
+Returns the minimum supported PostgreSQL `server_version_num` (see [Requirements](../guide/first-shift.md#requirements)).
 
 ---
 
@@ -2473,7 +2470,7 @@ Returns the minimum supported PostgreSQL `server_version_num` (`180000` for Post
 
 # Queries & DML
 
-`pgdorm` compiles typed Python query and DML builders into deterministic PostgreSQL 18+ SQL and a `ShapeHash` in Rust -- with zero raw SQL execution.
+`pgdorm` compiles typed Python query and DML builders into deterministic PostgreSQL and a `ShapeHash` in Rust -- with zero raw SQL execution.
 
 See [Patch & Returning](../story/02_patch_and_returning.md), [Bulk Insert & Upsert](../story/03_bulk_insert_and_upsert.md), [Joins & Folios](../story/05_joins_and_folios.md), [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md), and [Staging & Merge Import](../story/13_staging_and_merge_import.md).
 
@@ -2629,7 +2626,7 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]): ...
 ```
 <!-- /dorm:sig -->
 
-Immutable `UPDATE` builder supporting `SET`, `Patch[T]`, `FROM`, and PostgreSQL 18+ `RETURNING OLD.* / NEW.*`.
+Immutable `UPDATE` builder supporting `SET`, `Patch[T]`, `FROM`, and `RETURNING OLD.* / NEW.*`.
 
 ### `Assign` {#Assign}
 
@@ -2673,7 +2670,7 @@ def merge[T: Table](target: type[T]) -> Merge[T, Table]: ...
 ```
 <!-- /dorm:sig -->
 
-Starts a PostgreSQL 18+ `MERGE INTO <target>` builder. See [Staging & Merge Import](../story/13_staging_and_merge_import.md).
+Starts a `MERGE INTO <target>` builder. See [Staging & Merge Import](../story/13_staging_and_merge_import.md).
 
 ### `Merge` {#Merge}
 
@@ -2724,7 +2721,7 @@ def old[T: PgValue](col: Col[T]) -> ReturningRef[T]: ...
 ```
 <!-- /dorm:sig -->
 
-References PostgreSQL 18+ `OLD.<column>` inside `Update.returning(...)`, `Delete.returning(...)`, or `Merge.returning(...)`. See [Patch & Returning](../story/02_patch_and_returning.md).
+References `OLD.<column>` inside `Update.returning(...)`, `Delete.returning(...)`, or `Merge.returning(...)`. See [Patch & Returning](../story/02_patch_and_returning.md).
 
 ### `new` {#new}
 
@@ -2734,7 +2731,7 @@ def new[T: PgValue](col: Col[T]) -> ReturningRef[T]: ...
 ```
 <!-- /dorm:sig -->
 
-References PostgreSQL 18+ `NEW.<column>` inside `Insert.returning(...)`, `Update.returning(...)`, or `Merge.returning(...)`.
+References `NEW.<column>` inside `Insert.returning(...)`, `Update.returning(...)`, or `Merge.returning(...)`.
 
 ### `Returning` {#Returning}
 
@@ -3128,7 +3125,7 @@ class CompiledQuery:
 ```
 <!-- /dorm:sig -->
 
-Deterministic Rust compilation output containing canonical SQL, 64-bit `shape_hash`, PostgreSQL parameter type OIDs/names, and PG 19 capability flag.
+Deterministic Rust compilation output containing canonical SQL, 64-bit `shape_hash`, PostgreSQL parameter type OIDs/names, and newer-server capability flag.
 
 ### `prepare` {#prepare}
 
@@ -4186,7 +4183,7 @@ class Pool(_WriteExecutor, ReadPool):
 ```
 <!-- /dorm:sig -->
 
-Async PostgreSQL 18+ connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
+Async PostgreSQL connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
 
 - **`pool_mode="transaction"`**: Enables PgBouncer transaction-pooling hygiene (omits startup `options`, injects `set_config('search_path', ..., true)` inside transactions, rejects `on_commit="delete_rows"`).
 - **`one` / `one_or_none`**: Raise `NoResultError` (for `one`) or `MultipleResultsError` (for both).
@@ -4262,7 +4259,7 @@ class ReadPool(_ReadExecutor):
 ```
 <!-- /dorm:sig -->
 
-Read-only view returned by `Pool.read_only()`. Statically restricts execution to `ReadQuery[RetT]` statements (`ty` / `mypy --strict` reject `Insert`, `Update`, `Delete`, and `Merge`).
+Read-only view returned by `Pool.read_only()`. Statically restricts execution to `ReadQuery[RetT]` statements (type checkers reject `Insert`, `Update`, `Delete`, and `Merge`).
 
 ### `PoolMode` {#PoolMode}
 
@@ -4641,7 +4638,7 @@ async def doctor(pool: ReadPool, *, write_probe: bool = False) -> DoctorReport: 
 ```
 <!-- /dorm:sig -->
 
-Runs non-destructive PostgreSQL 18+ readiness checks against `pool` (server version, TLS, SCRAM channel binding, pooler compatibility, `search_path`, and an optional `write_probe=True` round-trip). Returns a `DoctorReport`.
+Runs non-destructive PostgreSQL readiness checks against `pool` (server version, TLS, SCRAM channel binding, pooler compatibility, `search_path`, and an optional `write_probe=True` round-trip). Returns a `DoctorReport`.
 
 ### `DoctorReport` {#DoctorReport}
 
@@ -4758,7 +4755,7 @@ class QueryBuildError(PgdormError, ValueError): ...
 ```
 <!-- /dorm:sig -->
 
-Raised when a query or DML builder is misconfigured (e.g., invalid projection, mismatched set-op arity, invalid `RETURNING` target, or PG 19+ feature requested against a PG 18 server).
+Raised when a query or DML builder is misconfigured (e.g., invalid projection, mismatched set-op arity, invalid `RETURNING` target, or a feature requested against a server version that lacks it).
 
 ### `UnsafeDmlError` {#UnsafeDmlError}
 
@@ -4970,7 +4967,7 @@ Raised when a transaction exceeds `max_savepoints` (default `64`), protecting Po
 
 # Migrations & Assimilation Reference
 
-Complete API reference for all 172 public exports of `pgdorm.migrate` -- online PostgreSQL 18+ schema migrations, catalog introspection, AST diffing, lock-timeout guards, and legacy schema assimilation.
+Complete API reference for all 172 public exports of `pgdorm.migrate` -- online PostgreSQL schema migrations, catalog introspection, AST diffing, lock-timeout guards, and legacy schema assimilation.
 
 For conceptual walkthroughs and operational playbooks, see **[The Renovations -- Migrations Story](../migrations/index.md)** (8 live-verified chapters), [Online Migrations (Launch Day)](../story/19_online_migrations.md), [Schema Assimilation](../assimilation/index.md), and [Library Authors](../guide/library-authors.md).
 
@@ -5112,7 +5109,7 @@ async def plan_migration(
 ```
 <!-- /dorm:sig -->
 
-Dry-run diff of `tables` against live `pg_catalog` and compile PG 18 online steps.
+Dry-run diff of `tables` against live `pg_catalog` and compile online steps.
 
 ### `run_cli` {#run_cli}
 
@@ -5645,7 +5642,7 @@ def compile_plan(
 ```
 <!-- /dorm:sig -->
 
-Compile typed `MigrationOp`s into PG 18 online lock-safe `MigrationStep`s + hazards.
+Compile typed `MigrationOp`s into online lock-safe `MigrationStep`s + hazards.
 
 ### `detect_drift` {#detect_drift}
 
@@ -5707,7 +5704,7 @@ def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None)
 ```
 <!-- /dorm:sig -->
 
-Render a self-contained, `ty`-clean `pgm.Migration` data value from `plan`.
+Render a self-contained, type-check-clean `pgm.Migration` data value from `plan`.
 
 ## Migration Operations (`MigrationOp`)
 
@@ -6536,7 +6533,7 @@ class AdoptionPlan:
 ```
 <!-- /dorm:sig -->
 
-Complete verified assimilation plan with compiled PG 18 steps and impact warnings.
+Complete verified assimilation plan with compiled PostgreSQL steps and impact warnings.
 
 ### `AuditSeverity` {#AuditSeverity}
 
@@ -6770,7 +6767,7 @@ class ScaffoldResult:
 ```
 <!-- /dorm:sig -->
 
-Generated compliant Python 3.15+ `pgdorm` models and paired `AdoptionMap`.
+Generated compliant `pgdorm` models and paired `AdoptionMap`.
 
 ### `SupportStatus` {#SupportStatus}
 
@@ -6908,7 +6905,7 @@ async def audit_schema(
 ```
 <!-- /dorm:sig -->
 
-Inspect a live PostgreSQL 18+ schema and return a full assimilation readiness report.
+Inspect a live PostgreSQL schema and return a full assimilation readiness report.
 
 ### `build_adoption_ops` {#build_adoption_ops}
 
@@ -6999,7 +6996,7 @@ async def plan_adoption(
 ```
 <!-- /dorm:sig -->
 
-Introspect live PG 18 catalog, validate `adoption`, and compile an assimilation plan.
+Introspect live catalog, validate `adoption`, and compile an assimilation plan.
 
 ### `render_phased_sql` {#render_phased_sql}
 
@@ -7031,7 +7028,7 @@ async def scaffold_from_db(
 ```
 <!-- /dorm:sig -->
 
-Introspect live PostgreSQL and scaffold Python 3.15+ models (`assimilate` or `bind`).
+Introspect live PostgreSQL and scaffold `pgdorm` models (`assimilate` or `bind`).
 
 ### `scaffold_models` {#scaffold_models}
 
@@ -7049,7 +7046,7 @@ def scaffold_models(
 ```
 <!-- /dorm:sig -->
 
-Generate Python 3.15+ `pg.Table` / `pg.TypeTable` code from a schema snapshot.
+Generate `pg.Table` / `pg.TypeTable` code from a schema snapshot.
 
 ### `singularize_ident` {#singularize_ident}
 
@@ -7612,7 +7609,7 @@ async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> 
 ```
 <!-- /dorm:sig -->
 
-Canonicalize CHECK/DEFAULT/generated expressions via PG 18 inside a rolled-back temp tx.
+Canonicalize CHECK/DEFAULT/generated expressions via PostgreSQL inside a rolled-back temp tx.
 
 ### `introspect_schema` {#introspect_schema}
 
@@ -7628,7 +7625,7 @@ async def introspect_schema(
 ```
 <!-- /dorm:sig -->
 
-Introspect live PG 18+ `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
+Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
 
 ### `snapshot_from_tables` {#snapshot_from_tables}
 
@@ -7803,7 +7800,7 @@ Base exception for all Python-side pgdorm errors.
 
 # CLI Reference
 
-Command-line interface for `pgdorm` migrations, drift detection, schema assimilation, and live PostgreSQL 18+ compatibility checks (`python -m pgdorm` or `pgdorm`).
+Command-line interface for `pgdorm` migrations, drift detection, schema assimilation, and live PostgreSQL compatibility checks (`python -m pgdorm` or `pgdorm`).
 
 For guided workflows, see **[The Foreman's Toolkit (CLI & CI)](../migrations/07_cli_and_ci_gates.md)**, [First Shift](../guide/first-shift.md), and [Schema Assimilation](../assimilation/index.md).
 
@@ -7854,7 +7851,7 @@ ignore_tables = ["legacy_audit"]
 
 ### `doctor`
 
-Probe live PostgreSQL 18+ compatibility without requiring `--app`. Checks server version (`>= 180000`), wire protocol capabilities, and optional write-path features.
+Probe live PostgreSQL compatibility without requiring `--app`. Checks server version (`>= 180000`), wire protocol capabilities, and optional write-path features.
 
 - `--write-probe`: Also exercise `pg_temp`, `UNNEST`, and `RETURNING OLD/NEW` inside a rolled-back transaction.
 - `--no-prepared-statements`: Run probes using unnamed statements (for proxies with `max_prepared_statements = 0`).
@@ -7865,7 +7862,7 @@ Show the latest applied migration in `_pgdorm`, whether live `pg_catalog` has dr
 
 ### `plan`
 
-Dry-run the schema diff between live `pg_catalog` and the `MigrationApp` target tables, printing the compiled PostgreSQL 18+ DDL steps and lock levels.
+Dry-run the schema diff between live `pg_catalog` and the `MigrationApp` target tables, printing the compiled PostgreSQL DDL steps and lock levels.
 
 - `--name` (default `"sync"`): Human-readable name for the planned migration.
 
@@ -7910,13 +7907,13 @@ Render a code-defined `pg.Migration` Python value from the current schema diff t
 
 ### `audit-schema`
 
-Audit a live PostgreSQL 18+ schema for assimilation readiness (works without `--app`). Reports unmanaged views, triggers, routines, enum types, and `TypeTable` candidates. Exits `0` if migratable or `3` if blockers exist.
+Audit a live PostgreSQL schema for assimilation readiness (works without `--app`). Reports unmanaged views, triggers, routines, enum types, and `TypeTable` candidates. Exits `0` if migratable or `3` if blockers exist.
 
 - `--no-definitions`: Omit live SQL definitions for unmanaged views, triggers, and routines from JSON output.
 
 ### `scaffold`
 
-Introspect a live PostgreSQL 18+ schema and generate Python 3.15+ `pgdorm` `Table` models plus an `AdoptionMap` (works without `--app`).
+Introspect a live PostgreSQL schema and generate `pgdorm` `Table` models plus an `AdoptionMap` (works without `--app`).
 
 - `--mode` (`assimilate` | `bind`, default `assimilate`): Generate idiomatic `pgdorm` models with rename/modernize mappings (`assimilate`) or bind to existing physical names (`bind`).
 - `--type-table` (repeatable): Mark specific lookup tables to scaffold as `pg.TypeTable` subclasses.
@@ -7939,7 +7936,7 @@ Validate an `AdoptionMap` against live `pg_catalog` and dry-run the phased assim
 
 # Typing & Testing Reference
 
-Public typing primitives in `pgdorm.typing` (strictly types, protocols, and aliases -- zero runtime helper functions) and zero-mock PostgreSQL 18+ test helpers in `pgdorm.testing`.
+Public typing primitives in `pgdorm.typing` (strictly types, protocols, and aliases -- zero runtime helper functions) and zero-mock PostgreSQL test helpers in `pgdorm.testing`.
 
 For usage guides, see [Testing Your App](../story/20_testing_your_app.md) and [Library Authors](../guide/library-authors.md).
 
@@ -7947,7 +7944,7 @@ For usage guides, see [Testing Your App](../story/20_testing_your_app.md) and [L
 
 ## `pgdorm.typing` -- Typing-Only Protocols & Aliases
 
-These symbols are exported exclusively from `pgdorm.typing` for static type checking (`ty --error unused-ignore-comment` and `mypy --strict`) and generic library code.
+These symbols are exported exclusively from `pgdorm.typing` for static type checking and generic library code.
 
 ### `ArrowStreamExportable` {#ArrowStreamExportable}
 
@@ -7986,7 +7983,7 @@ type CopyOnError = Literal["stop", "ignore", "set_null"]
 ```
 <!-- /dorm:sig -->
 
-PostgreSQL 18+ `COPY ... (ON_ERROR ...)` error-handling mode.
+`COPY ... (ON_ERROR ...)` error-handling mode.
 
 ### `DdlLockMode` {#DdlLockMode}
 
@@ -8180,7 +8177,7 @@ All remaining symbols in `pgdorm.typing.__all__` are direct re-exports of public
 
 ## `pgdorm.testing` -- Zero-Mock Test Helpers
 
-`pgdorm` enforces a zero-mock testing pyramid against live PostgreSQL 18+. Import these helpers from `pgdorm.testing` (`testcontainers` is lazily imported via PEP 810).
+`pgdorm` enforces a zero-mock testing pyramid against live PostgreSQL. Import these helpers from `pgdorm.testing` (`testcontainers` is lazily imported via PEP 810).
 
 ### `PG18_IMAGE` {#PG18_IMAGE}
 

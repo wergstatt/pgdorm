@@ -6,7 +6,7 @@ PostgreSQL ships `pgbench` as its built-in TPC-B-like workload: four tables (`pg
 
 Because external `pgbench` clients query `pgbench_accounts`, `pgbench_tellers`, `pgbench_branches`, and `pgbench_history` directly by name, this corpus demonstrates **why zero-DDL `--mode bind` matters**:
 
-| Verification Rung | Mode | Result on Live PG 18 |
+| Verification Rung | Mode | Result on Live PostgreSQL |
 | :--- | :--- | :---: |
 | Catalog audit (`audit-schema`) | Read-only | ✅ `migratable=True` |
 | Zero-DDL bind (`scaffold --mode bind`) | Bind-as-is | ✅ `plan_migration().ops == ()` |

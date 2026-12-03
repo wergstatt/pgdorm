@@ -63,7 +63,7 @@ async def enqueue_job(tx: Transaction, queue: str, payload: dict[str, object]) -
 ```
 <!-- /dorm:test-code -->
 
-Because `Transaction` satisfies `ReadPool`, `get_job(tx, ...)` and `get_job(pool, ...)` both type-check cleanly under `ty` and `mypy --strict`.
+Because `Transaction` satisfies `ReadPool`, `get_job(tx, ...)` and `get_job(pool, ...)` both type-check cleanly under a strict type checker.
 
 ---
 
@@ -141,9 +141,9 @@ Host applications frequently run behind PgBouncer or Supavisor in transaction-po
 
 ## 6. Downstream Pytest Harness (`pgdorm.testing`)
 
-Install the optional `pgdorm[testing]` extra in your package's dev dependencies to reuse `pgdorm`'s zero-mock PostgreSQL 18+ test harness in your own `conftest.py` (see [Typing & Testing Reference](../reference/typing-and-testing.md)):
+Install the optional `pgdorm[testing]` extra in your package's dev dependencies to reuse `pgdorm`'s zero-mock PostgreSQL test harness in your own `conftest.py` (see [Typing & Testing Reference](../reference/typing-and-testing.md)):
 
-- **`PG18_IMAGE`** & **`postgres_container(...)`**: Launches a stock PostgreSQL 18+ container (lazy-imports `testcontainers`).
+- **`PG18_IMAGE`** & **`postgres_container(...)`**: Launches a stock PostgreSQL container at the supported baseline (lazy-imports `testcontainers`).
 - **`TestDB`**: Per-test isolated schema fixture (`t_<hex>`) so parallel pytest workers never collide.
 - **`assert_compiles(query, expected_sql)`**: Fast, zero-Docker unit assertion for verifying compiled SQL shapes.
 - **`make_syrupy_extension(...)`**: Deterministic snapshot extension for pinning SQL and `EXPLAIN` plans in CI.
@@ -170,5 +170,5 @@ async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
 ## 7. Type-Checker Guarantees & Wheel Packaging
 
 - **`py.typed` marker**: `pgdorm` ships inline type annotations and a strict `_pgdorm.pyi` stub with zero `Any` leaks.
-- **Strict type checkers**: Verified in CI against both **`ty`** (with `--error unused-ignore-comment`) and **`mypy --strict`**.
-- **Python 3.15+ `abi3t` wheels**: The Rust core (`pgdorm-py`) compiles against the Python 3.15+ free-threaded stable ABI (`abi3t-py315`), supporting both standard and free-threaded CPython builds without recompiling per minor release.
+- **Strict type checkers**: The public API is fully annotated and checked in strict mode, so your type checker sees precise types without stubs or plugins.
+- **Stable-ABI wheels**: The Rust core compiles against the free-threading-compatible stable ABI, supporting both standard and free-threaded CPython builds without recompiling per minor release.

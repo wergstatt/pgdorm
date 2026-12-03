@@ -198,7 +198,7 @@ class AdoptionImpactWarning:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AdoptionPlan:
-    """Complete verified assimilation plan with compiled PG 18 steps and impact warnings."""
+    """Complete verified assimilation plan with compiled PostgreSQL steps and impact warnings."""
 
     plan: MigrationPlan
     adoption: AdoptionMap

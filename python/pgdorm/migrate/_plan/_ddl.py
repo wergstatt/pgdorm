@@ -37,7 +37,7 @@ def compile_plan(
     target_snapshot: SchemaSnapshot | None = None,
     current_snapshot: SchemaSnapshot | None = None,
 ) -> MigrationPlan:
-    """Compile typed `MigrationOp`s into PG 18 online lock-safe `MigrationStep`s + hazards."""
+    """Compile typed `MigrationOp`s into online lock-safe `MigrationStep`s + hazards."""
     steps: list[MigrationStep] = []
     hazards: list[MigrationHazard] = []
     new_tables: set[str] = set()

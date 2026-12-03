@@ -395,7 +395,7 @@ async def audit_schema(
     ignore_tables: frozenset[str] = frozenset(),
     include_definitions: bool = True,
 ) -> OnboardingReport:
-    """Inspect a live PostgreSQL 18+ schema and return a full assimilation readiness report."""
+    """Inspect a live PostgreSQL schema and return a full assimilation readiness report."""
     target_schema = schema or (conn._search_path if isinstance(conn, Pool) else None) or "public"
     snap = await introspect_schema(conn, target_schema, ignore_tables=ignore_tables)
     extras = await introspect_catalog_extras(

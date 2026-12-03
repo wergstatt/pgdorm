@@ -519,7 +519,7 @@ RETURNING "migration_id", "target_schema", "version", "parent_version", "name", 
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Print the full string returned by `pgm.render_python_migration(plan1, var_name="M_0001_INIT")` — notice it emits typed `pgm.CreateTable` / `pgm.ColumnSnapshot` dataclasses with zero raw SQL strings and passes `ty` + `mypy --strict`.
+> Print the full string returned by `pgm.render_python_migration(plan1, var_name="M_0001_INIT")` — notice it emits typed `pgm.CreateTable` / `pgm.ColumnSnapshot` dataclasses with zero raw SQL strings and passes a strict type check.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_versioned_and_evolution.py`](../../tests/integration/migrations/test_versioned_and_evolution.py) (live PostgreSQL test suites & snapshots)

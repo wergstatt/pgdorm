@@ -9,7 +9,7 @@
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
-> *Post-Launch, 17:00. The lobby dashboard needs three different shapes from the same PostgreSQL 18+ database: typed Python objects for business rules, raw JSON for the HTTP edge, and columnar tables for nightly analytics — plus full-text concierge search.*
+> *Post-Launch, 17:00. The lobby dashboard needs three different shapes from the same PostgreSQL database: typed Python objects for business rules, raw JSON for the HTTP edge, and columnar tables for nightly analytics — plus full-text concierge search.*
 >
 > **👩‍💻 Maya (neutral):** We keep serializing rows into Python objects only to dump them right back to JSON, or loading 50,000 rows into objects just to hand them to DuckDB. And the concierge desk wants full-text note search plus 1-RTT archival.
 >
@@ -88,7 +88,7 @@ async def client_vs_server_json_modes(pool: pg.Pool) -> None:
 
 ---
 
-## 3. PostgreSQL 18+ Concierge Search & 1-RTT Archival
+## 3. PostgreSQL Concierge Search & 1-RTT Archival
 
 The concierge desk needs full-text search across guest notes, `jsonpath` filtering on structured metadata, and 1-RTT archival of high-credit notes into `ConciergeArchive` — all without a single line of raw SQL:
 

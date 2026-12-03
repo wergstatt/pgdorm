@@ -8,7 +8,7 @@ Chinook (MIT License) is a classic 11-table digital media store (`album`, `artis
 - **Self-referential hierarchy:** `employee.reports_to → employee.employee_id`.
 - **Composite-PK join table:** `playlist_track (playlist_id, track_id)`.
 
-| Verification Rung | Mode | Result on Live PG 18 |
+| Verification Rung | Mode | Result on Live PostgreSQL |
 | :--- | :--- | :---: |
 | Catalog audit (`audit-schema`) | Read-only | ✅ `migratable=True` |
 | Zero-DDL bind (`scaffold --mode bind`) | Bind-as-is | ✅ `plan_migration().ops == ()` (`media_type` preserved untouched) |

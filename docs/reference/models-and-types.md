@@ -1,6 +1,6 @@
 # Models & Types
 
-`pgdorm` models are slot-backed Python 3.15 classes (`__slots__`, zero `__dict__`) that compile directly to PostgreSQL 18+ DDL and Rust IR specs.
+`pgdorm` models are slot-backed Python classes (`__slots__`, zero `__dict__`) that compile directly to PostgreSQL DDL and Rust IR specs.
 
 See [Hello Dorm](../story/01_hello_dorm.md), [Column Types & DDL](../story/04_column_types_and_ddl.md), [Temporal Bookings](../story/06_temporal_bookings.md), [Inheritance, Payments & Tasks](../story/07_inheritance_payments_tasks.md), and [Partitioning Door Events](../story/15_partitioning_door_events.md).
 
@@ -157,7 +157,7 @@ def uuidv7(*, client_generated: bool = False) -> ServerDefault: ...
 ```
 <!-- /dorm:sig -->
 
-Returns a PostgreSQL 18+ native `DEFAULT uuidv7()` server default (or a client-generated UUIDv7 default when `client_generated=True`). See [Column Types & DDL](../story/04_column_types_and_ddl.md).
+Returns a native `DEFAULT uuidv7()` server default (or a client-generated UUIDv7 default when `client_generated=True`). See [Column Types & DDL](../story/04_column_types_and_ddl.md).
 
 ### `new_uuidv7` {#new_uuidv7}
 
@@ -182,7 +182,7 @@ def generated(
 ```
 <!-- /dorm:sig -->
 
-Declares a PostgreSQL 18+ generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`). Excluded from `__init__` and `INSERT` payloads.
+Declares a generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`). Excluded from `__init__` and `INSERT` payloads.
 
 ### `uuidv4` {#uuidv4}
 
@@ -311,7 +311,7 @@ class TemporalPrimaryKey:
 ```
 <!-- /dorm:sig -->
 
-Declares a PostgreSQL 18+ `PRIMARY KEY (..., <range_col> WITHOUT OVERLAPS)` constraint. Exempts the table from the single-column `<table_name>_id` lint rule. See [Temporal Bookings](../story/06_temporal_bookings.md).
+Declares a PostgreSQL `PRIMARY KEY (..., <range_col> WITHOUT OVERLAPS)` constraint. Exempts the table from the single-column `<table_name>_id` lint rule. See [Temporal Bookings](../story/06_temporal_bookings.md).
 
 ### `TemporalUnique` {#TemporalUnique}
 
@@ -323,7 +323,7 @@ class TemporalUnique:
 ```
 <!-- /dorm:sig -->
 
-Declares a PostgreSQL 18+ `UNIQUE (..., <range_col> WITHOUT OVERLAPS)` constraint.
+Declares a PostgreSQL `UNIQUE (..., <range_col> WITHOUT OVERLAPS)` constraint.
 
 ### `PartitionBy` {#PartitionBy}
 
@@ -673,4 +673,4 @@ def min_postgres_version() -> int: ...
 ```
 <!-- /dorm:sig -->
 
-Returns the minimum supported PostgreSQL `server_version_num` (`180000` for PostgreSQL 18+.0).
+Returns the minimum supported PostgreSQL `server_version_num` (see [Requirements](../guide/first-shift.md#requirements)).

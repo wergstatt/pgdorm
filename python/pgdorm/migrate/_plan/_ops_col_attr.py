@@ -121,7 +121,7 @@ class AlterColumnExpression(_TableOp):
                     f"Changing STORED generated expression on {self.table}.{self.column} "
                     "rewrites the table under ACCESS EXCLUSIVE lock."
                 ),
-                suggestion="Use PG 18 VIRTUAL generated columns or pass allow_breaking=True.",
+                suggestion="Use VIRTUAL generated columns or pass allow_breaking=True.",
             ),
         )
 
@@ -272,7 +272,7 @@ class SetNotNull(_TableOp):
                 ctx,
                 cname,
                 RustCompiledDdl.add_not_null_not_valid(ctx.schema, self.table, self.column, cname),
-                f"Add PG 18 NOT NULL NOT VALID on {self.table}.{self.column}",
+                f"Add NOT NULL NOT VALID on {self.table}.{self.column}",
                 f"Validate NOT NULL constraint {cname} on {self.table}",
                 lock=LockMode.ACCESS_EXCLUSIVE,
             )

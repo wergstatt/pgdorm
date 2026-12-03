@@ -1,4 +1,4 @@
-# Online DDL choreography, PG 18+ NOT NULL NOT VALID, lock modes, safe widenings, and hazard guards.
+# Online DDL choreography, NOT NULL NOT VALID, lock modes, safe widenings, and hazard guards.
 
 import asyncio
 from decimal import Decimal

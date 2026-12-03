@@ -1,4 +1,4 @@
-# The Zero-SQL Hall of Shame — 6 Live-Verified 1-RTT PostgreSQL 18 Monster Exhibits.
+# The Zero-SQL Hall of Shame — 6 Live-Verified 1-RTT PostgreSQL Monster Exhibits.
 
 import asyncio
 from datetime import UTC, date, datetime

@@ -87,7 +87,7 @@ def render_llms_txt() -> str:
         "## The 5 House Rules",
         "",
         "1. **100% PostgreSQL 18+**: Baseline is `server_version_num >= 180_000`; "
-        "PG 19+ features are capability-gated.",
+        "newer-server features are capability-gated.",
         "2. **Zero raw SQL execution**: `query_raw`, `execute_raw`, `pg.sql`, `pg.raw`, "
         "`pg.RunSql` do not exist. Use typed ORM primitives (`pg.select`, `pg.insert`, "
         "`pg.update`, `pg.delete`, `pg.merge`, `pg.func`, `pg.cast`, `pg.lit`, `pg.select_expr`).",

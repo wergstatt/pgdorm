@@ -22,10 +22,10 @@
 Interactive Python helpers are great inside scripts and tests, while production CI/CD pipelines and AI coding agents want a scriptable command-line interface with deterministic exit codes and `--json` output. In this renovation, Maya wires up the full `pgdorm` CLI lifecycle:
 
 1. configure `[tool.pgdorm]` in `pyproject.toml` once (`app`, `dsn`, `ignore_tables`),
-2. run `pgdorm doctor --write-probe --json` to verify PostgreSQL 18+ wire & write capabilities before deploying,
+2. run `pgdorm doctor --write-probe --json` to verify PostgreSQL wire & write capabilities before deploying,
 3. preview diffs (`plan --json`), generate code-defined migrations (`render`), apply (`sync` / `upgrade`), and inspect `_pgdorm` (`status`, `history`),
 4. enforce CI drift gates with `pgdorm drift` (exit `0` clean, exit `2` drifted, exit `0` when isolated with `--ignore-table`),
-5. lock out accidental `ReadPool` migrations at type-check time with `ty`.
+5. lock out accidental `ReadPool` migrations at type-check time.
 
 > [!WARNING]
 > **🐼 The Panda's plan**
@@ -72,7 +72,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     assert isinstance(schema_name, str)
     common = ("--dsn", dsn, "--schema", schema_name, "--app", f"{__name__}:APP")
 
-    # 1. Preflight PostgreSQL 18+ capability probe (works without --app!).
+    # 1. Preflight PostgreSQL capability probe (works without --app!).
     rc_doc, out_doc = await _cli("--dsn", dsn, "--json", "doctor", "--write-probe")
     doc = json.loads(out_doc)
     print(f"doctor rc={rc_doc} ok={doc['ok']} major>={doc['server_version_num'] // 10000}")
@@ -124,7 +124,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
 
 ## 3. Static safety in CI: `ReadPool` rejected before tests even run
 
-Because migration functions accept `Pool` (never `ReadPool`), `ty` and `mypy --strict` catch anyone trying to run DDL against a read-only replica at static analysis time:
+Because migration functions accept `Pool` (never `ReadPool`), a strict type checker catches anyone trying to run DDL against a read-only replica at static analysis time:
 
 <!-- dorm:test-code tests/integration/migrations/test_versioned_and_evolution.py#test_migration_functions_reject_read_pool_statically_in_ty -->
 ```python title="tests/integration/migrations/test_versioned_and_evolution.py · test_migration_functions_reject_read_pool_statically_in_ty"
@@ -190,10 +190,10 @@ COMMIT;
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Probed live PostgreSQL 18+ wire & write capabilities with `pgdorm doctor --write-probe --json`
+> - [x] Probed live PostgreSQL wire & write capabilities with `pgdorm doctor --write-probe --json`
 > - [x] Executed `plan`, `render`, `sync`, `status`, and `history` in machine-readable `--json` mode
 > - [x] Enforced CI drift gates (`exit 0` clean, `exit 2` drifted, `--ignore-table` isolation)
-> - [x] Verified static `ty` rejection of `ReadPool` in migration APIs
+> - [x] Verified the type checker rejects `ReadPool` in migration APIs
 
 > [!TIP]
 > **🧪 Try it yourself**

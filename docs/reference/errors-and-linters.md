@@ -66,7 +66,7 @@ class QueryBuildError(PgdormError, ValueError): ...
 ```
 <!-- /dorm:sig -->
 
-Raised when a query or DML builder is misconfigured (e.g., invalid projection, mismatched set-op arity, invalid `RETURNING` target, or PG 19+ feature requested against a PG 18 server).
+Raised when a query or DML builder is misconfigured (e.g., invalid projection, mismatched set-op arity, invalid `RETURNING` target, or a feature requested against a server version that lacks it).
 
 ### `UnsafeDmlError` {#UnsafeDmlError}
 

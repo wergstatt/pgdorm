@@ -125,7 +125,7 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
 
 
 class ReadPool(_ReadExecutor):
-    """Read-only pool enforcing `BEGIN READ ONLY` at runtime and rejecting writes in `ty`."""
+    """Read-only pool enforcing `BEGIN READ ONLY` at runtime and rejecting writes statically."""
 
     __slots__ = ("_owns_pool", "_pool_mode", "_rust", "_search_path")
     _read_only_wrap: ClassVar[bool] = True
@@ -482,7 +482,7 @@ class Pool(_WriteExecutor, ReadPool):
         relpages: int,
         reltuples: float,
     ) -> None:
-        """Inject synthetic planner statistics via PostgreSQL 18 `pg_restore_relation_stats`."""
+        """Inject synthetic planner statistics via `pg_restore_relation_stats`."""
         schema = table.__pg_schema__ or self._search_path or "public"
         stmt = select_expr(
             func(

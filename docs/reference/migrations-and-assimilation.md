@@ -1,6 +1,6 @@
 # Migrations & Assimilation Reference
 
-Complete API reference for all 172 public exports of `pgdorm.migrate` — online PostgreSQL 18+ schema migrations, catalog introspection, AST diffing, lock-timeout guards, and legacy schema assimilation.
+Complete API reference for all 172 public exports of `pgdorm.migrate` — online PostgreSQL schema migrations, catalog introspection, AST diffing, lock-timeout guards, and legacy schema assimilation.
 
 For conceptual walkthroughs and operational playbooks, see **[The Renovations — Migrations Story](../migrations/index.md)** (8 live-verified chapters), [Online Migrations (Launch Day)](../story/19_online_migrations.md), [Schema Assimilation](../assimilation/index.md), and [Library Authors](../guide/library-authors.md).
 
@@ -142,7 +142,7 @@ async def plan_migration(
 ```
 <!-- /dorm:sig -->
 
-Dry-run diff of `tables` against live `pg_catalog` and compile PG 18 online steps.
+Dry-run diff of `tables` against live `pg_catalog` and compile online steps.
 
 ### `run_cli` {#run_cli}
 
@@ -675,7 +675,7 @@ def compile_plan(
 ```
 <!-- /dorm:sig -->
 
-Compile typed `MigrationOp`s into PG 18 online lock-safe `MigrationStep`s + hazards.
+Compile typed `MigrationOp`s into online lock-safe `MigrationStep`s + hazards.
 
 ### `detect_drift` {#detect_drift}
 
@@ -737,7 +737,7 @@ def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None)
 ```
 <!-- /dorm:sig -->
 
-Render a self-contained, `ty`-clean `pgm.Migration` data value from `plan`.
+Render a self-contained, type-check-clean `pgm.Migration` data value from `plan`.
 
 ## Migration Operations (`MigrationOp`)
 
@@ -1566,7 +1566,7 @@ class AdoptionPlan:
 ```
 <!-- /dorm:sig -->
 
-Complete verified assimilation plan with compiled PG 18 steps and impact warnings.
+Complete verified assimilation plan with compiled PostgreSQL steps and impact warnings.
 
 ### `AuditSeverity` {#AuditSeverity}
 
@@ -1800,7 +1800,7 @@ class ScaffoldResult:
 ```
 <!-- /dorm:sig -->
 
-Generated compliant Python 3.15+ `pgdorm` models and paired `AdoptionMap`.
+Generated compliant `pgdorm` models and paired `AdoptionMap`.
 
 ### `SupportStatus` {#SupportStatus}
 
@@ -1938,7 +1938,7 @@ async def audit_schema(
 ```
 <!-- /dorm:sig -->
 
-Inspect a live PostgreSQL 18+ schema and return a full assimilation readiness report.
+Inspect a live PostgreSQL schema and return a full assimilation readiness report.
 
 ### `build_adoption_ops` {#build_adoption_ops}
 
@@ -2029,7 +2029,7 @@ async def plan_adoption(
 ```
 <!-- /dorm:sig -->
 
-Introspect live PG 18 catalog, validate `adoption`, and compile an assimilation plan.
+Introspect live catalog, validate `adoption`, and compile an assimilation plan.
 
 ### `render_phased_sql` {#render_phased_sql}
 
@@ -2061,7 +2061,7 @@ async def scaffold_from_db(
 ```
 <!-- /dorm:sig -->
 
-Introspect live PostgreSQL and scaffold Python 3.15+ models (`assimilate` or `bind`).
+Introspect live PostgreSQL and scaffold `pgdorm` models (`assimilate` or `bind`).
 
 ### `scaffold_models` {#scaffold_models}
 
@@ -2079,7 +2079,7 @@ def scaffold_models(
 ```
 <!-- /dorm:sig -->
 
-Generate Python 3.15+ `pg.Table` / `pg.TypeTable` code from a schema snapshot.
+Generate `pg.Table` / `pg.TypeTable` code from a schema snapshot.
 
 ### `singularize_ident` {#singularize_ident}
 
@@ -2642,7 +2642,7 @@ async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> 
 ```
 <!-- /dorm:sig -->
 
-Canonicalize CHECK/DEFAULT/generated expressions via PG 18 inside a rolled-back temp tx.
+Canonicalize CHECK/DEFAULT/generated expressions via PostgreSQL inside a rolled-back temp tx.
 
 ### `introspect_schema` {#introspect_schema}
 
@@ -2658,7 +2658,7 @@ async def introspect_schema(
 ```
 <!-- /dorm:sig -->
 
-Introspect live PG 18+ `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
+Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
 
 ### `snapshot_from_tables` {#snapshot_from_tables}
 

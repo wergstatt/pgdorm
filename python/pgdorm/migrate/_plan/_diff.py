@@ -201,7 +201,7 @@ def _diff_table_columns(
             continue
         cmp_col = canon_cols[col.name] if canon_cols is not None else col
 
-        # Generated column drift (F6): same storage mode -> PG 17/18 SET EXPRESSION AS;
+        # Generated column drift (F6): same storage mode -> SET EXPRESSION AS;
         # storage-mode, generated<->regular flip, or referenced column type change -> Drop + Add.
         old_gen_norm = (normalize_sql_expr(old.generated_expr) or "").lower() or None
         des_gen_norm = (normalize_sql_expr(cmp_col.generated_expr) or "").lower() or None

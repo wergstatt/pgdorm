@@ -15,7 +15,7 @@ DATABASE_URL = os.environ.get(
 )
 
 # Domain aliases — Annotated metadata picks the exact PostgreSQL type while keeping
-# Python signatures idiomatic and ty/mypy-clean.
+# Python signatures idiomatic and type-checker clean.
 Money = Annotated[Decimal, pg.Numeric(10, 2)]
 Country = Annotated[str, pg.MaxLen(2)]
 Code = Annotated[str, pg.MaxLen(8)]

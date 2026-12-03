@@ -21,7 +21,7 @@
 
 Every DDL statement in PostgreSQL acquires a lock — some (`SHARE UPDATE EXCLUSIVE`) let reads and writes keep flying, while others (`ACCESS EXCLUSIVE` during a full-table scan or rewrite) freeze the lobby. In this renovation, Maya will:
 
-1. evolve `V1.Suitcase` → `V2Online.Suitcase` using **zero-downtime online DDL** (`CREATE UNIQUE INDEX CONCURRENTLY`, PostgreSQL 18+ two-step `SET NOT NULL NOT VALID` + `VALIDATE CONSTRAINT`, `CHECK (...) NOT VALID` + `VALIDATE CONSTRAINT`, metadata-only `VARCHAR(16) → TEXT` and `NUMERIC(8,2) → NUMERIC(12,2)` widenings, and a `VIRTUAL` generated column),
+1. evolve `V1.Suitcase` → `V2Online.Suitcase` using **zero-downtime online DDL** (`CREATE UNIQUE INDEX CONCURRENTLY`, two-step `SET NOT NULL NOT VALID` + `VALIDATE CONSTRAINT`, `CHECK (...) NOT VALID` + `VALIDATE CONSTRAINT`, metadata-only `VARCHAR(16) → TEXT` and `NUMERIC(8,2) → NUMERIC(12,2)` widenings, and a `VIRTUAL` generated column),
 2. watch `pgm.UnsafeMigrationError` catch full-table-rewrite hazards (`volatile_column_default_rewrite`, `stored_generated_column_rewrite`, `alter_column_type_rewrite`) and destructive drops (`drop_column`) **before** any DDL hits PostgreSQL,
 3. explicitly opt into reviewed maintenance-window changes with `allow_breaking=True` and `allow_destructive=True`,
 4. see how `pgdorm.migrate` inspects `pg_depend` to block column/table drops or retypes that would shatter an unmanaged view or materialized view (`view_dependency`).
@@ -139,8 +139,8 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `VARCHAR(16) → TEXT`, `NUMERIC(8,2) → NUMERIC(12,2)`, and `mode="virtual"` generated columns are metadata-only in PostgreSQL 18+, so `plan.has_breaking == False` and `plan.has_destructive == False`.
-- Making `owner_note` `NOT NULL` expanded into PostgreSQL 18+'s native two-step sequence: `ADD CONSTRAINT "suitcase_owner_note_not_null" NOT NULL "owner_note" NOT VALID` (instant metadata lock) followed in a **separate transaction** (`separate_tx=True`) by `VALIDATE CONSTRAINT` under `SHARE_UPDATE_EXCLUSIVE`!
+- `VARCHAR(16) → TEXT`, `NUMERIC(8,2) → NUMERIC(12,2)`, and `mode="virtual"` generated columns are metadata-only in PostgreSQL, so `plan.has_breaking == False` and `plan.has_destructive == False`.
+- Making `owner_note` `NOT NULL` expanded into PostgreSQL's native two-step sequence: `ADD CONSTRAINT "suitcase_owner_note_not_null" NOT NULL "owner_note" NOT VALID` (instant metadata lock) followed in a **separate transaction** (`separate_tx=True`) by `VALIDATE CONSTRAINT` under `SHARE_UPDATE_EXCLUSIVE`!
 - Making `tag` unique expanded into an autocommit `CREATE UNIQUE INDEX CONCURRENTLY` (`transactional=False`) followed by attaching it with `ADD CONSTRAINT ... UNIQUE USING INDEX`.
 
 ## 3. Hazard guardrails (`UnsafeMigrationError`) & explicit opt-in
@@ -640,7 +640,7 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Expanded unique constraints, `CHECK` constraints, and PG 18+ `NOT NULL` into `CONCURRENTLY` + `NOT VALID` / `VALIDATE` steps
+> - [x] Expanded unique constraints, `CHECK` constraints, and `NOT NULL` into `CONCURRENTLY` + `NOT VALID` / `VALIDATE` steps
 > - [x] Applied metadata-only widenings (`VARCHAR→TEXT`, `NUMERIC`, `VIRTUAL` generated) with zero breaking hazards
 > - [x] Caught table-rewrite and column-drop hazards with `UnsafeMigrationError`, then opted in explicitly
 > - [x] Verified preflight `view_dependency` blocking for unmanaged views and materialized views

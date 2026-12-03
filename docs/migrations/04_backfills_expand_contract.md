@@ -23,7 +23,7 @@ Zero-downtime data restructures cannot happen in one giant `ALTER TABLE`. Instea
 
 1. **Expand (`0002_expand`)**: add nullable `given_name` and `family_name` with `pgm.add_column()`,
 2. **Backfill (`0003_backfill`)**: split existing rows inside `pgm.RunPython` using typed `pg.select` / `pg.update` (idempotent via `WHERE given_name IS NULL`),
-3. **Enforce (`0004_enforce`)**: lock down `pgm.set_not_null()` (PG 18+ `NOT VALID` + `VALIDATE`), `pgm.add_check()`, `pgm.create_index()` (`CONCURRENTLY`), and `pgm.analyze_table()`,
+3. **Enforce (`0004_enforce`)**: lock down `pgm.set_not_null()` (`NOT VALID` + `VALIDATE`), `pgm.add_check()`, `pgm.create_index()` (`CONCURRENTLY`), and `pgm.analyze_table()`,
 4. **Contract (`0005_contract`)**: drop `full_name` with `pgm.drop_column(..., allow_destructive=True)` once every app instance reads the new columns,
 5. **Test in 0 ms**: replay ops purely in memory with `pgm.apply_ops()` (no database required!) and run targeted untracked ops like `ANALYZE` with `pgm.apply_ddl()`.
 
@@ -89,7 +89,7 @@ async def backfill_split_names(tx: pg.Transaction) -> None:
 
 ## 3. Running all four stages, `apply_ddl()`, and `apply_ops()`
 
-Notice how Stages 1–3 require **neither** `allow_breaking` nor `allow_destructive` — every DDL step expands cleanly into online-safe PostgreSQL 18+ statements. Only Stage 4 (`drop_column`) requires `allow_destructive=True`:
+Notice how Stages 1–3 require **neither** `allow_breaking` nor `allow_destructive` — every DDL step expands cleanly into online-safe PostgreSQL statements. Only Stage 4 (`drop_column`) requires `allow_destructive=True`:
 
 <!-- dorm:code mig_backfills_expand_contract#expand_backfill_enforce_contract -->
 ```python title="examples/150_mig_backfills_expand_contract.py · expand_backfill_enforce_contract" hl_lines="50 70 72 83"

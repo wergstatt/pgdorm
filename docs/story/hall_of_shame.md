@@ -5,13 +5,13 @@
 >
 > **🐼 Panda (smug):** Sure, typed ORM queries work for cute check-ins. Now try timezone business-hour buckets, gap-and-island streaks, recursive `CUBE` rollups, hybrid full-text + JSONPath, `SKIP LOCKED` write CTEs, and `LATERAL` percentiles — *without* raw SQL!
 >
-> **🦀 Ferris (smug):** Hold my coffee. Six production monsters, zero SQL strings, 1 round trip each, and `ty` + `mypy --strict` verified.
+> **🦀 Ferris (smug):** Hold my coffee. Six production monsters, zero SQL strings, 1 round trip each, and every line strictly type-checked.
 >
 > **👩‍💻 Maya (happy):** Wait — you actually built a Hall of Shame of the wildest things you can force through `pgdorm`?
 
-> *What's the wildest thing you might expect to write in `pgdorm` under a strict zero-raw-SQL & O(1)-SQL-shape policy — and proof that it still compiles to 1-RTT canonical PostgreSQL 18+ SQL.*
+> *What's the wildest thing you might expect to write in `pgdorm` under a strict zero-raw-SQL & O(1)-SQL-shape policy — and proof that it still compiles to 1-RTT canonical PostgreSQL.*
 
-`pgdorm` intentionally has **no** `text()`, `raw()`, `execute_raw()`, or `query_raw()` escape hatch. Every query in this page is a live-verified, 1-RTT PostgreSQL 18+ statement from the `hall_of_shame` example, type-checked with `ty` and `mypy --strict`.
+`pgdorm` intentionally has **no** `text()`, `raw()`, `execute_raw()`, or `query_raw()` escape hatch. Every query in this page is a live-verified, 1-RTT PostgreSQL statement from the `hall_of_shame` example, strictly type-checked.
 
 ---
 
@@ -19,7 +19,7 @@
 
 Classify UTC timestamps in Lisbon local time into `"weekend"`, `"business"`, or `"after_hours"` in 1 RTT:
 
-- `pg.extract("ISODOW", ...)` and `pg.extract("HOUR", ...)` return `Expr[Decimal]` because PostgreSQL's `EXTRACT` returns `numeric`. `ty` and `mypy --strict` therefore require explicit `Decimal(6)` / `Decimal(9)` bounds instead of silently mixing `int` and `numeric`.
+- `pg.extract("ISODOW", ...)` and `pg.extract("HOUR", ...)` return `Expr[Decimal]` because PostgreSQL's `EXTRACT` returns `numeric`. Strict type checkers therefore require explicit `Decimal(6)` / `Decimal(9)` bounds instead of silently mixing `int` and `numeric`.
 - `.in_any([Decimal(6), Decimal(7)])` emits `= ANY($2)` with a single typed array parameter instead of variable-length `IN ($2, $3)`, preserving O(1) prepared-statement shapes.
 
 **Equivalent Raw SQL:**
@@ -63,7 +63,7 @@ async def exhibit_business_hours(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-**Exact live wire SQL PostgreSQL 18+ received (1 RTT):**
+**Exact SQL PostgreSQL received on the wire (1 RTT):**
 
 <!-- dorm:sql hall_of_shame match="EXTRACT(ISODOW" -->
 ```sql
@@ -162,7 +162,7 @@ async def exhibit_gap_and_island(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-**Exact live wire SQL PostgreSQL 18+ received (1 RTT):**
+**Exact SQL PostgreSQL received on the wire (1 RTT):**
 
 <!-- dorm:sql hall_of_shame match='WITH "ordered"' -->
 ```sql
@@ -273,7 +273,7 @@ async def exhibit_recursive_cube(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-**Exact live wire SQL PostgreSQL 18+ received (1 RTT):**
+**Exact SQL PostgreSQL received on the wire (1 RTT):**
 
 <!-- dorm:sql hall_of_shame match='WITH RECURSIVE "wing_tree"' -->
 ```sql
@@ -362,7 +362,7 @@ async def exhibit_hybrid_fts_jsonpath(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-**Exact live wire SQL PostgreSQL 18+ received (1 RTT):**
+**Exact SQL PostgreSQL received on the wire (1 RTT):**
 
 <!-- dorm:sql hall_of_shame match="ts_rank_cd" -->
 ```sql
@@ -472,7 +472,7 @@ async def exhibit_queue_claim_and_archive(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-**Exact live wire SQL PostgreSQL 18+ received (1 RTT each):**
+**Exact SQL PostgreSQL received on the wire (1 RTT each):**
 
 <!-- dorm:sql hall_of_shame match="FOR UPDATE SKIP LOCKED" -->
 ```sql
@@ -581,7 +581,7 @@ async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-**Exact live wire SQL PostgreSQL 18+ received (1 RTT):**
+**Exact SQL PostgreSQL received on the wire (1 RTT):**
 
 <!-- dorm:sql hall_of_shame match="LEFT JOIN LATERAL" -->
 ```sql
