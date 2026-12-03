@@ -1,5 +1,6 @@
 from enum import Enum
 
+from pgdorm.model._auto_ident import auto_ck_ident, auto_fk_ident, auto_uq_ident
 from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._constraints import (
     CtiDisjointSpec,
@@ -131,10 +132,9 @@ def _populate_cti_inherited_columns[TableClsT: TableRef](
             columns[p_name] = sub_disc
             order.append(p_name)
             own_order.append(p_name)
+            expr_sql = f'"{p_name}" = {lit}'
             cls.__pg_resolved_checks__.append(
-                ResolvedCheck(
-                    name=f"chk_{cls.__pg_table__}_{p_name}", expr_sql=f'"{p_name}" = {lit}'
-                )
+                ResolvedCheck(name=auto_ck_ident(cls.__pg_table__, expr_sql), expr_sql=expr_sql)
             )
         else:
             columns[p_name] = parent.__pg_columns__[p_name]
@@ -153,9 +153,10 @@ def _attach_cti_parent_fk[TableClsT: TableRef](
         if not any(u.columns == uq_cols for u in parent.__pg_resolved_uniques__):
             parent.__pg_resolved_uniques__ = (
                 *parent.__pg_resolved_uniques__,
-                ResolvedUnique(columns=uq_cols),
+                ResolvedUnique(name=auto_uq_ident(parent.__pg_table__, uq_cols), columns=uq_cols),
             )
         sub_fk = ResolvedForeignKey(
+            name=auto_fk_ident(cls.__pg_table__, uq_cols, parent.__pg_table__, uq_cols),
             columns=uq_cols,
             ref_schema=parent.__pg_schema__,
             ref_table=parent.__pg_table__,
@@ -165,6 +166,7 @@ def _attach_cti_parent_fk[TableClsT: TableRef](
         )
     else:
         sub_fk = ResolvedForeignKey(
+            name=auto_fk_ident(cls.__pg_table__, (pk_name,), parent.__pg_table__, (pk_name,)),
             columns=(pk_name,),
             ref_schema=parent.__pg_schema__,
             ref_table=parent.__pg_table__,
@@ -235,7 +237,8 @@ def _variant_in_check(
     table: str, disc: str, disc_ty: str, variants: set[Enum] | list[Enum]
 ) -> ResolvedCheck:
     lits = ", ".join(format_sql_literal(v, disc_ty) for v in variants)
-    return ResolvedCheck(name=f"chk_{table}_{disc}_variants", expr_sql=f'"{disc}" IN ({lits})')
+    expr_sql = f'"{disc}" IN ({lits})'
+    return ResolvedCheck(name=auto_ck_ident(table, expr_sql), expr_sql=expr_sql)
 
 
 def _sti_variant_checks[TableClsT: TableRef](
@@ -253,11 +256,9 @@ def _sti_variant_checks[TableClsT: TableRef](
         ]
         if clauses:
             lit = format_sql_literal(v_member, disc_ty)
+            expr_sql = f'"{disc}" <> {lit} OR ({" AND ".join(clauses)})'
             out.append(
-                ResolvedCheck(
-                    name=f"chk_{cls.__pg_table__}_{v_member.name.lower()}",
-                    expr_sql=f'"{disc}" <> {lit} OR ({" AND ".join(clauses)})',
-                )
+                ResolvedCheck(name=auto_ck_ident(cls.__pg_table__, expr_sql), expr_sql=expr_sql)
             )
     out.append(_variant_in_check(cls.__pg_table__, disc, disc_ty, list(cls.__pg_variants__)))
     return out

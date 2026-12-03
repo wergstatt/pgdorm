@@ -63,7 +63,7 @@ class V2:
         created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
         nickname: pg.Col[str | None] = pg.col(default=None)
         updated_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-        __constraints__ = (pg.Unique(full_name, active, name="uq_account_name_active"),)
+        __constraints__ = (pg.Unique(full_name, active),)
 
 
 class _V2OrderScope:
@@ -78,7 +78,7 @@ class _V2OrderScope:
             "amount * 0.1", mode="virtual"
         )
         note: pg.Col[str | None] = pg.col(default=None)
-        __constraints__ = (pg.Check(expr_sql="amount >= 0", name="chk_order_amount_nonneg"),)
+        __constraints__ = (pg.Check(expr_sql="amount >= 0"),)
 
 
 OrderStatusTypeV2 = V2.OrderStatusType

@@ -52,11 +52,10 @@ async def _init_and_seed_v1(pg_db: TestDB) -> tuple[pgm.Migration, list[_SeedExp
         note: Col[str | None] = pg.col(default=None)
         created_at: Col[datetime]
 
-        __constraints__ = (Check(expr_sql="qty >= 0", name="ck_ledger_entry_qty_nonneg"),)
+        __constraints__ = (Check(expr_sql="qty >= 0"),)
         __indexes__ = (
             Index(
                 "note",
-                name="ix_ledger_entry_note_present",
                 where="note IS NOT NULL",
             ),
         )
@@ -142,11 +141,10 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
         reviewer: Col[str | None] = pg.col(default=None)
         priority: Col[int] = pg.col(default=pg.default_literal(1))
 
-        __constraints__ = (Check(expr_sql="qty >= 0", name="ck_ledger_entry_qty_nonneg"),)
+        __constraints__ = (Check(expr_sql="qty >= 0"),)
         __indexes__ = (
             Index(
                 "memo",
-                name="ix_ledger_entry_memo_present",
                 where="memo IS NOT NULL",
             ),
         )
@@ -161,7 +159,6 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
             Index(
                 "ledger_entry_id",
                 "tag_key",
-                name="uq_ledger_tag_entry_key",
                 unique=True,
             ),
         )

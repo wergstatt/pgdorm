@@ -231,7 +231,6 @@ class ForeignKey:
     ref_cols: tuple[ColRefArg, ...]
     on_delete: ReferentialAction | SetNull | None = None
     auto_index: bool = True
-    name: str | None = None
     deferrable: bool = False
     initially_deferred: bool = False
 ```
@@ -246,7 +245,6 @@ Declares a composite or table-level `FOREIGN KEY` constraint inside `__constrain
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Unique:
     col_refs: tuple[ColRefArg, ...]
-    name: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -259,7 +257,6 @@ Declares a `UNIQUE` constraint across one or more columns.
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Check:
     expr_sql: str
-    name: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -272,7 +269,6 @@ Declares a `CHECK (<expr_sql>)` constraint on a `Table`.
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Index:
     col_refs: tuple[IndexColArg, ...]
-    name: str | None = None
     unique: bool = False
     where_sql: str | None = None
 ```
@@ -287,7 +283,6 @@ Declares a B-tree, unique, or partial (`where_sql=...`) index inside `__indexes_
 @dataclass(frozen=True, kw_only=True, slots=True)
 class TemporalPrimaryKey:
     col_refs: tuple[ColRefArg, ...]
-    name: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -300,7 +295,6 @@ Declares a PostgreSQL 18+ `PRIMARY KEY (..., <range_col> WITHOUT OVERLAPS)` cons
 @dataclass(frozen=True, kw_only=True, slots=True)
 class TemporalUnique:
     col_refs: tuple[ColRefArg, ...]
-    name: str | None = None
 ```
 <!-- /dorm:sig -->
 

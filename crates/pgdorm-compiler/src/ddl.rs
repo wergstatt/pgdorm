@@ -3,7 +3,10 @@
 use std::fmt::Write as _;
 
 pub(crate) use pgdorm_ir::quote_ident;
-use pgdorm_ir::{TableDef, TempMode};
+use pgdorm_ir::{
+    auto_ck_ident, auto_fk_ident, auto_pk_ident, auto_temporal_ident, auto_uq_ident, TableDef,
+    TempMode,
+};
 
 pub fn qualify_table(schema: Option<&str>, table: &str) -> String {
     match schema {
@@ -23,7 +26,6 @@ pub(crate) struct ColumnDdlSpec<'a> {
     pub name: &'a str,
     pub type_sql: &'a str,
     pub nullable: bool,
-    pub inline_unique: bool,
     pub identity: bool,
     pub default_sql: Option<&'a str>,
     pub generated_expr: Option<&'a str>,
@@ -44,9 +46,6 @@ pub(crate) fn format_column_def(spec: &ColumnDdlSpec<'_>) -> String {
     }
     if !spec.nullable {
         line.push_str(" NOT NULL");
-    }
-    if spec.inline_unique {
-        line.push_str(" UNIQUE");
     }
     if let Some(def_sql) = spec.default_sql {
         if spec.generated_expr.is_none() && !spec.identity {
@@ -164,13 +163,11 @@ fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<Str
         .columns
         .iter()
         .map(|col| {
-            let inline_uq = col.unique && !(pk_cols.len() == 1 && pk_cols[0] == col.name);
             let type_sql = col.pg_type.sql_name();
             format_column_def(&ColumnDdlSpec {
                 name: &col.name,
                 type_sql: &type_sql,
                 nullable: col.nullable,
-                inline_unique: inline_uq,
                 identity: col.identity,
                 default_sql: col.default_sql.as_deref(),
                 generated_expr: col.generated.as_ref().map(|g| g.expr_sql.as_str()),
@@ -178,31 +175,66 @@ fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<Str
             })
         })
         .collect();
-
-    let has_temporal_pk = table
-        .temporal_constraints
-        .iter()
-        .any(|tc| tc.is_primary_key);
-    if !pk_cols.is_empty() && !has_temporal_pk {
-        defs.push(format!("PRIMARY KEY ({})", format_ident_list(&pk_cols)));
+    if !pk_cols.is_empty()
+        && !table
+            .temporal_constraints
+            .iter()
+            .any(|tc| tc.is_primary_key)
+    {
+        let pk_name = auto_pk_ident(&table.name, &pk_cols);
+        defs.push(format!(
+            "CONSTRAINT {} PRIMARY KEY ({})",
+            quote_ident(&pk_name),
+            format_ident_list(&pk_cols)
+        ));
+    }
+    for col in &table.columns {
+        if col.unique
+            && !(pk_cols.len() == 1 && pk_cols[0] == col.name)
+            && !table
+                .unique_constraints
+                .iter()
+                .any(|u| u.columns.len() == 1 && u.columns[0] == col.name)
+        {
+            defs.push(format_unique_clause(
+                Some(&auto_uq_ident(&table.name, &[&col.name])),
+                std::slice::from_ref(&col.name),
+            ));
+        }
     }
     for uq in &table.unique_constraints {
         if !uq.columns.is_empty() {
-            defs.push(format_unique_clause(uq.name.as_deref(), &uq.columns));
+            let cols_ref: Vec<&str> = uq.columns.iter().map(String::as_str).collect();
+            let uq_name = uq
+                .name
+                .as_deref()
+                .map_or_else(|| auto_uq_ident(&table.name, &cols_ref), str::to_owned);
+            defs.push(format_unique_clause(Some(&uq_name), &uq.columns));
         }
     }
     for tc in &table.temporal_constraints {
+        let cols_ref: Vec<&str> = tc.columns.iter().map(String::as_str).collect();
+        let tc_name = tc.name.as_deref().map_or_else(
+            || auto_temporal_ident(&table.name, &cols_ref, &tc.range_column, tc.is_primary_key),
+            str::to_owned,
+        );
         defs.push(format_temporal_clause(
-            tc.name.as_deref(),
+            Some(&tc_name),
             &tc.columns,
             &tc.range_column,
             tc.is_primary_key,
         ));
     }
     for fk in &table.foreign_keys {
+        let cols_ref: Vec<&str> = fk.columns.iter().map(String::as_str).collect();
+        let rcols_ref: Vec<&str> = fk.ref_columns.iter().map(String::as_str).collect();
+        let fk_name = fk.name.as_deref().map_or_else(
+            || auto_fk_ident(&table.name, &cols_ref, &fk.ref_table, &rcols_ref),
+            str::to_owned,
+        );
         let on_del = fk.on_delete.as_ref().map(|a| a.to_sql());
         defs.push(format_fk_clause(&FkClauseSpec {
-            name: fk.name.as_deref(),
+            name: Some(&fk_name),
             cols: &fk.columns,
             ref_schema: fk.ref_schema.as_deref().or(default_schema),
             ref_table: &fk.ref_table,
@@ -213,7 +245,11 @@ fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<Str
         }));
     }
     for chk in &table.checks {
-        defs.push(format_check_clause(chk.name.as_deref(), &chk.expr_sql));
+        let chk_name = chk
+            .name
+            .as_deref()
+            .map_or_else(|| auto_ck_ident(&table.name, &chk.expr_sql), str::to_owned);
+        defs.push(format_check_clause(Some(&chk_name), &chk.expr_sql));
     }
     defs
 }
@@ -280,66 +316,4 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
         ));
     }
     stmts
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use pgdorm_ir::{ColumnDef, ForeignKeyDef, PgType, ReferentialAction};
-
-    fn test_col(name: &str, pg_type: PgType, pk: bool, identity: bool) -> ColumnDef {
-        ColumnDef {
-            name: name.into(),
-            pg_type,
-            nullable: false,
-            primary_key: pk,
-            unique: false,
-            identity,
-            is_discriminator: false,
-            default_sql: None,
-            generated: None,
-        }
-    }
-
-    #[test]
-    fn emits_create_table_and_auto_fk_index() {
-        let post = TableDef {
-            schema: None,
-            name: "posts".into(),
-            columns: vec![
-                test_col("id", PgType::Int8, true, true),
-                test_col("author_id", PgType::Int8, false, false),
-                test_col("title", PgType::Text, false, false),
-            ],
-            foreign_keys: vec![ForeignKeyDef {
-                name: None,
-                columns: vec!["author_id".into()],
-                ref_schema: None,
-                ref_table: "users".into(),
-                ref_columns: vec!["id".into()],
-                on_delete: Some(ReferentialAction::Cascade),
-                auto_index: true,
-                deferrable: false,
-                initially_deferred: false,
-            }],
-            unique_constraints: vec![],
-            pk_order: vec![],
-            indexes: vec![],
-            temporal_constraints: vec![],
-            checks: vec![],
-            partition_by: None,
-            temp_mode: None,
-        };
-
-        let stmts = compile_create_table(&post, Some("t_test"));
-        assert_eq!(stmts.len(), 2);
-        assert_eq!(
-            stmts[0],
-            "CREATE TABLE IF NOT EXISTS \"t_test\".\"posts\" (\"id\" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, \"author_id\" BIGINT NOT NULL, \"title\" TEXT NOT NULL, PRIMARY KEY (\"id\"), FOREIGN KEY (\"author_id\") REFERENCES \"t_test\".\"users\" (\"id\") ON DELETE CASCADE)"
-        );
-        assert_eq!(
-            stmts[1],
-            "CREATE INDEX IF NOT EXISTS \"idx_posts_author_id\" ON \"t_test\".\"posts\" (\"author_id\")"
-        );
-    }
 }

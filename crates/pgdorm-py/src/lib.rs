@@ -65,6 +65,12 @@ fn clamp_pg_ident(name: &str) -> String {
 }
 
 #[pyfunction]
+fn auto_pg_ident(kind: &str, table: &str, parts: Vec<String>) -> String {
+    let refs: Vec<&str> = parts.iter().map(String::as_str).collect();
+    pgdorm_ir::auto_pg_ident(kind, table, &refs)
+}
+
+#[pyfunction]
 #[pyo3(signature = (schema, table))]
 fn qualify_table(schema: Option<&str>, table: &str) -> String {
     pgdorm_compiler::ddl::qualify_table(schema, table)
@@ -76,6 +82,7 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_debug_build, m)?)?;
     m.add_function(wrap_pyfunction!(min_postgres_version, m)?)?;
     m.add_function(wrap_pyfunction!(clamp_pg_ident, m)?)?;
+    m.add_function(wrap_pyfunction!(auto_pg_ident, m)?)?;
     m.add_function(wrap_pyfunction!(qualify_table, m)?)?;
     m.add_function(wrap_pyfunction!(render_svg_erd, m)?)?;
     m.add_function(wrap_pyfunction!(new_uuidv7, m)?)?;

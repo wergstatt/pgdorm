@@ -41,6 +41,7 @@ from pgdorm.migrate._plan._ops import (
     op_target_table,
 )
 from pgdorm.migrate._plan._order import expr_referenced_columns, order_ops_by_dependencies
+from pgdorm.model import auto_pk_ident
 
 
 def _topo_sort_tables(
@@ -113,9 +114,7 @@ def _index_sig(idx: IndexSnapshot) -> tuple[tuple[str, ...], tuple[str, ...], bo
 
 def _pk_col_for_type_table(tbl: TableSnapshot) -> tuple[str, str] | None:
     pks = [c for c in tbl.columns if c.primary_key]
-    if len(pks) == 1:  # pragma: no branch - TypeTable always has a single-column PK
-        return pks[0].name, pks[0].pg_type
-    return None  # pragma: no cover - TypeTable always has a single-column PK
+    return (pks[0].name, pks[0].pg_type) if len(pks) == 1 else None  # pragma: no branch
 
 
 def _diff_new_tables(new_map: dict[str, TableSnapshot], *, schema: str) -> list[MigrationOp]:
@@ -283,7 +282,7 @@ def _diff_table_constraints(
                 if pk_name not in preserved:
                     ops.append(DropConstraint(table=tname, name=pk_name, constraint_kind="pk"))
             if des_pk:
-                new_pk_name = des.primary_key_name or clamp_pg_ident(f"{tname}_pkey")
+                new_pk_name = des.primary_key_name or auto_pk_ident(tname, des_pk)
                 ops.append(AddPrimaryKey(table=tname, name=new_pk_name, columns=des_pk))
 
     cur_fk_by_sig = {_fk_sig(f, schema): f for f in cur.foreign_keys}

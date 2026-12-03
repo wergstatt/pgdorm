@@ -6,6 +6,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm.model import auto_pk_ident
 
 
 def test_timestamp_and_declarative_defaults_in_snapshot() -> None:
@@ -61,9 +62,10 @@ def test_add_primary_key_restart_identity_unmanaged_index_and_serial_to_identity
 
     plan = pgm.compile_plan((pk_op, pk_op_str, rst_op, rst_op_str), schema="app")
     sqls = [s.sql for s in plan.steps]
+    expected_pk = auto_pk_ident("demo_item", ("demo_item_id",))
     assert sqls == [
-        'ALTER TABLE "app"."demo_item" '
-        'ADD CONSTRAINT "demo_item_pkey" PRIMARY KEY ("demo_item_id")',
+        f'ALTER TABLE "app"."demo_item" '
+        f'ADD CONSTRAINT "{expected_pk}" PRIMARY KEY ("demo_item_id")',
         'ALTER TABLE "app"."demo_item" ADD CONSTRAINT "pk_custom" PRIMARY KEY ("demo_item_id")',
         'ALTER TABLE "app"."demo_item" ALTER COLUMN "demo_item_id" RESTART WITH 42',
         'ALTER TABLE "app"."demo_item" ALTER COLUMN "demo_item_id" RESTART WITH 7',

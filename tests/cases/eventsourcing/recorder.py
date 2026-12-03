@@ -29,7 +29,6 @@ class StoredEventRow(pg.Table):
         pg.Unique(
             "originator_id",
             "originator_version",
-            name="stored_event_row_originator_uq",
         ),
     )
 

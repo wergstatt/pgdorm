@@ -36,8 +36,8 @@ def _make_tables(
             text: pg.Col[str]
 
             __pg_indexes__ = (
-                pg.Index("level", name="idx_journal_level"),
-                pg.Index("text", name="idx_journal_text"),
+                pg.Index("level"),
+                pg.Index("text"),
             )
 
         return Journal, (Journal,), ("id", "timestamp", "level", "text")
@@ -52,9 +52,9 @@ def _make_tables(
             parent_id: pg.Col[pg.Int4 | None] = pg.col(default=None)
 
             __pg_indexes__ = (
-                pg.Index("level", name="idx_journal_level"),
-                pg.Index("text", name="idx_journal_text"),
-                pg.Index("parent_id", name="idx_journal_parent_id"),
+                pg.Index("level"),
+                pg.Index("text"),
+                pg.Index("parent_id"),
             )
 
         class JournalRelated(pg.Table, strict_pk=False):
@@ -112,8 +112,8 @@ def _make_tables(
         col_json4: pg.Col[pg.Jsonb[dict[str, Any]] | None] = pg.col(default=None)
 
         __pg_indexes__ = (
-            pg.Index("level", name="idx_journal_level"),
-            pg.Index("text", name="idx_journal_text"),
+            pg.Index("level"),
+            pg.Index("text"),
         )
 
     col_names = tuple(Journal.__pg_columns__.keys())

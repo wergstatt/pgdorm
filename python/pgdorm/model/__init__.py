@@ -1,3 +1,12 @@
+from pgdorm.model._auto_ident import (
+    auto_ck_ident,
+    auto_fk_ident,
+    auto_ix_ident,
+    auto_nn_ident,
+    auto_pk_ident,
+    auto_temporal_ident,
+    auto_uq_ident,
+)
 from pgdorm.model._columns import (
     Assign,
     Col,
@@ -184,6 +193,13 @@ __all__ = [
     "ValueExpr",
     "WindowFrame",
     "and_",
+    "auto_ck_ident",
+    "auto_fk_ident",
+    "auto_ix_ident",
+    "auto_nn_ident",
+    "auto_pk_ident",
+    "auto_temporal_ident",
+    "auto_uq_ident",
     "case",
     "col",
     "default_expr",

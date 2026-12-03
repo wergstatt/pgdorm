@@ -27,7 +27,6 @@ class V2:
         __constraints__ = (
             pg.Check(
                 expr_sql="tusk_span_cm IS NULL OR tusk_span_cm > 0",
-                name="badge_tusk_positive",
             ),
         )
 

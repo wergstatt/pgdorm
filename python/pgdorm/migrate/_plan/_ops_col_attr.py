@@ -10,7 +10,6 @@ from pgdorm.migrate._catalog import (
     MigrationHazard,
     MigrationStep,
     SchemaSnapshot,
-    clamp_pg_ident,
     normalize_pg_type,
     normalize_sql_expr,
 )
@@ -24,6 +23,7 @@ from pgdorm.migrate._plan._op_base import (
     is_safe_type_widening,
     update_column,
 )
+from pgdorm.model import auto_nn_ident
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -243,7 +243,7 @@ class SetNotNull(_TableOp):
     constraint_name: str | None = None
 
     def _effective_name(self) -> str:
-        return self.constraint_name or clamp_pg_ident(f"{self.table}_{self.column}_not_null")
+        return self.constraint_name or auto_nn_ident(self.table, self.column)
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         eff = self._effective_name()

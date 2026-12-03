@@ -42,8 +42,17 @@ class DropConstraint(_TableOp):
             or len(tcs) < len(tbl.temporal_constraints)
         )
         cols = tbl.columns
-        if not matched and self.name.endswith("_pkey") and any(c.primary_key for c in cols):
+        is_pk_drop = (
+            self.constraint_kind == "pk"
+            or tbl.primary_key_name == self.name
+            or self.name.endswith("_pkey")
+        )
+        pk_cols = tbl.primary_key_columns
+        pk_name = tbl.primary_key_name
+        if not matched and is_pk_drop and any(c.primary_key for c in cols):
             cols = tuple(replace(c, primary_key=False) for c in cols)
+            pk_cols = ()
+            pk_name = None
             matched = True
         if not matched:
             raise MigrationError(
@@ -55,6 +64,8 @@ class DropConstraint(_TableOp):
             replace(
                 tbl,
                 columns=cols,
+                primary_key_columns=pk_cols,
+                primary_key_name=pk_name,
                 foreign_keys=fks,
                 unique_constraints=uqs,
                 checks=chks,
@@ -98,7 +109,11 @@ class DropConstraint(_TableOp):
                 out.update(
                     dep("col_dep", schema, self.table, c, state="absent") for c in uq.columns
                 )
-        if self.name.endswith("_pkey") or tbl.primary_key_name == self.name:
+        if (
+            self.constraint_kind == "pk"
+            or tbl.primary_key_name == self.name
+            or self.name.endswith("_pkey")
+        ):
             out.add(dep("pk", schema, self.table, state="absent"))
         return frozenset(out)
 

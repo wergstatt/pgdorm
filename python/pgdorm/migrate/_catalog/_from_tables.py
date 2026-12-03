@@ -13,7 +13,19 @@ from pgdorm.migrate._catalog._models import (
     normalize_sql_expr,
     quote_ident,
 )
-from pgdorm.model import StiVariantInfo, Table, TableIrSpec, validate_schema_set
+from pgdorm.model import (
+    StiVariantInfo,
+    Table,
+    TableIrSpec,
+    auto_ck_ident,
+    auto_fk_ident,
+    auto_ix_ident,
+    auto_nn_ident,
+    auto_pk_ident,
+    auto_temporal_ident,
+    auto_uq_ident,
+    validate_schema_set,
+)
 
 _SIMPLE_ON_DELETE: frozendict[str, str] = frozendict(
     {"cascade": "CASCADE", "restrict": "RESTRICT", "set_default": "SET DEFAULT"}
@@ -53,9 +65,7 @@ def _build_columns_and_uniques(
                 name=c.name,
                 pg_type=normalize_pg_type(c.pg_type),
                 nullable=c.nullable,
-                not_null_constraint=(
-                    None if c.nullable else clamp_pg_ident(f"{tbl.name}_{c.name}_not_null")
-                ),
+                not_null_constraint=None if c.nullable else auto_nn_ident(tbl.name, c.name),
                 not_null_validated=True,
                 primary_key=c.primary_key,
                 identity=c.identity,
@@ -66,12 +76,12 @@ def _build_columns_and_uniques(
         )
         if c.unique and not (len(pk_cols) == 1 and pk_cols[0] == c.name):
             uniques.append(
-                UniqueSnapshot(name=clamp_pg_ident(f"{tbl.name}_{c.name}_key"), columns=(c.name,))
+                UniqueSnapshot(name=auto_uq_ident(tbl.name, (c.name,)), columns=(c.name,))
             )
             covered.append((c.name,))
 
     for uq in tbl.unique_constraints:
-        uq_name = uq.name or clamp_pg_ident(f"{tbl.name}_{'_'.join(uq.columns)}_key")
+        uq_name = uq.name or auto_uq_ident(tbl.name, uq.columns)
         uniques.append(UniqueSnapshot(name=uq_name, columns=uq.columns))
         covered.append(uq.columns)
     return tuple(cols), tuple(sorted(uniques, key=lambda u: u.name)), covered
@@ -102,7 +112,9 @@ def _build_fks_and_indexes(
     fks: list[FkSnapshot] = []
     added_fk_prefixes: list[tuple[str, ...]] = []
     for fk_spec in tbl.foreign_keys:
-        fk_name = fk_spec.name or clamp_pg_ident(f"{tbl.name}_{'_'.join(fk_spec.columns)}_fkey")
+        fk_name = fk_spec.name or auto_fk_ident(
+            tbl.name, fk_spec.columns, fk_spec.ref_table, fk_spec.ref_columns
+        )
         fks.append(
             FkSnapshot(
                 name=fk_name,
@@ -133,14 +145,15 @@ def _maybe_add_fk_index(
 ) -> None:
     if any(is_leftmost_prefix(fk_cols, p) for p in (*covered, *added_fk_prefixes)):
         return
-    where_sql = (
-        normalize_sql_expr(f"{quote_ident(fk_cols[0])} IS NOT NULL")
+    raw_where = (
+        f"{quote_ident(fk_cols[0])} IS NOT NULL"
         if len(fk_cols) == 1 and col_by_name[fk_cols[0]].nullable
         else None
     )
+    where_sql = normalize_sql_expr(raw_where) if raw_where is not None else None
     indexes.append(
         IndexSnapshot(
-            name=clamp_pg_ident(f"idx_{table_name}_{'_'.join(fk_cols)}"),
+            name=auto_ix_ident(table_name, fk_cols, where_sql=raw_where),
             columns=fk_cols,
             unique=False,
             where_sql=where_sql,
@@ -160,9 +173,8 @@ def _snapshot_one_table(tbl: type[Table], schema: str) -> TableSnapshot:
             (
                 TemporalSnapshot(
                     name=tc.name
-                    or clamp_pg_ident(
-                        f"{spec.name}_{'_'.join((*tc.columns, tc.range_column))}_"
-                        f"{'pkey' if tc.is_primary_key else 'key'}"
+                    or auto_temporal_ident(
+                        spec.name, tc.columns, tc.range_column, is_pk=tc.is_primary_key
                     ),
                     columns=tc.columns,
                     range_column=tc.range_column,
@@ -177,11 +189,11 @@ def _snapshot_one_table(tbl: type[Table], schema: str) -> TableSnapshot:
         sorted(
             (
                 CheckSnapshot(
-                    name=chk.name or clamp_pg_ident(f"{spec.name}_check_{i}"),
+                    name=chk.name or auto_ck_ident(spec.name, chk.expr_sql),
                     expr_sql=normalize_sql_expr(chk.expr_sql) or chk.expr_sql,
                     validated=True,
                 )
-                for i, chk in enumerate(spec.checks, start=1)
+                for chk in spec.checks
             ),
             key=lambda c: c.name,
         )
@@ -203,7 +215,7 @@ def _snapshot_one_table(tbl: type[Table], schema: str) -> TableSnapshot:
         schema=spec.schema,
         columns=cols,
         primary_key_columns=pk_cols,
-        primary_key_name=clamp_pg_ident(f"{spec.name}_pkey") if pk_cols else None,
+        primary_key_name=auto_pk_ident(spec.name, pk_cols) if pk_cols else None,
         foreign_keys=fks,
         unique_constraints=uniques,
         checks=checks,

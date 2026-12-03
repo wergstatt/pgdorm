@@ -20,7 +20,6 @@ def test_unquote_simple_idents_preserves_sql_types_and_keywords() -> None:
         search_vec: pg.Col[str] = pg.generated(expr, mode="stored")
         __constraints__ = (
             pg.Check(
-                name="ck_search_doc_reserved",
                 expr_sql='"user" = current_user AND "order" > 0',
             ),
         )

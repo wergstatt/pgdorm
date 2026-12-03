@@ -81,22 +81,22 @@ def test_snapshot_from_tables_and_create_table_ddl() -> None:
                 ref_cols=(Parent.parent_id,),
                 deferrable=True,
                 initially_deferred=False,
-                name="child_alt_parent_fkey",
             ),
         )
 
     snap = snapshot_from_tables(Parent, Child, schema="public")
-    fks = {fk.name: fk for fk in snap.tables["child"].foreign_keys}
-    assert fks["child_parent_id_fkey"].deferrable is True
-    assert fks["child_parent_id_fkey"].initially_deferred is True
-    assert fks["child_alt_parent_fkey"].deferrable is True
-    assert fks["child_alt_parent_fkey"].initially_deferred is False
+    fks = {fk.columns: fk for fk in snap.tables["child"].foreign_keys}
+    assert fks[("parent_id",)].deferrable is True
+    assert fks[("parent_id",)].initially_deferred is True
+    assert fks[("alt_parent_id",)].deferrable is True
+    assert fks[("alt_parent_id",)].initially_deferred is False
 
     empty = SchemaSnapshot(schema="public", tables={})
     create_plan = compile_plan(diff_snapshots(empty, snap), schema="public", online=False)
     ddl_sql = "\n".join(step.sql for step in create_plan.steps if step.sql is not None)
     assert "ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED" in ddl_sql
-    assert 'CONSTRAINT "child_alt_parent_fkey" FOREIGN KEY ("alt_parent_id")' in ddl_sql
+    alt_fk_name = fks[("alt_parent_id",)].name
+    assert f'CONSTRAINT "{alt_fk_name}" FOREIGN KEY ("alt_parent_id")' in ddl_sql
     assert "DEFERRABLE INITIALLY IMMEDIATE" in ddl_sql
 
 
@@ -172,6 +172,8 @@ def test_diff_and_compile_plan_deferrable_transitions() -> None:
 def test_scaffold_models_emits_deferrable_kwargs() -> None:
     class Parent(pg.Table):
         parent_id: pg.Col[int] = pg.pk()
+        code: pg.Col[str] = pg.col()
+        __constraints__ = (pg.Unique("parent_id", "code"),)
 
     class Child(pg.Table):
         child_id: pg.Col[int] = pg.pk()
@@ -187,27 +189,21 @@ def test_scaffold_models_emits_deferrable_kwargs() -> None:
             initially_deferred=False,
         )
         alt_parent_id: pg.Col[int] = pg.col()
+        alt_parent_code: pg.Col[str] = pg.col()
+        alt_parent_2_id: pg.Col[int] = pg.col()
+        alt_parent_2_code: pg.Col[str] = pg.col()
         __constraints__ = (
             pg.ForeignKey(
-                local_refs=("alt_parent_id",),
-                ref_cols=(Parent.parent_id,),
+                local_refs=("alt_parent_id", "alt_parent_code"),
+                ref_cols=(Parent.parent_id, Parent.code),
                 deferrable=True,
                 initially_deferred=False,
-                name="child_alt_parent_imm_fkey",
             ),
             pg.ForeignKey(
-                local_refs=("alt_parent_id",),
-                ref_cols=(Parent.parent_id,),
+                local_refs=("alt_parent_2_id", "alt_parent_2_code"),
+                ref_cols=(Parent.parent_id, Parent.code),
                 deferrable=True,
                 initially_deferred=True,
-                name="child_alt_parent_z_def_fkey",
-            ),
-            pg.ForeignKey(
-                local_refs=("alt_parent_id",),
-                ref_cols=(Parent.parent_id,),
-                deferrable=True,
-                initially_deferred=False,
-                name="child_alt_parent_z_imm_fkey",
             ),
         )
 
@@ -216,5 +212,6 @@ def test_scaffold_models_emits_deferrable_kwargs() -> None:
     assert "deferrable=True, initially_deferred=True" in code
     assert "pg.fk(Parent.parent_id, deferrable=True)" in code
     assert "pg.ForeignKey(" in code
-    assert "deferrable=True, initially_deferred=True, name='child_alt_parent_z_def_fkey'" in code
-    assert "deferrable=True, name='child_alt_parent_z_imm_fkey'" in code
+    assert "deferrable=True, initially_deferred=True)" in code
+    assert "deferrable=True)" in code
+    assert "name=" not in code

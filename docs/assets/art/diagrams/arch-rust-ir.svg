@@ -1,4 +1,4 @@
-<!-- archmap source sha256=6c0920c96280a971fabf8f654618a6e880326f14927545a82bc3e26234affa52 -->
+<!-- archmap source sha256=833a5a4d34d85a0cc9b21c3396521ae23c26e66ab1e32e8661a370da44bfedc6 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 339.00 271.00" role="img" aria-label="Module dependencies inside the pgdorm-ir crate" style="max-width:452px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -116,7 +116,7 @@
 <path fill="none" stroke="black" stroke-width="0.9" d="M176.94,-90.67C190.47,-84.59 207.7,-76.84 222.13,-70.35"/>
 <polygon fill="black" stroke="black" stroke-width="0.9" points="222.66,-72.23 226.88,-68.22 221.08,-68.72 222.66,-72.23"/>
 </g>
-<g class="node sz&#45;big">
+<g class="node sz&#45;ok">
 <title>pgdorm_ir::schema</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M271.2,-21.6C271.2,-21.6 230.7,-21.6 230.7,-21.6 227.1,-21.6 223.5,-18 223.5,-14.4 223.5,-14.4 223.5,-7.2 223.5,-7.2 223.5,-3.6 227.1,0 230.7,0 230.7,0 271.2,0 271.2,0 274.8,0 278.4,-3.6 278.4,-7.2 278.4,-7.2 278.4,-14.4 278.4,-14.4 278.4,-18 274.8,-21.6 271.2,-21.6"/>
 <text xml:space="preserve" text-anchor="middle" x="250.95" y="-7.1" font-family="Courier,monospace" font-size="11.00">schema</text>

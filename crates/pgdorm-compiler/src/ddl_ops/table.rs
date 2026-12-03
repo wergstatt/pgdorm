@@ -24,7 +24,13 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
     };
     let mut defs: Vec<String> = columns.iter().map(format_column_ddl).collect();
     if !pk_columns.is_empty() && !temporals.iter().any(|(_, _, _, is_pk)| *is_pk) {
-        defs.push(format!("PRIMARY KEY ({})", format_ident_list(pk_columns)));
+        let pk_refs: Vec<&str> = pk_columns.iter().map(String::as_str).collect();
+        let pk_name = pgdorm_ir::auto_pk_ident(name, &pk_refs);
+        defs.push(format!(
+            "CONSTRAINT {} PRIMARY KEY ({})",
+            quote_ident(&pk_name),
+            format_ident_list(pk_columns)
+        ));
     }
     defs.extend(
         uniques

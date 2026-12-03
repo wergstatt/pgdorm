@@ -21,7 +21,7 @@ class ClassifiedFks:
     table_fks: tuple[FkSnapshot, ...]
     deferred_comments: tuple[str, ...]
     preserved_constraints: tuple[str, ...]
-    fk_auto_index_names: frozenset[str]
+    fk_auto_index_cols: frozenset[tuple[str, ...]]
 
 
 def format_tuple_literal(items: Sequence[str]) -> str:
@@ -93,7 +93,7 @@ def classify_table_fks(
     table_fks: list[FkSnapshot] = []
     deferred_comments: list[str] = []
     preserved: list[str] = []
-    auto_idx: set[str] = set()
+    auto_idx: set[tuple[str, ...]] = set()
 
     for fk in tbl.foreign_keys:
         notice = _preserved_fk_notice(
@@ -111,19 +111,17 @@ def classify_table_fks(
             continue
         if _can_inline_fk(tbl, fk, target, inline_by_col):
             inline_by_col[fk.columns[0]] = fk
-            idx_suffix = fk.columns[0]
         else:
             table_fks.append(fk)
-            idx_suffix = "_".join(fk.columns)
-        if not bind_mode:
-            auto_idx.add(f"idx_{target}_{idx_suffix}")
+        if not bind_mode or _is_fk_covered_in_snapshot(tbl, fk.columns):
+            auto_idx.add(fk.columns)
 
     return ClassifiedFks(
         inline_by_col=inline_by_col,
         table_fks=tuple(table_fks),
         deferred_comments=tuple(deferred_comments),
         preserved_constraints=tuple(preserved),
-        fk_auto_index_names=frozenset(auto_idx),
+        fk_auto_index_cols=frozenset(auto_idx),
     )
 
 
@@ -152,7 +150,6 @@ def _render_table_fk_constraint(
         fk_parts.append("deferrable=True")
         if fk.initially_deferred:
             fk_parts.append("initially_deferred=True")
-    fk_parts.append(f"name={fk.name!r}")
     return f"pg.ForeignKey({', '.join(fk_parts)})"
 
 
@@ -168,7 +165,7 @@ def _render_unique_constraints(
         if uq.columns not in seen_unique:
             seen_unique.add(uq.columns)
             ucols = ", ".join(repr(c) for c in uq.columns)
-            out.append(f"pg.Unique({ucols}, name={uq.name!r})")
+            out.append(f"pg.Unique({ucols})")
     if demoted_pk is not None and demoted_pk not in seen_unique:
         out.append(f"pg.Unique({', '.join(repr(c) for c in demoted_pk)})")
     return out
@@ -190,7 +187,7 @@ def _render_index_constraint(idx: IndexSnapshot) -> str:
         _render_index_col(c, orders[i] if i < len(orders) else "")
         for i, c in enumerate(idx.columns)
     )
-    i_parts = [col_args, f"name={idx.name!r}"]
+    i_parts = [col_args]
     if idx.unique:
         i_parts.append("unique=True")
     if idx.where_sql is not None:
@@ -223,10 +220,25 @@ def render_table_constraints(
     for tc in tbl.temporal_constraints:
         t_cls = "pg.TemporalPrimaryKey" if tc.is_primary_key else "pg.TemporalUnique"
         tcols = ", ".join(repr(c) for c in (*tc.columns, tc.range_column))
-        constraints.append(f"{t_cls}({tcols}, name={tc.name!r})")
-    constraints.extend(f"pg.Check(expr_sql={ck.expr_sql!r}, name={ck.name!r})" for ck in tbl.checks)
+        constraints.append(f"{t_cls}({tcols})")
+    constraints.extend(f"pg.Check(expr_sql={ck.expr_sql!r})" for ck in tbl.checks)
+    col_map = tbl.column_map()
     for idx in tbl.indexes:
-        if idx.name in classified.fk_auto_index_names and not idx.unique and idx.where_sql is None:
+        is_plain_fk_idx = (
+            idx.columns in classified.fk_auto_index_cols
+            and not idx.unique
+            and not any(idx.column_orders)
+            and (
+                idx.where_sql is None
+                or (
+                    len(idx.columns) == 1
+                    and col_map.get(idx.columns[0]) is not None
+                    and col_map[idx.columns[0]].nullable
+                    and idx.where_sql.lower() == f"{idx.columns[0].lower()} is not null"
+                )
+            )
+        )
+        if is_plain_fk_idx:
             continue
         constraints.append(_render_index_constraint(idx))
     return constraints

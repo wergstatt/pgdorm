@@ -72,7 +72,7 @@ class BenchTenantItem(pg.Table):
     code: Col[str] = pg.col(unique=True)
     balance: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
 
-    __constraints__ = (pg.Index(tenant_id, code, name="idx_bench_tenant_item_tenant_code"),)
+    __constraints__ = (pg.Index(tenant_id, code),)
 
 
 class BenchSkuSummary(pg.Table):

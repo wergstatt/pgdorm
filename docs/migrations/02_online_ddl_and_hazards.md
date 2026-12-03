@@ -79,7 +79,7 @@ class V2Online:
         legacy_sticker: pg.Col[str | None] = pg.col(default=None)
         heavy_flag: pg.Col[bool] = pg.generated("weight_kg > 500", mode="virtual")
 
-        __constraints__ = (pg.Check(expr_sql="weight_kg > 0", name="suitcase_weight_positive"),)
+        __constraints__ = (pg.Check(expr_sql="weight_kg > 0"),)
 ```
 <!-- /dorm:code -->
 
@@ -165,7 +165,7 @@ class V3RewriteBlocked:
             "fee * 0.10", mode="stored"
         )
 
-        __constraints__ = (pg.Check(expr_sql="weight_kg > 0", name="suitcase_weight_positive"),)
+        __constraints__ = (pg.Check(expr_sql="weight_kg > 0"),)
 ```
 <!-- /dorm:code -->
 
@@ -180,7 +180,7 @@ class V4DropLegacy:
         weight_kg: pg.Col[int] = pg.col()
         heavy_flag: pg.Col[bool] = pg.generated("weight_kg > 500", mode="virtual")
 
-        __constraints__ = (pg.Check(expr_sql="weight_kg > 0", name="suitcase_weight_positive"),)
+        __constraints__ = (pg.Check(expr_sql="weight_kg > 0"),)
 ```
 <!-- /dorm:code -->
 

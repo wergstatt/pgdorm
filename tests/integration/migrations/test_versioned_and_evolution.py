@@ -179,7 +179,7 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
             team_member_id: pg.Col[int] = pg.pk(default=pg.identity())
             ref_tenant_id: pg.Col[int] = pg.fk(RefTenant.ref_tenant_id, on_delete="restrict")
             member_code: pg.Col[int] = pg.col()
-            __constraints__ = (pg.Unique(ref_tenant_id, member_code, name="uq_member_tenant_code"),)
+            __constraints__ = (pg.Unique(ref_tenant_id, member_code),)
 
         class FallbackOwner(pg.Table):
             fallback_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -195,7 +195,6 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
                     local_refs=(ref_tenant_id, assignee_code),
                     ref_cols=(TeamMember.ref_tenant_id, TeamMember.member_code),
                     on_delete=pg.SetNull(assignee_code),
-                    name="fk_ticket_assignee",
                 ),
             )
 
@@ -253,9 +252,9 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
             legacy_tag: pg.Col[str] = pg.col(default="old")
             created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
             __constraints__ = (
-                pg.Unique(sku, name="uq_product_sku"),
-                pg.Check(expr_sql="price >= 0", name="chk_product_price"),
-                pg.Index(legacy_tag, name="idx_product_legacy"),
+                pg.Unique(sku),
+                pg.Check(expr_sql="price >= 0"),
+                pg.Index(legacy_tag),
             )
 
     ProductV1 = V1.Product
@@ -485,7 +484,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
             )
             net: pg.Col[int] = pg.col()
             gross: pg.Col[int] = pg.generated("net * 2", mode="stored")
-            __constraints__ = (pg.Check(expr_sql="net > 0", name="chk_ev_fig_net"),)
+            __constraints__ = (pg.Check(expr_sql="net > 0"),)
 
         class Circle(EvFig, variant=ShapeKind.CIRCLE):
             radius: pg.Col[int] = pg.col()
@@ -506,7 +505,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
             )
             net: pg.Col[int] = pg.col()
             gross: pg.Col[int] = pg.generated("net * 3", mode="stored")
-            __constraints__ = (pg.Check(expr_sql="net > 5", name="chk_ev_fig_net"),)
+            __constraints__ = (pg.Check(expr_sql="net > 5"),)
 
         class Circle(EvFig, variant=ShapeKind.CIRCLE):
             radius: pg.Col[int] = pg.col()
