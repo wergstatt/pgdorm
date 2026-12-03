@@ -146,27 +146,9 @@ Base dataclass for named query parameters (`ParamRef[T]` and `UntypedParamRef`).
 <!-- dorm:sig pgdorm.typing:PgScalar -->
 ```python title="signature"
 type PgScalar = (
-    bool
-    | int
-    | float
-    | str
-    | bytes
-    | bytearray
-    | UUID
-    | date
-    | time
-    | datetime
-    | timedelta
-    | Decimal
-    | IPv4Address
-    | IPv6Address
-    | IPv4Interface
-    | IPv6Interface
-    | Enum
-    | _RangeLike
-    | _ModelDumpable
-    | _DataclassLike
-    | None
+    bool | int | float | str | bytes | bytearray | UUID | date | time | datetime | timedelta
+    | Decimal | IPv4Address | IPv6Address | IPv4Interface | IPv6Interface | Enum
+    | _RangeLike | _ModelDumpable | _DataclassLike | None
 )
 ```
 <!-- /dorm:sig -->

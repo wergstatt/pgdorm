@@ -72,6 +72,11 @@ Typed column descriptor bound to a `Table` class attribute. Accessing `MyTable.c
 def col(
     *,
     unique: bool = False,
+    index: bool = False,
+    check: str | None = None,
+    max_len: int | None = None,
+    precision: int | None = None,
+    scale: int | None = None,
     server_managed: bool = False,
     secret: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
@@ -101,18 +106,38 @@ Marks a field as the table's primary key (`<table_name>_id`). Entity `int` PKs d
 <!-- dorm:sig pgdorm:fk -->
 ```python title="signature"
 def fk(
-    target: ColBase,
+    target: ColBase | TableRef,
     *,
     on_delete: ReferentialAction | None = None,
     auto_index: bool = True,
+    unique: bool = False,
     deferrable: bool = False,
     initially_deferred: bool = False,
-    default: PgValue | UnsetType = UNSET,
+    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> Any: ...
 ```
 <!-- /dorm:sig -->
 
-Declares a single-column foreign key referencing `target`. Automatically generates a supporting B-tree index (`auto_index=True`, deduplicated against leftmost-prefix indexes) and supports `DEFERRABLE` / `INITIALLY DEFERRED` constraints.
+Declares a single-column foreign key referencing `target` (either a `Table` class or an explicit `Table.column`). Automatically generates a supporting B-tree index (`auto_index=True`, deduplicated against leftmost-prefix indexes) and supports `unique=True` and `DEFERRABLE` / `INITIALLY DEFERRED` constraints.
+
+### `self_fk` {#self_fk}
+
+<!-- dorm:sig pgdorm:self_fk -->
+```python title="signature"
+def self_fk(
+    target_col: str | None = None,
+    *,
+    on_delete: ReferentialAction | None = None,
+    auto_index: bool = True,
+    unique: bool = False,
+    deferrable: bool = False,
+    initially_deferred: bool = False,
+    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
+) -> Any: ...
+```
+<!-- /dorm:sig -->
+
+Declares an inline self-referential foreign key pointing to the table's own primary key (or `target_col`), eliminating the need for table-level `ForeignKey(...)` on tree/hierarchy models.
 
 ### `identity` {#identity}
 

@@ -1,12 +1,11 @@
-import copy
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Sequence
+from dataclasses import dataclass
 from enum import Enum
 from typing import TypeForm, cast, disjoint_base, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.model._constraints import _FieldSpec
-from pgdorm.model._defaults import scalar_default_sql
+from pgdorm.model._defaults import apply_spec_type_modifiers, finalize_field_defaults
 from pgdorm.model._expr import Expr, ExprArg, ExprBase, _ExprOpsMixin
 from pgdorm.model._expr_ops import (
     OrderSpec,
@@ -35,6 +34,7 @@ class ColBase:
     """Non-generic column descriptor base so heterogeneous column collections avoid `Col[Any]`."""
 
     __slots__ = (
+        "check_sql",
         "default",
         "default_factory",
         "default_sql",
@@ -43,6 +43,7 @@ class ColBase:
         "fk",
         "generated",
         "identity",
+        "indexed",
         "json_adapter",
         "max_length",
         "name",
@@ -55,6 +56,7 @@ class ColBase:
         "py_type",
         "rust_pg_type",
         "secret",
+        "self_fk",
         "server_managed",
         "slot_name",
         "table_alias",
@@ -96,12 +98,15 @@ class ColBase:
         self.primary_key = spec.primary_key
         self.identity = spec.identity
         self.unique = spec.unique
+        self.indexed = spec.index
+        self.check_sql = spec.check_sql
         self.server_managed = spec.server_managed
         self.secret = spec.secret
         self.default = spec.default
         self.default_factory = spec.default_factory
         self.default_sql = spec.default_sql
         self.fk = spec.fk
+        self.self_fk = spec.self_fk
         self.generated = spec.generated
         self.discriminator = spec.discriminator
 
@@ -229,33 +234,6 @@ class ColBase:
         )
 
 
-def _copy_default_factory(template: PgValue) -> Callable[[], PgValue]:
-    def _make() -> PgValue:
-        return copy.deepcopy(template)
-
-    return _make
-
-
-def _finalize_field_defaults(spec: _FieldSpec, pg_ty: str) -> _FieldSpec:
-    if (
-        isinstance(spec.default, UnsetType)
-        or spec.default_sql is not None
-        or spec.identity
-        or spec.generated is not None
-        or spec.primary_key
-    ):
-        return spec
-    sql_def = scalar_default_sql(spec.default, pg_ty)
-    if isinstance(spec.default, (dict, list)):
-        return replace(
-            spec,
-            default=UNSET,
-            default_factory=_copy_default_factory(copy.deepcopy(spec.default)),
-            default_sql=sql_def,
-        )
-    return replace(spec, default_sql=sql_def) if sql_def is not None else spec
-
-
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Assign:
     """Type-checked column assignment created via `Col[T].to(value)`."""
@@ -327,8 +305,9 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
         resolved_enum: type[Enum] | None = (
             resolved.enum_type if isinstance(enum_type, UnsetType) else enum_type
         )
-        eff_pg = resolved.pg_type if pg_type is None else pg_type
-        eff_spec = _finalize_field_defaults(spec, eff_pg)
+        base_pg = resolved.pg_type if pg_type is None else pg_type
+        eff_pg, max_len, prec, scale = apply_spec_type_modifiers(name, base_pg, resolved, spec)
+        eff_spec = finalize_field_defaults(spec, eff_pg)
         return cls(
             name=name,
             pg_type=eff_pg,
@@ -337,9 +316,9 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
             spec=eff_spec,
             py_type=resolved.py_type if isinstance(py_type, UnsetType) else py_type,
             enum_type=resolved_enum,
-            max_length=resolved.max_length,
-            numeric_precision=resolved.numeric_precision,
-            numeric_scale=resolved.numeric_scale,
+            max_length=max_len,
+            numeric_precision=prec,
+            numeric_scale=scale,
             type_decorator=resolved.type_decorator,
             json_adapter=resolved.json_adapter,
         )

@@ -198,6 +198,28 @@ def check_positive_type_reveals(
     assert_type(pg.to_jsonb(Guest).json_has_all_keys(["email"]), pg.Expr[bool])
 
 
+def check_model_sugar_typing() -> None:
+    class SugarOwner(pg.Table):
+        sugar_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
+        handle: pg.Col[str] = pg.col(max_len=80, unique=True, index=True, check="handle <> ''")
+        parent_id: pg.Col[int | None] = pg.self_fk(on_delete="set_null", default=None)
+        bio: pg.Col[str]
+
+    class SugarLedger(pg.Table):
+        sugar_ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
+        sugar_owner_id: pg.Col[int] = pg.fk(SugarOwner, on_delete="cascade", unique=True)
+        amount: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal("0.00"))
+
+    owner = SugarOwner(handle="kofi", bio="keeper")
+    assert_type(owner.handle, str)
+    assert_type(owner.parent_id, int | None)
+    assert_type(owner.bio, str)
+
+    ledger = SugarLedger(sugar_owner_id=1)
+    assert_type(ledger.sugar_owner_id, int)
+    assert_type(ledger.amount, Decimal)
+
+
 def test_typing_reveal_matrix_compiles_cleanly() -> None:
     q = pg.select(Guest).into(GuestCard)
     assert "guest_id" in pg.compile(q).sql
