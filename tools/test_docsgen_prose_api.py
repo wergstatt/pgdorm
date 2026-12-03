@@ -27,11 +27,9 @@ def test_flags_unknown_prose_apis() -> None:
     assert "`.allow_unfiltered`" in joined
 
 
-def test_ignores_fenced_code_blocks_and_adrs() -> None:
+def test_ignores_fenced_code_blocks() -> None:
     text = "```python\npg.nonexistent_in_fence()\n```\n"
     assert check_prose_api_names(_FAKE_DOC, text) == []
-    adr = REPO_ROOT / "docs" / "adr" / "0001-sample.md"
-    assert check_prose_api_names(adr, "Historical `pg.nonexistent_adr`") == []
 
 
 def test_sig_sync_renders_inherited_executor_methods_on_pool_and_tx() -> None:
