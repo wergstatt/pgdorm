@@ -339,7 +339,7 @@ async def set_based_upsert_and_slotted_rows(pool: pg.Pool) -> None:
 <summary>🔭 What PostgreSQL received: 17 statements in 11 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 54 statements omitted · full transcript in examples/__wire__/uow_and_identity_map.sql
+-- ⚙ schema setup (create_all): 57 statements omitted · full transcript in examples/__wire__/uow_and_identity_map.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;

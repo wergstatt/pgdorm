@@ -107,3 +107,17 @@ def test_guide_snippet_guard_catches_column_collisions(tmp_path: Path) -> None:
     errors: list[str] = tools.check_guide_snippet_collisions(schema_file, (bad_snippet,))
     assert any("Guest.full_name" in err for err in errors), errors
     assert any("Guest.unknown_field" in err for err in errors), errors
+
+
+def test_example_companions_registry_is_complete_and_fresh() -> None:
+    """Rule C (live): every local table in examples/ is registered, with zero stale entries."""
+    tools = _load_example_module("_pgdorm_examples_tools", "_tools.py")
+    errors: list[str] = tools.check_example_companions()
+    assert not errors, "Example companion drift:\n  " + "\n  ".join(errors)
+
+
+def test_guide_snippets_match_canonical_schema() -> None:
+    """Rule D (live): guide snippets reusing schema.py table names match canonical columns."""
+    tools = _load_example_module("_pgdorm_examples_tools", "_tools.py")
+    errors: list[str] = tools.check_guide_snippet_collisions()
+    assert not errors, "Guide snippet schema collisions:\n  " + "\n  ".join(errors)

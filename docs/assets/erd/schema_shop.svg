@@ -1,0 +1,274 @@
+<svg class="pgdorm-erd" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1268 687" width="1268" height="687" role="img" aria-label="PostgreSQL Schema ERD">
+  <title>PostgreSQL Schema ERD</title>
+  <desc>4 entity table(s), 1 lookup type table(s), and 4 foreign key(s).</desc>
+  <defs>
+    <filter id="erd-efe7761e-shadow" x="-6%" y="-6%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.07"/>
+    </filter>
+    <style>
+      .pgdorm-erd {
+        --erd-bg: #f6f8fa; --erd-card: #ffffff; --erd-stroke: #cfd7e2;
+        --erd-header: #eef2f7; --erd-header-lookup: #f1effb; --erd-header-focus: #fef6e6;
+        --erd-accent: #3574f0; --erd-accent-lookup: #7c3aed; --erd-focus: #d97706;
+        --erd-title: #0f172a; --erd-icon: #475569; --erd-tag-bg: #dde5ef; --erd-schema: #334155;
+        --erd-row-alt: #f8fafc; --erd-col: #0f172a; --erd-col-null: #334155; --erd-type: #475569;
+        --erd-footer-bg: #f3f6f9; --erd-footer-line: #dce3ec; --erd-footer-text: #334155;
+        --erd-fk: #3b6ea5; --erd-fk-pill: #eff6ff; --erd-fk-pill-stroke: #93c5fd; --erd-fk-label: #1e40af;
+        --erd-ref-bg: #ede9fe; --erd-ref-fg: #4c1d95; --erd-strip-text: #334155;
+        --erd-pk-bg: #fef3c7; --erd-pk-fg: #78350f;
+        --erd-fkb-bg: #e0f2fe; --erd-fkb-fg: #0c4a6e;
+        --erd-dsc-bg: #e0e7ff; --erd-dsc-fg: #312e81;
+        --erd-gen-bg: #dcfce7; --erd-gen-fg: #14532d;
+        --erd-tmp-bg: #fce7f3; --erd-tmp-fg: #831843;
+        --erd-uk-bg: #f3e8ff; --erd-uk-fg: #581c87;
+      }
+      @media (prefers-color-scheme: dark) {
+        .pgdorm-erd {
+          --erd-bg: #161922; --erd-card: #1e222d; --erd-stroke: #343b4d;
+          --erd-header: #262c3a; --erd-header-lookup: #2b2740; --erd-header-focus: #362b18;
+          --erd-accent: #548af7; --erd-accent-lookup: #a78bfa; --erd-focus: #f59e0b;
+          --erd-title: #f1f5f9; --erd-icon: #94a3b8; --erd-tag-bg: #333b4f; --erd-schema: #cbd5e1;
+          --erd-row-alt: #232836; --erd-col: #f1f5f9; --erd-col-null: #cbd5e1; --erd-type: #94a3b8;
+          --erd-footer-bg: #191d27; --erd-footer-line: #2e3545; --erd-footer-text: #cbd5e1;
+          --erd-fk: #6ea1f7; --erd-fk-pill: #172554; --erd-fk-pill-stroke: #256eb8; --erd-fk-label: #bfdbfe;
+          --erd-ref-bg: #2e1065; --erd-ref-fg: #e9d5ff; --erd-strip-text: #cbd5e1;
+          --erd-pk-bg: #422006; --erd-pk-fg: #fde68a;
+          --erd-fkb-bg: #082f49; --erd-fkb-fg: #bae6fd;
+          --erd-dsc-bg: #1e1b4b; --erd-dsc-fg: #c7d2fe;
+          --erd-gen-bg: #052e16; --erd-gen-fg: #bbf7d0;
+          --erd-tmp-bg: #500724; --erd-tmp-fg: #fbcfe8;
+          --erd-uk-bg: #3b0764; --erd-uk-fg: #e9d5ff;
+        }
+      }
+      .pgdorm-erd .bg { fill: var(--erd-bg, #f6f8fa); }
+      .pgdorm-erd .card-fill { fill: var(--erd-card, #ffffff); }
+      .pgdorm-erd .card-stroke { fill: none; stroke: var(--erd-stroke, #cfd7e2); stroke-width: 1.15; }
+      .pgdorm-erd .card-focus { fill: none; stroke: var(--erd-focus, #d97706); stroke-width: 2.2; }
+      .pgdorm-erd .ghost { opacity: 0.52; }
+      .pgdorm-erd .ghost .card-stroke { stroke-dasharray: 5 4; }
+      .pgdorm-erd .header { fill: var(--erd-header, #eef2f7); }
+      .pgdorm-erd .header-lookup { fill: var(--erd-header-lookup, #f1effb); }
+      .pgdorm-erd .header-focus { fill: var(--erd-header-focus, #fef6e6); }
+      .pgdorm-erd .accent { fill: var(--erd-accent, #3574f0); }
+      .pgdorm-erd .accent-lookup { fill: var(--erd-accent-lookup, #7c3aed); }
+      .pgdorm-erd .accent-focus { fill: var(--erd-focus, #d97706); }
+      .pgdorm-erd .tbl-icon { fill: none; stroke: var(--erd-icon, #475569); stroke-width: 1.25; }
+      .pgdorm-erd .title { font: 600 13px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: var(--erd-title, #0f172a); }
+      .pgdorm-erd .tag-pill { fill: var(--erd-tag-bg, #dde5ef); }
+      .pgdorm-erd .schema-tag { font: 600 9.5px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-schema, #334155); }
+      .pgdorm-erd .row-alt { fill: var(--erd-row-alt, #f8fafc); }
+      .pgdorm-erd .col-name { font: 600 12px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-col, #0f172a); }
+      .pgdorm-erd .col-name-null { font: 400 12px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-col-null, #334155); }
+      .pgdorm-erd .col-type { font: 400 11px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-type, #475569); }
+      .pgdorm-erd .badge-text { font: 700 8.5px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .pgdorm-erd .b-pk-bg { fill: var(--erd-pk-bg, #fef3c7); } .pgdorm-erd .b-pk-fg { fill: var(--erd-pk-fg, #78350f); }
+      .pgdorm-erd .b-fk-bg { fill: var(--erd-fkb-bg, #e0f2fe); } .pgdorm-erd .b-fk-fg { fill: var(--erd-fkb-fg, #0c4a6e); }
+      .pgdorm-erd .b-dsc-bg { fill: var(--erd-dsc-bg, #e0e7ff); } .pgdorm-erd .b-dsc-fg { fill: var(--erd-dsc-fg, #312e81); }
+      .pgdorm-erd .b-gen-bg { fill: var(--erd-gen-bg, #dcfce7); } .pgdorm-erd .b-gen-fg { fill: var(--erd-gen-fg, #14532d); }
+      .pgdorm-erd .b-tmp-bg { fill: var(--erd-tmp-bg, #fce7f3); } .pgdorm-erd .b-tmp-fg { fill: var(--erd-tmp-fg, #831843); }
+      .pgdorm-erd .b-uk-bg { fill: var(--erd-uk-bg, #f3e8ff); } .pgdorm-erd .b-uk-fg { fill: var(--erd-uk-fg, #581c87); }
+      .pgdorm-erd .ref-pill { fill: var(--erd-ref-bg, #ede9fe); }
+      .pgdorm-erd .ref-text { font: 600 10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-ref-fg, #4c1d95); }
+      .pgdorm-erd .footer-bg { fill: var(--erd-footer-bg, #f3f6f9); }
+      .pgdorm-erd .footer-line { stroke: var(--erd-footer-line, #dce3ec); stroke-width: 1; }
+      .pgdorm-erd .footer-text { font: 400 10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-footer-text, #334155); }
+      .pgdorm-erd .fk-halo { fill: none; stroke: var(--erd-bg, #f6f8fa); stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; }
+      .pgdorm-erd .fk-line { fill: none; stroke: var(--erd-fk, #3b6ea5); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+      .pgdorm-erd .fk-line--nullable { stroke-dasharray: 5 3.5; }
+      .pgdorm-erd .fk-opt { fill: var(--erd-bg, #f6f8fa); stroke: var(--erd-fk, #3b6ea5); stroke-width: 1.6; }
+      .pgdorm-erd .fk-pill { fill: var(--erd-fk-pill, #eff6ff); stroke: var(--erd-fk-pill-stroke, #93c5fd); stroke-width: 1; }
+      .pgdorm-erd .fk-label { font: 600 9.5px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-fk-label, #1e40af); }
+      .pgdorm-erd .strip-title { font: 700 11px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0.06em; text-transform: uppercase; fill: var(--erd-strip-text, #334155); }
+      .pgdorm-erd .legend-bg { fill: var(--erd-footer-bg, #f3f6f9); stroke: var(--erd-stroke, #cfd7e2); stroke-width: 1; }
+      .pgdorm-erd .legend-text { font: 500 11px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: var(--erd-footer-text, #334155); }
+    </style>
+    <clipPath id="erd-efe7761e-clip-1"><rect x="44" y="162" width="264" height="147" rx="8"/></clipPath>
+    <clipPath id="erd-efe7761e-clip-2"><rect x="412" y="48" width="444" height="247" rx="8"/></clipPath>
+    <clipPath id="erd-efe7761e-clip-3"><rect x="412" y="329" width="264" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-efe7761e-clip-4"><rect x="960" y="151" width="264" height="169" rx="8"/></clipPath>
+    <clipPath id="erd-efe7761e-clip-0"><rect x="28" y="512" width="295" height="95" rx="8"/></clipPath>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1268" height="687" rx="12"/>
+  <line class="footer-line" x1="28" y1="470" x2="1240" y2="470"/>
+  <text class="strip-title" x="28" y="492">Lookup Type Tables (*_type) — referenced via inline column badges</text>
+  <g filter="url(#erd-efe7761e-shadow)">
+    <title>account</title>
+    <rect class="card-fill" x="44" y="162" width="264" height="147" rx="8"/>
+    <g clip-path="url(#erd-efe7761e-clip-1)">
+      <rect class="header" x="44" y="162" width="264" height="36"/>
+      <rect class="accent" x="44" y="162" width="264" height="3"/>
+      <line class="footer-line" x1="44" y1="198" x2="308" y2="198"/>
+      <rect class="tbl-icon" x="56" y="175" width="12" height="12" rx="2"/>
+      <path class="tbl-icon" d="M 56 179 L 68 179 M 61 179 L 61 187"/>
+      <text class="title" x="74" y="181" dominant-baseline="central">account</text>
+      <rect class="b-pk-bg" x="54" y="204" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-pk-fg" x="66" y="211" text-anchor="middle" dominant-baseline="central">PK</text>
+      <text class="col-name" x="90" y="211" dominant-baseline="central">account_id</text>
+      <text class="col-type" x="296" y="211" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="44" y="231" width="264" height="26"/>
+      <rect class="b-uk-bg" x="54" y="237" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-uk-fg" x="66" y="244" text-anchor="middle" dominant-baseline="central">UK</text>
+      <text class="col-name" x="90" y="244" dominant-baseline="central">email</text>
+      <text class="col-type" x="296" y="244" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <text class="col-name" x="90" y="270" dominant-baseline="central">is_active</text>
+      <text class="col-type" x="296" y="270" text-anchor="end" dominant-baseline="central">BOOLEAN</text>
+      <rect class="row-alt" x="44" y="283" width="264" height="26"/>
+      <text class="col-name" x="90" y="296" dominant-baseline="central">created_at</text>
+      <text class="col-type" x="296" y="296" text-anchor="end" dominant-baseline="central">TIMESTAMPTZ</text>
+      <line class="footer-line" x1="44" y1="227" x2="308" y2="227"/>
+    </g>
+    <rect class="card-stroke" x="44" y="162" width="264" height="147" rx="8"/>
+  </g>
+  <g filter="url(#erd-efe7761e-shadow)">
+    <title>order</title>
+    <rect class="card-fill" x="412" y="48" width="444" height="247" rx="8"/>
+    <g clip-path="url(#erd-efe7761e-clip-2)">
+      <rect class="header" x="412" y="48" width="444" height="36"/>
+      <rect class="accent" x="412" y="48" width="444" height="3"/>
+      <line class="footer-line" x1="412" y1="84" x2="856" y2="84"/>
+      <rect class="tbl-icon" x="424" y="61" width="12" height="12" rx="2"/>
+      <path class="tbl-icon" d="M 424 65 L 436 65 M 429 65 L 429 73"/>
+      <text class="title" x="442" y="67" dominant-baseline="central">order</text>
+      <rect class="b-pk-bg" x="422" y="90" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-pk-fg" x="434" y="97" text-anchor="middle" dominant-baseline="central">PK</text>
+      <text class="col-name" x="458" y="97" dominant-baseline="central">order_id</text>
+      <text class="col-type" x="844" y="97" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="412" y="117" width="444" height="26"/>
+      <rect class="b-fk-bg" x="422" y="123" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-fk-fg" x="434" y="130" text-anchor="middle" dominant-baseline="central">FK</text>
+      <text class="col-name" x="458" y="130" dominant-baseline="central">account_id</text>
+      <text class="col-type" x="844" y="130" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="b-fk-bg" x="422" y="149" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-fk-fg" x="434" y="156" text-anchor="middle" dominant-baseline="central">FK</text>
+      <text class="col-name" x="458" y="156" dominant-baseline="central">order_status_type_id</text>
+      <rect class="ref-pill" x="716" y="148" width="128" height="16" rx="8"/>
+      <text class="ref-text" x="780" y="156" text-anchor="middle" dominant-baseline="central">→ order_status_type</text>
+      <text class="col-type" x="708" y="156" text-anchor="end" dominant-baseline="central">INTEGER</text>
+      <rect class="row-alt" x="412" y="169" width="444" height="26"/>
+      <text class="col-name" x="458" y="182" dominant-baseline="central">total_eur</text>
+      <text class="col-type" x="844" y="182" text-anchor="end" dominant-baseline="central">NUMERIC</text>
+      <text class="col-name" x="458" y="208" dominant-baseline="central">meta</text>
+      <text class="col-type" x="844" y="208" text-anchor="end" dominant-baseline="central">JSONB</text>
+      <rect class="row-alt" x="412" y="221" width="444" height="26"/>
+      <text class="col-name" x="458" y="234" dominant-baseline="central">placed_at</text>
+      <text class="col-type" x="844" y="234" text-anchor="end" dominant-baseline="central">TIMESTAMPTZ</text>
+      <line class="footer-line" x1="412" y1="113" x2="856" y2="113"/>
+      <rect class="footer-bg" x="412" y="247" width="444" height="48"/>
+      <line class="footer-line" x1="412" y1="247" x2="856" y2="247"/>
+      <text class="footer-text" x="424" y="262" dominant-baseline="central"><title>IDX ix_hltnpbgg (account_id)</title>IDX ix_hltnpbgg (account_id)</text>
+      <text class="footer-text" x="424" y="280" dominant-baseline="central"><title>IDX ix_grriefbz (order_status_type_id)</title>IDX ix_grriefbz (order_status_type_id)</text>
+    </g>
+    <rect class="card-stroke" x="412" y="48" width="444" height="247" rx="8"/>
+  </g>
+  <g filter="url(#erd-efe7761e-shadow)">
+    <title>tag</title>
+    <rect class="card-fill" x="412" y="329" width="264" height="95" rx="8"/>
+    <g clip-path="url(#erd-efe7761e-clip-3)">
+      <rect class="header" x="412" y="329" width="264" height="36"/>
+      <rect class="accent" x="412" y="329" width="264" height="3"/>
+      <line class="footer-line" x1="412" y1="365" x2="676" y2="365"/>
+      <rect class="tbl-icon" x="424" y="342" width="12" height="12" rx="2"/>
+      <path class="tbl-icon" d="M 424 346 L 436 346 M 429 346 L 429 354"/>
+      <text class="title" x="442" y="348" dominant-baseline="central">tag</text>
+      <rect class="b-pk-bg" x="422" y="371" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-pk-fg" x="434" y="378" text-anchor="middle" dominant-baseline="central">PK</text>
+      <text class="col-name" x="458" y="378" dominant-baseline="central">tag_id</text>
+      <text class="col-type" x="664" y="378" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="412" y="398" width="264" height="26"/>
+      <rect class="b-uk-bg" x="422" y="404" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-uk-fg" x="434" y="411" text-anchor="middle" dominant-baseline="central">UK</text>
+      <text class="col-name" x="458" y="411" dominant-baseline="central">name</text>
+      <text class="col-type" x="664" y="411" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <line class="footer-line" x1="412" y1="394" x2="676" y2="394"/>
+    </g>
+    <rect class="card-stroke" x="412" y="329" width="264" height="95" rx="8"/>
+  </g>
+  <g filter="url(#erd-efe7761e-shadow)">
+    <title>order_tag</title>
+    <rect class="card-fill" x="960" y="151" width="264" height="169" rx="8"/>
+    <g clip-path="url(#erd-efe7761e-clip-4)">
+      <rect class="header" x="960" y="151" width="264" height="36"/>
+      <rect class="accent" x="960" y="151" width="264" height="3"/>
+      <line class="footer-line" x1="960" y1="187" x2="1224" y2="187"/>
+      <rect class="tbl-icon" x="972" y="164" width="12" height="12" rx="2"/>
+      <path class="tbl-icon" d="M 972 168 L 984 168 M 977 168 L 977 176"/>
+      <text class="title" x="990" y="170" dominant-baseline="central">order_tag</text>
+      <rect class="b-pk-bg" x="970" y="193" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-pk-fg" x="982" y="200" text-anchor="middle" dominant-baseline="central">PK</text>
+      <text class="col-name" x="1006" y="200" dominant-baseline="central">order_tag_id</text>
+      <text class="col-type" x="1212" y="200" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="960" y="220" width="264" height="26"/>
+      <rect class="b-fk-bg" x="970" y="226" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-fk-fg" x="982" y="233" text-anchor="middle" dominant-baseline="central">FK</text>
+      <text class="col-name" x="1006" y="233" dominant-baseline="central">order_id</text>
+      <text class="col-type" x="1212" y="233" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="b-fk-bg" x="970" y="252" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-fk-fg" x="982" y="259" text-anchor="middle" dominant-baseline="central">FK</text>
+      <text class="col-name" x="1006" y="259" dominant-baseline="central">tag_id</text>
+      <text class="col-type" x="1212" y="259" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <line class="footer-line" x1="960" y1="216" x2="1224" y2="216"/>
+      <rect class="footer-bg" x="960" y="272" width="264" height="48"/>
+      <line class="footer-line" x1="960" y1="272" x2="1224" y2="272"/>
+      <text class="footer-text" x="972" y="287" dominant-baseline="central"><title>IDX ix_wkvcsqyv (order_id)</title>IDX ix_wkvcsqyv (order_id)</text>
+      <text class="footer-text" x="972" y="305" dominant-baseline="central"><title>IDX ix_tedtbckb (tag_id)</title>IDX ix_tedtbckb (tag_id)</text>
+    </g>
+    <rect class="card-stroke" x="960" y="151" width="264" height="169" rx="8"/>
+  </g>
+  <g filter="url(#erd-efe7761e-shadow)">
+    <title>order_status_type</title>
+    <rect class="card-fill" x="28" y="512" width="295" height="95" rx="8"/>
+    <g clip-path="url(#erd-efe7761e-clip-0)">
+      <rect class="header-lookup" x="28" y="512" width="295" height="36"/>
+      <rect class="accent-lookup" x="28" y="512" width="295" height="3"/>
+      <line class="footer-line" x1="28" y1="548" x2="323" y2="548"/>
+      <rect class="tbl-icon" x="40" y="525" width="12" height="12" rx="2"/>
+      <path class="tbl-icon" d="M 40 529 L 52 529 M 45 529 L 45 537"/>
+      <text class="title" x="58" y="531" dominant-baseline="central">order_status_type</text>
+      <rect class="tag-pill" x="277" y="523" width="36" height="16" rx="4"/>
+      <text class="schema-tag" x="295" y="531" text-anchor="middle" dominant-baseline="central">type</text>
+      <rect class="b-pk-bg" x="38" y="554" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-pk-fg" x="50" y="561" text-anchor="middle" dominant-baseline="central">PK</text>
+      <text class="col-name" x="74" y="561" dominant-baseline="central">order_status_type_id</text>
+      <text class="col-type" x="311" y="561" text-anchor="end" dominant-baseline="central">INTEGER</text>
+      <rect class="row-alt" x="28" y="581" width="295" height="26"/>
+      <rect class="b-uk-bg" x="38" y="587" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-uk-fg" x="50" y="594" text-anchor="middle" dominant-baseline="central">UK</text>
+      <text class="col-name" x="74" y="594" dominant-baseline="central">code</text>
+      <text class="col-type" x="311" y="594" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <line class="footer-line" x1="28" y1="577" x2="323" y2="577"/>
+    </g>
+    <rect class="card-stroke" x="28" y="512" width="295" height="95" rx="8"/>
+  </g>
+  <g class="fk-edge">
+    <title>order.account_id → account.account_id (1:N, ON DELETE CASCADE)</title>
+    <path class="fk-halo" d="M 308 211 L 354 211 Q 360 211 360 205 L 360 136 Q 360 130 366 130 L 412 130"/>
+    <path class="fk-line" d="M 308 211 L 354 211 Q 360 211 360 205 L 360 136 Q 360 130 366 130 L 412 130"/>
+    <path class="fk-line" d="M 412 125 L 402 130 L 412 135"/>
+    <path class="fk-line" d="M 400 126 L 400 134"/>
+    <path class="fk-line" d="M 315 207 L 315 215"/>
+  </g>
+  <g class="fk-edge">
+    <title>order_tag.tag_id → tag.tag_id (1:N, ON DELETE CASCADE)</title>
+    <path class="fk-halo" d="M 676 378 L 882 378 Q 888 378 888 372 L 888 265 Q 888 259 894 259 L 960 259"/>
+    <path class="fk-line" d="M 676 378 L 882 378 Q 888 378 888 372 L 888 265 Q 888 259 894 259 L 960 259"/>
+    <path class="fk-line" d="M 960 254 L 950 259 L 960 264"/>
+    <path class="fk-line" d="M 948 255 L 948 263"/>
+    <path class="fk-line" d="M 683 374 L 683 382"/>
+  </g>
+  <g class="fk-edge">
+    <title>order_tag.order_id → order.order_id (1:N, ON DELETE CASCADE)</title>
+    <path class="fk-halo" d="M 856 97 L 922 97 Q 928 97 928 103 L 928 227 Q 928 233 934 233 L 960 233"/>
+    <path class="fk-line" d="M 856 97 L 922 97 Q 928 97 928 103 L 928 227 Q 928 233 934 233 L 960 233"/>
+    <path class="fk-line" d="M 960 228 L 950 233 L 960 238"/>
+    <path class="fk-line" d="M 948 229 L 948 237"/>
+    <path class="fk-line" d="M 863 93 L 863 101"/>
+  </g>
+  <rect class="fk-pill" x="333" y="155" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="360" y="163" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="879" y="251" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="906" y="259" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="901" y="170" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="928" y="178" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="legend-bg" x="28" y="631" width="1212" height="42" rx="8"/>
+  <text class="legend-text" x="42" y="652" dominant-baseline="central">Legend: PK primary key · FK foreign key · DSC discriminator · GEN generated · TMP temporal · → *_type lookup · solid = NOT NULL · dashed + ○ = nullable · crow's foot = 1:N · || = 1:1</text>
+</svg>

@@ -5,7 +5,7 @@
 
 `RunPython` · `add_column() / set_not_null()` · `Expand-Contract` · `apply_ddl()` · `apply_ops()`
 
-▶ Run it yourself: [`examples/154_mig_backfills_expand_contract.py`](../../examples/154_mig_backfills_expand_contract.py)
+▶ Run it yourself: [`examples/217_mig_backfills_expand_contract.py`](../../examples/217_mig_backfills_expand_contract.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=closet -->
@@ -64,7 +64,7 @@ class Guest(pg.Table):
 <!-- /dorm:schema -->
 
 <!-- dorm:code mig_backfills_expand_contract#V2Expanded -->
-```python title="examples/154_mig_backfills_expand_contract.py · V2Expanded"
+```python title="examples/217_mig_backfills_expand_contract.py · V2Expanded"
 class V2Expanded:
     class Guest(pg.Table):
         guest_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -95,7 +95,7 @@ class V2Expanded:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_backfills_expand_contract#V3Final -->
-```python title="examples/154_mig_backfills_expand_contract.py · V3Final"
+```python title="examples/217_mig_backfills_expand_contract.py · V3Final"
 class V3Final:
     class Guest(pg.Table):
         guest_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -132,7 +132,7 @@ class V3Final:
 A `pgm.RunPython` step receives a live `pg.Transaction` (`tx`), so your backfill uses the exact same typed `pg.select`, `pg.update`, `pg.insert_many`, and `pg.merge` builders as the rest of your app:
 
 <!-- dorm:code mig_backfills_expand_contract#backfill_phone_e164 -->
-```python title="examples/154_mig_backfills_expand_contract.py · backfill_phone_e164"
+```python title="examples/217_mig_backfills_expand_contract.py · backfill_phone_e164"
 async def backfill_phone_e164(tx: pg.Transaction) -> None:
     # 100% typed pgdorm queries inside RunPython — zero raw SQL strings, idempotent on re-run!
     pending = await tx.all(
@@ -156,7 +156,7 @@ async def backfill_phone_e164(tx: pg.Transaction) -> None:
 Notice how Stages 1–3 require **neither** `allow_breaking` nor `allow_destructive` — every DDL step expands cleanly into online-safe PostgreSQL statements. Only Stage 4 (`drop_column`) requires `allow_destructive=True`:
 
 <!-- dorm:code mig_backfills_expand_contract#expand_backfill_enforce_contract -->
-```python title="examples/154_mig_backfills_expand_contract.py · expand_backfill_enforce_contract" hl_lines="61 81 83 94"
+```python title="examples/217_mig_backfills_expand_contract.py · expand_backfill_enforce_contract" hl_lines="61 81 83 94"
 async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     # Seed V1 canonical Guest rows before starting the 4-stage rollout.
     await pgm.sync_schema(pool, V1_TABLES, version="0001_init", name="init_guests")
@@ -486,7 +486,7 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 3 rows
+-- → 4 rows
 SELECT "migration_mode_type_id", "code"
 FROM "_pgdorm"."migration_mode_type"
 ORDER BY "migration_mode_type_id" ASC;

@@ -1,11 +1,11 @@
 # Chapter 14 — Lisbon Can't See Porto
 
 <!-- dorm:hero -->
-**Act IV · Chapter 14** · 🕛 Month 6 · 09:00 · ⏱ 7 min read · 🥜🥜🥜🥜◌
+**Act IV · Chapter 14** · 🕛 Month 6 · 09:00 · ⏱ 8 min read · 🥜🥜🥜🥜◌
 
 `enable_rls()` · `create_policy()` · `local_settings=` · `PgBouncer-safe`
 
-▶ Run it yourself: [`examples/118_multitenancy_rls.py`](../../examples/118_multitenancy_rls.py)
+▶ Run it yourself: [`examples/135_multitenancy_rls.py`](../../examples/135_multitenancy_rls.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=office -->
@@ -58,27 +58,52 @@ class FrontDeskNote(pg.Table, optimistic_lock=True):
 <!-- /dorm:schema -->
 
 <!-- dorm:code multitenancy_rls#configure_rls -->
-```python title="examples/118_multitenancy_rls.py · configure_rls"
-async def configure_rls(pool: pg.Pool) -> None:
-    await pool.create_all(DeskNote)
+```python title="examples/135_multitenancy_rls.py · configure_rls"
+async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
+    await pool.create_all(*ACT1_TABLES, FrontDeskNote)
+    lis, opo = await pool.all(
+        pg.insert_many(
+            Dormitory,
+            [
+                Dormitory(
+                    code="LIS",
+                    name="The Elephant Dormitory — Lisbon",
+                    city="Lisbon",
+                    country="PT",
+                    timezone="Europe/Lisbon",
+                    opened_on=date(2024, 5, 1),
+                ),
+                Dormitory(
+                    code="OPO",
+                    name="The Elephant Dormitory — Porto",
+                    city="Porto",
+                    country="PT",
+                    timezone="Europe/Lisbon",
+                    opened_on=date(2024, 6, 1),
+                ),
+            ],
+        ).returning(Dormitory)
+    )
     schema_name = str((await pool.one(pg.select_expr(pg.func("current_schema"))))[0])
+    tenant_id = pg.cast(
+        pg.func("current_setting", "app.dormitory_id", True, returns=str), "bigint", returns=int
+    )
 
-    # Typed DDL ops: grant schema privileges, FORCE RLS, and bind policy to `app.dorm_code`.
+    # Typed DDL ops: grant schema privileges, FORCE RLS, and bind policy to `app.dormitory_id`.
     await pgm.apply_ddl(
         pool,
         pgm.grant_schema(schema_name, role=RLS_ROLE, scope=pgm.enums.GrantScope.SCHEMA_USAGE),
         pgm.grant_schema(schema_name, role=RLS_ROLE, scope=pgm.enums.GrantScope.ALL_TABLES),
         pgm.grant_schema(schema_name, role=RLS_ROLE, scope=pgm.enums.GrantScope.ALL_SEQUENCES),
-        pgm.enable_rls(DeskNote, force=True),
+        pgm.enable_rls(FrontDeskNote, force=True),
         pgm.create_policy(
-            DeskNote,
+            FrontDeskNote,
             name="dorm_isolation",
-            using=DeskNote.dorm_code
-            == pg.func("current_setting", "app.dorm_code", True, returns=str),
-            with_check=DeskNote.dorm_code
-            == pg.func("current_setting", "app.dorm_code", True, returns=str),
+            using=FrontDeskNote.dormitory_id == tenant_id,
+            with_check=FrontDeskNote.dormitory_id == tenant_id,
         ),
     )
+    return lis.dormitory_id, opo.dormitory_id
 ```
 <!-- /dorm:code -->
 
@@ -93,55 +118,57 @@ async def configure_rls(pool: pg.Pool) -> None:
 Now Lisbon and Porto run the **exact same unfiltered `pg.select(FrontDeskNote)`** — and PostgreSQL guarantees each city only ever sees and writes its own rows:
 
 <!-- dorm:code multitenancy_rls#exercise_tenant_isolation -->
-```python title="examples/118_multitenancy_rls.py · exercise_tenant_isolation" hl_lines="15 31 39 53"
-async def exercise_tenant_isolation(pool: pg.Pool) -> None:
+```python title="examples/135_multitenancy_rls.py · exercise_tenant_isolation" hl_lines="15 33 41 55"
+async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None:
     # `local_settings` fuses `BEGIN` + `set_config(..., true)` + DML + `COMMIT` in 1 RTT
     # and stays 100% safe under PgBouncer transaction pooling (settings reset at COMMIT).
     async with (
         pool.trace() as tr,
-        pool.transaction(local_settings={"role": RLS_ROLE, "app.dorm_code": "LIS"}) as tx,
+        pool.transaction(local_settings={"role": RLS_ROLE, "app.dormitory_id": str(lis_id)}) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         pipe.add(
-            pg.insert(DeskNote).values(
-                DeskNote(dorm_code="LIS", room_number="304", message="Extra peanuts for Jumbo")
+            pg.insert(FrontDeskNote).values(
+                FrontDeskNote(dormitory_id=lis_id, message="Extra peanuts for Jumbo")
             )
         )
     print(f"Lisbon write fused with set_config in {tr.rtts} RTT")
     # => Lisbon write fused with set_config in 1 RTT
 
-    async with pool.transaction(local_settings={"role": RLS_ROLE, "app.dorm_code": "OPO"}) as tx:
+    async with pool.transaction(
+        local_settings={"role": RLS_ROLE, "app.dormitory_id": str(opo_id)}
+    ) as tx:
         await tx.execute(
-            pg.insert(DeskNote).values(
-                DeskNote(dorm_code="OPO", room_number="201", message="Warm mud bath for Bram")
+            pg.insert(FrontDeskNote).values(
+                FrontDeskNote(dormitory_id=opo_id, message="Warm mud bath for Bram")
             )
         )
 
     # Lisbon front desk sees ONLY Lisbon rows; Porto sees ONLY Porto rows.
     async with pool.transaction(
         read_only=True,
-        local_settings={"role": RLS_ROLE, "app.dorm_code": "LIS"},
+        local_settings={"role": RLS_ROLE, "app.dormitory_id": str(lis_id)},
     ) as tx_lis:
-        lis_notes = await tx_lis.all(pg.select(DeskNote))
-    print("Lisbon sees:", [(n.dorm_code, n.message) for n in lis_notes])
-    # => Lisbon sees: [('LIS', 'Extra peanuts for Jumbo')]
+        lis_notes = await tx_lis.all(pg.select(FrontDeskNote))
+    print("Lisbon sees:", [(n.dormitory_id, n.message) for n in lis_notes])
+    # => Lisbon sees: [(1, 'Extra peanuts for Jumbo')]
 
     async with pool.transaction(
         read_only=True,
-        local_settings={"role": RLS_ROLE, "app.dorm_code": "OPO"},
+        local_settings={"role": RLS_ROLE, "app.dormitory_id": str(opo_id)},
     ) as tx_opo:
-        opo_notes = await tx_opo.all(pg.select(DeskNote))
-    print("Porto sees:", [(n.dorm_code, n.message) for n in opo_notes])
-    # => Porto sees: [('OPO', 'Warm mud bath for Bram')]
+        opo_notes = await tx_opo.all(pg.select(FrontDeskNote))
+    print("Porto sees:", [(n.dormitory_id, n.message) for n in opo_notes])
+    # => Porto sees: [(2, 'Warm mud bath for Bram')]
 
     # Cross-tenant write attempt is blocked by PostgreSQL RLS WITH CHECK (SQLSTATE 42501).
     try:
         async with pool.transaction(
-            local_settings={"role": RLS_ROLE, "app.dorm_code": "LIS"}
+            local_settings={"role": RLS_ROLE, "app.dormitory_id": str(lis_id)}
         ) as tx_bad:
             await tx_bad.execute(
-                pg.insert(DeskNote).values(
-                    DeskNote(dorm_code="OPO", room_number="999", message="Sneaky cross-tenant note")
+                pg.insert(FrontDeskNote).values(
+                    FrontDeskNote(dormitory_id=opo_id, message="Sneaky cross-tenant note")
                 )
             )
     except pg.PostgresError as err:
@@ -166,80 +193,90 @@ async def exercise_tenant_isolation(pool: pg.Pool) -> None:
 
 <!-- dorm:wire multitenancy_rls -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 25 statements in 9 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 26 statements in 10 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/multitenancy_rls.sql
+-- ⚙ schema setup (create_all): 22 statements omitted · full transcript in examples/__wire__/multitenancy_rls.sql
 
 -- ── round trip 1 ──
+INSERT INTO "dormitory" ("region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on")
+SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9
+FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, ord)
+ORDER BY u.ord
+RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on";
+-- → 2 rows
+
+-- ── round trip 2 ──
 SELECT current_schema();
 -- → 1 row
 
--- ── round trip 2 · 5 statements pipelined ──
+-- ── round trip 3 · 5 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT set_config($1, $2, true);
 -- → 1 row
-INSERT INTO "desk_note" ("dorm_code", "room_number", "message")
+INSERT INTO "front_desk_note" ("dormitory_id", "room_id", "message")
 VALUES ($1, $2, $3);
 -- → 1 affected
 COMMIT;
 
--- ── round trip 3 · 4 statements pipelined ──
+-- ── round trip 4 · 4 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT set_config($1, $2, true);
 -- → 1 row
-INSERT INTO "desk_note" ("dorm_code", "room_number", "message")
+INSERT INTO "front_desk_note" ("dormitory_id", "room_id", "message")
 VALUES ($1, $2, $3);
 -- → 1 affected
 
--- ── round trip 4 ──
+-- ── round trip 5 ──
 COMMIT;
 
--- ── round trip 5 · 4 statements pipelined ──
+-- ── round trip 6 · 4 statements pipelined ──
 BEGIN READ ONLY;
 SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT
-  "desk_note_id",
-  "dorm_code",
-  "room_number",
-  "message"
-FROM "desk_note";
+  "front_desk_note_id",
+  "dormitory_id",
+  "room_id",
+  "message",
+  "xmin"
+FROM "front_desk_note";
 -- → 1 row
 
--- ── round trip 6 ──
+-- ── round trip 7 ──
 COMMIT;
 
--- ── round trip 7 · 4 statements pipelined ──
+-- ── round trip 8 · 4 statements pipelined ──
 BEGIN READ ONLY;
 SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT
-  "desk_note_id",
-  "dorm_code",
-  "room_number",
-  "message"
-FROM "desk_note";
+  "front_desk_note_id",
+  "dormitory_id",
+  "room_id",
+  "message",
+  "xmin"
+FROM "front_desk_note";
 -- → 1 row
 
--- ── round trip 8 ──
+-- ── round trip 9 ──
 COMMIT;
 
--- ── round trip 9 · 4 statements pipelined ──
+-- ── round trip 10 · 4 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT set_config($1, $2, true);
 -- → 1 row
-INSERT INTO "desk_note" ("dorm_code", "room_number", "message")
+INSERT INTO "front_desk_note" ("dormitory_id", "room_id", "message")
 VALUES ($1, $2, $3);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 42501
 ```

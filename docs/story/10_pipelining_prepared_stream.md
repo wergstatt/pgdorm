@@ -181,7 +181,7 @@ Open the transcript and notice `round trip 6 · 4 statements pipelined` — `BEG
 <summary>🔭 What PostgreSQL received: 19 statements in 11 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 54 statements omitted · full transcript in examples/__wire__/pipelining_prepared_stream.sql
+-- ⚙ schema setup (create_all): 57 statements omitted · full transcript in examples/__wire__/pipelining_prepared_stream.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;

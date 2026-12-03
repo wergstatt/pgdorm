@@ -273,8 +273,8 @@
 /story/field_notes_type_tables_and_enums/
 /story/field_notes_type_tables_and_enums/#field-note-2-the-retired-room-category
 /story/field_notes_type_tables_and_enums/#why-pgdorm-uses-typetable-instead-of-create-type-as-enum
-/story/field_notes_type_tables_and_enums/#1-adding-ice_grotto-renaming-vip_pool-with-zero-ddl-locks
-/story/field_notes_type_tables_and_enums/#2-retiring-hammock_loft-foreign-key-safety-vs-5-step-enum-rewrite
+/story/field_notes_type_tables_and_enums/#1-adding-ice_grotto-renaming-private-with-zero-ddl-locks
+/story/field_notes_type_tables_and_enums/#2-retiring-pod-foreign-key-safety-vs-5-step-enum-rewrite
 /story/field_notes_type_tables_and_enums/#what-postgresql-actually-received
 /story/field_notes_nested_hydration/
 /story/field_notes_nested_hydration/#field-note-3-one-trip-through-seven-tables
@@ -309,7 +309,7 @@
 /story/schema_reference/#lookup-typetables
 /story/schema_reference/#act-i-core-building-guests
 /story/schema_reference/#act-ii-bookings-temporal-guards-payments-sti-tasks-cti
-/story/schema_reference/#act-iv-partitioned-telemetry-ephemeral-staging
+/story/schema_reference/#act-iv-partitioned-telemetry-reviews-ephemeral-staging
 /story/hall_of_shame/
 /story/hall_of_shame/#the-zero-sql-hall-of-shame
 /story/hall_of_shame/#exhibit-1-the-timezone-business-hours-classifier
@@ -326,6 +326,7 @@
 /migrations/#act-i-blueprints-guardrails
 /migrations/#act-ii-planned-renovations
 /migrations/#act-iii-the-whole-estate
+/migrations/#the-renovated-dormitory-schema
 /migrations/act1/
 /migrations/act1/#act-i-blueprints-guardrails
 /migrations/act1/#act-i-renovations
@@ -333,15 +334,6 @@
 /migrations/00_internship/#chapter-0-the-internship
 /migrations/00_internship/#the-mission
 /migrations/00_internship/#1-the-first-table
-/migrations/00_internship/#where-we-are-now
-/migrations/00_internship/#2-one-step-at-a-time
-/migrations/00_internship/#step-2-lookups
-/migrations/00_internship/#step-3-buildings
-/migrations/00_internship/#step-4-guests
-/migrations/00_internship/#step-5-bookings
-/migrations/00_internship/#step-6-money
-/migrations/00_internship/#step-7-operations
-/migrations/00_internship/#3-the-ledger-remembers-every-step
 /migrations/01_blueprints_and_sync/
 /migrations/01_blueprints_and_sync/#chapter-1-opening-the-blueprints
 /migrations/01_blueprints_and_sync/#the-mission
@@ -417,6 +409,7 @@
 /migrations/08_adopting_legacy_schemas/#where-to-go-next-the-assimilation-handbook
 /assimilation/
 /assimilation/#assimilation-switching-stacks-onboarding-existing-databases
+/assimilation/#the-legacy-shop-corpus
 /assimilation/#pathway-a-start-from-your-framework
 /assimilation/#pure-sql-dorm-tile__link
 /assimilation/#sqlalchemy-2-dorm-tile__link
@@ -577,6 +570,7 @@
 /benchmarks/#how-we-measure-deterministic-first-wall-clock-second
 /benchmarks/#fairness-rules
 /benchmarks/#recorded-environment-snapshot
+/benchmarks/#benchmark-schema-projection
 /benchmarks/#beyond-speed-postgresql-native-capabilities
 /benchmarks/#audit-reproduce-it-yourself
 /benchmarks/pipeline-tx/

@@ -1,11 +1,11 @@
 # Field Note 2 — The Retired Room Category
 
 <!-- dorm:hero -->
-**Field Notes · ORM Design** · 🕛 Post-Launch · 15:10 · ⏱ 7 min read · 🥜🥜🥜◌◌
+**Field Notes · ORM Design** · 🕛 Post-Launch · 15:10 · ⏱ 8 min read · 🥜🥜🥜◌◌
 
 `TypeTable` · `SyncTypeTable` · `LockMode.NONE` · `FK 23503` · `assimilate_enums`
 
-▶ Run it yourself: [`examples/169_type_table_evolution.py`](../../examples/169_type_table_evolution.py)
+▶ Run it yourself: [`examples/199_type_table_evolution.py`](../../examples/199_type_table_evolution.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -35,68 +35,102 @@ PostgreSQL's native `CREATE TYPE ... AS ENUM` looks tempting at first glance, un
 When Management adds `ICE_GROTTO` and renames `PRIVATE -> THERMAL_SUITE` on canonical `RoomCategoryType` + `Room`, `pgm.plan_migration()` emits a single `SyncTypeTable` step with `LockMode.NONE`. Because it is plain DML, you can insert `ICE_GROTTO` and immediately book a room with it inside the **exact same transaction** — no `55P04` error — while `room` keeps its compact `INT4` foreign key (`3`) untouched:
 
 <!-- dorm:code type_table_evolution#add_and_rename_lock_free -->
-```python title="examples/169_type_table_evolution.py · add_and_rename_lock_free" hl_lines="25 50 61"
+```python title="examples/199_type_table_evolution.py · add_and_rename_lock_free" hl_lines="52 84 95"
 async def add_and_rename_lock_free(pool: pg.Pool) -> None:
-    # 1. Seed V1 categories and three active suites, plus per-category nightly rates.
-    await pool.create_all(V1.SuiteTierType, V1Tables.HostelSuite)
-    await pool.execute(
-        pg.update(V1.SuiteTierType)
-        .set(nightly_rate=Decimal("260.00"))
-        .where(V1.SuiteTierType.suite_tier_type_id == SuiteTierV1.VIP_POOL)
+    # 1. Seed canonical V1 categories and three active rooms in Lisbon.
+    await pool.create_all(Region, Dormitory, RoomCategoryType, Room)
+    dorm = await pool.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="LIS",
+                name="The Elephant Dormitory — Lisbon",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2024, 5, 1),
+            )
+        )
+        .returning(Dormitory)
     )
     await pool.execute(
         pg.insert_many(
-            V1Tables.HostelSuite,
+            Room,
             [
-                V1Tables.HostelSuite(number="101", suite_tier_type_id=SuiteTierV1.BUNK),
-                V1Tables.HostelSuite(number="201", suite_tier_type_id=SuiteTierV1.VIP_POOL),
-                V1Tables.HostelSuite(number="301", suite_tier_type_id=SuiteTierV1.HAMMOCK_LOFT),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="101",
+                    floor=1,
+                    category=RoomCategory.BUNK,
+                    max_guests=2,
+                ),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="201",
+                    floor=2,
+                    category=RoomCategory.POD,
+                    max_guests=2,
+                ),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="301",
+                    floor=3,
+                    category=RoomCategory.PRIVATE,
+                    max_guests=3,
+                ),
             ],
         )
     )
 
-    # 2. Plan V1 -> V2: adding ICE_GROTTO and renaming VIP_POOL -> THERMAL_SUITE is pure DML
+    # 2. Plan V1 -> V2: adding ICE_GROTTO and renaming PRIVATE -> THERMAL_SUITE is pure DML
     #    (SyncTypeTable, LockMode.NONE) — zero ALTER TYPE, zero ACCESS EXCLUSIVE lock.
-    plan = await pgm.plan_migration(pool, (V2.SuiteTierType, V2Tables.HostelSuite))
+    plan = await pgm.plan_migration(pool, (Region, Dormitory, V2.RoomCategoryType, V2Tables.Room))
     locks = sorted({step.lock_mode.name for step in plan.steps})
     print(f"evolution plan: steps={len(plan.steps)}, locks={locks}")
     # => evolution plan: steps=1, locks=['NONE']
 
-    # 3. Apply the new category and immediately insert an ICE_GROTTO suite in the SAME tx!
+    # 3. Apply the new category and immediately insert an ICE_GROTTO room in the SAME tx!
     #    (Native PG ENUMs reject using a newly added value in the same tx with SQLSTATE 55P04.)
     async with pool.trace() as tr, pool.transaction() as tx:
         await tx.execute(
-            pg.insert(V2.SuiteTierType).values(
-                V2.SuiteTierType(
-                    suite_tier_type_id=SuiteTierV2.ICE_GROTTO,
+            pg.insert(V2.RoomCategoryType).values(
+                V2.RoomCategoryType(
+                    room_category_type_id=RoomCategoryV2.ICE_GROTTO,
                     code="ice_grotto",
-                    nightly_rate=Decimal("340.00"),
                 )
             )
         )
         await tx.execute(
-            pg.update(V2.SuiteTierType)
+            pg.update(V2.RoomCategoryType)
             .set(code="thermal_suite")
-            .where(V2.SuiteTierType.suite_tier_type_id == SuiteTierV2.THERMAL_SUITE)
+            .where(V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.THERMAL_SUITE)
         )
         grotto = await tx.one(
-            pg.insert(V2Tables.HostelSuite)
-            .values(V2Tables.HostelSuite(number="401", suite_tier_type_id=SuiteTierV2.ICE_GROTTO))
-            .returning(V2Tables.HostelSuite)
+            pg.insert(V2Tables.Room)
+            .values(
+                V2Tables.Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="401",
+                    floor=4,
+                    category=RoomCategoryV2.ICE_GROTTO,
+                    max_guests=4,
+                )
+            )
+            .returning(V2Tables.Room)
         )
-    print(f"same-tx add+use: {grotto.number}={grotto.suite_tier_type_id.name} ({tr.rtts} RTTs)")
+    print(f"same-tx add+use: {grotto.number}={grotto.category.name} ({tr.rtts} RTTs)")
     # => same-tx add+use: 401=ICE_GROTTO (4 RTTs)
 
-    # 4. Suite 201 still points to INT4 key 2 — now named THERMAL_SUITE with zero table rewrite.
+    # 4. Room 301 still points to INT4 key 3 — now named THERMAL_SUITE with zero table rewrite.
     rows = await pool.all(
-        pg.select(V2Tables.HostelSuite)
-        .join(V2.SuiteTierType)
-        .columns(V2Tables.HostelSuite.number, V2.SuiteTierType.code, V2.SuiteTierType.nightly_rate)
-        .order_by(V2Tables.HostelSuite.number.asc())
+        pg.select(V2Tables.Room)
+        .join(V2.RoomCategoryType)
+        .columns(V2Tables.Room.number, V2.RoomCategoryType.code)
+        .order_by(V2Tables.Room.number.asc())
     )
-    board = ", ".join(f"{num}:{code}({rate or '-'})" for num, code, rate in rows)
+    board = ", ".join(f"{num}:{code}" for num, code in rows)
     print(f"board: {board}")
-    # => board: 101:bunk(-), 201:thermal_suite(260.00), 301:hammock_loft(-), 401:ice_grotto(340.00)
+    # => board: 101:bunk, 201:pod, 301:thermal_suite, 401:ice_grotto
 ```
 <!-- /dorm:code -->
 
@@ -125,41 +159,41 @@ ALTER TYPE suite_tier_new RENAME TO suite_tier;
 With a `pg.TypeTable`, PostgreSQL's own Foreign Key protects you from leaving orphaned rows (`SQLSTATE 23503`), and retiring `HAMMOCK_LOFT` is a 1-RTT pipelined `UPDATE` + `DELETE`:
 
 <!-- dorm:code type_table_evolution#retire_category_safely -->
-```python title="examples/169_type_table_evolution.py · retire_category_safely" hl_lines="11 34"
+```python title="examples/199_type_table_evolution.py · retire_category_safely" hl_lines="11 34"
 async def retire_category_safely(pool: pg.Pool) -> None:
-    # 1. PostgreSQL's Foreign Key blocks retiring HAMMOCK_LOFT while suite 301 still references it.
+    # 1. PostgreSQL's Foreign Key blocks retiring POD while room 201 still references it.
     try:
         await pool.execute(
-            pg.delete(V2.SuiteTierType).where(
-                V2.SuiteTierType.suite_tier_type_id == SuiteTierV2.HAMMOCK_LOFT
+            pg.delete(V2.RoomCategoryType).where(
+                V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.POD
             )
         )
     except pg.ForeignKeyViolationError as exc:
         print(f"orphan blocked: sqlstate={exc.sqlstate} table={exc.table_name}")
-        # => orphan blocked: sqlstate=23503 table=hostel_suite
+        # => orphan blocked: sqlstate=23503 table=room
 
-    # 2. Reassign suite 301 and DELETE HAMMOCK_LOFT atomically in 1 RTT — zero table rewrite.
+    # 2. Reassign room 201 and DELETE POD atomically in 1 RTT — zero table rewrite.
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         pipe.add(
-            pg.update(V2Tables.HostelSuite)
-            .set(suite_tier_type_id=SuiteTierV2.THERMAL_SUITE)
-            .where(V2Tables.HostelSuite.suite_tier_type_id == SuiteTierV2.HAMMOCK_LOFT)
+            pg.update(V2Tables.Room)
+            .set(category=RoomCategoryV2.THERMAL_SUITE)
+            .where(V2Tables.Room.category == RoomCategoryV2.POD)
         )
         pipe.add(
-            pg.delete(V2.SuiteTierType).where(
-                V2.SuiteTierType.suite_tier_type_id == SuiteTierV2.HAMMOCK_LOFT
+            pg.delete(V2.RoomCategoryType).where(
+                V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.POD
             )
         )
     remaining = [
         code
         for (code,) in await pool.all(
-            pg.select(V2.SuiteTierType)
-            .columns(V2.SuiteTierType.code)
-            .order_by(V2.SuiteTierType.suite_tier_type_id.asc())
+            pg.select(V2.RoomCategoryType)
+            .columns(V2.RoomCategoryType.code)
+            .order_by(V2.RoomCategoryType.room_category_type_id.asc())
         )
     ]
-    print(f"retired HAMMOCK_LOFT in {tr.rtts} RTT; active={remaining}")
-    # => retired HAMMOCK_LOFT in 1 RTT; active=['bunk', 'thermal_suite', 'ice_grotto']
+    print(f"retired POD in {tr.rtts} RTT; active={remaining}")
+    # => retired POD in 1 RTT; active=['bunk', 'thermal_suite', 'penthouse', 'ice_grotto']
 ```
 <!-- /dorm:code -->
 
@@ -174,22 +208,23 @@ async def retire_category_safely(pool: pg.Pool) -> None:
 
 <!-- dorm:wire type_table_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 23 statements in 12 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 30 statements in 18 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 6 statements omitted · full transcript in examples/__wire__/type_table_evolution.sql
+-- ⚙ schema setup (create_all): 11 statements omitted · full transcript in examples/__wire__/type_table_evolution.sql
 
 -- ── round trip 1 ──
-UPDATE "suite_tier_type"
-SET "nightly_rate" = $1
-WHERE "suite_tier_type_id" = $2;
--- → 1 affected
+INSERT INTO "dormitory" ("region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on";
+-- → 1 row
 
 -- ── round trip 2 ──
-INSERT INTO "hostel_suite" ("number", "suite_tier_type_id")
-SELECT u.c0, u.c1
-FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
-ORDER BY u.ord;
+INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+VALUES
+  ($1, $2, $3, $4, $5, $6, $7, $8),
+  ($9, $10, $11, $12, $13, $14, $15, $16),
+  ($17, $18, $19, $20, $21, $22, $23, $24);
 -- → 3 affected
 
 -- ── round trip 3 ──
@@ -205,7 +240,7 @@ FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
 ORDER BY "pg_class"."relname" ASC;
--- → 2 rows
+-- → 4 rows
 
 -- ── round trip 4 · 8 statements pipelined ──
 SELECT
@@ -219,10 +254,11 @@ SELECT
 FROM "pg_catalog"."pg_attribute"
 WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3
 ORDER BY "attrelid" ASC, "attnum" ASC;
--- → 6 rows
+-- → 26 rows
 SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
 FROM "pg_catalog"."pg_attrdef"
 WHERE "adrelid" = ANY($1);
+-- → 3 rows
 SELECT
   "conrelid",
   "conname",
@@ -240,7 +276,7 @@ SELECT
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC;
--- → 10 rows
+-- → 38 rows
 SELECT
   "pg_index"."indrelid",
   "pg_index"."indexrelid",
@@ -260,7 +296,7 @@ INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "id
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
 WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
 ORDER BY "idx_cls"."relname" ASC;
--- → 3 rows
+-- → 8 rows
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1);
@@ -278,61 +314,99 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 3 rows
-SELECT "suite_tier_type_id", "nightly_rate", "code"
-FROM "suite_tier_type"
-ORDER BY "suite_tier_type_id" ASC;
--- → 3 rows
+-- → 4 rows
+SELECT "room_category_type_id", "code"
+FROM "room_category_type"
+ORDER BY "room_category_type_id" ASC;
+-- → 4 rows
 
 -- ── round trip 5 · 2 statements pipelined ──
 BEGIN;
-INSERT INTO "suite_tier_type" ("suite_tier_type_id", "nightly_rate", "code")
-VALUES ($1, $2, $3);
--- → 1 affected
+CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "region_id" BIGINT, "code" CHARACTER VARYING(8) NOT NULL, "name" TEXT NOT NULL, "city" TEXT NOT NULL, "country" CHARACTER VARYING(2) NOT NULL, "timezone" TEXT NOT NULL, "check_in" TIME WITHOUT TIME ZONE NOT NULL, "check_out" TIME WITHOUT TIME ZONE NOT NULL, "city_tax" NUMERIC(10,2) NOT NULL DEFAULT 2.50, "opened_on" DATE NOT NULL) ON COMMIT DROP;
 
 -- ── round trip 6 ──
-UPDATE "suite_tier_type"
-SET "code" = $1
-WHERE "suite_tier_type_id" = $2;
--- → 1 affected
+CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "category" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP;
 
 -- ── round trip 7 ──
-INSERT INTO "hostel_suite" ("number", "suite_tier_type_id")
-VALUES ($1, $2)
-RETURNING "hostel_suite_id", "number", "suite_tier_type_id";
--- → 1 row
+SELECT
+  "oid",
+  "relname",
+  "relnamespace",
+  "relkind",
+  "relispartition",
+  "relam",
+  "relrowsecurity"
+FROM "pg_catalog"."pg_class"
+WHERE "relnamespace" = pg_catalog.pg_my_temp_schema() AND "relname" = ANY($1);
+-- → 2 rows
 
 -- ── round trip 8 ──
-COMMIT;
+SELECT "attrelid", "attnum", "attname"
+FROM "pg_catalog"."pg_attribute"
+WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3;
+-- → 20 rows
 
 -- ── round trip 9 ──
-SELECT "hostel_suite"."number", "suite_tier_type"."code", "suite_tier_type"."nightly_rate"
-FROM "hostel_suite"
-INNER JOIN "suite_tier_type" USING ("suite_tier_type_id")
-ORDER BY "hostel_suite"."number" ASC;
--- → 4 rows
+SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
+FROM "pg_catalog"."pg_attrdef"
+WHERE "adrelid" = ANY($1);
+-- → 3 rows
 
 -- ── round trip 10 ──
-DELETE FROM "suite_tier_type"
-WHERE "suite_tier_type_id" = $1;
+SELECT "conrelid", "conname", pg_catalog.pg_get_constraintdef("oid")
+FROM "pg_catalog"."pg_constraint"
+WHERE "conrelid" = ANY($1) AND "contype" = $2;
+-- → 2 rows
+
+-- ── round trip 11 · 2 statements pipelined ──
+BEGIN;
+INSERT INTO "room_category_type" ("room_category_type_id", "code")
+VALUES ($1, $2);
+-- → 1 affected
+
+-- ── round trip 12 ──
+UPDATE "room_category_type"
+SET "code" = $1
+WHERE "room_category_type_id" = $2;
+-- → 1 affected
+
+-- ── round trip 13 ──
+INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING "room_id", "dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service";
+-- → 1 row
+
+-- ── round trip 14 ──
+COMMIT;
+
+-- ── round trip 15 ──
+SELECT "room"."number", "room_category_type"."code"
+FROM "room"
+INNER JOIN "room_category_type" ON "room"."category" = "room_category_type"."room_category_type_id"
+ORDER BY "room"."number" ASC;
+-- → 4 rows
+
+-- ── round trip 16 ──
+DELETE FROM "room_category_type"
+WHERE "room_category_type_id" = $1;
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 23503
 
--- ── round trip 11 · 4 statements pipelined ──
+-- ── round trip 17 · 4 statements pipelined ──
 BEGIN;
-UPDATE "hostel_suite"
-SET "suite_tier_type_id" = $1
-WHERE "suite_tier_type_id" = $2;
+UPDATE "room"
+SET "category" = $1
+WHERE "category" = $2;
 -- → 1 affected
-DELETE FROM "suite_tier_type"
-WHERE "suite_tier_type_id" = $1;
+DELETE FROM "room_category_type"
+WHERE "room_category_type_id" = $1;
 -- → 1 affected
 COMMIT;
 
--- ── round trip 12 ──
+-- ── round trip 18 ──
 SELECT "code"
-FROM "suite_tier_type"
-ORDER BY "suite_tier_type_id" ASC;
--- → 3 rows
+FROM "room_category_type"
+ORDER BY "room_category_type_id" ASC;
+-- → 4 rows
 ```
 
 </details>

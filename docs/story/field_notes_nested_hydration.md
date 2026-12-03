@@ -136,7 +136,7 @@ async def split_load_vs_cartesian_trap(pool: pg.Pool) -> None:
 <summary>🔭 What PostgreSQL received: 19 statements in 15 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 54 statements omitted · full transcript in examples/__wire__/nested_hydration_and_graphs.sql
+-- ⚙ schema setup (create_all): 57 statements omitted · full transcript in examples/__wire__/nested_hydration_and_graphs.sql
 
 -- ── round trip 1 ──
 INSERT INTO "region" ("code", "name", "parent_region_id")

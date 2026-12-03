@@ -174,7 +174,7 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
 <summary>🔭 What PostgreSQL received: 8 statements in 7 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 21 statements omitted · full transcript in examples/__wire__/partitioning_door_events.sql
+-- ⚙ schema setup (create_all): 26 statements omitted · full transcript in examples/__wire__/partitioning_door_events.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;

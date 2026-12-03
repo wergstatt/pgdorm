@@ -5,7 +5,7 @@
 
 `SyncTypeTable` · `DEFERRABLE FKs` · `enable_rls() / create_policy()` · `PartitionBy.range()` · `order_ops_by_dependencies()`
 
-▶ Run it yourself: [`examples/203_mig_advanced_pg_evolution.py`](../../examples/203_mig_advanced_pg_evolution.py)
+▶ Run it yourself: [`examples/150_mig_advanced_pg_evolution.py`](../../examples/150_mig_advanced_pg_evolution.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=arctic -->
@@ -41,7 +41,7 @@ class RoomCategoryType(pg.TypeTable, enum=RoomCategory):
 <!-- /dorm:schema -->
 
 <!-- dorm:code mig_advanced_pg_evolution#V2 -->
-```python title="examples/203_mig_advanced_pg_evolution.py · V2"
+```python title="examples/150_mig_advanced_pg_evolution.py · V2"
 class V2:
     class RoomCategoryType(pg.TypeTable, enum=RoomCategoryV2):
         room_category_type_id: pg.Col[RoomCategoryV2] = pg.pk()
@@ -99,7 +99,7 @@ class DoorEvent(pg.Table):
 Because `pg.TypeTable` stores enum codes as real indexed rows (with foreign keys pointing to integer or UUID PKs), renaming a code or adding a new tier compiles to pure idempotent `INSERT ... ON CONFLICT DO UPDATE` DML — **`LockMode.NONE`**, never touching a table lock:
 
 <!-- dorm:code mig_advanced_pg_evolution#evolve_type_tables_lock_free -->
-```python title="examples/203_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="9 16"
+```python title="examples/150_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="9 16"
 async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
     # Initial sync seeds canonical RoomCategoryType + Region (self-FK), FrontDeskNote & DoorEvent.
     await pgm.sync_schema(pool, V1_TABLES, version="0001_estate_v1", name="estate_v1")
@@ -124,7 +124,7 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
 `pgdorm.migrate` captures `condeferrable`, `condeferred`, `relrowsecurity`, and `pg_partitioned_table` directly from PostgreSQL's catalog so deferrable FKs, RLS enablement, and range partitions stay 100% in sync:
 
 <!-- dorm:code mig_advanced_pg_evolution#deferrable_fk_and_rls_migrations -->
-```python title="examples/203_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="11 27 29"
+```python title="examples/150_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="11 27 29"
 async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     # Canonical Region uses a self-FK (parent_region_id -> region_id) for nested regions.
     (eu_id,) = await pool.one(
@@ -162,7 +162,7 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
 Extensions are tracked as first-class `MigrationOp`s (`pgm.CreateExtension(name="pg_trgm")`) and are **inferred automatically** whenever a table requires one — for example, adding a `TemporalPrimaryKey` (`WITHOUT OVERLAPS` over a scalar FK + range) emits `CREATE EXTENSION IF NOT EXISTS "btree_gist"` before creating the table:
 
 <!-- dorm:code mig_advanced_pg_evolution#extensions_explicit_and_inferred -->
-```python title="examples/203_mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="10 16"
+```python title="examples/150_mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="10 16"
 async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     # 1. Explicit extension op in a versioned migration (e.g. pg_trgm, citext, ltree).
     m_ext = pgm.Migration(

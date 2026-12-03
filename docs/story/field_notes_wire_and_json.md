@@ -5,7 +5,7 @@
 
 `Direct Slot Hydration` · `pool.json(mode="client"|"server")` · `copy_to_arrow()` · `ts_match() & jsonb_path_exists()` · `INSERT ... SELECT`
 
-▶ Run it yourself: [`examples/168_wire_slots_and_json_modes.py`](../../examples/168_wire_slots_and_json_modes.py)
+▶ Run it yourself: [`examples/159_wire_slots_and_json_modes.py`](../../examples/159_wire_slots_and_json_modes.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -22,7 +22,7 @@ When your Python code needs domain objects, `pool.all(Guest)` uses **Direct Slot
 When the consumer is Polars, DuckDB, or PyArrow, `pool.copy_to_arrow()` streams PostgreSQL `COPY (...) TO STDOUT` directly into Arrow buffers with zero per-row Python object allocation:
 
 <!-- dorm:code wire_slots_and_json_modes#slot_hydration_vs_columnar_arrow -->
-```python title="examples/168_wire_slots_and_json_modes.py · slot_hydration_vs_columnar_arrow" hl_lines="8 17"
+```python title="examples/159_wire_slots_and_json_modes.py · slot_hydration_vs_columnar_arrow" hl_lines="8 17"
 async def slot_hydration_vs_columnar_arrow(pool: pg.Pool) -> None:
     # 1. Direct Slot Hydration: Rust decodes PG v3 binary DataRow frames directly into
     #    __slots__ descriptors (zero __dict__, ~380 B/row, 1 RTT).
@@ -55,12 +55,12 @@ When an API endpoint only needs UTF-8 JSON bytes, hydrating Python objects just 
 | `mode="server"` | **Server JSON Aggregation** in PostgreSQL (`COALESCE(json_agg(row_to_json(...)), '[]'::json)`) | Single JSON text column | JSON number (`95.0`) | Near-zero Python/Rust CPU for shaped/nested API payloads |
 
 <!-- dorm:code wire_slots_and_json_modes#client_vs_server_json_modes -->
-```python title="examples/168_wire_slots_and_json_modes.py · client_vs_server_json_modes" hl_lines="22"
+```python title="examples/159_wire_slots_and_json_modes.py · client_vs_server_json_modes" hl_lines="22"
 async def client_vs_server_json_modes(pool: pg.Pool) -> None:
     q = (
-        pg.select(ConciergeNote)
-        .columns(ConciergeNote.title, ConciergeNote.credit_limit)
-        .order_by(ConciergeNote.concierge_note_id.asc())
+        pg.select(GuestReview)
+        .columns(GuestReview.title, GuestReview.score)
+        .order_by(GuestReview.guest_review_id.asc())
     )
 
     # Wire JSON Transcoding (JsonMode.CLIENT, default): compact binary wire, exact string Decimal.
@@ -74,10 +74,10 @@ async def client_vs_server_json_modes(pool: pg.Pool) -> None:
     client_first = json.loads(client_bytes)[0]
     server_first = json.loads(server_bytes)[0]
     print(
-        f"client ({tr_client.rtts} RTT, limit={client_first['credit_limit']!r}) vs "
-        f"server ({tr_server.rtts} RTT, limit={server_first['credit_limit']!r})"
+        f"client ({tr_client.rtts} RTT, score={client_first['score']!r}) vs "
+        f"server ({tr_server.rtts} RTT, score={server_first['score']!r})"
     )
-    # => client (1 RTT, limit='250.00') vs server (1 RTT, limit=250.0)
+    # => client (1 RTT, score='95.00') vs server (1 RTT, score=95.0)
 ```
 <!-- /dorm:code -->
 
@@ -97,18 +97,18 @@ The concierge desk needs full-text search across guest reviews (`GuestReview`), 
 - **1-RTT archival**: `pg.insert(GuestReviewArchive).from_select(src).returning(...)`.
 
 <!-- dorm:code wire_slots_and_json_modes#concierge_search_and_archival -->
-```python title="examples/168_wire_slots_and_json_modes.py · concierge_search_and_archival" hl_lines="16 29"
+```python title="examples/159_wire_slots_and_json_modes.py · concierge_search_and_archival" hl_lines="16 29"
 async def concierge_search_and_archival(pool: pg.Pool) -> None:
     # 1. Full-text search + jsonpath metadata filter in 1 RTT.
     query_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
-    body_vec = pg.to_tsvector(ConciergeNote.body, config="english")
+    body_vec = pg.to_tsvector(GuestReview.body, config="english")
     async with pool.trace() as tr_search:
         matches = await pool.all(
-            pg.select(ConciergeNote)
-            .columns(ConciergeNote.title, pg.ts_rank(body_vec, query_ts).alias("rank"))
+            pg.select(GuestReview)
+            .columns(GuestReview.title, pg.ts_rank(body_vec, query_ts).alias("rank"))
             .where(
                 body_vec.ts_match(query_ts)
-                & pg.jsonb_path_exists(ConciergeNote.meta, "$.vip ? (@ == true)")
+                & pg.jsonb_path_exists(GuestReview.meta, "$.vip ? (@ == true)")
             )
             .order_by(pg.ts_rank(body_vec, query_ts).desc())
         )
@@ -117,13 +117,13 @@ async def concierge_search_and_archival(pool: pg.Pool) -> None:
 
     # 2. 1-RTT archival via INSERT ... SELECT.
     src = (
-        pg.select(ConciergeNote)
-        .columns(ConciergeNote.guest_id, ConciergeNote.title, ConciergeNote.credit_limit)
-        .where(ConciergeNote.credit_limit >= Decimal("100.00"))
+        pg.select(GuestReview)
+        .columns(GuestReview.guest_id, GuestReview.title, GuestReview.score)
+        .where(GuestReview.score >= Decimal("80.00"))
     )
     async with pool.trace() as tr_arch:
         archived = await pool.all(
-            pg.insert(ConciergeArchive).from_select(src).returning(ConciergeArchive.title)
+            pg.insert(GuestReviewArchive).from_select(src).returning(GuestReviewArchive.title)
         )
     print(f"archived ({tr_arch.rtts} RTT): {archived}")
     # => archived (1 RTT): [('VIP Mud Spa Request',)]

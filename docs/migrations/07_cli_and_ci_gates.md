@@ -5,7 +5,7 @@
 
 `pgdorm doctor` · `plan / render / sync` · `pgdorm drift (exit 2)` · `--json & --pool-mode` · `ReadPool static guard`
 
-▶ Run it yourself: [`examples/103_mig_cli_and_ci_gates.py`](../../examples/103_mig_cli_and_ci_gates.py)
+▶ Run it yourself: [`examples/097_mig_cli_and_ci_gates.py`](../../examples/097_mig_cli_and_ci_gates.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lab -->
@@ -51,7 +51,7 @@ ACT1_TABLES: tuple[type[pg.Table], ...] = (
 <!-- /dorm:schema -->
 
 <!-- dorm:code mig_cli_and_ci_gates#build_app -->
-```python title="examples/103_mig_cli_and_ci_gates.py · build_app"
+```python title="examples/097_mig_cli_and_ci_gates.py · build_app"
 def build_app() -> pgm.MigrationApp:
     return pgm.MigrationApp(tables=ACT1_TABLES)
 ```
@@ -70,7 +70,7 @@ ignore_tables = ["unmanaged_note"]
 Every `pgdorm` CLI command is also callable in-process via `await pgm.run_cli(argv)` (powering `python -m pgdorm` and the `pgdorm` console entry point). Global flags (`--dsn`, `--schema`, `--app`, `--config`, `--ignore-table`, `--pool-mode`, `--json`) precede the subcommand; subcommand flags follow it:
 
 <!-- dorm:code mig_cli_and_ci_gates#run_cli_lifecycle -->
-```python title="examples/103_mig_cli_and_ci_gates.py · run_cli_lifecycle" hl_lines="11 21 36 44"
+```python title="examples/097_mig_cli_and_ci_gates.py · run_cli_lifecycle" hl_lines="11 21 36 44"
 async def run_cli_lifecycle(pool: pg.Pool) -> None:
     dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))

@@ -219,7 +219,7 @@ ORDER BY "is_total" ASC, "dormitory"."city" ASC NULLS LAST;
 <summary>🔭 What PostgreSQL received: 10 statements in 9 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 54 statements omitted · full transcript in examples/__wire__/analytics_revenue_report.sql
+-- ⚙ schema setup (create_all): 57 statements omitted · full transcript in examples/__wire__/analytics_revenue_report.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;

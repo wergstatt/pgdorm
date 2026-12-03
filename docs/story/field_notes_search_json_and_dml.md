@@ -5,7 +5,7 @@
 
 `ts_match() & ts_rank()` · `jsonb_path_exists()` · `LATERAL & QUALIFY` · `WITHIN GROUP percentiles` · `Data-modifying CTEs` · `DEFERRABLE FKs`
 
-▶ Run it yourself: [`examples/311_fts_jsonpath_and_dml.py`](../../examples/311_fts_jsonpath_and_dml.py)
+▶ Run it yourself: [`examples/304_fts_jsonpath_and_dml.py`](../../examples/304_fts_jsonpath_and_dml.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -20,23 +20,23 @@
 Build `tsvector` expressions with `pg.to_tsvector(...)`, parse user queries with `pg.websearch_to_tsquery`, `pg.plainto_tsquery`, or `pg.phraseto_tsquery`, match with `.ts_match(...)` (`@@`), and score with `pg.ts_rank` or cover-density `pg.ts_rank_cd`:
 
 <!-- dorm:code fts_jsonpath_and_dml#full_text_search -->
-```python title="examples/311_fts_jsonpath_and_dml.py · full_text_search" hl_lines="20"
+```python title="examples/304_fts_jsonpath_and_dml.py · full_text_search" hl_lines="20"
 async def full_text_search(pool: pg.Pool) -> None:
-    vec = pg.to_tsvector(GuestArticle.body, config="english")
+    vec = pg.to_tsvector(GuestReview.body, config="english")
     q_web = pg.websearch_to_tsquery("mud spa OR roasted peanuts", config="english")
     q_plain = pg.plainto_tsquery("mud bath", config="english")
     q_phrase = pg.phraseto_tsquery("warm mud spa", config="english")
 
     async with pool.trace() as tr:
         ranked = await pool.all(
-            pg.select(GuestArticle)
+            pg.select(GuestReview)
             .columns(
-                GuestArticle.title,
+                GuestReview.title,
                 pg.ts_rank(vec, q_web).alias("rank"),
                 pg.ts_rank_cd(vec, q_phrase).alias("cd_rank"),
             )
             .where(pg.or_(vec.ts_match(q_web), vec.ts_match(q_plain)))
-            .order_by(pg.ts_rank(vec, q_web).desc(), GuestArticle.guest_article_id.asc())
+            .order_by(pg.ts_rank(vec, q_web).desc(), GuestReview.guest_review_id.asc())
         )
     assert tr.rtts == 1
     print(f"fts ({tr.rtts} RTT): {[title for title, _r, _cd in ranked]}")
@@ -51,27 +51,27 @@ async def full_text_search(pool: pg.Pool) -> None:
 Combine PostgreSQL's SQL/JSON path functions (`pg.jsonb_path_exists`, `pg.jsonb_path_match`, `pg.jsonb_path_query_first`, `pg.jsonb_path_query_array`) with typed JSONB operators (`.json_path_text(...)` for `#>>`, `.json_has_all_keys(...)` for `?&`, `.json_has_any_key(...)` for `?|`, and `.json_delete_path(...)` for `#-`):
 
 <!-- dorm:code fts_jsonpath_and_dml#jsonpath_and_jsonb_ops -->
-```python title="examples/311_fts_jsonpath_and_dml.py · jsonpath_and_jsonb_ops" hl_lines="25"
+```python title="examples/304_fts_jsonpath_and_dml.py · jsonpath_and_jsonb_ops" hl_lines="25"
 async def jsonpath_and_jsonb_ops(pool: pg.Pool) -> None:
     async with pool.trace() as tr:
         rows = await pool.all(
-            pg.select(GuestArticle)
+            pg.select(GuestReview)
             .columns(
-                GuestArticle.title,
-                GuestArticle.meta.json_path_text("wing", "floor").alias("floor"),
-                pg.jsonb_path_query_first(GuestArticle.meta, "$.tags[0]").alias("first_tag"),
-                pg.jsonb_path_query_array(GuestArticle.meta, "$.tags[*]").alias("all_tags"),
-                GuestArticle.meta.json_delete_path(["internal", "draft"]).alias("cleaned"),
+                GuestReview.title,
+                GuestReview.meta.json_path_text("wing", "floor").alias("floor"),
+                pg.jsonb_path_query_first(GuestReview.meta, "$.tags[0]").alias("first_tag"),
+                pg.jsonb_path_query_array(GuestReview.meta, "$.tags[*]").alias("all_tags"),
+                GuestReview.meta.json_delete_path(["internal", "draft"]).alias("cleaned"),
             )
             .where(
                 pg.and_(
-                    pg.jsonb_path_exists(GuestArticle.meta, "$.vip ? (@ == true)"),
-                    pg.jsonb_path_match(GuestArticle.meta, "$.priority >= 2"),
-                    GuestArticle.meta.json_has_all_keys(["vip", "wing"]),
-                    GuestArticle.meta.json_has_any_key(["tags", "legacy"]),
+                    pg.jsonb_path_exists(GuestReview.meta, "$.vip ? (@ == true)"),
+                    pg.jsonb_path_match(GuestReview.meta, "$.priority >= 2"),
+                    GuestReview.meta.json_has_all_keys(["vip", "wing"]),
+                    GuestReview.meta.json_has_any_key(["tags", "legacy"]),
                 )
             )
-            .order_by(GuestArticle.guest_article_id.asc())
+            .order_by(GuestReview.guest_review_id.asc())
         )
     assert tr.rtts == 1
     summary = [(fl, ft, len(tags)) for _t, fl, ft, tags, _c in rows]
@@ -89,13 +89,13 @@ async def jsonpath_and_jsonb_ops(pool: pg.Pool) -> None:
 - `Select.pipe(fn)` composes reusable query filters without subclassing.
 
 <!-- dorm:code fts_jsonpath_and_dml#lateral_qualify_and_pipe -->
-```python title="examples/311_fts_jsonpath_and_dml.py · lateral_qualify_and_pipe" hl_lines="28 45"
+```python title="examples/304_fts_jsonpath_and_dml.py · lateral_qualify_and_pipe" hl_lines="28 45"
 async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
     top_note = pg.lateral(
-        pg.select(GuestArticle)
-        .columns(GuestArticle.title, GuestArticle.score)
-        .where(GuestArticle.guest_id == Guest.guest_id)
-        .order_by(GuestArticle.score.desc())
+        pg.select(GuestReview)
+        .columns(GuestReview.title, GuestReview.score)
+        .where(GuestReview.guest_id == Guest.guest_id)
+        .order_by(GuestReview.score.desc())
         .limit(1),
         alias="top_note",
     )
@@ -121,16 +121,16 @@ async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
 
     async with pool.trace() as tr_qual:
         best_per_guest = await pool.all(
-            pg.select(GuestArticle)
-            .columns(GuestArticle.title, GuestArticle.score)
+            pg.select(GuestReview)
+            .columns(GuestReview.title, GuestReview.score)
             .qualify(
                 pg.row_number().over(
-                    partition_by=[GuestArticle.guest_id],
-                    order_by=[GuestArticle.score.desc()],
+                    partition_by=[GuestReview.guest_id],
+                    order_by=[GuestReview.score.desc()],
                 )
                 == 1
             )
-            .order_by(GuestArticle.score.desc())
+            .order_by(GuestReview.score.desc())
         )
     assert tr_qual.rtts == 1
     print(f"qualify ({tr_qual.rtts} RTT): {[t for t, _s in best_per_guest]}")
@@ -145,17 +145,17 @@ async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
 Pass `order_by=[...]` to `pg.string_agg(...)` for deterministic concatenation, and use `pg.percentile_cont(0.95, order_by=...)` for PostgreSQL `WITHIN GROUP (ORDER BY ...)` percentiles:
 
 <!-- dorm:code fts_jsonpath_and_dml#ordered_and_percentile_aggregates -->
-```python title="examples/311_fts_jsonpath_and_dml.py · ordered_and_percentile_aggregates" hl_lines="16"
+```python title="examples/304_fts_jsonpath_and_dml.py · ordered_and_percentile_aggregates" hl_lines="16"
 async def ordered_and_percentile_aggregates(pool: pg.Pool) -> None:
     async with pool.trace() as tr:
         row = await pool.one(
-            pg.select(GuestArticle).columns(
+            pg.select(GuestReview).columns(
                 pg.string_agg(
-                    GuestArticle.title,
+                    GuestReview.title,
                     " | ",
-                    order_by=[GuestArticle.score.desc()],
+                    order_by=[GuestReview.score.desc()],
                 ).alias("titles"),
-                pg.percentile_cont(0.95, order_by=GuestArticle.score.asc()).alias("p95"),
+                pg.percentile_cont(0.95, order_by=GuestReview.score.asc()).alias("p95"),
             )
         )
     assert tr.rtts == 1
@@ -176,56 +176,56 @@ Move and mutate data set-at-a-time in 1 RTT:
 - `pg.cte("purged", pg.delete(Target).using(Other)...returning(...))` paired with `pg.with_(purged, query=pg.insert(Archive).from_select(...))` atomically deletes and archives in a single statement.
 
 <!-- dorm:code fts_jsonpath_and_dml#multi_table_dml_and_write_cte -->
-```python title="examples/311_fts_jsonpath_and_dml.py · multi_table_dml_and_write_cte" hl_lines="57"
+```python title="examples/304_fts_jsonpath_and_dml.py · multi_table_dml_and_write_cte" hl_lines="57"
 async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
     # 1. INSERT ... SELECT
     src = (
-        pg.select(GuestArticle)
-        .columns(GuestArticle.guest_id, GuestArticle.title, GuestArticle.score)
-        .where(GuestArticle.score >= Decimal("80.00"))
+        pg.select(GuestReview)
+        .columns(GuestReview.guest_id, GuestReview.title, GuestReview.score)
+        .where(GuestReview.score >= Decimal("80.00"))
     )
     async with pool.trace() as tr_ins:
         inserted = await pool.all(
-            pg.insert(FeaturedArticle).from_select(src).returning(FeaturedArticle.title)
+            pg.insert(GuestReviewFeatured).from_select(src).returning(GuestReviewFeatured.title)
         )
     assert tr_ins.rtts == 1
 
     # 2. UPDATE ... FROM
     async with pool.trace() as tr_upd:
         boosted = await pool.all(
-            pg.update(FeaturedArticle)
+            pg.update(GuestReviewFeatured)
             .from_(Guest)
-            .set(score=FeaturedArticle.score + Decimal("5.00"))
+            .set(score=GuestReviewFeatured.score + Decimal("5.00"))
             .where(
                 pg.and_(
-                    FeaturedArticle.guest_id == Guest.guest_id,
+                    GuestReviewFeatured.guest_id == Guest.guest_id,
                     Guest.peanut_points >= 200,
                 )
             )
-            .returning(FeaturedArticle.title, FeaturedArticle.score)
+            .returning(GuestReviewFeatured.title, GuestReviewFeatured.score)
         )
     assert tr_upd.rtts == 1
 
     # 3. Writable CTE: DELETE ... USING ... RETURNING -> INSERT ... SELECT in 1 RTT.
     purged = pg.cte(
         "purged",
-        pg.delete(FeaturedArticle)
+        pg.delete(GuestReviewFeatured)
         .using(Guest)
         .where(
             pg.and_(
-                FeaturedArticle.guest_id == Guest.guest_id,
-                FeaturedArticle.score >= Decimal("90.00"),
+                GuestReviewFeatured.guest_id == Guest.guest_id,
+                GuestReviewFeatured.score >= Decimal("90.00"),
             )
         )
-        .returning(FeaturedArticle.title, FeaturedArticle.score),
+        .returning(GuestReviewFeatured.title, GuestReviewFeatured.score),
     )
     async with pool.trace() as tr_wcte:
         archived = await pool.all(
             pg.with_(
                 purged,
-                query=pg.insert(ArchivedArticle)
+                query=pg.insert(GuestReviewArchive)
                 .from_select(pg.select(purged).columns(purged.col("title"), purged.col("score")))
-                .returning(ArchivedArticle.title, ArchivedArticle.score),
+                .returning(GuestReviewArchive.title, GuestReviewArchive.score),
             )
         )
     assert tr_wcte.rtts == 1
@@ -244,7 +244,7 @@ async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
 When two rows reference each other (or a self-referencing pair swaps pointers), declare `pg.ForeignKey(..., deferrable=True, initially_deferred=True)` so PostgreSQL validates the constraint at `COMMIT` rather than per statement:
 
 <!-- dorm:code fts_jsonpath_and_dml#deferrable_foreign_keys -->
-```python title="examples/311_fts_jsonpath_and_dml.py · deferrable_foreign_keys" hl_lines="20"
+```python title="examples/304_fts_jsonpath_and_dml.py · deferrable_foreign_keys" hl_lines="20"
 async def deferrable_foreign_keys(pool: pg.Pool) -> None:
     # Self-referencing pair inserted in a single transaction: INITIALLY DEFERRED
     # validates the circular FK at COMMIT rather than per-statement.

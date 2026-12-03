@@ -193,7 +193,7 @@ async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
 <summary>🔭 What PostgreSQL received: 6 statements in 5 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 21 statements omitted · full transcript in examples/__wire__/arrow_polars_analytics.sql
+-- ⚙ schema setup (create_all): 26 statements omitted · full transcript in examples/__wire__/arrow_polars_analytics.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;

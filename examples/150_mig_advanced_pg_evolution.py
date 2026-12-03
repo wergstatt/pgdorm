@@ -43,7 +43,7 @@ class V2:
 
 
 V2_TABLES = replace_tables(V1_TABLES, V2.RoomCategoryType)
-V3_TABLES = (*V2_TABLES, Rate)
+V3_TABLES: tuple[type[pg.Table], ...] = (*V2_TABLES, Rate)
 
 M_RLS = pgm.Migration(
     version="0003_rls_policies",
