@@ -1,109 +1,158 @@
-# Online DDL choreography, NOT NULL NOT VALID, lock modes, safe widenings, and hazard guards.
+# Online DDL choreography, lock modes, safe widenings, and hazard guards on canonical Room.
 
 import asyncio
+from datetime import date
 from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
-from schema import DATABASE_URL
+from _variants import replace_tables
+from schema import (
+    DATABASE_URL,
+    Dormitory,
+    Region,
+    Room,
+    RoomCategory,
+    RoomCategoryType,
+)
 
 SCHEMA = "ex_mig_online_ddl_and_hazards"
 
-
-class V1:
-    class Suitcase(pg.Table):
-        suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
-        tag: pg.Col[str] = pg.col(max_len=16)
-        owner_note: pg.Col[str | None] = pg.col(default=None)
-        fee: pg.Col[Decimal] = pg.col(precision=8, scale=2)
-        weight_kg: pg.Col[pg.Int4]
-        legacy_sticker: pg.Col[str | None] = pg.col(default=None)
+V1_TABLES: tuple[type[pg.Table], ...] = (Region, RoomCategoryType, Dormitory, Room)
 
 
 class V2Online:
-    class Suitcase(pg.Table):
-        suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
-        tag: pg.Col[str] = pg.col(unique=True)
-        owner_note: pg.Col[str]
-        fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
-        weight_kg: pg.Col[pg.Int4]
-        legacy_sticker: pg.Col[str | None] = pg.col(default=None)
-        heavy_flag: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+    class Room(pg.Table):
+        room_id: pg.Col[int] = pg.pk(default=pg.identity())
+        dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+        number: pg.Col[str]
+        floor: pg.Col[pg.Int2]
+        category: pg.Col[RoomCategory] = pg.fk(RoomCategoryType)
+        max_weight_kg: pg.Col[pg.Int4] = pg.col(default=6_000)
+        max_guests: pg.Col[pg.Int2]
+        amenities: pg.Col[list[str]] = pg.col(default_factory=list)
+        out_of_service: pg.Col[bool] = pg.col(default=False)
+        heavy_duty: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Check(cls.weight_kg > 0),)
+            return (
+                pg.Check(cls.max_weight_kg >= 500),
+                pg.Check(cls.max_guests.between(1, 8)),
+                pg.Check(cls.floor >= 0),
+                pg.Unique(cls.dormitory_id, cls.number),
+                pg.Unique(cls.dormitory_id, cls.floor, cls.number),
+                pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+            )
 
         @classmethod
         def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.heavy_flag, cls.weight_kg > 500),)
+            return (pg.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),)
 
 
 class V3RewriteBlocked:
-    class Suitcase(pg.Table):
-        suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
-        tag: pg.Col[str] = pg.col(unique=True)
-        owner_note: pg.Col[str]
-        fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
-        weight_kg: pg.Col[pg.Int4]
-        legacy_sticker: pg.Col[str | None] = pg.col(default=None)
-        heavy_flag: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+    class Room(pg.Table):
+        room_id: pg.Col[int] = pg.pk(default=pg.identity())
+        dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+        number: pg.Col[str]
+        floor: pg.Col[pg.Int2]
+        category: pg.Col[RoomCategory] = pg.fk(RoomCategoryType)
+        max_weight_kg: pg.Col[pg.Int4] = pg.col(default=6_000)
+        max_guests: pg.Col[pg.Int2]
+        amenities: pg.Col[list[str]] = pg.col(default_factory=list)
+        out_of_service: pg.Col[bool] = pg.col(default=False)
+        heavy_duty: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
         trace_id: pg.Col[UUID] = pg.col(default=pg.uuidv7())
-        stored_tax: pg.Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.generated(
+        stored_load_t: pg.Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.generated(
             mode=pg.enums.GeneratedMode.STORED
         )
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Check(cls.weight_kg > 0),)
+            return (
+                pg.Check(cls.max_weight_kg >= 500),
+                pg.Check(cls.max_guests.between(1, 8)),
+                pg.Check(cls.floor >= 0),
+                pg.Unique(cls.dormitory_id, cls.number),
+                pg.Unique(cls.dormitory_id, cls.floor, cls.number),
+                pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+            )
 
         @classmethod
         def __generated__(cls) -> tuple[pg.Generated, ...]:
             return (
-                pg.Generated(cls.heavy_flag, cls.weight_kg > 500),
-                pg.Generated(cls.stored_tax, cls.fee * Decimal("0.10")),
+                pg.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),
+                pg.Generated(cls.stored_load_t, cls.max_weight_kg * Decimal("0.001")),
             )
 
 
 class V4DropLegacy:
-    class Suitcase(pg.Table):
-        suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
-        tag: pg.Col[str] = pg.col(unique=True)
-        owner_note: pg.Col[str]
-        fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
-        weight_kg: pg.Col[int]
-        heavy_flag: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+    class Room(pg.Table):
+        room_id: pg.Col[int] = pg.pk(default=pg.identity())
+        dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+        number: pg.Col[str]
+        floor: pg.Col[pg.Int2]
+        category: pg.Col[RoomCategory] = pg.fk(RoomCategoryType)
+        max_weight_kg: pg.Col[int] = pg.col(default=6_000)
+        max_guests: pg.Col[pg.Int2]
+        amenities: pg.Col[list[str]] = pg.col(default_factory=list)
+        heavy_duty: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Check(cls.weight_kg > 0),)
+            return (
+                pg.Check(cls.max_weight_kg >= 500),
+                pg.Check(cls.max_guests.between(1, 8)),
+                pg.Check(cls.floor >= 0),
+                pg.Unique(cls.dormitory_id, cls.number),
+                pg.Unique(cls.dormitory_id, cls.floor, cls.number),
+                pg.Index(cls.dormitory_id, cls.category),
+            )
 
         @classmethod
         def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.heavy_flag, cls.weight_kg > 500),)
+            return (pg.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),)
+
+
+V2_TABLES = replace_tables(V1_TABLES, V2Online.Room)
+V3_TABLES = replace_tables(V1_TABLES, V3RewriteBlocked.Room)
+V4_TABLES = replace_tables(V1_TABLES, V4DropLegacy.Room)
 
 
 async def online_choreography_and_widenings(pool: pg.Pool) -> None:
-    await pgm.sync_schema(pool, (V1.Suitcase,), version="0001_init", name="init_suitcase")
+    await pgm.sync_schema(pool, V1_TABLES, version="0001_init", name="init_rooms")
+    (dorm_id,) = await pool.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="LIS-01",
+                name="Tagus House",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2024, 5, 1),
+            )
+        )
+        .returning(Dormitory.dormitory_id)
+    )
     await pool.execute(
-        pg.insert(V1.Suitcase).values(
-            V1.Suitcase(
-                tag="BRASS-01",
-                owner_note="Jumbo Kalahari",
-                fee=Decimal("12.50"),
-                weight_kg=620,
-                legacy_sticker="OLD-A",
+        pg.insert(Room).values(
+            Room(
+                dormitory_id=dorm_id,
+                number="101",
+                floor=1,
+                category=RoomCategory.PRIVATE,
+                max_weight_kg=6_500,
+                max_guests=2,
             )
         )
     )
 
-    # Plan V1 -> V2Online: widens VARCHAR(16)->TEXT & NUMERIC(8,2)->NUMERIC(12,2), adds a
-    # VIRTUAL column, adds a UNIQUE index CONCURRENTLY, and enforces NOT NULL + CHECK online.
-    plan = await pgm.plan_migration(
-        pool, (V2Online.Suitcase,), version="0002_online", name="online_hardening"
-    )
+    # Plan V1 -> V2Online: widens VARCHAR(8)->TEXT, adds a VIRTUAL column, adds a UNIQUE
+    # index CONCURRENTLY, and enforces CHECK (floor >= 0) online via NOT VALID + VALIDATE.
+    plan = await pgm.plan_migration(pool, V2_TABLES, version="0002_online", name="online_hardening")
     print(f"v2 hazards: breaking={plan.has_breaking} destructive={plan.has_destructive}")
     # => v2 hazards: breaking=False destructive=False
 
@@ -111,10 +160,7 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
         (s.op_kind, s.lock_mode.name, s.transactional, s.separate_tx) for s in plan.steps
     ]
     print(f"v2 step count={len(step_summary)}")
-    # => v2 step count=9
-    has_nn_not_valid = any(
-        s.sql and "NOT NULL" in s.sql and "NOT VALID" in s.sql for s in plan.steps
-    )
+    # => v2 step count=6
     has_concurrent_uniq = any(
         s.sql and "CREATE UNIQUE INDEX CONCURRENTLY" in s.sql and not s.transactional
         for s in plan.steps
@@ -123,31 +169,29 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
         s.sql and "VALIDATE CONSTRAINT" in s.sql and s.separate_tx for s in plan.steps
     )
     print(
-        f"online steps: nn_not_valid={has_nn_not_valid} "
-        f"concurrent_uniq={has_concurrent_uniq} separate_validate={has_separate_validate}"
+        f"online steps: concurrent_uniq={has_concurrent_uniq} "
+        f"separate_validate={has_separate_validate}"
     )
-    # => online steps: nn_not_valid=True concurrent_uniq=True separate_validate=True
+    # => online steps: concurrent_uniq=True separate_validate=True
 
-    await pgm.sync_schema(
-        pool, (V2Online.Suitcase,), version="0002_online", name="online_hardening"
-    )
-    row = await pool.one(pg.select(V2Online.Suitcase).where(V2Online.Suitcase.tag == "BRASS-01"))
-    print(f"preserved row: tag={row.tag} heavy_flag={row.heavy_flag}")
-    # => preserved row: tag=BRASS-01 heavy_flag=True
+    await pgm.sync_schema(pool, V2_TABLES, version="0002_online", name="online_hardening")
+    row = await pool.one(pg.select(V2Online.Room).where(V2Online.Room.number == "101"))
+    print(f"preserved row: number={row.number} heavy_duty={row.heavy_duty}")
+    # => preserved row: number=101 heavy_duty=True
 
 
 async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     # Volatile defaults (uuidv7) and STORED generated columns force a full table rewrite.
     try:
-        await pgm.sync_schema(pool, (V3RewriteBlocked.Suitcase,), version="0003_rewrite")
+        await pgm.sync_schema(pool, V3_TABLES, version="0003_rewrite")
     except pgm.UnsafeMigrationError as exc:
         codes = ", ".join(sorted(h.code for h in exc.hazards))
         print(f"rewrite hazards: {codes}")
         # => rewrite hazards: stored_generated_column_rewrite, volatile_column_default_rewrite
 
-    # Dropping a column + INT4->INT8 rewrite both fail closed as DESTRUCTIVE hazards.
+    # Dropping out_of_service + INT4->INT8 rewrite on max_weight_kg both fail closed.
     try:
-        await pgm.sync_schema(pool, (V4DropLegacy.Suitcase,), version="0004_cleanup")
+        await pgm.sync_schema(pool, V4_TABLES, version="0004_cleanup")
     except pgm.UnsafeMigrationError as exc:
         pairs = ", ".join(sorted({f"{h.level.name}:{h.code}" for h in exc.hazards}))
         print(f"drop+rewrite: {pairs}")
@@ -156,14 +200,14 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     # Once reviewed for a maintenance window, explicit opt-in flags allow execution.
     rec = await pgm.sync_schema(
         pool,
-        (V4DropLegacy.Suitcase,),
+        V4_TABLES,
         version="0004_cleanup",
         name="drop_legacy_and_widen_int8",
         allow_breaking=True,
         allow_destructive=True,
     )
     assert rec is not None
-    drift = await pgm.check_drift(pool, tables=(V4DropLegacy.Suitcase,))
+    drift = await pgm.check_drift(pool, tables=V4_TABLES)
     print(f"opted-in migration={rec.version} in_sync={drift.in_sync}")
     # => opted-in migration=0004_cleanup in_sync=True
 

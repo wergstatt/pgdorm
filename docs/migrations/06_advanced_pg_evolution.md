@@ -33,94 +33,89 @@ Real PostgreSQL schemas go far beyond plain columns and single-table indexes. In
 
 ## 1. Living lookups (`TypeTable`), deferrable FKs, and partitioned tables
 
-<!-- dorm:code mig_advanced_pg_evolution#V1 -->
-```python title="examples/203_mig_advanced_pg_evolution.py · V1"
-class V1:
-    class SuiteTierType(pg.TypeTable, enum=SuiteTierV1):
-        suite_tier_type_id: pg.Col[SuiteTierV1] = pg.pk()
+<!-- dorm:schema RoomCategoryType -->
+```python title="examples/schema.py · RoomCategoryType"
+class RoomCategoryType(pg.TypeTable, enum=RoomCategory):
+    room_category_type_id: Col[RoomCategory] = pg.pk()
 ```
-<!-- /dorm:code -->
+<!-- /dorm:schema -->
 
 <!-- dorm:code mig_advanced_pg_evolution#V2 -->
 ```python title="examples/203_mig_advanced_pg_evolution.py · V2"
 class V2:
-    class SuiteTierType(pg.TypeTable, enum=SuiteTierV2):
-        suite_tier_type_id: pg.Col[SuiteTierV2] = pg.pk()
+    class RoomCategoryType(pg.TypeTable, enum=RoomCategoryV2):
+        room_category_type_id: pg.Col[RoomCategoryV2] = pg.pk()
 ```
 <!-- /dorm:code -->
 
-<!-- dorm:code mig_advanced_pg_evolution#EstateWing -->
-```python title="examples/203_mig_advanced_pg_evolution.py · EstateWing"
-class EstateWing(pg.Table):
-    estate_wing_id: pg.Col[int] = pg.pk(default=pg.identity())
-    parent_wing_id: pg.Col[int | None] = pg.col(default=None)
-    hub_region_type_id: pg.Col[HubRegion] = pg.fk(HubRegionType.hub_region_type_id)
-    code: pg.Col[str] = pg.col(unique=True)
+<!-- dorm:schema Region -->
+```python title="examples/schema.py · Region"
+class Region(pg.Table):
+    region_id: Col[int] = pg.pk(default=pg.identity())
+    code: Col[Code] = pg.col(unique=True)
+    name: Col[str]
+    parent_region_id: Col[int | None] = pg.self_fk(
+        on_delete=pg.enums.OnDelete.SET_NULL, default=None
+    )
+```
+<!-- /dorm:schema -->
+
+<!-- dorm:schema FrontDeskNote -->
+```python title="examples/schema.py · FrontDeskNote"
+class FrontDeskNote(pg.Table, optimistic_lock=True):
+    front_desk_note_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    room_id: Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
+    message: Col[str]
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.ForeignKey(
-                local_refs=(cls.parent_wing_id,),
-                ref_cols=(cls.estate_wing_id,),
-                on_delete=pg.enums.OnDelete.SET_NULL,
-            ),
-        )
+        return (pg.Index(cls.dormitory_id, cls.room_id),)
 ```
-<!-- /dorm:code -->
+<!-- /dorm:schema -->
 
-<!-- dorm:code mig_advanced_pg_evolution#WingBadge -->
-```python title="examples/203_mig_advanced_pg_evolution.py · WingBadge"
-class WingBadge(pg.Table):
-    wing_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
-    estate_wing_id: pg.Col[int] = pg.fk(
-        EstateWing.estate_wing_id,
-        on_delete=pg.enums.OnDelete.CASCADE,
-        deferrable=True,
-        initially_deferred=True,
-    )
-    tenant_code: pg.Col[str] = pg.col()
-    label: pg.Col[str] = pg.col()
-```
-<!-- /dorm:code -->
-
-<!-- dorm:code mig_advanced_pg_evolution#DoorScan -->
-```python title="examples/203_mig_advanced_pg_evolution.py · DoorScan"
-class DoorScan(pg.Table):
-    door_scan_id: pg.Col[int] = pg.pk(default=pg.identity())
-    scanned_at: pg.Col[datetime] = pg.pk()
-    badge_code: pg.Col[str] = pg.col()
+<!-- dorm:schema DoorEvent -->
+```python title="examples/schema.py · DoorEvent"
+class DoorEvent(pg.Table):
+    door_event_id: Col[int] = pg.pk(default=pg.identity())
+    scanned_at: Col[datetime] = pg.pk()
+    dormitory_id: Col[int] = pg.fk(Dormitory)
+    room_number: Col[Code]
+    badge_code: Col[str]
+    species_code: Col[str]
+    granted: Col[bool]
+    weight_kg: Col[float]
+    tariff_eur: Col[Money]
+    tags: Col[list[str]] = pg.col(default_factory=list)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (pg.PartitionBy.range(cls.scanned_at),)
 ```
-<!-- /dorm:code -->
+<!-- /dorm:schema -->
 
 ## 2. Evolving `TypeTable` lookups at `LockMode.NONE`
 
 Because `pg.TypeTable` stores enum codes as real indexed rows (with foreign keys pointing to integer or UUID PKs), renaming a code or adding a new tier compiles to pure idempotent `INSERT ... ON CONFLICT DO UPDATE` DML — **`LockMode.NONE`**, never touching a table lock:
 
 <!-- dorm:code mig_advanced_pg_evolution#evolve_type_tables_lock_free -->
-```python title="examples/203_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="11 18"
+```python title="examples/203_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="9 16"
 async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
-    # Initial sync seeds BOTH INT4 and UUID TypeTables + self-FK, deferrable FK & partitioned table.
-    v1_tables = (V1.SuiteTierType, HubRegionType, EstateWing, WingBadge, DoorScan)
-    await pgm.sync_schema(pool, v1_tables, version="0001_estate_v1", name="estate_v1")
+    # Initial sync seeds canonical RoomCategoryType + Region (self-FK), FrontDeskNote & DoorEvent.
+    await pgm.sync_schema(pool, V1_TABLES, version="0001_estate_v1", name="estate_v1")
 
-    # Evolve SuiteTierType V1 -> V2: rename STANDARD->CLASSIC & add PENTHOUSE with LockMode.NONE!
-    v2_tables = (V2.SuiteTierType, HubRegionType, EstateWing, WingBadge, DoorScan)
-    plan = await pgm.plan_migration(pool, v2_tables, version="0002_tiers_v2", name="tiers_v2")
+    # Evolve RoomCategoryType V1 -> V2: rename POD->CAPSULE & add LOFT with LockMode.NONE!
+    plan = await pgm.plan_migration(pool, V2_TABLES, version="0002_categories_v2", name="cats_v2")
     locks = [(s.op_kind, s.lock_mode.name) for s in plan.steps]
     print(f"type_table evolution locks: {locks}")
     # => type_table evolution locks: [('sync_type_table', 'NONE')]
 
-    await pgm.sync_schema(pool, v2_tables, version="0002_tiers_v2", name="tiers_v2")
-    tiers = await pool.all(
-        pg.select(V2.SuiteTierType).order_by(V2.SuiteTierType.suite_tier_type_id.asc())
+    await pgm.sync_schema(pool, V2_TABLES, version="0002_categories_v2", name="cats_v2")
+    cats = await pool.all(
+        pg.select(V2.RoomCategoryType).order_by(V2.RoomCategoryType.room_category_type_id.asc())
     )
-    print(f"synced tiers: {[(t.suite_tier_type_id.value, t.code) for t in tiers]}")
-    # => synced tiers: [(1, 'classic'), (2, 'deluxe'), (3, 'penthouse')]
+    print(f"synced: {[(c.room_category_type_id.value, c.code) for c in cats]}")
+    # => synced: [(1, 'bunk'), (2, 'capsule'), (3, 'private'), (4, 'penthouse'), (5, 'loft')]
 ```
 <!-- /dorm:code -->
 
@@ -129,41 +124,36 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
 `pgdorm.migrate` captures `condeferrable`, `condeferred`, `relrowsecurity`, and `pg_partitioned_table` directly from PostgreSQL's catalog so deferrable FKs, RLS enablement, and range partitions stay 100% in sync:
 
 <!-- dorm:code mig_advanced_pg_evolution#deferrable_fk_and_rls_migrations -->
-```python title="examples/203_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="16 32 34"
+```python title="examples/203_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="11 27 29"
 async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
-    # DEFERRABLE INITIALLY DEFERRED lets child insert precede parent within one transaction!
-    async with pool.transaction() as tx:
-        await tx.insert(
-            WingBadge(wing_badge_id=10, estate_wing_id=100, tenant_code="lisbon", label="Badge-A")
-        )
-        await tx.insert(
-            EstateWing(
-                estate_wing_id=100,
-                hub_region_type_id=HubRegion.LISBON,
-                code="NORTH",
-            )
-        )
-    count = await pool.one(pg.select(WingBadge).columns(pg.count()))
-    print(f"deferrable FK committed badges: {count[0]}")
-    # => deferrable FK committed badges: 1
+    # Canonical Region uses a self-FK (parent_region_id -> region_id) for nested regions.
+    (eu_id,) = await pool.one(
+        pg.insert(Region).values(Region(code="EU", name="Europe")).returning(Region.region_id)
+    )
+    await pool.execute(
+        pg.insert(Region).values(Region(code="PT", name="Portugal", parent_region_id=eu_id))
+    )
+    count = await pool.one(pg.select(Region).columns(pg.count()))
+    print(f"self-FK regions committed: {count[0]}")
+    # => self-FK regions committed: 2
 
-    # Apply EnableRls + CreatePolicy inside a versioned Migration!
+    # Apply EnableRls + CreatePolicy on canonical FrontDeskNote inside a versioned Migration!
     applied = await pgm.upgrade_schema(pool, (M_RLS,))
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
-    badge_rel = await pool.read_only().one(
+    note_rel = await pool.read_only().one(
         pg.select(pgm.PgClass)
         .join(pgm.PgNamespace)
-        .where((pgm.PgNamespace.nspname == schema_name) & (pgm.PgClass.relname == "wing_badge"))
+        .where(
+            (pgm.PgNamespace.nspname == schema_name) & (pgm.PgClass.relname == "front_desk_note")
+        )
     )
-    live = await pgm.introspect_schema(
-        pool, schema_name, type_tables=(V2.SuiteTierType, HubRegionType)
-    )
-    scan_snap = live.tables["door_scan"]
-    print(f"rls applied={[r.version for r in applied]} relrowsecurity={badge_rel.relrowsecurity}")
+    live = await pgm.introspect_schema(pool, schema_name, type_tables=(V2.RoomCategoryType,))
+    door_snap = live.tables["door_event"]
+    print(f"rls applied={[r.version for r in applied]} relrowsecurity={note_rel.relrowsecurity}")
     # => rls applied=['0003_rls_policies'] relrowsecurity=True
-    print(f"partitioned door_scan={scan_snap.partition_by is not None}")
-    # => partitioned door_scan=True
+    print(f"partitioned door_event={door_snap.partition_by is not None}")
+    # => partitioned door_event=True
 ```
 <!-- /dorm:code -->
 
@@ -172,7 +162,7 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
 Extensions are tracked as first-class `MigrationOp`s (`pgm.CreateExtension(name="pg_trgm")`) and are **inferred automatically** whenever a table requires one — for example, adding a `TemporalPrimaryKey` (`WITHOUT OVERLAPS` over a scalar FK + range) emits `CREATE EXTENSION IF NOT EXISTS "btree_gist"` before creating the table:
 
 <!-- dorm:code mig_advanced_pg_evolution#extensions_explicit_and_inferred -->
-```python title="examples/203_mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="10 17"
+```python title="examples/203_mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="10 16"
 async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     # 1. Explicit extension op in a versioned migration (e.g. pg_trgm, citext, ltree).
     m_ext = pgm.Migration(
@@ -184,14 +174,13 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     print(f"explicit extension applied={[r.version for r in applied]}")
     # => explicit extension applied=['0004_trgm_ext']
 
-    # 2. Automatic inference: adding a TemporalPrimaryKey table infers `btree_gist` automatically.
-    v3_tables = (V2.SuiteTierType, HubRegionType, EstateWing, WingBadge, DoorScan, WingStay)
-    plan = await pgm.plan_migration(pool, v3_tables, version="0005_wing_stay", name="wing_stay")
+    # 2. Automatic inference: adding canonical Rate (TemporalUnique) infers `btree_gist`.
+    plan = await pgm.plan_migration(pool, V3_TABLES, version="0005_rates", name="add_rates")
     op_kinds = [s.op_kind for s in plan.steps]
     print(f"temporal table plan ops={op_kinds}")
-    # => temporal table plan ops=['create_table', 'create_table']
-    m_stay = pgm.Migration(version="0005_wing_stay", name="wing_stay", ops=plan.ops)
-    await pgm.upgrade_schema(pool, (M_RLS, m_ext, m_stay), tables=v3_tables)
+    # => temporal table plan ops=['create_table', 'create_table', 'create_table']
+    m_rates = pgm.Migration(version="0005_rates", name="add_rates", ops=plan.ops)
+    await pgm.upgrade_schema(pool, (M_RLS, m_ext, m_rates), tables=V3_TABLES)
 ```
 <!-- /dorm:code -->
 
@@ -199,7 +188,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_advanced_pg_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 314 statements in 160 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 347 statements in 198 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -260,14 +249,52 @@ INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namesp
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
 ORDER BY "pg_class"."relname" ASC;
 
--- ── round trip 5 ──
+-- ── round trip 5 · 2 statements pipelined ──
+BEGIN;
+CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "region_id" BIGINT, "code" CHARACTER VARYING(8) NOT NULL, "name" TEXT NOT NULL, "city" TEXT NOT NULL, "country" CHARACTER VARYING(2) NOT NULL, "timezone" TEXT NOT NULL, "check_in" TIME WITHOUT TIME ZONE NOT NULL, "check_out" TIME WITHOUT TIME ZONE NOT NULL, "city_tax" NUMERIC(10,2) NOT NULL DEFAULT 2.50, "opened_on" DATE NOT NULL) ON COMMIT DROP;
+
+-- ── round trip 6 ──
+CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "category" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP;
+
+-- ── round trip 7 ──
+SELECT
+  "oid",
+  "relname",
+  "relnamespace",
+  "relkind",
+  "relispartition",
+  "relam",
+  "relrowsecurity"
+FROM "pg_catalog"."pg_class"
+WHERE "relnamespace" = pg_catalog.pg_my_temp_schema() AND "relname" = ANY($1);
+-- → 2 rows
+
+-- ── round trip 8 ──
+SELECT "attrelid", "attnum", "attname"
+FROM "pg_catalog"."pg_attribute"
+WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3;
+-- → 20 rows
+
+-- ── round trip 9 ──
+SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
+FROM "pg_catalog"."pg_attrdef"
+WHERE "adrelid" = ANY($1);
+-- → 3 rows
+
+-- ── round trip 10 ──
+SELECT "conrelid", "conname", pg_catalog.pg_get_constraintdef("oid")
+FROM "pg_catalog"."pg_constraint"
+WHERE "conrelid" = ANY($1) AND "contype" = $2;
+-- → 2 rows
+
+-- ── round trip 11 ──
 SELECT "pg_class"."relname"
 FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relname" = $2;
 -- → 1 row
 
--- ── round trip 6 ──
+-- ── round trip 12 ──
 SELECT
   "migration_id",
   "target_schema",
@@ -290,18 +317,18 @@ WHERE "target_schema" = $1 AND "migration_status_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3;
 
--- ── round trip 7 · 2 statements pipelined ──
+-- ── round trip 13 · 2 statements pipelined ──
 BEGIN;
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
 
--- ── round trip 8 ──
+-- ── round trip 14 ──
 SELECT "oid", "nspname"
 FROM "pg_catalog"."pg_namespace"
 WHERE "nspname" = $1;
 -- → 1 row
 
--- ── round trip 9 ──
+-- ── round trip 15 ──
 SELECT
   "pg_class"."oid",
   "pg_class"."relname",
@@ -316,7 +343,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 8 rows
 
--- ── round trip 10 · 12 statements pipelined ──
+-- ── round trip 16 · 12 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -410,10 +437,10 @@ FROM "_pgdorm"."lock_mode_type"
 ORDER BY "lock_mode_type_id" ASC;
 -- → 5 rows
 
--- ── round trip 11 ──
+-- ── round trip 17 ──
 COMMIT;
 
--- ── round trip 12 ──
+-- ── round trip 18 ──
 UPDATE "_pgdorm"."migration"
 SET
   "migration_status_id" = $1,
@@ -421,18 +448,18 @@ SET
   "error_detail" = $3
 WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6;
 
--- ── round trip 13 ──
+-- ── round trip 19 ──
 INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
 -- → 1 row
 
--- ── round trip 14 ──
+-- ── round trip 20 ──
 INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
 VALUES ($1, $2, $3, $4, $5);
 -- → 1 affected
 
--- ── round trip 15 · 4 statements pipelined ──
+-- ── round trip 21 · 4 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
@@ -441,43 +468,16 @@ SELECT set_config($1, $2, true);
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
 
--- ── round trip 16 ──
-CREATE TABLE IF NOT EXISTS "door_scan" ("door_scan_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "scanned_at" TIMESTAMP WITH TIME ZONE NOT NULL, "badge_code" TEXT NOT NULL, CONSTRAINT "pk_oxvftfcf" PRIMARY KEY ("door_scan_id", "scanned_at")) PARTITION BY RANGE ("scanned_at");
-
--- ── round trip 17 ──
-CREATE TABLE IF NOT EXISTS "hub_region_type" ("hub_region_type_id" UUID NOT NULL, "code" TEXT NOT NULL, CONSTRAINT "pk_rpfzodco" PRIMARY KEY ("hub_region_type_id"), CONSTRAINT "uq_wzphjutr" UNIQUE ("code"));
-
--- ── round trip 18 ──
-INSERT INTO "hub_region_type" ("hub_region_type_id", "code")
-VALUES ($1, $2), ($3, $4)
-ON CONFLICT ("hub_region_type_id") DO UPDATE SET "code" = EXCLUDED."code";
--- → 2 affected
-
--- ── round trip 19 ──
-CREATE TABLE IF NOT EXISTS "suite_tier_type" ("suite_tier_type_id" INTEGER NOT NULL, "code" TEXT NOT NULL, CONSTRAINT "pk_bbbdhxye" PRIMARY KEY ("suite_tier_type_id"), CONSTRAINT "uq_oksgvles" UNIQUE ("code"));
-
--- ── round trip 20 ──
-INSERT INTO "suite_tier_type" ("suite_tier_type_id", "code")
-VALUES ($1, $2), ($3, $4)
-ON CONFLICT ("suite_tier_type_id") DO UPDATE SET "code" = EXCLUDED."code";
--- → 2 affected
-
--- ── round trip 21 ──
-CREATE TABLE IF NOT EXISTS "estate_wing" ("estate_wing_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "parent_wing_id" BIGINT, "hub_region_type_id" UUID NOT NULL, "code" TEXT NOT NULL, CONSTRAINT "pk_yvrwyywm" PRIMARY KEY ("estate_wing_id"), CONSTRAINT "uq_yspsjpse" UNIQUE ("code"), CONSTRAINT "fk_fhwxwxvb" FOREIGN KEY ("hub_region_type_id") REFERENCES "hub_region_type" ("hub_region_type_id"), CONSTRAINT "fk_qhzkpolu" FOREIGN KEY ("parent_wing_id") REFERENCES "estate_wing" ("estate_wing_id") ON DELETE SET NULL);
-
 -- ── round trip 22 ──
-CREATE INDEX IF NOT EXISTS "ix_dxtbfaan" ON "estate_wing" ("hub_region_type_id");
+CREATE TABLE IF NOT EXISTS "region" ("region_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "code" CHARACTER VARYING(8) NOT NULL, "name" TEXT NOT NULL, "parent_region_id" BIGINT, CONSTRAINT "pk_rjsydubt" PRIMARY KEY ("region_id"), CONSTRAINT "uq_mkyshoqo" UNIQUE ("code"), CONSTRAINT "fk_czwvplpn" FOREIGN KEY ("parent_region_id") REFERENCES "region" ("region_id") ON DELETE SET NULL);
 
 -- ── round trip 23 ──
-CREATE INDEX IF NOT EXISTS "ix_wnlvhmtk" ON "estate_wing" ("parent_wing_id") WHERE parent_wing_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS "ix_knrqdjrl" ON "region" ("parent_region_id") WHERE parent_region_id IS NOT NULL;
 
 -- ── round trip 24 ──
-CREATE TABLE IF NOT EXISTS "wing_badge" ("wing_badge_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "estate_wing_id" BIGINT NOT NULL, "tenant_code" TEXT NOT NULL, "label" TEXT NOT NULL, CONSTRAINT "pk_rxdtzztp" PRIMARY KEY ("wing_badge_id"), CONSTRAINT "fk_xpglrcak" FOREIGN KEY ("estate_wing_id") REFERENCES "estate_wing" ("estate_wing_id") ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED);
+CREATE TABLE IF NOT EXISTS "room_category_type" ("room_category_type_id" INTEGER NOT NULL, "code" TEXT NOT NULL, CONSTRAINT "pk_isqnmxfy" PRIMARY KEY ("room_category_type_id"), CONSTRAINT "uq_wzwrddnw" UNIQUE ("code"));
 
--- ── round trip 25 ──
-CREATE INDEX IF NOT EXISTS "ix_clsbxctb" ON "wing_badge" ("estate_wing_id");
-
--- … 274 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
+-- … 307 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
 ```
 
 </details>

@@ -35,23 +35,38 @@ Before changing a single column in Year 2, Maya needs a trustworthy baseline and
 
 Each renovation chapter defines explicit `V1` and `V2` model namespaces in the same script so you can see the exact schema transition side by side:
 
-<!-- dorm:code mig_blueprints_and_sync#V1 -->
-```python title="examples/151_mig_blueprints_and_sync.py · V1"
-class V1:
-    class Wing(pg.Table):
-        wing_id: pg.Col[int] = pg.pk(default=pg.identity())
-        code: pg.Col[str] = pg.col(unique=True)
-        name: pg.Col[str] = pg.col()
+<!-- dorm:schema Dormitory -->
+```python title="examples/schema.py · Dormitory"
+class Dormitory(pg.Table):
+    dormitory_id: Col[int] = pg.pk(default=pg.identity())
+    region_id: Col[int | None] = pg.fk(Region, default=None)
+    code: Col[Code] = pg.col(unique=True)
+    name: Col[str]
+    city: Col[str]
+    country: Col[Country]
+    timezone: Col[str]
+    check_in: Col[time] = pg.col(default=time(15, 0))
+    check_out: Col[time] = pg.col(default=time(11, 0))
+    city_tax: Col[Money] = pg.col(default=Decimal("2.50"))
+    opened_on: Col[date]
 ```
-<!-- /dorm:code -->
+<!-- /dorm:schema -->
 
 <!-- dorm:code mig_blueprints_and_sync#V2 -->
 ```python title="examples/151_mig_blueprints_and_sync.py · V2"
 class V2:
-    class Wing(pg.Table):
-        wing_id: pg.Col[int] = pg.pk(default=pg.identity())
-        code: pg.Col[str] = pg.col(unique=True)
-        name: pg.Col[str] = pg.col()
+    class Dormitory(pg.Table):
+        dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
+        region_id: pg.Col[int | None] = pg.fk(Region, default=None)
+        code: pg.Col[Code] = pg.col(unique=True)
+        name: pg.Col[str]
+        city: pg.Col[str]
+        country: pg.Col[Country]
+        timezone: pg.Col[str]
+        check_in: pg.Col[time] = pg.col(default=time(15, 0))
+        check_out: pg.Col[time] = pg.col(default=time(11, 0))
+        city_tax: pg.Col[Money] = pg.col(default=Decimal("2.50"))
+        opened_on: pg.Col[date]
         quiet_hours: pg.Col[bool] = pg.col(default=True)
 ```
 <!-- /dorm:code -->
@@ -60,7 +75,7 @@ class V2:
 ```python title="examples/151_mig_blueprints_and_sync.py · MaintenanceNote"
 class MaintenanceNote(pg.Table):
     maintenance_note_id: pg.Col[int] = pg.pk(default=pg.identity())
-    wing_id: pg.Col[int] = pg.fk(V2.Wing.wing_id, on_delete=pg.enums.OnDelete.CASCADE)
+    room_id: pg.Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: pg.Col[str] = pg.col()
 ```
 <!-- /dorm:code -->
@@ -70,11 +85,22 @@ class MaintenanceNote(pg.Table):
 Apps often start with `pool.create_all()` during prototyping and later graduate to tracked migrations. `pgm.baseline_schema()` adopts those existing tables into `_pgdorm.migration` **without** re-executing `CREATE TABLE`, recording the canonical live catalog snapshot as revision `0000_baseline`:
 
 <!-- dorm:code mig_blueprints_and_sync#adopt_and_inspect_catalog -->
-```python title="examples/151_mig_blueprints_and_sync.py · adopt_and_inspect_catalog" hl_lines="17 26"
+```python title="examples/151_mig_blueprints_and_sync.py · adopt_and_inspect_catalog" hl_lines="28 37"
 async def adopt_and_inspect_catalog(pool: pg.Pool) -> None:
-    # Existing app created V1 tables with pool.create_all() before turning on migrations.
-    await pool.create_all(V1.Wing)
-    await pool.execute(pg.insert(V1.Wing).values(V1.Wing(code="TAGUS", name="Tagus Wing")))
+    # Existing app created V1 Dormitory tables with pool.create_all() before turning on migrations.
+    await pool.create_all(*V1_TABLES)
+    await pool.execute(
+        pg.insert(Dormitory).values(
+            Dormitory(
+                code="LIS-01",
+                name="Tagus House",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2024, 5, 1),
+            )
+        )
+    )
 
     # Read PostgreSQL's own pg_catalog with typed ORM models on a ReadPool (zero raw SQL!).
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
@@ -87,16 +113,16 @@ async def adopt_and_inspect_catalog(pool: pg.Pool) -> None:
         .order_by(pgm.PgClass.relname.asc())
     )
     print(f"catalog tables: {[r.relname for r in rel_rows]}")
-    # => catalog tables: ['wing']
+    # => catalog tables: ['dormitory', 'region', 'room', 'room_category_type']
 
     # Adopt the existing schema into _pgdorm without re-running DDL.
-    base = await pgm.baseline_schema(pool, (V1.Wing,), version="0000_baseline", name="adopt_v1")
+    base = await pgm.baseline_schema(pool, V1_TABLES, version="0000_baseline", name="adopt_v1")
     live = await pgm.introspect_schema(pool, schema_name)
-    desired = pgm.snapshot_from_tables(V1.Wing, schema=schema_name)
+    desired = pgm.snapshot_from_tables(*V1_TABLES, schema=schema_name)
     canon = await pgm.canonicalize_snapshot_with_pg(pool, desired)
     diff_ops = pgm.diff_snapshots(live, canon)
     print(f"baseline={base.version} mode={base.migration_mode_id.name} diff_ops={len(diff_ops)}")
-    # => baseline=0000_baseline mode=BASELINE diff_ops=0
+    # => baseline=0000_baseline mode=BASELINE diff_ops=1
 ```
 <!-- /dorm:code -->
 
@@ -111,20 +137,18 @@ async def adopt_and_inspect_catalog(pool: pg.Pool) -> None:
 With a clean baseline in place, Mode A (`plan_migration` → `sync_schema`) diffs your Python models directly against live `pg_catalog`, executes online DDL, and persists every step and lifecycle event in `_pgdorm`:
 
 <!-- dorm:code mig_blueprints_and_sync#declarative_sync_and_ledger -->
-```python title="examples/151_mig_blueprints_and_sync.py · declarative_sync_and_ledger" hl_lines="7 16 23 25"
+```python title="examples/151_mig_blueprints_and_sync.py · declarative_sync_and_ledger" hl_lines="5 14 21 23"
 async def declarative_sync_and_ledger(pool: pg.Pool) -> None:
-    v2_tables = (V2.Wing, MaintenanceNote)
-
     # Dry-run plan before touching PostgreSQL.
-    plan = await pgm.plan_migration(pool, v2_tables, version="0001_add_notes", name="add_notes")
+    plan = await pgm.plan_migration(pool, V2_TABLES, version="0001_add_notes", name="add_notes")
     print(f"planned ops={[op.op_kind for op in plan.ops]} hazards={len(plan.hazards)}")
     # => planned ops=['create_table', 'add_column'] hazards=0
 
-    rec = await pgm.sync_schema(pool, v2_tables, version="0001_add_notes", name="add_notes")
+    rec = await pgm.sync_schema(pool, V2_TABLES, version="0001_add_notes", name="add_notes")
     assert rec is not None
     # Golden rule: immediate re-plan is empty and sync_schema returns None.
-    replan = await pgm.plan_migration(pool, v2_tables)
-    noop = await pgm.sync_schema(pool, v2_tables)
+    replan = await pgm.plan_migration(pool, V2_TABLES)
+    noop = await pgm.sync_schema(pool, V2_TABLES)
     is_idem = replan.is_empty and noop is None
     print(f"synced={rec.version} parent={rec.parent_version} idempotent={is_idem}")
     # => synced=0001_add_notes parent=0000_baseline idempotent=True
@@ -150,28 +174,26 @@ async def declarative_sync_and_ledger(pool: pg.Pool) -> None:
 `pgm.check_drift()` compares three sources of truth: the last recorded `_pgdorm.migration` snapshot, live `pg_catalog`, and your Python tables. If someone runs out-of-band DDL behind the ledger's back, `sync_schema()` halts with `pgm.DriftError` until you either exclude that table via `ignore_tables` or reconcile explicitly with `allow_drift=True`:
 
 <!-- dorm:code mig_blueprints_and_sync#detect_and_resolve_drift -->
-```python title="examples/151_mig_blueprints_and_sync.py · detect_and_resolve_drift" hl_lines="10 17 24 38"
+```python title="examples/151_mig_blueprints_and_sync.py · detect_and_resolve_drift" hl_lines="8 15 22 36"
 async def detect_and_resolve_drift(pool: pg.Pool) -> None:
-    v2_tables = (V2.Wing, MaintenanceNote)
-
     # Someone creates an out-of-band table directly in the schema behind the ledger's back!
     await pool.create_all(ScratchTempLog)
 
-    report = await pgm.check_drift(pool, tables=v2_tables)
+    report = await pgm.check_drift(pool, tables=V2_TABLES)
     items = [(d.kind, d.table) for d in report.items]
     print(f"drift: in_sync={report.in_sync} items={items}")
     # => drift: in_sync=False items=[('create_table', 'scratch_temp_log')]
 
     # sync_schema refuses to overwrite a drifted schema unless you ignore it or pass allow_drift.
     try:
-        await pgm.sync_schema(pool, v2_tables, version="0002_blocked")
+        await pgm.sync_schema(pool, V2_TABLES, version="0002_blocked")
     except pgm.DriftError as exc:
         print(f"blocked by DriftError: {len(exc.report.items)} item(s)")
         # => blocked by DriftError: 1 item(s)
 
     # Option 1: isolate unmanaged/external tables with ignore_tables.
     ignored_report = await pgm.check_drift(
-        pool, tables=v2_tables, ignore_tables=frozenset({"scratch_temp_log"})
+        pool, tables=V2_TABLES, ignore_tables=frozenset({"scratch_temp_log"})
     )
     print(f"with ignore_tables: in_sync={ignored_report.in_sync}")
     # => with ignore_tables: in_sync=True
@@ -179,14 +201,14 @@ async def detect_and_resolve_drift(pool: pg.Pool) -> None:
     # Option 2: reconcile explicitly with allow_drift=True + allow_destructive=True.
     cleaned = await pgm.sync_schema(
         pool,
-        v2_tables,
+        V2_TABLES,
         version="0002_reconcile",
         name="drop_scratch",
         allow_drift=True,
         allow_destructive=True,
     )
     assert cleaned is not None
-    final = await pgm.check_drift(pool, tables=v2_tables)
+    final = await pgm.check_drift(pool, tables=V2_TABLES)
     print(f"reconciled={cleaned.version} in_sync={final.in_sync}")
     # => reconciled=0002_reconcile in_sync=True
 ```
@@ -196,14 +218,14 @@ async def detect_and_resolve_drift(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_blueprints_and_sync -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 267 statements in 127 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 293 statements in 138 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 3 statements omitted · full transcript in examples/__wire__/mig_blueprints_and_sync.sql
+-- ⚙ schema setup (create_all): 11 statements omitted · full transcript in examples/__wire__/mig_blueprints_and_sync.sql
 
 -- ── round trip 1 ──
-INSERT INTO "wing" ("code", "name")
-VALUES ($1, $2);
+INSERT INTO "dormitory" ("region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
 -- → 1 affected
 
 -- ── round trip 2 ──
@@ -224,7 +246,7 @@ FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = $2
 ORDER BY "pg_class"."relname" ASC;
--- → 1 row
+-- → 4 rows
 COMMIT;
 
 -- ── round trip 4 ──
@@ -269,9 +291,9 @@ FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
 ORDER BY "pg_class"."relname" ASC;
--- → 1 row
+-- → 4 rows
 
--- ── round trip 7 · 7 statements pipelined ──
+-- ── round trip 7 · 8 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -283,10 +305,11 @@ SELECT
 FROM "pg_catalog"."pg_attribute"
 WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3
 ORDER BY "attrelid" ASC, "attnum" ASC;
--- → 3 rows
+-- → 26 rows
 SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
 FROM "pg_catalog"."pg_attrdef"
 WHERE "adrelid" = ANY($1);
+-- → 3 rows
 SELECT
   "conrelid",
   "conname",
@@ -304,7 +327,7 @@ SELECT
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC;
--- → 5 rows
+-- → 38 rows
 SELECT
   "pg_index"."indrelid",
   "pg_index"."indexrelid",
@@ -324,7 +347,7 @@ INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "id
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
 WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
 ORDER BY "idx_cls"."relname" ASC;
--- → 1 row
+-- → 8 rows
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1);
@@ -343,6 +366,10 @@ SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
 -- → 3 rows
+SELECT "room_category_type_id", "code"
+FROM "room_category_type"
+ORDER BY "room_category_type_id" ASC;
+-- → 4 rows
 
 -- ── round trip 8 · 2 statements pipelined ──
 BEGIN;
@@ -491,7 +518,7 @@ FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
 ORDER BY "pg_class"."relname" ASC;
--- → 1 row
+-- → 4 rows
 
 -- ── round trip 16 · 7 statements pipelined ──
 SELECT
@@ -505,10 +532,11 @@ SELECT
 FROM "pg_catalog"."pg_attribute"
 WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3
 ORDER BY "attrelid" ASC, "attnum" ASC;
--- → 3 rows
+-- → 26 rows
 SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
 FROM "pg_catalog"."pg_attrdef"
 WHERE "adrelid" = ANY($1);
+-- → 3 rows
 SELECT
   "conrelid",
   "conname",
@@ -526,7 +554,7 @@ SELECT
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC;
--- → 5 rows
+-- → 38 rows
 SELECT
   "pg_index"."indrelid",
   "pg_index"."indexrelid",
@@ -546,7 +574,7 @@ INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "id
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
 WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
 ORDER BY "idx_cls"."relname" ASC;
--- → 1 row
+-- → 8 rows
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1);
@@ -566,7 +594,7 @@ FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
 -- → 3 rows
 
--- … 225 more statements in examples/__wire__/mig_blueprints_and_sync.sql
+-- … 250 more statements in examples/__wire__/mig_blueprints_and_sync.sql
 ```
 
 </details>

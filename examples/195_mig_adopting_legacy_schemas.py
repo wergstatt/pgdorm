@@ -10,7 +10,7 @@ SCHEMA = "ex_mig_adopting_legacy_schemas"
 
 
 class Legacy:
-    # Mimics a legacy PostgreSQL schema: plural names, bare `id` PKs, and an unindexed FK.
+    # LEGACY: Tusk Inn (the acquired hostel next door) — plural names, bare `id` PKs, unindexed FK.
     class RoomKinds(pg.Table, strict_pk=False):
         id: pg.Col[int] = pg.pk(default=pg.identity())
         code: pg.Col[str] = pg.col(unique=True)
