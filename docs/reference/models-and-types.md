@@ -88,8 +88,8 @@ Declares column metadata on a `Table` field: uniqueness (`unique`), server-popul
 ```python title="signature"
 def pk(
     *,
-    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
-    default_factory: Callable[[], PgValue] | None = None,
+    default: ServerDefault | UnsetType = UNSET,
+    server_managed: bool = False,
 ) -> Any: ...
 ```
 <!-- /dorm:sig -->
@@ -159,25 +159,25 @@ def generated(
 
 Declares a PostgreSQL 18+ generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`). Excluded from `__init__` and `INSERT` payloads.
 
-### `default_literal` {#default_literal}
+### `uuidv4` {#uuidv4}
 
-<!-- dorm:sig pgdorm:default_literal -->
+<!-- dorm:sig pgdorm:uuidv4 -->
 ```python title="signature"
-def default_literal(value: bool | int | float | str | Decimal) -> ServerDefault: ...
+def uuidv4(*, client_generated: bool = False) -> ServerDefault: ...
 ```
 <!-- /dorm:sig -->
 
-Wraps a scalar Python literal as a SQL `DEFAULT` clause in DDL.
+PostgreSQL `gen_random_uuid()` default for random UUIDv4 keys (set `client_generated=True` to mint UUIDv4 values in Python).
 
-### `default_expr` {#default_expr}
+### `current_date` {#current_date}
 
-<!-- dorm:sig pgdorm:default_expr -->
+<!-- dorm:sig pgdorm:current_date -->
 ```python title="signature"
-def default_expr(expr_sql: str) -> ServerDefault: ...
+def current_date() -> ServerDefault: ...
 ```
 <!-- /dorm:sig -->
 
-Wraps a PostgreSQL expression (e.g., `"now()"`) as a SQL `DEFAULT` clause in DDL.
+PostgreSQL `CURRENT_DATE` server-side default for `date` columns.
 
 ### `discriminator` {#discriminator}
 

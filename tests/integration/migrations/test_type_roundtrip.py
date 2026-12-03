@@ -64,9 +64,7 @@ async def test_sync_schema_time_numeric_and_quoted_enum_idempotent(
         starts_at: pg.Col[time] = pg.col()
         points: pg.Col[Annotated[Decimal, pg.Numeric(precision=10)]] = pg.col()
         fixed_tag: pg.Col[Annotated[str, pg.CustomType(pg_type="character(5)")]] = pg.col()
-        role: pg.Col[Annotated[str, pg.CustomType(pg_type='"Role"')]] = pg.col(
-            default=pg.default_literal("USER")
-        )
+        role: pg.Col[Annotated[str, pg.CustomType(pg_type='"Role"')]] = pg.col(default="USER")
 
     rec1 = await pgm.sync_schema(pg_db, (ShiftSlot,), schema=pg_db.schema)
     assert rec1 is not None
@@ -86,9 +84,7 @@ async def test_transaction_pooled_catalog_and_ddl_resolve_like_direct_mode(
 
     class KeeperShift(pg.Table):
         keeper_shift_id: pg.Col[int] = pg.pk(default=pg.identity())
-        temper: pg.Col[Annotated[str, pg.CustomType(pg_type="mood")]] = pg.col(
-            default=pg.default_literal("calm")
-        )
+        temper: pg.Col[Annotated[str, pg.CustomType(pg_type="mood")]] = pg.col(default="calm")
 
     # A transaction-mode pool against any server reproduces the pooler's `"$user", public` path.
     pooled = await pg.Pool.connect(

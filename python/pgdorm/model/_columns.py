@@ -1,11 +1,12 @@
+import copy
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Any, Literal, TypeForm, cast, disjoint_base, overload
+from typing import TypeForm, cast, disjoint_base, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType
-from pgdorm.model._constraints import DiscriminatorSpec, ForeignKeySpec, GeneratedSpec, _FieldSpec
-from pgdorm.model._defaults import ServerDefault, ServerDefaultExprBase
+from pgdorm.model._constraints import _FieldSpec
+from pgdorm.model._defaults import scalar_default_sql
 from pgdorm.model._expr import Expr, ExprArg, ExprBase, _ExprOpsMixin
 from pgdorm.model._expr_ops import (
     OrderSpec,
@@ -21,9 +22,7 @@ from pgdorm.model._types import (
     BindParamProto,
     JsonAdapterProto,
     PgValue,
-    ReferentialAction,
     ResolvedColType,
-    SchemaLintError,
     TableRef,
     TypeFormLike,
     UnsetType,
@@ -230,6 +229,33 @@ class ColBase:
         )
 
 
+def _copy_default_factory(template: PgValue) -> Callable[[], PgValue]:
+    def _make() -> PgValue:
+        return copy.deepcopy(template)
+
+    return _make
+
+
+def _finalize_field_defaults(spec: _FieldSpec, pg_ty: str) -> _FieldSpec:
+    if (
+        isinstance(spec.default, UnsetType)
+        or spec.default_sql is not None
+        or spec.identity
+        or spec.generated is not None
+        or spec.primary_key
+    ):
+        return spec
+    sql_def = scalar_default_sql(spec.default, pg_ty)
+    if isinstance(spec.default, (dict, list)):
+        return replace(
+            spec,
+            default=UNSET,
+            default_factory=_copy_default_factory(copy.deepcopy(spec.default)),
+            default_sql=sql_def,
+        )
+    return replace(spec, default_sql=sql_def) if sql_def is not None else spec
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Assign:
     """Type-checked column assignment created via `Col[T].to(value)`."""
@@ -301,12 +327,14 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
         resolved_enum: type[Enum] | None = (
             resolved.enum_type if isinstance(enum_type, UnsetType) else enum_type
         )
+        eff_pg = resolved.pg_type if pg_type is None else pg_type
+        eff_spec = _finalize_field_defaults(spec, eff_pg)
         return cls(
             name=name,
-            pg_type=resolved.pg_type if pg_type is None else pg_type,
+            pg_type=eff_pg,
             nullable=resolved.nullable if nullable is None else nullable,
             owner=owner,
-            spec=spec,
+            spec=eff_spec,
             py_type=resolved.py_type if isinstance(py_type, UnsetType) else py_type,
             enum_type=resolved_enum,
             max_length=resolved.max_length,
@@ -364,115 +392,4 @@ def xmin(table: TableRef) -> Col[int]:
         owner=table,
         spec=_FieldSpec(server_managed=True),
         py_type=int,
-    )
-
-
-def generated(
-    expr_sql: str,
-    *,
-    mode: Literal["virtual", "stored"] = "virtual",
-    init: Literal[False] = False,
-) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
-    _ = init
-    return _FieldSpec(
-        default=None,
-        generated=GeneratedSpec(expr_sql=expr_sql, stored=(mode == "stored")),
-    )
-
-
-def col(
-    *,
-    unique: bool = False,
-    server_managed: bool = False,
-    secret: bool = False,
-    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
-    default_factory: Callable[[], PgValue] | None = None,
-) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
-    if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
-        return _FieldSpec(
-            unique=unique,
-            server_managed=server_managed,
-            secret=secret,
-            identity=default.is_identity,
-            default_sql=default.sql,
-            default_factory=default.client_factory,
-        )
-    return _FieldSpec(
-        unique=unique,
-        server_managed=server_managed,
-        secret=secret,
-        default=default,
-        default_factory=default_factory,
-    )
-
-
-def pk(
-    *,
-    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
-    default_factory: Callable[[], PgValue] | None = None,
-) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
-    if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
-        return _FieldSpec(
-            primary_key=True,
-            identity=default.is_identity,
-            default_sql=default.sql,
-            default_factory=default.client_factory,
-        )
-    return _FieldSpec(primary_key=True, default=default, default_factory=default_factory)
-
-
-def fk(
-    target: ColBase,
-    *,
-    on_delete: ReferentialAction | None = None,
-    auto_index: bool = True,
-    deferrable: bool = False,
-    initially_deferred: bool = False,
-    default: PgValue | UnsetType = UNSET,
-) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
-    return _FieldSpec(
-        default=default,
-        fk=ForeignKeySpec(
-            ref_table=target.owner.__pg_table__,
-            ref_column=target.name,
-            ref_schema=target.owner.__pg_schema__,
-            on_delete=on_delete,
-            auto_index=auto_index,
-            deferrable=deferrable,
-            initially_deferred=initially_deferred,
-        ),
-    )
-
-
-def discriminator(
-    target: ColBase,
-    *,
-    on_delete: ReferentialAction = "restrict",
-    auto_index: bool = True,
-    init: Literal[False] = False,
-) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
-    _ = init
-    if not isinstance(target, ColBase):
-        raise SchemaLintError("TypeTable PK required; string discriminators are forbidden.")
-    owner = target.owner
-    enum_cls = getattr(owner, "__pg_type_enum__", None)
-    if not getattr(owner, "__pg_is_type_table__", False) or enum_cls is None:
-        raise SchemaLintError(f"{owner.__name__}.{target.name} must belong to a pg.TypeTable.")
-    if not target.primary_key:
-        raise SchemaLintError(f"{owner.__name__}.{target.name} must be a primary key column.")
-    return _FieldSpec(
-        default=None,
-        fk=ForeignKeySpec(
-            ref_table=owner.__pg_table__,
-            ref_column=target.name,
-            ref_schema=owner.__pg_schema__,
-            on_delete=on_delete,
-            auto_index=auto_index,
-        ),
-        discriminator=DiscriminatorSpec(
-            type_table=owner,
-            ref_column=target.name,
-            enum_type=enum_cls,
-            pg_type=target.pg_type,
-        ),
     )

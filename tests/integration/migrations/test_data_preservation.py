@@ -139,7 +139,7 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
         memo: Col[str | None] = pg.col(default=None)
         created_at: Col[datetime]
         reviewer: Col[str | None] = pg.col(default=None)
-        priority: Col[int] = pg.col(default=pg.default_literal(1))
+        priority: Col[int] = pg.col(default=1)
 
         __constraints__ = (Check(expr_sql="qty >= 0"),)
         __indexes__ = (

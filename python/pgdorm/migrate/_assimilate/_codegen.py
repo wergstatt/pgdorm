@@ -25,6 +25,7 @@ from pgdorm.migrate._assimilate._codegen_project import (
     snake_to_pascal,
 )
 from pgdorm.migrate._assimilate._codegen_types import (
+    SERVER_MANAGED_DEFAULT,
     map_pg_type,
     needs_strict_pk_off,
     render_adoption_map,
@@ -114,8 +115,11 @@ def _render_column_rhs(
             col,
             migrate_serial_to_identity=mapping.migrate_serial_to_identity,
             migrate_uuid_to_uuidv7=mapping.migrate_uuid_to_uuidv7,
+            is_type_table=mapping.as_type_table,
             imports=imports,
         )
+        if def_arg == SERVER_MANAGED_DEFAULT:
+            return "pg.pk(server_managed=True)"
         return f"pg.pk(default={def_arg})" if def_arg else "pg.pk()"
     if inline_fk is not None:
         return render_inline_fk_rhs(tbl, col, inline_fk, cls_by_target, bind_mode=bind_mode)
@@ -125,7 +129,9 @@ def _render_column_rhs(
         migrate_serial_to_identity=mapping.migrate_serial_to_identity,
         imports=imports,
     )
-    if def_arg:
+    if def_arg == SERVER_MANAGED_DEFAULT:
+        col_args.append("server_managed=True")
+    elif def_arg:
         col_args.append(f"default={def_arg}")
     elif col.nullable:
         col_args.append("default=None")

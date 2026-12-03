@@ -11,12 +11,7 @@ from pgdorm.model._columns import (
     Assign,
     Col,
     ColBase,
-    col,
-    discriminator,
-    fk,
-    generated,
     param,
-    pk,
     xmin,
 )
 from pgdorm.model._combinators import and_, or_
@@ -40,10 +35,10 @@ from pgdorm.model._constraints import (
     Unique,
 )
 from pgdorm.model._defaults import (
-    default_expr,
-    default_literal,
+    current_date,
     identity,
     now,
+    uuidv4,
     uuidv7,
 )
 from pgdorm.model._dto import Create, Patch
@@ -55,6 +50,13 @@ from pgdorm.model._expr_ops import (
     TypedOperand,
     UntypedParamRef,
     ValueExpr,
+)
+from pgdorm.model._fields import (
+    col,
+    discriminator,
+    fk,
+    generated,
+    pk,
 )
 from pgdorm.model._fts_json import (
     case,
@@ -202,8 +204,7 @@ __all__ = [
     "auto_uq_ident",
     "case",
     "col",
-    "default_expr",
-    "default_literal",
+    "current_date",
     "discriminator",
     "dump_json",
     "fk",
@@ -234,6 +235,7 @@ __all__ = [
     "ts_rank",
     "ts_rank_cd",
     "unwrap_table_alias",
+    "uuidv4",
     "uuidv7",
     "validate_schema_set",
     "websearch_to_tsquery",

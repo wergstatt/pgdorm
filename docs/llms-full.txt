@@ -989,12 +989,11 @@ class Room(pg.Table):
 
     __constraints__ = (
         pg.Unique(dormitory_id, number),
-        pg.Check(expr_sql="max_guests BETWEEN 1 AND 8", name="room_max_guests"),
-        pg.Check(expr_sql="max_weight_kg >= 500", name="room_min_load"),
+        pg.Check(expr_sql="max_guests BETWEEN 1 AND 8"),
+        pg.Check(expr_sql="max_weight_kg >= 500"),
         pg.Index(
             dormitory_id,
             category,
-            name="idx_room_available_by_category",
             where="out_of_service IS FALSE",
         ),
     )
@@ -1019,7 +1018,7 @@ class Guest(pg.Table):
     marketing_opt_in: Col[bool] = pg.col(default=False)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
-    __constraints__ = (pg.Index(last_name, guest_id, name="idx_guest_directory"),)
+    __constraints__ = (pg.Index(last_name, guest_id),)
 ```
 <!-- /dorm:schema -->
 
@@ -1904,8 +1903,8 @@ Declares column metadata on a `Table` field: uniqueness (`unique`), server-popul
 ```python title="signature"
 def pk(
     *,
-    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
-    default_factory: Callable[[], PgValue] | None = None,
+    default: ServerDefault | UnsetType = UNSET,
+    server_managed: bool = False,
 ) -> Any: ...
 ```
 <!-- /dorm:sig -->
@@ -1975,25 +1974,25 @@ def generated(
 
 Declares a PostgreSQL 18+ generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`). Excluded from `__init__` and `INSERT` payloads.
 
-### `default_literal` {#default_literal}
+### `uuidv4` {#uuidv4}
 
-<!-- dorm:sig pgdorm:default_literal -->
+<!-- dorm:sig pgdorm:uuidv4 -->
 ```python title="signature"
-def default_literal(value: bool | int | float | str | Decimal) -> ServerDefault: ...
+def uuidv4(*, client_generated: bool = False) -> ServerDefault: ...
 ```
 <!-- /dorm:sig -->
 
-Wraps a scalar Python literal as a SQL `DEFAULT` clause in DDL.
+PostgreSQL `gen_random_uuid()` default for random UUIDv4 keys (set `client_generated=True` to mint UUIDv4 values in Python).
 
-### `default_expr` {#default_expr}
+### `current_date` {#current_date}
 
-<!-- dorm:sig pgdorm:default_expr -->
+<!-- dorm:sig pgdorm:current_date -->
 ```python title="signature"
-def default_expr(expr_sql: str) -> ServerDefault: ...
+def current_date() -> ServerDefault: ...
 ```
 <!-- /dorm:sig -->
 
-Wraps a PostgreSQL expression (e.g., `"now()"`) as a SQL `DEFAULT` clause in DDL.
+PostgreSQL `CURRENT_DATE` server-side default for `date` columns.
 
 ### `discriminator` {#discriminator}
 
@@ -2047,7 +2046,6 @@ class ForeignKey:
     ref_cols: tuple[ColRefArg, ...]
     on_delete: ReferentialAction | SetNull | None = None
     auto_index: bool = True
-    name: str | None = None
     deferrable: bool = False
     initially_deferred: bool = False
 ```
@@ -2062,7 +2060,6 @@ Declares a composite or table-level `FOREIGN KEY` constraint inside `__constrain
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Unique:
     col_refs: tuple[ColRefArg, ...]
-    name: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -2075,7 +2072,6 @@ Declares a `UNIQUE` constraint across one or more columns.
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Check:
     expr_sql: str
-    name: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -2088,7 +2084,6 @@ Declares a `CHECK (<expr_sql>)` constraint on a `Table`.
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Index:
     col_refs: tuple[IndexColArg, ...]
-    name: str | None = None
     unique: bool = False
     where_sql: str | None = None
 ```
@@ -2103,7 +2098,6 @@ Declares a B-tree, unique, or partial (`where_sql=...`) index inside `__indexes_
 @dataclass(frozen=True, kw_only=True, slots=True)
 class TemporalPrimaryKey:
     col_refs: tuple[ColRefArg, ...]
-    name: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -2116,7 +2110,6 @@ Declares a PostgreSQL 18+ `PRIMARY KEY (..., <range_col> WITHOUT OVERLAPS)` cons
 @dataclass(frozen=True, kw_only=True, slots=True)
 class TemporalUnique:
     col_refs: tuple[ColRefArg, ...]
-    name: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -5305,10 +5298,13 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
         severity=AuditSeverity.INFO,
         support_status="supported",
         title="Legacy SERIAL / sequence `nextval(...)` default",
-        summary="SMALLSERIAL/SERIAL/BIGSERIAL and custom sequences work via `pg.default_expr()`.",
+        summary=(
+            "SMALLSERIAL/SERIAL/BIGSERIAL PKs auto-upgrade to `pg.identity()` in assimilate "
+            "mode, or bind untouched via `server_managed=True`."
+        ),
         action=(
-            "Preserved safely by default; set `migrate_serial_to_identity=True` "
-            "to upgrade to PostgreSQL IDENTITY."
+            "Assimilate upgrades SERIAL PKs to PostgreSQL IDENTITY automatically; "
+            "zero-DDL bind marks legacy defaults `server_managed=True`."
         ),
         auto_fixable=True,
         doc_anchor="primary-keys-and-serials",
@@ -6297,7 +6293,7 @@ ValidateConstraint(*, table: str, name: str)
 
 <!-- dorm:sig pgdorm.migrate:add_check -->
 ```python title="signature"
-def add_check(table: type[Table] | str, *, name: str, expr_sql: str) -> AddCheck: ...
+def add_check(table: type[Table] | str, *, expr_sql: str, name: str | None = None) -> AddCheck: ...
 ```
 <!-- /dorm:sig -->
 
@@ -6372,11 +6368,7 @@ Public `create_index` export from `pgdorm.migrate`.
 <!-- dorm:sig pgdorm.migrate:create_policy -->
 ```python title="signature"
 def create_policy(
-    table: type[Table] | str,
-    *,
-    name: str,
-    using_sql: str,
-    with_check_sql: str | None = None,
+    table: type[Table] | str, *, name: str, using_sql: str, with_check_sql: str | None = None
 ) -> CreatePolicy: ...
 ```
 <!-- /dorm:sig -->
@@ -6437,12 +6429,7 @@ Public `enable_rls` export from `pgdorm.migrate`.
 
 <!-- dorm:sig pgdorm.migrate:grant_schema -->
 ```python title="signature"
-def grant_schema(
-    schema: str,
-    *,
-    role: str,
-    scope: GrantScopeName = "schema_usage",
-) -> GrantSchema: ...
+def grant_schema(schema: str, *, role: str, scope: GrantScopeName = "schema_usage") -> GrantSchema: ...
 ```
 <!-- /dorm:sig -->
 
@@ -7182,6 +7169,7 @@ class ColumnSnapshot:
     default_sql: str | None = None
     generated_expr: str | None = None
     generated_stored: bool = False
+    server_managed: bool = False
 ```
 <!-- /dorm:sig -->
 

@@ -47,13 +47,17 @@ _SCALAR_TYPE_MAP: frozendict[str, tuple[str, tuple[str, ...]]] = frozendict(
     }
 )
 
+SERVER_MANAGED_DEFAULT = "__server_managed__"
+
 _SIMPLE_DEFAULTS: frozendict[str, str] = frozendict(
     {
         "now()": "pg.now()",
         "current_timestamp": "pg.now()",
+        "current_date": "pg.current_date()",
         "uuidv7()": "pg.uuidv7()",
-        "true": "pg.default_literal(True)",
-        "false": "pg.default_literal(False)",
+        "gen_random_uuid()": "pg.uuidv4()",
+        "true": "True",
+        "false": "False",
     }
 )
 
@@ -120,17 +124,24 @@ def _map_parametric_or_custom_type(
 
 
 def _render_literal_default(raw: str, pg_type: str, imports: set[str]) -> str:
+    norm_ty = normalize_pg_type(pg_type)
     if m := _INT_LIT_RE.match(raw):
-        return f"pg.default_literal({int(m.group(1))})"
+        return str(int(m.group(1)))
     if m := _FLOAT_LIT_RE.match(raw):
-        if normalize_pg_type(pg_type).startswith("numeric"):
+        if norm_ty.startswith("numeric"):
             imports.add("from decimal import Decimal")
-            return f"pg.default_literal(Decimal({m.group(1)!r}))"
-        return f"pg.default_literal({float(m.group(1))!r})"
+            return f"Decimal({m.group(1)!r})"
+        return repr(float(m.group(1)))
     if m := _STR_LIT_RE.match(raw):
         unescaped = m.group(1).replace("''", "'")
-        return f"pg.default_literal({unescaped!r})"
-    return f"pg.default_expr({raw!r})"
+        if norm_ty in ("json", "jsonb") and unescaped == "{}":
+            return "{}"
+        if norm_ty in ("json", "jsonb") and unescaped == "[]":
+            return "[]"
+        if norm_ty.endswith("[]") and unescaped == "{}":
+            return "[]"
+        return repr(unescaped)
+    return SERVER_MANAGED_DEFAULT
 
 
 def render_default_arg(
@@ -138,8 +149,11 @@ def render_default_arg(
     *,
     migrate_serial_to_identity: bool,
     migrate_uuid_to_uuidv7: bool = False,
+    is_type_table: bool = False,
     imports: set[str],
 ) -> str | None:
+    if is_type_table and col.primary_key:
+        return None
     if col.identity:
         return "pg.identity()"
     if col.default_sql is None:
@@ -152,6 +166,8 @@ def render_default_arg(
         return "pg.uuidv7()"
     if simple := _SIMPLE_DEFAULTS.get(low):
         return simple
+    if col.primary_key:
+        return SERVER_MANAGED_DEFAULT
     return _render_literal_default(raw, col.pg_type, imports)
 
 

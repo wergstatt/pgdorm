@@ -136,11 +136,8 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
         severity=AuditSeverity.INFO,
         support_status="supported",
         title="Legacy SERIAL / sequence `nextval(...)` default",
-        summary="SMALLSERIAL/SERIAL/BIGSERIAL and custom sequences work via `pg.default_expr()`.",
-        action=(
-            "Preserved safely by default; set `migrate_serial_to_identity=True` "
-            "to upgrade to PostgreSQL IDENTITY."
-        ),
+        summary="SERIAL PKs auto-upgrade to `pg.identity()` (or `server_managed=True` in bind).",
+        action="Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
         auto_fixable=True,
         doc_anchor="primary-keys-and-serials",
     ),
