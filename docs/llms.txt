@@ -100,6 +100,14 @@
 ## Assimilation
 
 - [Assimilation](https://pgdorm.wergstatt.eu/assimilation/)
+- [Pure SQL](https://pgdorm.wergstatt.eu/assimilation/frameworks/pure-sql/)
+- [SQLAlchemy 2](https://pgdorm.wergstatt.eu/assimilation/frameworks/sqlalchemy/)
+- [SQLModel](https://pgdorm.wergstatt.eu/assimilation/frameworks/sqlmodel/)
+- [Django ORM](https://pgdorm.wergstatt.eu/assimilation/frameworks/django/)
+- [Tortoise ORM](https://pgdorm.wergstatt.eu/assimilation/frameworks/tortoise/)
+- [Piccolo ORM](https://pgdorm.wergstatt.eu/assimilation/frameworks/piccolo/)
+- [Peewee](https://pgdorm.wergstatt.eu/assimilation/frameworks/peewee/)
+- [Deal Breakers & Matrix](https://pgdorm.wergstatt.eu/assimilation/deal-breakers/)
 
 ## Benchmarks
 
