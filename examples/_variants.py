@@ -1,19 +1,29 @@
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
+from enum import IntEnum
 from uuid import UUID
 
 import pgdorm as pg
+from pgdorm import Col, Range
 from schema import (
     ALL_TABLES,
+    BookingChannel,
+    BookingChannelType,
+    BookingStatus,
+    BookingStatusType,
     Code,
     Country,
+    Dormitory,
     Email,
+    Guest,
     LoyaltyTier,
     LoyaltyTierType,
     Money,
     Region,
-    Room,
+    RoomCategory,
+    RoomCategoryType,
     Species,
     SpeciesType,
     StayPreferences,
@@ -42,37 +52,138 @@ def replace_tables(
     return tuple(result)
 
 
-class Renovated:
-    class Dormitory(pg.Table):
-        dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
-        region_id: pg.Col[int | None] = pg.fk(Region, default=None)
-        code: pg.Col[Code] = pg.col(unique=True)
-        name: pg.Col[str]
-        city: pg.Col[str]
-        country: pg.Col[Country]
-        timezone: pg.Col[str]
-        check_in: pg.Col[time] = pg.col(default=time(15, 0))
-        check_out: pg.Col[time] = pg.col(default=time(11, 0))
-        city_tax: pg.Col[Money] = pg.col(default=Decimal("2.50"))
-        opened_on: pg.Col[date]
-        quiet_hours: pg.Col[bool] = pg.col(default=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RenovationStep:
+    chapter: int
+    slug: str
+    replacements: tuple[type[pg.Table], ...]
+    expected_op_kinds: tuple[str, ...]
 
+
+class RoomCategoryEvolved(IntEnum):
+    BUNK = 1
+    CAPSULE = 2
+    PRIVATE = 3
+    PENTHOUSE = 4
+    SUITE = 5
+
+
+class Step1:
+    class Dormitory(pg.Table):
+        dormitory_id: Col[int] = pg.pk(default=pg.identity())
+        region_id: Col[int | None] = pg.fk(Region, default=None)
+        code: Col[str] = pg.col(unique=True)
+        name: Col[str]
+        city: Col[str]
+        country: Col[Country]
+        timezone: Col[str]
+        check_in: Col[time] = pg.col(default=time(15, 0))
+        check_out: Col[time] = pg.col(default=time(11, 0))
+        city_tax: Col[Money] = pg.col(default=Decimal("3.00"))
+        opened_on: Col[date]
+        quiet_hours: Col[bool] = pg.col(default=True)
+
+
+class Step2:
+    class Room(pg.Table):
+        room_id: Col[int] = pg.pk(default=pg.identity())
+        dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+        number: Col[Code]
+        floor: Col[pg.Int2]
+        category: Col[RoomCategory] = pg.fk(RoomCategoryType)
+        max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
+        max_guests: Col[pg.Int2]
+        amenities: Col[list[str]] = pg.col(default_factory=list)
+        out_of_service: Col[bool] = pg.col(default=False)
+        heavy_duty: Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Check(cls.max_weight_kg >= 500),
+                pg.Check(cls.max_guests.between(1, 8)),
+                pg.Check(cls.floor >= 0),
+                pg.Unique(cls.dormitory_id, cls.number),
+                pg.Unique(cls.dormitory_id, cls.floor, cls.number),
+                pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+            )
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),)
+
+
+class Step3:
     class Guest(pg.Table):
-        guest_id: pg.Col[int] = pg.pk(default=pg.identity())
-        public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
-        email: pg.Col[Email] = pg.col(unique=True)
-        first_name: pg.Col[str]
-        last_name: pg.Col[str]
-        full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species: pg.Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
-        phone_e164: pg.Col[str] = pg.col(index=True)
-        country: pg.Col[Country | None] = pg.col(default=None)
-        birth_date: pg.Col[date | None] = pg.col(default=None)
-        loyalty_tier: pg.Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
-        peanut_points: pg.Col[int] = pg.col(default=0)
-        preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
-        marketing_opt_in: pg.Col[bool] = pg.col(default=False)
-        created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+        guest_id: Col[int] = pg.pk(default=pg.identity())
+        public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+        email: Col[Email] = pg.col(unique=True)
+        first_name: Col[str]
+        last_name: Col[str]
+        full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+        species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+        contact_phone: Col[str | None] = pg.col(default=None)
+        country: Col[Country | None] = pg.col(default=None)
+        birth_date: Col[date | None] = pg.col(default=None)
+        loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        peanut_points: Col[int] = pg.col(default=0)
+        preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+        marketing_opt_in: Col[bool] = pg.col(default=False)
+        created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Index(cls.last_name, cls.guest_id),)
+
+
+class Step4:
+    class Guest(pg.Table):
+        guest_id: Col[int] = pg.pk(default=pg.identity())
+        public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+        email: Col[Email] = pg.col(unique=True)
+        first_name: Col[str]
+        last_name: Col[str]
+        full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+        species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+        phone_e164: Col[str | None] = pg.col(default=None, index=True)
+        country: Col[Country | None] = pg.col(default=None)
+        birth_date: Col[date | None] = pg.col(default=None)
+        loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        peanut_points: Col[int] = pg.col(default=0)
+        preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+        marketing_opt_in: Col[bool] = pg.col(default=False)
+        created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Index(cls.last_name, cls.guest_id),)
+
+
+class Step5:
+    class Guest(pg.Table):
+        guest_id: Col[int] = pg.pk(default=pg.identity())
+        public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+        email: Col[Email] = pg.col(unique=True)
+        first_name: Col[str]
+        last_name: Col[str]
+        full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+        species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+        phone_e164: Col[str] = pg.col(index=True)
+        country: Col[Country | None] = pg.col(default=None)
+        birth_date: Col[date | None] = pg.col(default=None)
+        loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        peanut_points: Col[int] = pg.col(default=0)
+        preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+        marketing_opt_in: Col[bool] = pg.col(default=False)
+        created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
         @classmethod
         def __generated__(cls) -> tuple[pg.Generated, ...]:
@@ -85,15 +196,70 @@ class Renovated:
                 pg.Check(pg.func("length", cls.phone_e164, returns=int) > 0),
             )
 
-    class MaintenanceNote(pg.Table):
-        maintenance_note_id: pg.Col[int] = pg.pk(default=pg.identity())
-        room_id: pg.Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
-        summary: pg.Col[str] = pg.col()
+    class Booking(pg.Table):
+        booking_id: Col[int] = pg.pk(default=pg.identity())
+        dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+        primary_guest_id: Col[int] = pg.fk(Guest)
+        status: Col[BookingStatus] = pg.fk(BookingStatusType, default=BookingStatus.CONFIRMED)
+        channel: Col[BookingChannel] = pg.fk(BookingChannelType, default=BookingChannel.DIRECT)
+        stay: Col[Range[date]]
+        reference_code: Col[str] = pg.col(unique=True)
+        confirmation_note: Col[str | None] = pg.col(default=None)
+        created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
-RENOVATED_TABLES: tuple[type[pg.Table], ...] = replace_tables(
-    ALL_TABLES,
-    Renovated.Dormitory,
-    Renovated.Guest,
-    Renovated.MaintenanceNote,
+class Step6:
+    class RoomCategoryType(pg.TypeTable, enum=RoomCategoryEvolved):
+        room_category_type_id: Col[RoomCategoryEvolved] = pg.pk()
+
+
+RENOVATION_STEPS: tuple[RenovationStep, ...] = (
+    RenovationStep(
+        chapter=1,
+        slug="mig_blueprints_and_sync",
+        replacements=(Step1.Dormitory,),
+        expected_op_kinds=("AddColumn", "AlterColumnType", "SetColumnDefault"),
+    ),
+    RenovationStep(
+        chapter=2,
+        slug="mig_online_ddl_and_hazards",
+        replacements=(Step2.Room,),
+        expected_op_kinds=("AddCheck", "AddColumn", "AddUnique"),
+    ),
+    RenovationStep(
+        chapter=3,
+        slug="mig_versioned_migrations",
+        replacements=(Step3.Guest,),
+        expected_op_kinds=("AddColumn", "DropColumn"),
+    ),
+    RenovationStep(
+        chapter=4,
+        slug="mig_backfills_expand_contract",
+        replacements=(Step4.Guest,),
+        expected_op_kinds=("AddColumn", "CreateIndex", "DropColumn"),
+    ),
+    RenovationStep(
+        chapter=5,
+        slug="mig_locks_pgbouncer_recovery",
+        replacements=(Step5.Guest, Step5.Booking),
+        expected_op_kinds=("AddCheck", "AddColumn", "SetNotNull"),
+    ),
+    RenovationStep(
+        chapter=6,
+        slug="mig_advanced_pg_evolution",
+        replacements=(Step6.RoomCategoryType,),
+        expected_op_kinds=("SyncTypeTable",),
+    ),
 )
+
+
+def renovated_tables(upto: int) -> tuple[type[pg.Table], ...]:
+    """Return the canonical schema with all Renovation chapters ``<= upto`` applied."""
+    tables: tuple[type[pg.Table], ...] = ALL_TABLES
+    for step in RENOVATION_STEPS:
+        if step.chapter <= upto:
+            tables = replace_tables(tables, *step.replacements)
+    return tables
+
+
+RENOVATED_TABLES: tuple[type[pg.Table], ...] = renovated_tables(8)

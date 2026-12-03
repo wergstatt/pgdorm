@@ -121,3 +121,26 @@ def test_guide_snippets_match_canonical_schema() -> None:
     tools = _load_example_module("_pgdorm_examples_tools", "_tools.py")
     errors: list[str] = tools.check_guide_snippet_collisions()
     assert not errors, "Guide snippet schema collisions:\n  " + "\n  ".join(errors)
+
+
+def test_renovation_steps_match_declared_deltas() -> None:
+    """Rule E: each chained Renovation step's diff matches its declared expected op kinds."""
+    import pgdorm.migrate as pgm
+
+    examples_dir = str(REPO_ROOT / "examples")
+    if examples_dir not in sys.path:
+        sys.path.insert(0, examples_dir)
+    variants = _load_example_module("_pgdorm_examples_variants", "_variants.py")
+    for step in variants.RENOVATION_STEPS:
+        prev = variants.renovated_tables(step.chapter - 1)
+        curr = variants.renovated_tables(step.chapter)
+        diff = pgm.diff_snapshots(
+            pgm.snapshot_from_tables(*prev, schema="public"),
+            pgm.snapshot_from_tables(*curr, schema="public"),
+        )
+        actual = tuple(sorted(type(op).__name__ for op in diff))
+        expected = tuple(sorted(step.expected_op_kinds))
+        assert actual == expected, (
+            f"Renovation ch.{step.chapter} ({step.slug}) delta mismatch: "
+            f"expected {expected}, got {actual}"
+        )
