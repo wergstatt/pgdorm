@@ -16,6 +16,10 @@ _PGM_ATTR_RE = re.compile(r"(?<![A-Za-z0-9_.])pgm\.([A-Za-z_][A-Za-z0-9_]*)")
 _POOL_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])pool\.([A-Za-z_][A-Za-z0-9_]*)\(")
 _TX_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])tx\.([A-Za-z_][A-Za-z0-9_]*)\(")
 _ALLOW_CALL_RE = re.compile(r"\.(allow_[a-z0-9_]+)\(")
+_CAPWORD_RE = re.compile(r"\b([A-Z][a-z]+[A-Z][A-Za-z0-9]*)\b")
+
+# Retired / nonexistent table or error names that must never reappear in prose.
+_RETIRED_PROSE_NAMES = frozenset({"DeskNote", "DormBadge", "TuskStay", "MigrationLeaseError"})
 
 # Documented intentionally non-existent APIs (e.g. "pg.raw does not exist") or generic placeholders.
 _FORBIDDEN_EXAMPLES_PG = frozenset({"raw", "sql", "RunSql", "text", "fn", "foo", "bar", "name"})
@@ -125,8 +129,37 @@ def check_prose_api_names(src: Path, text: str) -> list[str]:
     seen: set[str] = set()
     errors: list[str] = []
     for match in _INLINE_CODE_RE.finditer(prose):
-        for err in _check_snippet(rel, match.group(1), surface):
+        snippet = match.group(1)
+        for err in _check_snippet(rel, snippet, surface):
             if err not in seen:
                 seen.add(err)
                 errors.append(err)
+        for cap in _CAPWORD_RE.finditer(snippet):
+            word = cap.group(1)
+            if word in _RETIRED_PROSE_NAMES:
+                err = f"{rel}: prose references retired/unknown symbol `{word}`"
+                if err not in seen:
+                    seen.add(err)
+                    errors.append(err)
+    return errors
+
+
+def check_hazard_suggestions() -> list[str]:
+    """Verify `pg.*` / `pgm.*` mentions inside migration hazard `suggestion=` literals."""
+    surface = _public_surface()
+    errors: list[str] = []
+    migrate_dir = _PGDORM_DIR / "migrate"
+    for path in sorted(migrate_dir.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            for kw in node.keywords:
+                if (
+                    kw.arg == "suggestion"
+                    and isinstance(kw.value, ast.Constant)
+                    and isinstance(kw.value.value, str)
+                ):
+                    errors.extend(_check_snippet(rel, kw.value.value, surface))
     return errors

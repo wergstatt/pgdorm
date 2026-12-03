@@ -37,7 +37,7 @@ Point `pyproject.toml` at your `MigrationApp` once so every `pgdorm` CLI command
 
 ```toml title="pyproject.toml"
 [tool.pgdorm]
-app = "myapp.db:migrations"
+app = "myapp.db:APP"
 dsn = "postgresql://postgres@localhost:5432/myapp"
 ```
 

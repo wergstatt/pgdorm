@@ -31,7 +31,7 @@ pgdorm [--app MODULE:ATTR] [--config PATH] [--dsn DSN] [--schema SCHEMA]
 
 ```toml
 [tool.pgdorm]
-app = "myapp.db:migrations"
+app = "myapp.db:APP"
 dsn = "postgresql://postgres@localhost:5432/myapp"
 ignore_tables = ["legacy_audit"]
 ```
