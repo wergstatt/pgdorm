@@ -25,14 +25,14 @@
 <pattern id="bench-pipeline-tx-dots-fast" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.62"/></pattern>
 <pattern id="bench-pipeline-tx-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#5d6579)" stroke-width="2" stroke-opacity="0.65"/></pattern>
 <pattern id="bench-pipeline-tx-dots-peer" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/></pattern>
-<clipPath id="bench-pipeline-tx-clip-0"><rect x="166" y="72" width="179.9" height="18" rx="4"/></clipPath>
-<clipPath id="bench-pipeline-tx-clip-1"><rect x="166" y="102" width="182.2" height="18" rx="4"/></clipPath>
-<clipPath id="bench-pipeline-tx-clip-2"><rect x="166" y="132" width="459.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-pipeline-tx-clip-3"><rect x="166" y="162" width="474.8" height="18" rx="4"/></clipPath>
-<clipPath id="bench-pipeline-tx-clip-4"><rect x="166" y="192" width="482.9" height="18" rx="4"/></clipPath>
-<clipPath id="bench-pipeline-tx-clip-5"><rect x="166" y="222" width="538.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-pipeline-tx-clip-6"><rect x="166" y="252" width="540.0" height="18" rx="4"/></clipPath>
-<clipPath id="bench-pipeline-tx-clip-7"><rect x="166" y="282" width="565.7" height="18" rx="4"/></clipPath>
+<clipPath id="bench-pipeline-tx-clip-0"><rect x="166" y="72" width="181.5" height="18" rx="4"/></clipPath>
+<clipPath id="bench-pipeline-tx-clip-1"><rect x="166" y="102" width="186.4" height="18" rx="4"/></clipPath>
+<clipPath id="bench-pipeline-tx-clip-2"><rect x="166" y="132" width="457.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-pipeline-tx-clip-3"><rect x="166" y="162" width="463.5" height="18" rx="4"/></clipPath>
+<clipPath id="bench-pipeline-tx-clip-4"><rect x="166" y="192" width="467.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-pipeline-tx-clip-5"><rect x="166" y="222" width="525.5" height="18" rx="4"/></clipPath>
+<clipPath id="bench-pipeline-tx-clip-6"><rect x="166" y="252" width="533.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-pipeline-tx-clip-7"><rect x="166" y="282" width="553.8" height="18" rx="4"/></clipPath>
 <clipPath id="bench-pipeline-tx-clip-8"><rect x="166" y="312" width="566.0" height="18" rx="4"/></clipPath>
 </defs>
 <rect width="760" height="394" class="b-bg"/>
@@ -46,115 +46,115 @@
 <rect x="660" y="39" width="12" height="10" rx="2" fill="url(#bench-pipeline-tx-dots-pgdorm)"/>
 <text x="676" y="48" class="b-s">Network</text>
 <g class="b-row">
-<title>pgdorm (ad-hoc): 1.86 ms (Client 0.70 ms + Server 0.16 ms + Network 1.00 ms, 1 RTT)</title>
+<title>pgdorm (ad-hoc): 1.94 ms (Client 0.77 ms + Server 0.17 ms + Network 1.00 ms, 1 RTT)</title>
 <text x="156" y="85.0" text-anchor="end" class="b-lbl-b">pgdorm (ad-hoc)</text>
 <rect x="166" y="72" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-pipeline-tx-clip-0)">
-<rect x="166.0" y="72" width="67.8" height="18" class="b-pgdorm"/>
-<line x1="233.8" y1="72" x2="233.8" y2="90" class="b-div"/>
-<rect x="233.8" y="72" width="15.3" height="18" fill="url(#bench-pipeline-tx-hatch-pgdorm)"/>
-<line x1="249.1" y1="72" x2="249.1" y2="90" class="b-div"/>
-<rect x="249.1" y="72" width="96.8" height="18" fill="url(#bench-pipeline-tx-dots-pgdorm)"/>
+<rect x="166.0" y="72" width="71.8" height="18" class="b-pgdorm"/>
+<line x1="237.8" y1="72" x2="237.8" y2="90" class="b-div"/>
+<rect x="237.8" y="72" width="16.3" height="18" fill="url(#bench-pipeline-tx-hatch-pgdorm)"/>
+<line x1="254.1" y1="72" x2="254.1" y2="90" class="b-div"/>
+<rect x="254.1" y="72" width="93.5" height="18" fill="url(#bench-pipeline-tx-dots-pgdorm)"/>
 </g>
 </g>
 <g class="b-row">
-<title>pgdorm (pg.prepare()): 1.88 ms (Client 0.50 ms + Server 0.39 ms + Network 1.00 ms, 1 RTT)</title>
+<title>pgdorm (pg.prepare()): 1.99 ms (Client 0.51 ms + Server 0.49 ms + Network 1.00 ms, 1 RTT)</title>
 <text x="156" y="115.0" text-anchor="end" class="b-lbl-ok">pgdorm (pg.prepare())</text>
 <rect x="166" y="102" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-pipeline-tx-clip-1)">
-<rect x="166.0" y="102" width="48.1" height="18" class="b-fast"/>
-<line x1="214.1" y1="102" x2="214.1" y2="120" class="b-div"/>
-<rect x="214.1" y="102" width="37.4" height="18" fill="url(#bench-pipeline-tx-hatch-fast)"/>
-<line x1="251.5" y1="102" x2="251.5" y2="120" class="b-div"/>
-<rect x="251.5" y="102" width="96.8" height="18" fill="url(#bench-pipeline-tx-dots-fast)"/>
+<rect x="166.0" y="102" width="47.2" height="18" class="b-fast"/>
+<line x1="213.2" y1="102" x2="213.2" y2="120" class="b-div"/>
+<rect x="213.2" y="102" width="45.7" height="18" fill="url(#bench-pipeline-tx-hatch-fast)"/>
+<line x1="258.9" y1="102" x2="258.9" y2="120" class="b-div"/>
+<rect x="258.9" y="102" width="93.5" height="18" fill="url(#bench-pipeline-tx-dots-fast)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Peewee: 4.75 ms (Client 0.62 ms + Server 0.13 ms + Network 4.00 ms, 4 RTT)</title>
+<title>Peewee: 4.89 ms (Client 0.74 ms + Server 0.15 ms + Network 4.00 ms, 4 RTT)</title>
 <text x="156" y="145.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="166" y="132" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-pipeline-tx-clip-2)">
-<rect x="166.0" y="132" width="59.6" height="18" class="b-peer"/>
-<line x1="225.6" y1="132" x2="225.6" y2="150" class="b-div"/>
-<rect x="225.6" y="132" width="12.9" height="18" fill="url(#bench-pipeline-tx-hatch-peer)"/>
-<line x1="238.5" y1="132" x2="238.5" y2="150" class="b-div"/>
-<rect x="238.5" y="132" width="387.1" height="18" fill="url(#bench-pipeline-tx-dots-peer)"/>
+<rect x="166.0" y="132" width="69.2" height="18" class="b-peer"/>
+<line x1="235.2" y1="132" x2="235.2" y2="150" class="b-div"/>
+<rect x="235.2" y="132" width="14.2" height="18" fill="url(#bench-pipeline-tx-hatch-peer)"/>
+<line x1="249.4" y1="132" x2="249.4" y2="150" class="b-div"/>
+<rect x="249.4" y="132" width="373.9" height="18" fill="url(#bench-pipeline-tx-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>SQLDataclass: 4.91 ms (Client 0.77 ms + Server 0.14 ms + Network 4.00 ms, 4 RTT)</title>
+<title>SQLDataclass: 4.96 ms (Client 0.82 ms + Server 0.14 ms + Network 4.00 ms, 4 RTT)</title>
 <text x="156" y="175.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
 <rect x="166" y="162" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-pipeline-tx-clip-3)">
-<rect x="166.0" y="162" width="74.2" height="18" class="b-peer"/>
-<line x1="240.2" y1="162" x2="240.2" y2="180" class="b-div"/>
-<rect x="240.2" y="162" width="13.5" height="18" fill="url(#bench-pipeline-tx-hatch-peer)"/>
-<line x1="253.7" y1="162" x2="253.7" y2="180" class="b-div"/>
-<rect x="253.7" y="162" width="387.1" height="18" fill="url(#bench-pipeline-tx-dots-peer)"/>
+<rect x="166.0" y="162" width="76.7" height="18" class="b-peer"/>
+<line x1="242.7" y1="162" x2="242.7" y2="180" class="b-div"/>
+<rect x="242.7" y="162" width="12.9" height="18" fill="url(#bench-pipeline-tx-hatch-peer)"/>
+<line x1="255.6" y1="162" x2="255.6" y2="180" class="b-div"/>
+<rect x="255.6" y="162" width="373.9" height="18" fill="url(#bench-pipeline-tx-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Django ORM: 4.99 ms (Client 0.90 ms + Server 0.088 ms + Network 4.00 ms, 4 RTT)</title>
+<title>Django ORM: 5.00 ms (Client 0.90 ms + Server 0.10 ms + Network 4.00 ms, 4 RTT)</title>
 <text x="156" y="205.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="166" y="192" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-pipeline-tx-clip-4)">
-<rect x="166.0" y="192" width="87.2" height="18" class="b-peer"/>
-<line x1="253.2" y1="192" x2="253.2" y2="210" class="b-div"/>
-<rect x="253.2" y="192" width="8.5" height="18" fill="url(#bench-pipeline-tx-hatch-peer)"/>
-<line x1="261.7" y1="192" x2="261.7" y2="210" class="b-div"/>
-<rect x="261.7" y="192" width="387.1" height="18" fill="url(#bench-pipeline-tx-dots-peer)"/>
+<rect x="166.0" y="192" width="84.2" height="18" class="b-peer"/>
+<line x1="250.2" y1="192" x2="250.2" y2="210" class="b-div"/>
+<rect x="250.2" y="192" width="9.6" height="18" fill="url(#bench-pipeline-tx-hatch-peer)"/>
+<line x1="259.9" y1="192" x2="259.9" y2="210" class="b-div"/>
+<rect x="259.9" y="192" width="373.9" height="18" fill="url(#bench-pipeline-tx-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>SQLModel: 5.56 ms (Client 1.44 ms + Server 0.13 ms + Network 4.00 ms, 4 RTT)</title>
-<text x="156" y="235.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<title>SQLAlchemy 2: 5.62 ms (Client 1.49 ms + Server 0.13 ms + Network 4.00 ms, 4 RTT)</title>
+<text x="156" y="235.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="166" y="222" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-pipeline-tx-clip-5)">
-<rect x="166.0" y="222" width="139.0" height="18" class="b-peer"/>
-<line x1="305.0" y1="222" x2="305.0" y2="240" class="b-div"/>
-<rect x="305.0" y="222" width="12.5" height="18" fill="url(#bench-pipeline-tx-hatch-peer)"/>
-<line x1="317.5" y1="222" x2="317.5" y2="240" class="b-div"/>
-<rect x="317.5" y="222" width="387.1" height="18" fill="url(#bench-pipeline-tx-dots-peer)"/>
+<rect x="166.0" y="222" width="139.1" height="18" class="b-peer"/>
+<line x1="305.1" y1="222" x2="305.1" y2="240" class="b-div"/>
+<rect x="305.1" y="222" width="12.5" height="18" fill="url(#bench-pipeline-tx-hatch-peer)"/>
+<line x1="317.6" y1="222" x2="317.6" y2="240" class="b-div"/>
+<rect x="317.6" y="222" width="373.9" height="18" fill="url(#bench-pipeline-tx-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>SQLAlchemy 2: 5.58 ms (Client 1.41 ms + Server 0.17 ms + Network 4.00 ms, 4 RTT)</title>
-<text x="156" y="265.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<title>SQLModel: 5.71 ms (Client 1.56 ms + Server 0.14 ms + Network 4.00 ms, 4 RTT)</title>
+<text x="156" y="265.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="166" y="252" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-pipeline-tx-clip-6)">
-<rect x="166.0" y="252" width="136.7" height="18" class="b-peer"/>
-<line x1="302.7" y1="252" x2="302.7" y2="270" class="b-div"/>
-<rect x="302.7" y="252" width="16.2" height="18" fill="url(#bench-pipeline-tx-hatch-peer)"/>
-<line x1="318.8" y1="252" x2="318.8" y2="270" class="b-div"/>
-<rect x="318.8" y="252" width="387.1" height="18" fill="url(#bench-pipeline-tx-dots-peer)"/>
+<rect x="166.0" y="252" width="146.2" height="18" class="b-peer"/>
+<line x1="312.2" y1="252" x2="312.2" y2="270" class="b-div"/>
+<rect x="312.2" y="252" width="13.2" height="18" fill="url(#bench-pipeline-tx-hatch-peer)"/>
+<line x1="325.4" y1="252" x2="325.4" y2="270" class="b-div"/>
+<rect x="325.4" y="252" width="373.9" height="18" fill="url(#bench-pipeline-tx-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Tortoise ORM: 5.84 ms (Client 0.71 ms + Server 0.13 ms + Network 5.00 ms, 5 RTT)</title>
+<title>Tortoise ORM: 5.92 ms (Client 0.78 ms + Server 0.15 ms + Network 5.00 ms, 5 RTT)</title>
 <text x="156" y="295.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="166" y="282" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-pipeline-tx-clip-7)">
-<rect x="166.0" y="282" width="69.2" height="18" class="b-peer"/>
-<line x1="235.2" y1="282" x2="235.2" y2="300" class="b-div"/>
-<rect x="235.2" y="282" width="12.6" height="18" fill="url(#bench-pipeline-tx-hatch-peer)"/>
-<line x1="247.8" y1="282" x2="247.8" y2="300" class="b-div"/>
-<rect x="247.8" y="282" width="483.9" height="18" fill="url(#bench-pipeline-tx-dots-peer)"/>
+<rect x="166.0" y="282" width="72.7" height="18" class="b-peer"/>
+<line x1="238.7" y1="282" x2="238.7" y2="300" class="b-div"/>
+<rect x="238.7" y="282" width="13.6" height="18" fill="url(#bench-pipeline-tx-hatch-peer)"/>
+<line x1="252.4" y1="282" x2="252.4" y2="300" class="b-div"/>
+<rect x="252.4" y="282" width="467.4" height="18" fill="url(#bench-pipeline-tx-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Piccolo ORM: 5.85 ms (Client 0.71 ms + Server 0.14 ms + Network 5.00 ms, 5 RTT)</title>
+<title>Piccolo ORM: 6.05 ms (Client 0.92 ms + Server 0.14 ms + Network 5.00 ms, 5 RTT)</title>
 <text x="156" y="325.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="166" y="312" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-pipeline-tx-clip-8)">
-<rect x="166.0" y="312" width="69.0" height="18" class="b-peer"/>
-<line x1="235.0" y1="312" x2="235.0" y2="330" class="b-div"/>
-<rect x="235.0" y="312" width="13.1" height="18" fill="url(#bench-pipeline-tx-hatch-peer)"/>
-<line x1="248.1" y1="312" x2="248.1" y2="330" class="b-div"/>
-<rect x="248.1" y="312" width="483.9" height="18" fill="url(#bench-pipeline-tx-dots-peer)"/>
+<rect x="166.0" y="312" width="85.6" height="18" class="b-peer"/>
+<line x1="251.6" y1="312" x2="251.6" y2="330" class="b-div"/>
+<rect x="251.6" y="312" width="13.0" height="18" fill="url(#bench-pipeline-tx-hatch-peer)"/>
+<line x1="264.6" y1="312" x2="264.6" y2="330" class="b-div"/>
+<rect x="264.6" y="312" width="467.4" height="18" fill="url(#bench-pipeline-tx-dots-peer)"/>
 </g>
 </g>
 <text x="166.0" y="352.0" class="b-axis">0</text>
-<text x="449.0" y="352.0" text-anchor="middle" class="b-axis">2.92 ms</text>
-<text x="732.0" y="352.0" text-anchor="end" class="b-axis">5.85 ms</text>
+<text x="449.0" y="352.0" text-anchor="middle" class="b-axis">3.03 ms</text>
+<text x="732.0" y="352.0" text-anchor="end" class="b-axis">6.05 ms</text>
 <text x="20" y="384" class="b-s">Default: Total Duration @ 1 ms/RTT (Client CPU + PG Server + Network). Hover bars for numbers.</text>
 </svg>

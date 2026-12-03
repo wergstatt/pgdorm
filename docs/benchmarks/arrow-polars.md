@@ -11,20 +11,20 @@ Export **20,000 rows** from PostgreSQL into a `polars.DataFrame`, and ingest **2
 <!-- dorm:bench arrow_polars -->
 | ORM | Exp Instr (C + PG) | Exp Peak Py | Exp RTTs | Ing Instr (C + PG) | Ing Peak Py | Ing RTTs |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **216.3M** (91.0M + 125.3M) | 8.7 KiB | 1 | **395.0M** (101.6M + 293.4M) | 7.0 KiB | 2 |
-| Django ORM | **740.2M** (603.6M + 136.5M) | 12.56 MiB | 1 | **5.12B** (4.53B + 587.7M) | 17.45 MiB | 3 |
-| Piccolo ORM | **852.7M** (738.3M + 114.5M) | 12.78 MiB | 2 | **9.42B** (7.89B + 1.53B) | 20.26 MiB | 7 |
-| SQLDataclass | **898.5M** (757.0M + 141.6M) | 7.47 MiB | 3 | **4.96B** (2.67B + 2.29B) | 14.21 MiB | 4 |
-| Peewee | **926.2M** (799.6M + 126.6M) | 10.64 MiB | 1 | **5.88B** (5.11B + 772.9M) | 29.19 MiB | 4 |
-| SQLAlchemy 2 | **1.06B** (939.4M + 116.1M) | 12.55 MiB | 3 | **3.04B** (1.95B + 1.08B) | 18.73 MiB | 4 |
-| Tortoise ORM | **1.08B** (960.0M + 115.5M) | 13.29 MiB | 2 | **4.41B** (3.10B + 1.30B) | 12.31 MiB | 4 |
-| SQLModel | **2.21B** (2.09B + 119.0M) | 44.49 MiB | 3 | **3.07B** (1.94B + 1.12B) | 18.73 MiB | 4 |
+| **pgdorm** | **224.3M** (100.7M + 123.6M) | 8.7 KiB | 1 | **419.6M** (128.1M + 291.4M) | 7.0 KiB | 2 |
+| Django ORM | **790.2M** (610.1M + 180.1M) | 12.56 MiB | 1 | **5.13B** (4.54B + 587.4M) | 17.45 MiB | 3 |
+| Piccolo ORM | **856.2M** (738.4M + 117.8M) | 12.76 MiB | 2 | **9.42B** (7.89B + 1.52B) | 20.26 MiB | 7 |
+| SQLDataclass | **895.8M** (756.0M + 139.8M) | 7.47 MiB | 3 | **4.95B** (2.70B + 2.25B) | 14.21 MiB | 4 |
+| Peewee | **933.6M** (801.8M + 131.8M) | 10.64 MiB | 1 | **5.83B** (5.12B + 706.9M) | 29.19 MiB | 4 |
+| SQLAlchemy 2 | **1.06B** (939.1M + 119.2M) | 12.77 MiB | 3 | **3.03B** (1.94B + 1.09B) | 18.73 MiB | 4 |
+| Tortoise ORM | **1.08B** (963.0M + 117.2M) | 13.27 MiB | 2 | **4.44B** (3.14B + 1.30B) | 12.30 MiB | 4 |
+| SQLModel | **2.22B** (2.10B + 119.8M) | 44.46 MiB | 3 | **3.05B** (1.95B + 1.10B) | 18.73 MiB | 4 |
 <!-- /dorm:bench -->
 
 > [!TIP]
-> **🦀 Ferris' basement: Why Polars ingest is <!-- dorm:benchval arrow_polars.ingest.ratio_range -->8×–24×<!-- /dorm:benchval --> fewer CPU instructions**
+> **🦀 Ferris' basement: Why Polars ingest is <!-- dorm:benchval arrow_polars.ingest.ratio_range -->7×–22×<!-- /dorm:benchval --> fewer CPU instructions**
 >
-> Peer ORMs must convert 20,000 columnar Polars rows into 20,000 Python `dict`s or model instances, encode each parameter, and ship chunked multi-row `INSERT`s across the wire. `pgdorm`'s `copy_from_arrow()` reads the Arrow C Stream buffers directly inside Rust and streams binary `COPY FROM STDIN (FORMAT binary)` straight into PostgreSQL — peaking at **<!-- dorm:benchval arrow_polars.ingest.pgdorm.peak_py -->7.0 KiB<!-- /dorm:benchval -->** of Python heap instead of <!-- dorm:benchval arrow_polars.ingest.peers.peak_py_range -->12.31 MiB–29.19 MiB<!-- /dorm:benchval -->. (Arrow buffers and the temporary `COPY` decode buffer live in compact native Rust memory outside Python `tracemalloc`.)
+> Peer ORMs must convert 20,000 columnar Polars rows into 20,000 Python `dict`s or model instances, encode each parameter, and ship chunked multi-row `INSERT`s across the wire. `pgdorm`'s `copy_from_arrow()` reads the Arrow C Stream buffers directly inside Rust and streams binary `COPY FROM STDIN (FORMAT binary)` straight into PostgreSQL — peaking at **<!-- dorm:benchval arrow_polars.ingest.pgdorm.peak_py -->7.0 KiB<!-- /dorm:benchval -->** of Python heap instead of <!-- dorm:benchval arrow_polars.ingest.peers.peak_py_range -->12.30 MiB–29.19 MiB<!-- /dorm:benchval -->. (Arrow buffers and the temporary `COPY` decode buffer live in compact native Rust memory outside Python `tracemalloc`.)
 >
 > **Install footprint:** `pgdorm`'s Arrow C Stream bridge (`copy_to_arrow()` / `copy_from_arrow()`) is built into the `1.95 MiB` base wheel and hands batches straight to Polars via `__arrow_c_stream__` — no `pyarrow` install is needed for Polars-only pipelines. If you also want `pyarrow.Table` objects via the optional `pgdorm[arrow]` extra, `pyarrow` adds `+35.60 MiB` wheel / `+124.23 MiB` unpacked. See [Package & Wheel Footprint](package-footprint.md).
 
@@ -36,7 +36,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.10.0` (pgdorm-wire (Rust)) · Export **91.0M** (1 RTT) · Ingest **101.6M** (2 RTTs) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.13.0` (pgdorm-wire (Rust)) · Export **100.7M** (1 RTT) · Ingest **128.1M** (2 RTTs) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def export_events_to_polars(self) -> pl.DataFrame:
@@ -57,7 +57,7 @@ async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · Export **939.4M** (3 RTT) · Ingest **1.95B** (4 RTTs) · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · Export **939.1M** (3 RTT) · Ingest **1.94B** (4 RTTs) · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def export_events_to_polars(self) -> pl.DataFrame:
@@ -97,7 +97,7 @@ async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · Export **2.09B** (3 RTT) · Ingest **1.94B** (4 RTTs) · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · Export **2.10B** (3 RTT) · Ingest **1.95B** (4 RTTs) · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def export_events_to_polars(self) -> pl.DataFrame:
@@ -122,7 +122,7 @@ async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
 <details class="contender" data-label="SQLDataclass" markdown="1">
 <summary>SQLDataclass</summary>
 
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · Export **757.0M** (3 RTT) · Ingest **2.67B** (4 RTTs) · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
+**SQLDataclass** `0.4.3` (psycopg3 (sync)) · Export **756.0M** (3 RTT) · Ingest **2.70B** (4 RTTs) · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
 
 ```python title="bench/adapters/sqldataclass_adapter.py"
 async def export_events_to_polars(self) -> pl.DataFrame:
@@ -161,7 +161,7 @@ async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · Export **603.6M** (1 RTT) · Ingest **4.53B** (3 RTTs) · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.3` (psycopg3) · Export **610.1M** (1 RTT) · Ingest **4.54B** (3 RTTs) · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def export_events_to_polars(self) -> pl.DataFrame:
@@ -187,7 +187,7 @@ async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
 <details class="contender" data-label="Tortoise ORM" markdown="1">
 <summary>Tortoise ORM</summary>
 
-**Tortoise ORM** `1.1.9` (asyncpg) · Export **960.0M** (2 RTT) · Ingest **3.10B** (4 RTTs) · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
+**Tortoise ORM** `1.1.9` (asyncpg) · Export **963.0M** (2 RTT) · Ingest **3.14B** (4 RTTs) · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
 
 ```python title="bench/adapters/tortoise_adapter.py"
 async def export_events_to_polars(self) -> pl.DataFrame:
@@ -211,7 +211,7 @@ async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
 <details class="contender" data-label="Piccolo ORM" markdown="1">
 <summary>Piccolo ORM</summary>
 
-**Piccolo ORM** `1.39.0` (asyncpg) · Export **738.3M** (2 RTT) · Ingest **7.89B** (7 RTTs) · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
+**Piccolo ORM** `1.39.0` (asyncpg) · Export **738.4M** (2 RTT) · Ingest **7.89B** (7 RTTs) · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
 
 ```python title="bench/adapters/piccolo_adapter.py"
 async def export_events_to_polars(self) -> pl.DataFrame:
@@ -241,7 +241,7 @@ async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
 <details class="contender" data-label="Peewee" markdown="1">
 <summary>Peewee</summary>
 
-**Peewee** `4.5.3` (psycopg3) · Export **799.6M** (1 RTT) · Ingest **5.11B** (4 RTTs) · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
+**Peewee** `4.5.3` (psycopg3) · Export **801.8M** (1 RTT) · Ingest **5.12B** (4 RTTs) · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
 
 ```python title="bench/adapters/peewee_adapter.py"
 async def export_events_to_polars(self) -> pl.DataFrame:

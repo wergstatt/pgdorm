@@ -659,7 +659,7 @@
 /benchmarks/package-footprint/#measurement-methodology
 /benchmarks/package-footprint/#full-per-orm-package-breakdown
 /benchmarks/package-footprint/#tortoise-orm-119-asyncpg-119-mib-wheel-437-mib-unpacked-7-packages
-/benchmarks/package-footprint/#pgdorm-0105-built-in-rust-wire-195-mib-wheel-405-mib-unpacked-1-package
+/benchmarks/package-footprint/#pgdorm-0130-built-in-rust-wire-197-mib-wheel-409-mib-unpacked-1-package
 /benchmarks/package-footprint/#sqlalchemy-2-219-asyncpg-335-mib-wheel-1306-mib-unpacked-4-packages
 /benchmarks/package-footprint/#peewee-453-psycopgbinary-432-mib-wheel-1124-mib-unpacked-3-packages
 /benchmarks/package-footprint/#piccolo-orm-1390-asyncpg-493-mib-wheel-1549-mib-unpacked-23-packages

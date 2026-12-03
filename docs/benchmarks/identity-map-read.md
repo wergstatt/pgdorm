@@ -16,14 +16,14 @@ This is a **genuine, everyday architectural trade-off where Identity Map ORMs ou
 <!-- dorm:bench identity_map_read -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| SQLAlchemy 2 | **46.3M** (26.8M + 19.5M) | 32 | 0.45 ms | 16.74 ms |
-| SQLModel | **47.7M** (27.6M + 20.1M) | 32 | 0.48 ms | 18.15 ms |
-| SQLDataclass | **109.9M** (53.2M + 56.7M) | 94 | 1.13 ms | 37.02 ms |
-| Piccolo ORM | **119.6M** (64.5M + 55.1M) | 93 | 1.08 ms | 36.64 ms |
-| **pgdorm** | **125.8M** (70.0M + 55.8M) | 91 | 1.45 ms | 40.50 ms |
-| Peewee | **125.9M** (72.2M + 53.7M) | 92 | 1.09 ms | 39.80 ms |
-| Tortoise ORM | **128.0M** (72.8M + 55.2M) | 93 | 1.12 ms | 37.78 ms |
-| Django ORM | **139.4M** (76.5M + 62.9M) | 92 | 1.25 ms | 43.88 ms |
+| SQLAlchemy 2 | **43.3M** (26.6M + 16.7M) | 32 | 0.47 ms | 15.40 ms |
+| SQLModel | **48.1M** (28.2M + 19.9M) | 32 | 0.59 ms | 21.43 ms |
+| SQLDataclass | **111.8M** (54.4M + 57.4M) | 94 | 1.27 ms | 40.37 ms |
+| Piccolo ORM | **124.7M** (69.2M + 55.5M) | 93 | 1.16 ms | 39.53 ms |
+| Tortoise ORM | **128.3M** (74.0M + 54.3M) | 93 | 1.12 ms | 35.10 ms |
+| **pgdorm** | **129.0M** (73.7M + 55.3M) | 91 | 1.39 ms | 39.38 ms |
+| Peewee | **141.7M** (79.3M + 62.3M) | 92 | 1.21 ms | 42.62 ms |
+| Django ORM | **143.4M** (79.4M + 64.0M) | 92 | 1.35 ms | 43.52 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -39,7 +39,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.10.0` (pgdorm-wire (Rust)) · **91 RTTs** · **70.0M** instr · 40.50 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.13.0` (pgdorm-wire (Rust)) · **91 RTTs** · **73.7M** instr · 39.38 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
@@ -58,7 +58,7 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **32 RTTs** · **26.8M** instr · 16.74 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/stay_sa.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **32 RTTs** · **26.6M** instr · 15.40 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/stay_sa.py)
 
 ```python title="bench/adapters/stay_sa.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
@@ -80,7 +80,7 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **32 RTTs** · **27.6M** instr · 18.15 ms · [`sqlmodel_adapter.py`](../../bench/adapters/stay_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **32 RTTs** · **28.2M** instr · 21.43 ms · [`sqlmodel_adapter.py`](../../bench/adapters/stay_sqlmodel.py)
 
 ```python title="bench/adapters/stay_sqlmodel.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
@@ -102,7 +102,7 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="SQLDataclass" markdown="1">
 <summary>SQLDataclass</summary>
 
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **94 RTTs** · **53.2M** instr · 37.02 ms · [`sqldataclass_adapter.py`](../../bench/adapters/stay_sqldataclass.py)
+**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **94 RTTs** · **54.4M** instr · 40.37 ms · [`sqldataclass_adapter.py`](../../bench/adapters/stay_sqldataclass.py)
 
 ```python title="bench/adapters/stay_sqldataclass.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
@@ -122,7 +122,7 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **92 RTTs** · **76.5M** instr · 43.88 ms · [`django_adapter.py`](../../bench/adapters/stay_django.py)
+**Django ORM** `6.1.3` (psycopg3) · **92 RTTs** · **79.4M** instr · 43.52 ms · [`django_adapter.py`](../../bench/adapters/stay_django.py)
 
 ```python title="bench/adapters/stay_django.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
@@ -141,7 +141,7 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Tortoise ORM" markdown="1">
 <summary>Tortoise ORM</summary>
 
-**Tortoise ORM** `1.1.9` (asyncpg) · **93 RTTs** · **72.8M** instr · 37.78 ms · [`tortoise_adapter.py`](../../bench/adapters/stay_tortoise.py)
+**Tortoise ORM** `1.1.9` (asyncpg) · **93 RTTs** · **74.0M** instr · 35.10 ms · [`tortoise_adapter.py`](../../bench/adapters/stay_tortoise.py)
 
 ```python title="bench/adapters/stay_tortoise.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
@@ -159,7 +159,7 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Piccolo ORM" markdown="1">
 <summary>Piccolo ORM</summary>
 
-**Piccolo ORM** `1.39.0` (asyncpg) · **93 RTTs** · **64.5M** instr · 36.64 ms · [`piccolo_adapter.py`](../../bench/adapters/stay_piccolo.py)
+**Piccolo ORM** `1.39.0` (asyncpg) · **93 RTTs** · **69.2M** instr · 39.53 ms · [`piccolo_adapter.py`](../../bench/adapters/stay_piccolo.py)
 
 ```python title="bench/adapters/stay_piccolo.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
@@ -179,7 +179,7 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Peewee" markdown="1">
 <summary>Peewee</summary>
 
-**Peewee** `4.5.3` (psycopg3) · **92 RTTs** · **72.2M** instr · 39.80 ms · [`peewee_adapter.py`](../../bench/adapters/stay_peewee.py)
+**Peewee** `4.5.3` (psycopg3) · **92 RTTs** · **79.3M** instr · 42.62 ms · [`peewee_adapter.py`](../../bench/adapters/stay_peewee.py)
 
 ```python title="bench/adapters/stay_peewee.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
