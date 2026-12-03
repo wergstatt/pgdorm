@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 366" role="img" aria-label="Compressed wheel download footprint across 8 Python ORMs, base and extended (MiB, lower is better): pgdorm 2.58 MiB base (ORM with built-in driver), +38.16 MiB [all] extended">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 366" role="img" aria-label="Compressed wheel download footprint across 8 Python ORMs, base and extended (MiB, lower is better): pgdorm 1.95 MiB base (ORM with built-in driver), +38.16 MiB [all] extended">
 <title>Compressed Wheel Footprint — Base vs Extended (MiB, lower is better)</title>
 <desc>pgdorm&#x27;s PG driver is built into its wheel; each panel has its own scale</desc>
 <style>
@@ -34,21 +34,21 @@
 <g class="b-row">
 <title>Tortoise ORM extended: 2.68 MiB — base +1.49 MiB [accel] (10 packages)</title>
 <rect x="468" y="92" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="92" width="13.1" height="18" rx="4" class="b-peer"/>
+<rect x="468" y="92" width="13.3" height="18" rx="4" class="b-peer"/>
 <text x="674" y="105.0" class="b-val">2.68 MiB</text>
 </g>
 <text x="142" y="135.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
 <g class="b-row">
-<title>pgdorm (built-in Rust wire) base: 2.58 MiB — ORM 2.58 MiB + Driver 0.00 MiB + Deps 0.00 MiB (1 package)</title>
+<title>pgdorm (built-in Rust wire) base: 1.95 MiB — ORM 1.95 MiB + Driver 0.00 MiB + Deps 0.00 MiB (1 package)</title>
 <rect x="152" y="122" width="200" height="18" rx="4" class="b-track"/>
-<rect x="152" y="122" width="42.2" height="18" rx="4" class="b-pgdorm"/>
-<text x="358" y="135.0" class="b-val">2.58 MiB</text>
+<rect x="152" y="122" width="31.8" height="18" rx="4" class="b-pgdorm"/>
+<text x="358" y="135.0" class="b-val">1.95 MiB</text>
 </g>
 <g class="b-row">
-<title>pgdorm extended: 40.74 MiB — base +38.16 MiB [all] (7 packages)</title>
+<title>pgdorm extended: 40.11 MiB — base +38.16 MiB [all] (7 packages)</title>
 <rect x="468" y="122" width="200" height="18" rx="4" class="b-track"/>
 <rect x="468" y="122" width="200.0" height="18" rx="4" class="b-pgdorm"/>
-<text x="674" y="135.0" class="b-val">40.74 MiB</text>
+<text x="674" y="135.0" class="b-val">40.11 MiB</text>
 </g>
 <text x="142" y="165.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <g class="b-row">
@@ -60,7 +60,7 @@
 <g class="b-row">
 <title>SQLAlchemy 2 extended: 3.35 MiB — no opt-in runtime extras</title>
 <rect x="468" y="152" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="152" width="16.4" height="18" rx="4" class="b-peer"/>
+<rect x="468" y="152" width="16.7" height="18" rx="4" class="b-peer"/>
 <text x="674" y="165.0" class="b-val">3.35 MiB</text>
 </g>
 <text x="142" y="195.0" text-anchor="end" class="b-lbl">Peewee</text>
@@ -73,7 +73,7 @@
 <g class="b-row">
 <title>Peewee extended: 4.32 MiB — no opt-in runtime extras</title>
 <rect x="468" y="182" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="182" width="21.2" height="18" rx="4" class="b-peer"/>
+<rect x="468" y="182" width="21.5" height="18" rx="4" class="b-peer"/>
 <text x="674" y="195.0" class="b-val">4.32 MiB</text>
 </g>
 <text x="142" y="225.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
@@ -86,7 +86,7 @@
 <g class="b-row">
 <title>Piccolo ORM extended: 6.40 MiB — base +1.47 MiB [orjson,uvloop] (25 packages)</title>
 <rect x="468" y="212" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="212" width="31.4" height="18" rx="4" class="b-peer"/>
+<rect x="468" y="212" width="31.9" height="18" rx="4" class="b-peer"/>
 <text x="674" y="225.0" class="b-val">6.40 MiB</text>
 </g>
 <text x="142" y="255.0" text-anchor="end" class="b-lbl">SQLModel</text>
@@ -99,7 +99,7 @@
 <g class="b-row">
 <title>SQLModel extended: 5.90 MiB — no opt-in runtime extras</title>
 <rect x="468" y="242" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="242" width="28.9" height="18" rx="4" class="b-peer"/>
+<rect x="468" y="242" width="29.4" height="18" rx="4" class="b-peer"/>
 <text x="674" y="255.0" class="b-val">5.90 MiB</text>
 </g>
 <text x="142" y="285.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
@@ -112,7 +112,7 @@
 <g class="b-row">
 <title>SQLDataclass extended: 9.12 MiB — no opt-in runtime extras</title>
 <rect x="468" y="272" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="272" width="44.8" height="18" rx="4" class="b-peer"/>
+<rect x="468" y="272" width="45.5" height="18" rx="4" class="b-peer"/>
 <text x="674" y="285.0" class="b-val">9.12 MiB</text>
 </g>
 <text x="142" y="315.0" text-anchor="end" class="b-lbl">Django ORM</text>
@@ -125,7 +125,7 @@
 <g class="b-row">
 <title>Django ORM extended: 12.73 MiB — base +0.49 MiB [argon2,bcrypt] (10 packages)</title>
 <rect x="468" y="302" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="302" width="62.5" height="18" rx="4" class="b-peer"/>
+<rect x="468" y="302" width="63.5" height="18" rx="4" class="b-peer"/>
 <text x="674" y="315.0" class="b-val">12.73 MiB</text>
 </g>
 <text x="20" y="356" class="b-s">Metric: MiB (lower is better) · uv.lock wheels + stripped pgdorm release wheel · Python 3.15.2 (arm64)</text>

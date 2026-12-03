@@ -24,7 +24,11 @@ mod pool;
 mod query;
 mod schema;
 
+use std::future::Future;
+use std::pin::Pin;
+
 use pyo3::prelude::*;
+use pyo3::IntoPyObjectExt;
 
 use crate::arrow::PyArrowStream;
 use crate::convert::{new_uuidv7, PyPgType};
@@ -36,6 +40,32 @@ use crate::listen::PyListener;
 use crate::pool::{PyPool, PyRowStream, PySession, PyTx};
 use crate::query::{PyCompiledQuery, PyTraceRecorder};
 use crate::schema::render_svg_erd;
+
+/// Single non-generic Tokio→Python future bridge.
+///
+/// Boxing the inner future collapses all 25 async `#[pymethods]` wrappers onto a single
+/// monomorphization of `pyo3_async_runtimes::tokio::future_into_py` (and its Tokio task
+/// harness + `drop_glue`), saving hundreds of KiB in the compiled wheel.
+pub(crate) fn spawn_py_future<'py, F, T>(py: Python<'py>, fut: F) -> PyResult<Bound<'py, PyAny>>
+where
+    F: Future<Output = PyResult<T>> + Send + 'static,
+    T: for<'a> IntoPyObject<'a> + Send + 'static,
+{
+    let boxed: Pin<Box<dyn Future<Output = PyResult<Py<PyAny>>> + Send + 'static>> =
+        Box::pin(async move {
+            let val = fut.await?;
+            Python::attach(|py| val.into_py_any(py))
+        });
+    spawn_boxed_py_future(py, boxed)
+}
+
+#[inline(never)]
+fn spawn_boxed_py_future<'py>(
+    py: Python<'py>,
+    fut: Pin<Box<dyn Future<Output = PyResult<Py<PyAny>>> + Send + 'static>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    pyo3_async_runtimes::tokio::future_into_py(py, fut)
+}
 
 fn cargo_to_pep440(version: &str) -> String {
     for (cargo_pre, pep_pre) in [("-alpha.", "a"), ("-beta.", "b"), ("-rc.", "rc")] {

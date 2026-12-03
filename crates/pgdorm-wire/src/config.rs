@@ -47,11 +47,11 @@ pub enum SslMode {
     VerifyFull,
 }
 
-/// PostgreSQL `sslrootcert` trust source (bundled WebPKI roots, OS `system` store, or PEM file).
+/// PostgreSQL `sslrootcert` trust source (default OS trust store, explicit `system`, or PEM file).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum SslRootCert {
     #[default]
-    WebPki,
+    Default,
     System,
     File(String),
 }
@@ -245,7 +245,7 @@ impl Default for ParsedQueryParams {
     fn default() -> Self {
         Self {
             sslmode: SslMode::Prefer,
-            sslrootcert: SslRootCert::WebPki,
+            sslrootcert: SslRootCert::Default,
             sslcert: None,
             sslkey: None,
             sslnegotiation: SslNegotiation::Postgres,
@@ -589,7 +589,7 @@ mod tests {
         assert_eq!(cfg.password, "p@ss:word");
         assert_eq!(cfg.database, "app_db");
         assert_eq!(cfg.sslmode, SslMode::Prefer);
-        assert_eq!(cfg.sslrootcert, SslRootCert::WebPki);
+        assert_eq!(cfg.sslrootcert, SslRootCert::Default);
         assert_eq!(cfg.channel_binding, ChannelBindingMode::Prefer);
         assert_eq!(cfg.connect_timeout, Some(DEFAULT_CONNECT_TIMEOUT));
     }
