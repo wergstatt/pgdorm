@@ -1,14 +1,14 @@
 # Benchmarks — What Specialization Buys
 
+<div class="dorm-bscope" markdown="1">
+<div class="dorm-bbar-slot"></div>
+
 > [!NOTE]
 > **An openly opinionated benchmark.** These workloads measure what committing 100% to **PostgreSQL + Python + Rust** buys: fewer network round trips, lower client CPU and memory overhead, stable query plans, and direct access to PostgreSQL's native capabilities as they evolve.
 >
 > **This is not a critique of general-purpose ORMs.** Multi-database frameworks make battle-tested trade-offs to support many backends and decades of ecosystem plugins. Here we ask a narrower question: *if you commit to PostgreSQL alone, how much work disappears?* Missing a must-have everyday workload? Please sponsor or contribute your own benchmark in [`bench/`](../../bench/README.md) so we can measure and publish it here.
 
-Flip between **Total Duration** (`0 / 1 / 10 ms/RTT`), **Hardware Instructions**, and **Wire Round-Trips** below — hover or focus any bar for exact numbers, or click any tile for the full breakdown and contender implementations extracted from [`bench/adapters/`](../../bench/adapters/__init__.py).
-
-<div class="dorm-bscope" markdown="1">
-<div class="dorm-bbar-slot"></div>
+Hover or focus any bar for exact numbers, or click any tile for the full breakdown and contender implementations extracted from [`bench/adapters/`](../../bench/adapters/__init__.py).
 
 <!-- dorm:bench-mosaic -->
 ## Everyday OLTP & CRUD

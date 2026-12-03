@@ -292,10 +292,12 @@ def _toolbar_html() -> str:
     return (
         '<div class="dorm-bbar" role="region" aria-label="Benchmark chart controls">'
         '<div class="dorm-bbar__group" role="radiogroup" aria-label="Benchmark metric">'
-        f'<span class="dorm-bbar__label">Metric</span>{metrics}</div>'
+        '<span class="dorm-bbar__label">View Metric</span>'
+        f'<div class="dorm-bbar__track">{metrics}</div></div>'
         '<div class="dorm-bbar__group dorm-bbar__lat" role="radiogroup" '
         'aria-label="Network round-trip latency">'
-        f'<span class="dorm-bbar__label">Latency</span>{lats}</div>'
+        '<span class="dorm-bbar__label">Network Latency</span>'
+        f'<div class="dorm-bbar__track">{lats}</div></div>'
         f'<div class="dorm-bbar__legend" aria-label="Bar shading legend">{legend}</div>'
         "</div>"
     )
