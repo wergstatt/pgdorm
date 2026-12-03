@@ -149,6 +149,37 @@ def build_bench_payload(data: dict[str, Any] | None = None) -> dict[str, dict[st
     return payload
 
 
+def _fmt_ratio(a: float, b: float) -> str:
+    if b <= 0.0:
+        return "1.0\u00d7"
+    r = a / b
+    return f"{r:.0f}\u00d7" if r >= 10.0 else f"{r:.1f}\u00d7"
+
+
+def duration_headline_pill(spec: dict[str, Any], *, latency_ms: float = 1.0) -> tuple[str, str]:
+    """Compute the default Duration @ 1 ms headline pill `(text, tone)` matching bench_charts.js."""
+    if spec["kind"] == "dual":
+        lm = {e["label"]: _duration_row(e, latency_ms).value for e in spec["left"]}
+        rm = {e["label"]: _duration_row(e, latency_ms).value for e in spec["right"]}
+        totals = [(e, lm[e["label"]] + rm[e["label"]]) for e in spec["left"]]
+    else:
+        totals = [(e, _duration_row(e, latency_ms).value) for e in spec["rows"]]
+    pg = next((t for t in totals if t[0]["is_primary"]), None)
+    peers = [t for t in totals if not t[0]["is_pgdorm"]]
+    if pg is None or not peers:
+        return ("", "muted")
+    best_peer = min(peers, key=lambda t: t[1])
+    pg_val = fmt_duration_ms(pg[1])
+    if pg[1] <= best_peer[1]:
+        if pg[1] == best_peer[1]:
+            return (f"Tie · {pg_val}", "ok")
+        return (f"pgdorm {_fmt_ratio(best_peer[1], pg[1])} faster · {pg_val}", "ok")
+    return (
+        f"{best_peer[0]['label']} {_fmt_ratio(pg[1], best_peer[1])} faster · pgdorm {pg_val}",
+        "warn",
+    )
+
+
 def _duration_row(e: dict[str, Any], latency_ms: float = 1.0) -> BarRow:
     c, s = float(e["cpu_ms"]), float(e["server_ms"])
     n = int(e["rtts"]) * latency_ms

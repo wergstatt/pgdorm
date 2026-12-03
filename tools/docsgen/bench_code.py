@@ -6,16 +6,36 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from docsgen import bench, bench_orm
+from docsgen import bench, bench_interactive
 from docsgen.bench_stay import (
     EXTRA_META_KWARGS,
     adapter_path_for,
-    deep_join_pills,
     render_tradeoffs_tile,
 )
 from docsgen.paths import DIAGRAMS_DIR, DOCS_DIR, rel_link
 
-_MULT = "\u00d7"
+BENCH_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    (
+        "Everyday OLTP & CRUD",
+        "Transactions, bulk writes, and slotted row hydration.",
+        ("pipeline_tx", "bulk_insert", "bulk_read_oltp"),
+    ),
+    (
+        "Graphs & APIs",
+        "Relational graphs, nested JSON endpoints, and zero-hydration wire encoding.",
+        ("split_load", "deep_join_graph", "api_json", "nested_json_api"),
+    ),
+    (
+        "PG Native & Data Pipelines",
+        "Temp-staged MERGE, multi-tenant RLS, and Arrow COPY bridges to Polars & DuckDB.",
+        ("staging_merge", "rls_tenant_query", "arrow_polars", "reverse_etl_duckdb"),
+    ),
+    (
+        "Honest Trade-Offs",
+        "Everyday cases where stateless architecture or ad-hoc AST compilation costs more.",
+        ("point_lookup", "identity_map_read"),
+    ),
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -242,144 +262,48 @@ def _extract_adapter_snippets(
     return "\n\n\n".join(parts)
 
 
-def _tile_pills(key: str, loaded: dict[str, Any]) -> list[tuple[str, str]]:
-    """Build 2-3 headline metric chips `(text, tone)` for a benchmark mosaic tile."""
-    adapters = bench.ordered_adapters(loaded)
-    pg_sc = loaded["adapters"]["pgdorm"]["scenarios"][key]
-    peers = [info["scenarios"][key] for name, info in adapters if name != "pgdorm"]
-
-    if key == "pipeline_tx":
-        pg_item = pg_sc.get("prepared_variant", pg_sc)
-        pg_rtt = int(pg_item["wire"]["rtts"])
-        peer_rtts = [int(p["wire"]["rtts"]) for p in peers]
-        best_cpu = min(bench.instr_key(p) for p in peers)
-        pg_cpu = bench.instr_key(pg_item)
-        return [
-            (f"{pg_rtt} RTT vs {bench.peer_range(peer_rtts)}", "ok"),
-            (f"{bench.ratio(best_cpu, pg_cpu)} fewer CPU instr", "primary"),
-        ]
-
-    if key == "bulk_insert":
-        best_cpu = min(bench.instr_key(p) for p in peers)
-        pg_cpu = bench.instr_key(pg_sc)
-        return [
-            ("1 / 1 SQL shapes", "ok"),
-            (f"{int(pg_sc['wire']['rtts'])} RTT", "ok"),
-            (f"{bench.ratio(best_cpu, pg_cpu)} CPU", "primary"),
-        ]
-
-    if key == "bulk_read_oltp":
-        best_cpu = min(bench.instr_key(p) for p in peers)
-        pg_cpu = bench.instr_key(pg_sc)
-        bpr = float(pg_sc["memory"]["retained_bytes_per_row"])
-        return [
-            (f"{bench.ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
-            (f"{bpr:.0f} B/row __slots__", "primary"),
-        ]
-
-    if key == "api_json":
-        best_cpu = min(bench.instr_key(p) for p in peers)
-        pg_cpu = bench.instr_key(pg_sc)
-        peak = bench.fmt_bytes(pg_sc["memory"]["peak_py_bytes"])
-        return [
-            (f"{bench.ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
-            (f"{peak} peak Py", "primary"),
-        ]
-
-    if key == "split_load":
-        best_cpu = min(bench.instr_key(p) for p in peers)
-        pg_cpu = bench.instr_key(pg_sc)
-        return [
-            (f"{bench.ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
-            (f"{int(pg_sc['wire']['rtts'])} RTTs", "primary"),
-        ]
-
-    if key == "arrow_polars":
-        best_exp = min(bench.instr_key(p["export"]) for p in peers)
-        best_ing = min(bench.instr_key(p["ingest"]) for p in peers)
-        pg_exp = bench.instr_key(pg_sc["export"])
-        pg_ing = bench.instr_key(pg_sc["ingest"])
-        return [
-            (f"Export {bench.ratio(best_exp, pg_exp)}", "ok"),
-            (f"Ingest {bench.ratio(best_ing, pg_ing)}", "ok"),
-            (f"{bench.fmt_bytes(pg_sc['ingest']['memory']['peak_py_bytes'])} Py peak", "primary"),
-        ]
-
-    if key == "staging_merge":
-        pg_rtt = int(pg_sc["wire"]["rtts"])
-        peer_rtts = [int(p["wire"]["rtts"]) for p in peers]
-        best_cpu = min(bench.instr_key(p) for p in peers)
-        pg_cpu = bench.instr_key(pg_sc)
-        return [
-            (f"{pg_rtt} RTT vs {bench.peer_range(peer_rtts)}", "ok"),
-            (f"{bench.ratio(best_cpu, pg_cpu)} CPU", "primary"),
-        ]
-
-    if key == "rls_tenant_query":
-        pg_rtt = int(pg_sc["wire"]["rtts"])
-        peer_rtts = [int(p["wire"]["rtts"]) for p in peers]
-        best_cpu = min(bench.instr_key(p) for p in peers)
-        pg_cpu = bench.instr_key(pg_sc)
-        return [
-            (f"{pg_rtt} RTT vs {bench.peer_range(peer_rtts)}", "ok"),
-            (f"{bench.ratio(best_cpu, pg_cpu)} CPU", "primary"),
-        ]
-
-    if key == "nested_json_api":
-        best_cpu = min(bench.instr_key(p) for p in peers)
-        pg_cpu = bench.instr_key(pg_sc)
-        return [
-            (f"{bench.ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
-            (f"{int(pg_sc['wire']['rtts'])} RTT", "primary"),
-        ]
-
-    if key in {"deep_join_graph", "point_lookup", "identity_map_read"}:
-        return deep_join_pills(pg_sc, peers, key=key)
-
-    # reverse_etl_duckdb
-    best_cpu = min(bench.instr_key(p) for p in peers)
-    pg_cpu = bench.instr_key(pg_sc)
-    peak = bench.fmt_bytes(pg_sc["memory"]["peak_py_bytes"])
+def _render_scenario_tile(src: Path, meta: BenchScenarioMeta, spec: dict[str, Any]) -> list[str]:
+    detail_href = rel_link(src, DOCS_DIR / "benchmarks" / f"{meta.slug}.md")
+    chart_href = rel_link(src, DIAGRAMS_DIR / meta.chart)
+    pill_txt, pill_tone = bench_interactive.duration_headline_pill(spec)
+    pill_html = (
+        f'<span class="dorm-pill dorm-pill--{pill_tone}" '
+        f'data-bench-pill="{meta.key}">{pill_txt}</span>'
+    )
     return [
-        (f"{bench.ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
-        (f"{peak} peak Py", "primary"),
+        '<article class="dorm-tile" markdown="1">',
+        f'<div class="dorm-tile__kicker">Workload {meta.number:02d}</div>\n',
+        f"### [{meta.title}]({detail_href}){{ .dorm-tile__link }}\n",
+        f'<div class="dorm-tile__pills">{pill_html}</div>\n',
+        '<div class="dorm-tile__chart" markdown="1">',
+        f"![{meta.title} benchmark chart]({chart_href})\n</div>\n",
+        f'<p class="dorm-tile__blurb" markdown="span">{meta.blurb}</p>\n',
+        '<div class="dorm-tile__cta" aria-hidden="true">'
+        "Open breakdown &amp; 7 contender implementations →</div>",
+        "</article>\n",
     ]
 
 
 def render_mosaic(src: Path, data: dict[str, Any] | None = None) -> str:
-    """Render the clickable benchmark mosaic from `bench/results.json`."""
+    """Render the 4 thematic benchmark groups from `bench/results.json`."""
     loaded = bench.load_results() if data is None else data
     if loaded is None:
         return "> *No benchmark snapshot found (`bench/results.json`).*"
-
-    lines: list[str] = ['<div class="dorm-mosaic" markdown="1">', ""]
-    if (ext_tile := bench_orm.render_featured_tile(src)) and "<article" in ext_tile:
-        lines.extend([ext_tile, ""])
-    for meta in BENCH_SCENARIOS:
-        if meta.key not in loaded["adapters"]["pgdorm"]["scenarios"]:
-            continue
-        detail_href = rel_link(src, DOCS_DIR / "benchmarks" / f"{meta.slug}.md")
-        chart_href = rel_link(src, DIAGRAMS_DIR / meta.chart)
-        pills = _tile_pills(meta.key, loaded)
-        pill_html = "".join(
-            f'<span class="dorm-pill dorm-pill--{tone}">{txt}</span>' for txt, tone in pills
-        )
-        lines.extend(
-            [
-                '<article class="dorm-tile" markdown="1">',
-                f'<div class="dorm-tile__kicker">Workload {meta.number:02d}</div>\n',
-                f"### [{meta.title}]({detail_href}){{ .dorm-tile__link }}\n",
-                f'<div class="dorm-tile__pills">{pill_html}</div>\n',
-                '<div class="dorm-tile__chart" markdown="1">',
-                f"![{meta.title} benchmark chart]({chart_href})\n</div>\n",
-                f'<p class="dorm-tile__blurb" markdown="span">{meta.blurb}</p>\n',
-                '<div class="dorm-tile__cta" aria-hidden="true">'
-                "Open breakdown &amp; 7 contender implementations →</div>",
-                "</article>\n",
-            ]
-        )
-    lines.extend([render_tradeoffs_tile(src), "</div>"])
-    return "\n".join(lines)
+    payload = bench_interactive.build_bench_payload(loaded)
+    lines: list[str] = []
+    for title, blurb, keys in BENCH_GROUPS:
+        lines.extend([f"## {title}", "", f'<p class="dorm-bgroup__blurb">{blurb}</p>', ""])
+        lines.extend(['<div class="dorm-mosaic" markdown="1">', ""])
+        for key in keys:
+            meta = SCENARIO_BY_KEY.get(key)
+            spec = payload.get(key)
+            if meta is None or spec is None:
+                continue
+            lines.extend(_render_scenario_tile(src, meta, spec))
+        if title == "Honest Trade-Offs":
+            lines.extend([render_tradeoffs_tile(src), ""])
+        lines.extend(["</div>", ""])
+    return "\n".join(lines).rstrip()
 
 
 def _contender_stats_line(

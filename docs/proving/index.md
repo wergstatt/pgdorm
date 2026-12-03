@@ -102,5 +102,5 @@ Every backend above starts from **upstream's unmodified SQL schema** and walks t
 
 | Previous | Next |
 | :--- | ---: |
-| [← Honest Trade-Offs](../benchmarks/trade-offs.md) | [LangGraph Checkpointer →](langgraph.md) |
+| [← External ORM Suite (A–K)](../benchmarks/orm-benchmarks.md) | [LangGraph Checkpointer →](langgraph.md) |
 <!-- /dorm:nav -->

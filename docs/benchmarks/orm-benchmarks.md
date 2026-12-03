@@ -162,5 +162,5 @@ uv run --no-sync python -m bench.orm_benchmarks.run --iterations 1000 --concurre
 
 | Previous | Next |
 | :--- | ---: |
-| [← Benchmarks](index.md) | [1 · Multi-Stmt Tx →](pipeline-tx.md) |
+| [← Where pgdorm Does Not Win](trade-offs.md) | [Proving Grounds →](../proving/index.md) |
 <!-- /dorm:nav -->

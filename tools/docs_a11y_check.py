@@ -99,6 +99,40 @@ def _check_story_night_shift(page: Any) -> list[str]:
     return errors
 
 
+def _check_benchmarks_interactive(page: Any) -> list[str]:
+    errors: list[str] = []
+    if page.locator(".dorm-bbar").count() != 1:
+        return ["[light-1440] /benchmarks/: expected 1 .dorm-bbar control bar"]
+    if page.locator(".dorm-bchart").count() != 13:
+        errors.append(
+            f"[light-1440] /benchmarks/: expected 13 .dorm-bchart widgets, "
+            f"got {page.locator('.dorm-bchart').count()}"
+        )
+    row = page.locator('.dorm-bchart[data-bench-scenario="point_lookup"] .b-row').first
+    row.hover()
+    tip_text = (
+        page.locator("#dorm-btip").inner_text() if page.locator("#dorm-btip").is_visible() else ""
+    )
+    if "ms" not in tip_text or "RTT" not in tip_text:
+        errors.append(f"[light-1440] /benchmarks/: hover tooltip missing ms/RTT ({tip_text!r})")
+    pill = page.locator('[data-bench-pill="pipeline_tx"]')
+    before_1ms = pill.inner_text()
+    page.locator('[data-bench-latency="10"]').click()
+    at_10ms = pill.inner_text()
+    if at_10ms == before_1ms:
+        errors.append(f"[light-1440] /benchmarks/: 10ms switch did not update pill ({at_10ms!r})")
+    page.locator('[data-bench-metric="rtts"]').click()
+    if not page.locator('[data-bench-latency="1"]').is_disabled():
+        errors.append("[light-1440] /benchmarks/: latency buttons stayed enabled in RTT mode")
+    if "RTT" not in pill.inner_text():
+        errors.append(
+            f"[light-1440] /benchmarks/: RTT mode pill missing 'RTT' ({pill.inner_text()!r})"
+        )
+    page.locator('[data-bench-metric="duration"]').click()
+    page.locator('[data-bench-latency="1"]').click()
+    return errors
+
+
 def _check_layout_errors(page: Any, mode_name: str, rel: str) -> list[str]:
     errors: list[str] = []
     if mode_name == "light-390":
@@ -117,6 +151,7 @@ def _check_layout_errors(page: Any, mode_name: str, rel: str) -> list[str]:
                 f"[light-1440] /benchmarks/: {scrolling} table(s) still scroll "
                 "horizontally at 1440px"
             )
+        errors.extend(_check_benchmarks_interactive(page))
     if mode_name == "light-1440" and rel.rstrip("/") == "/story/01_hello_dorm":
         errors.extend(_check_story_night_shift(page))
     return errors

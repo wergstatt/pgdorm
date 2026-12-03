@@ -197,21 +197,26 @@ nav:
           - "Chinook (Media Store)": assimilation/corpora/chinook.md
   - "Benchmarks":
       - benchmarks/index.md
-      - "External ORM Suite (A–K)": benchmarks/orm-benchmarks.md
-      - "1 · Multi-Stmt Tx": benchmarks/pipeline-tx.md
-      - "2 · Bulk Insert": benchmarks/bulk-insert.md
-      - "3 · OLTP Read": benchmarks/bulk-read-oltp.md
-      - "4 · API JSON": benchmarks/api-json.md
-      - "5 · Split Load": benchmarks/split-load.md
-      - "6 · PG ↔ Polars": benchmarks/arrow-polars.md
-      - "7 · Nightly Merge": benchmarks/staging-merge.md
-      - "8 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
-      - "9 · Nested JSON API": benchmarks/nested-json-api.md
-      - "10 · Reverse ETL DuckDB": benchmarks/reverse-etl-duckdb.md
-      - "11 · Deep Stay Graph": benchmarks/deep-join-graph.md
-      - "12 · Point Lookups": benchmarks/point-lookup.md
-      - "13 · Identity Map Reads": benchmarks/identity-map-read.md
-      - "Honest Trade-Offs": benchmarks/trade-offs.md
+      - "Everyday OLTP & CRUD":
+          - "1 · Multi-Stmt Tx": benchmarks/pipeline-tx.md
+          - "2 · Bulk Insert": benchmarks/bulk-insert.md
+          - "3 · OLTP Read": benchmarks/bulk-read-oltp.md
+      - "Graphs & APIs":
+          - "5 · Split Load": benchmarks/split-load.md
+          - "11 · Deep Stay Graph": benchmarks/deep-join-graph.md
+          - "4 · API JSON": benchmarks/api-json.md
+          - "9 · Nested JSON API": benchmarks/nested-json-api.md
+      - "PG Native & Data Pipelines":
+          - "7 · Nightly Merge": benchmarks/staging-merge.md
+          - "8 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
+          - "6 · PG ↔ Polars": benchmarks/arrow-polars.md
+          - "10 · Reverse ETL DuckDB": benchmarks/reverse-etl-duckdb.md
+      - "Honest Trade-Offs":
+          - "12 · Single-Row Lookup": benchmarks/point-lookup.md
+          - "13 · Identity Map Reads": benchmarks/identity-map-read.md
+          - "Where pgdorm Does Not Win": benchmarks/trade-offs.md
+      - "External Suite":
+          - "External ORM Suite (A–K)": benchmarks/orm-benchmarks.md
   - "Proving Grounds":
       - proving/index.md
       - "Case Studies":

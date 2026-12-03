@@ -202,29 +202,27 @@ def maybe_add_tradeoff_charts(
 
 def render_tradeoffs_tile(src: Path) -> str:
     detail_href = rel_link(src, DOCS_DIR / "benchmarks" / "trade-offs.md")
-    chart_href = rel_link(src, DIAGRAMS_DIR / "bench-identity-map.svg")
     return "\n".join(
         [
-            '<article class="dorm-tile dorm-tile--warn" markdown="1">',
-            '<div class="dorm-tile__kicker">Honest Trade-Offs · Where Peers Win</div>',
+            '<article class="dorm-tile dorm-tile--warn dorm-tile--summary" markdown="1">',
+            '<div class="dorm-tile__kicker">Honest Trade-Offs · Architecture Summary</div>',
             "",
             f"### [Where pgdorm Does Not Win]({detail_href}){{ .dorm-tile__link }}",
             "",
             '<div class="dorm-tile__pills">'
-            '<span class="dorm-pill dorm-pill--warn">No Identity Map</span>'
-            '<span class="dorm-pill dorm-pill--warn">Ad-hoc AST cost</span>'
-            '<span class="dorm-pill dorm-pill--muted">Native Rust buffers</span>'
+            '<span class="dorm-pill dorm-pill--warn">4 deliberate trade-offs</span>'
             "</div>",
             "",
-            '<div class="dorm-tile__chart" markdown="1">',
-            f"![Repeated-PK Identity Map trade-off chart]({chart_href})",
-            "</div>",
-            "",
-            '<p class="dorm-tile__blurb" markdown="span">'
-            "Every deliberate architectural trade-off in one place: repeated-PK Identity Map "
-            "caching, ad-hoc single-row compilation cost, native Rust Arrow buffers, and "
-            "server-side JSONB offloading."
-            "</p>",
+            '<ul class="dorm-tile__list">',
+            "<li><strong>No Identity Map:</strong> repeated PK reads in one tx hit PG; "
+            "pass loaded rows or batch with <code>in_any()</code>.</li>",
+            "<li><strong>Ad-hoc single-row AST cost:</strong> fresh single-row builders pay "
+            "compilation overhead; use <code>pg.prepare()</code> on hot paths.</li>",
+            "<li><strong>Native Rust / Arrow buffers:</strong> zero-copy buffers live outside "
+            "Python <code>tracemalloc</code> heap metrics.</li>",
+            "<li><strong>Server-side JSONB work:</strong> <code>lateral_jsonb()</code> moves "
+            "serialization CPU from Python onto PostgreSQL.</li>",
+            "</ul>",
             "",
             '<div class="dorm-tile__cta" aria-hidden="true">'
             "Read all honest trade-offs &amp; remedies →"

@@ -273,5 +273,5 @@ async def rls_tenant_request(
 
 | Previous | Next |
 | :--- | ---: |
-| [← 7 · Nightly Merge](staging-merge.md) | [9 · Nested JSON API →](nested-json-api.md) |
+| [← 7 · Nightly Merge](staging-merge.md) | [6 · PG ↔ Polars →](arrow-polars.md) |
 <!-- /dorm:nav -->

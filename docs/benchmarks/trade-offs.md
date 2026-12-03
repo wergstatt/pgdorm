@@ -40,5 +40,5 @@ Several peers already achieve `1` insert SQL shape across varied batch sizes via
 
 | Previous | Next |
 | :--- | ---: |
-| [← 13 · Identity Map Reads](identity-map-read.md) | [Proving Grounds →](../proving/index.md) |
+| [← 13 · Identity Map Reads](identity-map-read.md) | [External ORM Suite (A–K) →](orm-benchmarks.md) |
 <!-- /dorm:nav -->
