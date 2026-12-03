@@ -15,6 +15,8 @@ from pgdorm.migrate._cli._types import (
     DoctorCmd,
     DriftCmd,
     HistoryCmd,
+    InitCmd,
+    NewCmd,
     PlanCmd,
     PyprojectConfig,
     RenderCmd,
@@ -105,6 +107,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_plan = sub.add_parser("plan", help="Dry-run schema diff and print PostgreSQL compiled steps.")
     p_plan.add_argument("--title", default="plan")
+    p_plan.add_argument(
+        "--offline",
+        action="store_true",
+        help="Replay app.migrations in memory instead of connecting to PostgreSQL.",
+    )
 
     p_sync = sub.add_parser("sync", help="Zero-file declarative sync encoded directly in _pgdorm.")
     p_sync.add_argument("--title", required=True, help="Human title for the migration.")
@@ -139,6 +146,37 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional directory to write `<version>_<slug>.py` into instead of stdout.",
     )
     p_ren.add_argument("--var-name", default=None)
+    p_ren.add_argument(
+        "--offline",
+        action="store_true",
+        help="Replay app.migrations in memory instead of connecting to PostgreSQL.",
+    )
+    p_ren.add_argument(
+        "--rename",
+        dest="renames",
+        action="append",
+        default=[],
+        help="Emit rename_column instead of drop+add (format: table.old_col=new_col).",
+    )
+    p_ren.add_argument(
+        "--rename-table",
+        dest="rename_tables",
+        action="append",
+        default=[],
+        help="Emit rename_table instead of drop+create (format: old_table=new_table).",
+    )
+
+    p_new = sub.add_parser(
+        "new", help="Create an empty/data migration skeleton (no DB connection required)."
+    )
+    p_new.add_argument("--title", required=True, help="Human title for the new migration.")
+    p_new.add_argument("--out-dir", type=Path, default=None)
+
+    p_init = sub.add_parser(
+        "init", help="Scaffold a starter pgdorm project layout (no DB connection required)."
+    )
+    p_init.add_argument("--package", default="dorm", help="Python package name (default: dorm).")
+    p_init.add_argument("--dir", dest="directory", type=Path, default=Path("."))
 
     p_doc = sub.add_parser(
         "doctor", help="Probe live PostgreSQL compatibility (works without --app)."
@@ -206,7 +244,7 @@ def _parse_adopt_format(val: str) -> AdoptOutputFormat:
 _CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendict(
     {
         "status": lambda _ns: StatusCmd(),
-        "plan": lambda ns: PlanCmd(title=str(ns.title)),
+        "plan": lambda ns: PlanCmd(title=str(ns.title), offline=bool(ns.offline)),
         "sync": lambda ns: SyncCmd(
             title=str(ns.title),
             allow_destructive=bool(ns.allow_destructive),
@@ -227,6 +265,17 @@ _CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendi
             title=str(ns.title),
             out_dir=ns.out_dir if isinstance(ns.out_dir, Path) else None,
             var_name=str(ns.var_name) if ns.var_name is not None else None,
+            offline=bool(ns.offline),
+            renames=tuple(str(x) for x in ns.renames),
+            rename_tables=tuple(str(x) for x in ns.rename_tables),
+        ),
+        "new": lambda ns: NewCmd(
+            title=str(ns.title),
+            out_dir=ns.out_dir if isinstance(ns.out_dir, Path) else None,
+        ),
+        "init": lambda ns: InitCmd(
+            package=str(ns.package),
+            directory=ns.directory if isinstance(ns.directory, Path) else Path("."),
         ),
         "doctor": lambda ns: DoctorCmd(
             write_probe=bool(ns.write_probe),

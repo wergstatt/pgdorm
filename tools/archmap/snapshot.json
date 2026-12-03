@@ -69,7 +69,7 @@
       ],
       [
         "pgdorm.migrate._catalog",
-        43
+        44
       ],
       [
         "pgdorm.enums",
@@ -241,7 +241,7 @@
       [
         "pgdorm.migrate._cli",
         "pgdorm.migrate._catalog",
-        3
+        4
       ],
       [
         "pgdorm.migrate._cli",
@@ -251,7 +251,7 @@
       [
         "pgdorm.migrate._cli",
         "pgdorm.migrate._plan",
-        5
+        7
       ],
       [
         "pgdorm.migrate._cli",
@@ -426,9 +426,9 @@
       "pgdorm.migrate": 2,
       "pgdorm.migrate._assimilate": 20,
       "pgdorm.migrate._catalog": 10,
-      "pgdorm.migrate._cli": 6,
+      "pgdorm.migrate._cli": 8,
       "pgdorm.migrate._exec": 5,
-      "pgdorm.migrate._plan": 20,
+      "pgdorm.migrate._plan": 21,
       "pgdorm.migrate.enums": 1,
       "pgdorm.model": 28,
       "pgdorm.query": 21,

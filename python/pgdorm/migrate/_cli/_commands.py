@@ -4,6 +4,7 @@ from typing import assert_never
 from pgdorm.migrate._assimilate import plan_adoption, render_phased_sql
 from pgdorm.migrate._catalog import PGDORM_SCHEMA, HistoryDivergenceError
 from pgdorm.migrate._cli._format import format_drift, format_history, format_plan
+from pgdorm.migrate._cli._offline import apply_rename_overrides, format_rename_hints
 from pgdorm.migrate._cli._parser import import_adoption_map
 from pgdorm.migrate._cli._types import (
     AdoptPlanCmd,
@@ -27,7 +28,7 @@ from pgdorm.migrate._exec import (
     sync_schema,
     upgrade_schema,
 )
-from pgdorm.migrate._plan import render_python_migration
+from pgdorm.migrate._plan import compile_plan, render_python_migration
 from pgdorm.migrate.enums import AdoptOutputFormat
 from pgdorm.model import JsonObject, JsonValue
 
@@ -75,7 +76,10 @@ async def _cmd_plan(ctx: AppContext, cmd: PlanCmd) -> CmdResult:
         online=ctx.app.online,
         ignore_tables=ctx.ignore_tables,
     )
-    return CmdResult(output=format_plan(plan, as_json=ctx.as_json))
+    out = format_plan(plan, as_json=ctx.as_json)
+    if not ctx.as_json:
+        out += format_rename_hints(plan.ops)
+    return CmdResult(output=out)
 
 
 async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
@@ -192,12 +196,15 @@ async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
         online=ctx.app.online,
         ignore_tables=ctx.ignore_tables,
     )
+    if cmd.renames or cmd.rename_tables:
+        ops = apply_rename_overrides(plan.ops, renames=cmd.renames, rename_tables=cmd.rename_tables)
+        plan = compile_plan(ops, schema=ctx.schema, title=cmd.title, online=ctx.app.online)
     rendered = render_python_migration(plan, var_name=cmd.var_name)
     if cmd.out_dir is not None:
         cmd.out_dir.mkdir(parents=True, exist_ok=True)
         out_path = cmd.out_dir / f"{plan.slug}.py"
         out_path.write_text(rendered, encoding="utf-8")
-        return CmdResult(output=f"Wrote {out_path}")
+        return CmdResult(output=f"Wrote {out_path}{format_rename_hints(plan.ops)}")
     return CmdResult(output=rendered, trailing_newline=False)
 
 

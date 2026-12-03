@@ -1,4 +1,4 @@
-<!-- archmap source sha256=974b66dc6bf739f9921cbba2d567d01718091c4c78fc684191761b2aeb61ee3d -->
+<!-- archmap source sha256=309ff3945c9c4859fa8b93e387b4550f0103d9f40f2ef55f42a89ededb29a924 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 386.00 706.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:515px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -114,7 +114,7 @@
 <title>pgdorm.migrate._plan</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M219.16,-352.56C219.16,-352.56 138.84,-352.56 138.84,-352.56 133.38,-352.56 127.92,-347.1 127.92,-341.64 127.92,-341.64 127.92,-330.72 127.92,-330.72 127.92,-325.26 133.38,-319.8 138.84,-319.8 138.84,-319.8 219.16,-319.8 219.16,-319.8 224.61,-319.8 230.07,-325.26 230.07,-330.72 230.07,-330.72 230.07,-341.64 230.07,-341.64 230.07,-347.1 224.61,-352.56 219.16,-352.56"/>
 <text xml:space="preserve" text-anchor="middle" x="179" y="-339.23" font-family="Courier,monospace" font-size="11.00">migrate._plan</text>
-<text xml:space="preserve" text-anchor="middle" x="179" y="-325.73" font-family="Courier,monospace" font-size="11.00">20 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="179" y="-325.73" font-family="Courier,monospace" font-size="11.00">21 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._plan&#45;&gt;pgdorm.migrate.enums</title>
@@ -152,7 +152,7 @@
 <title>pgdorm.migrate._cli</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M203.78,-522.84C203.78,-522.84 130.22,-522.84 130.22,-522.84 124.76,-522.84 119.3,-517.38 119.3,-511.92 119.3,-511.92 119.3,-501 119.3,-501 119.3,-495.54 124.76,-490.08 130.22,-490.08 130.22,-490.08 203.78,-490.08 203.78,-490.08 209.24,-490.08 214.7,-495.54 214.7,-501 214.7,-501 214.7,-511.92 214.7,-511.92 214.7,-517.38 209.24,-522.84 203.78,-522.84"/>
 <text xml:space="preserve" text-anchor="middle" x="167" y="-509.51" font-family="Courier,monospace" font-size="11.00">migrate._cli</text>
-<text xml:space="preserve" text-anchor="middle" x="167" y="-496.01" font-family="Courier,monospace" font-size="11.00">6 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="167" y="-496.01" font-family="Courier,monospace" font-size="11.00">8 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._cli&#45;&gt;pgdorm.migrate._assimilate</title>

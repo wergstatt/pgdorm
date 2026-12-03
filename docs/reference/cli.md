@@ -62,9 +62,10 @@ Show the latest applied migration in `_pgdorm`, whether live `pg_catalog` has dr
 
 ### `plan`
 
-Dry-run the schema diff between live `pg_catalog` and the `MigrationApp` target tables, printing the compiled PostgreSQL DDL steps and lock levels.
+Dry-run the schema diff between live `pg_catalog` (or in-memory replayed `app.migrations` with `--offline`) and the `MigrationApp` target tables, printing the compiled PostgreSQL DDL steps, lock levels, and potential rename hints.
 
 - `--title` (default `"plan"`): Human-readable title for the planned migration.
+- `--offline`: Replay `app.migrations` in memory from empty instead of connecting to PostgreSQL.
 
 ### `sync`
 
@@ -104,6 +105,23 @@ Render a code-defined `pgm.Migration` Python value from the current schema diff 
 - `--title` (required): Human title for the rendered migration (slugified to `<= 40` chars).
 - `--out-dir` (`PATH`, default stdout): Write `<version>_<slug>.py` into this directory instead of stdout.
 - `--var-name` (default `None`): Optional Python variable name for the rendered `Migration` constant (defaults to `M_<VERSION>_<SLUG>`).
+- `--offline`: Replay `app.migrations` in memory from empty instead of connecting to PostgreSQL.
+- `--rename` (repeatable, `table.old_col=new_col`): Emit `rename_column` instead of drop+add.
+- `--rename-table` (repeatable, `old_table=new_table`): Emit `rename_table` instead of drop+create.
+
+### `new`
+
+Create an empty or data-backfill `pgm.Migration` skeleton (no DB connection required).
+
+- `--title` (required): Human title for the new migration.
+- `--out-dir` (`PATH`, default stdout): Write `<version>_<slug>.py` into this directory instead of stdout.
+
+### `init`
+
+Scaffold a starter `pgdorm` project layout (`pyproject.toml`, `<pkg>/models.py`, `<pkg>/db.py`, `<pkg>/migrations/__init__.py`, `tests/test_migrations.py`) with no DB connection required.
+
+- `--package` (default `"dorm"`): Python package name to scaffold.
+- `--dir` (`PATH`, default `.`): Target directory to initialize.
 
 ### `audit-schema`
 
