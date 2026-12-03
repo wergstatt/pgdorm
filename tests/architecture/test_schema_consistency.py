@@ -144,3 +144,27 @@ def test_renovation_steps_match_declared_deltas() -> None:
             f"Renovation ch.{step.chapter} ({step.slug}) delta mismatch: "
             f"expected {expected}, got {actual}"
         )
+
+
+def test_feature_ledger_owners_exist_and_are_exercised() -> None:
+    """Rule F: every entry in examples/_features.py owns a real canonical table/column."""
+    examples_dir = REPO_ROOT / "examples"
+    if str(examples_dir) not in sys.path:
+        sys.path.insert(0, str(examples_dir))
+    schema = _load_example_module("_pgdorm_examples_schema", "schema.py")
+    features_mod = _load_example_module("_pgdorm_examples_features", "_features.py")
+    canonical = {t.__name__: t for t in (*schema.ALL_TABLES, *schema.TEMP_TABLES)}
+    example_sources = {
+        p.name: p.read_text(encoding="utf-8")
+        for p in sorted(examples_dir.glob("[0-9][0-9][0-9]_*.py"))
+    }
+    for feat, owner in features_mod.FEATURES.items():
+        assert owner.table in canonical, f"Feature {feat!r} references unknown table {owner.table}"
+        tbl = canonical[owner.table]
+        if owner.column is not None:
+            assert owner.column in tbl.__pg_columns__, (
+                f"Feature {feat!r} references unknown column {owner.table}.{owner.column}"
+            )
+        assert any(owner.table in src for src in example_sources.values()), (
+            f"Feature {feat!r} owner {owner.table} is not referenced by any numbered example"
+        )

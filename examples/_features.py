@@ -1,0 +1,42 @@
+"""Canonical feature ownership ledger for `examples/schema.py`.
+
+Every PostgreSQL / ORM feature taught, tested, or benchmarked has a single canonical owner
+table (and optional column) in `examples/schema.py`. Verified by
+`tests/architecture/test_schema_consistency.py`.
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class FeatureOwner:
+    table: str
+    column: str | None = None
+    note: str = ""
+
+
+FEATURES: frozendict[str, FeatureOwner] = frozendict(
+    {
+        "identity_pk": FeatureOwner(table="Region", column="region_id"),
+        "deferrable_self_fk": FeatureOwner(table="Region", column="parent_region_id"),
+        "uuidv7": FeatureOwner(table="Guest", column="public_id"),
+        "type_decorator": FeatureOwner(table="Guest", column="email"),
+        "jsonb_dataclass": FeatureOwner(table="Guest", column="preferences"),
+        "virtual_generated": FeatureOwner(table="Guest", column="full_name"),
+        "array_column": FeatureOwner(table="Room", column="amenities"),
+        "type_table_fk": FeatureOwner(table="Room", column="category"),
+        "composite_unique_partial_index_check": FeatureOwner(table="Room"),
+        "stored_generated": FeatureOwner(table="Charge", column="amount"),
+        "temporal_pk": FeatureOwner(table="RoomAssignment"),
+        "temporal_unique": FeatureOwner(table="Rate"),
+        "range_date": FeatureOwner(table="Booking", column="stay"),
+        "many_to_many": FeatureOwner(table="BookingGuest"),
+        "sti_hierarchy": FeatureOwner(table="Payment"),
+        "cti_hierarchy": FeatureOwner(table="Task"),
+        "optimistic_lock_and_rls": FeatureOwner(table="FrontDeskNote"),
+        "range_partitioning": FeatureOwner(table="DoorEvent", column="scanned_at"),
+        "temp_staging": FeatureOwner(table="StageGuestFeed"),
+        "fts_jsonpath_and_archive": FeatureOwner(table="GuestReview", column="body"),
+        "dml_archive": FeatureOwner(table="GuestReviewArchive"),
+    }
+)
