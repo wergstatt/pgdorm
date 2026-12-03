@@ -177,7 +177,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
         )
     ]
     print(f"retired POD in {tr.rtts} RTT; active={remaining}")
-    # => retired POD in 1 RTT; active=['bunk', 'thermal_suite', 'penthouse', 'ice_grotto']
+    # => retired POD in 1 RTT; active=['bunk', 'private', 'penthouse', 'suite']
 
 
 async def run(pool: pg.Pool) -> None:

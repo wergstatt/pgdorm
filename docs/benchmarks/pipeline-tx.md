@@ -11,15 +11,15 @@ Insert **1 booking + 3 child charges + commit** atomically inside a single datab
 <!-- dorm:bench pipeline_tx -->
 | ORM / Path | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (IQR) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm (`pg.prepare()`)** | **1** | **3.1M** (1.0M + 2.1M) | 0.49 ms | 502 B / 495 B | 3.39 ms (IQR 1.01) |
-| **pgdorm (ad-hoc AST)** | **1** | **4.8M** (2.6M + 2.2M) | 0.17 ms | 502 B / 495 B | 2.21 ms (IQR 1.23) |
-| SQLDataclass | **4** | **5.6M** (1.9M + 3.7M) | 0.14 ms | 603 B / 209 B | 2.67 ms (IQR 0.10) |
-| Peewee | **4** | **5.6M** (1.9M + 3.7M) | 0.15 ms | 766 B / 240 B | 2.76 ms (IQR 0.54) |
-| Django ORM | **4** | **6.3M** (2.4M + 3.8M) | 0.10 ms | 589 B / 220 B | 3.00 ms (IQR 0.99) |
-| SQLAlchemy 2 | **4** | **6.7M** (3.8M + 2.8M) | 0.13 ms | 395 B / 201 B | 3.40 ms (IQR 1.55) |
-| SQLModel | **4** | **7.5M** (4.5M + 3.0M) | 0.14 ms | 395 B / 201 B | 3.18 ms (IQR 1.19) |
-| Tortoise ORM | **5** | **5.5M** (1.7M + 3.7M) | 0.15 ms | 551 B / 322 B | 2.85 ms (IQR 0.49) |
-| Piccolo ORM | **5** | **6.3M** (2.5M + 3.7M) | 0.14 ms | 467 B / 291 B | 3.30 ms (IQR 0.75) |
+| **pgdorm (`pg.prepare()`)** | **1** | **3.1M** (996k + 2.1M) | 0.38 ms | 502 B / 495 B | 2.32 ms (IQR 1.32) |
+| **pgdorm (ad-hoc AST)** | **1** | **4.6M** (2.6M + 2.0M) | 0.15 ms | 502 B / 495 B | 1.80 ms (IQR 0.14) |
+| SQLDataclass | **4** | **5.1M** (1.9M + 3.2M) | 0.14 ms | 603 B / 209 B | 2.46 ms (IQR 0.44) |
+| Peewee | **4** | **5.8M** (1.9M + 3.8M) | 0.14 ms | 766 B / 240 B | 3.16 ms (IQR 1.91) |
+| Django ORM | **4** | **6.0M** (2.4M + 3.6M) | 0.09 ms | 589 B / 220 B | 2.72 ms (IQR 0.49) |
+| SQLAlchemy 2 | **4** | **7.4M** (3.9M + 3.5M) | 0.14 ms | 395 B / 201 B | 3.80 ms (IQR 0.60) |
+| SQLModel | **4** | **7.8M** (4.4M + 3.4M) | 0.16 ms | 395 B / 201 B | 3.31 ms (IQR 0.70) |
+| Tortoise ORM | **5** | **5.5M** (1.7M + 3.8M) | 0.12 ms | 551 B / 322 B | 2.56 ms (IQR 0.29) |
+| Piccolo ORM | **5** | **6.4M** (2.5M + 3.9M) | 0.14 ms | 467 B / 291 B | 2.66 ms (IQR 0.31) |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -27,7 +27,7 @@ Insert **1 booking + 3 child charges + commit** atomically inside a single datab
 >
 > Every ORM above ran against local Docker, where 4 extra round trips cost under a millisecond. On a networked deployment, `RTTs × your DB ping` sets the network latency floor delta: at a **2 ms** ping, `1 RTT` adds **2 ms** while `4–5 RTTs` add **8–10 ms** before PostgreSQL executes a single byte. Keep the client-side cost in view too: on tiny sub-millisecond localhost transactions, per-call client overhead can outweigh 1–2 extra RTTs, so measure on your actual network path to confirm the crossover.
 >
-> Also notice the honest CPU finding: compiling four fresh ad-hoc ASTs per call (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->2.6M<!-- /dorm:benchval -->`) costs slightly more client instructions than Tortoise (`<!-- dorm:benchval pipeline_tx.tortoise.instr -->1.7M<!-- /dorm:benchval -->`) and Peewee (`<!-- dorm:benchval pipeline_tx.peewee.instr -->1.9M<!-- /dorm:benchval -->`). Pre-compiling hot statements once with [`pg.prepare()`](../guide/prepared-queries.md) cuts `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->1.0M<!-- /dorm:benchval -->`** — fewer instructions than every peer while keeping **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT**.
+> Also notice the honest CPU finding: compiling four fresh ad-hoc ASTs per call (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->2.6M<!-- /dorm:benchval -->`) costs slightly more client instructions than Tortoise (`<!-- dorm:benchval pipeline_tx.tortoise.instr -->1.7M<!-- /dorm:benchval -->`) and Peewee (`<!-- dorm:benchval pipeline_tx.peewee.instr -->1.9M<!-- /dorm:benchval -->`). Pre-compiling hot statements once with [`pg.prepare()`](../guide/prepared-queries.md) cuts `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->996k<!-- /dorm:benchval -->`** — fewer instructions than every peer while keeping **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT**.
 
 ## Contender implementations
 
@@ -37,7 +37,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.13.0` (pgdorm-wire (Rust)) · **1 RTT** · **1.0M** instr (`pg.prepare()`) / **2.6M** instr (ad-hoc) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.14.0` (pgdorm-wire (Rust)) · **1 RTT** · **996k** instr (`pg.prepare()`) / **2.6M** instr (ad-hoc) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _PREP_BOOKING = pg.prepare(
@@ -114,7 +114,7 @@ async def tx_checkout_prepared(
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **4 RTTs** · **3.8M** instr · 3.40 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **4 RTTs** · **3.9M** instr · 3.80 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def tx_checkout(
@@ -147,7 +147,7 @@ async def tx_checkout(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **4.5M** instr · 3.18 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **4.4M** instr · 3.31 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def tx_checkout(
@@ -181,7 +181,7 @@ async def tx_checkout(
 <details class="contender" data-label="SQLDataclass" markdown="1">
 <summary>SQLDataclass</summary>
 
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **4 RTTs** · **1.9M** instr · 2.67 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
+**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **4 RTTs** · **1.9M** instr · 2.46 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
 
 ```python title="bench/adapters/sqldataclass_adapter.py"
 async def tx_checkout(
@@ -222,7 +222,7 @@ async def tx_checkout(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **4 RTTs** · **2.4M** instr · 3.00 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.3` (psycopg3) · **4 RTTs** · **2.4M** instr · 2.72 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def tx_checkout(
@@ -256,7 +256,7 @@ async def tx_checkout(
 <details class="contender" data-label="Tortoise ORM" markdown="1">
 <summary>Tortoise ORM</summary>
 
-**Tortoise ORM** `1.1.9` (asyncpg) · **5 RTTs** · **1.7M** instr · 2.85 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
+**Tortoise ORM** `1.1.9` (asyncpg) · **5 RTTs** · **1.7M** instr · 2.56 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
 
 ```python title="bench/adapters/tortoise_adapter.py"
 async def tx_checkout(
@@ -288,7 +288,7 @@ async def tx_checkout(
 <details class="contender" data-label="Piccolo ORM" markdown="1">
 <summary>Piccolo ORM</summary>
 
-**Piccolo ORM** `1.39.0` (asyncpg) · **5 RTTs** · **2.5M** instr · 3.30 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
+**Piccolo ORM** `1.39.0` (asyncpg) · **5 RTTs** · **2.5M** instr · 2.66 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
 
 ```python title="bench/adapters/piccolo_adapter.py"
 async def tx_checkout(
@@ -324,7 +324,7 @@ async def tx_checkout(
 <details class="contender" data-label="Peewee" markdown="1">
 <summary>Peewee</summary>
 
-**Peewee** `4.5.3` (psycopg3) · **4 RTTs** · **1.9M** instr · 2.76 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
+**Peewee** `4.5.3` (psycopg3) · **4 RTTs** · **1.9M** instr · 3.16 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
 
 ```python title="bench/adapters/peewee_adapter.py"
 async def tx_checkout(

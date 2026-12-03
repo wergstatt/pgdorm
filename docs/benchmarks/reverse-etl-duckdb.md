@@ -11,14 +11,14 @@ Extract **10,000 events** from PostgreSQL into an in-process **DuckDB** analytic
 <!-- dorm:bench reverse_etl_duckdb -->
 | ORM | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **268.3M** (189.5M + 78.8M) | 82.0 KiB | 5 | 6.54 ms | 25.25 ms |
-| Django ORM | **576.1M** (483.7M + 92.4M) | 6.27 MiB | 5 | 8.98 ms | 50.11 ms |
-| Piccolo ORM | **650.5M** (565.9M + 84.6M) | 6.37 MiB | 6 | 7.40 ms | 52.46 ms |
-| Peewee | **680.5M** (583.3M + 97.2M) | 5.31 MiB | 4 | 7.93 ms | 56.60 ms |
-| SQLDataclass | **732.8M** (627.0M + 105.7M) | 3.72 MiB | 8 | 8.19 ms | 61.57 ms |
-| Tortoise ORM | **741.7M** (647.1M + 94.6M) | 6.86 MiB | 7 | 10.20 ms | 59.31 ms |
-| SQLAlchemy 2 | **823.8M** (739.8M + 84.1M) | 6.54 MiB | 6 | 10.05 ms | 68.35 ms |
-| SQLModel | **1.42B** (1.33B + 88.4M) | 22.49 MiB | 6 | 8.74 ms | 116.0 ms |
+| **pgdorm** | **267.6M** (189.7M + 77.9M) | 82.0 KiB | 5 | 6.54 ms | 25.35 ms |
+| Django ORM | **574.9M** (482.0M + 93.0M) | 6.27 MiB | 5 | 8.25 ms | 48.07 ms |
+| Piccolo ORM | **653.3M** (566.4M + 86.9M) | 6.40 MiB | 6 | 9.09 ms | 49.49 ms |
+| Peewee | **674.4M** (581.8M + 92.6M) | 5.31 MiB | 4 | 7.46 ms | 56.31 ms |
+| SQLDataclass | **732.4M** (626.4M + 106.0M) | 3.72 MiB | 8 | 8.17 ms | 63.63 ms |
+| Tortoise ORM | **742.0M** (648.1M + 94.0M) | 6.90 MiB | 7 | 7.83 ms | 56.51 ms |
+| SQLAlchemy 2 | **827.5M** (741.5M + 86.0M) | 6.55 MiB | 6 | 9.18 ms | 69.34 ms |
+| SQLModel | **1.42B** (1.33B + 86.9M) | 22.47 MiB | 6 | 8.31 ms | 109.7 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -36,7 +36,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.13.0` (pgdorm-wire (Rust)) · **5 RTTs** · **189.5M** instr · 25.25 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.14.0` (pgdorm-wire (Rust)) · **5 RTTs** · **189.7M** instr · 25.35 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _MERGE_SUMMARY_STMT = (
@@ -74,7 +74,7 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **6 RTTs** · **739.8M** instr · 68.35 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **6 RTTs** · **741.5M** instr · 69.34 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
@@ -100,7 +100,7 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **6 RTTs** · **1.33B** instr · 116.0 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **6 RTTs** · **1.33B** instr · 109.7 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
@@ -130,7 +130,7 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 <details class="contender" data-label="SQLDataclass" markdown="1">
 <summary>SQLDataclass</summary>
 
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **8 RTTs** · **627.0M** instr · 61.57 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
+**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **8 RTTs** · **626.4M** instr · 63.63 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
 
 ```python title="bench/adapters/sqldataclass_adapter.py"
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
@@ -162,7 +162,7 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **5 RTTs** · **483.7M** instr · 50.11 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.3` (psycopg3) · **5 RTTs** · **482.0M** instr · 48.07 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
@@ -190,7 +190,7 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 <details class="contender" data-label="Tortoise ORM" markdown="1">
 <summary>Tortoise ORM</summary>
 
-**Tortoise ORM** `1.1.9` (asyncpg) · **7 RTTs** · **647.1M** instr · 59.31 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
+**Tortoise ORM** `1.1.9` (asyncpg) · **7 RTTs** · **648.1M** instr · 56.51 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
 
 ```python title="bench/adapters/tortoise_adapter.py"
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
@@ -218,7 +218,7 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 <details class="contender" data-label="Piccolo ORM" markdown="1">
 <summary>Piccolo ORM</summary>
 
-**Piccolo ORM** `1.39.0` (asyncpg) · **6 RTTs** · **565.9M** instr · 52.46 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
+**Piccolo ORM** `1.39.0` (asyncpg) · **6 RTTs** · **566.4M** instr · 49.49 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
 
 ```python title="bench/adapters/piccolo_adapter.py"
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
@@ -254,7 +254,7 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 <details class="contender" data-label="Peewee" markdown="1">
 <summary>Peewee</summary>
 
-**Peewee** `4.5.3` (psycopg3) · **4 RTTs** · **583.3M** instr · 56.60 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
+**Peewee** `4.5.3` (psycopg3) · **4 RTTs** · **581.8M** instr · 56.31 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
 
 ```python title="bench/adapters/peewee_adapter.py"
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:

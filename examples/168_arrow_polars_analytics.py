@@ -126,9 +126,9 @@ async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
     for row in by_species.iter_rows(named=True):
         name = Species(row["species"]).name.lower()
         print(f"  {name}: {row['scans']} scan(s), avg {row['avg_kg']:.1f} kg")
+        # =>   savanna: 1 scan(s), avg 5410.0 kg
         # =>   forest: 1 scan(s), avg 3200.0 kg
         # =>   pygmy: 1 scan(s), avg 1860.5 kg
-        # =>   savanna: 1 scan(s), avg 5410.0 kg
 
     # Bulk export over COPY TO STDOUT (FORMAT binary) in fixed-size RecordBatches.
     export_stream = await pool.copy_to_arrow(

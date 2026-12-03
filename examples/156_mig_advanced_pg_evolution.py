@@ -15,11 +15,13 @@ from schema import (
     Region,
     Room,
     RoomCategoryType,
+    SpeciesType,
 )
 
 SCHEMA = "ex_mig_advanced_pg_evolution"
 
 BASE_TABLES: tuple[type[pg.Table], ...] = (
+    SpeciesType,
     RoomCategoryType,
     Region,
     Dormitory,
@@ -77,7 +79,7 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
         )
     )
     print(f"synced: {[(c.room_category_type_id.value, c.code) for c in cats]}")
-    # => synced: [(1, 'bunk'), (2, 'capsule'), (3, 'private'), (4, 'penthouse'), (5, 'loft')]
+    # => synced: [(1, 'bunk'), (2, 'capsule'), (3, 'private'), (4, 'penthouse'), (5, 'suite')]
 
 
 async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:

@@ -192,7 +192,7 @@ async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int, room
 <summary>🔭 What PostgreSQL received: 6 statements in 5 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 26 statements omitted · full transcript in examples/__wire__/arrow_duckdb_lakehouse.sql
+-- ⚙ schema setup (create_all): 30 statements omitted · full transcript in examples/__wire__/arrow_duckdb_lakehouse.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;
