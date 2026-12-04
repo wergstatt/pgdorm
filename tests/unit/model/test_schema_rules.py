@@ -1065,3 +1065,63 @@ def test_to_svg_erd_focus_draws_excerpt_with_faded_neighbours() -> None:
     assert 'class="ghost"' in svg
     assert ">label<" not in svg
     assert "erd_loose" not in svg
+
+
+def test_order_tables_for_ddl_topo_sorts_deduplicates_sti_and_rejects_cycles() -> None:
+    from pgdorm.model import ResolvedForeignKey, order_tables_for_ddl
+
+    class TopoMixin(pg.Table, abstract=True):
+        note: pg.Col[str | None] = pg.col(default=None)
+
+    class TopoRoot(TopoMixin):
+        topo_root_id: pg.Col[int] = pg.pk()
+        parent_id: pg.Col[int | None] = pg.self_fk(default=None)
+        good_type_id: pg.Col[Kind] = pg.discriminator(GoodType.good_type_id)
+
+    class TopoVariant(TopoRoot, variant=Kind.A):
+        extra: pg.Col[str | None] = pg.col(default=None)
+
+    class TopoChild(pg.Table):
+        topo_child_id: pg.Col[int] = pg.pk()
+        topo_root_id: pg.Col[int] = pg.fk(TopoRoot.topo_root_id)
+        good_type_id: pg.Col[Kind] = pg.fk(GoodType.good_type_id)
+
+    class TopoJoined(TopoChild, joined=True):
+        detail: pg.Col[str]
+
+    class TopoExternal(pg.Table):
+        topo_external_id: pg.Col[int] = pg.pk()
+        topo_root_id: pg.Col[int] = pg.fk(TopoRoot.topo_root_id)
+
+    # Arbitrary input order + abstract mixin + STI variant deduplication:
+    ordered = order_tables_for_ddl(
+        (TopoMixin, TopoJoined, TopoChild, TopoVariant, TopoRoot, GoodType),
+        default_schema="public",
+    )
+    assert ordered == (GoodType, TopoRoot, TopoChild, TopoJoined)
+
+    # External FK target not in the passed set is ignored cleanly:
+    assert order_tables_for_ddl((TopoExternal,)) == (TopoExternal,)
+
+    # Synthetic mutual FK cycle raises SchemaLintError:
+    class CycleA(pg.Table):
+        cycle_a_id: pg.Col[int] = pg.pk()
+        cycle_b_id: pg.Col[int | None] = pg.col(default=None)
+
+    class CycleB(pg.Table):
+        cycle_b_id: pg.Col[int] = pg.pk()
+        cycle_a_id: pg.Col[int] = pg.fk(CycleA.cycle_a_id)
+
+    CycleA.__pg_resolved_fks__ = (
+        ResolvedForeignKey(
+            name="fk_cycle_a_cycle_b_id__cycle_b",
+            columns=("cycle_b_id",),
+            ref_schema=None,
+            ref_table="cycle_b",
+            ref_columns=("cycle_b_id",),
+        ),
+    )
+    with pytest.raises(
+        pg.SchemaLintError, match=r"Circular foreign-key dependency.*CycleA, CycleB"
+    ):
+        order_tables_for_ddl((CycleA, CycleB))

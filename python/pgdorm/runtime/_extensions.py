@@ -1,7 +1,13 @@
 from collections.abc import Sequence
 
 from pgdorm._pgdorm import PostgresError, RustCompiledDdl, create_extension_ddl
-from pgdorm.model import EXTENSION_SCHEMA, SchemaLintError, Table, required_extensions
+from pgdorm.model import (
+    EXTENSION_SCHEMA,
+    SchemaLintError,
+    Table,
+    order_tables_for_ddl,
+    required_extensions,
+)
 from pgdorm.query import compile_type_table_seed
 from pgdorm.runtime._executors import Transaction
 
@@ -22,9 +28,10 @@ async def create_all_tables(
     *,
     search_path: str | None,
 ) -> list[str]:
-    """Create extensions, tables, and TypeTable seeds inside `tx`; return executed SQL."""
-    executed = await install_required_extensions(tx, tables)
-    for tbl in tables:
+    """Create extensions, tables (in FK/CTI order), and TypeTable seeds inside `tx`."""
+    ordered = order_tables_for_ddl(tables, default_schema=search_path)
+    executed = await install_required_extensions(tx, ordered)
+    for tbl in ordered:
         ddls = RustCompiledDdl.create_table_from_ir(tbl._to_ir_spec(), default_schema=search_path)
         for ddl in ddls:
             try:
@@ -52,9 +59,10 @@ async def drop_all_tables(
     search_path: str | None,
     cascade: bool = False,
 ) -> list[str]:
-    """Drop `tables` in reverse order inside `tx` (`DROP TABLE IF EXISTS`)."""
+    """Drop `tables` in reverse FK/CTI topological order inside `tx` (`DROP TABLE IF EXISTS`)."""
+    ordered = order_tables_for_ddl(tables, default_schema=search_path)
     executed: list[str] = []
-    for tbl in reversed(tables):
+    for tbl in reversed(ordered):
         target_schema = tbl.__pg_schema__ or search_path or "public"
         ddl = RustCompiledDdl.drop_table(target_schema, tbl.__pg_table__, cascade=cascade)
         await tx._execute_ddl(ddl)
