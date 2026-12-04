@@ -146,6 +146,24 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         reason="V2 Guest state for online migration demonstration.",
     ),
     CompanionEntry(
+        example_slug="schema_guardrails",
+        class_name="AccessZoneType",
+        category=CompanionCategory.TYPE_DEMO,
+        reason="TypeTable showcasing multi-role auto-FKs and read-only DML guardrails.",
+    ),
+    CompanionEntry(
+        example_slug="schema_guardrails",
+        class_name="Keycard",
+        category=CompanionCategory.TYPE_DEMO,
+        reason="Guardrails demo table with UniqueNulls, on_delete, and multi-role TypeTable FKs.",
+    ),
+    CompanionEntry(
+        example_slug="schema_guardrails",
+        class_name="KeycardBatch",
+        category=CompanionCategory.TYPE_DEMO,
+        reason="All-defaults parent table demonstrating default-only INSERT and topological DDL.",
+    ),
+    CompanionEntry(
         example_slug="type_table_evolution",
         class_name="Room",
         category=CompanionCategory.MIGRATION_STATE,
