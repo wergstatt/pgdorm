@@ -13,6 +13,7 @@ from docsgen.bench_charts import (
     render_dual_chart,
     render_single_chart,
 )
+from docsgen.bench_grid import toolbar_html
 from docsgen.paths import DIAGRAMS_DIR
 
 CHART_FILE_TO_SCENARIO: frozendict[str, str] = frozendict(
@@ -184,39 +185,48 @@ def duration_headline_pill(spec: dict[str, Any], *, latency_ms: float = 1.0) -> 
     )
 
 
-def _duration_row(e: dict[str, Any], latency_ms: float = 1.0) -> BarRow:
+def _duration_row(e: dict[str, Any], latency_ms: float = 1.0, base: float = 0.0) -> BarRow:
     c, s = float(e["cpu_ms"]), float(e["server_ms"])
     n = int(e["rtts"]) * latency_ms
     tot = c + s + n
+    pg_pct = round((s / tot) * 100) if tot > 0 else 0
+    scale = (100.0 / base) if base > 0.0 else 1.0
+    disp = tot * scale
     tip = (
-        f"{e['label']}: {fmt_duration_ms(tot)} (Client {fmt_duration_ms(c)} + "
-        f"Server {fmt_duration_ms(s)} + Network {fmt_duration_ms(n)}, {e['rtts']} RTT)"
+        f"{e['label']}: {round(disp):,} ({fmt_duration_ms(tot)} — Client {fmt_duration_ms(c)} + "
+        f"PG {fmt_duration_ms(s)} ({pg_pct}%) + Net {fmt_duration_ms(n)}, {e['rtts']} RTT)"
     )
     return BarRow(
         label=str(e["label"]),
-        value=tot,
-        server_value=s,
-        network_value=n,
-        value_text=fmt_duration_ms(tot),
+        value=disp,
+        server_value=s * scale,
+        network_value=n * scale,
+        value_text=f"{round(disp):,}" if base > 0.0 else fmt_duration_ms(tot),
         tone=str(e["tone"]),
         tooltip=tip,
     )
 
 
+def _duration_base(entries: list[dict[str, Any]]) -> float:
+    primary = next((e for e in entries if e["is_primary"]), entries[0])
+    return max(float(primary["cpu_ms"]) + float(primary["server_ms"]), 1e-6)
+
+
 def render_duration_svg_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
-    """Render uncluttered 3-part Duration @ 1 ms SVG fallbacks for all 13 interactive charts."""
+    """Render Normalized Duration @ 1 ms SVG fallbacks (pgdorm py+PG = 100) for all 15 charts."""
     payload = build_bench_payload(data)
     out: dict[Path, str] = {}
     footer = (
-        "Default: Total Duration @ 1 ms/RTT (Client CPU + PG Server + Network). "
-        "Hover bars for numbers."
+        "Dashed blue line = 100 (pgdorm py+PG baseline) · % inside hatched segment = PG Server "
+        "share · lower is better"
     )
     for spec in payload.values():
         prefix = spec["id_prefix"]
         path = DIAGRAMS_DIR / f"{prefix}.svg"
         if spec["kind"] == "dual":
-            lm = {e["label"]: _duration_row(e) for e in spec["left"]}
-            rm = {e["label"]: _duration_row(e) for e in spec["right"]}
+            bl, br = _duration_base(spec["left"]), _duration_base(spec["right"])
+            lm = {e["label"]: _duration_row(e, base=bl) for e in spec["left"]}
+            rm = {e["label"]: _duration_row(e, base=br) for e in spec["right"]}
             drows = [
                 DualBarRow(
                     label=lbl,
@@ -234,80 +244,39 @@ def render_duration_svg_files(data: dict[str, Any] | None = None) -> dict[Path, 
                 )
                 for lbl in sorted(lm, key=lambda k: lm[k].value + rm[k].value)
             ]
+            sub = f"{spec['subtitle']} · Normalized Duration (pgdorm py+PG = 100 · 1 ms/RTT)"
             out[path] = render_dual_chart(
-                aria_label=f"{spec['title']} duration at 1 ms/RTT",
+                aria_label=f"{spec['title']} normalized duration at 1 ms/RTT",
                 title=spec["title"],
-                subtitle=spec["subtitle"],
+                subtitle=sub,
                 left_heading=spec["left_heading"],
                 right_heading=spec["right_heading"],
                 rows=drows,
                 footer=footer,
                 id_prefix=prefix,
                 show_values=False,
-                axis_unit="ms",
+                axis_unit="index",
             )
         else:
-            rows = sorted((_duration_row(e) for e in spec["rows"]), key=lambda r: r.value)
+            b = _duration_base(spec["rows"])
+            rows = sorted((_duration_row(e, base=b) for e in spec["rows"]), key=lambda r: r.value)
+            sub = f"{spec['subtitle']} · Normalized Duration (pgdorm py+PG = 100 · 1 ms/RTT)"
             out[path] = render_single_chart(
-                aria_label=f"{spec['title']} duration at 1 ms/RTT",
+                aria_label=f"{spec['title']} normalized duration at 1 ms/RTT",
                 title=spec["title"],
-                subtitle=spec["subtitle"],
+                subtitle=sub,
                 rows=rows,
                 footer=footer,
                 id_prefix=prefix,
                 show_values=False,
-                axis_unit="ms",
+                axis_unit="index",
             )
     return out
 
 
 _SVG_BLOCK_RE = re.compile(r'<svg class="dorm-diagram"[^>]*>.*?</svg>', re.DOTALL)
 _PREFIX_RE = re.compile(r'id="(bench-[a-z0-9-]+)-(?:hatch|dots|clip)-')
-
-
-def _radio(attr: str, val: str, label: str, *, checked: bool = False) -> str:
-    chk = "true" if checked else "false"
-    return (
-        f'<button type="button" class="dorm-bbar__btn" role="radio" '
-        f'aria-checked="{chk}" data-bench-{attr}="{val}">{label}</button>'
-    )
-
-
-def _toolbar_html() -> str:
-    metrics = "".join(
-        [
-            _radio("metric", "duration", "Total Duration", checked=True),
-            _radio("metric", "instructions", "Instructions"),
-            _radio("metric", "rtts", "Round-Trips"),
-        ]
-    )
-    lats = "".join(
-        [
-            _radio("latency", "0", "Localhost (0 ms)"),
-            _radio("latency", "1", "One-Zone (1 ms)", checked=True),
-            _radio("latency", "10", "Remote (10 ms)"),
-        ]
-    )
-    legend = "".join(
-        f'<span class="dorm-bleg" data-leg="{k}">'
-        f'<i class="dorm-bleg__sw dorm-bleg__sw--{k}"></i>{lbl}</span>'
-        for k, lbl in (("client", "Client"), ("server", "PG Server"), ("network", "Network"))
-    )
-    return (
-        '<div class="dorm-bbar" role="region" aria-label="Benchmark chart controls">'
-        '<div class="dorm-bbar__group" role="radiogroup" aria-label="Benchmark metric">'
-        '<span class="dorm-bbar__label">View Metric</span>'
-        f'<div class="dorm-bbar__track">{metrics}</div></div>'
-        '<div class="dorm-bbar__group dorm-bbar__lat" role="radiogroup" '
-        'aria-label="Network round-trip latency">'
-        '<span class="dorm-bbar__label">Network Latency</span>'
-        f'<div class="dorm-bbar__track">{lats}</div></div>'
-        f'<div class="dorm-bbar__legend" aria-label="Bar shading legend">{legend}</div>'
-        "</div>"
-    )
-
-
-_TOOLBAR_HTML = _toolbar_html()
+_TOOLBAR_HTML = toolbar_html()
 
 
 def inject_bench_ui(page_html: str, page_url: str) -> str:
