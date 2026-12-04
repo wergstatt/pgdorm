@@ -3,11 +3,16 @@
 from dataclasses import dataclass
 from html import escape, unescape
 
+from docsgen.bench_grid import bar_patterns, compute_grid, render_grid_and_axis
+
 _SANS = 'Geist,system-ui,-apple-system,"Segoe UI",sans-serif'
 _MONO = '"JetBrains Mono",ui-monospace,Menlo,monospace'
 _SVG_STYLE = (
-    ".b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}"
+    ".b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec);fill-opacity:0.55}"
     ".b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}"
+    ".b-grid{stroke:var(--dorm-d-line,#d8d3c8);stroke-width:1;stroke-dasharray:2 3}"
+    ".b-grid-base{stroke:var(--dorm-d-primary,#3b4bdb);stroke-width:1.4;stroke-dasharray:3 2;"
+    "stroke-opacity:0.85}"
     ".b-div{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1.2;stroke-opacity:0.9}"
     ".b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}"
     ".b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.58}"
@@ -20,14 +25,12 @@ _SVG_STYLE = (
     f".b-val{{font:600 11px {_MONO};fill:var(--dorm-d-ink,#10131f)}}"
     f".b-sub{{font:500 10.5px {_MONO};fill:var(--dorm-d-muted,#5d6579)}}"
     f".b-axis{{font:500 10px {_MONO};fill:var(--dorm-d-muted,#5d6579)}}"
+    f".b-axis-base{{font:700 10px {_MONO};fill:var(--dorm-d-primary,#3b4bdb)}}"
+    f".b-pgpct{{font:700 10px {_MONO};fill:var(--dorm-d-ink,#10131f);paint-order:stroke;"
+    "stroke:var(--dorm-d-bg,#ffffff);stroke-width:3.5px;stroke-linejoin:round;pointer-events:none}"
     "@media (prefers-color-scheme: dark){:root{--dorm-d-bg:#121726;--dorm-d-panel:#171d2f;"
     "--dorm-d-ink:#f3f4f8;--dorm-d-muted:#8e96ab;--dorm-d-line:#252c41;--dorm-d-primary:#8c98ff;"
     "--dorm-d-ok:#3dd6b5}}"
-)
-_TONE_SPECS: tuple[tuple[str, str, str], ...] = (
-    ("pgdorm", "var(--dorm-d-primary,#3b4bdb)", "0.85"),
-    ("fast", "var(--dorm-d-ok,#0c8f78)", "0.85"),
-    ("peer", "var(--dorm-d-muted,#5d6579)", "0.65"),
 )
 
 
@@ -71,27 +74,6 @@ def fmt_duration_ms(ms: float) -> str:
 
 def _esc(s: str) -> str:
     return escape(unescape(s))
-
-
-def _bar_patterns(id_prefix: str, *, include_dots: bool) -> list[str]:
-    out: list[str] = []
-    for key, color, opacity in _TONE_SPECS:
-        out.append(
-            f'<pattern id="{id_prefix}-hatch-{key}" patternUnits="userSpaceOnUse" '
-            f'width="6" height="6" patternTransform="rotate(45)">'
-            f'<rect width="6" height="6" fill="{color}" fill-opacity="0.16"/>'
-            f'<line x1="0" y1="0" x2="0" y2="6" stroke="{color}" '
-            f'stroke-width="2" stroke-opacity="{opacity}"/></pattern>'
-        )
-        if include_dots:
-            out.append(
-                f'<pattern id="{id_prefix}-dots-{key}" patternUnits="userSpaceOnUse" '
-                f'width="6" height="6">'
-                f'<rect width="6" height="6" fill="{color}" fill-opacity="0.10"/>'
-                f'<circle cx="2" cy="2" r="1.15" fill="{color}" fill-opacity="0.62"/>'
-                f'<circle cx="5" cy="5" r="1.15" fill="{color}" fill-opacity="0.62"/></pattern>'
-            )
-    return out
 
 
 _DEFAULT_LEGEND: tuple[str, str, str] = ("Client", "PG Server", "Network")
@@ -148,7 +130,8 @@ def _bar_svg(
         (sw, f'fill="url(#{prefix}-hatch-{tkey})"'),
         (nw, f'fill="url(#{prefix}-dots-{tkey})"'),
     )
-    for seg_w, attr in segs:
+    pg_mid: float | None = None
+    for idx, (seg_w, attr) in enumerate(segs):
         if seg_w <= 0.0:
             continue
         if cur > x + 1.0:
@@ -156,25 +139,17 @@ def _bar_svg(
                 f'<line x1="{cur:.1f}" y1="{y}" x2="{cur:.1f}" y2="{y + bar_h}" class="b-div"/>'
             )
         parts.append(f'<rect x="{cur:.1f}" y="{y}" width="{seg_w:.1f}" height="{bar_h}" {attr}/>')
+        if idx == 1 and seg_w >= 34.0 and sv > 0.0:
+            pg_mid = cur + seg_w / 2.0
         cur += seg_w
     parts.append("</g>")
+    if pg_mid is not None:
+        pg_pct = round((sv / val) * 100)
+        parts.append(
+            f'<text x="{pg_mid:.1f}" y="{y + bar_h / 2 + 3.5:.1f}" '
+            f'text-anchor="middle" class="b-pgpct">{pg_pct}%</text>'
+        )
     return parts
-
-
-def _axis_ticks(x: float, width: float, y: float, max_v: float, unit_fmt: str) -> list[str]:
-    mid_v = max_v / 2.0
-    lbls = (
-        ("0", fmt_duration_ms(mid_v), fmt_duration_ms(max_v))
-        if unit_fmt == "ms"
-        else ("0", f"{mid_v:.1f}", f"{max_v:.1f}")
-    )
-    return [
-        f'<text x="{x:.1f}" y="{y:.1f}" class="b-axis">{escape(lbls[0])}</text>',
-        f'<text x="{x + width / 2:.1f}" y="{y:.1f}" text-anchor="middle" '
-        f'class="b-axis">{escape(lbls[1])}</text>',
-        f'<text x="{x + width:.1f}" y="{y:.1f}" text-anchor="end" '
-        f'class="b-axis">{escape(lbls[2])}</text>',
-    ]
 
 
 def _chart_chrome(
@@ -273,8 +248,12 @@ def render_single_chart(
     w, top, row_h, bar_h = 760, 72, 30, 18
     bar_x, bar_w = (166, 566) if not show_values else ((162, 266) if has_stacked else (178, 340))
     h = top + len(rows) * row_h + 34 + (18 if (not show_values and axis_unit) else 0)
-    max_v = max((r.value for r in rows), default=1.0) or 1.0
-    defs = _bar_patterns(id_prefix, include_dots=has_net) if has_stacked else []
+    raw_max = max((r.value for r in rows), default=1.0) or 1.0
+    use_grid = not show_values and bool(axis_unit)
+    axis_max, ticks = (
+        compute_grid(raw_max, unit_fmt=axis_unit, target_count=5) if use_grid else (raw_max, ())
+    )
+    defs = bar_patterns(id_prefix, include_dots=has_net) if has_stacked else []
     body = _chart_chrome(
         w,
         h,
@@ -283,6 +262,14 @@ def render_single_chart(
         has_net=has_net,
         legend_labels=legend_labels,
     )
+    if use_grid:
+        body += render_grid_and_axis(
+            (bar_x, bar_w, top - 4, top + len(rows) * row_h - 6),
+            axis_max,
+            ticks,
+            unit_fmt=axis_unit,
+            fmt_ms=fmt_duration_ms,
+        )
     for idx, row in enumerate(rows):
         y, mid_y = top + idx * row_h, top + idx * row_h + bar_h / 2 + 4
         lbl = _row_label(bar_x - 10, mid_y, row.label, row.tone)
@@ -290,10 +277,8 @@ def render_single_chart(
         meta = (row.label, row.tone, row.value_text, row.tooltip, f"{id_prefix}-clip-{idx}")
         vals = (row.value, row.server_value, row.network_value)
         body += _bar_cell_svg(
-            (bar_x, bar_w, y, bar_h), max_v, vals, meta, (id_prefix, val, lbl), defs
+            (bar_x, bar_w, y, bar_h), axis_max, vals, meta, (id_prefix, val, lbl), defs
         )
-    if not show_values and axis_unit:
-        body.extend(_axis_ticks(bar_x, bar_w, top + len(rows) * row_h + 10, max_v, axis_unit))
     body.append(f'<text x="20" y="{h - 10}" class="b-s">{escape(footer)}</text>')
     return _assemble_svg(w, h, aria_label, title, subtitle, defs, body)
 
@@ -318,9 +303,16 @@ def render_dual_chart(
     w, top, row_h, bar_h = 760, 92, 30, 18
     lx, lw, rx, rw = _dual_layout(show_values=show_values, has_stacked=has_stacked)
     h = top + len(rows) * row_h + 34 + (18 if (not show_values and axis_unit) else 0)
-    max_l = max((r.left_value for r in rows), default=1.0) or 1.0
-    max_r = max((r.right_value for r in rows), default=1.0) or 1.0
-    defs = _bar_patterns(id_prefix, include_dots=has_net) if has_stacked else []
+    raw_l = max((r.left_value for r in rows), default=1.0) or 1.0
+    raw_r = max((r.right_value for r in rows), default=1.0) or 1.0
+    use_grid = not show_values and bool(axis_unit)
+    max_l, ticks_l = (
+        compute_grid(raw_l, unit_fmt=axis_unit, target_count=4) if use_grid else (raw_l, ())
+    )
+    max_r, ticks_r = (
+        compute_grid(raw_r, unit_fmt=axis_unit, target_count=4) if use_grid else (raw_r, ())
+    )
+    defs = bar_patterns(id_prefix, include_dots=has_net) if has_stacked else []
     body = _chart_chrome(
         w, h, (title, subtitle, id_prefix), has_stacked=has_stacked, has_net=has_net
     )
@@ -328,6 +320,13 @@ def render_dual_chart(
         f'<text x="{lx}" y="79" class="b-sh">{_esc(left_heading)}</text>',
         f'<text x="{rx}" y="79" class="b-sh">{_esc(right_heading)}</text>',
     ]
+    if use_grid:
+        yb = top + len(rows) * row_h - 6
+        body += render_grid_and_axis(
+            (lx, lw, top - 4, yb), max_l, ticks_l, unit_fmt=axis_unit, fmt_ms=fmt_duration_ms
+        ) + render_grid_and_axis(
+            (rx, rw, top - 4, yb), max_r, ticks_r, unit_fmt=axis_unit, fmt_ms=fmt_duration_ms
+        )
     for idx, row in enumerate(rows):
         y, mid_y = top + idx * row_h, top + idx * row_h + bar_h / 2 + 4
         body.append(_row_label(lx - 10, mid_y, row.label, row.tone))
@@ -339,10 +338,5 @@ def render_dual_chart(
         rval = _val_svg(rx + rw + 6, mid_y, row.right_text, show=show_values)
         body += _bar_cell_svg((lx, lw, y, bar_h), max_l, lv, lm, (id_prefix, lval, ""), defs)
         body += _bar_cell_svg((rx, rw, y, bar_h), max_r, rv, rm, (id_prefix, rval, ""), defs)
-    if not show_values and axis_unit:
-        ay = top + len(rows) * row_h + 10
-        body += _axis_ticks(lx, lw, ay, max_l, axis_unit) + _axis_ticks(
-            rx, rw, ay, max_r, axis_unit
-        )
     body.append(f'<text x="20" y="{h - 10}" class="b-s">{escape(footer)}</text>')
     return _assemble_svg(w, h, aria_label, title, subtitle, defs, body)

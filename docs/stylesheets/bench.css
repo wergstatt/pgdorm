@@ -23,8 +23,17 @@
   gap: 0.45rem;
 }
 
-.dorm-bbar__group.is-disabled {
-  opacity: 0.62;
+.dorm-bbar__group[hidden],
+.dorm-bbar__sep[hidden] {
+  display: none;
+}
+
+.dorm-bbar__sep {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--dorm-muted);
+  user-select: none;
+  line-height: 1;
 }
 
 .dorm-bbar__label {
