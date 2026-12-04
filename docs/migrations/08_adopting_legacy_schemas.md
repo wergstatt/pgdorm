@@ -699,7 +699,7 @@ ORDER BY extname ASC;
 
 ## Where to go next — The Assimilation Handbook
 
-You've finished **The Renovations**! Ready to assimilate a real production database from Pure SQL, SQLAlchemy 2, SQLModel, Django, Tortoise, Piccolo, or Peewee — including hard patterns (`SERIAL → IDENTITY`, `_type` clashes, unmanaged views/GIN indexes, composite PKs) and real-world corpora (`pgbench`, TPC-C, Pagila, Chinook)?
+You've finished **The Renovations**! Ready to assimilate a real production database from Pure SQL, SQLAlchemy 2, SQLModel, Django, Tortoise, Piccolo, or Peewee — including hard patterns (`SERIAL → IDENTITY`, `_type` clashes, unmanaged views/GIN indexes, composite PKs)?
 
 Continue straight into the **[Assimilation Handbook](../assimilation/index.md)** — or look up any migration export in the **[Migrations Reference](../reference/migrations-runner.md)** and **[Assimilation Reference](../reference/migrations-assimilation.md)**.
 

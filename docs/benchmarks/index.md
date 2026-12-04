@@ -450,5 +450,5 @@ Spot an optimization for any peer ORM adapter that stays idiomatic (no raw SQL s
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chinook (Media Store)](../assimilation/corpora/chinook.md) | [1 · Multi-Stmt Tx →](pipeline-tx.md) |
+| [← Deal Breakers & Matrix](../assimilation/deal-breakers.md) | [1 · Multi-Stmt Tx →](pipeline-tx.md) |
 <!-- /dorm:nav -->

@@ -8,7 +8,6 @@ from typing import Any
 
 from docsgen.assimilation_compare import render_compare
 from docsgen.assimilation_tiles import (
-    CORPORA_TILES,
     FRAMEWORK_TILES,
     PATTERN_TILES,
     AssimilationTile,
@@ -16,7 +15,6 @@ from docsgen.assimilation_tiles import (
 from docsgen.paths import DOCS_DIR, REPO_ROOT, rel_link
 
 ONBOARDING_ROOT = REPO_ROOT / "tests" / "integration" / "migrations" / "onboarding"
-CORPORA_ROOT = REPO_ROOT / "tests" / "integration" / "migrations" / "corpora"
 
 
 _STEP_TX_RE = re.compile(r"^-- \[\d+\] ", re.MULTILINE)
@@ -25,10 +23,7 @@ _BACKTICK_RE = re.compile(r"`([^`]+)`")
 
 
 def _case_dir(case_rel: str) -> Path:
-    if case_rel.startswith("corpora/"):
-        path = CORPORA_ROOT / case_rel.removeprefix("corpora/")
-    else:
-        path = ONBOARDING_ROOT / case_rel
+    path = ONBOARDING_ROOT / case_rel
     if not path.is_dir():
         raise FileNotFoundError(f"Onboarding case directory not found: {path}")
     return path
@@ -73,19 +68,15 @@ def _tile_pills(tile: AssimilationTile) -> list[tuple[str, str]]:
 
 
 def render_mosaic(src: Path, group: str) -> str:
-    """Render a clickable Assimilation mosaic (`frameworks`, `patterns`, or `corpora`)."""
+    """Render a clickable Assimilation mosaic (`frameworks` or `patterns`)."""
     if group == "frameworks":
         tiles = FRAMEWORK_TILES
     elif group == "patterns":
         tiles = PATTERN_TILES
-    elif group == "corpora":
-        tiles = CORPORA_TILES
     else:
         raise KeyError(f"Unknown assimilation-mosaic group: {group!r}")
 
-    mosaic_cls = (
-        "dorm-mosaic dorm-mosaic--four" if group in ("frameworks", "corpora") else "dorm-mosaic"
-    )
+    mosaic_cls = "dorm-mosaic dorm-mosaic--four" if group == "frameworks" else "dorm-mosaic"
     lines: list[str] = [f'<div class="{mosaic_cls}" markdown="1">', ""]
     for tile in tiles:
         href = rel_link(src, DOCS_DIR / tile.doc_path)
