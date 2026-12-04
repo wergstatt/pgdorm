@@ -102,6 +102,7 @@ from pgdorm.model._registry import FrozenRegistry, Registry
 from pgdorm.model._rules import validate_schema_set
 from pgdorm.model._table import Table, TypeTable, to_svg_erd
 from pgdorm.model._table_alias import unwrap_table_alias
+from pgdorm.model._topo import order_tables_for_ddl
 from pgdorm.model._types import (
     UNSET,
     BigInt,
@@ -249,6 +250,7 @@ __all__ = [
     "now",
     "nullif",
     "or_",
+    "order_tables_for_ddl",
     "param",
     "phraseto_tsquery",
     "pk",
