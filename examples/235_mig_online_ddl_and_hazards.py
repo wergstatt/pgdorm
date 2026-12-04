@@ -20,7 +20,7 @@ from schema import (
 
 SCHEMA = "ex_mig_online_ddl_and_hazards"
 
-BASE_TABLES: tuple[type[pg.Table], ...] = (Region, RoomCategoryType, Dormitory, Room)
+BASE_TABLES: tuple[pg.AnyTable, ...] = (Region, RoomCategoryType, Dormitory, Room)
 
 
 class OnlineHardened:

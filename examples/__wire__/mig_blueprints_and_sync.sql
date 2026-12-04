@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS "room_category_type" ("room_category_type_id" INTEGER
 -- [1] → 4 affected
 INSERT INTO "room_category_type" ("room_category_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT ("room_category_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("room_category_type_id") DO NOTHING
 
 -- flush 5 · 1 RTT
 -- [1]

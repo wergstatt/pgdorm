@@ -4,7 +4,7 @@ from typing import Literal, Protocol, overload, runtime_checkable
 
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.enums import OnCommit, PoolMode, _require_enum
-from pgdorm.model import ColBase, QueryBuildError, Table
+from pgdorm.model import AnyTable, ColBase, QueryBuildError, Table
 from pgdorm.query._compile_compose import (
     compile_insert_source,
     compile_lateral_jsonb,
@@ -209,7 +209,7 @@ def _result_formats_for_stmt(stmt: Executable[object] | _TaggableMixin) -> list[
             if tbl.__pg_optimistic_lock__:
                 cols.append(None)
         case Select(_source=TableSource(table=tbl), _projection=SelectedCols(cols=sel_cols)):
-            by_tbl: dict[str, type[Table]] = {tbl.__pg_table__: tbl}
+            by_tbl: dict[str, AnyTable] = {tbl.__pg_table__: tbl}
             for j in stmt._joins:
                 if isinstance(j.target, TableSource):
                     by_tbl[j.target.table.__pg_table__] = j.target.table

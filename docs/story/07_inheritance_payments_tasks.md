@@ -41,41 +41,39 @@ Look at how both hierarchies are declared in [`examples/schema.py`](../../exampl
 ```python title="examples/schema.py · Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask"
 class Payment(pg.Table):
     payment_id: Col[int] = pg.pk(default=pg.identity())
-    payment_method_type_id: Col[PaymentMethod] = pg.discriminator(
-        PaymentMethodType.payment_method_type_id
-    )
+    payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     amount: Col[Money]
     paid_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
-class CardPayment(Payment, variant=PaymentMethod.CARD):
+class CardPayment(Payment, variant=PaymentMethodType.CARD):
     card_last4: Col[str]
 
 
-class BankTransfer(Payment, variant=PaymentMethod.TRANSFER):
+class BankTransfer(Payment, variant=PaymentMethodType.TRANSFER):
     iban: Col[str]
 
 
-class VoucherPayment(Payment, variant=PaymentMethod.VOUCHER):
+class VoucherPayment(Payment, variant=PaymentMethodType.VOUCHER):
     voucher_code: Col[str]
 
 
 class Task(pg.Table):
     task_id: Col[int] = pg.pk(default=pg.identity())
-    task_kind_type_id: Col[TaskKind] = pg.discriminator(TaskKindType.task_kind_type_id)
+    task_kind_type_id: Col[TaskKindType] = pg.discriminator(TaskKindType)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: Col[str]
     claimed_by: Col[str | None] = pg.col(default=None)
     done: Col[bool] = pg.col(default=False)
 
 
-class CleaningTask(Task, joined=True, variant=TaskKind.CLEANING):
+class CleaningTask(Task, joined=True, variant=TaskKindType.CLEANING):
     extra_towels: Col[pg.Int2] = pg.col(default=2)
     peanut_refill_kg: Col[pg.Int2] = pg.col(default=5)
 
 
-class MaintenanceTask(Task, joined=True, variant=TaskKind.MAINTENANCE):
+class MaintenanceTask(Task, joined=True, variant=TaskKindType.MAINTENANCE):
     requires_welder: Col[bool] = pg.col(default=False)
     parts_cost: Col[Money] = pg.col(default=Decimal("0.00"))
 ```

@@ -56,9 +56,9 @@ from schema import (
 )
 
 # Tables without DoorEvent (partitioned parent requires child partitions before inserts).
-DORM_CORE_TABLES: tuple[type[pg.Table], ...] = ACT2_TABLES
+DORM_CORE_TABLES: tuple[pg.AnyTable, ...] = ACT2_TABLES
 
-TYPE_DORM_TABLES: tuple[type[pg.Table], ...] = tuple(
+TYPE_DORM_TABLES: tuple[pg.AnyTable, ...] = tuple(
     t for t in DORM_CORE_TABLES if t.__pg_is_type_table__
 )
 

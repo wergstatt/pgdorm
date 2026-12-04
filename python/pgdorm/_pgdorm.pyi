@@ -898,6 +898,14 @@ class RustCompiledQuery:
         seeds: Sequence[tuple[_SeedPk, str]],
     ) -> RustCompiledQuery: ...
     @staticmethod
+    def compile_type_table_prune(
+        schema: str | None,
+        table: str,
+        pk_column: str,
+        pk_pg_type: RustPgType | str,
+        keep_pks: Sequence[_SeedPk],
+    ) -> RustCompiledQuery: ...
+    @staticmethod
     def compile_temp_index(
         table: str,
         name: str,

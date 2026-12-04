@@ -3,9 +3,8 @@ from collections.abc import Sequence
 from pgdorm.migrate._catalog import (
     ChecksumMismatchError,
     HistoryDivergenceError,
-    MigrationModeEnum,
 )
-from pgdorm.migrate._exec._schema import MigrationRecord
+from pgdorm.migrate._exec._schema import MigrationModeType, MigrationRecord
 from pgdorm.migrate._plan import Migration, compute_checksum, validate_migration_versions
 
 
@@ -41,10 +40,10 @@ def resolve_pending_migrations(
     """Validate linear history + checksums and return ordered unapplied migrations."""
     validate_migration_versions([m.version for m in migrations])
     applied_versioned = [
-        r for r in applied if r.migration_mode_type_id is MigrationModeEnum.VERSIONED
+        r for r in applied if r.migration_mode_type_id is MigrationModeType.VERSIONED
     ]
     baseline_rec = next(
-        (r for r in reversed(applied) if r.migration_mode_type_id is MigrationModeEnum.BASELINE),
+        (r for r in reversed(applied) if r.migration_mode_type_id is MigrationModeType.BASELINE),
         None,
     )
     local_by_version = {m.version: m for m in migrations}

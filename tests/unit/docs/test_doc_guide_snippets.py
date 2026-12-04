@@ -28,14 +28,13 @@ class _RoomStatus(IntEnum):
     OCCUPIED = 2
 
 
-class PaymentMethod(IntEnum):
+class PaymentMethodType(pg.TypeTable):
     CARD = 1
     TRANSFER = 2
     VOUCHER = 3
 
 
-class PaymentMethodType(pg.TypeTable, enum=PaymentMethod):
-    payment_method_type_id: pg.Col[PaymentMethod] = pg.pk()
+PaymentMethod = PaymentMethodType
 
 
 class Guest(pg.Table):
@@ -118,12 +117,9 @@ def test_house_rules_type_table_suffix() -> None:
         # --- /doc:bad_type_table_suffix ---
 
     # --- doc:good_type_table_suffix ---
-    class RoomStatus(IntEnum):
+    class RoomStatusType(pg.TypeTable):
         AVAILABLE = 1
         OCCUPIED = 2
-
-    class RoomStatusType(pg.TypeTable, enum=RoomStatus):
-        room_status_type_id: pg.Col[RoomStatus] = pg.pk()
 
     # --- /doc:good_type_table_suffix ---
     assert RoomStatusType.__pg_table__ == "room_status_type"
@@ -134,18 +130,14 @@ def test_house_rules_discriminator() -> None:
         # --- doc:bad_discriminator ---
         class _Payment(pg.Table):
             payment_id: pg.Col[int] = pg.pk()
-            kind: pg.Col[str] = pg.discriminator(
-                PaymentMethodType.payment_method_type_id
-            )  # SchemaLintError
+            kind: pg.Col[str] = pg.discriminator(PaymentMethodType)  # SchemaLintError
 
         # --- /doc:bad_discriminator ---
 
     # --- doc:good_discriminator ---
     class Payment(pg.Table):
         payment_id: pg.Col[int] = pg.pk()
-        payment_method_type_id: pg.Col[PaymentMethod] = pg.discriminator(
-            PaymentMethodType.payment_method_type_id
-        )
+        payment_method_type_id: pg.Col[PaymentMethod] = pg.discriminator(PaymentMethodType)
 
     # --- /doc:good_discriminator ---
     assert Payment.__pg_table__ == "payment"

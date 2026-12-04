@@ -32,8 +32,11 @@ Three house rules make the schema boring in the best way:
 
 <!-- dorm:schema SpeciesType, Dormitory, Room, Guest -->
 ```python title="examples/schema.py · SpeciesType, Dormitory, Room, Guest"
-class SpeciesType(pg.TypeTable, enum=Species):
-    species_type_id: Col[Species] = pg.pk()
+class SpeciesType(pg.TypeTable):
+    SAVANNA = 1
+    FOREST = 2
+    PYGMY = 3
+    MAMMOTH = 4
 
 
 class Dormitory(pg.Table):

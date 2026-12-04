@@ -46,7 +46,7 @@ from pgdorm.migrate._plan import (
     new_migration_version,
     validate_migration_title,
 )
-from pgdorm.model import Table
+from pgdorm.model import AnyTable
 from pgdorm.runtime import Pool, Transaction
 
 _LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
@@ -92,7 +92,7 @@ def _resolve_schema(pool: Pool, schema: str | None) -> str:
     return schema or pool._search_path or "public"
 
 
-def type_tables(tables: Sequence[type[Table]]) -> tuple[type[Table], ...]:
+def type_tables(tables: Sequence[AnyTable]) -> tuple[AnyTable, ...]:
     return tuple(
         t
         for t in tables
@@ -306,7 +306,7 @@ async def _execute_plan(
     plan: MigrationPlan,
     *,
     target_schema: str,
-    tables: Sequence[type[Table]],
+    tables: Sequence[AnyTable],
     mode: MigrationModeEnum,
     parent_version: str | None,
     allow_destructive: bool,
@@ -386,7 +386,7 @@ async def check_drift(
     pool: Pool,
     *,
     schema: str | None = None,
-    tables: Sequence[type[Table]] = (),
+    tables: Sequence[AnyTable] = (),
     ignore_tables: frozenset[str] = frozenset(),
 ) -> DriftReport:
     """Compare last `_pgdorm.migration` snapshot against live `pg_catalog` state."""
@@ -412,7 +412,7 @@ async def check_drift(
 
 async def plan_migration(
     pool: Pool,
-    tables: Sequence[type[Table]],
+    tables: Sequence[AnyTable],
     *,
     schema: str | None = None,
     title: str = "plan",
@@ -443,7 +443,7 @@ async def plan_migration(
 
 async def sync_schema(
     pool: Pool,
-    tables: Sequence[type[Table]],
+    tables: Sequence[AnyTable],
     *,
     title: str,
     schema: str | None = None,
@@ -507,7 +507,7 @@ async def upgrade_schema(
     migrations: Sequence[Migration],
     *,
     schema: str | None = None,
-    tables: Sequence[type[Table]] = (),
+    tables: Sequence[AnyTable] = (),
     online: bool = True,
     lock_timeout: str = "2s",
     statement_timeout: str = "30s",
@@ -555,7 +555,7 @@ async def upgrade_schema(
 
 async def baseline_schema(
     pool: Pool,
-    tables: Sequence[type[Table]] = (),
+    tables: Sequence[AnyTable] = (),
     *,
     schema: str | None = None,
     title: str = "baseline",

@@ -4,7 +4,6 @@ import sys
 from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
-from enum import IntEnum
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -53,14 +52,11 @@ def sync_names() -> int:
     return renamed
 
 
-def _shop_erd_tables() -> tuple[type[pg.Table], ...]:
-    class OrderStatus(IntEnum):
+def _shop_erd_tables() -> tuple[pg.AnyTable, ...]:
+    class OrderStatusType(pg.TypeTable):
         PENDING = 1
         PAID = 2
         SHIPPED = 3
-
-    class OrderStatusType(pg.TypeTable, enum=OrderStatus):
-        order_status_type_id: pg.Col[OrderStatus] = pg.pk()
 
     class Account(pg.Table):
         account_id: pg.Col[int] = pg.pk()
@@ -71,7 +67,7 @@ def _shop_erd_tables() -> tuple[type[pg.Table], ...]:
     class Order(pg.Table):
         order_id: pg.Col[int] = pg.pk()
         account_id: pg.Col[int] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-        order_status_type_id: pg.Col[OrderStatus] = pg.fk(OrderStatusType)
+        order_status_type_id: pg.Col[OrderStatusType]
         total_eur: pg.Col[Decimal] = pg.col(default=Decimal("0.00"))
         meta: pg.Col[pg.Jsonb[dict[str, str]]]
         placed_at: pg.Col[datetime]
@@ -88,7 +84,7 @@ def _shop_erd_tables() -> tuple[type[pg.Table], ...]:
     return (OrderStatusType, Account, Order, Tag, OrderTag)
 
 
-def _load_bench_erd_tables() -> tuple[type[pg.Table], ...] | None:
+def _load_bench_erd_tables() -> tuple[pg.AnyTable, ...] | None:
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
     try:
@@ -103,7 +99,7 @@ def gen_erds() -> None:
     import schema as dorm_schema
 
     ERD_DIR.mkdir(parents=True, exist_ok=True)
-    targets: dict[str, Sequence[type[pg.Table]]] = {
+    targets: dict[str, Sequence[pg.AnyTable]] = {
         "schema_act1.svg": dorm_schema.ACT1_TABLES,
         "schema_act2.svg": dorm_schema.ACT2_TABLES,
         "schema_act4.svg": (*dorm_schema.ACT4_TABLES, *dorm_schema.TEMP_TABLES),
@@ -118,7 +114,7 @@ def gen_erds() -> None:
         out.write_text(pg.to_svg_erd(*tables), encoding="utf-8")
         print(f"wrote {out.relative_to(REPO_ROOT)} ({len(tables)} tables)")
     # Internship excerpts: each step's new tables in focus, their neighbours faded.
-    so_far: tuple[type[pg.Table], ...] = ()
+    so_far: tuple[pg.AnyTable, ...] = ()
     for n, (_, new_tables) in enumerate(dorm_schema.INTERNSHIP_STEPS, start=1):
         so_far = (*so_far, *new_tables)
         out = ERD_DIR / f"schema_intern_{n}.svg"

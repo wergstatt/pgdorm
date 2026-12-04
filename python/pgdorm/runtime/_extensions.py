@@ -3,8 +3,8 @@ from collections.abc import Sequence
 from pgdorm._pgdorm import PostgresError, RustCompiledDdl, create_extension_ddl
 from pgdorm.model import (
     EXTENSION_SCHEMA,
+    AnyTable,
     SchemaLintError,
-    Table,
     order_tables_for_ddl,
     required_extensions,
 )
@@ -12,7 +12,7 @@ from pgdorm.query import compile_type_table_seed
 from pgdorm.runtime._executors import Transaction
 
 
-async def install_required_extensions(tx: Transaction, tables: Sequence[type[Table]]) -> list[str]:
+async def install_required_extensions(tx: Transaction, tables: Sequence[AnyTable]) -> list[str]:
     """Create the extensions `tables` need (idempotent) inside `tx`; return the executed SQL."""
     executed: list[str] = []
     for name in required_extensions(tables):
@@ -24,7 +24,7 @@ async def install_required_extensions(tx: Transaction, tables: Sequence[type[Tab
 
 async def create_all_tables(
     tx: Transaction,
-    tables: Sequence[type[Table]],
+    tables: Sequence[AnyTable],
     *,
     search_path: str | None,
 ) -> list[str]:
@@ -54,7 +54,7 @@ async def create_all_tables(
 
 async def drop_all_tables(
     tx: Transaction,
-    tables: Sequence[type[Table]],
+    tables: Sequence[AnyTable],
     *,
     search_path: str | None,
     cascade: bool = False,

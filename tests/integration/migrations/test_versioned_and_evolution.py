@@ -2,10 +2,8 @@ import subprocess
 import sys
 from datetime import datetime
 from decimal import Decimal
-from enum import Enum, IntEnum
 from pathlib import Path
 from typing import Annotated, Any
-from uuid import UUID
 
 import pytest
 
@@ -137,7 +135,7 @@ async def test_baseline_adoption_and_pre_baseline_skip(pg_db: TestDB) -> None:
         title="existing_prod",
         as_of=m_base,
     )
-    assert base.migration_mode_type_id is pgm.MigrationModeEnum.BASELINE
+    assert base.migration_mode_type_id is pgm.MigrationMode.BASELINE
     assert base.version == m_base.version
     assert (await pgm.check_drift(pg_db, tables=(OrderStatusType, Account, Order))).in_sync
     assert (await pgm.plan_migration(pg_db, (OrderStatusType, Account, Order))).ops == ()
@@ -275,13 +273,10 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
         await pgm.apply_ddl(pg_db, pgm.drop_schema(ref_schema, if_exists=True, cascade=True))
 
 
-async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: TestDB) -> None:
-    class RegionCode(Enum):
-        EU = UUID("00000000-0000-0000-0000-000000000001")
-        US = UUID("00000000-0000-0000-0000-000000000002")
-
-    class RegionType(pg.TypeTable, enum=RegionCode):
-        region_type_id: pg.Col[RegionCode] = pg.pk()
+async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -> None:
+    class RegionType(pg.TypeTable):
+        EU = 1
+        US = 2
 
     class V1:
         class Product(pg.Table):
@@ -290,8 +285,8 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
             price: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(
                 default=Decimal("0.00")
             )
-            region_type_id: pg.Col[RegionCode] = pg.fk(
-                RegionType.region_type_id, on_delete=pg.enums.OnDelete.RESTRICT
+            region_type_id: pg.Col[RegionType] = pg.fk(
+                RegionType, on_delete=pg.enums.OnDelete.RESTRICT
             )
             legacy_tag: pg.Col[str] = pg.col(default="old")
             created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
@@ -307,16 +302,16 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
     ProductV1 = V1.Product
 
     # sync_type_table helper validation
-    assert pgm.sync_type_table(RegionType).pk_pg_type == "uuid"
+    assert pgm.sync_type_table(RegionType).pk_pg_type == "integer"
     with pytest.raises(ValueError, match=r"not a pg\.TypeTable"):
         pgm.sync_type_table(Account)
 
-    # Initial sync with UUID-PK TypeTable
+    # Initial sync with TypeTable
     await pgm.sync_schema(pg_db, (RegionType, ProductV1), title="init_product")
     seeded = await pg_db.all(pg.select(RegionType).order_by(RegionType.code.asc()))
-    assert [(r.region_type_id, r.code) for r in seeded] == [
-        (RegionCode.EU, "eu"),
-        (RegionCode.US, "us"),
+    assert [(r, r.code) for r in seeded] == [
+        (RegionType.EU, "eu"),
+        (RegionType.US, "us"),
     ]
 
     # V2: safe varchar widening, drop default/NOT NULL/unique/check/idx/FK
@@ -325,7 +320,7 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
             product_id: pg.Col[int] = pg.pk(default=pg.identity())
             sku: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
             price: pg.Col[Decimal] = pg.col()
-            region_type_id: pg.Col[RegionCode] = pg.col()
+            region_type_id: pg.Col[RegionType] = pg.col()
             legacy_tag: pg.Col[str | None] = pg.col()
             created_at: pg.Col[datetime] = pg.col()
 
@@ -522,19 +517,16 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
 async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_fk(
     pg_db: TestDB,
 ) -> None:
-    class ShapeKind(IntEnum):
+    class EvShapeKindType(pg.TypeTable):
         CIRCLE = 1
         SQUARE = 2
 
-    class EvShapeKindType(pg.TypeTable, enum=ShapeKind):
-        ev_shape_kind_type_id: pg.Col[ShapeKind] = pg.pk()
+    ShapeKind = EvShapeKindType
 
     class V1:
         class EvFig(pg.Table):
             ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
-            ev_shape_kind_type_id: pg.Col[ShapeKind] = pg.discriminator(
-                EvShapeKindType.ev_shape_kind_type_id
-            )
+            ev_shape_kind_type_id: pg.Col[EvShapeKindType] = pg.discriminator(EvShapeKindType)
             net: pg.Col[int] = pg.col()
             gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
 
@@ -562,9 +554,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
     class V2:
         class EvFig(pg.Table):
             ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
-            ev_shape_kind_type_id: pg.Col[ShapeKind] = pg.discriminator(
-                EvShapeKindType.ev_shape_kind_type_id
-            )
+            ev_shape_kind_type_id: pg.Col[EvShapeKindType] = pg.discriminator(EvShapeKindType)
             net: pg.Col[int] = pg.col()
             gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
 

@@ -150,8 +150,8 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
                 target_schema=schema_name,
                 version=lease_ver,
                 title="other_runner",
-                migration_mode_type_id=pgm.MigrationModeEnum.SYNC,
-                migration_status_type_id=pgm.MigrationStatusEnum.RUNNING,
+                migration_mode_type_id=pgm.MigrationMode.SYNC,
+                migration_status_type_id=pgm.MigrationStatus.RUNNING,
                 checksum=UUID(int=1),
                 ops_json=[],
                 schema_snapshot={},
@@ -248,7 +248,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
         )
         await asyncio.gather(task, rel_task)
         assert rec is not None
-        assert rec.migration_status_type_id is pgm.MigrationStatusEnum.APPLIED
+        assert rec.migration_status_type_id is pgm.MigrationStatus.APPLIED
     finally:
         await blocker_pool.close()
 ```
@@ -288,14 +288,14 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
 
     hist = await pgm.migration_history(pg_db)
     failed = hist[-1]
-    assert failed.migration_status_type_id is pgm.MigrationStatusEnum.FAILED
+    assert failed.migration_status_type_id is pgm.MigrationStatus.FAILED
     assert failed.error_detail is not None
     steps = await pgm.migration_steps(pg_db, migration_id=failed.migration_id)
     assert len(steps) == 2
-    assert steps[0].migration_status_type_id is pgm.MigrationStatusEnum.APPLIED
-    assert steps[1].migration_status_type_id is pgm.MigrationStatusEnum.FAILED
+    assert steps[0].migration_status_type_id is pgm.MigrationStatus.APPLIED
+    assert steps[1].migration_status_type_id is pgm.MigrationStatus.FAILED
     events = await pgm.migration_events(pg_db, migration_id=failed.migration_id)
-    assert any(e.migration_event_type_id is pgm.MigrationEventTypeEnum.STEP_FAIL for e in events)
+    assert any(e.migration_event_type_id is pgm.MigrationEventType.STEP_FAIL for e in events)
 
     m_fixed = pgm.Migration(
         version=fail_ver,
@@ -304,7 +304,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
     )
     applied = await pgm.upgrade_schema(pg_db, [m_fixed])
     assert len(applied) == 1
-    assert applied[0].migration_status_type_id is pgm.MigrationStatusEnum.APPLIED
+    assert applied[0].migration_status_type_id is pgm.MigrationStatus.APPLIED
 ```
 <!-- /dorm:test-code -->
 
@@ -600,7 +600,7 @@ CREATE TABLE IF NOT EXISTS "booking_channel_type" ("booking_channel_type_id" INT
 -- ── round trip 24 ──
 INSERT INTO "booking_channel_type" ("booking_channel_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT ("booking_channel_type_id") DO UPDATE SET "code" = EXCLUDED."code";
+ON CONFLICT ("booking_channel_type_id") DO NOTHING;
 -- → 3 affected
 
 -- … 330 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql

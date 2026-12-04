@@ -18,25 +18,26 @@ from pgdorm.model import (
     QueryBuildError,
     Table,
     TableRef,
+    TypeTable,
 )
 from pgdorm.query._joins import CteTarget
 
 type ResultRow = tuple[PgValue, ...]
-type QueryRow = Table | ResultRow
+type QueryRow = Table | TypeTable | ResultRow
 type UpdateValue = PgValue | ExprBase | ColBase | ParamRefBase
 type CteJoinCol = ColBase | ExprBase | str
 type CteJoinKey = CteJoinCol | Sequence[CteJoinCol]
 
 
 class UnsafeDmlError(QueryBuildError):
-    """Raised when an UPDATE/DELETE lacks a WHERE clause or targets a `read_only=True` table."""
+    """Raised when an UPDATE/DELETE lacks a WHERE clause or targets a read-only / TypeTable."""
 
 
 def ensure_writable(table: type[Table], op: str) -> None:
+    if getattr(table, "__pg_is_type_table__", False):
+        raise UnsafeDmlError(f"Cannot {op} read-only TypeTable {table.__name__!r}.")
     if table.__pg_read_only__:
-        raise UnsafeDmlError(
-            f"Cannot {op} read_only=True table {table.__name__!r} ({table.__pg_table__!r})"
-        )
+        raise UnsafeDmlError(f"Cannot {op} read_only=True table {table.__name__!r}")
 
 
 class Executable[RetT]:

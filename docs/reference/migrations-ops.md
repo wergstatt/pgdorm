@@ -403,7 +403,7 @@ Pure immutable migration value (no subclassing ceremony required).
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationApp:
-    tables: tuple[type[Table], ...]
+    tables: tuple[AnyTable, ...]
     migrations: tuple[Migration, ...] = ()
     schema: str = "public"
     ignore_tables: frozenset[str] = frozenset()
@@ -579,6 +579,7 @@ class SyncTypeTable(_TableOp):
     pk_column: str
     pk_pg_type: str
     seeds: tuple[tuple[str, str], ...]
+    prune: bool = False
 ```
 <!-- /dorm:sig -->
 
@@ -796,7 +797,7 @@ Public `set_not_null` export from `pgdorm.migrate`.
 
 <!-- dorm:sig pgdorm.migrate:sync_type_table -->
 ```python title="signature"
-def sync_type_table(table: type[Table]) -> SyncTypeTable: ...
+def sync_type_table(table: AnyTable) -> SyncTypeTable: ...
 ```
 <!-- /dorm:sig -->
 

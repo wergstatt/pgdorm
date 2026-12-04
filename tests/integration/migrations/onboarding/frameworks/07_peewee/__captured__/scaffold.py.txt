@@ -1,18 +1,13 @@
 from decimal import Decimal
-from enum import IntEnum
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class OrderstatusKind(IntEnum):
+class OrderstatusType(pg.TypeTable):
     PENDING = 1
     PAID = 2
     CANCELLED = 3
-
-
-class OrderstatusType(pg.TypeTable, enum=OrderstatusKind):
-    orderstatus_type_id: pg.Col[OrderstatusKind] = pg.pk()
 
 
 class Account(pg.Table):
@@ -25,7 +20,7 @@ class Account(pg.Table):
 class Order(pg.Table):
     order_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-    orderstatus_type_id: pg.Col[OrderstatusKind]
+    orderstatus_type_id: pg.Col[OrderstatusType]
     total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
 

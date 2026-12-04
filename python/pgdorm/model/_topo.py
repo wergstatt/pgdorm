@@ -2,7 +2,7 @@ import heapq
 from collections.abc import Sequence
 
 from pgdorm.model._constraints import CtiSubtypeInfo, StiVariantInfo
-from pgdorm.model._table import Table
+from pgdorm.model._table import AnyTable
 from pgdorm.model._types import SchemaLintError, TableRef
 
 
@@ -11,15 +11,15 @@ def _table_key(tbl: TableRef, default_schema: str | None) -> tuple[str | None, s
 
 
 def _deduplicate_physical_tables(
-    tables: Sequence[type[Table]],
+    tables: Sequence[AnyTable],
     default_schema: str | None,
-) -> tuple[list[type[Table]], dict[tuple[str | None, str], int]]:
-    unique: list[type[Table]] = []
+) -> tuple[list[AnyTable], dict[tuple[str | None, str], int]]:
+    unique: list[AnyTable] = []
     index_by_key: dict[tuple[str | None, str], int] = {}
     for raw_tbl in tables:
         if raw_tbl.__pg_abstract__:
-            continue
-        tbl: type[Table] = (
+            raise TypeError(f"Cannot create database table for abstract mixin {raw_tbl.__name__!r}")
+        tbl: AnyTable = (
             raw_tbl.__pg_inheritance__.root
             if isinstance(raw_tbl.__pg_inheritance__, StiVariantInfo)
             else raw_tbl
@@ -32,7 +32,7 @@ def _deduplicate_physical_tables(
 
 
 def _table_dep_indices(
-    tbl: type[Table],
+    tbl: AnyTable,
     idx: int,
     index_by_key: dict[tuple[str | None, str], int],
     default_schema: str | None,
@@ -51,7 +51,7 @@ def _table_dep_indices(
 
 
 def _collect_dependency_graph(
-    unique: Sequence[type[Table]],
+    unique: Sequence[AnyTable],
     index_by_key: dict[tuple[str | None, str], int],
     default_schema: str | None,
 ) -> tuple[list[list[int]], list[int]]:
@@ -66,10 +66,10 @@ def _collect_dependency_graph(
 
 
 def order_tables_for_ddl(
-    tables: Sequence[type[Table]],
+    tables: Sequence[AnyTable],
     *,
     default_schema: str | None = None,
-) -> tuple[type[Table], ...]:
+) -> tuple[AnyTable, ...]:
     """Deduplicate STI variants and return physical tables in FK/CTI topological order."""
     unique, index_by_key = _deduplicate_physical_tables(tables, default_schema)
     dependents, in_degree = _collect_dependency_graph(unique, index_by_key, default_schema)

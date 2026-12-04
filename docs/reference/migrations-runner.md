@@ -27,7 +27,7 @@ Compile and execute typed `MigrationOp`s directly without writing to the ledger.
 ```python title="signature"
 async def baseline_schema(
     pool: Pool,
-    tables: Sequence[type[Table]] = (),
+    tables: Sequence[AnyTable] = (),
     *,
     schema: str | None = None,
     title: str = "baseline",
@@ -47,7 +47,7 @@ async def check_drift(
     pool: Pool,
     *,
     schema: str | None = None,
-    tables: Sequence[type[Table]] = (),
+    tables: Sequence[AnyTable] = (),
     ignore_tables: frozenset[str] = frozenset(),
 ) -> DriftReport: ...
 ```
@@ -125,7 +125,7 @@ Return `_pgdorm.migration_step` rows as hydrated `MigrationStepRecord`s.
 ```python title="signature"
 async def plan_migration(
     pool: Pool,
-    tables: Sequence[type[Table]],
+    tables: Sequence[AnyTable],
     *,
     schema: str | None = None,
     title: str = "plan",
@@ -183,7 +183,7 @@ Public `run_cli` export from `pgdorm.migrate`.
 ```python title="signature"
 async def sync_schema(
     pool: Pool,
-    tables: Sequence[type[Table]],
+    tables: Sequence[AnyTable],
     *,
     title: str,
     schema: str | None = None,
@@ -212,7 +212,7 @@ async def upgrade_schema(
     migrations: Sequence[Migration],
     *,
     schema: str | None = None,
-    tables: Sequence[type[Table]] = (),
+    tables: Sequence[AnyTable] = (),
     online: bool = True,
     lock_timeout: str = "2s",
     statement_timeout: str = "30s",
@@ -247,8 +247,7 @@ Import every non-private module in `package`, collect `Migration` values sorted 
 
 <!-- dorm:sig pgdorm.migrate:HazardLevelType -->
 ```python title="signature"
-class HazardLevelType(TypeTable, schema=PGDORM_SCHEMA, enum=HazardLevel):
-    hazard_level_type_id: Col[HazardLevel] = pk()
+class HazardLevelType(TypeTable, schema=PGDORM_SCHEMA): ...
 ```
 <!-- /dorm:sig -->
 
@@ -258,8 +257,7 @@ Lookup table base class backed by a Python Enum (enforces unique `code` column).
 
 <!-- dorm:sig pgdorm.migrate:LockModeType -->
 ```python title="signature"
-class LockModeType(TypeTable, schema=PGDORM_SCHEMA, enum=LockMode):
-    lock_mode_type_id: Col[LockMode] = pk()
+class LockModeType(TypeTable, schema=PGDORM_SCHEMA): ...
 ```
 <!-- /dorm:sig -->
 
@@ -279,8 +277,7 @@ Immutable append-only migration audit event in `_pgdorm.migration_event`.
 
 <!-- dorm:sig pgdorm.migrate:MigrationEventType -->
 ```python title="signature"
-class MigrationEventType(TypeTable, schema=PGDORM_SCHEMA, enum=MigrationEventTypeEnum):
-    migration_event_type_id: Col[MigrationEventTypeEnum] = pk()
+class MigrationEventType(TypeTable, schema=PGDORM_SCHEMA): ...
 ```
 <!-- /dorm:sig -->
 

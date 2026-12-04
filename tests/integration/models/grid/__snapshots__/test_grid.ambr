@@ -16,7 +16,7 @@
     ),
     PowerLine(
       edge_id: int = 1,
-      edge_type_id: EdgeKind = EdgeKind.LINE,
+      edge_type_id: EdgeType = EdgeType.LINE,
       from_vertex_id: int = 1,
       to_vertex_id: int = 2,
       name: str = 'L-380-N1',
@@ -25,7 +25,7 @@
     ),
     Transformer(
       edge_id: int = 2,
-      edge_type_id: EdgeKind = EdgeKind.TRANSFORMER,
+      edge_type_id: EdgeType = EdgeType.TRANSFORMER,
       from_vertex_id: int = 1,
       to_vertex_id: int = 2,
       name: str = 'T-380-110',

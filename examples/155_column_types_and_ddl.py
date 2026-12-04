@@ -22,9 +22,7 @@ SCHEMA = "ex_column_types_and_ddl"
 
 async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
     # create_all seeds every TypeTable idempotently so SQL users see codes, not bare ints.
-    species_rows = await pool.all(
-        pg.select(SpeciesType).order_by(SpeciesType.species_type_id.asc())
-    )
+    species_rows = await pool.all(pg.select(SpeciesType).order_by(SpeciesType.pk.asc()))
     print("seeded species:", [row.code for row in species_rows])
     # => seeded species: ['savanna', 'forest', 'pygmy', 'mammoth']
 

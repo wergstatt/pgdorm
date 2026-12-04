@@ -21,7 +21,7 @@ from schema import (
 
 SCHEMA = "ex_online_migrations"
 
-V1_TABLES: tuple[type[pg.Table], ...] = (SpeciesType, LoyaltyTierType, Guest)
+V1_TABLES: tuple[pg.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest)
 
 
 class V2:
@@ -56,7 +56,7 @@ class V2:
             )
 
 
-V2_TABLES: tuple[type[pg.Table], ...] = (SpeciesType, LoyaltyTierType, V2.Guest)
+V2_TABLES: tuple[pg.AnyTable, ...] = (SpeciesType, LoyaltyTierType, V2.Guest)
 
 
 async def evolve_schema_online(pool: pg.Pool) -> None:

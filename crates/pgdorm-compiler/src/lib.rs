@@ -39,7 +39,7 @@ pub use ddl_expr::compile_ddl_expr;
 pub use ddl_ops::{compile_create_extension, compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope};
 pub use emit::{
     compile_delete, compile_explain, compile_insert, compile_insert_from_select,
-    compile_insert_many, compile_merge, compile_raw, compile_select, compile_type_table_seed,
-    compile_update, wrap_server_json,
+    compile_insert_many, compile_merge, compile_raw, compile_select, compile_type_table_prune,
+    compile_type_table_seed, compile_update, wrap_server_json,
 };
 pub use writer::CompiledQuery;

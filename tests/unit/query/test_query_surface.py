@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from enum import IntEnum
 from typing import Annotated, Any, NamedTuple
 
 import pytest
@@ -19,13 +18,12 @@ from pgdorm.query import (
 )
 
 
-class StatusEnum(IntEnum):
+class StatusEnumType(pg.TypeTable):
     OPEN = 1
     CLOSED = 2
 
 
-class StatusEnumType(pg.TypeTable, enum=StatusEnum):
-    status_enum_type_id: pg.Col[StatusEnum] = pg.pk()
+StatusEnum = StatusEnumType
 
 
 class Account(pg.Table, optimistic_lock=True):

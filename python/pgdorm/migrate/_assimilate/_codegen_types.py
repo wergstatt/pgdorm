@@ -175,8 +175,7 @@ def render_default_arg(
     is_type_table: bool = False,
     imports: set[str],
 ) -> str | None:
-    if is_type_table and col.primary_key:
-        return None
+    _ = is_type_table
     if col.identity:
         return "pg.identity()"
     if col.default_sql is None:
@@ -197,7 +196,6 @@ def render_default_arg(
 def _render_enum_members(
     rows: Sequence[tuple[str, str]],
     *,
-    is_uuid: bool,
     cls_name: str,
     src_name: str,
     warnings: list[str],
@@ -207,55 +205,35 @@ def _render_enum_members(
             f"TypeTable {cls_name!r} (from {src_name!r}) has no seeded rows; "
             "emitted placeholder enum member UNKNOWN."
         )
-        placeholder = (
-            '    UNKNOWN = UUID("00000000-0000-0000-0000-000000000000")'
-            if is_uuid
-            else "    UNKNOWN = 0"
-        )
-        return [placeholder], []
+        return ["    UNKNOWN = 0"], []
 
     lines: list[str] = []
     custom_codes: list[tuple[str, str]] = []
     used: set[str] = set()
     for pk_val, code_val in rows:
         member = _enum_member_name(code_val, used)
-        val_expr = f"UUID({pk_val!r})" if is_uuid else str(int(pk_val))
-        lines.append(f"    {member} = {val_expr}")
+        lines.append(f"    {member} = {int(pk_val)}")
         if code_val != member.lower():
             custom_codes.append((member, code_val))
     return lines, custom_codes
 
 
-def render_type_table_enum(
+def render_type_table_block(
     cls_name: str,
-    pk_pg_type: str,
     rows: Sequence[tuple[str, str]],
-    imports: set[str],
     warnings: list[str],
     src_name: str,
-) -> tuple[str, str, str | None, str]:
-    """Return `(enum_cls_name, enum_code_block, codes_kwarg, pk_py_type)`."""
-    enum_cls = f"{cls_name.removesuffix('Type')}Kind"
-    norm_pk = normalize_pg_type(pk_pg_type)
-    is_uuid = norm_pk == "uuid"
-    if is_uuid:
-        imports.update(("from enum import Enum", "from uuid import UUID"))
-        enum_base, pk_py = "Enum", "UUID"
-    else:
-        imports.add("from enum import IntEnum")
-        enum_base = "IntEnum"
-        pk_py = {"smallint": "pg.Int2", "bigint": "pg.BigInt"}.get(norm_pk, enum_cls)
-
+) -> str:
+    """Render a unified `class <Name>Type(pg.TypeTable[, codes=...]):` IntEnum block."""
     member_lines, custom_codes = _render_enum_members(
-        rows, is_uuid=is_uuid, cls_name=cls_name, src_name=src_name, warnings=warnings
+        rows, cls_name=cls_name, src_name=src_name, warnings=warnings
     )
-    code_block = "\n".join([f"class {enum_cls}({enum_base}):", *member_lines])
-    codes_arg = (
-        f"codes={{{', '.join(f'{enum_cls}.{m}: {c!r}' for m, c in custom_codes)}}}"
-        if custom_codes
-        else None
-    )
-    return enum_cls, code_block, codes_arg, pk_py
+    if custom_codes:
+        codes_lit = ", ".join(f"{m!r}: {c!r}" for m, c in custom_codes)
+        header = f"class {cls_name}(pg.TypeTable, codes={{{codes_lit}}}):"
+    else:
+        header = f"class {cls_name}(pg.TypeTable):"
+    return "\n".join([header, *member_lines])
 
 
 def _format_table_mapping(m: TableMapping) -> str:

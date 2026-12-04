@@ -1,5 +1,4 @@
 from decimal import Decimal
-from enum import IntEnum
 from typing import Any
 
 import pytest
@@ -47,15 +46,12 @@ def test_cti_schema_lint_rules() -> None:
             extra: Col[str] = pg.col()
 
     # Discriminated parent requires typed `variant=<EnumMember>` on `joined=True` subtypes
-    class DiscKind(IntEnum):
+    class DiscType(pg.TypeTable):
         A = 1
-
-    class DiscType(pg.TypeTable, enum=DiscKind):
-        disc_type_id: Col[DiscKind] = pg.pk()
 
     class DiscAsset(pg.Table):
         disc_asset_id: Col[int] = pg.pk(default=pg.identity())
-        disc_type_id: Col[DiscKind] = pg.discriminator(DiscType.disc_type_id)
+        disc_type_id: Col[DiscType] = pg.discriminator(DiscType)
 
     with pytest.raises(pg.SchemaLintError, match="variant="):
 

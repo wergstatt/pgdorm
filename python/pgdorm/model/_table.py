@@ -1,10 +1,9 @@
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Sequence
 from enum import Enum
 from typing import (
     Any,
     ClassVar,
     Self,
-    cast,
     dataclass_transform,
     disjoint_base,
     get_type_hints,
@@ -47,17 +46,16 @@ from pgdorm.model._rules import (
     validate_primary_key,
     validate_schema_set,
 )
-from pgdorm.model._table_alias import TableAlias
+from pgdorm.model._table_alias import alias_table
 from pgdorm.model._table_builder import (
     TableFilter,
     collect_default_filters,
     collect_table_own_columns,
     configure_sti_or_physical_identity,
-    configure_type_table,
     propagate_sti_variant_constraints,
     validate_default_filters,
-    validate_type_table_columns,
 )
+from pgdorm.model._type_table import TypeTable
 from pgdorm.model._types import (
     UNSET,
     PgValue,
@@ -142,7 +140,7 @@ class Table(metaclass=TableMeta):
         cls.__pg_resolved_checks__ = []
         cls.__pg_filters__ = collect_default_filters(cls.__name__, cls.__mro__, Table)
 
-    def __init_subclass__[E: Enum](
+    def __init_subclass__(
         cls,
         *,
         schema: str | None = None,
@@ -153,9 +151,6 @@ class Table(metaclass=TableMeta):
         variant: Enum | PgValue | None = None,
         joined: bool = False,
         preserved_constraints: Sequence[str] = (),
-        enum: type[E] | None = None,
-        code_fn: Callable[[E], str] | None = None,
-        codes: Mapping[E, str] | None = None,
         optimistic_lock: bool = False,
         **kwargs: Any,  # typing-boundary: cooperative super().__init_subclass__ forwarding
     ) -> None:
@@ -164,6 +159,11 @@ class Table(metaclass=TableMeta):
             raise SchemaLintError(
                 f"{cls.__name__}: explicit `name=` table overrides are forbidden; "
                 "table names are derived strictly from the class name in snake_case."
+            )
+        if any(k in kwargs for k in ("enum", "code_fn", "codes")):
+            raise SchemaLintError(
+                f"{cls.__name__}: `enum=`, `code_fn=`, and `codes=` are only valid on "
+                "pg.TypeTable subclasses."
             )
         if schema == "_pgdorm" and cls.__module__ != "pgdorm.migrate._exec._schema":
             raise SchemaLintError(f"{cls.__name__}: schema '_pgdorm' is reserved for pgdorm.")
@@ -180,11 +180,6 @@ class Table(metaclass=TableMeta):
         if abstract:
             cls._register_mixin(all_hints, own_anns)
             return
-
-        is_type_table = any(b.__name__ == "TypeTable" and b is not cls for b in cls.__mro__[1:])
-        configure_type_table(
-            cls, is_type_table=is_type_table, enum=enum, code_fn=code_fn, codes=codes
-        )
 
         if joined:
             cls._init_joined_subtype(all_hints, own_anns, schema=schema, variant=variant)
@@ -206,7 +201,7 @@ class Table(metaclass=TableMeta):
             schema=schema,
             temp=temp,
             on_commit=on_commit,
-            is_type_table=is_type_table,
+            is_type_table=False,
             read_only=read_only,
         )
         sti_root: type[Table] | None = None
@@ -222,8 +217,6 @@ class Table(metaclass=TableMeta):
             own_anns=own_anns,
             sti_root=sti_root,
             validated_variant=validated_variant,
-            is_type_table=is_type_table,
-            enum=enum,
             read_only=read_only,
         )
 
@@ -261,8 +254,6 @@ class Table(metaclass=TableMeta):
         own_anns: dict[str, TypeFormLike],
         sti_root: type[Table] | None,
         validated_variant: Enum | None,
-        is_type_table: bool,
-        enum: type[Enum] | None,
         read_only: bool,
     ) -> None:
         columns: dict[str, ColBase] = {}
@@ -273,7 +264,7 @@ class Table(metaclass=TableMeta):
                 if col_name in sti_root.__dict__:
                     columns[col_name] = sti_root.__pg_columns__[col_name]
                     order.append(col_name)
-        elif not is_type_table:
+        else:
             cls._apply_abstract_mixins(columns, order, own_anns)
 
         own_var_cols, own_var_req = collect_table_own_columns(
@@ -284,9 +275,6 @@ class Table(metaclass=TableMeta):
             order=order,
             sti_root=sti_root,
         )
-        if is_type_table:
-            # Place TypeTable's own PK first, then inherited `code` + any mixin columns.
-            cls._apply_abstract_mixins(columns, order, own_anns)
 
         cls.__pg_columns__ = columns
         cls.__pg_column_order__ = tuple(order)
@@ -303,8 +291,6 @@ class Table(metaclass=TableMeta):
             propagate_sti_variant_constraints(sti_root, cls)
         elif not read_only and cls.__pg_temp_mode__ is None:
             validate_primary_key(cls, columns, order)
-        if is_type_table and enum is not None:
-            validate_type_table_columns(cls.__name__, cls.__pg_table__, columns, enum)
         validate_default_filters(cls, cls.__pg_filters__)
 
     @classmethod
@@ -459,9 +445,7 @@ class Table(metaclass=TableMeta):
     @classmethod
     def alias(cls, name: str) -> type[Self]:
         """Return a typed table alias handle (`mgr = Employee.alias('mgr')`) for self-joins."""
-        if not name or not name.strip():
-            raise ValueError("Table alias must be a non-empty string")
-        return cast(type[Self], TableAlias(cls, name))  # typing-boundary: TableAlias proxies Table
+        return alias_table(cls, name)
 
     @classmethod
     def _construct_from_dict(cls, target_cls: type[Table], data: dict[str, PgValue]) -> Table:
@@ -492,12 +476,9 @@ class Table(metaclass=TableMeta):
         )
 
 
-class TypeTable(Table, abstract=True):
-    """Lookup table base class backed by a Python Enum (enforces unique `code` column)."""
-
-    code: Col[str] = col(unique=True)
+type AnyTable = type[Table] | type[TypeTable]
 
 
-def to_svg_erd(*tables: type[Table], focus: Sequence[type[Table]] = ()) -> str:
+def to_svg_erd(*tables: AnyTable, focus: Sequence[AnyTable] = ()) -> str:
     validate_schema_set(tables)
     return render_svg_erd([t._to_ir_spec() for t in tables], [t.__pg_table__ for t in focus])

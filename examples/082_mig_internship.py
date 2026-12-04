@@ -29,7 +29,7 @@ async def first_table(pool: pg.Pool) -> None:
 
 async def grow_step_by_step(pool: pg.Pool) -> None:
     # Steps 2-7: every migration targets *all* tables so far; pgdorm plans only the difference.
-    so_far: tuple[type[pg.Table], ...] = INTERNSHIP_STEPS[0][1]
+    so_far: tuple[pg.AnyTable, ...] = INTERNSHIP_STEPS[0][1]
     for n, (title, new_tables) in enumerate(INTERNSHIP_STEPS[1:], start=2):
         so_far = (*so_far, *new_tables)
         plan = await pgm.plan_migration(pool, so_far, title=title)

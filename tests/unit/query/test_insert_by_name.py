@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from enum import IntEnum
 from typing import Annotated, Any, ClassVar
 from uuid import UUID
 
@@ -21,13 +20,12 @@ class LowerTag(pg.TypeDecorator[str, str]):
         return value.lower()
 
 
-class BnKind(IntEnum):
+class BnKindType(pg.TypeTable):
     ALPHA = 1
     BETA = 2
 
 
-class BnKindType(pg.TypeTable, enum=BnKind):
-    bn_kind_type_id: Col[BnKind] = pg.pk()
+BnKind = BnKindType
 
 
 class BnItem(pg.Table):
@@ -65,7 +63,7 @@ class BnBadStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
 
 class BnStiRoot(pg.Table):
     bn_sti_root_id: Col[int] = pg.pk(default=pg.identity())
-    bn_kind_type_id: Col[BnKind] = pg.discriminator(BnKindType.bn_kind_type_id)
+    bn_kind_type_id: Col[BnKind] = pg.discriminator(BnKindType)
     title: Col[str] = pg.col()
 
 
@@ -75,7 +73,7 @@ class BnStiAlpha(BnStiRoot, variant=BnKind.ALPHA):
 
 class BnCtiRoot(pg.Table):
     bn_cti_root_id: Col[int] = pg.pk(default=pg.identity())
-    bn_kind_type_id: Col[BnKind] = pg.discriminator(BnKindType.bn_kind_type_id)
+    bn_kind_type_id: Col[BnKind] = pg.discriminator(BnKindType)
     title: Col[str] = pg.col()
 
 

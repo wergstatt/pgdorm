@@ -1,7 +1,5 @@
 from datetime import date
-from enum import Enum, IntEnum
 from typing import Any, cast
-from uuid import UUID
 
 import pytest
 
@@ -9,21 +7,12 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class TagEnum(IntEnum):
+class TagEnumType(pg.TypeTable):
     ONE = 1
     TWO = 2
 
 
-class TagEnumType(pg.TypeTable, enum=TagEnum):
-    tag_enum_type_id: pg.Col[TagEnum] = pg.pk()
-
-
-class UuidEnum(Enum):
-    U1 = UUID("11111111-1111-1111-1111-111111111111")
-
-
-class UuidEnumType(pg.TypeTable, enum=UuidEnum):
-    uuid_enum_type_id: pg.Col[UuidEnum] = pg.pk()
+TagEnum = TagEnumType
 
 
 class SampleEntity(pg.Table):
@@ -165,9 +154,35 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
     assert pgm.grant_schema("s1", role="app_role").role == "app_role"
     assert pgm.analyze_table(SampleEntity).table == "sample_entity"
     assert pgm.sync_type_table(TagEnumType).seeds == (("1", "one"), ("2", "two"))
-    assert pgm.sync_type_table(UuidEnumType).pk_pg_type == "uuid"
     with pytest.raises(ValueError, match=r"not a pg\.TypeTable"):
         pgm.sync_type_table(SampleEntity)
+
+    # Immutable TypeTable (id, code) contract: updating an existing id's code is rejected
+    tt_old = pgm.TableSnapshot(
+        name="tag_enum_type",
+        columns=(
+            pgm.ColumnSnapshot(name="tag_enum_type_id", pg_type="integer", primary_key=True),
+            pgm.ColumnSnapshot(name="code", pg_type="text"),
+        ),
+        type_seeds=(("1", "one"), ("2", "two")),
+    )
+    tt_bad = pgm.TableSnapshot(
+        name="tag_enum_type",
+        columns=tt_old.columns,
+        type_seeds=(("1", "renamed"), ("2", "two")),
+    )
+    with pytest.raises(pg.SchemaLintError, match="immutable"):
+        pgm.diff_snapshots(
+            pgm.SchemaSnapshot(schema="public", tables={"tag_enum_type": tt_old}),
+            pgm.SchemaSnapshot(schema="public", tables={"tag_enum_type": tt_bad}),
+        )
+    with pytest.raises(pg.SchemaLintError, match="immutable"):
+        pgm.SyncTypeTable(
+            table="tag_enum_type",
+            pk_column="tag_enum_type_id",
+            pk_pg_type="integer",
+            seeds=(("1", "renamed"), ("2", "two")),
+        ).apply(pgm.SchemaSnapshot(schema="public", tables={"tag_enum_type": tt_old}))
 
     all_ops: tuple[pgm.MigrationOp, ...] = (
         pgm.CreateSchema(schema="app"),
@@ -269,13 +284,17 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
             pgm.DropIndex(table="existing", name="idx_item_name"),
             pgm.EnableRls(table="existing", force=False),
             pgm.SyncTypeTable(
-                table="str_type", pk_column="str_type_id", pk_pg_type="text", seeds=(("k", "v"),)
+                table="str_type",
+                pk_column="str_type_id",
+                pk_pg_type="text",
+                seeds=(("k", "v"),),
+                prune=True,
             ),
         ),
         schema="app",
         online=False,
     )
-    assert len(plan_offline.steps) == 8
+    assert len(plan_offline.steps) == 9
 
     # Render Python migration covers every branch in _render.py
     rendered = pgm.render_python_migration(plan_online)
@@ -420,7 +439,7 @@ def test_snapshot_from_tables_covers_all_table_shapes() -> None:
 
     class PolyRoot(pg.Table):
         poly_root_id: pg.Col[int] = pg.pk(default=pg.identity())
-        tag_enum_type_id: pg.Col[TagEnum] = pg.discriminator(TagEnumType.tag_enum_type_id)
+        tag_enum_type_id: pg.Col[TagEnum] = pg.discriminator(TagEnumType)
 
     class PolyVariant(PolyRoot, variant=TagEnum.ONE):
         extra: pg.Col[str | None] = pg.col(default=None)

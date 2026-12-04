@@ -308,7 +308,7 @@ CREATE TABLE IF NOT EXISTS "room_category_type" ("room_category_type_id" INTEGER
 -- [1] → 4 affected
 INSERT INTO "room_category_type" ("room_category_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT ("room_category_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("room_category_type_id") DO NOTHING
 
 -- flush 26 · 1 RTT
 -- [1]
@@ -318,7 +318,7 @@ CREATE TABLE IF NOT EXISTS "species_type" ("species_type_id" INTEGER NOT NULL, "
 -- [1] → 4 affected
 INSERT INTO "species_type" ("species_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT ("species_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("species_type_id") DO NOTHING
 
 -- flush 28 · 1 RTT
 -- [1]
@@ -1268,10 +1268,10 @@ SELECT set_config($1, $2, true)
 SELECT pg_advisory_xact_lock(hashtext($1))
 
 -- flush 112 · 1 RTT
--- [1] → 5 affected
+-- [1] → 1 affected
 INSERT INTO "room_category_type" ("room_category_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8), ($9, $10)
-ON CONFLICT ("room_category_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("room_category_type_id") DO NOTHING
 
 -- flush 113 · 1 RTT
 -- [1]

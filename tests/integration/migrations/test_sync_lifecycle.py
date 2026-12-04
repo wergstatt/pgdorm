@@ -39,8 +39,8 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
 
     rec1 = await pgm.sync_schema(pg_db, v1_tables, title="initial")
     assert isinstance(rec1, pgm.MigrationRecord)
-    assert rec1.migration_status_type_id is pgm.MigrationStatusEnum.APPLIED
-    assert rec1.migration_mode_type_id is pgm.MigrationModeEnum.SYNC
+    assert rec1.migration_status_type_id is pgm.MigrationStatus.APPLIED
+    assert rec1.migration_mode_type_id is pgm.MigrationMode.SYNC
     assert rec1.title == "initial"
     assert rec1.slug.endswith("_initial")
 
@@ -55,10 +55,10 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     events_v1 = await pgm.migration_events(pg_db, migration_id=rec1.migration_id)
     assert len(steps_v1) == len(plan_v1.steps)
     assert all(isinstance(s, pgm.MigrationStepRecord) for s in steps_v1)
-    assert all(s.migration_status_type_id is pgm.MigrationStatusEnum.APPLIED for s in steps_v1)
+    assert all(s.migration_status_type_id is pgm.MigrationStatus.APPLIED for s in steps_v1)
     assert all(isinstance(e, pgm.MigrationEventRecord) for e in events_v1)
-    assert events_v1[0].migration_event_type_id is pgm.MigrationEventTypeEnum.START
-    assert events_v1[-1].migration_event_type_id is pgm.MigrationEventTypeEnum.COMPLETE
+    assert events_v1[0].migration_event_type_id is pgm.MigrationEventType.START
+    assert events_v1[-1].migration_event_type_id is pgm.MigrationEventType.COMPLETE
 
     # Direct ORM JOIN across `_pgdorm` tables works out of the box!
     joined = await pg_db.all(
@@ -137,9 +137,7 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     assert (await pgm.plan_migration(pg_db, v2_tables)).ops == ()
     assert (await pgm.check_drift(pg_db, tables=v2_tables)).in_sync
 
-    statuses = await pg_db.all(
-        pg.select(OrderStatusTypeV2).order_by(OrderStatusTypeV2.order_status_type_id.asc())
-    )
+    statuses = await pg_db.all(pg.select(OrderStatusTypeV2).order_by(OrderStatusTypeV2.pk.asc()))
     assert [s.code for s in statuses] == ["draft", "open", "shipped"]
 
     acc_v2 = await pg_db.one(pg.select(AccountV2).where(AccountV2.account_id == acc.account_id))

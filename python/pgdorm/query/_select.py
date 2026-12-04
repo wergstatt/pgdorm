@@ -7,12 +7,14 @@ from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind, RowLockMode, Ro
 from pgdorm.enums import _require_enum as _req_enum
 from pgdorm.model import (
     UNSET,
+    AnyTable,
     ColBase,
     CtiSubtypeInfo,
     Expr,
     ExprBase,
     PgValue,
     Table,
+    TypeTable,
     UnsetType,
     unwrap_table_alias,
 )
@@ -168,7 +170,7 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
 
     def join(
         self,
-        target: type[Table],
+        target: AnyTable,
         *,
         kind: JoinKind = JoinKind.INNER,
         via: ColBase | tuple[ColBase, ...] | None = None,
@@ -436,28 +438,27 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
 
 @overload
 def select[T: Table](table: type[T]) -> Select[T]: ...
-
-
+@overload
+def select[TT: TypeTable](table: type[TT]) -> Select[TT]: ...
 @overload
 def select(table: CteTarget) -> Select[ResultRow]: ...
-
-
-def select(table: type[Table] | CteTarget) -> Select[QueryRow]:
+def select(table: AnyTable | CteTarget) -> Select[QueryRow]:
     if isinstance(table, CteTarget):
         return Select(_source=CteSource(name=table.name))
     base_table, table_alias = unwrap_table_alias(table)
     joins: list[JoinSpec] = []
-    cur: type[Table] = base_table
-    while isinstance(cur.__pg_inheritance__, CtiSubtypeInfo):
-        cti_info = cur.__pg_inheritance__
-        joins.append(
-            JoinSpec(
-                kind=JoinKind.INNER,
-                target=TableSource(table=cti_info.parent),
-                predicate=UsingJoin(cols=(cti_info.pk_name,)),
+    if issubclass(base_table, Table):
+        cur: type[Table] = base_table
+        while isinstance(cur.__pg_inheritance__, CtiSubtypeInfo):
+            cti = cur.__pg_inheritance__
+            joins.append(
+                JoinSpec(
+                    kind=JoinKind.INNER,
+                    target=TableSource(table=cti.parent),
+                    predicate=UsingJoin(cols=(cti.pk_name,)),
+                )
             )
-        )
-        cur = cti_info.parent
+            cur = cti.parent
     return Select(
         _source=TableSource(table=base_table, alias=table_alias),
         _projection=_ALL_TABLE_COLS,
@@ -467,12 +468,8 @@ def select(table: type[Table] | CteTarget) -> Select[QueryRow]:
 
 @overload
 def select_expr[T1: PgValue](first: ProjectableExpr[T1], /) -> Select[tuple[T1]]: ...
-
-
 @overload
 def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[ResultRow]: ...
-
-
 def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[ResultRow]:
     """Build a table-less scalar `SELECT <expr>, ...` query without raw SQL."""
     return Select(_source=_SCALAR_SOURCE, _projection=_build_selected_exprs((first, *rest)))

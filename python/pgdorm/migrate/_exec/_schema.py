@@ -2,16 +2,10 @@ from datetime import datetime
 from uuid import UUID
 
 from pgdorm.enums import OnDelete
-from pgdorm.migrate._catalog import (
-    PGDORM_SCHEMA,
-    HazardLevel,
-    LockMode,
-    MigrationEventTypeEnum,
-    MigrationModeEnum,
-    MigrationStatusEnum,
-)
+from pgdorm.migrate._catalog import PGDORM_SCHEMA
 from pgdorm.migrate._plan import format_migration_slug
 from pgdorm.model import (
+    AnyTable,
     Col,
     Index,
     Jsonb,
@@ -27,24 +21,42 @@ from pgdorm.model import (
 )
 
 
-class MigrationModeType(TypeTable, schema=PGDORM_SCHEMA, enum=MigrationModeEnum):
-    migration_mode_type_id: Col[MigrationModeEnum] = pk()
+class MigrationModeType(TypeTable, schema=PGDORM_SCHEMA):
+    SYNC = 1
+    VERSIONED = 2
+    BASELINE = 3
 
 
-class MigrationStatusType(TypeTable, schema=PGDORM_SCHEMA, enum=MigrationStatusEnum):
-    migration_status_type_id: Col[MigrationStatusEnum] = pk()
+class MigrationStatusType(TypeTable, schema=PGDORM_SCHEMA):
+    RUNNING = 1
+    APPLIED = 2
+    FAILED = 3
+    ROLLED_BACK = 4
 
 
-class MigrationEventType(TypeTable, schema=PGDORM_SCHEMA, enum=MigrationEventTypeEnum):
-    migration_event_type_id: Col[MigrationEventTypeEnum] = pk()
+class MigrationEventType(TypeTable, schema=PGDORM_SCHEMA):
+    START = 1
+    STEP_OK = 2
+    STEP_FAIL = 3
+    COMPLETE = 4
+    ROLLBACK = 5
+    BASELINE = 6
+    DRIFT = 7
 
 
-class HazardLevelType(TypeTable, schema=PGDORM_SCHEMA, enum=HazardLevel):
-    hazard_level_type_id: Col[HazardLevel] = pk()
+class HazardLevelType(TypeTable, schema=PGDORM_SCHEMA):
+    SAFE = 1
+    LOCK_SENSITIVE = 2
+    BREAKING = 3
+    DESTRUCTIVE = 4
 
 
-class LockModeType(TypeTable, schema=PGDORM_SCHEMA, enum=LockMode):
-    lock_mode_type_id: Col[LockMode] = pk()
+class LockModeType(TypeTable, schema=PGDORM_SCHEMA):
+    NONE = 1
+    SHARE_UPDATE_EXCLUSIVE = 2
+    SHARE = 3
+    SHARE_ROW_EXCLUSIVE = 4
+    ACCESS_EXCLUSIVE = 5
 
 
 class Migration(Table, schema=PGDORM_SCHEMA):
@@ -55,10 +67,8 @@ class Migration(Table, schema=PGDORM_SCHEMA):
     version: Col[str] = col()
     parent_version: Col[str | None] = col(default=None)
     title: Col[str] = col()
-    migration_mode_type_id: Col[MigrationModeEnum] = fk(MigrationModeType.migration_mode_type_id)
-    migration_status_type_id: Col[MigrationStatusEnum] = fk(
-        MigrationStatusType.migration_status_type_id
-    )
+    migration_mode_type_id: Col[MigrationModeType]
+    migration_status_type_id: Col[MigrationStatusType]
     checksum: Col[UUID] = col()
     ops_json: Col[Jsonb[list[JsonObject]]] = col()
     schema_snapshot: Col[Jsonb[JsonObject]] = col()
@@ -80,14 +90,14 @@ class Migration(Table, schema=PGDORM_SCHEMA):
             Index(
                 cls.target_schema,
                 unique=True,
-                where=cls.migration_status_type_id == MigrationStatusEnum.RUNNING,
+                where=cls.migration_status_type_id == MigrationStatusType.RUNNING,
             ),
             Index(
                 cls.target_schema,
                 unique=True,
                 where=(
                     cls.parent_version.is_null()
-                    & (cls.migration_status_type_id == MigrationStatusEnum.APPLIED)
+                    & (cls.migration_status_type_id == MigrationStatusType.APPLIED)
                 ),
             ),
             Index(
@@ -96,14 +106,14 @@ class Migration(Table, schema=PGDORM_SCHEMA):
                 unique=True,
                 where=(
                     cls.parent_version.is_not_null()
-                    & (cls.migration_status_type_id == MigrationStatusEnum.APPLIED)
+                    & (cls.migration_status_type_id == MigrationStatusType.APPLIED)
                 ),
             ),
             Index(
                 cls.target_schema,
                 cls.version,
                 unique=True,
-                where=cls.migration_status_type_id == MigrationStatusEnum.APPLIED,
+                where=cls.migration_status_type_id == MigrationStatusType.APPLIED,
             ),
         )
 
@@ -117,12 +127,10 @@ class MigrationStep(Table, schema=PGDORM_SCHEMA):
     op_kind: Col[str] = col()
     target_table: Col[str | None] = col(default=None)
     sql_text: Col[str | None] = col(default=None)
-    lock_mode_type_id: Col[LockMode] = fk(LockModeType.lock_mode_type_id)
-    hazard_level_type_id: Col[HazardLevel] = fk(HazardLevelType.hazard_level_type_id)
+    lock_mode_type_id: Col[LockModeType]
+    hazard_level_type_id: Col[HazardLevelType]
     transactional: Col[bool] = col()
-    migration_status_type_id: Col[MigrationStatusEnum] = fk(
-        MigrationStatusType.migration_status_type_id
-    )
+    migration_status_type_id: Col[MigrationStatusType]
     duration_ms: Col[int | None] = col(default=None)
     executed_at: Col[datetime] = col(default=now(), server_managed=True)
     error_detail: Col[str | None] = col(default=None)
@@ -133,9 +141,7 @@ class MigrationEvent(Table, schema=PGDORM_SCHEMA):
 
     migration_event_id: Col[int] = pk(default=identity())
     migration_id: Col[int] = fk(Migration.migration_id, on_delete=OnDelete.CASCADE)
-    migration_event_type_id: Col[MigrationEventTypeEnum] = fk(
-        MigrationEventType.migration_event_type_id
-    )
+    migration_event_type_id: Col[MigrationEventType]
     step_index: Col[int | None] = col(default=None)
     duration_ms: Col[int | None] = col(default=None)
     detail: Col[str | None] = col(default=None)
@@ -149,7 +155,7 @@ MigrationRecord = Migration
 MigrationStepRecord = MigrationStep
 MigrationEventRecord = MigrationEvent
 
-PGDORM_LEDGER_TABLES: tuple[type[Table], ...] = (
+PGDORM_LEDGER_TABLES: tuple[AnyTable, ...] = (
     MigrationModeType,
     MigrationStatusType,
     MigrationEventType,

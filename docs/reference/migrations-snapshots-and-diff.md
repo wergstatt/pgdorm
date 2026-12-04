@@ -400,7 +400,7 @@ Typed resource state produced or required by a `MigrationOp`.
 
 <!-- dorm:sig pgdorm.migrate:PGDORM_LEDGER_TABLES -->
 ```python title="signature"
-PGDORM_LEDGER_TABLES: tuple[type[Table], ...] = (
+PGDORM_LEDGER_TABLES: tuple[AnyTable, ...] = (
     MigrationModeType,
     MigrationStatusType,
     MigrationEventType,
@@ -1029,7 +1029,7 @@ async def introspect_schema(
     schema: str,
     *,
     ignore_tables: frozenset[str] = frozenset(),
-    type_tables: Sequence[type[Table]] = (),
+    type_tables: Sequence[AnyTable] = (),
 ) -> SchemaSnapshot: ...
 ```
 <!-- /dorm:sig -->
@@ -1040,7 +1040,7 @@ Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
 
 <!-- dorm:sig pgdorm.migrate:snapshot_from_tables -->
 ```python title="signature"
-def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot: ...
+def snapshot_from_tables(*tables: AnyTable, schema: str) -> SchemaSnapshot: ...
 ```
 <!-- /dorm:sig -->
 

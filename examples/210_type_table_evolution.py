@@ -1,8 +1,7 @@
-# Lock-free TypeTable evolution: add, rename, and retire enum categories with zero DDL locks.
+# Lock-free TypeTable evolution: add and retire enum categories with zero DDL locks.
 
 import asyncio
 from datetime import date
-from enum import IntEnum
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -12,17 +11,21 @@ from schema import DATABASE_URL, Code, Dormitory, Region, Room, RoomCategory, Ro
 SCHEMA = "ex_type_table_evolution"
 
 
-class RoomCategoryV2(IntEnum):
-    BUNK = 1
-    CAPSULE = 2
-    PRIVATE = 3
-    PENTHOUSE = 4
-    SUITE = 5
-
-
 class V2:
-    class RoomCategoryType(pg.TypeTable, enum=RoomCategoryV2):
-        room_category_type_id: Col[RoomCategoryV2] = pg.pk()
+    class RoomCategoryType(pg.TypeTable):
+        BUNK = 1
+        POD = 2
+        PRIVATE = 3
+        PENTHOUSE = 4
+        SUITE = 5
+
+
+class V3:
+    class RoomCategoryType(pg.TypeTable):
+        BUNK = 1
+        PRIVATE = 3
+        PENTHOUSE = 4
+        SUITE = 5
 
 
 class V2Tables:
@@ -31,7 +34,7 @@ class V2Tables:
         dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: Col[Code]
         floor: Col[pg.Int2]
-        room_category_type_id: Col[RoomCategoryV2]
+        room_category_type_id: Col[V2.RoomCategoryType]
         max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
         max_guests: Col[pg.Int2]
         amenities: Col[list[str]] = pg.col(default_factory=list)
@@ -49,7 +52,31 @@ class V2Tables:
             )
 
 
-async def add_and_rename_lock_free(pool: pg.Pool) -> None:
+class V3Tables:
+    class Room(pg.Table):
+        room_id: Col[int] = pg.pk(default=pg.identity())
+        dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+        number: Col[Code]
+        floor: Col[pg.Int2]
+        room_category_type_id: Col[V3.RoomCategoryType]
+        max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
+        max_guests: Col[pg.Int2]
+        amenities: Col[list[str]] = pg.col(default_factory=list)
+        out_of_service: Col[bool] = pg.col(default=False)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Check(cls.max_weight_kg >= 500),
+                pg.Check(cls.max_guests.between(1, 8)),
+                pg.Unique(cls.dormitory_id, cls.number),
+                pg.Index(
+                    cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false()
+                ),
+            )
+
+
+async def add_category_lock_free(pool: pg.Pool) -> None:
     # 1. Seed canonical V1 categories and three active rooms in Lisbon.
     await pool.create_all(Region, Dormitory, RoomCategoryType, Room)
     dorm = await pool.one(
@@ -95,46 +122,33 @@ async def add_and_rename_lock_free(pool: pg.Pool) -> None:
         )
     )
 
-    # 2. Plan V1 -> V2: adding SUITE and renaming POD -> CAPSULE is pure DML
-    #    (SyncTypeTable, LockMode.NONE) — zero ALTER TYPE, zero ACCESS EXCLUSIVE lock.
+    # 2. Plan & apply V1 -> V2: adding SUITE is pure DML (SyncTypeTable, LockMode.NONE)
+    #    — zero ALTER TYPE, zero ACCESS EXCLUSIVE lock.
     plan = await pgm.plan_migration(pool, (Region, Dormitory, V2.RoomCategoryType, V2Tables.Room))
     locks = sorted({step.lock_mode.name for step in plan.steps})
     print(f"evolution plan: steps={len(plan.steps)}, locks={locks}")
     # => evolution plan: steps=1, locks=['NONE']
 
-    # 3. Apply the new category and immediately insert a SUITE room in the SAME tx!
-    #    (Native PG ENUMs reject using a newly added value in the same tx with SQLSTATE 55P04.)
-    async with pool.trace() as tr, pool.transaction() as tx:
-        await tx.execute(
-            pg.insert(V2.RoomCategoryType).values(
-                V2.RoomCategoryType(
-                    room_category_type_id=RoomCategoryV2.SUITE,
-                    code="suite",
-                )
+    await pgm.sync_schema(
+        pool, (Region, Dormitory, V2.RoomCategoryType, V2Tables.Room), title="add_suite_category"
+    )
+    suite = await pool.one(
+        pg.insert(V2Tables.Room)
+        .values(
+            V2Tables.Room(
+                dormitory_id=dorm.dormitory_id,
+                number="401",
+                floor=4,
+                room_category_type_id=V2.RoomCategoryType.SUITE,
+                max_guests=4,
             )
         )
-        await tx.execute(
-            pg.update(V2.RoomCategoryType)
-            .set(code="capsule")
-            .where(V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.CAPSULE)
-        )
-        suite = await tx.one(
-            pg.insert(V2Tables.Room)
-            .values(
-                V2Tables.Room(
-                    dormitory_id=dorm.dormitory_id,
-                    number="401",
-                    floor=4,
-                    room_category_type_id=RoomCategoryV2.SUITE,
-                    max_guests=4,
-                )
-            )
-            .returning(V2Tables.Room)
-        )
-    print(f"same-tx add+use: {suite.number}={suite.room_category_type_id.name} ({tr.rtts} RTTs)")
-    # => same-tx add+use: 401=SUITE (4 RTTs)
+        .returning(V2Tables.Room)
+    )
+    print(f"added category: {suite.number}={suite.room_category_type_id.name}")
+    # => added category: 401=SUITE
 
-    # 4. Room 201 still points to INT4 key 2 — now named CAPSULE with zero table rewrite.
+    # 3. Join Room -> RoomCategoryType via USING (room_category_type_id).
     rows = await pool.all(
         pg.select(V2Tables.Room)
         .join(V2.RoomCategoryType)
@@ -143,47 +157,42 @@ async def add_and_rename_lock_free(pool: pg.Pool) -> None:
     )
     board = ", ".join(f"{num}:{code}" for num, code in rows)
     print(f"board: {board}")
-    # => board: 101:bunk, 201:capsule, 301:private, 401:suite
+    # => board: 101:bunk, 201:pod, 301:private, 401:suite
 
 
 async def retire_category_safely(pool: pg.Pool) -> None:
-    # 1. PostgreSQL's Foreign Key blocks retiring CAPSULE while room 201 still references it.
+    # 1. PostgreSQL's Foreign Key blocks retiring POD while room 201 still references it.
     try:
-        await pool.execute(
-            pg.delete(V2.RoomCategoryType).where(
-                V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.CAPSULE
-            )
+        await pgm.sync_schema(
+            pool,
+            (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room),
+            title="retire_pod_blocked",
         )
     except pg.ForeignKeyViolationError as exc:
         print(f"orphan blocked: sqlstate={exc.sqlstate} table={exc.table_name}")
         # => orphan blocked: sqlstate=23503 table=room
 
-    # 2. Reassign room 201 and DELETE CAPSULE atomically in 1 RTT — zero table rewrite.
-    async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        pipe.add(
-            pg.update(V2Tables.Room)
-            .set(room_category_type_id=RoomCategoryV2.PRIVATE)
-            .where(V2Tables.Room.room_category_type_id == RoomCategoryV2.CAPSULE)
-        )
-        pipe.add(
-            pg.delete(V2.RoomCategoryType).where(
-                V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.CAPSULE
-            )
-        )
+    # 2. Reassign room 201 to PRIVATE, then sync V3 to prune POD with zero table rewrite.
+    await pool.execute(
+        pg.update(V2Tables.Room)
+        .set(room_category_type_id=V2.RoomCategoryType.PRIVATE)
+        .where(V2Tables.Room.room_category_type_id == V2.RoomCategoryType.POD)
+    )
+    await pgm.sync_schema(
+        pool, (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room), title="retire_pod_category"
+    )
     remaining = [
-        code
-        for (code,) in await pool.all(
-            pg.select(V2.RoomCategoryType)
-            .columns(V2.RoomCategoryType.code)
-            .order_by(V2.RoomCategoryType.room_category_type_id.asc())
+        cat.code
+        for cat in await pool.all(
+            pg.select(V3.RoomCategoryType).order_by(V3.RoomCategoryType.pk.asc())
         )
     ]
-    print(f"retired POD in {tr.rtts} RTT; active={remaining}")
-    # => retired POD in 1 RTT; active=['bunk', 'private', 'penthouse', 'suite']
+    print(f"retired POD; active={remaining}")
+    # => retired POD; active=['bunk', 'private', 'penthouse', 'suite']
 
 
 async def run(pool: pg.Pool) -> None:
-    await add_and_rename_lock_free(pool)
+    await add_category_lock_free(pool)
     await retire_category_safely(pool)
 
 

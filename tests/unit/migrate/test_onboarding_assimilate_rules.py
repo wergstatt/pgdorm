@@ -131,11 +131,12 @@ def test_native_pg_enum_assimilates_to_type_table() -> None:
     assimilated = pgm.scaffold_models(
         snap, enum_types=enums, mode=pgm.enums.ScaffoldMode.ASSIMILATE
     )
-    assert "class OrderStatusKind(IntEnum):" in assimilated.code
-    assert "class OrderStatusType(pg.TypeTable, enum=OrderStatusKind" in assimilated.code
-    assert "order_status_type_id: pg.Col[OrderStatusKind]" in assimilated.code
+    assert "class OrderStatusType(pg.TypeTable, codes={'IN_PROGRESS': 'in-progress'}):" in (
+        assimilated.code
+    )
+    assert "order_status_type_id: pg.Col[OrderStatusType]" in assimilated.code
     assert (
-        "order_status_type_id: pg.Col[OrderStatusKind | None] = "
+        "order_status_type_id: pg.Col[OrderStatusType | None] = "
         "pg.fk(OrderStatusType, default=None)" in assimilated.code
     )
 

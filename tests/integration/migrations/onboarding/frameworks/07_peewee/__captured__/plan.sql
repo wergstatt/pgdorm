@@ -51,11 +51,11 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (NONE) Sync TypeTable seeds for orderstatus_type
+-- [post-1] (NONE) Seed new TypeTable rows for orderstatus_type
 -- (Parameterized query executed automatically by pgm.finalize_external())
 INSERT INTO "public"."orderstatus_type" ("orderstatus_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT ("orderstatus_type_id") DO UPDATE SET "code" = EXCLUDED."code";
+ON CONFLICT ("orderstatus_type_id") DO NOTHING;
 -- [post-2] (SHARE UPDATE EXCLUSIVE) Build unique index CONCURRENTLY uq_nhgroisa
 CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "uq_nhgroisa" ON "public"."ordertag" ("order_id", "tag_id");
 -- [post-3] (ACCESS EXCLUSIVE) Attach UNIQUE constraint uq_nhgroisa via index

@@ -17,7 +17,7 @@ def verify_cti_grid_types() -> None:
     assert_type(Substation.vertex_id, pg.Col[int])
     assert_type(Substation.code, pg.Col[str])
     assert_type(Substation.bay_count, pg.Col[int])
-    assert_type(EdgeType.edge_type_id, pg.Col[EdgeKind])
+    assert_type(EdgeType.pk, pg.Col[EdgeKind])
     assert_type(EdgeType.code, pg.Col[str])
     assert_type(Edge.edge_type_id, pg.Col[EdgeKind])
 

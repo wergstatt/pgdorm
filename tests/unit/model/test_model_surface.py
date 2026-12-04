@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from enum import Enum, IntEnum
+from enum import Enum
 from typing import Annotated, Any
 from uuid import uuid4
 
@@ -21,13 +21,12 @@ class UpperText(TypeDecorator[str, str]):
         return value.lower()
 
 
-class KindCode(IntEnum):
+class KindCodeType(pg.TypeTable, codes={"ALPHA": "a_code"}):
     ALPHA = 1
     BETA = 2
 
 
-class KindCodeType(pg.TypeTable, enum=KindCode, codes={KindCode.ALPHA: "a_code"}):
-    kind_code_type_id: pg.Col[KindCode] = pg.pk()
+KindCode = KindCodeType
 
 
 class Widget(pg.Table):
@@ -62,7 +61,7 @@ class PlainWidget(pg.Table):
 
 class StiEvent(pg.Table):
     sti_event_id: pg.Col[int] = pg.pk(default=pg.identity())
-    kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType.kind_code_type_id)
+    kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType)
 
 
 class StiAlpha(StiEvent, variant=KindCode.ALPHA):
@@ -76,7 +75,7 @@ class StiAlpha(StiEvent, variant=KindCode.ALPHA):
 
 class CtiBase(pg.Table):
     cti_base_id: pg.Col[int] = pg.pk(default=pg.identity())
-    kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType.kind_code_type_id)
+    kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType)
 
 
 class CtiAlpha(CtiBase, joined=True, variant=KindCode.ALPHA):
@@ -365,7 +364,7 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     # Discriminated root with zero STI/CTI variants exercises build_inheritance_checks empty path
     class LonelyRoot(pg.Table):
         lonely_root_id: pg.Col[int] = pg.pk(default=pg.identity())
-        kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType.kind_code_type_id)
+        kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType)
 
     assert LonelyRoot._to_ir_spec().checks == ()
 
@@ -374,23 +373,16 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
         class RedeclCti(PlainWidget, joined=True):
             title: pg.Col[str] = pg.col()
 
-    # TypeTable string enum, unknown codes key, duplicate variant
-    class StrEnumBad(Enum):
-        A = "a"
+    # TypeTable enum= rejection, unknown codes key, duplicate variant
+    with pytest.raises(pg.SchemaLintError, match="subclasses IntEnum directly"):
 
-    with pytest.raises(pg.SchemaLintError, match="integer or UUID"):
+        class EnumKwBadType(pg.TypeTable, enum=KindCode):
+            A = 1
 
-        class StrBadType(pg.TypeTable, enum=StrEnumBad):
-            str_bad_type_id: pg.Col[int] = pg.pk()
-
-    class OtherEnum(IntEnum):
-        Z = 99
-
-    bad_codes: Any = {OtherEnum.Z: "z"}
     with pytest.raises(pg.SchemaLintError, match="contains keys not in"):
 
-        class BadCodesType(pg.TypeTable, enum=KindCode, codes=bad_codes):
-            bad_codes_type_id: pg.Col[KindCode] = pg.pk()
+        class BadCodesType(pg.TypeTable, codes={"NOPE": "z"}):
+            ALPHA = 1
 
     with pytest.raises(pg.SchemaLintError, match="Duplicate variant"):
 

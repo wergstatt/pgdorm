@@ -13,7 +13,7 @@ SCHEMA = "ex_mig_blueprints_and_sync"
 
 # In a real app you edit models.py in place and run `pgdorm plan` / `pgdorm sync`.
 # This self-contained script keeps each stage's Dormitory snapshot in memory so it runs in one file.
-BASE_TABLES: tuple[type[pg.Table], ...] = (Region, RoomCategoryType, Dormitory, Room)
+BASE_TABLES: tuple[pg.AnyTable, ...] = (Region, RoomCategoryType, Dormitory, Room)
 
 
 class MaintenanceNote(pg.Table):

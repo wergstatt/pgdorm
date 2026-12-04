@@ -338,7 +338,7 @@ def test_scaffold_uuid_typetable_self_fk_cycles_partition_temporal_and_custom() 
     res = pgm.scaffold_models(
         live,
         adoption=adoption,
-        type_table_rows={"kind_type": (("11111111-1111-1111-1111-111111111111", "alpha"),)},
+        type_table_rows={"kind_type": (("1", "alpha"),)},
     )
     assert any("custom/unmapped" in w for w in res.warnings)
     assert any("external schema" in w for w in res.warnings)
@@ -608,7 +608,7 @@ def test_scaffold_opinionated_sugar_inlining_and_edge_cases() -> None:
     assert "labels: pg.Col[list[Annotated[str, pg.MaxLen(12)]]]" in res.code
     assert "rates: pg.Col[list[Annotated[Decimal, pg.Numeric(6, 2)]]]" in res.code
     assert "scores: pg.Col[list[Annotated[Decimal, pg.Numeric(6)]]]" in res.code
-    assert "tier_enum_type_id: pg.Col[TierEnumKind] = pg.fk(TierEnumType, unique=True)" in res.code
+    assert "tier_enum_type_id: pg.Col[TierEnumType] = pg.fk(TierEnumType, unique=True)" in res.code
     assert "account_id: pg.Col[int] = pg.fk(Account, unique=True)" in res.code
     assert (
         "account_handle: pg.Col[Annotated[str, pg.MaxLen(40)]] = pg.fk(Account.handle, unique=True)"

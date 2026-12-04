@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import assert_never, cast, overload
 
-from pgdorm.model import Assign, ColBase, QueryBuildError, Table, unwrap_table_alias
+from pgdorm.model import AnyTable, Assign, ColBase, QueryBuildError, Table, unwrap_table_alias
 from pgdorm.query._by_name import (
     extract_excluded,
     is_col_omitted,
@@ -98,7 +98,7 @@ def _collect_merge_col_map(
     return merged
 
 
-def _table_source_cols(src: type[Table], target: type[Table]) -> dict[str, str | None]:
+def _table_source_cols(src: AnyTable, target: type[Table]) -> dict[str, str | None]:
     self_merge = unwrap_table_alias(src)[0] is target
     return {
         name: c.pg_type

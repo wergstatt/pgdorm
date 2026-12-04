@@ -84,7 +84,7 @@
     </style>
     <clipPath id="erd-bf86317f-clip-3"><rect x="44" y="48" width="264" height="177" rx="8"/></clipPath>
     <clipPath id="erd-bf86317f-clip-6"><rect x="44" y="259" width="444" height="499" rx="8"/></clipPath>
-    <clipPath id="erd-bf86317f-clip-11"><rect x="44" y="792" width="264" height="270" rx="8"/></clipPath>
+    <clipPath id="erd-bf86317f-clip-11"><rect x="44" y="792" width="295" height="270" rx="8"/></clipPath>
     <clipPath id="erd-bf86317f-clip-4"><rect x="612" y="99" width="264" height="359" rx="8"/></clipPath>
     <clipPath id="erd-bf86317f-clip-9"><rect x="612" y="492" width="264" height="281" rx="8"/></clipPath>
     <clipPath id="erd-bf86317f-clip-10"><rect x="612" y="807" width="312" height="203" rx="8"/></clipPath>
@@ -205,40 +205,40 @@
   </g>
   <g filter="url(#erd-bf86317f-shadow)">
     <title>stage_guest_feed</title>
-    <rect class="card-fill" x="44" y="792" width="264" height="270" rx="8"/>
+    <rect class="card-fill" x="44" y="792" width="295" height="270" rx="8"/>
     <g clip-path="url(#erd-bf86317f-clip-11)">
-      <rect class="header" x="44" y="792" width="264" height="36"/>
-      <rect class="accent" x="44" y="792" width="264" height="3"/>
-      <line class="footer-line" x1="44" y1="828" x2="308" y2="828"/>
+      <rect class="header" x="44" y="792" width="295" height="36"/>
+      <rect class="accent" x="44" y="792" width="295" height="3"/>
+      <line class="footer-line" x1="44" y1="828" x2="339" y2="828"/>
       <rect class="tbl-icon" x="56" y="805" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 56 809 L 68 809 M 61 809 L 61 817"/>
       <text class="title" x="74" y="811" dominant-baseline="central">stage_guest_feed</text>
-      <rect class="tag-pill" x="244" y="803" width="54" height="16" rx="4"/>
-      <text class="schema-tag" x="271" y="811" text-anchor="middle" dominant-baseline="central">pg_temp</text>
+      <rect class="tag-pill" x="275" y="803" width="54" height="16" rx="4"/>
+      <text class="schema-tag" x="302" y="811" text-anchor="middle" dominant-baseline="central">pg_temp</text>
       <text class="col-name" x="90" y="841" dominant-baseline="central">email</text>
-      <text class="col-type" x="296" y="841" text-anchor="end" dominant-baseline="central">TEXT</text>
-      <rect class="row-alt" x="44" y="854" width="264" height="26"/>
+      <text class="col-type" x="327" y="841" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <rect class="row-alt" x="44" y="854" width="295" height="26"/>
       <text class="col-name" x="90" y="867" dominant-baseline="central">first_name</text>
-      <text class="col-type" x="296" y="867" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <text class="col-type" x="327" y="867" text-anchor="end" dominant-baseline="central">TEXT</text>
       <text class="col-name" x="90" y="893" dominant-baseline="central">last_name</text>
-      <text class="col-type" x="296" y="893" text-anchor="end" dominant-baseline="central">TEXT</text>
-      <rect class="row-alt" x="44" y="906" width="264" height="26"/>
-      <text class="col-name" x="90" y="919" dominant-baseline="central">species</text>
-      <text class="col-type" x="296" y="919" text-anchor="end" dominant-baseline="central">INTEGER</text>
+      <text class="col-type" x="327" y="893" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <rect class="row-alt" x="44" y="906" width="295" height="26"/>
+      <text class="col-name" x="90" y="919" dominant-baseline="central">species_type_id</text>
+      <text class="col-type" x="327" y="919" text-anchor="end" dominant-baseline="central">INTEGER</text>
       <text class="col-name-null" x="90" y="945" dominant-baseline="central">country</text>
-      <text class="col-type" x="296" y="945" text-anchor="end" dominant-baseline="central">TEXT?</text>
-      <rect class="row-alt" x="44" y="958" width="264" height="26"/>
-      <text class="col-name" x="90" y="971" dominant-baseline="central">loyalty_tier</text>
-      <text class="col-type" x="296" y="971" text-anchor="end" dominant-baseline="central">INTEGER</text>
+      <text class="col-type" x="327" y="945" text-anchor="end" dominant-baseline="central">TEXT?</text>
+      <rect class="row-alt" x="44" y="958" width="295" height="26"/>
+      <text class="col-name" x="90" y="971" dominant-baseline="central">loyalty_tier_type_id</text>
+      <text class="col-type" x="327" y="971" text-anchor="end" dominant-baseline="central">INTEGER</text>
       <text class="col-name" x="90" y="997" dominant-baseline="central">peanut_points</text>
-      <text class="col-type" x="296" y="997" text-anchor="end" dominant-baseline="central">BIGINT</text>
-      <rect class="row-alt" x="44" y="1010" width="264" height="26"/>
+      <text class="col-type" x="327" y="997" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="44" y="1010" width="295" height="26"/>
       <text class="col-name" x="90" y="1023" dominant-baseline="central">preferences</text>
-      <text class="col-type" x="296" y="1023" text-anchor="end" dominant-baseline="central">JSONB</text>
+      <text class="col-type" x="327" y="1023" text-anchor="end" dominant-baseline="central">JSONB</text>
       <text class="col-name" x="90" y="1049" dominant-baseline="central">marketing_opt_in</text>
-      <text class="col-type" x="296" y="1049" text-anchor="end" dominant-baseline="central">BOOLEAN</text>
+      <text class="col-type" x="327" y="1049" text-anchor="end" dominant-baseline="central">BOOLEAN</text>
     </g>
-    <rect class="card-stroke" x="44" y="792" width="264" height="270" rx="8"/>
+    <rect class="card-stroke" x="44" y="792" width="295" height="270" rx="8"/>
   </g>
   <g filter="url(#erd-bf86317f-shadow)">
     <title>dormitory</title>

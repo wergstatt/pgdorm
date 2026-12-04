@@ -3,12 +3,12 @@ from typing import Protocol, runtime_checkable
 
 from pgdorm.enums import JoinKind
 from pgdorm.model import (
+    AnyTable,
     ColBase,
     Expr,
     QueryBuildError,
     ResolvedForeignKey,
     StiVariantInfo,
-    Table,
     unwrap_table_alias,
 )
 
@@ -32,7 +32,7 @@ class JoinLintError(QueryBuildError):
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class TableSource:
-    table: type[Table]
+    table: AnyTable
     alias: str | None = None
 
 
@@ -117,7 +117,7 @@ class _FkCandidate:
         )
 
 
-def _is_fk_indexed(table: type[Table], fk: ResolvedForeignKey) -> bool:
+def _is_fk_indexed(table: AnyTable, fk: ResolvedForeignKey) -> bool:
     if fk.auto_index:
         return True
     fk_cols = fk.columns
@@ -137,18 +137,18 @@ def _is_fk_indexed(table: type[Table], fk: ResolvedForeignKey) -> bool:
     return len(fk_cols) == 1 and table.__pg_columns__[fk_cols[0]].unique
 
 
-def _qualifier_of(table_like: type[Table]) -> str:
+def _qualifier_of(table_like: AnyTable) -> str:
     return getattr(table_like, "__pg_alias__", None) or table_like.__pg_table__
 
 
-def _base_table(table_like: type[Table]) -> type[Table]:
+def _base_table(table_like: AnyTable) -> AnyTable:
     base, _ = unwrap_table_alias(table_like)
     return base
 
 
 def resolve_join(
-    existing_tables: tuple[type[Table], ...],
-    target: type[Table],
+    existing_tables: tuple[AnyTable, ...],
+    target: AnyTable,
     *,
     kind: JoinKind,
     via: ColBase | tuple[ColBase, ...] | None = None,

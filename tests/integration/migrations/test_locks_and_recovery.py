@@ -137,7 +137,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
         )
         await asyncio.gather(task, rel_task)
         assert rec is not None
-        assert rec.migration_status_type_id is pgm.MigrationStatusEnum.APPLIED
+        assert rec.migration_status_type_id is pgm.MigrationStatus.APPLIED
     finally:
         await blocker_pool.close()
 
@@ -153,8 +153,8 @@ async def test_pgbouncer_safe_lease_lock_and_expired_lease_reclaim(pg_db: TestDB
                 target_schema=pg_db.schema,
                 version=lock_ver,
                 title="active",
-                migration_mode_type_id=pgm.MigrationModeEnum.SYNC,
-                migration_status_type_id=pgm.MigrationStatusEnum.RUNNING,
+                migration_mode_type_id=pgm.MigrationMode.SYNC,
+                migration_status_type_id=pgm.MigrationStatus.RUNNING,
                 checksum=UUID(int=1),
                 ops_json=[],
                 schema_snapshot={},
@@ -189,7 +189,7 @@ async def test_pgbouncer_safe_lease_lock_and_expired_lease_reclaim(pg_db: TestDB
     )
     rec = await pgm.sync_schema(pg_db, (AccountNext,), title="reclaimed")
     assert rec is not None
-    assert rec.migration_status_type_id is pgm.MigrationStatusEnum.APPLIED
+    assert rec.migration_status_type_id is pgm.MigrationStatus.APPLIED
 
 
 async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None:
@@ -222,14 +222,14 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
 
     hist = await pgm.migration_history(pg_db)
     failed = hist[-1]
-    assert failed.migration_status_type_id is pgm.MigrationStatusEnum.FAILED
+    assert failed.migration_status_type_id is pgm.MigrationStatus.FAILED
     assert failed.error_detail is not None
     steps = await pgm.migration_steps(pg_db, migration_id=failed.migration_id)
     assert len(steps) == 2
-    assert steps[0].migration_status_type_id is pgm.MigrationStatusEnum.APPLIED
-    assert steps[1].migration_status_type_id is pgm.MigrationStatusEnum.FAILED
+    assert steps[0].migration_status_type_id is pgm.MigrationStatus.APPLIED
+    assert steps[1].migration_status_type_id is pgm.MigrationStatus.FAILED
     events = await pgm.migration_events(pg_db, migration_id=failed.migration_id)
-    assert any(e.migration_event_type_id is pgm.MigrationEventTypeEnum.STEP_FAIL for e in events)
+    assert any(e.migration_event_type_id is pgm.MigrationEventType.STEP_FAIL for e in events)
 
     m_fixed = pgm.Migration(
         version=fail_ver,
@@ -238,7 +238,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
     )
     applied = await pgm.upgrade_schema(pg_db, [m_fixed])
     assert len(applied) == 1
-    assert applied[0].migration_status_type_id is pgm.MigrationStatusEnum.APPLIED
+    assert applied[0].migration_status_type_id is pgm.MigrationStatus.APPLIED
 
 
 # ---------------------------------------------------------------------------
@@ -296,8 +296,8 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
 
     hist = await pgm.migration_history(pg_db)
     assert len(hist) == 1
-    assert hist[0].migration_status_type_id is pgm.MigrationStatusEnum.FAILED
+    assert hist[0].migration_status_type_id is pgm.MigrationStatus.FAILED
     steps = await pgm.migration_steps(pg_db)
-    assert any(s.migration_status_type_id is pgm.MigrationStatusEnum.FAILED for s in steps)
+    assert any(s.migration_status_type_id is pgm.MigrationStatus.FAILED for s in steps)
     events = await pgm.migration_events(pg_db)
-    assert any(e.migration_event_type_id is pgm.MigrationEventTypeEnum.STEP_FAIL for e in events)
+    assert any(e.migration_event_type_id is pgm.MigrationEventType.STEP_FAIL for e in events)

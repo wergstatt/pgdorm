@@ -304,7 +304,7 @@ CREATE TABLE IF NOT EXISTS "booking_channel_type" ("booking_channel_type_id" INT
 -- [1] → 3 affected
 INSERT INTO "booking_channel_type" ("booking_channel_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT ("booking_channel_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("booking_channel_type_id") DO NOTHING
 
 -- flush 25 · 1 RTT
 -- [1]
@@ -314,7 +314,7 @@ CREATE TABLE IF NOT EXISTS "booking_status_type" ("booking_status_type_id" INTEG
 -- [1] → 5 affected
 INSERT INTO "booking_status_type" ("booking_status_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8), ($9, $10)
-ON CONFLICT ("booking_status_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("booking_status_type_id") DO NOTHING
 
 -- flush 27 · 1 RTT
 -- [1]
@@ -324,7 +324,7 @@ CREATE TABLE IF NOT EXISTS "loyalty_tier_type" ("loyalty_tier_type_id" INTEGER N
 -- [1] → 4 affected
 INSERT INTO "loyalty_tier_type" ("loyalty_tier_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT ("loyalty_tier_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("loyalty_tier_type_id") DO NOTHING
 
 -- flush 29 · 1 RTT
 -- [1]
@@ -342,7 +342,7 @@ CREATE TABLE IF NOT EXISTS "species_type" ("species_type_id" INTEGER NOT NULL, "
 -- [1] → 4 affected
 INSERT INTO "species_type" ("species_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT ("species_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("species_type_id") DO NOTHING
 
 -- flush 33 · 1 RTT
 -- [1]

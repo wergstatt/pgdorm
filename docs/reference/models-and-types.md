@@ -37,6 +37,16 @@ Every `pg.Col[T]` annotation resolves statically to a deterministic PostgreSQL c
 
 ## Tables & Columns
 
+### `AnyTable` {#AnyTable}
+
+<!-- dorm:sig pgdorm:AnyTable -->
+```python title="signature"
+type AnyTable = type[Table] | type[TypeTable]
+```
+<!-- /dorm:sig -->
+
+Union alias (`type[Table] | type[TypeTable]`) accepted by schema, DDL, and read-query APIs (`create_all`, `drop_all`, `to_svg_erd`, `Registry`, `select`, `join`, `plan_migration`).
+
 ### `Table` {#Table}
 
 <!-- dorm:sig pgdorm:Table -->
@@ -55,8 +65,7 @@ Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name str
 
 <!-- dorm:sig pgdorm:TypeTable -->
 ```python title="signature"
-class TypeTable(Table, abstract=True):
-    code: Col[str] = col(unique=True)
+class TypeTable(_TypeTableBase, IntEnum, metaclass=TypeTableMeta): ...
 ```
 <!-- /dorm:sig -->
 
@@ -301,7 +310,7 @@ PostgreSQL `CURRENT_DATE` server-side default for `date` columns.
 <!-- dorm:sig pgdorm:discriminator -->
 ```python title="signature"
 def discriminator(
-    target: ColBase,
+    target: ColBase | TableRef,
     *,
     on_delete: OnDelete = OnDelete.RESTRICT,
     auto_index: bool = True,
@@ -451,7 +460,7 @@ Specifies PostgreSQL `ON DELETE SET NULL (<col_refs>)` for partial-column nullif
 <!-- dorm:sig pgdorm:Registry -->
 ```python title="signature"
 class Registry:
-    def register(self, *tables: type[Table]) -> Self: ...
+    def register(self, *tables: AnyTable) -> Self: ...
     def freeze(self) -> FrozenRegistry: ...
 ```
 <!-- /dorm:sig -->
@@ -464,7 +473,7 @@ Mutable collector for a set of `Table` classes. Calling `.freeze()` validates sc
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class FrozenRegistry:
-    tables: tuple[type[Table], ...]
+    tables: tuple[AnyTable, ...]
     ir_specs: tuple[TableIrSpec, ...]
 ```
 <!-- /dorm:sig -->
@@ -747,7 +756,7 @@ Union of all Python values accepted as bind parameters by the Rust wire encoder.
 
 <!-- dorm:sig pgdorm:to_svg_erd -->
 ```python title="signature"
-def to_svg_erd(*tables: type[Table], focus: Sequence[type[Table]] = ()) -> str: ...
+def to_svg_erd(*tables: AnyTable, focus: Sequence[AnyTable] = ()) -> str: ...
 ```
 <!-- /dorm:sig -->
 

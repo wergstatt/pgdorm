@@ -190,34 +190,40 @@ def self_fk(
 
 
 def discriminator(
-    target: ColBase,
+    target: ColBase | TableRef,
     *,
     on_delete: OnDelete = OnDelete.RESTRICT,
     auto_index: bool = True,
     init: Literal[False] = False,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     _ = init
-    if not isinstance(target, ColBase):
+    if isinstance(target, ColBase):
+        owner = target.owner
+        col_desc = target
+    elif isinstance(target, type) and getattr(target, "__pg_is_type_table__", False):
+        owner = target
+        pk_cols: dict[str, ColBase] = getattr(target, "__pg_columns__", {})
+        col_desc = pk_cols[f"{target.__pg_table__}_id"]
+    else:
         raise SchemaLintError("TypeTable PK required; string discriminators are forbidden.")
-    owner = target.owner
     enum_cls = getattr(owner, "__pg_type_enum__", None)
     if not getattr(owner, "__pg_is_type_table__", False) or enum_cls is None:
-        raise SchemaLintError(f"{owner.__name__}.{target.name} must belong to a pg.TypeTable.")
-    if not target.primary_key:
-        raise SchemaLintError(f"{owner.__name__}.{target.name} must be a primary key column.")
+        raise SchemaLintError(f"{owner.__name__}.{col_desc.name} must belong to a pg.TypeTable.")
+    if not col_desc.primary_key:
+        raise SchemaLintError(f"{owner.__name__}.{col_desc.name} must be a primary key column.")
     return _FieldSpec(
         default=None,
         fk=ForeignKeySpec(
             ref_table=owner.__pg_table__,
-            ref_column=target.name,
+            ref_column=col_desc.name,
             ref_schema=owner.__pg_schema__,
             on_delete=on_delete,
             auto_index=auto_index,
         ),
         discriminator=DiscriminatorSpec(
             type_table=owner,
-            ref_column=target.name,
+            ref_column=col_desc.name,
             enum_type=enum_cls,
-            pg_type=target.pg_type,
+            pg_type=col_desc.pg_type,
         ),
     )

@@ -4,7 +4,6 @@ import asyncio
 from collections.abc import Iterable, Sequence
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime, timedelta
-from enum import IntEnum
 from typing import Any
 from uuid import UUID
 
@@ -37,7 +36,7 @@ from apscheduler.serializers.pickle import PickleSerializer
 import pgdorm as pg
 
 
-class JobOutcomeKind(IntEnum):
+class JobOutcomeType(pg.TypeTable):
     SUCCESS = 1
     ERROR = 2
     MISSED_START_DEADLINE = 3
@@ -46,37 +45,30 @@ class JobOutcomeKind(IntEnum):
     ABANDONED = 6
 
 
-class CoalescePolicyKind(IntEnum):
+class CoalescePolicyType(pg.TypeTable):
     EARLIEST = 1
     LATEST = 2
     ALL = 3
 
 
+JobOutcomeKind = JobOutcomeType
+CoalescePolicyKind = CoalescePolicyType
+
 _OUTCOME_TO_KIND = {
-    JobOutcome.success: JobOutcomeKind.SUCCESS,
-    JobOutcome.error: JobOutcomeKind.ERROR,
-    JobOutcome.missed_start_deadline: JobOutcomeKind.MISSED_START_DEADLINE,
-    JobOutcome.deserialization_failed: JobOutcomeKind.DESERIALIZATION_FAILED,
-    JobOutcome.cancelled: JobOutcomeKind.CANCELLED,
-    JobOutcome.abandoned: JobOutcomeKind.ABANDONED,
+    JobOutcome.success: JobOutcomeType.SUCCESS,
+    JobOutcome.error: JobOutcomeType.ERROR,
+    JobOutcome.missed_start_deadline: JobOutcomeType.MISSED_START_DEADLINE,
+    JobOutcome.deserialization_failed: JobOutcomeType.DESERIALIZATION_FAILED,
+    JobOutcome.cancelled: JobOutcomeType.CANCELLED,
+    JobOutcome.abandoned: JobOutcomeType.ABANDONED,
 }
 _KIND_TO_OUTCOME = {v: k for k, v in _OUTCOME_TO_KIND.items()}
 _COALESCE_TO_KIND = {
-    CoalescePolicy.earliest: CoalescePolicyKind.EARLIEST,
-    CoalescePolicy.latest: CoalescePolicyKind.LATEST,
-    CoalescePolicy.all: CoalescePolicyKind.ALL,
+    CoalescePolicy.earliest: CoalescePolicyType.EARLIEST,
+    CoalescePolicy.latest: CoalescePolicyType.LATEST,
+    CoalescePolicy.all: CoalescePolicyType.ALL,
 }
 _KIND_TO_COALESCE = {v: k for k, v in _COALESCE_TO_KIND.items()}
-
-
-class JobOutcomeType(pg.TypeTable, enum=JobOutcomeKind):
-    job_outcome_type_id: pg.Col[JobOutcomeKind] = pg.pk()
-    code: pg.Col[str] = pg.col(unique=True)
-
-
-class CoalescePolicyType(pg.TypeTable, enum=CoalescePolicyKind):
-    coalesce_policy_type_id: pg.Col[CoalescePolicyKind] = pg.pk()
-    code: pg.Col[str] = pg.col(unique=True)
 
 
 class ApsTask(pg.Table):
@@ -98,9 +90,7 @@ class ApsSchedule(pg.Table):
     args: pg.Col[bytes | None] = pg.col(default=None)
     kwargs: pg.Col[bytes | None] = pg.col(default=None)
     paused: pg.Col[bool] = pg.col(default=False)
-    coalesce_policy_type_id: pg.Col[CoalescePolicyKind] = pg.fk(
-        CoalescePolicyType.coalesce_policy_type_id
-    )
+    coalesce_policy_type_id: pg.Col[CoalescePolicyKind] = pg.fk(CoalescePolicyType)
     misfire_grace_time: pg.Col[timedelta | None] = pg.col(default=None)
     max_jitter: pg.Col[timedelta | None] = pg.col(default=None)
     job_executor: pg.Col[str]
@@ -133,7 +123,7 @@ class ApsJob(pg.Table):
 class ApsJobResult(pg.Table):
     aps_job_result_id: pg.Col[int] = pg.pk(default=pg.identity())
     job_id: pg.Col[UUID] = pg.col(unique=True)
-    job_outcome_type_id: pg.Col[JobOutcomeKind] = pg.fk(JobOutcomeType.job_outcome_type_id)
+    job_outcome_type_id: pg.Col[JobOutcomeKind] = pg.fk(JobOutcomeType)
     started_at: pg.Col[datetime | None] = pg.col(default=None)
     finished_at: pg.Col[datetime]
     expires_at: pg.Col[datetime]
@@ -188,24 +178,6 @@ class PgdormDataStore(BaseExternalDataStore):
 
     async def setup(self) -> None:
         await self._pool.create_all(*ALL_TABLES)
-        await self._pool.execute(
-            pg.insert_many(
-                JobOutcomeType,
-                [
-                    JobOutcomeType(job_outcome_type_id=k, code=o.name)
-                    for o, k in _OUTCOME_TO_KIND.items()
-                ],
-            ).on_conflict_do_nothing()
-        )
-        await self._pool.execute(
-            pg.insert_many(
-                CoalescePolicyType,
-                [
-                    CoalescePolicyType(coalesce_policy_type_id=k, code=p.name)
-                    for p, k in _COALESCE_TO_KIND.items()
-                ],
-            ).on_conflict_do_nothing()
-        )
 
     async def start(
         self, exit_stack: AsyncExitStack, event_broker: EventBroker, logger: Any

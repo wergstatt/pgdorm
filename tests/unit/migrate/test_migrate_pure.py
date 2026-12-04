@@ -1,6 +1,5 @@
 from dataclasses import replace
 from decimal import Decimal
-from enum import IntEnum
 from types import MappingProxyType
 from typing import Annotated
 
@@ -284,7 +283,7 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
 
 
 def _diff_tables(
-    current: tuple[type[pg.Table], ...], desired: tuple[type[pg.Table], ...]
+    current: tuple[pg.AnyTable, ...], desired: tuple[pg.AnyTable, ...]
 ) -> tuple[pgm.MigrationOp, ...]:
     return pgm.diff_snapshots(
         pgm.snapshot_from_tables(*current, schema="public"),
@@ -336,17 +335,16 @@ def test_changed_check_expression_with_stable_name_is_migrated() -> None:
 
 
 def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
-    class Shape(IntEnum):
+    class UnitShapeType(pg.TypeTable):
         CIRCLE = 1
         SQUARE = 2
 
-    class UnitShapeType(pg.TypeTable, enum=Shape):
-        unit_shape_type_id: pg.Col[Shape] = pg.pk()
+    Shape = UnitShapeType
 
     class V1:
         class UnitFigure(pg.Table):
             unit_figure_id: pg.Col[int] = pg.pk(default=pg.identity())
-            unit_shape_type_id: pg.Col[Shape] = pg.discriminator(UnitShapeType.unit_shape_type_id)
+            unit_shape_type_id: pg.Col[UnitShapeType] = pg.discriminator(UnitShapeType)
 
         class Circle(UnitFigure, variant=Shape.CIRCLE):
             radius: pg.Col[int] = pg.col()
@@ -354,7 +352,7 @@ def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
     class V2:
         class UnitFigure(pg.Table):
             unit_figure_id: pg.Col[int] = pg.pk(default=pg.identity())
-            unit_shape_type_id: pg.Col[Shape] = pg.discriminator(UnitShapeType.unit_shape_type_id)
+            unit_shape_type_id: pg.Col[UnitShapeType] = pg.discriminator(UnitShapeType)
 
         class Circle(UnitFigure, variant=Shape.CIRCLE):
             radius: pg.Col[int] = pg.col()

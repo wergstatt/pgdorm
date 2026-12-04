@@ -1,7 +1,6 @@
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from enum import Enum
-from weakref import WeakKeyDictionary
 
 from pgdorm.enums import OnCommit
 from pgdorm.model._columns import Col, ColBase
@@ -16,10 +15,8 @@ from pgdorm.model._rules import (
     InheritanceTableCls,
     camel_to_snake,
     resolve_discriminator_pg_type,
-    resolve_type_table_seeds,
     validate_table_naming,
     validate_type_table_fk,
-    validate_type_table_pk,
     validate_variant_member,
 )
 from pgdorm.model._types import (
@@ -32,8 +29,6 @@ from pgdorm.model._types import (
 )
 
 type TableFilter = Callable[[TableRef], Expr[bool] | None]
-
-_TYPE_TABLE_BY_ENUM: WeakKeyDictionary[type[Enum], TableRef] = WeakKeyDictionary()
 
 
 def _bind_default_filter(fn: Callable[..., object]) -> TableFilter:
@@ -68,33 +63,6 @@ def collect_default_filters(
             )
         collected.append(_bind_default_filter(raw.__func__))
     return tuple(collected)
-
-
-def configure_type_table[TableClsT: TableRef, E: Enum](
-    cls: InheritanceTableCls[TableClsT],
-    *,
-    is_type_table: bool,
-    enum: type[E] | None,
-    code_fn: Callable[[E], str] | None,
-    codes: Mapping[E, str] | None,
-) -> None:
-    if not is_type_table:
-        if enum is not None or code_fn is not None or codes is not None:
-            raise SchemaLintError(
-                f"{cls.__name__}: `enum=`, `code_fn=`, and `codes=` are only valid on "
-                "pg.TypeTable subclasses."
-            )
-        return
-    if enum is None:
-        raise SchemaLintError(
-            f"TypeTable {cls.__name__!r} must specify `enum=<IntEnum|UUID Enum>`."
-        )
-    cls.__pg_is_type_table__ = True
-    cls.__pg_type_enum__ = enum
-    cls.__pg_type_seeds__ = resolve_type_table_seeds(
-        cls.__name__, enum, code_fn=code_fn, codes=codes
-    )
-    _TYPE_TABLE_BY_ENUM[enum] = cls
 
 
 def configure_sti_or_physical_identity[TableClsT: TableRef](
@@ -233,19 +201,18 @@ def _maybe_auto_type_table_fk[TableClsT: TableRef](
     spec: _FieldSpec,
 ) -> _FieldSpec:
     if (
-        cls.__pg_is_type_table__
-        or cls.__pg_temp_mode__ is not None
+        cls.__pg_temp_mode__ is not None
         or cls.__pg_read_only__
         or spec.fk is not None
         or spec.self_fk is not None
         or spec.discriminator is not None
         or spec.primary_key
         or resolved.enum_type is None
+        or not getattr(resolved.enum_type, "__pg_is_type_table__", False)
     ):
         return spec
-    auto_tt = _TYPE_TABLE_BY_ENUM.get(resolved.enum_type)
-    if auto_tt is None:
-        return spec
+    # typing-boundary: TypeTable subclasses satisfy TableRef at runtime
+    auto_tt: TableRef = resolved.enum_type  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
     return replace(
         spec,
         fk=ForeignKeySpec(
@@ -305,18 +272,6 @@ def collect_table_own_columns[TableClsT: TableRef](
                 cls, sti_root, field_name, resolved, spec, pg_ty, py_ty, enum_ty
             )
     return own_variant_cols, own_variant_required_cols
-
-
-def validate_type_table_columns(
-    cls_name: str,
-    table_name: str,
-    columns: dict[str, ColBase],
-    enum: type[Enum],
-) -> None:
-    validate_type_table_pk(cls_name, table_name, columns[f"{table_name}_id"], enum)
-    code_col = columns.get("code")
-    if code_col is None or not code_col.unique or code_col.pg_type != "text":
-        raise SchemaLintError(f"TypeTable {cls_name!r} must keep a unique TEXT `code` column.")
 
 
 def validate_default_filters(cls: TableRef, filters: tuple[TableFilter, ...]) -> None:

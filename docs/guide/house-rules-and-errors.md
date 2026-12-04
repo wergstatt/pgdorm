@@ -80,12 +80,9 @@ class _BadRoomStatus(
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_type_table_suffix -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_type_table_suffix"
-class RoomStatus(IntEnum):
+class RoomStatusType(pg.TypeTable):
     AVAILABLE = 1
     OCCUPIED = 2
-
-class RoomStatusType(pg.TypeTable, enum=RoomStatus):
-    room_status_type_id: pg.Col[RoomStatus] = pg.pk()
 ```
 <!-- /dorm:test-code -->
 
@@ -97,9 +94,7 @@ class RoomStatusType(pg.TypeTable, enum=RoomStatus):
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_discriminator"
 class _Payment(pg.Table):
     payment_id: pg.Col[int] = pg.pk()
-    kind: pg.Col[str] = pg.discriminator(
-        PaymentMethodType.payment_method_type_id
-    )  # SchemaLintError
+    kind: pg.Col[str] = pg.discriminator(PaymentMethodType)  # SchemaLintError
 ```
 <!-- /dorm:test-code -->
 
@@ -109,9 +104,7 @@ class _Payment(pg.Table):
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_discriminator"
 class Payment(pg.Table):
     payment_id: pg.Col[int] = pg.pk()
-    payment_method_type_id: pg.Col[PaymentMethod] = pg.discriminator(
-        PaymentMethodType.payment_method_type_id
-    )
+    payment_method_type_id: pg.Col[PaymentMethod] = pg.discriminator(PaymentMethodType)
 ```
 <!-- /dorm:test-code -->
 
