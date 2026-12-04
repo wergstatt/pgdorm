@@ -3,28 +3,28 @@
   [
     Post(
       post_id: int = 1,
-      author_id: int = 1,
+      author_user_id: int = 1,
       title: str = 'Intro',
       published: bool = True,
       views: int = 10,
     ),
     Post(
       post_id: int = 2,
-      author_id: int = 1,
+      author_user_id: int = 1,
       title: str = 'Draft',
       published: bool = False,
       views: int = 0,
     ),
     Post(
       post_id: int = 3,
-      author_id: int = 1,
+      author_user_id: int = 1,
       title: str = 'Pipelining',
       published: bool = True,
       views: int = 250,
     ),
     Post(
       post_id: int = 4,
-      author_id: int = 1,
+      author_user_id: int = 1,
       title: str = 'PG18',
       published: bool = True,
       views: int = 95,
@@ -34,7 +34,7 @@
 # name: test_bulk_unnest_insert_in_any_update_and_delete[deleted_post]
   Post(
     post_id: int = 1,
-    author_id: int = 1,
+    author_user_id: int = 1,
     title: str = 'Intro',
     published: bool = True,
     views: int = 10,
@@ -44,14 +44,14 @@
   [
     Post(
       post_id: int = 3,
-      author_id: int = 1,
+      author_user_id: int = 1,
       title: str = 'Pipelining',
       published: bool = True,
       views: int = 250,
     ),
     Post(
       post_id: int = 1,
-      author_id: int = 1,
+      author_user_id: int = 1,
       title: str = 'Intro',
       published: bool = True,
       views: int = 10,
@@ -61,7 +61,7 @@
 # name: test_bulk_unnest_insert_in_any_update_and_delete[updated_post]
   Post(
     post_id: int = 2,
-    author_id: int = 1,
+    author_user_id: int = 1,
     title: str = 'Draft',
     published: bool = True,
     views: int = 42,
@@ -98,12 +98,12 @@
       ---
         SELECT
           "post_id",
-          "author_id",
+          "author_user_id",
           "title",
           "published",
           "views"
         FROM "post"
-        WHERE "author_id" = $1
+        WHERE "author_user_id" = $1
         ORDER BY "views" DESC
         /* op:quickstart.posts_by_author */
     ]),
@@ -113,14 +113,14 @@
   [
     Post(
       post_id: int = 2,
-      author_id: int = 1,
+      author_user_id: int = 1,
       title: str = 'Two',
       published: bool = True,
       views: int = 200,
     ),
     Post(
       post_id: int = 1,
-      author_id: int = 1,
+      author_user_id: int = 1,
       title: str = 'One',
       published: bool = True,
       views: int = 100,

@@ -22,7 +22,7 @@ class User(pg.Table):
 
 class Post(pg.Table):
     post_id: Col[int] = pg.pk(default=pg.identity())
-    author_id: Col[int] = pg.fk(User.user_id, on_delete=pg.enums.OnDelete.CASCADE)
+    author_user_id: Col[int] = pg.fk(User.user_id, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str] = pg.col()
     published: Col[bool] = pg.col(default=False)
     views: Col[pg.Int4] = pg.col(default=0)

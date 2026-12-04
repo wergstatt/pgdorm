@@ -1123,7 +1123,7 @@ def test_order_tables_for_ddl_topo_sorts_deduplicates_sti_and_rejects_cycles() -
 
     class TopoRoot(TopoMixin):
         topo_root_id: pg.Col[int] = pg.pk()
-        parent_id: pg.Col[int | None] = pg.self_fk(
+        parent_topo_root_id: pg.Col[int | None] = pg.self_fk(
             default=None, on_delete=pg.enums.OnDelete.NO_ACTION
         )
         good_type_id: pg.Col[GoodType] = pg.discriminator(GoodType)
@@ -1193,6 +1193,7 @@ def test_sti_variant_propagates_fks_indexes_and_validates_conflicts() -> None:
 
     class StiRefTwo(pg.Table):
         sti_ref_two_id: pg.Col[int] = pg.pk()
+        sti_ref_one_id: pg.Col[int] = pg.col(unique=True)
 
     class StiFkRoot(pg.Table):
         sti_fk_root_id: pg.Col[int] = pg.pk()
@@ -1200,14 +1201,14 @@ def test_sti_variant_propagates_fks_indexes_and_validates_conflicts() -> None:
 
     class StiFkVarA(StiFkRoot, variant=GoodType.A):
         sti_sub_kind_type_id: pg.Col[StiSubKindType]
-        shared_ref_id: pg.Col[int]
+        shared_sti_ref_one_id: pg.Col[int]
         tag_code: pg.Col[str] = pg.col(index=True)
 
-    # Variant B declares the same TypeTable FK (deduplicated), adds an FK to `shared_ref_id`,
+    # Variant B declares the same TypeTable FK (deduplicated), adds an FK to `shared_sti_ref_one_id`
     # and redeclares `tag_code` with `index=True` (deduplicated index name):
     class StiFkVarB(StiFkRoot, variant=GoodType.B):
         sti_sub_kind_type_id: pg.Col[StiSubKindType]
-        shared_ref_id: pg.Col[int] = pg.fk(
+        shared_sti_ref_one_id: pg.Col[int] = pg.fk(
             StiRefOne.sti_ref_one_id, on_delete=pg.enums.OnDelete.NO_ACTION
         )
         tag_code: pg.Col[str] = pg.col(index=True)
@@ -1215,7 +1216,7 @@ def test_sti_variant_propagates_fks_indexes_and_validates_conflicts() -> None:
     fk_targets = {(fk.columns, fk.ref_table) for fk in StiFkRoot.__pg_resolved_fks__}
     assert (("good_type_id",), "good_type") in fk_targets
     assert (("sti_sub_kind_type_id",), "sti_sub_kind_type") in fk_targets
-    assert (("shared_ref_id",), "sti_ref_one") in fk_targets
+    assert (("shared_sti_ref_one_id",), "sti_ref_one") in fk_targets
     assert len(StiFkRoot.__pg_resolved_fks__) == 3
     assert any(ix.columns == ("tag_code",) for ix in StiFkRoot.__pg_resolved_indexes__)
 
@@ -1231,15 +1232,15 @@ def test_sti_variant_propagates_fks_indexes_and_validates_conflicts() -> None:
         )
 
     class ConflictVarX(ConflictRoot, variant=ConflictingKindType.X):
-        target_id: pg.Col[int] = pg.fk(
+        sti_ref_one_id: pg.Col[int] = pg.fk(
             StiRefOne.sti_ref_one_id, on_delete=pg.enums.OnDelete.NO_ACTION
         )
 
     with pytest.raises(pg.SchemaLintError, match="conflicting foreign key target"):
 
         class ConflictVarY(ConflictRoot, variant=ConflictingKindType.Y):
-            target_id: pg.Col[int] = pg.fk(
-                StiRefTwo.sti_ref_two_id, on_delete=pg.enums.OnDelete.NO_ACTION
+            sti_ref_one_id: pg.Col[int] = pg.fk(
+                StiRefTwo.sti_ref_one_id, on_delete=pg.enums.OnDelete.NO_ACTION
             )
 
 
@@ -1264,3 +1265,58 @@ def test_explicit_fks_require_on_delete_and_type_table_auto_fk_defaults_restrict
 
     assert len(AutoTypeHolder.__pg_resolved_fks__) == 1
     assert AutoTypeHolder.__pg_resolved_fks__[0].on_delete == "restrict"
+
+
+def test_fk_column_naming_accepts_exact_and_role_prefixed_and_rejects_others() -> None:
+    class VoltageLevelType(pg.TypeTable):
+        LV = 1
+        MV = 2
+        HV = 3
+
+    class GridNode(pg.Table):
+        grid_node_id: pg.Col[int] = pg.pk()
+        parent_grid_node_id: pg.Col[int | None] = pg.self_fk(
+            on_delete=pg.enums.OnDelete.SET_NULL, default=None
+        )
+
+    class GridTransformer(pg.Table):
+        grid_transformer_id: pg.Col[int] = pg.pk()
+        from_grid_node_id: pg.Col[int] = pg.fk(GridNode, on_delete=pg.enums.OnDelete.RESTRICT)
+        to_grid_node_id: pg.Col[int] = pg.fk(GridNode, on_delete=pg.enums.OnDelete.RESTRICT)
+        primary_voltage_level_type_id: pg.Col[VoltageLevelType]
+        secondary_voltage_level_type_id: pg.Col[VoltageLevelType]
+
+    assert len(GridTransformer.__pg_resolved_fks__) == 4
+    assert {fk.columns[0] for fk in GridTransformer.__pg_resolved_fks__} == {
+        "from_grid_node_id",
+        "to_grid_node_id",
+        "primary_voltage_level_type_id",
+        "secondary_voltage_level_type_id",
+    }
+
+    with pytest.raises(
+        pg.SchemaLintError, match="must be named 'grid_node_id' or '<role>_grid_node_id'"
+    ):
+
+        class BadEntityFk(pg.Table):
+            bad_entity_fk_id: pg.Col[int] = pg.pk()
+            owner_id: pg.Col[int] = pg.fk(GridNode, on_delete=pg.enums.OnDelete.RESTRICT)
+
+    with pytest.raises(
+        pg.SchemaLintError, match="must be named 'bad_self_fk_id' or '<role>_bad_self_fk_id'"
+    ):
+
+        class BadSelfFk(pg.Table):
+            bad_self_fk_id: pg.Col[int] = pg.pk()
+            parent_id: pg.Col[int | None] = pg.self_fk(
+                on_delete=pg.enums.OnDelete.SET_NULL, default=None
+            )
+
+    with pytest.raises(
+        pg.SchemaLintError,
+        match="must be named 'voltage_level_type_id' or '<role>_voltage_level_type_id'",
+    ):
+
+        class BadTypeFk(pg.Table):
+            bad_type_fk_id: pg.Col[int] = pg.pk()
+            voltage_id: pg.Col[VoltageLevelType]

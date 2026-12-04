@@ -13,6 +13,7 @@ from pgdorm.model._rules_constraints import (
     resolve_generated,
     resolve_table_index_names,
 )
+from pgdorm.model._rules_inline import validate_fk_column_name
 from pgdorm.model._types import (
     PgValue,
     ResolvedColType,
@@ -30,6 +31,7 @@ __all__ = [
     "resolve_discriminator_pg_type",
     "resolve_generated",
     "resolve_table_index_names",
+    "validate_fk_column_name",
     "validate_primary_key",
     "validate_schema_set",
     "validate_table_naming",
@@ -88,12 +90,8 @@ def validate_type_table_fk(
     ref_table_cls: TableRef,
     ref_column: str,
 ) -> tuple[str, type[Enum]]:
-    """Enforce exact `<type_table_name>_id` naming and `Col[<Enum>]` typing on TypeTable FKs."""
-    if field_name != ref_column:
-        raise SchemaLintError(
-            f"{cls_name}.{field_name}: foreign key to TypeTable {ref_table_cls.__name__!r} "
-            f"must be named {ref_column!r}."
-        )
+    """Enforce `<type_table>_id` or `<role>_<type_table>_id` naming and `Col[<Enum>]` typing."""
+    validate_fk_column_name(cls_name, field_name, ref_table_cls.__pg_table__, ref_column)
     expected_enum: type[Enum] | None = getattr(ref_table_cls, "__pg_type_enum__", None)
     assert expected_enum is not None
     if resolved.enum_type is not expected_enum:

@@ -98,10 +98,10 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_sna
         pg.insert_many(
             Post,
             [
-                Post(author_id=alice.user_id, title="Intro", published=True, views=10),
-                Post(author_id=alice.user_id, title="Draft", published=False, views=0),
-                Post(author_id=alice.user_id, title="Pipelining", published=True, views=250),
-                Post(author_id=alice.user_id, title="PG18", published=True, views=95),
+                Post(author_user_id=alice.user_id, title="Intro", published=True, views=10),
+                Post(author_user_id=alice.user_id, title="Draft", published=False, views=0),
+                Post(author_user_id=alice.user_id, title="Pipelining", published=True, views=250),
+                Post(author_user_id=alice.user_id, title="PG18", published=True, views=95),
             ],
         )
         .returning(Post)
@@ -153,8 +153,8 @@ async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_sna
         pg.insert_many(
             Post,
             [
-                Post(author_id=alice.user_id, title="One", published=True, views=100),
-                Post(author_id=alice.user_id, title="Two", published=True, views=200),
+                Post(author_user_id=alice.user_id, title="One", published=True, views=100),
+                Post(author_user_id=alice.user_id, title="Two", published=True, views=200),
             ],
         ).returning(Post)
     )
@@ -166,7 +166,7 @@ async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_sna
         )
         posts_h = pipe.add(
             pg.select(Post)
-            .where(Post.author_id == alice.user_id)
+            .where(Post.author_user_id == alice.user_id)
             .order_by(Post.views.desc())
             .tag("quickstart.posts_by_author")
         )
@@ -183,7 +183,7 @@ async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_sna
         pipe.add(pg.select(User).where(User.user_id == alice.user_id).tag("quickstart.get_user"))
         pipe.add(
             pg.select(Post)
-            .where(Post.author_id == alice.user_id)
+            .where(Post.author_user_id == alice.user_id)
             .order_by(Post.views.desc())
             .tag("quickstart.posts_by_author")
         )
@@ -213,7 +213,7 @@ async def test_auto_fk_index_created_and_container_ready(
         .where((pgm.PgIndexes.schemaname == pg_db.schema) & (pgm.PgIndexes.tablename == "post"))
     )
     post_snap = pgm.snapshot_from_tables(User, Post, schema=pg_db.schema).tables["post"]
-    expected_fk_idx = next(i.name for i in post_snap.indexes if i.columns == ("author_id",))
+    expected_fk_idx = next(i.name for i in post_snap.indexes if i.columns == ("author_user_id",))
     assert expected_fk_idx in {r[0] for r in idx_rows}
 
 

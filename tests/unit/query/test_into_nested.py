@@ -47,10 +47,10 @@ class NestedPayment(pg.Table):
 
 class NestedMessage(pg.Table):
     nested_message_id: pg.Col[int] = pg.pk(default=pg.identity())
-    sender_id: pg.Col[int] = pg.fk(
+    sender_nested_guest_id: pg.Col[int] = pg.fk(
         NestedGuest.nested_guest_id, on_delete=pg.enums.OnDelete.NO_ACTION
     )
-    recipient_id: pg.Col[int] = pg.fk(
+    recipient_nested_guest_id: pg.Col[int] = pg.fk(
         NestedGuest.nested_guest_id, on_delete=pg.enums.OnDelete.NO_ACTION
     )
     body: pg.Col[str] = pg.col()
@@ -118,8 +118,8 @@ def test_nested_alias_matching_and_column_coverage_matching() -> None:
 
     q_msg = (
         pg.select(NestedMessage)
-        .join(Sender, via=NestedMessage.sender_id)
-        .join(Recipient, via=NestedMessage.recipient_id, kind=pg.enums.JoinKind.LEFT)
+        .join(Sender, via=NestedMessage.sender_nested_guest_id)
+        .join(Recipient, via=NestedMessage.recipient_nested_guest_id, kind=pg.enums.JoinKind.LEFT)
         .into(_MsgCard)
     )
     sql = pg.compile(q_msg).sql
@@ -209,8 +209,8 @@ def test_nested_into_error_guardrails() -> None:
     with pytest.raises(pg.QueryBuildError, match="ambiguously matches multiple joined tables"):
         (
             pg.select(NestedMessage)
-            .join(Sender1, via=NestedMessage.sender_id)
-            .join(Sender2, via=NestedMessage.recipient_id)
+            .join(Sender1, via=NestedMessage.sender_nested_guest_id)
+            .join(Sender2, via=NestedMessage.recipient_nested_guest_id)
             .into(_DupAliasCard)
         )
 

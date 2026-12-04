@@ -18,6 +18,22 @@ class _HookOwner(Protocol):
     __name__: str
 
 
+def validate_fk_column_name(
+    cls_name: str,
+    local_col: str,
+    ref_table: str,
+    ref_col: str,
+) -> None:
+    """Enforce `<ref_col>` or `<role>_<ref_col>` naming on every foreign key column."""
+    suffix = f"_{ref_col}"
+    if local_col == ref_col or (local_col.endswith(suffix) and len(local_col) > len(suffix)):
+        return
+    raise SchemaLintError(
+        f"{cls_name}.{local_col}: foreign key to {ref_table}.{ref_col} must be named "
+        f"{ref_col!r} or '<role>_{ref_col}'."
+    )
+
+
 def validate_table_fk_type_table(
     cls_name: str,
     local_cols: tuple[str, ...],
@@ -25,14 +41,11 @@ def validate_table_fk_type_table(
     ref_owner: TableRef,
     ref_cols: tuple[str, ...],
 ) -> None:
+    for local_name, ref_name in zip(local_cols, ref_cols, strict=True):
+        validate_fk_column_name(cls_name, local_name, ref_owner.__pg_table__, ref_name)
     if not getattr(ref_owner, "__pg_is_type_table__", False) or len(local_cols) != 1:
         return
-    local_name, ref_name = local_cols[0], ref_cols[0]
-    if local_name != ref_name:
-        raise SchemaLintError(
-            f"{cls_name}.{local_name}: foreign key to TypeTable {ref_owner.__name__!r} "
-            f"must be named {ref_name!r}."
-        )
+    local_name = local_cols[0]
     expected_enum = getattr(ref_owner, "__pg_type_enum__", None)
     if local_ref.enum_type is not expected_enum:
         enum_name = expected_enum.__name__ if expected_enum is not None else "Enum"
@@ -167,6 +180,7 @@ def resolve_self_fks(
                     "(or pass target_col=...)."
                 )
             ref_col = pk_order[0]
+        validate_fk_column_name(cls_name, c.name, table_name, ref_col)
         c.fk = ForeignKeySpec(
             ref_table=table_name,
             ref_column=ref_col,

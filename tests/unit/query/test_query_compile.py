@@ -108,8 +108,12 @@ class JoinUnidx(pg.Table):
 
 class JoinDbl(pg.Table):
     join_dbl_id: pg.Col[int] = pg.pk(default=pg.identity())
-    first_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, on_delete=pg.enums.OnDelete.NO_ACTION)
-    second_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, on_delete=pg.enums.OnDelete.NO_ACTION)
+    first_join_target_id: pg.Col[int] = pg.fk(
+        JoinTarget.join_target_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
+    second_join_target_id: pg.Col[int] = pg.fk(
+        JoinTarget.join_target_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
 
 
 JoinPkCovered = JoinPkCov

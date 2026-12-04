@@ -323,8 +323,13 @@ def test_scaffold_uuid_typetable_self_fk_cycles_partition_temporal_and_custom() 
             "kind_type": pgm.TableMapping(target="kind_type", as_type_table=True),
             "empty_type": pgm.TableMapping(target="empty_type", as_type_table=True),
             "empty_uuid_type": pgm.TableMapping(target="empty_uuid_type", as_type_table=True),
-            "node": pgm.TableMapping(target="node"),
-            "peer": pgm.TableMapping(target="peer"),
+            "node": pgm.TableMapping(
+                target="node",
+                columns={"parent_id": "parent_node_id", "b_id": "b_peer_id"},
+            ),
+            "peer": pgm.TableMapping(
+                target="peer", columns={"a_id": "a_node_id", "b_code": "b_mood"}
+            ),
             "scan": pgm.TableMapping(target="scan"),
             "stay": pgm.TableMapping(target="stay"),
             "dup_uq": pgm.TableMapping(
@@ -621,16 +626,16 @@ def test_scaffold_opinionated_sugar_inlining_and_edge_cases() -> None:
         "pg.fk(Account.handle, on_delete=pg.enums.OnDelete.NO_ACTION, unique=True)" in res.code
     )
     assert (
-        "parent_id: pg.Col[int | None] = "
+        "parent_profile_id: pg.Col[int | None] = "
         "pg.self_fk(on_delete=pg.enums.OnDelete.NO_ACTION, default=None)"
     ) in res.code
     assert (
-        "alias_ref: pg.Col[Annotated[str, pg.MaxLen(40)] | None] = "
+        "alias_ref_account_handle: pg.Col[Annotated[str, pg.MaxLen(40)] | None] = "
         "pg.self_fk('account_handle', on_delete=pg.enums.OnDelete.NO_ACTION, default=None)"
     ) in res.code
     assert "tag: pg.Col[str] = pg.col(index=True)" in res.code
     assert (
-        "pg.ForeignKey((cls.parent_tenant_id, cls.parent_node_id), "
+        "pg.ForeignKey((cls.parent_tenant_id, cls.parent_node_profile_id), "
         "(cls.tenant_id, cls.profile_id), on_delete=pg.enums.OnDelete.NO_ACTION)" in res.code
     )
 
