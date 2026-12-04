@@ -220,8 +220,8 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-wire/src/conn/pipeline.rs` | 488 |
 | `python/pgdorm/model/_table.py` | 484 |
 | `python/pgdorm/runtime/_executors.py` | 483 |
-| `python/pgdorm/query/_select.py` | 475 |
 | `bench/adapters/django_adapter.py` | 473 |
+| `python/pgdorm/query/_select.py` | 468 |
 | `crates/pgdorm-wire/src/arrow/copy_in.rs` | 459 |
 | `crates/pgdorm-py/src/pool/mod.rs` | 455 |
 | `crates/pgdorm-py/src/ddl.rs` | 451 |
