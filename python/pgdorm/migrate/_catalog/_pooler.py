@@ -3,7 +3,22 @@ from contextlib import asynccontextmanager
 
 from pgdorm.enums import PoolMode
 from pgdorm.migrate._catalog._models import quote_ident
+from pgdorm.model import PgValue
 from pgdorm.runtime import Pipeline, Pool, Transaction
+
+
+def as_int(v: PgValue) -> int:
+    if isinstance(v, int) and not isinstance(v, bool):
+        return v
+    raise TypeError(f"Expected integer catalog value, got {v!r}")  # pragma: no cover
+
+
+def as_int_list(v: PgValue) -> list[int]:
+    raw: PgValue = v or ()
+    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
+        return [as_int(n) for n in raw]
+    raise TypeError(f"Expected integer sequence catalog value, got {v!r}")  # pragma: no cover
+
 
 _FK_ACTIONS = frozendict({"r": "RESTRICT", "c": "CASCADE", "d": "SET DEFAULT"})
 

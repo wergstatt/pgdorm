@@ -55,7 +55,7 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
         name: "room".into(),
         columns: vec![id_col, col("dormitory_id", "bigint"), gen_col],
         pk_columns: vec!["room_id".into()],
-        uniques: vec![("uq_room".into(), vec!["dormitory_id".into()])],
+        uniques: vec![("uq_room".into(), vec!["dormitory_id".into()], false)],
         temporals: vec![(
             "room_span_pk".into(),
             vec!["room_id".into()],
@@ -273,8 +273,19 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
             table: "room".into(),
             name: "uq_num".into(),
             columns: vec!["dormitory_id".into(), "number".into()],
+            nulls_not_distinct: false,
         }),
         "ALTER TABLE \"dorm\".\"room\" ADD CONSTRAINT \"uq_num\" UNIQUE (\"dormitory_id\", \"number\")"
+    );
+    assert_eq!(
+        compile_ddl(&DdlStmt::AddUnique {
+            schema: "dorm".into(),
+            table: "room".into(),
+            name: "uq_ext".into(),
+            columns: vec!["external_code".into()],
+            nulls_not_distinct: true,
+        }),
+        "ALTER TABLE \"dorm\".\"room\" ADD CONSTRAINT \"uq_ext\" UNIQUE NULLS NOT DISTINCT (\"external_code\")"
     );
     assert_eq!(
         compile_ddl(&DdlStmt::AddUniqueUsingIndex {
@@ -308,10 +319,24 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
             name: "idx_avail".into(),
             columns: vec!["dormitory_id".into(), "category".into()],
             unique: false,
+            nulls_not_distinct: false,
             concurrently: true,
             where_sql: Some("out_of_service IS FALSE".into()),
         }),
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS \"idx_avail\" ON \"dorm\".\"room\" (\"dormitory_id\", \"category\") WHERE out_of_service IS FALSE"
+    );
+    assert_eq!(
+        compile_ddl(&DdlStmt::CreateIndex {
+            schema: "dorm".into(),
+            table: "room".into(),
+            name: "idx_ext_nnd".into(),
+            columns: vec!["external_code".into()],
+            unique: true,
+            nulls_not_distinct: true,
+            concurrently: true,
+            where_sql: None,
+        }),
+        "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS \"idx_ext_nnd\" ON \"dorm\".\"room\" (\"external_code\") NULLS NOT DISTINCT"
     );
     assert_eq!(
         compile_ddl(&DdlStmt::DropIndex {
@@ -387,6 +412,7 @@ fn emits_create_table_and_auto_fk_index() {
             nullable: false,
             primary_key: pk,
             unique: false,
+            nulls_not_distinct: false,
             identity,
             is_discriminator: false,
             default_sql: None,

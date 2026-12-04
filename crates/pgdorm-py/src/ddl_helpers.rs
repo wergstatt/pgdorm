@@ -1,12 +1,14 @@
 //! Helper builders for `PyCompiledDdl` to keep `ddl.rs` concise.
 
 use pgdorm_compiler::{
-    compile_ddl, ddl::format_create_index_sql, ddl::qualify_table, DdlStmt, GrantScope,
+    compile_ddl,
+    ddl::{format_create_index_sql, qualify_table, CreateIndexSqlSpec},
+    DdlStmt, GrantScope,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-use crate::schema::PyCreateTableSpec;
+use crate::schema::{PyCreateIndexSpec, PyCreateTableSpec};
 
 pub(crate) fn build_create_table(spec: PyCreateTableSpec) -> DdlStmt {
     DdlStmt::CreateTable {
@@ -54,39 +56,31 @@ pub(crate) fn parse_grant_scope(scope: &str) -> PyResult<GrantScope> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn compile_create_index_sql(
-    schema: String,
-    table: String,
-    name: String,
-    columns: Vec<String>,
-    unique: bool,
-    concurrently: bool,
-    where_sql: Option<String>,
-    column_orders: Option<Vec<String>>,
-) -> String {
-    let orders = column_orders.unwrap_or_default();
+pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> String {
+    let orders = spec.column_orders.unwrap_or_default();
     if orders.iter().all(|s| s.trim().is_empty()) {
         compile_ddl(&DdlStmt::CreateIndex {
-            schema,
-            table,
-            name,
-            columns,
-            unique,
-            concurrently,
-            where_sql,
+            schema: spec.schema,
+            table: spec.table,
+            name: spec.name,
+            columns: spec.columns,
+            unique: spec.unique,
+            nulls_not_distinct: spec.nulls_not_distinct,
+            concurrently: spec.concurrently,
+            where_sql: spec.where_sql,
         })
     } else {
-        let target = qualify_table(Some(&schema), &table);
-        format_create_index_sql(
-            unique,
-            concurrently,
-            &name,
-            &target,
-            &columns,
-            &orders,
-            where_sql.as_deref(),
-        )
+        let target = qualify_table(Some(&spec.schema), &spec.table);
+        format_create_index_sql(&CreateIndexSqlSpec {
+            unique: spec.unique,
+            nulls_not_distinct: spec.nulls_not_distinct,
+            concurrently: spec.concurrently,
+            name: &spec.name,
+            target_table: &target,
+            cols: &spec.columns,
+            column_orders: &orders,
+            where_sql: spec.where_sql.as_deref(),
+        })
     }
 }
 

@@ -2,7 +2,8 @@
 
 use crate::ddl::{
     format_check_clause, format_create_index_sql, format_fk_clause, format_ident_list,
-    format_temporal_clause, format_unique_clause, qualify_table, quote_ident, FkClauseSpec,
+    format_temporal_clause, format_unique_clause, qualify_table, quote_ident, CreateIndexSqlSpec,
+    FkClauseSpec,
 };
 
 use super::{alter_table, format_column_ddl, DdlStmt, GrantScope};
@@ -35,7 +36,7 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
     defs.extend(
         uniques
             .iter()
-            .map(|(n, c)| format_unique_clause(Some(n), c)),
+            .map(|(n, c, nnd)| format_unique_clause(Some(n), c, *nnd)),
     );
     defs.extend(
         temporals
@@ -175,17 +176,22 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
             name,
             columns,
             unique,
+            nulls_not_distinct,
             concurrently,
             where_sql,
-        } => format_create_index_sql(
-            *unique,
-            *concurrently,
-            name,
-            &qualify_table(Some(schema), table),
-            columns,
-            &[],
-            where_sql.as_deref(),
-        ),
+        } => {
+            let target_table = qualify_table(Some(schema), table);
+            format_create_index_sql(&CreateIndexSqlSpec {
+                unique: *unique,
+                nulls_not_distinct: *nulls_not_distinct,
+                concurrently: *concurrently,
+                name,
+                target_table: &target_table,
+                cols: columns,
+                column_orders: &[],
+                where_sql: where_sql.as_deref(),
+            })
+        }
         DdlStmt::DropIndex {
             schema,
             name,

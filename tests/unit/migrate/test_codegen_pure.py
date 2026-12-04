@@ -784,3 +784,48 @@ def test_scaffold_type_table_fk_restrict_omits_rhs() -> None:
     )
     assert "    status_type_id: pg.Col[StatusType]\n" in res.code
     _exec_scaffold(res.code)
+
+
+def test_scaffold_nullable_unique_emits_unique_nulls() -> None:
+    parent = pgm.TableSnapshot(
+        name="parent",
+        columns=(pgm.ColumnSnapshot(name="parent_id", pg_type="bigint", primary_key=True),),
+    )
+    item = pgm.TableSnapshot(
+        name="item",
+        columns=(
+            pgm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="ext_code", pg_type="text", nullable=True),
+            pgm.ColumnSnapshot(name="parent_id", pg_type="bigint", nullable=True),
+            pgm.ColumnSnapshot(name="tag", pg_type="text", nullable=True),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="fk_item_parent",
+                columns=("parent_id",),
+                ref_schema="app",
+                ref_table="parent",
+                ref_columns=("parent_id",),
+                on_delete="SET NULL",
+            ),
+        ),
+        unique_constraints=(
+            pgm.UniqueSnapshot(name="uq_ext", columns=("ext_code",), nulls_not_distinct=True),
+            pgm.UniqueSnapshot(name="uq_parent", columns=("parent_id",), nulls_not_distinct=False),
+            pgm.UniqueSnapshot(
+                name="uq_pair", columns=("ext_code", "tag"), nulls_not_distinct=True
+            ),
+        ),
+        indexes=(
+            pgm.IndexSnapshot(
+                name="ix_tag_uq", columns=("tag",), unique=True, nulls_not_distinct=True
+            ),
+        ),
+    )
+    snap = pgm.SchemaSnapshot(schema="app", tables={"parent": parent, "item": item})
+    res = pgm.scaffold_models(snap, emit_app=False)
+    assert "unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT" in res.code
+    assert "unique=True, nulls=pg.enums.UniqueNulls.DISTINCT" in res.code
+    assert "pg.Unique(cls.ext_code, cls.tag, nulls=pg.enums.UniqueNulls.NOT_DISTINCT)" in res.code
+    assert "pg.Index(cls.tag, unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT)" in res.code
+    _exec_scaffold(res.code)

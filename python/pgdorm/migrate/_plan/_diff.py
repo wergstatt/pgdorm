@@ -85,23 +85,23 @@ def _topo_sort_tables(
 
 
 type _FkSig = tuple[tuple[str, ...], str, str, tuple[str, ...], str | None, bool, bool]
+type _IdxSig = tuple[tuple[str, ...], tuple[str, ...], bool, bool, str | None]
 
 
 def _fk_sig(fk: FkSnapshot, default_schema: str) -> _FkSig:
-    on_del = (fk.on_delete or "").upper() or None
     return (
         fk.columns,
         fk.ref_schema or default_schema,
         fk.ref_table,
         fk.ref_columns,
-        on_del,
+        (fk.on_delete or "").upper() or None,
         fk.deferrable,
         fk.initially_deferred,
     )
 
 
-def _unique_sig(uq: UniqueSnapshot) -> tuple[str, ...]:
-    return uq.columns
+def _unique_sig(uq: UniqueSnapshot) -> tuple[tuple[str, ...], bool]:
+    return (uq.columns, uq.nulls_not_distinct)
 
 
 def _check_sig(chk: CheckSnapshot) -> str:
@@ -112,9 +112,9 @@ def _temporal_sig(tc: TemporalSnapshot) -> tuple[tuple[str, ...], str, bool]:
     return (tc.columns, tc.range_column, tc.is_primary_key)
 
 
-def _index_sig(idx: IndexSnapshot) -> tuple[tuple[str, ...], tuple[str, ...], bool, str | None]:
-    w = normalize_sql_expr(idx.where_sql)
-    return (idx.columns, idx.column_orders, idx.unique, w.lower() if w else None)
+def _index_sig(idx: IndexSnapshot) -> _IdxSig:
+    w = (normalize_sql_expr(idx.where_sql) or "").lower() or None
+    return (idx.columns, idx.column_orders, idx.unique, idx.nulls_not_distinct, w)
 
 
 def _pk_col_for_type_table(tbl: TableSnapshot) -> tuple[str, str] | None:
@@ -163,12 +163,11 @@ def _diff_column_identity_and_default(
     elif old.identity and not col.identity:
         ops.append(DropColumnIdentity(table=tname, column=col.name))
     if old.default_sql != cmp_col.default_sql and not col.identity and col.generated_expr is None:
-        op: MigrationOp = (
+        ops.append(
             DropColumnDefault(table=tname, column=col.name)
             if col.default_sql is None
             else SetColumnDefault(table=tname, column=col.name, default_sql=col.default_sql)
         )
-        ops.append(op)
     return ops
 
 

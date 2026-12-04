@@ -287,12 +287,20 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    fn add_unique(schema: String, table: String, name: String, columns: Vec<String>) -> Self {
+    #[pyo3(signature = (schema, table, name, columns, nulls_not_distinct=false))]
+    fn add_unique(
+        schema: String,
+        table: String,
+        name: String,
+        columns: Vec<String>,
+        nulls_not_distinct: bool,
+    ) -> Self {
         Self::from_stmt(&DdlStmt::AddUnique {
             schema,
             table,
             name,
             columns,
+            nulls_not_distinct,
         })
     }
 
@@ -350,29 +358,9 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (schema, table, name, columns, unique=false, concurrently=false, where_sql=None, column_orders=None))]
-    #[allow(clippy::too_many_arguments)]
-    fn create_index(
-        schema: String,
-        table: String,
-        name: String,
-        columns: Vec<String>,
-        unique: bool,
-        concurrently: bool,
-        where_sql: Option<String>,
-        column_orders: Option<Vec<String>>,
-    ) -> Self {
+    fn create_index(spec: crate::schema::PyCreateIndexSpec) -> Self {
         Self {
-            sql: compile_create_index_sql(
-                schema,
-                table,
-                name,
-                columns,
-                unique,
-                concurrently,
-                where_sql,
-                column_orders,
-            ),
+            sql: compile_create_index_sql(spec),
         }
     }
 

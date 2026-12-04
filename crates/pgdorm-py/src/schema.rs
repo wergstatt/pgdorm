@@ -24,6 +24,8 @@ struct PyColumnIrSpec {
     nullable: bool,
     primary_key: bool,
     unique: bool,
+    #[pyo3(default)]
+    nulls_not_distinct: bool,
     identity: bool,
     is_discriminator: bool,
     default_sql: Option<String>,
@@ -48,6 +50,8 @@ struct PyForeignKeyIrSpec {
 struct PyUniqueIrSpec {
     name: Option<String>,
     columns: Vec<String>,
+    #[pyo3(default)]
+    nulls_not_distinct: bool,
 }
 
 #[derive(FromPyObject)]
@@ -57,6 +61,8 @@ struct PyIndexIrSpec {
     #[pyo3(default)]
     column_orders: Vec<String>,
     unique: bool,
+    #[pyo3(default)]
+    nulls_not_distinct: bool,
     where_sql: Option<String>,
 }
 
@@ -170,6 +176,7 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
             nullable: c.nullable,
             primary_key: c.primary_key,
             unique: c.unique,
+            nulls_not_distinct: c.nulls_not_distinct,
             identity: c.identity,
             is_discriminator: c.is_discriminator,
             default_sql: c.default_sql,
@@ -190,6 +197,7 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
         .map(|uq| UniqueConstraint {
             name: uq.name,
             columns: uq.columns,
+            nulls_not_distinct: uq.nulls_not_distinct,
         })
         .collect();
     let indexes = spec
@@ -200,6 +208,7 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
             columns: idx.columns,
             column_orders: idx.column_orders,
             unique: idx.unique,
+            nulls_not_distinct: idx.nulls_not_distinct,
             where_sql: idx.where_sql,
         })
         .collect();
@@ -295,9 +304,27 @@ pub(crate) struct PyCreateTableSpec {
     pub(crate) name: String,
     pub(crate) columns: Vec<PyDdlColSpec>,
     pub(crate) pk_columns: Vec<String>,
-    pub(crate) uniques: Vec<(String, Vec<String>)>,
+    pub(crate) uniques: Vec<(String, Vec<String>, bool)>,
     pub(crate) temporals: Vec<(String, Vec<String>, String, bool)>,
     pub(crate) fks: Vec<PyDdlFkSpec>,
     pub(crate) checks: Vec<(String, String)>,
     pub(crate) partition_by: Option<(String, Vec<String>)>,
+}
+
+#[derive(FromPyObject)]
+pub(crate) struct PyCreateIndexSpec {
+    pub(crate) schema: String,
+    pub(crate) table: String,
+    pub(crate) name: String,
+    pub(crate) columns: Vec<String>,
+    #[pyo3(default)]
+    pub(crate) unique: bool,
+    #[pyo3(default)]
+    pub(crate) nulls_not_distinct: bool,
+    #[pyo3(default)]
+    pub(crate) concurrently: bool,
+    #[pyo3(default)]
+    pub(crate) where_sql: Option<String>,
+    #[pyo3(default)]
+    pub(crate) column_orders: Option<Vec<String>>,
 }

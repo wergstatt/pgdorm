@@ -201,6 +201,19 @@ def fk_spec(
     )
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreateIndexDdlSpec:
+    schema: str
+    table: str
+    name: str
+    columns: list[str]
+    unique: bool = False
+    nulls_not_distinct: bool = False
+    concurrently: bool = False
+    where_sql: str | None = None
+    column_orders: list[str] | None = None
+
+
 def parse_seed_pk(raw: str, pg_type: str) -> int | UUID | str:
     if pg_type in ("smallint", "integer", "bigint"):
         return int(raw)

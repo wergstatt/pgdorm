@@ -1320,3 +1320,86 @@ def test_fk_column_naming_accepts_exact_and_role_prefixed_and_rejects_others() -
         class BadTypeFk(pg.Table):
             bad_type_fk_id: pg.Col[int] = pg.pk()
             voltage_id: pg.Col[VoltageLevelType]
+
+
+def test_nullable_unique_requires_unique_nulls_and_emits_nulls_not_distinct() -> None:
+    import pgdorm.migrate as pgm
+
+    class GoodUniqueNulls(pg.Table):
+        good_unique_nulls_id: pg.Col[int] = pg.pk()
+        code: pg.Col[str] = pg.col(unique=True)
+        ext_distinct: pg.Col[str | None] = pg.col(
+            unique=True, nulls=pg.enums.UniqueNulls.DISTINCT, default=None
+        )
+        ext_nnd: pg.Col[str | None] = pg.col(
+            unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT, default=None
+        )
+        tenant_code: pg.Col[str]
+        deleted_at: pg.Col[str | None] = pg.col(default=None)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Unique(cls.tenant_code, cls.deleted_at, nulls=pg.enums.UniqueNulls.NOT_DISTINCT),
+                pg.Index(
+                    cls.tenant_code,
+                    cls.ext_distinct,
+                    unique=True,
+                    nulls=pg.enums.UniqueNulls.NOT_DISTINCT,
+                ),
+                pg.Index(
+                    cls.tenant_code,
+                    cls.ext_nnd,
+                    unique=True,
+                    where=cls.ext_nnd.is_not_null(),
+                ),
+            )
+
+    snap = pgm.snapshot_from_tables(GoodUniqueNulls, schema="public")
+    ops = pgm.diff_snapshots(pgm.SchemaSnapshot(schema="public", tables={}), snap)
+    plan = pgm.compile_plan(ops, schema="public")
+    ddls = [s.sql for s in plan.steps if s.sql is not None]
+    assert any('UNIQUE NULLS NOT DISTINCT ("ext_nnd")' in s for s in ddls)
+    assert any('UNIQUE ("ext_distinct")' in s for s in ddls)
+    assert any('UNIQUE NULLS NOT DISTINCT ("tenant_code", "deleted_at")' in s for s in ddls)
+    assert any("CREATE UNIQUE INDEX" in s and "NULLS NOT DISTINCT" in s for s in ddls)
+
+    with pytest.raises(pg.SchemaLintError, match="UNIQUE on nullable column"):
+
+        class MissingNullsCol(pg.Table):
+            missing_nulls_col_id: pg.Col[int] = pg.pk()
+            ext: pg.Col[str | None] = pg.col(unique=True, default=None)
+
+    with pytest.raises(pg.SchemaLintError, match="only valid when `unique=True`"):
+
+        class NullsWithoutUnique(pg.Table):
+            nulls_without_unique_id: pg.Col[int] = pg.pk()
+            ext: pg.Col[str | None] = pg.col(nulls=pg.enums.UniqueNulls.DISTINCT, default=None)
+
+    with pytest.raises(pg.SchemaLintError, match="redundant when all UNIQUE columns are NOT NULL"):
+
+        class RedundantNullsNotNull(pg.Table):
+            redundant_nulls_not_null_id: pg.Col[int] = pg.pk()
+            code: pg.Col[str] = pg.col(unique=True, nulls=pg.enums.UniqueNulls.DISTINCT)
+
+    with pytest.raises(pg.SchemaLintError, match="UNIQUE on nullable column"):
+
+        class MissingNullsTableUnique(pg.Table):
+            missing_nulls_table_unique_id: pg.Col[int] = pg.pk()
+            a: pg.Col[str]
+            b: pg.Col[str | None] = pg.col(default=None)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Unique(cls.a, cls.b),)
+
+    with pytest.raises(pg.SchemaLintError, match="UNIQUE on nullable column"):
+
+        class MissingNullsUniqueIndex(pg.Table):
+            missing_nulls_unique_index_id: pg.Col[int] = pg.pk()
+            a: pg.Col[str]
+            b: pg.Col[str | None] = pg.col(default=None)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Index(cls.a, cls.b, unique=True),)

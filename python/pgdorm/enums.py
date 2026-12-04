@@ -28,6 +28,7 @@ __all__ = [
     "RowLockWait",
     "SearchOrder",
     "SetOpKind",
+    "UniqueNulls",
 ]
 
 
@@ -179,6 +180,11 @@ class IndexOrder(StrEnum):
     DESC = "DESC"
     ASC_NULLS_FIRST = "ASC NULLS FIRST"
     DESC_NULLS_LAST = "DESC NULLS LAST"
+
+
+class UniqueNulls(StrEnum):
+    DISTINCT = "distinct"
+    NOT_DISTINCT = "not_distinct"
 
 
 def _require_enum[E: StrEnum](value: E, enum_cls: type[E], *, param: str) -> E:

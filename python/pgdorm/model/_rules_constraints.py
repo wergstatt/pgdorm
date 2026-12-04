@@ -37,6 +37,7 @@ from pgdorm.model._constraints import (
 from pgdorm.model._expr_ops import OrderSpec
 from pgdorm.model._rules_inline import (
     collect_inline_col_constraints,
+    collect_inline_fks,
     invoke_table_hook,
     register_constraint_name,
     resolve_col_ref,
@@ -44,6 +45,7 @@ from pgdorm.model._rules_inline import (
     resolve_self_fks,
     validate_partition_by,
     validate_table_fk_type_table,
+    validate_unique_nulls,
 )
 from pgdorm.model._types import SchemaLintError, TableRef
 
@@ -185,33 +187,22 @@ def _resolve_index_constraint(
             f"({cls.__pg_table__!r})."
         )
     seen_index_names.add(final_idx_name)
+    nnd = validate_unique_nulls(
+        cls.__name__,
+        f"Index({', '.join(col_names)})",
+        unique=constraint.unique,
+        nullable=any(columns[c].nullable for c in col_names),
+        nulls=constraint.nulls,
+        guarded=constraint.where_sql is not None,
+    )
     return ResolvedIndex(
         name=final_idx_name,
         columns=col_names,
         column_orders=column_orders,
         unique=constraint.unique,
+        nulls_not_distinct=nnd,
         where_sql=constraint.where_sql,
     )
-
-
-def _collect_inline_fks(
-    table_name: str, columns: dict[str, ColBase], order: list[str]
-) -> list[ResolvedForeignKey]:
-    return [
-        ResolvedForeignKey(
-            name=auto_fk_ident(table_name, (c.name,), c.fk.ref_table, (c.fk.ref_column,)),
-            columns=(c.name,),
-            ref_schema=c.fk.ref_schema,
-            ref_table=c.fk.ref_table,
-            ref_columns=(c.fk.ref_column,),
-            on_delete=c.fk.on_delete,
-            auto_index=c.fk.auto_index,
-            deferrable=c.fk.deferrable,
-            initially_deferred=c.fk.initially_deferred,
-        )
-        for col_name in order
-        if (c := columns[col_name]).fk is not None
-    ]
 
 
 def resolve_generated(cls: SchemaTableCls, columns: dict[str, ColBase]) -> None:
@@ -236,7 +227,7 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
     def _resolve_ref(ref: ColRefArg) -> str:
         return resolve_col_ref(cls.__name__, ref, columns)
 
-    resolved_fks = _collect_inline_fks(cls.__pg_table__, columns, order)
+    resolved_fks = collect_inline_fks(cls.__pg_table__, columns, order)
     resolved_uniques: list[ResolvedUnique] = []
     resolved_temporal: list[ResolvedTemporal] = []
     seen_constraint_names: set[str] = set()
@@ -255,11 +246,20 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
         match constraint:
             case PrimaryKey(col_refs=refs):
                 _apply_primary_key(refs, columns, _resolve_ref, explicit_pk_order)
-            case Unique(col_refs=refs):
+            case Unique(col_refs=refs, nulls=u_nulls):
                 ucols = tuple(_resolve_ref(r) for r in refs)
+                nnd = validate_unique_nulls(
+                    cls.__name__,
+                    f"Unique({', '.join(ucols)})",
+                    unique=True,
+                    nullable=any(columns[c].nullable for c in ucols),
+                    nulls=u_nulls,
+                )
                 uq_name = auto_uq_ident(cls.__pg_table__, ucols)
                 _register_constraint_name(cls, uq_name, seen_constraint_names)
-                resolved_uniques.append(ResolvedUnique(name=uq_name, columns=ucols))
+                resolved_uniques.append(
+                    ResolvedUnique(name=uq_name, columns=ucols, nulls_not_distinct=nnd)
+                )
             case Index():
                 resolved_indexes.append(
                     _resolve_index_constraint(

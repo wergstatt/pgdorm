@@ -78,13 +78,21 @@ def _build_columns_and_uniques(
         )
         if c.unique and not (len(pk_cols) == 1 and pk_cols[0] == c.name):
             uniques.append(
-                UniqueSnapshot(name=auto_uq_ident(tbl.name, (c.name,)), columns=(c.name,))
+                UniqueSnapshot(
+                    name=auto_uq_ident(tbl.name, (c.name,)),
+                    columns=(c.name,),
+                    nulls_not_distinct=c.nulls_not_distinct,
+                )
             )
             covered.append((c.name,))
 
     for uq in tbl.unique_constraints:
         uq_name = uq.name or auto_uq_ident(tbl.name, uq.columns)
-        uniques.append(UniqueSnapshot(name=uq_name, columns=uq.columns))
+        uniques.append(
+            UniqueSnapshot(
+                name=uq_name, columns=uq.columns, nulls_not_distinct=uq.nulls_not_distinct
+            )
+        )
         covered.append(uq.columns)
     return tuple(cols), tuple(sorted(uniques, key=lambda u: u.name)), covered
 
@@ -104,6 +112,7 @@ def _build_fks_and_indexes(
                 columns=idx_spec.columns,
                 column_orders=idx_spec.column_orders,
                 unique=idx_spec.unique,
+                nulls_not_distinct=idx_spec.nulls_not_distinct,
                 where_sql=norm_where,
                 valid=True,
             )

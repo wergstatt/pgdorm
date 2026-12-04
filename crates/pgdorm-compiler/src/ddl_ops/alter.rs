@@ -204,10 +204,14 @@ pub(super) fn compile_constraint_ddl(stmt: &DdlStmt) -> String {
             table,
             name,
             columns,
+            nulls_not_distinct,
         } => alter_table(
             schema,
             table,
-            format_args!("ADD {}", format_unique_clause(Some(name), columns)),
+            format_args!(
+                "ADD {}",
+                format_unique_clause(Some(name), columns, *nulls_not_distinct)
+            ),
         ),
         DdlStmt::AddUniqueUsingIndex {
             schema,

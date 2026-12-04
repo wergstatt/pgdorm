@@ -545,7 +545,7 @@ Render a self-contained, type-check-clean `pgm.Migration` data value from `plan`
 <!-- dorm:sig pgdorm.migrate:CheckSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CheckSnapshot:
+class CheckSnapshot(_ToDictMixin):
     name: str
     expr_sql: str
     validated: bool = True
@@ -644,11 +644,12 @@ Enum where members are also (and must be) ints
 <!-- dorm:sig pgdorm.migrate:IndexSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class IndexSnapshot:
+class IndexSnapshot(_ToDictMixin):
     name: str
     columns: tuple[str, ...]
     column_orders: tuple[str, ...] = ()
     unique: bool = False
+    nulls_not_distinct: bool = False
     where_sql: str | None = None
     valid: bool = True
 ```
@@ -863,6 +864,7 @@ class PgIndex(Table, schema="pg_catalog", read_only=True):
     indnatts: Col[Int2] = col()
     indnkeyatts: Col[Int2] = col()
     indisunique: Col[bool] = col()
+    indnullsnotdistinct: Col[bool] = col()
     indisprimary: Col[bool] = col()
     indisvalid: Col[bool] = col()
     indkey: Col[list[Int2]] = col()
@@ -972,7 +974,7 @@ TableSnapshot(*, name: str, schema: str | None = None, columns: tuple[pgdorm.mig
 <!-- dorm:sig pgdorm.migrate:TemporalSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalSnapshot:
+class TemporalSnapshot(_ToDictMixin):
     name: str
     columns: tuple[str, ...]
     range_column: str
@@ -987,9 +989,10 @@ TemporalSnapshot(*, name: str, columns: tuple[str, ...], range_column: str, is_p
 <!-- dorm:sig pgdorm.migrate:UniqueSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class UniqueSnapshot:
+class UniqueSnapshot(_ToDictMixin):
     name: str
     columns: tuple[str, ...]
+    nulls_not_distinct: bool = False
 ```
 <!-- /dorm:sig -->
 
@@ -1000,7 +1003,7 @@ UniqueSnapshot(*, name: str, columns: tuple[str, ...])
 <!-- dorm:sig pgdorm.migrate:UnmanagedIndexSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class UnmanagedIndexSnapshot:
+class UnmanagedIndexSnapshot(_ToDictMixin):
     name: str
     access_method: str
     indexdef: str

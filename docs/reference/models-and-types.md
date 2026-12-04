@@ -143,6 +143,7 @@ Typed column descriptor bound to a `Table` class attribute. Accessing `MyTable.c
 def col(
     *,
     unique: bool = False,
+    nulls: UniqueNulls | None = None,
     index: bool = False,
     max_len: int | None = None,
     precision: int | None = None,
@@ -181,6 +182,7 @@ def fk(
     on_delete: OnDelete,
     auto_index: bool = True,
     unique: bool = False,
+    nulls: UniqueNulls | None = None,
     deferrable: bool = False,
     initially_deferred: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
@@ -200,6 +202,7 @@ def self_fk(
     on_delete: OnDelete,
     auto_index: bool = True,
     unique: bool = False,
+    nulls: UniqueNulls | None = None,
     deferrable: bool = False,
     initially_deferred: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
@@ -371,6 +374,7 @@ Declares a composite or table-level `FOREIGN KEY` constraint inside `__constrain
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Unique:
     col_refs: tuple[ColRefArg, ...]
+    nulls: UniqueNulls | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -396,6 +400,7 @@ Declares a `CHECK (<expr_sql>)` constraint on a `Table`.
 class Index:
     col_refs: tuple[IndexColArg, ...]
     unique: bool = False
+    nulls: UniqueNulls | None = None
     where_sql: str | None = None
 ```
 <!-- /dorm:sig -->

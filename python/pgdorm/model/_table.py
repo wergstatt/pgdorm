@@ -419,6 +419,7 @@ class Table(metaclass=TableMeta):
                 nullable=c.nullable,
                 primary_key=c.primary_key,
                 unique=c.unique,
+                nulls_not_distinct=c.nulls_not_distinct,
                 identity=c.identity,
                 is_discriminator=c.name == disc_col,
                 default_sql=c.default_sql,
@@ -458,20 +459,19 @@ class Table(metaclass=TableMeta):
         return build_table_core_schema(cls, cls, handler, construct=cls._construct_from_dict)
 
     def __repr__(self) -> str:
+        cols = self.__pg_columns__
         fields = ", ".join(
-            f"{name}='<redacted>'"
-            if self.__pg_columns__[name].secret
-            else f"{name}={getattr(self, self.__pg_columns__[name].slot_name)!r}"
-            for name in self.__pg_column_order__
+            f"{n}='<redacted>'" if cols[n].secret else f"{n}={getattr(self, cols[n].slot_name)!r}"
+            for n in self.__pg_column_order__
         )
         return f"{type(self).__name__}({fields})"
 
     def __eq__(self, other: object) -> bool:
         if type(self) is not type(other):
             return NotImplemented
+        cols = self.__pg_columns__
         return all(
-            getattr(self, self.__pg_columns__[n].slot_name)
-            == getattr(other, self.__pg_columns__[n].slot_name)
+            getattr(self, cols[n].slot_name) == getattr(other, cols[n].slot_name)
             for n in self.__pg_column_order__
         )
 

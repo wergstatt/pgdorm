@@ -58,6 +58,7 @@ class ResolvedForeignKey:
 class ResolvedUnique:
     name: str | None = None
     columns: tuple[str, ...]
+    nulls_not_distinct: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -80,6 +81,7 @@ class ResolvedIndex:
     columns: tuple[str, ...]
     column_orders: tuple[IndexOrder, ...] = ()
     unique: bool = False
+    nulls_not_distinct: bool = False
     where_sql: str | None = None
 
 
@@ -90,6 +92,7 @@ class ColumnIrSpec:
     nullable: bool
     primary_key: bool
     unique: bool
+    nulls_not_distinct: bool = False
     identity: bool
     is_discriminator: bool = False
     default_sql: str | None = None

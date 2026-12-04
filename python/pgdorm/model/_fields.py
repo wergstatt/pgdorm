@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from typing import Any, Literal
 
-from pgdorm.enums import GeneratedMode, OnDelete, _require_enum
+from pgdorm.enums import GeneratedMode, OnDelete, UniqueNulls, _require_enum, _require_opt_enum
 from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
     DiscriminatorSpec,
@@ -52,6 +52,7 @@ def _validate_col_modifiers(
 def col(
     *,
     unique: bool = False,
+    nulls: UniqueNulls | None = None,
     index: bool = False,
     max_len: int | None = None,
     precision: int | None = None,
@@ -61,10 +62,12 @@ def col(
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
     default_factory: Callable[[], PgValue] | None = None,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
+    _require_opt_enum(nulls, UniqueNulls, param="nulls")
     _validate_col_modifiers(max_len=max_len, precision=precision, scale=scale)
     if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
         return _FieldSpec(
             unique=unique,
+            nulls=nulls,
             index=index,
             max_length=max_len,
             numeric_precision=precision,
@@ -77,6 +80,7 @@ def col(
         )
     return _FieldSpec(
         unique=unique,
+        nulls=nulls,
         index=index,
         max_length=max_len,
         numeric_precision=precision,
@@ -135,11 +139,13 @@ def fk(
     on_delete: OnDelete,
     auto_index: bool = True,
     unique: bool = False,
+    nulls: UniqueNulls | None = None,
     deferrable: bool = False,
     initially_deferred: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     _require_enum(on_delete, OnDelete, param="on_delete")
+    _require_opt_enum(nulls, UniqueNulls, param="nulls")
     ref_schema, ref_table, ref_col, ref_tt = _resolve_fk_target(target)
     fk_spec = ForeignKeySpec(
         ref_table=ref_table,
@@ -154,12 +160,13 @@ def fk(
     if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
         return _FieldSpec(
             unique=unique,
+            nulls=nulls,
             identity=default.is_identity,
             default_sql=default.sql,
             default_factory=default.client_factory,
             fk=fk_spec,
         )
-    return _FieldSpec(unique=unique, default=default, fk=fk_spec)
+    return _FieldSpec(unique=unique, nulls=nulls, default=default, fk=fk_spec)
 
 
 def self_fk(
@@ -168,11 +175,13 @@ def self_fk(
     on_delete: OnDelete,
     auto_index: bool = True,
     unique: bool = False,
+    nulls: UniqueNulls | None = None,
     deferrable: bool = False,
     initially_deferred: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     _require_enum(on_delete, OnDelete, param="on_delete")
+    _require_opt_enum(nulls, UniqueNulls, param="nulls")
     sfk = SelfForeignKeySpec(
         ref_column=target_col,
         on_delete=on_delete,
@@ -183,12 +192,13 @@ def self_fk(
     if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
         return _FieldSpec(
             unique=unique,
+            nulls=nulls,
             identity=default.is_identity,
             default_sql=default.sql,
             default_factory=default.client_factory,
             self_fk=sfk,
         )
-    return _FieldSpec(unique=unique, default=default, self_fk=sfk)
+    return _FieldSpec(unique=unique, nulls=nulls, default=default, self_fk=sfk)
 
 
 def discriminator(
