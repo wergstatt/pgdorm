@@ -140,7 +140,7 @@
       <line class="footer-line" x1="44" y1="792" x2="308" y2="792"/>
       <rect class="footer-bg" x="44" y="874" width="264" height="30"/>
       <line class="footer-line" x1="44" y1="874" x2="308" y2="874"/>
-      <text class="footer-text" x="56" y="889" dominant-baseline="central"><title>IDX ix_knrqdjrl (parent_region_id)</title>IDX ix_knrqdjrl (parent_region_id)</text>
+      <text class="footer-text" x="56" y="889" dominant-baseline="central"><title>IDX ix_oplurktf (parent_region_id)</title>IDX ix_oplurktf (parent_region_id)</text>
     </g>
     <rect class="card-stroke" x="44" y="727" width="264" height="177" rx="8"/>
   </g>
@@ -262,7 +262,7 @@
       <line class="footer-line" x1="640" y1="692" x2="904" y2="692"/>
       <rect class="footer-bg" x="640" y="956" width="264" height="30"/>
       <line class="footer-line" x1="640" y1="956" x2="904" y2="956"/>
-      <text class="footer-text" x="652" y="971" dominant-baseline="central"><title>IDX ix_dbeayyyr (region_id)</title>IDX ix_dbeayyyr (region_id)</text>
+      <text class="footer-text" x="652" y="971" dominant-baseline="central"><title>IDX ix_injmsxfq (region_id)</title>IDX ix_injmsxfq (region_id)</text>
     </g>
     <rect class="card-stroke" x="640" y="627" width="264" height="359" rx="8"/>
   </g>
@@ -384,9 +384,9 @@
       <rect class="footer-bg" x="1118" y="876" width="459" height="102"/>
       <line class="footer-line" x1="1118" y1="876" x2="1577" y2="876"/>
       <text class="footer-text" x="1130" y="891" dominant-baseline="central"><title>UQ uq_shlxfdur (dormitory_id, number)</title>UQ uq_shlxfdur (dormitory_id, number)</text>
-      <text class="footer-text" x="1130" y="909" dominant-baseline="central"><title>CHECK ck_skqudmpv: max_weight_kg &gt;= 500</title>CHECK ck_skqudmpv: max_weight_kg &gt;= 500</text>
-      <text class="footer-text" x="1130" y="927" dominant-baseline="central"><title>CHECK ck_zzdaverq: max_guests BETWEEN 1 AND 8</title>CHECK ck_zzdaverq: max_guests BETWEEN 1 AND 8</text>
-      <text class="footer-text" x="1130" y="945" dominant-baseline="central"><title>IDX ix_ekwvrucx (dormitory_id, room_category_type_id)</title>IDX ix_ekwvrucx (dormitory_id, room_category_type_id)</text>
+      <text class="footer-text" x="1130" y="909" dominant-baseline="central"><title>CHECK ck_zbetsifn: max_weight_kg &gt;= 500</title>CHECK ck_zbetsifn: max_weight_kg &gt;= 500</text>
+      <text class="footer-text" x="1130" y="927" dominant-baseline="central"><title>CHECK ck_pudrvrvh: max_guests BETWEEN 1 AND 8</title>CHECK ck_pudrvrvh: max_guests BETWEEN 1 AND 8</text>
+      <text class="footer-text" x="1130" y="945" dominant-baseline="central"><title>IDX ix_cgjpzwul (dormitory_id, room_category_type_id)</title>IDX ix_cgjpzwul (dormitory_id, room_category_type_id)</text>
       <text class="footer-text" x="1130" y="963" dominant-baseline="central"><title>IDX ix_hmmggazq (room_category_type_id)</title>IDX ix_hmmggazq (room_category_type_id)</text>
     </g>
     <rect class="card-stroke" x="1118" y="599" width="459" height="379" rx="8"/>
@@ -696,7 +696,7 @@
       <rect class="footer-bg" x="1829" y="1443" width="272" height="48"/>
       <line class="footer-line" x1="1829" y1="1443" x2="2101" y2="1443"/>
       <text class="footer-text" x="1841" y="1458" dominant-baseline="central"><title>IDX ix_bjarnyne (dormitory_id, room_id)</title>IDX ix_bjarnyne (dormitory_id, room_id)</text>
-      <text class="footer-text" x="1841" y="1476" dominant-baseline="central"><title>IDX ix_kszrtuhz (room_id)</title>IDX ix_kszrtuhz (room_id)</text>
+      <text class="footer-text" x="1841" y="1476" dominant-baseline="central"><title>IDX ix_mapetmqh (room_id)</title>IDX ix_mapetmqh (room_id)</text>
     </g>
     <rect class="card-stroke" x="1829" y="1296" width="272" height="195" rx="8"/>
   </g>
@@ -1057,7 +1057,7 @@
     <rect class="card-stroke" x="1045" y="2322" width="271" height="95" rx="8"/>
   </g>
   <g class="fk-edge">
-    <title>booking_guest.guest_id → guest.guest_id (1:N)</title>
+    <title>booking_guest.guest_id → guest.guest_id (1:N, ON DELETE RESTRICT)</title>
     <path class="fk-halo" d="M 488 981 L 514 981 Q 520 981 520 975 L 520 589 Q 520 583 526 583 L 978 583 Q 984 583 984 577 L 984 507 Q 984 501 990 501 L 1633 501 Q 1639 501 1639 495 L 1639 479 Q 1639 473 1645 473 L 1829 473"/>
     <path class="fk-line" d="M 488 981 L 514 981 Q 520 981 520 975 L 520 589 Q 520 583 526 583 L 978 583 Q 984 583 984 577 L 984 507 Q 984 501 990 501 L 1633 501 Q 1639 501 1639 495 L 1639 479 Q 1639 473 1645 473 L 1829 473"/>
     <path class="fk-line" d="M 1829 468 L 1819 473 L 1829 478"/>
@@ -1065,7 +1065,7 @@
     <path class="fk-line" d="M 495 977 L 495 985"/>
   </g>
   <g class="fk-edge">
-    <title>dormitory.region_id → region.region_id (1:N, nullable)</title>
+    <title>dormitory.region_id → region.region_id (1:N, nullable, ON DELETE SET NULL)</title>
     <path class="fk-halo" d="M 308 774 L 531 774 Q 537 774 537 768 L 537 715 Q 537 709 543 709 L 640 709"/>
     <path class="fk-line fk-line--nullable" d="M 308 774 L 531 774 Q 537 774 537 768 L 537 715 Q 537 709 543 709 L 640 709"/>
     <path class="fk-line" d="M 640 704 L 630 709 L 640 714"/>
@@ -1089,7 +1089,7 @@
     <path class="fk-line" d="M 495 985 L 495 993"/>
   </g>
   <g class="fk-edge">
-    <title>booking.primary_guest_id → guest.guest_id (1:N)</title>
+    <title>booking.primary_guest_id → guest.guest_id (1:N, ON DELETE RESTRICT)</title>
     <path class="fk-halo" d="M 488 985 L 584 985 Q 590 985 590 991 L 590 1024 Q 590 1030 596 1030 L 995 1030 Q 1001 1030 1001 1036 L 1001 1114 Q 1001 1120 1007 1120 L 1118 1120"/>
     <path class="fk-line" d="M 488 985 L 584 985 Q 590 985 590 991 L 590 1024 Q 590 1030 596 1030 L 995 1030 Q 1001 1030 1001 1036 L 1001 1114 Q 1001 1120 1007 1120 L 1118 1120"/>
     <path class="fk-line" d="M 1118 1115 L 1108 1120 L 1118 1125"/>
@@ -1129,7 +1129,7 @@
     <path class="fk-line" d="M 911 672 L 911 680"/>
   </g>
   <g class="fk-edge">
-    <title>door_event.dormitory_id → dormitory.dormitory_id (1:N)</title>
+    <title>door_event.dormitory_id → dormitory.dormitory_id (1:N, ON DELETE RESTRICT)</title>
     <path class="fk-halo" d="M 904 672 L 1063 672 Q 1069 672 1069 666 L 1069 561 Q 1069 555 1075 555 L 1664 555 Q 1670 555 1670 561 L 1670 977 Q 1670 983 1676 983 L 1829 983"/>
     <path class="fk-line" d="M 904 672 L 1063 672 Q 1069 672 1069 666 L 1069 561 Q 1069 555 1075 555 L 1664 555 Q 1670 555 1670 561 L 1670 977 Q 1670 983 1676 983 L 1829 983"/>
     <path class="fk-line" d="M 1829 978 L 1819 983 L 1829 988"/>
@@ -1201,7 +1201,7 @@
     <path class="fk-line" d="M 1584 646 L 1584 654"/>
   </g>
   <g class="fk-edge">
-    <title>door_event.room_id → room.room_id (1:N)</title>
+    <title>door_event.room_id → room.room_id (1:N, ON DELETE RESTRICT)</title>
     <path class="fk-halo" d="M 1577 646 L 1791 646 Q 1797 646 1797 652 L 1797 1003 Q 1797 1009 1803 1009 L 1829 1009"/>
     <path class="fk-line" d="M 1577 646 L 1791 646 Q 1797 646 1797 652 L 1797 1003 Q 1797 1009 1803 1009 L 1829 1009"/>
     <path class="fk-line" d="M 1829 1004 L 1819 1009 L 1829 1014"/>
@@ -1228,10 +1228,16 @@
     <path class="fk-line" d="M 2420 933 L 2420 941"/>
     <path class="fk-line" d="M 2259 91 L 2259 99"/>
   </g>
+  <rect class="fk-pill" x="1723" y="465" width="60" height="16" rx="8"/>
+  <text class="fk-label" x="1753" y="473" text-anchor="middle" dominant-baseline="central">RESTRICT</text>
+  <rect class="fk-pill" x="558" y="701" width="60" height="16" rx="8"/>
+  <text class="fk-label" x="588" y="709" text-anchor="middle" dominant-baseline="central">SET NULL</text>
   <rect class="fk-pill" x="556" y="1463" width="54" height="16" rx="8"/>
   <text class="fk-label" x="583" y="1471" text-anchor="middle" dominant-baseline="central">CASCADE</text>
   <rect class="fk-pill" x="562" y="1148" width="54" height="16" rx="8"/>
   <text class="fk-label" x="589" y="1156" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="806" y="1022" width="60" height="16" rx="8"/>
+  <text class="fk-label" x="836" y="1030" text-anchor="middle" dominant-baseline="central">RESTRICT</text>
   <rect class="fk-pill" x="398" y="853" width="60" height="16" rx="8"/>
   <text class="fk-label" x="428" y="861" text-anchor="middle" dominant-baseline="central">SET NULL</text>
   <rect class="fk-pill" x="1041" y="1509" width="54" height="16" rx="8"/>
@@ -1240,6 +1246,8 @@
   <text class="fk-label" x="1697" y="1378" text-anchor="middle" dominant-baseline="central">CASCADE</text>
   <rect class="fk-pill" x="1041" y="1086" width="54" height="16" rx="8"/>
   <text class="fk-label" x="1068" y="1094" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="1640" y="803" width="60" height="16" rx="8"/>
+  <text class="fk-label" x="1670" y="811" text-anchor="middle" dominant-baseline="central">RESTRICT</text>
   <rect class="fk-pill" x="986" y="661" width="54" height="16" rx="8"/>
   <text class="fk-label" x="1013" y="669" text-anchor="middle" dominant-baseline="central">CASCADE</text>
   <rect class="fk-pill" x="1744" y="148" width="54" height="16" rx="8"/>
@@ -1256,6 +1264,8 @@
   <text class="fk-label" x="1765" y="1405" text-anchor="middle" dominant-baseline="central">CASCADE</text>
   <rect class="fk-pill" x="1751" y="1019" width="60" height="16" rx="8"/>
   <text class="fk-label" x="1781" y="1027" text-anchor="middle" dominant-baseline="central">SET NULL</text>
+  <rect class="fk-pill" x="1767" y="855" width="60" height="16" rx="8"/>
+  <text class="fk-label" x="1797" y="863" text-anchor="middle" dominant-baseline="central">RESTRICT</text>
   <rect class="fk-pill" x="2350" y="1140" width="54" height="16" rx="8"/>
   <text class="fk-label" x="2377" y="1148" text-anchor="middle" dominant-baseline="central">CASCADE</text>
   <rect class="fk-pill" x="2372" y="592" width="54" height="16" rx="8"/>

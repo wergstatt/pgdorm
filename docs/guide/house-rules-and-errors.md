@@ -38,8 +38,8 @@ class _Users(pg.Table, name="users"):  # SchemaLintError: explicit name= is forb
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_table_name -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_table_name"
-class User(pg.Table):
-    user_id: pg.Col[int] = pg.pk()
+class Account(pg.Table):
+    account_id: pg.Col[int] = pg.pk()
 ```
 <!-- /dorm:test-code -->
 
@@ -146,8 +146,8 @@ By default `auto_index_fk = True` indexes foreign keys automatically. If you dis
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_allow_seq_scan -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_allow_seq_scan"
 q = (
-    pg.select(Order)
-    .join(LegacyNote, on=LegacyNote.order_id == Order.order_id)
+    pg.select(ShopOrder)
+    .join(LegacyNote, on=LegacyNote.shop_order_id == ShopOrder.shop_order_id)
     .allow_seq_scan(reason="legacy_note has <200 lookup rows")
 )
 ```

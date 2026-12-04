@@ -79,7 +79,7 @@ async def test_field_note_type_table_lock_free_evolution(pg_db: TestDB) -> None:
     assert grotto.fn_tier_type_id is _V2.FnTierType.ICE_GROTTO
 
     # 2. Removing VIP_POOL while suite 201 references it is blocked by PostgreSQL's FK!
-    with pytest.raises(pg.ForeignKeyViolationError):
+    with pytest.raises(pg.RestrictViolationError):
         await pgm.sync_schema(pg_db, (_V3.FnTierType, _V3Tables.FnSuite), title="retire_blocked")
 
     # 3. Reassign suite 201 and sync V3 to prune VIP_POOL cleanly.

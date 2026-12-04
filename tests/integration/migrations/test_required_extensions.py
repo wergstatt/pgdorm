@@ -66,7 +66,7 @@ async def test_create_all_installs_btree_gist_before_the_temporal_table(
     fresh_pool: pg.Pool,
 ) -> None:
     executed = await fresh_pool.create_all(ExtRoom, ExtStay)
-    assert executed[0] == 'CREATE EXTENSION IF NOT EXISTS "btree_gist" WITH SCHEMA "public"'
+    assert executed[0] == "CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public"
     assert "btree_gist" in await _installed(fresh_pool)
     # Idempotent: a second schema in the same database reuses the installed extension.
     assert (await fresh_pool.create_all(ExtRoom, ExtStay))[0].startswith("CREATE EXTENSION")

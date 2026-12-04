@@ -155,7 +155,7 @@
       <line class="footer-line" x1="412" y1="123" x2="676" y2="123"/>
       <rect class="footer-bg" x="412" y="387" width="264" height="30"/>
       <line class="footer-line" x1="412" y1="387" x2="676" y2="387"/>
-      <text class="footer-text" x="424" y="402" dominant-baseline="central"><title>IDX ix_dbeayyyr (region_id)</title>IDX ix_dbeayyyr (region_id)</text>
+      <text class="footer-text" x="424" y="402" dominant-baseline="central"><title>IDX ix_injmsxfq (region_id)</title>IDX ix_injmsxfq (region_id)</text>
     </g>
     <rect class="card-focus" x="412" y="58" width="264" height="359" rx="8"/>
   </g>
@@ -205,9 +205,9 @@
       <rect class="footer-bg" x="780" y="325" width="459" height="102"/>
       <line class="footer-line" x1="780" y1="325" x2="1239" y2="325"/>
       <text class="footer-text" x="792" y="340" dominant-baseline="central"><title>UQ uq_shlxfdur (dormitory_id, number)</title>UQ uq_shlxfdur (dormitory_id, number)</text>
-      <text class="footer-text" x="792" y="358" dominant-baseline="central"><title>CHECK ck_skqudmpv: max_weight_kg &gt;= 500</title>CHECK ck_skqudmpv: max_weight_kg &gt;= 500</text>
-      <text class="footer-text" x="792" y="376" dominant-baseline="central"><title>CHECK ck_zzdaverq: max_guests BETWEEN 1 AND 8</title>CHECK ck_zzdaverq: max_guests BETWEEN 1 AND 8</text>
-      <text class="footer-text" x="792" y="394" dominant-baseline="central"><title>IDX ix_ekwvrucx (dormitory_id, room_category_type_id)</title>IDX ix_ekwvrucx (dormitory_id, room_category_type_id)</text>
+      <text class="footer-text" x="792" y="358" dominant-baseline="central"><title>CHECK ck_zbetsifn: max_weight_kg &gt;= 500</title>CHECK ck_zbetsifn: max_weight_kg &gt;= 500</text>
+      <text class="footer-text" x="792" y="376" dominant-baseline="central"><title>CHECK ck_pudrvrvh: max_guests BETWEEN 1 AND 8</title>CHECK ck_pudrvrvh: max_guests BETWEEN 1 AND 8</text>
+      <text class="footer-text" x="792" y="394" dominant-baseline="central"><title>IDX ix_cgjpzwul (dormitory_id, room_category_type_id)</title>IDX ix_cgjpzwul (dormitory_id, room_category_type_id)</text>
       <text class="footer-text" x="792" y="412" dominant-baseline="central"><title>IDX ix_hmmggazq (room_category_type_id)</title>IDX ix_hmmggazq (room_category_type_id)</text>
     </g>
     <rect class="card-focus" x="780" y="48" width="459" height="379" rx="8"/>
@@ -238,7 +238,7 @@
     <rect class="card-stroke" x="28" y="515" width="303" height="95" rx="8"/>
   </g>
   <g class="fk-edge">
-    <title>dormitory.region_id → region.region_id (1:N, nullable)</title>
+    <title>dormitory.region_id → region.region_id (1:N, nullable, ON DELETE SET NULL)</title>
     <path class="fk-halo" d="M 308 255 L 354 255 Q 360 255 360 249 L 360 146 Q 360 140 366 140 L 412 140"/>
     <path class="fk-line fk-line--nullable" d="M 308 255 L 354 255 Q 360 255 360 249 L 360 146 Q 360 140 366 140 L 412 140"/>
     <path class="fk-line" d="M 412 135 L 402 140 L 412 145"/>
@@ -253,6 +253,8 @@
     <path class="fk-line" d="M 768 126 L 768 134"/>
     <path class="fk-line" d="M 683 103 L 683 111"/>
   </g>
+  <rect class="fk-pill" x="330" y="178" width="60" height="16" rx="8"/>
+  <text class="fk-label" x="360" y="186" text-anchor="middle" dominant-baseline="central">SET NULL</text>
   <rect class="legend-bg" x="28" y="634" width="1227" height="42" rx="8"/>
   <text class="legend-text" x="42" y="655" dominant-baseline="central">Legend: PK primary key · FK foreign key · DSC discriminator · GEN generated · TMP temporal · → *_type lookup · solid = NOT NULL · dashed + ○ = nullable · crow's foot = 1:N · || = 1:1</text>
 </svg>

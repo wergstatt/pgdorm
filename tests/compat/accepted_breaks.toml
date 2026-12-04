@@ -49,3 +49,17 @@
 "188_mig_online_ddl_and_hazards.py" = "v0.13.1 UTC migration versioning & title= API break"
 "195_mig_adopting_legacy_schemas.py" = "v0.13.1 UTC migration versioning & title= API break"
 "203_mig_advanced_pg_evolution.py" = "v0.13.1 UTC migration versioning & Migration.title API break"
+# v0.23.0 unified TypeTable with IntEnum (removing enum= kwarg) and v0.24.0-v0.27.0 enforced
+# mandatory on_delete, strict FK naming, UniqueNulls, and PG 18 keyword hygiene; all v0.11.0
+# examples import v0.11.0's `examples/schema.py`.
+"078_testing_your_app.py" = "v0.23.0-v0.27.0 unified TypeTable & opinionated schema rules (v0.11.0 schema.py)"
+"118_multitenancy_rls.py" = "v0.23.0-v0.27.0 unified TypeTable & opinionated schema rules (v0.11.0 schema.py)"
+"121_keyset_pagination_plans.py" = "v0.23.0-v0.27.0 unified TypeTable & opinionated schema rules (v0.11.0 schema.py)"
+"135_web_api_and_telemetry.py" = "v0.23.0-v0.27.0 unified TypeTable & opinionated schema rules (v0.11.0 schema.py)"
+"144_prepared_queries.py" = "v0.23.0-v0.27.0 unified TypeTable & opinionated schema rules (v0.11.0 schema.py)"
+"157_column_types_and_ddl.py" = "v0.23.0-v0.27.0 unified TypeTable & opinionated schema rules (v0.11.0 schema.py)"
+"171_analytics_revenue_report.py" = "v0.23.0-v0.27.0 unified TypeTable & opinionated schema rules (v0.11.0 schema.py)"
+"173_temporal_bookings.py" = "v0.23.0-v0.27.0 unified TypeTable & opinionated schema rules (v0.11.0 schema.py)"
+"183_transactions_locks_queue.py" = "v0.23.0-v0.27.0 unified TypeTable & opinionated schema rules (v0.11.0 schema.py)"
+"311_fts_jsonpath_and_dml.py" = "v0.23.0-v0.27.0 unified TypeTable & opinionated schema rules (v0.11.0 schema.py)"
+"406_hall_of_shame.py" = "v0.23.0-v0.27.0 unified TypeTable & opinionated schema rules (v0.11.0 schema.py)"

@@ -284,7 +284,7 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
         calls: pg.Col[int] = pg.col()
         query: pg.Col[str] = pg.col()
 
-    schema_pat = f'%"{pg_db.schema}"."audit_event"%'
+    schema_pat = f"%{pg_db.schema}.audit_event%"
     ins_stats = await pg_db.all(
         pg.select(PgStatStatements)
         .columns(PgStatStatements.queryid, PgStatStatements.calls, PgStatStatements.query)

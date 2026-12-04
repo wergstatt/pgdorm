@@ -264,328 +264,330 @@ SELECT current_schema();
 
 -- ── round trip 2 ──
 SELECT
-  "pg_class"."oid",
-  "pg_class"."relname",
-  "pg_class"."relnamespace",
-  "pg_class"."relkind",
-  "pg_class"."relispartition",
-  "pg_class"."relam",
-  "pg_class"."relrowsecurity"
-FROM "pg_catalog"."pg_class"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
-ORDER BY "pg_class"."relname" ASC;
+  pg_class.oid,
+  pg_class.relname,
+  pg_class.relnamespace,
+  pg_class.relkind,
+  pg_class.relispartition,
+  pg_class.relam,
+  pg_class.relrowsecurity
+FROM pg_catalog.pg_class
+INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_class.relname ASC;
 -- → 2 rows
 
 -- ── round trip 3 · 7 statements pipelined ──
 SELECT
-  "attrelid",
-  "attnum",
-  "attname",
-  pg_catalog.format_type("atttypid", "atttypmod"),
-  "attnotnull",
-  "attidentity",
-  "attgenerated"
-FROM "pg_catalog"."pg_attribute"
-WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3
-ORDER BY "attrelid" ASC, "attnum" ASC;
+  attrelid,
+  attnum,
+  attname,
+  pg_catalog.format_type(atttypid, atttypmod),
+  attnotnull,
+  attidentity,
+  attgenerated
+FROM pg_catalog.pg_attribute
+WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
+ORDER BY attrelid ASC, attnum ASC;
 -- → 5 rows
-SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
-FROM "pg_catalog"."pg_attrdef"
-WHERE "adrelid" = ANY($1);
+SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
+FROM pg_catalog.pg_attrdef
+WHERE adrelid = ANY($1);
 SELECT
-  "conrelid",
-  "conname",
-  "contype",
-  "convalidated",
-  "conkey",
-  "confrelid",
-  "confkey",
-  "confdeltype",
-  "confdelsetcols",
-  "conindid",
-  pg_catalog.pg_get_constraintdef("oid"),
-  "condeferrable",
-  "condeferred"
-FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
-ORDER BY "conname" ASC;
+  conrelid,
+  conname,
+  contype,
+  convalidated,
+  conkey,
+  confrelid,
+  confkey,
+  confdeltype,
+  confdelsetcols,
+  conindid,
+  pg_catalog.pg_get_constraintdef(oid),
+  condeferrable,
+  condeferred
+FROM pg_catalog.pg_constraint
+WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
+ORDER BY conname ASC;
 -- → 9 rows
 SELECT
-  "pg_index"."indrelid",
-  "pg_index"."indexrelid",
-  "idx_cls"."relname",
-  "pg_index"."indkey",
-  "pg_index"."indnatts",
-  "pg_index"."indnkeyatts",
-  "pg_index"."indisunique",
-  "pg_index"."indisprimary",
-  "pg_index"."indisvalid",
-  pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
-  "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
-  "pg_index"."indoption"
-FROM "pg_catalog"."pg_index"
-INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
-INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
-WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
-ORDER BY "idx_cls"."relname" ASC;
+  pg_index.indrelid,
+  pg_index.indexrelid,
+  idx_cls.relname,
+  pg_index.indkey,
+  pg_index.indnatts,
+  pg_index.indnkeyatts,
+  pg_index.indisunique,
+  pg_index.indisprimary,
+  pg_index.indisvalid,
+  pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid),
+  pg_am.amname,
+  pg_catalog.pg_get_indexdef(pg_index.indexrelid),
+  pg_index.indoption,
+  pg_index.indnullsnotdistinct
+FROM pg_catalog.pg_index
+INNER JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+INNER JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
+ORDER BY idx_cls.relname ASC;
 -- → 1 row
-SELECT "partrelid", "partstrat", "partattrs"
-FROM "pg_catalog"."pg_partitioned_table"
-WHERE "partrelid" = ANY($1);
+SELECT partrelid, partstrat, partattrs
+FROM pg_catalog.pg_partitioned_table
+WHERE partrelid = ANY($1);
 SELECT
-  "view_nsp"."nspname",
-  "view_cls"."relname",
-  "view_cls"."relkind",
-  "pg_depend"."refobjid",
-  "pg_depend"."refobjsubid"
-FROM "pg_catalog"."pg_depend"
-INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
-INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
-INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
-WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
-SELECT "oid", "extname", "extnamespace"
-FROM "pg_catalog"."pg_extension"
-ORDER BY "extname" ASC;
+  view_nsp.nspname,
+  view_cls.relname,
+  view_cls.relkind,
+  pg_depend.refobjid,
+  pg_depend.refobjsubid
+FROM pg_catalog.pg_depend
+INNER JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
+INNER JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
+INNER JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
+WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4));
+SELECT oid, extname, extnamespace
+FROM pg_catalog.pg_extension
+ORDER BY extname ASC;
 -- → 4 rows
 
 -- ── round trip 4 · 4 statements pipelined ──
 SELECT
-  "pg_class"."oid",
-  "pg_class"."relname",
-  "pg_class"."relkind",
-  "pg_class"."relispartition"
-FROM "pg_catalog"."pg_class"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1
-ORDER BY "pg_class"."relname" ASC;
+  pg_class.oid,
+  pg_class.relname,
+  pg_class.relkind,
+  pg_class.relispartition
+FROM pg_catalog.pg_class
+INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1
+ORDER BY pg_class.relname ASC;
 -- → 7 rows
-SELECT "pg_type"."oid", "pg_type"."typname", "pg_type"."typtype"
-FROM "pg_catalog"."pg_type"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_type"."typnamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1 AND "pg_type"."typtype" = ANY($2)
-ORDER BY "pg_type"."typname" ASC;
+SELECT pg_type.oid, pg_type.typname, pg_type.typtype
+FROM pg_catalog.pg_type
+INNER JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1 AND pg_type.typtype = ANY($2)
+ORDER BY pg_type.typname ASC;
 -- → 2 rows
 SELECT
-  "pg_proc"."oid",
-  "pg_proc"."proname",
-  "pg_proc"."prokind",
-  "pg_proc"."prosrc"
-FROM "pg_catalog"."pg_proc"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_proc"."pronamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1
-ORDER BY "pg_proc"."proname" ASC;
-SELECT "pg_extension"."extname"
-FROM "pg_catalog"."pg_extension"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_extension"."extnamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1
-ORDER BY "pg_extension"."extname" ASC;
+  pg_proc.oid,
+  pg_proc.proname,
+  pg_proc.prokind,
+  pg_proc.prosrc
+FROM pg_catalog.pg_proc
+INNER JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1
+ORDER BY pg_proc.proname ASC;
+SELECT pg_extension.extname
+FROM pg_catalog.pg_extension
+INNER JOIN pg_catalog.pg_namespace ON pg_extension.extnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1
+ORDER BY pg_extension.extname ASC;
 
 -- ── round trip 5 · 6 statements pipelined ──
-SELECT "pg_inherits"."inhrelid", "parent_cls"."relname"
-FROM "pg_catalog"."pg_inherits"
-INNER JOIN "pg_catalog"."pg_class" AS "parent_cls" ON "pg_inherits"."inhparent" = "parent_cls"."oid"
-WHERE "pg_inherits"."inhrelid" = ANY($1);
+SELECT pg_inherits.inhrelid, parent_cls.relname
+FROM pg_catalog.pg_inherits
+INNER JOIN pg_catalog.pg_class AS parent_cls ON pg_inherits.inhparent = parent_cls.oid
+WHERE pg_inherits.inhrelid = ANY($1);
 SELECT
-  "trg_cls"."relname",
-  "pg_trigger"."tgname",
-  "pg_proc"."proname",
-  pg_catalog.pg_get_triggerdef("pg_trigger"."oid")
-FROM "pg_catalog"."pg_trigger"
-INNER JOIN "pg_catalog"."pg_class" AS "trg_cls" ON "pg_trigger"."tgrelid" = "trg_cls"."oid"
-INNER JOIN "pg_catalog"."pg_proc" ON "pg_trigger"."tgfoid" = "pg_proc"."oid"
-WHERE "pg_trigger"."tgrelid" = ANY($1) AND "pg_trigger"."tgisinternal" = $2
-ORDER BY "trg_cls"."relname" ASC, "pg_trigger"."tgname" ASC;
+  trg_cls.relname,
+  pg_trigger.tgname,
+  pg_proc.proname,
+  pg_catalog.pg_get_triggerdef(pg_trigger.oid)
+FROM pg_catalog.pg_trigger
+INNER JOIN pg_catalog.pg_class AS trg_cls ON pg_trigger.tgrelid = trg_cls.oid
+INNER JOIN pg_catalog.pg_proc ON pg_trigger.tgfoid = pg_proc.oid
+WHERE pg_trigger.tgrelid = ANY($1) AND pg_trigger.tgisinternal = $2
+ORDER BY trg_cls.relname ASC, pg_trigger.tgname ASC;
 SELECT
-  "conrelid",
-  "conname",
-  "contype",
-  "confupdtype",
-  "condeferrable",
-  pg_catalog.pg_get_constraintdef("oid")
-FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1)
-ORDER BY "conname" ASC;
+  conrelid,
+  conname,
+  contype,
+  confupdtype,
+  condeferrable,
+  pg_catalog.pg_get_constraintdef(oid)
+FROM pg_catalog.pg_constraint
+WHERE conrelid = ANY($1)
+ORDER BY conname ASC;
 -- → 9 rows
-SELECT "polrelid", "polname"
-FROM "pg_catalog"."pg_policy"
-WHERE "polrelid" = ANY($1)
-ORDER BY "polname" ASC;
-SELECT "refobjid", "refobjsubid"
-FROM "pg_catalog"."pg_depend"
-WHERE "refobjid" = ANY($1) AND "deptype" = $2 AND "refobjsubid" > $3;
+SELECT polrelid, polname
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC;
+SELECT refobjid, refobjsubid
+FROM pg_catalog.pg_depend
+WHERE refobjid = ANY($1) AND deptype = $2 AND refobjsubid > $3;
 -- → 9 rows
 SELECT
-  "attrelid",
-  "attnum",
-  "attname",
-  "attndims"
-FROM "pg_catalog"."pg_attribute"
-WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3;
+  attrelid,
+  attnum,
+  attname,
+  attndims
+FROM pg_catalog.pg_attribute
+WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3;
 -- → 5 rows
 
 -- ── round trip 6 ──
 SELECT
-  "pg_class"."oid",
-  "pg_class"."relname",
-  "pg_class"."relnamespace",
-  "pg_class"."relkind",
-  "pg_class"."relispartition",
-  "pg_class"."relam",
-  "pg_class"."relrowsecurity"
-FROM "pg_catalog"."pg_class"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
-ORDER BY "pg_class"."relname" ASC;
+  pg_class.oid,
+  pg_class.relname,
+  pg_class.relnamespace,
+  pg_class.relkind,
+  pg_class.relispartition,
+  pg_class.relam,
+  pg_class.relrowsecurity
+FROM pg_catalog.pg_class
+INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_class.relname ASC;
 -- → 2 rows
 
 -- ── round trip 7 · 7 statements pipelined ──
 SELECT
-  "attrelid",
-  "attnum",
-  "attname",
-  pg_catalog.format_type("atttypid", "atttypmod"),
-  "attnotnull",
-  "attidentity",
-  "attgenerated"
-FROM "pg_catalog"."pg_attribute"
-WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3
-ORDER BY "attrelid" ASC, "attnum" ASC;
+  attrelid,
+  attnum,
+  attname,
+  pg_catalog.format_type(atttypid, atttypmod),
+  attnotnull,
+  attidentity,
+  attgenerated
+FROM pg_catalog.pg_attribute
+WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
+ORDER BY attrelid ASC, attnum ASC;
 -- → 5 rows
-SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
-FROM "pg_catalog"."pg_attrdef"
-WHERE "adrelid" = ANY($1);
+SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
+FROM pg_catalog.pg_attrdef
+WHERE adrelid = ANY($1);
 SELECT
-  "conrelid",
-  "conname",
-  "contype",
-  "convalidated",
-  "conkey",
-  "confrelid",
-  "confkey",
-  "confdeltype",
-  "confdelsetcols",
-  "conindid",
-  pg_catalog.pg_get_constraintdef("oid"),
-  "condeferrable",
-  "condeferred"
-FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
-ORDER BY "conname" ASC;
+  conrelid,
+  conname,
+  contype,
+  convalidated,
+  conkey,
+  confrelid,
+  confkey,
+  confdeltype,
+  confdelsetcols,
+  conindid,
+  pg_catalog.pg_get_constraintdef(oid),
+  condeferrable,
+  condeferred
+FROM pg_catalog.pg_constraint
+WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
+ORDER BY conname ASC;
 -- → 9 rows
 SELECT
-  "pg_index"."indrelid",
-  "pg_index"."indexrelid",
-  "idx_cls"."relname",
-  "pg_index"."indkey",
-  "pg_index"."indnatts",
-  "pg_index"."indnkeyatts",
-  "pg_index"."indisunique",
-  "pg_index"."indisprimary",
-  "pg_index"."indisvalid",
-  pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
-  "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
-  "pg_index"."indoption"
-FROM "pg_catalog"."pg_index"
-INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
-INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
-WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
-ORDER BY "idx_cls"."relname" ASC;
+  pg_index.indrelid,
+  pg_index.indexrelid,
+  idx_cls.relname,
+  pg_index.indkey,
+  pg_index.indnatts,
+  pg_index.indnkeyatts,
+  pg_index.indisunique,
+  pg_index.indisprimary,
+  pg_index.indisvalid,
+  pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid),
+  pg_am.amname,
+  pg_catalog.pg_get_indexdef(pg_index.indexrelid),
+  pg_index.indoption,
+  pg_index.indnullsnotdistinct
+FROM pg_catalog.pg_index
+INNER JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+INNER JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
+ORDER BY idx_cls.relname ASC;
 -- → 1 row
-SELECT "partrelid", "partstrat", "partattrs"
-FROM "pg_catalog"."pg_partitioned_table"
-WHERE "partrelid" = ANY($1);
+SELECT partrelid, partstrat, partattrs
+FROM pg_catalog.pg_partitioned_table
+WHERE partrelid = ANY($1);
 SELECT
-  "view_nsp"."nspname",
-  "view_cls"."relname",
-  "view_cls"."relkind",
-  "pg_depend"."refobjid",
-  "pg_depend"."refobjsubid"
-FROM "pg_catalog"."pg_depend"
-INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
-INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
-INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
-WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
-SELECT "oid", "extname", "extnamespace"
-FROM "pg_catalog"."pg_extension"
-ORDER BY "extname" ASC;
+  view_nsp.nspname,
+  view_cls.relname,
+  view_cls.relkind,
+  pg_depend.refobjid,
+  pg_depend.refobjsubid
+FROM pg_catalog.pg_depend
+INNER JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
+INNER JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
+INNER JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
+WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4));
+SELECT oid, extname, extnamespace
+FROM pg_catalog.pg_extension
+ORDER BY extname ASC;
 -- → 4 rows
 
 -- ── round trip 8 · 4 statements pipelined ──
 SELECT
-  "pg_class"."oid",
-  "pg_class"."relname",
-  "pg_class"."relkind",
-  "pg_class"."relispartition"
-FROM "pg_catalog"."pg_class"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1
-ORDER BY "pg_class"."relname" ASC;
+  pg_class.oid,
+  pg_class.relname,
+  pg_class.relkind,
+  pg_class.relispartition
+FROM pg_catalog.pg_class
+INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1
+ORDER BY pg_class.relname ASC;
 -- → 7 rows
-SELECT "pg_type"."oid", "pg_type"."typname", "pg_type"."typtype"
-FROM "pg_catalog"."pg_type"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_type"."typnamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1 AND "pg_type"."typtype" = ANY($2)
-ORDER BY "pg_type"."typname" ASC;
+SELECT pg_type.oid, pg_type.typname, pg_type.typtype
+FROM pg_catalog.pg_type
+INNER JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1 AND pg_type.typtype = ANY($2)
+ORDER BY pg_type.typname ASC;
 -- → 2 rows
 SELECT
-  "pg_proc"."oid",
-  "pg_proc"."proname",
-  "pg_proc"."prokind",
-  "pg_proc"."prosrc"
-FROM "pg_catalog"."pg_proc"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_proc"."pronamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1
-ORDER BY "pg_proc"."proname" ASC;
-SELECT "pg_extension"."extname"
-FROM "pg_catalog"."pg_extension"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_extension"."extnamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1
-ORDER BY "pg_extension"."extname" ASC;
+  pg_proc.oid,
+  pg_proc.proname,
+  pg_proc.prokind,
+  pg_proc.prosrc
+FROM pg_catalog.pg_proc
+INNER JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1
+ORDER BY pg_proc.proname ASC;
+SELECT pg_extension.extname
+FROM pg_catalog.pg_extension
+INNER JOIN pg_catalog.pg_namespace ON pg_extension.extnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1
+ORDER BY pg_extension.extname ASC;
 
 -- ── round trip 9 · 6 statements pipelined ──
-SELECT "pg_inherits"."inhrelid", "parent_cls"."relname"
-FROM "pg_catalog"."pg_inherits"
-INNER JOIN "pg_catalog"."pg_class" AS "parent_cls" ON "pg_inherits"."inhparent" = "parent_cls"."oid"
-WHERE "pg_inherits"."inhrelid" = ANY($1);
+SELECT pg_inherits.inhrelid, parent_cls.relname
+FROM pg_catalog.pg_inherits
+INNER JOIN pg_catalog.pg_class AS parent_cls ON pg_inherits.inhparent = parent_cls.oid
+WHERE pg_inherits.inhrelid = ANY($1);
 SELECT
-  "trg_cls"."relname",
-  "pg_trigger"."tgname",
-  "pg_proc"."proname",
-  pg_catalog.pg_get_triggerdef("pg_trigger"."oid")
-FROM "pg_catalog"."pg_trigger"
-INNER JOIN "pg_catalog"."pg_class" AS "trg_cls" ON "pg_trigger"."tgrelid" = "trg_cls"."oid"
-INNER JOIN "pg_catalog"."pg_proc" ON "pg_trigger"."tgfoid" = "pg_proc"."oid"
-WHERE "pg_trigger"."tgrelid" = ANY($1) AND "pg_trigger"."tgisinternal" = $2
-ORDER BY "trg_cls"."relname" ASC, "pg_trigger"."tgname" ASC;
+  trg_cls.relname,
+  pg_trigger.tgname,
+  pg_proc.proname,
+  pg_catalog.pg_get_triggerdef(pg_trigger.oid)
+FROM pg_catalog.pg_trigger
+INNER JOIN pg_catalog.pg_class AS trg_cls ON pg_trigger.tgrelid = trg_cls.oid
+INNER JOIN pg_catalog.pg_proc ON pg_trigger.tgfoid = pg_proc.oid
+WHERE pg_trigger.tgrelid = ANY($1) AND pg_trigger.tgisinternal = $2
+ORDER BY trg_cls.relname ASC, pg_trigger.tgname ASC;
 SELECT
-  "conrelid",
-  "conname",
-  "contype",
-  "confupdtype",
-  "condeferrable",
-  pg_catalog.pg_get_constraintdef("oid")
-FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1)
-ORDER BY "conname" ASC;
+  conrelid,
+  conname,
+  contype,
+  confupdtype,
+  condeferrable,
+  pg_catalog.pg_get_constraintdef(oid)
+FROM pg_catalog.pg_constraint
+WHERE conrelid = ANY($1)
+ORDER BY conname ASC;
 -- → 9 rows
-SELECT "polrelid", "polname"
-FROM "pg_catalog"."pg_policy"
-WHERE "polrelid" = ANY($1)
-ORDER BY "polname" ASC;
-SELECT "refobjid", "refobjsubid"
-FROM "pg_catalog"."pg_depend"
-WHERE "refobjid" = ANY($1) AND "deptype" = $2 AND "refobjsubid" > $3;
+SELECT polrelid, polname
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC;
+SELECT refobjid, refobjsubid
+FROM pg_catalog.pg_depend
+WHERE refobjid = ANY($1) AND deptype = $2 AND refobjsubid > $3;
 -- → 9 rows
 SELECT
-  "attrelid",
-  "attnum",
-  "attname",
-  "attndims"
-FROM "pg_catalog"."pg_attribute"
-WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3;
+  attrelid,
+  attnum,
+  attname,
+  attndims
+FROM pg_catalog.pg_attribute
+WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3;
 -- → 5 rows
 
 -- ── round trip 10 ──
@@ -594,90 +596,91 @@ SELECT current_schema();
 
 -- ── round trip 11 ──
 SELECT
-  "pg_class"."oid",
-  "pg_class"."relname",
-  "pg_class"."relnamespace",
-  "pg_class"."relkind",
-  "pg_class"."relispartition",
-  "pg_class"."relam",
-  "pg_class"."relrowsecurity"
-FROM "pg_catalog"."pg_class"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
-ORDER BY "pg_class"."relname" ASC;
+  pg_class.oid,
+  pg_class.relname,
+  pg_class.relnamespace,
+  pg_class.relkind,
+  pg_class.relispartition,
+  pg_class.relam,
+  pg_class.relrowsecurity
+FROM pg_catalog.pg_class
+INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_class.relname ASC;
 -- → 2 rows
 
 -- ── round trip 12 · 7 statements pipelined ──
 SELECT
-  "attrelid",
-  "attnum",
-  "attname",
-  pg_catalog.format_type("atttypid", "atttypmod"),
-  "attnotnull",
-  "attidentity",
-  "attgenerated"
-FROM "pg_catalog"."pg_attribute"
-WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3
-ORDER BY "attrelid" ASC, "attnum" ASC;
+  attrelid,
+  attnum,
+  attname,
+  pg_catalog.format_type(atttypid, atttypmod),
+  attnotnull,
+  attidentity,
+  attgenerated
+FROM pg_catalog.pg_attribute
+WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
+ORDER BY attrelid ASC, attnum ASC;
 -- → 5 rows
-SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
-FROM "pg_catalog"."pg_attrdef"
-WHERE "adrelid" = ANY($1);
+SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
+FROM pg_catalog.pg_attrdef
+WHERE adrelid = ANY($1);
 SELECT
-  "conrelid",
-  "conname",
-  "contype",
-  "convalidated",
-  "conkey",
-  "confrelid",
-  "confkey",
-  "confdeltype",
-  "confdelsetcols",
-  "conindid",
-  pg_catalog.pg_get_constraintdef("oid"),
-  "condeferrable",
-  "condeferred"
-FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
-ORDER BY "conname" ASC;
+  conrelid,
+  conname,
+  contype,
+  convalidated,
+  conkey,
+  confrelid,
+  confkey,
+  confdeltype,
+  confdelsetcols,
+  conindid,
+  pg_catalog.pg_get_constraintdef(oid),
+  condeferrable,
+  condeferred
+FROM pg_catalog.pg_constraint
+WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
+ORDER BY conname ASC;
 -- → 9 rows
 SELECT
-  "pg_index"."indrelid",
-  "pg_index"."indexrelid",
-  "idx_cls"."relname",
-  "pg_index"."indkey",
-  "pg_index"."indnatts",
-  "pg_index"."indnkeyatts",
-  "pg_index"."indisunique",
-  "pg_index"."indisprimary",
-  "pg_index"."indisvalid",
-  pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
-  "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
-  "pg_index"."indoption"
-FROM "pg_catalog"."pg_index"
-INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
-INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
-WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
-ORDER BY "idx_cls"."relname" ASC;
+  pg_index.indrelid,
+  pg_index.indexrelid,
+  idx_cls.relname,
+  pg_index.indkey,
+  pg_index.indnatts,
+  pg_index.indnkeyatts,
+  pg_index.indisunique,
+  pg_index.indisprimary,
+  pg_index.indisvalid,
+  pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid),
+  pg_am.amname,
+  pg_catalog.pg_get_indexdef(pg_index.indexrelid),
+  pg_index.indoption,
+  pg_index.indnullsnotdistinct
+FROM pg_catalog.pg_index
+INNER JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+INNER JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
+ORDER BY idx_cls.relname ASC;
 -- → 1 row
-SELECT "partrelid", "partstrat", "partattrs"
-FROM "pg_catalog"."pg_partitioned_table"
-WHERE "partrelid" = ANY($1);
+SELECT partrelid, partstrat, partattrs
+FROM pg_catalog.pg_partitioned_table
+WHERE partrelid = ANY($1);
 SELECT
-  "view_nsp"."nspname",
-  "view_cls"."relname",
-  "view_cls"."relkind",
-  "pg_depend"."refobjid",
-  "pg_depend"."refobjsubid"
-FROM "pg_catalog"."pg_depend"
-INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
-INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
-INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
-WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
-SELECT "oid", "extname", "extnamespace"
-FROM "pg_catalog"."pg_extension"
-ORDER BY "extname" ASC;
+  view_nsp.nspname,
+  view_cls.relname,
+  view_cls.relkind,
+  pg_depend.refobjid,
+  pg_depend.refobjsubid
+FROM pg_catalog.pg_depend
+INNER JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
+INNER JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
+INNER JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
+WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4));
+SELECT oid, extname, extnamespace
+FROM pg_catalog.pg_extension
+ORDER BY extname ASC;
 -- → 4 rows
 
 -- … 180 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql

@@ -110,7 +110,7 @@ def test_snapshot_from_tables_and_create_table_ddl() -> None:
     ddl_sql = "\n".join(step.sql for step in create_plan.steps if step.sql is not None)
     assert "ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED" in ddl_sql
     alt_fk_name = fks[("alt_parent_id",)].name
-    assert f'CONSTRAINT "{alt_fk_name}" FOREIGN KEY ("alt_parent_id")' in ddl_sql
+    assert f"CONSTRAINT {alt_fk_name} FOREIGN KEY (alt_parent_id)" in ddl_sql
     assert "DEFERRABLE INITIALLY IMMEDIATE" in ddl_sql
 
 

@@ -32,7 +32,9 @@ class BunkStayV2:
         bunk_code: Col[str]
         stay_duration: Col[timedelta]
         checked_in_at: Col[datetime]
-        folio_ref: Col[str | None] = pg.col(default=None, unique=True)
+        folio_ref: Col[str | None] = pg.col(
+            default=None, unique=True, nulls=pg.enums.UniqueNulls.DISTINCT
+        )
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
@@ -132,7 +134,7 @@ async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
         )
     except pg.CheckViolationError as exc:
         print(f"error: sqlstate={exc.sqlstate} table={exc.table_name} ck={exc.constraint_name}")
-        # => error: sqlstate=23514 table=bunk_stay ck=ck_oqmyxagt
+        # => error: sqlstate=23514 table=bunk_stay ck=ck_leeolrcs
 
 
 async def run(pool: pg.Pool) -> None:

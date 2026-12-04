@@ -65,7 +65,7 @@
       ],
       [
         "pgdorm._pgdorm",
-        46
+        48
       ],
       [
         "pgdorm.enums",
@@ -161,7 +161,7 @@
       [
         "pgdorm.migrate._assimilate",
         "pgdorm._pgdorm",
-        1
+        2
       ],
       [
         "pgdorm.migrate._assimilate",
@@ -336,7 +336,7 @@
       [
         "pgdorm.model",
         "pgdorm._pgdorm",
-        8
+        9
       ],
       [
         "pgdorm.model",

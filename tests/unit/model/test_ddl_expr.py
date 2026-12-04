@@ -35,30 +35,30 @@ class DdlSample(pg.Table):
 
 @pytest.mark.unit
 def test_rust_expr_to_ddl_sql_compiles_unqualified_predicates_and_literals() -> None:
-    assert (DdlSample.retries >= 0)._rust.to_ddl_sql() == '"retries" >= 0'
+    assert (DdlSample.retries >= 0)._rust.to_ddl_sql() == "retries >= 0"
     assert (
         (DdlSample.retries >= 0) & DdlSample.deleted_at.is_null()
-    )._rust.to_ddl_sql() == '("retries" >= 0) AND ("deleted_at" IS NULL)'
-    assert (DdlSample.label == "o'hare")._rust.to_ddl_sql() == "\"label\" = 'o''hare'"
-    assert DdlSample.active.is_false()._rust.to_ddl_sql() == '"active" IS FALSE'
+    )._rust.to_ddl_sql() == "(retries >= 0) AND (deleted_at IS NULL)"
+    assert (DdlSample.label == "o'hare")._rust.to_ddl_sql() == "label = 'o''hare'"
+    assert DdlSample.active.is_false()._rust.to_ddl_sql() == "active IS FALSE"
     assert (
         DdlSample.label.in_any(["open", "closed"])._rust.to_ddl_sql()
-        == "\"label\" = ANY (ARRAY['open', 'closed']::TEXT[])"
+        == "label = ANY (ARRAY['open', 'closed']::TEXT[])"
     )
-    assert func("lower", DdlSample.label)._rust.to_ddl_sql() == 'lower("label")'
+    assert func("lower", DdlSample.label)._rust.to_ddl_sql() == "lower(label)"
     assert (
         coalesce(DdlSample.deleted_at, lit(datetime(2025, 1, 1, tzinfo=UTC)))._rust.to_ddl_sql()
-        == "COALESCE(\"deleted_at\", '2025-01-01 00:00:00+00'::timestamptz)"
+        == "COALESCE(deleted_at, '2025-01-01 00:00:00+00'::timestamptz)"
     )
     assert (
         extract(pg.enums.ExtractField.YEAR, DdlSample.created_on)._rust.to_ddl_sql()
-        == 'EXTRACT(YEAR FROM "created_on")'
+        == "EXTRACT(YEAR FROM created_on)"
     )
-    assert cast(DdlSample.retries, "text")._rust.to_ddl_sql() == 'CAST("retries" AS TEXT)'
-    assert greatest(DdlSample.retries, 0)._rust.to_ddl_sql() == 'GREATEST("retries", 0)'
-    assert least(DdlSample.retries, 10)._rust.to_ddl_sql() == 'LEAST("retries", 10)'
-    assert nullif(DdlSample.label, "")._rust.to_ddl_sql() == "NULLIF(\"label\", '')"
-    assert tuple_(DdlSample.retries, DdlSample.label)._rust.to_ddl_sql() == '("retries", "label")'
+    assert cast(DdlSample.retries, "text")._rust.to_ddl_sql() == "CAST(retries AS TEXT)"
+    assert greatest(DdlSample.retries, 0)._rust.to_ddl_sql() == "GREATEST(retries, 0)"
+    assert least(DdlSample.retries, 10)._rust.to_ddl_sql() == "LEAST(retries, 10)"
+    assert nullif(DdlSample.label, "")._rust.to_ddl_sql() == "NULLIF(label, '')"
+    assert tuple_(DdlSample.retries, DdlSample.label)._rust.to_ddl_sql() == "(retries, label)"
 
 
 @pytest.mark.unit

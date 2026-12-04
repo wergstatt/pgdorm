@@ -28,10 +28,10 @@ async def test_pool_drop_all_reverses_create_all(pg_db: TestDB) -> None:
     dropped = await pg_db.drop_all(*shuffled)
     assert len(dropped) == 4
     assert dropped[0].startswith("DROP TABLE IF EXISTS ")
-    assert '"room"' in dropped[0]
-    assert '"dormitory"' in dropped[1]
-    assert '"region"' in dropped[2]
-    assert '"room_category_type"' in dropped[3]
+    assert "room" in dropped[0]
+    assert "dormitory" in dropped[1]
+    assert "region" in dropped[2]
+    assert "room_category_type" in dropped[3]
 
     # Idempotent re-drop and cascade=True both succeed cleanly.
     dropped_again = await pg_db.drop_all(*shuffled, cascade=True)
@@ -49,5 +49,5 @@ async def test_pool_create_and_drop_all_deduplicates_sti_variants(pg_db: TestDB)
 
     dropped = await pg_db.drop_all(DropStiKindType, DropStiVariant, DropStiRoot)
     assert len(dropped) == 2
-    assert '"drop_sti_root"' in dropped[0]
-    assert '"drop_sti_kind_type"' in dropped[1]
+    assert "drop_sti_root" in dropped[0]
+    assert "drop_sti_kind_type" in dropped[1]

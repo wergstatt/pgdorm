@@ -21,7 +21,7 @@ Legacy PostgreSQL tables frequently mix native `CREATE TYPE ... AS ENUM`, timezo
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>orders</code> → <code>order</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → order_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>orders</code> → <code>order_record</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → order_record_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · Pure SQL DDL</div>
 
@@ -46,8 +46,8 @@ ALTER TABLE orders
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Order(pg.Table):
-    order_id: pg.Col[int] = pg.pk(default=pg.identity())
+class OrderRecord(pg.Table):
+    order_record_id: pg.Col[int] = pg.pk(default=pg.identity())
     reference: pg.Col[str] = pg.col(max_len=120)
     priority: pg.Col[Annotated[str, pg.CustomType(pg_type='order_priority')]]
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
@@ -76,8 +76,8 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class Order(pg.Table):
-    order_id: pg.Col[int] = pg.pk(default=pg.identity())
+class OrderRecord(pg.Table):
+    order_record_id: pg.Col[int] = pg.pk(default=pg.identity())
     reference: pg.Col[str] = pg.col(max_len=120)
     priority: pg.Col[Annotated[str, pg.CustomType(pg_type='order_priority')]]
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
@@ -93,12 +93,12 @@ class Order(pg.Table):
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'orders': pgm.TableMapping(target='order_record', columns={'id': 'order_record_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
 )
 
 
-APP = pgm.MigrationApp(tables=(Order,))
+APP = pgm.MigrationApp(tables=(OrderRecord,))
 ```
 
 </details>
@@ -273,10 +273,10 @@ BEGIN;
 
 -- (Optional PRE-DDL hook: DROP blocking views/matviews here)
 
--- [1] (ACCESS EXCLUSIVE) Rename table orders -> order
-ALTER TABLE "public"."orders" RENAME TO "order";
--- [2] (ACCESS EXCLUSIVE) Rename column order.id -> order_id
-ALTER TABLE "public"."order" RENAME COLUMN "id" TO "order_id";
+-- [1] (ACCESS EXCLUSIVE) Rename table orders -> order_record
+ALTER TABLE public.orders RENAME TO order_record;
+-- [2] (ACCESS EXCLUSIVE) Rename column order_record.id -> order_record_id
+ALTER TABLE public.order_record RENAME COLUMN id TO order_record_id;
 
 COMMIT;
 
@@ -284,8 +284,8 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Validate constraint chk_retries on order
-ALTER TABLE "public"."order" VALIDATE CONSTRAINT "chk_retries";
+-- [post-1] (SHARE UPDATE EXCLUSIVE) Validate constraint chk_retries on order_record
+ALTER TABLE public.order_record VALIDATE CONSTRAINT chk_retries;
 ```
 <!-- /dorm:assimilation-case -->
 

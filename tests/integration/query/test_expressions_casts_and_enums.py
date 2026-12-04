@@ -28,7 +28,7 @@ class MetricSample(Table):
 
 class AccessTuple(Table):
     access_tuple_id: Col[int] = pg.pk(default=pg.identity())
-    _user: Col[str]
+    subject_user: Col[str]
 
 
 async def test_date_subtraction_and_column_alias_projection(pg_db: TestDB) -> None:
@@ -92,9 +92,9 @@ async def test_reverse_arithmetic_extract_and_sql_cast_spellings(pg_db: TestDB) 
 
 async def test_leading_underscore_column_roundtrip(pg_db: TestDB) -> None:
     await pg_db.create_all(AccessTuple)
-    await pg_db.execute(pg.insert(AccessTuple).values(AccessTuple(_user="user:anne")))
+    await pg_db.execute(pg.insert(AccessTuple).values(AccessTuple(subject_user="user:anne")))
     tup = await pg_db.one(pg.select(AccessTuple))
-    assert tup._user == "user:anne"
+    assert tup.subject_user == "user:anne"
 
 
 async def test_custom_pg_enum_in_any_array_cast(pg_db: TestDB, pg_info: PgContainerInfo) -> None:

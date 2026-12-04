@@ -1359,9 +1359,9 @@ def test_nullable_unique_requires_unique_nulls_and_emits_nulls_not_distinct() ->
     ops = pgm.diff_snapshots(pgm.SchemaSnapshot(schema="public", tables={}), snap)
     plan = pgm.compile_plan(ops, schema="public")
     ddls = [s.sql for s in plan.steps if s.sql is not None]
-    assert any('UNIQUE NULLS NOT DISTINCT ("ext_nnd")' in s for s in ddls)
-    assert any('UNIQUE ("ext_distinct")' in s for s in ddls)
-    assert any('UNIQUE NULLS NOT DISTINCT ("tenant_code", "deleted_at")' in s for s in ddls)
+    assert any("UNIQUE NULLS NOT DISTINCT (ext_nnd)" in s for s in ddls)
+    assert any("UNIQUE (ext_distinct)" in s for s in ddls)
+    assert any("UNIQUE NULLS NOT DISTINCT (tenant_code, deleted_at)" in s for s in ddls)
     assert any("CREATE UNIQUE INDEX" in s and "NULLS NOT DISTINCT" in s for s in ddls)
 
     with pytest.raises(pg.SchemaLintError, match="UNIQUE on nullable column"):
@@ -1403,3 +1403,33 @@ def test_nullable_unique_requires_unique_nulls_and_emits_nulls_not_distinct() ->
             @classmethod
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
                 return (pg.Index(cls.a, cls.b, unique=True),)
+
+
+def test_pg18_keywords_and_non_snake_identifiers_rejected() -> None:
+    with pytest.raises(pg.SchemaLintError, match="cannot use PostgreSQL keyword 'order'"):
+
+        class Order(pg.Table):
+            order_id: pg.Col[int] = pg.pk()
+
+    with pytest.raises(pg.SchemaLintError, match="cannot use PostgreSQL keyword 'user'"):
+
+        class User(pg.Table):
+            user_id: pg.Col[int] = pg.pk()
+
+    with pytest.raises(pg.SchemaLintError, match="cannot use PostgreSQL keyword 'time'"):
+
+        class BadTimeCol(pg.Table):
+            bad_time_col_id: pg.Col[int] = pg.pk()
+            time: pg.Col[str]
+
+    with pytest.raises(pg.SchemaLintError, match="cannot use PostgreSQL keyword 'values'"):
+
+        class BadValuesCol(pg.Table):
+            bad_values_col_id: pg.Col[int] = pg.pk()
+            values: pg.Col[str]
+
+    with pytest.raises(pg.SchemaLintError, match="lowercase snake_case"):
+
+        class BadUpperCol(pg.Table):
+            bad_upper_col_id: pg.Col[int] = pg.pk()
+            CamelCol: pg.Col[str]

@@ -25,19 +25,19 @@ class TaskRun(Table):
 
 def test_reverse_arithmetic_preserves_order() -> None:
     q_sub = pg.compile(pg.select(Metric).columns(100 - Metric.score))
-    assert q_sub.sql == 'SELECT $1 - "score"\nFROM "metric"'
+    assert q_sub.sql == "SELECT $1 - score\nFROM metric"
 
     q_add = pg.compile(pg.select(Metric).columns(10 + Metric.score))
-    assert q_add.sql == 'SELECT $1 + "score"\nFROM "metric"'
+    assert q_add.sql == "SELECT $1 + score\nFROM metric"
 
     q_mul = pg.compile(pg.select(Metric).columns(2 * Metric.score))
-    assert q_mul.sql == 'SELECT $1 * "score"\nFROM "metric"'
+    assert q_mul.sql == "SELECT $1 * score\nFROM metric"
 
 
 def test_expr_in_any_and_param_slot() -> None:
     expr = Metric.score + 1
     q = pg.compile(pg.select(Metric).where(expr.in_any([10, 20])))
-    assert 'WHERE "score" + $1 = ANY($2)' in q.sql
+    assert "WHERE score + $1 = ANY($2)" in q.sql
 
     q_empty = pg.compile(pg.select(Metric).where((Metric.score + 1).in_any([])))
     assert "= ANY($2)" in q_empty.sql
@@ -65,19 +65,19 @@ def test_custom_type_array_paths_and_cast() -> None:
     cast_expr = pg.cast(TaskRun.dag_id, "task_state")
     assert cast_expr._pg_type == "task_state"
     q_cast = compile_stmt(pg.select(TaskRun).columns(cast_expr.alias("s")))
-    assert 'CAST("dag_id" AS task_state)' in q_cast.sql
+    assert "CAST(dag_id AS task_state)" in q_cast.sql
 
 
 def test_extract_and_common_sql_cast_spellings() -> None:
     q_col = pg.compile(
         pg.select(Metric).columns(pg.extract(pg.enums.ExtractField.YEAR, Metric.day))
     )
-    assert q_col.sql == 'SELECT EXTRACT(YEAR FROM "day")\nFROM "metric"'
+    assert q_col.sql == "SELECT EXTRACT(YEAR FROM day)\nFROM metric"
 
     q_expr = pg.compile(
         pg.select(Metric).columns(pg.extract(pg.enums.ExtractField.MONTH, Metric.day + 1))
     )
-    assert q_expr.sql == 'SELECT EXTRACT(MONTH FROM "day" + $1)\nFROM "metric"'
+    assert q_expr.sql == "SELECT EXTRACT(MONTH FROM day + $1)\nFROM metric"
 
     q_lit = pg.compile(pg.select_expr(pg.extract(pg.enums.ExtractField.DAY, date(2026, 4, 15))))
     assert q_lit.sql == "SELECT EXTRACT(DAY FROM $1)"
@@ -97,4 +97,4 @@ def test_extract_and_common_sql_cast_spellings() -> None:
         ("character varying", "TEXT"),
     ):
         q_cast = pg.compile(pg.select(Metric).columns(pg.cast(Metric.score, spelling)))
-        assert f'CAST("score" AS {expected_sql})' in q_cast.sql
+        assert f"CAST(score AS {expected_sql})" in q_cast.sql

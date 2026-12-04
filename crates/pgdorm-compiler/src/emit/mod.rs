@@ -423,7 +423,7 @@ mod tests {
         assert!(q.requires_pg19);
         assert_eq!(
             q.sql,
-            "INSERT INTO \"tags\" (\"name\")\nVALUES ($1)\nON CONFLICT (\"name\") DO SELECT FOR UPDATE\nRETURNING OLD.\"id\", NEW.\"id\", \"name\"\n/* op:tags.get_or_create */"
+            "INSERT INTO tags (name)\nVALUES ($1)\nON CONFLICT (name) DO SELECT FOR UPDATE\nRETURNING OLD.id, NEW.id, name\n/* op:tags.get_or_create */"
         );
     }
 
@@ -464,9 +464,7 @@ mod tests {
         let q_val = mk(Value::Text("2026-01-01".into()));
         assert_eq!(q_null.sql, q_val.sql);
         assert_eq!(q_null.shape_hash, q_val.shape_hash);
-        assert!(q_null
-            .sql
-            .contains("\"deleted_at\" IS NOT DISTINCT FROM $1"));
+        assert!(q_null.sql.contains("deleted_at IS NOT DISTINCT FROM $1"));
         assert!(q_null.is_safe_to_cache_prepared);
     }
 

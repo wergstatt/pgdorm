@@ -110,6 +110,21 @@ fn qualify_table(schema: Option<&str>, table: &str) -> String {
     pgdorm_compiler::ddl::qualify_table(schema, table)
 }
 
+#[pyfunction]
+fn quote_ident(name: &str) -> String {
+    pgdorm_ir::quote_ident(name)
+}
+
+#[pyfunction]
+fn is_pg_keyword(name: &str) -> bool {
+    pgdorm_ir::is_pg_keyword(name)
+}
+
+#[pyfunction]
+fn is_valid_pgdorm_ident(name: &str) -> bool {
+    pgdorm_ir::is_valid_pgdorm_ident(name)
+}
+
 #[pymodule(gil_used = false)]
 fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(engine_version, m)?)?;
@@ -118,6 +133,9 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(clamp_pg_ident, m)?)?;
     m.add_function(wrap_pyfunction!(auto_pg_ident, m)?)?;
     m.add_function(wrap_pyfunction!(qualify_table, m)?)?;
+    m.add_function(wrap_pyfunction!(quote_ident, m)?)?;
+    m.add_function(wrap_pyfunction!(is_pg_keyword, m)?)?;
+    m.add_function(wrap_pyfunction!(is_valid_pgdorm_ident, m)?)?;
     m.add_function(wrap_pyfunction!(render_svg_erd, m)?)?;
     m.add_function(wrap_pyfunction!(create_extension_ddl, m)?)?;
     m.add_function(wrap_pyfunction!(new_uuidv7, m)?)?;

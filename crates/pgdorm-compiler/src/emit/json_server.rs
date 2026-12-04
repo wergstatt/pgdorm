@@ -29,9 +29,9 @@ pub fn wrap_server_json(
 ) -> Result<CompiledQuery, String> {
     let (inner, tag_suffix) = strip_op_tag(&query.sql, query.op_tag.as_deref());
     let proj = if single_object {
-        "SELECT row_to_json(\"_pgdorm_j\")"
+        "SELECT row_to_json(_pgdorm_j)"
     } else {
-        "SELECT COALESCE(json_agg(row_to_json(\"_pgdorm_j\")), '[]'::json)"
+        "SELECT COALESCE(json_agg(row_to_json(_pgdorm_j)), '[]'::json)"
     };
     let mut wrapped = if is_top_level_dml(inner) {
         if !inner.contains("\nRETURNING ") {
@@ -40,9 +40,9 @@ pub fn wrap_server_json(
                     .into(),
             );
         }
-        format!("WITH \"_pgdorm_j\" AS ({inner})\n{proj}\nFROM \"_pgdorm_j\"")
+        format!("WITH _pgdorm_j AS ({inner})\n{proj}\nFROM _pgdorm_j")
     } else {
-        format!("{proj}\nFROM ({inner}) AS \"_pgdorm_j\"")
+        format!("{proj}\nFROM ({inner}) AS _pgdorm_j")
     };
     if let Some(suffix) = tag_suffix {
         wrapped.push_str(&suffix);
@@ -72,7 +72,7 @@ mod tests {
     #[test]
     fn wraps_select_and_preserves_trailing_op_tag() {
         let mut q = compile_raw(
-            "SELECT \"id\"\nFROM \"guest\"\nWHERE \"id\" = $1\n/* op:guest.list */".into(),
+            "SELECT id\nFROM guest\nWHERE id = $1\n/* op:guest.list */".into(),
             vec![Value::Int8(7)],
             vec![PgType::Int8],
             true,
@@ -81,7 +81,7 @@ mod tests {
         let arr = wrap_server_json(&q, false).unwrap();
         assert_eq!(
             arr.sql,
-            "SELECT COALESCE(json_agg(row_to_json(\"_pgdorm_j\")), '[]'::json)\nFROM (SELECT \"id\"\nFROM \"guest\"\nWHERE \"id\" = $1) AS \"_pgdorm_j\"\n/* op:guest.list */"
+            "SELECT COALESCE(json_agg(row_to_json(_pgdorm_j)), '[]'::json)\nFROM (SELECT id\nFROM guest\nWHERE id = $1) AS _pgdorm_j\n/* op:guest.list */"
         );
         assert_eq!(arr.params, q.params);
         assert_eq!(arr.param_types, q.param_types);
@@ -90,14 +90,14 @@ mod tests {
         let one = wrap_server_json(&q, true).unwrap();
         assert_eq!(
             one.sql,
-            "SELECT row_to_json(\"_pgdorm_j\")\nFROM (SELECT \"id\"\nFROM \"guest\"\nWHERE \"id\" = $1) AS \"_pgdorm_j\"\n/* op:guest.list */"
+            "SELECT row_to_json(_pgdorm_j)\nFROM (SELECT id\nFROM guest\nWHERE id = $1) AS _pgdorm_j\n/* op:guest.list */"
         );
     }
 
     #[test]
     fn wraps_dml_with_returning_and_rejects_dml_without_returning() {
         let dml = compile_raw(
-            "INSERT INTO \"guest\" (\"name\")\nVALUES ($1)\nRETURNING \"id\"".into(),
+            "INSERT INTO guest (name)\nVALUES ($1)\nRETURNING id".into(),
             vec![Value::Text("Ada".into())],
             vec![PgType::Text],
             true,
@@ -105,11 +105,11 @@ mod tests {
         let wrapped = wrap_server_json(&dml, true).unwrap();
         assert_eq!(
             wrapped.sql,
-            "WITH \"_pgdorm_j\" AS (INSERT INTO \"guest\" (\"name\")\nVALUES ($1)\nRETURNING \"id\")\nSELECT row_to_json(\"_pgdorm_j\")\nFROM \"_pgdorm_j\""
+            "WITH _pgdorm_j AS (INSERT INTO guest (name)\nVALUES ($1)\nRETURNING id)\nSELECT row_to_json(_pgdorm_j)\nFROM _pgdorm_j"
         );
 
         let no_ret = compile_raw(
-            "DELETE FROM \"guest\"\nWHERE \"id\" = $1".into(),
+            "DELETE FROM guest\nWHERE id = $1".into(),
             vec![Value::Int8(1)],
             vec![PgType::Int8],
             true,

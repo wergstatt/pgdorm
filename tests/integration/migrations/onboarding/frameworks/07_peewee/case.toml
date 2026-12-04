@@ -7,4 +7,4 @@ expect_findings = [
     "SERIAL_COLUMN",
     "TIMESTAMP_WITHOUT_TZ",
 ]
-expect_tables = ["orderstatus_type", "account", "order", "tag", "ordertag"]
+expect_tables = ["orderstatus_type", "account", "order_record", "tag", "ordertag"]

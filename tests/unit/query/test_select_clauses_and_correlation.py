@@ -35,7 +35,7 @@ class ClubMember(Table):
 
 def test_select_distinct_and_distinct_on() -> None:
     q1 = pg.compile(pg.select(Metric).columns(Metric.kind).distinct())
-    assert q1.sql == 'SELECT DISTINCT "kind"\nFROM "metric"'
+    assert q1.sql == "SELECT DISTINCT kind\nFROM metric"
 
     q2 = pg.compile(
         pg.select(Metric)
@@ -44,13 +44,11 @@ def test_select_distinct_and_distinct_on() -> None:
         .order_by(Metric.kind.asc(), Metric.score.desc())
     )
     assert q2.sql == (
-        'SELECT DISTINCT ON ("kind") "kind", "score"\n'
-        'FROM "metric"\n'
-        'ORDER BY "kind" ASC, "score" DESC'
+        "SELECT DISTINCT ON (kind) kind, score\nFROM metric\nORDER BY kind ASC, score DESC"
     )
 
     q3 = pg.compile(pg.select(Metric).distinct(Metric.kind, Metric.score + 1))
-    assert q3.sql.startswith('SELECT DISTINCT ON ("kind", "score" + $1)\n')
+    assert q3.sql.startswith("SELECT DISTINCT ON (kind, score + $1)\n")
 
 
 def test_correlated_exists_qualifies_columns_and_selects_1() -> None:
@@ -59,7 +57,7 @@ def test_correlated_exists_qualifies_columns_and_selects_1() -> None:
             pg.exists(pg.select(Dag).where(Dag.dag_id == TaskInstance.dag_id))
         )
     )
-    expected = 'EXISTS (SELECT 1\nFROM "dag"\nWHERE "dag"."dag_id" = "task_instance"."dag_id")'
+    expected = "EXISTS (SELECT 1\nFROM dag\nWHERE dag.dag_id = task_instance.dag_id)"
     assert expected in q.sql
 
 
@@ -79,10 +77,10 @@ def test_window_order_by_expr_and_nulls_first() -> None:
         .group_by(ClubMember.club_member_id)
         .order_by(ClubMember.slots.asc(nulls_first=True))
     )
-    assert 'OVER (ORDER BY SUM("slots") DESC NULLS FIRST)' in q.sql
-    assert 'ORDER BY "slots" ASC NULLS FIRST' in q.sql
+    assert "OVER (ORDER BY SUM(slots) DESC NULLS FIRST)" in q.sql
+    assert "ORDER BY slots ASC NULLS FIRST" in q.sql
 
     unaliased_q = compile_stmt(
         pg.select(ClubMember).order_by((ClubMember.slots + 1).desc(nulls_first=True))
     )
-    assert 'ORDER BY "slots" + $1 DESC NULLS FIRST' in unaliased_q.sql
+    assert "ORDER BY slots + $1 DESC NULLS FIRST" in unaliased_q.sql

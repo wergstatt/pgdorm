@@ -135,7 +135,7 @@ _JT_ALIAS = JoinTarget.alias("jt")
     [
         pytest.param(
             pg.select(Parent),
-            'SELECT "parent_id", "name"\nFROM "parent"',
+            "SELECT parent_id, name\nFROM parent",
             id="simple-select",
         ),
         pytest.param(
@@ -145,22 +145,22 @@ _JT_ALIAS = JoinTarget.alias("jt")
         ),
         pytest.param(
             pg.select_expr(Parent.name),
-            'SELECT "name"',
+            "SELECT name",
             id="select-expr-col",
         ),
         pytest.param(
             pg.select(Parent).columns(pg.lead(Parent.name)),
-            'SELECT LEAD("name")\nFROM "parent"',
+            "SELECT LEAD(name)\nFROM parent",
             id="lead-no-offset",
         ),
         pytest.param(
             pg.select(Parent).columns(pg.lead(Parent.name, offset=2)),
-            'SELECT LEAD("name", $1)\nFROM "parent"',
+            "SELECT LEAD(name, $1)\nFROM parent",
             id="lead-int4-offset",
         ),
         pytest.param(
             pg.insert_many(WithGen, [WithGen(a=1)]),
-            'INSERT INTO "with_gen" ("a")\n'
+            "INSERT INTO with_gen (a)\n"
             "SELECT u.c0\n"
             "FROM unnest($1) WITH ORDINALITY AS u(c0, ord)\n"
             "ORDER BY u.ord",
@@ -168,86 +168,86 @@ _JT_ALIAS = JoinTarget.alias("jt")
         ),
         pytest.param(
             pg.insert(GenCtiChild).values(GenCtiChild(x=1, y=2)),
-            'WITH "_pgdorm_cti_0" AS (\n'
-            '  INSERT INTO "gen_cti_parent" ("x")\n'
+            "WITH _pgdorm_cti_0 AS (\n"
+            "  INSERT INTO gen_cti_parent (x)\n"
             "  VALUES ($1)\n"
-            '  RETURNING "gen_cti_parent_id", "x", "x2"\n'
+            "  RETURNING gen_cti_parent_id, x, x2\n"
             ")\n"
-            'INSERT INTO "gen_cti_child" ("gen_cti_parent_id", "y")\n'
-            'SELECT "gen_cti_parent_id", $2\n'
-            'FROM "_pgdorm_cti_0"',
+            "INSERT INTO gen_cti_child (gen_cti_parent_id, y)\n"
+            "SELECT gen_cti_parent_id, $2\n"
+            "FROM _pgdorm_cti_0",
             id="cti-insert-skips-generated",
         ),
         pytest.param(
             pg.insert(GoodCti).values(GoodCti(name="x", score=9)).returning(GoodCti.name),
-            'WITH "_pgdorm_cti_0" AS (\n'
-            '  INSERT INTO "parent" ("name")\n'
+            "WITH _pgdorm_cti_0 AS (\n"
+            "  INSERT INTO parent (name)\n"
             "  VALUES ($1)\n"
-            '  RETURNING "parent_id", "name"\n'
-            '), "_pgdorm_cti_1" AS (\n'
-            '  INSERT INTO "good_cti" ("parent_id", "score")\n'
-            '  SELECT "parent_id", $2\n'
-            '  FROM "_pgdorm_cti_0"\n'
-            '  RETURNING "parent_id", "score", "created_at"\n'
+            "  RETURNING parent_id, name\n"
+            "), _pgdorm_cti_1 AS (\n"
+            "  INSERT INTO good_cti (parent_id, score)\n"
+            "  SELECT parent_id, $2\n"
+            "  FROM _pgdorm_cti_0\n"
+            "  RETURNING parent_id, score, created_at\n"
             ")\n"
-            'SELECT "_pgdorm_cti_0"."name"\n'
-            'FROM "_pgdorm_cti_0"\n'
-            'INNER JOIN "_pgdorm_cti_1" USING ("parent_id")',
+            "SELECT _pgdorm_cti_0.name\n"
+            "FROM _pgdorm_cti_0\n"
+            "INNER JOIN _pgdorm_cti_1 USING (parent_id)",
             id="cti-insert-returning-parent-col",
         ),
         pytest.param(
             pg.insert_subtype(GoodCti, parent_id=1, score=9),
-            'INSERT INTO "good_cti" ("parent_id", "score")\nVALUES ($1, $2)',
+            "INSERT INTO good_cti (parent_id, score)\nVALUES ($1, $2)",
             id="cti-insert-subtype",
         ),
         pytest.param(
             pg.insert_subtype(GenCtiChild, gen_cti_parent_id=1, y=2),
-            'INSERT INTO "gen_cti_child" ("gen_cti_parent_id", "y")\nVALUES ($1, $2)',
+            "INSERT INTO gen_cti_child (gen_cti_parent_id, y)\nVALUES ($1, $2)",
             id="cti-insert-subtype-skips-generated",
         ),
         pytest.param(
             pg.insert_subtype(DiscCtiSub, disc_cti_root_id=1, val=5),
-            'INSERT INTO "disc_cti_sub" ("disc_cti_root_id", "int_kind_type_id", "val")\n'
+            "INSERT INTO disc_cti_sub (disc_cti_root_id, int_kind_type_id, val)\n"
             "VALUES ($1, $2, $3)",
             id="cti-insert-subtype-injects-discriminator",
         ),
         pytest.param(
             pg.select(JoinTarget).join(JoinPkCovered),
-            'SELECT "join_target"."join_target_id"\n'
-            'FROM "join_target"\n'
-            'INNER JOIN "pg_temp"."join_pk_cov" USING ("join_target_id")',
+            "SELECT join_target.join_target_id\n"
+            "FROM join_target\n"
+            "INNER JOIN pg_temp.join_pk_cov USING (join_target_id)",
             id="join-pk-covered-fk",
         ),
         pytest.param(
             pg.select(JoinTarget).join(JoinUqCovered),
-            'SELECT "join_target"."join_target_id"\n'
-            'FROM "join_target"\n'
-            'INNER JOIN "join_uq_cov" USING ("join_target_id")',
+            "SELECT join_target.join_target_id\n"
+            "FROM join_target\n"
+            "INNER JOIN join_uq_cov USING (join_target_id)",
             id="join-unique-covered-fk",
         ),
         pytest.param(
             pg.select(JoinUqCovered).join(_JT_ALIAS, via=JoinUqCovered.join_target_id),
-            'SELECT "join_uq_cov"."join_uq_cov_id", "join_uq_cov"."join_target_id", '
-            '"join_uq_cov"."extra_id"\n'
-            'FROM "join_uq_cov"\n'
-            'INNER JOIN "join_target" AS "jt" '
-            'ON "join_uq_cov"."join_target_id" = "jt"."join_target_id"',
+            "SELECT join_uq_cov.join_uq_cov_id, join_uq_cov.join_target_id, "
+            "join_uq_cov.extra_id\n"
+            "FROM join_uq_cov\n"
+            "INNER JOIN join_target AS jt "
+            "ON join_uq_cov.join_target_id = jt.join_target_id",
             id="join-aliased-via-fk",
         ),
         pytest.param(
             pg.select(Parent).join_cte(_CTE_PARENT, _CTE_PARENT.col("parent_id"), Parent.parent_id),
-            'SELECT "parent"."parent_id", "parent"."name"\n'
-            'FROM "parent"\n'
-            'INNER JOIN "c_parent" ON "c_parent"."parent_id" = "parent"."parent_id"',
+            "SELECT parent.parent_id, parent.name\n"
+            "FROM parent\n"
+            "INNER JOIN c_parent ON c_parent.parent_id = parent.parent_id",
             id="join-cte-from-table",
         ),
         pytest.param(
             pg.select(_CTE_PARENT)
             .columns(_CTE_PARENT.col("parent_id"))
             .join_cte(_CTE_PARENT, _CTE_PARENT.col("parent_id"), _CTE_PARENT.col("parent_id")),
-            'SELECT "c_parent"."parent_id"\n'
-            'FROM "c_parent"\n'
-            'INNER JOIN "c_parent" ON "c_parent"."parent_id" = "c_parent"."parent_id"',
+            "SELECT c_parent.parent_id\n"
+            "FROM c_parent\n"
+            "INNER JOIN c_parent ON c_parent.parent_id = c_parent.parent_id",
             id="join-cte-from-cte",
         ),
     ],
@@ -539,7 +539,7 @@ class _WirePayment(UnitPayment, variant=_PayKind.WIRE):
     iban: pg.Col[str | None] = pg.col()
 
 
-_CARD_SCOPE = '"unit_pay_kind_type_id" = $'
+_CARD_SCOPE = "unit_pay_kind_type_id = $"
 
 
 class UnitOrderForPayment(pg.Table):
@@ -575,11 +575,11 @@ def test_sti_variant_update_is_scoped_to_its_discriminator() -> None:
 
 def test_sti_variant_join_and_alias_are_scoped_to_discriminator() -> None:
     joined = pg.compile(pg.select(_OrderForPayment).join(_CardPayment, kind=pg.enums.JoinKind.LEFT))
-    assert 'LEFT JOIN "unit_payment" ON' in joined.sql
-    assert '"unit_payment"."unit_pay_kind_type_id" = $1' in joined.sql
+    assert "LEFT JOIN unit_payment ON" in joined.sql
+    assert "unit_payment.unit_pay_kind_type_id = $1" in joined.sql
     cp_alias = _CardPayment.alias("cp")
     aliased = pg.compile(pg.select(cp_alias).where(cp_alias.amount > 0))
-    assert '"cp"."unit_pay_kind_type_id" = $1' in aliased.sql
+    assert "cp.unit_pay_kind_type_id = $1" in aliased.sql
 
 
 class UnitIdxAuthor(pg.Table):
@@ -603,7 +603,7 @@ class UnitIdxBook(pg.Table):
 
 def test_join_lint_accepts_fk_covered_by_explicit_index() -> None:
     compiled = pg.compile(pg.select(UnitIdxAuthor).join(UnitIdxBook))
-    assert 'USING ("unit_idx_author_id")' in compiled.sql
+    assert "USING (unit_idx_author_id)" in compiled.sql
 
 
 class _AuthScope:
@@ -641,10 +641,10 @@ class UnitCtiDog(UnitCtiAnimal, joined=True):
 
 def test_insert_subtype_allows_omitting_nullable_and_defaulted_columns() -> None:
     compiled = pg.compile(pg.insert_subtype(UnitCtiDog, unit_cti_animal_id=1))
-    assert compiled.sql.startswith('INSERT INTO "unit_cti_dog"')
-    assert '"good_boy"' in compiled.sql
-    assert '"tags"' in compiled.sql
-    assert '"nickname"' not in compiled.sql
+    assert compiled.sql.startswith("INSERT INTO unit_cti_dog")
+    assert "good_boy" in compiled.sql
+    assert "tags" in compiled.sql
+    assert "nickname" not in compiled.sql
 
 
 def test_func_name_cannot_smuggle_raw_sql() -> None:
@@ -702,7 +702,7 @@ def test_typed_window_frame_and_operator_precedence() -> None:
 
     # Non-associative comparison parenthesization (O6)
     chained = pg.compile(pg.select(Parent).where((Parent.parent_id == 1) == True))  # noqa: E712
-    assert '("parent_id" = $1) = $2' in chained.sql
+    assert "(parent_id = $1) = $2" in chained.sql
 
 
 class UnitInventory(pg.Table):
@@ -731,7 +731,7 @@ def test_sum_of_int4_is_typed_as_int8() -> None:
             alias="children",
         )
     )
-    assert 'FROM "parent"' in lat_no_schema.sql
+    assert "FROM parent" in lat_no_schema.sql
 
 
 class UnitLedger(pg.Table):
@@ -797,10 +797,10 @@ def test_on_conflict_do_update_compile_and_guardrails() -> None:
         )
         .returning(UpItem)
     )
-    assert 'ON CONFLICT ("sku") DO UPDATE SET\n' in q1.sql
-    assert '"label" = EXCLUDED."label"' in q1.sql
-    assert '"qty" = EXCLUDED."qty"' in q1.sql
-    assert 'WHERE "unit_up_item"."qty" < $' in q1.sql
+    assert "ON CONFLICT (sku) DO UPDATE SET\n" in q1.sql
+    assert "label = EXCLUDED.label" in q1.sql
+    assert "qty = EXCLUDED.qty" in q1.sql
+    assert "WHERE unit_up_item.qty < $" in q1.sql
 
     # Single-column DO UPDATE + UNSET skip + InsertMany ON CONFLICT DO NOTHING / DO SELECT
     q_single = pg.compile(
@@ -808,21 +808,21 @@ def test_on_conflict_do_update_compile_and_guardrails() -> None:
         .values(UpItem(sku="A", label="Alpha", qty=5))
         .on_conflict_do_update(UpItem.sku, label="Fixed", qty=pg.UNSET)
     )
-    assert 'ON CONFLICT ("sku") DO UPDATE SET "label" = $4' in q_single.sql
+    assert "ON CONFLICT (sku) DO UPDATE SET label = $4" in q_single.sql
 
     q_many_dn = pg.compile(
         pg.insert_many(UpItem, [UpItem(sku="A", label="L", qty=1)]).on_conflict_do_nothing(
             UpItem.sku
         )
     )
-    assert 'ON CONFLICT ("sku") DO NOTHING' in q_many_dn.sql
+    assert "ON CONFLICT (sku) DO NOTHING" in q_many_dn.sql
 
     q_many_ds = pg.compile(
         pg.insert_many(UpItem, [UpItem(sku="A", label="L", qty=1)]).on_conflict_do_select(
             UpItem.sku, for_lock=pg.enums.RowLockMode.UPDATE
         )
     )
-    assert 'ON CONFLICT ("sku") DO SELECT FOR UPDATE' in q_many_ds.sql
+    assert "ON CONFLICT (sku) DO SELECT FOR UPDATE" in q_many_ds.sql
     assert q_many_ds.requires_pg19
 
     # Guardrails
@@ -863,10 +863,10 @@ def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
             pg.case((ExprRow.n > 0, 1)).alias("flag"),
         )
     )
-    assert '("n" + $1) * $2' in q_math.sql
-    assert '"n" + "n" * $3' in q_math.sql
-    assert '"n" / $4 % $5' in q_math.sql
-    assert '"n" - ("n" - $6)' in q_math.sql
+    assert "(n + $1) * $2" in q_math.sql
+    assert "n + n * $3" in q_math.sql
+    assert "n / $4 % $5" in q_math.sql
+    assert "n - (n - $6)" in q_math.sql
     assert 'COLLATE "C"' in q_math.sql
     assert "AT TIME ZONE" in q_math.sql
     assert "CASE WHEN" in q_math.sql
@@ -986,11 +986,11 @@ def test_insert_default_values_without_values_call() -> None:
         required_node_id: pg.Col[int] = pg.pk()
 
     c1 = pg.compile(pg.insert(IdentityNode).returning(IdentityNode))
-    assert c1.sql == 'INSERT INTO "identity_node"\nDEFAULT VALUES\nRETURNING "identity_node_id"'
+    assert c1.sql == "INSERT INTO identity_node\nDEFAULT VALUES\nRETURNING identity_node_id"
 
     c2 = pg.compile(pg.insert(OptionalNode).returning(OptionalNode))
     assert c2.sql == (
-        'INSERT INTO "optional_node" ("label")\nVALUES ($1)\nRETURNING "optional_node_id", "label"'
+        "INSERT INTO optional_node (label)\nVALUES ($1)\nRETURNING optional_node_id, label"
     )
 
     with pytest.raises(ValueError, match="Insert statement has no \\.values"):

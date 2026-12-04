@@ -64,8 +64,8 @@ def _shop_erd_tables() -> tuple[pg.AnyTable, ...]:
         is_active: pg.Col[bool] = pg.col(default=True)
         created_at: pg.Col[datetime]
 
-    class Order(pg.Table):
-        order_id: pg.Col[int] = pg.pk()
+    class ShopOrder(pg.Table):
+        shop_order_id: pg.Col[int] = pg.pk()
         account_id: pg.Col[int] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
         order_status_type_id: pg.Col[OrderStatusType]
         total_eur: pg.Col[Decimal] = pg.col(default=Decimal("0.00"))
@@ -76,12 +76,12 @@ def _shop_erd_tables() -> tuple[pg.AnyTable, ...]:
         tag_id: pg.Col[int] = pg.pk()
         name: pg.Col[str] = pg.col(unique=True)
 
-    class OrderTag(pg.Table):
-        order_tag_id: pg.Col[int] = pg.pk()
-        order_id: pg.Col[int] = pg.fk(Order, on_delete=pg.enums.OnDelete.CASCADE)
+    class ShopOrderTag(pg.Table):
+        shop_order_tag_id: pg.Col[int] = pg.pk()
+        shop_order_id: pg.Col[int] = pg.fk(ShopOrder, on_delete=pg.enums.OnDelete.CASCADE)
         tag_id: pg.Col[int] = pg.fk(Tag, on_delete=pg.enums.OnDelete.CASCADE)
 
-    return (OrderStatusType, Account, Order, Tag, OrderTag)
+    return (OrderStatusType, Account, ShopOrder, Tag, ShopOrderTag)
 
 
 def _load_bench_erd_tables() -> tuple[pg.AnyTable, ...] | None:

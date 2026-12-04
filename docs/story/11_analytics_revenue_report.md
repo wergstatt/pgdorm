@@ -197,15 +197,15 @@ Look at the actual `ROLLUP` SQL PostgreSQL received:
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/analytics_revenue_report.sql
 SELECT
-  "dormitory"."city",
-  GROUPING("dormitory"."city") AS "is_total",
-  SUM("charge"."amount") AS "gross",
-  SUM("charge"."amount") FILTER (WHERE "charge"."charge_kind_type_id" = $1) AS "peanut_rev"
-FROM "charge"
-INNER JOIN "booking" USING ("booking_id")
-INNER JOIN "dormitory" USING ("dormitory_id")
-GROUP BY ROLLUP ("dormitory"."city")
-ORDER BY "is_total" ASC, "dormitory"."city" ASC NULLS LAST;
+  dormitory.city,
+  GROUPING(dormitory.city) AS is_total,
+  SUM(charge.amount) AS gross,
+  SUM(charge.amount) FILTER (WHERE charge.charge_kind_type_id = $1) AS peanut_rev
+FROM charge
+INNER JOIN booking USING (booking_id)
+INNER JOIN dormitory USING (dormitory_id)
+GROUP BY ROLLUP (dormitory.city)
+ORDER BY is_total ASC, dormitory.city ASC NULLS LAST;
 ```
 <!-- /dorm:sql -->
 
@@ -218,98 +218,156 @@ ORDER BY "is_total" ASC, "dormitory"."city" ASC NULLS LAST;
 
 <!-- dorm:wire analytics_revenue_report -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 10 statements in 9 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 64 statements in 63 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 57 statements omitted · full transcript in examples/__wire__/analytics_revenue_report.sql
+-- ⚙ schema setup (create_all): 3 statements omitted · full transcript in examples/__wire__/analytics_revenue_report.sql
 
--- ── round trip 1 · 2 statements pipelined ──
-BEGIN;
-INSERT INTO "dormitory" ("region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on";
--- → 1 row
-
--- ── round trip 2 ──
-INSERT INTO "room" ("dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service")
-VALUES
-  ($1, $2, $3, $4, $5, $6, $7, $8),
-  ($9, $10, $11, $12, $13, $14, $15, $16),
-  ($17, $18, $19, $20, $21, $22, $23, $24),
-  ($25, $26, $27, $28, $29, $30, $31, $32),
-  ($33, $34, $35, $36, $37, $38, $39, $40),
-  ($41, $42, $43, $44, $45, $46, $47, $48),
-  ($49, $50, $51, $52, $53, $54, $55, $56),
-  ($57, $58, $59, $60, $61, $62, $63, $64),
-  ($65, $66, $67, $68, $69, $70, $71, $72),
-  ($73, $74, $75, $76, $77, $78, $79, $80),
-  ($81, $82, $83, $84, $85, $86, $87, $88),
-  ($89, $90, $91, $92, $93, $94, $95, $96)
-RETURNING "room_id", "dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service";
--- → 12 rows
-
--- ── round trip 3 ──
-INSERT INTO "guest" ("email", "first_name", "last_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
-SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
-FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
-ORDER BY u.ord
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at";
--- → 3 rows
-
--- ── round trip 4 ──
-COMMIT;
-
--- ── round trip 5 ──
-INSERT INTO "dormitory" ("region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on";
--- → 1 row
-
--- ── round trip 6 ──
-INSERT INTO "booking" ("dormitory_id", "primary_guest_id", "booking_status_type_id", "booking_channel_type_id", "stay", "reference_code")
-SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5
-FROM unnest($1, $2, $3, $4, $5, $6) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, ord)
-ORDER BY u.ord
-RETURNING "booking_id", "dormitory_id", "primary_guest_id", "booking_status_type_id", "booking_channel_type_id", "stay", "reference_code", "created_at";
--- → 2 rows
-
--- ── round trip 7 ──
-INSERT INTO "charge" ("booking_id", "charge_kind_type_id", "description", "quantity", "unit_price")
-SELECT u.c0, u.c1, u.c2, u.c3, u.c4
-FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, ord)
-ORDER BY u.ord;
+-- ── round trip 1 ──
+INSERT INTO species_type (species_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
+ON CONFLICT (species_type_id) DO NOTHING;
 -- → 4 affected
 
+-- ── round trip 2 ──
+CREATE TABLE IF NOT EXISTS room_category_type (room_category_type_id INTEGER NOT NULL, code TEXT NOT NULL, CONSTRAINT pk_isqnmxfy PRIMARY KEY (room_category_type_id), CONSTRAINT uq_wzwrddnw UNIQUE (code));
+
+-- ── round trip 3 ──
+INSERT INTO room_category_type (room_category_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
+ON CONFLICT (room_category_type_id) DO NOTHING;
+-- → 4 affected
+
+-- ── round trip 4 ──
+CREATE TABLE IF NOT EXISTS loyalty_tier_type (loyalty_tier_type_id INTEGER NOT NULL, code TEXT NOT NULL, CONSTRAINT pk_moawehkq PRIMARY KEY (loyalty_tier_type_id), CONSTRAINT uq_jharczyy UNIQUE (code));
+
+-- ── round trip 5 ──
+INSERT INTO loyalty_tier_type (loyalty_tier_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
+ON CONFLICT (loyalty_tier_type_id) DO NOTHING;
+-- → 4 affected
+
+-- ── round trip 6 ──
+CREATE TABLE IF NOT EXISTS region (region_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, code VARCHAR(8) NOT NULL, name TEXT NOT NULL, parent_region_id BIGINT, CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id), CONSTRAINT uq_mkyshoqo UNIQUE (code), CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id) REFERENCES region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED);
+
+-- ── round trip 7 ──
+CREATE INDEX IF NOT EXISTS ix_oplurktf ON region (parent_region_id) WHERE parent_region_id IS NOT NULL;
+
 -- ── round trip 8 ──
-SELECT
-  "dormitory"."city",
-  GROUPING("dormitory"."city") AS "is_total",
-  SUM("charge"."amount") AS "gross",
-  SUM("charge"."amount") FILTER (WHERE "charge"."charge_kind_type_id" = $1) AS "peanut_rev"
-FROM "charge"
-INNER JOIN "booking" USING ("booking_id")
-INNER JOIN "dormitory" USING ("dormitory_id")
-GROUP BY ROLLUP ("dormitory"."city")
-ORDER BY "is_total" ASC, "dormitory"."city" ASC NULLS LAST;
--- → 3 rows
+CREATE TABLE IF NOT EXISTS dormitory (dormitory_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, region_id BIGINT, code VARCHAR(8) NOT NULL, name TEXT NOT NULL, city TEXT NOT NULL, country VARCHAR(2) NOT NULL, timezone TEXT NOT NULL, check_in TIME NOT NULL, check_out TIME NOT NULL, city_tax NUMERIC(10, 2) NOT NULL DEFAULT 2.50, opened_on DATE NOT NULL, CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id), CONSTRAINT uq_ivjxbpoj UNIQUE (code), CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id) REFERENCES region (region_id) ON DELETE SET NULL);
 
 -- ── round trip 9 ──
-SELECT *
-FROM (
-SELECT
-  "dormitory"."city",
-  "charge"."description",
-  "charge"."amount",
-  CASE WHEN "charge"."amount" >= $1 THEN $2 ELSE $3 END AS "bucket",
-  ROW_NUMBER() OVER (PARTITION BY "dormitory"."city" ORDER BY "charge"."amount" DESC, "charge"."charge_id" ASC) AS "rn",
-  SUM("charge"."amount") OVER (PARTITION BY "dormitory"."city" ORDER BY "charge"."amount" DESC, "charge"."charge_id" ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS "running"
-FROM "charge"
-INNER JOIN "booking" USING ("booking_id")
-INNER JOIN "dormitory" USING ("dormitory_id")
-) AS "_q"
-WHERE "rn" = $4
-ORDER BY "city" ASC;
--- → 2 rows
+CREATE INDEX IF NOT EXISTS ix_injmsxfq ON dormitory (region_id) WHERE region_id IS NOT NULL;
+
+-- ── round trip 10 ──
+CREATE TABLE IF NOT EXISTS room (room_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, dormitory_id BIGINT NOT NULL, number VARCHAR(8) NOT NULL, floor SMALLINT NOT NULL, room_category_type_id INTEGER NOT NULL, max_weight_kg INTEGER NOT NULL DEFAULT 6000, max_guests SMALLINT NOT NULL, amenities TEXT[] NOT NULL, out_of_service BOOLEAN NOT NULL DEFAULT false, CONSTRAINT pk_firfkjph PRIMARY KEY (room_id), CONSTRAINT uq_shlxfdur UNIQUE (dormitory_id, number), CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE CASCADE, CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id) REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT, CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500), CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8));
+
+-- ── round trip 11 ──
+CREATE INDEX IF NOT EXISTS ix_cgjpzwul ON room (dormitory_id, room_category_type_id) WHERE out_of_service IS FALSE;
+
+-- ── round trip 12 ──
+CREATE INDEX IF NOT EXISTS ix_hmmggazq ON room (room_category_type_id);
+
+-- ── round trip 13 ──
+CREATE TABLE IF NOT EXISTS guest (guest_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, public_id UUID NOT NULL DEFAULT uuidv7(), email TEXT NOT NULL, first_name TEXT NOT NULL, last_name TEXT NOT NULL, full_name TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, species_type_id INTEGER NOT NULL DEFAULT 1, phone TEXT, country VARCHAR(2), birth_date DATE, loyalty_tier_type_id INTEGER NOT NULL DEFAULT 1, peanut_points BIGINT NOT NULL DEFAULT 0, preferences JSONB NOT NULL, marketing_opt_in BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), CONSTRAINT pk_wseermiz PRIMARY KEY (guest_id), CONSTRAINT uq_nrhxillz UNIQUE (public_id), CONSTRAINT uq_euqhjqyj UNIQUE (email), CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id) REFERENCES species_type (species_type_id) ON DELETE RESTRICT, CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id) REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT);
+
+-- ── round trip 14 ──
+CREATE INDEX IF NOT EXISTS ix_hlopfaiy ON guest (last_name, guest_id);
+
+-- ── round trip 15 ──
+CREATE INDEX IF NOT EXISTS ix_ebqgezgc ON guest (species_type_id);
+
+-- ── round trip 16 ──
+CREATE INDEX IF NOT EXISTS ix_zklspgrt ON guest (loyalty_tier_type_id);
+
+-- ── round trip 17 ──
+CREATE TABLE IF NOT EXISTS booking_status_type (booking_status_type_id INTEGER NOT NULL, code TEXT NOT NULL, CONSTRAINT pk_tvoondlt PRIMARY KEY (booking_status_type_id), CONSTRAINT uq_dqtlqyuy UNIQUE (code));
+
+-- ── round trip 18 ──
+INSERT INTO booking_status_type (booking_status_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8), ($9, $10)
+ON CONFLICT (booking_status_type_id) DO NOTHING;
+-- → 5 affected
+
+-- ── round trip 19 ──
+CREATE TABLE IF NOT EXISTS booking_channel_type (booking_channel_type_id INTEGER NOT NULL, code TEXT NOT NULL, CONSTRAINT pk_syomxykx PRIMARY KEY (booking_channel_type_id), CONSTRAINT uq_ejhlwkrw UNIQUE (code));
+
+-- ── round trip 20 ──
+INSERT INTO booking_channel_type (booking_channel_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6)
+ON CONFLICT (booking_channel_type_id) DO NOTHING;
+-- → 3 affected
+
+-- ── round trip 21 ──
+CREATE TABLE IF NOT EXISTS charge_kind_type (charge_kind_type_id INTEGER NOT NULL, code TEXT NOT NULL, CONSTRAINT pk_wumoiojt PRIMARY KEY (charge_kind_type_id), CONSTRAINT uq_goztnivt UNIQUE (code));
+
+-- ── round trip 22 ──
+INSERT INTO charge_kind_type (charge_kind_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
+ON CONFLICT (charge_kind_type_id) DO NOTHING;
+-- → 4 affected
+
+-- ── round trip 23 ──
+CREATE TABLE IF NOT EXISTS payment_method_type (payment_method_type_id INTEGER NOT NULL, code TEXT NOT NULL, CONSTRAINT pk_glwwving PRIMARY KEY (payment_method_type_id), CONSTRAINT uq_wvevhspk UNIQUE (code));
+
+-- ── round trip 24 ──
+INSERT INTO payment_method_type (payment_method_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6)
+ON CONFLICT (payment_method_type_id) DO NOTHING;
+-- → 3 affected
+
+-- ── round trip 25 ──
+CREATE TABLE IF NOT EXISTS task_kind_type (task_kind_type_id INTEGER NOT NULL, code TEXT NOT NULL, CONSTRAINT pk_umkvyitr PRIMARY KEY (task_kind_type_id), CONSTRAINT uq_saqyhgcl UNIQUE (code));
+
+-- ── round trip 26 ──
+INSERT INTO task_kind_type (task_kind_type_id, code)
+VALUES ($1, $2), ($3, $4)
+ON CONFLICT (task_kind_type_id) DO NOTHING;
+-- → 2 affected
+
+-- ── round trip 27 ──
+CREATE TABLE IF NOT EXISTS booking (booking_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, dormitory_id BIGINT NOT NULL, primary_guest_id BIGINT NOT NULL, booking_status_type_id INTEGER NOT NULL DEFAULT 2, booking_channel_type_id INTEGER NOT NULL DEFAULT 1, stay DATERANGE NOT NULL, reference_code TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), CONSTRAINT pk_pqoixbdn PRIMARY KEY (booking_id), CONSTRAINT uq_jdwdrdoy UNIQUE (reference_code), CONSTRAINT fk_kmdrxfhm FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE CASCADE, CONSTRAINT fk_txdzmfwe FOREIGN KEY (primary_guest_id) REFERENCES guest (guest_id) ON DELETE RESTRICT, CONSTRAINT fk_ehvcwbxj FOREIGN KEY (booking_status_type_id) REFERENCES booking_status_type (booking_status_type_id) ON DELETE RESTRICT, CONSTRAINT fk_yvntgxmo FOREIGN KEY (booking_channel_type_id) REFERENCES booking_channel_type (booking_channel_type_id) ON DELETE RESTRICT);
+
+-- ── round trip 28 ──
+CREATE INDEX IF NOT EXISTS ix_ypybwupj ON booking (dormitory_id);
+
+-- ── round trip 29 ──
+CREATE INDEX IF NOT EXISTS ix_anoydxhl ON booking (primary_guest_id);
+
+-- ── round trip 30 ──
+CREATE INDEX IF NOT EXISTS ix_mlojkudg ON booking (booking_status_type_id);
+
+-- ── round trip 31 ──
+CREATE INDEX IF NOT EXISTS ix_tzapozhe ON booking (booking_channel_type_id);
+
+-- ── round trip 32 ──
+CREATE TABLE IF NOT EXISTS booking_guest (booking_guest_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, booking_id BIGINT NOT NULL, guest_id BIGINT NOT NULL, CONSTRAINT pk_hpkocowq PRIMARY KEY (booking_guest_id), CONSTRAINT uq_shpxujmv UNIQUE (booking_id, guest_id), CONSTRAINT fk_owzaamxo FOREIGN KEY (booking_id) REFERENCES booking (booking_id) ON DELETE CASCADE, CONSTRAINT fk_kmscejts FOREIGN KEY (guest_id) REFERENCES guest (guest_id) ON DELETE RESTRICT);
+
+-- ── round trip 33 ──
+CREATE INDEX IF NOT EXISTS ix_tkafqkqu ON booking_guest (guest_id);
+
+-- ── round trip 34 ──
+CREATE TABLE IF NOT EXISTS charge (charge_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, booking_id BIGINT NOT NULL, charge_kind_type_id INTEGER NOT NULL, description TEXT NOT NULL, quantity SMALLINT NOT NULL DEFAULT 1, unit_price NUMERIC(10, 2) NOT NULL, amount NUMERIC(10, 2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL, CONSTRAINT pk_supbyifk PRIMARY KEY (charge_id), CONSTRAINT fk_jlslsoah FOREIGN KEY (booking_id) REFERENCES booking (booking_id) ON DELETE CASCADE, CONSTRAINT fk_jfqpchoa FOREIGN KEY (charge_kind_type_id) REFERENCES charge_kind_type (charge_kind_type_id) ON DELETE RESTRICT);
+
+-- ── round trip 35 ──
+CREATE INDEX IF NOT EXISTS ix_ncwhvopn ON charge (booking_id);
+
+-- ── round trip 36 ──
+CREATE INDEX IF NOT EXISTS ix_mbrvrehx ON charge (charge_kind_type_id);
+
+-- ── round trip 37 ──
+CREATE TABLE IF NOT EXISTS room_assignment (room_id BIGINT NOT NULL, stay DATERANGE NOT NULL, booking_id BIGINT NOT NULL, CONSTRAINT tp_wzmntgpa PRIMARY KEY (room_id, stay WITHOUT OVERLAPS), CONSTRAINT fk_dqbvthyd FOREIGN KEY (room_id) REFERENCES room (room_id) ON DELETE CASCADE, CONSTRAINT fk_ihznyawr FOREIGN KEY (booking_id) REFERENCES booking (booking_id) ON DELETE CASCADE);
+
+-- ── round trip 38 ──
+CREATE INDEX IF NOT EXISTS ix_xenndxug ON room_assignment (room_id);
+
+-- ── round trip 39 ──
+CREATE INDEX IF NOT EXISTS ix_jlmokwcq ON room_assignment (booking_id);
+
+-- ── round trip 40 ──
+CREATE TABLE IF NOT EXISTS rate (rate_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, dormitory_id BIGINT NOT NULL, room_category_type_id INTEGER NOT NULL, valid_during DATERANGE NOT NULL, nightly_price NUMERIC(10, 2) NOT NULL, CONSTRAINT pk_kxdoprrl PRIMARY KEY (rate_id), CONSTRAINT tu_wvgwespn UNIQUE (dormitory_id, room_category_type_id, valid_during WITHOUT OVERLAPS), CONSTRAINT fk_btvqvwgh FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE CASCADE, CONSTRAINT fk_etpolqpn FOREIGN KEY (room_category_type_id) REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT);
+
+-- … 24 more statements in examples/__wire__/analytics_revenue_report.sql
 ```
 
 </details>

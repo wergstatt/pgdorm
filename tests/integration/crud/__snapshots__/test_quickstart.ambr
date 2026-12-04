@@ -3,28 +3,28 @@
   [
     Post(
       post_id: int = 1,
-      author_user_id: int = 1,
+      author_account_id: int = 1,
       title: str = 'Intro',
       published: bool = True,
       views: int = 10,
     ),
     Post(
       post_id: int = 2,
-      author_user_id: int = 1,
+      author_account_id: int = 1,
       title: str = 'Draft',
       published: bool = False,
       views: int = 0,
     ),
     Post(
       post_id: int = 3,
-      author_user_id: int = 1,
+      author_account_id: int = 1,
       title: str = 'Pipelining',
       published: bool = True,
       views: int = 250,
     ),
     Post(
       post_id: int = 4,
-      author_user_id: int = 1,
+      author_account_id: int = 1,
       title: str = 'PG18',
       published: bool = True,
       views: int = 95,
@@ -34,7 +34,7 @@
 # name: test_bulk_unnest_insert_in_any_update_and_delete[deleted_post]
   Post(
     post_id: int = 1,
-    author_user_id: int = 1,
+    author_account_id: int = 1,
     title: str = 'Intro',
     published: bool = True,
     views: int = 10,
@@ -44,14 +44,14 @@
   [
     Post(
       post_id: int = 3,
-      author_user_id: int = 1,
+      author_account_id: int = 1,
       title: str = 'Pipelining',
       published: bool = True,
       views: int = 250,
     ),
     Post(
       post_id: int = 1,
-      author_user_id: int = 1,
+      author_account_id: int = 1,
       title: str = 'Intro',
       published: bool = True,
       views: int = 10,
@@ -61,15 +61,15 @@
 # name: test_bulk_unnest_insert_in_any_update_and_delete[updated_post]
   Post(
     post_id: int = 2,
-    author_user_id: int = 1,
+    author_account_id: int = 1,
     title: str = 'Draft',
     published: bool = True,
     views: int = 42,
   )
 # ---
 # name: test_insert_and_select_binary_roundtrip
-  User(
-    user_id: int = 1,
+  Account(
+    account_id: int = 1,
     external_id: UUID = <UUID(v4)>,
     email: str = 'alice@example.com',
     display_name: str = 'Alice',
@@ -84,27 +84,27 @@
     Wave(sync=1, sql=[
       ---
         SELECT
-          "user_id",
-          "external_id",
-          "email",
-          "display_name",
-          "tags",
-          "balance",
-          "bio",
-          "created_at"
-        FROM "user"
-        WHERE "user_id" = $1
+          account_id,
+          external_id,
+          email,
+          display_name,
+          tags,
+          balance,
+          bio,
+          created_at
+        FROM account
+        WHERE account_id = $1
         /* op:quickstart.get_user */
       ---
         SELECT
-          "post_id",
-          "author_user_id",
-          "title",
-          "published",
-          "views"
-        FROM "post"
-        WHERE "author_user_id" = $1
-        ORDER BY "views" DESC
+          post_id,
+          author_account_id,
+          title,
+          published,
+          views
+        FROM post
+        WHERE author_account_id = $1
+        ORDER BY views DESC
         /* op:quickstart.posts_by_author */
     ]),
   ])
@@ -113,14 +113,14 @@
   [
     Post(
       post_id: int = 2,
-      author_user_id: int = 1,
+      author_account_id: int = 1,
       title: str = 'Two',
       published: bool = True,
       views: int = 200,
     ),
     Post(
       post_id: int = 1,
-      author_user_id: int = 1,
+      author_account_id: int = 1,
       title: str = 'One',
       published: bool = True,
       views: int = 100,
@@ -128,8 +128,8 @@
   ]
 # ---
 # name: test_single_rtt_pipeline_and_warm_prepared_cache[pipelined_user]
-  User(
-    user_id: int = 1,
+  Account(
+    account_id: int = 1,
     external_id: UUID = <UUID(v4)>,
     email: str = 'pipe@example.com',
     display_name: str = 'Piper',

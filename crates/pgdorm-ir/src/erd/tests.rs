@@ -226,7 +226,7 @@ fn generates_layered_theme_aware_svg_with_lookup_badges_and_orthogonal_routing()
         &["author_id"],
         &[],
         false,
-        Some("\"author_id\" IS NOT NULL")
+        Some("author_id IS NOT NULL")
     )));
     assert!(svg.contains(">CASCADE<"));
     assert!(!svg.contains("1:N · cascade"));

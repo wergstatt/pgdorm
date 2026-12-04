@@ -401,7 +401,7 @@
     <path class="fk-line" d="M 315 487 L 315 495"/>
   </g>
   <g class="fk-edge">
-    <title>booking.primary_guest_id → guest.guest_id (1:N)</title>
+    <title>booking.primary_guest_id → guest.guest_id (1:N, ON DELETE RESTRICT)</title>
     <path class="fk-halo" d="M 308 395 L 354 395 Q 360 395 360 389 L 360 216 Q 360 210 366 210 L 432 210"/>
     <path class="fk-line" d="M 308 395 L 354 395 Q 360 395 360 389 L 360 216 Q 360 210 366 210 L 432 210"/>
     <path class="fk-line" d="M 432 205 L 422 210 L 432 215"/>
@@ -409,7 +409,7 @@
     <path class="fk-line" d="M 315 391 L 315 399"/>
   </g>
   <g class="fk-edge">
-    <title>booking_guest.guest_id → guest.guest_id (1:N)</title>
+    <title>booking_guest.guest_id → guest.guest_id (1:N, ON DELETE RESTRICT)</title>
     <path class="fk-halo" d="M 308 399 L 374 399 Q 380 399 380 393 L 380 64 Q 380 58 386 58 L 947 58 Q 953 58 953 64 L 953 334 Q 953 340 959 340 L 1045 340"/>
     <path class="fk-line" d="M 308 399 L 374 399 Q 380 399 380 393 L 380 64 Q 380 58 386 58 L 947 58 Q 953 58 953 64 L 953 334 Q 953 340 959 340 L 1045 340"/>
     <path class="fk-line" d="M 1045 335 L 1035 340 L 1045 345"/>
@@ -450,6 +450,10 @@
   </g>
   <rect class="fk-pill" x="313" y="407" width="54" height="16" rx="8"/>
   <text class="fk-label" x="340" y="415" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="348" y="202" width="60" height="16" rx="8"/>
+  <text class="fk-label" x="378" y="210" text-anchor="middle" dominant-baseline="central">RESTRICT</text>
+  <rect class="fk-pill" x="693" y="50" width="60" height="16" rx="8"/>
+  <text class="fk-label" x="723" y="58" text-anchor="middle" dominant-baseline="central">RESTRICT</text>
   <rect class="fk-pill" x="373" y="579" width="54" height="16" rx="8"/>
   <text class="fk-label" x="400" y="587" text-anchor="middle" dominant-baseline="central">CASCADE</text>
   <rect class="fk-pill" x="835" y="512" width="54" height="16" rx="8"/>

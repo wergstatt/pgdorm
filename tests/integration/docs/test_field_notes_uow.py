@@ -223,7 +223,7 @@ async def test_field_note_uow_sqlalchemy_comparison(
         sa.Column(
             "fn_guest_id",
             sa.BigInteger,
-            sa.ForeignKey("fn_guest.fn_guest_id", on_delete=pg.enums.OnDelete.NO_ACTION),
+            sa.ForeignKey("fn_guest.fn_guest_id"),
             nullable=False,
         ),
         sa.Column("reference_code", sa.Text, nullable=False),
@@ -236,7 +236,7 @@ async def test_field_note_uow_sqlalchemy_comparison(
         sa.Column(
             "fn_booking_id",
             sa.BigInteger,
-            sa.ForeignKey("fn_booking.fn_booking_id", on_delete=pg.enums.OnDelete.NO_ACTION),
+            sa.ForeignKey("fn_booking.fn_booking_id"),
             nullable=False,
         ),
         sa.Column("description", sa.Text, nullable=False),

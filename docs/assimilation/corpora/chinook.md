@@ -277,7 +277,7 @@ class Artist(pg.Table):
 class Album(pg.Table):
     album_id: pg.Col[pg.Int4] = pg.pk()
     title: pg.Col[str] = pg.col(max_len=160)
-    artist_id: pg.Col[pg.Int4] = pg.fk(Artist)
+    artist_id: pg.Col[pg.Int4] = pg.fk(Artist, on_delete=pg.enums.OnDelete.NO_ACTION)
 
 
 class Employee(pg.Table):
@@ -285,7 +285,7 @@ class Employee(pg.Table):
     last_name: pg.Col[str] = pg.col(max_len=20)
     first_name: pg.Col[str] = pg.col(max_len=20)
     title: pg.Col[str | None] = pg.col(max_len=30, default=None)
-    reports_to: pg.Col[pg.Int4 | None] = pg.self_fk(default=None)
+    reports_to_employee_id: pg.Col[pg.Int4 | None] = pg.self_fk(on_delete=pg.enums.OnDelete.NO_ACTION, default=None)
     birth_date: pg.Col[pg.Timestamp | None] = pg.col(default=None)
     hire_date: pg.Col[pg.Timestamp | None] = pg.col(default=None)
     address: pg.Col[str | None] = pg.col(max_len=70, default=None)
@@ -300,7 +300,7 @@ class Employee(pg.Table):
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Index(cls.reports_to),
+            pg.Index(cls.reports_to_employee_id),
         )
 
 
@@ -317,12 +317,12 @@ class Customer(pg.Table):
     phone: pg.Col[str | None] = pg.col(max_len=24, default=None)
     fax: pg.Col[str | None] = pg.col(max_len=24, default=None)
     email: pg.Col[str] = pg.col(max_len=60)
-    support_rep_id: pg.Col[pg.Int4 | None] = pg.fk(Employee, default=None)
+    support_rep_employee_id: pg.Col[pg.Int4 | None] = pg.fk(Employee, on_delete=pg.enums.OnDelete.NO_ACTION, default=None)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Index(cls.support_rep_id),
+            pg.Index(cls.support_rep_employee_id),
         )
 
 
@@ -333,7 +333,7 @@ class Genre(pg.Table):
 
 class Invoice(pg.Table):
     invoice_id: pg.Col[pg.Int4] = pg.pk()
-    customer_id: pg.Col[pg.Int4] = pg.fk(Customer)
+    customer_id: pg.Col[pg.Int4] = pg.fk(Customer, on_delete=pg.enums.OnDelete.NO_ACTION)
     invoice_date: pg.Col[pg.Timestamp]
     billing_address: pg.Col[str | None] = pg.col(max_len=70, default=None)
     billing_city: pg.Col[str | None] = pg.col(max_len=40, default=None)
@@ -356,9 +356,9 @@ class Playlist(pg.Table):
 class Track(pg.Table):
     track_id: pg.Col[pg.Int4] = pg.pk()
     name: pg.Col[str] = pg.col(max_len=200)
-    album_id: pg.Col[pg.Int4 | None] = pg.fk(Album, default=None)
-    media_kind_id: pg.Col[pg.Int4] = pg.fk(MediaKind)
-    genre_id: pg.Col[pg.Int4 | None] = pg.fk(Genre, default=None)
+    album_id: pg.Col[pg.Int4 | None] = pg.fk(Album, on_delete=pg.enums.OnDelete.NO_ACTION, default=None)
+    media_kind_id: pg.Col[pg.Int4] = pg.fk(MediaKind, on_delete=pg.enums.OnDelete.NO_ACTION)
+    genre_id: pg.Col[pg.Int4 | None] = pg.fk(Genre, on_delete=pg.enums.OnDelete.NO_ACTION, default=None)
     composer: pg.Col[str | None] = pg.col(max_len=220, default=None)
     milliseconds: pg.Col[pg.Int4]
     bytes: pg.Col[pg.Int4 | None] = pg.col(default=None)
@@ -374,16 +374,16 @@ class Track(pg.Table):
 
 class InvoiceLine(pg.Table):
     invoice_line_id: pg.Col[pg.Int4] = pg.pk()
-    invoice_id: pg.Col[pg.Int4] = pg.fk(Invoice)
-    track_id: pg.Col[pg.Int4] = pg.fk(Track)
+    invoice_id: pg.Col[pg.Int4] = pg.fk(Invoice, on_delete=pg.enums.OnDelete.NO_ACTION)
+    track_id: pg.Col[pg.Int4] = pg.fk(Track, on_delete=pg.enums.OnDelete.NO_ACTION)
     unit_price: pg.Col[Decimal] = pg.col(precision=10, scale=2)
     quantity: pg.Col[pg.Int4]
 
 
 class PlaylistTrack(pg.Table):
     playlist_track_id: pg.Col[int] = pg.pk(default=pg.identity())
-    playlist_id: pg.Col[pg.Int4] = pg.fk(Playlist)
-    track_id: pg.Col[pg.Int4] = pg.fk(Track)
+    playlist_id: pg.Col[pg.Int4] = pg.fk(Playlist, on_delete=pg.enums.OnDelete.NO_ACTION)
+    track_id: pg.Col[pg.Int4] = pg.fk(Track, on_delete=pg.enums.OnDelete.NO_ACTION)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
@@ -394,6 +394,8 @@ class PlaylistTrack(pg.Table):
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
+        'customer': pgm.TableMapping(target='customer', columns={'support_rep_id': 'support_rep_employee_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'employee': pgm.TableMapping(target='employee', columns={'reports_to': 'reports_to_employee_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'media_type': pgm.TableMapping(target='media_kind', columns={'media_type_id': 'media_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'playlist_track': pgm.TableMapping(target='playlist_track', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
         'track': pgm.TableMapping(target='track', columns={'media_type_id': 'media_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),

@@ -26,7 +26,7 @@ class AfterAdd:
     class Dormitory(pg.Table):
         dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
         region_id: pg.Col[int | None] = pg.fk(
-            Region, default=None, on_delete=pg.enums.OnDelete.NO_ACTION
+            Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
         )
         code: pg.Col[Code] = pg.col(unique=True)
         name: pg.Col[str]
@@ -44,7 +44,7 @@ class AfterUpdate:
     class Dormitory(pg.Table):
         dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
         region_id: pg.Col[int | None] = pg.fk(
-            Region, default=None, on_delete=pg.enums.OnDelete.NO_ACTION
+            Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
         )
         code: pg.Col[str] = pg.col(unique=True)
         name: pg.Col[str]
@@ -62,7 +62,7 @@ class AfterDrop:
     class Dormitory(pg.Table):
         dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
         region_id: pg.Col[int | None] = pg.fk(
-            Region, default=None, on_delete=pg.enums.OnDelete.NO_ACTION
+            Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
         )
         code: pg.Col[str] = pg.col(unique=True)
         name: pg.Col[str]

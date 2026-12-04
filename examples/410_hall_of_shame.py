@@ -26,7 +26,7 @@ class StayCheckin(pg.Table):
 class WingNode(pg.Table):
     wing_node_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[str] = pg.col(unique=True)
-    parent_wing_id: Col[int | None] = pg.col(default=None)
+    parent_wing_node_id: Col[int | None] = pg.col(default=None)
     region_code: Col[str] = pg.col()
     tier: Col[str] = pg.col()
     beds: Col[int] = pg.col()
@@ -35,7 +35,7 @@ class WingNode(pg.Table):
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
             pg.ForeignKey(
-                local_refs=(cls.parent_wing_id,),
+                local_refs=(cls.parent_wing_node_id,),
                 ref_cols=(cls.wing_node_id,),
                 on_delete=pg.enums.OnDelete.SET_NULL,
             ),
@@ -152,10 +152,10 @@ async def exhibit_recursive_cube(pool: pg.Pool) -> None:
             WingNode.tier,
             WingNode.beds,
         )
-        .where(WingNode.parent_wing_id.is_null()),
+        .where(WingNode.parent_wing_node_id.is_null()),
         step=lambda ref: (
             pg.select(WingNode)
-            .join_cte(ref, WingNode.parent_wing_id, ref.col("wing_node_id"))
+            .join_cte(ref, WingNode.parent_wing_node_id, ref.col("wing_node_id"))
             .columns(
                 WingNode.wing_node_id,
                 WingNode.region_code,
@@ -305,7 +305,7 @@ async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
                     order_by=[top_two.col("fee", Decimal).desc()],
                 ).alias("floors"),
             )
-            .where(WingNode.parent_wing_id.is_not_null())
+            .where(WingNode.parent_wing_node_id.is_not_null())
             .group_by(WingNode.code)
             .order_by(WingNode.code.asc())
         )
@@ -329,7 +329,7 @@ async def seed_exhibits(pool: pg.Pool) -> None:
     (root,) = await pool.all(
         pg.insert_many(
             WingNode,
-            [WingNode(code="HQ", parent_wing_id=None, region_code="EU", tier="std", beds=4)],
+            [WingNode(code="HQ", parent_wing_node_id=None, region_code="EU", tier="std", beds=4)],
         ).returning(WingNode)
     )
     rid = root.wing_node_id
@@ -337,8 +337,12 @@ async def seed_exhibits(pool: pg.Pool) -> None:
         pg.insert_many(
             WingNode,
             [
-                WingNode(code="EAST", parent_wing_id=rid, region_code="EU", tier="vip", beds=12),
-                WingNode(code="WEST", parent_wing_id=rid, region_code="EU", tier="std", beds=8),
+                WingNode(
+                    code="EAST", parent_wing_node_id=rid, region_code="EU", tier="vip", beds=12
+                ),
+                WingNode(
+                    code="WEST", parent_wing_node_id=rid, region_code="EU", tier="std", beds=8
+                ),
             ],
         )
     )

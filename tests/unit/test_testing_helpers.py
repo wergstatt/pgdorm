@@ -24,7 +24,7 @@ def test_assert_compiles_metadata_and_mismatch() -> None:
     stmt = pg.select(Sample).where(Sample.sample_id == 42)
     compiled = assert_compiles(
         stmt,
-        'SELECT "sample_id", "created_at"\nFROM "app"."sample"\nWHERE "sample_id" = $1',
+        "SELECT sample_id, created_at\nFROM app.sample\nWHERE sample_id = $1",
         param_types=("BIGINT",),
         search_path="app",
         cacheable=True,
@@ -64,7 +64,7 @@ def test_explain_plan_structure_summary_and_snapshot_serializer() -> None:
             "Plan": {
                 "Node Type": "Sort",
                 "Total Cost": 12.5,
-                "Sort Key": ['"t_0123456789ab"."sample"."sample_id"'],
+                "Sort Key": ["t_0123456789ab.sample.sample_id"],
                 "Plans": [
                     {
                         "Node Type": "Nested Loop",
@@ -95,7 +95,7 @@ def test_explain_plan_structure_summary_and_snapshot_serializer() -> None:
         }
     ]
     plan = pg.ExplainPlan(
-        'SELECT "sample_id"\n\nFROM "t_0123456789ab"."sample"',
+        "SELECT sample_id\n\nFROM t_0123456789ab.sample",
         json.dumps(raw_plan),
     )
     assert "Sort -> Nested Loop -> Index Scan using sample_pkey -> Seq Scan on other" in (

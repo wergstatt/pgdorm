@@ -35,9 +35,9 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
             Article.price / 2,
         )
     )
-    assert '"price" + $1' in q1.sql
-    assert '$2 + "price"' in q1.sql
-    assert '"views" * "price"' in q1.sql
+    assert "price + $1" in q1.sql
+    assert "$2 + price" in q1.sql
+    assert "views * price" in q1.sql
 
     q2 = pg.compile(
         pg.select(Article).columns(
@@ -71,9 +71,9 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
             Article.duration / 2,
         )
     )
-    assert '"created_at" + "views" * $1' in q3.sql
-    assert '"published_on" + $3' in q3.sql
-    assert '"duration" * $5' in q3.sql
+    assert "created_at + views * $1" in q3.sql
+    assert "published_on + $3" in q3.sql
+    assert "duration * $5" in q3.sql
 
     # Untyped expr arithmetic and non-numeric fallback
     q_rev = pg.compile(
@@ -97,9 +97,9 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
             & (pg.func("abs", Article.views) > 0)
         )
     )
-    assert '"price" > $1' in q_cmp.sql
-    assert '"views" < $2' in q_cmp.sql
-    assert '"views" <= $3' in q_cmp.sql
+    assert "price > $1" in q_cmp.sql
+    assert "views < $2" in q_cmp.sql
+    assert "views <= $3" in q_cmp.sql
 
 
 def test_json_object_and_sql_json_path_helpers() -> None:
@@ -109,7 +109,7 @@ def test_json_object_and_sql_json_path_helpers() -> None:
     small_q = pg.compile(
         pg.select(Article).columns(pg.json_object(id=Article.article_id, title=Article.title))
     )
-    assert 'json_build_object($1, "article_id", $2, "title")' in small_q.sql
+    assert "json_build_object($1, article_id, $2, title)" in small_q.sql
 
     # >50 fields automatically chunk into (jsonb_build_object(...) || ...)::json
     many_fields = {f"f{i}": i for i in range(55)}
@@ -177,11 +177,11 @@ def test_full_text_search_and_whole_row_helpers() -> None:
             pg.to_jsonb(art.title),
         )
     )
-    assert '"a"' in q_row.sql
-    assert 'row_to_json("a")' in q_row.sql
-    assert 'to_jsonb("a")' in q_row.sql
-    assert 'row_to_json("article")' in q_row.sql
-    assert 'to_jsonb("a"."title")' in q_row.sql
+    assert "a" in q_row.sql
+    assert "row_to_json(a)" in q_row.sql
+    assert "to_jsonb(a)" in q_row.sql
+    assert "row_to_json(article)" in q_row.sql
+    assert "to_jsonb(a.title)" in q_row.sql
 
 
 def test_tsvector_and_jsonpath_type_annotations_compile_in_ddl() -> None:

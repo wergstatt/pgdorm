@@ -6,7 +6,8 @@ from typing import assert_never
 
 import pgdorm.migrate._catalog._json_serde as _js
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
-from pgdorm._pgdorm import clamp_pg_ident as _rust_clamp_pg_ident
+from pgdorm._pgdorm import clamp_pg_ident as clamp_pg_ident
+from pgdorm._pgdorm import quote_ident as quote_ident
 from pgdorm.migrate._catalog._ident_norm import unquote_simple_idents
 from pgdorm.migrate._catalog._json_serde import _DataclassProto, dataclass_to_json_dict
 from pgdorm.migrate._catalog._view_deps import ViewDependencySnapshot
@@ -215,14 +216,6 @@ def _balanced_outer_parens(s: str) -> bool:
     return depth == 0
 
 
-def clamp_pg_ident(name: str) -> str:
-    return _rust_clamp_pg_ident(name)
-
-
-def quote_ident(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ColumnSnapshot:
     name: str
@@ -302,9 +295,10 @@ class UniqueSnapshot(_ToDictMixin):
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> UniqueSnapshot:
-        nnd = bool(data.get("nulls_not_distinct", False))
         return cls(
-            name=str(data["name"]), columns=_str_tuple(data["columns"]), nulls_not_distinct=nnd
+            name=str(data["name"]),
+            columns=_str_tuple(data["columns"]),
+            nulls_not_distinct=bool(data.get("nulls_not_distinct", False)),
         )
 
 

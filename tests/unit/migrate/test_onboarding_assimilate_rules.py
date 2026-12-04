@@ -27,7 +27,7 @@ def test_interval_precision_and_fields_scaffold_to_timedelta() -> None:
     res = pgm.scaffold_models(snap, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
     assert "from datetime import timedelta" in res.code
     assert "ttl: pg.Col[timedelta]" in res.code
-    assert "window: pg.Col[timedelta]" in res.code
+    assert "window_val: pg.Col[timedelta]" in res.code
     assert "step: pg.Col[timedelta]" in res.code
     assert "spans: pg.Col[list[timedelta]]" in res.code
     assert not res.warnings
@@ -98,9 +98,9 @@ def test_mixed_case_and_builtin_table_names_assimilate_cleanly() -> None:
     assert ignored.table_names == ()
 
     assimilated = pgm.scaffold_models(snap, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
-    assert "class User(pg.Table):" in assimilated.code
+    assert "class UserRecord(pg.Table):" in assimilated.code
     assert "class ImportErrorRecord(pg.Table):" in assimilated.code
-    assert assimilated.adoption_map.target_for("User") == "user"
+    assert assimilated.adoption_map.target_for("User") == "user_record"
     assert assimilated.adoption_map.target_for("import_error") == "import_error_record"
 
 

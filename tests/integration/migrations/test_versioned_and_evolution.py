@@ -223,16 +223,16 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
             ref_tenant_id: pg.Col[int] = pg.fk(
                 RefTenant.ref_tenant_id, on_delete=pg.enums.OnDelete.CASCADE
             )
-            assignee_code: pg.Col[int | None] = pg.col(default=None)
+            assignee_member_code: pg.Col[int | None] = pg.col(default=None)
             fallback_owner_id: pg.Col[int] = pg.col(default=1)
 
             @classmethod
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
                 return (
                     pg.ForeignKey(
-                        local_refs=(cls.ref_tenant_id, cls.assignee_code),
+                        local_refs=(cls.ref_tenant_id, cls.assignee_member_code),
                         ref_cols=(TeamMember.ref_tenant_id, TeamMember.member_code),
-                        on_delete=pg.SetNull(cls.assignee_code),
+                        on_delete=pg.SetNull(cls.assignee_member_code),
                     ),
                 )
 
@@ -261,8 +261,8 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
         live_with_default = await pgm.introspect_schema(pg_db, pg_db.schema)
         fks_by_cols = {fk.columns: fk for fk in live_with_default.tables["ticket"].foreign_keys}
         assert (
-            fks_by_cols[("ref_tenant_id", "assignee_code")].on_delete
-            == 'SET NULL ("assignee_code")'
+            fks_by_cols[("ref_tenant_id", "assignee_member_code")].on_delete
+            == "SET NULL (assignee_member_code)"
         )
         assert any(
             fk.ref_schema == ref_schema and fk.ref_table == "ref_tenant"

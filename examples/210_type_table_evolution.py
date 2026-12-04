@@ -168,9 +168,9 @@ async def retire_category_safely(pool: pg.Pool) -> None:
             (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room),
             title="retire_pod_blocked",
         )
-    except pg.ForeignKeyViolationError as exc:
+    except pg.RestrictViolationError as exc:
         print(f"orphan blocked: sqlstate={exc.sqlstate} table={exc.table_name}")
-        # => orphan blocked: sqlstate=23503 table=room
+        # => orphan blocked: sqlstate=23001 table=room
 
     # 2. Reassign room 201 to PRIVATE, then sync V3 to prune POD with zero table rewrite.
     await pool.execute(

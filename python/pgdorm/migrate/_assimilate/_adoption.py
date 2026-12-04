@@ -104,7 +104,8 @@ def _align_table_fks(
     col_maps: dict[str, dict[str, str]],
     target_by_src: dict[str, str],
     type_tables: frozenset[str],
-) -> None:
+) -> bool:
+    changed = False
     taken = {cmap.get(c.name, c.name) for c in tbl.columns}
     # Prefer exact/singular name matches before fallback renames when multiple FKs exist.
     for fk in sorted(tbl.foreign_keys, key=_fk_sort_key):
@@ -127,6 +128,8 @@ def _align_table_fks(
                 taken.discard(cur_col)
                 cmap[fk_col] = desired
                 taken.add(desired)
+                changed = True
+    return changed
 
 
 def _build_table_mapping(
@@ -161,6 +164,28 @@ def _build_table_mapping(
         migrate_uuid_to_uuidv7=mig_uuid,
         surrogate_pk=eff_surrogate,
     )
+
+
+def _align_all_table_fks(
+    snapshot: SchemaSnapshot,
+    col_maps: dict[str, dict[str, str]],
+    target_by_src: dict[str, str],
+    type_tables: frozenset[str],
+) -> None:
+    """Iteratively align FK columns until chained composite FKs converge."""
+    changed = True
+    while changed:
+        changed = False
+        for src in sorted(target_by_src):
+            if _align_table_fks(
+                snapshot.tables[src],
+                snapshot.schema,
+                col_maps[src],
+                col_maps,
+                target_by_src,
+                type_tables,
+            ):
+                changed = True
 
 
 def suggest_adoption_map(
@@ -199,16 +224,7 @@ def suggest_adoption_map(
             tbl, target=target, strat=strat, code_column=code_col
         )
 
-    # Align FKs pointing to renamed PKs / TypeTables / non-conforming FK columns.
-    for src in sorted(target_by_src):
-        _align_table_fks(
-            snapshot.tables[src],
-            snapshot.schema,
-            col_maps[src],
-            col_maps,
-            target_by_src,
-            type_tables,
-        )
+    _align_all_table_fks(snapshot, col_maps, target_by_src, type_tables)
 
     mappings: dict[str, TableMapping] = {}
     for src, target in target_by_src.items():

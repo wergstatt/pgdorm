@@ -52,12 +52,12 @@ fn golden_insert_currval_on_conflict_and_insert_many_mixed_defaults() {
     let c_ins = compile_insert(&ins);
     assert!(c_ins
         .sql
-        .contains("currval(pg_get_serial_sequence('\"dorm\".\"dormitory\"', 'dormitory_id'))"));
+        .contains("currval(pg_get_serial_sequence('dorm.dormitory', 'dormitory_id'))"));
     assert!(c_ins.sql.contains(
-        "ON CONFLICT (\"reference_code\") DO UPDATE SET \"reference_code\" = EXCLUDED.\"reference_code\"\nWHERE \"booking\".\"reference_code\" <> $2"
+        "ON CONFLICT (reference_code) DO UPDATE SET reference_code = EXCLUDED.reference_code\nWHERE booking.reference_code <> $2"
     ));
     assert!(c_ins.sql.contains(
-        "RETURNING OLD.\"reference_code\", NEW.\"reference_code\"\n/* op:dorm.upsert_booking */"
+        "RETURNING OLD.reference_code, NEW.reference_code\n/* op:dorm.upsert_booking */"
     ));
 
     let im = InsertManyStmt {
@@ -85,7 +85,7 @@ fn golden_insert_currval_on_conflict_and_insert_many_mixed_defaults() {
     assert!(c_im
         .sql
         .contains("WITH ORDINALITY AS u(c0, c1, p1, ord)\nORDER BY u.ord"));
-    assert!(c_im.sql.contains("ON CONFLICT (\"email\") DO NOTHING"));
+    assert!(c_im.sql.contains("ON CONFLICT (email) DO NOTHING"));
 }
 
 #[test]
@@ -135,12 +135,12 @@ fn golden_update_delete_merge_and_cti_dml() {
     assert_eq!(
         c_upd.sql,
         concat!(
-            "UPDATE \"dorm\".\"guest\"\n",
+            "UPDATE dorm.guest\n",
             "SET\n",
-            "  \"peanut_points\" = \"peanut_points\" + $1,\n",
-            "  \"first_name\" = $2\n",
-            "WHERE \"guest_id\" = $3\n",
-            "RETURNING OLD.\"peanut_points\", NEW.\"peanut_points\""
+            "  peanut_points = peanut_points + $1,\n",
+            "  first_name = $2\n",
+            "WHERE guest_id = $3\n",
+            "RETURNING OLD.peanut_points, NEW.peanut_points"
         )
     );
 
@@ -165,7 +165,7 @@ fn golden_update_delete_merge_and_cti_dml() {
     let c_del = compile_delete(&del);
     assert_eq!(
         c_del.sql,
-        "DELETE FROM \"dorm\".\"guest\"\nWHERE \"guest_id\" = $1\nRETURNING \"guest_id\"\n/* op:dorm.delete_guest */"
+        "DELETE FROM dorm.guest\nWHERE guest_id = $1\nRETURNING guest_id\n/* op:dorm.delete_guest */"
     );
 
     let merge = MergeStmt {
@@ -212,14 +212,14 @@ fn golden_update_delete_merge_and_cti_dml() {
         tag: Some("dorm.merge_guests".into()),
     };
     let c_merge = compile_merge(&merge);
-    assert!(c_merge.sql.starts_with(
-        "MERGE INTO \"dorm\".\"guest\" AS t\nUSING \"pg_temp\".\"stage_guest_feed\" AS s"
-    ));
+    assert!(c_merge
+        .sql
+        .starts_with("MERGE INTO dorm.guest AS t\nUSING pg_temp.stage_guest_feed AS s"));
     assert!(c_merge.sql.contains("WHEN MATCHED THEN\n  DELETE"));
     assert!(c_merge.sql.contains("WHEN NOT MATCHED THEN\n  DO NOTHING"));
     assert!(c_merge
         .sql
-        .contains("RETURNING merge_action(), OLD.\"first_name\", NEW.\"first_name\", t.\"email\""));
+        .contains("RETURNING merge_action(), OLD.first_name, NEW.first_name, t.email"));
 
     let cti = CtiInsertStmt {
         root_schema: Some("dorm".into()),
@@ -245,8 +245,8 @@ fn golden_update_delete_merge_and_cti_dml() {
         tag: None,
     };
     let c_cti = compile_cti_insert(&cti);
-    assert!(c_cti.sql.starts_with("WITH \"_pgdorm_cti_0\" AS ("));
-    assert!(c_cti.sql.contains("\"_pgdorm_cti_1\" AS ("));
+    assert!(c_cti.sql.starts_with("WITH _pgdorm_cti_0 AS ("));
+    assert!(c_cti.sql.contains("_pgdorm_cti_1 AS ("));
 
     let sub_ins = InsertSubtypeStmt {
         schema: Some("dorm".into()),
@@ -267,8 +267,6 @@ fn golden_update_delete_merge_and_cti_dml() {
         tag: None,
     };
     let c_sub = compile_insert_subtype(&sub_ins);
-    assert!(c_sub.sql.starts_with("WITH \"_pgdorm_sub\" AS ("));
-    assert!(c_sub
-        .sql
-        .contains("JOIN \"dorm\".\"task\" USING (\"task_id\")"));
+    assert!(c_sub.sql.starts_with("WITH _pgdorm_sub AS ("));
+    assert!(c_sub.sql.contains("JOIN dorm.task USING (task_id)"));
 }

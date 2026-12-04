@@ -308,7 +308,7 @@ async def test_sti_variant_type_table_fks_enforced_in_postgres(pg_db: TestDB) ->
         class VoltKindType(pg.TypeTable):
             MV = 2
 
-    with pytest.raises(pg.ForeignKeyViolationError):
+    with pytest.raises(pg.RestrictViolationError):
         await pgm.sync_schema(
             pg_db, (ElemKindType, V2.VoltKindType, GridAsset), title="prune_lv_blocked"
         )

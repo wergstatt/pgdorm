@@ -182,7 +182,7 @@ mod tests {
         });
         assert_eq!(
             create,
-            r#"CREATE SEQUENCE IF NOT EXISTS "public"."item_item_id_seq" AS BIGINT"#
+            "CREATE SEQUENCE IF NOT EXISTS public.item_item_id_seq AS BIGINT"
         );
 
         let create_strict = compile_sequence_ddl(&DdlStmt::CreateSequence {
@@ -191,7 +191,7 @@ mod tests {
             data_type: "smallint".into(),
             if_not_exists: false,
         });
-        assert_eq!(create_strict, r#"CREATE SEQUENCE "s"."seq" AS SMALLINT"#);
+        assert_eq!(create_strict, "CREATE SEQUENCE s.seq AS SMALLINT");
 
         let owned = compile_sequence_ddl(&DdlStmt::AlterSequenceOwnedBy {
             schema: "public".into(),
@@ -202,7 +202,7 @@ mod tests {
         });
         assert_eq!(
             owned,
-            r#"ALTER SEQUENCE "public"."item_item_id_seq" OWNED BY "public"."item"."item_id""#
+            "ALTER SEQUENCE public.item_item_id_seq OWNED BY public.item.item_id"
         );
     }
 }

@@ -163,7 +163,7 @@ def test_typed_col_to_assignments_for_dml_and_merge() -> None:
         )
         .where(TypedWidget.typed_widget_id == 1)
     )
-    assert '"name" = $1,\n  "qty" = "qty" + $2' in pg.compile(upd).sql
+    assert "name = $1,\n  qty = qty + $2" in pg.compile(upd).sql
 
     ins_one = (
         pg.insert(TypedWidget)

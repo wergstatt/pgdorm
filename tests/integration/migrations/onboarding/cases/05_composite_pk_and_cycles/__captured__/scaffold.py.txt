@@ -4,7 +4,7 @@ import pgdorm.migrate as pgm
 
 class Category(pg.Table):
     category_id: pg.Col[int] = pg.pk(default=pg.identity())
-    parent_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
+    parent_category_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     title: pg.Col[str]
 
 
@@ -19,32 +19,32 @@ class Role(pg.Table):
     label: pg.Col[str] = pg.col(unique=True)
 
 
-class User(pg.Table):
-    user_id: pg.Col[int] = pg.pk(default=pg.identity())
+class UserRecord(pg.Table):
+    user_record_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str]
 
 
 class UserRole(pg.Table):
     user_role_id: pg.Col[int] = pg.pk(default=pg.identity())
-    user_id: pg.Col[int] = pg.fk(User, on_delete=pg.enums.OnDelete.CASCADE)
+    user_record_id: pg.Col[int] = pg.fk(UserRecord, on_delete=pg.enums.OnDelete.CASCADE)
     role_id: pg.Col[int] = pg.fk(Role, on_delete=pg.enums.OnDelete.CASCADE)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.user_id, cls.role_id),
+            pg.Unique(cls.user_record_id, cls.role_id),
         )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'categories': pgm.TableMapping(target='category', columns={'id': 'category_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'categories': pgm.TableMapping(target='category', columns={'id': 'category_id', 'parent_id': 'parent_category_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'countries': pgm.TableMapping(target='country', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
         'roles': pgm.TableMapping(target='role', columns={'id': 'role_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'user_roles': pgm.TableMapping(target='user_role', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'users': pgm.TableMapping(target='user', columns={'id': 'user_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'user_roles': pgm.TableMapping(target='user_role', columns={'user_id': 'user_record_id'}, pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'users': pgm.TableMapping(target='user_record', columns={'id': 'user_record_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
 )
 
 
-APP = pgm.MigrationApp(tables=(Category, Country, Role, User, UserRole))
+APP = pgm.MigrationApp(tables=(Category, Country, Role, UserRecord, UserRole))

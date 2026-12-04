@@ -7,8 +7,8 @@ import pgdorm as pg
 from pgdorm import Col
 
 
-class User(pg.Table):
-    user_id: Col[int] = pg.pk(default=pg.identity())
+class Account(pg.Table):
+    account_id: Col[int] = pg.pk(default=pg.identity())
     external_id: Col[UUID] = pg.col(unique=True)
     email: Col[str] = pg.col(unique=True)
     display_name: Col[Annotated[str, pg.MaxLen(length=80)]] = pg.col()
@@ -22,7 +22,7 @@ class User(pg.Table):
 
 class Post(pg.Table):
     post_id: Col[int] = pg.pk(default=pg.identity())
-    author_user_id: Col[int] = pg.fk(User.user_id, on_delete=pg.enums.OnDelete.CASCADE)
+    author_account_id: Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str] = pg.col()
     published: Col[bool] = pg.col(default=False)
     views: Col[pg.Int4] = pg.col(default=0)

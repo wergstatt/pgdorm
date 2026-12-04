@@ -10,8 +10,8 @@ from pgdorm.testing import (
 )
 from tests.integration.relations.composite.schema import (
     Member,
-    Order,
-    OrderItem,
+    ShopOrder,
+    ShopOrderItem,
     Task,
     Tenant,
     UnindexedNote,
@@ -46,7 +46,7 @@ async def test_using_joins_and_join_lint(
     pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
-    await pg_db.create_all(Tenant, Member, Task, Order, OrderItem, UnindexedNote)
+    await pg_db.create_all(Tenant, Member, Task, ShopOrder, ShopOrderItem, UnindexedNote)
 
     t = await pg_db.one(pg.insert(Tenant).values(Tenant(slug="beta")).returning(Tenant))
     bob = await pg_db.one(
@@ -58,52 +58,54 @@ async def test_using_joins_and_join_lint(
         .returning(Task)
     )
     order = await pg_db.one(
-        pg.insert(Order).values(Order(tenant_id=t.tenant_id, status="paid")).returning(Order)
+        pg.insert(ShopOrder)
+        .values(ShopOrder(tenant_id=t.tenant_id, status="paid"))
+        .returning(ShopOrder)
     )
     await pg_db.all(
         pg.insert_many(
-            OrderItem,
+            ShopOrderItem,
             [
-                OrderItem(
+                ShopOrderItem(
                     tenant_id=t.tenant_id,
-                    order_id=order.order_id,
+                    shop_order_id=order.shop_order_id,
                     line_no=1,
                     sku="BOOK-1",
                     amount=Decimal("29.00"),
                 ),
-                OrderItem(
+                ShopOrderItem(
                     tenant_id=t.tenant_id,
-                    order_id=order.order_id,
+                    shop_order_id=order.shop_order_id,
                     line_no=2,
                     sku="MUG-2",
                     amount=Decimal("12.50"),
                 ),
             ],
-        ).returning(OrderItem)
+        ).returning(ShopOrderItem)
     )
     await pg_db.one(
         pg.insert(UnindexedNote)
-        .values(UnindexedNote(tenant_id=t.tenant_id, order_id=order.order_id, body="vip"))
+        .values(UnindexedNote(tenant_id=t.tenant_id, shop_order_id=order.shop_order_id, body="vip"))
         .returning(UnindexedNote)
     )
 
-    # Symmetric composite FK -> emits `INNER JOIN "order_item" USING ("tenant_id", "order_id")`!
+    # Symmetric composite FK -> emits `INNER JOIN shop_order_item USING (tenant_id, shop_order_id)`!
     q_using = (
-        pg.select(Order)
-        .join(OrderItem, require_using=True)
-        .columns(Order.order_id, Order.status, OrderItem.sku, OrderItem.amount)
-        .where(Order.tenant_id == t.tenant_id)
-        .order_by(OrderItem.line_no.asc())
+        pg.select(ShopOrder)
+        .join(ShopOrderItem, require_using=True)
+        .columns(ShopOrder.shop_order_id, ShopOrder.status, ShopOrderItem.sku, ShopOrderItem.amount)
+        .where(ShopOrder.tenant_id == t.tenant_id)
+        .order_by(ShopOrderItem.line_no.asc())
         .tag("composite.order_lines_using")
     )
     lines = await pg_db.all(q_using)
     assert lines == pg_snapshot(name="order_lines_using")
     compiled_using = pg_db._compile(q_using)
-    assert 'USING ("tenant_id", "order_id")' in compiled_using.sql
+    assert "USING (tenant_id, shop_order_id)" in compiled_using.sql
 
     plan_using = await pg_db.explain(q_using, disable_seqscan=True)
     plan_using.assert_no_seq_scan()
-    oi_uq = OrderItem.__pg_resolved_uniques__[0].name
+    oi_uq = ShopOrderItem.__pg_resolved_uniques__[0].name
     assert oi_uq is not None
     plan_using.assert_uses_index(oi_uq)
 
@@ -126,13 +128,13 @@ async def test_using_joins_and_join_lint(
 
     # Unindexed FK (`auto_index=False`): blocked by JoinLint until explicitly acknowledged!
     q_unindexed = (
-        pg.select(Order)
+        pg.select(ShopOrder)
         .join(UnindexedNote)
-        .columns(Order.order_id, UnindexedNote.body)
-        .where(Order.tenant_id == t.tenant_id)
+        .columns(ShopOrder.shop_order_id, UnindexedNote.body)
+        .where(ShopOrder.tenant_id == t.tenant_id)
     )
     with pytest.raises(pg.JoinLintError, match="unindexed FK"):
         await pg_db.all(q_unindexed)
 
     notes = await pg_db.all(q_unindexed.allow_seq_scan(reason="small admin export"))
-    assert notes == [(order.order_id, "vip")]
+    assert notes == [(order.shop_order_id, "vip")]
