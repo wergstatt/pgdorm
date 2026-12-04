@@ -10,6 +10,7 @@ _SPARSE_DEFAULTS = (
     "deferrable",
     "initially_deferred",
     "server_managed",
+    "nulls_not_distinct",
 )
 
 

@@ -65,6 +65,7 @@ pub struct ColumnDef {
     pub nullable: bool,
     pub primary_key: bool,
     pub unique: bool,
+    pub nulls_not_distinct: bool,
     pub identity: bool,
     pub is_discriminator: bool,
     pub default_sql: Option<String>,
@@ -94,6 +95,7 @@ pub struct IndexDef {
     pub columns: Vec<String>,
     pub column_orders: Vec<String>,
     pub unique: bool,
+    pub nulls_not_distinct: bool,
     pub where_sql: Option<String>,
 }
 
@@ -116,6 +118,7 @@ pub struct CheckConstraint {
 pub struct UniqueConstraint {
     pub name: Option<String>,
     pub columns: Vec<String>,
+    pub nulls_not_distinct: bool,
 }
 
 /// PostgreSQL declarative partitioning strategy (`PARTITION BY RANGE | LIST | HASH`).
@@ -233,6 +236,7 @@ impl TableDef {
                 columns: fk.columns.clone(),
                 column_orders: Vec::new(),
                 unique: false,
+                nulls_not_distinct: false,
                 where_sql,
             });
             added_fk_prefixes.push(fk.columns.clone());

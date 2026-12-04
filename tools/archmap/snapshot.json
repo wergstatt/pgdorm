@@ -61,19 +61,19 @@
     "fan_in": [
       [
         "pgdorm.model",
-        49
+        50
       ],
       [
         "pgdorm._pgdorm",
         46
       ],
       [
-        "pgdorm.migrate._catalog",
+        "pgdorm.enums",
         44
       ],
       [
-        "pgdorm.enums",
-        42
+        "pgdorm.migrate._catalog",
+        44
       ],
       [
         "pgdorm.migrate.enums",
@@ -216,7 +216,7 @@
       [
         "pgdorm.migrate._catalog",
         "pgdorm.model",
-        6
+        7
       ],
       [
         "pgdorm.migrate._catalog",
@@ -341,7 +341,7 @@
       [
         "pgdorm.model",
         "pgdorm.enums",
-        12
+        14
       ],
       [
         "pgdorm.query",

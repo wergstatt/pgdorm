@@ -2,7 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 
-from pgdorm.enums import OnDelete, _require_opt_enum
+from pgdorm.enums import OnDelete, UniqueNulls, _require_opt_enum
 from pgdorm.model._types import (
     UNSET,
     PgValue,
@@ -66,6 +66,7 @@ class _FieldSpec:
     primary_key: bool = False
     identity: bool = False
     unique: bool = False
+    nulls: UniqueNulls | None = None
     index: bool = False
     max_length: int | None = None
     numeric_precision: int | None = None

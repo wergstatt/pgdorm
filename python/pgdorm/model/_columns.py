@@ -4,6 +4,7 @@ from enum import Enum
 from typing import TypeForm, cast, disjoint_base, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType
+from pgdorm.enums import UniqueNulls
 from pgdorm.model._defaults import apply_spec_type_modifiers, finalize_field_defaults
 from pgdorm.model._expr import Expr, ExprArg, ExprBase, _ExprOpsMixin
 from pgdorm.model._expr_ops import (
@@ -47,6 +48,7 @@ class ColBase:
         "max_length",
         "name",
         "nullable",
+        "nulls_not_distinct",
         "numeric_precision",
         "numeric_scale",
         "owner",
@@ -80,33 +82,28 @@ class ColBase:
         json_adapter: JsonAdapterProto | None = None,
         table_alias: str | None = None,
     ) -> None:
-        self.name = name
-        self.slot_name = f"_col_{name}"
-        self.pg_type = pg_type
-        self.rust_pg_type = RustPgType.parse(pg_type)
-        self.nullable = nullable
-        self.owner = owner
-        self.table_alias = table_alias
-        self.py_type = py_type
-        self.enum_type = enum_type
-        self.max_length = max_length
-        self.numeric_precision = numeric_precision
-        self.numeric_scale = numeric_scale
-        self.type_decorator = type_decorator
-        self.json_adapter = json_adapter
-        self.primary_key = spec.primary_key
-        self.identity = spec.identity
+        self.name, self.slot_name = name, f"_col_{name}"
+        self.pg_type, self.rust_pg_type = pg_type, RustPgType.parse(pg_type)
+        self.nullable, self.owner, self.table_alias = nullable, owner, table_alias
+        self.py_type, self.enum_type = py_type, enum_type
+        self.max_length, self.numeric_precision, self.numeric_scale = (
+            max_length,
+            numeric_precision,
+            numeric_scale,
+        )
+        self.type_decorator, self.json_adapter = type_decorator, json_adapter
+        self.primary_key, self.identity = spec.primary_key, spec.identity
         self.unique = spec.unique
+        self.nulls_not_distinct = spec.nulls is UniqueNulls.NOT_DISTINCT
         self.indexed = spec.index
-        self.server_managed = spec.server_managed
-        self.secret = spec.secret
-        self.default = spec.default
-        self.default_factory = spec.default_factory
-        self.default_sql = spec.default_sql
-        self.fk = spec.fk
-        self.self_fk = spec.self_fk
-        self.generated = spec.generated
-        self.discriminator = spec.discriminator
+        self.server_managed, self.secret = spec.server_managed, spec.secret
+        self.default, self.default_factory, self.default_sql = (
+            spec.default,
+            spec.default_factory,
+            spec.default_sql,
+        )
+        self.fk, self.self_fk = spec.fk, spec.self_fk
+        self.generated, self.discriminator = spec.generated, spec.discriminator
 
     @property
     def qualifier(self) -> str:

@@ -9,6 +9,7 @@ fn test_col(name: &str, pg_type: PgType, primary_key: bool, identity: bool) -> C
         nullable: false,
         primary_key,
         unique: false,
+        nulls_not_distinct: false,
         identity,
         is_discriminator: false,
         default_sql: None,
@@ -127,6 +128,7 @@ fn auto_index_fk_skips_table_unique_leftmost_prefix() {
         unique_constraints: vec![UniqueConstraint {
             name: None,
             columns: vec!["tenant_id".into(), "member_id".into(), "project_id".into()],
+            nulls_not_distinct: false,
         }],
         pk_order: vec![],
         indexes: vec![],

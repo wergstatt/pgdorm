@@ -12,6 +12,7 @@ fn col(name: &str, pg_type: PgType, pk: bool, nullable: bool) -> ColumnDef {
         nullable,
         primary_key: pk,
         unique: false,
+        nulls_not_distinct: false,
         identity: pk,
         is_discriminator: false,
         default_sql: None,

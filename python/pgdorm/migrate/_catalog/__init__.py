@@ -1,8 +1,5 @@
 from pgdorm.migrate._catalog._canon import canonicalize_snapshot_with_pg
-from pgdorm.migrate._catalog._from_pg import (
-    as_int,
-    introspect_schema,
-)
+from pgdorm.migrate._catalog._from_pg import introspect_schema
 from pgdorm.migrate._catalog._from_tables import is_leftmost_prefix, snapshot_from_tables
 from pgdorm.migrate._catalog._json_serde import dataclass_to_json_dict
 from pgdorm.migrate._catalog._models import (
@@ -62,7 +59,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgTrigger,
     PgType,
 )
-from pgdorm.migrate._catalog._pooler import catalog_pipeline, pooler_search_path
+from pgdorm.migrate._catalog._pooler import as_int, catalog_pipeline, pooler_search_path
 from pgdorm.migrate._catalog._view_deps import ViewDependencySnapshot
 
 __all__ = [

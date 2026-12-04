@@ -1,6 +1,7 @@
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
+from pgdorm.enums import UniqueNulls, _require_enum
 from pgdorm.model._auto_ident import auto_fk_ident, auto_ix_ident
 from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
@@ -16,6 +17,38 @@ from pgdorm.model._types import SchemaLintError, TableRef
 
 class _HookOwner(Protocol):
     __name__: str
+
+
+def validate_unique_nulls(
+    owner: str,
+    target_desc: str,
+    *,
+    unique: bool,
+    nullable: bool,
+    nulls: UniqueNulls | None,
+    guarded: bool = False,
+) -> bool:
+    """Enforce explicit `UniqueNulls` on nullable UNIQUE constraints/indexes."""
+    if nulls is not None:
+        _require_enum(nulls, UniqueNulls, param="nulls")
+    if not unique:
+        if nulls is not None:
+            raise SchemaLintError(
+                f"{owner}.{target_desc}: `nulls=` is only valid when `unique=True`."
+            )
+        return False
+    if guarded:
+        return nulls is UniqueNulls.NOT_DISTINCT
+    if nullable and nulls is None:
+        raise SchemaLintError(
+            f"{owner}.{target_desc}: UNIQUE on nullable column(s) must specify "
+            "`nulls=pg.enums.UniqueNulls.DISTINCT` or `pg.enums.UniqueNulls.NOT_DISTINCT`."
+        )
+    if not nullable and nulls is not None:
+        raise SchemaLintError(
+            f"{owner}.{target_desc}: `nulls=` is redundant when all UNIQUE columns are NOT NULL."
+        )
+    return nulls is UniqueNulls.NOT_DISTINCT
 
 
 def validate_fk_column_name(
@@ -133,6 +166,26 @@ def register_constraint_name(cls_name: str, table_name: str, cname: str, seen: s
             f"Duplicate constraint name {cname!r} on table {cls_name!r} ({table_name!r})."
         )
     seen.add(cname)
+
+
+def collect_inline_fks(
+    table_name: str, columns: dict[str, ColBase], order: list[str]
+) -> list[ResolvedForeignKey]:
+    return [
+        ResolvedForeignKey(
+            name=auto_fk_ident(table_name, (c.name,), c.fk.ref_table, (c.fk.ref_column,)),
+            columns=(c.name,),
+            ref_schema=c.fk.ref_schema,
+            ref_table=c.fk.ref_table,
+            ref_columns=(c.fk.ref_column,),
+            on_delete=c.fk.on_delete,
+            auto_index=c.fk.auto_index,
+            deferrable=c.fk.deferrable,
+            initially_deferred=c.fk.initially_deferred,
+        )
+        for col_name in order
+        if (c := columns[col_name]).fk is not None
+    ]
 
 
 def collect_inline_col_constraints(

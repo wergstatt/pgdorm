@@ -1,6 +1,6 @@
 import re
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
@@ -28,13 +28,15 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgPartitionedTable,
 )
 from pgdorm.migrate._catalog._pooler import (
+    as_int,
+    as_int_list,
     catalog_pipeline,
     decode_confdeltype,
     decode_indoptions,
     unmanaged_index_reason,
 )
 from pgdorm.migrate._catalog._view_deps import build_view_deps_query, parse_view_deps
-from pgdorm.model import AnyTable, PgValue
+from pgdorm.model import AnyTable
 from pgdorm.query import ResultRow, func, select
 from pgdorm.runtime import PipeHandle, Pool, Transaction
 
@@ -48,19 +50,6 @@ def strip_check_wrapper(condef: str) -> str:
     m = _CHECK_WRAP_RE.match(condef.strip())
     inner = m.group(1) if m else condef
     return normalize_sql_expr(inner) or inner
-
-
-def as_int(v: PgValue) -> int:
-    if isinstance(v, int) and not isinstance(v, bool):
-        return v
-    raise TypeError(f"Expected integer catalog value, got {v!r}")  # pragma: no cover
-
-
-def _as_int_list(v: PgValue) -> list[int]:
-    raw: PgValue = v or ()
-    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
-        return [as_int(n) for n in raw]
-    raise TypeError(f"Expected integer sequence catalog value, got {v!r}")  # pragma: no cover
 
 
 async def _resolve_external_fk_targets(
@@ -118,7 +107,7 @@ def _index_constraints(con_rows: Sequence[ResultRow]) -> _IndexedConstraints:
     con_idx_oids: set[int] = set()
     for row in con_rows:
         relid, conname, contype = as_int(row[0]), str(row[1]), str(row[2])
-        conkey, conindid = _as_int_list(row[4]), as_int(row[9])
+        conkey, conindid = as_int_list(row[4]), as_int(row[9])
         if conindid > 0:
             con_idx_oids.add(conindid)
         if contype == "p":
@@ -127,15 +116,6 @@ def _index_constraints(con_rows: Sequence[ResultRow]) -> _IndexedConstraints:
             nn_by_col[(relid, conkey[0])] = (conname, bool(row[3]))
         cons_by_rel[relid].append(row)
     return pk_order, pk_name_by_rel, nn_by_col, cons_by_rel, con_idx_oids
-
-
-def _extract_live_seeds(
-    seed_handles: Sequence[tuple[str, PipeHandle[ResultRow]]],
-) -> dict[str, tuple[tuple[str, str], ...]]:
-    return {
-        tname: tuple(sorted((str(row[0]), str(row[1])) for row in handle.all()))
-        for tname, handle in seed_handles
-    }
 
 
 def _build_table_columns(
@@ -171,6 +151,7 @@ def _build_table_constraints(
     col_map: dict[int, str],
     rel_name_by_oid: dict[int, tuple[str, str]],
     attname_by_rel: dict[int, dict[int, str]],
+    nnd_by_idx_oid: Mapping[int, bool],
 ) -> _TableConstraints:
     fks: list[FkSnapshot] = []
     uniques: list[UniqueSnapshot] = []
@@ -178,13 +159,13 @@ def _build_table_constraints(
     checks: list[CheckSnapshot] = []
     for row in con_rows:
         conname, contype, convalidated = str(row[1]), str(row[2]), bool(row[3])
-        key_cols = tuple(col_map[n] for n in _as_int_list(row[4]) if n in col_map)
+        key_cols = tuple(col_map[n] for n in as_int_list(row[4]) if n in col_map)
         if contype == "f":
             ref_oid = as_int(row[5])
             ref_schema, ref_table = rel_name_by_oid[ref_oid]
             ref_col_map = attname_by_rel[ref_oid]
-            ref_cols = tuple(ref_col_map[n] for n in _as_int_list(row[6]) if n in ref_col_map)
-            setnull_cols = _as_int_list(row[8]) if row[8] is not None else None
+            ref_cols = tuple(ref_col_map[n] for n in as_int_list(row[6]) if n in ref_col_map)
+            setnull_cols = as_int_list(row[8]) if row[8] is not None else None
             fks.append(
                 FkSnapshot(
                     name=conname,
@@ -209,7 +190,10 @@ def _build_table_constraints(
                     )
                 )
             elif contype == "u":
-                uniques.append(UniqueSnapshot(name=conname, columns=key_cols))
+                nnd = nnd_by_idx_oid.get(as_int(row[9]), False)
+                uniques.append(
+                    UniqueSnapshot(name=conname, columns=key_cols, nulls_not_distinct=nnd)
+                )
         elif contype == "c":
             checks.append(
                 CheckSnapshot(
@@ -231,29 +215,30 @@ def _classify_table_indexes(
     unmanaged: list[UnmanagedIndexSnapshot] = []
     for row in idx_rows:
         iname, am_str, nkey, natts = str(row[2]), str(row[10]), as_int(row[5]), as_int(row[4])
-        key_attnums = _as_int_list(row[3])[:nkey]
-        reason = unmanaged_index_reason(am_str, key_attnums, natts, nkey)
-        if reason is not None:
+        key_attnums = as_int_list(row[3])[:nkey]
+        if (reason := unmanaged_index_reason(am_str, key_attnums, natts, nkey)) is not None:
             unmanaged.append(
                 UnmanagedIndexSnapshot(
                     name=iname, access_method=am_str, indexdef=str(row[11]), reason=reason
                 )
             )
             continue
+        ords = decode_indoptions(as_int_list(row[12]) if len(row) > 12 else [], nkey)
+        where = normalize_sql_expr(str(row[9]) if row[9] is not None else None)
         indexes.append(
             IndexSnapshot(
                 name=iname,
                 columns=tuple(col_map[n] for n in key_attnums if n > 0 and n in col_map),
-                column_orders=decode_indoptions(
-                    _as_int_list(row[12]) if len(row) > 12 else [], nkey
-                ),
+                column_orders=ords,
                 unique=bool(row[6]),
-                where_sql=normalize_sql_expr(str(row[9]) if row[9] is not None else None),
+                nulls_not_distinct=bool(row[13]) if len(row) > 13 else False,
+                where_sql=where,
                 valid=bool(row[8]),
             )
         )
-    return tuple(sorted(indexes, key=lambda i: i.name)), tuple(
-        sorted(unmanaged, key=lambda i: i.name)
+    return (
+        tuple(sorted(indexes, key=lambda i: i.name)),
+        tuple(sorted(unmanaged, key=lambda i: i.name)),
     )
 
 
@@ -354,6 +339,7 @@ async def introspect_schema(
                 PgAm.amname,
                 func("pg_catalog.pg_get_indexdef", PgIndex.indexrelid),
                 PgIndex.indoption,
+                PgIndex.indnullsnotdistinct,
             )
             .join(idx_cls, via=PgIndex.indexrelid)
             .join(PgAm, via=idx_cls.relam)
@@ -373,12 +359,14 @@ async def introspect_schema(
         h_exts = pipe.add(select(PgExtension).order_by(PgExtension.extname.asc()))
         for tbl in type_tables:
             if tbl.__pg_is_type_table__ and tbl.__pg_table__ in present_names:
-                pk_col = tbl.__pg_columns__[f"{tbl.__pg_table__}_id"]
-                code_col = tbl.__pg_columns__["code"]
+                pk_c, cd_c = (
+                    tbl.__pg_columns__[f"{tbl.__pg_table__}_id"],
+                    tbl.__pg_columns__["code"],
+                )
                 seed_handles.append(
                     (
                         tbl.__pg_table__,
-                        pipe.add(select(tbl).columns(pk_col, code_col).order_by(pk_col.asc())),
+                        pipe.add(select(tbl).columns(pk_c, cd_c).order_by(pk_c.asc())),
                     )
                 )
 
@@ -394,17 +382,22 @@ async def introspect_schema(
 
     pk_order, pk_names, nn_by_col, cons_by_rel, con_idx_oids = _index_constraints(con_rows)
     idxs_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
+    nnd_by_idx_oid: dict[int, bool] = {}
     for idx_row in h_idxs.all():
-        if as_int(idx_row[1]) not in con_idx_oids:
+        idx_oid = as_int(idx_row[1])
+        nnd_by_idx_oid[idx_oid] = bool(idx_row[13]) if len(idx_row) > 13 else False
+        if idx_oid not in con_idx_oids:
             idxs_by_rel[as_int(idx_row[0])].append(idx_row)
     part_by_rel = {relid: (strat, list(attrs)) for relid, strat, attrs in h_parts.all()}
-    live_seeds = _extract_live_seeds(seed_handles)
+    live_seeds = {
+        tname: tuple(sorted((str(r[0]), str(r[1])) for r in h.all())) for tname, h in seed_handles
+    }
     tables: dict[str, TableSnapshot] = {}
     for rel in target_rels:
         relid, col_map = rel.oid, attname_by_rel[rel.oid]
         pk_nums = pk_order.get(relid, ())
         fks, uniques, temporals, checks = _build_table_constraints(
-            cons_by_rel[relid], col_map, rel_name_by_oid, attname_by_rel
+            cons_by_rel[relid], col_map, rel_name_by_oid, attname_by_rel, nnd_by_idx_oid
         )
         indexes, unmanaged = _classify_table_indexes(idxs_by_rel[relid], col_map)
         part_spec = (

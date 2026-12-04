@@ -8,7 +8,7 @@ import pgdorm.migrate._catalog._json_serde as _js
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
 from pgdorm._pgdorm import clamp_pg_ident as _rust_clamp_pg_ident
 from pgdorm.migrate._catalog._ident_norm import unquote_simple_idents
-from pgdorm.migrate._catalog._json_serde import dataclass_to_json_dict
+from pgdorm.migrate._catalog._json_serde import _DataclassProto, dataclass_to_json_dict
 from pgdorm.migrate._catalog._view_deps import ViewDependencySnapshot
 from pgdorm.model import JsonObject, JsonValue, PgdormError
 from pgdorm.runtime import Transaction
@@ -287,27 +287,32 @@ class FkSnapshot:
         )
 
 
+class _ToDictMixin:
+    __slots__ = ()
+
+    def to_dict(self: _DataclassProto) -> JsonObject:
+        return dataclass_to_json_dict(self)
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
-class UniqueSnapshot:
+class UniqueSnapshot(_ToDictMixin):
     name: str
     columns: tuple[str, ...]
-
-    def to_dict(self) -> JsonObject:
-        return dataclass_to_json_dict(self)
+    nulls_not_distinct: bool = False
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> UniqueSnapshot:
-        return cls(name=str(data["name"]), columns=_str_tuple(data["columns"]))
+        nnd = bool(data.get("nulls_not_distinct", False))
+        return cls(
+            name=str(data["name"]), columns=_str_tuple(data["columns"]), nulls_not_distinct=nnd
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CheckSnapshot:
+class CheckSnapshot(_ToDictMixin):
     name: str
     expr_sql: str
     validated: bool = True
-
-    def to_dict(self) -> JsonObject:
-        return dataclass_to_json_dict(self)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> CheckSnapshot:
@@ -319,14 +324,11 @@ class CheckSnapshot:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalSnapshot:
+class TemporalSnapshot(_ToDictMixin):
     name: str
     columns: tuple[str, ...]
     range_column: str
     is_primary_key: bool
-
-    def to_dict(self) -> JsonObject:
-        return dataclass_to_json_dict(self)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> TemporalSnapshot:
@@ -339,16 +341,14 @@ class TemporalSnapshot:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class IndexSnapshot:
+class IndexSnapshot(_ToDictMixin):
     name: str
     columns: tuple[str, ...]
     column_orders: tuple[str, ...] = ()
     unique: bool = False
+    nulls_not_distinct: bool = False
     where_sql: str | None = None
     valid: bool = True
-
-    def to_dict(self) -> JsonObject:
-        return dataclass_to_json_dict(self)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> IndexSnapshot:
@@ -357,22 +357,20 @@ class IndexSnapshot:
             columns=_str_tuple(data["columns"]),
             column_orders=_str_tuple(data["column_orders"]) if "column_orders" in data else (),
             unique=bool(data.get("unique", False)),
+            nulls_not_distinct=bool(data.get("nulls_not_distinct", False)),
             where_sql=_opt_str(data.get("where_sql")),
             valid=bool(data.get("valid", True)),
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class UnmanagedIndexSnapshot:
+class UnmanagedIndexSnapshot(_ToDictMixin):
     """Index preserved untouched by `pgdorm.migrate` (non-B-tree, expression, or INCLUDE)."""
 
     name: str
     access_method: str
     indexdef: str
     reason: str
-
-    def to_dict(self) -> JsonObject:
-        return dataclass_to_json_dict(self)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> UnmanagedIndexSnapshot:

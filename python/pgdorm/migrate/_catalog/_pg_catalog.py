@@ -80,6 +80,7 @@ class PgIndex(Table, schema="pg_catalog", read_only=True):
     indnatts: Col[Int2] = col()
     indnkeyatts: Col[Int2] = col()
     indisunique: Col[bool] = col()
+    indnullsnotdistinct: Col[bool] = col()
     indisprimary: Col[bool] = col()
     indisvalid: Col[bool] = col()
     indkey: Col[list[Int2]] = col()

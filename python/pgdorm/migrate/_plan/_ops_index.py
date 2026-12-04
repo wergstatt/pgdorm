@@ -14,6 +14,7 @@ from pgdorm.migrate._catalog import (
 )
 from pgdorm.migrate._plan._op_base import (
     CompileContext,
+    CreateIndexDdlSpec,
     OperationDependency,
     _TableOp,
     dep,
@@ -211,14 +212,17 @@ class CreateIndex(_TableOp):
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         use_concurrent = ctx.online and not ctx.is_new_table and not self.partitioned
         ddl = RustCompiledDdl.create_index(
-            ctx.schema,
-            self.table,
-            self.index.name,
-            list(self.index.columns),
-            unique=self.index.unique,
-            concurrently=use_concurrent,
-            where_sql=self.index.where_sql,
-            column_orders=list(self.index.column_orders) or None,
+            CreateIndexDdlSpec(
+                schema=ctx.schema,
+                table=self.table,
+                name=self.index.name,
+                columns=list(self.index.columns),
+                unique=self.index.unique,
+                nulls_not_distinct=self.index.nulls_not_distinct,
+                concurrently=use_concurrent,
+                where_sql=self.index.where_sql,
+                column_orders=list(self.index.column_orders) or None,
+            )
         )
         return (
             self._step(

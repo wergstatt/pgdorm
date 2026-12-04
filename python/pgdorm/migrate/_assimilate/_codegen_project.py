@@ -163,7 +163,11 @@ def project_table(
     cols, proj_pk_order, demoted_pk_cols = _project_columns(tbl, mapping)
     fks = _project_fks(tbl, c_map, table_renames, col_renames, schema)
     uniques = tuple(
-        UniqueSnapshot(name=u.name, columns=tuple(c_map.get(c, c) for c in u.columns))
+        UniqueSnapshot(
+            name=u.name,
+            columns=tuple(c_map.get(c, c) for c in u.columns),
+            nulls_not_distinct=u.nulls_not_distinct,
+        )
         for u in tbl.unique_constraints
     )
     indexes = tuple(
@@ -172,6 +176,7 @@ def project_table(
             columns=tuple(c_map.get(c, c) for c in idx.columns),
             column_orders=idx.column_orders,
             unique=idx.unique,
+            nulls_not_distinct=idx.nulls_not_distinct,
             where_sql=_rewrite_expr(idx.where_sql, tbl.name, mapping),
             valid=idx.valid,
         )

@@ -16,6 +16,7 @@ from pgdorm.migrate._catalog import (
 )
 from pgdorm.migrate._plan._op_base import (
     CompileContext,
+    CreateIndexDdlSpec,
     OperationDependency,
     _TableOp,
     cols_key,
@@ -172,12 +173,15 @@ class AddUnique(_TableOp):
             return (
                 self._step(
                     RustCompiledDdl.create_index(
-                        ctx.schema,
-                        self.table,
-                        uq.name,
-                        list(uq.columns),
-                        unique=True,
-                        concurrently=True,
+                        CreateIndexDdlSpec(
+                            schema=ctx.schema,
+                            table=self.table,
+                            name=uq.name,
+                            columns=list(uq.columns),
+                            unique=True,
+                            nulls_not_distinct=uq.nulls_not_distinct,
+                            concurrently=True,
+                        )
                     ),
                     f"Build unique index CONCURRENTLY {uq.name}",
                     op_kind="create_index",
@@ -194,7 +198,13 @@ class AddUnique(_TableOp):
                     retry=True,
                 ),
             )
-        ddl = RustCompiledDdl.add_unique(ctx.schema, self.table, uq.name, list(uq.columns))
+        ddl = RustCompiledDdl.add_unique(
+            ctx.schema,
+            self.table,
+            uq.name,
+            list(uq.columns),
+            nulls_not_distinct=uq.nulls_not_distinct,
+        )
         return (self._step(ddl, f"Add UNIQUE constraint {uq.name}"),)
 
 

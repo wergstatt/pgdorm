@@ -1,10 +1,10 @@
 from dataclasses import replace
 
 from pgdorm._pgdorm import RustCompiledDdl
-from pgdorm.migrate._catalog._from_pg import as_int, strip_check_wrapper
+from pgdorm.migrate._catalog._from_pg import strip_check_wrapper
 from pgdorm.migrate._catalog._models import SchemaSnapshot, TableSnapshot, normalize_sql_expr
 from pgdorm.migrate._catalog._pg_catalog import PgAttrdef, PgAttribute, PgClass, PgConstraint
-from pgdorm.migrate._catalog._pooler import pooler_search_path
+from pgdorm.migrate._catalog._pooler import as_int, pooler_search_path
 from pgdorm.query import func, select
 from pgdorm.runtime import Pool
 

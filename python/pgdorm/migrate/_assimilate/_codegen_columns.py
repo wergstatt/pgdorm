@@ -37,6 +37,13 @@ def _inline_fk_head(
     return "pg.fk", [ref_expr]
 
 
+def _unique_nulls_kwarg(col: ColumnSnapshot, *, nulls_not_distinct: bool) -> str | None:
+    if not col.nullable:
+        return None
+    mode = "NOT_DISTINCT" if nulls_not_distinct else "DISTINCT"
+    return f"nulls=pg.enums.UniqueNulls.{mode}"
+
+
 def render_inline_fk_rhs(
     tbl: TableSnapshot,
     col: ColumnSnapshot,
@@ -46,12 +53,15 @@ def render_inline_fk_rhs(
     target: str,
     projected: Mapping[str, TableSnapshot],
     unique: bool,
+    nulls_not_distinct: bool = False,
 ) -> str:
     fn, fk_args = _inline_fk_head(tbl, fk, cls_by_target, target=target, projected=projected)
     on_del = ON_DELETE_MAP.get(fk.on_delete or "") or "no_action"
     fk_args.append(f"on_delete=pg.enums.OnDelete.{on_del.upper()}")
     if unique:
         fk_args.append("unique=True")
+        if n_arg := _unique_nulls_kwarg(col, nulls_not_distinct=nulls_not_distinct):
+            fk_args.append(n_arg)
     if fk.deferrable:
         fk_args.append("deferrable=True")
         if fk.initially_deferred:
@@ -59,6 +69,35 @@ def render_inline_fk_rhs(
     if col.nullable:
         fk_args.append("default=None")
     return f"{fn}({', '.join(fk_args)})"
+
+
+def _render_plain_col_rhs(
+    col: ColumnSnapshot,
+    *,
+    mapping: TableMapping,
+    type_mods: Sequence[str],
+    unique: bool,
+    nulls_not_distinct: bool,
+    index: bool,
+    imports: set[str],
+) -> str | None:
+    col_args: list[str] = [*type_mods]
+    if unique:
+        col_args.append("unique=True")
+        if n_arg := _unique_nulls_kwarg(col, nulls_not_distinct=nulls_not_distinct):
+            col_args.append(n_arg)
+    if index:
+        col_args.append("index=True")
+    def_arg = render_default_arg(
+        col, migrate_serial_to_identity=mapping.migrate_serial_to_identity, imports=imports
+    )
+    if def_arg == SERVER_MANAGED_DEFAULT:
+        col_args.append("server_managed=True")
+    elif def_arg:
+        col_args.append(f"default={def_arg}")
+    elif col.nullable:
+        col_args.append("default=None")
+    return f"pg.col({', '.join(col_args)})" if col_args else None
 
 
 def _render_column_rhs(
@@ -71,6 +110,7 @@ def _render_column_rhs(
     inline_fk: FkSnapshot | None,
     type_mods: Sequence[str],
     unique: bool,
+    nulls_not_distinct: bool,
     index: bool,
     proj: ScaffoldProjection,
     imports: set[str],
@@ -98,24 +138,17 @@ def _render_column_rhs(
             target=target,
             projected=proj.projected,
             unique=unique,
+            nulls_not_distinct=nulls_not_distinct,
         )
-    col_args: list[str] = [*type_mods]
-    if unique:
-        col_args.append("unique=True")
-    if index:
-        col_args.append("index=True")
-    def_arg = render_default_arg(
+    return _render_plain_col_rhs(
         col,
-        migrate_serial_to_identity=mapping.migrate_serial_to_identity,
+        mapping=mapping,
+        type_mods=type_mods,
+        unique=unique,
+        nulls_not_distinct=nulls_not_distinct,
+        index=index,
         imports=imports,
     )
-    if def_arg == SERVER_MANAGED_DEFAULT:
-        col_args.append("server_managed=True")
-    elif def_arg:
-        col_args.append(f"default={def_arg}")
-    elif col.nullable:
-        col_args.append("default=None")
-    return f"pg.col({', '.join(col_args)})" if col_args else None
 
 
 def _render_enum_col_line(
@@ -175,6 +208,7 @@ def _render_regular_col_line(
         inline_fk=inline_fk,
         type_mods=type_mods,
         unique=col.name in hints.unique_cols,
+        nulls_not_distinct=col.name in hints.unique_nnd_cols,
         index=col.name in hints.index_cols,
         proj=proj,
         imports=imports,

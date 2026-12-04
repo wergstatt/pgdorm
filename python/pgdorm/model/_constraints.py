@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from enum import Enum
 
-from pgdorm.enums import IndexOrder, OnDelete, _require_enum
+from pgdorm.enums import IndexOrder, OnDelete, UniqueNulls, _require_enum, _require_opt_enum
 from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._expr import Expr, ExprBase
 from pgdorm.model._expr_ops import OrderSpec, ValueExpr
@@ -210,9 +210,14 @@ class PrimaryKey:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Unique:
     col_refs: tuple[ColRefArg, ...]
+    nulls: UniqueNulls | None = None
 
-    def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None:
+    def __init__(
+        self, first: ColRefArg, *rest: ColRefArg, nulls: UniqueNulls | None = None
+    ) -> None:
+        _require_opt_enum(nulls, UniqueNulls, param="nulls")
         object.__setattr__(self, "col_refs", (first, *rest))
+        object.__setattr__(self, "nulls", nulls)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -221,6 +226,7 @@ class Index:
 
     col_refs: tuple[IndexColArg, ...]
     unique: bool = False
+    nulls: UniqueNulls | None = None
     where_sql: str | None = None
 
     def __init__(
@@ -228,8 +234,10 @@ class Index:
         first: IndexColArg,
         *rest: IndexColArg,
         unique: bool = False,
+        nulls: UniqueNulls | None = None,
         where: Expr[bool] | LegacyWhere | None = None,
     ) -> None:
+        _require_opt_enum(nulls, UniqueNulls, param="nulls")
         if where is None:
             where_sql: str | None = None
         elif isinstance(where, LegacyWhere):
@@ -243,6 +251,7 @@ class Index:
             )
         object.__setattr__(self, "col_refs", (first, *rest))
         object.__setattr__(self, "unique", unique)
+        object.__setattr__(self, "nulls", nulls)
         object.__setattr__(self, "where_sql", where_sql)
 
     @staticmethod

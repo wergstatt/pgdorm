@@ -30,7 +30,9 @@ class _TuskV2:
         room_code: Col[str] = pg.col()
         stay_duration: Col[timedelta] = pg.col()
         checked_in_at: Col[datetime] = pg.col()
-        folio_ref: Col[str | None] = pg.col(default=None, unique=True)
+        folio_ref: Col[str | None] = pg.col(
+            default=None, unique=True, nulls=pg.enums.UniqueNulls.DISTINCT
+        )
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:

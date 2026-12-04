@@ -63,9 +63,18 @@ pub(crate) fn constraint_prefix(name: Option<&str>) -> String {
     }
 }
 
-pub(crate) fn format_unique_clause(name: Option<&str>, cols: &[String]) -> String {
+pub(crate) fn format_unique_clause(
+    name: Option<&str>,
+    cols: &[String],
+    nulls_not_distinct: bool,
+) -> String {
+    let nnd = if nulls_not_distinct {
+        "NULLS NOT DISTINCT "
+    } else {
+        ""
+    };
     format!(
-        "{}UNIQUE ({})",
+        "{}UNIQUE {nnd}({})",
         constraint_prefix(name),
         format_ident_list(cols)
     )
@@ -134,23 +143,34 @@ pub(crate) fn format_index_col_list(cols: &[String], orders: &[String]) -> Strin
         .join(", ")
 }
 
-pub fn format_create_index_sql(
-    unique: bool,
-    concurrently: bool,
-    name: &str,
-    target_table: &str,
-    cols: &[String],
-    column_orders: &[String],
-    where_sql: Option<&str>,
-) -> String {
-    let uniq = if unique { "UNIQUE " } else { "" };
-    let conc = if concurrently { "CONCURRENTLY " } else { "" };
+pub struct CreateIndexSqlSpec<'a> {
+    pub unique: bool,
+    pub nulls_not_distinct: bool,
+    pub concurrently: bool,
+    pub name: &'a str,
+    pub target_table: &'a str,
+    pub cols: &'a [String],
+    pub column_orders: &'a [String],
+    pub where_sql: Option<&'a str>,
+}
+
+pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
+    let uniq = if spec.unique { "UNIQUE " } else { "" };
+    let conc = if spec.concurrently {
+        "CONCURRENTLY "
+    } else {
+        ""
+    };
     let mut sql = format!(
-        "CREATE {uniq}INDEX {conc}IF NOT EXISTS {} ON {target_table} ({})",
-        quote_ident(name),
-        format_index_col_list(cols, column_orders)
+        "CREATE {uniq}INDEX {conc}IF NOT EXISTS {} ON {} ({})",
+        quote_ident(spec.name),
+        spec.target_table,
+        format_index_col_list(spec.cols, spec.column_orders)
     );
-    if let Some(w) = where_sql {
+    if spec.unique && spec.nulls_not_distinct {
+        sql.push_str(" NULLS NOT DISTINCT");
+    }
+    if let Some(w) = spec.where_sql {
         sql.push_str(" WHERE ");
         sql.push_str(w);
     }
@@ -199,6 +219,7 @@ fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<Str
             defs.push(format_unique_clause(
                 Some(&auto_uq_ident(&table.name, &[&col.name])),
                 std::slice::from_ref(&col.name),
+                col.nulls_not_distinct,
             ));
         }
     }
@@ -209,7 +230,11 @@ fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<Str
                 .name
                 .as_deref()
                 .map_or_else(|| auto_uq_ident(&table.name, &cols_ref), str::to_owned);
-            defs.push(format_unique_clause(Some(&uq_name), &uq.columns));
+            defs.push(format_unique_clause(
+                Some(&uq_name),
+                &uq.columns,
+                uq.nulls_not_distinct,
+            ));
         }
     }
     for tc in &table.temporal_constraints {
@@ -305,15 +330,16 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
     stmts.push(create_sql);
     stmts.extend(seq_after);
     for idx in table.resolved_indexes() {
-        stmts.push(format_create_index_sql(
-            idx.unique,
-            false,
-            &idx.name,
-            &idx_target,
-            &idx.columns,
-            &idx.column_orders,
-            idx.where_sql.as_deref(),
-        ));
+        stmts.push(format_create_index_sql(&CreateIndexSqlSpec {
+            unique: idx.unique,
+            nulls_not_distinct: idx.nulls_not_distinct,
+            concurrently: false,
+            name: &idx.name,
+            target_table: &idx_target,
+            cols: &idx.columns,
+            column_orders: &idx.column_orders,
+            where_sql: idx.where_sql.as_deref(),
+        }));
     }
     stmts
 }

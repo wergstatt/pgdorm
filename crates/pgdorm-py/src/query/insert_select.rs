@@ -69,6 +69,7 @@ pub(super) fn build_temp_index(
         name,
         columns,
         unique: false,
+        nulls_not_distinct: false,
         concurrently: false,
         where_sql: None,
     });

@@ -33,6 +33,7 @@ class ClassifiedFks:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class InlineColumnHints:
     unique_cols: frozenset[str]
+    unique_nnd_cols: frozenset[str] = frozenset()
     index_cols: frozenset[str]
 
 
@@ -195,9 +196,13 @@ def collect_inline_column_hints(
         for uq in tbl.unique_constraints
         if len(uq.columns) == 1 and uq.columns[0] in unique_eligible
     }
+    unique_nnd_cols = {
+        uq.columns[0]
+        for uq in tbl.unique_constraints
+        if len(uq.columns) == 1 and uq.nulls_not_distinct and uq.columns[0] in unique_eligible
+    }
     if demoted_pk is not None and len(demoted_pk) == 1 and demoted_pk[0] in unique_eligible:
         unique_cols.add(demoted_pk[0])
-
     index_cols = {
         idx.columns[0]
         for idx in tbl.indexes
@@ -207,15 +212,13 @@ def collect_inline_column_hints(
     }
     return InlineColumnHints(
         unique_cols=frozenset(unique_cols),
+        unique_nnd_cols=frozenset(unique_nnd_cols),
         index_cols=frozenset(index_cols),
     )
 
 
 def _render_table_fk_constraint(
-    fk: FkSnapshot,
-    *,
-    target: str,
-    cls_by_target: Mapping[str, str],
+    fk: FkSnapshot, *, target: str, cls_by_target: Mapping[str, str]
 ) -> str:
     lrefs_t = format_tuple_literal([f"cls.{c}" for c in fk.columns])
     if fk.ref_table == target:
@@ -223,8 +226,7 @@ def _render_table_fk_constraint(
     else:
         ref_cls = cls_by_target[fk.ref_table]
         rrefs_items = [f"{ref_cls}.{c}" for c in fk.ref_columns]
-    rrefs_t = format_tuple_literal(rrefs_items)
-    fk_parts = [lrefs_t, rrefs_t]
+    fk_parts = [lrefs_t, format_tuple_literal(rrefs_items)]
     on_del = ON_DELETE_MAP.get(fk.on_delete or "") or "no_action"
     fk_parts.append(f"on_delete=pg.enums.OnDelete.{on_del.upper()}")
     if fk.deferrable:
@@ -234,12 +236,17 @@ def _render_table_fk_constraint(
     return f"pg.ForeignKey({', '.join(fk_parts)})"
 
 
+def _unique_nulls_arg(nulls_not_distinct: bool) -> str:
+    return f"nulls=pg.enums.UniqueNulls.{'NOT_DISTINCT' if nulls_not_distinct else 'DISTINCT'}"
+
+
 def _render_unique_constraints(
     tbl: TableSnapshot,
     *,
     is_tt: bool,
     demoted_pk: tuple[str, ...] | None,
     inlined_unique_cols: frozenset[str],
+    nullable_cols: frozenset[str],
 ) -> list[str]:
     out: list[str] = []
     seen_unique: set[tuple[str, ...]] = {("code",)} if is_tt else set()
@@ -248,7 +255,9 @@ def _render_unique_constraints(
         if uq.columns not in seen_unique:
             seen_unique.add(uq.columns)
             ucols = ", ".join(f"cls.{c}" for c in uq.columns)
-            out.append(f"pg.Unique({ucols})")
+            n_arg = _unique_nulls_arg(uq.nulls_not_distinct)
+            has_null = any(c in nullable_cols for c in uq.columns)
+            out.append(f"pg.Unique({ucols}, {n_arg})" if has_null else f"pg.Unique({ucols})")
     if demoted_pk is not None and demoted_pk not in seen_unique:
         out.append(f"pg.Unique({', '.join(f'cls.{c}' for c in demoted_pk)})")
     return out
@@ -257,6 +266,7 @@ def _render_unique_constraints(
 def _render_index_constraint(
     idx: IndexSnapshot,
     col_types: Mapping[str, str],
+    nullable_cols: frozenset[str],
     imports: set[str],
     legacy_flag: list[bool],
 ) -> str:
@@ -267,6 +277,8 @@ def _render_index_constraint(
     i_parts = [col_args]
     if idx.unique:
         i_parts.append("unique=True")
+        if idx.where_sql is None and any(c in nullable_cols for c in idx.columns):
+            i_parts.append(_unique_nulls_arg(idx.nulls_not_distinct))
     if idx.where_sql is not None:
         pred = translate_pg_predicate(idx.where_sql, col_types, imports)
         if pred is not None:
@@ -292,6 +304,7 @@ def render_table_constraints(
     legacy_flag: list[bool],
 ) -> list[str]:
     col_types = {c.name: normalize_pg_type(c.pg_type) for c in tbl.columns}
+    nullable_cols = frozenset(c.name for c in tbl.columns if c.nullable)
     constraints: list[str] = []
     if multi_pk:
         constraints.append(f"pg.PrimaryKey({', '.join(f'cls.{c}' for c in pk_cols_list)})")
@@ -301,6 +314,7 @@ def render_table_constraints(
             is_tt=is_tt,
             demoted_pk=demoted_pk,
             inlined_unique_cols=hints.unique_cols,
+            nullable_cols=nullable_cols,
         )
     )
     constraints.extend(
@@ -309,8 +323,9 @@ def render_table_constraints(
     )
     for tc in tbl.temporal_constraints:
         t_cls = "pg.TemporalPrimaryKey" if tc.is_primary_key else "pg.TemporalUnique"
-        tcols = ", ".join(f"cls.{c}" for c in (*tc.columns, tc.range_column))
-        constraints.append(f"{t_cls}({tcols})")
+        constraints.append(
+            f"{t_cls}({', '.join(f'cls.{c}' for c in (*tc.columns, tc.range_column))})"
+        )
     for ck in tbl.checks:
         pred = translate_pg_predicate(ck.expr_sql, col_types, imports)
         if pred is not None:
@@ -320,13 +335,16 @@ def render_table_constraints(
             constraints.append(f"pgm.legacy_check({ck.expr_sql!r})")
     col_map = tbl.column_map()
     for idx in tbl.indexes:
-        if _is_plain_fk_index(idx, classified, col_map):
+        if _is_plain_fk_index(idx, classified, col_map) or (
+            _is_inlinable_plain_index(idx) and idx.columns[0] in hints.index_cols
+        ):
             continue
-        if _is_inlinable_plain_index(idx) and idx.columns[0] in hints.index_cols:
-            continue
-        constraints.append(_render_index_constraint(idx, col_types, imports, legacy_flag))
+        constraints.append(
+            _render_index_constraint(idx, col_types, nullable_cols, imports, legacy_flag)
+        )
     if tbl.partition_by is not None:
         strat = tbl.partition_by.strategy.lower()
-        pcols = ", ".join(f"cls.{c}" for c in tbl.partition_by.columns)
-        constraints.append(f"pg.PartitionBy.{strat}({pcols})")
+        constraints.append(
+            f"pg.PartitionBy.{strat}({', '.join(f'cls.{c}' for c in tbl.partition_by.columns)})"
+        )
     return constraints

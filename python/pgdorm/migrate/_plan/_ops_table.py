@@ -14,6 +14,7 @@ from pgdorm.migrate._catalog import (
 from pgdorm.migrate._plan._expr_rewrite import rewrite_table_column_refs
 from pgdorm.migrate._plan._op_base import (
     CompileContext,
+    CreateIndexDdlSpec,
     OperationDependency,
     _BaseOp,
     _TableOp,
@@ -35,7 +36,7 @@ class CreateTableDdlSpec:
     name: str
     columns: list[tuple[str, str, bool, bool, str | None, str | None, bool]]
     pk_columns: list[str]
-    uniques: list[tuple[str, list[str]]]
+    uniques: list[tuple[str, list[str], bool]]
     temporals: list[tuple[str, list[str], str, bool]]
     fks: list[tuple[str, list[str], str | None, str, list[str], str | None, bool, bool]]
     checks: list[tuple[str, str]]
@@ -156,7 +157,10 @@ class CreateTable(_BaseOp):
                     name=tbl.name,
                     columns=[col_spec(c) for c in tbl.columns],
                     pk_columns=list(tbl.pk_columns()),
-                    uniques=[(u.name, list(u.columns)) for u in tbl.unique_constraints],
+                    uniques=[
+                        (u.name, list(u.columns), u.nulls_not_distinct)
+                        for u in tbl.unique_constraints
+                    ],
                     temporals=[
                         (t.name, list(t.columns), t.range_column, t.is_primary_key)
                         for t in tbl.temporal_constraints
@@ -169,13 +173,16 @@ class CreateTable(_BaseOp):
             *seq_after,
             *(
                 RustCompiledDdl.create_index(
-                    eff_schema,
-                    tbl.name,
-                    i.name,
-                    list(i.columns),
-                    unique=i.unique,
-                    concurrently=False,
-                    where_sql=i.where_sql,
+                    CreateIndexDdlSpec(
+                        schema=eff_schema,
+                        table=tbl.name,
+                        name=i.name,
+                        columns=list(i.columns),
+                        unique=i.unique,
+                        nulls_not_distinct=i.nulls_not_distinct,
+                        concurrently=False,
+                        where_sql=i.where_sql,
+                    )
                 )
                 for i in tbl.indexes
             ),

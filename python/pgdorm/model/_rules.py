@@ -13,7 +13,7 @@ from pgdorm.model._rules_constraints import (
     resolve_generated,
     resolve_table_index_names,
 )
-from pgdorm.model._rules_inline import validate_fk_column_name
+from pgdorm.model._rules_inline import validate_fk_column_name, validate_unique_nulls
 from pgdorm.model._types import (
     PgValue,
     ResolvedColType,
@@ -36,6 +36,7 @@ __all__ = [
     "validate_schema_set",
     "validate_table_naming",
     "validate_type_table_fk",
+    "validate_unique_nulls",
     "validate_variant_member",
 ]
 
