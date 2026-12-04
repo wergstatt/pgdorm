@@ -10,9 +10,7 @@ pub(crate) fn write_insert_from_select(w: &mut SqlWriter, stmt: &InsertFromSelec
     w.push_str("INSERT INTO ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
     if !stmt.columns.is_empty() {
-        w.push_str(" (");
-        w.write_idents(&stmt.columns);
-        w.push_str(")");
+        w.write_ident_parens(&stmt.columns);
     }
     w.push_str("\n");
     write_query_ast(w, &stmt.source);

@@ -162,7 +162,7 @@ pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
         ""
     };
     let mut sql = format!(
-        "CREATE {uniq}INDEX {conc}IF NOT EXISTS {} ON {} ({})",
+        "CREATE {uniq}INDEX {conc}IF NOT EXISTS {}\n  ON {} ({})",
         quote_ident(spec.name),
         spec.target_table,
         format_index_col_list(spec.cols, spec.column_orders)
@@ -171,15 +171,18 @@ pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
         sql.push_str(" NULLS NOT DISTINCT");
     }
     if let Some(w) = spec.where_sql {
-        sql.push_str(" WHERE ");
+        sql.push_str("\n  WHERE ");
         sql.push_str(w);
     }
     sql
 }
 
-fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<String> {
+fn collect_table_defs(
+    table: &TableDef,
+    default_schema: Option<&str>,
+) -> (Vec<String>, Vec<String>) {
     let pk_cols = table.primary_key_columns();
-    let mut defs: Vec<String> = table
+    let cols: Vec<String> = table
         .columns
         .iter()
         .map(|col| {
@@ -195,6 +198,7 @@ fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<Str
             })
         })
         .collect();
+    let mut constraints: Vec<String> = Vec::new();
     if !pk_cols.is_empty()
         && !table
             .temporal_constraints
@@ -202,7 +206,7 @@ fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<Str
             .any(|tc| tc.is_primary_key)
     {
         let pk_name = auto_pk_ident(&table.name, &pk_cols);
-        defs.push(format!(
+        constraints.push(format!(
             "CONSTRAINT {} PRIMARY KEY ({})",
             quote_ident(&pk_name),
             format_ident_list(&pk_cols)
@@ -216,7 +220,7 @@ fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<Str
                 .iter()
                 .any(|u| u.columns.len() == 1 && u.columns[0] == col.name)
         {
-            defs.push(format_unique_clause(
+            constraints.push(format_unique_clause(
                 Some(&auto_uq_ident(&table.name, &[&col.name])),
                 std::slice::from_ref(&col.name),
                 col.nulls_not_distinct,
@@ -230,7 +234,7 @@ fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<Str
                 .name
                 .as_deref()
                 .map_or_else(|| auto_uq_ident(&table.name, &cols_ref), str::to_owned);
-            defs.push(format_unique_clause(
+            constraints.push(format_unique_clause(
                 Some(&uq_name),
                 &uq.columns,
                 uq.nulls_not_distinct,
@@ -243,7 +247,7 @@ fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<Str
             || auto_temporal_ident(&table.name, &cols_ref, &tc.range_column, tc.is_primary_key),
             str::to_owned,
         );
-        defs.push(format_temporal_clause(
+        constraints.push(format_temporal_clause(
             Some(&tc_name),
             &tc.columns,
             &tc.range_column,
@@ -258,7 +262,7 @@ fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<Str
             str::to_owned,
         );
         let on_del = fk.on_delete.as_ref().map(|a| a.to_sql());
-        defs.push(format_fk_clause(&FkClauseSpec {
+        constraints.push(format_fk_clause(&FkClauseSpec {
             name: Some(&fk_name),
             cols: &fk.columns,
             ref_schema: fk.ref_schema.as_deref().or(default_schema),
@@ -274,9 +278,9 @@ fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<Str
             .name
             .as_deref()
             .map_or_else(|| auto_ck_ident(&table.name, &chk.expr_sql), str::to_owned);
-        defs.push(format_check_clause(Some(&chk_name), &chk.expr_sql));
+        constraints.push(format_check_clause(Some(&chk_name), &chk.expr_sql));
     }
-    defs
+    (cols, constraints)
 }
 
 /// Compile `CREATE [TEMP] TABLE IF NOT EXISTS ...` plus all explicit and auto-generated FK indexes.
@@ -296,7 +300,8 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
     } else {
         qualified_table.clone()
     };
-    let defs = collect_table_defs(table, default_schema);
+    let (cols, constraints) = collect_table_defs(table, default_schema);
+    let body = crate::ddl_ops::table::format_table_body(&cols, &constraints);
 
     let partition_clause = match &table.partition_by {
         Some(p) => format!(
@@ -308,18 +313,15 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
     };
 
     let create_sql = match table.temp_mode {
-        None => format!(
-            "CREATE TABLE IF NOT EXISTS {qualified_table} ({}){partition_clause}",
-            defs.join(", ")
-        ),
-        Some(TempMode::DeleteRows) => format!(
-            "CREATE TEMP TABLE IF NOT EXISTS {qualified_table} ({}) ON COMMIT DELETE ROWS",
-            defs.join(", ")
-        ),
-        Some(TempMode::Drop) => format!(
-            "CREATE TEMP TABLE IF NOT EXISTS {qualified_table} ({}) ON COMMIT DROP",
-            defs.join(", ")
-        ),
+        None => format!("CREATE TABLE IF NOT EXISTS {qualified_table} ({body}){partition_clause}"),
+        Some(TempMode::DeleteRows) => {
+            format!(
+                "CREATE TEMP TABLE IF NOT EXISTS {qualified_table} ({body}) ON COMMIT DELETE ROWS"
+            )
+        }
+        Some(TempMode::Drop) => {
+            format!("CREATE TEMP TABLE IF NOT EXISTS {qualified_table} ({body}) ON COMMIT DROP")
+        }
     };
     let (seq_before, seq_after) = if is_temp {
         (Vec::new(), Vec::new())

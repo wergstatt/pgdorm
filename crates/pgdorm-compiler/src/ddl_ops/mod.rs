@@ -2,7 +2,7 @@
 
 mod alter;
 pub(crate) mod sequence;
-mod table;
+pub(crate) mod table;
 
 pub use table::compile_create_extension;
 
@@ -292,7 +292,7 @@ pub(super) fn format_column_ddl(col: &DdlColumn) -> String {
 
 pub(super) fn alter_table(schema: &str, table: &str, action: Arguments<'_>) -> String {
     format!(
-        "ALTER TABLE {} {action}",
+        "ALTER TABLE {}\n  {action}",
         qualify_table(Some(schema), table)
     )
 }

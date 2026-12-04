@@ -17,7 +17,7 @@ async def first_table(pool: pg.Pool) -> None:
     print(f"plan: {[op.op_kind for op in plan.ops]}")
     # => plan: ['create_table']
     for step in plan.steps:
-        print(f"  {(step.sql or step.description).split(' (')[0].split(' ON ')[0]}")
+        print(f"  {(step.sql or step.description).splitlines()[0].split(' (')[0]}")
     # =>   CREATE TABLE IF NOT EXISTS region
     # =>   CREATE INDEX IF NOT EXISTS ix_oplurktf
     rec = await pgm.sync_schema(pool, tables, title=title)

@@ -44,7 +44,11 @@
         WHEN NOT MATCHED THEN
           INSERT (sku, name, price)
           VALUES (s.sku, s.name, s.price)
-        RETURNING merge_action(), t.sku, OLD.price, NEW.price
+        RETURNING
+          merge_action(),
+          t.sku,
+          OLD.price,
+          NEW.price
         /* op:staging.upsert_products */
       ---
         COMMIT

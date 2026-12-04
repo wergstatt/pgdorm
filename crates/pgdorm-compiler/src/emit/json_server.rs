@@ -34,7 +34,7 @@ pub fn wrap_server_json(
         "SELECT COALESCE(json_agg(row_to_json(_pgdorm_j)), '[]'::json)"
     };
     let mut wrapped = if is_top_level_dml(inner) {
-        if !inner.contains("\nRETURNING ") {
+        if !inner.contains("\nRETURNING") {
             return Err(
                 "json(mode='server') requires a SELECT query or DML statement with .returning(...)"
                     .into(),

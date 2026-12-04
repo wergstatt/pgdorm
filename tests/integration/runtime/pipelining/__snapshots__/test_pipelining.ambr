@@ -33,12 +33,21 @@
       ---
         INSERT INTO account (tenant_id, code, name)
         VALUES ($1, $2, $3)
-        RETURNING account_id, tenant_id, code, name, created_at
+        RETURNING
+          account_id,
+          tenant_id,
+          code,
+          name,
+          created_at
         /* op:pipelining.insert_account */
       ---
         INSERT INTO ledger_entry (account_id, amount, memo)
         VALUES (currval(pg_get_serial_sequence('account', 'account_id')), $1, $2)
-        RETURNING ledger_entry_id, account_id, amount, memo
+        RETURNING
+          ledger_entry_id,
+          account_id,
+          amount,
+          memo
         /* op:pipelining.insert_ledger_currval */
       ---
         INSERT INTO audit_event (audit_event_id, entity_code, action)
@@ -58,7 +67,12 @@
       ---
         INSERT INTO account (tenant_id, code, name)
         VALUES ($1, $2, $3)
-        RETURNING account_id, tenant_id, code, name, created_at
+        RETURNING
+          account_id,
+          tenant_id,
+          code,
+          name,
+          created_at
         /* op:pipelining.wf_wave1_account */
       ---
         INSERT INTO audit_event (audit_event_id, entity_code, action)
@@ -72,7 +86,11 @@
         SELECT u.c0, u.c1, u.c2
         FROM unnest($1, $2, $3) WITH ORDINALITY AS u(c0, c1, c2, ord)
         ORDER BY u.ord
-        RETURNING ledger_entry_id, account_id, amount, memo
+        RETURNING
+          ledger_entry_id,
+          account_id,
+          amount,
+          memo
         /* op:pipelining.wf_wave2_entries */
       ---
         SELECT

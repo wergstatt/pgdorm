@@ -818,13 +818,50 @@ WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at 
 
 -- flush 27 · 1 RTT
 -- [1] → 1 row
-INSERT INTO _pgdorm.migration (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
+INSERT INTO _pgdorm.migration (
+  target_schema,
+  version,
+  parent_version,
+  title,
+  migration_mode_type_id,
+  migration_status_type_id,
+  checksum,
+  ops_json,
+  schema_snapshot,
+  locked_by,
+  lease_expires_at,
+  finished_at,
+  duration_ms,
+  error_detail
+)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+RETURNING
+  migration_id,
+  target_schema,
+  version,
+  parent_version,
+  title,
+  migration_mode_type_id,
+  migration_status_type_id,
+  checksum,
+  ops_json,
+  schema_snapshot,
+  locked_by,
+  lease_expires_at,
+  started_at,
+  finished_at,
+  duration_ms,
+  error_detail
 
 -- flush 28 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdorm.migration_event (
+  migration_id,
+  migration_event_type_id,
+  step_index,
+  duration_ms,
+  detail
+)
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 29 · 1 RTT
@@ -839,19 +876,23 @@ SELECT pg_advisory_xact_lock(hashtext($1))
 
 -- flush 30 · 1 RTT
 -- [1]
-ALTER TABLE bunks RENAME TO bunk
+ALTER TABLE bunks
+  RENAME TO bunk
 
 -- flush 31 · 1 RTT
 -- [1]
-ALTER TABLE room_kinds RENAME TO room_kind
+ALTER TABLE room_kinds
+  RENAME TO room_kind
 
 -- flush 32 · 1 RTT
 -- [1]
-ALTER TABLE bunk RENAME COLUMN id TO bunk_id
+ALTER TABLE bunk
+  RENAME COLUMN id TO bunk_id
 
 -- flush 33 · 1 RTT
 -- [1]
-ALTER TABLE room_kind RENAME COLUMN id TO room_kind_id
+ALTER TABLE room_kind
+  RENAME COLUMN id TO room_kind_id
 
 -- flush 34 · 1 RTT
 -- [1]
@@ -859,52 +900,142 @@ COMMIT
 
 -- flush 35 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
+INSERT INTO _pgdorm.migration_step (
+  migration_id,
+  step_index,
+  op_kind,
+  target_table,
+  sql_text,
+  lock_mode_type_id,
+  hazard_level_type_id,
+  transactional,
+  migration_status_type_id,
+  duration_ms,
+  error_detail
+)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 36 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdorm.migration_event (
+  migration_id,
+  migration_event_type_id,
+  step_index,
+  duration_ms,
+  detail
+)
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 37 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
+INSERT INTO _pgdorm.migration_step (
+  migration_id,
+  step_index,
+  op_kind,
+  target_table,
+  sql_text,
+  lock_mode_type_id,
+  hazard_level_type_id,
+  transactional,
+  migration_status_type_id,
+  duration_ms,
+  error_detail
+)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 38 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdorm.migration_event (
+  migration_id,
+  migration_event_type_id,
+  step_index,
+  duration_ms,
+  detail
+)
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 39 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
+INSERT INTO _pgdorm.migration_step (
+  migration_id,
+  step_index,
+  op_kind,
+  target_table,
+  sql_text,
+  lock_mode_type_id,
+  hazard_level_type_id,
+  transactional,
+  migration_status_type_id,
+  duration_ms,
+  error_detail
+)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 40 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdorm.migration_event (
+  migration_id,
+  migration_event_type_id,
+  step_index,
+  duration_ms,
+  detail
+)
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 41 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
+INSERT INTO _pgdorm.migration_step (
+  migration_id,
+  step_index,
+  op_kind,
+  target_table,
+  sql_text,
+  lock_mode_type_id,
+  hazard_level_type_id,
+  transactional,
+  migration_status_type_id,
+  duration_ms,
+  error_detail
+)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 42 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdorm.migration_event (
+  migration_id,
+  migration_event_type_id,
+  step_index,
+  duration_ms,
+  detail
+)
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 43 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
+INSERT INTO _pgdorm.migration_step (
+  migration_id,
+  step_index,
+  op_kind,
+  target_table,
+  sql_text,
+  lock_mode_type_id,
+  hazard_level_type_id,
+  transactional,
+  migration_status_type_id,
+  duration_ms,
+  error_detail
+)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 44 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdorm.migration_event (
+  migration_id,
+  migration_event_type_id,
+  step_index,
+  duration_ms,
+  detail
+)
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 45 · 1 RTT
@@ -1010,11 +1141,33 @@ SET
   finished_at = $5,
   duration_ms = $6
 WHERE migration_id = $7
-RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+RETURNING
+  migration_id,
+  target_schema,
+  version,
+  parent_version,
+  title,
+  migration_mode_type_id,
+  migration_status_type_id,
+  checksum,
+  ops_json,
+  schema_snapshot,
+  locked_by,
+  lease_expires_at,
+  started_at,
+  finished_at,
+  duration_ms,
+  error_detail
 
 -- flush 48 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdorm.migration_event (
+  migration_id,
+  migration_event_type_id,
+  step_index,
+  duration_ms,
+  detail
+)
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 49 · 1 RTT
@@ -1376,7 +1529,14 @@ ORDER BY extname ASC
 -- [1]
 BEGIN
 -- [2]
-CREATE TEMP TABLE _pgdorm_canon_0 (legacy_tariff_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, code TEXT NOT NULL, cents BIGINT NOT NULL, code_upper TEXT GENERATED ALWAYS AS (upper(code)) STORED NOT NULL, CONSTRAINT ck_pusinazc CHECK (cents >= 0 AND length(code) > 0)) ON COMMIT DROP
+CREATE TEMP TABLE _pgdorm_canon_0 (
+  legacy_tariff_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  code TEXT NOT NULL,
+  cents BIGINT NOT NULL,
+  code_upper TEXT GENERATED ALWAYS AS (upper(code)) STORED NOT NULL,
+
+  CONSTRAINT ck_pusinazc CHECK (cents >= 0 AND length(code) > 0)
+) ON COMMIT DROP
 
 -- flush 63 · 1 RTT
 -- [1] → 1 row
@@ -1579,13 +1739,50 @@ WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at 
 
 -- flush 75 · 1 RTT
 -- [1] → 1 row
-INSERT INTO _pgdorm.migration (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
+INSERT INTO _pgdorm.migration (
+  target_schema,
+  version,
+  parent_version,
+  title,
+  migration_mode_type_id,
+  migration_status_type_id,
+  checksum,
+  ops_json,
+  schema_snapshot,
+  locked_by,
+  lease_expires_at,
+  finished_at,
+  duration_ms,
+  error_detail
+)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+RETURNING
+  migration_id,
+  target_schema,
+  version,
+  parent_version,
+  title,
+  migration_mode_type_id,
+  migration_status_type_id,
+  checksum,
+  ops_json,
+  schema_snapshot,
+  locked_by,
+  lease_expires_at,
+  started_at,
+  finished_at,
+  duration_ms,
+  error_detail
 
 -- flush 76 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdorm.migration_event (
+  migration_id,
+  migration_event_type_id,
+  step_index,
+  duration_ms,
+  detail
+)
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 77 · 1 RTT
@@ -1600,11 +1797,21 @@ SELECT pg_advisory_xact_lock(hashtext($1))
 
 -- flush 78 · 1 RTT
 -- [1]
-CREATE TABLE IF NOT EXISTS legacy_tariff (legacy_tariff_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, code TEXT NOT NULL, cents BIGINT NOT NULL, code_upper TEXT GENERATED ALWAYS AS (upper(code)) STORED NOT NULL, CONSTRAINT pk_tldnthqg PRIMARY KEY (legacy_tariff_id), CONSTRAINT ck_pusinazc CHECK (cents >= 0 AND length(code) > 0))
+CREATE TABLE IF NOT EXISTS legacy_tariff (
+  legacy_tariff_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  code TEXT NOT NULL,
+  cents BIGINT NOT NULL,
+  code_upper TEXT GENERATED ALWAYS AS (upper(code)) STORED NOT NULL,
+
+  CONSTRAINT pk_tldnthqg PRIMARY KEY (legacy_tariff_id),
+  CONSTRAINT ck_pusinazc CHECK (cents >= 0 AND length(code) > 0)
+)
 
 -- flush 79 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS ix_qdienxtl ON legacy_tariff (code) WHERE cents > 0
+CREATE INDEX IF NOT EXISTS ix_qdienxtl
+  ON legacy_tariff (code)
+  WHERE cents > 0
 
 -- flush 80 · 1 RTT
 -- [1]
@@ -1612,22 +1819,58 @@ COMMIT
 
 -- flush 81 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
+INSERT INTO _pgdorm.migration_step (
+  migration_id,
+  step_index,
+  op_kind,
+  target_table,
+  sql_text,
+  lock_mode_type_id,
+  hazard_level_type_id,
+  transactional,
+  migration_status_type_id,
+  duration_ms,
+  error_detail
+)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 82 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdorm.migration_event (
+  migration_id,
+  migration_event_type_id,
+  step_index,
+  duration_ms,
+  detail
+)
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 83 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
+INSERT INTO _pgdorm.migration_step (
+  migration_id,
+  step_index,
+  op_kind,
+  target_table,
+  sql_text,
+  lock_mode_type_id,
+  hazard_level_type_id,
+  transactional,
+  migration_status_type_id,
+  duration_ms,
+  error_detail
+)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 84 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdorm.migration_event (
+  migration_id,
+  migration_event_type_id,
+  step_index,
+  duration_ms,
+  detail
+)
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 85 · 1 RTT
@@ -1733,11 +1976,33 @@ SET
   finished_at = $5,
   duration_ms = $6
 WHERE migration_id = $7
-RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+RETURNING
+  migration_id,
+  target_schema,
+  version,
+  parent_version,
+  title,
+  migration_mode_type_id,
+  migration_status_type_id,
+  checksum,
+  ops_json,
+  schema_snapshot,
+  locked_by,
+  lease_expires_at,
+  started_at,
+  finished_at,
+  duration_ms,
+  error_detail
 
 -- flush 88 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdorm.migration_event (
+  migration_id,
+  migration_event_type_id,
+  step_index,
+  duration_ms,
+  detail
+)
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 89 · 1 RTT

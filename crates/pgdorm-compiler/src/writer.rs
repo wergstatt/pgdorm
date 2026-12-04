@@ -235,12 +235,30 @@ impl SqlWriter {
         self.push_bind(Value::Null, pg_type, Some(name));
     }
 
+    pub(crate) fn write_ident_parens(&mut self, idents: &[String]) {
+        if idents.len() > 3 {
+            self.push_str(" (\n  ");
+            self.write_sep(idents, ",\n  ", |w, id| w.sql.push_str(&quote_ident(id)));
+            self.push_str("\n)");
+        } else {
+            self.push_str(" (");
+            self.write_idents(idents);
+            self.push_str(")");
+        }
+    }
+
     pub(crate) fn write_returning(&mut self, returning: &[ReturningItem]) {
         if returning.is_empty() {
             return;
         }
-        self.push_str("\nRETURNING ");
-        self.write_sep(returning, ", ", |w, item| match item {
+        let sep = if returning.len() > 3 {
+            self.push_str("\nRETURNING\n  ");
+            ",\n  "
+        } else {
+            self.push_str("\nRETURNING ");
+            ", "
+        };
+        self.write_sep(returning, sep, |w, item| match item {
             ReturningItem::Column(c) => w.sql.push_str(&quote_ident(c)),
             ReturningItem::Old(c) => {
                 w.push_str("OLD.");

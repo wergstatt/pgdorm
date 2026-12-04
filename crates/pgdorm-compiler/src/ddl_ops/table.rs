@@ -8,6 +8,38 @@ use crate::ddl::{
 
 use super::{alter_table, format_column_ddl, DdlStmt, GrantScope};
 
+/// Format multi-line `CREATE TABLE` body with 2-space indent and a blank line separating
+/// columns from constraints (ordered: PK -> UNIQUE -> TEMPORAL -> FK -> CHECK).
+pub(crate) fn format_table_body(cols: &[String], constraints: &[String]) -> String {
+    let total = cols.len() + constraints.len();
+    if total == 0 {
+        return String::new();
+    }
+    let mut out = String::new();
+    let mut emitted = 0usize;
+    for col in cols {
+        emitted += 1;
+        out.push_str("\n  ");
+        out.push_str(col);
+        if emitted < total {
+            out.push(',');
+        }
+    }
+    if !cols.is_empty() && !constraints.is_empty() {
+        out.push('\n');
+    }
+    for con in constraints {
+        emitted += 1;
+        out.push_str("\n  ");
+        out.push_str(con);
+        if emitted < total {
+            out.push(',');
+        }
+    }
+    out.push('\n');
+    out
+}
+
 fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
     let DdlStmt::CreateTable {
         schema,
@@ -23,27 +55,28 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
     else {
         unreachable!("expected DdlStmt::CreateTable");
     };
-    let mut defs: Vec<String> = columns.iter().map(format_column_ddl).collect();
+    let col_defs: Vec<String> = columns.iter().map(format_column_ddl).collect();
+    let mut con_defs: Vec<String> = Vec::new();
     if !pk_columns.is_empty() && !temporals.iter().any(|(_, _, _, is_pk)| *is_pk) {
         let pk_refs: Vec<&str> = pk_columns.iter().map(String::as_str).collect();
         let pk_name = pgdorm_ir::auto_pk_ident(name, &pk_refs);
-        defs.push(format!(
+        con_defs.push(format!(
             "CONSTRAINT {} PRIMARY KEY ({})",
             quote_ident(&pk_name),
             format_ident_list(pk_columns)
         ));
     }
-    defs.extend(
+    con_defs.extend(
         uniques
             .iter()
             .map(|(n, c, nnd)| format_unique_clause(Some(n), c, *nnd)),
     );
-    defs.extend(
+    con_defs.extend(
         temporals
             .iter()
             .map(|(n, c, r, pk)| format_temporal_clause(Some(n), c, r, *pk)),
     );
-    defs.extend(fks.iter().map(|fk| {
+    con_defs.extend(fks.iter().map(|fk| {
         format_fk_clause(&FkClauseSpec {
             name: Some(&fk.name),
             cols: &fk.columns,
@@ -55,14 +88,14 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
             initially_deferred: fk.initially_deferred,
         })
     }));
-    defs.extend(checks.iter().map(|(n, e)| format_check_clause(Some(n), e)));
+    con_defs.extend(checks.iter().map(|(n, e)| format_check_clause(Some(n), e)));
     let part_sql = partition_by.as_ref().map_or_else(String::new, |(s, c)| {
         format!(" PARTITION BY {s} ({})", format_ident_list(c))
     });
     format!(
         "CREATE TABLE IF NOT EXISTS {} ({}){part_sql}",
         qualify_table(Some(schema), name),
-        defs.join(", ")
+        format_table_body(&col_defs, &con_defs)
     )
 }
 
@@ -100,12 +133,15 @@ pub(super) fn compile_schema_and_table_ddl(stmt: &DdlStmt) -> String {
             columns,
             checks,
         } => {
-            let mut defs: Vec<String> = columns.iter().map(format_column_ddl).collect();
-            defs.extend(checks.iter().map(|(n, e)| format_check_clause(Some(n), e)));
+            let col_defs: Vec<String> = columns.iter().map(format_column_ddl).collect();
+            let con_defs: Vec<String> = checks
+                .iter()
+                .map(|(n, e)| format_check_clause(Some(n), e))
+                .collect();
             format!(
                 "CREATE TEMP TABLE {} ({}) ON COMMIT DROP",
                 quote_ident(name),
-                defs.join(", ")
+                format_table_body(&col_defs, &con_defs)
             )
         }
         DdlStmt::CreatePartition {
