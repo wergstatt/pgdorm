@@ -9,7 +9,7 @@ from pgdorm.testing import TestDB
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
-class WorkflowDag(Table, strict_pk=False):
+class Dag(Table):
     dag_id: Col[str] = pg.pk()
     is_paused: Col[bool]
 
@@ -35,10 +35,8 @@ class MetricSample(Table):
 
 
 async def test_correlated_exists_filters_unaliased_outer_rows_with_now(pg_db: TestDB) -> None:
-    await pg_db.create_all(WorkflowDag, TaskRun)
-    await pg_db.execute(
-        pg.insert_many(WorkflowDag, [WorkflowDag(dag_id="active_dag", is_paused=False)])
-    )
+    await pg_db.create_all(Dag, TaskRun)
+    await pg_db.execute(pg.insert_many(Dag, [Dag(dag_id="active_dag", is_paused=False)]))
     past = datetime.now(UTC) - timedelta(hours=1)
     future = datetime.now(UTC) + timedelta(hours=1)
     await pg_db.execute(
@@ -54,7 +52,7 @@ async def test_correlated_exists_filters_unaliased_outer_rows_with_now(pg_db: Te
 
     rows = await pg_db.all(
         pg.select(TaskRun).where(
-            pg.exists(pg.select(WorkflowDag).where(WorkflowDag.dag_id == TaskRun.dag_id))
+            pg.exists(pg.select(Dag).where(Dag.dag_id == TaskRun.dag_id))
             & (TaskRun.run_after <= pg.now())
         )
     )

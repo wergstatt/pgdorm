@@ -61,7 +61,7 @@
     "fan_in": [
       [
         "pgdorm.model",
-        49
+        48
       ],
       [
         "pgdorm._pgdorm",
@@ -191,7 +191,7 @@
       [
         "pgdorm.migrate._assimilate",
         "pgdorm.model",
-        5
+        4
       ],
       [
         "pgdorm.migrate._assimilate",

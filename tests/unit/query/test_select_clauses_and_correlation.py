@@ -16,7 +16,7 @@ class Metric(Table):
     day: Col[date]
 
 
-class WorkflowDag(Table, strict_pk=False):
+class Dag(Table):
     dag_id: Col[str] = pg.pk()
     is_paused: Col[bool]
 
@@ -56,13 +56,10 @@ def test_select_distinct_and_distinct_on() -> None:
 def test_correlated_exists_qualifies_columns_and_selects_1() -> None:
     q = compile_stmt(
         pg.select(TaskInstance).where(
-            pg.exists(pg.select(WorkflowDag).where(WorkflowDag.dag_id == TaskInstance.dag_id))
+            pg.exists(pg.select(Dag).where(Dag.dag_id == TaskInstance.dag_id))
         )
     )
-    expected = (
-        'EXISTS (SELECT 1\nFROM "workflow_dag"\n'
-        'WHERE "workflow_dag"."dag_id" = "task_instance"."dag_id")'
-    )
+    expected = 'EXISTS (SELECT 1\nFROM "dag"\nWHERE "dag"."dag_id" = "task_instance"."dag_id")'
     assert expected in q.sql
 
 

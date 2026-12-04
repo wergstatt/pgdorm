@@ -18,8 +18,8 @@
     }
   },
   "2_bind": {
-    "detail": "6 residual ops after bind",
-    "status": "fail"
+    "adoption_ops": 22,
+    "status": "pass"
   },
   "3_fresh_build": {
     "detail": "PostgresError: PostgreSQL error [42704]: type \"coalescepolicy\" does not exist (pipeline step 1)",

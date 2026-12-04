@@ -111,53 +111,34 @@ def test_diff_and_compile_plan_deferrable_transitions() -> None:
     class Parent(pg.Table):
         parent_id: pg.Col[int] = pg.pk()
 
-    class ChildPlain(pg.Table, strict_pk=False):
-        child_id: pg.Col[int] = pg.pk()
-        parent_id: pg.Col[int] = pg.fk(Parent.parent_id, on_delete=pg.enums.OnDelete.CASCADE)
+    class Plain:
+        class Child(pg.Table):
+            child_id: pg.Col[int] = pg.pk()
+            parent_id: pg.Col[int] = pg.fk(Parent.parent_id, on_delete=pg.enums.OnDelete.CASCADE)
 
-    class ChildDeferred(pg.Table, strict_pk=False):
-        child_id: pg.Col[int] = pg.pk()
-        parent_id: pg.Col[int] = pg.fk(
-            Parent.parent_id,
-            on_delete=pg.enums.OnDelete.CASCADE,
-            deferrable=True,
-            initially_deferred=True,
-        )
+    class Deferred:
+        class Child(pg.Table):
+            child_id: pg.Col[int] = pg.pk()
+            parent_id: pg.Col[int] = pg.fk(
+                Parent.parent_id,
+                on_delete=pg.enums.OnDelete.CASCADE,
+                deferrable=True,
+                initially_deferred=True,
+            )
 
-    class ChildImmediate(pg.Table, strict_pk=False):
-        child_id: pg.Col[int] = pg.pk()
-        parent_id: pg.Col[int] = pg.fk(
-            Parent.parent_id,
-            on_delete=pg.enums.OnDelete.CASCADE,
-            deferrable=True,
-            initially_deferred=False,
-        )
+    class Immediate:
+        class Child(pg.Table):
+            child_id: pg.Col[int] = pg.pk()
+            parent_id: pg.Col[int] = pg.fk(
+                Parent.parent_id,
+                on_delete=pg.enums.OnDelete.CASCADE,
+                deferrable=True,
+                initially_deferred=False,
+            )
 
-    snap_plain = snapshot_from_tables(Parent, ChildPlain, schema="public")
-    snap_def = snapshot_from_tables(Parent, ChildDeferred, schema="public")
-    snap_imm = snapshot_from_tables(Parent, ChildImmediate, schema="public")
-    # Rename table keys to "child" so all three represent the same logical table
-    snap_plain = SchemaSnapshot(
-        schema="public",
-        tables={
-            "parent": snap_plain.tables["parent"],
-            "child": snap_plain.tables["child_plain"],
-        },
-    )
-    snap_def = SchemaSnapshot(
-        schema="public",
-        tables={
-            "parent": snap_def.tables["parent"],
-            "child": snap_def.tables["child_deferred"],
-        },
-    )
-    snap_imm = SchemaSnapshot(
-        schema="public",
-        tables={
-            "parent": snap_imm.tables["parent"],
-            "child": snap_imm.tables["child_immediate"],
-        },
-    )
+    snap_plain = snapshot_from_tables(Parent, Plain.Child, schema="public")
+    snap_def = snapshot_from_tables(Parent, Deferred.Child, schema="public")
+    snap_imm = snapshot_from_tables(Parent, Immediate.Child, schema="public")
 
     ops_to_def = diff_snapshots(snap_plain, snap_def)
     assert any(isinstance(op, DropConstraint) for op in ops_to_def)

@@ -20,7 +20,7 @@ class ExtRoom(pg.Table):
     ext_room_id: pg.Col[int] = pg.pk()
 
 
-class ExtStay(pg.Table, strict_pk=False):
+class ExtStay(pg.Table):
     ext_room_id: pg.Col[int] = pg.fk(ExtRoom.ext_room_id)
     during: pg.Col[pg.Range[date]] = pg.col()
 

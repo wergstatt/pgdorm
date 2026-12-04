@@ -37,7 +37,7 @@ def test_column_first_sugar_and_positional_constraints() -> None:
         )
         title: pg.Col[str]
 
-    class CompositeParent(pg.Table, strict_pk=False):
+    class CompositeParent(pg.Table, temp=True):
         a: pg.Col[int]
         b: pg.Col[int]
 
@@ -120,7 +120,7 @@ def test_column_first_sugar_validation_errors() -> None:
     with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
         pg.self_fk(initially_deferred=True)
 
-    class MultiPk(pg.Table, strict_pk=False):
+    class MultiPk(pg.Table, temp=True):
         a: pg.Col[int]
         b: pg.Col[int]
 
@@ -154,7 +154,7 @@ def test_column_first_sugar_validation_errors() -> None:
 
     with pytest.raises(pg.SchemaLintError, match="single-column primary key"):
 
-        class BadSelfFkMultiPk(pg.Table, strict_pk=False):
+        class BadSelfFkMultiPk(pg.Table, temp=True):
             a: pg.Col[int]
             b: pg.Col[int]
             parent_id: pg.Col[int | None] = pg.self_fk(default=None)

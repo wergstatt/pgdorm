@@ -10,15 +10,15 @@
 
 ## Direct Slot-Backed Models (Zero Wrapper Boilerplate)
 
-With `strict_pk=False`, `AuthUser` and `OAuthAccount` satisfy FastAPI-Users' `UserOAuthProtocol` and `OAuthAccountProtocol` directly — no `_to_user()` mapping layer and no `__dict__` overhead.
+With `@property def id`, `AuthUser` and `OAuthAccount` keep strict `<table_name>_id` primary keys while satisfying FastAPI-Users' `UserOAuthProtocol` and `OAuthAccountProtocol` directly — no `_to_user()` mapping layer and no `__dict__` overhead.
 
 > [!WARNING]
 > **Test-harness caveat (`_OAUTH_ACCOUNTS`):** `FastAPI-Users` mutates `user.oauth_accounts` as a Python list attribute on the model object. Because `pg.Table` models are `__slots__`-backed, the conformance adapter below stores that transient list in a module-level dict `_OAUTH_ACCOUNTS` solely to satisfy the upstream test protocol. **Do not copy `_OAUTH_ACCOUNTS` into production** — in a real app, load `(user, oauth_accounts)` explicitly via `pool.split_load(...)` or wrap them in a per-request dataclass.
 
 <!-- dorm:test-code tests/cases/fastapi_users/db.py#models -->
 ```python title="tests/cases/fastapi_users/db.py · models"
-class AuthUser(pg.Table, strict_pk=False):
-    id: pg.Col[UUID] = pg.pk()
+class AuthUser(pg.Table):
+    auth_user_id: pg.Col[UUID] = pg.pk()
     email: pg.Col[str] = pg.col(unique=True)
     hashed_password: pg.Col[str] = pg.col()
     is_active: pg.Col[bool] = pg.col(default=True)
@@ -26,23 +26,39 @@ class AuthUser(pg.Table, strict_pk=False):
     is_verified: pg.Col[bool] = pg.col(default=False)
 
     @property
+    def id(self) -> UUID:
+        return self.auth_user_id
+
+    @id.setter
+    def id(self, value: UUID) -> None:
+        self.auth_user_id = value
+
+    @property
     def oauth_accounts(self) -> list[OAuthAccount]:
-        return _OAUTH_ACCOUNTS.setdefault(self.id, [])
+        return _OAUTH_ACCOUNTS.setdefault(self.auth_user_id, [])
 
     @oauth_accounts.setter
     def oauth_accounts(self, value: list[OAuthAccount]) -> None:
-        _OAUTH_ACCOUNTS[self.id] = value
+        _OAUTH_ACCOUNTS[self.auth_user_id] = value
 
 
-class OAuthAccount(pg.Table, strict_pk=False):
-    id: pg.Col[UUID] = pg.pk()
-    user_id: pg.Col[UUID] = pg.fk(AuthUser.id, on_delete=pg.enums.OnDelete.CASCADE)
+class OAuthAccount(pg.Table):
+    o_auth_account_id: pg.Col[UUID] = pg.pk()
+    auth_user_id: pg.Col[UUID] = pg.fk(AuthUser, on_delete=pg.enums.OnDelete.CASCADE)
     oauth_name: pg.Col[str] = pg.col()
     access_token: pg.Col[str] = pg.col()
     expires_at: pg.Col[int | None] = pg.col(default=None)
     refresh_token: pg.Col[str | None] = pg.col(default=None)
     account_id: pg.Col[str] = pg.col()
     account_email: pg.Col[str] = pg.col()
+
+    @property
+    def id(self) -> UUID:
+        return self.o_auth_account_id
+
+    @id.setter
+    def id(self, value: UUID) -> None:
+        self.o_auth_account_id = value
 ```
 <!-- /dorm:test-code -->
 
@@ -76,8 +92,8 @@ async def add_oauth_account(  # ty: ignore[incompatible-method-override]
     expires_raw = create_dict.get("expires_at")
     refresh_raw = create_dict.get("refresh_token")
     account = OAuthAccount(
-        id=create_dict.get("id") or uuid4(),
-        user_id=user.id,
+        o_auth_account_id=create_dict.get("id") or uuid4(),
+        auth_user_id=user.auth_user_id,
         oauth_name=str(create_dict["oauth_name"]),
         access_token=str(create_dict["access_token"]),
         expires_at=int(expires_raw) if expires_raw is not None else None,
@@ -89,7 +105,7 @@ async def add_oauth_account(  # ty: ignore[incompatible-method-override]
         pipe.add(pg.insert(OAuthAccount).values(account))
         accounts_handle = pipe.add(
             pg.select(OAuthAccount)
-            .where(OAuthAccount.user_id == user.id)
+            .where(OAuthAccount.auth_user_id == user.auth_user_id)
             .order_by(OAuthAccount.oauth_name.asc(), OAuthAccount.account_id.asc())
         )
     user.oauth_accounts = accounts_handle.all()

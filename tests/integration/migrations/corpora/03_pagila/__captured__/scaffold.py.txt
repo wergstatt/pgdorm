@@ -73,31 +73,29 @@ class Film(pg.Table):
         )
 
 
-class FilmActor(pg.Table, strict_pk=False):
-    actor_id: pg.Col[pg.Int4]
-    film_id: pg.Col[pg.Int4]
+class FilmActor(pg.Table):
+    film_actor_id: pg.Col[int] = pg.pk(default=pg.identity())
+    actor_id: pg.Col[pg.Int4] = pg.fk(Actor, on_delete=pg.enums.OnDelete.RESTRICT)
+    film_id: pg.Col[pg.Int4] = pg.fk(Film, on_delete=pg.enums.OnDelete.RESTRICT)
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.PrimaryKey(cls.actor_id, cls.film_id),
-            pg.ForeignKey((cls.actor_id,), (Actor.actor_id,), on_delete=pg.enums.OnDelete.RESTRICT),
-            pg.ForeignKey((cls.film_id,), (Film.film_id,), on_delete=pg.enums.OnDelete.RESTRICT),
+            pg.Unique(cls.actor_id, cls.film_id),
         )
 
 
-class FilmCategory(pg.Table, strict_pk=False):
-    film_id: pg.Col[pg.Int4]
-    category_id: pg.Col[pg.Int4]
+class FilmCategory(pg.Table):
+    film_category_id: pg.Col[int] = pg.pk(default=pg.identity())
+    film_id: pg.Col[pg.Int4] = pg.fk(Film, on_delete=pg.enums.OnDelete.RESTRICT)
+    category_id: pg.Col[pg.Int4] = pg.fk(Category, on_delete=pg.enums.OnDelete.RESTRICT)
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.PrimaryKey(cls.film_id, cls.category_id),
-            pg.ForeignKey((cls.category_id,), (Category.category_id,), on_delete=pg.enums.OnDelete.RESTRICT, auto_index=False),
-            pg.ForeignKey((cls.film_id,), (Film.film_id,), on_delete=pg.enums.OnDelete.RESTRICT),
+            pg.Unique(cls.film_id, cls.category_id),
         )
 
 
@@ -118,7 +116,7 @@ class Customer(pg.Table, preserved_constraints=('customer_store_id_fkey',)):
 class Inventory(pg.Table, preserved_constraints=('inventory_store_id_fkey',)):
     # Preserved cycle FK 'inventory_store_id_fkey': ('store_id',) -> store(store_id)
     inventory_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    film_id: pg.Col[pg.Int4] = pg.fk(Film, on_delete=pg.enums.OnDelete.RESTRICT, auto_index=False)
+    film_id: pg.Col[pg.Int4] = pg.fk(Film, on_delete=pg.enums.OnDelete.RESTRICT)
     store_id: pg.Col[pg.Int4]
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
 
@@ -133,7 +131,7 @@ class Payment(pg.Table, preserved_constraints=('payment_rental_id_fkey', 'paymen
     # Preserved cycle FK 'payment_rental_id_fkey': ('rental_id',) -> rental(rental_id)
     # Preserved cycle FK 'payment_staff_id_fkey': ('staff_id',) -> staff(staff_id)
     payment_id: pg.Col[pg.Int4] = pg.col(default=pg.identity())
-    customer_id: pg.Col[pg.Int4] = pg.fk(Customer, auto_index=False)
+    customer_id: pg.Col[pg.Int4] = pg.fk(Customer)
     staff_id: pg.Col[pg.Int4]
     rental_id: pg.Col[pg.Int4]
     amount: pg.Col[Decimal] = pg.col(precision=5, scale=2)
@@ -152,7 +150,7 @@ class Rental(pg.Table, preserved_constraints=('rental_staff_id_fkey',)):
     rental_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     rental_date: pg.Col[datetime]
     inventory_id: pg.Col[pg.Int4] = pg.fk(Inventory, on_delete=pg.enums.OnDelete.RESTRICT)
-    customer_id: pg.Col[pg.Int4] = pg.fk(Customer, on_delete=pg.enums.OnDelete.RESTRICT, auto_index=False)
+    customer_id: pg.Col[pg.Int4] = pg.fk(Customer, on_delete=pg.enums.OnDelete.RESTRICT)
     return_date: pg.Col[datetime | None] = pg.col(default=None)
     staff_id: pg.Col[pg.Int4]
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
@@ -169,7 +167,7 @@ class Staff(pg.Table, preserved_constraints=('staff_store_id_fkey',)):
     staff_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     first_name: pg.Col[str]
     last_name: pg.Col[str]
-    address_id: pg.Col[pg.Int4] = pg.fk(Address, on_delete=pg.enums.OnDelete.RESTRICT, auto_index=False)
+    address_id: pg.Col[pg.Int4] = pg.fk(Address, on_delete=pg.enums.OnDelete.RESTRICT)
     email: pg.Col[str | None] = pg.col(default=None)
     store_id: pg.Col[pg.Int4]
     active: pg.Col[bool] = pg.col(default=True)
@@ -182,7 +180,7 @@ class Staff(pg.Table, preserved_constraints=('staff_store_id_fkey',)):
 class Store(pg.Table):
     store_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     manager_staff_id: pg.Col[pg.Int4] = pg.fk(Staff, on_delete=pg.enums.OnDelete.RESTRICT, deferrable=True, initially_deferred=True)
-    address_id: pg.Col[pg.Int4] = pg.fk(Address, on_delete=pg.enums.OnDelete.RESTRICT, auto_index=False)
+    address_id: pg.Col[pg.Int4] = pg.fk(Address, on_delete=pg.enums.OnDelete.RESTRICT)
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
 
     @classmethod
@@ -193,6 +191,10 @@ class Store(pg.Table):
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
+    tables={
+        'film_actor': pgm.TableMapping(target='film_actor', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'film_category': pgm.TableMapping(target='film_category', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+    },
 )
 
 

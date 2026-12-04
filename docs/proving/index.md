@@ -86,7 +86,7 @@ Schedulers and event stores demand lock-free concurrency (`FOR UPDATE SKIP LOCKE
 Every backend above starts from **upstream's unmodified SQL schema** and walks the Adoption Ladder in [`tests/cases/`](../../tests/cases/):
 
 1. **Audit** (`audit_schema`) — classify every table, index, and constraint with zero DDL.
-2. **Bind** (`scaffold_from_db(mode="bind")`) — generate typed models matching the live schema with 0 residual ops.
+2. **Scaffold** (`scaffold_from_db()`) — generate opinionated `pgdorm` `Table` & `TypeTable` models plus an `AdoptionMap`.
 3. **Fresh build** (`Pool.create_all`) — recreate an empty database from the models alone.
 4. **Assimilate** (`plan_adoption`) — migrate plural tables, `SERIAL` PKs, and native PG enums onto idiomatic `pgdorm` `Table` & `TypeTable` models with **0 blockers and 0 residual ops**.
 5. **Run upstream's own code** — execute the real framework unmodified against live PostgreSQL and assert `tr.rtts == 1` on the hot path.

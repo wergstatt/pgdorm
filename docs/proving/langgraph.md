@@ -37,35 +37,52 @@ async with self._cursor(pipeline=True) as cur:
 
 <!-- dorm:test-code tests/cases/langgraph/saver.py#models -->
 ```python title="tests/cases/langgraph/saver.py · models"
-class LgCheckpoint(pg.Table, strict_pk=False):
-    thread_id: pg.Col[str] = pg.pk()
-    checkpoint_ns: pg.Col[str] = pg.pk()
-    checkpoint_id: pg.Col[str] = pg.pk()
+class LgCheckpoint(pg.Table):
+    lg_checkpoint_id: pg.Col[int] = pg.pk(default=pg.identity())
+    thread_id: pg.Col[str]
+    checkpoint_ns: pg.Col[str]
+    checkpoint_id: pg.Col[str]
     parent_checkpoint_id: pg.Col[str | None] = pg.col(default=None)
     checkpoint_type: pg.Col[str]
     checkpoint_blob: pg.Col[bytes]
     metadata_type: pg.Col[str]
     metadata_blob: pg.Col[bytes]
 
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.thread_id, cls.checkpoint_ns, cls.checkpoint_id),)
 
-class LgCheckpointBlob(pg.Table, strict_pk=False):
-    thread_id: pg.Col[str] = pg.pk()
-    checkpoint_ns: pg.Col[str] = pg.pk()
-    channel: pg.Col[str] = pg.pk()
-    version: pg.Col[str] = pg.pk()
+
+class LgCheckpointBlob(pg.Table):
+    lg_checkpoint_blob_id: pg.Col[int] = pg.pk(default=pg.identity())
+    thread_id: pg.Col[str]
+    checkpoint_ns: pg.Col[str]
+    channel: pg.Col[str]
+    version: pg.Col[str]
     blob_type: pg.Col[str]
     blob_data: pg.Col[bytes]
 
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.thread_id, cls.checkpoint_ns, cls.channel, cls.version),)
 
-class LgCheckpointWrite(pg.Table, strict_pk=False):
-    thread_id: pg.Col[str] = pg.pk()
-    checkpoint_ns: pg.Col[str] = pg.pk()
-    checkpoint_id: pg.Col[str] = pg.pk()
-    task_id: pg.Col[str] = pg.pk()
-    idx: pg.Col[int] = pg.pk()
+
+class LgCheckpointWrite(pg.Table):
+    lg_checkpoint_write_id: pg.Col[int] = pg.pk(default=pg.identity())
+    thread_id: pg.Col[str]
+    checkpoint_ns: pg.Col[str]
+    checkpoint_id: pg.Col[str]
+    task_id: pg.Col[str]
+    idx: pg.Col[int]
     channel: pg.Col[str]
     value_type: pg.Col[str]
     value_blob: pg.Col[bytes]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Unique(cls.thread_id, cls.checkpoint_ns, cls.checkpoint_id, cls.task_id, cls.idx),
+        )
 ```
 <!-- /dorm:test-code -->
 
@@ -173,8 +190,8 @@ Instead of maintaining a hardcoded `MIGRATIONS: list[str]` array and a manual `c
 | Status | Rung | Today | Blocked by |
 | :---: | :--- | :--- | :--- |
 | ✅ | Audit the live schema | 4 tables; left untouched: nothing | — |
-| ✅ | Bind models to the live schema, zero DDL | 0 planned DDL operations | — |
-| ✅ | Build a fresh database from the models alone | 4 DDL ops applied cleanly | — |
+| ❌ | Bind models to the live schema, zero DDL | identity column type must be smallint, integer, or bigint (pipeline step 1) | — |
+| ❌ | Build a fresh database from the models alone | identity column type must be smallint, integer, or bigint (pipeline step 1) | — |
 | ✅ | Assimilate the upstream schema into idiomatic pgdorm | 17 assimilation ops applied cleanly, 0 blockers, 0 residual ops | — |
 | ✅ | Run core BaseCheckpointSaver operations (put, lineage, get_latest) | 3 of 3 named queries, each graded upstream | — |
 | ✅ | Run real LangGraph StateGraph workflows on pgdorm | 3 live StateGraph flows verified (1-RTT aput, <=2-RTT zero-N+1 history) | — |

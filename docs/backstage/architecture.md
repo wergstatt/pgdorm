@@ -97,7 +97,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model` | 28 | `enums`, `_pgdorm` | 9 | 0.18 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (49), `pgdorm._pgdorm` (46), `pgdorm.migrate._catalog` (44), `pgdorm.enums` (40), `pgdorm.migrate.enums` (24).
+**Most imported from other packages:** `pgdorm.model` (48), `pgdorm._pgdorm` (46), `pgdorm.migrate._catalog` (44), `pgdorm.enums` (40), `pgdorm.migrate.enums` (24).
 
 **Widest importers:** `pgdorm.model` (19), `pgdorm.migrate._assimilate._runner` (14), `pgdorm.model._table` (13), `pgdorm.query._compile` (13), `pgdorm.runtime._pool` (13).
 <!-- /dorm:arch -->
@@ -175,10 +175,10 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm/query/_joins.py::resolve_join` | 32 |
 | `pgdorm/query/_cti.py::compile_cti_insert` | 31 |
 | `pgdorm/migrate/_assimilate/_external.py::render_phased_sql` | 24 |
-| `tools/docsgen/assimilation.py::render_case_part` | 24 |
 | `tools/docsgen/bench.py::render_value` | 24 |
 | `tools/docsgen/bench_code.py::_extract_adapter_snippets` | 24 |
 | `pgdorm/query/_compile.py::_result_formats_for_stmt` | 23 |
+| `tools/docsgen/assimilation.py::render_case_part` | 23 |
 | `tools/docsgen/assimilation_compare.py::_parse_py_source` | 22 |
 | `tools/release.py::_cmd_pre_push` | 22 |
 | `pgdorm/migrate/_plan/_order.py::_defer_cross_op_fks` | 21 |
@@ -217,7 +217,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `python/pgdorm/model/_expr.py` | 566 |
 | `crates/pgdorm-compiler/src/compose.rs` | 546 |
 | `python/pgdorm/migrate/_plan/_diff.py` | 512 |
-| `python/pgdorm/model/_table.py` | 507 |
+| `python/pgdorm/model/_table.py` | 503 |
 | `crates/pgdorm-wire/src/conn/pipeline.rs` | 488 |
 | `python/pgdorm/runtime/_executors.py` | 483 |
 | `python/pgdorm/query/_select.py` | 478 |
@@ -232,7 +232,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `bench/adapters/piccolo_adapter.py` | 414 |
 | `python/pgdorm/migrate/_assimilate/_audit_pg.py` | 404 |
 | `crates/pgdorm-wire/src/pool.rs` | 396 |
-| `bench/orm_benchmarks/pgdorm_bench.py` | 389 |
+| `bench/orm_benchmarks/pgdorm_bench.py` | 388 |
 | `crates/pgdorm-wire/src/codec/mod.rs` | 386 |
 | `bench/adapters/tortoise_adapter.py` | 385 |
 | `bench/orm_benchmarks/run.py` | 381 |

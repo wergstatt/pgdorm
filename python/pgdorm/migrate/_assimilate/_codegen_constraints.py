@@ -1,7 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from pgdorm.migrate._assimilate._audit import _is_fk_covered_in_snapshot
 from pgdorm.migrate._assimilate._codegen_expr import render_index_col, translate_pg_predicate
 from pgdorm.migrate._catalog import (
     ColumnSnapshot,
@@ -104,7 +103,6 @@ def classify_table_fks(
     target: str,
     cls_name: str,
     schema: str,
-    bind_mode: bool,
     emitted_so_far: set[str],
     cls_by_target: Mapping[str, str],
     warnings: list[str],
@@ -133,9 +131,7 @@ def classify_table_fks(
             inline_by_col[fk.columns[0]] = fk
         else:
             table_fks.append(fk)
-        if not _fk_covered_by_pk_or_unique(tbl, fk.columns) and (
-            not bind_mode or _is_fk_covered_in_snapshot(tbl, fk.columns)
-        ):
+        if not _fk_covered_by_pk_or_unique(tbl, fk.columns):
             auto_idx.add(fk.columns)
 
     return ClassifiedFks(
@@ -216,12 +212,10 @@ def collect_inline_column_hints(
 
 
 def _render_table_fk_constraint(
-    tbl: TableSnapshot,
     fk: FkSnapshot,
     *,
     target: str,
     cls_by_target: Mapping[str, str],
-    bind_mode: bool,
 ) -> str:
     lrefs_t = format_tuple_literal([f"cls.{c}" for c in fk.columns])
     if fk.ref_table == target:
@@ -234,8 +228,6 @@ def _render_table_fk_constraint(
     on_del = ON_DELETE_MAP.get(fk.on_delete or "")
     if on_del and on_del != "no_action":
         fk_parts.append(f"on_delete=pg.enums.OnDelete.{on_del.upper()}")
-    if bind_mode and not _is_fk_covered_in_snapshot(tbl, fk.columns):
-        fk_parts.append("auto_index=False")
     if fk.deferrable:
         fk_parts.append("deferrable=True")
         if fk.initially_deferred:
@@ -297,7 +289,6 @@ def render_table_constraints(
     classified: ClassifiedFks,
     hints: InlineColumnHints,
     cls_by_target: Mapping[str, str],
-    bind_mode: bool,
     imports: set[str],
     legacy_flag: list[bool],
 ) -> list[str]:
@@ -314,9 +305,7 @@ def render_table_constraints(
         )
     )
     constraints.extend(
-        _render_table_fk_constraint(
-            tbl, fk, target=target, cls_by_target=cls_by_target, bind_mode=bind_mode
-        )
+        _render_table_fk_constraint(fk, target=target, cls_by_target=cls_by_target)
         for fk in classified.table_fks
     )
     for tc in tbl.temporal_constraints:

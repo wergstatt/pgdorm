@@ -18,13 +18,15 @@ pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 _ENUM_NAME = "oracle_job_state"
 
 
-class OracleDept(Table, strict_pk=False):
-    dept_id: Col[str] = pg.pk()
+class OracleDept(Table):
+    oracle_dept_id: Col[int] = pg.pk(default=pg.identity())
+    dept_id: Col[str] = pg.col(unique=True)
     active: Col[bool]
 
 
-class OracleTask(Table, strict_pk=False):
-    task_id: Col[int] = pg.pk(default=pg.identity())
+class OracleTask(Table):
+    oracle_task_id: Col[int] = pg.pk(default=pg.identity())
+    task_id: Col[int] = pg.col(default=0)
     dept_id: Col[str]
     owner: Col[str]
     score: Col[int | None]
@@ -229,7 +231,7 @@ async def test_expr_oracle_property_suite(
             ((OracleTask.end_date - OracleTask.start_date) * case.multiplier).alias("weighted"),
         )
         .where(pred)
-        .order_by(OracleTask.task_id.asc())
+        .order_by(OracleTask.oracle_task_id.asc())
     )
     expected_rows = [
         (t.owner, (t.end_date - t.start_date).days * case.multiplier)

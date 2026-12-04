@@ -51,7 +51,6 @@ class SurrogatePkType(StrEnum):
 
 class ScaffoldMode(StrEnum):
     ASSIMILATE = "assimilate"
-    BIND = "bind"
 
 
 class RuleCategory(StrEnum):

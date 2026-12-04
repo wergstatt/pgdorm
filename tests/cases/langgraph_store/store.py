@@ -19,16 +19,21 @@ from langgraph.store.base import (
 import pgdorm as pg
 
 
-class StoreEntry(pg.Table, strict_pk=False):
-    """Assimilated LangGraph `store` table with composite PK `(prefix, key)`."""
+class StoreEntry(pg.Table):
+    """Assimilated LangGraph `store` table with unique `(prefix, key)`."""
 
-    prefix: pg.Col[str] = pg.pk()
-    key: pg.Col[str] = pg.pk()
+    store_entry_id: pg.Col[int] = pg.pk(default=pg.identity())
+    prefix: pg.Col[str]
+    key: pg.Col[str]
     value: pg.Col[pg.Jsonb[dict[str, Any]]]
     created_at: pg.Col[datetime]
     updated_at: pg.Col[datetime]
     expires_at: pg.Col[datetime | None] = pg.col(default=None)
     ttl_minutes: pg.Col[int | None] = pg.col(default=None)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.prefix, cls.key),)
 
 
 def _ns_to_prefix(namespace: tuple[str, ...]) -> str:

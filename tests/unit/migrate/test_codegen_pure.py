@@ -630,13 +630,7 @@ def test_scaffold_opinionated_sugar_inlining_and_edge_cases() -> None:
     assert isinstance(app_obj, pgm.MigrationApp)
     pg.Registry(*app_obj.tables).freeze()
 
-    # Bind mode emits auto_index=False on uncovered table-level composite self-FK.
-    bound = pgm.scaffold_models(snap, mode=pgm.enums.ScaffoldMode.BIND)
-    assert (
-        "pg.ForeignKey((cls.parent_tenant_id, cls.parent_node_id), "
-        "(cls.tenant_id, cls.profile_id), auto_index=False)"
-    ) in bound.code
-    # FK covered by PK/UNIQUE leftmost prefix does NOT suppress explicit indexes in bind mode.
+    # FK covered by PK/UNIQUE leftmost prefix does NOT suppress explicit indexes.
     covered_tbl = pgm.TableSnapshot(
         name="link_item",
         columns=(
@@ -657,7 +651,17 @@ def test_scaffold_opinionated_sugar_inlining_and_edge_cases() -> None:
     cov_snap = pgm.SchemaSnapshot(
         schema="app", tables={"account": account, "link_item": covered_tbl}
     )
-    cov_code = pgm.scaffold_models(cov_snap, mode=pgm.enums.ScaffoldMode.BIND).code
+    cov_code = pgm.scaffold_models(
+        cov_snap,
+        adoption=pgm.AdoptionMap(
+            tables={
+                "account": pgm.TableMapping(target="account"),
+                "link_item": pgm.TableMapping(
+                    target="link_item", pk_strategy=pgm.enums.PkStrategy.KEEP
+                ),
+            }
+        ),
+    ).code
     assert (
         "account_id: pg.Col[int] = pg.col(index=True)" in cov_code
         or "pg.Index(cls.account_id)" in cov_code

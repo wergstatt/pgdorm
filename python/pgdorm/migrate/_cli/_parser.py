@@ -206,7 +206,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p_scaf = sub.add_parser("scaffold", help="Generate pgdorm models + AdoptionMap.")
-    p_scaf.add_argument("--mode", choices=("assimilate", "bind"), default="assimilate")
+    p_scaf.add_argument("--mode", choices=("assimilate",), default="assimilate")
     p_scaf.add_argument("--type-table", dest="type_tables", action="append", default=[])
     p_scaf.add_argument("--modernize", action="store_true")
     p_scaf.add_argument("--surrogate-pk", choices=("bigint", "uuidv7"), default="bigint")
@@ -226,7 +226,8 @@ def _parse_pool_mode(val: str) -> PoolMode:
 
 
 def _parse_scaffold_mode(val: str) -> ScaffoldMode:
-    return ScaffoldMode.BIND if val == "bind" else ScaffoldMode.ASSIMILATE
+    del val
+    return ScaffoldMode.ASSIMILATE
 
 
 def _parse_surrogate_pk(val: str) -> SurrogatePkType:

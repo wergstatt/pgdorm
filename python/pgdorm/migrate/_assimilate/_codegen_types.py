@@ -7,7 +7,7 @@ from pgdorm.migrate._assimilate._adoption import (
     TableMapping,
     is_legacy_uuid_default,
 )
-from pgdorm.migrate._catalog import ColumnSnapshot, TableSnapshot, normalize_pg_type
+from pgdorm.migrate._catalog import ColumnSnapshot, normalize_pg_type
 from pgdorm.migrate.enums import PkStrategy, SurrogatePkType
 
 _VARCHAR_RE = re.compile(r"^character varying\((\d+)\)$")
@@ -81,16 +81,11 @@ def map_pg_type(
     imports: set[str],
     warnings: list[str],
     col_label: str,
-    *,
-    bind_mode: bool = False,
 ) -> str:
     norm = normalize_pg_type(pg_type)
     if norm.endswith("[]"):
-        inner = map_pg_type(norm[:-2], imports, warnings, col_label, bind_mode=bind_mode)
+        inner = map_pg_type(norm[:-2], imports, warnings, col_label)
         return f"list[{inner}]"
-    if bind_mode and norm == "character varying":
-        imports.add("from typing import Annotated")
-        return "Annotated[str, pg.CustomType(pg_type='character varying')]"
     if norm in _SCALAR_TYPE_MAP:
         py_ty, req_imports = _SCALAR_TYPE_MAP[norm]
         imports.update(req_imports)
@@ -107,7 +102,6 @@ def map_col_type_and_mods(
     warnings: list[str],
     col_label: str,
     *,
-    bind_mode: bool = False,
     allow_inline_mods: bool = True,
 ) -> tuple[str, tuple[str, ...]]:
     """Map a PG column type, extracting `max_len`/`precision`/`scale` kwargs when inlinable."""
@@ -124,7 +118,7 @@ def map_col_type_and_mods(
                 else (f"precision={m.group(1)}",)
             )
             return "Decimal", mods
-    return map_pg_type(pg_type, imports, warnings, col_label, bind_mode=bind_mode), ()
+    return map_pg_type(pg_type, imports, warnings, col_label), ()
 
 
 def _map_parametric_or_custom_type(
@@ -299,17 +293,3 @@ def render_adoption_map(adoption: AdoptionMap) -> str:
         lines.append("    },")
     lines.append(")")
     return "\n".join(lines)
-
-
-def needs_strict_pk_off(tbl: TableSnapshot, *, is_type_table: bool) -> bool:
-    if is_type_table:
-        return False
-    if tbl.name.endswith("_type") or tbl.name == "type":
-        return True
-    if any(tc.is_primary_key for tc in tbl.temporal_constraints):
-        return False
-    pk_cols = tbl.pk_columns()
-    expected_pk = f"{tbl.name}_id"
-    if tbl.partition_by is not None:
-        return set(pk_cols) != {expected_pk, *tbl.partition_by.columns}
-    return pk_cols != (expected_pk,)

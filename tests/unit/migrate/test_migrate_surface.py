@@ -415,7 +415,7 @@ def test_snapshot_from_tables_covers_all_table_shapes() -> None:
     class TempSkip(pg.Table, temp=True):
         tmp_id: pg.Col[int] = pg.pk()
 
-    class NoPkTbl(pg.Table, strict_pk=False):
+    class NoPkTbl(pg.Table, temp=True):
         val: pg.Col[str] = pg.col()
 
     class PolyRoot(pg.Table):
@@ -425,7 +425,7 @@ def test_snapshot_from_tables_covers_all_table_shapes() -> None:
     class PolyVariant(PolyRoot, variant=TagEnum.ONE):
         extra: pg.Col[str | None] = pg.col(default=None)
 
-    class FullFeatures(pg.Table, strict_pk=False):
+    class FullFeatures(pg.Table):
         full_features_id: pg.Col[int] = pg.pk(default=pg.identity())
         code: pg.Col[str] = pg.col(unique=True)
         span: pg.Col[pg.Range[date]] = pg.col()
@@ -464,7 +464,6 @@ def test_snapshot_from_tables_covers_all_table_shapes() -> None:
         schema="app",
     )
     assert set(snap.tables) == {
-        "no_pk_tbl",
         "tag_enum_type",
         "sample_entity",
         "poly_root",

@@ -49,7 +49,7 @@ class Table(metaclass=TableMeta):
 ```
 <!-- /dorm:sig -->
 
-Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name strictly in singular `snake_case` from the class name (explicit `name="..."` overrides raise `SchemaLintError`). Enforces own-PK hygiene (`<table_name>_id`), disjoint `TypeTable` naming, and `__slots__` layout. Supports class keyword options such as `schema=`, `temp=`, `on_commit=`, `partition_by=`, `strict_pk=`, and `inherits=` / `discriminator_value=` for class-table inheritance.
+Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name strictly in singular `snake_case` from the class name (explicit `name="..."` overrides raise `SchemaLintError`). Enforces own-PK hygiene (`<table_name>_id`), disjoint `TypeTable` naming, and `__slots__` layout. Supports class keyword options such as `schema=`, `temp=`, `on_commit=`, `partition_by=`, and `inherits=` / `discriminator_value=` for class-table inheritance.
 
 ### `TypeTable` {#TypeTable}
 

@@ -1,11 +1,11 @@
 # Chapter 8 — Buying the Building Next Door
 
 <!-- dorm:hero -->
-**Act III · Chapter 8** · 🕛 Year 2 · Autumn · 17:30 · ⏱ 9 min read · 🥜🥜🥜🥜◌
+**Act III · Chapter 8** · 🕛 Year 2 · Autumn · 17:30 · ⏱ 10 min read · 🥜🥜🥜🥜◌
 
 `audit_schema()` · `scaffold_from_db()` · `AdoptionMap` · `plan_adoption()` · `split_plan_phases()`
 
-▶ Run it yourself: [`examples/195_mig_adopting_legacy_schemas.py`](../../examples/195_mig_adopting_legacy_schemas.py)
+▶ Run it yourself: [`examples/214_mig_adopting_legacy_schemas.py`](../../examples/214_mig_adopting_legacy_schemas.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=launch -->
@@ -19,12 +19,10 @@
 
 ## The mission
 
-Greenfield databases are easy — real teams inherit production PostgreSQL schemas built years ago by hand or by another ORM. `pgdorm.migrate` includes a complete brownfield adoption engine with **two explicit modes** so you can adopt at your own pace:
+Greenfield databases are easy — real teams inherit production PostgreSQL schemas built years ago by hand or by another ORM. `pgdorm.migrate` includes a complete brownfield assimilation engine:
 
 1. **Audit first (`pgm.audit_schema()`)**: scan live `pg_catalog` against `pgm.ONBOARDING_RULES`, surface `TABLE_NAME_PLURAL`, `PK_NAME_MISMATCH`, `UNINDEXED_FK`, `TYPE_TABLE_CANDIDATE`, unmanaged views/triggers (`CatalogExtras`), legacy migration tables (`LEGACY_MIGRATION_TABLES`), and hard `BLOCKER`s (CLI exit code `3`),
-2. **Choose your mode (`pgm.scaffold_from_db()`)**:
-   - **Zero-DDL Bind (`mode=pgm.enums.ScaffoldMode.BIND`)**: bind directly to existing physical names with `strict_pk=False` and zero DDL (`plan_migration().ops == ()` on day one!),
-   - **Full Assimilation (`mode=pgm.enums.ScaffoldMode.ASSIMILATE`)**: normalize tables to singular `snake_case`, `<table_name>_id` PKs, and online FK indexes so `JOIN ... USING` works everywhere,
+2. **Scaffold (`pgm.scaffold_from_db()`)**: normalize tables to singular `snake_case`, `<table_name>_id` PKs, and online FK indexes so `JOIN ... USING` works everywhere,
 3. **Plan & execute safely**: build/validate an `AdoptionMap` (`suggest_adoption_map`, `validate_adoption_map`), compile with `plan_adoption()`, inspect `split_plan_phases()` & `render_phased_sql()`, apply with `upgrade_schema(..., allow_breaking=True)`, and verify live `JOIN ... USING` + zero drift!
 
 > [!WARNING]
@@ -34,32 +32,52 @@ Greenfield databases are easy — real teams inherit production PostgreSQL schem
 
 ## 1. The legacy hostel vs. the assimilated `pgdorm` models
 
-Notice how `Legacy.RoomKinds` and `Legacy.Bunks` have plural names, bare `id` PKs, and `auto_index=False`, whereas `Assimilated.RoomKind` and `Assimilated.Bunk` obey every `pgdorm` convention so `JOIN ... USING (room_kind_id)` works automatically:
+The acquired hostel has plural tables (`room_kinds`, `bunks`), bare `id` PKs, and an unindexed foreign key, whereas `Assimilated.RoomKind` and `Assimilated.Bunk` obey every `pgdorm` convention so `JOIN ... USING (room_kind_id)` works automatically:
 
-<!-- dorm:code mig_adopting_legacy_schemas#Legacy -->
-```python title="examples/195_mig_adopting_legacy_schemas.py · Legacy"
-class Legacy:
-    # LEGACY: Tusk Inn (the acquired hostel next door) — plural names, bare `id` PKs, unindexed FK.
-    class RoomKinds(pg.Table, strict_pk=False):
-        id: pg.Col[int] = pg.pk(default=pg.identity())
-        code: pg.Col[str] = pg.col(unique=True)
-```
-<!-- /dorm:code -->
-
-<!-- dorm:code mig_adopting_legacy_schemas#LegacyBunks -->
-```python title="examples/195_mig_adopting_legacy_schemas.py · LegacyBunks"
-class LegacyBunks:
-    class Bunks(pg.Table, strict_pk=False):
-        id: pg.Col[int] = pg.pk(default=pg.identity())
-        room_kind_id: pg.Col[int] = pg.fk(
-            Legacy.RoomKinds.id, on_delete=pg.enums.OnDelete.RESTRICT, auto_index=False
-        )
-        label: pg.Col[str] = pg.col()
+<!-- dorm:code mig_adopting_legacy_schemas#_seed_legacy_hostel -->
+```python title="examples/214_mig_adopting_legacy_schemas.py · _seed_legacy_hostel"
+async def _seed_legacy_hostel(pool: pg.Pool) -> None:
+    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
+    assert isinstance(schema_name, str)
+    rk_tbl = pgm.TableSnapshot(
+        name="room_kinds",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="id", pg_type="bigint", nullable=False, primary_key=True, identity=True
+            ),
+            pgm.ColumnSnapshot(name="code", pg_type="text", nullable=False),
+        ),
+        primary_key_columns=("id",),
+        unique_constraints=(pgm.UniqueSnapshot(name="room_kinds_code_key", columns=("code",)),),
+    )
+    bunks_tbl = pgm.TableSnapshot(
+        name="bunks",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="id", pg_type="bigint", nullable=False, primary_key=True, identity=True
+            ),
+            pgm.ColumnSnapshot(name="room_kind_id", pg_type="bigint", nullable=False),
+            pgm.ColumnSnapshot(name="label", pg_type="text", nullable=False),
+        ),
+        primary_key_columns=("id",),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="bunks_room_kind_id_fkey",
+                columns=("room_kind_id",),
+                ref_schema=schema_name,
+                ref_table="room_kinds",
+                ref_columns=("id",),
+                on_delete="RESTRICT",
+            ),
+        ),
+    )
+    await pgm.apply_ddl(pool, pgm.CreateTable(table=rk_tbl), schema=schema_name)
+    await pgm.apply_ddl(pool, pgm.CreateTable(table=bunks_tbl), schema=schema_name)
 ```
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#Assimilated -->
-```python title="examples/195_mig_adopting_legacy_schemas.py · Assimilated"
+```python title="examples/214_mig_adopting_legacy_schemas.py · Assimilated"
 class Assimilated:
     class RoomKind(pg.Table):
         room_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -68,7 +86,7 @@ class Assimilated:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#AssimilatedBunk -->
-```python title="examples/195_mig_adopting_legacy_schemas.py · AssimilatedBunk"
+```python title="examples/214_mig_adopting_legacy_schemas.py · AssimilatedBunk"
 class AssimilatedBunk:
     class Bunk(pg.Table):
         bunk_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -79,23 +97,13 @@ class AssimilatedBunk:
 ```
 <!-- /dorm:code -->
 
-## 2. Auditing & comparing `--mode bind` vs `--mode assimilate`
+## 2. Auditing & scaffolding with `scaffold_from_db()`
 
 <!-- dorm:code mig_adopting_legacy_schemas#audit_and_compare_scaffold_modes -->
-```python title="examples/195_mig_adopting_legacy_schemas.py · audit_and_compare_scaffold_modes" hl_lines="19 21 30"
+```python title="examples/214_mig_adopting_legacy_schemas.py · audit_and_compare_scaffold_modes" hl_lines="9 11 16"
 async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
-    # 1. Seed the acquired hostel's legacy schema with live rows.
-    await pool.create_all(Legacy.RoomKinds, LegacyBunks.Bunks)
-    kind = await pool.one(
-        pg.insert(Legacy.RoomKinds)
-        .values(Legacy.RoomKinds(code="top_bunk"))
-        .returning(Legacy.RoomKinds)
-    )
-    await pool.execute(
-        pg.insert(LegacyBunks.Bunks).values(
-            LegacyBunks.Bunks(room_kind_id=kind.id, label="Bram's Top Bunk")
-        )
-    )
+    # 1. Seed the acquired hostel's legacy schema (plural names, bare `id` PKs, unindexed FK).
+    await _seed_legacy_hostel(pool)
 
     # 2. Audit live pg_catalog: flags plural tables, bare `id` PKs, and unindexed FKs.
     report = await pgm.audit_schema(pool)
@@ -105,14 +113,10 @@ async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
     print(f"findings: {codes}")
     # => findings: ['PK_NAME_MISMATCH', 'TABLE_NAME_PLURAL', 'TYPE_TABLE_CANDIDATE', 'UNINDEXED_FK']
 
-    # 3. Compare Zero-DDL Bind vs Full Assimilation scaffolding.
-    bind_scaf = await pgm.scaffold_from_db(pool, mode=pgm.enums.ScaffoldMode.BIND)
+    # 3. Scaffold idiomatic pgdorm models + AdoptionMap for full assimilation.
     assim_scaf = await pgm.scaffold_from_db(pool, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
-    print(
-        f"bind has strict_pk=False: {'strict_pk=False' in bind_scaf.code} | "
-        f"assimilate suggests Bunk: {'class Bunk(pg.Table):' in assim_scaf.code}"
-    )
-    # => bind has strict_pk=False: True | assimilate suggests Bunk: True
+    print(f"assimilate suggests Bunk: {'class Bunk(pg.Table):' in assim_scaf.code}")
+    # => assimilate suggests Bunk: True
 ```
 <!-- /dorm:code -->
 
@@ -121,7 +125,7 @@ async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
 `pgm.plan_adoption()` compiles table/column renames into Phase 2 (atomic transactional DDL) and online `CREATE INDEX CONCURRENTLY` into Phase 4 (autocommit post-commit steps). When unmanaged SQL views or triggers reference renamed tables, `pgm.execute_plan_tx()` + `pgm.finalize_external()` let you wrap Phase 1 (`DROP VIEW`), Phase 2 (`execute_plan_tx`), and Phase 3 (`CREATE VIEW`) inside one atomic external transaction before running Phase 4 online steps and recording the `_pgdorm` snapshot:
 
 <!-- dorm:code mig_adopting_legacy_schemas#plan_and_execute_adoption -->
-```python title="examples/195_mig_adopting_legacy_schemas.py · plan_and_execute_adoption" hl_lines="25 46 48"
+```python title="examples/214_mig_adopting_legacy_schemas.py · plan_and_execute_adoption" hl_lines="25 56 58"
 async def plan_and_execute_adoption(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
@@ -160,6 +164,16 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
         tables=(Assimilated.RoomKind, AssimilatedBunk.Bunk),
         allow_breaking=True,
     )
+    rk = await pool.one(
+        pg.insert(Assimilated.RoomKind)
+        .values(Assimilated.RoomKind(code="top_bunk"))
+        .returning(Assimilated.RoomKind)
+    )
+    await pool.execute(
+        pg.insert(AssimilatedBunk.Bunk).values(
+            AssimilatedBunk.Bunk(room_kind_id=rk.room_kind_id, label="Bram's Top Bunk")
+        )
+    )
     row = await pool.one(
         pg.select(AssimilatedBunk.Bunk)
         .columns(AssimilatedBunk.Bunk.label, Assimilated.RoomKind.code)
@@ -180,7 +194,7 @@ Real legacy schemas often carry opaque SQL `CHECK` constraints, partial-index `W
 And when a legacy framework concatenated table names (like Peewee's `ordertag` → `order_tag`), name the target in `pgm.TableMapping` and run `pgm.detect_rename_impacts()` first to surface any unmanaged views, triggers, or routines referencing the old name (see also [Pattern 6 — Renaming Concatenated Table Names](../assimilation/patterns/table-renames.md)):
 
 <!-- dorm:code mig_adopting_legacy_schemas#LegacyTariff -->
-```python title="examples/195_mig_adopting_legacy_schemas.py · LegacyTariff"
+```python title="examples/214_mig_adopting_legacy_schemas.py · LegacyTariff"
 class LegacyTariff(pg.Table):
     """Brownfield escape hatches for legacy SQL predicates that predate typed Expr[bool]."""
 
@@ -203,7 +217,7 @@ class LegacyTariff(pg.Table):
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#brownfield_escape_hatches_and_rename_impacts -->
-```python title="examples/195_mig_adopting_legacy_schemas.py · brownfield_escape_hatches_and_rename_impacts" hl_lines="13 30"
+```python title="examples/214_mig_adopting_legacy_schemas.py · brownfield_escape_hatches_and_rename_impacts" hl_lines="13 30"
 async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
     # 1. Brownfield escape hatches let you adopt existing SQL checks/partials/generated cols
     #    with zero drift until you rewrite them as typed pg.Check / pg.Index(where=...) Exprs.
@@ -241,23 +255,14 @@ async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_adopting_legacy_schemas -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 243 statements in 100 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 226 statements in 97 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/mig_adopting_legacy_schemas.sql
-
 -- ── round trip 1 ──
-INSERT INTO "room_kinds" ("code")
-VALUES ($1)
-RETURNING "id", "code";
+SELECT current_schema();
 -- → 1 row
 
 -- ── round trip 2 ──
-INSERT INTO "bunks" ("room_kind_id", "label")
-VALUES ($1, $2);
--- → 1 affected
-
--- ── round trip 3 ──
 SELECT
   "pg_class"."oid",
   "pg_class"."relname",
@@ -272,7 +277,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 2 rows
 
--- ── round trip 4 · 7 statements pipelined ──
+-- ── round trip 3 · 7 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -343,9 +348,9 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 4 rows
+-- → 3 rows
 
--- ── round trip 5 · 4 statements pipelined ──
+-- ── round trip 4 · 4 statements pipelined ──
 SELECT
   "pg_class"."oid",
   "pg_class"."relname",
@@ -377,7 +382,7 @@ INNER JOIN "pg_catalog"."pg_namespace" ON "pg_extension"."extnamespace" = "pg_na
 WHERE "pg_namespace"."nspname" = $1
 ORDER BY "pg_extension"."extname" ASC;
 
--- ── round trip 6 · 6 statements pipelined ──
+-- ── round trip 5 · 6 statements pipelined ──
 SELECT "pg_inherits"."inhrelid", "parent_cls"."relname"
 FROM "pg_catalog"."pg_inherits"
 INNER JOIN "pg_catalog"."pg_class" AS "parent_cls" ON "pg_inherits"."inhparent" = "parent_cls"."oid"
@@ -420,7 +425,7 @@ FROM "pg_catalog"."pg_attribute"
 WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3;
 -- → 5 rows
 
--- ── round trip 7 ──
+-- ── round trip 6 ──
 SELECT
   "pg_class"."oid",
   "pg_class"."relname",
@@ -435,7 +440,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 2 rows
 
--- ── round trip 8 · 7 statements pipelined ──
+-- ── round trip 7 · 7 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -506,9 +511,9 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 4 rows
+-- → 3 rows
 
--- ── round trip 9 · 4 statements pipelined ──
+-- ── round trip 8 · 4 statements pipelined ──
 SELECT
   "pg_class"."oid",
   "pg_class"."relname",
@@ -540,7 +545,7 @@ INNER JOIN "pg_catalog"."pg_namespace" ON "pg_extension"."extnamespace" = "pg_na
 WHERE "pg_namespace"."nspname" = $1
 ORDER BY "pg_extension"."extname" ASC;
 
--- ── round trip 10 · 6 statements pipelined ──
+-- ── round trip 9 · 6 statements pipelined ──
 SELECT "pg_inherits"."inhrelid", "parent_cls"."relname"
 FROM "pg_catalog"."pg_inherits"
 INNER JOIN "pg_catalog"."pg_class" AS "parent_cls" ON "pg_inherits"."inhparent" = "parent_cls"."oid"
@@ -582,6 +587,10 @@ SELECT
 FROM "pg_catalog"."pg_attribute"
 WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3;
 -- → 5 rows
+
+-- ── round trip 10 ──
+SELECT current_schema();
+-- → 1 row
 
 -- ── round trip 11 ──
 SELECT
@@ -669,9 +678,9 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 4 rows
+-- → 3 rows
 
--- … 197 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
+-- … 180 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
 ```
 
 </details>
@@ -681,7 +690,7 @@ ORDER BY "extname" ASC;
 > **📋 Shift report**
 >
 > - [x] Audited a legacy PostgreSQL schema with `pgm.audit_schema()` (`PK_NAME_MISMATCH`, `TABLE_NAME_PLURAL`, `UNINDEXED_FK`, `TYPE_TABLE_CANDIDATE`)
-> - [x] Compared Zero-DDL Bind (`mode=pgm.enums.ScaffoldMode.BIND`) vs. Full Assimilation (`mode=pgm.enums.ScaffoldMode.ASSIMILATE`) via `pgm.scaffold_from_db()`
+> - [x] Scaffolded opinionated `pgdorm` models and an `AdoptionMap` via `pgm.scaffold_from_db()`
 > - [x] Planned and executed an in-place `AdoptionMap` migration (`suggest_adoption_map`, `validate_adoption_map`, `plan_adoption`, `split_plan_phases`, `render_phased_sql`)
 > - [x] Preserved live rows, enabled automatic `JOIN ... USING`, and reached `check_drift().in_sync == True`
 

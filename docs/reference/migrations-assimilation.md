@@ -271,7 +271,6 @@ Onboarding audit rule category (`pgm.enums.RuleCategory`).
 ```python title="signature"
 class ScaffoldMode(StrEnum):
     ASSIMILATE = "assimilate"
-    BIND = "bind"
 ```
 <!-- /dorm:sig -->
 

@@ -51,13 +51,13 @@ def check_table_naming(tname: str, findings: list[OnboardingFinding]) -> None:
     pascal = "".join(p.capitalize() for p in tname.split("_") if p)
     if not SNAKE_RE.match(tname):
         code = "TABLE_NAME_NON_SNAKE"
-        msg = f"Table {tname!r} is not snake_case (`mode='bind'` blocked; use `mode='assimilate'`)."
+        msg = f"Table {tname!r} is not snake_case; assimilate via AdoptionMap."
     elif keyword.iskeyword(tname) or tname == "type":
         code = "TABLE_NAME_RESERVED"
         msg = f"Table {tname!r} collides with a Python keyword or reserved name."
     elif pascal in _BUILTIN_NAMES:
         code = "TABLE_NAME_BUILTIN_COLLISION"
-        msg = f"Table {tname!r} shadows builtin {pascal!r} (`mode='bind'` blocked)."
+        msg = f"Table {tname!r} shadows builtin {pascal!r}; assimilate via AdoptionMap."
     elif tname.endswith("_type"):
         code = "NON_TYPE_TABLE_ENDS_WITH_TYPE"
         msg = f"Table {tname!r} ends with `_type` (reserved for pg.TypeTable)."

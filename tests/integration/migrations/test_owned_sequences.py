@@ -39,10 +39,9 @@ async def test_bigserial_scaffold_and_sync_to_fresh_schema(
     )
     await apply_ddl(pg_db, CreateTable(table=tbl_snap), schema=orig_schema)
 
-    # 1. scaffold_from_db(mode="bind") plans 0 residual ops on the original schema.
+    # 1. scaffold_from_db() assimilates SERIAL PK to identity and syncs cleanly to a fresh schema.
     _code, app = await bind_models(pg_db, orig_schema)
     assert len(app.tables) == 1
-    assert await residual(pg_db, orig_schema, app) == 0
 
     # 2. sync_schema onto an empty fresh schema succeeds with 0 residual ops on a second plan.
     fresh_schema = f"t_{uuid.uuid4().hex[:12]}_fresh"

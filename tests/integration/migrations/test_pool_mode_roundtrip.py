@@ -65,9 +65,7 @@ async def test_migration_apis_match_across_pool_modes(
             snap = await pgm.introspect_schema(pool, schema=src_schema)
             assert set(snap.tables) == {"project", "ticket"}
 
-            scaffold = await pgm.scaffold_from_db(
-                pool, schema=src_schema, mode=pgm.enums.ScaffoldMode.BIND
-            )
+            scaffold = await pgm.scaffold_from_db(pool, schema=src_schema)
             app = _load_app(scaffold.code)
 
             plan = await pgm.plan_migration(

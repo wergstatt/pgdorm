@@ -224,8 +224,8 @@ Flagged by `pgdorm audit-schema` and automatically planned by `AdoptionMap` + `p
 
 | Rule code | Severity | Feature / pattern | Recommended action |
 | :--- | :---: | :--- | :--- |
-| `TABLE_NAME_NON_SNAKE` | `blocker` | **Non-snake_case or mixed-case table name** — Table name is not snake_case (`mode='bind'` requires singular snake_case). | Use `mode='assimilate'` so AdoptionMap renames it, or exclude via `ignore_tables`. |
-| `TABLE_NAME_BUILTIN_COLLISION` | `blocker` | **Table class name collides with a Python builtin** — PascalCase model name shadows a Python builtin (e.g. `ImportError`). | Use `mode='assimilate'` to map to `<name>_record`, or exclude via `ignore_tables`. |
+| `TABLE_NAME_NON_SNAKE` | `blocker` | **Non-snake_case or mixed-case table name** — Table name is not lowercase singular snake_case. | Assimilate via AdoptionMap so it is renamed, or exclude via `ignore_tables`. |
+| `TABLE_NAME_BUILTIN_COLLISION` | `blocker` | **Table class name collides with a Python builtin** — PascalCase model name shadows a Python builtin (e.g. `ImportError`). | Assimilate to `<name>_record` via AdoptionMap, or exclude via `ignore_tables`. |
 | `TABLE_NAME_PLURAL` | `migration_required` | **Plural table name** — Table name appears plural (`users`, `order_items`); pgdorm models are singular. | Rename table to singular snake_case via AdoptionMap. |
 | `TABLE_NAME_RESERVED` | `migration_required` | **Python keyword or reserved identifier** — Table or column name collides with a Python keyword (`class`, `from`, `type`). | Rename table or column to a valid Python identifier via AdoptionMap. |
 | `NON_TYPE_TABLE_ENDS_WITH_TYPE` | `migration_required` | **Regular entity table ending in `_type`** — The `_type` suffix is strictly reserved for `pg.TypeTable` enum lookup tables. | Either promote to `pg.TypeTable` or rename the entity table (e.g. `*_kind`). |

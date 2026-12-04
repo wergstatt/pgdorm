@@ -78,8 +78,8 @@ class Invoice(pg.Table):
     total: pg.Col[Decimal] = pg.col(precision=10, scale=2)
 
 
-class MediaType(pg.Table, strict_pk=False):
-    media_type_id: pg.Col[pg.Int4] = pg.pk()
+class MediaKind(pg.Table):
+    media_kind_id: pg.Col[pg.Int4] = pg.pk()
     name: pg.Col[str | None] = pg.col(max_len=120, default=None)
 
 
@@ -92,7 +92,7 @@ class Track(pg.Table):
     track_id: pg.Col[pg.Int4] = pg.pk()
     name: pg.Col[str] = pg.col(max_len=200)
     album_id: pg.Col[pg.Int4 | None] = pg.fk(Album, default=None)
-    media_type_id: pg.Col[pg.Int4] = pg.fk(MediaType)
+    media_kind_id: pg.Col[pg.Int4] = pg.fk(MediaKind)
     genre_id: pg.Col[pg.Int4 | None] = pg.fk(Genre, default=None)
     composer: pg.Col[str | None] = pg.col(max_len=220, default=None)
     milliseconds: pg.Col[pg.Int4]
@@ -115,21 +115,25 @@ class InvoiceLine(pg.Table):
     quantity: pg.Col[pg.Int4]
 
 
-class PlaylistTrack(pg.Table, strict_pk=False):
-    playlist_id: pg.Col[pg.Int4]
-    track_id: pg.Col[pg.Int4]
+class PlaylistTrack(pg.Table):
+    playlist_track_id: pg.Col[int] = pg.pk(default=pg.identity())
+    playlist_id: pg.Col[pg.Int4] = pg.fk(Playlist)
+    track_id: pg.Col[pg.Int4] = pg.fk(Track)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.PrimaryKey(cls.playlist_id, cls.track_id),
-            pg.ForeignKey((cls.playlist_id,), (Playlist.playlist_id,)),
-            pg.ForeignKey((cls.track_id,), (Track.track_id,)),
+            pg.Unique(cls.playlist_id, cls.track_id),
         )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
+    tables={
+        'media_type': pgm.TableMapping(target='media_kind', columns={'media_type_id': 'media_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'playlist_track': pgm.TableMapping(target='playlist_track', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'track': pgm.TableMapping(target='track', columns={'media_type_id': 'media_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+    },
 )
 
 
-APP = pgm.MigrationApp(tables=(Artist, Album, Employee, Customer, Genre, Invoice, MediaType, Playlist, Track, InvoiceLine, PlaylistTrack))
+APP = pgm.MigrationApp(tables=(Artist, Album, Employee, Customer, Genre, Invoice, MediaKind, Playlist, Track, InvoiceLine, PlaylistTrack))
