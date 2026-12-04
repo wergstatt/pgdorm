@@ -173,9 +173,8 @@ pub(crate) fn write_insert(w: &mut SqlWriter, stmt: &InsertStmt) {
     if stmt.columns.is_empty() {
         w.push_str("\nDEFAULT VALUES");
     } else {
-        w.push_str(" (");
-        w.write_idents(&stmt.columns);
-        w.push_str(")\nVALUES (");
+        w.write_ident_parens(&stmt.columns);
+        w.push_str("\nVALUES (");
         w.write_sep(&stmt.values, ", ", write_insert_value);
         w.push_str(")");
     }
@@ -195,7 +194,7 @@ pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
 
 fn write_insert_many_values(w: &mut SqlWriter, stmt: &InsertManyStmt) {
     let row_count = stmt.column_arrays.first().map_or(0, Vec::len);
-    w.push_str(")\nVALUES\n");
+    w.push_str("\nVALUES\n");
     for row_idx in 0..row_count {
         if row_idx > 0 {
             w.push_str(",\n");
@@ -227,7 +226,7 @@ fn write_insert_many_values(w: &mut SqlWriter, stmt: &InsertManyStmt) {
 }
 
 fn write_insert_many_unnest(w: &mut SqlWriter, stmt: &InsertManyStmt) {
-    w.push_str(")\nSELECT ");
+    w.push_str("\nSELECT ");
     for i in 0..stmt.columns.len() {
         if i > 0 {
             w.push_str(", ");
@@ -279,8 +278,7 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
     w.push_str("INSERT INTO ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
-    w.push_str(" (");
-    w.write_idents(&stmt.columns);
+    w.write_ident_parens(&stmt.columns);
 
     // PostgreSQL `unnest()` flattens multidimensional arrays and forbids jagged lengths, and
     // server-managed defaults without a SQL expression require literal `DEFAULT` in `VALUES`.

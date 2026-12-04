@@ -219,7 +219,7 @@ fn golden_update_delete_merge_and_cti_dml() {
     assert!(c_merge.sql.contains("WHEN NOT MATCHED THEN\n  DO NOTHING"));
     assert!(c_merge
         .sql
-        .contains("RETURNING merge_action(), OLD.first_name, NEW.first_name, t.email"));
+        .contains("RETURNING\n  merge_action(),\n  OLD.first_name,\n  NEW.first_name,\n  t.email"));
 
     let cti = CtiInsertStmt {
         root_schema: Some("dorm".into()),

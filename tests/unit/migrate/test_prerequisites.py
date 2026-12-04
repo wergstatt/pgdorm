@@ -171,10 +171,10 @@ def test_add_primary_key_restart_identity_unmanaged_index_and_serial_to_identity
     sqls = [s.sql for s in plan.steps]
     expected_pk = auto_pk_ident("demo_item", ("demo_item_id",))
     assert sqls == [
-        f"ALTER TABLE app.demo_item ADD CONSTRAINT {expected_pk} PRIMARY KEY (demo_item_id)",
-        "ALTER TABLE app.demo_item ADD CONSTRAINT pk_custom PRIMARY KEY (demo_item_id)",
-        "ALTER TABLE app.demo_item ALTER COLUMN demo_item_id RESTART WITH 42",
-        "ALTER TABLE app.demo_item ALTER COLUMN demo_item_id RESTART WITH 7",
+        f"ALTER TABLE app.demo_item\n  ADD CONSTRAINT {expected_pk} PRIMARY KEY (demo_item_id)",
+        "ALTER TABLE app.demo_item\n  ADD CONSTRAINT pk_custom PRIMARY KEY (demo_item_id)",
+        "ALTER TABLE app.demo_item\n  ALTER COLUMN demo_item_id RESTART WITH 42",
+        "ALTER TABLE app.demo_item\n  ALTER COLUMN demo_item_id RESTART WITH 7",
     ]
     rendered = pgm.render_python_migration(plan, var_name="M_TEST")
     assert "pgm.AddPrimaryKey(" in rendered

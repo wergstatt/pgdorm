@@ -147,8 +147,14 @@ fn write_merge_returning(w: &mut SqlWriter, returning: &[MergeReturningItem]) {
     if returning.is_empty() {
         return;
     }
-    w.push_str("\nRETURNING ");
-    w.write_sep(returning, ", ", |w, item| match item {
+    let sep = if returning.len() > 3 {
+        w.push_str("\nRETURNING\n  ");
+        ",\n  "
+    } else {
+        w.push_str("\nRETURNING ");
+        ", "
+    };
+    w.write_sep(returning, sep, |w, item| match item {
         MergeReturningItem::MergeAction => w.push_str("merge_action()"),
         MergeReturningItem::TargetCol(c) => {
             w.push_str("t.");

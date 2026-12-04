@@ -48,7 +48,7 @@ def test_create_table_and_add_column_emit_sequence_ddls() -> None:
         add_sqls = [s.sql for s in add_plan.steps]
         assert add_sqls[0] == f"CREATE SEQUENCE IF NOT EXISTS {expected_seq} AS {expected_seq_type}"
         assert add_sqls[1] is not None
-        assert add_sqls[1].startswith("ALTER TABLE app.item ADD COLUMN")
+        assert add_sqls[1].startswith("ALTER TABLE app.item\n  ADD COLUMN")
         assert add_sqls[2] == f"ALTER SEQUENCE {expected_seq} OWNED BY app.item.seq_num"
 
     # Non-nextval / malformed defaults emit no sequence DDL.
