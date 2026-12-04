@@ -30,7 +30,9 @@ ALTER TABLE "public"."order_kind" RENAME COLUMN "id" TO "order_kind_id";
 ALTER TABLE "public"."order" RENAME COLUMN "id" TO "order_id";
 -- [10] (ACCESS EXCLUSIVE) Rename column order.order_type_id -> order_kind_id
 ALTER TABLE "public"."order" RENAME COLUMN "order_type_id" TO "order_kind_id";
--- [11] (ACCESS EXCLUSIVE) Alter column type order_status_type.code -> text
+-- [11] (ACCESS EXCLUSIVE) Rename column order.status_id -> order_status_type_id
+ALTER TABLE "public"."order" RENAME COLUMN "status_id" TO "order_status_type_id";
+-- [12] (ACCESS EXCLUSIVE) Alter column type order_status_type.code -> text
 ALTER TABLE "public"."order_status_type" ALTER COLUMN "code" TYPE TEXT;
 
 COMMIT;
@@ -39,8 +41,8 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Create index ix_gmxltmzo on order
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_gmxltmzo" ON "public"."order" ("status_id");
+-- [post-1] (SHARE UPDATE EXCLUSIVE) Create index ix_grriefbz on order
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_grriefbz" ON "public"."order" ("order_status_type_id");
 -- [post-2] (SHARE UPDATE EXCLUSIVE) Create index ix_hltnpbgg on order
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_hltnpbgg" ON "public"."order" ("account_id");
 -- [post-3] (SHARE UPDATE EXCLUSIVE) Create index ix_wvmmmatt on order

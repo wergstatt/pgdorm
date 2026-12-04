@@ -5,7 +5,7 @@
 
 `create_all()` · `insert().returning()` · `one_or_none()` · `update().set()` · `delete()`
 
-▶ Run it yourself: [`examples/097_hello_dorm.py`](../../examples/097_hello_dorm.py)
+▶ Run it yourself: [`examples/101_hello_dorm.py`](../../examples/101_hello_dorm.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
@@ -40,7 +40,7 @@ The whole chapter is one runnable script. You'll walk through it step by step.
 Tables first. `pgdorm` describes tables as Python classes (`Dormitory`, `Room`, `Guest`, … in the shared [`examples/schema.py`](../../examples/schema.py)), and `create_all()` turns them into real PostgreSQL tables:
 
 <!-- dorm:code hello_dorm#open_dormitory -->
-```python title="examples/097_hello_dorm.py · open_dormitory" hl_lines="20"
+```python title="examples/101_hello_dorm.py · open_dormitory" hl_lines="20"
 async def open_dormitory(pool: pg.Pool) -> Dormitory:
     # create_all() creates tables in dependency order and seeds every TypeTable.
     await pool.create_all(*ACT1_TABLES)
@@ -74,7 +74,7 @@ async def open_dormitory(pool: pg.Pool) -> Dormitory:
 ## 2. Check Jumbo in
 
 <!-- dorm:code hello_dorm#check_in -->
-```python title="examples/097_hello_dorm.py · check_in" hl_lines="16"
+```python title="examples/101_hello_dorm.py · check_in" hl_lines="19"
 async def check_in(pool: pg.Pool) -> Guest:
     jumbo = await pool.one(
         pg.insert(Guest)
@@ -83,13 +83,16 @@ async def check_in(pool: pg.Pool) -> Guest:
                 email="jumbo@savanna.org",
                 first_name="Jumbo",
                 last_name="Kalahari",
-                species=Species.SAVANNA,
+                species_type_id=Species.SAVANNA,
                 country="BW",
             )
         )
         .returning(Guest)
     )
-    print(f"checked in {jumbo.full_name} [{jumbo.species.name}] tier={jumbo.loyalty_tier.name}")
+    print(
+        f"checked in {jumbo.full_name} [{jumbo.species_type_id.name}] "
+        f"tier={jumbo.loyalty_tier_type_id.name}"
+    )
     # => checked in Jumbo Kalahari [SAVANNA] tier=CALF
     return jumbo
 ```
@@ -104,7 +107,7 @@ async def check_in(pool: pg.Pool) -> Guest:
 ## 3. Look him up, and look up a ghost
 
 <!-- dorm:code hello_dorm#look_up -->
-```python title="examples/097_hello_dorm.py · look_up" hl_lines="5"
+```python title="examples/101_hello_dorm.py · look_up" hl_lines="5"
 async def look_up(pool: pg.Pool, guest_id: int) -> None:
     found = await pool.one(pg.select(Guest).where(Guest.guest_id == guest_id))
     missing = await pool.one_or_none(pg.select(Guest).where(Guest.email == "ghost@tundra.org"))
@@ -122,16 +125,17 @@ async def look_up(pool: pg.Pool, guest_id: int) -> None:
 ## 4. Upgrade, then check out
 
 <!-- dorm:code hello_dorm#upgrade_and_check_out -->
-```python title="examples/097_hello_dorm.py · upgrade_and_check_out" hl_lines="11 15"
+```python title="examples/101_hello_dorm.py · upgrade_and_check_out" hl_lines="12 16"
 async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
     upgraded = await pool.one(
         pg.update(Guest)
-        .set(loyalty_tier=LoyaltyTier.SILVER, peanut_points=500)
+        .set(loyalty_tier_type_id=LoyaltyTier.SILVER, peanut_points=500)
         .where(Guest.guest_id == guest_id)
         .returning(Guest)
     )
     print(
-        f"upgraded {upgraded.full_name}: {upgraded.loyalty_tier.name}, {upgraded.peanut_points} pts"
+        f"upgraded {upgraded.full_name}: {upgraded.loyalty_tier_type_id.name}, "
+        f"{upgraded.peanut_points} pts"
     )
     # => upgraded Jumbo Kalahari: SILVER, 500 pts
 
@@ -170,9 +174,9 @@ RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timez
 -- → 1 row
 
 -- ── round trip 2 ──
-INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+INSERT INTO "guest" ("email", "first_name", "last_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 -- → 1 row
 
 -- ── round trip 3 ──
@@ -183,11 +187,11 @@ SELECT
   "first_name",
   "last_name",
   "full_name",
-  "species",
+  "species_type_id",
   "phone",
   "country",
   "birth_date",
-  "loyalty_tier",
+  "loyalty_tier_type_id",
   "peanut_points",
   "preferences",
   "marketing_opt_in",
@@ -204,11 +208,11 @@ SELECT
   "first_name",
   "last_name",
   "full_name",
-  "species",
+  "species_type_id",
   "phone",
   "country",
   "birth_date",
-  "loyalty_tier",
+  "loyalty_tier_type_id",
   "peanut_points",
   "preferences",
   "marketing_opt_in",
@@ -219,10 +223,10 @@ WHERE "email" = $1;
 -- ── round trip 5 ──
 UPDATE "guest"
 SET
-  "loyalty_tier" = $1,
+  "loyalty_tier_type_id" = $1,
   "peanut_points" = $2
 WHERE "guest_id" = $3
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 -- → 1 row
 
 -- ── round trip 6 ──

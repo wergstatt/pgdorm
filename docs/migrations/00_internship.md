@@ -122,8 +122,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -134,7 +134,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3;
 
@@ -166,8 +166,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -178,7 +178,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3;
 
@@ -308,15 +308,15 @@ COMMIT;
 -- ── round trip 13 ──
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "finished_at" = $2,
   "error_detail" = $3
-WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6;
+WHERE "target_schema" = $4 AND "migration_status_type_id" = $5 AND "lease_expires_at" < $6;
 
 -- ── round trip 14 ──
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
 -- → 1 row
 
 -- ── round trip 15 ──
@@ -343,7 +343,7 @@ CREATE INDEX IF NOT EXISTS "ix_knrqdjrl" ON "region" ("parent_region_id") WHERE 
 COMMIT;
 
 -- ── round trip 20 ──
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
 -- → 1 affected
 
@@ -353,7 +353,7 @@ VALUES ($1, $2, $3, $4, $5);
 -- → 1 affected
 
 -- ── round trip 22 ──
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
 -- → 1 affected
 

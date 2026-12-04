@@ -17,7 +17,7 @@ from pgdorm.migrate._assimilate._adoption_models import (
 )
 from pgdorm.migrate._assimilate._adoption_ops import build_adoption_ops, validate_adoption_map
 from pgdorm.migrate._assimilate._audit import TypeTableCandidate, is_legacy_migration_table
-from pgdorm.migrate._catalog import SchemaSnapshot, TableSnapshot
+from pgdorm.migrate._catalog import FkSnapshot, SchemaSnapshot, TableSnapshot
 from pgdorm.migrate.enums import PkStrategy, ScaffoldMode, SurrogatePkType
 
 __all__ = [
@@ -70,15 +70,25 @@ def _suggest_column_renames(
     return cmap
 
 
+def _is_direct_fk_match(fk_col: str, ref_table: str) -> bool:
+    return fk_col in (f"{ref_table}_id", f"{singularize_ident(ref_table)}_id")
+
+
+def _fk_sort_key(fk: FkSnapshot) -> int:
+    return 0 if len(fk.columns) == 1 and _is_direct_fk_match(fk.columns[0], fk.ref_table) else 1
+
+
 def _align_table_fks(
     tbl: TableSnapshot,
     schema: str,
     cmap: dict[str, str],
     target_by_src: dict[str, str],
     pk_strategy_by_src: dict[str, PkStrategy],
+    type_tables: frozenset[str],
 ) -> None:
     taken = {cmap.get(c.name, c.name) for c in tbl.columns}
-    for fk in tbl.foreign_keys:
+    # Prefer exact/singular name matches before fallback TypeTable FK renames when multiple exist.
+    for fk in sorted(tbl.foreign_keys, key=_fk_sort_key):
         if (fk.ref_schema or schema) != schema or len(fk.columns) != 1:
             continue
         ref_src = fk.ref_table
@@ -88,7 +98,7 @@ def _align_table_fks(
         desired_fk_col = f"{target_by_src[ref_src]}_id"
         if fk_col in cmap or fk_col == desired_fk_col or desired_fk_col in taken:
             continue
-        if fk_col in (f"{ref_src}_id", f"{singularize_ident(ref_src)}_id"):
+        if ref_src in type_tables or _is_direct_fk_match(fk_col, ref_src):
             cmap[fk_col] = desired_fk_col
             taken.add(desired_fk_col)
 
@@ -163,10 +173,15 @@ def suggest_adoption_map(
             tbl, target=target, strat=strat, code_column=code_col
         )
 
-    # Align single-column FKs pointing to renamed PKs so `JOIN ... USING` fires.
+    # Align single-column FKs pointing to renamed PKs / TypeTables so `JOIN ... USING` fires.
     for src in sorted(target_by_src):
         _align_table_fks(
-            snapshot.tables[src], snapshot.schema, col_maps[src], target_by_src, pk_strategy_by_src
+            snapshot.tables[src],
+            snapshot.schema,
+            col_maps[src],
+            target_by_src,
+            pk_strategy_by_src,
+            type_tables,
         )
 
     mappings: dict[str, TableMapping] = {}

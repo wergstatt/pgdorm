@@ -346,7 +346,7 @@ def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
     class V1:
         class UnitFigure(pg.Table):
             unit_figure_id: pg.Col[int] = pg.pk(default=pg.identity())
-            unit_shape_id: pg.Col[Shape] = pg.discriminator(UnitShapeType.unit_shape_type_id)
+            unit_shape_type_id: pg.Col[Shape] = pg.discriminator(UnitShapeType.unit_shape_type_id)
 
         class Circle(UnitFigure, variant=Shape.CIRCLE):
             radius: pg.Col[int] = pg.col()
@@ -354,7 +354,7 @@ def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
     class V2:
         class UnitFigure(pg.Table):
             unit_figure_id: pg.Col[int] = pg.pk(default=pg.identity())
-            unit_shape_id: pg.Col[Shape] = pg.discriminator(UnitShapeType.unit_shape_type_id)
+            unit_shape_type_id: pg.Col[Shape] = pg.discriminator(UnitShapeType.unit_shape_type_id)
 
         class Circle(UnitFigure, variant=Shape.CIRCLE):
             radius: pg.Col[int] = pg.col()
@@ -366,7 +366,7 @@ def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
     ops = _diff_tables((UnitShapeType, V1.UnitFigure), (UnitShapeType, V2.UnitFigure))
     assert any(isinstance(op, pgm.AddColumn) and op.column.name == "side" for op in ops)
     added_checks = {op.check.expr_sql for op in ops if isinstance(op, pgm.AddCheck)}
-    assert any("unit_shape_id" in expr and "1, 2" in expr for expr in added_checks), ops
+    assert any("unit_shape_type_id" in expr and "1, 2" in expr for expr in added_checks), ops
     assert any("side" in expr for expr in added_checks), ops
     assert any("radius" in expr for expr in added_checks), ops
 

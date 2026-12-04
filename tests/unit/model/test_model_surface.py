@@ -62,7 +62,7 @@ class PlainWidget(pg.Table):
 
 class StiEvent(pg.Table):
     sti_event_id: pg.Col[int] = pg.pk(default=pg.identity())
-    kind_id: pg.Col[KindCode] = pg.discriminator(KindCodeType.kind_code_type_id)
+    kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType.kind_code_type_id)
 
 
 class StiAlpha(StiEvent, variant=KindCode.ALPHA):
@@ -76,7 +76,7 @@ class StiAlpha(StiEvent, variant=KindCode.ALPHA):
 
 class CtiBase(pg.Table):
     cti_base_id: pg.Col[int] = pg.pk(default=pg.identity())
-    kind_id: pg.Col[KindCode] = pg.discriminator(KindCodeType.kind_code_type_id)
+    kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType.kind_code_type_id)
 
 
 class CtiAlpha(CtiBase, joined=True, variant=KindCode.ALPHA):
@@ -225,7 +225,7 @@ def test_create_and_patch_dtos_and_pydantic_integration() -> None:
 
     ta_sti = TypeAdapter(StiEvent)
     sti_obj = ta_sti.validate_python(
-        {"sti_event_id": 1, "kind_id": KindCode.ALPHA, "payload": "hi", "computed": "HI"}
+        {"sti_event_id": 1, "kind_code_type_id": KindCode.ALPHA, "payload": "hi", "computed": "HI"}
     )
     assert isinstance(sti_obj, StiAlpha)
     assert sti_obj.computed == "HI"
@@ -256,7 +256,7 @@ def test_create_and_patch_dtos_and_pydantic_integration() -> None:
 def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     # Nested CTI disjoint inheritance & fixed_variant auto-population via __init__
     c_alpha = CtiAlpha(detail="d")
-    assert c_alpha.kind_id == KindCode.ALPHA
+    assert c_alpha.kind_code_type_id == KindCode.ALPHA
     assert CtiAlphaChild.__pg_table__ == "cti_alpha_child"
     assert CtiBase._to_ir_spec().checks  # CTI variant IN (...) check
     assert CtiAlpha._to_ir_spec().columns
@@ -267,7 +267,7 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     assert "name" in w_alias.__pg_columns__
 
     # PartitionBy list / hash + CustomType + Nested Annotated + int8range + to_svg_erd
-    pb_list = pg.PartitionBy.list(StiEvent.kind_id)
+    pb_list = pg.PartitionBy.list(StiEvent.kind_code_type_id)
     pb_hash = pg.PartitionBy.hash(Widget.widget_id)
     assert pb_list.strategy == "list"
     assert pb_hash.strategy == "hash"
@@ -365,7 +365,7 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     # Discriminated root with zero STI/CTI variants exercises build_inheritance_checks empty path
     class LonelyRoot(pg.Table):
         lonely_root_id: pg.Col[int] = pg.pk(default=pg.identity())
-        kind_id: pg.Col[KindCode] = pg.discriminator(KindCodeType.kind_code_type_id)
+        kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType.kind_code_type_id)
 
     assert LonelyRoot._to_ir_spec().checks == ()
 

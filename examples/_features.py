@@ -24,7 +24,7 @@ FEATURES: frozendict[str, FeatureOwner] = frozendict(
         "jsonb_dataclass": FeatureOwner(table="Guest", column="preferences"),
         "virtual_generated": FeatureOwner(table="Guest", column="full_name"),
         "array_column": FeatureOwner(table="Room", column="amenities"),
-        "type_table_fk": FeatureOwner(table="Room", column="category"),
+        "type_table_fk": FeatureOwner(table="Room", column="room_category_type_id"),
         "composite_unique_partial_index_check": FeatureOwner(table="Room"),
         "stored_generated": FeatureOwner(table="Charge", column="amount"),
         "temporal_pk": FeatureOwner(table="RoomAssignment"),

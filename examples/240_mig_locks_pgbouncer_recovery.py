@@ -48,11 +48,11 @@ class AfterNotNull:
         first_name: pg.Col[str]
         last_name: pg.Col[str]
         full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species: pg.Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+        species_type_id: pg.Col[Species] = pg.col(default=Species.SAVANNA)
         phone: pg.Col[str]
         country: pg.Col[Country | None] = pg.col(default=None)
         birth_date: pg.Col[date | None] = pg.col(default=None)
-        loyalty_tier: pg.Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
         peanut_points: pg.Col[int] = pg.col(default=0)
         preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: pg.Col[bool] = pg.col(default=False)
@@ -72,8 +72,8 @@ class AfterNote:
         booking_id: pg.Col[int] = pg.pk(default=pg.identity())
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         primary_guest_id: pg.Col[int] = pg.fk(AfterNotNull.Guest)
-        status: pg.Col[BookingStatus] = pg.fk(BookingStatusType, default=BookingStatus.CONFIRMED)
-        channel: pg.Col[BookingChannel] = pg.fk(BookingChannelType, default=BookingChannel.DIRECT)
+        booking_status_type_id: pg.Col[BookingStatus] = pg.col(default=BookingStatus.CONFIRMED)
+        booking_channel_type_id: pg.Col[BookingChannel] = pg.col(default=BookingChannel.DIRECT)
         stay: pg.Col[pg.Range[date]]
         reference_code: pg.Col[str] = pg.col(unique=True)
         confirmation_note: pg.Col[str | None] = pg.col(default=None)
@@ -188,8 +188,8 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
                 target_schema=schema_name,
                 version=lease_ver,
                 title="other_runner",
-                migration_mode_id=pgm.MigrationModeEnum.SYNC,
-                migration_status_id=pgm.MigrationStatusEnum.RUNNING,
+                migration_mode_type_id=pgm.MigrationModeEnum.SYNC,
+                migration_status_type_id=pgm.MigrationStatusEnum.RUNNING,
                 checksum=UUID(int=1),
                 ops_json=[],
                 schema_snapshot={},
@@ -216,7 +216,7 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
     )
     rec = await pgm.sync_schema(pool, WITH_NOTE_TABLES, title="add_confirmation_note")
     assert rec is not None
-    print(f"lease reclaimed -> {rec.slug} status={rec.migration_status_id.name}")
+    print(f"lease reclaimed -> {rec.slug} status={rec.migration_status_type_id.name}")
     # => lease reclaimed -> <UTC_VER>_add_confirmation_note status=APPLIED
 
 

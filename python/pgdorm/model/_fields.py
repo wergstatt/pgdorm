@@ -114,16 +114,19 @@ def pk(
     return _FieldSpec(primary_key=True, server_managed=server_managed)
 
 
-def _resolve_fk_target(target: ColBase | TableRef) -> tuple[str | None, str, str]:
+def _resolve_fk_target(target: ColBase | TableRef) -> tuple[str | None, str, str, TableRef | None]:
     if isinstance(target, ColBase):
-        return target.owner.__pg_schema__, target.owner.__pg_table__, target.name
+        owner = target.owner
+        ref_tt = owner if getattr(owner, "__pg_is_type_table__", False) else None
+        return owner.__pg_schema__, owner.__pg_table__, target.name, ref_tt
     pk_order: tuple[str, ...] = getattr(target, "__pg_pk_order__", ())
     if len(pk_order) != 1:
         raise SchemaLintError(
             f"pg.fk({target.__name__}) requires a single-column primary key; "
             "pass an explicit column or use pg.ForeignKey(...)."
         )
-    return target.__pg_schema__, target.__pg_table__, pk_order[0]
+    ref_tt = target if getattr(target, "__pg_is_type_table__", False) else None
+    return target.__pg_schema__, target.__pg_table__, pk_order[0], ref_tt
 
 
 def fk(
@@ -136,7 +139,7 @@ def fk(
     initially_deferred: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
-    ref_schema, ref_table, ref_col = _resolve_fk_target(target)
+    ref_schema, ref_table, ref_col, ref_tt = _resolve_fk_target(target)
     fk_spec = ForeignKeySpec(
         ref_table=ref_table,
         ref_column=ref_col,
@@ -145,6 +148,7 @@ def fk(
         auto_index=auto_index,
         deferrable=deferrable,
         initially_deferred=initially_deferred,
+        ref_type_table=ref_tt,
     )
     if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
         return _FieldSpec(

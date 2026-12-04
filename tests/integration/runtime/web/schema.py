@@ -20,7 +20,7 @@ class InvoiceStatusType(pg.TypeTable, enum=InvoiceStatus):
 class Invoice(pg.Table):
     invoice_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Annotated[str, pg.MaxLen(length=32)]] = pg.col(unique=True)
-    status: Col[InvoiceStatus] = pg.fk(
+    invoice_status_type_id: Col[InvoiceStatus] = pg.fk(
         InvoiceStatusType.invoice_status_type_id,
         default=InvoiceStatus.DRAFT,
     )

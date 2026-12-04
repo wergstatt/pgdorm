@@ -43,6 +43,7 @@ from pgdorm.model._rules_inline import (
     resolve_generated_columns,
     resolve_self_fks,
     validate_partition_by,
+    validate_table_fk_type_table,
 )
 from pgdorm.model._types import SchemaLintError, TableRef
 
@@ -96,10 +97,8 @@ def _resolve_foreign_key_constraint(
 ) -> ResolvedForeignKey:
     local_cols = tuple(resolve_ref(r) for r in constraint.local_refs)
     fk_ref_cols = constraint.ref_cols
-    if not fk_ref_cols:
-        raise ValueError("ForeignKey requires referenced columns")
-    if len(local_cols) != len(fk_ref_cols):
-        raise ValueError("ForeignKey local and referenced column counts must match")
+    if not fk_ref_cols or len(local_cols) != len(fk_ref_cols):
+        raise ValueError("ForeignKey requires matching non-empty local and referenced columns")
     for rc in fk_ref_cols:
         if not isinstance(rc, ColBase):
             raise TypeError(
@@ -107,6 +106,9 @@ def _resolve_foreign_key_constraint(
             )
     ref_owner: TableRef = fk_ref_cols[0].owner
     ref_cols = tuple(c.name for c in fk_ref_cols)
+    validate_table_fk_type_table(
+        cls.__name__, local_cols, constraint.local_refs[0], ref_owner, ref_cols
+    )
     match constraint.on_delete:
         case SetNull(col_refs=sn_refs):
             on_del: OnDelete | None = OnDelete.SET_NULL

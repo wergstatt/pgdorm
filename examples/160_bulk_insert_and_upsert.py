@@ -46,7 +46,7 @@ async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
                 dormitory_id=dorm.dormitory_id,
                 number=f"{floor}{suffix}",
                 floor=floor,
-                category=category,
+                room_category_type_id=category,
                 max_weight_kg=max_weight,
                 max_guests=max_guests,
             )
@@ -69,22 +69,22 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
                 email="jumbo@savanna.org",
                 first_name="Jumbo",
                 last_name="Kalahari",
-                species=Species.SAVANNA,
+                species_type_id=Species.SAVANNA,
                 country="BW",
             ),
             Guest(
                 email="koko@congo.org",
                 first_name="Koko",
                 last_name="Odzala",
-                species=Species.FOREST,
+                species_type_id=Species.FOREST,
                 country="CG",
-                loyalty_tier=LoyaltyTier.SILVER,
+                loyalty_tier_type_id=LoyaltyTier.SILVER,
             ),
             Guest(
                 email="bram@tundra.org",
                 first_name="Bram",
                 last_name="Pleistocene",
-                species=Species.MAMMOTH,
+                species_type_id=Species.MAMMOTH,
                 country="IS",
             ),
         ],
@@ -114,7 +114,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
                     email="koko@congo.org",
                     first_name="Koko",
                     last_name="Odzala-Mbomo",
-                    species=Species.FOREST,
+                    species_type_id=Species.FOREST,
                     country="CG",
                     phone="+242 06 555 010",
                 ),
@@ -122,7 +122,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
                     email="pip@borneo.org",
                     first_name="Pip",
                     last_name="Kinabatangan",
-                    species=Species.PYGMY,
+                    species_type_id=Species.PYGMY,
                     country="MY",
                 ),
             ],
@@ -130,12 +130,12 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
         .on_conflict_do_update(
             Guest.email,
             by_name=True,
-            exclude=(Guest.loyalty_tier, Guest.peanut_points),
+            exclude=(Guest.loyalty_tier_type_id, Guest.peanut_points),
         )
         .returning(Guest)
     )
     for g in synced:
-        print(f"synced {g.full_name} [{g.loyalty_tier.name}] phone={g.phone}")
+        print(f"synced {g.full_name} [{g.loyalty_tier_type_id.name}] phone={g.phone}")
         # => synced Koko Odzala-Mbomo [SILVER] phone=+242 06 555 010
         # => synced Pip Kinabatangan [CALF] phone=None
 

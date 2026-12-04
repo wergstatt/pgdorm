@@ -19,7 +19,7 @@ post_ddl_sql = [
 SELECT o.order_id, a.email, o.total_eur
 FROM "order" o
 JOIN account a USING (account_id)
-JOIN order_status_type s ON s.order_status_type_id = o.status_id
+JOIN order_status_type s USING (order_status_type_id)
 WHERE s.code = 'pending'""",
 ]
 expect_views = ["v_open_orders"]

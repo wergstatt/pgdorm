@@ -174,7 +174,7 @@ class Room(pg.Table):
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
     floor: Col[pg.Int2]
-    category: Col[RoomCategory] = pg.fk(RoomCategoryType)
+    room_category_type_id: Col[RoomCategory]
     max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
     max_guests: Col[pg.Int2]
     amenities: Col[list[str]] = pg.col(default_factory=list)
@@ -186,7 +186,9 @@ class Room(pg.Table):
             pg.Check(cls.max_weight_kg >= 500),
             pg.Check(cls.max_guests.between(1, 8)),
             pg.Unique(cls.dormitory_id, cls.number),
-            pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+            pg.Index(
+                cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false()
+            ),
         )
 
 
@@ -197,11 +199,11 @@ class Guest(pg.Table):
     first_name: Col[str]
     last_name: Col[str]
     full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-    species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+    species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)
     phone: Col[str | None] = pg.col(default=None)
     country: Col[Country | None] = pg.col(default=None)
     birth_date: Col[date | None] = pg.col(default=None)
-    loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+    loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
     peanut_points: Col[int] = pg.col(default=0)
     preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
     marketing_opt_in: Col[bool] = pg.col(default=False)
@@ -223,8 +225,8 @@ class Booking(pg.Table):
     booking_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     primary_guest_id: Col[int] = pg.fk(Guest)
-    status: Col[BookingStatus] = pg.fk(BookingStatusType, default=BookingStatus.CONFIRMED)
-    channel: Col[BookingChannel] = pg.fk(BookingChannelType, default=BookingChannel.DIRECT)
+    booking_status_type_id: Col[BookingStatus] = pg.col(default=BookingStatus.CONFIRMED)
+    booking_channel_type_id: Col[BookingChannel] = pg.col(default=BookingChannel.DIRECT)
     stay: Col[Range[date]]
     reference_code: Col[str] = pg.col(unique=True)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
@@ -243,7 +245,7 @@ class BookingGuest(pg.Table):
 class Charge(pg.Table):
     charge_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
-    kind: Col[ChargeKind] = pg.fk(ChargeKindType)
+    charge_kind_type_id: Col[ChargeKind]
     description: Col[str]
     quantity: Col[pg.Int2] = pg.col(default=1)
     unit_price: Col[Money]
@@ -267,18 +269,18 @@ class RoomAssignment(pg.Table):
 class Rate(pg.Table):
     rate_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-    category: Col[RoomCategory] = pg.fk(RoomCategoryType)
+    room_category_type_id: Col[RoomCategory]
     valid_during: Col[Range[date]]
     nightly_price: Col[Money]
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.TemporalUnique(cls.dormitory_id, cls.category, cls.valid_during),)
+        return (pg.TemporalUnique(cls.dormitory_id, cls.room_category_type_id, cls.valid_during),)
 
 
 class Payment(pg.Table):
     payment_id: Col[int] = pg.pk(default=pg.identity())
-    payment_method_id: Col[PaymentMethod] = pg.discriminator(
+    payment_method_type_id: Col[PaymentMethod] = pg.discriminator(
         PaymentMethodType.payment_method_type_id
     )
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
@@ -300,7 +302,7 @@ class VoucherPayment(Payment, variant=PaymentMethod.VOUCHER):
 
 class Task(pg.Table):
     task_id: Col[int] = pg.pk(default=pg.identity())
-    task_kind_id: Col[TaskKind] = pg.discriminator(TaskKindType.task_kind_type_id)
+    task_kind_type_id: Col[TaskKind] = pg.discriminator(TaskKindType.task_kind_type_id)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: Col[str]
     claimed_by: Col[str | None] = pg.col(default=None)
@@ -337,7 +339,7 @@ class DoorEvent(pg.Table):
     dormitory_id: Col[int] = pg.fk(Dormitory)
     room_id: Col[int] = pg.fk(Room)
     badge_code: Col[str]
-    species: Col[Species] = pg.fk(SpeciesType)
+    species_type_id: Col[Species]
     granted: Col[bool]
     weight_kg: Col[float]
     tariff_eur: Col[Money]
@@ -371,9 +373,9 @@ class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     email: Col[str]
     first_name: Col[str]
     last_name: Col[str]
-    species: Col[Species]
+    species_type_id: Col[Species]
     country: Col[str | None] = pg.col(default=None)
-    loyalty_tier: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
+    loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
     peanut_points: Col[int] = pg.col(default=0)
     preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
     marketing_opt_in: Col[bool] = pg.col(default=False)

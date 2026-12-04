@@ -27,6 +27,7 @@ class ForeignKeySpec:
     auto_index: bool = True
     deferrable: bool = False
     initially_deferred: bool = False
+    ref_type_table: TableRef | None = None
 
     def __post_init__(self) -> None:
         _require_opt_enum(self.on_delete, OnDelete, param="on_delete")

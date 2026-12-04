@@ -31,7 +31,7 @@ class V2Tables:
         dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: Col[Code]
         floor: Col[pg.Int2]
-        category: Col[RoomCategoryV2] = pg.fk(V2.RoomCategoryType)
+        room_category_type_id: Col[RoomCategoryV2]
         max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
         max_guests: Col[pg.Int2]
         amenities: Col[list[str]] = pg.col(default_factory=list)
@@ -43,7 +43,9 @@ class V2Tables:
                 pg.Check(cls.max_weight_kg >= 500),
                 pg.Check(cls.max_guests.between(1, 8)),
                 pg.Unique(cls.dormitory_id, cls.number),
-                pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+                pg.Index(
+                    cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false()
+                ),
             )
 
 
@@ -72,21 +74,21 @@ async def add_and_rename_lock_free(pool: pg.Pool) -> None:
                     dormitory_id=dorm.dormitory_id,
                     number="101",
                     floor=1,
-                    category=RoomCategory.BUNK,
+                    room_category_type_id=RoomCategory.BUNK,
                     max_guests=2,
                 ),
                 Room(
                     dormitory_id=dorm.dormitory_id,
                     number="201",
                     floor=2,
-                    category=RoomCategory.POD,
+                    room_category_type_id=RoomCategory.POD,
                     max_guests=2,
                 ),
                 Room(
                     dormitory_id=dorm.dormitory_id,
                     number="301",
                     floor=3,
-                    category=RoomCategory.PRIVATE,
+                    room_category_type_id=RoomCategory.PRIVATE,
                     max_guests=3,
                 ),
             ],
@@ -123,13 +125,13 @@ async def add_and_rename_lock_free(pool: pg.Pool) -> None:
                     dormitory_id=dorm.dormitory_id,
                     number="401",
                     floor=4,
-                    category=RoomCategoryV2.SUITE,
+                    room_category_type_id=RoomCategoryV2.SUITE,
                     max_guests=4,
                 )
             )
             .returning(V2Tables.Room)
         )
-    print(f"same-tx add+use: {suite.number}={suite.category.name} ({tr.rtts} RTTs)")
+    print(f"same-tx add+use: {suite.number}={suite.room_category_type_id.name} ({tr.rtts} RTTs)")
     # => same-tx add+use: 401=SUITE (4 RTTs)
 
     # 4. Room 201 still points to INT4 key 2 — now named CAPSULE with zero table rewrite.
@@ -160,8 +162,8 @@ async def retire_category_safely(pool: pg.Pool) -> None:
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         pipe.add(
             pg.update(V2Tables.Room)
-            .set(category=RoomCategoryV2.PRIVATE)
-            .where(V2Tables.Room.category == RoomCategoryV2.CAPSULE)
+            .set(room_category_type_id=RoomCategoryV2.PRIVATE)
+            .where(V2Tables.Room.room_category_type_id == RoomCategoryV2.CAPSULE)
         )
         pipe.add(
             pg.delete(V2.RoomCategoryType).where(

@@ -9,7 +9,9 @@ from tests.test_support.factories import DormSeededEnv
 
 async def test_rollup_grouping_filter_and_having(dorm_seeded: DormSeededEnv) -> None:
     stay_total = (
-        pg.sum(Charge.amount).filter(Charge.kind == ChargeKind.NIGHTLY_RATE).alias("stay_total")
+        pg.sum(Charge.amount)
+        .filter(Charge.charge_kind_type_id == ChargeKind.NIGHTLY_RATE)
+        .alias("stay_total")
     )
     q = (
         pg.select(Charge)
@@ -39,7 +41,7 @@ async def test_aggregates_group_by_and_typed_literals(
 ) -> None:
     agg_row = await dorm_seeded.pool.one(
         pg.select(Charge).columns(
-            pg.count(Charge.kind, distinct=True).alias("distinct_kinds"),
+            pg.count(Charge.charge_kind_type_id, distinct=True).alias("distinct_kinds"),
             pg.avg(Charge.unit_price).alias("avg_unit"),
             pg.min(Charge.unit_price).alias("min_unit"),
             pg.max(Charge.unit_price).alias("max_unit"),
@@ -56,7 +58,7 @@ async def test_aggregates_group_by_and_typed_literals(
     plain_grp = await dorm_seeded.pool.all(
         pg.select(Charge)
         .columns(Charge.booking_id, pg.count().alias("n"))
-        .group_by(Charge.booking_id, pg.cast(Charge.kind, "text"))
+        .group_by(Charge.booking_id, pg.cast(Charge.charge_kind_type_id, "text"))
     )
     assert len(plain_grp) == 6
 

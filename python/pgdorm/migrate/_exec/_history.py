@@ -40,9 +40,11 @@ def resolve_pending_migrations(
 ) -> list[Migration]:
     """Validate linear history + checksums and return ordered unapplied migrations."""
     validate_migration_versions([m.version for m in migrations])
-    applied_versioned = [r for r in applied if r.migration_mode_id is MigrationModeEnum.VERSIONED]
+    applied_versioned = [
+        r for r in applied if r.migration_mode_type_id is MigrationModeEnum.VERSIONED
+    ]
     baseline_rec = next(
-        (r for r in reversed(applied) if r.migration_mode_id is MigrationModeEnum.BASELINE),
+        (r for r in reversed(applied) if r.migration_mode_type_id is MigrationModeEnum.BASELINE),
         None,
     )
     local_by_version = {m.version: m for m in migrations}

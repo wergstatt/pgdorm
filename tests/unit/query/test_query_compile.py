@@ -67,7 +67,7 @@ class GenCtiChild(GenCtiParent, joined=True):
 
 class DiscCtiRoot(pg.Table):
     disc_cti_root_id: pg.Col[int] = pg.pk(default=pg.identity())
-    int_kind_id: pg.Col[OtherKind] = pg.discriminator(IntKindType.int_kind_type_id)
+    int_kind_type_id: pg.Col[OtherKind] = pg.discriminator(IntKindType.int_kind_type_id)
 
 
 class DiscCtiSub(DiscCtiRoot, joined=True, variant=OtherKind.X):
@@ -199,7 +199,7 @@ _JT_ALIAS = JoinTarget.alias("jt")
         ),
         pytest.param(
             pg.insert_subtype(DiscCtiSub, disc_cti_root_id=1, val=5),
-            'INSERT INTO "disc_cti_sub" ("disc_cti_root_id", "int_kind_id", "val")\n'
+            'INSERT INTO "disc_cti_sub" ("disc_cti_root_id", "int_kind_type_id", "val")\n'
             "VALUES ($1, $2, $3)",
             id="cti-insert-subtype-injects-discriminator",
         ),
@@ -520,7 +520,9 @@ class UnitPayKindType(pg.TypeTable, enum=_PayKind):
 
 class UnitPayment(pg.Table):
     unit_payment_id: pg.Col[int] = pg.pk(default=pg.identity())
-    unit_pay_kind_id: pg.Col[_PayKind] = pg.discriminator(UnitPayKindType.unit_pay_kind_type_id)
+    unit_pay_kind_type_id: pg.Col[_PayKind] = pg.discriminator(
+        UnitPayKindType.unit_pay_kind_type_id
+    )
     amount: pg.Col[int] = pg.col()
 
 
@@ -532,7 +534,7 @@ class _WirePayment(UnitPayment, variant=_PayKind.WIRE):
     iban: pg.Col[str | None] = pg.col()
 
 
-_CARD_SCOPE = '"unit_pay_kind_id" = $'
+_CARD_SCOPE = '"unit_pay_kind_type_id" = $'
 
 
 class UnitOrderForPayment(pg.Table):
@@ -567,10 +569,10 @@ def test_sti_variant_update_is_scoped_to_its_discriminator() -> None:
 def test_sti_variant_join_and_alias_are_scoped_to_discriminator() -> None:
     joined = pg.compile(pg.select(_OrderForPayment).join(_CardPayment, kind=pg.enums.JoinKind.LEFT))
     assert 'LEFT JOIN "unit_payment" ON' in joined.sql
-    assert '"unit_payment"."unit_pay_kind_id" = $1' in joined.sql
+    assert '"unit_payment"."unit_pay_kind_type_id" = $1' in joined.sql
     cp_alias = _CardPayment.alias("cp")
     aliased = pg.compile(pg.select(cp_alias).where(cp_alias.amount > 0))
-    assert '"cp"."unit_pay_kind_id" = $1' in aliased.sql
+    assert '"cp"."unit_pay_kind_type_id" = $1' in aliased.sql
 
 
 class UnitIdxAuthor(pg.Table):

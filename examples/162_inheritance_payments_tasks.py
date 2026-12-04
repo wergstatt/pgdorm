@@ -75,7 +75,7 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
     print("polymorphic types:", [type(p).__name__ for p in all_payments])
     # => polymorphic types: ['CardPayment', 'BankTransfer', 'VoucherPayment']
 
-    # Querying a variant auto-injects `WHERE "payment_method_id" = $1`.
+    # Querying a variant auto-injects `WHERE "payment_method_type_id" = $1`.
     cards = await pool.all(pg.select(CardPayment))
     print("card payments:", [(c.card_last4, str(c.amount)) for c in cards])
     # => card payments: [('4242', '180.00')]
@@ -136,7 +136,7 @@ async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
     # Querying base `Task` lists the unified work queue without touching subtype tables.
     queue = await pool.all(pg.select(Task).order_by(Task.task_id.asc()))
     for task in queue:
-        print(f"queue [{task.task_kind_id.name}]: {task.summary}")
+        print(f"queue [{task.task_kind_type_id.name}]: {task.summary}")
         # => queue [CLEANING]: Restock bamboo pillows in 101
         # => queue [MAINTENANCE]: Weld mammoth bunk ladder in 104
 

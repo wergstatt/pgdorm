@@ -60,7 +60,7 @@ async def book_and_bill_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: int) -
             .values(
                 Charge(
                     booking_id=pg.currval(Booking.booking_id),
-                    kind=ChargeKind.NIGHTLY_RATE,
+                    charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                     description="3-night savanna stay",
                     quantity=3,
                     unit_price=Decimal("110.00"),

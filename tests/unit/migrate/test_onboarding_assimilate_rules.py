@@ -114,6 +114,13 @@ def test_native_pg_enum_assimilates_to_type_table() -> None:
                 columns=(
                     _col("order_id", "bigint", pk=True),
                     _col("status", "order_status"),
+                ),
+            ),
+            "order_archive": pgm.TableSnapshot(
+                schema="public",
+                name="order_archive",
+                columns=(
+                    _col("order_archive_id", "bigint", pk=True),
                     _col("backup_status", "order_status", nullable=True),
                 ),
             ),
@@ -126,10 +133,10 @@ def test_native_pg_enum_assimilates_to_type_table() -> None:
     )
     assert "class OrderStatusKind(IntEnum):" in assimilated.code
     assert "class OrderStatusType(pg.TypeTable, enum=OrderStatusKind" in assimilated.code
-    assert "status: pg.Col[OrderStatusKind] = pg.fk(OrderStatusType)" in assimilated.code
+    assert "order_status_type_id: pg.Col[OrderStatusKind]" in assimilated.code
     assert (
-        "backup_status: pg.Col[OrderStatusKind | None] = pg.fk(OrderStatusType, default=None)"
-        in (assimilated.code)
+        "order_status_type_id: pg.Col[OrderStatusKind | None] = "
+        "pg.fk(OrderStatusType, default=None)" in assimilated.code
     )
 
     # Test AdoptionMap dict coercion & suffix collision when enum target table already exists

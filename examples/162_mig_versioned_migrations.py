@@ -32,11 +32,11 @@ class RenamedPhone:
         first_name: pg.Col[str]
         last_name: pg.Col[str]
         full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species: pg.Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+        species_type_id: pg.Col[Species] = pg.col(default=Species.SAVANNA)
         contact_phone: pg.Col[str | None] = pg.col(default=None)
         country: pg.Col[Country | None] = pg.col(default=None)
         birth_date: pg.Col[date | None] = pg.col(default=None)
-        loyalty_tier: pg.Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
         peanut_points: pg.Col[int] = pg.col(default=0)
         preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: pg.Col[bool] = pg.col(default=False)
@@ -64,7 +64,7 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
 
     m_init = pgm.Migration(version=plan1.version, title=plan1.title, ops=plan1.ops)
     applied = await pgm.upgrade_schema(pool, (m_init,))
-    print(f"applied init: {[(r.slug, r.migration_mode_id.name) for r in applied]}")
+    print(f"applied init: {[(r.slug, r.migration_mode_type_id.name) for r in applied]}")
     # => applied init: [('<UTC_VER>_init_guests', 'VERSIONED')]
 
     # Seed a live Guest row before renaming `phone` -> `contact_phone`.
@@ -74,7 +74,7 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
                 email="pip@borneo.org",
                 first_name="Pip",
                 last_name="Kinabatangan",
-                species=Species.PYGMY,
+                species_type_id=Species.PYGMY,
                 phone="+60-89-555-010",
             )
         )

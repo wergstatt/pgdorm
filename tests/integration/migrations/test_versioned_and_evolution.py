@@ -137,7 +137,7 @@ async def test_baseline_adoption_and_pre_baseline_skip(pg_db: TestDB) -> None:
         title="existing_prod",
         as_of=m_base,
     )
-    assert base.migration_mode_id is pgm.MigrationModeEnum.BASELINE
+    assert base.migration_mode_type_id is pgm.MigrationModeEnum.BASELINE
     assert base.version == m_base.version
     assert (await pgm.check_drift(pg_db, tables=(OrderStatusType, Account, Order))).in_sync
     assert (await pgm.plan_migration(pg_db, (OrderStatusType, Account, Order))).ops == ()
@@ -532,7 +532,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
     class V1:
         class EvFig(pg.Table):
             ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
-            ev_shape_kind_id: pg.Col[ShapeKind] = pg.discriminator(
+            ev_shape_kind_type_id: pg.Col[ShapeKind] = pg.discriminator(
                 EvShapeKindType.ev_shape_kind_type_id
             )
             net: pg.Col[int] = pg.col()
@@ -562,7 +562,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
     class V2:
         class EvFig(pg.Table):
             ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
-            ev_shape_kind_id: pg.Col[ShapeKind] = pg.discriminator(
+            ev_shape_kind_type_id: pg.Col[ShapeKind] = pg.discriminator(
                 EvShapeKindType.ev_shape_kind_type_id
             )
             net: pg.Col[int] = pg.col()

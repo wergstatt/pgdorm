@@ -103,7 +103,7 @@ async def adopt_existing_schema(pool: pg.Pool) -> None:
         pool, pgm.snapshot_from_tables(*BASE_TABLES, schema=schema_name)
     )
     diff_ops = pgm.diff_snapshots(live, canon)
-    print(f"baseline={base.slug} mode={base.migration_mode_id.name} diff_ops={len(diff_ops)}")
+    print(f"baseline={base.slug} mode={base.migration_mode_type_id.name} diff_ops={len(diff_ops)}")
     # => baseline=<UTC_VER>_adopt_existing mode=BASELINE diff_ops=1
 
 

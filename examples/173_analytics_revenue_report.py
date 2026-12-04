@@ -51,28 +51,28 @@ async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[
             [
                 Charge(
                     booking_id=b_lis.booking_id,
-                    kind=ChargeKind.NIGHTLY_RATE,
+                    charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                     description="Savanna suite",
                     quantity=3,
                     unit_price=Decimal("120.00"),
                 ),
                 Charge(
                     booking_id=b_lis.booking_id,
-                    kind=ChargeKind.PEANUT_BAR,
+                    charge_kind_type_id=ChargeKind.PEANUT_BAR,
                     description="Roasted peanuts",
                     quantity=4,
                     unit_price=Decimal("10.00"),
                 ),
                 Charge(
                     booking_id=b_opo.booking_id,
-                    kind=ChargeKind.NIGHTLY_RATE,
+                    charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                     description="Mammoth loft",
                     quantity=2,
                     unit_price=Decimal("220.00"),
                 ),
                 Charge(
                     booking_id=b_opo.booking_id,
-                    kind=ChargeKind.MUD_SPA,
+                    charge_kind_type_id=ChargeKind.MUD_SPA,
                     description="Douro river mud bath",
                     quantity=1,
                     unit_price=Decimal("90.00"),
@@ -85,7 +85,9 @@ async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[
 async def run_revenue_reports(pool: pg.Pool) -> None:
     # 1. ROLLUP + GROUPING + FILTER (WHERE ...) computes city subtotals and grand total in 1 query.
     peanut_rev = (
-        pg.sum(Charge.amount).filter(Charge.kind == ChargeKind.PEANUT_BAR).alias("peanut_rev")
+        pg.sum(Charge.amount)
+        .filter(Charge.charge_kind_type_id == ChargeKind.PEANUT_BAR)
+        .alias("peanut_rev")
     )
     rollup_q = (
         pg.select(Charge)

@@ -82,15 +82,16 @@ def format_history(
                 "title": r.title,
                 "slug": r.slug,
                 "checksum": str(r.checksum),
-                "mode": r.migration_mode_id.name,
-                "status": r.migration_status_id.name,
+                "mode": r.migration_mode_type_id.name,
+                "status": r.migration_status_type_id.name,
                 "duration_ms": r.duration_ms,
             }
             for r in hist
         ]
         return json.dumps(rows_payload, indent=2)
     return "\n".join(
-        f"{r.version}  {r.migration_mode_id.name:<9}  "
-        f"{r.migration_status_id.name:<11}  {str(r.checksum)[:8]}  {r.title} ({r.duration_ms}ms)"
+        f"{r.version}  {r.migration_mode_type_id.name:<9}  "
+        f"{r.migration_status_type_id.name:<11}  {str(r.checksum)[:8]}  "
+        f"{r.title} ({r.duration_ms}ms)"
         for r in hist
     )

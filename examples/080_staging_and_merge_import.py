@@ -42,14 +42,14 @@ async def merge_nightly_ota_feed(pool: pg.Pool) -> None:
             email="jumbo@savanna.org",
             first_name="Jumbo",
             last_name="Kalahari-Okavango",
-            species=Species.SAVANNA,
+            species_type_id=Species.SAVANNA,
             country="BW",
         ),
         StageGuestFeed(
             email="zuri@serengeti.org",
             first_name="Zuri",
             last_name="Serengeti",
-            species=Species.SAVANNA,
+            species_type_id=Species.SAVANNA,
             country="TZ",
         ),
     ]

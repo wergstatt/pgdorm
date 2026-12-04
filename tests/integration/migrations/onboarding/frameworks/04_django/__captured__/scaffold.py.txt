@@ -26,7 +26,7 @@ class BillingAccount(pg.Table):
 class BillingOrder(pg.Table):
     billing_order_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int] = pg.fk(BillingAccount, on_delete=pg.enums.OnDelete.CASCADE)
-    status_id: pg.Col[pg.Int4] = pg.fk(BillingOrderstatusType)
+    billing_orderstatus_type_id: pg.Col[BillingOrderstatusKind]
     total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 
@@ -52,7 +52,7 @@ class BillingOrderTag(pg.Table):
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
         'billing_account': pgm.TableMapping(target='billing_account', columns={'id': 'billing_account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'billing_order': pgm.TableMapping(target='billing_order', columns={'id': 'billing_order_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'billing_order': pgm.TableMapping(target='billing_order', columns={'id': 'billing_order_id', 'status_id': 'billing_orderstatus_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'billing_order_tags': pgm.TableMapping(target='billing_order_tag', columns={'id': 'billing_order_tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'billing_orderstatus': pgm.TableMapping(target='billing_orderstatus_type', columns={'id': 'billing_orderstatus_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'billing_tag': pgm.TableMapping(target='billing_tag', columns={'id': 'billing_tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),

@@ -106,7 +106,7 @@ async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
         "version": rec.version,
         "title": rec.title,
         "slug": rec.slug,
-        "status": rec.migration_status_id.name,
+        "status": rec.migration_status_type_id.name,
         "duration_ms": rec.duration_ms,
     }
     output = (
@@ -137,7 +137,7 @@ async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
             "version": r.version,
             "title": r.title,
             "slug": r.slug,
-            "status": r.migration_status_id.name,
+            "status": r.migration_status_type_id.name,
         }
         for r in applied
     ]

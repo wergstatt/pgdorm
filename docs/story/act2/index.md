@@ -30,8 +30,8 @@ class Booking(pg.Table):
     booking_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     primary_guest_id: Col[int] = pg.fk(Guest)
-    status: Col[BookingStatus] = pg.fk(BookingStatusType, default=BookingStatus.CONFIRMED)
-    channel: Col[BookingChannel] = pg.fk(BookingChannelType, default=BookingChannel.DIRECT)
+    booking_status_type_id: Col[BookingStatus] = pg.col(default=BookingStatus.CONFIRMED)
+    booking_channel_type_id: Col[BookingChannel] = pg.col(default=BookingChannel.DIRECT)
     stay: Col[Range[date]]
     reference_code: Col[str] = pg.col(unique=True)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
@@ -50,7 +50,7 @@ class BookingGuest(pg.Table):
 class Charge(pg.Table):
     charge_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
-    kind: Col[ChargeKind] = pg.fk(ChargeKindType)
+    charge_kind_type_id: Col[ChargeKind]
     description: Col[str]
     quantity: Col[pg.Int2] = pg.col(default=1)
     unit_price: Col[Money]

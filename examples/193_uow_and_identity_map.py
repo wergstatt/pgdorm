@@ -23,7 +23,7 @@ SCHEMA = "ex_uow_and_identity_map"
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class OpeningCharge:
-    kind: ChargeKind
+    charge_kind_type_id: ChargeKind
     description: str
     quantity: int
     unit_price: Decimal
@@ -65,7 +65,7 @@ async def atomic_points_and_generated_truth(pool: pg.Pool, guest_id: int) -> Non
             pg.update(Guest)
             .set(
                 last_name="Kalahari-Okavango",
-                loyalty_tier=LoyaltyTier.SILVER,
+                loyalty_tier_type_id=LoyaltyTier.SILVER,
                 peanut_points=Guest.peanut_points + 250,
             )
             .where(Guest.guest_id == guest_id)
@@ -78,19 +78,19 @@ async def atomic_points_and_generated_truth(pool: pg.Pool, guest_id: int) -> Non
 async def checkin_and_charges_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: int) -> None:
     opening = [
         OpeningCharge(
-            kind=ChargeKind.NIGHTLY_RATE,
+            charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
             description="Savanna penthouse (3 nights)",
             quantity=3,
             unit_price=Decimal("180.00"),
         ),
         OpeningCharge(
-            kind=ChargeKind.MUD_SPA,
+            charge_kind_type_id=ChargeKind.MUD_SPA,
             description="Glacier-mud spa pass",
             quantity=1,
             unit_price=Decimal("45.00"),
         ),
         OpeningCharge(
-            kind=ChargeKind.PEANUT_BAR,
+            charge_kind_type_id=ChargeKind.PEANUT_BAR,
             description="Roasted peanut platter",
             quantity=2,
             unit_price=Decimal("15.00"),
@@ -141,7 +141,7 @@ async def set_based_upsert_and_slotted_rows(pool: pg.Pool) -> None:
                         email="jumbo@savanna.org",
                         first_name="Jumbo",
                         last_name="Kalahari-Okavango",
-                        species=Species.SAVANNA,
+                        species_type_id=Species.SAVANNA,
                         country="BW",
                         phone="+267 71 555 001",
                     ),
@@ -149,7 +149,7 @@ async def set_based_upsert_and_slotted_rows(pool: pg.Pool) -> None:
                         email="koko@congo.org",
                         first_name="Koko",
                         last_name="Odzala",
-                        species=Species.FOREST,
+                        species_type_id=Species.FOREST,
                         country="CG",
                     ),
                 ],
@@ -157,12 +157,14 @@ async def set_based_upsert_and_slotted_rows(pool: pg.Pool) -> None:
             .on_conflict_do_update(
                 Guest.email,
                 by_name=True,
-                exclude=(Guest.loyalty_tier, Guest.peanut_points),
+                exclude=(Guest.loyalty_tier_type_id, Guest.peanut_points),
             )
             .returning(Guest)
         )
     has_dict = any(hasattr(g, "__dict__") for g in synced)
-    summary = ", ".join(f"{g.first_name}[{g.loyalty_tier.name}:{g.peanut_points}]" for g in synced)
+    summary = ", ".join(
+        f"{g.first_name}[{g.loyalty_tier_type_id.name}:{g.peanut_points}]" for g in synced
+    )
     print(f"set-based sync ({tr.rtts} RTT, __dict__={has_dict}): {summary}")
     # => set-based sync (1 RTT, __dict__=False): Jumbo[SILVER:250], Koko[CALF:0]
 

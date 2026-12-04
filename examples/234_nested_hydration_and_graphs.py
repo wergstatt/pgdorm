@@ -178,28 +178,28 @@ async def run(pool: pg.Pool) -> None:
             [
                 Charge(
                     booking_id=b1.booking_id,
-                    kind=ChargeKind.NIGHTLY_RATE,
+                    charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                     description="Penthouse (3 nights)",
                     quantity=3,
                     unit_price=Decimal("180.00"),
                 ),
                 Charge(
                     booking_id=b1.booking_id,
-                    kind=ChargeKind.MUD_SPA,
+                    charge_kind_type_id=ChargeKind.MUD_SPA,
                     description="Mud spa",
                     quantity=1,
                     unit_price=Decimal("45.00"),
                 ),
                 Charge(
                     booking_id=b1.booking_id,
-                    kind=ChargeKind.PEANUT_BAR,
+                    charge_kind_type_id=ChargeKind.PEANUT_BAR,
                     description="Roasted peanuts",
                     quantity=2,
                     unit_price=Decimal("15.00"),
                 ),
                 Charge(
                     booking_id=b2.booking_id,
-                    kind=ChargeKind.NIGHTLY_RATE,
+                    charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                     description="Pod (1 night)",
                     quantity=1,
                     unit_price=Decimal("90.00"),

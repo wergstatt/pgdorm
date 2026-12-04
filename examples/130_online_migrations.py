@@ -32,11 +32,11 @@ class V2:
         first_name: Col[str]
         last_name: Col[str]
         full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+        species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)
         phone: Col[str | None] = pg.col(default=None)
         country: Col[Country | None] = pg.col(default=None)
         birth_date: Col[date | None] = pg.col(default=None)
-        loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        loyalty_tier_type_id: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
         peanut_points: Col[int] = pg.col(default=0)
         preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: Col[bool] = pg.col(default=False)
@@ -63,7 +63,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
     # 1. Initial schema sync creates canonical `guest` (+ lookup tables) and records in `_pgdorm`.
     rec1 = await pgm.sync_schema(pool, V1_TABLES, title="init_guests")
     assert rec1 is not None
-    print(f"applied {rec1.slug}: status={rec1.migration_status_id.name}")
+    print(f"applied {rec1.slug}: status={rec1.migration_status_type_id.name}")
     # => applied <UTC_VER>_init_guests: status=APPLIED
 
     # Golden rule of schema diffing: immediate re-plan produces zero ops and zero drift.

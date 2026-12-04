@@ -178,6 +178,31 @@ def validate_type_table_pk(
         )
 
 
+def validate_type_table_fk(
+    cls_name: str,
+    field_name: str,
+    resolved: ResolvedColType,
+    ref_table_cls: TableRef,
+    ref_column: str,
+) -> tuple[str, type[Enum]]:
+    """Enforce exact `<type_table_name>_id` naming and `Col[<Enum>]` typing on TypeTable FKs."""
+    if field_name != ref_column:
+        raise SchemaLintError(
+            f"{cls_name}.{field_name}: foreign key to TypeTable {ref_table_cls.__name__!r} "
+            f"must be named {ref_column!r}."
+        )
+    expected_enum: type[Enum] | None = getattr(ref_table_cls, "__pg_type_enum__", None)
+    assert expected_enum is not None
+    if resolved.enum_type is not expected_enum:
+        raise SchemaLintError(
+            f"{cls_name}.{field_name}: foreign key to TypeTable {ref_table_cls.__name__!r} "
+            f"must be annotated with Col[{expected_enum.__name__}] "
+            f"(or Col[{expected_enum.__name__} | None])."
+        )
+    pk_cols: Mapping[str, ColBase] = getattr(ref_table_cls, "__pg_columns__", {})
+    return pk_cols[ref_column].pg_type, expected_enum
+
+
 def resolve_discriminator_pg_type(
     cls_name: str,
     field_name: str,
@@ -191,18 +216,15 @@ def resolve_discriminator_pg_type(
             f"Discriminator column {cls_name}.{field_name} cannot be a string type; "
             f"annotate with Col[{disc_spec.enum_type.__name__}]."
         )
-    if resolved.enum_type is not None and resolved.enum_type is not disc_spec.enum_type:
+    if field_name != disc_spec.ref_column:
         raise SchemaLintError(
-            f"Discriminator column {cls_name}.{field_name} is annotated with "
-            f"{resolved.enum_type.__name__}, but target TypeTable "
-            f"{disc_spec.type_table.__name__} uses {disc_spec.enum_type.__name__}."
+            f"Discriminator column {cls_name}.{field_name} targeting TypeTable "
+            f"{disc_spec.type_table.__name__!r} must be named {disc_spec.ref_column!r}."
         )
-    if (resolved.explicit_int_width or resolved.enum_type is None) and (
-        resolved.pg_type != disc_spec.pg_type
-    ):
+    if resolved.enum_type is not disc_spec.enum_type:
         raise SchemaLintError(
-            f"Discriminator column {cls_name}.{field_name} type {resolved.pg_type!r} does not "
-            f"match {disc_spec.type_table.__name__}.{disc_spec.ref_column} ({disc_spec.pg_type!r})."
+            f"Discriminator column {cls_name}.{field_name} must be annotated with "
+            f"Col[{disc_spec.enum_type.__name__}] (from {disc_spec.type_table.__name__})."
         )
     return disc_spec.pg_type, disc_spec.enum_type
 

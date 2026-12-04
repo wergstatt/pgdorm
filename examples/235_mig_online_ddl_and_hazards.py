@@ -29,7 +29,7 @@ class OnlineHardened:
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: pg.Col[str]
         floor: pg.Col[pg.Int2]
-        category: pg.Col[RoomCategory] = pg.fk(RoomCategoryType)
+        room_category_type_id: pg.Col[RoomCategory]
         max_weight_kg: pg.Col[pg.Int4] = pg.col(default=6_000)
         max_guests: pg.Col[pg.Int2]
         amenities: pg.Col[list[str]] = pg.col(default_factory=list)
@@ -44,7 +44,9 @@ class OnlineHardened:
                 pg.Check(cls.floor >= 0),
                 pg.Unique(cls.dormitory_id, cls.number),
                 pg.Unique(cls.dormitory_id, cls.floor, cls.number),
-                pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+                pg.Index(
+                    cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false()
+                ),
             )
 
         @classmethod
@@ -58,7 +60,7 @@ class RewriteBlocked:
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: pg.Col[str]
         floor: pg.Col[pg.Int2]
-        category: pg.Col[RoomCategory] = pg.fk(RoomCategoryType)
+        room_category_type_id: pg.Col[RoomCategory]
         max_weight_kg: pg.Col[pg.Int4] = pg.col(default=6_000)
         max_guests: pg.Col[pg.Int2]
         amenities: pg.Col[list[str]] = pg.col(default_factory=list)
@@ -77,7 +79,9 @@ class RewriteBlocked:
                 pg.Check(cls.floor >= 0),
                 pg.Unique(cls.dormitory_id, cls.number),
                 pg.Unique(cls.dormitory_id, cls.floor, cls.number),
-                pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+                pg.Index(
+                    cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false()
+                ),
             )
 
         @classmethod
@@ -94,7 +98,7 @@ class DropOutOfService:
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: pg.Col[str]
         floor: pg.Col[pg.Int2]
-        category: pg.Col[RoomCategory] = pg.fk(RoomCategoryType)
+        room_category_type_id: pg.Col[RoomCategory]
         max_weight_kg: pg.Col[int] = pg.col(default=6_000)
         max_guests: pg.Col[pg.Int2]
         amenities: pg.Col[list[str]] = pg.col(default_factory=list)
@@ -108,7 +112,7 @@ class DropOutOfService:
                 pg.Check(cls.floor >= 0),
                 pg.Unique(cls.dormitory_id, cls.number),
                 pg.Unique(cls.dormitory_id, cls.floor, cls.number),
-                pg.Index(cls.dormitory_id, cls.category),
+                pg.Index(cls.dormitory_id, cls.room_category_type_id),
             )
 
         @classmethod
@@ -143,7 +147,7 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
                 dormitory_id=dorm_id,
                 number="101",
                 floor=1,
-                category=RoomCategory.PRIVATE,
+                room_category_type_id=RoomCategory.PRIVATE,
                 max_weight_kg=6_500,
                 max_guests=2,
             )
