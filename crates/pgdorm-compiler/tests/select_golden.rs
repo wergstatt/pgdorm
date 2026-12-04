@@ -126,10 +126,12 @@ fn golden_select_joins_predicates_and_row_locks() {
         concat!(
             "SELECT guest.guest_id, guest.name\n",
             "FROM dorm.guest\n",
-            "INNER JOIN dorm.room USING (room_id)\n",
+            "JOIN dorm.room USING (room_id)\n",
             "LEFT JOIN dorm.region AS parent ON guest.region_id = parent.region_id AND parent.code IS NOT NULL\n",
-            "WHERE guest.guest_id = ANY($1) AND (guest.country <> ALL($2) AND (guest.peanut_points BETWEEN $3 AND $4 AND EXISTS (SELECT 1\n",
-            "FROM dorm.booking)))\n",
+            "WHERE guest.guest_id = ANY($1) AND (guest.country <> ALL($2) AND (guest.peanut_points BETWEEN $3 AND $4 AND EXISTS (\n",
+            "  SELECT 1\n",
+            "  FROM dorm.booking\n",
+            ")))\n",
             "ORDER BY guest.guest_id DESC NULLS LAST\n",
             "LIMIT $5\n",
             "FOR UPDATE OF guest SKIP LOCKED\n",
@@ -235,7 +237,7 @@ fn golden_select_rollup_windows_and_qualify() {
 
     let compiled = compile_select(&stmt);
     assert!(!compiled.requires_pg19);
-    assert!(compiled.sql.starts_with("SELECT *\nFROM (\nSELECT "));
+    assert!(compiled.sql.starts_with("SELECT *\nFROM (\n  SELECT "));
     assert!(compiled.sql.contains("FILTER (WHERE paid IS TRUE)"));
     assert!(compiled.sql.contains("OVER (PARTITION BY"));
     assert!(compiled

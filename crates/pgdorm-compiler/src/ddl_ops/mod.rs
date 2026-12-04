@@ -291,10 +291,9 @@ pub(super) fn format_column_ddl(col: &DdlColumn) -> String {
 }
 
 pub(super) fn alter_table(schema: &str, table: &str, action: Arguments<'_>) -> String {
-    format!(
-        "ALTER TABLE {}\n  {action}",
-        qualify_table(Some(schema), table)
-    )
+    let t = qualify_table(Some(schema), table);
+    let body = format!("{action}").replace('\n', "\n  ");
+    format!("ALTER TABLE {t}\n  {body}")
 }
 
 pub(super) fn alter_col(schema: &str, table: &str, col: &str, action: Arguments<'_>) -> String {

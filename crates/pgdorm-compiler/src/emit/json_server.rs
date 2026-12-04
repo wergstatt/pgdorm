@@ -33,6 +33,7 @@ pub fn wrap_server_json(
     } else {
         "SELECT COALESCE(json_agg(row_to_json(_pgdorm_j)), '[]'::json)"
     };
+    let indented = inner.replace('\n', "\n  ");
     let mut wrapped = if is_top_level_dml(inner) {
         if !inner.contains("\nRETURNING") {
             return Err(
@@ -40,9 +41,9 @@ pub fn wrap_server_json(
                     .into(),
             );
         }
-        format!("WITH _pgdorm_j AS ({inner})\n{proj}\nFROM _pgdorm_j")
+        format!("WITH _pgdorm_j AS (\n  {indented}\n)\n{proj}\nFROM _pgdorm_j")
     } else {
-        format!("{proj}\nFROM ({inner}) AS _pgdorm_j")
+        format!("{proj}\nFROM (\n  {indented}\n) AS _pgdorm_j")
     };
     if let Some(suffix) = tag_suffix {
         wrapped.push_str(&suffix);
@@ -81,7 +82,7 @@ mod tests {
         let arr = wrap_server_json(&q, false).unwrap();
         assert_eq!(
             arr.sql,
-            "SELECT COALESCE(json_agg(row_to_json(_pgdorm_j)), '[]'::json)\nFROM (SELECT id\nFROM guest\nWHERE id = $1) AS _pgdorm_j\n/* op:guest.list */"
+            "SELECT COALESCE(json_agg(row_to_json(_pgdorm_j)), '[]'::json)\nFROM (\n  SELECT id\n  FROM guest\n  WHERE id = $1\n) AS _pgdorm_j\n/* op:guest.list */"
         );
         assert_eq!(arr.params, q.params);
         assert_eq!(arr.param_types, q.param_types);
@@ -90,7 +91,7 @@ mod tests {
         let one = wrap_server_json(&q, true).unwrap();
         assert_eq!(
             one.sql,
-            "SELECT row_to_json(_pgdorm_j)\nFROM (SELECT id\nFROM guest\nWHERE id = $1) AS _pgdorm_j\n/* op:guest.list */"
+            "SELECT row_to_json(_pgdorm_j)\nFROM (\n  SELECT id\n  FROM guest\n  WHERE id = $1\n) AS _pgdorm_j\n/* op:guest.list */"
         );
     }
 
@@ -105,7 +106,7 @@ mod tests {
         let wrapped = wrap_server_json(&dml, true).unwrap();
         assert_eq!(
             wrapped.sql,
-            "WITH _pgdorm_j AS (INSERT INTO guest (name)\nVALUES ($1)\nRETURNING id)\nSELECT row_to_json(_pgdorm_j)\nFROM _pgdorm_j"
+            "WITH _pgdorm_j AS (\n  INSERT INTO guest (name)\n  VALUES ($1)\n  RETURNING id\n)\nSELECT row_to_json(_pgdorm_j)\nFROM _pgdorm_j"
         );
 
         let no_ret = compile_raw(

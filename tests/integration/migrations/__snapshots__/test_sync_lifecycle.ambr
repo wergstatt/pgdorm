@@ -8,7 +8,8 @@
         action TEXT NOT NULL,
       
         CONSTRAINT pk_myborrsr PRIMARY KEY (audit_log_id),
-        CONSTRAINT fk_mmxooaaa FOREIGN KEY (account_id) REFERENCES account (account_id) ON DELETE SET NULL
+        CONSTRAINT fk_mmxooaaa FOREIGN KEY (account_id)
+          REFERENCES account (account_id) ON DELETE SET NULL
       )
     ''',
     '''

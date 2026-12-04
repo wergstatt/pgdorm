@@ -258,7 +258,8 @@ CREATE TABLE IF NOT EXISTS region (
 
   CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id),
   CONSTRAINT uq_mkyshoqo UNIQUE (code),
-  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id) REFERENCES region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
+  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id)
+    REFERENCES region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
 );
 
 -- ── round trip 7 ──
@@ -282,7 +283,8 @@ CREATE TABLE IF NOT EXISTS dormitory (
 
   CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id),
   CONSTRAINT uq_ivjxbpoj UNIQUE (code),
-  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id) REFERENCES region (region_id) ON DELETE SET NULL
+  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id)
+    REFERENCES region (region_id) ON DELETE SET NULL
 );
 
 -- ── round trip 9 ──
@@ -304,8 +306,10 @@ CREATE TABLE IF NOT EXISTS room (
 
   CONSTRAINT pk_firfkjph PRIMARY KEY (room_id),
   CONSTRAINT uq_shlxfdur UNIQUE (dormitory_id, number),
-  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id) REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id)
+    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
+  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id)
+    REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT,
   CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500),
   CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8)
 );
@@ -340,8 +344,10 @@ CREATE TABLE IF NOT EXISTS guest (
   CONSTRAINT pk_wseermiz PRIMARY KEY (guest_id),
   CONSTRAINT uq_nrhxillz UNIQUE (public_id),
   CONSTRAINT uq_euqhjqyj UNIQUE (email),
-  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id) REFERENCES species_type (species_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id) REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id)
+    REFERENCES species_type (species_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id)
+    REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT
 );
 
 -- ── round trip 14 ──
@@ -444,10 +450,14 @@ CREATE TABLE IF NOT EXISTS booking (
 
   CONSTRAINT pk_pqoixbdn PRIMARY KEY (booking_id),
   CONSTRAINT uq_jdwdrdoy UNIQUE (reference_code),
-  CONSTRAINT fk_kmdrxfhm FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_txdzmfwe FOREIGN KEY (primary_guest_id) REFERENCES guest (guest_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_ehvcwbxj FOREIGN KEY (booking_status_type_id) REFERENCES booking_status_type (booking_status_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_yvntgxmo FOREIGN KEY (booking_channel_type_id) REFERENCES booking_channel_type (booking_channel_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk_kmdrxfhm FOREIGN KEY (dormitory_id)
+    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
+  CONSTRAINT fk_txdzmfwe FOREIGN KEY (primary_guest_id)
+    REFERENCES guest (guest_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_ehvcwbxj FOREIGN KEY (booking_status_type_id)
+    REFERENCES booking_status_type (booking_status_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_yvntgxmo FOREIGN KEY (booking_channel_type_id)
+    REFERENCES booking_channel_type (booking_channel_type_id) ON DELETE RESTRICT
 );
 
 -- ── round trip 28 ──
@@ -474,8 +484,10 @@ CREATE TABLE IF NOT EXISTS booking_guest (
 
   CONSTRAINT pk_hpkocowq PRIMARY KEY (booking_guest_id),
   CONSTRAINT uq_shpxujmv UNIQUE (booking_id, guest_id),
-  CONSTRAINT fk_owzaamxo FOREIGN KEY (booking_id) REFERENCES booking (booking_id) ON DELETE CASCADE,
-  CONSTRAINT fk_kmscejts FOREIGN KEY (guest_id) REFERENCES guest (guest_id) ON DELETE RESTRICT
+  CONSTRAINT fk_owzaamxo FOREIGN KEY (booking_id)
+    REFERENCES booking (booking_id) ON DELETE CASCADE,
+  CONSTRAINT fk_kmscejts FOREIGN KEY (guest_id)
+    REFERENCES guest (guest_id) ON DELETE RESTRICT
 );
 
 -- ── round trip 33 ──
@@ -493,8 +505,10 @@ CREATE TABLE IF NOT EXISTS charge (
   amount NUMERIC(10, 2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL,
 
   CONSTRAINT pk_supbyifk PRIMARY KEY (charge_id),
-  CONSTRAINT fk_jlslsoah FOREIGN KEY (booking_id) REFERENCES booking (booking_id) ON DELETE CASCADE,
-  CONSTRAINT fk_jfqpchoa FOREIGN KEY (charge_kind_type_id) REFERENCES charge_kind_type (charge_kind_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk_jlslsoah FOREIGN KEY (booking_id)
+    REFERENCES booking (booking_id) ON DELETE CASCADE,
+  CONSTRAINT fk_jfqpchoa FOREIGN KEY (charge_kind_type_id)
+    REFERENCES charge_kind_type (charge_kind_type_id) ON DELETE RESTRICT
 );
 
 -- ── round trip 35 ──
@@ -512,8 +526,10 @@ CREATE TABLE IF NOT EXISTS room_assignment (
   booking_id BIGINT NOT NULL,
 
   CONSTRAINT tp_wzmntgpa PRIMARY KEY (room_id, stay WITHOUT OVERLAPS),
-  CONSTRAINT fk_dqbvthyd FOREIGN KEY (room_id) REFERENCES room (room_id) ON DELETE CASCADE,
-  CONSTRAINT fk_ihznyawr FOREIGN KEY (booking_id) REFERENCES booking (booking_id) ON DELETE CASCADE
+  CONSTRAINT fk_dqbvthyd FOREIGN KEY (room_id)
+    REFERENCES room (room_id) ON DELETE CASCADE,
+  CONSTRAINT fk_ihznyawr FOREIGN KEY (booking_id)
+    REFERENCES booking (booking_id) ON DELETE CASCADE
 );
 
 -- ── round trip 38 ──
@@ -534,8 +550,10 @@ CREATE TABLE IF NOT EXISTS rate (
 
   CONSTRAINT pk_kxdoprrl PRIMARY KEY (rate_id),
   CONSTRAINT tu_wvgwespn UNIQUE (dormitory_id, room_category_type_id, valid_during WITHOUT OVERLAPS),
-  CONSTRAINT fk_btvqvwgh FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_etpolqpn FOREIGN KEY (room_category_type_id) REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk_btvqvwgh FOREIGN KEY (dormitory_id)
+    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
+  CONSTRAINT fk_etpolqpn FOREIGN KEY (room_category_type_id)
+    REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT
 );
 
 -- … 30 more statements in examples/__wire__/prepared_queries.sql

@@ -106,7 +106,7 @@ pub(crate) struct FkClauseSpec<'a> {
 pub(crate) fn format_fk_clause(spec: &FkClauseSpec<'_>) -> String {
     let ref_q = qualify_table(spec.ref_schema, spec.ref_table);
     let mut clause = format!(
-        "{}FOREIGN KEY ({}) REFERENCES {ref_q} ({})",
+        "{}FOREIGN KEY ({})\n  REFERENCES {ref_q} ({})",
         constraint_prefix(spec.name),
         format_ident_list(spec.cols),
         format_ident_list(spec.ref_cols)

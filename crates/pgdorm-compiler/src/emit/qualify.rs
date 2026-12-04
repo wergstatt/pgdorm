@@ -164,9 +164,9 @@ pub(super) fn write_select_with_qualify(
     let mut hoisted = Vec::new();
     let rewritten = hoist_windows(qualify_expr, &mut hoisted);
     if hoisted.is_empty() {
-        w.push_str("SELECT *\nFROM (\n");
-        write_select_body(w, stmt, false, force_qualify, exists_one);
-        w.push_str("\n) AS _q\nWHERE ");
+        w.push_str("SELECT *\nFROM ");
+        w.with_indented_parens(|w| write_select_body(w, stmt, false, force_qualify, exists_one));
+        w.push_str(" AS _q\nWHERE ");
         w.write_expr(qualify_expr, 0, false);
         write_select_tail(w, stmt, false);
         return;
@@ -175,9 +175,9 @@ pub(super) fn write_select_with_qualify(
     if let Some(names) = outer_projection_names(&stmt.items) {
         w.push_str("SELECT ");
         w.write_sep(&names, ", ", |w, n| w.push_str(&quote_ident(n)));
-        w.push_str("\nFROM (\n");
+        w.push_str("\nFROM ");
     } else {
-        w.push_str("SELECT *\nFROM (\n");
+        w.push_str("SELECT *\nFROM ");
     }
     let mut inner_stmt = stmt.clone();
     for (alias, win_expr) in hoisted {
@@ -186,8 +186,8 @@ pub(super) fn write_select_with_qualify(
             alias: Some(alias),
         });
     }
-    write_select_body(w, &inner_stmt, false, force_qualify, exists_one);
-    w.push_str("\n) AS _q\nWHERE ");
+    w.with_indented_parens(|w| write_select_body(w, &inner_stmt, false, force_qualify, exists_one));
+    w.push_str(" AS _q\nWHERE ");
     w.write_expr(&rewritten, 0, false);
     write_select_tail(w, stmt, false);
 }

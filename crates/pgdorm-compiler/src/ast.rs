@@ -177,7 +177,7 @@ pub struct OrderBy {
 }
 sql_enum! {
     pub enum JoinKind {
-        Inner => "INNER JOIN",
+        Inner => "JOIN",
         Left => "LEFT JOIN",
         Right => "RIGHT JOIN",
         Full => "FULL JOIN",

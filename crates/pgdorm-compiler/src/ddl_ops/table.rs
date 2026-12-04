@@ -31,7 +31,11 @@ pub(crate) fn format_table_body(cols: &[String], constraints: &[String]) -> Stri
     for con in constraints {
         emitted += 1;
         out.push_str("\n  ");
-        out.push_str(con);
+        if con.contains('\n') {
+            out.push_str(&con.replace('\n', "\n  "));
+        } else {
+            out.push_str(con);
+        }
         if emitted < total {
             out.push(',');
         }

@@ -133,10 +133,10 @@ impl SqlWriter {
                 });
             }),
             Expr::Exists { subquery, negated } => {
-                self.sql
-                    .push_str(if *negated { "NOT EXISTS (" } else { "EXISTS (" });
-                crate::emit::write_select_subquery(self, subquery, true);
-                self.sql.push(')');
+                self.push_str(if *negated { "NOT EXISTS " } else { "EXISTS " });
+                self.with_indented_parens(|w| {
+                    crate::emit::write_select_subquery(w, subquery, true)
+                });
             }
             Expr::InSubquery {
                 expr,
@@ -144,12 +144,11 @@ impl SqlWriter {
                 negated,
             } => self.with_parens(4 < parent_prec, |w| {
                 w.write_expr(expr, 5, qualify_tables);
-                w.sql.push_str(if *negated { " NOT IN (" } else { " IN (" });
-                crate::emit::write_select_subquery(w, subquery, false);
-                w.sql.push(')');
+                w.push_str(if *negated { " NOT IN " } else { " IN " });
+                w.with_indented_parens(|w| crate::emit::write_select_subquery(w, subquery, false));
             }),
             Expr::ScalarSubquery(subquery) => {
-                self.with_parens(true, |w| {
+                self.with_indented_parens(|w| {
                     crate::emit::write_select_subquery(w, subquery, false)
                 });
             }

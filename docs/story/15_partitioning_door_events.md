@@ -223,7 +223,8 @@ CREATE TABLE IF NOT EXISTS region (
 
   CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id),
   CONSTRAINT uq_mkyshoqo UNIQUE (code),
-  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id) REFERENCES region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
+  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id)
+    REFERENCES region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
 );
 
 -- ── round trip 7 ──
@@ -247,7 +248,8 @@ CREATE TABLE IF NOT EXISTS dormitory (
 
   CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id),
   CONSTRAINT uq_ivjxbpoj UNIQUE (code),
-  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id) REFERENCES region (region_id) ON DELETE SET NULL
+  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id)
+    REFERENCES region (region_id) ON DELETE SET NULL
 );
 
 -- ── round trip 9 ──
@@ -269,8 +271,10 @@ CREATE TABLE IF NOT EXISTS room (
 
   CONSTRAINT pk_firfkjph PRIMARY KEY (room_id),
   CONSTRAINT uq_shlxfdur UNIQUE (dormitory_id, number),
-  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id) REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id)
+    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
+  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id)
+    REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT,
   CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500),
   CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8)
 );
@@ -305,8 +309,10 @@ CREATE TABLE IF NOT EXISTS guest (
   CONSTRAINT pk_wseermiz PRIMARY KEY (guest_id),
   CONSTRAINT uq_nrhxillz UNIQUE (public_id),
   CONSTRAINT uq_euqhjqyj UNIQUE (email),
-  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id) REFERENCES species_type (species_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id) REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id)
+    REFERENCES species_type (species_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id)
+    REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT
 );
 
 -- ── round trip 14 ──
@@ -329,8 +335,10 @@ CREATE TABLE IF NOT EXISTS front_desk_note (
   message TEXT NOT NULL,
 
   CONSTRAINT pk_tqjhzfev PRIMARY KEY (front_desk_note_id),
-  CONSTRAINT fk_nxfxutbe FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_vaarujcd FOREIGN KEY (room_id) REFERENCES room (room_id) ON DELETE SET NULL
+  CONSTRAINT fk_nxfxutbe FOREIGN KEY (dormitory_id)
+    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
+  CONSTRAINT fk_vaarujcd FOREIGN KEY (room_id)
+    REFERENCES room (room_id) ON DELETE SET NULL
 );
 
 -- ── round trip 18 ──
@@ -356,9 +364,12 @@ CREATE TABLE IF NOT EXISTS door_event (
   tags TEXT[] NOT NULL,
 
   CONSTRAINT pk_ptfkqscu PRIMARY KEY (door_event_id, scanned_at),
-  CONSTRAINT fk_hiuktnzy FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_ydtfoiww FOREIGN KEY (room_id) REFERENCES room (room_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_orwehxtt FOREIGN KEY (species_type_id) REFERENCES species_type (species_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk_hiuktnzy FOREIGN KEY (dormitory_id)
+    REFERENCES dormitory (dormitory_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_ydtfoiww FOREIGN KEY (room_id)
+    REFERENCES room (room_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_orwehxtt FOREIGN KEY (species_type_id)
+    REFERENCES species_type (species_type_id) ON DELETE RESTRICT
 ) PARTITION BY RANGE (scanned_at);
 
 -- ── round trip 21 ──
@@ -385,7 +396,8 @@ CREATE TABLE IF NOT EXISTS guest_review (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
   CONSTRAINT pk_iydhuaso PRIMARY KEY (guest_review_id),
-  CONSTRAINT fk_wayqbqtl FOREIGN KEY (guest_id) REFERENCES guest (guest_id) ON DELETE CASCADE
+  CONSTRAINT fk_wayqbqtl FOREIGN KEY (guest_id)
+    REFERENCES guest (guest_id) ON DELETE CASCADE
 );
 
 -- ── round trip 25 ──
@@ -401,7 +413,8 @@ CREATE TABLE IF NOT EXISTS guest_review_archive (
   archived_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
   CONSTRAINT pk_oitowyfx PRIMARY KEY (guest_review_archive_id),
-  CONSTRAINT fk_jcpradxi FOREIGN KEY (guest_id) REFERENCES guest (guest_id) ON DELETE CASCADE
+  CONSTRAINT fk_jcpradxi FOREIGN KEY (guest_id)
+    REFERENCES guest (guest_id) ON DELETE CASCADE
 );
 
 -- ── round trip 27 ──

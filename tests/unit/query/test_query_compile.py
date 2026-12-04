@@ -192,7 +192,7 @@ _JT_ALIAS = JoinTarget.alias("jt")
             ")\n"
             "SELECT _pgdorm_cti_0.name\n"
             "FROM _pgdorm_cti_0\n"
-            "INNER JOIN _pgdorm_cti_1 USING (parent_id)",
+            "JOIN _pgdorm_cti_1 USING (parent_id)",
             id="cti-insert-returning-parent-col",
         ),
         pytest.param(
@@ -215,14 +215,14 @@ _JT_ALIAS = JoinTarget.alias("jt")
             pg.select(JoinTarget).join(JoinPkCovered),
             "SELECT join_target.join_target_id\n"
             "FROM join_target\n"
-            "INNER JOIN pg_temp.join_pk_cov USING (join_target_id)",
+            "JOIN pg_temp.join_pk_cov USING (join_target_id)",
             id="join-pk-covered-fk",
         ),
         pytest.param(
             pg.select(JoinTarget).join(JoinUqCovered),
             "SELECT join_target.join_target_id\n"
             "FROM join_target\n"
-            "INNER JOIN join_uq_cov USING (join_target_id)",
+            "JOIN join_uq_cov USING (join_target_id)",
             id="join-unique-covered-fk",
         ),
         pytest.param(
@@ -230,7 +230,7 @@ _JT_ALIAS = JoinTarget.alias("jt")
             "SELECT join_uq_cov.join_uq_cov_id, join_uq_cov.join_target_id, "
             "join_uq_cov.extra_id\n"
             "FROM join_uq_cov\n"
-            "INNER JOIN join_target AS jt "
+            "JOIN join_target AS jt "
             "ON join_uq_cov.join_target_id = jt.join_target_id",
             id="join-aliased-via-fk",
         ),
@@ -238,7 +238,7 @@ _JT_ALIAS = JoinTarget.alias("jt")
             pg.select(Parent).join_cte(_CTE_PARENT, _CTE_PARENT.col("parent_id"), Parent.parent_id),
             "SELECT parent.parent_id, parent.name\n"
             "FROM parent\n"
-            "INNER JOIN c_parent ON c_parent.parent_id = parent.parent_id",
+            "JOIN c_parent ON c_parent.parent_id = parent.parent_id",
             id="join-cte-from-table",
         ),
         pytest.param(
@@ -247,7 +247,7 @@ _JT_ALIAS = JoinTarget.alias("jt")
             .join_cte(_CTE_PARENT, _CTE_PARENT.col("parent_id"), _CTE_PARENT.col("parent_id")),
             "SELECT c_parent.parent_id\n"
             "FROM c_parent\n"
-            "INNER JOIN c_parent ON c_parent.parent_id = c_parent.parent_id",
+            "JOIN c_parent ON c_parent.parent_id = c_parent.parent_id",
             id="join-cte-from-cte",
         ),
     ],

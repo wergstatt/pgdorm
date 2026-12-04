@@ -13,7 +13,7 @@ SELECT
   pg_class.relam,
   pg_class.relrowsecurity
 FROM pg_catalog.pg_class
-INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
@@ -74,7 +74,7 @@ WHERE conrelid = ANY($1) AND contype = $2
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
-INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
 -- flush 8 · 1 RTT
@@ -104,7 +104,7 @@ ORDER BY migration_id ASC
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
-INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
 -- flush 10 · 1 RTT
@@ -154,7 +154,7 @@ SELECT
   pg_class.relam,
   pg_class.relrowsecurity
 FROM pg_catalog.pg_class
-INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
@@ -210,8 +210,8 @@ SELECT
   pg_index.indoption,
   pg_index.indnullsnotdistinct
 FROM pg_catalog.pg_index
-INNER JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-INNER JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
 WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
 ORDER BY idx_cls.relname ASC
 -- [5]
@@ -226,9 +226,9 @@ SELECT
   pg_depend.refobjid,
   pg_depend.refobjsubid
 FROM pg_catalog.pg_depend
-INNER JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
-INNER JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
-INNER JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
+JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
+JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
+JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
 -- [7] → 4 rows
 SELECT oid, extname, extnamespace
@@ -380,8 +380,10 @@ CREATE TABLE IF NOT EXISTS guest (
   CONSTRAINT pk_wseermiz PRIMARY KEY (guest_id),
   CONSTRAINT uq_euqhjqyj UNIQUE (email),
   CONSTRAINT uq_nrhxillz UNIQUE (public_id),
-  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id) REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id) REFERENCES species_type (species_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id)
+    REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id)
+    REFERENCES species_type (species_type_id) ON DELETE RESTRICT
 )
 
 -- flush 25 · 1 RTT
@@ -638,7 +640,7 @@ SELECT
   pg_class.relam,
   pg_class.relrowsecurity
 FROM pg_catalog.pg_class
-INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
@@ -694,8 +696,8 @@ SELECT
   pg_index.indoption,
   pg_index.indnullsnotdistinct
 FROM pg_catalog.pg_index
-INNER JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-INNER JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
 WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
 ORDER BY idx_cls.relname ASC
 -- [5]
@@ -710,9 +712,9 @@ SELECT
   pg_depend.refobjid,
   pg_depend.refobjsubid
 FROM pg_catalog.pg_depend
-INNER JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
-INNER JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
-INNER JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
+JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
+JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
+JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
 -- [7] → 4 rows
 SELECT oid, extname, extnamespace
@@ -791,7 +793,7 @@ SELECT
   pg_class.relam,
   pg_class.relrowsecurity
 FROM pg_catalog.pg_class
-INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
@@ -847,8 +849,8 @@ SELECT
   pg_index.indoption,
   pg_index.indnullsnotdistinct
 FROM pg_catalog.pg_index
-INNER JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-INNER JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
 WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
 ORDER BY idx_cls.relname ASC
 -- [5]
@@ -863,9 +865,9 @@ SELECT
   pg_depend.refobjid,
   pg_depend.refobjsubid
 FROM pg_catalog.pg_depend
-INNER JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
-INNER JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
-INNER JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
+JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
+JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
+JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
 -- [7] → 4 rows
 SELECT oid, extname, extnamespace
@@ -876,7 +878,7 @@ ORDER BY extname ASC
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
-INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
 -- flush 54 · 1 RTT
@@ -906,7 +908,7 @@ ORDER BY migration_id ASC
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
-INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
 -- flush 56 · 1 RTT
@@ -956,7 +958,7 @@ SELECT
   pg_class.relam,
   pg_class.relrowsecurity
 FROM pg_catalog.pg_class
-INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
@@ -1012,8 +1014,8 @@ SELECT
   pg_index.indoption,
   pg_index.indnullsnotdistinct
 FROM pg_catalog.pg_index
-INNER JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-INNER JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
 WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
 ORDER BY idx_cls.relname ASC
 -- [5]
@@ -1028,9 +1030,9 @@ SELECT
   pg_depend.refobjid,
   pg_depend.refobjsubid
 FROM pg_catalog.pg_depend
-INNER JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
-INNER JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
-INNER JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
+JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
+JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
+JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
 -- [7] → 4 rows
 SELECT oid, extname, extnamespace
@@ -1176,7 +1178,7 @@ SELECT
   pg_class.relam,
   pg_class.relrowsecurity
 FROM pg_catalog.pg_class
-INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
@@ -1232,8 +1234,8 @@ SELECT
   pg_index.indoption,
   pg_index.indnullsnotdistinct
 FROM pg_catalog.pg_index
-INNER JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-INNER JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
 WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
 ORDER BY idx_cls.relname ASC
 -- [5]
@@ -1248,9 +1250,9 @@ SELECT
   pg_depend.refobjid,
   pg_depend.refobjsubid
 FROM pg_catalog.pg_depend
-INNER JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
-INNER JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
-INNER JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
+JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
+JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
+JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
 -- [7] → 4 rows
 SELECT oid, extname, extnamespace
@@ -1330,7 +1332,7 @@ WHERE email = $1
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
-INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
 -- flush 76 · 1 RTT
@@ -1360,7 +1362,7 @@ ORDER BY migration_id ASC
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
-INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
 -- flush 78 · 1 RTT
@@ -1390,7 +1392,7 @@ ORDER BY migration_id ASC
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
-INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
 -- flush 80 · 1 RTT
@@ -1420,7 +1422,7 @@ ORDER BY migration_id ASC
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
-INNER JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
 -- flush 82 · 1 RTT
