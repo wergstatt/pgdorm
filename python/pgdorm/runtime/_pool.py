@@ -7,7 +7,6 @@ from typing import ClassVar, Literal, Self, cast, overload
 
 from pgdorm._pgdorm import (
     ArrowStream,
-    PostgresError,
     RetryablePgError,
     RustCompiledDdl,
     RustCompiledQuery,
@@ -19,13 +18,12 @@ from pgdorm._pgdorm import (
     RustTx,
 )
 from pgdorm.enums import IsolationLevel, PoolMode, _require_enum, _require_opt_enum
-from pgdorm.model import SchemaLintError, Table, validate_schema_set
+from pgdorm.model import Table, validate_schema_set
 from pgdorm.query import (
     Executable,
     HydrationTarget,
     Select,
     compile_create_partition,
-    compile_type_table_seed,
     func,
     lit,
     select_expr,
@@ -42,7 +40,7 @@ from pgdorm.runtime._executors import (
     _ReadExecutor,
     _WriteExecutor,
 )
-from pgdorm.runtime._extensions import install_required_extensions
+from pgdorm.runtime._extensions import create_all_tables, drop_all_tables
 from pgdorm.runtime._pipeline import PipeHandle, Pipeline
 from pgdorm.runtime._split import (
     SplitRelationProto,
@@ -422,10 +420,7 @@ class Pool(_WriteExecutor, ReadPool):
     def read_only(self) -> ReadPool:
         """Return a zero-copy `ReadPool` view sharing this pool without closing it on exit."""
         return ReadPool(
-            self._rust,
-            search_path=self._search_path,
-            pool_mode=self._pool_mode,
-            owns_pool=False,
+            self._rust, search_path=self._search_path, pool_mode=self._pool_mode, owns_pool=False
         )
 
     async def create_schema(self, name: str, *, if_not_exists: bool = True) -> None:
@@ -440,6 +435,11 @@ class Pool(_WriteExecutor, ReadPool):
             RustCompiledDdl.drop_schema(name, if_exists=if_exists, cascade=cascade)
         )
 
+    async def drop_all(self, *tables: type[Table], cascade: bool = False) -> list[str]:
+        validate_schema_set(tables)
+        async with self.transaction() as tx:
+            return await drop_all_tables(tx, tables, search_path=self._search_path, cascade=cascade)
+
     async def _deallocate_all(self) -> None:
         await self._rust.execute_ddl(RustCompiledDdl.deallocate_all())
 
@@ -449,29 +449,7 @@ class Pool(_WriteExecutor, ReadPool):
     async def create_all(self, *tables: type[Table]) -> list[str]:
         validate_schema_set(tables)
         async with self.transaction() as tx:
-            executed = await install_required_extensions(tx, tables)
-            for tbl in tables:
-                ddls = RustCompiledDdl.create_table_from_ir(
-                    tbl._to_ir_spec(),
-                    default_schema=self._search_path,
-                )
-                for ddl in ddls:
-                    try:
-                        await tx._execute_ddl(ddl)
-                    except PostgresError as err:
-                        if err.sqlstate == "42704" and 'access method "gist"' in err.message:
-                            raise SchemaLintError(
-                                f"Table {tbl.__name__!r}: a WITHOUT OVERLAPS key column type "
-                                "has no GiST operator class, even with `btree_gist`."
-                            ) from err
-                        raise
-                    executed.append(ddl.sql)
-                if tbl.__pg_is_type_table__ and tbl.__pg_type_seeds__:
-                    target_schema = tbl.__pg_schema__ or self._search_path
-                    seed_sql, compiled = compile_type_table_seed(tbl, search_path=target_schema)
-                    await tx._execute_compiled(compiled)
-                    executed.append(seed_sql)
-        return executed
+            return await create_all_tables(tx, tables, search_path=self._search_path)
 
     async def simulate_scale(
         self,
