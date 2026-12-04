@@ -33,7 +33,7 @@ def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
 | :--- | :--- | :--- |
 | **A. `TypeTable` + `IntEnum`** *(recommended long-term)* | You want FK-enforced lookup values, compact `int4` storage, and lock-free code renames | Expand-contract backfill from `varchar` → `int4` FK |
 | **B. `Col[str]` + `pg.Check` / `pgm.legacy_check`** | Fast zero-downtime transitional bridge while porting application code | None (keeps existing `varchar` column intact) |
-| **C. `Annotated[str, pg.CustomType(pg_type="...")]`** | Existing native PostgreSQL `CREATE TYPE ... AS ENUM` in Zero-DDL Bind mode | None (zero DDL) |
+| **C. `Annotated[str, pg.CustomType(pg_type="...")]`** | Existing native PostgreSQL `CREATE TYPE ... AS ENUM` kept as-is during assimilation | None (keeps existing enum type intact) |
 
 ---
 
@@ -80,11 +80,11 @@ async def load_guests_with_messages(pool: pg.Pool) -> list[GuestWithMessages]:
 
 Phase 2 assimilation renames (`accounts` → `account`, `id` → `account_id`) immediately break any legacy app still querying the old names. Follow this safe sequence:
 
-1. **Bind first (zero DDL)**: run `pgdorm scaffold --mode bind --out app/models.py`. Your new `pgdorm` code runs side-by-side against the live legacy schema while the old app keeps serving traffic.
+1. **Audit & scaffold**: run `pgdorm audit-schema --json` followed by `pgdorm scaffold --out app/models.py` to generate opinionated `pgdorm` models and an `ADOPTION_MAP`.
 2. **Port application code incrementally**: switch endpoints/workers over to `pgdorm` (see [Coming From Another ORM?](coming-from-other-orms.md) for QuerySet/Session translations).
 3. **Retire legacy migration ownership**:
    - Keep `--ignore-table alembic_version` / `--ignore-table django_migrations` in `MigrationApp(ignore_tables=...)`.
-   - Record a `pgm.baseline_schema(pool, version="0001_baseline")` snapshot in `_pgdorm.migration`.
+   - Record a `pgm.baseline_schema(pool, TABLES, title="baseline")` snapshot in `_pgdorm.migration`.
    - Remove `alembic upgrade` / `manage.py migrate` from your deploy pipeline so two migration tools can never race on the same schema.
 4. **Assimilate in a cutover window (or via compatibility views)**: once no legacy writers remain, run `apply_adoption.py` (see [Assimilation Playbook Step 5](../assimilation/index.md)) and verify `pgdorm drift` + `pgdorm status`.
 5. **Rollback plan**: take a logical/snapshot backup before Phase 2 renames; because Phase 2 runs in a single atomic transaction, any error rolls back cleanly with zero partial renames, and Phase 4 online `CONCURRENTLY` indexes are purely additive (never breaking old code).

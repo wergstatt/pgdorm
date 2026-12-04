@@ -79,7 +79,7 @@ class MaintenanceTask(Task, joined=True, variant=TaskKindType.MAINTENANCE):
 ```
 <!-- /dorm:schema -->
 
-Notice that `pg.discriminator(PaymentMethodType.payment_method_type_id)` references a `TypeTable` primary key, and each subclass passes `variant=PaymentMethod.CARD` (an enum member, never a raw string).
+Notice that `pg.discriminator(PaymentMethodType)` references the `TypeTable` directly (emitting an `ON DELETE RESTRICT` FK), and each subclass passes `variant=PaymentMethodType.CARD` (an `IntEnum` member, never a raw string). Any foreign keys, unique constraints, or indexes declared on an STI variant (including `TypeTable` columns) are automatically propagated to the root table in PostgreSQL, and `pool.create_all(...)` deduplicates STI variants and sorts tables topologically.
 
 ## 2. Single-table payments with polymorphic hydration
 

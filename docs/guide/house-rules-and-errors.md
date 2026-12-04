@@ -34,7 +34,7 @@ class _Users(pg.Table, name="users"):  # SchemaLintError: explicit name= is forb
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** Name the class in singular `PascalCase`; `pgdorm` derives singular `snake_case` (`User` -> `"user"`, `OrderItem` -> `"order_item"`):
+**Idiomatic `pgdorm` fix:** Name the class in singular `PascalCase`; `pgdorm` derives singular `snake_case` (`Account` -> `account`, `OrderItem` -> `order_item`). Avoid PostgreSQL reserved/type/column keywords (`user`, `order`, `group`, `window`, etc.) — they raise `SchemaLintError` so compiled SQL stays cleanly unquoted:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_table_name -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_table_name"
@@ -54,7 +54,7 @@ class _Guest(pg.Table):
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** Declare `<table_name>_id` so joins emit `JOIN ... USING ("guest_id")` cleanly. Only opt out with `strict_pk=False` when binding an existing legacy schema (`pgdorm scaffold --mode bind`):
+**Idiomatic `pgdorm` fix:** Declare `<table_name>_id` so joins emit `JOIN ... USING (guest_id)` cleanly. For legacy tables with bare `id` primary keys, normalize them atomically with `pgdorm scaffold` + `adopt-plan` (see the [Assimilation Handbook](../assimilation/index.md)):
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_pk_name -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_pk_name"
@@ -69,10 +69,8 @@ class Guest(pg.Table):
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_type_table_suffix -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_type_table_suffix"
-class _BadRoomStatus(
-    pg.TypeTable, enum=_RoomStatus
-):  # SchemaLintError: must end with 'Type'
-    pass
+class _BadRoomStatus(pg.TypeTable):  # SchemaLintError: must end with 'Type'
+    AVAILABLE = 1
 ```
 <!-- /dorm:test-code -->
 
@@ -104,13 +102,20 @@ class _Payment(pg.Table):
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_discriminator"
 class Payment(pg.Table):
     payment_id: pg.Col[int] = pg.pk()
-    payment_method_type_id: pg.Col[PaymentMethod] = pg.discriminator(PaymentMethodType)
+    payment_method_type_id: pg.Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
 ```
 <!-- /dorm:test-code -->
 
 ### 5. Partitioned table primary key missing the partition key
 
 PostgreSQL requires every `PRIMARY KEY` / `UNIQUE` constraint on a partitioned table to include all partition-key columns. Declare a composite primary key (e.g., `(door_event_id, scanned_at)`) when `pg.PartitionBy` is returned from `@classmethod def __constraints__(cls)` (see [Chapter 15](../story/15_partitioning_door_events.md)).
+
+### 6. Missing `on_delete`, mismatched FK column names, `UniqueNulls`, or SQL keywords
+
+- **Explicit `on_delete`**: Every `pg.fk(...)`, `pg.self_fk(...)`, and `pg.ForeignKey(...)` must declare `on_delete=pg.enums.OnDelete.<ACTION>` (or `pg.SetNull(...)`). Implicit `TypeTable` auto-FKs (`room_category_type_id: Col[RoomCategoryType]`) and `pg.discriminator(...)` default to `OnDelete.RESTRICT` (raising `pg.RestrictViolationError` / SQLSTATE `23001` when deleting an in-use lookup value).
+- **Unified FK column naming**: Every FK column must be named `<ref_col>` (e.g. `guest_id`) or `<role>_<ref_col>` (e.g. `primary_guest_id`, `primary_voltage_level_type_id`).
+- **Explicit `nulls=` on nullable `UNIQUE`**: Any nullable `pg.col(unique=True)`, `pg.Unique(...)`, or unguarded `pg.Index(..., unique=True)` must specify `nulls=pg.enums.UniqueNulls.DISTINCT` or `pg.enums.UniqueNulls.NOT_DISTINCT`.
+- **PostgreSQL keyword hygiene**: Table and column names must match `^[a-z][a-z0-9_]*$` and cannot be any of PostgreSQL's `R`/`T`/`C` keywords (`order`, `user`, `group`, `window`, `table`, etc.).
 
 ---
 

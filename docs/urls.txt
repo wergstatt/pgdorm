@@ -45,6 +45,7 @@
 /guide/house-rules-and-errors/#3-typetable-missing-type-suffix-or-regular-table-ending-in-type
 /guide/house-rules-and-errors/#4-string-discriminators-on-polymorphic-tables
 /guide/house-rules-and-errors/#5-partitioned-table-primary-key-missing-the-partition-key
+/guide/house-rules-and-errors/#6-missing-on_delete-mismatched-fk-column-names-uniquenulls-or-sql-keywords
 /guide/house-rules-and-errors/#joinlinterror
 /guide/house-rules-and-errors/#1-multiple-foreign-keys-between-the-same-two-tables
 /guide/house-rules-and-errors/#2-joining-on-an-unindexed-foreign-key
@@ -294,7 +295,7 @@
 /story/field_notes_type_tables_and_enums/
 /story/field_notes_type_tables_and_enums/#field-note-2-the-retired-room-category
 /story/field_notes_type_tables_and_enums/#why-pgdorm-uses-typetable-instead-of-create-type-as-enum
-/story/field_notes_type_tables_and_enums/#1-adding-ice_grotto-renaming-private-with-zero-ddl-locks
+/story/field_notes_type_tables_and_enums/#1-adding-suite-with-zero-ddl-locks
 /story/field_notes_type_tables_and_enums/#2-retiring-pod-foreign-key-safety-vs-5-step-enum-rewrite
 /story/field_notes_type_tables_and_enums/#what-postgresql-actually-received
 /story/field_notes_nested_hydration/

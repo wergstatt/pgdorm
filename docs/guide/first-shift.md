@@ -71,9 +71,9 @@ Need the full column type table (`int → BIGINT`, `datetime → TIMESTAMPTZ`, `
 
 `pgdorm` enforces strict PostgreSQL guardrails at class-definition and query-build time:
 
-1. **Singular `snake_case` table names**: `class OrderItem(pg.Table)` maps to `"order_item"`. Passing `name="order_items"` is forbidden (`SchemaLintError`).
-2. **Own-PK `<table_name>_id`**: Every permanent table declares `<table_name>_id` (`guest_id`, not `id`). Binding a legacy database with `id`? Pass `strict_pk=False` (or use `pgdorm scaffold --mode bind`).
-3. **`TypeTable` classes end in `Type` (no `StrEnum` columns)**: Use `class RoomStatusType(pg.TypeTable)` backed by an `IntEnum` (or `UUID` `Enum`). Declaring any `Col[<StrEnum>]` column or string discriminator raises `SchemaLintError` (`Col[str]` itself is allowed for free-form text).
+1. **Singular `snake_case` & PG 18 keyword hygiene**: `class OrderItem(pg.Table)` maps to `order_item` (unquoted). Explicit `name="..."` overrides and PostgreSQL 18 reserved/type/column keywords (`order`, `user`, `group`, `window`, etc.) raise `SchemaLintError`.
+2. **Own-PK `<table_name>_id` & strict FK naming**: Every permanent table declares `<table_name>_id` (`guest_id`, not `id`), every FK column is named `<ref_col>` or `<role>_<ref_col>` with an explicit `on_delete=...`, and nullable `UNIQUE` constraints/indexes require `nulls=pg.enums.UniqueNulls.DISTINCT | NOT_DISTINCT`.
+3. **`TypeTable` classes subclass `IntEnum` and end in `Type`**: Use `class RoomStatusType(pg.TypeTable): AVAILABLE = 1; OCCUPIED = 2` (immutable 2-column lookup table with `ON DELETE RESTRICT` auto-FKs). Declaring `Col[<StrEnum>]` or string discriminators raises `SchemaLintError`.
 4. **Zero raw SQL execution**: Never call `pool.execute("SELECT ...")` or `pg.raw(...)` — they do not exist. Compose everything with `pg.select`, `pg.insert`, `pg.update`, `pg.delete`, `pg.func`, `pg.cast`, and `pg.lit`.
 5. **Explicit, indexed joins & `= ANY($1)`**: `JoinLintError` blocks ambiguous or unindexed foreign-key joins (opt out explicitly with `.allow_seq_scan(reason="...")`), and membership filters use `Col.in_any(values)` so PostgreSQL caches one prepared statement forever.
 
