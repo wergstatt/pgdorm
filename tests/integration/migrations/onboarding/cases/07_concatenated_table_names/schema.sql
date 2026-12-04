@@ -1,37 +1,37 @@
-CREATE TABLE orderstatus (
+CREATE TABLE roomcategory (
     id SERIAL NOT NULL PRIMARY KEY,
     code VARCHAR(32) NOT NULL UNIQUE
 );
 
-CREATE TABLE account (
+CREATE TABLE dormitory (
     id SERIAL NOT NULL PRIMARY KEY,
     email VARCHAR(120) NOT NULL UNIQUE
 );
 
-CREATE TABLE shippingaddress (
+CREATE TABLE frontdesknote (
     id SERIAL NOT NULL PRIMARY KEY,
-    account_id INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+    dormitory_id INTEGER NOT NULL REFERENCES dormitory(id) ON DELETE CASCADE,
     city VARCHAR(80) NOT NULL
 );
-CREATE INDEX shippingaddress_account_id ON shippingaddress (account_id);
+CREATE INDEX frontdesknote_dormitory_id ON frontdesknote (dormitory_id);
 
-CREATE TABLE tag (
+CREATE TABLE amenity (
     id SERIAL NOT NULL PRIMARY KEY,
     name VARCHAR(64) NOT NULL UNIQUE
 );
 
-CREATE TABLE "order" (
+CREATE TABLE room (
     id SERIAL NOT NULL PRIMARY KEY,
-    account_id INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
-    status_id INTEGER NOT NULL REFERENCES orderstatus(id)
+    dormitory_id INTEGER NOT NULL REFERENCES dormitory(id) ON DELETE CASCADE,
+    category_id INTEGER NOT NULL REFERENCES roomcategory(id)
 );
-CREATE INDEX order_account_id ON "order" (account_id);
-CREATE INDEX order_status_id ON "order" (status_id);
+CREATE INDEX room_dormitory_id ON room (dormitory_id);
+CREATE INDEX room_category_id ON room (category_id);
 
-CREATE TABLE ordertag (
-    order_id INTEGER NOT NULL REFERENCES "order"(id) ON DELETE CASCADE,
-    tag_id INTEGER NOT NULL REFERENCES tag(id) ON DELETE CASCADE,
-    PRIMARY KEY (order_id, tag_id)
+CREATE TABLE roomamenity (
+    room_id INTEGER NOT NULL REFERENCES room(id) ON DELETE CASCADE,
+    amenity_id INTEGER NOT NULL REFERENCES amenity(id) ON DELETE CASCADE,
+    PRIMARY KEY (room_id, amenity_id)
 );
-CREATE INDEX ordertag_order_id ON ordertag (order_id);
-CREATE INDEX ordertag_tag_id ON ordertag (tag_id);
+CREATE INDEX roomamenity_room_id ON roomamenity (room_id);
+CREATE INDEX roomamenity_amenity_id ON roomamenity (amenity_id);

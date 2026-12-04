@@ -5,15 +5,15 @@ from sqlalchemy import Column, DateTime, Numeric, func, text
 from sqlmodel import Field, SQLModel
 
 
-class OrderStatus(SQLModel, table=True):
-    __tablename__ = "order_statuses"
+class RoomCategory(SQLModel, table=True):
+    __tablename__ = "room_categories"
 
     id: int = Field(primary_key=True)
     code: str = Field(max_length=32, unique=True)
 
 
-class Account(SQLModel, table=True):
-    __tablename__ = "accounts"
+class Dormitory(SQLModel, table=True):
+    __tablename__ = "dormitories"
 
     id: int | None = Field(default=None, primary_key=True)
     email: str = Field(max_length=120, unique=True)
@@ -23,13 +23,13 @@ class Account(SQLModel, table=True):
     )
 
 
-class Order(SQLModel, table=True):
-    __tablename__ = "orders"
+class Room(SQLModel, table=True):
+    __tablename__ = "rooms"
 
     id: int | None = Field(default=None, primary_key=True)
-    account_id: int = Field(foreign_key="accounts.id")
-    status_id: int = Field(foreign_key="order_statuses.id")
-    total_eur: Decimal = Field(
+    dormitory_id: int = Field(foreign_key="dormitories.id")
+    category_id: int = Field(foreign_key="room_categories.id")
+    nightly_eur: Decimal = Field(
         sa_column=Column(Numeric(10, 2), server_default=text("0.00"), nullable=False)
     )
     placed_at: datetime = Field(
@@ -37,15 +37,15 @@ class Order(SQLModel, table=True):
     )
 
 
-class Tag(SQLModel, table=True):
-    __tablename__ = "tags"
+class Amenity(SQLModel, table=True):
+    __tablename__ = "amenities"
 
     id: int | None = Field(default=None, primary_key=True)
     name: str = Field(max_length=64, unique=True)
 
 
-class OrderTagLink(SQLModel, table=True):
-    __tablename__ = "order_tag_links"
+class RoomAmenityLink(SQLModel, table=True):
+    __tablename__ = "room_amenity_links"
 
-    order_id: int = Field(foreign_key="orders.id", primary_key=True)
-    tag_id: int = Field(foreign_key="tags.id", primary_key=True)
+    room_id: int = Field(foreign_key="rooms.id", primary_key=True)
+    amenity_id: int = Field(foreign_key="amenities.id", primary_key=True)

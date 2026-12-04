@@ -205,9 +205,9 @@ async def test_onboarding_sql_case(
     protected_indexes = {
         idx_name for names in cfg.get("expect_unmanaged_indexes", {}).values() for idx_name in names
     } | {
-        "idx_accounts_tags_gin",
-        "idx_accounts_lower_email",
-        "idx_accounts_active_inc",
+        "idx_guests_tags_gin",
+        "idx_guests_lower_email",
+        "idx_guests_active_inc",
     }
     for step in ap.plan.steps:
         if step.sql and "DROP INDEX" in step.sql:
@@ -254,14 +254,14 @@ async def test_onboarding_sql_case(
             assert {v.name for v in extras_after.views} >= expected_views
         elif case_dir.name == "03_unmanaged_functions_triggers_views":
             assert {v.name for v in extras_after.views} >= {
-                "v_active_accounts",
-                "mv_account_counts",
+                "v_active_guests",
+                "mv_guest_counts",
             }
             assert {r.name for r in extras_after.routines} >= {
-                "touch_account_fn",
-                "noop_account_proc",
+                "touch_guest_fn",
+                "noop_guest_proc",
             }
-            assert {t.name for t in extras_after.triggers} >= {"trg_accounts_touch"}
+            assert {t.name for t in extras_after.triggers} >= {"trg_guests_touch"}
 
         live_after = await pgm.introspect_schema(pg_db, pg_db.schema, ignore_tables=ignore_tables)
         expected_unmanaged = cfg.get("expect_unmanaged_indexes")
@@ -270,11 +270,11 @@ async def test_onboarding_sql_case(
                 actual_unmanaged = {u.name for u in live_after.tables[tbl_name].unmanaged_indexes}
                 assert actual_unmanaged == set(idx_names)
         elif case_dir.name == "03_unmanaged_functions_triggers_views":
-            unmanaged_names = {u.name for u in live_after.tables["account"].unmanaged_indexes}
+            unmanaged_names = {u.name for u in live_after.tables["guest"].unmanaged_indexes}
             assert unmanaged_names == {
-                "idx_accounts_tags_gin",
-                "idx_accounts_lower_email",
-                "idx_accounts_active_inc",
+                "idx_guests_tags_gin",
+                "idx_guests_lower_email",
+                "idx_guests_active_inc",
             }
     else:
         mig = pgm.Migration(
@@ -296,9 +296,9 @@ async def test_onboarding_sql_case(
 
     # 4. If serial -> identity was enabled, sync identity sequence from MAX(pk) and verify insert.
     if migrate_serial_tables:
-        account_cls = next(t for t in app.tables if t.__pg_table__ == "account")
+        dorm_cls = next(t for t in app.tables if t.__pg_table__ == "dormitory")
         next_id = await pgm.sync_identity_from_max(
-            pg_db, account_cls, "account_id", schema=pg_db.schema
+            pg_db, dorm_cls, "dormitory_id", schema=pg_db.schema
         )
         assert next_id == 3
 

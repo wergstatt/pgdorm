@@ -1,3 +1,3 @@
 expect_migratable = true
 expect_findings = ["PK_COMPOSITE", "PK_NAME_MISMATCH", "TABLE_NAME_PLURAL", "UNINDEXED_FK"]
-expect_tables = ["category", "country", "role", "user_record", "user_role"]
+expect_tables = ["region", "country", "amenity", "guest", "guest_amenity"]

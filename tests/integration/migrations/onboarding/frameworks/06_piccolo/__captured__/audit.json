@@ -11,216 +11,216 @@
       "category": "indexes",
       "code": "UNINDEXED_FK",
       "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'order_account_id_fkey' on order(account_id) has no covering B-tree index.",
+      "message": "FK 'room_category_id_fkey' on room(category_id) has no covering B-tree index.",
       "object_kind": "foreign_key",
-      "object_name": "order_account_id_fkey",
+      "object_name": "room_category_id_fkey",
       "severity": "migration_required",
       "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "order"
+      "table": "room"
     },
     {
       "auto_fixable": true,
       "category": "indexes",
       "code": "UNINDEXED_FK",
       "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'order_status_id_fkey' on order(status_id) has no covering B-tree index.",
+      "message": "FK 'room_dormitory_id_fkey' on room(dormitory_id) has no covering B-tree index.",
       "object_kind": "foreign_key",
-      "object_name": "order_status_id_fkey",
+      "object_name": "room_dormitory_id_fkey",
       "severity": "migration_required",
       "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "order"
+      "table": "room"
     },
     {
       "auto_fixable": true,
       "category": "indexes",
       "code": "UNINDEXED_FK",
       "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'order_tag_tag_id_fkey' on order_tag(tag_id) has no covering B-tree index.",
+      "message": "FK 'room_amenity_amenity_id_fkey' on room_amenity(amenity_id) has no covering B-tree index.",
       "object_kind": "foreign_key",
-      "object_name": "order_tag_tag_id_fkey",
+      "object_name": "room_amenity_amenity_id_fkey",
       "severity": "migration_required",
       "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "order_tag"
+      "table": "room_amenity"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'account' PK is 'id' instead of 'account_id'.",
+      "message": "Table 'amenity' PK is 'id' instead of 'amenity_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "account"
+      "table": "amenity"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'order' PK is 'id' instead of 'order_id'.",
+      "message": "Table 'dormitory' PK is 'id' instead of 'dormitory_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "order"
+      "table": "dormitory"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'order_status' PK is 'id' instead of 'order_status_id'.",
+      "message": "Table 'room' PK is 'id' instead of 'room_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "order_status"
+      "table": "room"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'order_tag' PK is 'id' instead of 'order_tag_id'.",
+      "message": "Table 'room_amenity' PK is 'id' instead of 'room_amenity_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "order_tag"
+      "table": "room_amenity"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'tag' PK is 'id' instead of 'tag_id'.",
+      "message": "Table 'room_category' PK is 'id' instead of 'room_category_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "tag"
+      "table": "room_category"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "SERIAL_COLUMN",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Column account.id uses owned SERIAL sequence default (nextval('account_id_seq'::regclass)).",
+      "message": "Column amenity.id uses owned SERIAL sequence default (nextval('amenity_id_seq'::regclass)).",
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
       "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "account"
+      "table": "amenity"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "SERIAL_COLUMN",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Column order.id uses owned SERIAL sequence default (nextval('order_id_seq'::regclass)).",
+      "message": "Column dormitory.id uses owned SERIAL sequence default (nextval('dormitory_id_seq'::regclass)).",
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
       "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "order"
+      "table": "dormitory"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "SERIAL_COLUMN",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Column order_status.id uses owned SERIAL sequence default (nextval('order_status_id_seq'::regclass)).",
+      "message": "Column room.id uses owned SERIAL sequence default (nextval('room_id_seq'::regclass)).",
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
       "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "order_status"
+      "table": "room"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "SERIAL_COLUMN",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Column order_tag.id uses owned SERIAL sequence default (nextval('order_tag_id_seq'::regclass)).",
+      "message": "Column room_amenity.id uses owned SERIAL sequence default (nextval('room_amenity_id_seq'::regclass)).",
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
       "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "order_tag"
+      "table": "room_amenity"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "SERIAL_COLUMN",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Column tag.id uses owned SERIAL sequence default (nextval('tag_id_seq'::regclass)).",
+      "message": "Column room_category.id uses owned SERIAL sequence default (nextval('room_category_id_seq'::regclass)).",
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
       "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "tag"
+      "table": "room_category"
     },
     {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
       "doc_anchor": "type-table-namespace",
-      "message": "Table 'account' looks like a lookup table (Single integer PK + unique character varying(120) `email`, referenced by order.)",
+      "message": "Table 'amenity' looks like a lookup table (Single integer PK + unique character varying(64) `name`, referenced by room_amenity.)",
       "object_kind": "table",
-      "object_name": "account",
+      "object_name": "amenity",
       "severity": "info",
       "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "account"
+      "table": "amenity"
     },
     {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
       "doc_anchor": "type-table-namespace",
-      "message": "Table 'order_status' looks like a lookup table (Single integer PK + unique character varying(32) `code`, referenced by order.)",
+      "message": "Table 'dormitory' looks like a lookup table (Single integer PK + unique character varying(120) `email`, referenced by room.)",
       "object_kind": "table",
-      "object_name": "order_status",
+      "object_name": "dormitory",
       "severity": "info",
       "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "order_status"
+      "table": "dormitory"
     },
     {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
       "doc_anchor": "type-table-namespace",
-      "message": "Table 'tag' looks like a lookup table (Single integer PK + unique character varying(64) `name`, referenced by order_tag.)",
+      "message": "Table 'room_category' looks like a lookup table (Single integer PK + unique character varying(32) `code`, referenced by room.)",
       "object_kind": "table",
-      "object_name": "tag",
+      "object_name": "room_category",
       "severity": "info",
       "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "tag"
+      "table": "room_category"
     },
     {
       "auto_fixable": false,
       "category": "types",
       "code": "TIMESTAMP_WITHOUT_TZ",
       "doc_anchor": "column-types",
-      "message": "Column account.created_at uses TIMESTAMP WITHOUT TIME ZONE.",
+      "message": "Column dormitory.created_at uses TIMESTAMP WITHOUT TIME ZONE.",
       "object_kind": "column",
       "object_name": "created_at",
       "severity": "info",
       "suggestion": "Scaffold emits `pg.Col[pg.Timestamp]` automatically.",
-      "table": "account"
+      "table": "dormitory"
     },
     {
       "auto_fixable": false,
       "category": "types",
       "code": "TIMESTAMP_WITHOUT_TZ",
       "doc_anchor": "column-types",
-      "message": "Column order.placed_at uses TIMESTAMP WITHOUT TIME ZONE.",
+      "message": "Column room.placed_at uses TIMESTAMP WITHOUT TIME ZONE.",
       "object_kind": "column",
       "object_name": "placed_at",
       "severity": "info",
       "suggestion": "Scaffold emits `pg.Col[pg.Timestamp]` automatically.",
-      "table": "order"
+      "table": "room"
     }
   ],
   "ignored_tables": [
@@ -231,16 +231,28 @@
   "table_count": 5,
   "type_table_candidates": [
     {
+      "code_column": "name",
+      "code_pg_type": "character varying(64)",
+      "confidence": "high",
+      "pk_column": "id",
+      "pk_pg_type": "integer",
+      "reason": "Single integer PK + unique character varying(64) `name`, referenced by room_amenity.",
+      "referencing_tables": [
+        "room_amenity"
+      ],
+      "table": "amenity"
+    },
+    {
       "code_column": "email",
       "code_pg_type": "character varying(120)",
       "confidence": "medium",
       "pk_column": "id",
       "pk_pg_type": "integer",
-      "reason": "Single integer PK + unique character varying(120) `email`, referenced by order.",
+      "reason": "Single integer PK + unique character varying(120) `email`, referenced by room.",
       "referencing_tables": [
-        "order"
+        "room"
       ],
-      "table": "account"
+      "table": "dormitory"
     },
     {
       "code_column": "code",
@@ -248,23 +260,11 @@
       "confidence": "high",
       "pk_column": "id",
       "pk_pg_type": "integer",
-      "reason": "Single integer PK + unique character varying(32) `code`, referenced by order.",
+      "reason": "Single integer PK + unique character varying(32) `code`, referenced by room.",
       "referencing_tables": [
-        "order"
+        "room"
       ],
-      "table": "order_status"
-    },
-    {
-      "code_column": "name",
-      "code_pg_type": "character varying(64)",
-      "confidence": "high",
-      "pk_column": "id",
-      "pk_pg_type": "integer",
-      "reason": "Single integer PK + unique character varying(64) `name`, referenced by order_tag.",
-      "referencing_tables": [
-        "order_tag"
-      ],
-      "table": "tag"
+      "table": "room_category"
     }
   ],
   "unmanaged_objects": {

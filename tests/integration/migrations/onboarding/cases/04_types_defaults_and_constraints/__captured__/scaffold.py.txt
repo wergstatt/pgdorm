@@ -4,10 +4,10 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class OrderRecord(pg.Table):
-    order_record_id: pg.Col[int] = pg.pk(default=pg.identity())
+class Booking(pg.Table):
+    booking_id: pg.Col[int] = pg.pk(default=pg.identity())
     reference: pg.Col[str] = pg.col(max_len=120)
-    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='order_priority')]]
+    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='booking_priority')]]
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
     retries: pg.Col[pg.Int4] = pg.col(default=0)
     note: pg.Col[str | None] = pg.col(default='none')
@@ -21,9 +21,9 @@ class OrderRecord(pg.Table):
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'orders': pgm.TableMapping(target='order_record', columns={'id': 'order_record_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'bookings': pgm.TableMapping(target='booking', columns={'id': 'booking_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
 )
 
 
-APP = pgm.MigrationApp(tables=(OrderRecord,))
+APP = pgm.MigrationApp(tables=(Booking,))

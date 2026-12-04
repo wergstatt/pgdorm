@@ -439,7 +439,7 @@
 /migrations/08_adopting_legacy_schemas/#where-to-go-next-the-assimilation-handbook
 /assimilation/
 /assimilation/#assimilation-switching-stacks-onboarding-existing-databases
-/assimilation/#the-legacy-shop-corpus
+/assimilation/#the-legacy-elephant-dormitory-slice
 /assimilation/#pathway-a-start-from-your-framework
 /assimilation/#pure-sql-dorm-tile__link
 /assimilation/#sqlalchemy-2-dorm-tile__link

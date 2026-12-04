@@ -2,10 +2,9 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class Category(pg.Table):
-    category_id: pg.Col[int] = pg.pk(default=pg.identity())
-    parent_category_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
-    title: pg.Col[str]
+class Amenity(pg.Table):
+    amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
+    label: pg.Col[str] = pg.col(unique=True)
 
 
 class Country(pg.Table):
@@ -14,37 +13,38 @@ class Country(pg.Table):
     title: pg.Col[str]
 
 
-class Role(pg.Table):
-    role_id: pg.Col[int] = pg.pk(default=pg.identity())
-    label: pg.Col[str] = pg.col(unique=True)
-
-
-class UserRecord(pg.Table):
-    user_record_id: pg.Col[int] = pg.pk(default=pg.identity())
+class Guest(pg.Table):
+    guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str]
 
 
-class UserRole(pg.Table):
-    user_role_id: pg.Col[int] = pg.pk(default=pg.identity())
-    user_record_id: pg.Col[int] = pg.fk(UserRecord, on_delete=pg.enums.OnDelete.CASCADE)
-    role_id: pg.Col[int] = pg.fk(Role, on_delete=pg.enums.OnDelete.CASCADE)
+class GuestAmenity(pg.Table):
+    guest_amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
+    guest_id: pg.Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
+    amenity_id: pg.Col[int] = pg.fk(Amenity, on_delete=pg.enums.OnDelete.CASCADE)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.user_record_id, cls.role_id),
+            pg.Unique(cls.guest_id, cls.amenity_id),
         )
+
+
+class Region(pg.Table):
+    region_id: pg.Col[int] = pg.pk(default=pg.identity())
+    parent_region_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
+    title: pg.Col[str]
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'categories': pgm.TableMapping(target='category', columns={'id': 'category_id', 'parent_id': 'parent_category_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'amenities': pgm.TableMapping(target='amenity', columns={'id': 'amenity_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'countries': pgm.TableMapping(target='country', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'roles': pgm.TableMapping(target='role', columns={'id': 'role_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'user_roles': pgm.TableMapping(target='user_role', columns={'user_id': 'user_record_id'}, pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'users': pgm.TableMapping(target='user_record', columns={'id': 'user_record_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'guest_amenities': pgm.TableMapping(target='guest_amenity', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'guests': pgm.TableMapping(target='guest', columns={'id': 'guest_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'regions': pgm.TableMapping(target='region', columns={'id': 'region_id', 'parent_id': 'parent_region_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
 )
 
 
-APP = pgm.MigrationApp(tables=(Category, Country, Role, UserRecord, UserRole))
+APP = pgm.MigrationApp(tables=(Amenity, Country, Guest, GuestAmenity, Region))

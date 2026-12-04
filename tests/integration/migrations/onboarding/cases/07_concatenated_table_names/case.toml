@@ -1,7 +1,7 @@
 expect_migratable = true
-type_tables = ["orderstatus"]
+type_tables = ["roomcategory"]
 # Word boundaries are lost in the source names, so the scaffold cannot guess them:
 # the adoption map names each target table explicitly.
-rename_tables = { orderstatus = "order_status_type", shippingaddress = "shipping_address", ordertag = "order_tag" }
+rename_tables = { roomcategory = "room_category_type", frontdesknote = "front_desk_note", roomamenity = "room_amenity" }
 expect_findings = ["PK_NAME_MISMATCH", "PK_COMPOSITE", "SERIAL_COLUMN"]
-expect_tables = ["order_status_type", "account", "shipping_address", "tag", "order_record", "order_tag"]
+expect_tables = ["room_category_type", "dormitory", "front_desk_note", "amenity", "room", "room_amenity"]

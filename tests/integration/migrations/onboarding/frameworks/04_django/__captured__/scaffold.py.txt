@@ -5,55 +5,55 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class BillingOrderstatusType(pg.TypeTable):
-    PENDING = 1
-    PAID = 2
-    CANCELLED = 3
+class DormRoomcategoryType(pg.TypeTable):
+    BUNK = 1
+    POD = 2
+    PRIVATE = 3
 
 
-class BillingAccount(pg.Table):
-    billing_account_id: pg.Col[int] = pg.pk(default=pg.identity())
+class DormAmenity(pg.Table):
+    dorm_amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
+    name: pg.Col[str] = pg.col(max_len=64, unique=True)
+
+
+class DormDormitory(pg.Table):
+    dorm_dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(max_len=254, unique=True)
     is_active: pg.Col[bool] = pg.col(default=True)
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
 
 
-class BillingOrder(pg.Table):
-    billing_order_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_billing_account_id: pg.Col[int] = pg.fk(BillingAccount, on_delete=pg.enums.OnDelete.CASCADE)
-    billing_orderstatus_type_id: pg.Col[BillingOrderstatusType] = pg.fk(BillingOrderstatusType, on_delete=pg.enums.OnDelete.NO_ACTION)
-    total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
+class DormRoom(pg.Table):
+    dorm_room_id: pg.Col[int] = pg.pk(default=pg.identity())
+    dormitory_dorm_dormitory_id: pg.Col[int] = pg.fk(DormDormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    dorm_roomcategory_type_id: pg.Col[DormRoomcategoryType] = pg.fk(DormRoomcategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
+    nightly_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 
 
-class BillingTag(pg.Table):
-    billing_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    name: pg.Col[str] = pg.col(max_len=64, unique=True)
-
-
-class BillingOrderTag(pg.Table):
-    billing_order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_billing_order_id: pg.Col[int] = pg.fk(BillingOrder, on_delete=pg.enums.OnDelete.CASCADE)
-    tag_billing_tag_id: pg.Col[int] = pg.fk(BillingTag, on_delete=pg.enums.OnDelete.CASCADE)
+class DormRoomAmenity(pg.Table):
+    dorm_room_amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
+    room_dorm_room_id: pg.Col[int] = pg.fk(DormRoom, on_delete=pg.enums.OnDelete.CASCADE)
+    amenity_dorm_amenity_id: pg.Col[int] = pg.fk(DormAmenity, on_delete=pg.enums.OnDelete.CASCADE)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.order_billing_order_id, cls.tag_billing_tag_id),
-            pg.Index(cls.order_billing_order_id),
+            pg.Unique(cls.room_dorm_room_id, cls.amenity_dorm_amenity_id),
+            pg.Index(cls.room_dorm_room_id),
         )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'billing_account': pgm.TableMapping(target='billing_account', columns={'id': 'billing_account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'billing_order': pgm.TableMapping(target='billing_order', columns={'account_id': 'account_billing_account_id', 'id': 'billing_order_id', 'status_id': 'billing_orderstatus_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'billing_order_tags': pgm.TableMapping(target='billing_order_tag', columns={'id': 'billing_order_tag_id', 'order_id': 'order_billing_order_id', 'tag_id': 'tag_billing_tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'billing_orderstatus': pgm.TableMapping(target='billing_orderstatus_type', columns={'id': 'billing_orderstatus_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'billing_tag': pgm.TableMapping(target='billing_tag', columns={'id': 'billing_tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'dorm_amenity': pgm.TableMapping(target='dorm_amenity', columns={'id': 'dorm_amenity_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'dorm_dormitory': pgm.TableMapping(target='dorm_dormitory', columns={'id': 'dorm_dormitory_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'dorm_room': pgm.TableMapping(target='dorm_room', columns={'category_id': 'dorm_roomcategory_type_id', 'dormitory_id': 'dormitory_dorm_dormitory_id', 'id': 'dorm_room_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'dorm_room_amenitys': pgm.TableMapping(target='dorm_room_amenity', columns={'amenity_id': 'amenity_dorm_amenity_id', 'id': 'dorm_room_amenity_id', 'room_id': 'room_dorm_room_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'dorm_roomcategory': pgm.TableMapping(target='dorm_roomcategory_type', columns={'id': 'dorm_roomcategory_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
     ignore_tables=frozenset({'django_content_type', 'django_migrations'}),
 )
 
 
-APP = pgm.MigrationApp(tables=(BillingOrderstatusType, BillingAccount, BillingOrder, BillingTag, BillingOrderTag), ignore_tables=frozenset({'django_content_type', 'django_migrations'}))
+APP = pgm.MigrationApp(tables=(DormRoomcategoryType, DormAmenity, DormDormitory, DormRoom, DormRoomAmenity), ignore_tables=frozenset({'django_content_type', 'django_migrations'}))

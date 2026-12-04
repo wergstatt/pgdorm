@@ -128,8 +128,8 @@ PATTERN_TILES: tuple[AssimilationTile, ...] = (
         kicker="Pattern 02 · Lookup Namespace",
         title="TypeTables & _type Clashes",
         blurb=(
-            "Promote order_statuses into an IntEnum-backed pg.TypeTable while automatically "
-            "renaming a colliding regular entity table (content_type → content_kind)."
+            "Promote room_categories into an IntEnum-backed pg.TypeTable while automatically "
+            "renaming a colliding regular entity table (room_type → room_kind)."
         ),
         cta="Inspect pattern & SQL →",
         tone="primary",
@@ -177,7 +177,7 @@ PATTERN_TILES: tuple[AssimilationTile, ...] = (
         kicker="Pattern 06 · Lost Word Boundaries",
         title="Renaming Concatenated Table Names",
         blurb=(
-            "Turn Peewee-style ordertag / shippingaddress into order_tag / shipping_address "
+            "Turn Peewee-style roomamenity / frontdesknote into room_amenity / front_desk_note "
             "by naming the target in the AdoptionMap; renames, PKs and FKs follow in one plan."
         ),
         cta="Inspect pattern & SQL →",

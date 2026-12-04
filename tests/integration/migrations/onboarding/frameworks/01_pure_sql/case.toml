@@ -1,5 +1,5 @@
 expect_migratable = true
-type_tables = ["order_statuses"]
+type_tables = ["room_categories"]
 expect_findings = [
     "TABLE_NAME_PLURAL",
     "PK_NAME_MISMATCH",
@@ -9,18 +9,18 @@ expect_findings = [
     "UNMANAGED_INDEX_PRESENT",
     "UNINDEXED_FK",
 ]
-expect_tables = ["order_status_type", "account", "order_record", "tag", "order_tag"]
+expect_tables = ["room_category_type", "dormitory", "room", "amenity", "room_amenity"]
 external_tx = true
 pre_ddl_sql = [
-    "DROP VIEW v_open_orders",
+    "DROP VIEW v_open_rooms",
 ]
 post_ddl_sql = [
-    """CREATE VIEW v_open_orders AS
-SELECT o.order_record_id, a.email, o.total_eur
-FROM order_record o
-JOIN account a USING (account_id)
-JOIN order_status_type s USING (order_status_type_id)
-WHERE s.code = 'pending'""",
+    """CREATE VIEW v_open_rooms AS
+SELECT r.room_id, a.email, r.nightly_eur
+FROM room r
+JOIN dormitory a USING (dormitory_id)
+JOIN room_category_type s USING (room_category_type_id)
+WHERE s.code = 'bunk'""",
 ]
-expect_views = ["v_open_orders"]
-expect_unmanaged_indexes = { order_record = ["idx_orders_meta_gin"] }
+expect_views = ["v_open_rooms"]
+expect_unmanaged_indexes = { room = ["idx_rooms_meta_gin"] }

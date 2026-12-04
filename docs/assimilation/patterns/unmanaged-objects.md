@@ -8,7 +8,7 @@ Real PostgreSQL databases are more than tables: they hold `GIN` indexes on array
 
 - **Never dropped or versioned**: `pgdorm` classifies `GIN`, expression, and `INCLUDE` indexes as unmanaged indexes, and leaves functions, procedures, triggers, views, and materialized views outside `_pgdorm`.
 - **Full agentic visibility**: `audit-schema --json` exports live `pg_get_viewdef`, `pg_get_triggerdef`, and `pg_get_functiondef` definitions so an agent or DBA can inspect every dependency before touching DDL.
-- **Exact rename impact analysis**: `plan_adoption()` flags every view, materialized view, trigger, and routine referencing `accounts` so you can drop and recreate them inside one atomic external transaction via `execute_plan_tx()` + `finalize_external()`.
+- **Exact rename impact analysis**: `plan_adoption()` flags every view, materialized view, trigger, and routine referencing `dormitories` so you can drop and recreate them inside one atomic external transaction via `execute_plan_tx()` + `finalize_external()`.
 
 ## Before & After — Table-by-Table Comparison
 
@@ -20,23 +20,23 @@ Real PostgreSQL databases are more than tables: they hold `GIN` indexes on array
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>accounts</code> → <code>account</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → account_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>guests</code> → <code>guest</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → guest_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · Pure SQL DDL</div>
 
 ```sql
-CREATE TABLE accounts (
+CREATE TABLE guests (
     id BIGSERIAL PRIMARY KEY,
     email TEXT NOT NULL,
     tags TEXT[] NOT NULL DEFAULT '{}',
     active BOOLEAN NOT NULL DEFAULT true
 );
 
-CREATE INDEX idx_accounts_tags_gin ON accounts USING gin (tags);
+CREATE INDEX idx_guests_tags_gin ON guests USING gin (tags);
 
-CREATE INDEX idx_accounts_lower_email ON accounts (lower(email));
+CREATE INDEX idx_guests_lower_email ON guests (lower(email));
 
-CREATE INDEX idx_accounts_active_inc ON accounts (active) INCLUDE (email);
+CREATE INDEX idx_guests_active_inc ON guests (active) INCLUDE (email);
 ```
 
 </div>
@@ -44,8 +44,8 @@ CREATE INDEX idx_accounts_active_inc ON accounts (active) INCLUDE (email);
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Account(pg.Table):
-    account_id: pg.Col[int] = pg.pk(default=pg.identity())
+class Guest(pg.Table):
+    guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str]
     tags: pg.Col[list[str]] = pg.col(default=[])
     active: pg.Col[bool] = pg.col(default=True)
@@ -60,7 +60,7 @@ class Account(pg.Table):
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · PostgreSQL DDL</div>
 
 ```sql
-CREATE FUNCTION touch_account_fn() RETURNS trigger
+CREATE FUNCTION touch_guest_fn() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
     NEW.email := trim(NEW.email);
@@ -68,20 +68,20 @@ BEGIN
 END;
 $$;
 
-CREATE PROCEDURE noop_account_proc()
+CREATE PROCEDURE noop_guest_proc()
 LANGUAGE sql AS $$
     SELECT 1;
 $$;
 
-CREATE TRIGGER trg_accounts_touch
-BEFORE INSERT OR UPDATE ON accounts
-FOR EACH ROW EXECUTE FUNCTION touch_account_fn();
+CREATE TRIGGER trg_guests_touch
+BEFORE INSERT OR UPDATE ON guests
+FOR EACH ROW EXECUTE FUNCTION touch_guest_fn();
 
-CREATE VIEW v_active_accounts AS
-SELECT id, email FROM accounts WHERE active;
+CREATE VIEW v_active_guests AS
+SELECT id, email FROM guests WHERE active;
 
-CREATE MATERIALIZED VIEW mv_account_counts AS
-SELECT count(*) AS total FROM accounts;
+CREATE MATERIALIZED VIEW mv_guest_counts AS
+SELECT count(*) AS total FROM guests;
 ```
 
 </div>
@@ -103,8 +103,8 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class Account(pg.Table):
-    account_id: pg.Col[int] = pg.pk(default=pg.identity())
+class Guest(pg.Table):
+    guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str]
     tags: pg.Col[list[str]] = pg.col(default=[])
     active: pg.Col[bool] = pg.col(default=True)
@@ -112,12 +112,12 @@ class Account(pg.Table):
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'guests': pgm.TableMapping(target='guest', columns={'id': 'guest_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
     },
 )
 
 
-APP = pgm.MigrationApp(tables=(Account,))
+APP = pgm.MigrationApp(tables=(Guest,))
 ```
 
 </details>
@@ -126,18 +126,18 @@ APP = pgm.MigrationApp(tables=(Account,))
 <summary>PostgreSQL DDL (schema.sql)</summary>
 
 ```sql title="tests/integration/migrations/onboarding/cases/03_unmanaged_functions_triggers_views/schema.sql"
-CREATE TABLE accounts (
+CREATE TABLE guests (
     id BIGSERIAL PRIMARY KEY,
     email TEXT NOT NULL,
     tags TEXT[] NOT NULL DEFAULT '{}',
     active BOOLEAN NOT NULL DEFAULT true
 );
 
-CREATE INDEX idx_accounts_tags_gin ON accounts USING gin (tags);
-CREATE INDEX idx_accounts_lower_email ON accounts (lower(email));
-CREATE INDEX idx_accounts_active_inc ON accounts (active) INCLUDE (email);
+CREATE INDEX idx_guests_tags_gin ON guests USING gin (tags);
+CREATE INDEX idx_guests_lower_email ON guests (lower(email));
+CREATE INDEX idx_guests_active_inc ON guests (active) INCLUDE (email);
 
-CREATE FUNCTION touch_account_fn() RETURNS trigger
+CREATE FUNCTION touch_guest_fn() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
     NEW.email := trim(NEW.email);
@@ -145,20 +145,20 @@ BEGIN
 END;
 $$;
 
-CREATE PROCEDURE noop_account_proc()
+CREATE PROCEDURE noop_guest_proc()
 LANGUAGE sql AS $$
     SELECT 1;
 $$;
 
-CREATE TRIGGER trg_accounts_touch
-BEFORE INSERT OR UPDATE ON accounts
-FOR EACH ROW EXECUTE FUNCTION touch_account_fn();
+CREATE TRIGGER trg_guests_touch
+BEFORE INSERT OR UPDATE ON guests
+FOR EACH ROW EXECUTE FUNCTION touch_guest_fn();
 
-CREATE VIEW v_active_accounts AS
-SELECT id, email FROM accounts WHERE active;
+CREATE VIEW v_active_guests AS
+SELECT id, email FROM guests WHERE active;
 
-CREATE MATERIALIZED VIEW mv_account_counts AS
-SELECT count(*) AS total FROM accounts;
+CREATE MATERIALIZED VIEW mv_guest_counts AS
+SELECT count(*) AS total FROM guests;
 ```
 
 </details>
@@ -167,10 +167,10 @@ SELECT count(*) AS total FROM accounts;
 <summary>Live Seed Data (seed.sql)</summary>
 
 ```sql title="tests/integration/migrations/onboarding/cases/03_unmanaged_functions_triggers_views/seed.sql"
-INSERT INTO accounts (email, tags, active) VALUES
+INSERT INTO guests (email, tags, active) VALUES
     ('alice@example.org', ARRAY['vip', 'beta'], true),
     ('bob@example.org', ARRAY['beta'], false);
-REFRESH MATERIALIZED VIEW mv_account_counts;
+REFRESH MATERIALIZED VIEW mv_guest_counts;
 ```
 
 </details>
@@ -185,17 +185,17 @@ REFRESH MATERIALIZED VIEW mv_account_counts;
 <div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">2 migration</span><span class="dorm-pill dorm-pill--warn">8 unmanaged</span><span class="dorm-pill dorm-pill--muted">1 info</span></div>
 </div>
 <ul class="dorm-audit__list">
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">accounts</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">accounts · id</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; PK is &#x27;id&#x27; instead of &#x27;accounts_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">VIEW_PRESENT</span></div><span class="dorm-audit__target">mv_account_counts</span></div><div class="dorm-audit__detail">Materialized view &#x27;mv_account_counts&#x27; (depends on: accounts) is unmanaged by pgdorm.migrate.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">FUNCTION_OR_PROC_PRESENT</span></div><span class="dorm-audit__target">noop_account_proc</span></div><div class="dorm-audit__detail">Procedure &#x27;noop_account_proc&#x27; is unmanaged by pgdorm.migrate.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">FUNCTION_OR_PROC_PRESENT</span></div><span class="dorm-audit__target">touch_account_fn</span></div><div class="dorm-audit__detail">Function &#x27;touch_account_fn&#x27; is unmanaged by pgdorm.migrate.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">VIEW_PRESENT</span></div><span class="dorm-audit__target">v_active_accounts</span></div><div class="dorm-audit__detail">View &#x27;v_active_accounts&#x27; (depends on: accounts) is unmanaged by pgdorm.migrate.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">accounts · idx_accounts_active_inc</span></div><div class="dorm-audit__detail">Index &#x27;idx_accounts_active_inc&#x27; on &#x27;accounts&#x27; (btree, include_columns) will be preserved untouched.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">accounts · idx_accounts_lower_email</span></div><div class="dorm-audit__detail">Index &#x27;idx_accounts_lower_email&#x27; on &#x27;accounts&#x27; (btree, expression_index) will be preserved untouched.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">accounts · idx_accounts_tags_gin</span></div><div class="dorm-audit__detail">Index &#x27;idx_accounts_tags_gin&#x27; on &#x27;accounts&#x27; (gin, non_btree:gin) will be preserved untouched.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">TRIGGER_PRESENT</span></div><span class="dorm-audit__target">accounts · trg_accounts_touch</span></div><div class="dorm-audit__detail">Trigger &#x27;trg_accounts_touch&#x27; on &#x27;accounts&#x27; -&gt; touch_account_fn() is unmanaged by pgdorm.migrate.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">accounts · id</span></div><div class="dorm-audit__detail">Column accounts.id uses owned SERIAL sequence default (nextval(&#x27;accounts_id_seq&#x27;::regclass)).</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">guests</span></div><div class="dorm-audit__detail">Table &#x27;guests&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">guests · id</span></div><div class="dorm-audit__detail">Table &#x27;guests&#x27; PK is &#x27;id&#x27; instead of &#x27;guests_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">VIEW_PRESENT</span></div><span class="dorm-audit__target">mv_guest_counts</span></div><div class="dorm-audit__detail">Materialized view &#x27;mv_guest_counts&#x27; (depends on: guests) is unmanaged by pgdorm.migrate.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">FUNCTION_OR_PROC_PRESENT</span></div><span class="dorm-audit__target">noop_guest_proc</span></div><div class="dorm-audit__detail">Procedure &#x27;noop_guest_proc&#x27; is unmanaged by pgdorm.migrate.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">FUNCTION_OR_PROC_PRESENT</span></div><span class="dorm-audit__target">touch_guest_fn</span></div><div class="dorm-audit__detail">Function &#x27;touch_guest_fn&#x27; is unmanaged by pgdorm.migrate.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">VIEW_PRESENT</span></div><span class="dorm-audit__target">v_active_guests</span></div><div class="dorm-audit__detail">View &#x27;v_active_guests&#x27; (depends on: guests) is unmanaged by pgdorm.migrate.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">guests · idx_guests_active_inc</span></div><div class="dorm-audit__detail">Index &#x27;idx_guests_active_inc&#x27; on &#x27;guests&#x27; (btree, include_columns) will be preserved untouched.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">guests · idx_guests_lower_email</span></div><div class="dorm-audit__detail">Index &#x27;idx_guests_lower_email&#x27; on &#x27;guests&#x27; (btree, expression_index) will be preserved untouched.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">guests · idx_guests_tags_gin</span></div><div class="dorm-audit__detail">Index &#x27;idx_guests_tags_gin&#x27; on &#x27;guests&#x27; (gin, non_btree:gin) will be preserved untouched.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">TRIGGER_PRESENT</span></div><span class="dorm-audit__target">guests · trg_guests_touch</span></div><div class="dorm-audit__detail">Trigger &#x27;trg_guests_touch&#x27; on &#x27;guests&#x27; -&gt; touch_guest_fn() is unmanaged by pgdorm.migrate.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">guests · id</span></div><div class="dorm-audit__detail">Column guests.id uses owned SERIAL sequence default (nextval(&#x27;guests_id_seq&#x27;::regclass)).</div></li>
 </ul>
 </div>
 
@@ -216,33 +216,33 @@ REFRESH MATERIALIZED VIEW mv_account_counts;
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'accounts' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'guests' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "accounts",
+      "object_name": "guests",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "accounts"
+      "table": "guests"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'accounts' PK is 'id' instead of 'accounts_id'.",
+      "message": "Table 'guests' PK is 'id' instead of 'guests_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "accounts"
+      "table": "guests"
     },
     {
       "auto_fixable": false,
       "category": "unmanaged",
       "code": "VIEW_PRESENT",
       "doc_anchor": "unmanaged-objects",
-      "message": "Materialized view 'mv_account_counts' (depends on: accounts) is unmanaged by pgdorm.migrate.",
+      "message": "Materialized view 'mv_guest_counts' (depends on: guests) is unmanaged by pgdorm.migrate.",
       "object_kind": "materialized_view",
-      "object_name": "mv_account_counts",
+      "object_name": "mv_guest_counts",
       "severity": "unmanaged",
       "suggestion": "Use the external-TX bridge (`psycopg3`) to recreate impacted views atomically.",
       "table": null
@@ -252,9 +252,9 @@ REFRESH MATERIALIZED VIEW mv_account_counts;
       "category": "unmanaged",
       "code": "FUNCTION_OR_PROC_PRESENT",
       "doc_anchor": "unmanaged-objects",
-      "message": "Procedure 'noop_account_proc' is unmanaged by pgdorm.migrate.",
+      "message": "Procedure 'noop_guest_proc' is unmanaged by pgdorm.migrate.",
       "object_kind": "procedure",
-      "object_name": "noop_account_proc",
+      "object_name": "noop_guest_proc",
       "severity": "unmanaged",
       "suggestion": "Preserved untouched; review any routine referencing renamed tables or columns.",
       "table": null
@@ -264,9 +264,9 @@ REFRESH MATERIALIZED VIEW mv_account_counts;
       "category": "unmanaged",
       "code": "FUNCTION_OR_PROC_PRESENT",
       "doc_anchor": "unmanaged-objects",
-      "message": "Function 'touch_account_fn' is unmanaged by pgdorm.migrate.",
+      "message": "Function 'touch_guest_fn' is unmanaged by pgdorm.migrate.",
       "object_kind": "function",
-      "object_name": "touch_account_fn",
+      "object_name": "touch_guest_fn",
       "severity": "unmanaged",
       "suggestion": "Preserved untouched; review any routine referencing renamed tables or columns.",
       "table": null
@@ -276,9 +276,9 @@ REFRESH MATERIALIZED VIEW mv_account_counts;
       "category": "unmanaged",
       "code": "VIEW_PRESENT",
       "doc_anchor": "unmanaged-objects",
-      "message": "View 'v_active_accounts' (depends on: accounts) is unmanaged by pgdorm.migrate.",
+      "message": "View 'v_active_guests' (depends on: guests) is unmanaged by pgdorm.migrate.",
       "object_kind": "view",
-      "object_name": "v_active_accounts",
+      "object_name": "v_active_guests",
       "severity": "unmanaged",
       "suggestion": "Use the external-TX bridge (`psycopg3`) to recreate impacted views atomically.",
       "table": null
@@ -288,60 +288,60 @@ REFRESH MATERIALIZED VIEW mv_account_counts;
       "category": "unmanaged",
       "code": "UNMANAGED_INDEX_PRESENT",
       "doc_anchor": "unmanaged-objects",
-      "message": "Index 'idx_accounts_active_inc' on 'accounts' (btree, include_columns) will be preserved untouched.",
+      "message": "Index 'idx_guests_active_inc' on 'guests' (btree, include_columns) will be preserved untouched.",
       "object_kind": "index",
-      "object_name": "idx_accounts_active_inc",
+      "object_name": "idx_guests_active_inc",
       "severity": "unmanaged",
       "suggestion": "Preserved automatically; verify expression predicates if columns are renamed.",
-      "table": "accounts"
+      "table": "guests"
     },
     {
       "auto_fixable": false,
       "category": "unmanaged",
       "code": "UNMANAGED_INDEX_PRESENT",
       "doc_anchor": "unmanaged-objects",
-      "message": "Index 'idx_accounts_lower_email' on 'accounts' (btree, expression_index) will be preserved untouched.",
+      "message": "Index 'idx_guests_lower_email' on 'guests' (btree, expression_index) will be preserved untouched.",
       "object_kind": "index",
-      "object_name": "idx_accounts_lower_email",
+      "object_name": "idx_guests_lower_email",
       "severity": "unmanaged",
       "suggestion": "Preserved automatically; verify expression predicates if columns are renamed.",
-      "table": "accounts"
+      "table": "guests"
     },
     {
       "auto_fixable": false,
       "category": "unmanaged",
       "code": "UNMANAGED_INDEX_PRESENT",
       "doc_anchor": "unmanaged-objects",
-      "message": "Index 'idx_accounts_tags_gin' on 'accounts' (gin, non_btree:gin) will be preserved untouched.",
+      "message": "Index 'idx_guests_tags_gin' on 'guests' (gin, non_btree:gin) will be preserved untouched.",
       "object_kind": "index",
-      "object_name": "idx_accounts_tags_gin",
+      "object_name": "idx_guests_tags_gin",
       "severity": "unmanaged",
       "suggestion": "Preserved automatically; verify expression predicates if columns are renamed.",
-      "table": "accounts"
+      "table": "guests"
     },
     {
       "auto_fixable": false,
       "category": "unmanaged",
       "code": "TRIGGER_PRESENT",
       "doc_anchor": "unmanaged-objects",
-      "message": "Trigger 'trg_accounts_touch' on 'accounts' -> touch_account_fn() is unmanaged by pgdorm.migrate.",
+      "message": "Trigger 'trg_guests_touch' on 'guests' -> touch_guest_fn() is unmanaged by pgdorm.migrate.",
       "object_kind": "trigger",
-      "object_name": "trg_accounts_touch",
+      "object_name": "trg_guests_touch",
       "severity": "unmanaged",
       "suggestion": "Preserved untouched; verify trigger function bodies after table/column renames.",
-      "table": "accounts"
+      "table": "guests"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "SERIAL_COLUMN",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Column accounts.id uses owned SERIAL sequence default (nextval('accounts_id_seq'::regclass)).",
+      "message": "Column guests.id uses owned SERIAL sequence default (nextval('guests_id_seq'::regclass)).",
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
       "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "accounts"
+      "table": "guests"
     }
   ],
   "ignored_tables": [],
@@ -354,63 +354,63 @@ REFRESH MATERIALIZED VIEW mv_account_counts;
     "indexes": [
       {
         "access_method": "btree",
-        "indexdef": "CREATE INDEX idx_accounts_active_inc ON public.accounts USING btree (active) INCLUDE (email)",
-        "name": "idx_accounts_active_inc",
+        "indexdef": "CREATE INDEX idx_guests_active_inc ON public.guests USING btree (active) INCLUDE (email)",
+        "name": "idx_guests_active_inc",
         "reason": "include_columns",
-        "table": "accounts"
+        "table": "guests"
       },
       {
         "access_method": "btree",
-        "indexdef": "CREATE INDEX idx_accounts_lower_email ON public.accounts USING btree (lower(email))",
-        "name": "idx_accounts_lower_email",
+        "indexdef": "CREATE INDEX idx_guests_lower_email ON public.guests USING btree (lower(email))",
+        "name": "idx_guests_lower_email",
         "reason": "expression_index",
-        "table": "accounts"
+        "table": "guests"
       },
       {
         "access_method": "gin",
-        "indexdef": "CREATE INDEX idx_accounts_tags_gin ON public.accounts USING gin (tags)",
-        "name": "idx_accounts_tags_gin",
+        "indexdef": "CREATE INDEX idx_guests_tags_gin ON public.guests USING gin (tags)",
+        "name": "idx_guests_tags_gin",
         "reason": "non_btree:gin",
-        "table": "accounts"
+        "table": "guests"
       }
     ],
     "rls_policies": [],
     "routines": [
       {
-        "definition": "CREATE OR REPLACE PROCEDURE public.noop_account_proc()\n LANGUAGE sql\nAS $procedure$\n    SELECT 1;\n$procedure$\n",
+        "definition": "CREATE OR REPLACE PROCEDURE public.noop_guest_proc()\n LANGUAGE sql\nAS $procedure$\n    SELECT 1;\n$procedure$\n",
         "kind": "procedure",
-        "name": "noop_account_proc"
+        "name": "noop_guest_proc"
       },
       {
-        "definition": "CREATE OR REPLACE FUNCTION public.touch_account_fn()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n    NEW.email := trim(NEW.email);\n    RETURN NEW;\nEND;\n$function$\n",
+        "definition": "CREATE OR REPLACE FUNCTION public.touch_guest_fn()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n    NEW.email := trim(NEW.email);\n    RETURN NEW;\nEND;\n$function$\n",
         "kind": "function",
-        "name": "touch_account_fn"
+        "name": "touch_guest_fn"
       }
     ],
     "triggers": [
       {
-        "definition": "CREATE TRIGGER trg_accounts_touch BEFORE INSERT OR UPDATE ON public.accounts FOR EACH ROW EXECUTE FUNCTION touch_account_fn()",
-        "function_name": "touch_account_fn",
-        "name": "trg_accounts_touch",
-        "table": "accounts"
+        "definition": "CREATE TRIGGER trg_guests_touch BEFORE INSERT OR UPDATE ON public.guests FOR EACH ROW EXECUTE FUNCTION touch_guest_fn()",
+        "function_name": "touch_guest_fn",
+        "name": "trg_guests_touch",
+        "table": "guests"
       }
     ],
     "views": [
       {
-        "definition": " SELECT count(*) AS total\n   FROM accounts;",
+        "definition": " SELECT count(*) AS total\n   FROM guests;",
         "depends_on_tables": [
-          "accounts"
+          "guests"
         ],
         "materialized": true,
-        "name": "mv_account_counts"
+        "name": "mv_guest_counts"
       },
       {
-        "definition": " SELECT id,\n    email\n   FROM accounts\n  WHERE active;",
+        "definition": " SELECT id,\n    email\n   FROM guests\n  WHERE active;",
         "depends_on_tables": [
-          "accounts"
+          "guests"
         ],
         "materialized": false,
-        "name": "v_active_accounts"
+        "name": "v_active_guests"
       }
     ]
   },
@@ -448,7 +448,7 @@ REFRESH MATERIALIZED VIEW mv_account_counts;
 
 ## Compiled 4-phase assimilation SQL
 
-Notice that `idx_accounts_tags_gin`, `idx_accounts_lower_email`, and `idx_accounts_active_inc` are completely preserved — zero `DROP INDEX` statements are emitted!
+Notice that `idx_dormitories_amenities_gin`, `idx_dormitories_lower_email`, and `idx_dormitories_active_inc` are completely preserved — zero `DROP INDEX` statements are emitted!
 
 <!-- dorm:assimilation-case cases/03_unmanaged_functions_triggers_views plan -->
 ```sql title="Generated by pgdorm adopt-plan --format sql · tests/integration/migrations/onboarding/cases/03_unmanaged_functions_triggers_views/__captured__/plan.sql"
@@ -461,15 +461,15 @@ Notice that `idx_accounts_tags_gin`, `idx_accounts_lower_email`, and `idx_accoun
 -- PHASE 1 (PRE-DDL): Review impacted unmanaged views, triggers, and routines
 -- Drop any blocking views/matviews inside the transaction below before DDL.
 -- ===========================================================================
--- [TRIGGER] trg_accounts_touch: Trigger 'trg_accounts_touch' on 'accounts' calls touch_account_fn(); verify trigger body against renamed table/columns.
---   CREATE TRIGGER trg_accounts_touch BEFORE INSERT OR UPDATE ON public.accounts FOR EACH ROW EXECUTE FUNCTION touch_account_fn()
--- [MATERIALIZED_VIEW] mv_account_counts: Materialized View 'mv_account_counts' depends on renamed table(s) accounts; recreate in external TX if column types or definitions change.
+-- [TRIGGER] trg_guests_touch: Trigger 'trg_guests_touch' on 'guests' calls touch_guest_fn(); verify trigger body against renamed table/columns.
+--   CREATE TRIGGER trg_guests_touch BEFORE INSERT OR UPDATE ON public.guests FOR EACH ROW EXECUTE FUNCTION touch_guest_fn()
+-- [MATERIALIZED_VIEW] mv_guest_counts: Materialized View 'mv_guest_counts' depends on renamed table(s) guests; recreate in external TX if column types or definitions change.
 --   SELECT count(*) AS total
---      FROM accounts;
--- [VIEW] v_active_accounts: View 'v_active_accounts' depends on renamed table(s) accounts; recreate in external TX if column types or definitions change.
+--      FROM guests;
+-- [VIEW] v_active_guests: View 'v_active_guests' depends on renamed table(s) guests; recreate in external TX if column types or definitions change.
 --   SELECT id,
 --       email
---      FROM accounts
+--      FROM guests
 --     WHERE active;
 
 -- ===========================================================================
@@ -479,25 +479,25 @@ BEGIN;
 
 -- (Optional PRE-DDL hook: DROP blocking views/matviews here)
 
--- [1] (ACCESS EXCLUSIVE) Rename table accounts -> account
-ALTER TABLE public.accounts
-  RENAME TO account;
--- [2] (ACCESS EXCLUSIVE) Rename column account.id -> account_id
-ALTER TABLE public.account
-  RENAME COLUMN id TO account_id;
--- [3] (ACCESS EXCLUSIVE) Drop default on account.account_id
-ALTER TABLE public.account
-  ALTER COLUMN account_id DROP DEFAULT;
--- [4] (ACCESS EXCLUSIVE) Add identity on account.account_id
-ALTER TABLE public.account
-  ALTER COLUMN account_id ADD GENERATED BY DEFAULT AS IDENTITY;
+-- [1] (ACCESS EXCLUSIVE) Rename table guests -> guest
+ALTER TABLE public.guests
+  RENAME TO guest;
+-- [2] (ACCESS EXCLUSIVE) Rename column guest.id -> guest_id
+ALTER TABLE public.guest
+  RENAME COLUMN id TO guest_id;
+-- [3] (ACCESS EXCLUSIVE) Drop default on guest.guest_id
+ALTER TABLE public.guest
+  ALTER COLUMN guest_id DROP DEFAULT;
+-- [4] (ACCESS EXCLUSIVE) Add identity on guest.guest_id
+ALTER TABLE public.guest
+  ALTER COLUMN guest_id ADD GENERATED BY DEFAULT AS IDENTITY;
 
 -- ===========================================================================
 -- PHASE 3 (POST-DDL): Recreate adjusted views, matviews, and routines here
 -- ===========================================================================
--- TODO: Verify/recreate trigger trg_accounts_touch
--- TODO: Verify/recreate materialized_view mv_account_counts
--- TODO: Verify/recreate view v_active_accounts
+-- TODO: Verify/recreate trigger trg_guests_touch
+-- TODO: Verify/recreate materialized_view mv_guest_counts
+-- TODO: Verify/recreate view v_active_guests
 
 COMMIT;
 

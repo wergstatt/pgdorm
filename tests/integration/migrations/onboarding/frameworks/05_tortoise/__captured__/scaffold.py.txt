@@ -5,54 +5,54 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class OrderStatusType(pg.TypeTable):
-    PENDING = 1
-    PAID = 2
-    CANCELLED = 3
+class RoomCategoryType(pg.TypeTable):
+    BUNK = 1
+    POD = 2
+    PRIVATE = 3
 
 
-class Account(pg.Table):
-    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+class Amenity(pg.Table):
+    amenity_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    name: pg.Col[str] = pg.col(max_len=64, unique=True)
+
+
+class Dormitory(pg.Table):
+    dormitory_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(max_len=120, unique=True)
     is_active: pg.Col[bool] = pg.col(default=True)
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
 
 
-class OrderRecord(pg.Table):
-    order_record_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-    order_status_type_id: pg.Col[OrderStatusType]
-    total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
+class Room(pg.Table):
+    room_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    dormitory_id: pg.Col[pg.Int4] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    room_category_type_id: pg.Col[RoomCategoryType]
+    nightly_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 
 
-class Tag(pg.Table):
-    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    name: pg.Col[str] = pg.col(max_len=64, unique=True)
-
-
-class OrdersTag(pg.Table):
-    orders_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_record_id: pg.Col[pg.Int4] = pg.fk(OrderRecord, on_delete=pg.enums.OnDelete.CASCADE)
-    tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete=pg.enums.OnDelete.CASCADE)
+class RoomsAmenity(pg.Table):
+    rooms_amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
+    room_id: pg.Col[pg.Int4] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
+    amenity_id: pg.Col[pg.Int4] = pg.fk(Amenity, on_delete=pg.enums.OnDelete.CASCADE)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.order_record_id, cls.tag_id),
+            pg.Unique(cls.room_id, cls.amenity_id),
         )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-        'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'orders': pgm.TableMapping(target='order_record', columns={'id': 'order_record_id', 'status_id': 'order_status_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-        'orders_tags': pgm.TableMapping(target='orders_tag', columns={'order_id': 'order_record_id'}, pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'amenities': pgm.TableMapping(target='amenity', columns={'id': 'amenity_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'dormitories': pgm.TableMapping(target='dormitory', columns={'id': 'dormitory_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'room_categories': pgm.TableMapping(target='room_category_type', columns={'id': 'room_category_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'rooms': pgm.TableMapping(target='room', columns={'category_id': 'room_category_type_id', 'id': 'room_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'rooms_amenitys': pgm.TableMapping(target='rooms_amenity', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
     },
     ignore_tables=frozenset({'aerich'}),
 )
 
 
-APP = pgm.MigrationApp(tables=(OrderStatusType, Account, OrderRecord, Tag, OrdersTag), ignore_tables=frozenset({'aerich'}))
+APP = pgm.MigrationApp(tables=(RoomCategoryType, Amenity, Dormitory, Room, RoomsAmenity), ignore_tables=frozenset({'aerich'}))

@@ -2,37 +2,37 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class OrderStatusType(pg.TypeTable):
-    PENDING = 1
-    PAID = 2
+class RoomCategoryType(pg.TypeTable):
+    BUNK = 1
+    POD = 2
     CANCELLED = 3
 
 
-class Account(pg.Table):
-    account_id: pg.Col[int] = pg.pk(default=pg.identity())
+class Dormitory(pg.Table):
+    dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(unique=True)
 
 
-class OrderKind(pg.Table):
-    order_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
+class RoomKind(pg.Table):
+    room_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
     title: pg.Col[str]
 
 
-class OrderRecord(pg.Table):
-    order_record_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(Account, on_delete=pg.enums.OnDelete.NO_ACTION)
-    order_status_type_id: pg.Col[OrderStatusType] = pg.fk(OrderStatusType, on_delete=pg.enums.OnDelete.NO_ACTION)
-    order_kind_id: pg.Col[int | None] = pg.fk(OrderKind, on_delete=pg.enums.OnDelete.NO_ACTION, default=None)
+class Room(pg.Table):
+    room_id: pg.Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.NO_ACTION)
+    room_category_type_id: pg.Col[RoomCategoryType] = pg.fk(RoomCategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
+    room_kind_id: pg.Col[int | None] = pg.fk(RoomKind, on_delete=pg.enums.OnDelete.NO_ACTION, default=None)
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id', 'slug': 'code'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'order_type': pgm.TableMapping(target='order_kind', columns={'id': 'order_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'orders': pgm.TableMapping(target='order_record', columns={'id': 'order_record_id', 'order_type_id': 'order_kind_id', 'status_id': 'order_status_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'dormitories': pgm.TableMapping(target='dormitory', columns={'id': 'dormitory_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'room_categories': pgm.TableMapping(target='room_category_type', columns={'id': 'room_category_type_id', 'slug': 'code'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'room_type': pgm.TableMapping(target='room_kind', columns={'id': 'room_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'rooms': pgm.TableMapping(target='room', columns={'category_id': 'room_category_type_id', 'id': 'room_id', 'room_type_id': 'room_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
 )
 
 
-APP = pgm.MigrationApp(tables=(OrderStatusType, Account, OrderKind, OrderRecord))
+APP = pgm.MigrationApp(tables=(RoomCategoryType, Dormitory, RoomKind, Room))
