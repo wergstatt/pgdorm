@@ -1,13 +1,22 @@
 // Interactive benchmark charts: sequential Metric -> Scale (Normalized/Raw) -> Latency controls,
-// highlighted 100 baseline + nice vertical gridlines, PG% bar labels, and hover tooltips.
+// highlighted 100 baseline + nice vertical gridlines, PG% bar labels, animated transitions, and tooltips.
 (() => {
   const STORE_KEY = "pgdorm.bench.view.v2";
   const SVG_NS = "http://www.w3.org/2000/svg";
+  const ANIM_MS = 1000;
   const TONE_COLORS = {
     pgdorm: ["var(--dorm-d-primary,#3b4bdb)", "0.85"],
     fast: ["var(--dorm-d-ok,#0c8f78)", "0.85"],
     peer: ["var(--dorm-d-muted,#5d6579)", "0.65"],
   };
+
+  const prefersReducedMotion = () =>
+    typeof window !== "undefined" &&
+    window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+  const lerp = (a, b, t) => a + (b - a) * t;
 
   const fmtMs = (ms) => {
     if (ms <= 0) return "0 ms";
@@ -64,7 +73,6 @@
     const primary = entries.find((e) => e.is_primary) || entries[0];
     if (!primary) return 1;
     if (state.metric === "duration") {
-      // Always normalize Duration to pgdorm's Client + PG Server = 100 (excluding network).
       return Math.max(primary.cpu_ms + primary.server_ms, 1e-6);
     }
     if (state.metric === "instructions") {
@@ -219,36 +227,41 @@
     return out.join("");
   };
 
-  const barSegmentsSvg = (x, y, totalW, barH, row, prefix, clipId, defs) => {
-    const tkey = row.tone === "fast" || row.tone === "pgdorm" ? row.tone : "peer";
+  const segmentWidths = (row, fillW) => {
     if ((row.server <= 0 && row.network <= 0) || row.total <= 0) {
-      return `<rect x="${x}" y="${y}" width="${totalW.toFixed(1)}" height="${barH}" rx="4" class="b-${tkey}"/>`;
+      return { cw: fillW, sw: 0, nw: 0 };
     }
-    const cw = totalW * (row.client / row.total);
-    const sw = totalW * (row.server / row.total);
-    const nw = Math.max(0, totalW - cw - sw);
+    const cw = fillW * (row.client / row.total);
+    const sw = fillW * (row.server / row.total);
+    const nw = Math.max(0, fillW - cw - sw);
+    return { cw, sw, nw };
+  };
+
+  const barSegmentsSvg = (x, y, barH, segs, tone, pgPct, prefix, clipId, defs) => {
+    const tkey = tone === "fast" || tone === "pgdorm" ? tone : "peer";
+    const totalW = Math.max(5, segs.cw + segs.sw + segs.nw);
     defs.push(`<clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${totalW.toFixed(1)}" height="${barH}" rx="4"/></clipPath>`);
     const parts = [`<g clip-path="url(#${clipId})">`];
     let cur = x;
-    if (cw > 0) {
-      parts.push(`<rect x="${cur.toFixed(1)}" y="${y}" width="${cw.toFixed(1)}" height="${barH}" class="b-${tkey}"/>`);
-      cur += cw;
+    if (segs.cw > 0.05) {
+      parts.push(`<rect x="${cur.toFixed(1)}" y="${y}" width="${segs.cw.toFixed(1)}" height="${barH}" class="b-${tkey}"/>`);
+      cur += segs.cw;
     }
     let pgMidX = null;
-    if (sw > 0) {
+    if (segs.sw > 0.05) {
       if (cur > x + 1) parts.push(`<line x1="${cur.toFixed(1)}" y1="${y}" x2="${cur.toFixed(1)}" y2="${y + barH}" class="b-div"/>`);
-      parts.push(`<rect x="${cur.toFixed(1)}" y="${y}" width="${sw.toFixed(1)}" height="${barH}" fill="url(#${prefix}-hatch-${tkey})"/>`);
-      if (sw >= 34 && row.pgPct > 0) pgMidX = cur + sw / 2;
-      cur += sw;
+      parts.push(`<rect x="${cur.toFixed(1)}" y="${y}" width="${segs.sw.toFixed(1)}" height="${barH}" fill="url(#${prefix}-hatch-${tkey})"/>`);
+      if (segs.sw >= 34 && pgPct > 0) pgMidX = cur + segs.sw / 2;
+      cur += segs.sw;
     }
-    if (nw > 0) {
+    if (segs.nw > 0.05) {
       if (cur > x + 1) parts.push(`<line x1="${cur.toFixed(1)}" y1="${y}" x2="${cur.toFixed(1)}" y2="${y + barH}" class="b-div"/>`);
-      parts.push(`<rect x="${cur.toFixed(1)}" y="${y}" width="${nw.toFixed(1)}" height="${barH}" fill="url(#${prefix}-dots-${tkey})"/>`);
+      parts.push(`<rect x="${cur.toFixed(1)}" y="${y}" width="${segs.nw.toFixed(1)}" height="${barH}" fill="url(#${prefix}-dots-${tkey})"/>`);
     }
     parts.push("</g>");
     if (pgMidX !== null) {
       parts.push(
-        `<text x="${pgMidX.toFixed(1)}" y="${(y + barH / 2 + 3.5).toFixed(1)}" text-anchor="middle" class="b-pgpct">${row.pgPct}%</text>`
+        `<text x="${pgMidX.toFixed(1)}" y="${(y + barH / 2 + 3.5).toFixed(1)}" text-anchor="middle" class="b-pgpct">${pgPct}%</text>`
       );
     }
     return parts.join("");
@@ -272,14 +285,25 @@
     return `${spec.subtitle} · Wire Round-Trips (lower is better)`;
   };
 
-  const renderSingle = (spec, state) => {
+  const planSingle = (spec, state) => {
     const base = computeBase(spec.rows, state);
     const rows = spec.rows.map((e) => computeRow(e, state, base)).sort((a, b) => a.total - b.total);
     const w = 760, top = 72, rowH = 30, barH = 18, barX = 166, barW = 566;
-    const yBot = top + rows.length * rowH - 6;
-    const h = top + rows.length * rowH + 46;
     const rawMax = Math.max(...rows.map((r) => r.total), 0.001);
     const { axisMax, ticks } = niceTicks(rawMax, state, 5);
+    const frame = {};
+    rows.forEach((r, idx) => {
+      const y = top + idx * rowH;
+      const fillW = Math.max(5, (r.total / axisMax) * barW);
+      frame[r.label] = { y, ...segmentWidths(r, fillW), pgPct: r.pgPct };
+    });
+    return { kind: "single", spec, state, rows, w, top, rowH, barH, barX, barW, axisMax, ticks, frame };
+  };
+
+  const drawSingleFrame = (plan, frameMap) => {
+    const { spec, state, rows, w, top, rowH, barH, barX, barW, axisMax, ticks } = plan;
+    const yBot = top + rows.length * rowH - 6;
+    const h = top + rows.length * rowH + 46;
     const defs = [patternsSvg(spec.id_prefix)];
     const body = [
       `<rect width="${w}" height="${h}" class="b-bg"/>`,
@@ -289,14 +313,14 @@
       gridAndAxisSvg(barX, barW, top - 4, yBot, axisMax, ticks, state),
     ];
     rows.forEach((r, idx) => {
-      const y = top + idx * rowH;
+      const f = frameMap[r.label];
+      const y = f.y;
       const midY = (y + barH / 2 + 4).toFixed(1);
-      const fillW = Math.max(5, (r.total / axisMax) * barW);
       body.push(
         `<g class="b-row" role="img" tabindex="0" data-tip-title="${esc(r.tipTitle)}" data-tip-detail="${esc(r.tipDetail)}" aria-label="${esc(r.tipTitle + " — " + r.tipDetail)}">` +
           `<text x="${barX - 10}" y="${midY}" text-anchor="end" class="${lblCls(r.tone)}">${esc(r.label)}</text>` +
-          `<rect x="${barX}" y="${y}" width="${barW}" height="${barH}" rx="4" class="b-track"/>` +
-          barSegmentsSvg(barX, y, fillW, barH, r, spec.id_prefix, `${spec.id_prefix}-clip-${idx}`, defs) +
+          `<rect x="${barX}" y="${y.toFixed(1)}" width="${barW}" height="${barH}" rx="4" class="b-track"/>` +
+          barSegmentsSvg(barX, y, barH, f, r.tone, Math.round(f.pgPct), spec.id_prefix, `${spec.id_prefix}-clip-${idx}`, defs) +
           `</g>`
       );
     });
@@ -304,10 +328,10 @@
       ? "Dashed blue line = 100 (pgdorm baseline) · % inside hatched segment = PG Server share · lower is better"
       : "Hover or focus any bar for exact numbers · % inside hatched segment = PG Server share · lower is better";
     body.push(`<text x="20" y="${h - 10}" class="b-s">${footNote}</text>`);
-    return { svg: wrapSvg(w, h, spec.title, defs, body), rows };
+    return wrapSvg(w, h, spec.title, defs, body);
   };
 
-  const renderDual = (spec, state) => {
+  const planDual = (spec, state) => {
     const baseL = computeBase(spec.left, state);
     const baseR = computeBase(spec.right, state);
     const lRows = spec.left.map((e) => computeRow(e, state, baseL));
@@ -318,10 +342,27 @@
       (a, b) => lMap[a].rawTotal + rMap[a].rawTotal - (lMap[b].rawTotal + rMap[b].rawTotal)
     );
     const w = 760, top = 92, rowH = 30, barH = 18, lx = 136, lw = 286, rx = 446, rw = 286;
-    const yBot = top + labels.length * rowH - 6;
-    const h = top + labels.length * rowH + 46;
     const gl = niceTicks(Math.max(...lRows.map((r) => r.total), 0.001), state, 4);
     const gr = niceTicks(Math.max(...rRows.map((r) => r.total), 0.001), state, 4);
+    const frame = {};
+    labels.forEach((lbl, idx) => {
+      const y = top + idx * rowH;
+      const lr = lMap[lbl], rr = rMap[lbl];
+      const lW = Math.max(5, (lr.total / gl.axisMax) * lw);
+      const rW = Math.max(5, (rr.total / gr.axisMax) * rw);
+      frame[lbl] = {
+        y,
+        l: { ...segmentWidths(lr, lW), pgPct: lr.pgPct },
+        r: { ...segmentWidths(rr, rW), pgPct: rr.pgPct },
+      };
+    });
+    return { kind: "dual", spec, state, left: lRows, right: rRows, lMap, rMap, labels, w, top, rowH, barH, lx, lw, rx, rw, gl, gr, frame };
+  };
+
+  const drawDualFrame = (plan, frameMap) => {
+    const { spec, state, lMap, rMap, labels, w, top, rowH, barH, lx, lw, rx, rw, gl, gr } = plan;
+    const yBot = top + labels.length * rowH - 6;
+    const h = top + labels.length * rowH + 46;
     const defs = [patternsSvg(spec.id_prefix)];
     const body = [
       `<rect width="${w}" height="${h}" class="b-bg"/>`,
@@ -334,26 +375,59 @@
       gridAndAxisSvg(rx, rw, top - 4, yBot, gr.axisMax, gr.ticks, state),
     ];
     labels.forEach((lbl, idx) => {
-      const y = top + idx * rowH;
+      const f = frameMap[lbl];
+      const y = f.y;
       const midY = (y + barH / 2 + 4).toFixed(1);
       const lr = lMap[lbl], rr = rMap[lbl];
       body.push(`<text x="${lx - 10}" y="${midY}" text-anchor="end" class="${lblCls(lr.tone)}">${esc(lbl)}</text>`);
-      for (const [px, pw, row, axisMax, side, tag] of [
-        [lx, lw, lr, gl.axisMax, "l", "Export"],
-        [rx, rw, rr, gr.axisMax, "r", "Ingest"],
+      for (const [px, pw, row, segs, side, tag] of [
+        [lx, lw, lr, f.l, "l", "Export"],
+        [rx, rw, rr, f.r, "r", "Ingest"],
       ]) {
-        const fillW = Math.max(5, (row.total / axisMax) * pw);
         const tt = `${tag} · ${row.tipTitle}`;
         body.push(
           `<g class="b-row" role="img" tabindex="0" data-tip-title="${esc(tt)}" data-tip-detail="${esc(row.tipDetail)}" aria-label="${esc(tt + " — " + row.tipDetail)}">` +
-            `<rect x="${px}" y="${y}" width="${pw}" height="${barH}" rx="4" class="b-track"/>` +
-            barSegmentsSvg(px, y, fillW, barH, row, spec.id_prefix, `${spec.id_prefix}-clip-${side}-${idx}`, defs) +
+            `<rect x="${px}" y="${y.toFixed(1)}" width="${pw}" height="${barH}" rx="4" class="b-track"/>` +
+            barSegmentsSvg(px, y, barH, segs, row.tone, Math.round(segs.pgPct), spec.id_prefix, `${spec.id_prefix}-clip-${side}-${idx}`, defs) +
             `</g>`
         );
       }
     });
     body.push(`<text x="20" y="${h - 10}" class="b-s">Hover or focus any bar for exact numbers · lower is better</text>`);
-    return { svg: wrapSvg(w, h, spec.title, defs, body), left: lRows, right: rRows };
+    return wrapSvg(w, h, spec.title, defs, body);
+  };
+
+  const interpFrame = (kind, prev, next, t) => {
+    const out = {};
+    for (const [k, nf] of Object.entries(next)) {
+      const pf = prev[k] || nf;
+      if (kind === "single") {
+        out[k] = {
+          y: lerp(pf.y, nf.y, t),
+          cw: lerp(pf.cw, nf.cw, t),
+          sw: lerp(pf.sw, nf.sw, t),
+          nw: lerp(pf.nw, nf.nw, t),
+          pgPct: lerp(pf.pgPct, nf.pgPct, t),
+        };
+      } else {
+        out[k] = {
+          y: lerp(pf.y, nf.y, t),
+          l: {
+            cw: lerp(pf.l.cw, nf.l.cw, t),
+            sw: lerp(pf.l.sw, nf.l.sw, t),
+            nw: lerp(pf.l.nw, nf.l.nw, t),
+            pgPct: lerp(pf.l.pgPct, nf.l.pgPct, t),
+          },
+          r: {
+            cw: lerp(pf.r.cw, nf.r.cw, t),
+            sw: lerp(pf.r.sw, nf.r.sw, t),
+            nw: lerp(pf.r.nw, nf.r.nw, t),
+            pgPct: lerp(pf.r.pgPct, nf.r.pgPct, t),
+          },
+        };
+      }
+    }
+    return out;
   };
 
   const wrapSvg = (w, h, title, defs, body) =>
@@ -380,19 +454,19 @@
     `paint-order:stroke;stroke:var(--dorm-d-bg,#fff);stroke-width:3.5px;stroke-linejoin:round;pointer-events:none}` +
     `</style><defs>${defs.join("")}</defs>${body.join("")}</svg>`;
 
-  const updatePill = (sc, rendered, state) => {
+  const updatePill = (sc, plan, state) => {
     const pill = document.querySelector(`[data-bench-pill="${sc}"]`);
     if (!pill) return;
     let pg, bestPeer;
-    if (rendered.left) {
+    if (plan.left) {
       const sumBy = (arr) => Object.fromEntries(arr.map((r) => [r.label, r.rawTotal]));
-      const lm = sumBy(rendered.left), rm = sumBy(rendered.right);
-      const totals = rendered.left.map((r) => ({ ...r, rawTotal: lm[r.label] + rm[r.label] }));
+      const lm = sumBy(plan.left), rm = sumBy(plan.right);
+      const totals = plan.left.map((r) => ({ ...r, rawTotal: lm[r.label] + rm[r.label] }));
       pg = totals.find((r) => r.is_primary);
       bestPeer = totals.filter((r) => !r.is_pgdorm).sort((a, b) => a.rawTotal - b.rawTotal)[0];
     } else {
-      pg = rendered.rows.find((r) => r.is_primary);
-      bestPeer = rendered.rows.filter((r) => !r.is_pgdorm).sort((a, b) => a.rawTotal - b.rawTotal)[0];
+      pg = plan.rows.find((r) => r.is_primary);
+      bestPeer = plan.rows.filter((r) => !r.is_pgdorm).sort((a, b) => a.rawTotal - b.rawTotal)[0];
     }
     if (!pg || !bestPeer) return;
     const pgVal = state.metric === "duration" ? fmtMs(pg.rawTotal) : state.metric === "instructions" ? fmtInstr(pg.rawTotal) : `${pg.rawTotal} RTT${pg.rawTotal === 1 ? "" : "s"}`;
@@ -477,26 +551,67 @@
     if (!dataEl || !tip) return;
     const data = JSON.parse(dataEl.textContent || "{}");
     const state = loadState();
+    const prevFrames = new Map();
+    let rafId = 0;
 
-    const renderAll = () => {
+    const renderAll = (animate) => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
       syncToolbar(state);
       tip.hidden = true;
+      const items = [];
       document.querySelectorAll(".dorm-bchart[data-bench-scenario]").forEach((box) => {
         const sc = box.dataset.benchScenario;
         const spec = data[sc];
         if (!spec) return;
-        const rendered = spec.kind === "dual" ? renderDual(spec, state) : renderSingle(spec, state);
-        box.innerHTML = rendered.svg;
-        bindTooltips(box, tip);
-        updatePill(sc, rendered, state);
+        const plan = spec.kind === "dual" ? planDual(spec, state) : planSingle(spec, state);
+        const prev = prevFrames.get(sc);
+        updatePill(sc, plan, state);
+        items.push({ box, sc, plan, prev });
       });
+
+      const draw = (plan, frameMap) =>
+        plan.kind === "dual" ? drawDualFrame(plan, frameMap) : drawSingleFrame(plan, frameMap);
+
+      if (!animate || prefersReducedMotion() || !items.some((it) => it.prev)) {
+        for (const { box, sc, plan } of items) {
+          box.innerHTML = draw(plan, plan.frame);
+          bindTooltips(box, tip);
+          prevFrames.set(sc, plan.frame);
+        }
+        return;
+      }
+
+      const start = performance.now();
+      const step = (now) => {
+        const rawT = Math.min(1, (now - start) / ANIM_MS);
+        const t = easeOutCubic(rawT);
+        for (const { box, sc, plan, prev } of items) {
+          const cur = prev ? interpFrame(plan.kind, prev, plan.frame, t) : plan.frame;
+          box.innerHTML = draw(plan, cur);
+          prevFrames.set(sc, cur);
+        }
+        if (rawT < 1) {
+          rafId = requestAnimationFrame(step);
+        } else {
+          rafId = 0;
+          for (const { box, sc, plan } of items) {
+            box.innerHTML = draw(plan, plan.frame);
+            bindTooltips(box, tip);
+            prevFrames.set(sc, plan.frame);
+          }
+        }
+      };
+      rafId = requestAnimationFrame(step);
     };
 
     document.querySelectorAll("[data-bench-metric]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.metric = btn.dataset.benchMetric;
         saveState(state);
-        renderAll();
+        renderAll(true);
       });
     });
     document.querySelectorAll("[data-bench-scale]").forEach((btn) => {
@@ -504,7 +619,7 @@
         if (btn.disabled) return;
         state.scale = btn.dataset.benchScale;
         saveState(state);
-        renderAll();
+        renderAll(true);
       });
     });
     document.querySelectorAll("[data-bench-latency]").forEach((btn) => {
@@ -512,10 +627,10 @@
         if (btn.disabled) return;
         state.latency = Number(btn.dataset.benchLatency);
         saveState(state);
-        renderAll();
+        renderAll(true);
       });
     });
-    renderAll();
+    renderAll(false);
   };
 
   if (typeof document$ !== "undefined") {
