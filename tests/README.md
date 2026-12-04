@@ -18,7 +18,7 @@ Tests that need PostgreSQL start a throwaway container on their own.
 | Folder | Marker | Needs PostgreSQL | Proves that… | Modules |
 | :--- | :--- | :---: | :--- | :---: |
 | [`tests/unit/`](./unit/) | `unit` | no | Pure logic: SQL compilation, schema rules, migration planning | 42 |
-| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against a real PostgreSQL server, directly and behind PgBouncer | 99 |
+| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against a real PostgreSQL server, directly and behind PgBouncer | 98 |
 | [`tests/docs/`](./docs/) | `docs` | yes | Every tutorial runs and prints exactly what the docs claim, SQL included | 3 |
 | [`tests/compat/`](./compat/) | `unit` | no | Older release snapshots still load and diff | 1 |
 | [`tests/cases/`](./cases/) | `cases` | yes | Real open-source applications adopted step by step, graded by their own SQL | 21 |
@@ -67,7 +67,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 </details>
 
 <details>
-<summary><strong><code>tests/integration/</code></strong> — 28 scopes · 99 modules</summary>
+<summary><strong><code>tests/integration/</code></strong> — 27 scopes · 98 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
@@ -80,7 +80,6 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | [`features/pg19/`](./integration/features/pg19/) | `schema`, `test_pg19` | — |
 | [`graph/`](./integration/graph/) | `test_lateral_and_split`, `test_recursive_cte`, `test_set_ops` | `test_support.dorm`, `test_support.factories` |
 | [`migrations/`](./integration/migrations/) | `schema`, `test_adoption_atomicity`, `test_adoption_expression_rewrite`, `test_brownfield_bind_roundtrip`, `test_cli`, `test_data_preservation`, `test_deferrable_fks`, `test_locks_and_recovery`, `test_online_ddl_and_hazards`, `test_owned_sequences`, `test_pool_mode_roundtrip`, `test_required_extensions`, `test_roundtrip_property`, `test_starter_e2e`, `test_sync_lifecycle`, `test_type_roundtrip`, `test_versioned_and_evolution`, `test_view_dependency_hazards`, `typecheck` | `test_support.ladder`, `test_support.onboarding` |
-| [`migrations/corpora/`](./integration/migrations/corpora/) | `test_corpora` | `test_support.onboarding` |
 | [`migrations/onboarding/`](./integration/migrations/onboarding/) | `test_onboarding_cases`, `test_onboarding_cli` | `test_support.onboarding` |
 | [`models/grid/`](./integration/models/grid/) | `schema`, `test_grid`, `typecheck` | — |
 | [`models/inheritance/`](./integration/models/inheritance/) | `schema`, `test_inheritance`, `typecheck` | — |
@@ -162,4 +161,4 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (184 test modules across 47 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (183 test modules across 46 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.

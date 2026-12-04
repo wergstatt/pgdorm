@@ -302,5 +302,5 @@ Every case automatically seeds an isolated PostgreSQL schema via `psql`, runs `a
 
 | Previous | Next |
 | :--- | ---: |
-| [← Renaming Table Names](patterns/table-renames.md) | [pgbench (TPC-B-Like) →](corpora/pgbench.md) |
+| [← Renaming Table Names](patterns/table-renames.md) | [Benchmarks →](../benchmarks/index.md) |
 <!-- /dorm:nav -->
