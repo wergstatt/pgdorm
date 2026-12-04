@@ -193,4 +193,4 @@ def _to_rust_arg(item: object) -> RustExpr:
     if isinstance(item, _ToRustValue):
         return item._to_rust_value()
     # typing-boundary: non-_ToRustValue scalar expression argument is a PgValue
-    return RustExpr.param(item, _infer_scalar_pg_type(item))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    return RustExpr.param(item, _infer_scalar_pg_type(item))  # ty: ignore[invalid-argument-type]

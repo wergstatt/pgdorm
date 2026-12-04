@@ -137,11 +137,11 @@ def test_multi_column_join_cte_and_validation() -> None:
     # Error cases
     q_src = pg.select(SourceItem)
     with pytest.raises(pg.QueryBuildError, match="not both"):
-        q_src.join_cte(counts, SourceItem.code, "code", on=[(SourceItem.code, "code")])  # type: ignore[call-overload]  # ty: ignore[no-matching-overload]
+        q_src.join_cte(counts, SourceItem.code, "code", on=[(SourceItem.code, "code")])  # ty: ignore[no-matching-overload]
     with pytest.raises(pg.QueryBuildError, match="at least one column pair"):
         pg.select(SourceItem).join_cte(counts, on=[])
     with pytest.raises(pg.QueryBuildError, match="requires"):
-        pg.select(SourceItem).join_cte(counts)  # type: ignore[call-overload]  # ty: ignore[no-matching-overload]
+        pg.select(SourceItem).join_cte(counts)  # ty: ignore[no-matching-overload]
     with pytest.raises(pg.QueryBuildError, match="non-empty and equal"):
         pg.select(SourceItem).join_cte(
             counts, (SourceItem.code,), (counts.col("code"), "group_key")

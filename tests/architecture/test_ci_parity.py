@@ -59,7 +59,6 @@ def test_ci_and_pre_commit_typecheck_parity() -> None:
     """`.gitlab-ci.yml` `python-typecheck` and `.pre-commit-config.yaml` cover the same roots."""
     pc_lines = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8").splitlines()
     pc_ty = _extract_cmd_targets(_find_hook_entry(pc_lines, "ty-check"), "ty")
-    pc_mypy = _extract_cmd_targets(_find_hook_entry(pc_lines, "mypy-check"), "mypy")
 
     ci_lines = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8").splitlines()
     in_job = False
@@ -71,15 +70,10 @@ def test_ci_and_pre_commit_typecheck_parity() -> None:
             ci_scripts.append(line.lstrip().removeprefix("- ").strip())
 
     ci_ty_cmd = next((s for s in ci_scripts if "ty check" in s), None)
-    ci_mypy_cmd = next((s for s in ci_scripts if "mypy " in s), None)
     assert ci_ty_cmd is not None, "ty check command missing from .gitlab-ci.yml python-typecheck"
-    assert ci_mypy_cmd is not None, "mypy command missing from .gitlab-ci.yml python-typecheck"
 
     assert _extract_cmd_targets(ci_ty_cmd, "ty") == pc_ty, (
         "CI and pre-commit `ty check` targets drifted"
-    )
-    assert _extract_cmd_targets(ci_mypy_cmd, "mypy") == pc_mypy, (
-        "CI and pre-commit `mypy` targets drifted"
     )
 
 

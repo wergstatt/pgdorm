@@ -62,9 +62,9 @@ Python user code (model/, query/, runtime/)
   - Use `lazy import` / `lazy from` (PEP 810) to keep cold-start lean (`pydantic` stays unloaded on `import pgdorm`), PEP 695 `type X = ...` for all type aliases, built-in `frozendict` for static module-level lookup tables, `@typing.disjoint_base` (PEP 800), and slot-backed `pg.Table` models (`__slots__`, zero `__dict__`).
   - All `@dataclass` models in `pgdorm`, `tools/`, and `bench/` must set `frozen=True, kw_only=True, slots=True`, and multi-field cloning (`>= 4` `self.*` kwargs) must use `dataclasses.replace(self, ...)` (AST-enforced).
   - Co-locate `MigrationOp` behavior methods on the op dataclasses rather than duplicating cross-file `match` dispatch.
-- **Typing & stub discipline (`ty --error unused-ignore-comment` + `mypy --strict`)**:
+- **Typing & stub discipline (`ty --error unused-ignore-comment`)**:
   - Every `typing.Any` reference and `typing.cast(...)` in `python/pgdorm/` must carry `# typing-boundary: <reason>` on the call/preceding line (`cast` count is ratcheted).
-  - Every `# type: ignore[...]` must carry matching `# ty: ignore[...]` on the same line (outside `tests/typing/typecheck_errors.py`).
+  - Use `# ty: ignore[...]` directly; legacy `# type: ignore[...]` comments are forbidden.
   - `_pgdorm.pyi` must contain zero `Any`, zero dead unreferenced public symbols, and exact field parity with `model/*.py` `*IrSpec` dataclasses.
   - Keep FFI boundary calls (`_pgdorm` / `Rust*`) at `<= 8` args+kwargs using `#[derive(FromPyObject)]` spec structs; note `_WriteExecutor` uses 1-line `all`/`one`/etc. overrides strictly to widen `ReadQuery` to `Executable` for `ty` (never duplicate execution bodies).
 - **Ruff & repo-wide style (`pyproject.toml`)**:
@@ -118,7 +118,7 @@ Python user code (model/, query/, runtime/)
 
 - **Stacked Conventional Commits** in `jj`; keep `main` aligned with the latest clean commit.
 - **2-tier `.pre-commit-config.yaml` gates**:
-  - **Pre-commit (`pre-commit run --all-files`, ~5s, 0 Docker)**: `ruff check/format`, `ty --error unused-ignore-comment`, `mypy --strict`, `repo_hygiene`, `pytest tools/`, `docsgen check`, `mkdocs build --strict`, `cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `pytest-unit` (100% pure-layer branch coverage).
+  - **Pre-commit (`pre-commit run --all-files`, ~5s, 0 Docker)**: `ruff check/format`, `ty --error unused-ignore-comment`, `repo_hygiene`, `pytest tools/`, `docsgen check`, `mkdocs build --strict`, `cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `pytest-unit` (100% pure-layer branch coverage).
   - **Pre-push (`pre-commit run --hook-stage pre-push --all-files`)**: All fast gates plus `maturin develop`, `pytest-core` (live PG 18 + 100% branch cov), `pytest-docs`, `archmap check --rust`, `bench.check`, `docs-fresh-db`, and `docs-a11y`.
 - **Mandatory Post-Rebase Rule**: `jj` does not run `.git/hooks/pre-commit` or `pre-push` automatically. Never advance `main` or push after a `jj rebase` / `jj duplicate` stack without running the full `pre-push` battery on the rebased commit.
 - **Issue & MR tracker**: GitLab (`wergstatt/pgdorm`) via the `glab` CLI.

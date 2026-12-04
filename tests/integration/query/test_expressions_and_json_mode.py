@@ -119,7 +119,7 @@ async def test_server_side_json_mode_and_json_object_chunking(pg_db: pg.Pool) ->
             mode=pg.enums.JsonMode.SERVER,
         )
     with pytest.raises(TypeError, match="JsonMode"):
-        await pg_db.json(q, mode="bogus")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        await pg_db.json(q, mode="bogus")  # ty: ignore[invalid-argument-type]
 
     # Transaction & ReadPool support mode=pg.enums.JsonMode.SERVER
     async with pg_db.transaction() as tx:

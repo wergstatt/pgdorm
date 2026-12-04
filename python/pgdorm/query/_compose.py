@@ -1,4 +1,3 @@
-# mypy: disable-error-code="overload-overlap"
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import ClassVar, cast, overload

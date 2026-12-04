@@ -216,7 +216,7 @@ def _maybe_auto_type_table_fk[TableClsT: TableRef](
     ):
         return spec
     # typing-boundary: TypeTable subclasses satisfy TableRef at runtime
-    auto_tt: TableRef = resolved.enum_type  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
+    auto_tt: TableRef = resolved.enum_type  # ty: ignore[invalid-assignment]
     return replace(
         spec,
         fk=ForeignKeySpec(

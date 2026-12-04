@@ -179,7 +179,7 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
         pg.select(c).join(Job)
     with pytest.raises(TypeError, match="table-less"):
         pg.select_expr(pg.lit(1)).join(Job, on=pg.lit(True))
-    bad_lat = pg.lateral("not-a-select", alias="x")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    bad_lat = pg.lateral("not-a-select", alias="x")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match=r"pg\.lateral\(\) expects a Select"):
         compile_statement(pg.select(Worker).join_lateral(bad_lat))
 

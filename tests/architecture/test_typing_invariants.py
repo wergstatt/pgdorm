@@ -250,8 +250,8 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
     assert not mismatches, "FFI spec stub parity drift detected:\n  " + "\n  ".join(mismatches)
 
 
-def test_type_ignore_has_ty_ignore_parity() -> None:
-    """Every `# type: ignore` comment must carry matching `# ty: ignore` parity on the same line."""
+def test_forbids_mypy_type_ignore_comments() -> None:
+    """Use `# ty: ignore[...]` directly; legacy `# type: ignore` comments are forbidden."""
     paths: list[Path] = []
     for root in (PKG_ROOT, TESTS_ROOT, REPO_ROOT / "tools", REPO_ROOT / "examples"):
         paths.extend(sorted(root.rglob("*.py")))
@@ -260,7 +260,6 @@ def test_type_ignore_has_ty_ignore_parity() -> None:
     violations: list[str] = []
     for p in paths:
         src = p.read_text(encoding="utf-8")
-        lines = src.splitlines()
         seen_lines: set[int] = set()
         for tok in tokenize.generate_tokens(io.StringIO(src).readline):
             if tok.type != tokenize.COMMENT:
@@ -270,10 +269,9 @@ def test_type_ignore_has_ty_ignore_parity() -> None:
                 continue
             if _TYPE_IGNORE_RE.search(tok.string):
                 seen_lines.add(lineno)
-                if not _TY_IGNORE_RE.search(lines[lineno - 1]):
-                    violations.append(f"{p.relative_to(REPO_ROOT)}:{lineno}")
+                violations.append(f"{p.relative_to(REPO_ROOT)}:{lineno}")
     assert not violations, (
-        "Every `# type: ignore[...]` must have matching `# ty: ignore[...]` on the same line:\n  "
+        "Legacy `# type: ignore[...]` comments are forbidden (use `# ty: ignore[...]`):\n  "
         + "\n  ".join(violations)
     )
 

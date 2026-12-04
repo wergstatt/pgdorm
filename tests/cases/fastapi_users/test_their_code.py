@@ -1,7 +1,5 @@
 """Rung 7: Real FastAPI-Users auth, JWT login, OAuth2, and user management on pgdorm."""
 
-# mypy: disable-error-code="type-var"
-# (mypy does not unwrap descriptor `__get__`/`__set__` when checking TypeVar(bound=Protocol);
 # `ty` validates `AuthUser` against `UserProtocol[UUID]` natively.)
 
 from collections.abc import AsyncGenerator

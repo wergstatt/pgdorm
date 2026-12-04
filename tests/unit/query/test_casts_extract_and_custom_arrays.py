@@ -83,7 +83,7 @@ def test_extract_and_common_sql_cast_spellings() -> None:
     assert q_lit.sql == "SELECT EXTRACT(DAY FROM $1)"
 
     with pytest.raises(TypeError, match="ExtractField"):
-        pg.extract("not_a_field", Metric.day)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        pg.extract("not_a_field", Metric.day)  # ty: ignore[invalid-argument-type]
 
     for spelling, expected_sql in (
         ("integer", "INTEGER"),

@@ -1,7 +1,5 @@
 """FastAPI-Users `BaseUserDatabase` backed by typed `pgdorm` tables."""
 
-# mypy: disable-error-code="type-var"
-# (mypy does not unwrap descriptor `__get__`/`__set__` when checking TypeVar(bound=Protocol);
 # `ty` validates `AuthUser` against `UserProtocol[UUID]` natively.)
 
 from typing import Any
@@ -146,7 +144,7 @@ class PgdormUserDatabase(BaseUserDatabase[AuthUser, UUID]):
         user.oauth_accounts = accounts_handle.all()
         return user
 
-    async def update_oauth_account(  # type: ignore[override]  # ty: ignore[incompatible-method-override]
+    async def update_oauth_account(  # ty: ignore[incompatible-method-override]
         self,
         user: AuthUser,
         oauth_account: OAuthAccount,

@@ -444,9 +444,9 @@ def test_insert_and_conflict_by_name_error_guards() -> None:
 
     # Insert.values guards
     with pytest.raises(pg.QueryBuildError, match="require by_name=True"):
-        pg.insert(BnItem).values(BnItem(sku="A", name="Alpha", note=None), exclude=("qty",))  # type: ignore[call-overload] # ty: ignore[no-matching-overload]
+        pg.insert(BnItem).values(BnItem(sku="A", name="Alpha", note=None), exclude=("qty",))  # ty: ignore[no-matching-overload]
     with pytest.raises(pg.QueryBuildError, match="require by_name=True"):
-        pg.insert(BnItem).values(BnItem(sku="A", name="Alpha", note=None), qty=2)  # type: ignore[call-overload] # ty: ignore[no-matching-overload]
+        pg.insert(BnItem).values(BnItem(sku="A", name="Alpha", note=None), qty=2)  # ty: ignore[no-matching-overload]
     with pytest.raises(TypeError, match="pass by_name=True"):
         pg.insert(BnItem).values(wrong_dto)
     with pytest.raises(TypeError, match=r"got Create\[BnItemStage\]"):
@@ -476,7 +476,7 @@ def test_insert_and_conflict_by_name_error_guards() -> None:
 
     # insert_many guards
     with pytest.raises(pg.QueryBuildError, match="requires by_name=True"):
-        pg.insert_many(BnItem, [], exclude=("qty",))  # type: ignore[call-overload] # ty: ignore[no-matching-overload]
+        pg.insert_many(BnItem, [], exclude=("qty",))  # ty: ignore[no-matching-overload]
     with pytest.raises(pg.QueryBuildError, match="not a bare str"):
         pg.insert_many(BnItem, [], by_name=True, exclude=bad_exclude)
     with pytest.raises(TypeError, match="pass by_name=True"):
@@ -508,7 +508,7 @@ def test_insert_and_conflict_by_name_error_guards() -> None:
 
     # compile_stage_batch guards
     with pytest.raises(pg.QueryBuildError, match="requires by_name=True"):
-        compile_stage_batch(BnItemStage, [], exclude=("extra",))  # type: ignore[call-overload] # ty: ignore[no-matching-overload]
+        compile_stage_batch(BnItemStage, [], exclude=("extra",))  # ty: ignore[no-matching-overload]
     with pytest.raises(pg.QueryBuildError, match="not a bare str"):
         compile_stage_batch(BnItemStage, [], by_name=True, exclude=bad_exclude)
 

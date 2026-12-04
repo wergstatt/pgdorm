@@ -1,4 +1,3 @@
-# mypy: disable-error-code="overload-overlap,override"
 # Stdlib `datetime` subclasses `date` (overlap) and SQL `__eq__`/`__ne__` return `Expr[bool]`.
 from collections.abc import Sequence
 from dataclasses import replace
@@ -59,9 +58,9 @@ class _ExprOpsMixin[T]:
             override = resolve_cmp_param_pg_type(self._expr_pg_type(), other)
             if override is not None:
                 # typing-boundary: mixed numeric scalar override verified by _arith
-                return RustExpr.param(other, override)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+                return RustExpr.param(other, override)  # ty: ignore[invalid-argument-type]
         # typing-boundary: overloaded operand delegated to subclass _rhs_rust
-        return self._rhs_rust(other)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        return self._rhs_rust(other)  # ty: ignore[invalid-argument-type]
 
     def _cmp(self, op: str, other: object) -> Expr[bool]:
         return Expr(RustExpr.binary(self._lhs_rust(), op, self._cmp_rhs(other)))
@@ -143,10 +142,10 @@ class _ExprOpsMixin[T]:
             other_rust = other._to_rust_value()
         elif other_pg is not None and not isinstance(other, (str, bytes)):
             # typing-boundary: numeric/temporal scalar bound with promoted PG type
-            other_rust = RustExpr.param(other, other_pg)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+            other_rust = RustExpr.param(other, other_pg)  # ty: ignore[invalid-argument-type]
         else:
             # typing-boundary: fallback scalar/UntypedParamRef delegated to subclass _rhs_rust
-            other_rust = self._rhs_rust(other)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+            other_rust = self._rhs_rust(other)  # ty: ignore[invalid-argument-type]
         lhs, rhs = (other_rust, self._lhs_rust()) if rev else (self._lhs_rust(), other_rust)
         return Expr(RustExpr.binary(lhs, op, rhs), pg_type=res_pg)
 
@@ -356,7 +355,7 @@ class _ExprOpsMixin[T]:
 
     def _jbin[R](self, op: str, val: object, ty: str, out: str | None = None) -> Expr[R]:
         # typing-boundary: JSON/text[] operator rhs is a PgValue scalar or list[str]
-        rhs = RustExpr.param(val, ty)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        rhs = RustExpr.param(val, ty)  # ty: ignore[invalid-argument-type]
         return Expr(RustExpr.binary(self._lhs_rust(), op, rhs), pg_type=out)
 
     # fmt: off
@@ -553,7 +552,7 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
             if pg_ty is None:
                 raise TypeError(f"pg.param({values.name!r}) requires an explicit Python or PG type")
             return Expr(RustExpr.eq_any_slot(self._cmp_lhs(), values.name, pg_ty))
-        vals: list[PgValue] = list(values)  # type: ignore[arg-type]  # ty: ignore[invalid-assignment]
+        vals: list[PgValue] = list(values)  # ty: ignore[invalid-assignment]
         elem_ty = self._pg_type or (_infer_scalar_pg_type(vals[0]) if vals else "text")
         return Expr(RustExpr.eq_any(self._cmp_lhs(), vals, elem_ty))
 
