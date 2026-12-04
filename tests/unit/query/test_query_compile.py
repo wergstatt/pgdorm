@@ -959,3 +959,27 @@ def test_default_filter_returning_none_emits_no_where_clause() -> None:
 
     compiled = pg.compile(pg.select(OptFilterRow))
     assert "WHERE" not in compiled.sql
+
+
+def test_insert_default_values_without_values_call() -> None:
+    class IdentityNode(pg.Table):
+        identity_node_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+    class OptionalNode(pg.Table):
+        optional_node_id: pg.Col[int] = pg.pk(default=pg.identity())
+        label: pg.Col[str | None] = pg.col(default=None)
+
+    class RequiredNode(pg.Table):
+        required_node_id: pg.Col[int] = pg.pk()
+
+    c1 = pg.compile(pg.insert(IdentityNode).returning(IdentityNode))
+    assert c1.sql == 'INSERT INTO "identity_node"\nDEFAULT VALUES\nRETURNING "identity_node_id"'
+
+    c2 = pg.compile(pg.insert(OptionalNode).returning(OptionalNode))
+    assert (
+        c2.sql
+        == 'INSERT INTO "optional_node" ("label")\nVALUES ($1)\nRETURNING "optional_node_id", "label"'
+    )
+
+    with pytest.raises(ValueError, match="Insert statement has no \\.values"):
+        pg.compile(pg.insert(RequiredNode).returning(RequiredNode))

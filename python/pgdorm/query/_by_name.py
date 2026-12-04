@@ -3,6 +3,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from pgdorm.model import (
+    UNSET,
     Assign,
     ColBase,
     Create,
@@ -276,3 +277,16 @@ def classify_rows(rows: tuple[object, ...], target: type[Table], ctx: str) -> Cl
             )
         return AttrRows(rows=rows), names, {}, {}
     raise QueryBuildError(f"{ctx}(by_name=True) unsupported source type: {type(first).__name__}")
+
+
+def can_default_insert(tbl: type[Table]) -> bool:
+    """Return True when every non-generated column is nullable, identity, or has a default."""
+    return all(
+        c.generated is not None
+        or c.nullable
+        or c.identity
+        or c.default_sql is not None
+        or c.default is not UNSET
+        or c.default_factory is not None
+        for c in tbl.__pg_columns__.values()
+    )
