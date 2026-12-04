@@ -15,6 +15,7 @@ from pgdorm.model._rules import (
     InheritanceTableCls,
     camel_to_snake,
     resolve_discriminator_pg_type,
+    validate_fk_column_name,
     validate_table_naming,
     validate_type_table_fk,
     validate_variant_member,
@@ -252,6 +253,8 @@ def collect_table_own_columns[TableClsT: TableRef](
             pg_ty, enum_ty = validate_type_table_fk(
                 cls.__name__, field_name, resolved, spec.fk.ref_type_table, spec.fk.ref_column
             )
+        elif spec.fk is not None and not cls.__pg_read_only__ and cls.__pg_temp_mode__ is None:
+            validate_fk_column_name(cls.__name__, field_name, spec.fk.ref_table, spec.fk.ref_column)
         descriptor: ColBase = Col.from_resolved(
             name=field_name,
             resolved=resolved,

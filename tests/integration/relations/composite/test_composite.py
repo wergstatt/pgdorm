@@ -27,17 +27,17 @@ async def test_pg15_composite_fk_set_null_column_list(pg_db: TestDB) -> None:
     )
     task = await pg_db.one(
         pg.insert(Task)
-        .values(Task(tenant_id=t.tenant_id, assignee_id=alice.member_id, title="Ship v1"))
+        .values(Task(tenant_id=t.tenant_id, assignee_member_id=alice.member_id, title="Ship v1"))
         .returning(Task)
     )
-    assert task.assignee_id == alice.member_id
+    assert task.assignee_member_id == alice.member_id
 
-    # Deleting Alice triggers PG 15 `ON DELETE SET NULL ("assignee_id")`:
-    # `tenant_id` stays NOT NULL while ONLY `assignee_id` becomes NULL!
+    # Deleting Alice triggers PG 15 `ON DELETE SET NULL ("assignee_member_id")`:
+    # `tenant_id` stays NOT NULL while ONLY `assignee_member_id` becomes NULL!
     await pg_db.execute(pg.delete(Member).where(Member.member_id == alice.member_id))
     after = await pg_db.one(pg.select(Task).where(Task.task_id == task.task_id))
     assert after.tenant_id == t.tenant_id
-    assert after.assignee_id is None
+    assert after.assignee_member_id is None
 
 
 async def test_using_joins_and_join_lint(
@@ -54,7 +54,7 @@ async def test_using_joins_and_join_lint(
     )
     await pg_db.one(
         pg.insert(Task)
-        .values(Task(tenant_id=t.tenant_id, assignee_id=bob.member_id, title="Review PR"))
+        .values(Task(tenant_id=t.tenant_id, assignee_member_id=bob.member_id, title="Review PR"))
         .returning(Task)
     )
     order = await pg_db.one(
@@ -107,7 +107,7 @@ async def test_using_joins_and_join_lint(
     assert oi_uq is not None
     plan_using.assert_uses_index(oi_uq)
 
-    # Role-named asymmetric FK (`assignee_id` -> `member_id`):
+    # Role-named asymmetric FK (`assignee_member_id` -> `member_id`):
     # `require_using=True` fails loudly via JoinLintError; default emits clean `LEFT JOIN ... ON`.
     with pytest.raises(pg.JoinLintError, match="require_using=True"):
         pg.select(Task).join(Member, kind=pg.enums.JoinKind.LEFT, require_using=True)

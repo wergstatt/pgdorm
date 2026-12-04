@@ -448,25 +448,25 @@ def test_snapshot_from_tables_covers_all_table_shapes() -> None:
         full_features_id: pg.Col[int] = pg.pk(default=pg.identity())
         code: pg.Col[str] = pg.col(unique=True)
         span: pg.Col[pg.Range[date]] = pg.col()
-        parent_restrict_id: pg.Col[int] = pg.fk(
+        restrict_sample_entity_id: pg.Col[int] = pg.fk(
             SampleEntity.sample_entity_id, on_delete=pg.enums.OnDelete.RESTRICT
         )
-        parent_set_null_id: pg.Col[int | None] = pg.fk(
+        set_null_sample_entity_id: pg.Col[int | None] = pg.fk(
             SampleEntity.sample_entity_id, on_delete=pg.enums.OnDelete.SET_NULL, default=None
         )
-        parent_covered_id: pg.Col[int] = pg.fk(
+        covered_sample_entity_id: pg.Col[int] = pg.fk(
             SampleEntity.sample_entity_id, on_delete=pg.enums.OnDelete.NO_ACTION, auto_index=True
         )
-        parent_no_idx_id: pg.Col[int] = pg.fk(
+        no_idx_sample_entity_id: pg.Col[int] = pg.fk(
             SampleEntity.sample_entity_id, on_delete=pg.enums.OnDelete.CASCADE, auto_index=False
         )
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (
-                pg.Unique(cls.code, cls.parent_covered_id),
+                pg.Unique(cls.code, cls.covered_sample_entity_id),
                 pg.TemporalPrimaryKey(cls.full_features_id, cls.span),
-                pg.Index(cls.parent_covered_id),
+                pg.Index(cls.covered_sample_entity_id),
                 pg.Index(cls.code, where=cls.code != ""),
             )
 
@@ -490,11 +490,13 @@ def test_snapshot_from_tables_covers_all_table_shapes() -> None:
     }
     ff = snap.tables["full_features"]
     on_dels = {fk.columns[0]: fk.on_delete for fk in ff.foreign_keys}
-    assert on_dels["parent_restrict_id"] == "RESTRICT"
-    assert on_dels["parent_set_null_id"] == "SET NULL"
-    assert on_dels["parent_covered_id"] is None
-    assert on_dels["parent_no_idx_id"] == "CASCADE"
+    assert on_dels["restrict_sample_entity_id"] == "RESTRICT"
+    assert on_dels["set_null_sample_entity_id"] == "SET NULL"
+    assert on_dels["covered_sample_entity_id"] is None
+    assert on_dels["no_idx_sample_entity_id"] == "CASCADE"
     assert len(ff.temporal_constraints) == 1
     assert any(i.columns == ("code",) and i.where_sql is not None for i in ff.indexes)
-    assert len([i for i in ff.indexes if i.columns == ("parent_covered_id",)]) == 1
-    assert any(i.columns == ("parent_set_null_id",) and i.where_sql is not None for i in ff.indexes)
+    assert len([i for i in ff.indexes if i.columns == ("covered_sample_entity_id",)]) == 1
+    assert any(
+        i.columns == ("set_null_sample_entity_id",) and i.where_sql is not None for i in ff.indexes
+    )

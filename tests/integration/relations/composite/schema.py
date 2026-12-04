@@ -23,17 +23,17 @@ class Member(pg.Table):
 class Task(pg.Table):
     task_id: Col[int] = pg.pk(default=pg.identity())
     tenant_id: Col[int] = pg.col()
-    assignee_id: Col[int | None] = pg.col(default=None)
+    assignee_member_id: Col[int | None] = pg.col(default=None)
     title: Col[str] = pg.col()
 
-    # PG 15+ column-targeted `ON DELETE SET NULL ("assignee_id")`: keeps NOT NULL `tenant_id`!
+    # PG 15+ `ON DELETE SET NULL ("assignee_member_id")`: keeps NOT NULL `tenant_id`!
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
             pg.ForeignKey(
-                local_refs=(cls.tenant_id, cls.assignee_id),
+                local_refs=(cls.tenant_id, cls.assignee_member_id),
                 ref_cols=(Member.tenant_id, Member.member_id),
-                on_delete=pg.SetNull(cls.assignee_id),
+                on_delete=pg.SetNull(cls.assignee_member_id),
             ),
         )
 

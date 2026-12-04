@@ -25,16 +25,16 @@ def test_column_first_sugar_and_positional_constraints() -> None:
     class Profile(pg.Table):
         profile_id: pg.Col[int] = pg.pk(default=pg.identity())
         account_id: pg.Col[int] = pg.fk(Account, unique=True, on_delete=pg.enums.OnDelete.CASCADE)
-        verified_at: pg.Col[int] = pg.fk(
+        verified_account_id: pg.Col[int] = pg.fk(
             Account, default=pg.identity(), on_delete=pg.enums.OnDelete.NO_ACTION
         )
 
     class Category(pg.Table):
         category_id: pg.Col[int] = pg.pk(default=pg.identity())
-        parent_id: pg.Col[int | None] = pg.self_fk(
+        parent_category_id: pg.Col[int | None] = pg.self_fk(
             on_delete=pg.enums.OnDelete.SET_NULL, default=None
         )
-        fallback_id: pg.Col[int | None] = pg.self_fk(
+        fallback_category_id: pg.Col[int | None] = pg.self_fk(
             "category_id",
             deferrable=True,
             initially_deferred=True,
@@ -102,9 +102,9 @@ def test_column_first_sugar_and_positional_constraints() -> None:
 
     cat_tbl = snap.tables["category"]
     assert len(cat_tbl.foreign_keys) == 2
-    assert Category.parent_id.fk is not None
-    assert Category.parent_id.fk.ref_table == "category"
-    assert Category.parent_id.fk.ref_column == "category_id"
+    assert Category.parent_category_id.fk is not None
+    assert Category.parent_category_id.fk.ref_table == "category"
+    assert Category.parent_category_id.fk.ref_column == "category_id"
 
     cc_tbl = snap.tables["composite_child"]
     assert any(

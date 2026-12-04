@@ -78,29 +78,55 @@ def _fk_sort_key(fk: FkSnapshot) -> int:
     return 0 if len(fk.columns) == 1 and _is_direct_fk_match(fk.columns[0], fk.ref_table) else 1
 
 
+def _suggest_fk_col_name(
+    cur_col: str,
+    fk_col: str,
+    ref_src: str,
+    proj_ref_col: str,
+    *,
+    is_type_table: bool,
+    taken: set[str],
+) -> str | None:
+    suffix = f"_{proj_ref_col}"
+    if cur_col == proj_ref_col or (cur_col.endswith(suffix) and len(cur_col) > len(suffix)):
+        return None
+    if (is_type_table or _is_direct_fk_match(fk_col, ref_src)) and proj_ref_col not in taken:
+        return proj_ref_col
+    role = (cur_col.removesuffix("_id") if proj_ref_col.endswith("_id") else cur_col).strip("_")
+    desired = f"{role}_{proj_ref_col}" if role else proj_ref_col
+    return None if desired in taken else desired
+
+
 def _align_table_fks(
     tbl: TableSnapshot,
     schema: str,
     cmap: dict[str, str],
+    col_maps: dict[str, dict[str, str]],
     target_by_src: dict[str, str],
-    pk_strategy_by_src: dict[str, PkStrategy],
     type_tables: frozenset[str],
 ) -> None:
     taken = {cmap.get(c.name, c.name) for c in tbl.columns}
-    # Prefer exact/singular name matches before fallback TypeTable FK renames when multiple exist.
+    # Prefer exact/singular name matches before fallback renames when multiple FKs exist.
     for fk in sorted(tbl.foreign_keys, key=_fk_sort_key):
-        if (fk.ref_schema or schema) != schema or len(fk.columns) != 1:
+        if (fk.ref_schema or schema) != schema or fk.ref_table not in target_by_src:
             continue
         ref_src = fk.ref_table
-        if ref_src not in target_by_src or pk_strategy_by_src[ref_src] is not PkStrategy.RENAME:
-            continue
-        fk_col = fk.columns[0]
-        desired_fk_col = f"{target_by_src[ref_src]}_id"
-        if fk_col in cmap or fk_col == desired_fk_col or desired_fk_col in taken:
-            continue
-        if ref_src in type_tables or _is_direct_fk_match(fk_col, ref_src):
-            cmap[fk_col] = desired_fk_col
-            taken.add(desired_fk_col)
+        ref_cmap = col_maps[ref_src]
+        for fk_col, ref_col in zip(fk.columns, fk.ref_columns, strict=True):
+            proj_ref_col = ref_cmap.get(ref_col, ref_col)
+            cur_col = cmap.get(fk_col, fk_col)
+            desired = _suggest_fk_col_name(
+                cur_col,
+                fk_col,
+                ref_src,
+                proj_ref_col,
+                is_type_table=(ref_src in type_tables and len(fk.columns) == 1),
+                taken=taken,
+            )
+            if desired is not None and desired != cur_col:
+                taken.discard(cur_col)
+                cmap[fk_col] = desired
+                taken.add(desired)
 
 
 def _build_table_mapping(
@@ -173,14 +199,14 @@ def suggest_adoption_map(
             tbl, target=target, strat=strat, code_column=code_col
         )
 
-    # Align single-column FKs pointing to renamed PKs / TypeTables so `JOIN ... USING` fires.
+    # Align FKs pointing to renamed PKs / TypeTables / non-conforming FK columns.
     for src in sorted(target_by_src):
         _align_table_fks(
             snapshot.tables[src],
             snapshot.schema,
             col_maps[src],
+            col_maps,
             target_by_src,
-            pk_strategy_by_src,
             type_tables,
         )
 

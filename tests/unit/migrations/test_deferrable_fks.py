@@ -189,8 +189,8 @@ def test_scaffold_models_emits_deferrable_kwargs() -> None:
         )
         alt_parent_id: pg.Col[int] = pg.col()
         alt_parent_code: pg.Col[str] = pg.col()
-        alt_parent_2_id: pg.Col[int] = pg.col()
-        alt_parent_2_code: pg.Col[str] = pg.col()
+        alt2_parent_id: pg.Col[int] = pg.col()
+        alt2_parent_code: pg.Col[str] = pg.col()
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
@@ -203,7 +203,7 @@ def test_scaffold_models_emits_deferrable_kwargs() -> None:
                     on_delete=pg.enums.OnDelete.NO_ACTION,
                 ),
                 pg.ForeignKey(
-                    local_refs=(cls.alt_parent_2_id, cls.alt_parent_2_code),
+                    local_refs=(cls.alt2_parent_id, cls.alt2_parent_code),
                     ref_cols=(Parent.parent_id, Parent.code),
                     deferrable=True,
                     initially_deferred=True,

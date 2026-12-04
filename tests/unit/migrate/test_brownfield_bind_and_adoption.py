@@ -167,7 +167,7 @@ def test_assimilate_suggest_and_scaffold_all_table_shapes() -> None:
     assert "class Parent(pg.Table):" in res.code
     assert "class TemporalItem(pg.Table):" in res.code
     assert "class PartTbl(pg.Table):" in res.code
-    assert "pg.PartitionBy.hash(cls.aid)" in res.code
+    assert "pg.PartitionBy.hash(cls.aid_parent_id)" in res.code
 
 
 def test_set_default_fk_duplicate_pk_ref_and_preserved_constraints() -> None:

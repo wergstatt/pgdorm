@@ -46,7 +46,9 @@ class Account(pg.Table, optimistic_lock=True):
 class Ledger(pg.Table, optimistic_lock=True):
     ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.NO_ACTION)
-    reviewer_id: pg.Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.NO_ACTION)
+    reviewer_account_id: pg.Col[int] = pg.fk(
+        Account.account_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
     amount: pg.Col[int] = pg.col(default=0)
     note: pg.Col[str | None] = pg.col(default=None)
 
@@ -274,7 +276,7 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
 def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     ins_curr = (
         pg.insert(Ledger)
-        .values(Ledger(account_id=pg.currval(Account.account_id), reviewer_id=1, amount=10))
+        .values(Ledger(account_id=pg.currval(Account.account_id), reviewer_account_id=1, amount=10))
         .on_conflict_do_select(Ledger.ledger_id, for_lock=pg.enums.RowLockMode.UPDATE)
         .returning(Ledger)
         .tag("ops.ins")
