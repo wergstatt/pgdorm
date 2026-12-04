@@ -11,11 +11,35 @@ from pgdorm.model._constraints import (
     ResolvedForeignKey,
     ResolvedIndex,
 )
-from pgdorm.model._types import SchemaLintError
+from pgdorm.model._types import SchemaLintError, TableRef
 
 
 class _HookOwner(Protocol):
     __name__: str
+
+
+def validate_table_fk_type_table(
+    cls_name: str,
+    local_cols: tuple[str, ...],
+    local_ref: ColBase,
+    ref_owner: TableRef,
+    ref_cols: tuple[str, ...],
+) -> None:
+    if not getattr(ref_owner, "__pg_is_type_table__", False) or len(local_cols) != 1:
+        return
+    local_name, ref_name = local_cols[0], ref_cols[0]
+    if local_name != ref_name:
+        raise SchemaLintError(
+            f"{cls_name}.{local_name}: foreign key to TypeTable {ref_owner.__name__!r} "
+            f"must be named {ref_name!r}."
+        )
+    expected_enum = getattr(ref_owner, "__pg_type_enum__", None)
+    if local_ref.enum_type is not expected_enum:
+        enum_name = expected_enum.__name__ if expected_enum is not None else "Enum"
+        raise SchemaLintError(
+            f"{cls_name}.{local_name}: foreign key to TypeTable {ref_owner.__name__!r} "
+            f"must be annotated with Col[{enum_name}] (or Col[{enum_name} | None])."
+        )
 
 
 def invoke_table_hook[R](

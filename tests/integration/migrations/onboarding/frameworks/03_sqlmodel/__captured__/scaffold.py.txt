@@ -26,7 +26,7 @@ class Account(pg.Table):
 class Order(pg.Table):
     order_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     account_id: pg.Col[pg.Int4] = pg.fk(Account)
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType)
+    order_status_type_id: pg.Col[OrderStatusKind]
     total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 
@@ -53,7 +53,7 @@ ADOPTION_MAP = pgm.AdoptionMap(
         'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
         'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'order_tag_links': pgm.TableMapping(target='order_tag_link', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id', 'status_id': 'order_status_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
         'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
     },
     ignore_tables=frozenset({'alembic_version'}),

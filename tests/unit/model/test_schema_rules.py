@@ -69,7 +69,7 @@ class GoodSti(pg.Table):
 
 class UuidSti(pg.Table):
     uuid_sti_id: pg.Col[int] = pg.pk(default=pg.identity())
-    uuid_kind_id: pg.Col[UuidKind] = pg.discriminator(UuidKindType.uuid_kind_type_id)
+    uuid_kind_type_id: pg.Col[UuidKind] = pg.discriminator(UuidKindType.uuid_kind_type_id)
     note: pg.Col[Annotated[str, "arbitrary_meta"]] = pg.col()
 
 
@@ -200,14 +200,15 @@ def test_type_table_lint_errors(decl: Callable[[], None], match: str) -> None:
         decl()
 
 
-def _decl_disc_table(ann: Any, target: Any) -> None:
+def _decl_disc_table(ann: Any, target: Any, *, col_name: str | None = None) -> None:
+    cname = col_name or target.name
     type(
         "BadDisc",
         (pg.Table,),
         {
-            "__annotations__": {"bad_disc_id": pg.Col[int], "disc_id": pg.Col[ann]},
+            "__annotations__": {"bad_disc_id": pg.Col[int], cname: pg.Col[ann]},
             "bad_disc_id": pg.pk(),
-            "disc_id": pg.discriminator(target),
+            cname: pg.discriminator(target),
         },
     )
 
@@ -244,18 +245,23 @@ _PATCH_PLAIN_ANY: Any = pg.Patch(Plain)
             id="str-disc",
         ),
         pytest.param(
+            lambda: _decl_disc_table(OtherKind, IntKindType.int_kind_type_id, col_name="disc_id"),
+            "must be named 'int_kind_type_id'",
+            id="wrong-disc-name",
+        ),
+        pytest.param(
             lambda: _decl_disc_table(UuidKind, IntKindType.int_kind_type_id),
-            "uses OtherKind",
+            r"must be annotated with Col\[OtherKind\]",
             id="wrong-enum",
         ),
         pytest.param(
             lambda: _decl_disc_table(pg.Int2, IntKindType.int_kind_type_id),
-            "does not match",
+            r"must be annotated with Col\[OtherKind\]",
             id="wrong-width",
         ),
         pytest.param(
             lambda: _decl_disc_table(float, IntKindType.int_kind_type_id),
-            "does not match",
+            r"must be annotated with Col\[OtherKind\]",
             id="wrong-scalar",
         ),
         pytest.param(
@@ -273,6 +279,91 @@ _PATCH_PLAIN_ANY: Any = pg.Patch(Plain)
 def test_discriminator_and_variant_lint_errors(decl: Callable[[], Any], match: str) -> None:
     with pytest.raises(pg.SchemaLintError, match=match):
         decl()
+
+
+def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
+    class StatusCode(IntEnum):
+        OPEN = 1
+        CLOSED = 2
+
+    class UnboundCode(IntEnum):
+        X = 1
+
+    class StatusCodeType(pg.TypeTable, enum=StatusCode):
+        status_code_type_id: pg.Col[StatusCode] = pg.pk()
+
+    # 1. Auto-FK sugar wires FK automatically for bare Col[Enum], default=, and nullable Enum.
+    class TicketAuto(pg.Table):
+        ticket_auto_id: pg.Col[int] = pg.pk(default=pg.identity())
+        status_code_type_id: pg.Col[StatusCode]
+        unbound: pg.Col[UnboundCode] = pg.col(default=UnboundCode.X)
+
+    assert TicketAuto.__pg_columns__["status_code_type_id"].fk is not None
+    assert TicketAuto.__pg_columns__["status_code_type_id"].fk.ref_table == "status_code_type"
+    assert TicketAuto.__pg_columns__["unbound"].fk is None
+
+    class TicketNullableAuto(pg.Table):
+        ticket_nullable_auto_id: pg.Col[int] = pg.pk(default=pg.identity())
+        status_code_type_id: pg.Col[StatusCode | None] = pg.col(default=None)
+
+    assert TicketNullableAuto.__pg_columns__["status_code_type_id"].fk is not None
+
+    # 2. Wrong column name rejected for both explicit pg.fk(...) and auto-FK sugar.
+    with pytest.raises(pg.SchemaLintError, match="must be named 'status_code_type_id'"):
+
+        class BadFkName(pg.Table):
+            bad_fk_name_id: pg.Col[int] = pg.pk()
+            status_id: pg.Col[StatusCode] = pg.fk(StatusCodeType)
+
+    with pytest.raises(pg.SchemaLintError, match="must be named 'status_code_type_id'"):
+
+        class BadAutoName(pg.Table):
+            bad_auto_name_id: pg.Col[int] = pg.pk()
+            status: pg.Col[StatusCode]
+
+    # 3. Raw integer annotation rejected on TypeTable FK.
+    with pytest.raises(pg.SchemaLintError, match=r"must be annotated with Col\[StatusCode\]"):
+
+        class BadRawInt(pg.Table):
+            bad_raw_int_id: pg.Col[int] = pg.pk()
+            status_code_type_id: pg.Col[pg.Int4] = pg.fk(StatusCodeType)
+
+    # 4. Table-level pg.ForeignKey targeting a TypeTable enforces exact name and Enum type.
+    with pytest.raises(pg.SchemaLintError, match="must be named 'status_code_type_id'"):
+
+        class BadTableFkName(pg.Table):
+            bad_table_fk_name_id: pg.Col[int] = pg.pk()
+            status_id: pg.Col[pg.Int4] = pg.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.ForeignKey((cls.status_id,), (StatusCodeType.status_code_type_id,)),)
+
+    with pytest.raises(pg.SchemaLintError, match=r"must be annotated with Col\[StatusCode\]"):
+
+        class BadTableFkCol(pg.Table):
+            bad_table_fk_col_id: pg.Col[int] = pg.pk()
+            status_code_type_id: pg.Col[pg.Int4] = pg.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (
+                    pg.ForeignKey(
+                        (cls.status_code_type_id,), (StatusCodeType.status_code_type_id,)
+                    ),
+                )
+
+    class GoodTableFk(pg.Table):
+        good_table_fk_id: pg.Col[int] = pg.pk()
+        status_code_type_id: pg.Col[StatusCode] = pg.col()
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.ForeignKey((cls.status_code_type_id,), (StatusCodeType.status_code_type_id,)),
+            )
+
+    assert len(GoodTableFk.__pg_resolved_fks__) == 2  # auto-FK + explicit ForeignKey
 
 
 @pytest.mark.parametrize(
@@ -341,7 +432,7 @@ def test_discriminator_and_variant_lint_errors(decl: Callable[[], Any], match: s
                 },
             ),
             ValueError,
-            "counts must match",
+            "matching non-empty",
             id="fk-count-mismatch",
         ),
     ],
@@ -354,19 +445,19 @@ def test_cti_and_constraint_lint_errors(
 
 
 def test_sti_uuid_empty_variant_cti_defaults_and_table_pk_refs() -> None:
-    assert UuidVarA(note="a").uuid_kind_id is UuidKind.A
-    assert UuidVarB(note="b").uuid_kind_id is UuidKind.B
+    assert UuidVarA(note="a").uuid_kind_type_id is UuidKind.A
+    assert UuidVarB(note="b").uuid_kind_type_id is UuidKind.B
     uuid_sti_snap = pgm.snapshot_from_tables(UuidKindType, UuidSti, UuidVarA, schema="public")
     assert uuid_sti_snap.tables["uuid_sti"].checks
 
     class EmptySti(pg.Table):
         empty_sti_id: pg.Col[int] = pg.pk(default=pg.identity())
-        int_kind_id: pg.Col[OtherKind] = pg.discriminator(IntKindType.int_kind_type_id)
+        int_kind_type_id: pg.Col[OtherKind] = pg.discriminator(IntKindType.int_kind_type_id)
 
     class EmptyVar(EmptySti, variant=OtherKind.X):
         pass
 
-    assert EmptyVar().int_kind_id is OtherKind.X
+    assert EmptyVar().int_kind_type_id is OtherKind.X
     assert (
         pgm.snapshot_from_tables(IntKindType, EmptySti, schema="public").tables["empty_sti"].checks
     )
@@ -531,7 +622,7 @@ def test_pydantic_sti_client_uuid_and_generated_models() -> None:
     inst_sti = TypeAdapter(UuidSti).validate_python(
         {
             "uuid_sti_id": 1,
-            "uuid_kind_id": UuidKind.A,
+            "uuid_kind_type_id": UuidKind.A,
             "note": "n",
             "extra": "e",
             "other": None,

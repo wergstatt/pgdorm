@@ -49,7 +49,7 @@ async def check_in_pip(pool: pg.Pool) -> tuple[Dormitory, Guest]:
                 email="pip@borneo.org",
                 first_name="Pip",
                 last_name="Kinabatangan",
-                species=Species.PYGMY,
+                species_type_id=Species.PYGMY,
                 phone="+60 88 555 019",
                 country="MY",
             )
@@ -77,7 +77,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
         dormitory_id=dorm.dormitory_id,
         number="101",
         floor=1,
-        category=RoomCategory.BUNK,
+        room_category_type_id=RoomCategory.BUNK,
         max_guests=2,
     )
     await pool.execute(pg.insert(Room).values(room_101))
@@ -96,7 +96,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
                     dormitory_id=dorm.dormitory_id,
                     number="999",
                     floor=9,
-                    category=RoomCategory.PENTHOUSE,
+                    room_category_type_id=RoomCategory.PENTHOUSE,
                     max_guests=20,
                 )
             )
@@ -109,7 +109,11 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
         await pool.execute(
             pg.insert(Room).values(
                 Room(
-                    dormitory_id=-1, number="404", floor=4, category=RoomCategory.POD, max_guests=2
+                    dormitory_id=-1,
+                    number="404",
+                    floor=4,
+                    room_category_type_id=RoomCategory.POD,
+                    max_guests=2,
                 )
             )
         )

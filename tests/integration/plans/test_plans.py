@@ -54,7 +54,7 @@ async def test_partial_index_used_for_available_rooms(
     lis = dorm_seeded.seed.dormitories[0]
     q = pg.select(Room).where(
         (Room.dormitory_id == lis.dormitory_id)
-        & (Room.category == RoomCategory.PRIVATE)
+        & (Room.room_category_type_id == RoomCategory.PRIVATE)
         & Room.out_of_service.is_false()
     )
     partial_idx = next(i.name for i in Room.__pg_resolved_indexes__ if i.where_sql is not None)

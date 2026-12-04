@@ -592,8 +592,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -604,7 +604,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -751,8 +751,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -763,7 +763,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -898,16 +898,16 @@ COMMIT
 -- [1]
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "finished_at" = $2,
   "error_detail" = $3
-WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6
+WHERE "target_schema" = $4 AND "migration_status_type_id" = $5 AND "lease_expires_at" < $6
 
 -- flush 38 · 1 RTT
 -- [1] → 1 row
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 39 · 1 RTT
 -- [1] → 1 affected
@@ -938,7 +938,7 @@ COMMIT
 
 -- flush 44 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 45 · 1 RTT
@@ -948,7 +948,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 46 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 47 · 1 RTT
@@ -958,7 +958,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 48 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 49 · 1 RTT
@@ -986,7 +986,7 @@ COMMIT
 
 -- flush 53 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 54 · 1 RTT
@@ -1014,7 +1014,7 @@ COMMIT
 
 -- flush 58 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 59 · 1 RTT
@@ -1117,14 +1117,14 @@ ORDER BY "extname" ASC
 -- [1] → 1 row
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "schema_snapshot" = $2,
   "locked_by" = $3,
   "lease_expires_at" = $4,
   "finished_at" = $5,
   "duration_ms" = $6
 WHERE "migration_id" = $7
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 63 · 1 RTT
 -- [1] → 1 affected

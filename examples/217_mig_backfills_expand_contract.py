@@ -32,12 +32,12 @@ class AfterExpand:
         first_name: pg.Col[str]
         last_name: pg.Col[str]
         full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species: pg.Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+        species_type_id: pg.Col[Species] = pg.col(default=Species.SAVANNA)
         phone: pg.Col[str | None] = pg.col(default=None)
         phone_e164: pg.Col[str | None] = pg.col(default=None)
         country: pg.Col[Country | None] = pg.col(default=None)
         birth_date: pg.Col[date | None] = pg.col(default=None)
-        loyalty_tier: pg.Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
         peanut_points: pg.Col[int] = pg.col(default=0)
         preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: pg.Col[bool] = pg.col(default=False)
@@ -60,11 +60,11 @@ class AfterContract:
         first_name: pg.Col[str]
         last_name: pg.Col[str]
         full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species: pg.Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+        species_type_id: pg.Col[Species] = pg.col(default=Species.SAVANNA)
         phone_e164: pg.Col[str] = pg.col(index=True)
         country: pg.Col[Country | None] = pg.col(default=None)
         birth_date: pg.Col[date | None] = pg.col(default=None)
-        loyalty_tier: pg.Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
         peanut_points: pg.Col[int] = pg.col(default=0)
         preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: pg.Col[bool] = pg.col(default=False)

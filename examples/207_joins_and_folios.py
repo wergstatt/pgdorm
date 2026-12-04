@@ -33,7 +33,7 @@ async def create_group_bookings(
                 email="nala@savanna.org",
                 first_name="Nala",
                 last_name="Kalahari",
-                species=Species.SAVANNA,
+                species_type_id=Species.SAVANNA,
                 country="BW",
             )
         )
@@ -81,21 +81,21 @@ async def create_group_bookings(
             [
                 Charge(
                     booking_id=b_jumbo.booking_id,
-                    kind=ChargeKind.NIGHTLY_RATE,
+                    charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                     description="Private suite (3 nights)",
                     quantity=3,
                     unit_price=Decimal("120.00"),
                 ),
                 Charge(
                     booking_id=b_jumbo.booking_id,
-                    kind=ChargeKind.PEANUT_BAR,
+                    charge_kind_type_id=ChargeKind.PEANUT_BAR,
                     description="Roasted peanut bucket",
                     quantity=4,
                     unit_price=Decimal("7.50"),
                 ),
                 Charge(
                     booking_id=b_bram.booking_id,
-                    kind=ChargeKind.MUD_SPA,
+                    charge_kind_type_id=ChargeKind.MUD_SPA,
                     description="Glacier mud soak",
                     quantity=1,
                     unit_price=Decimal("85.00"),

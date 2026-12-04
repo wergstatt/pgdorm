@@ -136,7 +136,19 @@ def test_suggest_validate_and_build_adoption_ops_with_pk_surrogate_and_cycles() 
     # Duplicate target name collision (`item` and `items` both singularize to `item`).
     item_a = pgm.TableSnapshot(
         name="item",
-        columns=(pgm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True),),
+        columns=(
+            pgm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="owner_id", pg_type="bigint"),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="item_owner_fk",
+                columns=("owner_id",),
+                ref_schema="app",
+                ref_table="users",
+                ref_columns=("id",),
+            ),
+        ),
     )
     item_b = pgm.TableSnapshot(
         name="items",

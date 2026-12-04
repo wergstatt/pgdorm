@@ -10,22 +10,17 @@ from pgdorm import Col, Range
 from schema import (
     ALL_TABLES,
     BookingChannel,
-    BookingChannelType,
     BookingStatus,
-    BookingStatusType,
     Code,
     Country,
     Dormitory,
     Email,
     Guest,
     LoyaltyTier,
-    LoyaltyTierType,
     Money,
     Region,
     RoomCategory,
-    RoomCategoryType,
     Species,
-    SpeciesType,
     StayPreferences,
 )
 
@@ -90,7 +85,7 @@ class Step2:
         dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: Col[Code]
         floor: Col[pg.Int2]
-        category: Col[RoomCategory] = pg.fk(RoomCategoryType)
+        room_category_type_id: Col[RoomCategory]
         max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
         max_guests: Col[pg.Int2]
         amenities: Col[list[str]] = pg.col(default_factory=list)
@@ -105,7 +100,9 @@ class Step2:
                 pg.Check(cls.floor >= 0),
                 pg.Unique(cls.dormitory_id, cls.number),
                 pg.Unique(cls.dormitory_id, cls.floor, cls.number),
-                pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+                pg.Index(
+                    cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false()
+                ),
             )
 
         @classmethod
@@ -121,11 +118,11 @@ class Step3:
         first_name: Col[str]
         last_name: Col[str]
         full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+        species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)
         contact_phone: Col[str | None] = pg.col(default=None)
         country: Col[Country | None] = pg.col(default=None)
         birth_date: Col[date | None] = pg.col(default=None)
-        loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
         peanut_points: Col[int] = pg.col(default=0)
         preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: Col[bool] = pg.col(default=False)
@@ -148,11 +145,11 @@ class Step4:
         first_name: Col[str]
         last_name: Col[str]
         full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+        species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)
         phone_e164: Col[str | None] = pg.col(default=None, index=True)
         country: Col[Country | None] = pg.col(default=None)
         birth_date: Col[date | None] = pg.col(default=None)
-        loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
         peanut_points: Col[int] = pg.col(default=0)
         preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: Col[bool] = pg.col(default=False)
@@ -175,11 +172,11 @@ class Step5:
         first_name: Col[str]
         last_name: Col[str]
         full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+        species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)
         phone_e164: Col[str] = pg.col(index=True)
         country: Col[Country | None] = pg.col(default=None)
         birth_date: Col[date | None] = pg.col(default=None)
-        loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
         peanut_points: Col[int] = pg.col(default=0)
         preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: Col[bool] = pg.col(default=False)
@@ -200,8 +197,8 @@ class Step5:
         booking_id: Col[int] = pg.pk(default=pg.identity())
         dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         primary_guest_id: Col[int] = pg.fk(Guest)
-        status: Col[BookingStatus] = pg.fk(BookingStatusType, default=BookingStatus.CONFIRMED)
-        channel: Col[BookingChannel] = pg.fk(BookingChannelType, default=BookingChannel.DIRECT)
+        booking_status_type_id: Col[BookingStatus] = pg.col(default=BookingStatus.CONFIRMED)
+        booking_channel_type_id: Col[BookingChannel] = pg.col(default=BookingChannel.DIRECT)
         stay: Col[Range[date]]
         reference_code: Col[str] = pg.col(unique=True)
         confirmation_note: Col[str | None] = pg.col(default=None)

@@ -107,7 +107,7 @@ Every chapter in **The Elephant Dormitory** is a standalone Python file in [`exa
 
 <!-- dorm:run hello_dorm -->
 ```bash
-uv run --no-sync python examples/097_hello_dorm.py
+uv run --no-sync python examples/101_hello_dorm.py
 ```
 <!-- /dorm:run -->
 

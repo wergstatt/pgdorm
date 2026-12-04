@@ -40,7 +40,7 @@ async def setup_partitions_and_events(
                     dormitory_id=dormitory_id,
                     room_id=room_ids[0],
                     badge_code="MAY-01",
-                    species=Species.PYGMY,
+                    species_type_id=Species.PYGMY,
                     granted=True,
                     weight_kg=1850.0,
                     tariff_eur=Decimal("45.00"),
@@ -50,7 +50,7 @@ async def setup_partitions_and_events(
                     dormitory_id=dormitory_id,
                     room_id=room_ids[1],
                     badge_code="JUN-01",
-                    species=Species.MAMMOTH,
+                    species_type_id=Species.MAMMOTH,
                     granted=True,
                     weight_kg=8100.0,
                     tariff_eur=Decimal("250.00"),
@@ -60,7 +60,7 @@ async def setup_partitions_and_events(
                     dormitory_id=dormitory_id,
                     room_id=room_ids[2],
                     badge_code="AUG-DEF",
-                    species=Species.SAVANNA,
+                    species_type_id=Species.SAVANNA,
                     granted=True,
                     weight_kg=5400.0,
                     tariff_eur=Decimal("120.00"),
@@ -84,7 +84,7 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
         .tag("examples.partition_june_only")
     )
     june_rows = await pool.all(june_q)
-    print("June scans:", [(r.badge_code, r.species.name) for r in june_rows])
+    print("June scans:", [(r.badge_code, r.species_type_id.name) for r in june_rows])
     # => June scans: [('JUN-01', 'MAMMOTH')]
 
     plan = await pool.explain(june_q)

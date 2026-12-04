@@ -108,7 +108,7 @@ async def test_fastapi_pydantic_protocol_end_to_end(
                 "/invoices",
                 json={
                     "code": "INV-2026-001",
-                    "status": int(InvoiceStatus.OPEN),
+                    "invoice_status_type_id": int(InvoiceStatus.OPEN),
                     "amount": "150.00",
                     "discount": 25,
                     "tax_exempt": True,
@@ -127,7 +127,7 @@ async def test_fastapi_pydantic_protocol_end_to_end(
         created = resp.json()
         inv_id = created["invoice_id"]
         assert created["code"] == "INV-2026-001"
-        assert created["status"] == InvoiceStatus.OPEN
+        assert created["invoice_status_type_id"] == InvoiceStatus.OPEN
         assert Decimal(str(created["amount"])) == Decimal("150.00")
         assert Decimal(str(created["net_amount"])) == Decimal("125.00")
         assert created["created_at"] is not None
@@ -364,7 +364,7 @@ def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
 
     class PayBase(pg.Table):
         pay_base_id: pg.Col[int] = pg.pk(default=pg.identity())
-        pay_kind_id: pg.Col[PayKind] = pg.discriminator(PayKindType.pay_kind_type_id)
+        pay_kind_type_id: pg.Col[PayKind] = pg.discriminator(PayKindType.pay_kind_type_id)
         amount: pg.Col[Decimal] = pg.col()
         fee: pg.Col[Decimal] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
 
@@ -380,7 +380,7 @@ def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
 
     pay_ta = TypeAdapter(PayBase)
     card = pay_ta.validate_python(
-        {"pay_base_id": 1, "pay_kind_id": 1, "amount": "50.00", "fee": "1.00", "last4": "4242"}
+        {"pay_base_id": 1, "pay_kind_type_id": 1, "amount": "50.00", "fee": "1.00", "last4": "4242"}
     )
     assert isinstance(card, CardPay)
     assert card.last4 == "4242"
@@ -389,7 +389,7 @@ def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
 
     # Create[CardPay] & Patch[CardPay] exclude the discriminator automatically
     c_card = pg.Create(CardPay, amount=Decimal("10.00"), last4="1234")
-    assert "pay_kind_id" not in c_card.to_dict()
+    assert "pay_kind_type_id" not in c_card.to_dict()
     p_card = pg.Patch(CardPay, last4="9999")
     assert p_card.dirty_fields() == ("last4",)
     assert isinstance(WirePay(amount=Decimal("20.00"), iban="DE00"), WirePay)

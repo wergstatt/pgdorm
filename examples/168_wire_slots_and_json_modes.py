@@ -115,7 +115,7 @@ async def run(pool: pg.Pool) -> None:
                     email="jumbo@herd.example",
                     first_name="Jumbo",
                     last_name="Kalahari",
-                    loyalty_tier=LoyaltyTier.MATRIARCH,
+                    loyalty_tier_type_id=LoyaltyTier.MATRIARCH,
                     peanut_points=1200,
                     preferences=StayPreferences(mud_bath_access=True, extra_peanuts=True),
                 ),

@@ -119,13 +119,13 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
             [
                 Rate(
                     dormitory_id=dorm.dormitory_id,
-                    category=RoomCategory.PENTHOUSE,
+                    room_category_type_id=RoomCategory.PENTHOUSE,
                     valid_during=summer,
                     nightly_price=Decimal("240.00"),
                 ),
                 Rate(
                     dormitory_id=dorm.dormitory_id,
-                    category=RoomCategory.PENTHOUSE,
+                    room_category_type_id=RoomCategory.PENTHOUSE,
                     valid_during=autumn,
                     nightly_price=Decimal("180.00"),
                 ),
@@ -140,7 +140,7 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
             pg.insert(Rate).values(
                 Rate(
                     dormitory_id=dorm.dormitory_id,
-                    category=RoomCategory.PENTHOUSE,
+                    room_category_type_id=RoomCategory.PENTHOUSE,
                     valid_during=overlapping_august,
                     nightly_price=Decimal("299.00"),
                 )

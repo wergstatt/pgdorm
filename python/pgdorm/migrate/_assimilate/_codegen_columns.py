@@ -128,7 +128,9 @@ def _render_enum_col_line(
         fk_args.append("unique=True")
     if col.nullable:
         fk_args.append("default=None")
-    return f"    {col.name}: pg.Col[{ann_ty}] = pg.fk({', '.join(fk_args)})"
+    if len(fk_args) == 1:
+        return f"    {enum_info.pk_col_name}: pg.Col[{ann_ty}]"
+    return f"    {enum_info.pk_col_name}: pg.Col[{ann_ty}] = pg.fk({', '.join(fk_args)})"
 
 
 def _render_regular_col_line(
@@ -146,12 +148,16 @@ def _render_regular_col_line(
     proj: ScaffoldProjection,
     imports: set[str],
     warnings: list[str],
+    tt_enum_by_target: Mapping[str, str],
 ) -> str:
     inline_fk = classified.inline_by_col.get(col.name)
     is_single_pk = col.primary_key and not multi_pk and not has_temporal_pk
     type_mods: tuple[str, ...]
+    tt_enum = tt_enum_by_target.get(inline_fk.ref_table) if inline_fk is not None else None
     if mapping.as_type_table and col.primary_key and pk_py_override is not None:
         py_ty, type_mods = pk_py_override, ()
+    elif tt_enum is not None:
+        py_ty, type_mods = tt_enum, ()
     else:
         py_ty, type_mods = map_col_type_and_mods(
             col.pg_type,
@@ -176,6 +182,12 @@ def _render_regular_col_line(
         proj=proj,
         imports=imports,
     )
+    if (
+        tt_enum is not None
+        and inline_fk is not None
+        and rhs == f"pg.fk({proj.cls_by_target[inline_fk.ref_table]})"
+    ):
+        rhs = None
     return (
         f"    {col.name}: pg.Col[{ann_ty}]"
         if rhs is None
@@ -198,6 +210,7 @@ def render_table_columns(
     imports: set[str],
     warnings: list[str],
     enum_info_by_type: Mapping[str, AssimilatedEnumInfo],
+    tt_enum_by_target: Mapping[str, str] = frozendict(),
 ) -> list[str]:
     is_tt = mapping.as_type_table
     lines: list[str] = []
@@ -225,6 +238,7 @@ def render_table_columns(
                 proj=proj,
                 imports=imports,
                 warnings=warnings,
+                tt_enum_by_target=tt_enum_by_target,
             )
         )
     return lines

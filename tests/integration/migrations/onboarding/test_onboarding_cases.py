@@ -45,14 +45,17 @@ def _exec_models(code: str) -> tuple[pgm.MigrationApp, pgm.AdoptionMap, dict[str
 
 
 def _customize_mapping(
-    mapping: pgm.TableMapping, *, target: str | None, serial: bool
+    mapping: pgm.TableMapping,
+    *,
+    target: str | None,
+    serial: bool,
+    pk_renames: dict[str, str],
 ) -> pgm.TableMapping:
     """Apply a case's `rename_tables` / `migrate_serial_tables` overrides to a scaffolded rule."""
     serial = mapping.migrate_serial_to_identity or serial
+    columns = frozendict({s: pk_renames.get(d, d) for s, d in mapping.columns.items()})
     if target is None:
-        return replace(mapping, migrate_serial_to_identity=serial)
-    old_pk, new_pk = f"{mapping.target}_id", f"{target}_id"
-    columns = frozendict({s: new_pk if d == old_pk else d for s, d in mapping.columns.items()})
+        return replace(mapping, columns=columns, migrate_serial_to_identity=serial)
     return replace(mapping, target=target, columns=columns, migrate_serial_to_identity=serial)
 
 
@@ -155,9 +158,17 @@ async def test_onboarding_sql_case(
     migrate_serial_tables = frozenset(str(t) for t in cfg.get("migrate_serial_tables", ()))
     rename_tables = {str(src): str(dst) for src, dst in cfg.get("rename_tables", {}).items()}
     if migrate_serial_tables or rename_tables:
+        pk_renames = {
+            f"{m.target}_id": f"{rename_tables[src]}_id"
+            for src, m in scaf.adoption_map.tables.items()
+            if src in rename_tables
+        }
         updated_tables = {
             src: _customize_mapping(
-                m, target=rename_tables.get(src), serial=src in migrate_serial_tables
+                m,
+                target=rename_tables.get(src),
+                serial=src in migrate_serial_tables,
+                pk_renames=pk_renames,
             )
             for src, m in scaf.adoption_map.tables.items()
         }

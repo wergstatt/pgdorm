@@ -47,8 +47,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -59,7 +59,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -93,8 +93,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -105,7 +105,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -240,16 +240,16 @@ COMMIT
 -- [1]
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "finished_at" = $2,
   "error_detail" = $3
-WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6
+WHERE "target_schema" = $4 AND "migration_status_type_id" = $5 AND "lease_expires_at" < $6
 
 -- flush 14 · 1 RTT
 -- [1] → 1 row
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 15 · 1 RTT
 -- [1] → 1 affected
@@ -280,7 +280,7 @@ COMMIT
 
 -- flush 20 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 21 · 1 RTT
@@ -290,7 +290,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 22 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 23 · 1 RTT
@@ -393,14 +393,14 @@ ORDER BY "extname" ASC
 -- [1] → 1 row
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "schema_snapshot" = $2,
   "locked_by" = $3,
   "lease_expires_at" = $4,
   "finished_at" = $5,
   "duration_ms" = $6
 WHERE "migration_id" = $7
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 27 · 1 RTT
 -- [1] → 1 affected
@@ -695,8 +695,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -707,7 +707,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -817,8 +817,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -829,7 +829,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -964,16 +964,16 @@ COMMIT
 -- [1]
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "finished_at" = $2,
   "error_detail" = $3
-WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6
+WHERE "target_schema" = $4 AND "migration_status_type_id" = $5 AND "lease_expires_at" < $6
 
 -- flush 46 · 1 RTT
 -- [1] → 1 row
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 47 · 1 RTT
 -- [1] → 1 affected
@@ -1026,7 +1026,7 @@ COMMIT
 
 -- flush 56 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 57 · 1 RTT
@@ -1036,7 +1036,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 58 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 59 · 1 RTT
@@ -1046,7 +1046,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 60 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 61 · 1 RTT
@@ -1056,7 +1056,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 62 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 63 · 1 RTT
@@ -1066,7 +1066,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 64 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 65 · 1 RTT
@@ -1076,7 +1076,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 66 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 67 · 1 RTT
@@ -1191,14 +1191,14 @@ ORDER BY "loyalty_tier_type_id" ASC
 -- [1] → 1 row
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "schema_snapshot" = $2,
   "locked_by" = $3,
   "lease_expires_at" = $4,
   "finished_at" = $5,
   "duration_ms" = $6
 WHERE "migration_id" = $7
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 71 · 1 RTT
 -- [1] → 1 affected
@@ -1316,7 +1316,7 @@ CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT 
 
 -- flush 75 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "category" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "room_category_type_id" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
 
 -- flush 76 · 1 RTT
 -- [1] → 2 rows
@@ -1467,8 +1467,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -1479,7 +1479,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -1594,7 +1594,7 @@ CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT 
 
 -- flush 87 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "category" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "room_category_type_id" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
 
 -- flush 88 · 1 RTT
 -- [1] → 2 rows
@@ -1642,8 +1642,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -1654,7 +1654,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -1789,16 +1789,16 @@ COMMIT
 -- [1]
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "finished_at" = $2,
   "error_detail" = $3
-WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6
+WHERE "target_schema" = $4 AND "migration_status_type_id" = $5 AND "lease_expires_at" < $6
 
 -- flush 100 · 1 RTT
 -- [1] → 1 row
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 101 · 1 RTT
 -- [1] → 1 affected
@@ -1825,15 +1825,15 @@ CREATE INDEX IF NOT EXISTS "ix_dbeayyyr" ON "dormitory" ("region_id") WHERE regi
 
 -- flush 105 · 1 RTT
 -- [1]
-CREATE TABLE IF NOT EXISTS "room" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "category" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "pk_firfkjph" PRIMARY KEY ("room_id"), CONSTRAINT "uq_shlxfdur" UNIQUE ("dormitory_id", "number"), CONSTRAINT "fk_hbcuyqyi" FOREIGN KEY ("category") REFERENCES "room_category_type" ("room_category_type_id"), CONSTRAINT "fk_jwckuaya" FOREIGN KEY ("dormitory_id") REFERENCES "dormitory" ("dormitory_id") ON DELETE CASCADE, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8))
+CREATE TABLE IF NOT EXISTS "room" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "room_category_type_id" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "pk_firfkjph" PRIMARY KEY ("room_id"), CONSTRAINT "uq_shlxfdur" UNIQUE ("dormitory_id", "number"), CONSTRAINT "fk_bychcyoy" FOREIGN KEY ("room_category_type_id") REFERENCES "room_category_type" ("room_category_type_id"), CONSTRAINT "fk_jwckuaya" FOREIGN KEY ("dormitory_id") REFERENCES "dormitory" ("dormitory_id") ON DELETE CASCADE, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8))
 
 -- flush 106 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS "ix_frvhncfc" ON "room" ("dormitory_id", "category") WHERE out_of_service IS FALSE
+CREATE INDEX IF NOT EXISTS "ix_ekwvrucx" ON "room" ("dormitory_id", "room_category_type_id") WHERE out_of_service IS FALSE
 
 -- flush 107 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS "ix_hlyyvxse" ON "room" ("category")
+CREATE INDEX IF NOT EXISTS "ix_hmmggazq" ON "room" ("room_category_type_id")
 
 -- flush 108 · 1 RTT
 -- [1]
@@ -1841,7 +1841,7 @@ COMMIT
 
 -- flush 109 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 110 · 1 RTT
@@ -1851,7 +1851,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 111 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 112 · 1 RTT
@@ -1861,7 +1861,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 113 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 114 · 1 RTT
@@ -1871,7 +1871,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 115 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 116 · 1 RTT
@@ -1881,7 +1881,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 117 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 118 · 1 RTT
@@ -1996,14 +1996,14 @@ ORDER BY "loyalty_tier_type_id" ASC
 -- [1] → 1 row
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "schema_snapshot" = $2,
   "locked_by" = $3,
   "lease_expires_at" = $4,
   "finished_at" = $5,
   "duration_ms" = $6
 WHERE "migration_id" = $7
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 122 · 1 RTT
 -- [1] → 1 affected
@@ -2121,11 +2121,11 @@ CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT 
 
 -- flush 126 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "category" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "room_category_type_id" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
 
 -- flush 127 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species_type_id" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier_type_id" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
 
 -- flush 128 · 1 RTT
 -- [1] → 3 rows
@@ -2276,8 +2276,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -2288,7 +2288,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -2403,11 +2403,11 @@ CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT 
 
 -- flush 139 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "category" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "room_category_type_id" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
 
 -- flush 140 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species_type_id" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier_type_id" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
 
 -- flush 141 · 1 RTT
 -- [1] → 3 rows
@@ -2455,8 +2455,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -2467,7 +2467,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -2602,16 +2602,16 @@ COMMIT
 -- [1]
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "finished_at" = $2,
   "error_detail" = $3
-WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6
+WHERE "target_schema" = $4 AND "migration_status_type_id" = $5 AND "lease_expires_at" < $6
 
 -- flush 153 · 1 RTT
 -- [1] → 1 row
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 154 · 1 RTT
 -- [1] → 1 affected
@@ -2630,19 +2630,19 @@ SELECT pg_advisory_xact_lock(hashtext($1))
 
 -- flush 156 · 1 RTT
 -- [1]
-CREATE TABLE IF NOT EXISTS "guest" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), CONSTRAINT "pk_wseermiz" PRIMARY KEY ("guest_id"), CONSTRAINT "uq_euqhjqyj" UNIQUE ("email"), CONSTRAINT "uq_nrhxillz" UNIQUE ("public_id"), CONSTRAINT "fk_iqbichry" FOREIGN KEY ("loyalty_tier") REFERENCES "loyalty_tier_type" ("loyalty_tier_type_id"), CONSTRAINT "fk_wiuooxcj" FOREIGN KEY ("species") REFERENCES "species_type" ("species_type_id"))
+CREATE TABLE IF NOT EXISTS "guest" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species_type_id" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier_type_id" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), CONSTRAINT "pk_wseermiz" PRIMARY KEY ("guest_id"), CONSTRAINT "uq_euqhjqyj" UNIQUE ("email"), CONSTRAINT "uq_nrhxillz" UNIQUE ("public_id"), CONSTRAINT "fk_gxlavurt" FOREIGN KEY ("loyalty_tier_type_id") REFERENCES "loyalty_tier_type" ("loyalty_tier_type_id"), CONSTRAINT "fk_tfsdyncw" FOREIGN KEY ("species_type_id") REFERENCES "species_type" ("species_type_id"))
 
 -- flush 157 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS "ix_bvkniaeg" ON "guest" ("loyalty_tier")
+CREATE INDEX IF NOT EXISTS "ix_ebqgezgc" ON "guest" ("species_type_id")
 
 -- flush 158 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS "ix_epntmusr" ON "guest" ("species")
+CREATE INDEX IF NOT EXISTS "ix_hlopfaiy" ON "guest" ("last_name", "guest_id")
 
 -- flush 159 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS "ix_hlopfaiy" ON "guest" ("last_name", "guest_id")
+CREATE INDEX IF NOT EXISTS "ix_zklspgrt" ON "guest" ("loyalty_tier_type_id")
 
 -- flush 160 · 1 RTT
 -- [1]
@@ -2650,7 +2650,7 @@ COMMIT
 
 -- flush 161 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 162 · 1 RTT
@@ -2660,7 +2660,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 163 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 164 · 1 RTT
@@ -2670,7 +2670,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 165 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 166 · 1 RTT
@@ -2680,7 +2680,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 167 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 168 · 1 RTT
@@ -2795,14 +2795,14 @@ ORDER BY "loyalty_tier_type_id" ASC
 -- [1] → 1 row
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "schema_snapshot" = $2,
   "locked_by" = $3,
   "lease_expires_at" = $4,
   "finished_at" = $5,
   "duration_ms" = $6
 WHERE "migration_id" = $7
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 172 · 1 RTT
 -- [1] → 1 affected
@@ -2920,15 +2920,15 @@ CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT 
 
 -- flush 176 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "category" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "room_category_type_id" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
 
 -- flush 177 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species_type_id" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier_type_id" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
 
 -- flush 178 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_3" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "status" INTEGER NOT NULL DEFAULT 2, "channel" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_3" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "booking_status_type_id" INTEGER NOT NULL DEFAULT 2, "booking_channel_type_id" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
 
 -- flush 179 · 1 RTT
 -- [1] → 4 rows
@@ -3079,8 +3079,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -3091,7 +3091,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -3206,15 +3206,15 @@ CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT 
 
 -- flush 190 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "category" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "room_category_type_id" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
 
 -- flush 191 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species_type_id" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier_type_id" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
 
 -- flush 192 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_3" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "status" INTEGER NOT NULL DEFAULT 2, "channel" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_3" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "booking_status_type_id" INTEGER NOT NULL DEFAULT 2, "booking_channel_type_id" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
 
 -- flush 193 · 1 RTT
 -- [1] → 4 rows
@@ -3262,8 +3262,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -3274,7 +3274,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -3409,16 +3409,16 @@ COMMIT
 -- [1]
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "finished_at" = $2,
   "error_detail" = $3
-WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6
+WHERE "target_schema" = $4 AND "migration_status_type_id" = $5 AND "lease_expires_at" < $6
 
 -- flush 205 · 1 RTT
 -- [1] → 1 row
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 206 · 1 RTT
 -- [1] → 1 affected
@@ -3457,11 +3457,11 @@ ON CONFLICT ("booking_status_type_id") DO UPDATE SET "code" = EXCLUDED."code"
 
 -- flush 212 · 1 RTT
 -- [1]
-CREATE TABLE IF NOT EXISTS "rate" ("rate_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "category" INTEGER NOT NULL, "valid_during" DATERANGE NOT NULL, "nightly_price" NUMERIC(10,2) NOT NULL, CONSTRAINT "pk_kxdoprrl" PRIMARY KEY ("rate_id"), CONSTRAINT "tu_ghhqzwwf" UNIQUE ("dormitory_id", "category", "valid_during" WITHOUT OVERLAPS), CONSTRAINT "fk_btvqvwgh" FOREIGN KEY ("dormitory_id") REFERENCES "dormitory" ("dormitory_id") ON DELETE CASCADE, CONSTRAINT "fk_cswrthpi" FOREIGN KEY ("category") REFERENCES "room_category_type" ("room_category_type_id"))
+CREATE TABLE IF NOT EXISTS "rate" ("rate_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "room_category_type_id" INTEGER NOT NULL, "valid_during" DATERANGE NOT NULL, "nightly_price" NUMERIC(10,2) NOT NULL, CONSTRAINT "pk_kxdoprrl" PRIMARY KEY ("rate_id"), CONSTRAINT "tu_wvgwespn" UNIQUE ("dormitory_id", "room_category_type_id", "valid_during" WITHOUT OVERLAPS), CONSTRAINT "fk_btvqvwgh" FOREIGN KEY ("dormitory_id") REFERENCES "dormitory" ("dormitory_id") ON DELETE CASCADE, CONSTRAINT "fk_etpolqpn" FOREIGN KEY ("room_category_type_id") REFERENCES "room_category_type" ("room_category_type_id"))
 
 -- flush 213 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS "ix_cpiwppyg" ON "rate" ("category")
+CREATE INDEX IF NOT EXISTS "ix_miunbiwb" ON "rate" ("room_category_type_id")
 
 -- flush 214 · 1 RTT
 -- [1]
@@ -3469,7 +3469,7 @@ CREATE INDEX IF NOT EXISTS "ix_peqsrvxp" ON "rate" ("dormitory_id")
 
 -- flush 215 · 1 RTT
 -- [1]
-CREATE TABLE IF NOT EXISTS "booking" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "status" INTEGER NOT NULL DEFAULT 2, "channel" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), CONSTRAINT "pk_pqoixbdn" PRIMARY KEY ("booking_id"), CONSTRAINT "uq_jdwdrdoy" UNIQUE ("reference_code"), CONSTRAINT "fk_kmdrxfhm" FOREIGN KEY ("dormitory_id") REFERENCES "dormitory" ("dormitory_id") ON DELETE CASCADE, CONSTRAINT "fk_txdzmfwe" FOREIGN KEY ("primary_guest_id") REFERENCES "guest" ("guest_id"), CONSTRAINT "fk_wfztdguz" FOREIGN KEY ("channel") REFERENCES "booking_channel_type" ("booking_channel_type_id"), CONSTRAINT "fk_ymozpifi" FOREIGN KEY ("status") REFERENCES "booking_status_type" ("booking_status_type_id"))
+CREATE TABLE IF NOT EXISTS "booking" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "booking_status_type_id" INTEGER NOT NULL DEFAULT 2, "booking_channel_type_id" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), CONSTRAINT "pk_pqoixbdn" PRIMARY KEY ("booking_id"), CONSTRAINT "uq_jdwdrdoy" UNIQUE ("reference_code"), CONSTRAINT "fk_ehvcwbxj" FOREIGN KEY ("booking_status_type_id") REFERENCES "booking_status_type" ("booking_status_type_id"), CONSTRAINT "fk_kmdrxfhm" FOREIGN KEY ("dormitory_id") REFERENCES "dormitory" ("dormitory_id") ON DELETE CASCADE, CONSTRAINT "fk_txdzmfwe" FOREIGN KEY ("primary_guest_id") REFERENCES "guest" ("guest_id"), CONSTRAINT "fk_yvntgxmo" FOREIGN KEY ("booking_channel_type_id") REFERENCES "booking_channel_type" ("booking_channel_type_id"))
 
 -- flush 216 · 1 RTT
 -- [1]
@@ -3477,11 +3477,11 @@ CREATE INDEX IF NOT EXISTS "ix_anoydxhl" ON "booking" ("primary_guest_id")
 
 -- flush 217 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS "ix_gbqaplxd" ON "booking" ("status")
+CREATE INDEX IF NOT EXISTS "ix_mlojkudg" ON "booking" ("booking_status_type_id")
 
 -- flush 218 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS "ix_skhakfej" ON "booking" ("channel")
+CREATE INDEX IF NOT EXISTS "ix_tzapozhe" ON "booking" ("booking_channel_type_id")
 
 -- flush 219 · 1 RTT
 -- [1]
@@ -3513,7 +3513,7 @@ COMMIT
 
 -- flush 226 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 227 · 1 RTT
@@ -3523,7 +3523,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 228 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 229 · 1 RTT
@@ -3533,7 +3533,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 230 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 231 · 1 RTT
@@ -3543,7 +3543,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 232 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 233 · 1 RTT
@@ -3553,7 +3553,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 234 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 235 · 1 RTT
@@ -3563,7 +3563,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 236 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 237 · 1 RTT
@@ -3573,7 +3573,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 238 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 239 · 1 RTT
@@ -3583,7 +3583,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 240 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 241 · 1 RTT
@@ -3593,7 +3593,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 242 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 243 · 1 RTT
@@ -3603,7 +3603,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 244 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 245 · 1 RTT
@@ -3613,7 +3613,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 246 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 247 · 1 RTT
@@ -3623,7 +3623,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 248 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 249 · 1 RTT
@@ -3633,7 +3633,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 250 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 251 · 1 RTT
@@ -3643,7 +3643,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 252 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 253 · 1 RTT
@@ -3653,7 +3653,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 254 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 255 · 1 RTT
@@ -3663,7 +3663,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 256 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 257 · 1 RTT
@@ -3673,7 +3673,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 258 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 259 · 1 RTT
@@ -3796,14 +3796,14 @@ ORDER BY "booking_channel_type_id" ASC
 -- [1] → 1 row
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "schema_snapshot" = $2,
   "locked_by" = $3,
   "lease_expires_at" = $4,
   "finished_at" = $5,
   "duration_ms" = $6
 WHERE "migration_id" = $7
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 263 · 1 RTT
 -- [1] → 1 affected
@@ -3929,23 +3929,23 @@ CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT 
 
 -- flush 267 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "category" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "room_category_type_id" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
 
 -- flush 268 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species_type_id" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier_type_id" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
 
 -- flush 269 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_3" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "status" INTEGER NOT NULL DEFAULT 2, "channel" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_3" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "booking_status_type_id" INTEGER NOT NULL DEFAULT 2, "booking_channel_type_id" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
 
 -- flush 270 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_4" ("charge_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "booking_id" BIGINT NOT NULL, "kind" INTEGER NOT NULL, "description" TEXT NOT NULL, "quantity" SMALLINT NOT NULL DEFAULT 1, "unit_price" NUMERIC(10,2) NOT NULL, "amount" NUMERIC(10,2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_4" ("charge_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "booking_id" BIGINT NOT NULL, "charge_kind_type_id" INTEGER NOT NULL, "description" TEXT NOT NULL, "quantity" SMALLINT NOT NULL DEFAULT 1, "unit_price" NUMERIC(10,2) NOT NULL, "amount" NUMERIC(10,2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL) ON COMMIT DROP
 
 -- flush 271 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_5" ("payment_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "payment_method_id" INTEGER NOT NULL, "booking_id" BIGINT NOT NULL, "amount" NUMERIC(10,2) NOT NULL, "paid_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "card_last4" TEXT, "iban" TEXT, "voucher_code" TEXT, CONSTRAINT "ck_bqcbzdql" CHECK (payment_method_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)), CONSTRAINT "ck_udljmmhb" CHECK (payment_method_id IN (1, 2, 3)), CONSTRAINT "ck_wfcikejg" CHECK (payment_method_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)), CONSTRAINT "ck_yelqweqc" CHECK (payment_method_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL))) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_5" ("payment_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "payment_method_type_id" INTEGER NOT NULL, "booking_id" BIGINT NOT NULL, "amount" NUMERIC(10,2) NOT NULL, "paid_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "card_last4" TEXT, "iban" TEXT, "voucher_code" TEXT, CONSTRAINT "ck_atygaxke" CHECK (payment_method_type_id IN (1, 2, 3)), CONSTRAINT "ck_lzbeeoik" CHECK (payment_method_type_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)), CONSTRAINT "ck_ryntgacf" CHECK (payment_method_type_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)), CONSTRAINT "ck_yyagstqt" CHECK (payment_method_type_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL))) ON COMMIT DROP
 
 -- flush 272 · 1 RTT
 -- [1] → 6 rows
@@ -4104,8 +4104,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -4116,7 +4116,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -4239,23 +4239,23 @@ CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT 
 
 -- flush 283 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "category" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "room_category_type_id" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
 
 -- flush 284 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species_type_id" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier_type_id" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
 
 -- flush 285 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_3" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "status" INTEGER NOT NULL DEFAULT 2, "channel" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_3" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "booking_status_type_id" INTEGER NOT NULL DEFAULT 2, "booking_channel_type_id" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
 
 -- flush 286 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_4" ("charge_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "booking_id" BIGINT NOT NULL, "kind" INTEGER NOT NULL, "description" TEXT NOT NULL, "quantity" SMALLINT NOT NULL DEFAULT 1, "unit_price" NUMERIC(10,2) NOT NULL, "amount" NUMERIC(10,2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_4" ("charge_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "booking_id" BIGINT NOT NULL, "charge_kind_type_id" INTEGER NOT NULL, "description" TEXT NOT NULL, "quantity" SMALLINT NOT NULL DEFAULT 1, "unit_price" NUMERIC(10,2) NOT NULL, "amount" NUMERIC(10,2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL) ON COMMIT DROP
 
 -- flush 287 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_5" ("payment_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "payment_method_id" INTEGER NOT NULL, "booking_id" BIGINT NOT NULL, "amount" NUMERIC(10,2) NOT NULL, "paid_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "card_last4" TEXT, "iban" TEXT, "voucher_code" TEXT, CONSTRAINT "ck_bqcbzdql" CHECK (payment_method_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)), CONSTRAINT "ck_udljmmhb" CHECK (payment_method_id IN (1, 2, 3)), CONSTRAINT "ck_wfcikejg" CHECK (payment_method_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)), CONSTRAINT "ck_yelqweqc" CHECK (payment_method_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL))) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_5" ("payment_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "payment_method_type_id" INTEGER NOT NULL, "booking_id" BIGINT NOT NULL, "amount" NUMERIC(10,2) NOT NULL, "paid_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "card_last4" TEXT, "iban" TEXT, "voucher_code" TEXT, CONSTRAINT "ck_atygaxke" CHECK (payment_method_type_id IN (1, 2, 3)), CONSTRAINT "ck_lzbeeoik" CHECK (payment_method_type_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)), CONSTRAINT "ck_ryntgacf" CHECK (payment_method_type_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)), CONSTRAINT "ck_yyagstqt" CHECK (payment_method_type_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL))) ON COMMIT DROP
 
 -- flush 288 · 1 RTT
 -- [1] → 6 rows
@@ -4303,8 +4303,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -4315,7 +4315,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -4450,16 +4450,16 @@ COMMIT
 -- [1]
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "finished_at" = $2,
   "error_detail" = $3
-WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6
+WHERE "target_schema" = $4 AND "migration_status_type_id" = $5 AND "lease_expires_at" < $6
 
 -- flush 300 · 1 RTT
 -- [1] → 1 row
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 301 · 1 RTT
 -- [1] → 1 affected
@@ -4498,19 +4498,19 @@ ON CONFLICT ("payment_method_type_id") DO UPDATE SET "code" = EXCLUDED."code"
 
 -- flush 307 · 1 RTT
 -- [1]
-CREATE TABLE IF NOT EXISTS "charge" ("charge_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "booking_id" BIGINT NOT NULL, "kind" INTEGER NOT NULL, "description" TEXT NOT NULL, "quantity" SMALLINT NOT NULL DEFAULT 1, "unit_price" NUMERIC(10,2) NOT NULL, "amount" NUMERIC(10,2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL, CONSTRAINT "pk_supbyifk" PRIMARY KEY ("charge_id"), CONSTRAINT "fk_bwizstws" FOREIGN KEY ("kind") REFERENCES "charge_kind_type" ("charge_kind_type_id"), CONSTRAINT "fk_jlslsoah" FOREIGN KEY ("booking_id") REFERENCES "booking" ("booking_id") ON DELETE CASCADE)
+CREATE TABLE IF NOT EXISTS "charge" ("charge_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "booking_id" BIGINT NOT NULL, "charge_kind_type_id" INTEGER NOT NULL, "description" TEXT NOT NULL, "quantity" SMALLINT NOT NULL DEFAULT 1, "unit_price" NUMERIC(10,2) NOT NULL, "amount" NUMERIC(10,2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL, CONSTRAINT "pk_supbyifk" PRIMARY KEY ("charge_id"), CONSTRAINT "fk_jfqpchoa" FOREIGN KEY ("charge_kind_type_id") REFERENCES "charge_kind_type" ("charge_kind_type_id"), CONSTRAINT "fk_jlslsoah" FOREIGN KEY ("booking_id") REFERENCES "booking" ("booking_id") ON DELETE CASCADE)
 
 -- flush 308 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS "ix_ncwhvopn" ON "charge" ("booking_id")
+CREATE INDEX IF NOT EXISTS "ix_mbrvrehx" ON "charge" ("charge_kind_type_id")
 
 -- flush 309 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS "ix_pyjausuv" ON "charge" ("kind")
+CREATE INDEX IF NOT EXISTS "ix_ncwhvopn" ON "charge" ("booking_id")
 
 -- flush 310 · 1 RTT
 -- [1]
-CREATE TABLE IF NOT EXISTS "payment" ("payment_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "payment_method_id" INTEGER NOT NULL, "booking_id" BIGINT NOT NULL, "amount" NUMERIC(10,2) NOT NULL, "paid_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "card_last4" TEXT, "iban" TEXT, "voucher_code" TEXT, CONSTRAINT "pk_xhzdjgew" PRIMARY KEY ("payment_id"), CONSTRAINT "fk_glkhjuul" FOREIGN KEY ("booking_id") REFERENCES "booking" ("booking_id") ON DELETE CASCADE, CONSTRAINT "fk_nalijbfs" FOREIGN KEY ("payment_method_id") REFERENCES "payment_method_type" ("payment_method_type_id") ON DELETE RESTRICT, CONSTRAINT "ck_bqcbzdql" CHECK (payment_method_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)), CONSTRAINT "ck_udljmmhb" CHECK (payment_method_id IN (1, 2, 3)), CONSTRAINT "ck_wfcikejg" CHECK (payment_method_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)), CONSTRAINT "ck_yelqweqc" CHECK (payment_method_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL)))
+CREATE TABLE IF NOT EXISTS "payment" ("payment_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "payment_method_type_id" INTEGER NOT NULL, "booking_id" BIGINT NOT NULL, "amount" NUMERIC(10,2) NOT NULL, "paid_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "card_last4" TEXT, "iban" TEXT, "voucher_code" TEXT, CONSTRAINT "pk_xhzdjgew" PRIMARY KEY ("payment_id"), CONSTRAINT "fk_ecitomuj" FOREIGN KEY ("payment_method_type_id") REFERENCES "payment_method_type" ("payment_method_type_id") ON DELETE RESTRICT, CONSTRAINT "fk_glkhjuul" FOREIGN KEY ("booking_id") REFERENCES "booking" ("booking_id") ON DELETE CASCADE, CONSTRAINT "ck_atygaxke" CHECK (payment_method_type_id IN (1, 2, 3)), CONSTRAINT "ck_lzbeeoik" CHECK (payment_method_type_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)), CONSTRAINT "ck_ryntgacf" CHECK (payment_method_type_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)), CONSTRAINT "ck_yyagstqt" CHECK (payment_method_type_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL)))
 
 -- flush 311 · 1 RTT
 -- [1]
@@ -4518,7 +4518,7 @@ CREATE INDEX IF NOT EXISTS "ix_jxncxkqt" ON "payment" ("booking_id")
 
 -- flush 312 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS "ix_uflgxhid" ON "payment" ("payment_method_id")
+CREATE INDEX IF NOT EXISTS "ix_wiytzcyc" ON "payment" ("payment_method_type_id")
 
 -- flush 313 · 1 RTT
 -- [1]
@@ -4526,7 +4526,7 @@ COMMIT
 
 -- flush 314 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 315 · 1 RTT
@@ -4536,7 +4536,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 316 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 317 · 1 RTT
@@ -4546,7 +4546,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 318 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 319 · 1 RTT
@@ -4556,7 +4556,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 320 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 321 · 1 RTT
@@ -4566,7 +4566,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 322 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 323 · 1 RTT
@@ -4576,7 +4576,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 324 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 325 · 1 RTT
@@ -4586,7 +4586,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 326 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 327 · 1 RTT
@@ -4596,7 +4596,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 328 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 329 · 1 RTT
@@ -4606,7 +4606,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 330 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 331 · 1 RTT
@@ -4616,7 +4616,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 332 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 333 · 1 RTT
@@ -4747,14 +4747,14 @@ ORDER BY "payment_method_type_id" ASC
 -- [1] → 1 row
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "schema_snapshot" = $2,
   "locked_by" = $3,
   "lease_expires_at" = $4,
   "finished_at" = $5,
   "duration_ms" = $6
 WHERE "migration_id" = $7
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 337 · 1 RTT
 -- [1] → 1 affected
@@ -4888,35 +4888,35 @@ CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT 
 
 -- flush 341 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "category" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "room_category_type_id" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
 
 -- flush 342 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species_type_id" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier_type_id" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
 
 -- flush 343 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_3" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "status" INTEGER NOT NULL DEFAULT 2, "channel" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_3" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "booking_status_type_id" INTEGER NOT NULL DEFAULT 2, "booking_channel_type_id" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
 
 -- flush 344 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_4" ("charge_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "booking_id" BIGINT NOT NULL, "kind" INTEGER NOT NULL, "description" TEXT NOT NULL, "quantity" SMALLINT NOT NULL DEFAULT 1, "unit_price" NUMERIC(10,2) NOT NULL, "amount" NUMERIC(10,2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_4" ("charge_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "booking_id" BIGINT NOT NULL, "charge_kind_type_id" INTEGER NOT NULL, "description" TEXT NOT NULL, "quantity" SMALLINT NOT NULL DEFAULT 1, "unit_price" NUMERIC(10,2) NOT NULL, "amount" NUMERIC(10,2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL) ON COMMIT DROP
 
 -- flush 345 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_5" ("payment_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "payment_method_id" INTEGER NOT NULL, "booking_id" BIGINT NOT NULL, "amount" NUMERIC(10,2) NOT NULL, "paid_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "card_last4" TEXT, "iban" TEXT, "voucher_code" TEXT, CONSTRAINT "ck_bqcbzdql" CHECK (payment_method_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)), CONSTRAINT "ck_udljmmhb" CHECK (payment_method_id IN (1, 2, 3)), CONSTRAINT "ck_wfcikejg" CHECK (payment_method_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)), CONSTRAINT "ck_yelqweqc" CHECK (payment_method_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL))) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_5" ("payment_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "payment_method_type_id" INTEGER NOT NULL, "booking_id" BIGINT NOT NULL, "amount" NUMERIC(10,2) NOT NULL, "paid_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "card_last4" TEXT, "iban" TEXT, "voucher_code" TEXT, CONSTRAINT "ck_atygaxke" CHECK (payment_method_type_id IN (1, 2, 3)), CONSTRAINT "ck_lzbeeoik" CHECK (payment_method_type_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)), CONSTRAINT "ck_ryntgacf" CHECK (payment_method_type_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)), CONSTRAINT "ck_yyagstqt" CHECK (payment_method_type_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL))) ON COMMIT DROP
 
 -- flush 346 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_6" ("task_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "task_kind_id" INTEGER NOT NULL, "room_id" BIGINT NOT NULL, "summary" TEXT NOT NULL, "claimed_by" TEXT, "done" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_fpqesnyg" CHECK (task_kind_id IN (1, 2))) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_6" ("task_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "task_kind_type_id" INTEGER NOT NULL, "room_id" BIGINT NOT NULL, "summary" TEXT NOT NULL, "claimed_by" TEXT, "done" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_uriyjvsi" CHECK (task_kind_type_id IN (1, 2))) ON COMMIT DROP
 
 -- flush 347 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_7" ("task_id" BIGINT NOT NULL, "task_kind_id" INTEGER NOT NULL DEFAULT 1, "extra_towels" SMALLINT NOT NULL DEFAULT 2, "peanut_refill_kg" SMALLINT NOT NULL DEFAULT 5, CONSTRAINT "ck_bwaheipw" CHECK (task_kind_id = 1)) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_7" ("task_id" BIGINT NOT NULL, "task_kind_type_id" INTEGER NOT NULL DEFAULT 1, "extra_towels" SMALLINT NOT NULL DEFAULT 2, "peanut_refill_kg" SMALLINT NOT NULL DEFAULT 5, CONSTRAINT "ck_diblexrr" CHECK (task_kind_type_id = 1)) ON COMMIT DROP
 
 -- flush 348 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_8" ("task_id" BIGINT NOT NULL, "task_kind_id" INTEGER NOT NULL DEFAULT 2, "requires_welder" BOOLEAN NOT NULL DEFAULT false, "parts_cost" NUMERIC(10,2) NOT NULL DEFAULT 0.00, CONSTRAINT "ck_vpjoiltz" CHECK (task_kind_id = 2)) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_8" ("task_id" BIGINT NOT NULL, "task_kind_type_id" INTEGER NOT NULL DEFAULT 2, "requires_welder" BOOLEAN NOT NULL DEFAULT false, "parts_cost" NUMERIC(10,2) NOT NULL DEFAULT 0.00, CONSTRAINT "ck_zfbkqsie" CHECK (task_kind_type_id = 2)) ON COMMIT DROP
 
 -- flush 349 · 1 RTT
 -- [1]
@@ -5091,8 +5091,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -5103,7 +5103,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -5234,35 +5234,35 @@ CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT 
 
 -- flush 362 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "category" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "room_category_type_id" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP
 
 -- flush 363 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_2" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species_type_id" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier_type_id" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
 
 -- flush 364 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_3" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "status" INTEGER NOT NULL DEFAULT 2, "channel" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_3" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "booking_status_type_id" INTEGER NOT NULL DEFAULT 2, "booking_channel_type_id" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP
 
 -- flush 365 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_4" ("charge_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "booking_id" BIGINT NOT NULL, "kind" INTEGER NOT NULL, "description" TEXT NOT NULL, "quantity" SMALLINT NOT NULL DEFAULT 1, "unit_price" NUMERIC(10,2) NOT NULL, "amount" NUMERIC(10,2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_4" ("charge_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "booking_id" BIGINT NOT NULL, "charge_kind_type_id" INTEGER NOT NULL, "description" TEXT NOT NULL, "quantity" SMALLINT NOT NULL DEFAULT 1, "unit_price" NUMERIC(10,2) NOT NULL, "amount" NUMERIC(10,2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL) ON COMMIT DROP
 
 -- flush 366 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_5" ("payment_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "payment_method_id" INTEGER NOT NULL, "booking_id" BIGINT NOT NULL, "amount" NUMERIC(10,2) NOT NULL, "paid_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "card_last4" TEXT, "iban" TEXT, "voucher_code" TEXT, CONSTRAINT "ck_bqcbzdql" CHECK (payment_method_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)), CONSTRAINT "ck_udljmmhb" CHECK (payment_method_id IN (1, 2, 3)), CONSTRAINT "ck_wfcikejg" CHECK (payment_method_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)), CONSTRAINT "ck_yelqweqc" CHECK (payment_method_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL))) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_5" ("payment_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "payment_method_type_id" INTEGER NOT NULL, "booking_id" BIGINT NOT NULL, "amount" NUMERIC(10,2) NOT NULL, "paid_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "card_last4" TEXT, "iban" TEXT, "voucher_code" TEXT, CONSTRAINT "ck_atygaxke" CHECK (payment_method_type_id IN (1, 2, 3)), CONSTRAINT "ck_lzbeeoik" CHECK (payment_method_type_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)), CONSTRAINT "ck_ryntgacf" CHECK (payment_method_type_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)), CONSTRAINT "ck_yyagstqt" CHECK (payment_method_type_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL))) ON COMMIT DROP
 
 -- flush 367 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_6" ("task_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "task_kind_id" INTEGER NOT NULL, "room_id" BIGINT NOT NULL, "summary" TEXT NOT NULL, "claimed_by" TEXT, "done" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_fpqesnyg" CHECK (task_kind_id IN (1, 2))) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_6" ("task_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "task_kind_type_id" INTEGER NOT NULL, "room_id" BIGINT NOT NULL, "summary" TEXT NOT NULL, "claimed_by" TEXT, "done" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_uriyjvsi" CHECK (task_kind_type_id IN (1, 2))) ON COMMIT DROP
 
 -- flush 368 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_7" ("task_id" BIGINT NOT NULL, "task_kind_id" INTEGER NOT NULL DEFAULT 1, "extra_towels" SMALLINT NOT NULL DEFAULT 2, "peanut_refill_kg" SMALLINT NOT NULL DEFAULT 5, CONSTRAINT "ck_bwaheipw" CHECK (task_kind_id = 1)) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_7" ("task_id" BIGINT NOT NULL, "task_kind_type_id" INTEGER NOT NULL DEFAULT 1, "extra_towels" SMALLINT NOT NULL DEFAULT 2, "peanut_refill_kg" SMALLINT NOT NULL DEFAULT 5, CONSTRAINT "ck_diblexrr" CHECK (task_kind_type_id = 1)) ON COMMIT DROP
 
 -- flush 369 · 1 RTT
 -- [1]
-CREATE TEMP TABLE "_pgdorm_canon_8" ("task_id" BIGINT NOT NULL, "task_kind_id" INTEGER NOT NULL DEFAULT 2, "requires_welder" BOOLEAN NOT NULL DEFAULT false, "parts_cost" NUMERIC(10,2) NOT NULL DEFAULT 0.00, CONSTRAINT "ck_vpjoiltz" CHECK (task_kind_id = 2)) ON COMMIT DROP
+CREATE TEMP TABLE "_pgdorm_canon_8" ("task_id" BIGINT NOT NULL, "task_kind_type_id" INTEGER NOT NULL DEFAULT 2, "requires_welder" BOOLEAN NOT NULL DEFAULT false, "parts_cost" NUMERIC(10,2) NOT NULL DEFAULT 0.00, CONSTRAINT "ck_zfbkqsie" CHECK (task_kind_type_id = 2)) ON COMMIT DROP
 
 -- flush 370 · 1 RTT
 -- [1]
@@ -5318,8 +5318,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -5330,7 +5330,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -5465,16 +5465,16 @@ COMMIT
 -- [1]
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "finished_at" = $2,
   "error_detail" = $3
-WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6
+WHERE "target_schema" = $4 AND "migration_status_type_id" = $5 AND "lease_expires_at" < $6
 
 -- flush 384 · 1 RTT
 -- [1] → 1 row
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 385 · 1 RTT
 -- [1] → 1 affected
@@ -5493,15 +5493,15 @@ SELECT pg_advisory_xact_lock(hashtext($1))
 
 -- flush 387 · 1 RTT
 -- [1]
-CREATE TABLE IF NOT EXISTS "door_event" ("door_event_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "scanned_at" TIMESTAMP WITH TIME ZONE NOT NULL, "dormitory_id" BIGINT NOT NULL, "room_id" BIGINT NOT NULL, "badge_code" TEXT NOT NULL, "species" INTEGER NOT NULL, "granted" BOOLEAN NOT NULL, "weight_kg" DOUBLE PRECISION NOT NULL, "tariff_eur" NUMERIC(10,2) NOT NULL, "tags" TEXT[] NOT NULL, CONSTRAINT "pk_ptfkqscu" PRIMARY KEY ("door_event_id", "scanned_at"), CONSTRAINT "fk_hiuktnzy" FOREIGN KEY ("dormitory_id") REFERENCES "dormitory" ("dormitory_id"), CONSTRAINT "fk_kpxbgvaj" FOREIGN KEY ("species") REFERENCES "species_type" ("species_type_id"), CONSTRAINT "fk_ydtfoiww" FOREIGN KEY ("room_id") REFERENCES "room" ("room_id")) PARTITION BY RANGE ("scanned_at")
+CREATE TABLE IF NOT EXISTS "door_event" ("door_event_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "scanned_at" TIMESTAMP WITH TIME ZONE NOT NULL, "dormitory_id" BIGINT NOT NULL, "room_id" BIGINT NOT NULL, "badge_code" TEXT NOT NULL, "species_type_id" INTEGER NOT NULL, "granted" BOOLEAN NOT NULL, "weight_kg" DOUBLE PRECISION NOT NULL, "tariff_eur" NUMERIC(10,2) NOT NULL, "tags" TEXT[] NOT NULL, CONSTRAINT "pk_ptfkqscu" PRIMARY KEY ("door_event_id", "scanned_at"), CONSTRAINT "fk_hiuktnzy" FOREIGN KEY ("dormitory_id") REFERENCES "dormitory" ("dormitory_id"), CONSTRAINT "fk_orwehxtt" FOREIGN KEY ("species_type_id") REFERENCES "species_type" ("species_type_id"), CONSTRAINT "fk_ydtfoiww" FOREIGN KEY ("room_id") REFERENCES "room" ("room_id")) PARTITION BY RANGE ("scanned_at")
 
 -- flush 388 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS "ix_eqfkkmwr" ON "door_event" ("species")
+CREATE INDEX IF NOT EXISTS "ix_gqpwlohi" ON "door_event" ("room_id")
 
 -- flush 389 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS "ix_gqpwlohi" ON "door_event" ("room_id")
+CREATE INDEX IF NOT EXISTS "ix_sjxhenuf" ON "door_event" ("species_type_id")
 
 -- flush 390 · 1 RTT
 -- [1]
@@ -5547,7 +5547,7 @@ ON CONFLICT ("task_kind_type_id") DO UPDATE SET "code" = EXCLUDED."code"
 
 -- flush 400 · 1 RTT
 -- [1]
-CREATE TABLE IF NOT EXISTS "task" ("task_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "task_kind_id" INTEGER NOT NULL, "room_id" BIGINT NOT NULL, "summary" TEXT NOT NULL, "claimed_by" TEXT, "done" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "pk_gjebsfgw" PRIMARY KEY ("task_id"), CONSTRAINT "uq_hibosteu" UNIQUE ("task_id", "task_kind_id"), CONSTRAINT "fk_fhiwczny" FOREIGN KEY ("room_id") REFERENCES "room" ("room_id") ON DELETE CASCADE, CONSTRAINT "fk_lojqtqsr" FOREIGN KEY ("task_kind_id") REFERENCES "task_kind_type" ("task_kind_type_id") ON DELETE RESTRICT, CONSTRAINT "ck_fpqesnyg" CHECK (task_kind_id IN (1, 2)))
+CREATE TABLE IF NOT EXISTS "task" ("task_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "task_kind_type_id" INTEGER NOT NULL, "room_id" BIGINT NOT NULL, "summary" TEXT NOT NULL, "claimed_by" TEXT, "done" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "pk_gjebsfgw" PRIMARY KEY ("task_id"), CONSTRAINT "uq_zeycthav" UNIQUE ("task_id", "task_kind_type_id"), CONSTRAINT "fk_fhiwczny" FOREIGN KEY ("room_id") REFERENCES "room" ("room_id") ON DELETE CASCADE, CONSTRAINT "fk_mkqjrtgu" FOREIGN KEY ("task_kind_type_id") REFERENCES "task_kind_type" ("task_kind_type_id") ON DELETE RESTRICT, CONSTRAINT "ck_uriyjvsi" CHECK (task_kind_type_id IN (1, 2)))
 
 -- flush 401 · 1 RTT
 -- [1]
@@ -5555,15 +5555,15 @@ CREATE INDEX IF NOT EXISTS "ix_aedcgeqy" ON "task" ("room_id")
 
 -- flush 402 · 1 RTT
 -- [1]
-CREATE INDEX IF NOT EXISTS "ix_lbiguwut" ON "task" ("task_kind_id")
+CREATE INDEX IF NOT EXISTS "ix_htrdtxsl" ON "task" ("task_kind_type_id")
 
 -- flush 403 · 1 RTT
 -- [1]
-CREATE TABLE IF NOT EXISTS "cleaning_task" ("task_id" BIGINT NOT NULL, "task_kind_id" INTEGER NOT NULL DEFAULT 1, "extra_towels" SMALLINT NOT NULL DEFAULT 2, "peanut_refill_kg" SMALLINT NOT NULL DEFAULT 5, CONSTRAINT "pk_hbyqsjbo" PRIMARY KEY ("task_id"), CONSTRAINT "fk_qsuxckcb" FOREIGN KEY ("task_id", "task_kind_id") REFERENCES "task" ("task_id", "task_kind_id") ON DELETE CASCADE, CONSTRAINT "ck_bwaheipw" CHECK (task_kind_id = 1))
+CREATE TABLE IF NOT EXISTS "cleaning_task" ("task_id" BIGINT NOT NULL, "task_kind_type_id" INTEGER NOT NULL DEFAULT 1, "extra_towels" SMALLINT NOT NULL DEFAULT 2, "peanut_refill_kg" SMALLINT NOT NULL DEFAULT 5, CONSTRAINT "pk_hbyqsjbo" PRIMARY KEY ("task_id"), CONSTRAINT "fk_raxruhzq" FOREIGN KEY ("task_id", "task_kind_type_id") REFERENCES "task" ("task_id", "task_kind_type_id") ON DELETE CASCADE, CONSTRAINT "ck_diblexrr" CHECK (task_kind_type_id = 1))
 
 -- flush 404 · 1 RTT
 -- [1]
-CREATE TABLE IF NOT EXISTS "maintenance_task" ("task_id" BIGINT NOT NULL, "task_kind_id" INTEGER NOT NULL DEFAULT 2, "requires_welder" BOOLEAN NOT NULL DEFAULT false, "parts_cost" NUMERIC(10,2) NOT NULL DEFAULT 0.00, CONSTRAINT "pk_slfxspyd" PRIMARY KEY ("task_id"), CONSTRAINT "fk_jlwksedp" FOREIGN KEY ("task_id", "task_kind_id") REFERENCES "task" ("task_id", "task_kind_id") ON DELETE CASCADE, CONSTRAINT "ck_vpjoiltz" CHECK (task_kind_id = 2))
+CREATE TABLE IF NOT EXISTS "maintenance_task" ("task_id" BIGINT NOT NULL, "task_kind_type_id" INTEGER NOT NULL DEFAULT 2, "requires_welder" BOOLEAN NOT NULL DEFAULT false, "parts_cost" NUMERIC(10,2) NOT NULL DEFAULT 0.00, CONSTRAINT "pk_slfxspyd" PRIMARY KEY ("task_id"), CONSTRAINT "fk_hdzbrrqh" FOREIGN KEY ("task_id", "task_kind_type_id") REFERENCES "task" ("task_id", "task_kind_type_id") ON DELETE CASCADE, CONSTRAINT "ck_zfbkqsie" CHECK (task_kind_type_id = 2))
 
 -- flush 405 · 1 RTT
 -- [1]
@@ -5571,7 +5571,7 @@ COMMIT
 
 -- flush 406 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 407 · 1 RTT
@@ -5581,7 +5581,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 408 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 409 · 1 RTT
@@ -5591,7 +5591,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 410 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 411 · 1 RTT
@@ -5601,7 +5601,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 412 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 413 · 1 RTT
@@ -5611,7 +5611,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 414 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 415 · 1 RTT
@@ -5621,7 +5621,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 416 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 417 · 1 RTT
@@ -5631,7 +5631,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 418 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 419 · 1 RTT
@@ -5641,7 +5641,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 420 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 421 · 1 RTT
@@ -5651,7 +5651,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 422 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 423 · 1 RTT
@@ -5661,7 +5661,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 424 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 425 · 1 RTT
@@ -5671,7 +5671,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 426 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 427 · 1 RTT
@@ -5681,7 +5681,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 428 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 429 · 1 RTT
@@ -5691,7 +5691,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 430 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 431 · 1 RTT
@@ -5701,7 +5701,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 432 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 433 · 1 RTT
@@ -5711,7 +5711,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 434 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 435 · 1 RTT
@@ -5721,7 +5721,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 436 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 437 · 1 RTT
@@ -5731,7 +5731,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 438 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 439 · 1 RTT
@@ -5741,7 +5741,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 440 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 441 · 1 RTT
@@ -5876,14 +5876,14 @@ ORDER BY "task_kind_type_id" ASC
 -- [1] → 1 row
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "schema_snapshot" = $2,
   "locked_by" = $3,
   "lease_expires_at" = $4,
   "finished_at" = $5,
   "duration_ms" = $6
 WHERE "migration_id" = $7
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 445 · 1 RTT
 -- [1] → 1 affected
@@ -5905,8 +5905,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -6058,8 +6058,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -6070,6 +6070,6 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3

@@ -5,7 +5,7 @@
 
 `FILTER (WHERE …)` · `ROLLUP` · `GROUPING()` · `window frames` · `qualify()`
 
-▶ Run it yourself: [`examples/171_analytics_revenue_report.py`](../../examples/171_analytics_revenue_report.py)
+▶ Run it yourself: [`examples/173_analytics_revenue_report.py`](../../examples/173_analytics_revenue_report.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=office -->
@@ -34,7 +34,7 @@ Pulling raw financial ledgers across the wire just to group, sum, and rank them 
 First, our example adds Porto alongside Lisbon with a mix of room nights, peanut bar tabs, and a Douro river mud bath:
 
 <!-- dorm:code analytics_revenue_report#seed_multi_city_folios -->
-```python title="examples/171_analytics_revenue_report.py · seed_multi_city_folios"
+```python title="examples/173_analytics_revenue_report.py · seed_multi_city_folios"
 async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[Guest]) -> None:
     porto = await pool.one(
         pg.insert(Dormitory)
@@ -75,28 +75,28 @@ async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[
             [
                 Charge(
                     booking_id=b_lis.booking_id,
-                    kind=ChargeKind.NIGHTLY_RATE,
+                    charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                     description="Savanna suite",
                     quantity=3,
                     unit_price=Decimal("120.00"),
                 ),
                 Charge(
                     booking_id=b_lis.booking_id,
-                    kind=ChargeKind.PEANUT_BAR,
+                    charge_kind_type_id=ChargeKind.PEANUT_BAR,
                     description="Roasted peanuts",
                     quantity=4,
                     unit_price=Decimal("10.00"),
                 ),
                 Charge(
                     booking_id=b_opo.booking_id,
-                    kind=ChargeKind.NIGHTLY_RATE,
+                    charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                     description="Mammoth loft",
                     quantity=2,
                     unit_price=Decimal("220.00"),
                 ),
                 Charge(
                     booking_id=b_opo.booking_id,
-                    kind=ChargeKind.MUD_SPA,
+                    charge_kind_type_id=ChargeKind.MUD_SPA,
                     description="Douro river mud bath",
                     quantity=1,
                     unit_price=Decimal("90.00"),
@@ -112,11 +112,13 @@ async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[
 Now both reports run directly on PostgreSQL in two crisp typed queries — zero raw SQL strings:
 
 <!-- dorm:code analytics_revenue_report#run_revenue_reports -->
-```python title="examples/171_analytics_revenue_report.py · run_revenue_reports" hl_lines="20 24 25 26 62 65 66"
+```python title="examples/173_analytics_revenue_report.py · run_revenue_reports" hl_lines="22 26 27 28 64 67 68"
 async def run_revenue_reports(pool: pg.Pool) -> None:
     # 1. ROLLUP + GROUPING + FILTER (WHERE ...) computes city subtotals and grand total in 1 query.
     peanut_rev = (
-        pg.sum(Charge.amount).filter(Charge.kind == ChargeKind.PEANUT_BAR).alias("peanut_rev")
+        pg.sum(Charge.amount)
+        .filter(Charge.charge_kind_type_id == ChargeKind.PEANUT_BAR)
+        .alias("peanut_rev")
     )
     rollup_q = (
         pg.select(Charge)
@@ -198,7 +200,7 @@ SELECT
   "dormitory"."city",
   GROUPING("dormitory"."city") AS "is_total",
   SUM("charge"."amount") AS "gross",
-  SUM("charge"."amount") FILTER (WHERE "charge"."kind" = $1) AS "peanut_rev"
+  SUM("charge"."amount") FILTER (WHERE "charge"."charge_kind_type_id" = $1) AS "peanut_rev"
 FROM "charge"
 INNER JOIN "booking" USING ("booking_id")
 INNER JOIN "dormitory" USING ("dormitory_id")
@@ -229,7 +231,7 @@ RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timez
 -- → 1 row
 
 -- ── round trip 2 ──
-INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+INSERT INTO "room" ("dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service")
 VALUES
   ($1, $2, $3, $4, $5, $6, $7, $8),
   ($9, $10, $11, $12, $13, $14, $15, $16),
@@ -243,15 +245,15 @@ VALUES
   ($73, $74, $75, $76, $77, $78, $79, $80),
   ($81, $82, $83, $84, $85, $86, $87, $88),
   ($89, $90, $91, $92, $93, $94, $95, $96)
-RETURNING "room_id", "dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service";
+RETURNING "room_id", "dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service";
 -- → 12 rows
 
 -- ── round trip 3 ──
-INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+INSERT INTO "guest" ("email", "first_name", "last_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
 ORDER BY u.ord
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 -- → 3 rows
 
 -- ── round trip 4 ──
@@ -264,15 +266,15 @@ RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timez
 -- → 1 row
 
 -- ── round trip 6 ──
-INSERT INTO "booking" ("dormitory_id", "primary_guest_id", "status", "channel", "stay", "reference_code")
+INSERT INTO "booking" ("dormitory_id", "primary_guest_id", "booking_status_type_id", "booking_channel_type_id", "stay", "reference_code")
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5
 FROM unnest($1, $2, $3, $4, $5, $6) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, ord)
 ORDER BY u.ord
-RETURNING "booking_id", "dormitory_id", "primary_guest_id", "status", "channel", "stay", "reference_code", "created_at";
+RETURNING "booking_id", "dormitory_id", "primary_guest_id", "booking_status_type_id", "booking_channel_type_id", "stay", "reference_code", "created_at";
 -- → 2 rows
 
 -- ── round trip 7 ──
-INSERT INTO "charge" ("booking_id", "kind", "description", "quantity", "unit_price")
+INSERT INTO "charge" ("booking_id", "charge_kind_type_id", "description", "quantity", "unit_price")
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4
 FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, ord)
 ORDER BY u.ord;
@@ -283,7 +285,7 @@ SELECT
   "dormitory"."city",
   GROUPING("dormitory"."city") AS "is_total",
   SUM("charge"."amount") AS "gross",
-  SUM("charge"."amount") FILTER (WHERE "charge"."kind" = $1) AS "peanut_rev"
+  SUM("charge"."amount") FILTER (WHERE "charge"."charge_kind_type_id" = $1) AS "peanut_rev"
 FROM "charge"
 INNER JOIN "booking" USING ("booking_id")
 INNER JOIN "dormitory" USING ("dormitory_id")

@@ -40,9 +40,9 @@ class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     email: Col[str]
     first_name: Col[str]
     last_name: Col[str]
-    species: Col[Species]
+    species_type_id: Col[Species]
     country: Col[str | None] = pg.col(default=None)
-    loyalty_tier: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
+    loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
     peanut_points: Col[int] = pg.col(default=0)
     preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
     marketing_opt_in: Col[bool] = pg.col(default=False)
@@ -101,8 +101,8 @@ WHEN MATCHED THEN
     "last_name" = s."last_name",
     "country" = s."country"
 WHEN NOT MATCHED THEN
-  INSERT ("email", "first_name", "last_name", "species", "country", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
-  VALUES (s."email", s."first_name", s."last_name", s."species", s."country", s."loyalty_tier", s."peanut_points", s."preferences", s."marketing_opt_in")
+  INSERT ("email", "first_name", "last_name", "species_type_id", "country", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
+  VALUES (s."email", s."first_name", s."last_name", s."species_type_id", s."country", s."loyalty_tier_type_id", s."peanut_points", s."preferences", s."marketing_opt_in")
 RETURNING merge_action(), t."email", OLD."last_name", NEW."last_name"
 /* op:examples.merge_ota_guests */;
 ```
@@ -130,7 +130,7 @@ RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timez
 -- → 1 row
 
 -- ── round trip 2 ──
-INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+INSERT INTO "room" ("dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service")
 VALUES
   ($1, $2, $3, $4, $5, $6, $7, $8),
   ($9, $10, $11, $12, $13, $14, $15, $16),
@@ -144,15 +144,15 @@ VALUES
   ($73, $74, $75, $76, $77, $78, $79, $80),
   ($81, $82, $83, $84, $85, $86, $87, $88),
   ($89, $90, $91, $92, $93, $94, $95, $96)
-RETURNING "room_id", "dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service";
+RETURNING "room_id", "dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service";
 -- → 12 rows
 
 -- ── round trip 3 ──
-INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+INSERT INTO "guest" ("email", "first_name", "last_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
 ORDER BY u.ord
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 -- → 3 rows
 
 -- ── round trip 4 ──
@@ -160,8 +160,8 @@ COMMIT;
 
 -- ── round trip 5 · 7 statements pipelined ──
 BEGIN;
-CREATE TEMP TABLE IF NOT EXISTS "stage_guest_feed" ("email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "species" INTEGER NOT NULL, "country" TEXT, "loyalty_tier" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false) ON COMMIT DROP;
-INSERT INTO "pg_temp"."stage_guest_feed" ("email", "first_name", "last_name", "species", "country", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+CREATE TEMP TABLE IF NOT EXISTS "stage_guest_feed" ("email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "species_type_id" INTEGER NOT NULL, "country" TEXT, "loyalty_tier_type_id" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false) ON COMMIT DROP;
+INSERT INTO "pg_temp"."stage_guest_feed" ("email", "first_name", "last_name", "species_type_id", "country", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, ord)
 ORDER BY u.ord;
@@ -176,8 +176,8 @@ WHEN MATCHED THEN
     "last_name" = s."last_name",
     "country" = s."country"
 WHEN NOT MATCHED THEN
-  INSERT ("email", "first_name", "last_name", "species", "country", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
-  VALUES (s."email", s."first_name", s."last_name", s."species", s."country", s."loyalty_tier", s."peanut_points", s."preferences", s."marketing_opt_in")
+  INSERT ("email", "first_name", "last_name", "species_type_id", "country", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
+  VALUES (s."email", s."first_name", s."last_name", s."species_type_id", s."country", s."loyalty_tier_type_id", s."peanut_points", s."preferences", s."marketing_opt_in")
 RETURNING merge_action(), t."email", OLD."last_name", NEW."last_name"
 /* op:examples.merge_ota_guests */;
 -- → 2 rows

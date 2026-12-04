@@ -55,7 +55,7 @@ class Room(pg.Table):
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
     floor: Col[pg.Int2]
-    category: Col[RoomCategory] = pg.fk(RoomCategoryType)
+    room_category_type_id: Col[RoomCategory]
     max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
     max_guests: Col[pg.Int2]
     amenities: Col[list[str]] = pg.col(default_factory=list)
@@ -67,7 +67,9 @@ class Room(pg.Table):
             pg.Check(cls.max_weight_kg >= 500),
             pg.Check(cls.max_guests.between(1, 8)),
             pg.Unique(cls.dormitory_id, cls.number),
-            pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+            pg.Index(
+                cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false()
+            ),
         )
 
 
@@ -78,11 +80,11 @@ class Guest(pg.Table):
     first_name: Col[str]
     last_name: Col[str]
     full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-    species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+    species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)
     phone: Col[str | None] = pg.col(default=None)
     country: Col[Country | None] = pg.col(default=None)
     birth_date: Col[date | None] = pg.col(default=None)
-    loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+    loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
     peanut_points: Col[int] = pg.col(default=0)
     preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
     marketing_opt_in: Col[bool] = pg.col(default=False)

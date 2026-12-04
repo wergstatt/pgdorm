@@ -106,7 +106,7 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
                 "email": "Raja@Savanna.ORG",
                 "first_name": "Raja",
                 "last_name": "Ngorongoro",
-                "species": int(Species.SAVANNA),
+                "species_type_id": int(Species.SAVANNA),
                 "country": "TZ",
             },
         )
@@ -188,9 +188,9 @@ async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
 -- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/web_api_and_telemetry.sql
 
 -- ── round trip 1 ──
-INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+INSERT INTO "guest" ("email", "first_name", "last_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at"
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at"
 /* op:api.create_guest */;
 -- → 1 row
 
@@ -198,7 +198,7 @@ RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_nam
 UPDATE "guest"
 SET "phone" = $1
 WHERE "guest_id" = $2
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at"
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at"
 /* op:api.patch_guest */;
 -- → 1 row
 
@@ -210,11 +210,11 @@ SELECT
   "first_name",
   "last_name",
   "full_name",
-  "species",
+  "species_type_id",
   "phone",
   "country",
   "birth_date",
-  "loyalty_tier",
+  "loyalty_tier_type_id",
   "peanut_points",
   "preferences",
   "marketing_opt_in",
@@ -298,11 +298,11 @@ SELECT
   "first_name",
   "last_name",
   "full_name",
-  "species",
+  "species_type_id",
   "phone",
   "country",
   "birth_date",
-  "loyalty_tier",
+  "loyalty_tier_type_id",
   "peanut_points",
   "preferences",
   "marketing_opt_in",
@@ -319,11 +319,11 @@ SELECT
   "first_name",
   "last_name",
   "full_name",
-  "species",
+  "species_type_id",
   "phone",
   "country",
   "birth_date",
-  "loyalty_tier",
+  "loyalty_tier_type_id",
   "peanut_points",
   "preferences",
   "marketing_opt_in",
@@ -340,11 +340,11 @@ SELECT
   "first_name",
   "last_name",
   "full_name",
-  "species",
+  "species_type_id",
   "phone",
   "country",
   "birth_date",
-  "loyalty_tier",
+  "loyalty_tier_type_id",
   "peanut_points",
   "preferences",
   "marketing_opt_in",

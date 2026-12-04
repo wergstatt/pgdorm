@@ -52,7 +52,7 @@ INSERT_OPENING_CHARGE = pg.prepare(
         .values(
             Charge(
                 booking_id=pg.currval(Booking.booking_id),
-                kind=ChargeKind.NIGHTLY_RATE,
+                charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                 description=desc,
                 quantity=nights,
                 unit_price=rate,

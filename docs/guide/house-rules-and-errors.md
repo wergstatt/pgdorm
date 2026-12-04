@@ -109,7 +109,7 @@ class _Payment(pg.Table):
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_discriminator"
 class Payment(pg.Table):
     payment_id: pg.Col[int] = pg.pk()
-    payment_method_id: pg.Col[PaymentMethod] = pg.discriminator(
+    payment_method_type_id: pg.Col[PaymentMethod] = pg.discriminator(
         PaymentMethodType.payment_method_type_id
     )
 ```

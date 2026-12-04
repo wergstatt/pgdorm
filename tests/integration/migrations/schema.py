@@ -33,7 +33,7 @@ class Account(pg.Table):
 class CustomerOrder(pg.Table):
     customer_order_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.CASCADE)
-    order_status_id: pg.Col[OrderStatus] = pg.fk(
+    order_status_type_id: pg.Col[OrderStatus] = pg.fk(
         OrderStatusType.order_status_type_id, on_delete=pg.enums.OnDelete.RESTRICT
     )
     amount: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
@@ -80,7 +80,7 @@ class _V2OrderScope:
     class CustomerOrder(pg.Table):
         customer_order_id: pg.Col[int] = pg.pk(default=pg.identity())
         account_id: pg.Col[int] = pg.fk(V2.Account.account_id, on_delete=pg.enums.OnDelete.CASCADE)
-        order_status_id: pg.Col[OrderStatusV2] = pg.fk(
+        order_status_type_id: pg.Col[OrderStatusV2] = pg.fk(
             V2.OrderStatusType.order_status_type_id, on_delete=pg.enums.OnDelete.RESTRICT
         )
         amount: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()

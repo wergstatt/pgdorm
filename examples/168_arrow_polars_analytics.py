@@ -46,7 +46,7 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int, room_ids: list[int
                 [room_ids[1], room_ids[0], room_ids[1], room_ids[2], room_ids[1]], dtype=pl.Int64
             ),
             "badge_code": ["TRUNK-01", "TRUNK-02", "TRUNK-03", "TRUNK-01", "TRUNK-02"],
-            "species": pl.Series(
+            "species_type_id": pl.Series(
                 [
                     int(Species.SAVANNA),
                     int(Species.PYGMY),
@@ -89,7 +89,7 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int, room_ids: list[int
             "dormitory_id": [dormitory_id, dormitory_id],
             "room_id": [room_ids[0], room_ids[0]],
             "badge_code": ["TRUNK-09", "TRUNK-BAD"],
-            "species": [int(Species.FOREST), int(Species.FOREST)],
+            "species_type_id": [int(Species.FOREST), int(Species.FOREST)],
             "granted": [True, True],
             "weight_kg": [3200.0, 3100.0],
             "tariff_eur": ["75.00", "75.00"],
@@ -117,14 +117,14 @@ async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
         stream = await pool.arrow(june_granted)
     june_df = pl.DataFrame(stream)
     by_species = (
-        june_df.group_by("species")
+        june_df.group_by("species_type_id")
         .agg(pl.len().alias("scans"), pl.col("weight_kg").mean().alias("avg_kg"))
-        .sort("species")
+        .sort("species_type_id")
     )
     print(f"June granted scans: {june_df.height} rows in {tr.rtts} RTT")
     # => June granted scans: 3 rows in 1 RTT
     for row in by_species.iter_rows(named=True):
-        name = Species(row["species"]).name.lower()
+        name = Species(row["species_type_id"]).name.lower()
         print(f"  {name}: {row['scans']} scan(s), avg {row['avg_kg']:.1f} kg")
         # =>   savanna: 1 scan(s), avg 5410.0 kg
         # =>   forest: 1 scan(s), avg 3200.0 kg

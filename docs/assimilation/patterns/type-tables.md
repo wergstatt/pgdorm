@@ -103,7 +103,7 @@ class OrderKind(pg.Table):
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>orders</code> → <code>order</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → order_id</span><span class="dorm-pill dorm-pill--primary">order_type_id → order_kind_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>orders</code> → <code>order</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → order_id</span><span class="dorm-pill dorm-pill--primary">order_type_id → order_kind_id</span><span class="dorm-pill dorm-pill--primary">+1 col renames</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · Pure SQL DDL</div>
 
@@ -124,7 +124,7 @@ CREATE TABLE orders (
 class Order(pg.Table):
     order_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int] = pg.fk(Account)
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType)
+    order_status_type_id: pg.Col[OrderStatusKind]
     order_kind_id: pg.Col[int | None] = pg.fk(OrderKind, default=None)
 ```
 
@@ -166,7 +166,7 @@ class OrderKind(pg.Table):
 class Order(pg.Table):
     order_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int] = pg.fk(Account)
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType)
+    order_status_type_id: pg.Col[OrderStatusKind]
     order_kind_id: pg.Col[int | None] = pg.fk(OrderKind, default=None)
 
 
@@ -175,7 +175,7 @@ ADOPTION_MAP = pgm.AdoptionMap(
         'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id', 'slug': 'code'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'order_type': pgm.TableMapping(target='order_kind', columns={'id': 'order_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id', 'order_type_id': 'order_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id', 'order_type_id': 'order_kind_id', 'status_id': 'order_status_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
 )
 
@@ -515,7 +515,9 @@ ALTER TABLE "public"."order_kind" RENAME COLUMN "id" TO "order_kind_id";
 ALTER TABLE "public"."order" RENAME COLUMN "id" TO "order_id";
 -- [10] (ACCESS EXCLUSIVE) Rename column order.order_type_id -> order_kind_id
 ALTER TABLE "public"."order" RENAME COLUMN "order_type_id" TO "order_kind_id";
--- [11] (ACCESS EXCLUSIVE) Alter column type order_status_type.code -> text
+-- [11] (ACCESS EXCLUSIVE) Rename column order.status_id -> order_status_type_id
+ALTER TABLE "public"."order" RENAME COLUMN "status_id" TO "order_status_type_id";
+-- [12] (ACCESS EXCLUSIVE) Alter column type order_status_type.code -> text
 ALTER TABLE "public"."order_status_type" ALTER COLUMN "code" TYPE TEXT;
 
 COMMIT;
@@ -524,8 +526,8 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Create index ix_gmxltmzo on order
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_gmxltmzo" ON "public"."order" ("status_id");
+-- [post-1] (SHARE UPDATE EXCLUSIVE) Create index ix_grriefbz on order
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_grriefbz" ON "public"."order" ("order_status_type_id");
 -- [post-2] (SHARE UPDATE EXCLUSIVE) Create index ix_hltnpbgg on order
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_hltnpbgg" ON "public"."order" ("account_id");
 -- [post-3] (SHARE UPDATE EXCLUSIVE) Create index ix_wvmmmatt on order

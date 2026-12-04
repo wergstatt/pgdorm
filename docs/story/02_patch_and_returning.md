@@ -1,11 +1,11 @@
 # Chapter 2 — Partial Updates & Guardrails
 
 <!-- dorm:hero -->
-**Act I · Chapter 2** · 🕛 Night 1 · 00:40 · ⏱ 7 min read · 🥜🥜◌◌◌
+**Act I · Chapter 2** · 🕛 Night 1 · 00:40 · ⏱ 8 min read · 🥜🥜◌◌◌
 
 `pg.UNSET` · `RETURNING OLD/NEW` · `UnsafeDmlError` · `UniqueViolationError`
 
-▶ Run it yourself: [`examples/154_patch_and_returning.py`](../../examples/154_patch_and_returning.py)
+▶ Run it yourself: [`examples/158_patch_and_returning.py`](../../examples/158_patch_and_returning.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
@@ -44,7 +44,7 @@ pgdorm gives every field **three states**, which is exactly what an HTTP `PATCH`
 | A value | Overwrites the column. |
 
 <!-- dorm:code patch_and_returning#patch_guest -->
-```python title="examples/154_patch_and_returning.py · patch_guest"
+```python title="examples/158_patch_and_returning.py · patch_guest"
 async def patch_guest(
     pool: pg.Pool,
     guest_id: int,
@@ -66,7 +66,7 @@ async def patch_guest(
 Here it is in action. Pip opts in, and her phone number survives. Later she asks to remove the phone number, and only that changes:
 
 <!-- dorm:code patch_and_returning#run -->
-```python title="examples/154_patch_and_returning.py · run" hl_lines="6 10"
+```python title="examples/158_patch_and_returning.py · run" hl_lines="6 10"
 async def run(pool: pg.Pool) -> None:
     dorm, pip = await check_in_pip(pool)
 
@@ -94,7 +94,7 @@ async def run(pool: pg.Pool) -> None:
 Loyalty points are where lost updates hide. Instead of reading the balance into Python, Maya lets PostgreSQL do the addition, and asks for the value **before and after** in the same statement:
 
 <!-- dorm:code patch_and_returning#credit_points -->
-```python title="examples/154_patch_and_returning.py · credit_points" hl_lines="11"
+```python title="examples/158_patch_and_returning.py · credit_points" hl_lines="11"
 async def credit_points(pool: pg.Pool, guest_id: int) -> None:
     # Server-side arithmetic prevents lost updates; RETURNING OLD/NEW reports both in 1 RTT.
     async with pool.trace() as tr:
@@ -119,13 +119,13 @@ async def credit_points(pool: pg.Pool, guest_id: int) -> None:
 Constraints are the database's way of saying no. pgdorm turns each "no" into a specific Python exception that carries the constraint's name, so you never parse error strings:
 
 <!-- dorm:code patch_and_returning#reject_bad_writes -->
-```python title="examples/154_patch_and_returning.py · reject_bad_writes" hl_lines="16 32 44 51"
+```python title="examples/158_patch_and_returning.py · reject_bad_writes" hl_lines="16 32 48 55"
 async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
     room_101 = Room(
         dormitory_id=dorm.dormitory_id,
         number="101",
         floor=1,
-        category=RoomCategory.BUNK,
+        room_category_type_id=RoomCategory.BUNK,
         max_guests=2,
     )
     await pool.execute(pg.insert(Room).values(room_101))
@@ -144,7 +144,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
                     dormitory_id=dorm.dormitory_id,
                     number="999",
                     floor=9,
-                    category=RoomCategory.PENTHOUSE,
+                    room_category_type_id=RoomCategory.PENTHOUSE,
                     max_guests=20,
                 )
             )
@@ -157,7 +157,11 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
         await pool.execute(
             pg.insert(Room).values(
                 Room(
-                    dormitory_id=-1, number="404", floor=4, category=RoomCategory.POD, max_guests=2
+                    dormitory_id=-1,
+                    number="404",
+                    floor=4,
+                    room_category_type_id=RoomCategory.POD,
+                    max_guests=2,
                 )
             )
         )
@@ -207,23 +211,23 @@ RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timez
 -- → 1 row
 
 -- ── round trip 2 ──
-INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+INSERT INTO "guest" ("email", "first_name", "last_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 -- → 1 row
 
 -- ── round trip 3 ──
 UPDATE "guest"
 SET "marketing_opt_in" = $1
 WHERE "guest_id" = $2
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 -- → 1 row
 
 -- ── round trip 4 ──
 UPDATE "guest"
 SET "phone" = $1
 WHERE "guest_id" = $2
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 -- → 1 row
 
 -- ── round trip 5 ──
@@ -234,22 +238,22 @@ RETURNING OLD."peanut_points", NEW."peanut_points";
 -- → 1 row
 
 -- ── round trip 6 ──
-INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+INSERT INTO "room" ("dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 -- → 1 affected
 
 -- ── round trip 7 ──
-INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+INSERT INTO "room" ("dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 23505
 
 -- ── round trip 8 ──
-INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+INSERT INTO "room" ("dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 23514
 
 -- ── round trip 9 ──
-INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+INSERT INTO "room" ("dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 23503
 ```

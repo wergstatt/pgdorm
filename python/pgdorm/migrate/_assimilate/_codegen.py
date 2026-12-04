@@ -59,15 +59,17 @@ def _build_class_header(
     imports: set[str],
     warnings: list[str],
     blocks: list[str],
-) -> tuple[str, str | None]:
+) -> tuple[str, str | None, str | None]:
     header_kwargs: list[str] = []
     pk_py_override: str | None = None
+    tt_enum_cls: str | None = None
     if is_tt:
         pk_cols = [c for c in tbl.columns if c.primary_key]
         pk_pg = pk_cols[0].pg_type if pk_cols else "integer"
         enum_cls, enum_block, codes_arg, pk_py_override = render_type_table_enum(
             cls_name, pk_pg, type_table_rows.get(src, ()), imports, warnings, src
         )
+        tt_enum_cls = enum_cls
         blocks.append(enum_block)
         base_cls = "pg.TypeTable"
         header_kwargs.append(f"enum={enum_cls}")
@@ -80,7 +82,11 @@ def _build_class_header(
         pc_lit = format_tuple_literal([repr(c) for c in sorted(preserved_constraints)])
         header_kwargs.append(f"preserved_constraints={pc_lit}")
 
-    return f"class {cls_name}({', '.join([base_cls, *header_kwargs])}):", pk_py_override
+    return (
+        f"class {cls_name}({', '.join([base_cls, *header_kwargs])}):",
+        pk_py_override,
+        tt_enum_cls,
+    )
 
 
 def _render_table_block(
@@ -95,6 +101,7 @@ def _render_table_block(
     blocks: list[str],
     legacy_flag: list[bool],
     enum_info_by_type: Mapping[str, AssimilatedEnumInfo] = frozendict(),
+    tt_enum_by_target: dict[str, str],
 ) -> None:
     tbl = proj.projected[target]
     mapping = proj.mapping_by_target[target]
@@ -110,7 +117,7 @@ def _render_table_block(
         cls_by_target=proj.cls_by_target,
         warnings=warnings,
     )
-    header_line, pk_py_override = _build_class_header(
+    header_line, pk_py_override, tt_enum_cls = _build_class_header(
         tbl,
         cls_name=cls_name,
         src=proj.src_by_target[target],
@@ -121,6 +128,8 @@ def _render_table_block(
         warnings=warnings,
         blocks=blocks,
     )
+    if tt_enum_cls is not None:
+        tt_enum_by_target[target] = tt_enum_cls
     cls_lines = [header_line, *(f"    {cmt}" for cmt in classified.deferred_comments)]
 
     pk_cols_list = tbl.pk_columns()
@@ -153,6 +162,7 @@ def _render_table_block(
             imports=imports,
             warnings=warnings,
             enum_info_by_type=enum_info_by_type,
+            tt_enum_by_target=tt_enum_by_target,
         )
     )
     gen_items = render_table_generated(tbl, legacy_flag)
@@ -255,6 +265,7 @@ def scaffold_models(
         ref_enums, set(proj.ordered_targets), imports, warnings, blocks
     )
 
+    tt_enum_by_target: dict[str, str] = {}
     for target in proj.ordered_targets:
         _render_table_block(
             target,
@@ -267,6 +278,7 @@ def scaffold_models(
             blocks=blocks,
             legacy_flag=legacy_flag,
             enum_info_by_type=enum_info_by_type,
+            tt_enum_by_target=tt_enum_by_target,
         )
         emitted_so_far.add(target)
 

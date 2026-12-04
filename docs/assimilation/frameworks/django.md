@@ -115,7 +115,7 @@ class BillingAccount(pg.Table):
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>billing_order</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → billing_order_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>billing_order</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → billing_order_id</span><span class="dorm-pill dorm-pill--primary">status_id → billing_orderstatus_type_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · Django ORM</div>
 
@@ -139,7 +139,7 @@ class Order(models.Model):
 class BillingOrder(pg.Table):
     billing_order_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int] = pg.fk(BillingAccount, on_delete=pg.enums.OnDelete.CASCADE)
-    status_id: pg.Col[pg.Int4] = pg.fk(BillingOrderstatusType)
+    billing_orderstatus_type_id: pg.Col[BillingOrderstatusKind]
     total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 ```
@@ -276,7 +276,7 @@ class BillingAccount(pg.Table):
 class BillingOrder(pg.Table):
     billing_order_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int] = pg.fk(BillingAccount, on_delete=pg.enums.OnDelete.CASCADE)
-    status_id: pg.Col[pg.Int4] = pg.fk(BillingOrderstatusType)
+    billing_orderstatus_type_id: pg.Col[BillingOrderstatusKind]
     total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 
@@ -302,7 +302,7 @@ class BillingOrderTag(pg.Table):
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
         'billing_account': pgm.TableMapping(target='billing_account', columns={'id': 'billing_account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'billing_order': pgm.TableMapping(target='billing_order', columns={'id': 'billing_order_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'billing_order': pgm.TableMapping(target='billing_order', columns={'id': 'billing_order_id', 'status_id': 'billing_orderstatus_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'billing_order_tags': pgm.TableMapping(target='billing_order_tag', columns={'id': 'billing_order_tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'billing_orderstatus': pgm.TableMapping(target='billing_orderstatus_type', columns={'id': 'billing_orderstatus_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'billing_tag': pgm.TableMapping(target='billing_tag', columns={'id': 'billing_tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
@@ -675,15 +675,17 @@ ALTER TABLE "public"."billing_orderstatus" RENAME TO "billing_orderstatus_type";
 ALTER TABLE "public"."billing_account" RENAME COLUMN "id" TO "billing_account_id";
 -- [4] (ACCESS EXCLUSIVE) Rename column billing_order.id -> billing_order_id
 ALTER TABLE "public"."billing_order" RENAME COLUMN "id" TO "billing_order_id";
--- [5] (ACCESS EXCLUSIVE) Rename column billing_order_tag.id -> billing_order_tag_id
+-- [5] (ACCESS EXCLUSIVE) Rename column billing_order.status_id -> billing_orderstatus_type_id
+ALTER TABLE "public"."billing_order" RENAME COLUMN "status_id" TO "billing_orderstatus_type_id";
+-- [6] (ACCESS EXCLUSIVE) Rename column billing_order_tag.id -> billing_order_tag_id
 ALTER TABLE "public"."billing_order_tag" RENAME COLUMN "id" TO "billing_order_tag_id";
--- [6] (ACCESS EXCLUSIVE) Rename column billing_orderstatus_type.id -> billing_orderstatus_type_id
+-- [7] (ACCESS EXCLUSIVE) Rename column billing_orderstatus_type.id -> billing_orderstatus_type_id
 ALTER TABLE "public"."billing_orderstatus_type" RENAME COLUMN "id" TO "billing_orderstatus_type_id";
--- [7] (ACCESS EXCLUSIVE) Rename column billing_tag.id -> billing_tag_id
+-- [8] (ACCESS EXCLUSIVE) Rename column billing_tag.id -> billing_tag_id
 ALTER TABLE "public"."billing_tag" RENAME COLUMN "id" TO "billing_tag_id";
--- [8] (ACCESS EXCLUSIVE) Drop identity on billing_orderstatus_type.billing_orderstatus_type_id
+-- [9] (ACCESS EXCLUSIVE) Drop identity on billing_orderstatus_type.billing_orderstatus_type_id
 ALTER TABLE "public"."billing_orderstatus_type" ALTER COLUMN "billing_orderstatus_type_id" DROP IDENTITY IF EXISTS;
--- [9] (ACCESS EXCLUSIVE) Alter column type billing_orderstatus_type.code -> text
+-- [10] (ACCESS EXCLUSIVE) Alter column type billing_orderstatus_type.code -> text
 ALTER TABLE "public"."billing_orderstatus_type" ALTER COLUMN "code" TYPE TEXT;
 
 COMMIT;

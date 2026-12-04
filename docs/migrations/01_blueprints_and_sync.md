@@ -249,7 +249,7 @@ async def adopt_existing_schema(pool: pg.Pool) -> None:
         pool, pgm.snapshot_from_tables(*BASE_TABLES, schema=schema_name)
     )
     diff_ops = pgm.diff_snapshots(live, canon)
-    print(f"baseline={base.slug} mode={base.migration_mode_id.name} diff_ops={len(diff_ops)}")
+    print(f"baseline={base.slug} mode={base.migration_mode_type_id.name} diff_ops={len(diff_ops)}")
     # => baseline=<UTC_VER>_adopt_existing mode=BASELINE diff_ops=1
 ```
 <!-- /dorm:code -->
@@ -367,8 +367,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -379,7 +379,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" ASC;
 
 -- ── round trip 4 ──
@@ -599,9 +599,9 @@ ORDER BY "lock_mode_type_id" ASC;
 COMMIT;
 
 -- ── round trip 11 ──
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
 -- → 1 row
 
 -- ── round trip 12 ──

@@ -348,7 +348,7 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 3 rows
+-- → 4 rows
 
 -- ── round trip 4 · 4 statements pipelined ──
 SELECT
@@ -511,7 +511,7 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 3 rows
+-- → 4 rows
 
 -- ── round trip 8 · 4 statements pipelined ──
 SELECT
@@ -678,7 +678,7 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 3 rows
+-- → 4 rows
 
 -- … 180 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
 ```

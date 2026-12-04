@@ -41,7 +41,7 @@ Look at how both hierarchies are declared in [`examples/schema.py`](../../exampl
 ```python title="examples/schema.py · Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask"
 class Payment(pg.Table):
     payment_id: Col[int] = pg.pk(default=pg.identity())
-    payment_method_id: Col[PaymentMethod] = pg.discriminator(
+    payment_method_type_id: Col[PaymentMethod] = pg.discriminator(
         PaymentMethodType.payment_method_type_id
     )
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
@@ -63,7 +63,7 @@ class VoucherPayment(Payment, variant=PaymentMethod.VOUCHER):
 
 class Task(pg.Table):
     task_id: Col[int] = pg.pk(default=pg.identity())
-    task_kind_id: Col[TaskKind] = pg.discriminator(TaskKindType.task_kind_type_id)
+    task_kind_type_id: Col[TaskKind] = pg.discriminator(TaskKindType.task_kind_type_id)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: Col[str]
     claimed_by: Col[str | None] = pg.col(default=None)
@@ -136,7 +136,7 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
     print("polymorphic types:", [type(p).__name__ for p in all_payments])
     # => polymorphic types: ['CardPayment', 'BankTransfer', 'VoucherPayment']
 
-    # Querying a variant auto-injects `WHERE "payment_method_id" = $1`.
+    # Querying a variant auto-injects `WHERE "payment_method_type_id" = $1`.
     cards = await pool.all(pg.select(CardPayment))
     print("card payments:", [(c.card_last4, str(c.amount)) for c in cards])
     # => card payments: [('4242', '180.00')]
@@ -211,7 +211,7 @@ async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
     # Querying base `Task` lists the unified work queue without touching subtype tables.
     queue = await pool.all(pg.select(Task).order_by(Task.task_id.asc()))
     for task in queue:
-        print(f"queue [{task.task_kind_id.name}]: {task.summary}")
+        print(f"queue [{task.task_kind_type_id.name}]: {task.summary}")
         # => queue [CLEANING]: Restock bamboo pillows in 101
         # => queue [MAINTENANCE]: Weld mammoth bunk ladder in 104
 ```
@@ -229,18 +229,18 @@ Here is the actual writable CTE that PostgreSQL executed for `CleaningTask`:
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/inheritance_payments_tasks.sql
 WITH "_pgdorm_cti_0" AS (
-  INSERT INTO "task" ("task_kind_id", "room_id", "summary", "claimed_by", "done")
+  INSERT INTO "task" ("task_kind_type_id", "room_id", "summary", "claimed_by", "done")
   VALUES ($1, $2, $3, $4, $5)
-  RETURNING "task_id", "task_kind_id", "room_id", "summary", "claimed_by", "done"
+  RETURNING "task_id", "task_kind_type_id", "room_id", "summary", "claimed_by", "done"
 ), "_pgdorm_cti_1" AS (
-  INSERT INTO "cleaning_task" ("task_id", "task_kind_id", "extra_towels", "peanut_refill_kg")
-  SELECT "task_id", "task_kind_id", $6, $7
+  INSERT INTO "cleaning_task" ("task_id", "task_kind_type_id", "extra_towels", "peanut_refill_kg")
+  SELECT "task_id", "task_kind_type_id", $6, $7
   FROM "_pgdorm_cti_0"
-  RETURNING "task_id", "task_kind_id", "extra_towels", "peanut_refill_kg"
+  RETURNING "task_id", "task_kind_type_id", "extra_towels", "peanut_refill_kg"
 )
 SELECT
   "_pgdorm_cti_1"."task_id",
-  "_pgdorm_cti_1"."task_kind_id",
+  "_pgdorm_cti_1"."task_kind_type_id",
   "_pgdorm_cti_0"."room_id",
   "_pgdorm_cti_0"."summary",
   "_pgdorm_cti_0"."claimed_by",
@@ -274,7 +274,7 @@ RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timez
 -- → 1 row
 
 -- ── round trip 2 ──
-INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+INSERT INTO "room" ("dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service")
 VALUES
   ($1, $2, $3, $4, $5, $6, $7, $8),
   ($9, $10, $11, $12, $13, $14, $15, $16),
@@ -288,45 +288,45 @@ VALUES
   ($73, $74, $75, $76, $77, $78, $79, $80),
   ($81, $82, $83, $84, $85, $86, $87, $88),
   ($89, $90, $91, $92, $93, $94, $95, $96)
-RETURNING "room_id", "dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service";
+RETURNING "room_id", "dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service";
 -- → 12 rows
 
 -- ── round trip 3 ──
-INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+INSERT INTO "guest" ("email", "first_name", "last_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
 ORDER BY u.ord
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 -- → 3 rows
 
 -- ── round trip 4 ──
 COMMIT;
 
 -- ── round trip 5 ──
-INSERT INTO "booking" ("dormitory_id", "primary_guest_id", "status", "channel", "stay", "reference_code")
+INSERT INTO "booking" ("dormitory_id", "primary_guest_id", "booking_status_type_id", "booking_channel_type_id", "stay", "reference_code")
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING "booking_id", "dormitory_id", "primary_guest_id", "status", "channel", "stay", "reference_code", "created_at";
+RETURNING "booking_id", "dormitory_id", "primary_guest_id", "booking_status_type_id", "booking_channel_type_id", "stay", "reference_code", "created_at";
 -- → 1 row
 
 -- ── round trip 6 ──
-INSERT INTO "payment" ("payment_method_id", "booking_id", "amount", "card_last4")
+INSERT INTO "payment" ("payment_method_type_id", "booking_id", "amount", "card_last4")
 VALUES ($1, $2, $3, $4);
 -- → 1 affected
 
 -- ── round trip 7 ──
-INSERT INTO "payment" ("payment_method_id", "booking_id", "amount", "iban")
+INSERT INTO "payment" ("payment_method_type_id", "booking_id", "amount", "iban")
 VALUES ($1, $2, $3, $4);
 -- → 1 affected
 
 -- ── round trip 8 ──
-INSERT INTO "payment" ("payment_method_id", "booking_id", "amount", "voucher_code")
+INSERT INTO "payment" ("payment_method_type_id", "booking_id", "amount", "voucher_code")
 VALUES ($1, $2, $3, $4);
 -- → 1 affected
 
 -- ── round trip 9 ──
 SELECT
   "payment_id",
-  "payment_method_id",
+  "payment_method_type_id",
   "booking_id",
   "amount",
   "paid_at",
@@ -340,36 +340,36 @@ ORDER BY "payment_id" ASC;
 -- ── round trip 10 ──
 SELECT
   "payment_id",
-  "payment_method_id",
+  "payment_method_type_id",
   "booking_id",
   "amount",
   "paid_at",
   "card_last4"
 FROM "payment"
-WHERE "payment_method_id" = $1;
+WHERE "payment_method_type_id" = $1;
 -- → 1 row
 
 -- ── round trip 11 ──
 SELECT "payment_method_type"."code", "payment"."amount"
 FROM "payment"
-INNER JOIN "payment_method_type" ON "payment"."payment_method_id" = "payment_method_type"."payment_method_type_id"
+INNER JOIN "payment_method_type" USING ("payment_method_type_id")
 ORDER BY "payment"."payment_id" ASC;
 -- → 3 rows
 
 -- ── round trip 12 ──
 WITH "_pgdorm_cti_0" AS (
-  INSERT INTO "task" ("task_kind_id", "room_id", "summary", "claimed_by", "done")
+  INSERT INTO "task" ("task_kind_type_id", "room_id", "summary", "claimed_by", "done")
   VALUES ($1, $2, $3, $4, $5)
-  RETURNING "task_id", "task_kind_id", "room_id", "summary", "claimed_by", "done"
+  RETURNING "task_id", "task_kind_type_id", "room_id", "summary", "claimed_by", "done"
 ), "_pgdorm_cti_1" AS (
-  INSERT INTO "cleaning_task" ("task_id", "task_kind_id", "extra_towels", "peanut_refill_kg")
-  SELECT "task_id", "task_kind_id", $6, $7
+  INSERT INTO "cleaning_task" ("task_id", "task_kind_type_id", "extra_towels", "peanut_refill_kg")
+  SELECT "task_id", "task_kind_type_id", $6, $7
   FROM "_pgdorm_cti_0"
-  RETURNING "task_id", "task_kind_id", "extra_towels", "peanut_refill_kg"
+  RETURNING "task_id", "task_kind_type_id", "extra_towels", "peanut_refill_kg"
 )
 SELECT
   "_pgdorm_cti_1"."task_id",
-  "_pgdorm_cti_1"."task_kind_id",
+  "_pgdorm_cti_1"."task_kind_type_id",
   "_pgdorm_cti_0"."room_id",
   "_pgdorm_cti_0"."summary",
   "_pgdorm_cti_0"."claimed_by",
@@ -382,18 +382,18 @@ INNER JOIN "_pgdorm_cti_1" USING ("task_id");
 
 -- ── round trip 13 ──
 WITH "_pgdorm_cti_0" AS (
-  INSERT INTO "task" ("task_kind_id", "room_id", "summary", "claimed_by", "done")
+  INSERT INTO "task" ("task_kind_type_id", "room_id", "summary", "claimed_by", "done")
   VALUES ($1, $2, $3, $4, $5)
-  RETURNING "task_id", "task_kind_id", "room_id", "summary", "claimed_by", "done"
+  RETURNING "task_id", "task_kind_type_id", "room_id", "summary", "claimed_by", "done"
 ), "_pgdorm_cti_1" AS (
-  INSERT INTO "maintenance_task" ("task_id", "task_kind_id", "requires_welder", "parts_cost")
-  SELECT "task_id", "task_kind_id", $6, $7
+  INSERT INTO "maintenance_task" ("task_id", "task_kind_type_id", "requires_welder", "parts_cost")
+  SELECT "task_id", "task_kind_type_id", $6, $7
   FROM "_pgdorm_cti_0"
-  RETURNING "task_id", "task_kind_id", "requires_welder", "parts_cost"
+  RETURNING "task_id", "task_kind_type_id", "requires_welder", "parts_cost"
 )
 SELECT
   "_pgdorm_cti_1"."task_id",
-  "_pgdorm_cti_1"."task_kind_id",
+  "_pgdorm_cti_1"."task_kind_type_id",
   "_pgdorm_cti_0"."room_id",
   "_pgdorm_cti_0"."summary",
   "_pgdorm_cti_0"."claimed_by",
@@ -407,7 +407,7 @@ INNER JOIN "_pgdorm_cti_1" USING ("task_id");
 -- ── round trip 14 ──
 SELECT
   "maintenance_task"."task_id",
-  "maintenance_task"."task_kind_id",
+  "maintenance_task"."task_kind_type_id",
   "task"."room_id",
   "task"."summary",
   "task"."claimed_by",
@@ -422,7 +422,7 @@ WHERE "maintenance_task"."requires_welder" IS TRUE;
 -- ── round trip 15 ──
 SELECT
   "task_id",
-  "task_kind_id",
+  "task_kind_type_id",
   "room_id",
   "summary",
   "claimed_by",

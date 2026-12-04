@@ -75,7 +75,7 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int, room_ids: list[int
                 [room_ids[1], room_ids[0], room_ids[1], room_ids[2], room_ids[1]], dtype=pl.Int64
             ),
             "badge_code": ["TRUNK-01", "TRUNK-02", "TRUNK-03", "TRUNK-01", "TRUNK-02"],
-            "species": pl.Series(
+            "species_type_id": pl.Series(
                 [
                     int(Species.SAVANNA),
                     int(Species.PYGMY),
@@ -118,7 +118,7 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int, room_ids: list[int
             "dormitory_id": [dormitory_id, dormitory_id],
             "room_id": [room_ids[0], room_ids[0]],
             "badge_code": ["TRUNK-09", "TRUNK-BAD"],
-            "species": [int(Species.FOREST), int(Species.FOREST)],
+            "species_type_id": [int(Species.FOREST), int(Species.FOREST)],
             "granted": [True, True],
             "weight_kg": [3200.0, 3100.0],
             "tariff_eur": ["75.00", "75.00"],
@@ -158,14 +158,14 @@ async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
         stream = await pool.arrow(june_granted)
     june_df = pl.DataFrame(stream)
     by_species = (
-        june_df.group_by("species")
+        june_df.group_by("species_type_id")
         .agg(pl.len().alias("scans"), pl.col("weight_kg").mean().alias("avg_kg"))
-        .sort("species")
+        .sort("species_type_id")
     )
     print(f"June granted scans: {june_df.height} rows in {tr.rtts} RTT")
     # => June granted scans: 3 rows in 1 RTT
     for row in by_species.iter_rows(named=True):
-        name = Species(row["species"]).name.lower()
+        name = Species(row["species_type_id"]).name.lower()
         print(f"  {name}: {row['scans']} scan(s), avg {row['avg_kg']:.1f} kg")
         # =>   savanna: 1 scan(s), avg 5410.0 kg
         # =>   forest: 1 scan(s), avg 3200.0 kg
@@ -215,7 +215,7 @@ RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timez
 -- → 1 row
 
 -- ── round trip 2 ──
-INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+INSERT INTO "room" ("dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service")
 VALUES
   ($1, $2, $3, $4, $5, $6, $7, $8),
   ($9, $10, $11, $12, $13, $14, $15, $16),
@@ -229,15 +229,15 @@ VALUES
   ($73, $74, $75, $76, $77, $78, $79, $80),
   ($81, $82, $83, $84, $85, $86, $87, $88),
   ($89, $90, $91, $92, $93, $94, $95, $96)
-RETURNING "room_id", "dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service";
+RETURNING "room_id", "dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service";
 -- → 12 rows
 
 -- ── round trip 3 ──
-INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+INSERT INTO "guest" ("email", "first_name", "last_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
 ORDER BY u.ord
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 -- → 3 rows
 
 -- ── round trip 4 ──
@@ -250,7 +250,7 @@ SELECT
   "dormitory_id",
   "room_id",
   "badge_code",
-  "species",
+  "species_type_id",
   "granted",
   "weight_kg",
   "tariff_eur",

@@ -85,7 +85,7 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
                 email="  Bram.Tundra@Pleistocene.ORG ",
                 first_name="Bram",
                 last_name="Pleistocene",
-                species=Species.MAMMOTH,
+                species_type_id=Species.MAMMOTH,
                 birth_date=date(1998, 12, 1),
                 preferences=StayPreferences(
                     reinforced_floor=True,
@@ -132,7 +132,7 @@ class Room(pg.Table):
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
     floor: Col[pg.Int2]
-    category: Col[RoomCategory] = pg.fk(RoomCategoryType)
+    room_category_type_id: Col[RoomCategory]
     max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
     max_guests: Col[pg.Int2]
     amenities: Col[list[str]] = pg.col(default_factory=list)
@@ -144,7 +144,9 @@ class Room(pg.Table):
             pg.Check(cls.max_weight_kg >= 500),
             pg.Check(cls.max_guests.between(1, 8)),
             pg.Unique(cls.dormitory_id, cls.number),
-            pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+            pg.Index(
+                cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false()
+            ),
         )
 ```
 <!-- /dorm:schema -->
@@ -175,7 +177,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
                     dormitory_id=dorm.dormitory_id,
                     number="301",
                     floor=3,
-                    category=RoomCategory.PENTHOUSE,
+                    room_category_type_id=RoomCategory.PENTHOUSE,
                     max_weight_kg=9_500,
                     max_guests=4,
                     amenities=["reinforced_floor", "mud_spa", "river_view"],
@@ -184,7 +186,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
                     dormitory_id=dorm.dormitory_id,
                     number="302",
                     floor=3,
-                    category=RoomCategory.PENTHOUSE,
+                    room_category_type_id=RoomCategory.PENTHOUSE,
                     max_weight_kg=9_500,
                     max_guests=4,
                     amenities=["reinforced_floor", "mud_spa"],
@@ -194,7 +196,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
                     dormitory_id=dorm.dormitory_id,
                     number="101",
                     floor=1,
-                    category=RoomCategory.BUNK,
+                    room_category_type_id=RoomCategory.BUNK,
                     max_weight_kg=2_000,
                     max_guests=2,
                     amenities=["peanut_bin"],
@@ -208,7 +210,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
         pg.select(Room)
         .where(
             (Room.dormitory_id == dorm.dormitory_id)
-            & (Room.category == RoomCategory.PENTHOUSE)
+            & (Room.room_category_type_id == RoomCategory.PENTHOUSE)
             & Room.out_of_service.is_false()
             & Room.amenities.contains(["mud_spa"])
         )
@@ -272,9 +274,9 @@ ORDER BY "species_type_id" ASC;
 -- → 4 rows
 
 -- ── round trip 2 ──
-INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+INSERT INTO "guest" ("email", "first_name", "last_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 -- → 1 row
 
 -- ── round trip 3 ──
@@ -285,11 +287,11 @@ SELECT
   "first_name",
   "last_name",
   "full_name",
-  "species",
+  "species_type_id",
   "phone",
   "country",
   "birth_date",
-  "loyalty_tier",
+  "loyalty_tier_type_id",
   "peanut_points",
   "preferences",
   "marketing_opt_in",
@@ -305,7 +307,7 @@ RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timez
 -- → 1 row
 
 -- ── round trip 5 ──
-INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+INSERT INTO "room" ("dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service")
 VALUES
   ($1, $2, $3, $4, $5, $6, $7, $8),
   ($9, $10, $11, $12, $13, $14, $15, $16),
@@ -318,13 +320,13 @@ SELECT
   "dormitory_id",
   "number",
   "floor",
-  "category",
+  "room_category_type_id",
   "max_weight_kg",
   "max_guests",
   "amenities",
   "out_of_service"
 FROM "room"
-WHERE "dormitory_id" = $1 AND "category" = $2 AND "out_of_service" IS FALSE AND "amenities" @> $3
+WHERE "dormitory_id" = $1 AND "room_category_type_id" = $2 AND "out_of_service" IS FALSE AND "amenities" @> $3
 ORDER BY "number" ASC;
 -- → 1 row
 ```

@@ -251,7 +251,7 @@ RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timez
 -- → 1 row
 
 -- ── round trip 2 ──
-INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+INSERT INTO "room" ("dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service")
 VALUES
   ($1, $2, $3, $4, $5, $6, $7, $8),
   ($9, $10, $11, $12, $13, $14, $15, $16),
@@ -265,15 +265,15 @@ VALUES
   ($73, $74, $75, $76, $77, $78, $79, $80),
   ($81, $82, $83, $84, $85, $86, $87, $88),
   ($89, $90, $91, $92, $93, $94, $95, $96)
-RETURNING "room_id", "dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service";
+RETURNING "room_id", "dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service";
 -- → 12 rows
 
 -- ── round trip 3 ──
-INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+INSERT INTO "guest" ("email", "first_name", "last_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
 ORDER BY u.ord
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 -- → 3 rows
 
 -- ── round trip 4 ──
@@ -314,11 +314,11 @@ SELECT
   "first_name",
   "last_name",
   "full_name",
-  "species",
+  "species_type_id",
   "phone",
   "country",
   "birth_date",
-  "loyalty_tier",
+  "loyalty_tier_type_id",
   "peanut_points",
   "preferences",
   "marketing_opt_in",
@@ -341,18 +341,18 @@ COMMIT;
 -- ── round trip 14 · 2 statements pipelined ──
 BEGIN;
 WITH "_pgdorm_cti_0" AS (
-  INSERT INTO "task" ("task_kind_id", "room_id", "summary", "claimed_by", "done")
+  INSERT INTO "task" ("task_kind_type_id", "room_id", "summary", "claimed_by", "done")
   VALUES ($1, $2, $3, $4, $5)
-  RETURNING "task_id", "task_kind_id", "room_id", "summary", "claimed_by", "done"
+  RETURNING "task_id", "task_kind_type_id", "room_id", "summary", "claimed_by", "done"
 ), "_pgdorm_cti_1" AS (
-  INSERT INTO "cleaning_task" ("task_id", "task_kind_id", "extra_towels", "peanut_refill_kg")
-  SELECT "task_id", "task_kind_id", $6, $7
+  INSERT INTO "cleaning_task" ("task_id", "task_kind_type_id", "extra_towels", "peanut_refill_kg")
+  SELECT "task_id", "task_kind_type_id", $6, $7
   FROM "_pgdorm_cti_0"
-  RETURNING "task_id", "task_kind_id", "extra_towels", "peanut_refill_kg"
+  RETURNING "task_id", "task_kind_type_id", "extra_towels", "peanut_refill_kg"
 )
 SELECT
   "_pgdorm_cti_1"."task_id",
-  "_pgdorm_cti_1"."task_kind_id",
+  "_pgdorm_cti_1"."task_kind_type_id",
   "_pgdorm_cti_0"."room_id",
   "_pgdorm_cti_0"."summary",
   "_pgdorm_cti_0"."claimed_by",
@@ -365,18 +365,18 @@ INNER JOIN "_pgdorm_cti_1" USING ("task_id");
 
 -- ── round trip 15 ──
 WITH "_pgdorm_cti_0" AS (
-  INSERT INTO "task" ("task_kind_id", "room_id", "summary", "claimed_by", "done")
+  INSERT INTO "task" ("task_kind_type_id", "room_id", "summary", "claimed_by", "done")
   VALUES ($1, $2, $3, $4, $5)
-  RETURNING "task_id", "task_kind_id", "room_id", "summary", "claimed_by", "done"
+  RETURNING "task_id", "task_kind_type_id", "room_id", "summary", "claimed_by", "done"
 ), "_pgdorm_cti_1" AS (
-  INSERT INTO "cleaning_task" ("task_id", "task_kind_id", "extra_towels", "peanut_refill_kg")
-  SELECT "task_id", "task_kind_id", $6, $7
+  INSERT INTO "cleaning_task" ("task_id", "task_kind_type_id", "extra_towels", "peanut_refill_kg")
+  SELECT "task_id", "task_kind_type_id", $6, $7
   FROM "_pgdorm_cti_0"
-  RETURNING "task_id", "task_kind_id", "extra_towels", "peanut_refill_kg"
+  RETURNING "task_id", "task_kind_type_id", "extra_towels", "peanut_refill_kg"
 )
 SELECT
   "_pgdorm_cti_1"."task_id",
-  "_pgdorm_cti_1"."task_kind_id",
+  "_pgdorm_cti_1"."task_kind_type_id",
   "_pgdorm_cti_0"."room_id",
   "_pgdorm_cti_0"."summary",
   "_pgdorm_cti_0"."claimed_by",
@@ -403,7 +403,7 @@ SELECT pg_notify($1, $2);
 BEGIN;
 SELECT
   "task_id",
-  "task_kind_id",
+  "task_kind_type_id",
   "room_id",
   "summary",
   "claimed_by",
@@ -419,14 +419,14 @@ FOR UPDATE SKIP LOCKED;
 UPDATE "task"
 SET "claimed_by" = $1
 WHERE "task_id" = $2
-RETURNING "task_id", "task_kind_id", "room_id", "summary", "claimed_by", "done";
+RETURNING "task_id", "task_kind_type_id", "room_id", "summary", "claimed_by", "done";
 -- → 1 row
 
 -- ── round trip 21 · 2 statements pipelined ──
 BEGIN;
 SELECT
   "task_id",
-  "task_kind_id",
+  "task_kind_type_id",
   "room_id",
   "summary",
   "claimed_by",
@@ -442,13 +442,13 @@ FOR UPDATE SKIP LOCKED;
 UPDATE "task"
 SET "claimed_by" = $1
 WHERE "task_id" = $2
-RETURNING "task_id", "task_kind_id", "room_id", "summary", "claimed_by", "done";
+RETURNING "task_id", "task_kind_type_id", "room_id", "summary", "claimed_by", "done";
 -- → 1 row
 
 -- ── round trip 23 ──
 SELECT
   "task_id",
-  "task_kind_id",
+  "task_kind_type_id",
   "room_id",
   "summary",
   "claimed_by",

@@ -40,7 +40,7 @@ async def etl_ingest_from_polars(pool: pg.Pool, dormitory_id: int, room_ids: lis
                 [room_ids[1], room_ids[0], room_ids[2], room_ids[1]], dtype=pl.Int64
             ),
             "badge_code": ["TRUNK-01", "TRUNK-02", "TRUNK-03", "TRUNK-04"],
-            "species": pl.Series(
+            "species_type_id": pl.Series(
                 [
                     int(Species.SAVANNA),
                     int(Species.PYGMY),
@@ -78,12 +78,12 @@ async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int, room
     report = con.sql(
         """
         SELECT
-            species,
+            species_type_id,
             COUNT(*) AS scans,
             CAST(ROUND(AVG(weight_kg), 1) AS DOUBLE) AS avg_kg,
             SUM(tariff_eur) AS total_eur
         FROM duck_events
-        GROUP BY species
+        GROUP BY species_type_id
         ORDER BY total_eur DESC
         """
     )
@@ -103,7 +103,7 @@ async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int, room
         duck_events.write_parquet(str(parquet_path))
         archive_df = pl.read_parquet(parquet_path)
         heaviest = archive_df.sort("weight_kg", descending=True).row(0, named=True)
-        heaviest_name = Species(heaviest["species"]).name.lower()
+        heaviest_name = Species(heaviest["species_type_id"]).name.lower()
         print(
             f"Parquet archive verified in Polars: {archive_df.height} rows, "
             f"heaviest={heaviest_name} ({heaviest['weight_kg']:.0f} kg)"
@@ -119,7 +119,7 @@ async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int, room
             CAST({dormitory_id} AS BIGINT) AS dormitory_id,
             CAST({room_id} AS BIGINT) AS room_id,
             'AUDIT-SYNC-1' AS badge_code,
-            CAST({int(Species.PYGMY)} AS INTEGER) AS species,
+            CAST({int(Species.PYGMY)} AS INTEGER) AS species_type_id,
             TRUE AS granted,
             1900.0::DOUBLE AS weight_kg,
             CAST(45.00 AS DECIMAL(10, 2)) AS tariff_eur,

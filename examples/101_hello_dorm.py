@@ -41,13 +41,16 @@ async def check_in(pool: pg.Pool) -> Guest:
                 email="jumbo@savanna.org",
                 first_name="Jumbo",
                 last_name="Kalahari",
-                species=Species.SAVANNA,
+                species_type_id=Species.SAVANNA,
                 country="BW",
             )
         )
         .returning(Guest)
     )
-    print(f"checked in {jumbo.full_name} [{jumbo.species.name}] tier={jumbo.loyalty_tier.name}")
+    print(
+        f"checked in {jumbo.full_name} [{jumbo.species_type_id.name}] "
+        f"tier={jumbo.loyalty_tier_type_id.name}"
+    )
     # => checked in Jumbo Kalahari [SAVANNA] tier=CALF
     return jumbo
 
@@ -62,12 +65,13 @@ async def look_up(pool: pg.Pool, guest_id: int) -> None:
 async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
     upgraded = await pool.one(
         pg.update(Guest)
-        .set(loyalty_tier=LoyaltyTier.SILVER, peanut_points=500)
+        .set(loyalty_tier_type_id=LoyaltyTier.SILVER, peanut_points=500)
         .where(Guest.guest_id == guest_id)
         .returning(Guest)
     )
     print(
-        f"upgraded {upgraded.full_name}: {upgraded.loyalty_tier.name}, {upgraded.peanut_points} pts"
+        f"upgraded {upgraded.full_name}: {upgraded.loyalty_tier_type_id.name}, "
+        f"{upgraded.peanut_points} pts"
     )
     # => upgraded Jumbo Kalahari: SILVER, 500 pts
 

@@ -66,7 +66,7 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
                 "email": "Raja@Savanna.ORG",
                 "first_name": "Raja",
                 "last_name": "Ngorongoro",
-                "species": int(Species.SAVANNA),
+                "species_type_id": int(Species.SAVANNA),
                 "country": "TZ",
             },
         )

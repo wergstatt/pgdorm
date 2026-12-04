@@ -1,10 +1,13 @@
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from enum import Enum
+from weakref import WeakKeyDictionary
 
 from pgdorm.enums import OnCommit
 from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._constraints import (
     DiscriminatedRootInfo,
+    ForeignKeySpec,
     _FieldSpec,
 )
 from pgdorm.model._expr import Expr
@@ -15,6 +18,7 @@ from pgdorm.model._rules import (
     resolve_discriminator_pg_type,
     resolve_type_table_seeds,
     validate_table_naming,
+    validate_type_table_fk,
     validate_type_table_pk,
     validate_variant_member,
 )
@@ -28,6 +32,8 @@ from pgdorm.model._types import (
 )
 
 type TableFilter = Callable[[TableRef], Expr[bool] | None]
+
+_TYPE_TABLE_BY_ENUM: WeakKeyDictionary[type[Enum], TableRef] = WeakKeyDictionary()
 
 
 def _bind_default_filter(fn: Callable[..., object]) -> TableFilter:
@@ -88,6 +94,7 @@ def configure_type_table[TableClsT: TableRef, E: Enum](
     cls.__pg_type_seeds__ = resolve_type_table_seeds(
         cls.__name__, enum, code_fn=code_fn, codes=codes
     )
+    _TYPE_TABLE_BY_ENUM[enum] = cls
 
 
 def configure_sti_or_physical_identity[TableClsT: TableRef](
@@ -176,6 +183,36 @@ def _propagate_sti_variant_column[TableClsT: TableRef](
         )
 
 
+def _maybe_auto_type_table_fk[TableClsT: TableRef](
+    cls: InheritanceTableCls[TableClsT],
+    resolved: ResolvedColType,
+    spec: _FieldSpec,
+) -> _FieldSpec:
+    if (
+        cls.__pg_is_type_table__
+        or cls.__pg_temp_mode__ is not None
+        or cls.__pg_read_only__
+        or spec.fk is not None
+        or spec.self_fk is not None
+        or spec.discriminator is not None
+        or spec.primary_key
+        or resolved.enum_type is None
+    ):
+        return spec
+    auto_tt = _TYPE_TABLE_BY_ENUM.get(resolved.enum_type)
+    if auto_tt is None:
+        return spec
+    return replace(
+        spec,
+        fk=ForeignKeySpec(
+            ref_table=auto_tt.__pg_table__,
+            ref_column=f"{auto_tt.__pg_table__}_id",
+            ref_schema=auto_tt.__pg_schema__,
+            ref_type_table=auto_tt,
+        ),
+    )
+
+
 def collect_table_own_columns[TableClsT: TableRef](
     cls: InheritanceTableCls[TableClsT],
     *,
@@ -187,8 +224,9 @@ def collect_table_own_columns[TableClsT: TableRef](
 ) -> tuple[list[str], list[str]]:
     own_variant_cols: list[str] = []
     own_variant_required_cols: list[str] = []
-    for field_name, ann, spec in iter_own_field_specs(cls.__dict__, own_anns, all_hints):
+    for field_name, ann, raw_spec in iter_own_field_specs(cls.__dict__, own_anns, all_hints):
         resolved = resolve_pg_type(ann, col_origin=Col)
+        spec = _maybe_auto_type_table_fk(cls, resolved, raw_spec)
         pg_ty, enum_ty, py_ty = resolved.pg_type, resolved.enum_type, resolved.py_type
         if spec.discriminator is not None:
             pg_ty, enum_ty = resolve_discriminator_pg_type(
@@ -197,6 +235,10 @@ def collect_table_own_columns[TableClsT: TableRef](
             py_ty = enum_ty
             cls.__pg_inheritance__ = DiscriminatedRootInfo(
                 discriminator_col=field_name, discriminator_spec=spec.discriminator
+            )
+        elif spec.fk is not None and spec.fk.ref_type_table is not None:
+            pg_ty, enum_ty = validate_type_table_fk(
+                cls.__name__, field_name, resolved, spec.fk.ref_type_table, spec.fk.ref_column
             )
         descriptor: ColBase = Col.from_resolved(
             name=field_name,

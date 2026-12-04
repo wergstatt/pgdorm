@@ -19,19 +19,19 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
                     email="ada@savanna.org",
                     first_name="Ada",
                     last_name="Amboseli",
-                    species=Species.SAVANNA,
+                    species_type_id=Species.SAVANNA,
                 ),
                 Guest(
                     email="babar@forest.org",
                     first_name="Babar",
                     last_name="Celesteville",
-                    species=Species.FOREST,
+                    species_type_id=Species.FOREST,
                 ),
                 Guest(
                     email="dumbo@pygmy.org",
                     first_name="Dumbo",
                     last_name="Kinabatangan",
-                    species=Species.PYGMY,
+                    species_type_id=Species.PYGMY,
                 ),
             ],
         )

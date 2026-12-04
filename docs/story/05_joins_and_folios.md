@@ -50,7 +50,7 @@ async def create_group_bookings(
                 email="nala@savanna.org",
                 first_name="Nala",
                 last_name="Kalahari",
-                species=Species.SAVANNA,
+                species_type_id=Species.SAVANNA,
                 country="BW",
             )
         )
@@ -98,21 +98,21 @@ async def create_group_bookings(
             [
                 Charge(
                     booking_id=b_jumbo.booking_id,
-                    kind=ChargeKind.NIGHTLY_RATE,
+                    charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                     description="Private suite (3 nights)",
                     quantity=3,
                     unit_price=Decimal("120.00"),
                 ),
                 Charge(
                     booking_id=b_jumbo.booking_id,
-                    kind=ChargeKind.PEANUT_BAR,
+                    charge_kind_type_id=ChargeKind.PEANUT_BAR,
                     description="Roasted peanut bucket",
                     quantity=4,
                     unit_price=Decimal("7.50"),
                 ),
                 Charge(
                     booking_id=b_bram.booking_id,
-                    kind=ChargeKind.MUD_SPA,
+                    charge_kind_type_id=ChargeKind.MUD_SPA,
                     description="Glacier mud soak",
                     quantity=1,
                     unit_price=Decimal("85.00"),
@@ -253,7 +253,7 @@ RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timez
 -- → 1 row
 
 -- ── round trip 2 ──
-INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+INSERT INTO "room" ("dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service")
 VALUES
   ($1, $2, $3, $4, $5, $6, $7, $8),
   ($9, $10, $11, $12, $13, $14, $15, $16),
@@ -267,32 +267,32 @@ VALUES
   ($73, $74, $75, $76, $77, $78, $79, $80),
   ($81, $82, $83, $84, $85, $86, $87, $88),
   ($89, $90, $91, $92, $93, $94, $95, $96)
-RETURNING "room_id", "dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service";
+RETURNING "room_id", "dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service";
 -- → 12 rows
 
 -- ── round trip 3 ──
-INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+INSERT INTO "guest" ("email", "first_name", "last_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
 ORDER BY u.ord
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 -- → 3 rows
 
 -- ── round trip 4 ──
 COMMIT;
 
 -- ── round trip 5 ──
-INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+INSERT INTO "guest" ("email", "first_name", "last_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species_type_id", "phone", "country", "birth_date", "loyalty_tier_type_id", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 -- → 1 row
 
 -- ── round trip 6 ──
-INSERT INTO "booking" ("dormitory_id", "primary_guest_id", "status", "channel", "stay", "reference_code")
+INSERT INTO "booking" ("dormitory_id", "primary_guest_id", "booking_status_type_id", "booking_channel_type_id", "stay", "reference_code")
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5
 FROM unnest($1, $2, $3, $4, $5, $6) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, ord)
 ORDER BY u.ord
-RETURNING "booking_id", "dormitory_id", "primary_guest_id", "status", "channel", "stay", "reference_code", "created_at";
+RETURNING "booking_id", "dormitory_id", "primary_guest_id", "booking_status_type_id", "booking_channel_type_id", "stay", "reference_code", "created_at";
 -- → 2 rows
 
 -- ── round trip 7 ──
@@ -303,7 +303,7 @@ ORDER BY u.ord;
 -- → 4 affected
 
 -- ── round trip 8 ──
-INSERT INTO "charge" ("booking_id", "kind", "description", "quantity", "unit_price")
+INSERT INTO "charge" ("booking_id", "charge_kind_type_id", "description", "quantity", "unit_price")
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4
 FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, ord)
 ORDER BY u.ord;
@@ -330,8 +330,8 @@ SELECT
   "booking_id",
   "dormitory_id",
   "primary_guest_id",
-  "status",
-  "channel",
+  "booking_status_type_id",
+  "booking_channel_type_id",
   "stay",
   "reference_code",
   "created_at"
@@ -343,7 +343,7 @@ ORDER BY "reference_code" ASC;
 SELECT
   "charge_id",
   "booking_id",
-  "kind",
+  "charge_kind_type_id",
   "description",
   "quantity",
   "unit_price",
@@ -361,7 +361,7 @@ COMMIT;
 -- ── round trip 13 ──
 SELECT "charge_kind_type"."code", "charge"."amount"
 FROM "charge"
-INNER JOIN "charge_kind_type" ON "charge"."kind" = "charge_kind_type"."charge_kind_type_id"
+INNER JOIN "charge_kind_type" USING ("charge_kind_type_id")
 ORDER BY "charge"."charge_id" ASC;
 -- → 3 rows
 ```

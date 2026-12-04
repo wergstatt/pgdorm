@@ -104,7 +104,7 @@ async def latest_applied(
         select(MigrationRecord)
         .where(
             (MigrationRecord.target_schema == target_schema)
-            & (MigrationRecord.migration_status_id == MigrationStatusEnum.APPLIED)
+            & (MigrationRecord.migration_status_type_id == MigrationStatusEnum.APPLIED)
         )
         .order_by(MigrationRecord.migration_id.desc())
         .limit(1)
@@ -121,7 +121,7 @@ async def list_applied(pool: Pool, *, target_schema: str) -> list[MigrationRecor
         select(MigrationRecord)
         .where(
             (MigrationRecord.target_schema == target_schema)
-            & (MigrationRecord.migration_status_id == MigrationStatusEnum.APPLIED)
+            & (MigrationRecord.migration_status_type_id == MigrationStatusEnum.APPLIED)
         )
         .order_by(MigrationRecord.migration_id.asc())
     )
@@ -199,13 +199,13 @@ async def acquire_running(
         await pool.execute(
             update(MigrationRecord)
             .set(
-                migration_status_id=MigrationStatusEnum.FAILED,
+                migration_status_type_id=MigrationStatusEnum.FAILED,
                 finished_at=now_utc,
                 error_detail="Migration lease expired and was reclaimed",
             )
             .where(
                 (MigrationRecord.target_schema == target_schema)
-                & (MigrationRecord.migration_status_id == MigrationStatusEnum.RUNNING)
+                & (MigrationRecord.migration_status_type_id == MigrationStatusEnum.RUNNING)
                 & (MigrationRecord.lease_expires_at < now_utc)
             )
         )
@@ -215,8 +215,8 @@ async def acquire_running(
         version=plan.version,
         parent_version=parent_version,
         title=plan.title,
-        migration_mode_id=mode,
-        migration_status_id=MigrationStatusEnum.RUNNING,
+        migration_mode_type_id=mode,
+        migration_status_type_id=MigrationStatusEnum.RUNNING,
         checksum=plan.checksum,
         ops_json=[op_to_dict(op) for op in plan.ops],
         schema_snapshot={},
@@ -255,10 +255,10 @@ async def record_step(
                 op_kind=op_kind,
                 target_table=target_table,
                 sql_text=sql_text,
-                lock_mode_id=lock_mode,
-                hazard_level_id=hazard_level,
+                lock_mode_type_id=lock_mode,
+                hazard_level_type_id=hazard_level,
                 transactional=transactional,
-                migration_status_id=status,
+                migration_status_type_id=status,
                 duration_ms=duration_ms,
                 error_detail=error_detail,
             )
@@ -294,7 +294,7 @@ async def complete_migration(
     return await pool.one(
         update(MigrationRecord)
         .set(
-            migration_status_id=MigrationStatusEnum.APPLIED,
+            migration_status_type_id=MigrationStatusEnum.APPLIED,
             schema_snapshot=snapshot.to_dict(),
             finished_at=datetime.now(UTC),
             duration_ms=duration_ms,
@@ -312,7 +312,7 @@ async def fail_migration(
     await pool.execute(
         update(MigrationRecord)
         .set(
-            migration_status_id=MigrationStatusEnum.FAILED,
+            migration_status_type_id=MigrationStatusEnum.FAILED,
             finished_at=datetime.now(UTC),
             duration_ms=duration_ms,
             locked_by=None,
@@ -338,8 +338,8 @@ async def record_baseline(
         version=version,
         parent_version=None,
         title=title,
-        migration_mode_id=MigrationModeEnum.BASELINE,
-        migration_status_id=MigrationStatusEnum.APPLIED,
+        migration_mode_type_id=MigrationModeEnum.BASELINE,
+        migration_status_type_id=MigrationStatusEnum.APPLIED,
         checksum=checksum,
         ops_json=[],
         schema_snapshot=snapshot.to_dict(),

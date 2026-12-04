@@ -92,7 +92,7 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC
@@ -263,7 +263,7 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC
@@ -438,7 +438,7 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC
@@ -529,7 +529,7 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC
@@ -629,8 +629,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -641,7 +641,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" ASC
 
 -- flush 19 · 1 RTT
@@ -659,8 +659,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -671,7 +671,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -773,7 +773,7 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC
@@ -806,16 +806,16 @@ COMMIT
 -- [1]
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "finished_at" = $2,
   "error_detail" = $3
-WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6
+WHERE "target_schema" = $4 AND "migration_status_type_id" = $5 AND "lease_expires_at" < $6
 
 -- flush 27 · 1 RTT
 -- [1] → 1 row
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 28 · 1 RTT
 -- [1] → 1 affected
@@ -854,7 +854,7 @@ COMMIT
 
 -- flush 35 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 36 · 1 RTT
@@ -864,7 +864,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 37 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 38 · 1 RTT
@@ -874,7 +874,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 39 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 40 · 1 RTT
@@ -884,7 +884,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 41 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 42 · 1 RTT
@@ -894,7 +894,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 43 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 44 · 1 RTT
@@ -988,7 +988,7 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC
@@ -997,14 +997,14 @@ ORDER BY "extname" ASC
 -- [1] → 1 row
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "schema_snapshot" = $2,
   "locked_by" = $3,
   "lease_expires_at" = $4,
   "finished_at" = $5,
   "duration_ms" = $6
 WHERE "migration_id" = $7
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 48 · 1 RTT
 -- [1] → 1 affected
@@ -1114,7 +1114,7 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC
@@ -1134,8 +1134,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -1146,7 +1146,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -1236,7 +1236,7 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC
@@ -1256,8 +1256,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -1268,7 +1268,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -1358,7 +1358,7 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC
@@ -1415,8 +1415,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -1427,7 +1427,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -1529,7 +1529,7 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC
@@ -1562,16 +1562,16 @@ COMMIT
 -- [1]
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "finished_at" = $2,
   "error_detail" = $3
-WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6
+WHERE "target_schema" = $4 AND "migration_status_type_id" = $5 AND "lease_expires_at" < $6
 
 -- flush 75 · 1 RTT
 -- [1] → 1 row
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 76 · 1 RTT
 -- [1] → 1 affected
@@ -1602,7 +1602,7 @@ COMMIT
 
 -- flush 81 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 82 · 1 RTT
@@ -1612,7 +1612,7 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 83 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_type_id", "hazard_level_type_id", "transactional", "migration_status_type_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 84 · 1 RTT
@@ -1706,7 +1706,7 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC
@@ -1715,14 +1715,14 @@ ORDER BY "extname" ASC
 -- [1] → 1 row
 UPDATE "_pgdorm"."migration"
 SET
-  "migration_status_id" = $1,
+  "migration_status_type_id" = $1,
   "schema_snapshot" = $2,
   "locked_by" = $3,
   "lease_expires_at" = $4,
   "finished_at" = $5,
   "duration_ms" = $6
 WHERE "migration_id" = $7
-RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_type_id", "migration_status_type_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 88 · 1 RTT
 -- [1] → 1 affected
@@ -1815,7 +1815,7 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC
@@ -1835,8 +1835,8 @@ SELECT
   "version",
   "parent_version",
   "title",
-  "migration_mode_id",
-  "migration_status_id",
+  "migration_mode_type_id",
+  "migration_status_type_id",
   "checksum",
   "ops_json",
   "schema_snapshot",
@@ -1847,7 +1847,7 @@ SELECT
   "duration_ms",
   "error_detail"
 FROM "_pgdorm"."migration"
-WHERE "target_schema" = $1 AND "migration_status_id" = $2
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
@@ -1941,7 +1941,7 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC

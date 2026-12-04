@@ -65,7 +65,7 @@ class BnBadStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
 
 class BnStiRoot(pg.Table):
     bn_sti_root_id: Col[int] = pg.pk(default=pg.identity())
-    bn_kind_id: Col[BnKind] = pg.discriminator(BnKindType.bn_kind_type_id)
+    bn_kind_type_id: Col[BnKind] = pg.discriminator(BnKindType.bn_kind_type_id)
     title: Col[str] = pg.col()
 
 
@@ -75,7 +75,7 @@ class BnStiAlpha(BnStiRoot, variant=BnKind.ALPHA):
 
 class BnCtiRoot(pg.Table):
     bn_cti_root_id: Col[int] = pg.pk(default=pg.identity())
-    bn_kind_id: Col[BnKind] = pg.discriminator(BnKindType.bn_kind_type_id)
+    bn_kind_type_id: Col[BnKind] = pg.discriminator(BnKindType.bn_kind_type_id)
     title: Col[str] = pg.col()
 
 
@@ -193,11 +193,11 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
         score: int
 
     assert (
-        '"bn_kind_id"'
+        '"bn_kind_type_id"'
         in pg.compile(pg.insert(BnStiAlpha).values(StiDto(title="x"), by_name=True)).sql
     )
     assert (
-        '"bn_kind_id"'
+        '"bn_kind_type_id"'
         in pg.compile(pg.insert(BnCtiSub).values(CtiDto(title="y", score=5), by_name=True)).sql
     )
 
@@ -324,7 +324,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
         title: str
 
     sti_q = pg.compile(pg.insert_many(BnStiAlpha, [StiDto(title="t1")], by_name=True))
-    assert '"bn_kind_id"' in sti_q.sql
+    assert '"bn_kind_type_id"' in sti_q.sql
 
     # 7. Empty insert_many(..., by_name=True) builds cleanly; compile raises ValueError
     empty_stmt = pg.insert_many(BnItem, [], by_name=True)

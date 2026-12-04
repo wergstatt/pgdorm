@@ -55,8 +55,10 @@ class Migration(Table, schema=PGDORM_SCHEMA):
     version: Col[str] = col()
     parent_version: Col[str | None] = col(default=None)
     title: Col[str] = col()
-    migration_mode_id: Col[MigrationModeEnum] = fk(MigrationModeType.migration_mode_type_id)
-    migration_status_id: Col[MigrationStatusEnum] = fk(MigrationStatusType.migration_status_type_id)
+    migration_mode_type_id: Col[MigrationModeEnum] = fk(MigrationModeType.migration_mode_type_id)
+    migration_status_type_id: Col[MigrationStatusEnum] = fk(
+        MigrationStatusType.migration_status_type_id
+    )
     checksum: Col[UUID] = col()
     ops_json: Col[Jsonb[list[JsonObject]]] = col()
     schema_snapshot: Col[Jsonb[JsonObject]] = col()
@@ -78,14 +80,14 @@ class Migration(Table, schema=PGDORM_SCHEMA):
             Index(
                 cls.target_schema,
                 unique=True,
-                where=cls.migration_status_id == MigrationStatusEnum.RUNNING,
+                where=cls.migration_status_type_id == MigrationStatusEnum.RUNNING,
             ),
             Index(
                 cls.target_schema,
                 unique=True,
                 where=(
                     cls.parent_version.is_null()
-                    & (cls.migration_status_id == MigrationStatusEnum.APPLIED)
+                    & (cls.migration_status_type_id == MigrationStatusEnum.APPLIED)
                 ),
             ),
             Index(
@@ -94,14 +96,14 @@ class Migration(Table, schema=PGDORM_SCHEMA):
                 unique=True,
                 where=(
                     cls.parent_version.is_not_null()
-                    & (cls.migration_status_id == MigrationStatusEnum.APPLIED)
+                    & (cls.migration_status_type_id == MigrationStatusEnum.APPLIED)
                 ),
             ),
             Index(
                 cls.target_schema,
                 cls.version,
                 unique=True,
-                where=cls.migration_status_id == MigrationStatusEnum.APPLIED,
+                where=cls.migration_status_type_id == MigrationStatusEnum.APPLIED,
             ),
         )
 
@@ -115,10 +117,12 @@ class MigrationStep(Table, schema=PGDORM_SCHEMA):
     op_kind: Col[str] = col()
     target_table: Col[str | None] = col(default=None)
     sql_text: Col[str | None] = col(default=None)
-    lock_mode_id: Col[LockMode] = fk(LockModeType.lock_mode_type_id)
-    hazard_level_id: Col[HazardLevel] = fk(HazardLevelType.hazard_level_type_id)
+    lock_mode_type_id: Col[LockMode] = fk(LockModeType.lock_mode_type_id)
+    hazard_level_type_id: Col[HazardLevel] = fk(HazardLevelType.hazard_level_type_id)
     transactional: Col[bool] = col()
-    migration_status_id: Col[MigrationStatusEnum] = fk(MigrationStatusType.migration_status_type_id)
+    migration_status_type_id: Col[MigrationStatusEnum] = fk(
+        MigrationStatusType.migration_status_type_id
+    )
     duration_ms: Col[int | None] = col(default=None)
     executed_at: Col[datetime] = col(default=now(), server_managed=True)
     error_detail: Col[str | None] = col(default=None)

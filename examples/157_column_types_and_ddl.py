@@ -37,7 +37,7 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
                 email="  Bram.Tundra@Pleistocene.ORG ",
                 first_name="Bram",
                 last_name="Pleistocene",
-                species=Species.MAMMOTH,
+                species_type_id=Species.MAMMOTH,
                 birth_date=date(1998, 12, 1),
                 preferences=StayPreferences(
                     reinforced_floor=True,
@@ -87,7 +87,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
                     dormitory_id=dorm.dormitory_id,
                     number="301",
                     floor=3,
-                    category=RoomCategory.PENTHOUSE,
+                    room_category_type_id=RoomCategory.PENTHOUSE,
                     max_weight_kg=9_500,
                     max_guests=4,
                     amenities=["reinforced_floor", "mud_spa", "river_view"],
@@ -96,7 +96,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
                     dormitory_id=dorm.dormitory_id,
                     number="302",
                     floor=3,
-                    category=RoomCategory.PENTHOUSE,
+                    room_category_type_id=RoomCategory.PENTHOUSE,
                     max_weight_kg=9_500,
                     max_guests=4,
                     amenities=["reinforced_floor", "mud_spa"],
@@ -106,7 +106,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
                     dormitory_id=dorm.dormitory_id,
                     number="101",
                     floor=1,
-                    category=RoomCategory.BUNK,
+                    room_category_type_id=RoomCategory.BUNK,
                     max_weight_kg=2_000,
                     max_guests=2,
                     amenities=["peanut_bin"],
@@ -120,7 +120,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
         pg.select(Room)
         .where(
             (Room.dormitory_id == dorm.dormitory_id)
-            & (Room.category == RoomCategory.PENTHOUSE)
+            & (Room.room_category_type_id == RoomCategory.PENTHOUSE)
             & Room.out_of_service.is_false()
             & Room.amenities.contains(["mud_spa"])
         )
