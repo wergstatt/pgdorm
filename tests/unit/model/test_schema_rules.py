@@ -1125,3 +1125,63 @@ def test_order_tables_for_ddl_topo_sorts_deduplicates_sti_and_rejects_cycles() -
         pg.SchemaLintError, match=r"Circular foreign-key dependency.*CycleA, CycleB"
     ):
         order_tables_for_ddl((CycleA, CycleB))
+
+
+def test_sti_variant_propagates_fks_indexes_and_validates_conflicts() -> None:
+    class StiSubKind(IntEnum):
+        LOW = 1
+        HIGH = 2
+
+    class StiSubKindType(pg.TypeTable, enum=StiSubKind):
+        sti_sub_kind_type_id: pg.Col[StiSubKind] = pg.pk()
+
+    class StiRefOne(pg.Table):
+        sti_ref_one_id: pg.Col[int] = pg.pk()
+
+    class StiRefTwo(pg.Table):
+        sti_ref_two_id: pg.Col[int] = pg.pk()
+
+    class StiFkRoot(pg.Table):
+        sti_fk_root_id: pg.Col[int] = pg.pk()
+        good_type_id: pg.Col[Kind] = pg.discriminator(GoodType.good_type_id)
+
+    class StiFkVarA(StiFkRoot, variant=Kind.A):
+        sti_sub_kind_type_id: pg.Col[StiSubKind]
+        shared_ref_id: pg.Col[int]
+        tag_code: pg.Col[str] = pg.col(index=True)
+
+    # Variant B declares the same TypeTable FK (deduplicated), adds an FK to `shared_ref_id`,
+    # and redeclares `tag_code` with `index=True` (deduplicated index name):
+    class StiFkVarB(StiFkRoot, variant=Kind.B):
+        sti_sub_kind_type_id: pg.Col[StiSubKind]
+        shared_ref_id: pg.Col[int] = pg.fk(StiRefOne.sti_ref_one_id)
+        tag_code: pg.Col[str] = pg.col(index=True)
+
+    fk_targets = {(fk.columns, fk.ref_table) for fk in StiFkRoot.__pg_resolved_fks__}
+    assert (("good_type_id",), "good_type") in fk_targets
+    assert (("sti_sub_kind_type_id",), "sti_sub_kind_type") in fk_targets
+    assert (("shared_ref_id",), "sti_ref_one") in fk_targets
+    assert len(StiFkRoot.__pg_resolved_fks__) == 3
+    assert any(ix.columns == ("tag_code",) for ix in StiFkRoot.__pg_resolved_indexes__)
+
+    # Conflicting FK on a shared STI column raises SchemaLintError:
+    class ConflictingKind(IntEnum):
+        X = 1
+        Y = 2
+
+    class ConflictingKindType(pg.TypeTable, enum=ConflictingKind):
+        conflicting_kind_type_id: pg.Col[ConflictingKind] = pg.pk()
+
+    class ConflictRoot(pg.Table):
+        conflict_root_id: pg.Col[int] = pg.pk()
+        conflicting_kind_type_id: pg.Col[ConflictingKind] = pg.discriminator(
+            ConflictingKindType.conflicting_kind_type_id
+        )
+
+    class ConflictVarX(ConflictRoot, variant=ConflictingKind.X):
+        target_id: pg.Col[int] = pg.fk(StiRefOne.sti_ref_one_id)
+
+    with pytest.raises(pg.SchemaLintError, match="conflicting foreign key target"):
+
+        class ConflictVarY(ConflictRoot, variant=ConflictingKind.Y):
+            target_id: pg.Col[int] = pg.fk(StiRefTwo.sti_ref_two_id)

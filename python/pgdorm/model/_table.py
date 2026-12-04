@@ -54,6 +54,7 @@ from pgdorm.model._table_builder import (
     collect_table_own_columns,
     configure_sti_or_physical_identity,
     configure_type_table,
+    propagate_sti_variant_constraints,
     validate_default_filters,
     validate_type_table_columns,
 )
@@ -298,7 +299,9 @@ class Table(metaclass=TableMeta):
 
         resolve_generated(cls, columns)
         resolve_constraints(cls, columns, order)
-        if not read_only and sti_root is None and cls.__pg_temp_mode__ is None:
+        if sti_root is not None:
+            propagate_sti_variant_constraints(sti_root, cls)
+        elif not read_only and cls.__pg_temp_mode__ is None:
             validate_primary_key(cls, columns, order)
         if is_type_table and enum is not None:
             validate_type_table_columns(cls.__name__, cls.__pg_table__, columns, enum)
@@ -306,10 +309,7 @@ class Table(metaclass=TableMeta):
 
     @classmethod
     def _apply_abstract_mixins(
-        cls,
-        columns: dict[str, ColBase],
-        order: list[str],
-        own_anns: dict[str, TypeFormLike],
+        cls, columns: dict[str, ColBase], order: list[str], own_anns: dict[str, TypeFormLike]
     ) -> None:
         for base in reversed(cls.__mro__[1:]):
             if issubclass(base, Table) and base.__pg_abstract__:
