@@ -21,6 +21,7 @@ class Invoice(pg.Table):
     invoice_status_type_id: Col[InvoiceStatusType] = pg.fk(
         InvoiceStatusType,
         default=InvoiceStatusType.DRAFT,
+        on_delete=pg.enums.OnDelete.NO_ACTION,
     )
     amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
     discount: Col[int] = pg.col(default=0)

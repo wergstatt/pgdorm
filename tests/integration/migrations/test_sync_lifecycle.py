@@ -245,7 +245,9 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
 
         class MigFkPet(pg.Table, schema=other):
             mig_fk_pet_id: pg.Col[int] = pg.pk(default=pg.identity())
-            mig_fk_owner_id: pg.Col[int] = pg.fk(MigFkOwner.mig_fk_owner_id)
+            mig_fk_owner_id: pg.Col[int] = pg.fk(
+                MigFkOwner.mig_fk_owner_id, on_delete=pg.enums.OnDelete.NO_ACTION
+            )
 
         Owner = MigFkOwner
         Pet = MigFkPet

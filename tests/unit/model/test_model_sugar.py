@@ -25,7 +25,9 @@ def test_column_first_sugar_and_positional_constraints() -> None:
     class Profile(pg.Table):
         profile_id: pg.Col[int] = pg.pk(default=pg.identity())
         account_id: pg.Col[int] = pg.fk(Account, unique=True, on_delete=pg.enums.OnDelete.CASCADE)
-        verified_at: pg.Col[int] = pg.fk(Account, default=pg.identity())
+        verified_at: pg.Col[int] = pg.fk(
+            Account, default=pg.identity(), on_delete=pg.enums.OnDelete.NO_ACTION
+        )
 
     class Category(pg.Table):
         category_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -33,7 +35,11 @@ def test_column_first_sugar_and_positional_constraints() -> None:
             on_delete=pg.enums.OnDelete.SET_NULL, default=None
         )
         fallback_id: pg.Col[int | None] = pg.self_fk(
-            "category_id", deferrable=True, initially_deferred=True, default=pg.now()
+            "category_id",
+            deferrable=True,
+            initially_deferred=True,
+            default=pg.now(),
+            on_delete=pg.enums.OnDelete.NO_ACTION,
         )
         title: pg.Col[str]
 
@@ -118,7 +124,7 @@ def test_column_first_sugar_validation_errors() -> None:
     with pytest.raises(pg.SchemaLintError, match="cannot combine"):
         pg.col(max_len=10, precision=5)
     with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
-        pg.self_fk(initially_deferred=True)
+        pg.self_fk(initially_deferred=True, on_delete=pg.enums.OnDelete.NO_ACTION)
 
     class MultiPk(pg.Table, temp=True):
         a: pg.Col[int]
@@ -129,7 +135,12 @@ def test_column_first_sugar_validation_errors() -> None:
             return (pg.PrimaryKey(cls.a, cls.b),)
 
     with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
-        pg.ForeignKey((MultiPk.a,), (MultiPk.b,), initially_deferred=True)
+        pg.ForeignKey(
+            (MultiPk.a,),
+            (MultiPk.b,),
+            initially_deferred=True,
+            on_delete=pg.enums.OnDelete.NO_ACTION,
+        )
 
     with pytest.raises(pg.SchemaLintError, match="max_len= only applies"):
 
@@ -144,20 +155,24 @@ def test_column_first_sugar_validation_errors() -> None:
             s: pg.Col[str] = pg.col(precision=10, scale=2)
 
     with pytest.raises(pg.SchemaLintError, match="single-column primary key"):
-        pg.fk(MultiPk)
+        pg.fk(MultiPk, on_delete=pg.enums.OnDelete.NO_ACTION)
 
     with pytest.raises(pg.SchemaLintError, match="unknown column"):
 
         class BadSelfFkCol(pg.Table):
             bad_self_fk_col_id: pg.Col[int] = pg.pk()
-            parent_id: pg.Col[int | None] = pg.self_fk("nope", default=None)
+            parent_id: pg.Col[int | None] = pg.self_fk(
+                "nope", default=None, on_delete=pg.enums.OnDelete.NO_ACTION
+            )
 
     with pytest.raises(pg.SchemaLintError, match="single-column primary key"):
 
         class BadSelfFkMultiPk(pg.Table, temp=True):
             a: pg.Col[int]
             b: pg.Col[int]
-            parent_id: pg.Col[int | None] = pg.self_fk(default=None)
+            parent_id: pg.Col[int | None] = pg.self_fk(
+                default=None, on_delete=pg.enums.OnDelete.NO_ACTION
+            )
 
             @classmethod
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:

@@ -32,8 +32,8 @@ Act IV adds the monthly range-partitioned `DoorEvent` table (and ephemeral `temp
 class DoorEvent(pg.Table):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory)
-    room_id: Col[int] = pg.fk(Room)
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
+    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.RESTRICT)
     badge_code: Col[str]
     species_type_id: Col[Species]
     granted: Col[bool]

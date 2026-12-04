@@ -36,7 +36,9 @@ class RenamedPhone:
         contact_phone: pg.Col[str | None] = pg.col(default=None)
         country: pg.Col[Country | None] = pg.col(default=None)
         birth_date: pg.Col[date | None] = pg.col(default=None)
-        loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.fk(
+            LoyaltyTierType, default=LoyaltyTier.CALF, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
         peanut_points: pg.Col[int] = pg.col(default=0)
         preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: pg.Col[bool] = pg.col(default=False)

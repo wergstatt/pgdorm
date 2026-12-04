@@ -90,7 +90,9 @@ class ApsSchedule(pg.Table):
     args: pg.Col[bytes | None] = pg.col(default=None)
     kwargs: pg.Col[bytes | None] = pg.col(default=None)
     paused: pg.Col[bool] = pg.col(default=False)
-    coalesce_policy_type_id: pg.Col[CoalescePolicyKind] = pg.fk(CoalescePolicyType)
+    coalesce_policy_type_id: pg.Col[CoalescePolicyKind] = pg.fk(
+        CoalescePolicyType, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
     misfire_grace_time: pg.Col[timedelta | None] = pg.col(default=None)
     max_jitter: pg.Col[timedelta | None] = pg.col(default=None)
     job_executor: pg.Col[str]
@@ -123,7 +125,9 @@ class ApsJob(pg.Table):
 class ApsJobResult(pg.Table):
     aps_job_result_id: pg.Col[int] = pg.pk(default=pg.identity())
     job_id: pg.Col[UUID] = pg.col(unique=True)
-    job_outcome_type_id: pg.Col[JobOutcomeKind] = pg.fk(JobOutcomeType)
+    job_outcome_type_id: pg.Col[JobOutcomeKind] = pg.fk(
+        JobOutcomeType, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
     started_at: pg.Col[datetime | None] = pg.col(default=None)
     finished_at: pg.Col[datetime]
     expires_at: pg.Col[datetime]

@@ -14,7 +14,9 @@ class NestedRegion(pg.Table):
 
 class NestedDorm(pg.Table):
     nested_dorm_id: pg.Col[int] = pg.pk(default=pg.identity())
-    nested_region_id: pg.Col[int] = pg.fk(NestedRegion.nested_region_id)
+    nested_region_id: pg.Col[int] = pg.fk(
+        NestedRegion.nested_region_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
     name: pg.Col[str] = pg.col()
 
 
@@ -26,21 +28,31 @@ class NestedGuest(pg.Table):
 
 class NestedBooking(pg.Table):
     nested_booking_id: pg.Col[int] = pg.pk(default=pg.identity())
-    nested_guest_id: pg.Col[int] = pg.fk(NestedGuest.nested_guest_id)
-    nested_dorm_id: pg.Col[int] = pg.fk(NestedDorm.nested_dorm_id)
+    nested_guest_id: pg.Col[int] = pg.fk(
+        NestedGuest.nested_guest_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
+    nested_dorm_id: pg.Col[int] = pg.fk(
+        NestedDorm.nested_dorm_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
     nights: pg.Col[int] = pg.col()
 
 
 class NestedPayment(pg.Table):
     nested_payment_id: pg.Col[int] = pg.pk(default=pg.identity())
-    nested_booking_id: pg.Col[int] = pg.fk(NestedBooking.nested_booking_id)
+    nested_booking_id: pg.Col[int] = pg.fk(
+        NestedBooking.nested_booking_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
     amount_cents: pg.Col[int] = pg.col()
 
 
 class NestedMessage(pg.Table):
     nested_message_id: pg.Col[int] = pg.pk(default=pg.identity())
-    sender_id: pg.Col[int] = pg.fk(NestedGuest.nested_guest_id)
-    recipient_id: pg.Col[int] = pg.fk(NestedGuest.nested_guest_id)
+    sender_id: pg.Col[int] = pg.fk(
+        NestedGuest.nested_guest_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
+    recipient_id: pg.Col[int] = pg.fk(
+        NestedGuest.nested_guest_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
     body: pg.Col[str] = pg.col()
 
 

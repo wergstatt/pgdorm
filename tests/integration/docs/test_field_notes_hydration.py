@@ -17,7 +17,9 @@ class FnRegion(pg.Table):
 
 class FnDorm(pg.Table):
     fn_dorm_id: Col[int] = pg.pk(default=pg.identity())
-    fn_region_id: Col[int | None] = pg.fk(FnRegion.fn_region_id, default=None)
+    fn_region_id: Col[int | None] = pg.fk(
+        FnRegion.fn_region_id, default=None, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
     code: Col[str] = pg.col(unique=True)
 
 
@@ -28,8 +30,8 @@ class FnVisitor(pg.Table):
 
 class FnStay(pg.Table):
     fn_stay_id: Col[int] = pg.pk(default=pg.identity())
-    fn_dorm_id: Col[int] = pg.fk(FnDorm.fn_dorm_id)
-    fn_visitor_id: Col[int] = pg.fk(FnVisitor.fn_visitor_id)
+    fn_dorm_id: Col[int] = pg.fk(FnDorm.fn_dorm_id, on_delete=pg.enums.OnDelete.NO_ACTION)
+    fn_visitor_id: Col[int] = pg.fk(FnVisitor.fn_visitor_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     reference_code: Col[str] = pg.col(unique=True)
 
 

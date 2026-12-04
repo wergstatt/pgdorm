@@ -18,13 +18,13 @@ class Region(pg.Table):
 
 class Dormitory(pg.Table):
     dormitory_id: Col[int] = pg.pk(default=pg.identity())
-    region_id: Col[int] = pg.fk(Region.region_id)
+    region_id: Col[int] = pg.fk(Region.region_id, on_delete=pg.enums.OnDelete.CASCADE)
     name: Col[str] = pg.col()
 
 
 class Room(pg.Table):
     room_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id)
+    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[str] = pg.col()
     floor: Col[pg.Int4] = pg.col()
 
@@ -38,7 +38,7 @@ class Guest(pg.Table):
 
 class Booking(pg.Table):
     booking_id: Col[int] = pg.pk(default=pg.identity())
-    guest_id: Col[int] = pg.fk(Guest.guest_id)
+    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
     reference_code: Col[str] = pg.col(unique=True)
     status_id: Col[pg.Int4] = pg.col()
     nights: Col[pg.Int4] = pg.col()
@@ -46,21 +46,21 @@ class Booking(pg.Table):
 
 class RoomAssignment(pg.Table):
     room_assignment_id: Col[int] = pg.pk(default=pg.identity())
-    booking_id: Col[int] = pg.fk(Booking.booking_id)
-    room_id: Col[int] = pg.fk(Room.room_id)
+    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete=pg.enums.OnDelete.CASCADE)
+    room_id: Col[int] = pg.fk(Room.room_id, on_delete=pg.enums.OnDelete.CASCADE)
     assigned_label: Col[str] = pg.col()
 
 
 class Charge(pg.Table):
     charge_id: Col[int] = pg.pk(default=pg.identity())
-    booking_id: Col[int] = pg.fk(Booking.booking_id)
+    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete=pg.enums.OnDelete.CASCADE)
     description: Col[str] = pg.col()
     amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
 
 
 class Payment(pg.Table):
     payment_id: Col[int] = pg.pk(default=pg.identity())
-    booking_id: Col[int] = pg.fk(Booking.booking_id)
+    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete=pg.enums.OnDelete.CASCADE)
     payment_method_id: Col[pg.Int4] = pg.col()
     amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
 

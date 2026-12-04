@@ -132,13 +132,14 @@ def _resolve_fk_target(target: ColBase | TableRef) -> tuple[str | None, str, str
 def fk(
     target: ColBase | TableRef,
     *,
-    on_delete: OnDelete | None = None,
+    on_delete: OnDelete,
     auto_index: bool = True,
     unique: bool = False,
     deferrable: bool = False,
     initially_deferred: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
+    _require_enum(on_delete, OnDelete, param="on_delete")
     ref_schema, ref_table, ref_col, ref_tt = _resolve_fk_target(target)
     fk_spec = ForeignKeySpec(
         ref_table=ref_table,
@@ -164,13 +165,14 @@ def fk(
 def self_fk(
     target_col: str | None = None,
     *,
-    on_delete: OnDelete | None = None,
+    on_delete: OnDelete,
     auto_index: bool = True,
     unique: bool = False,
     deferrable: bool = False,
     initially_deferred: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
+    _require_enum(on_delete, OnDelete, param="on_delete")
     sfk = SelfForeignKeySpec(
         ref_column=target_col,
         on_delete=on_delete,

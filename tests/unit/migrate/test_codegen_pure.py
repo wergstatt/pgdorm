@@ -608,21 +608,30 @@ def test_scaffold_opinionated_sugar_inlining_and_edge_cases() -> None:
     assert "labels: pg.Col[list[Annotated[str, pg.MaxLen(12)]]]" in res.code
     assert "rates: pg.Col[list[Annotated[Decimal, pg.Numeric(6, 2)]]]" in res.code
     assert "scores: pg.Col[list[Annotated[Decimal, pg.Numeric(6)]]]" in res.code
-    assert "tier_enum_type_id: pg.Col[TierEnumType] = pg.fk(TierEnumType, unique=True)" in res.code
-    assert "account_id: pg.Col[int] = pg.fk(Account, unique=True)" in res.code
     assert (
-        "account_handle: pg.Col[Annotated[str, pg.MaxLen(40)]] = pg.fk(Account.handle, unique=True)"
-        in res.code
+        "tier_enum_type_id: pg.Col[TierEnumType] = "
+        "pg.fk(TierEnumType, on_delete=pg.enums.OnDelete.RESTRICT, unique=True)"
+    ) in res.code
+    assert (
+        "account_id: pg.Col[int] = "
+        "pg.fk(Account, on_delete=pg.enums.OnDelete.NO_ACTION, unique=True)" in res.code
     )
-    assert "parent_id: pg.Col[int | None] = pg.self_fk(default=None)" in res.code
+    assert (
+        "account_handle: pg.Col[Annotated[str, pg.MaxLen(40)]] = "
+        "pg.fk(Account.handle, on_delete=pg.enums.OnDelete.NO_ACTION, unique=True)" in res.code
+    )
+    assert (
+        "parent_id: pg.Col[int | None] = "
+        "pg.self_fk(on_delete=pg.enums.OnDelete.NO_ACTION, default=None)"
+    ) in res.code
     assert (
         "alias_ref: pg.Col[Annotated[str, pg.MaxLen(40)] | None] = "
-        "pg.self_fk('account_handle', default=None)"
+        "pg.self_fk('account_handle', on_delete=pg.enums.OnDelete.NO_ACTION, default=None)"
     ) in res.code
     assert "tag: pg.Col[str] = pg.col(index=True)" in res.code
     assert (
-        "pg.ForeignKey((cls.parent_tenant_id, cls.parent_node_id), (cls.tenant_id, cls.profile_id))"
-        in res.code
+        "pg.ForeignKey((cls.parent_tenant_id, cls.parent_node_id), "
+        "(cls.tenant_id, cls.profile_id), on_delete=pg.enums.OnDelete.NO_ACTION)" in res.code
     )
 
     ns = _exec_scaffold(res.code)
@@ -731,4 +740,42 @@ def test_scaffold_expr_translator_and_legacy_fallbacks() -> None:
     assert "where=pgm.legacy_where('length(note) > 0')" in res.code
     assert "pg.Generated(cls.sum_ab, cls.a + cls.b)" in res.code
     assert "pgm.legacy_generated(cls.mixed_gen, '(a + price)')" in res.code
+    _exec_scaffold(res.code)
+
+
+def test_scaffold_type_table_fk_restrict_omits_rhs() -> None:
+    status_tbl = pgm.TableSnapshot(
+        name="status_type",
+        columns=(
+            pgm.ColumnSnapshot(name="status_type_id", pg_type="integer", primary_key=True),
+            pgm.ColumnSnapshot(name="code", pg_type="text"),
+        ),
+        unique_constraints=(pgm.UniqueSnapshot(name="uq_code", columns=("code",)),),
+    )
+    item_tbl = pgm.TableSnapshot(
+        name="item",
+        columns=(
+            pgm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="status_type_id", pg_type="integer"),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="fk_item_status",
+                columns=("status_type_id",),
+                ref_schema="app",
+                ref_table="status_type",
+                ref_columns=("status_type_id",),
+                on_delete="RESTRICT",
+            ),
+        ),
+    )
+    snap = pgm.SchemaSnapshot(schema="app", tables={"status_type": status_tbl, "item": item_tbl})
+    adoption = pgm.suggest_adoption_map(snap, type_tables=frozenset({"status_type"}))
+    res = pgm.scaffold_models(
+        snap,
+        adoption=adoption,
+        type_table_rows={"status_type": (("1", "open"),)},
+        emit_app=False,
+    )
+    assert "    status_type_id: pg.Col[StatusType]\n" in res.code
     _exec_scaffold(res.code)

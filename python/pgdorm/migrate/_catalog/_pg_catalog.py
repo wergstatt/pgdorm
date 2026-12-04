@@ -1,3 +1,4 @@
+from pgdorm.enums import OnDelete
 from pgdorm.model import Col, Int2, Int4, Table, col, fk, pk
 
 
@@ -20,17 +21,17 @@ class PgClass(Table, schema="pg_catalog", read_only=True):
 
     oid: Col[int] = pk()
     relname: Col[str] = col()
-    relnamespace: Col[int] = fk(PgNamespace.oid)
+    relnamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
     relkind: Col[str] = col()
     relispartition: Col[bool] = col()
-    relam: Col[int] = fk(PgAm.oid)
+    relam: Col[int] = fk(PgAm.oid, on_delete=OnDelete.RESTRICT)
     relrowsecurity: Col[bool] = col()
 
 
 class PgAttribute(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_attribute`."""
 
-    attrelid: Col[int] = fk(PgClass.oid)
+    attrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
     attname: Col[str] = col()
     atttypid: Col[int] = col()
     atttypmod: Col[Int4] = col()
@@ -46,7 +47,7 @@ class PgAttrdef(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_attrdef`."""
 
     oid: Col[int] = pk()
-    adrelid: Col[int] = fk(PgClass.oid)
+    adrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
     adnum: Col[Int2] = col()
     adbin: Col[str] = col()
 
@@ -56,7 +57,7 @@ class PgConstraint(Table, schema="pg_catalog", read_only=True):
 
     oid: Col[int] = pk()
     conname: Col[str] = col()
-    conrelid: Col[int] = fk(PgClass.oid)
+    conrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
     confrelid: Col[int] = col()
     conparentid: Col[int] = col()
     contype: Col[str] = col()
@@ -74,8 +75,8 @@ class PgConstraint(Table, schema="pg_catalog", read_only=True):
 class PgIndex(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_index`."""
 
-    indexrelid: Col[int] = fk(PgClass.oid)
-    indrelid: Col[int] = fk(PgClass.oid)
+    indexrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
+    indrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
     indnatts: Col[Int2] = col()
     indnkeyatts: Col[Int2] = col()
     indisunique: Col[bool] = col()
@@ -116,7 +117,7 @@ class PgType(Table, schema="pg_catalog", read_only=True):
 
     oid: Col[int] = pk()
     typname: Col[str] = col()
-    typnamespace: Col[int] = fk(PgNamespace.oid)
+    typnamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
     typtype: Col[str] = col()
     typbasetype: Col[int] = col()
 
@@ -125,7 +126,7 @@ class PgEnum(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_enum`."""
 
     oid: Col[int] = pk()
-    enumtypid: Col[int] = fk(PgType.oid)
+    enumtypid: Col[int] = fk(PgType.oid, on_delete=OnDelete.RESTRICT)
     enumsortorder: Col[float] = col()
     enumlabel: Col[str] = col()
 
@@ -135,7 +136,7 @@ class PgProc(Table, schema="pg_catalog", read_only=True):
 
     oid: Col[int] = pk()
     proname: Col[str] = col()
-    pronamespace: Col[int] = fk(PgNamespace.oid)
+    pronamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
     prokind: Col[str] = col()
     prosrc: Col[str] = col()
 
@@ -144,17 +145,17 @@ class PgTrigger(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_trigger`."""
 
     oid: Col[int] = pk()
-    tgrelid: Col[int] = fk(PgClass.oid)
+    tgrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
     tgname: Col[str] = col()
     tgisinternal: Col[bool] = col()
-    tgfoid: Col[int] = fk(PgProc.oid)
+    tgfoid: Col[int] = fk(PgProc.oid, on_delete=OnDelete.RESTRICT)
 
 
 class PgInherits(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_inherits`."""
 
-    inhrelid: Col[int] = fk(PgClass.oid)
-    inhparent: Col[int] = fk(PgClass.oid)
+    inhrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
+    inhparent: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
 
 
 class PgExtension(Table, schema="pg_catalog", read_only=True):
@@ -162,7 +163,7 @@ class PgExtension(Table, schema="pg_catalog", read_only=True):
 
     oid: Col[int] = pk()
     extname: Col[str] = col()
-    extnamespace: Col[int] = fk(PgNamespace.oid)
+    extnamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
 
 
 class PgPolicy(Table, schema="pg_catalog", read_only=True):
@@ -170,14 +171,14 @@ class PgPolicy(Table, schema="pg_catalog", read_only=True):
 
     oid: Col[int] = pk()
     polname: Col[str] = col()
-    polrelid: Col[int] = fk(PgClass.oid)
+    polrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
 
 
 class PgRewrite(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_rewrite`."""
 
     oid: Col[int] = pk()
-    ev_class: Col[int] = fk(PgClass.oid)
+    ev_class: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
     rulename: Col[str] = col()
 
 
@@ -185,7 +186,7 @@ class PgDepend(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_depend`."""
 
     classid: Col[int] = col()
-    objid: Col[int] = fk(PgRewrite.oid)
+    objid: Col[int] = fk(PgRewrite.oid, on_delete=OnDelete.RESTRICT)
     refclassid: Col[int] = col()
     refobjid: Col[int] = col()
     refobjsubid: Col[Int4] = col()

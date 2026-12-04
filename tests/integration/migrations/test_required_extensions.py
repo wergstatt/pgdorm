@@ -21,7 +21,7 @@ class ExtRoom(pg.Table):
 
 
 class ExtStay(pg.Table):
-    ext_room_id: pg.Col[int] = pg.fk(ExtRoom.ext_room_id)
+    ext_room_id: pg.Col[int] = pg.fk(ExtRoom.ext_room_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     during: pg.Col[pg.Range[date]] = pg.col()
 
     @classmethod

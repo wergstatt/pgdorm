@@ -2,7 +2,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from enum import Enum
 
-from pgdorm.enums import OnCommit
+from pgdorm.enums import OnCommit, OnDelete
 from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._constraints import (
     DiscriminatedRootInfo,
@@ -219,6 +219,7 @@ def _maybe_auto_type_table_fk[TableClsT: TableRef](
             ref_table=auto_tt.__pg_table__,
             ref_column=f"{auto_tt.__pg_table__}_id",
             ref_schema=auto_tt.__pg_schema__,
+            on_delete=OnDelete.RESTRICT,
             ref_type_table=auto_tt,
         ),
     )

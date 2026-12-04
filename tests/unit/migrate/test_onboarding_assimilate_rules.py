@@ -137,7 +137,8 @@ def test_native_pg_enum_assimilates_to_type_table() -> None:
     assert "order_status_type_id: pg.Col[OrderStatusType]" in assimilated.code
     assert (
         "order_status_type_id: pg.Col[OrderStatusType | None] = "
-        "pg.fk(OrderStatusType, default=None)" in assimilated.code
+        "pg.fk(OrderStatusType, on_delete=pg.enums.OnDelete.RESTRICT, default=None)"
+        in assimilated.code
     )
 
     # Test AdoptionMap dict coercion & suffix collision when enum target table already exists

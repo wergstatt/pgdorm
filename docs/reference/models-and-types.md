@@ -178,7 +178,7 @@ Marks a field as the table's primary key (`<table_name>_id`). Entity `int` PKs d
 def fk(
     target: ColBase | TableRef,
     *,
-    on_delete: OnDelete | None = None,
+    on_delete: OnDelete,
     auto_index: bool = True,
     unique: bool = False,
     deferrable: bool = False,
@@ -197,7 +197,7 @@ Declares a single-column foreign key referencing `target` (either a `Table` clas
 def self_fk(
     target_col: str | None = None,
     *,
-    on_delete: OnDelete | None = None,
+    on_delete: OnDelete,
     auto_index: bool = True,
     unique: bool = False,
     deferrable: bool = False,
@@ -355,7 +355,7 @@ Declares a composite table-level `PRIMARY KEY` inside `__constraints__`.
 class ForeignKey:
     local_refs: tuple[ColRefArg, ...]
     ref_cols: tuple[ColRefArg, ...]
-    on_delete: OnDelete | SetNull | None = None
+    on_delete: OnDelete | SetNull
     auto_index: bool = True
     deferrable: bool = False
     initially_deferred: bool = False

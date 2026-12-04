@@ -10,8 +10,8 @@ class Account(pg.Table):
 
 class Transfer(pg.Table):
     transfer_id: Col[int] = pg.pk(default=pg.identity())
-    from_account_id: Col[int] = pg.fk(Account.account_id)
-    to_account_id: Col[int] = pg.fk(Account.account_id)
+    from_account_id: Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.NO_ACTION)
+    to_account_id: Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     amount: Col[int] = pg.col()
 
 

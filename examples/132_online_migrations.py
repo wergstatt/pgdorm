@@ -36,7 +36,9 @@ class V2:
         phone: Col[str | None] = pg.col(default=None)
         country: Col[Country | None] = pg.col(default=None)
         birth_date: Col[date | None] = pg.col(default=None)
-        loyalty_tier_type_id: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        loyalty_tier_type_id: Col[LoyaltyTier] = pg.fk(
+            LoyaltyTierType, default=LoyaltyTier.CALF, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
         peanut_points: Col[int] = pg.col(default=0)
         preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: Col[bool] = pg.col(default=False)

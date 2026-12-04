@@ -73,7 +73,7 @@
       ],
       [
         "pgdorm.enums",
-        41
+        42
       ],
       [
         "pgdorm.migrate.enums",
@@ -211,7 +211,7 @@
       [
         "pgdorm.migrate._catalog",
         "pgdorm.enums",
-        1
+        2
       ],
       [
         "pgdorm.migrate._catalog",

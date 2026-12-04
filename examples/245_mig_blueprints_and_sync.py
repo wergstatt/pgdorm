@@ -25,7 +25,9 @@ class MaintenanceNote(pg.Table):
 class AfterAdd:
     class Dormitory(pg.Table):
         dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
-        region_id: pg.Col[int | None] = pg.fk(Region, default=None)
+        region_id: pg.Col[int | None] = pg.fk(
+            Region, default=None, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
         code: pg.Col[Code] = pg.col(unique=True)
         name: pg.Col[str]
         city: pg.Col[str]
@@ -41,7 +43,9 @@ class AfterAdd:
 class AfterUpdate:
     class Dormitory(pg.Table):
         dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
-        region_id: pg.Col[int | None] = pg.fk(Region, default=None)
+        region_id: pg.Col[int | None] = pg.fk(
+            Region, default=None, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
         code: pg.Col[str] = pg.col(unique=True)
         name: pg.Col[str]
         city: pg.Col[str]
@@ -57,7 +61,9 @@ class AfterUpdate:
 class AfterDrop:
     class Dormitory(pg.Table):
         dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
-        region_id: pg.Col[int | None] = pg.fk(Region, default=None)
+        region_id: pg.Col[int | None] = pg.fk(
+            Region, default=None, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
         code: pg.Col[str] = pg.col(unique=True)
         name: pg.Col[str]
         city: pg.Col[str]

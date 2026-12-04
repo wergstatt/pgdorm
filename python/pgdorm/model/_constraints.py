@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from enum import Enum
 
-from pgdorm.enums import IndexOrder, OnDelete, _require_opt_enum
+from pgdorm.enums import IndexOrder, OnDelete, _require_enum
 from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._expr import Expr, ExprBase
 from pgdorm.model._expr_ops import OrderSpec, ValueExpr
@@ -170,7 +170,7 @@ class SetNull:
 class ForeignKey:
     local_refs: tuple[ColRefArg, ...]
     ref_cols: tuple[ColRefArg, ...]
-    on_delete: OnDelete | SetNull | None = None
+    on_delete: OnDelete | SetNull
     auto_index: bool = True
     deferrable: bool = False
     initially_deferred: bool = False
@@ -180,13 +180,13 @@ class ForeignKey:
         local_refs: tuple[ColRefArg, ...],
         ref_cols: tuple[ColRefArg, ...],
         *,
-        on_delete: OnDelete | SetNull | None = None,
+        on_delete: OnDelete | SetNull,
         auto_index: bool = True,
         deferrable: bool = False,
         initially_deferred: bool = False,
     ) -> None:
         if not isinstance(on_delete, SetNull):
-            _require_opt_enum(on_delete, OnDelete, param="on_delete")
+            _require_enum(on_delete, OnDelete, param="on_delete")
         if initially_deferred and not deferrable:
             raise SchemaLintError(
                 "ForeignKey with initially_deferred=True must also set deferrable=True."

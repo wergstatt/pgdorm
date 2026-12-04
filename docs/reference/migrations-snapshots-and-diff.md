@@ -770,7 +770,7 @@ PartitionSnapshot(*, strategy: str, columns: tuple[str, ...])
 ```python title="signature"
 class PgAttrdef(Table, schema="pg_catalog", read_only=True):
     oid: Col[int] = pk()
-    adrelid: Col[int] = fk(PgClass.oid)
+    adrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
     adnum: Col[Int2] = col()
     adbin: Col[str] = col()
 ```
@@ -783,7 +783,7 @@ Read-only ORM model for `pg_catalog.pg_attrdef`.
 <!-- dorm:sig pgdorm.migrate:PgAttribute -->
 ```python title="signature"
 class PgAttribute(Table, schema="pg_catalog", read_only=True):
-    attrelid: Col[int] = fk(PgClass.oid)
+    attrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
     attname: Col[str] = col()
     atttypid: Col[int] = col()
     atttypmod: Col[Int4] = col()
@@ -805,10 +805,10 @@ Read-only ORM model for `pg_catalog.pg_attribute`.
 class PgClass(Table, schema="pg_catalog", read_only=True):
     oid: Col[int] = pk()
     relname: Col[str] = col()
-    relnamespace: Col[int] = fk(PgNamespace.oid)
+    relnamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
     relkind: Col[str] = col()
     relispartition: Col[bool] = col()
-    relam: Col[int] = fk(PgAm.oid)
+    relam: Col[int] = fk(PgAm.oid, on_delete=OnDelete.RESTRICT)
     relrowsecurity: Col[bool] = col()
 ```
 <!-- /dorm:sig -->
@@ -822,7 +822,7 @@ Read-only ORM model for `pg_catalog.pg_class`.
 class PgConstraint(Table, schema="pg_catalog", read_only=True):
     oid: Col[int] = pk()
     conname: Col[str] = col()
-    conrelid: Col[int] = fk(PgClass.oid)
+    conrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
     confrelid: Col[int] = col()
     conparentid: Col[int] = col()
     contype: Col[str] = col()
@@ -847,7 +847,7 @@ Read-only ORM model for `pg_catalog.pg_constraint`.
 class PgExtension(Table, schema="pg_catalog", read_only=True):
     oid: Col[int] = pk()
     extname: Col[str] = col()
-    extnamespace: Col[int] = fk(PgNamespace.oid)
+    extnamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
 ```
 <!-- /dorm:sig -->
 
@@ -858,8 +858,8 @@ Read-only ORM model for `pg_catalog.pg_extension`.
 <!-- dorm:sig pgdorm.migrate:PgIndex -->
 ```python title="signature"
 class PgIndex(Table, schema="pg_catalog", read_only=True):
-    indexrelid: Col[int] = fk(PgClass.oid)
-    indrelid: Col[int] = fk(PgClass.oid)
+    indexrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
+    indrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
     indnatts: Col[Int2] = col()
     indnkeyatts: Col[Int2] = col()
     indisunique: Col[bool] = col()
@@ -919,7 +919,7 @@ Read-only ORM model for `pg_catalog.pg_tables`.
 class PgType(Table, schema="pg_catalog", read_only=True):
     oid: Col[int] = pk()
     typname: Col[str] = col()
-    typnamespace: Col[int] = fk(PgNamespace.oid)
+    typnamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
     typtype: Col[str] = col()
     typbasetype: Col[int] = col()
 ```

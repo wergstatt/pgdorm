@@ -10,7 +10,7 @@ class ReqRoom(pg.Table):
 
 
 class ReqStay(pg.Table):
-    req_room_id: pg.Col[int] = pg.fk(ReqRoom.req_room_id)
+    req_room_id: pg.Col[int] = pg.fk(ReqRoom.req_room_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     during: pg.Col[pg.Range[date]] = pg.col()
 
     @classmethod

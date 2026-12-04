@@ -131,7 +131,7 @@ class Region(pg.Table):
 
 class Dormitory(pg.Table):
     dormitory_id: Col[int] = pg.pk(default=pg.identity())
-    region_id: Col[int | None] = pg.fk(Region, default=None)
+    region_id: Col[int | None] = pg.fk(Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
     city: Col[str]
@@ -200,7 +200,7 @@ class Guest(pg.Table):
 class Booking(pg.Table):
     booking_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-    primary_guest_id: Col[int] = pg.fk(Guest)
+    primary_guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
     booking_status_type_id: Col[BookingStatus] = pg.col(default=BookingStatus.CONFIRMED)
     booking_channel_type_id: Col[BookingChannel] = pg.col(default=BookingChannel.DIRECT)
     stay: Col[Range[date]]
@@ -211,7 +211,7 @@ class Booking(pg.Table):
 class BookingGuest(pg.Table):
     booking_guest_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
-    guest_id: Col[int] = pg.fk(Guest)
+    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
@@ -318,8 +318,8 @@ class FrontDeskNote(pg.Table, optimistic_lock=True):
 class DoorEvent(pg.Table):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory)
-    room_id: Col[int] = pg.fk(Room)
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
+    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.RESTRICT)
     badge_code: Col[str]
     species_type_id: Col[Species]
     granted: Col[bool]
