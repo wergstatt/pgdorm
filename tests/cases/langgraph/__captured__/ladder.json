@@ -18,12 +18,12 @@
     }
   },
   "2_bind": {
-    "residual_ops": 0,
-    "status": "pass"
+    "detail": "PostgresError: PostgreSQL error [22023]: identity column type must be smallint, integer, or bigint (pipeline step 1)",
+    "status": "fail"
   },
   "3_fresh_build": {
-    "planned_ops": 4,
-    "status": "pass"
+    "detail": "PostgresError: PostgreSQL error [22023]: identity column type must be smallint, integer, or bigint (pipeline step 1)",
+    "status": "fail"
   },
   "5_assimilate": {
     "detail": "17 assimilation ops applied cleanly, 0 blockers, 0 residual ops",

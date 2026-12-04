@@ -54,7 +54,6 @@ def validate_table_naming(
     is_type_table: bool,
     temp_mode: OnCommit | None,
     read_only: bool,
-    strict_naming: bool = True,
 ) -> None:
     if read_only or temp_mode is not None:
         return
@@ -66,7 +65,7 @@ def validate_table_naming(
             f"TypeTable {cls_name!r} ({table_name!r}) must end with `Type` "
             f"(e.g. `{cls_name}Type` -> `{table_name}_type`) to stay disjoint from entity tables."
         )
-    if not is_type_table and strict_naming and ends_with_type:
+    if not is_type_table and ends_with_type:
         raise SchemaLintError(
             f"Non-TypeTable {cls_name!r} ({table_name!r}) cannot end with `Type`/`_type`; "
             "subclass `pg.TypeTable` for enum-backed lookup tables or rename the entity table."
@@ -243,24 +242,24 @@ def validate_primary_key(
             raise SchemaLintError(
                 f"Partitioned table {cls.__name__!r} ({cls.__pg_table__!r}) must declare "
                 f"primary key ({needed}) to satisfy both own-PK hygiene and PostgreSQL "
-                f"partitioning, got {tuple(pk_cols)!r} (or pass strict_pk=False)."
+                f"partitioning, got {tuple(pk_cols)!r}."
             )
         return
     if not pk_cols:
         raise SchemaLintError(
             f"Table {cls.__name__!r} ({cls.__pg_table__!r}) must declare primary key column "
-            f"{expected_pk!r} (or pass strict_pk=False)."
+            f"{expected_pk!r}."
         )
     if len(pk_cols) > 1:
         raise SchemaLintError(
             f"Table {cls.__name__!r} ({cls.__pg_table__!r}) declares composite PK "
             f"{tuple(pk_cols)!r}; give every table its own {expected_pk!r} PK and use "
-            f"pg.Unique(...) for composite uniqueness (or pass strict_pk=False)."
+            f"pg.Unique(...) for composite uniqueness."
         )
     if pk_cols[0] != expected_pk:
         raise SchemaLintError(
             f"Table {cls.__name__!r} ({cls.__pg_table__!r}) primary key must be named "
-            f"{expected_pk!r}, got {pk_cols[0]!r} (or pass strict_pk=False)."
+            f"{expected_pk!r}, got {pk_cols[0]!r}."
         )
 
 

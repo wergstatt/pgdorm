@@ -103,13 +103,8 @@ def test_house_rules_pk_name() -> None:
     class Guest(pg.Table):
         guest_id: pg.Col[int] = pg.pk()
 
-    # Legacy bind exception only:
-    class LegacyGuest(pg.Table, strict_pk=False):
-        id: pg.Col[int] = pg.pk()
-
     # --- /doc:good_pk_name ---
     assert Guest.__pg_table__ == "guest"
-    assert LegacyGuest.__pg_table__ == "legacy_guest"
 
 
 def test_house_rules_type_table_suffix() -> None:

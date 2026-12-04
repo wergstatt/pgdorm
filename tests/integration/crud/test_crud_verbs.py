@@ -13,7 +13,7 @@ class CrudItem(pg.Table):
     qty: Col[int] = pg.col(default=1)
 
 
-class CompositeKeyRow(pg.Table, strict_pk=False):
+class CompositeKeyRow(pg.Table, temp=True):
     tenant_id: Col[int] = pg.pk()
     code: Col[str] = pg.pk()
 

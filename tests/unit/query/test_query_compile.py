@@ -78,7 +78,7 @@ class JoinTarget(pg.Table):
     join_target_id: pg.Col[int] = pg.pk(default=pg.identity())
 
 
-class JoinPkCov(pg.Table, strict_pk=False):
+class JoinPkCov(pg.Table, temp=True):
     join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
 
     @classmethod
@@ -207,7 +207,7 @@ _JT_ALIAS = JoinTarget.alias("jt")
             pg.select(JoinTarget).join(JoinPkCovered),
             'SELECT "join_target"."join_target_id"\n'
             'FROM "join_target"\n'
-            'INNER JOIN "join_pk_cov" USING ("join_target_id")',
+            'INNER JOIN "pg_temp"."join_pk_cov" USING ("join_target_id")',
             id="join-pk-covered-fk",
         ),
         pytest.param(

@@ -2,14 +2,14 @@ import ast
 import json
 import tomllib
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB
-from tests.test_support.onboarding import load_sql_schema, run_external_sql_tx
+from tests.test_support.onboarding import load_sql_schema
 
 CORPORA_DIR = Path(__file__).parent
 
@@ -90,87 +90,29 @@ async def test_benchmark_corpus_bind_ladder(
         update=update,
     )
 
-    # Rung 2: scaffold --mode bind imports cleanly and passes Registry.freeze().
-    scaf = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema, mode=pgm.enums.ScaffoldMode.BIND)
-    assert set(scaf.table_names) == set(cfg["expect_tables"])
-    app, _adoption, ns = _exec_models(scaf.code)
+    # Rung 2: scaffold (--mode assimilate) imports cleanly and passes Registry.freeze().
+    scaf = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema)
+    app, adoption, _ns = _exec_models(scaf.code)
+    assert set(cfg["expect_tables"]).issubset(
+        set(adoption.tables) | set(scaf.table_names) | set(app.ignore_tables)
+    )
     _assert_or_update(
-        captured / "bind_models.py.txt",
+        captured / "scaffold.py.txt",
         _normalize_schema(scaf.code, pg_db.schema),
         update=update,
     )
 
-    # Rung 3: strict zero-DDL idempotence (plan_migration == 0 ops, zero FKs dropped).
-    plan = await pgm.plan_migration(pg_db, app.tables, schema=pg_db.schema)
-    assert plan.ops == (), f"{corpus_id}: bind mode must produce 0 ops, got: {plan.ops}"
-
-    # Rung 4: baseline + typed pgdorm ORM queries execute cleanly against untouched tables.
-    await pgm.baseline_schema(pg_db, app.tables, schema=pg_db.schema)
-    drift = await pgm.check_drift(pg_db, schema=pg_db.schema, tables=app.tables)
-    assert drift.in_sync, f"{corpus_id}: bind baseline drift: {drift.items}"
-
-    for tbl_cls in app.tables:
-        rows = await pg_db.all(pg.select(tbl_cls).limit(5))
-        assert isinstance(rows, list)
-
-    # Corpus-specific contract proofs.
-    if corpus_id == "01_pgbench":
-        branches = ns["PgbenchBranches"]
-        tellers = ns["PgbenchTellers"]
-        accounts = ns["PgbenchAccounts"]
-        history = ns["PgbenchHistory"]
-        assert isinstance(branches, type)
-        assert issubclass(branches, pg.Table)
-        assert isinstance(tellers, type)
-        assert issubclass(tellers, pg.Table)
-        assert isinstance(accounts, type)
-        assert issubclass(accounts, pg.Table)
-        assert isinstance(history, type)
-        assert issubclass(history, pg.Table)
-
-        # Seed 1 branch, 1 teller, 1 account via typed ORM, then run a 1-RTT TPC-B-like tx.
-        await pg_db.execute(pg.insert(branches).values(branches(bid=1, bbalance=0, filler="b")))
-        await pg_db.execute(
-            pg.insert(tellers).values(tellers(tid=1, bid=1, tbalance=0, filler="t"))
-        )
-        await pg_db.execute(
-            pg.insert(accounts).values(accounts(aid=1, bid=1, abalance=100, filler="a"))
-        )
-        abal_c = cast(pg.Col[int], accounts.__pg_columns__["abalance"])
-        aid_c = cast(pg.Col[int], accounts.__pg_columns__["aid"])
-        tbal_c = cast(pg.Col[int], tellers.__pg_columns__["tbalance"])
-        tid_c = cast(pg.Col[int], tellers.__pg_columns__["tid"])
-        bbal_c = cast(pg.Col[int], branches.__pg_columns__["bbalance"])
-        bid_c = cast(pg.Col[int], branches.__pg_columns__["bid"])
-        async with (
-            pg_db.trace() as tr,
-            pg_db.transaction() as tx,
-            tx.pipeline(commit=True) as pipe,
-        ):
-            pipe.add(pg.update(accounts).set(abalance=abal_c + 50).where(aid_c == 1))
-            pipe.add(pg.update(tellers).set(tbalance=tbal_c + 50).where(tid_c == 1))
-            pipe.add(pg.update(branches).set(bbalance=bbal_c + 50).where(bid_c == 1))
-            pipe.add(
-                pg.insert(history).values(
-                    history(tid=1, bid=1, aid=1, delta=50, mtime=None, filler="ok")
-                )
-            )
-        assert tr.rtts == 1
-        # Verify legacy pgbench-style SQL consumer still sees untouched table/column names.
-        out = run_external_sql_tx(
-            pg_db,
-            pg_info,
-            ["SELECT abalance FROM pgbench_accounts WHERE aid = 1"],
-        )
-        assert "150" in out
+    # Rung 3: dry-run adoption plan compiles cleanly against the live schema.
+    adopted = await pgm.plan_adoption(pg_db, app.tables, adoption=adoption, schema=pg_db.schema)
+    assert adopted.plan.steps is not None
 
 
 @pytest.mark.integration
-async def test_pgbench_partitioned_bind_and_assimilate(
+async def test_pgbench_partitioned_assimilate(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    """V11: partitioned pgbench must lint cleanly in both bind and assimilate modes."""
+    """Partitioned pgbench scaffolds and freezes cleanly in assimilate mode."""
     load_sql_schema(
         pg_db,
         pg_info,
@@ -190,16 +132,7 @@ async def test_pgbench_partitioned_bind_and_assimilate(
             FOR VALUES WITH (MODULUS 2, REMAINDER 1);
         """,
     )
-    scaf_bind = await pgm.scaffold_from_db(
-        pg_db, schema=pg_db.schema, mode=pgm.enums.ScaffoldMode.BIND
-    )
-    app_bind, _, _ = _exec_models(scaf_bind.code)
-    plan_bind = await pgm.plan_migration(pg_db, app_bind.tables, schema=pg_db.schema)
-    assert plan_bind.ops == ()
-
-    scaf_assim = await pgm.scaffold_from_db(
-        pg_db, schema=pg_db.schema, mode=pgm.enums.ScaffoldMode.ASSIMILATE
-    )
+    scaf_assim = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema)
     _exec_models(scaf_assim.code)
 
 

@@ -1,6 +1,3 @@
-import pytest
-
-import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
@@ -67,14 +64,13 @@ def test_index_sort_order_diff_and_scaffold() -> None:
 
     res = pgm.scaffold_models(
         pgm.SchemaSnapshot(schema="public", tables={"event": tbl_b}),
-        mode=pgm.enums.ScaffoldMode.BIND,
     )
     assert "cls.tenant_id.asc(nulls_first=True)" in res.code
     assert "cls.created_at.desc(nulls_last=True)" in res.code
     assert "cls.event_id.desc()" in res.code
 
 
-def test_mixed_case_and_builtin_table_names_block_bind_and_assimilate_cleanly() -> None:
+def test_mixed_case_and_builtin_table_names_assimilate_cleanly() -> None:
     snap = pgm.SchemaSnapshot(
         schema="public",
         tables={
@@ -95,19 +91,9 @@ def test_mixed_case_and_builtin_table_names_block_bind_and_assimilate_cleanly() 
     assert "TABLE_NAME_NON_SNAKE" in blockers
     assert "TABLE_NAME_BUILTIN_COLLISION" in blockers
 
-    with pytest.raises(pg.SchemaLintError, match="mode='bind'"):
-        pgm.scaffold_models(snap, mode=pgm.enums.ScaffoldMode.BIND)
-
-    builtin_only = pgm.SchemaSnapshot(
-        schema="public", tables={"import_error": snap.tables["import_error"]}
-    )
-    with pytest.raises(pg.SchemaLintError, match="shadows a Python builtin"):
-        pgm.scaffold_models(builtin_only, mode=pgm.enums.ScaffoldMode.BIND)
-
     ignored = pgm.scaffold_models(
         snap,
         adoption=pgm.AdoptionMap(ignore_tables=frozenset({"User", "import_error"})),
-        mode=pgm.enums.ScaffoldMode.BIND,
     )
     assert ignored.table_names == ()
 
@@ -118,7 +104,7 @@ def test_mixed_case_and_builtin_table_names_block_bind_and_assimilate_cleanly() 
     assert assimilated.adoption_map.target_for("import_error") == "import_error_record"
 
 
-def test_native_pg_enum_assimilates_to_type_table_and_binds_via_custom_type() -> None:
+def test_native_pg_enum_assimilates_to_type_table() -> None:
     snap = pgm.SchemaSnapshot(
         schema="public",
         tables={
@@ -168,7 +154,3 @@ def test_native_pg_enum_assimilates_to_type_table_and_binds_via_custom_type() ->
         colliding, adoption=adoption, mode=pgm.enums.ScaffoldMode.ASSIMILATE
     )
     assert "OrderStatus2Type" in res_col.code
-
-    bound = pgm.scaffold_models(snap, enum_types=enums, mode=pgm.enums.ScaffoldMode.BIND)
-    assert "pg.CustomType(pg_type='order_status')" in bound.code
-    assert "OrderStatusType" not in bound.code

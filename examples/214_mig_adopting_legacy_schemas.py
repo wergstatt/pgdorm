@@ -1,4 +1,4 @@
-# Brownfield adoption: audit_schema, scaffold_from_db (bind vs assimilate), AdoptionMap & phases.
+# Brownfield adoption: audit_schema, scaffold_from_db (assimilate), AdoptionMap & phases.
 
 import asyncio
 
@@ -7,22 +7,6 @@ import pgdorm.migrate as pgm
 from schema import DATABASE_URL
 
 SCHEMA = "ex_mig_adopting_legacy_schemas"
-
-
-class Legacy:
-    # LEGACY: Tusk Inn (the acquired hostel next door) — plural names, bare `id` PKs, unindexed FK.
-    class RoomKinds(pg.Table, strict_pk=False):
-        id: pg.Col[int] = pg.pk(default=pg.identity())
-        code: pg.Col[str] = pg.col(unique=True)
-
-
-class LegacyBunks:
-    class Bunks(pg.Table, strict_pk=False):
-        id: pg.Col[int] = pg.pk(default=pg.identity())
-        room_kind_id: pg.Col[int] = pg.fk(
-            Legacy.RoomKinds.id, on_delete=pg.enums.OnDelete.RESTRICT, auto_index=False
-        )
-        label: pg.Col[str] = pg.col()
 
 
 class Assimilated:
@@ -40,19 +24,48 @@ class AssimilatedBunk:
         label: pg.Col[str] = pg.col()
 
 
+async def _seed_legacy_hostel(pool: pg.Pool) -> None:
+    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
+    assert isinstance(schema_name, str)
+    rk_tbl = pgm.TableSnapshot(
+        name="room_kinds",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="id", pg_type="bigint", nullable=False, primary_key=True, identity=True
+            ),
+            pgm.ColumnSnapshot(name="code", pg_type="text", nullable=False),
+        ),
+        primary_key_columns=("id",),
+        unique_constraints=(pgm.UniqueSnapshot(name="room_kinds_code_key", columns=("code",)),),
+    )
+    bunks_tbl = pgm.TableSnapshot(
+        name="bunks",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="id", pg_type="bigint", nullable=False, primary_key=True, identity=True
+            ),
+            pgm.ColumnSnapshot(name="room_kind_id", pg_type="bigint", nullable=False),
+            pgm.ColumnSnapshot(name="label", pg_type="text", nullable=False),
+        ),
+        primary_key_columns=("id",),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="bunks_room_kind_id_fkey",
+                columns=("room_kind_id",),
+                ref_schema=schema_name,
+                ref_table="room_kinds",
+                ref_columns=("id",),
+                on_delete="RESTRICT",
+            ),
+        ),
+    )
+    await pgm.apply_ddl(pool, pgm.CreateTable(table=rk_tbl), schema=schema_name)
+    await pgm.apply_ddl(pool, pgm.CreateTable(table=bunks_tbl), schema=schema_name)
+
+
 async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
-    # 1. Seed the acquired hostel's legacy schema with live rows.
-    await pool.create_all(Legacy.RoomKinds, LegacyBunks.Bunks)
-    kind = await pool.one(
-        pg.insert(Legacy.RoomKinds)
-        .values(Legacy.RoomKinds(code="top_bunk"))
-        .returning(Legacy.RoomKinds)
-    )
-    await pool.execute(
-        pg.insert(LegacyBunks.Bunks).values(
-            LegacyBunks.Bunks(room_kind_id=kind.id, label="Bram's Top Bunk")
-        )
-    )
+    # 1. Seed the acquired hostel's legacy schema (plural names, bare `id` PKs, unindexed FK).
+    await _seed_legacy_hostel(pool)
 
     # 2. Audit live pg_catalog: flags plural tables, bare `id` PKs, and unindexed FKs.
     report = await pgm.audit_schema(pool)
@@ -62,14 +75,10 @@ async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
     print(f"findings: {codes}")
     # => findings: ['PK_NAME_MISMATCH', 'TABLE_NAME_PLURAL', 'TYPE_TABLE_CANDIDATE', 'UNINDEXED_FK']
 
-    # 3. Compare Zero-DDL Bind vs Full Assimilation scaffolding.
-    bind_scaf = await pgm.scaffold_from_db(pool, mode=pgm.enums.ScaffoldMode.BIND)
+    # 3. Scaffold idiomatic pgdorm models + AdoptionMap for full assimilation.
     assim_scaf = await pgm.scaffold_from_db(pool, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
-    print(
-        f"bind has strict_pk=False: {'strict_pk=False' in bind_scaf.code} | "
-        f"assimilate suggests Bunk: {'class Bunk(pg.Table):' in assim_scaf.code}"
-    )
-    # => bind has strict_pk=False: True | assimilate suggests Bunk: True
+    print(f"assimilate suggests Bunk: {'class Bunk(pg.Table):' in assim_scaf.code}")
+    # => assimilate suggests Bunk: True
 
 
 async def plan_and_execute_adoption(pool: pg.Pool) -> None:
@@ -109,6 +118,16 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
         (mig,),
         tables=(Assimilated.RoomKind, AssimilatedBunk.Bunk),
         allow_breaking=True,
+    )
+    rk = await pool.one(
+        pg.insert(Assimilated.RoomKind)
+        .values(Assimilated.RoomKind(code="top_bunk"))
+        .returning(Assimilated.RoomKind)
+    )
+    await pool.execute(
+        pg.insert(AssimilatedBunk.Bunk).values(
+            AssimilatedBunk.Bunk(room_kind_id=rk.room_kind_id, label="Bram's Top Bunk")
+        )
     )
     row = await pool.one(
         pg.select(AssimilatedBunk.Bunk)

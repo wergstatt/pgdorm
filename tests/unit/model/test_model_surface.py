@@ -425,7 +425,7 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
                 return (pg.PartitionBy.range(cls.ts),)
 
     # validate_schema_set exercises resolve_table_index_names on table without PK + with unique
-    class NoPkStrictOff(pg.Table, strict_pk=False):
+    class NoPkTemp(pg.Table, temp=True):
         a: pg.Col[int] = pg.col()
         b: pg.Col[int] = pg.col()
 
@@ -433,7 +433,7 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (pg.Unique(cls.a, cls.b),)
 
-    assert "<svg" in to_svg_erd(NoPkStrictOff)
+    assert "<svg" in to_svg_erd(NoPkTemp)
 
 
 def test_arbitrary_py_type_decorator_and_non_scalar_enum_json() -> None:

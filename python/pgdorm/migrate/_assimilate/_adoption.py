@@ -138,18 +138,10 @@ def suggest_adoption_map(
     surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT,
     mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
 ) -> AdoptionMap:
-    """Propose an `AdoptionMap` (`assimilate` normalizes names/PKs; `bind` keeps live schema)."""
+    """Propose an `AdoptionMap` normalizing legacy names and primary keys."""
     _require_enum(surrogate_pk, SurrogatePkType, param="surrogate_pk")
     _require_enum(mode, ScaffoldMode, param="mode")
     auto_ignore = set(ignore_tables) | {t for t in snapshot.tables if is_legacy_migration_table(t)}
-
-    if mode is ScaffoldMode.BIND:
-        bind_mappings = {
-            src: TableMapping(target=src, as_type_table=True, pk_strategy=PkStrategy.KEEP)
-            for src in sorted(snapshot.tables)
-            if src not in auto_ignore and src in type_tables
-        }
-        return AdoptionMap(tables=bind_mappings, ignore_tables=frozenset(auto_ignore))
 
     cand_by_table = {c.table: c for c in candidates}
     used_targets: set[str] = set()

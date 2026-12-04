@@ -86,7 +86,7 @@ class UuidVarC(UuidSti, variant=UuidKind.C):
     other: pg.Col[str | None] = pg.col(default=None)
 
 
-class CompositePkParent(pg.Table, strict_pk=False):
+class CompositePkParent(pg.Table, temp=True):
     a_id: pg.Col[int] = pg.col()
     b_id: pg.Col[int] = pg.col()
 
@@ -371,7 +371,7 @@ def test_sti_uuid_empty_variant_cti_defaults_and_table_pk_refs() -> None:
         pgm.snapshot_from_tables(IntKindType, EmptySti, schema="public").tables["empty_sti"].checks
     )
 
-    class TypedRefPk(pg.Table, strict_pk=False):
+    class TypedRefPk(pg.Table, temp=True):
         k_id: pg.Col[int] = pg.col()
         a_id: pg.Col[int] = pg.col()
 

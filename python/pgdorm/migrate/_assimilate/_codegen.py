@@ -17,7 +17,6 @@ from pgdorm.migrate._assimilate._codegen_enums import (
     AssimilatedEnumInfo,
     collect_referenced_enums,
     render_assimilated_enums,
-    validate_bind_table_names,
 )
 from pgdorm.migrate._assimilate._codegen_expr import render_table_generated
 from pgdorm.migrate._assimilate._codegen_project import (
@@ -26,7 +25,6 @@ from pgdorm.migrate._assimilate._codegen_project import (
     snake_to_pascal,
 )
 from pgdorm.migrate._assimilate._codegen_types import (
-    needs_strict_pk_off,
     render_adoption_map,
     render_type_table_enum,
 )
@@ -56,7 +54,6 @@ def _build_class_header(
     cls_name: str,
     src: str,
     is_tt: bool,
-    bind_mode: bool,
     preserved_constraints: tuple[str, ...],
     type_table_rows: Mapping[str, Sequence[tuple[str, str]]],
     imports: set[str],
@@ -79,8 +76,6 @@ def _build_class_header(
     else:
         base_cls = "pg.Table"
 
-    if bind_mode and needs_strict_pk_off(tbl, is_type_table=is_tt):
-        header_kwargs.append("strict_pk=False")
     if preserved_constraints:
         pc_lit = format_tuple_literal([repr(c) for c in sorted(preserved_constraints)])
         header_kwargs.append(f"preserved_constraints={pc_lit}")
@@ -93,7 +88,6 @@ def _render_table_block(
     proj: ScaffoldProjection,
     *,
     schema: str,
-    bind_mode: bool,
     emitted_so_far: set[str],
     type_table_rows: Mapping[str, Sequence[tuple[str, str]]],
     imports: set[str],
@@ -112,7 +106,6 @@ def _render_table_block(
         target=target,
         cls_name=cls_name,
         schema=schema,
-        bind_mode=bind_mode,
         emitted_so_far=emitted_so_far,
         cls_by_target=proj.cls_by_target,
         warnings=warnings,
@@ -122,7 +115,6 @@ def _render_table_block(
         cls_name=cls_name,
         src=proj.src_by_target[target],
         is_tt=is_tt,
-        bind_mode=bind_mode,
         preserved_constraints=classified.preserved_constraints,
         type_table_rows=type_table_rows,
         imports=imports,
@@ -158,7 +150,6 @@ def _render_table_block(
             classified=classified,
             hints=hints,
             proj=proj,
-            bind_mode=bind_mode,
             imports=imports,
             warnings=warnings,
             enum_info_by_type=enum_info_by_type,
@@ -186,7 +177,6 @@ def _render_table_block(
         classified=classified,
         hints=hints,
         cls_by_target=proj.cls_by_target,
-        bind_mode=bind_mode,
         imports=imports,
         legacy_flag=legacy_flag,
     )
@@ -246,19 +236,12 @@ def scaffold_models(
 ) -> ScaffoldResult:
     """Generate `pg.Table` / `pg.TypeTable` code from a schema snapshot."""
     _require_enum(mode, ScaffoldMode, param="mode")
-    bind_mode = mode is ScaffoldMode.BIND
     eff_adoption = (
         adoption
         if adoption is not None
-        else suggest_adoption_map(
-            snapshot,
-            mode=mode,
-            enum_types=frozendict() if bind_mode else enum_types,
-        )
+        else suggest_adoption_map(snapshot, mode=mode, enum_types=enum_types)
     )
-    if bind_mode:
-        validate_bind_table_names(snapshot, eff_adoption.ignore_tables)
-    proj = build_scaffold_projection(snapshot, eff_adoption, bind_mode=bind_mode)
+    proj = build_scaffold_projection(snapshot, eff_adoption)
 
     emitted_so_far: set[str] = set()
     imports: set[str] = set()
@@ -267,11 +250,7 @@ def scaffold_models(
     legacy_flag: list[bool] = []
 
     raw_enums = eff_adoption.enum_types or enum_types
-    ref_enums = (
-        frozendict()
-        if bind_mode
-        else collect_referenced_enums(snapshot, eff_adoption.ignore_tables, raw_enums)
-    )
+    ref_enums = collect_referenced_enums(snapshot, eff_adoption.ignore_tables, raw_enums)
     enum_info_by_type, enum_cls_names = render_assimilated_enums(
         ref_enums, set(proj.ordered_targets), imports, warnings, blocks
     )
@@ -281,7 +260,6 @@ def scaffold_models(
             target,
             proj,
             schema=snapshot.schema,
-            bind_mode=bind_mode,
             emitted_so_far=emitted_so_far,
             type_table_rows=type_table_rows,
             imports=imports,

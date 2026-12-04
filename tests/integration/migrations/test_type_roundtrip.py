@@ -39,16 +39,18 @@ async def test_pg_type_roundtrip_matrix_zero_diff(
         """,
     )
 
-    scaf = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema, mode=pgm.enums.ScaffoldMode.BIND)
+    scaf = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema)
     ns: dict[str, object] = {}
     exec(compile(scaf.code, "<type-probe>", "exec"), ns)
     app = ns["APP"]
     assert isinstance(app, pgm.MigrationApp)
     pg.Registry(*app.tables).freeze()
 
-    # Bind-mode plan must be strictly empty (no char->varchar rewrite, no time/numeric/Role diff).
+    # Assimilated models normalize bare `character varying` to `text` and have zero drift
+    # on `char(4)`, `time`, `timetz`, `timestamp(3)`, `timestamptz(6)`, `numeric(p)`, or `Role`.
     plan = await pgm.plan_migration(pg_db, app.tables, schema=pg_db.schema)
-    assert plan.ops == (), f"Unexpected type round-trip diff: {plan.ops}"
+    alter_cols = [op.column for op in plan.ops if isinstance(op, pgm.AlterColumnType)]
+    assert alter_cols == ["note_var"], f"Unexpected type round-trip diff: {plan.ops}"
 
 
 @pytest.mark.integration

@@ -240,7 +240,8 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
 
     # Auto-generated PostgreSQL CHECK + FK constraints enforce strict variant invariants!
     class _Raw:
-        class Payment(pg.Table, strict_pk=False):
+        class Payment(pg.Table):
+            payment_id: Col[int] = pg.pk(default=pg.identity())
             payment_type_id: Col[pg.Int4] = pg.col()
             amount: Col[Decimal] = pg.col()
             card_last4: Col[str | None] = pg.col(default=None)

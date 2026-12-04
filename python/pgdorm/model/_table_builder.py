@@ -100,7 +100,6 @@ def configure_sti_or_physical_identity[TableClsT: TableRef](
     on_commit: OnCommit,
     is_type_table: bool,
     read_only: bool,
-    strict_pk: bool,
 ) -> Enum | None:
     if sti_found is not None:
         sti_root, sti_disc_info = sti_found
@@ -126,7 +125,6 @@ def configure_sti_or_physical_identity[TableClsT: TableRef](
         is_type_table=is_type_table,
         temp_mode=cls.__pg_temp_mode__,
         read_only=read_only,
-        strict_naming=strict_pk,
     )
     return None
 

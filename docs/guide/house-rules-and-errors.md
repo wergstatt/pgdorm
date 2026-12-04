@@ -60,10 +60,6 @@ class _Guest(pg.Table):
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_pk_name"
 class Guest(pg.Table):
     guest_id: pg.Col[int] = pg.pk()
-
-# Legacy bind exception only:
-class LegacyGuest(pg.Table, strict_pk=False):
-    id: pg.Col[int] = pg.pk()
 ```
 <!-- /dorm:test-code -->
 

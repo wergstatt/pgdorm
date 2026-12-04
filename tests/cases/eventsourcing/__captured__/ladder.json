@@ -18,7 +18,7 @@
     }
   },
   "2_bind": {
-    "residual_ops": 0,
+    "adoption_ops": 4,
     "status": "pass"
   },
   "3_fresh_build": {

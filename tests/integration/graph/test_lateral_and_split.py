@@ -137,21 +137,29 @@ async def test_split_load_two_rtts_dedup_empty_and_explain_helpers(
     with pytest.raises(AssertionError, match="Unexpected Seq Scan"):
         plan_seq.assert_no_seq_scan()
 
-    # strict_pk=False no-PK child dedup + Delete plan structure on isolated pg_db
+    # temp no-PK child dedup + Delete plan structure on isolated pg_db
     class GraphParent(pg.Table):
         graph_parent_id: pg.Col[int] = pg.pk(default=pg.identity())
         name: pg.Col[str] = pg.col()
 
-    class NoPkNote(pg.Table, strict_pk=False):
+    class GraphNote(pg.Table):
+        graph_note_id: pg.Col[int] = pg.pk(default=pg.identity())
         graph_parent_id: pg.Col[int] = pg.fk(GraphParent.graph_parent_id)
         body: pg.Col[str] = pg.col()
 
-    await pg_db.create_all(GraphParent, NoPkNote)
+    class _NoPkView:
+        class GraphNote(pg.Table, read_only=True):
+            graph_parent_id: pg.Col[int] = pg.fk(GraphParent.graph_parent_id)
+            body: pg.Col[str] = pg.col()
+
+    NoPkNote = _NoPkView.GraphNote
+
+    await pg_db.create_all(GraphParent, GraphNote)
     parent = await pg_db.one(
         pg.insert(GraphParent).values(GraphParent(name="P1")).returning(GraphParent)
     )
     await pg_db.execute(
-        pg.insert(NoPkNote).values(NoPkNote(graph_parent_id=parent.graph_parent_id, body="hi"))
+        pg.insert(GraphNote).values(GraphNote(graph_parent_id=parent.graph_parent_id, body="hi"))
     )
     notes_rel = pg.SplitRelation(
         name="notes",

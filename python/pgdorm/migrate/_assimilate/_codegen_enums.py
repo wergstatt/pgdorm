@@ -1,15 +1,10 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from pgdorm.migrate._assimilate._adoption_models import (
-    assimilate_table_name,
-    is_builtin_class_name,
-)
-from pgdorm.migrate._assimilate._audit_models import SNAKE_RE
+from pgdorm.migrate._assimilate._adoption_models import assimilate_table_name
 from pgdorm.migrate._assimilate._codegen_project import snake_to_pascal
 from pgdorm.migrate._assimilate._codegen_types import render_type_table_enum
 from pgdorm.migrate._catalog import SchemaSnapshot, normalize_pg_type
-from pgdorm.model import SchemaLintError
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -21,26 +16,6 @@ class AssimilatedEnumInfo:
     cls_name: str
     enum_cls_name: str
     pk_col_name: str
-
-
-def validate_bind_table_names(snapshot: SchemaSnapshot, ignore_tables: frozenset[str]) -> None:
-    """Reject mixed-case or builtin-colliding table names in `mode='bind'`."""
-    for src in sorted(snapshot.tables):
-        if src in ignore_tables:
-            continue
-        if not SNAKE_RE.match(src):
-            raise SchemaLintError(
-                f"Table {src!r} cannot be scaffolded in mode='bind' because it is not "
-                "lowercase snake_case. Use mode='assimilate' (AdoptionMap renames it) "
-                f"or exclude it via ignore_tables={{'{src}'}}."
-            )
-        if is_builtin_class_name(src):
-            cls_name = snake_to_pascal(src)
-            raise SchemaLintError(
-                f"Table {src!r} cannot be scaffolded in mode='bind' because its model class "
-                f"{cls_name!r} shadows a Python builtin. Use mode='assimilate' (maps to "
-                f"{src + '_record'!r}) or exclude it via ignore_tables={{'{src}'}}."
-            )
 
 
 def collect_referenced_enums(

@@ -79,8 +79,9 @@ class CoalescePolicyType(pg.TypeTable, enum=CoalescePolicyKind):
     code: pg.Col[str] = pg.col(unique=True)
 
 
-class ApsTask(pg.Table, strict_pk=False):
-    task_id: pg.Col[str] = pg.pk()
+class ApsTask(pg.Table):
+    aps_task_id: pg.Col[int] = pg.pk(default=pg.identity())
+    task_id: pg.Col[str] = pg.col(unique=True)
     func: pg.Col[str | None] = pg.col(default=None)
     job_executor: pg.Col[str]
     max_running_jobs: pg.Col[int | None] = pg.col(default=None)
@@ -89,8 +90,9 @@ class ApsTask(pg.Table, strict_pk=False):
     running_jobs: pg.Col[int] = pg.col(default=0)
 
 
-class ApsSchedule(pg.Table, strict_pk=False):
-    schedule_id: pg.Col[str] = pg.pk()
+class ApsSchedule(pg.Table):
+    aps_schedule_id: pg.Col[int] = pg.pk(default=pg.identity())
+    schedule_id: pg.Col[str] = pg.col(unique=True)
     task_id: pg.Col[str]
     trigger: pg.Col[bytes | None] = pg.col(default=None)
     args: pg.Col[bytes | None] = pg.col(default=None)
@@ -110,8 +112,9 @@ class ApsSchedule(pg.Table, strict_pk=False):
     acquired_until: pg.Col[datetime | None] = pg.col(default=None)
 
 
-class ApsJob(pg.Table, strict_pk=False):
-    job_id: pg.Col[UUID] = pg.pk()
+class ApsJob(pg.Table):
+    aps_job_id: pg.Col[int] = pg.pk(default=pg.identity())
+    job_id: pg.Col[UUID] = pg.col(unique=True)
     task_id: pg.Col[str]
     args: pg.Col[bytes]
     kwargs: pg.Col[bytes]
@@ -127,8 +130,9 @@ class ApsJob(pg.Table, strict_pk=False):
     acquired_until: pg.Col[datetime | None] = pg.col(default=None)
 
 
-class ApsJobResult(pg.Table, strict_pk=False):
-    job_id: pg.Col[UUID] = pg.pk()
+class ApsJobResult(pg.Table):
+    aps_job_result_id: pg.Col[int] = pg.pk(default=pg.identity())
+    job_id: pg.Col[UUID] = pg.col(unique=True)
     job_outcome_type_id: pg.Col[JobOutcomeKind] = pg.fk(JobOutcomeType.job_outcome_type_id)
     started_at: pg.Col[datetime | None] = pg.col(default=None)
     finished_at: pg.Col[datetime]

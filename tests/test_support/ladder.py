@@ -84,9 +84,9 @@ async def schema_pool(info: PgContainerInfo, schema: str) -> AsyncGenerator[pg.P
 
 
 async def bind_models(pool: pg.Pool, schema: str) -> tuple[str, pgm.MigrationApp]:
-    code = (await pgm.scaffold_from_db(pool, schema=schema, mode=pgm.enums.ScaffoldMode.BIND)).code
+    code = (await pgm.scaffold_from_db(pool, schema=schema)).code
     ns: dict[str, object] = {}
-    exec(compile(code, "<bind scaffold>", "exec"), ns)
+    exec(compile(code, "<scaffold>", "exec"), ns)
     app = ns["APP"]
     assert isinstance(app, pgm.MigrationApp)
     return code, app
@@ -123,13 +123,18 @@ async def run_audit(pool: pg.Pool, schema: str) -> dict[str, object]:
 
 async def run_bind(pool: pg.Pool, schema: str) -> dict[str, object]:
     try:
-        _code, app = await bind_models(pool, schema)
-        ops = await residual(pool, schema, app)
+        scaf = await pgm.scaffold_from_db(pool, schema=schema)
+        ns: dict[str, object] = {}
+        exec(compile(scaf.code, "<scaffold>", "exec"), ns)
+        app = ns["APP"]
+        assert isinstance(app, pgm.MigrationApp)
+        pg.Registry(*app.tables).freeze()
+        adopted = await pgm.plan_adoption(
+            pool, app.tables, adoption=scaf.adoption_map, schema=schema
+        )
     except Exception as exc:
         return {"status": "fail", "detail": error_text(exc, schema)}
-    if ops == 0:
-        return {"status": "pass", "residual_ops": 0}
-    return {"status": "fail", "detail": f"{ops} residual ops after bind"}
+    return {"status": "pass", "adoption_ops": len(adopted.plan.ops)}
 
 
 async def run_fresh_build(

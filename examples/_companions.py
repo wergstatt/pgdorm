@@ -69,12 +69,6 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
     ),
     CompanionEntry(
         example_slug="mig_adopting_legacy_schemas",
-        class_name="Bunks",
-        category=CompanionCategory.LEGACY,
-        reason="Legacy plural table adopted via strict_pk/legacy mapping.",
-    ),
-    CompanionEntry(
-        example_slug="mig_adopting_legacy_schemas",
         class_name="LegacyTariff",
         category=CompanionCategory.LEGACY,
         reason="Legacy tariff table adopted during brownfield migration.",
@@ -84,12 +78,6 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         class_name="RoomKind",
         category=CompanionCategory.LEGACY,
         reason="Normalized singular lookup table during legacy schema adoption.",
-    ),
-    CompanionEntry(
-        example_slug="mig_adopting_legacy_schemas",
-        class_name="RoomKinds",
-        category=CompanionCategory.LEGACY,
-        reason="Legacy plural lookup table adopted during brownfield migration.",
     ),
     CompanionEntry(
         example_slug="mig_advanced_pg_evolution",

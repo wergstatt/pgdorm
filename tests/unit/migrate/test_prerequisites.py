@@ -123,7 +123,7 @@ def test_pk_and_scalar_default_validation() -> None:
         is None
     )
 
-    # Bind mode preserves legacy SERIAL PK via server_managed=True and renders JSON/array defaults
+    # Legacy SERIAL PK migrates to identity by default; kept server defaults use server_managed=True
     legacy = pgm.SchemaSnapshot(
         schema="public",
         tables={
@@ -144,10 +144,17 @@ def test_pk_and_scalar_default_validation() -> None:
             )
         },
     )
-    code = pgm.scaffold_models(legacy, mode=pgm.enums.ScaffoldMode.BIND).code
-    assert "pg.pk(server_managed=True)" in code
+    code = pgm.scaffold_models(legacy).code
+    assert "pg.pk(default=pg.identity())" in code
     assert "default={}" in code
     assert "default=[]" in code
+    kept = pgm.scaffold_models(
+        legacy,
+        adoption=pgm.AdoptionMap(
+            tables={"widget": pgm.TableMapping(target="widget", migrate_serial_to_identity=False)}
+        ),
+    ).code
+    assert "pg.pk(server_managed=True)" in kept
 
 
 def test_add_primary_key_restart_identity_unmanaged_index_and_serial_to_identity() -> None:

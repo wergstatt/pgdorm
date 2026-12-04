@@ -1,7 +1,6 @@
 from collections.abc import Mapping, Sequence
 
 from pgdorm.migrate._assimilate._adoption import TableMapping
-from pgdorm.migrate._assimilate._audit import _is_fk_covered_in_snapshot
 from pgdorm.migrate._assimilate._codegen_constraints import (
     ON_DELETE_MAP,
     ClassifiedFks,
@@ -47,14 +46,11 @@ def render_inline_fk_rhs(
     target: str,
     projected: Mapping[str, TableSnapshot],
     unique: bool,
-    bind_mode: bool,
 ) -> str:
     fn, fk_args = _inline_fk_head(tbl, fk, cls_by_target, target=target, projected=projected)
     on_del = ON_DELETE_MAP.get(fk.on_delete or "")
     if on_del and on_del != "no_action":
         fk_args.append(f"on_delete=pg.enums.OnDelete.{on_del.upper()}")
-    if bind_mode and not _is_fk_covered_in_snapshot(tbl, fk.columns):
-        fk_args.append("auto_index=False")
     if unique:
         fk_args.append("unique=True")
     if fk.deferrable:
@@ -78,7 +74,6 @@ def _render_column_rhs(
     unique: bool,
     index: bool,
     proj: ScaffoldProjection,
-    bind_mode: bool,
     imports: set[str],
 ) -> str | None:
     if col.generated_expr is not None:
@@ -104,7 +99,6 @@ def _render_column_rhs(
             target=target,
             projected=proj.projected,
             unique=unique,
-            bind_mode=bind_mode,
         )
     col_args: list[str] = [*type_mods]
     if unique:
@@ -150,7 +144,6 @@ def _render_regular_col_line(
     classified: ClassifiedFks,
     hints: InlineColumnHints,
     proj: ScaffoldProjection,
-    bind_mode: bool,
     imports: set[str],
     warnings: list[str],
 ) -> str:
@@ -165,7 +158,6 @@ def _render_regular_col_line(
             imports,
             warnings,
             f"{cls_name}.{col.name}",
-            bind_mode=bind_mode,
             allow_inline_mods=(
                 col.generated_expr is None and not is_single_pk and inline_fk is None
             ),
@@ -182,7 +174,6 @@ def _render_regular_col_line(
         unique=col.name in hints.unique_cols,
         index=col.name in hints.index_cols,
         proj=proj,
-        bind_mode=bind_mode,
         imports=imports,
     )
     return (
@@ -204,7 +195,6 @@ def render_table_columns(
     classified: ClassifiedFks,
     hints: InlineColumnHints,
     proj: ScaffoldProjection,
-    bind_mode: bool,
     imports: set[str],
     warnings: list[str],
     enum_info_by_type: Mapping[str, AssimilatedEnumInfo],
@@ -233,7 +223,6 @@ def render_table_columns(
                 classified=classified,
                 hints=hints,
                 proj=proj,
-                bind_mode=bind_mode,
                 imports=imports,
                 warnings=warnings,
             )

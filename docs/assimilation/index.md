@@ -334,7 +334,7 @@ Real databases don't look like toy tutorials. Every schema below is audited and 
 
 ### [pgbench (TPC-B-Like)](corpora/pgbench.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">13 audit findings</span><span class="dorm-pill dorm-pill--ok">0-DDL bind</span><span class="dorm-pill dorm-pill--ok">Bind + Assimilate</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">13 audit findings</span><span class="dorm-pill dorm-pill--ok">assimilated scaffold</span><span class="dorm-pill dorm-pill--ok">Bind + Assimilate</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">4 tables, fixed-width character(84) filler columns, keyless pgbench_history. Zero-DDL bind keeps external pgbench SQL compatible while running 1-RTT pipelines.</p>
 
@@ -346,7 +346,7 @@ Real databases don't look like toy tutorials. Every schema below is audited and 
 
 ### [Derived from TPC-C](corpora/tpcc-derived.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">19 audit findings</span><span class="dorm-pill dorm-pill--ok">0-DDL bind</span><span class="dorm-pill dorm-pill--ok">0 FK drops · Atomic</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">19 audit findings</span><span class="dorm-pill dorm-pill--ok">assimilated scaffold</span><span class="dorm-pill dorm-pill--ok">0 FK drops · Atomic</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">9 tables, ordered 2- and 3-column composite PKs and composite FKs, keyless history. Zero false UNINDEXED_FK findings and atomic 1-tx assimilation with zero FK loss.</p>
 
@@ -358,7 +358,7 @@ Real databases don't look like toy tutorials. Every schema below is audited and 
 
 ### [Pagila (DVD Rental)](corpora/pagila.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">40 audit findings</span><span class="dorm-pill dorm-pill--ok">0-DDL bind</span><span class="dorm-pill dorm-pill--ok">Zero-DDL Bind</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">40 audit findings</span><span class="dorm-pill dorm-pill--ok">assimilated scaffold</span><span class="dorm-pill dorm-pill--ok">Zero-DDL Bind</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">15 tables, partitioned payment table, native enum, domain, aggregate, triggers, tsvector, text[], and 7 views — audited safely and bound with zero DDL.</p>
 
@@ -370,7 +370,7 @@ Real databases don't look like toy tutorials. Every schema below is audited and 
 
 ### [Chinook](corpora/chinook.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">5 audit findings</span><span class="dorm-pill dorm-pill--ok">0-DDL bind</span><span class="dorm-pill dorm-pill--ok">media_type safe</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">5 audit findings</span><span class="dorm-pill dorm-pill--ok">assimilated scaffold</span><span class="dorm-pill dorm-pill--ok">media_type safe</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">11 tables including media_type (_type suffix!), self-FK employee hierarchy, and composite-PK playlist_track — bound with zero DDL and full-assimilated cleanly.</p>
 

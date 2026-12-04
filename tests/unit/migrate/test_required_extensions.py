@@ -9,7 +9,7 @@ class ReqRoom(pg.Table):
     req_room_id: pg.Col[int] = pg.pk()
 
 
-class ReqStay(pg.Table, strict_pk=False):
+class ReqStay(pg.Table):
     req_room_id: pg.Col[int] = pg.fk(ReqRoom.req_room_id)
     during: pg.Col[pg.Range[date]] = pg.col()
 

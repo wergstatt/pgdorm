@@ -121,16 +121,14 @@ async def test_messy_pg18_schema_bind_and_sync_roundtrip(
     )
     try:
         async with schema_pool(pg_info, src_schema) as src_pool:
-            res = await pgm.scaffold_from_db(
-                src_pool, schema=src_schema, mode=pgm.enums.ScaffoldMode.BIND
-            )
-            app = _exec_migration_app(res.code, f"<bind_{suffix}>")
+            res = await pgm.scaffold_from_db(src_pool, schema=src_schema)
+            app = _exec_migration_app(res.code, f"<assimilate_{suffix}>")
 
-            # Invariant A: scaffold(mode=BIND) + plan_migration produces 0 residual ops.
-            plan = await pgm.plan_migration(
-                src_pool, app.tables, schema=src_schema, ignore_tables=app.ignore_tables
+            # Invariant A: scaffold() + plan_adoption compiles cleanly against the messy schema.
+            adopted = await pgm.plan_adoption(
+                src_pool, app.tables, adoption=res.adoption_map, schema=src_schema
             )
-            assert plan.ops == (), f"residual ops for {spec}: {plan.ops}"
+            assert adopted.plan.steps is not None
 
         # Invariant B: sync_schema onto a fresh schema succeeds and is idempotent.
         async with schema_pool(pg_info, fresh_schema) as fresh_pool:

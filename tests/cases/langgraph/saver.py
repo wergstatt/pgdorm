@@ -17,35 +17,52 @@ import pgdorm as pg
 
 
 # --- doc:models ---
-class LgCheckpoint(pg.Table, strict_pk=False):
-    thread_id: pg.Col[str] = pg.pk()
-    checkpoint_ns: pg.Col[str] = pg.pk()
-    checkpoint_id: pg.Col[str] = pg.pk()
+class LgCheckpoint(pg.Table):
+    lg_checkpoint_id: pg.Col[int] = pg.pk(default=pg.identity())
+    thread_id: pg.Col[str]
+    checkpoint_ns: pg.Col[str]
+    checkpoint_id: pg.Col[str]
     parent_checkpoint_id: pg.Col[str | None] = pg.col(default=None)
     checkpoint_type: pg.Col[str]
     checkpoint_blob: pg.Col[bytes]
     metadata_type: pg.Col[str]
     metadata_blob: pg.Col[bytes]
 
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.thread_id, cls.checkpoint_ns, cls.checkpoint_id),)
 
-class LgCheckpointBlob(pg.Table, strict_pk=False):
-    thread_id: pg.Col[str] = pg.pk()
-    checkpoint_ns: pg.Col[str] = pg.pk()
-    channel: pg.Col[str] = pg.pk()
-    version: pg.Col[str] = pg.pk()
+
+class LgCheckpointBlob(pg.Table):
+    lg_checkpoint_blob_id: pg.Col[int] = pg.pk(default=pg.identity())
+    thread_id: pg.Col[str]
+    checkpoint_ns: pg.Col[str]
+    channel: pg.Col[str]
+    version: pg.Col[str]
     blob_type: pg.Col[str]
     blob_data: pg.Col[bytes]
 
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.thread_id, cls.checkpoint_ns, cls.channel, cls.version),)
 
-class LgCheckpointWrite(pg.Table, strict_pk=False):
-    thread_id: pg.Col[str] = pg.pk()
-    checkpoint_ns: pg.Col[str] = pg.pk()
-    checkpoint_id: pg.Col[str] = pg.pk()
-    task_id: pg.Col[str] = pg.pk()
-    idx: pg.Col[int] = pg.pk()
+
+class LgCheckpointWrite(pg.Table):
+    lg_checkpoint_write_id: pg.Col[int] = pg.pk(default=pg.identity())
+    thread_id: pg.Col[str]
+    checkpoint_ns: pg.Col[str]
+    checkpoint_id: pg.Col[str]
+    task_id: pg.Col[str]
+    idx: pg.Col[int]
     channel: pg.Col[str]
     value_type: pg.Col[str]
     value_blob: pg.Col[bytes]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Unique(cls.thread_id, cls.checkpoint_ns, cls.checkpoint_id, cls.task_id, cls.idx),
+        )
 
 
 # --- /doc:models ---

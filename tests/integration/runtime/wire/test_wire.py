@@ -156,7 +156,8 @@ async def test_typed_postgres_error_subclasses(pg_db: TestDB) -> None:
 
     # NotNullViolationError (23502) exposes table + column
     class _Raw:
-        class Account(pg.Table, strict_pk=False):
+        class Account(pg.Table):
+            account_id: pg.Col[int] = pg.pk(default=pg.identity())
             code: pg.Col[str | None] = pg.col(default=None)
             balance: pg.Col[int] = pg.col(default=0)
 

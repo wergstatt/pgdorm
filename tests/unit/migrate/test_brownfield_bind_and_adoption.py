@@ -69,13 +69,13 @@ def test_alembic_version_prefix_recognized_as_legacy_ledger() -> None:
         "alembic_version_fab",
     ]
 
-    amap = pgm.suggest_adoption_map(snap, mode=pgm.enums.ScaffoldMode.BIND)
+    amap = pgm.suggest_adoption_map(snap)
     assert "alembic_version" in amap.ignore_tables
     assert "alembic_version_fab" in amap.ignore_tables
     assert "alembic_logs" not in amap.ignore_tables
 
 
-def test_bind_mode_suggest_and_scaffold_all_table_shapes() -> None:
+def test_assimilate_suggest_and_scaffold_all_table_shapes() -> None:
     snap = pgm.SchemaSnapshot(
         schema="public",
         tables={
@@ -90,10 +90,10 @@ def test_bind_mode_suggest_and_scaffold_all_table_shapes() -> None:
                     pgm.ColumnSnapshot(name="code", pg_type="text"),
                 ),
             ),
-            "media_type": pgm.TableSnapshot(
-                name="media_type",
+            "media_kind": pgm.TableSnapshot(
+                name="media_kind",
                 columns=(
-                    pgm.ColumnSnapshot(name="media_type_id", pg_type="integer", primary_key=True),
+                    pgm.ColumnSnapshot(name="media_kind_id", pg_type="integer", primary_key=True),
                     pgm.ColumnSnapshot(name="name", pg_type="character varying"),
                 ),
             ),
@@ -153,9 +153,7 @@ def test_bind_mode_suggest_and_scaffold_all_table_shapes() -> None:
             ),
         },
     )
-    am = pgm.suggest_adoption_map(
-        snap, mode=pgm.enums.ScaffoldMode.BIND, type_tables=frozenset({"status_type"})
-    )
+    am = pgm.suggest_adoption_map(snap, type_tables=frozenset({"status_type"}))
     assert "alembic_version" in am.ignore_tables
     assert am.tables["status_type"].as_type_table is True
 
@@ -163,52 +161,56 @@ def test_bind_mode_suggest_and_scaffold_all_table_shapes() -> None:
         snap,
         adoption=am,
         type_table_rows={"status_type": (("1", "open"),)},
-        mode=pgm.enums.ScaffoldMode.BIND,
     )
-    assert "class MediaType(pg.Table, strict_pk=False):" in res.code
-    assert "pg.CustomType(pg_type='character varying')" in res.code
+    assert "class MediaKind(pg.Table):" in res.code
     assert "pg.CustomType(pg_type='character(4)')" in res.code
-    assert "auto_index=False" in res.code
     assert "class Parent(pg.Table):" in res.code
     assert "class TemporalItem(pg.Table):" in res.code
-    assert "class PartTbl(pg.Table, strict_pk=False):" in res.code
+    assert "class PartTbl(pg.Table):" in res.code
     assert "pg.PartitionBy.hash(cls.aid)" in res.code
 
 
 def test_set_default_fk_duplicate_pk_ref_and_preserved_constraints() -> None:
-    class MediaType(pg.Table, strict_pk=False):
-        media_type_id: pg.Col[int] = pg.pk()
+    class MediaKind(pg.Table):
+        media_kind_id: pg.Col[int] = pg.pk()
         label: pg.Col[str] = pg.col()
 
-    class TrackItem(pg.Table, strict_pk=False, preserved_constraints=("fk_keep", "chk_keep")):
+    class TrackItem(pg.Table, preserved_constraints=("fk_keep", "chk_keep")):
+        track_item_id: pg.Col[int] = pg.pk()
         a_id: pg.Col[int] = pg.col()
         b_id: pg.Col[int] = pg.col()
-        media_type_id: pg.Col[int] = pg.fk(
-            MediaType.media_type_id, on_delete=pg.enums.OnDelete.SET_DEFAULT, auto_index=False
+        media_kind_id: pg.Col[int] = pg.fk(
+            MediaKind.media_kind_id, on_delete=pg.enums.OnDelete.SET_DEFAULT, auto_index=False
         )
+
+    class DupPkTemp(pg.Table, temp=True):
+        a_id: pg.Col[int] = pg.col()
+        b_id: pg.Col[int] = pg.col()
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.PrimaryKey(cls.b_id, cls.a_id, cls.b_id),)
+            return (pg.PrimaryKey(cls.a_id, cls.a_id, cls.b_id),)
 
-    snap = pgm.snapshot_from_tables(MediaType, TrackItem, schema="public")
+    assert DupPkTemp.__pg_pk_order__ == ("a_id", "b_id")
+
+    snap = pgm.snapshot_from_tables(MediaKind, TrackItem, schema="public")
     t_snap = snap.tables["track_item"]
-    assert t_snap.pk_columns() == ("b_id", "a_id")
+    assert t_snap.pk_columns() == ("track_item_id",)
     assert t_snap.foreign_keys[0].on_delete == "SET DEFAULT"
     assert t_snap.preserved_constraints == ("fk_keep", "chk_keep")
 
     cur_tbl = pgm.TableSnapshot(
         name="track_item",
         columns=t_snap.columns,
-        primary_key_columns=("b_id", "a_id"),
+        primary_key_columns=("track_item_id",),
         foreign_keys=(
             *t_snap.foreign_keys,
             pgm.FkSnapshot(
                 name="fk_keep",
                 columns=("a_id",),
                 ref_schema="public",
-                ref_table="media_type",
-                ref_columns=("media_type_id",),
+                ref_table="media_kind",
+                ref_columns=("media_kind_id",),
             ),
         ),
         checks=(pgm.CheckSnapshot(name="chk_keep", expr_sql="a_id > 0"),),

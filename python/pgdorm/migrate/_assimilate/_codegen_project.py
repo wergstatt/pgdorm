@@ -250,19 +250,16 @@ def topo_order_tables(
 def build_scaffold_projection(
     snapshot: SchemaSnapshot,
     eff_adoption: AdoptionMap,
-    *,
-    bind_mode: bool,
 ) -> ScaffoldProjection:
     table_renames: dict[str, str] = {}
     col_renames: dict[str, Mapping[str, str]] = {}
     src_by_target: dict[str, str] = {}
     mapping_by_target: dict[str, TableMapping] = {}
 
-    default_pk = PkStrategy.KEEP if bind_mode else PkStrategy.RENAME
     for src in sorted(snapshot.tables):
         if src in eff_adoption.ignore_tables:
             continue
-        m = eff_adoption.tables.get(src, TableMapping(target=src, pk_strategy=default_pk))
+        m = eff_adoption.tables.get(src, TableMapping(target=src, pk_strategy=PkStrategy.RENAME))
         table_renames[src] = m.target
         col_renames[src] = m.columns
         src_by_target[m.target] = src

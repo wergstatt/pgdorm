@@ -151,7 +151,6 @@ class Table(metaclass=TableMeta):
         read_only: bool = False,
         variant: Enum | PgValue | None = None,
         joined: bool = False,
-        strict_pk: bool = True,
         preserved_constraints: Sequence[str] = (),
         enum: type[E] | None = None,
         code_fn: Callable[[E], str] | None = None,
@@ -208,7 +207,6 @@ class Table(metaclass=TableMeta):
             on_commit=on_commit,
             is_type_table=is_type_table,
             read_only=read_only,
-            strict_pk=strict_pk,
         )
         sti_root: type[Table] | None = None
         if sti_found is not None and validated_variant is not None:
@@ -225,7 +223,6 @@ class Table(metaclass=TableMeta):
             validated_variant=validated_variant,
             is_type_table=is_type_table,
             enum=enum,
-            strict_pk=strict_pk,
             read_only=read_only,
         )
 
@@ -265,7 +262,6 @@ class Table(metaclass=TableMeta):
         validated_variant: Enum | None,
         is_type_table: bool,
         enum: type[Enum] | None,
-        strict_pk: bool,
         read_only: bool,
     ) -> None:
         columns: dict[str, ColBase] = {}
@@ -302,7 +298,7 @@ class Table(metaclass=TableMeta):
 
         resolve_generated(cls, columns)
         resolve_constraints(cls, columns, order)
-        if strict_pk and not read_only and sti_root is None and cls.__pg_temp_mode__ is None:
+        if not read_only and sti_root is None and cls.__pg_temp_mode__ is None:
             validate_primary_key(cls, columns, order)
         if is_type_table and enum is not None:
             validate_type_table_columns(cls.__name__, cls.__pg_table__, columns, enum)

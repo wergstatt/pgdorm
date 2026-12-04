@@ -48,24 +48,24 @@ async def test_view_and_matview_dependencies_block_drop_and_retype_preflight(
     assert "materialized view 'invoice_totals_mv'" in drop_vh[0].message
 
     # 2. Retyping a dependent column also emits a blocking view_dependency hazard.
-    class InvoiceRetype(pg.Table, strict_pk=False):
-        invoice_id: pg.Col[int] = pg.pk()
-        amount: pg.Col[pg.BigInt] = pg.col()
-        memo: pg.Col[str | None] = pg.col(default=None)
+    class _Retype:
+        class Invoice(pg.Table):
+            invoice_id: pg.Col[int] = pg.pk()
+            amount: pg.Col[pg.BigInt] = pg.col()
+            memo: pg.Col[str | None] = pg.col(default=None)
 
-    InvoiceRetype.__pg_table__ = "invoice"
-    retype_plan = await pgm.plan_migration(pg_db, (InvoiceRetype,), schema=pg_db.schema)
+    retype_plan = await pgm.plan_migration(pg_db, (_Retype.Invoice,), schema=pg_db.schema)
     retype_vh = [h for h in retype_plan.hazards if h.code == "view_dependency"]
     assert len(retype_vh) == 1
     assert "Retyping" in retype_vh[0].message
 
     # 3. Dropping an unrelated column (`memo`) is NOT blocked by view_dependency.
-    class InvoiceDropMemo(pg.Table, strict_pk=False):
-        invoice_id: pg.Col[int] = pg.pk()
-        amount: pg.Col[pg.Int4] = pg.col()
+    class _DropMemo:
+        class Invoice(pg.Table):
+            invoice_id: pg.Col[int] = pg.pk()
+            amount: pg.Col[pg.Int4] = pg.col()
 
-    InvoiceDropMemo.__pg_table__ = "invoice"
-    memo_plan = await pgm.plan_migration(pg_db, (InvoiceDropMemo,), schema=pg_db.schema)
+    memo_plan = await pgm.plan_migration(pg_db, (_DropMemo.Invoice,), schema=pg_db.schema)
     assert not any(h.code == "view_dependency" for h in memo_plan.hazards)
 
     # 4. Dropping the table itself is blocked by both views.
