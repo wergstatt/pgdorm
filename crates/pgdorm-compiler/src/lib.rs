@@ -43,3 +43,42 @@ pub use emit::{
     compile_type_table_seed, compile_update, wrap_server_json,
 };
 pub use writer::CompiledQuery;
+
+#[cfg(test)]
+mod writer_tests {
+    use pgdorm_ir::PgType;
+
+    use crate::writer::{compute_shape_hash, SqlWriter};
+
+    #[test]
+    fn shape_hash_is_deterministic_and_type_sensitive() {
+        let h1 = compute_shape_hash("SELECT $1", &[PgType::Int4]);
+        let h2 = compute_shape_hash("SELECT $1", &[PgType::Int4]);
+        let h3 = compute_shape_hash("SELECT $1", &[PgType::Int8]);
+        assert_eq!(h1, h2);
+        assert_ne!(h1, h3);
+        assert_eq!(
+            compute_shape_hash(
+                "SELECT \"t_id\", \"name\"\nFROM \"t\"\nWHERE \"t_id\" = $1",
+                &[PgType::Int8],
+            ),
+            0xf85e_89a5_8da1_c52f,
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "invalid func name")]
+    fn write_expr_rejects_invalid_func_name_at_runtime() {
+        let mut w = SqlWriter::new(None);
+        let bad = crate::ast::Expr::Func {
+            name: "bad; DROP TABLE users".into(),
+            args: vec![],
+            distinct: false,
+            order_by: vec![],
+            within_group: vec![],
+            filter: None,
+            over: None,
+        };
+        w.write_expr(&bad, 0, false);
+    }
+}

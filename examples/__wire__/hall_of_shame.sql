@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS wing_node (
 
   CONSTRAINT pk_rudctbjl PRIMARY KEY (wing_node_id),
   CONSTRAINT uq_nrhlzjdj UNIQUE (code),
-  CONSTRAINT fk_hilzplrp FOREIGN KEY (parent_wing_node_id) REFERENCES wing_node (wing_node_id) ON DELETE SET NULL
+  CONSTRAINT fk_hilzplrp FOREIGN KEY (parent_wing_node_id)
+    REFERENCES wing_node (wing_node_id) ON DELETE SET NULL
 )
 
 -- flush 4 · 1 RTT
@@ -159,12 +160,12 @@ ORDER BY dorm_event_id ASC
 -- flush 16 · 1 RTT
 -- [1] → 2 rows
 WITH ordered AS (
-SELECT guest_name, stay_day, CASE WHEN CAST(stay_day - LAG(stay_day) OVER (PARTITION BY guest_name ORDER BY stay_day ASC) AS INTEGER) = $1 THEN $2 ELSE $3 END AS is_new
-FROM stay_checkin
+  SELECT guest_name, stay_day, CASE WHEN CAST(stay_day - LAG(stay_day) OVER (PARTITION BY guest_name ORDER BY stay_day ASC) AS INTEGER) = $1 THEN $2 ELSE $3 END AS is_new
+  FROM stay_checkin
 ),
 islands AS (
-SELECT guest_name, stay_day, SUM(is_new) OVER (PARTITION BY guest_name ORDER BY stay_day ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS island_id
-FROM ordered
+  SELECT guest_name, stay_day, SUM(is_new) OVER (PARTITION BY guest_name ORDER BY stay_day ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS island_id
+  FROM ordered
 )
 SELECT
   guest_name,
@@ -179,21 +180,21 @@ ORDER BY guest_name ASC, MIN(stay_day) ASC
 -- flush 17 · 1 RTT
 -- [1] → 4 rows
 WITH RECURSIVE wing_tree AS (
-SELECT
-  wing_node_id,
-  region_code,
-  tier,
-  beds
-FROM wing_node
-WHERE parent_wing_node_id IS NULL
-UNION ALL
-SELECT
-  wing_node.wing_node_id,
-  wing_node.region_code,
-  wing_node.tier,
-  wing_node.beds
-FROM wing_node
-INNER JOIN wing_tree ON wing_node.parent_wing_node_id = wing_tree.wing_node_id
+  SELECT
+    wing_node_id,
+    region_code,
+    tier,
+    beds
+  FROM wing_node
+  WHERE parent_wing_node_id IS NULL
+  UNION ALL
+  SELECT
+    wing_node.wing_node_id,
+    wing_node.region_code,
+    wing_node.tier,
+    wing_node.beds
+  FROM wing_node
+  JOIN wing_tree ON wing_node.parent_wing_node_id = wing_tree.wing_node_id
 )
 SEARCH DEPTH FIRST BY wing_node_id SET depth_ord
 CYCLE wing_node_id SET is_cycle USING path
@@ -218,12 +219,12 @@ ORDER BY GREATEST(COALESCE(ts_rank_cd(to_tsvector(CAST($13 AS REGCONFIG), body),
 -- flush 19 · 1 RTT
 -- [1] → 1 row
 WITH candidate AS (
-SELECT dispatch_job_id
-FROM dispatch_job
-WHERE state = $1
-ORDER BY priority DESC, dispatch_job_id ASC
-LIMIT $2
-FOR UPDATE SKIP LOCKED
+  SELECT dispatch_job_id
+  FROM dispatch_job
+  WHERE state = $1
+  ORDER BY priority DESC, dispatch_job_id ASC
+  LIMIT $2
+  FOR UPDATE SKIP LOCKED
 )
 UPDATE dispatch_job
 SET state = $3
@@ -234,10 +235,10 @@ RETURNING wing_code, state, priority
 -- flush 20 · 1 RTT
 -- [1] → 1 row
 WITH purged AS (
-DELETE FROM dispatch_job
-USING wing_node
-WHERE dispatch_job.wing_code = wing_node.code AND dispatch_job.state = $1
-RETURNING wing_code, priority
+  DELETE FROM dispatch_job
+  USING wing_node
+  WHERE dispatch_job.wing_code = wing_node.code AND dispatch_job.state = $1
+  RETURNING wing_code, priority
 )
 INSERT INTO dispatch_archive (wing_code, priority)
 SELECT wing_code, priority
@@ -249,11 +250,11 @@ RETURNING wing_code, priority
 SELECT wing_node.code, PERCENTILE_CONT($1) WITHIN GROUP (ORDER BY top_two.fee ASC) AS p95_fee, STRING_AGG(top_two.floor, $2 ORDER BY top_two.fee DESC) AS floors
 FROM wing_node
 LEFT JOIN LATERAL (
-SELECT title, fee, meta #>> $3 AS floor
-FROM concierge_item
-WHERE wing_code = code AND meta ?& $4
-ORDER BY fee DESC
-LIMIT $5
+  SELECT title, fee, meta #>> $3 AS floor
+  FROM concierge_item
+  WHERE wing_code = code AND meta ?& $4
+  ORDER BY fee DESC
+  LIMIT $5
 ) AS top_two ON $6
 WHERE wing_node.parent_wing_node_id IS NOT NULL
 GROUP BY wing_node.code

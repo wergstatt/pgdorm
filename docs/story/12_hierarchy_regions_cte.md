@@ -212,21 +212,21 @@ Look at the recursive CTE PostgreSQL actually ran:
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/hierarchy_regions_cte.sql
 WITH RECURSIVE region_tree (region_id, code, name, parent_region_id) AS (
-SELECT
-  region_id,
-  code,
-  name,
-  parent_region_id
-FROM region
-WHERE parent_region_id IS NULL
-UNION ALL
-SELECT
-  region.region_id,
-  region.code,
-  region.name,
-  region.parent_region_id
-FROM region
-INNER JOIN region_tree ON region.parent_region_id = region_tree.region_id
+  SELECT
+    region_id,
+    code,
+    name,
+    parent_region_id
+  FROM region
+  WHERE parent_region_id IS NULL
+  UNION ALL
+  SELECT
+    region.region_id,
+    region.code,
+    region.name,
+    region.parent_region_id
+  FROM region
+  JOIN region_tree ON region.parent_region_id = region_tree.region_id
 )
 SEARCH DEPTH FIRST BY region_id SET order_col
 CYCLE region_id SET is_cycle USING path
@@ -295,7 +295,8 @@ CREATE TABLE IF NOT EXISTS region (
 
   CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id),
   CONSTRAINT uq_mkyshoqo UNIQUE (code),
-  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id) REFERENCES region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
+  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id)
+    REFERENCES region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
 );
 
 -- ── round trip 7 ──
@@ -319,7 +320,8 @@ CREATE TABLE IF NOT EXISTS dormitory (
 
   CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id),
   CONSTRAINT uq_ivjxbpoj UNIQUE (code),
-  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id) REFERENCES region (region_id) ON DELETE SET NULL
+  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id)
+    REFERENCES region (region_id) ON DELETE SET NULL
 );
 
 -- ── round trip 9 ──
@@ -341,8 +343,10 @@ CREATE TABLE IF NOT EXISTS room (
 
   CONSTRAINT pk_firfkjph PRIMARY KEY (room_id),
   CONSTRAINT uq_shlxfdur UNIQUE (dormitory_id, number),
-  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id) REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id)
+    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
+  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id)
+    REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT,
   CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500),
   CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8)
 );
@@ -377,8 +381,10 @@ CREATE TABLE IF NOT EXISTS guest (
   CONSTRAINT pk_wseermiz PRIMARY KEY (guest_id),
   CONSTRAINT uq_nrhxillz UNIQUE (public_id),
   CONSTRAINT uq_euqhjqyj UNIQUE (email),
-  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id) REFERENCES species_type (species_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id) REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id)
+    REFERENCES species_type (species_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id)
+    REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT
 );
 
 -- ── round trip 14 ──
@@ -483,21 +489,21 @@ ORDER BY region.region_id ASC;
 
 -- ── round trip 26 ──
 WITH RECURSIVE region_tree (region_id, code, name, parent_region_id) AS (
-SELECT
-  region_id,
-  code,
-  name,
-  parent_region_id
-FROM region
-WHERE parent_region_id IS NULL
-UNION ALL
-SELECT
-  region.region_id,
-  region.code,
-  region.name,
-  region.parent_region_id
-FROM region
-INNER JOIN region_tree ON region.parent_region_id = region_tree.region_id
+  SELECT
+    region_id,
+    code,
+    name,
+    parent_region_id
+  FROM region
+  WHERE parent_region_id IS NULL
+  UNION ALL
+  SELECT
+    region.region_id,
+    region.code,
+    region.name,
+    region.parent_region_id
+  FROM region
+  JOIN region_tree ON region.parent_region_id = region_tree.region_id
 )
 SEARCH DEPTH FIRST BY region_id SET order_col
 CYCLE region_id SET is_cycle USING path
@@ -507,23 +513,31 @@ ORDER BY order_col ASC;
 -- → 6 rows
 
 -- ── round trip 27 ──
-(SELECT code
-FROM region)
+(
+  SELECT code
+  FROM region
+)
 EXCEPT
-(SELECT region.code
-FROM dormitory
-INNER JOIN region USING (region_id))
+(
+  SELECT region.code
+  FROM dormitory
+  JOIN region USING (region_id)
+)
 ORDER BY code ASC;
 -- → 4 rows
 
 -- ── round trip 28 ──
-(SELECT name
-FROM region
-WHERE region_id = $1)
+(
+  SELECT name
+  FROM region
+  WHERE region_id = $1
+)
 UNION ALL
-(SELECT name
-FROM region
-WHERE region_id = $2)
+(
+  SELECT name
+  FROM region
+  WHERE region_id = $2
+)
 ORDER BY name ASC;
 -- → 2 rows
 ```

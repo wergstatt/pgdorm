@@ -114,8 +114,7 @@ def test_multi_column_join_cte_and_validation() -> None:
         )
     )
     assert (
-        "INNER JOIN counts ON source_item.code = counts.code "
-        "AND source_item.group_key = counts.group_key"
+        "JOIN counts ON source_item.code = counts.code AND source_item.group_key = counts.group_key"
     ) in q_tuple.sql
 
     # Explicit on=[...] form with LEFT JOIN

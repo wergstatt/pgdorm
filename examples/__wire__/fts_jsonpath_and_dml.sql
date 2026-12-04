@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS region (
 
   CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id),
   CONSTRAINT uq_mkyshoqo UNIQUE (code),
-  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id) REFERENCES region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
+  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id)
+    REFERENCES region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
 )
 
 -- flush 8 · 1 RTT
@@ -88,7 +89,8 @@ CREATE TABLE IF NOT EXISTS dormitory (
 
   CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id),
   CONSTRAINT uq_ivjxbpoj UNIQUE (code),
-  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id) REFERENCES region (region_id) ON DELETE SET NULL
+  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id)
+    REFERENCES region (region_id) ON DELETE SET NULL
 )
 
 -- flush 10 · 1 RTT
@@ -112,8 +114,10 @@ CREATE TABLE IF NOT EXISTS room (
 
   CONSTRAINT pk_firfkjph PRIMARY KEY (room_id),
   CONSTRAINT uq_shlxfdur UNIQUE (dormitory_id, number),
-  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id) REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id)
+    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
+  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id)
+    REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT,
   CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500),
   CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8)
 )
@@ -151,8 +155,10 @@ CREATE TABLE IF NOT EXISTS guest (
   CONSTRAINT pk_wseermiz PRIMARY KEY (guest_id),
   CONSTRAINT uq_nrhxillz UNIQUE (public_id),
   CONSTRAINT uq_euqhjqyj UNIQUE (email),
-  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id) REFERENCES species_type (species_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id) REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id)
+    REFERENCES species_type (species_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id)
+    REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT
 )
 
 -- flush 15 · 1 RTT
@@ -183,7 +189,8 @@ CREATE TABLE IF NOT EXISTS guest_review (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
   CONSTRAINT pk_iydhuaso PRIMARY KEY (guest_review_id),
-  CONSTRAINT fk_wayqbqtl FOREIGN KEY (guest_id) REFERENCES guest (guest_id) ON DELETE CASCADE
+  CONSTRAINT fk_wayqbqtl FOREIGN KEY (guest_id)
+    REFERENCES guest (guest_id) ON DELETE CASCADE
 )
 
 -- flush 19 · 1 RTT
@@ -201,7 +208,8 @@ CREATE TABLE IF NOT EXISTS guest_review_archive (
   archived_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
   CONSTRAINT pk_oitowyfx PRIMARY KEY (guest_review_archive_id),
-  CONSTRAINT fk_jcpradxi FOREIGN KEY (guest_id) REFERENCES guest (guest_id) ON DELETE CASCADE
+  CONSTRAINT fk_jcpradxi FOREIGN KEY (guest_id)
+    REFERENCES guest (guest_id) ON DELETE CASCADE
 )
 
 -- flush 21 · 1 RTT
@@ -377,11 +385,11 @@ ORDER BY guest_review_id ASC
 SELECT guest.first_name, top_note.title, top_note.score
 FROM guest
 LEFT JOIN LATERAL (
-SELECT title, score
-FROM guest_review
-WHERE guest_id = guest_id
-ORDER BY score DESC
-LIMIT $1
+  SELECT title, score
+  FROM guest_review
+  WHERE guest_id = guest_id
+  ORDER BY score DESC
+  LIMIT $1
 ) AS top_note ON $2
 WHERE guest.peanut_points >= $3
 ORDER BY guest.guest_id ASC
@@ -390,8 +398,8 @@ ORDER BY guest.guest_id ASC
 -- [1] → 2 rows
 SELECT title, score
 FROM (
-SELECT title, score, ROW_NUMBER() OVER (PARTITION BY guest_id ORDER BY score DESC) AS _q_w0
-FROM guest_review
+  SELECT title, score, ROW_NUMBER() OVER (PARTITION BY guest_id ORDER BY score DESC) AS _q_w0
+  FROM guest_review
 ) AS _q
 WHERE _q_w0 = $1
 ORDER BY score DESC
@@ -429,10 +437,10 @@ LIMIT $1
 -- flush 37 · 1 RTT
 -- [1] → 1 row
 WITH purged AS (
-DELETE FROM guest_review
-USING guest
-WHERE guest_review.guest_id = guest.guest_id AND guest_review.score >= $1
-RETURNING title, score
+  DELETE FROM guest_review
+  USING guest
+  WHERE guest_review.guest_id = guest.guest_id AND guest_review.score >= $1
+  RETURNING title, score
 )
 INSERT INTO guest_review_archive (guest_id, title, score)
 SELECT $2, title, score

@@ -89,7 +89,7 @@ async def test_using_joins_and_join_lint(
         .returning(UnindexedNote)
     )
 
-    # Symmetric composite FK -> emits `INNER JOIN shop_order_item USING (tenant_id, shop_order_id)`!
+    # Symmetric composite FK -> emits `JOIN shop_order_item USING (tenant_id, shop_order_id)`!
     q_using = (
         pg.select(ShopOrder)
         .join(ShopOrderItem, require_using=True)

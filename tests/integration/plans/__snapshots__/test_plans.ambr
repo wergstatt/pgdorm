@@ -27,7 +27,7 @@
     sql:
       SELECT dormitory.code, room.number
       FROM dormitory
-      INNER JOIN room USING (dormitory_id)
+      JOIN room USING (dormitory_id)
       WHERE dormitory.code = $1
     plan:
       Nested Loop (Inner)
@@ -101,7 +101,7 @@
         cleaning_task.extra_towels,
         cleaning_task.peanut_refill_kg
       FROM cleaning_task
-      INNER JOIN task USING (task_id)
+      JOIN task USING (task_id)
       WHERE task.room_id = $1
     plan:
       Nested Loop (Inner)

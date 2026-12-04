@@ -91,7 +91,7 @@ def test_writable_ctes_and_with_query_typing() -> None:
     assert isinstance(wq, pg.WriteWithQuery)
     assert not isinstance(wq, pg.ReadQuery)
     sql = pg.compile(wq).sql
-    assert "WITH deleted AS (\nDELETE FROM job" in sql
+    assert "WITH deleted AS (\n  DELETE FROM job" in sql
     assert "INSERT INTO job_archive" in sql
 
     read_from_write = pg.with_(

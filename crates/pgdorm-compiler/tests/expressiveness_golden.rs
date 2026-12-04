@@ -156,9 +156,9 @@ fn golden_writable_ctes_preserve_param_numbering_and_shape_hash() {
         q1.sql,
         concat!(
             "WITH removed AS (\n",
-            "DELETE FROM job\n",
-            "WHERE status = $1\n",
-            "RETURNING job_id\n",
+            "  DELETE FROM job\n",
+            "  WHERE status = $1\n",
+            "  RETURNING job_id\n",
             ")\n",
             "INSERT INTO audit_log (note)\n",
             "VALUES ($2)\n",
@@ -201,8 +201,8 @@ fn golden_qualify_hoists_inline_window_without_leaking_synthetic_columns() {
         concat!(
             "SELECT employee_id, salary\n",
             "FROM (\n",
-            "SELECT employee_id, salary, ROW_NUMBER() OVER (PARTITION BY dept_id ORDER BY salary DESC) AS _q_w0\n",
-            "FROM employee\n",
+            "  SELECT employee_id, salary, ROW_NUMBER() OVER (PARTITION BY dept_id ORDER BY salary DESC) AS _q_w0\n",
+            "  FROM employee\n",
             ") AS _q\n",
             "WHERE _q_w0 <= $1"
         )
@@ -259,7 +259,7 @@ fn golden_lateral_and_general_joins() {
     });
 
     let q = compile_select(&stmt);
-    assert!(q.sql.contains("LEFT JOIN LATERAL (\nSELECT order_id\nFROM \"order\"\nWHERE total > $1\nLIMIT $2\n) AS top_orders ON TRUE"));
+    assert!(q.sql.contains("LEFT JOIN LATERAL (\n  SELECT order_id\n  FROM \"order\"\n  WHERE total > $1\n  LIMIT $2\n) AS top_orders ON TRUE"));
     assert!(q.sql.contains("\nCROSS JOIN region"));
     assert!(q
         .sql

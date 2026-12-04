@@ -126,9 +126,9 @@ pub(super) fn write_join_clause(w: &mut SqlWriter, j: &JoinClause) {
     w.push_str("\n");
     w.push_str(j.kind.as_sql());
     if let Some(sub) = &j.lateral_subquery {
-        w.push_str(" LATERAL (\n");
-        write_select(w, sub);
-        w.push_str("\n) AS ");
+        w.push_str(" LATERAL ");
+        w.with_indented_parens(|w| write_select(w, sub));
+        w.push_str(" AS ");
         w.push_str(&quote_ident(j.alias.as_deref().unwrap_or(&j.table)));
     } else {
         let q = qualify_table(

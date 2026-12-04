@@ -66,7 +66,8 @@ CREATE TABLE IF NOT EXISTS region (
 
   CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id),
   CONSTRAINT uq_mkyshoqo UNIQUE (code),
-  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id) REFERENCES region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
+  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id)
+    REFERENCES region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
 )
 
 -- flush 9 · 1 RTT
@@ -92,7 +93,8 @@ CREATE TABLE IF NOT EXISTS dormitory (
 
   CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id),
   CONSTRAINT uq_ivjxbpoj UNIQUE (code),
-  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id) REFERENCES region (region_id) ON DELETE SET NULL
+  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id)
+    REFERENCES region (region_id) ON DELETE SET NULL
 )
 
 -- flush 11 · 1 RTT
@@ -116,8 +118,10 @@ CREATE TABLE IF NOT EXISTS room (
 
   CONSTRAINT pk_firfkjph PRIMARY KEY (room_id),
   CONSTRAINT uq_shlxfdur UNIQUE (dormitory_id, number),
-  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id) REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id)
+    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
+  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id)
+    REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT,
   CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500),
   CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8)
 )
@@ -155,8 +159,10 @@ CREATE TABLE IF NOT EXISTS guest (
   CONSTRAINT pk_wseermiz PRIMARY KEY (guest_id),
   CONSTRAINT uq_nrhxillz UNIQUE (public_id),
   CONSTRAINT uq_euqhjqyj UNIQUE (email),
-  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id) REFERENCES species_type (species_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id) REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id)
+    REFERENCES species_type (species_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id)
+    REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT
 )
 
 -- flush 16 · 1 RTT
@@ -268,10 +274,14 @@ CREATE TABLE IF NOT EXISTS booking (
 
   CONSTRAINT pk_pqoixbdn PRIMARY KEY (booking_id),
   CONSTRAINT uq_jdwdrdoy UNIQUE (reference_code),
-  CONSTRAINT fk_kmdrxfhm FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_txdzmfwe FOREIGN KEY (primary_guest_id) REFERENCES guest (guest_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_ehvcwbxj FOREIGN KEY (booking_status_type_id) REFERENCES booking_status_type (booking_status_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_yvntgxmo FOREIGN KEY (booking_channel_type_id) REFERENCES booking_channel_type (booking_channel_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk_kmdrxfhm FOREIGN KEY (dormitory_id)
+    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
+  CONSTRAINT fk_txdzmfwe FOREIGN KEY (primary_guest_id)
+    REFERENCES guest (guest_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_ehvcwbxj FOREIGN KEY (booking_status_type_id)
+    REFERENCES booking_status_type (booking_status_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_yvntgxmo FOREIGN KEY (booking_channel_type_id)
+    REFERENCES booking_channel_type (booking_channel_type_id) ON DELETE RESTRICT
 )
 
 -- flush 30 · 1 RTT
@@ -303,8 +313,10 @@ CREATE TABLE IF NOT EXISTS booking_guest (
 
   CONSTRAINT pk_hpkocowq PRIMARY KEY (booking_guest_id),
   CONSTRAINT uq_shpxujmv UNIQUE (booking_id, guest_id),
-  CONSTRAINT fk_owzaamxo FOREIGN KEY (booking_id) REFERENCES booking (booking_id) ON DELETE CASCADE,
-  CONSTRAINT fk_kmscejts FOREIGN KEY (guest_id) REFERENCES guest (guest_id) ON DELETE RESTRICT
+  CONSTRAINT fk_owzaamxo FOREIGN KEY (booking_id)
+    REFERENCES booking (booking_id) ON DELETE CASCADE,
+  CONSTRAINT fk_kmscejts FOREIGN KEY (guest_id)
+    REFERENCES guest (guest_id) ON DELETE RESTRICT
 )
 
 -- flush 35 · 1 RTT
@@ -324,8 +336,10 @@ CREATE TABLE IF NOT EXISTS charge (
   amount NUMERIC(10, 2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL,
 
   CONSTRAINT pk_supbyifk PRIMARY KEY (charge_id),
-  CONSTRAINT fk_jlslsoah FOREIGN KEY (booking_id) REFERENCES booking (booking_id) ON DELETE CASCADE,
-  CONSTRAINT fk_jfqpchoa FOREIGN KEY (charge_kind_type_id) REFERENCES charge_kind_type (charge_kind_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk_jlslsoah FOREIGN KEY (booking_id)
+    REFERENCES booking (booking_id) ON DELETE CASCADE,
+  CONSTRAINT fk_jfqpchoa FOREIGN KEY (charge_kind_type_id)
+    REFERENCES charge_kind_type (charge_kind_type_id) ON DELETE RESTRICT
 )
 
 -- flush 37 · 1 RTT
@@ -346,8 +360,10 @@ CREATE TABLE IF NOT EXISTS room_assignment (
   booking_id BIGINT NOT NULL,
 
   CONSTRAINT tp_wzmntgpa PRIMARY KEY (room_id, stay WITHOUT OVERLAPS),
-  CONSTRAINT fk_dqbvthyd FOREIGN KEY (room_id) REFERENCES room (room_id) ON DELETE CASCADE,
-  CONSTRAINT fk_ihznyawr FOREIGN KEY (booking_id) REFERENCES booking (booking_id) ON DELETE CASCADE
+  CONSTRAINT fk_dqbvthyd FOREIGN KEY (room_id)
+    REFERENCES room (room_id) ON DELETE CASCADE,
+  CONSTRAINT fk_ihznyawr FOREIGN KEY (booking_id)
+    REFERENCES booking (booking_id) ON DELETE CASCADE
 )
 
 -- flush 40 · 1 RTT
@@ -371,8 +387,10 @@ CREATE TABLE IF NOT EXISTS rate (
 
   CONSTRAINT pk_kxdoprrl PRIMARY KEY (rate_id),
   CONSTRAINT tu_wvgwespn UNIQUE (dormitory_id, room_category_type_id, valid_during WITHOUT OVERLAPS),
-  CONSTRAINT fk_btvqvwgh FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_etpolqpn FOREIGN KEY (room_category_type_id) REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk_btvqvwgh FOREIGN KEY (dormitory_id)
+    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
+  CONSTRAINT fk_etpolqpn FOREIGN KEY (room_category_type_id)
+    REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT
 )
 
 -- flush 43 · 1 RTT
@@ -398,8 +416,10 @@ CREATE TABLE IF NOT EXISTS payment (
   voucher_code TEXT,
 
   CONSTRAINT pk_xhzdjgew PRIMARY KEY (payment_id),
-  CONSTRAINT fk_ecitomuj FOREIGN KEY (payment_method_type_id) REFERENCES payment_method_type (payment_method_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_glkhjuul FOREIGN KEY (booking_id) REFERENCES booking (booking_id) ON DELETE CASCADE,
+  CONSTRAINT fk_ecitomuj FOREIGN KEY (payment_method_type_id)
+    REFERENCES payment_method_type (payment_method_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_glkhjuul FOREIGN KEY (booking_id)
+    REFERENCES booking (booking_id) ON DELETE CASCADE,
   CONSTRAINT ck_yyagstqt CHECK ("payment_method_type_id" <> 1 OR ("card_last4" IS NOT NULL AND "iban" IS NULL AND "voucher_code" IS NULL)),
   CONSTRAINT ck_ryntgacf CHECK ("payment_method_type_id" <> 2 OR ("iban" IS NOT NULL AND "card_last4" IS NULL AND "voucher_code" IS NULL)),
   CONSTRAINT ck_lzbeeoik CHECK ("payment_method_type_id" <> 3 OR ("voucher_code" IS NOT NULL AND "card_last4" IS NULL AND "iban" IS NULL)),
@@ -428,8 +448,10 @@ CREATE TABLE IF NOT EXISTS task (
 
   CONSTRAINT pk_gjebsfgw PRIMARY KEY (task_id),
   CONSTRAINT uq_zeycthav UNIQUE (task_id, task_kind_type_id),
-  CONSTRAINT fk_mkqjrtgu FOREIGN KEY (task_kind_type_id) REFERENCES task_kind_type (task_kind_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_fhiwczny FOREIGN KEY (room_id) REFERENCES room (room_id) ON DELETE CASCADE,
+  CONSTRAINT fk_mkqjrtgu FOREIGN KEY (task_kind_type_id)
+    REFERENCES task_kind_type (task_kind_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_fhiwczny FOREIGN KEY (room_id)
+    REFERENCES room (room_id) ON DELETE CASCADE,
   CONSTRAINT ck_uriyjvsi CHECK ("task_kind_type_id" IN (1, 2))
 )
 
@@ -452,7 +474,8 @@ CREATE TABLE IF NOT EXISTS cleaning_task (
   peanut_refill_kg SMALLINT NOT NULL DEFAULT 5,
 
   CONSTRAINT pk_hbyqsjbo PRIMARY KEY (task_id),
-  CONSTRAINT fk_raxruhzq FOREIGN KEY (task_id, task_kind_type_id) REFERENCES task (task_id, task_kind_type_id) ON DELETE CASCADE,
+  CONSTRAINT fk_raxruhzq FOREIGN KEY (task_id, task_kind_type_id)
+    REFERENCES task (task_id, task_kind_type_id) ON DELETE CASCADE,
   CONSTRAINT ck_diblexrr CHECK ("task_kind_type_id" = 1)
 )
 
@@ -465,7 +488,8 @@ CREATE TABLE IF NOT EXISTS maintenance_task (
   parts_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
 
   CONSTRAINT pk_slfxspyd PRIMARY KEY (task_id),
-  CONSTRAINT fk_hdzbrrqh FOREIGN KEY (task_id, task_kind_type_id) REFERENCES task (task_id, task_kind_type_id) ON DELETE CASCADE,
+  CONSTRAINT fk_hdzbrrqh FOREIGN KEY (task_id, task_kind_type_id)
+    REFERENCES task (task_id, task_kind_type_id) ON DELETE CASCADE,
   CONSTRAINT ck_zfbkqsie CHECK ("task_kind_type_id" = 2)
 )
 
@@ -478,8 +502,10 @@ CREATE TABLE IF NOT EXISTS front_desk_note (
   message TEXT NOT NULL,
 
   CONSTRAINT pk_tqjhzfev PRIMARY KEY (front_desk_note_id),
-  CONSTRAINT fk_nxfxutbe FOREIGN KEY (dormitory_id) REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_vaarujcd FOREIGN KEY (room_id) REFERENCES room (room_id) ON DELETE SET NULL
+  CONSTRAINT fk_nxfxutbe FOREIGN KEY (dormitory_id)
+    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
+  CONSTRAINT fk_vaarujcd FOREIGN KEY (room_id)
+    REFERENCES room (room_id) ON DELETE SET NULL
 )
 
 -- flush 54 · 1 RTT
@@ -686,8 +712,8 @@ SELECT
   room.room_id,
   room.number
 FROM booking
-INNER JOIN guest ON booking.primary_guest_id = guest.guest_id
-INNER JOIN dormitory USING (dormitory_id)
+JOIN guest ON booking.primary_guest_id = guest.guest_id
+JOIN dormitory USING (dormitory_id)
 LEFT JOIN region USING (region_id)
 LEFT JOIN room_assignment USING (booking_id)
 LEFT JOIN room USING (room_id)
@@ -697,8 +723,8 @@ ORDER BY booking.reference_code ASC
 -- [1] → 6 rows
 SELECT booking.reference_code, charge.charge_id, payment.payment_id
 FROM booking
-INNER JOIN charge USING (booking_id)
-INNER JOIN payment USING (booking_id)
+JOIN charge USING (booking_id)
+JOIN payment USING (booking_id)
 WHERE booking.reference_code = $1
 
 -- flush 69 · 1 RTT

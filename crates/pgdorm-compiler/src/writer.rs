@@ -51,6 +51,7 @@ impl CompiledQuery {
 
 pub(crate) struct SqlWriter {
     pub(crate) sql: String,
+    indent: usize,
     param_types: Vec<PgType>,
     params: Vec<Value>,
     param_slots: Vec<Option<String>>,
@@ -65,6 +66,7 @@ impl SqlWriter {
     pub(crate) fn new(tag: Option<&str>) -> Self {
         Self {
             sql: String::with_capacity(256),
+            indent: 0,
             param_types: Vec::new(),
             params: Vec::new(),
             param_slots: Vec::new(),
@@ -81,8 +83,35 @@ impl SqlWriter {
         self.cacheable = false;
     }
 
+    fn push_indent(&mut self) {
+        for _ in 0..self.indent {
+            self.sql.push_str("  ");
+        }
+    }
+
     pub(crate) fn push_str(&mut self, s: &str) {
-        self.sql.push_str(s);
+        if self.indent == 0 || !s.contains('\n') {
+            self.sql.push_str(s);
+            return;
+        }
+        let mut first = true;
+        for part in s.split('\n') {
+            if !first {
+                self.sql.push('\n');
+                self.push_indent();
+            }
+            self.sql.push_str(part);
+            first = false;
+        }
+    }
+
+    pub(crate) fn with_indented_parens(&mut self, f: impl FnOnce(&mut Self)) {
+        self.sql.push_str("(\n");
+        self.indent += 1;
+        self.push_indent();
+        f(self);
+        self.indent -= 1;
+        self.push_str("\n)");
     }
 
     pub(crate) fn with_parens(&mut self, need: bool, f: impl FnOnce(&mut Self)) {
@@ -103,7 +132,7 @@ impl SqlWriter {
     ) {
         for (i, item) in items.iter().enumerate() {
             if i > 0 {
-                self.sql.push_str(sep);
+                self.push_str(sep);
             }
             f(self, item);
         }
@@ -189,14 +218,14 @@ impl SqlWriter {
         items: &[T],
         mut write_item: impl FnMut(&mut Self, &T),
     ) {
-        self.sql.push_str(prefix);
+        self.push_str(prefix);
         if items.len() == 1 {
             self.sql.push(' ');
             write_item(self, &items[0]);
         } else {
-            self.sql.push('\n');
+            self.push_str("\n");
             self.write_sep(items, ",\n", |w, item| {
-                w.sql.push_str(indent);
+                w.push_str(indent);
                 write_item(w, item);
             });
         }
@@ -308,41 +337,4 @@ pub(crate) fn compute_shape_hash(sql: &str, param_types: &[PgType]) -> u64 {
         hasher.write(&ty.pg_oid().to_le_bytes());
     }
     hasher.finish()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shape_hash_is_deterministic_and_type_sensitive() {
-        let h1 = compute_shape_hash("SELECT $1", &[PgType::Int4]);
-        let h2 = compute_shape_hash("SELECT $1", &[PgType::Int4]);
-        let h3 = compute_shape_hash("SELECT $1", &[PgType::Int8]);
-        assert_eq!(h1, h2);
-        assert_ne!(h1, h3);
-        assert_eq!(
-            compute_shape_hash(
-                "SELECT \"t_id\", \"name\"\nFROM \"t\"\nWHERE \"t_id\" = $1",
-                &[PgType::Int8],
-            ),
-            0xf85e_89a5_8da1_c52f,
-        );
-    }
-
-    #[test]
-    #[should_panic(expected = "invalid func name")]
-    fn write_expr_rejects_invalid_func_name_at_runtime() {
-        let mut w = SqlWriter::new(None);
-        let bad = crate::ast::Expr::Func {
-            name: "bad; DROP TABLE users".into(),
-            args: vec![],
-            distinct: false,
-            order_by: vec![],
-            within_group: vec![],
-            filter: None,
-            over: None,
-        };
-        w.write_expr(&bad, 0, false);
-    }
 }

@@ -78,9 +78,12 @@ CREATE TABLE IF NOT EXISTS keycard (
   CONSTRAINT pk_swpjofjq PRIMARY KEY (keycard_id),
   CONSTRAINT uq_lmmqntrf UNIQUE NULLS NOT DISTINCT (nfc_uid),
   CONSTRAINT uq_uqdypbnj UNIQUE (printed_label),
-  CONSTRAINT fk_qfszusht FOREIGN KEY (keycard_batch_id) REFERENCES keycard_batch (keycard_batch_id) ON DELETE CASCADE,
-  CONSTRAINT fk_ahkvwgjo FOREIGN KEY (primary_access_zone_type_id) REFERENCES access_zone_type (access_zone_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_vtleokex FOREIGN KEY (backup_access_zone_type_id) REFERENCES access_zone_type (access_zone_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk_qfszusht FOREIGN KEY (keycard_batch_id)
+    REFERENCES keycard_batch (keycard_batch_id) ON DELETE CASCADE,
+  CONSTRAINT fk_ahkvwgjo FOREIGN KEY (primary_access_zone_type_id)
+    REFERENCES access_zone_type (access_zone_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_vtleokex FOREIGN KEY (backup_access_zone_type_id)
+    REFERENCES access_zone_type (access_zone_type_id) ON DELETE RESTRICT
 );
 ```
 <!-- /dorm:sql -->

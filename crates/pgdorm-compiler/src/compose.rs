@@ -83,11 +83,11 @@ pub(crate) use crate::compose_dml::write_query_ast;
 pub use crate::compose_dml::QueryAst;
 
 pub(crate) fn write_set_op(w: &mut SqlWriter, stmt: &SetOpStmt) {
-    w.with_parens(true, |w| write_query_ast(w, &stmt.left));
+    w.with_indented_parens(|w| write_query_ast(w, &stmt.left));
     w.push_str("\n");
     w.push_str(stmt.op.as_sql());
     w.push_str("\n");
-    w.with_parens(true, |w| write_query_ast(w, &stmt.right));
+    w.with_indented_parens(|w| write_query_ast(w, &stmt.right));
 
     if !stmt.order_by.is_empty() {
         w.push_str("\nORDER BY ");
@@ -127,17 +127,17 @@ pub(crate) fn write_with_ctes(w: &mut SqlWriter, stmt: &WithStmt) {
             Some(CteMaterialized::NotMaterialized) => w.push_str("NOT MATERIALIZED "),
             None => {}
         }
-        w.push_str("(\n");
-        write_query_ast(w, &cte.base);
-        if let Some((union_all, step)) = &cte.recursive_step {
-            w.push_str(if *union_all {
-                "\nUNION ALL\n"
-            } else {
-                "\nUNION\n"
-            });
-            write_query_ast(w, step);
-        }
-        w.push_str("\n)");
+        w.with_indented_parens(|w| {
+            write_query_ast(w, &cte.base);
+            if let Some((union_all, step)) = &cte.recursive_step {
+                w.push_str(if *union_all {
+                    "\nUNION ALL\n"
+                } else {
+                    "\nUNION\n"
+                });
+                write_query_ast(w, step);
+            }
+        });
         if let Some(search) = &cte.search {
             w.push_str(match search.order {
                 SearchOrder::Depth => "\nSEARCH DEPTH FIRST BY ",
@@ -257,9 +257,9 @@ fn write_filtered_parent_cte(
         for_lock: None,
         tag: None,
     };
-    w.push_str("WITH _p AS NOT MATERIALIZED (\n");
-    write_select(w, &parent_cte);
-    w.push_str("\n)\n");
+    w.push_str("WITH _p AS NOT MATERIALIZED ");
+    w.with_indented_parens(|w| write_select(w, &parent_cte));
+    w.push_str("\n");
 }
 
 fn write_parent_from(w: &mut SqlWriter, has_filter: bool, p_rel: &str) {
@@ -457,7 +457,7 @@ pub fn compile_cti_insert(stmt: &CtiInsertStmt) -> CompiledQuery {
         w.push_str("\nFROM _pgdorm_cti_0");
         for (idx, step) in stmt.steps.iter().enumerate() {
             let alias = format!("_pgdorm_cti_{}", idx + 1);
-            w.push_str("\nINNER JOIN ");
+            w.push_str("\nJOIN ");
             w.push_str(&quote_ident(&alias));
             w.push_str(" USING (");
             w.push_str(&quote_ident(&step.pk_name));
@@ -504,7 +504,7 @@ pub fn compile_insert_subtype(stmt: &InsertSubtypeStmt) -> CompiledQuery {
         write_aliased_select(&mut w, &stmt.returning);
         w.push_str("\nFROM _pgdorm_sub");
         for (anc_schema, anc_table) in &stmt.ancestors {
-            w.push_str("\nINNER JOIN ");
+            w.push_str("\nJOIN ");
             w.push_str(&qualify_table(anc_schema.as_deref(), anc_table));
             w.push_str(" USING (");
             w.push_str(&quote_ident(&stmt.pk_name));

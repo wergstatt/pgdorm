@@ -57,7 +57,7 @@ def test_correlated_exists_qualifies_columns_and_selects_1() -> None:
             pg.exists(pg.select(Dag).where(Dag.dag_id == TaskInstance.dag_id))
         )
     )
-    expected = "EXISTS (SELECT 1\nFROM dag\nWHERE dag.dag_id = task_instance.dag_id)"
+    expected = "EXISTS (\n  SELECT 1\n  FROM dag\n  WHERE dag.dag_id = task_instance.dag_id\n)"
     assert expected in q.sql
 
 
