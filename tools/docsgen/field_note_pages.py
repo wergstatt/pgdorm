@@ -141,6 +141,30 @@ FIELD_NOTE_PAGES: tuple[Page, ...] = (
         ),
         scene="basement",
     ),
+    Page(
+        path="story/field_notes_schema_guardrails.md",
+        title="Field Note 7 — Seatbelts On (Schema Guardrails & Null-Safe Uniqueness)",
+        nav="7 · Schema Guardrails & UniqueNulls",
+        kind="guide",
+        section="The Story",
+        group="Field Notes · ORM Design",
+        clock="Post-Launch · 18:15",
+        example="schema_guardrails",
+        difficulty=3,
+        features=(
+            "UniqueNulls",
+            "on_delete",
+            "Multi-role TypeTable FKs",
+            "Topological create_all/drop_all",
+            "Default-only INSERT",
+        ),
+        pitch=(
+            "Opinionated schema seatbelts in action: mandatory on_delete, <role>_<ref_col> FK "
+            "naming, NULLS [NOT] DISTINCT uniqueness, default-only INSERT, and topological DDL."
+        ),
+        scene="basement",
+        deep_dives=("tests/integration/features/pg18/test_pg18.py",),
+    ),
 )
 
 HALL_OF_SHAME_PAGE = Page(

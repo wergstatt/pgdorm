@@ -159,6 +159,7 @@ nav:
           - "4 · Legacy Assimilation": story/field_notes_legacy_assimilation.md
           - "5 · Wire Hydration & JSON Modes": story/field_notes_wire_and_json.md
           - "6 · Search, JSONPath & DML": story/field_notes_search_json_and_dml.md
+          - "7 · Schema Guardrails & UniqueNulls": story/field_notes_schema_guardrails.md
       - "Dormitory Schema": story/schema_reference.md
       - "Zero-SQL Hall of Shame": story/hall_of_shame.md
   - "Renovations":
