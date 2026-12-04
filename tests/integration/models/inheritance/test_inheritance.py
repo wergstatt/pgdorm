@@ -309,3 +309,48 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
     assert deleted_cards == 1
     assert await pg_db.all(pg.select(CardPayment)) == []
     assert len(await pg_db.all(pg.select(WirePayment))) == 1
+
+
+@pytest.mark.integration
+async def test_sti_variant_type_table_fks_enforced_in_postgres(pg_db: TestDB) -> None:
+    class ElemKind(IntEnum):
+        NODE = 1
+        BRANCH = 2
+
+    class VoltKind(IntEnum):
+        LV = 1
+        MV = 2
+
+    class ElemKindType(pg.TypeTable, enum=ElemKind):
+        elem_kind_type_id: pg.Col[ElemKind] = pg.pk()
+
+    class VoltKindType(pg.TypeTable, enum=VoltKind):
+        volt_kind_type_id: pg.Col[VoltKind] = pg.pk()
+
+    class GridAsset(pg.Table):
+        grid_asset_id: pg.Col[int] = pg.pk(default=pg.identity())
+        elem_kind_type_id: pg.Col[ElemKind] = pg.discriminator(ElemKindType.elem_kind_type_id)
+        name: pg.Col[str]
+
+    class GridNode(GridAsset, variant=ElemKind.NODE):
+        volt_kind_type_id: pg.Col[VoltKind]
+
+    await pg_db.create_all(GridNode, GridAsset, VoltKindType, ElemKindType)
+
+    # Physical root table has real Postgres FK to VoltKindType (plus ElemKindType).
+    snap = await pgm.introspect_schema(pg_db, schema=pg_db.schema)
+    fk_refs = {fk.ref_table for fk in snap.tables["grid_asset"].foreign_keys}
+    assert {"elem_kind_type", "volt_kind_type"} <= fk_refs
+
+    inserted = await pg_db.one(
+        pg.insert(GridNode)
+        .values(GridNode(name="busbar-1", volt_kind_type_id=VoltKind.LV))
+        .returning(GridNode)
+    )
+    assert inserted.volt_kind_type_id is VoltKind.LV
+
+    # Deleting a referenced VoltKindType row is blocked by the Postgres FK!
+    with pytest.raises(pg.ForeignKeyViolationError):
+        await pg_db.execute(
+            pg.delete(VoltKindType).where(VoltKindType.volt_kind_type_id == VoltKind.LV)
+        )

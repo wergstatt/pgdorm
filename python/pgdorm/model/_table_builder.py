@@ -141,17 +141,25 @@ def _propagate_sti_variant_column[TableClsT: TableRef](
     sti_root: InheritanceTableCls[TableClsT],
     field_name: str,
     resolved: ResolvedColType,
+    spec: _FieldSpec,
     pg_ty: str,
     py_ty: TypeFormLike | None,
     enum_ty: type[Enum] | None,
 ) -> None:
     existing = sti_root.__pg_columns__.get(field_name)
     if existing is None:
+        root_spec = _FieldSpec(
+            default=None,
+            unique=spec.unique,
+            index=spec.index,
+            fk=spec.fk,
+            self_fk=spec.self_fk,
+        )
         root_desc: ColBase = Col.from_resolved(
             name=field_name,
             resolved=resolved,
             owner=sti_root,
-            spec=_FieldSpec(default=None),
+            spec=root_spec,
             pg_type=pg_ty,
             nullable=True,
             py_type=py_ty,
@@ -181,6 +189,42 @@ def _propagate_sti_variant_column[TableClsT: TableRef](
             f"conflicting type {pg_ty!r} (existing on {sti_root.__name__!r}: "
             f"{existing.pg_type!r})"
         )
+    if spec.fk is not None:
+        if existing.fk is None:
+            existing.fk = spec.fk
+        elif (existing.fk.ref_schema, existing.fk.ref_table, existing.fk.ref_column) != (
+            spec.fk.ref_schema,
+            spec.fk.ref_table,
+            spec.fk.ref_column,
+        ):
+            raise SchemaLintError(
+                f"STI variant {cls.__name__!r} redeclares column {field_name!r} with "
+                f"conflicting foreign key target {spec.fk.ref_table}.{spec.fk.ref_column} "
+                f"(existing on {sti_root.__name__!r}: "
+                f"{existing.fk.ref_table}.{existing.fk.ref_column})"
+            )
+
+
+def propagate_sti_variant_constraints[TableClsT: TableRef](
+    sti_root: InheritanceTableCls[TableClsT],
+    variant_cls: InheritanceTableCls[TableClsT],
+) -> None:
+    """Merge resolved FKs and indexes from an STI variant onto its physical root table."""
+    existing_fks = {fk.name: fk for fk in sti_root.__pg_resolved_fks__}
+    merged_fks = list(sti_root.__pg_resolved_fks__)
+    for fk in variant_cls.__pg_resolved_fks__:
+        if fk.name not in existing_fks:
+            existing_fks[fk.name] = fk
+            merged_fks.append(fk)
+    sti_root.__pg_resolved_fks__ = tuple(merged_fks)
+
+    existing_ix = {ix.name for ix in sti_root.__pg_resolved_indexes__}
+    merged_ix = list(sti_root.__pg_resolved_indexes__)
+    for ix in variant_cls.__pg_resolved_indexes__:
+        if ix.name not in existing_ix:
+            existing_ix.add(ix.name)
+            merged_ix.append(ix)
+    sti_root.__pg_resolved_indexes__ = tuple(merged_ix)
 
 
 def _maybe_auto_type_table_fk[TableClsT: TableRef](
@@ -258,7 +302,7 @@ def collect_table_own_columns[TableClsT: TableRef](
             if not resolved.nullable:
                 own_variant_required_cols.append(field_name)
             _propagate_sti_variant_column(
-                cls, sti_root, field_name, resolved, pg_ty, py_ty, enum_ty
+                cls, sti_root, field_name, resolved, spec, pg_ty, py_ty, enum_ty
             )
     return own_variant_cols, own_variant_required_cols
 
