@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from pgdorm.migrate._assimilate._adoption_models import assimilate_table_name
 from pgdorm.migrate._assimilate._codegen_project import snake_to_pascal
-from pgdorm.migrate._assimilate._codegen_types import render_type_table_enum
+from pgdorm.migrate._assimilate._codegen_types import render_type_table_block
 from pgdorm.migrate._catalog import SchemaSnapshot, normalize_pg_type
 
 
@@ -63,27 +63,12 @@ def render_assimilated_enums(
         cls_name = snake_to_pascal(target)
         pk_col = f"{target}_id"
         rows = tuple((str(i), lbl) for i, lbl in enumerate(labels, start=1))
-        enum_cls, enum_block, codes_arg, pk_py = render_type_table_enum(
-            cls_name, "integer", rows, imports, warnings, enum_name
-        )
-        blocks.append(enum_block)
-        header_kwargs = [f"enum={enum_cls}"]
-        if codes_arg is not None:
-            header_kwargs.append(codes_arg)
-        blocks.append(
-            "\n".join(
-                [
-                    f"class {cls_name}(pg.TypeTable, {', '.join(header_kwargs)}):",
-                    f"    {pk_col}: pg.Col[{pk_py}] = pg.pk()",
-                    "    code: pg.Col[str] = pg.col(unique=True)",
-                ]
-            )
-        )
+        blocks.append(render_type_table_block(cls_name, rows, warnings, enum_name))
         info_by_enum[normalize_pg_type(enum_name)] = AssimilatedEnumInfo(
             enum_name=enum_name,
             table_name=target,
             cls_name=cls_name,
-            enum_cls_name=enum_cls,
+            enum_cls_name=cls_name,
             pk_col_name=pk_col,
         )
         emitted_cls_names.append(cls_name)

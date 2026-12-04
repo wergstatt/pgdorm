@@ -1,7 +1,5 @@
 from decimal import Decimal
-from enum import Enum, IntEnum, StrEnum
-from typing import Annotated, Any
-from uuid import UUID
+from typing import Any
 
 import pytest
 
@@ -22,14 +20,12 @@ from tests.integration.models.inheritance.schema import (
 
 
 def test_strict_type_table_and_non_string_discriminator_lint() -> None:
-    # 1. String-valued Enum / StrEnum is forbidden for TypeTable
-    class BadStrKind(StrEnum):
-        CARD = "card"
+    # 1. Extra columns on TypeTable are forbidden
+    with pytest.raises(pg.SchemaLintError, match="cannot declare additional columns"):
 
-    with pytest.raises(pg.SchemaLintError, match="string"):
-
-        class BadTypeTable(pg.TypeTable, enum=BadStrKind):
-            bad_type_table_id: Col[int] = pg.pk()
+        class BadTypeTable(pg.TypeTable):
+            CARD = 1
+            extra: Col[str]
 
     # 2. pg.discriminator() cannot point to a regular Table (must be a pg.TypeTable)
     class PlainRef(pg.Table):
@@ -46,15 +42,15 @@ def test_strict_type_table_and_non_string_discriminator_lint() -> None:
 
         class BadStrCol(pg.Table):
             bad_str_col_id: Col[int] = pg.pk(default=pg.identity())
-            payment_type_id: Col[str] = pg.discriminator(PaymentType.payment_type_id)
+            payment_type_id: Col[str] = pg.discriminator(PaymentType)
 
     # 4. Raw string / raw int / wrong enum `variant=` are all forbidden
-    with pytest.raises(pg.SchemaLintError, match="PaymentKind"):
+    with pytest.raises(pg.SchemaLintError, match="PaymentType"):
 
         class BadStrVariant(Payment, variant="card"):
             extra: Col[str] = pg.col()
 
-    with pytest.raises(pg.SchemaLintError, match="PaymentKind"):
+    with pytest.raises(pg.SchemaLintError, match="PaymentType"):
 
         class BadIntVariant(Payment, variant=1):
             extra: Col[str] = pg.col()
@@ -66,61 +62,37 @@ def test_strict_type_table_and_non_string_discriminator_lint() -> None:
             extra: Col[str] = pg.col()
 
     # 6. Unknown key in explicit `codes=` mapping is rejected
-    class OtherKind(IntEnum):
-        A = 1
+    with pytest.raises(pg.SchemaLintError, match="not in BadCodesType"):
 
-    with pytest.raises(pg.SchemaLintError, match="not in PaymentKind"):
-
-        class BadCodes(pg.TypeTable, enum=PaymentKind, codes={OtherKind.A: "a"}):
-            bad_codes_id: Col[PaymentKind] = pg.pk()
+        class BadCodesType(pg.TypeTable, codes={"UNKNOWN": "a"}):
+            CARD = 1
 
 
-async def test_type_table_pk_widths_and_code_formatting_options(pg_db: TestDB) -> None:
-    class DeliveryDefaultKind(IntEnum):
-        DROP_OFF = 1
-        HAND_OVER = 2
-
-    class DeliveryCompactKind(IntEnum):
-        DROP_OFF = 1
-        HAND_OVER = 2
-
-    class DeliveryBigKind(IntEnum):
-        DROP_OFF = 1
-        HAND_OVER = 2
-
+async def test_type_table_int4_pk_and_code_formatting_options(pg_db: TestDB) -> None:
     # Default: INTEGER (int4) PK + lowercase snake_case code (`hand_over`)
-    class DeliveryDefaultType(pg.TypeTable, enum=DeliveryDefaultKind):
-        delivery_default_type_id: Col[DeliveryDefaultKind] = pg.pk()
+    class DeliveryDefaultType(pg.TypeTable):
+        DROP_OFF = 1
+        HAND_OVER = 2
 
-    # SMALLINT (int2) PK + kebab-case `code_fn` (`hand-over`)
-    class DeliveryCompactType(
+    # Kebab-case `code_fn` (`hand-over`)
+    class DeliveryKebabType(
         pg.TypeTable,
-        enum=DeliveryCompactKind,
         code_fn=lambda m: m.name.lower().replace("_", "-"),
     ):
-        delivery_compact_type_id: Col[Annotated[DeliveryCompactKind, pg.Int2]] = pg.pk()
+        DROP_OFF = 1
+        HAND_OVER = 2
 
-    # BIGINT (int8) PK + explicit `codes=` override (partial override falls back to default)
-    class DeliveryBigType(
+    # Explicit `codes=` override (partial override falls back to default)
+    class DeliveryCustomType(
         pg.TypeTable,
-        enum=DeliveryBigKind,
-        codes={DeliveryBigKind.HAND_OVER: "in_person"},
+        codes={"HAND_OVER": "in_person"},
     ):
-        delivery_big_type_id: Col[Annotated[DeliveryBigKind, pg.BigInt]] = pg.pk()
+        DROP_OFF = 1
+        HAND_OVER = 2
 
-    # UUID PK + preserved uppercase `code_fn` (`HAND_OVER`)
-    class UuidKind(Enum):
-        DROP_OFF = UUID("01960000-0000-7000-8000-000000000001")
-        HAND_OVER = UUID("01960000-0000-7000-8000-000000000002")
+    await pg_db.create_all(DeliveryDefaultType, DeliveryKebabType, DeliveryCustomType)
 
-    class DeliveryUuidType(pg.TypeTable, enum=UuidKind, code_fn=lambda m: m.name):
-        delivery_uuid_type_id: Col[UuidKind] = pg.pk()
-
-    await pg_db.create_all(
-        DeliveryDefaultType, DeliveryCompactType, DeliveryBigType, DeliveryUuidType
-    )
-
-    # Verify physical PostgreSQL PK data types via read-only pg_catalog ORM
+    # Verify physical PostgreSQL PK data types are always integer (int4)
     col_types = await pg_db.all(
         pg.select(pgm.PgAttribute)
         .columns(
@@ -139,46 +111,34 @@ async def test_type_table_pk_widths_and_code_formatting_options(pg_db: TestDB) -
         .order_by(pgm.PgClass.relname.asc())
     )
     assert col_types == [
-        ("delivery_big_type", "bigint"),
-        ("delivery_compact_type", "smallint"),
+        ("delivery_custom_type", "integer"),
         ("delivery_default_type", "integer"),
-        ("delivery_uuid_type", "uuid"),
+        ("delivery_kebab_type", "integer"),
     ]
 
-    # Verify auto-seeded rows and typed enum hydration for all 4 strategies
+    # Verify auto-seeded rows and direct IntEnum hydration for all 3 formatting options
     def_rows = await pg_db.all(
-        pg.select(DeliveryDefaultType).order_by(DeliveryDefaultType.delivery_default_type_id.asc())
+        pg.select(DeliveryDefaultType).order_by(DeliveryDefaultType.pk.asc())
     )
-    assert [(r.delivery_default_type_id, r.code) for r in def_rows] == [
-        (DeliveryDefaultKind.DROP_OFF, "drop_off"),
-        (DeliveryDefaultKind.HAND_OVER, "hand_over"),
+    assert [(r, r.code) for r in def_rows] == [
+        (DeliveryDefaultType.DROP_OFF, "drop_off"),
+        (DeliveryDefaultType.HAND_OVER, "hand_over"),
     ]
-    assert def_rows[1].delivery_default_type_id is DeliveryDefaultKind.HAND_OVER
+    assert def_rows[1] is DeliveryDefaultType.HAND_OVER
 
-    cmp_rows = await pg_db.all(
-        pg.select(DeliveryCompactType).order_by(DeliveryCompactType.delivery_compact_type_id.asc())
-    )
-    assert [(r.delivery_compact_type_id, r.code) for r in cmp_rows] == [
-        (DeliveryCompactKind.DROP_OFF, "drop-off"),
-        (DeliveryCompactKind.HAND_OVER, "hand-over"),
+    kebab_rows = await pg_db.all(pg.select(DeliveryKebabType).order_by(DeliveryKebabType.pk.asc()))
+    assert [(r, r.code) for r in kebab_rows] == [
+        (DeliveryKebabType.DROP_OFF, "drop-off"),
+        (DeliveryKebabType.HAND_OVER, "hand-over"),
     ]
 
-    big_rows = await pg_db.all(
-        pg.select(DeliveryBigType).order_by(DeliveryBigType.delivery_big_type_id.asc())
+    custom_rows = await pg_db.all(
+        pg.select(DeliveryCustomType).order_by(DeliveryCustomType.pk.asc())
     )
-    assert [(r.delivery_big_type_id, r.code) for r in big_rows] == [
-        (DeliveryBigKind.DROP_OFF, "drop_off"),
-        (DeliveryBigKind.HAND_OVER, "in_person"),
+    assert [(r, r.code) for r in custom_rows] == [
+        (DeliveryCustomType.DROP_OFF, "drop_off"),
+        (DeliveryCustomType.HAND_OVER, "in_person"),
     ]
-
-    uuid_rows = await pg_db.all(
-        pg.select(DeliveryUuidType).order_by(DeliveryUuidType.delivery_uuid_type_id.asc())
-    )
-    assert [(r.delivery_uuid_type_id, r.code) for r in uuid_rows] == [
-        (UuidKind.DROP_OFF, "DROP_OFF"),
-        (UuidKind.HAND_OVER, "HAND_OVER"),
-    ]
-    assert uuid_rows[1].delivery_uuid_type_id is UuidKind.HAND_OVER
 
 
 async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
@@ -190,8 +150,8 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
     await pg_db.create_all(PaymentType, Payment)
 
     # `PaymentType` lookup rows are automatically seeded idempotently by `create_all`!
-    seeded = await pg_db.all(pg.select(PaymentType).order_by(PaymentType.payment_type_id.asc()))
-    assert [(t.payment_type_id, t.code) for t in seeded] == [
+    seeded = await pg_db.all(pg.select(PaymentType).order_by(PaymentType.pk.asc()))
+    assert [(t, t.code) for t in seeded] == [
         (PaymentKind.CARD, "card"),
         (PaymentKind.WIRE, "wire"),
     ]
@@ -313,27 +273,21 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
 
 @pytest.mark.integration
 async def test_sti_variant_type_table_fks_enforced_in_postgres(pg_db: TestDB) -> None:
-    class ElemKind(IntEnum):
+    class ElemKindType(pg.TypeTable):
         NODE = 1
         BRANCH = 2
 
-    class VoltKind(IntEnum):
+    class VoltKindType(pg.TypeTable):
         LV = 1
         MV = 2
 
-    class ElemKindType(pg.TypeTable, enum=ElemKind):
-        elem_kind_type_id: pg.Col[ElemKind] = pg.pk()
-
-    class VoltKindType(pg.TypeTable, enum=VoltKind):
-        volt_kind_type_id: pg.Col[VoltKind] = pg.pk()
-
     class GridAsset(pg.Table):
         grid_asset_id: pg.Col[int] = pg.pk(default=pg.identity())
-        elem_kind_type_id: pg.Col[ElemKind] = pg.discriminator(ElemKindType.elem_kind_type_id)
+        elem_kind_type_id: pg.Col[ElemKindType] = pg.discriminator(ElemKindType)
         name: pg.Col[str]
 
-    class GridNode(GridAsset, variant=ElemKind.NODE):
-        volt_kind_type_id: pg.Col[VoltKind]
+    class GridNode(GridAsset, variant=ElemKindType.NODE):
+        volt_kind_type_id: pg.Col[VoltKindType]
 
     await pg_db.create_all(GridNode, GridAsset, VoltKindType, ElemKindType)
 
@@ -344,13 +298,17 @@ async def test_sti_variant_type_table_fks_enforced_in_postgres(pg_db: TestDB) ->
 
     inserted = await pg_db.one(
         pg.insert(GridNode)
-        .values(GridNode(name="busbar-1", volt_kind_type_id=VoltKind.LV))
+        .values(GridNode(name="busbar-1", volt_kind_type_id=VoltKindType.LV))
         .returning(GridNode)
     )
-    assert inserted.volt_kind_type_id is VoltKind.LV
+    assert inserted.volt_kind_type_id is VoltKindType.LV
 
-    # Deleting a referenced VoltKindType row is blocked by the Postgres FK!
+    # Pruning a referenced VoltKindType member via migration is blocked by the Postgres FK!
+    class V2:
+        class VoltKindType(pg.TypeTable):
+            MV = 2
+
     with pytest.raises(pg.ForeignKeyViolationError):
-        await pg_db.execute(
-            pg.delete(VoltKindType).where(VoltKindType.volt_kind_type_id == VoltKind.LV)
+        await pgm.sync_schema(
+            pg_db, (ElemKindType, V2.VoltKindType, GridAsset), title="prune_lv_blocked"
         )

@@ -55,6 +55,7 @@ from pgdorm.migrate._plan._ops_table import (
 )
 from pgdorm.migrate.enums import GrantScope
 from pgdorm.model import (
+    AnyTable,
     ColBase,
     Expr,
     ExprBase,
@@ -285,7 +286,7 @@ def analyze_table(table: type[Table] | str) -> AnalyzeTable:
     return AnalyzeTable(table=_table_name(table))
 
 
-def sync_type_table(table: type[Table]) -> SyncTypeTable:
+def sync_type_table(table: AnyTable) -> SyncTypeTable:
     if not table.__pg_is_type_table__:
         raise ValueError(f"{table.__name__} is not a pg.TypeTable subclass")
     pk_col = f"{table.__pg_table__}_id"

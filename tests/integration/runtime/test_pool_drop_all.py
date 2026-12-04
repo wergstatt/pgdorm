@@ -1,5 +1,3 @@
-from enum import IntEnum
-
 import pytest
 
 import pgdorm as pg
@@ -7,22 +5,16 @@ from pgdorm.testing import TestDB
 from tests.test_support.dorm import Dormitory, Region, Room, RoomCategoryType
 
 
-class DropStiKind(IntEnum):
+class DropStiKindType(pg.TypeTable):
     PRIMARY = 1
-
-
-class DropStiKindType(pg.TypeTable, enum=DropStiKind):
-    drop_sti_kind_type_id: pg.Col[DropStiKind] = pg.pk()
 
 
 class DropStiRoot(pg.Table):
     drop_sti_root_id: pg.Col[int] = pg.pk(default=pg.identity())
-    drop_sti_kind_type_id: pg.Col[DropStiKind] = pg.discriminator(
-        DropStiKindType.drop_sti_kind_type_id
-    )
+    drop_sti_kind_type_id: pg.Col[DropStiKindType] = pg.discriminator(DropStiKindType)
 
 
-class DropStiVariant(DropStiRoot, variant=DropStiKind.PRIMARY):
+class DropStiVariant(DropStiRoot, variant=DropStiKindType.PRIMARY):
     label: pg.Col[str | None] = pg.col(default=None)
 
 

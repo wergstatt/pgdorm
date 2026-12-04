@@ -38,7 +38,7 @@ from pgdorm.migrate._exec import (
 )
 from pgdorm.migrate._plan import MigrationPlan, compile_plan
 from pgdorm.migrate.enums import ScaffoldMode, SurrogatePkType
-from pgdorm.model import BigInt, Col, Int2, Int4, Table, col
+from pgdorm.model import AnyTable, BigInt, Col, Int2, Int4, Table, col
 from pgdorm.query import func, lit, select
 from pgdorm.runtime import Pool, Transaction
 
@@ -47,7 +47,7 @@ type ExternalSqlExecutor = Callable[[str], Awaitable[object]]
 
 async def plan_adoption(
     pool: Pool,
-    tables: Sequence[type[Table]],
+    tables: Sequence[AnyTable],
     *,
     adoption: AdoptionMap,
     schema: str | None = None,
@@ -109,7 +109,7 @@ async def finalize_external(
     pool: Pool,
     plan: MigrationPlan,
     *,
-    tables: Sequence[type[Table]],
+    tables: Sequence[AnyTable],
     schema: str | None = None,
     ignore_tables: frozenset[str] = frozenset(),
     lease_seconds: int = 300,
@@ -214,7 +214,7 @@ async def finalize_external(
 
 async def sync_identity_from_max(
     conn: Pool | Transaction,
-    table: type[Table],
+    table: AnyTable,
     column: str,
     *,
     schema: str | None = None,

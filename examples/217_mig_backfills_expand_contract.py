@@ -21,7 +21,7 @@ from schema import (
 
 SCHEMA = "ex_mig_backfills_expand_contract"
 
-BASE_TABLES: tuple[type[pg.Table], ...] = (SpeciesType, LoyaltyTierType, Guest)
+BASE_TABLES: tuple[pg.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest)
 
 
 class AfterExpand:

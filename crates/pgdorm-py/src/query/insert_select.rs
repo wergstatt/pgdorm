@@ -1,11 +1,15 @@
 //! PyO3 helpers for `INSERT ... SELECT`, server-side JSON wrapping, and temp table DDL.
 
 use pgdorm_compiler::{
-    compile_create_table, compile_ddl, compile_insert_from_select, wrap_server_json, CompiledQuery,
-    DdlStmt, InsertFromSelectStmt, QueryAst,
+    compile_create_table, compile_ddl, compile_insert_from_select, compile_type_table_prune,
+    compile_type_table_seed, wrap_server_json, CompiledQuery, DdlStmt, InsertFromSelectStmt,
+    QueryAst,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyList;
+
+use crate::convert::{extract_pg_type, py_to_value};
 
 use crate::query::compose::{parse_on_conflict, parse_returning_items};
 use crate::query::specs::PyReturningSpec;
@@ -91,4 +95,47 @@ pub(super) fn build_temp_ddl(
             PyCompiledQuery::from_compiled(CompiledQuery::from_ddl_sql(sql, temp_init_key.clone()))
         })
         .collect())
+}
+
+pub(super) fn build_type_table_seed(
+    schema: Option<String>,
+    table: String,
+    pk_column: String,
+    pk_pg_type: &Bound<'_, PyAny>,
+    seeds: &Bound<'_, PyList>,
+) -> PyResult<PyCompiledQuery> {
+    let pk_ty = extract_pg_type(pk_pg_type)?;
+    let mut parsed_seeds = Vec::with_capacity(seeds.len());
+    for item in seeds.iter() {
+        let (pk_any, code_str): (Bound<'_, PyAny>, String) = item.extract()?;
+        parsed_seeds.push((py_to_value(&pk_any, &pk_ty)?, code_str));
+    }
+    Ok(PyCompiledQuery::from_compiled(compile_type_table_seed(
+        schema.as_deref(),
+        &table,
+        &pk_column,
+        &pk_ty,
+        &parsed_seeds,
+    )))
+}
+
+pub(super) fn build_type_table_prune(
+    schema: Option<String>,
+    table: String,
+    pk_column: String,
+    pk_pg_type: &Bound<'_, PyAny>,
+    keep_pks: &Bound<'_, PyList>,
+) -> PyResult<PyCompiledQuery> {
+    let pk_ty = extract_pg_type(pk_pg_type)?;
+    let mut parsed_pks = Vec::with_capacity(keep_pks.len());
+    for item in keep_pks.iter() {
+        parsed_pks.push(py_to_value(&item, &pk_ty)?);
+    }
+    Ok(PyCompiledQuery::from_compiled(compile_type_table_prune(
+        schema.as_deref(),
+        &table,
+        &pk_column,
+        &pk_ty,
+        &parsed_pks,
+    )))
 }

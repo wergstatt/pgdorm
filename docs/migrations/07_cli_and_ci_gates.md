@@ -38,7 +38,7 @@ Export one `MigrationApp` constant from your database module:
 
 <!-- dorm:schema ACT1_TABLES -->
 ```python title="examples/schema.py · ACT1_TABLES"
-ACT1_TABLES: tuple[type[pg.Table], ...] = (
+ACT1_TABLES: tuple[pg.AnyTable, ...] = (
     SpeciesType,
     RoomCategoryType,
     LoyaltyTierType,

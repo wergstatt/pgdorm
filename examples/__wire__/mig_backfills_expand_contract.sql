@@ -296,7 +296,7 @@ CREATE TABLE IF NOT EXISTS "loyalty_tier_type" ("loyalty_tier_type_id" INTEGER N
 -- [1] → 4 affected
 INSERT INTO "loyalty_tier_type" ("loyalty_tier_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT ("loyalty_tier_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("loyalty_tier_type_id") DO NOTHING
 
 -- flush 23 · 1 RTT
 -- [1]
@@ -306,7 +306,7 @@ CREATE TABLE IF NOT EXISTS "species_type" ("species_type_id" INTEGER NOT NULL, "
 -- [1] → 4 affected
 INSERT INTO "species_type" ("species_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT ("species_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("species_type_id") DO NOTHING
 
 -- flush 25 · 1 RTT
 -- [1]

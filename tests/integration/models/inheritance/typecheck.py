@@ -12,8 +12,11 @@ from tests.integration.models.inheritance.schema import (
 
 
 def verify_sti_types() -> None:
-    assert_type(PaymentType.payment_type_id, pg.Col[PaymentKind])
+    assert_type(PaymentType.pk, pg.Col[PaymentType])
     assert_type(PaymentType.code, pg.Col[str])
+    assert_type(PaymentType.CARD.code, str)
+    assert_type(PaymentType.CARD.pk, PaymentType)
+    assert_type(pg.select(PaymentType), pg.Select[PaymentType])
     assert_type(Payment.payment_type_id, pg.Col[PaymentKind])
 
     c = CardPayment(amount=Decimal("10.00"), card_last4="4242")

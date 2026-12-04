@@ -1,6 +1,5 @@
 from datetime import UTC, datetime
 from decimal import Decimal
-from enum import IntEnum
 
 import httpx
 import pytest
@@ -355,16 +354,15 @@ def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
     assert solo_ta.dump_python(s_inst) == {"solo_id": 7}
 
     # 3. STI polymorphic Table + Create/Patch discriminator handling in Pydantic
-    class PayKind(IntEnum):
+    class PayKindType(pg.TypeTable):
         CARD = 1
         WIRE = 2
 
-    class PayKindType(pg.TypeTable, enum=PayKind):
-        pay_kind_type_id: pg.Col[PayKind] = pg.pk()
+    PayKind = PayKindType
 
     class PayBase(pg.Table):
         pay_base_id: pg.Col[int] = pg.pk(default=pg.identity())
-        pay_kind_type_id: pg.Col[PayKind] = pg.discriminator(PayKindType.pay_kind_type_id)
+        pay_kind_type_id: pg.Col[PayKindType] = pg.discriminator(PayKindType)
         amount: pg.Col[Decimal] = pg.col()
         fee: pg.Col[Decimal] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
 

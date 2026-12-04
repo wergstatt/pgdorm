@@ -8,7 +8,7 @@ from pgdorm.migrate._plan._version import (
     validate_migration_title,
     validate_migration_versions,
 )
-from pgdorm.model import Table
+from pgdorm.model import AnyTable
 
 __all__ = [
     "Migration",
@@ -66,7 +66,7 @@ class Migration:
 class MigrationApp:
     """Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`."""
 
-    tables: tuple[type[Table], ...]
+    tables: tuple[AnyTable, ...]
     migrations: tuple[Migration, ...] = ()
     schema: str = "public"
     ignore_tables: frozenset[str] = frozenset()

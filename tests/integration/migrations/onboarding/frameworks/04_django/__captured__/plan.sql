@@ -37,8 +37,8 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (NONE) Sync TypeTable seeds for billing_orderstatus_type
+-- [post-1] (NONE) Seed new TypeTable rows for billing_orderstatus_type
 -- (Parameterized query executed automatically by pgm.finalize_external())
 INSERT INTO "public"."billing_orderstatus_type" ("billing_orderstatus_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT ("billing_orderstatus_type_id") DO UPDATE SET "code" = EXCLUDED."code";
+ON CONFLICT ("billing_orderstatus_type_id") DO NOTHING;

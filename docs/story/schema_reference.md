@@ -52,36 +52,57 @@ Every controlled vocabulary is backed by a Python `IntEnum` and a seeded lookup 
 
 <!-- dorm:schema SpeciesType, RoomCategoryType, LoyaltyTierType, BookingStatusType, BookingChannelType, ChargeKindType, PaymentMethodType, TaskKindType -->
 ```python title="examples/schema.py · SpeciesType, RoomCategoryType, LoyaltyTierType, BookingStatusType, BookingChannelType, ChargeKindType, PaymentMethodType, TaskKindType"
-class SpeciesType(pg.TypeTable, enum=Species):
-    species_type_id: Col[Species] = pg.pk()
+class SpeciesType(pg.TypeTable):
+    SAVANNA = 1
+    FOREST = 2
+    PYGMY = 3
+    MAMMOTH = 4
 
 
-class RoomCategoryType(pg.TypeTable, enum=RoomCategory):
-    room_category_type_id: Col[RoomCategory] = pg.pk()
+class RoomCategoryType(pg.TypeTable):
+    BUNK = 1
+    POD = 2
+    PRIVATE = 3
+    PENTHOUSE = 4
 
 
-class LoyaltyTierType(pg.TypeTable, enum=LoyaltyTier):
-    loyalty_tier_type_id: Col[LoyaltyTier] = pg.pk()
+class LoyaltyTierType(pg.TypeTable):
+    CALF = 1
+    SILVER = 2
+    GOLD = 3
+    MATRIARCH = 4
 
 
-class BookingStatusType(pg.TypeTable, enum=BookingStatus):
-    booking_status_type_id: Col[BookingStatus] = pg.pk()
+class BookingStatusType(pg.TypeTable):
+    PENDING = 1
+    CONFIRMED = 2
+    CHECKED_IN = 3
+    CHECKED_OUT = 4
+    CANCELLED = 5
 
 
-class BookingChannelType(pg.TypeTable, enum=BookingChannel):
-    booking_channel_type_id: Col[BookingChannel] = pg.pk()
+class BookingChannelType(pg.TypeTable):
+    DIRECT = 1
+    HERD_OTA = 2
+    TRAVEL_DESK = 3
 
 
-class ChargeKindType(pg.TypeTable, enum=ChargeKind):
-    charge_kind_type_id: Col[ChargeKind] = pg.pk()
+class ChargeKindType(pg.TypeTable):
+    NIGHTLY_RATE = 1
+    PEANUT_BAR = 2
+    MUD_SPA = 3
+    CITY_TAX = 4
 
 
-class PaymentMethodType(pg.TypeTable, enum=PaymentMethod):
-    payment_method_type_id: Col[PaymentMethod] = pg.pk()
+class PaymentMethodType(pg.TypeTable):
+    CARD = 1
+    TRANSFER = 2
+    VOUCHER = 3
 
 
-class TaskKindType(pg.TypeTable, enum=TaskKind):
-    task_kind_type_id: Col[TaskKind] = pg.pk()
+class TaskKindType(pg.TypeTable):
+    CLEANING = 1
+    MAINTENANCE = 2
 ```
 <!-- /dorm:schema -->
 
@@ -238,41 +259,39 @@ class Rate(pg.Table):
 ```python title="examples/schema.py · Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask"
 class Payment(pg.Table):
     payment_id: Col[int] = pg.pk(default=pg.identity())
-    payment_method_type_id: Col[PaymentMethod] = pg.discriminator(
-        PaymentMethodType.payment_method_type_id
-    )
+    payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     amount: Col[Money]
     paid_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
-class CardPayment(Payment, variant=PaymentMethod.CARD):
+class CardPayment(Payment, variant=PaymentMethodType.CARD):
     card_last4: Col[str]
 
 
-class BankTransfer(Payment, variant=PaymentMethod.TRANSFER):
+class BankTransfer(Payment, variant=PaymentMethodType.TRANSFER):
     iban: Col[str]
 
 
-class VoucherPayment(Payment, variant=PaymentMethod.VOUCHER):
+class VoucherPayment(Payment, variant=PaymentMethodType.VOUCHER):
     voucher_code: Col[str]
 
 
 class Task(pg.Table):
     task_id: Col[int] = pg.pk(default=pg.identity())
-    task_kind_type_id: Col[TaskKind] = pg.discriminator(TaskKindType.task_kind_type_id)
+    task_kind_type_id: Col[TaskKindType] = pg.discriminator(TaskKindType)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: Col[str]
     claimed_by: Col[str | None] = pg.col(default=None)
     done: Col[bool] = pg.col(default=False)
 
 
-class CleaningTask(Task, joined=True, variant=TaskKind.CLEANING):
+class CleaningTask(Task, joined=True, variant=TaskKindType.CLEANING):
     extra_towels: Col[pg.Int2] = pg.col(default=2)
     peanut_refill_kg: Col[pg.Int2] = pg.col(default=5)
 
 
-class MaintenanceTask(Task, joined=True, variant=TaskKind.MAINTENANCE):
+class MaintenanceTask(Task, joined=True, variant=TaskKindType.MAINTENANCE):
     requires_welder: Col[bool] = pg.col(default=False)
     parts_cost: Col[Money] = pg.col(default=Decimal("0.00"))
 ```

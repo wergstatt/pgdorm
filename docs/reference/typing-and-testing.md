@@ -191,7 +191,7 @@ Union of scalar Python types natively encoded/decoded by `pgdorm-wire`.
 
 <!-- dorm:sig pgdorm.typing:QueryRow -->
 ```python title="signature"
-type QueryRow = Table | ResultRow
+type QueryRow = Table | TypeTable | ResultRow
 ```
 <!-- /dorm:sig -->
 

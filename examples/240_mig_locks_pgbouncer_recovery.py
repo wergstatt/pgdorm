@@ -28,7 +28,7 @@ from schema import (
 
 SCHEMA = "ex_mig_locks_pgbouncer_recovery"
 
-BASE_TABLES: tuple[type[pg.Table], ...] = (
+BASE_TABLES: tuple[pg.AnyTable, ...] = (
     Region,
     SpeciesType,
     LoyaltyTierType,
@@ -188,8 +188,8 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
                 target_schema=schema_name,
                 version=lease_ver,
                 title="other_runner",
-                migration_mode_type_id=pgm.MigrationModeEnum.SYNC,
-                migration_status_type_id=pgm.MigrationStatusEnum.RUNNING,
+                migration_mode_type_id=pgm.MigrationMode.SYNC,
+                migration_status_type_id=pgm.MigrationStatus.RUNNING,
                 checksum=UUID(int=1),
                 ops_json=[],
                 schema_snapshot={},

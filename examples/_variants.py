@@ -2,7 +2,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
-from enum import IntEnum
 from uuid import UUID
 
 import pgdorm as pg
@@ -26,16 +25,16 @@ from schema import (
 
 
 def replace_tables(
-    base: Sequence[type[pg.Table]],
-    *replacements: type[pg.Table],
-) -> tuple[type[pg.Table], ...]:
+    base: Sequence[pg.AnyTable],
+    *replacements: pg.AnyTable,
+) -> tuple[pg.AnyTable, ...]:
     """Return a table group with matching physical tables replaced by evolution variants.
 
     Each replacement class uses the same singular ``snake_case`` table name as its
     canonical counterpart in ``examples/schema.py`` (or introduces a new table at the end).
     """
-    by_name: dict[str, type[pg.Table]] = {t.__pg_table__: t for t in replacements}
-    result: list[type[pg.Table]] = []
+    by_name: dict[str, pg.AnyTable] = {t.__pg_table__: t for t in replacements}
+    result: list[pg.AnyTable] = []
     seen: set[str] = set()
     for table in base:
         name = table.__pg_table__
@@ -51,16 +50,8 @@ def replace_tables(
 class RenovationStep:
     chapter: int
     slug: str
-    replacements: tuple[type[pg.Table], ...]
+    replacements: tuple[pg.AnyTable, ...]
     expected_op_kinds: tuple[str, ...]
-
-
-class RoomCategoryEvolved(IntEnum):
-    BUNK = 1
-    CAPSULE = 2
-    PRIVATE = 3
-    PENTHOUSE = 4
-    SUITE = 5
 
 
 class Step1:
@@ -206,8 +197,12 @@ class Step5:
 
 
 class Step6:
-    class RoomCategoryType(pg.TypeTable, enum=RoomCategoryEvolved):
-        room_category_type_id: Col[RoomCategoryEvolved] = pg.pk()
+    class RoomCategoryType(pg.TypeTable):
+        BUNK = 1
+        POD = 2
+        PRIVATE = 3
+        PENTHOUSE = 4
+        SUITE = 5
 
 
 RENOVATION_STEPS: tuple[RenovationStep, ...] = (
@@ -250,13 +245,13 @@ RENOVATION_STEPS: tuple[RenovationStep, ...] = (
 )
 
 
-def renovated_tables(upto: int) -> tuple[type[pg.Table], ...]:
+def renovated_tables(upto: int) -> tuple[pg.AnyTable, ...]:
     """Return the canonical schema with all Renovation chapters ``<= upto`` applied."""
-    tables: tuple[type[pg.Table], ...] = ALL_TABLES
+    tables: tuple[pg.AnyTable, ...] = ALL_TABLES
     for step in RENOVATION_STEPS:
         if step.chapter <= upto:
             tables = replace_tables(tables, *step.replacements)
     return tables
 
 
-RENOVATED_TABLES: tuple[type[pg.Table], ...] = renovated_tables(8)
+RENOVATED_TABLES: tuple[pg.AnyTable, ...] = renovated_tables(8)

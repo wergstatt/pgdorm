@@ -13,7 +13,7 @@
     '''
       INSERT INTO "order_status_type" ("order_status_type_id", "code")
       VALUES ($1, $2), ($3, $4), ($5, $6)
-      ON CONFLICT ("order_status_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+      ON CONFLICT ("order_status_type_id") DO NOTHING
     ''',
   ])
 # ---

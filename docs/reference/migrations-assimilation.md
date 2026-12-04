@@ -484,7 +484,7 @@ async def finalize_external(
     pool: Pool,
     plan: MigrationPlan,
     *,
-    tables: Sequence[type[Table]],
+    tables: Sequence[AnyTable],
     schema: str | None = None,
     ignore_tables: frozenset[str] = frozenset(),
     lease_seconds: int = 300,
@@ -512,7 +512,7 @@ Read-only pipelined inspection of views, routines, triggers, enums, and blockers
 ```python title="signature"
 async def plan_adoption(
     pool: Pool,
-    tables: Sequence[type[Table]],
+    tables: Sequence[AnyTable],
     *,
     adoption: AdoptionMap,
     schema: str | None = None,
@@ -631,7 +631,7 @@ Propose an `AdoptionMap` (`assimilate` normalizes names/PKs; `bind` keeps live s
 ```python title="signature"
 async def sync_identity_from_max(
     conn: Pool | Transaction,
-    table: type[Table],
+    table: AnyTable,
     column: str,
     *,
     schema: str | None = None,

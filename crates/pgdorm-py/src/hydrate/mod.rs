@@ -20,6 +20,16 @@ pub fn hydrate_query_result_with_py(
         let bound = cls_obj.bind(py);
         if bound.hasattr("__pg_nested_plan__")? {
             nested::hydrate_nested_model(py, bound, &res)?
+        } else if bound.hasattr("__pg_is_type_table__")?
+            && bound.getattr("__pg_is_type_table__")?.is_truthy()?
+        {
+            let cache = py_types(py)?;
+            let mut rows = Vec::with_capacity(res.rows.len());
+            for row in &res.rows {
+                let pk_val = decode_row_col_to_py(py, row, 0, cache)?;
+                rows.push(bound.call1((pk_val,))?.unbind());
+            }
+            rows
         } else if bound.hasattr("__pg_column_order__")? {
             table::get_or_build_plan(py, bound)?
                 .borrow()

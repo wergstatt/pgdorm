@@ -1,7 +1,6 @@
 import re
 from collections import defaultdict
 from collections.abc import Sequence
-from enum import Enum
 
 from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
@@ -35,7 +34,7 @@ from pgdorm.migrate._catalog._pooler import (
     unmanaged_index_reason,
 )
 from pgdorm.migrate._catalog._view_deps import build_view_deps_query, parse_view_deps
-from pgdorm.model import PgValue, Table
+from pgdorm.model import AnyTable, PgValue
 from pgdorm.query import ResultRow, func, select
 from pgdorm.runtime import PipeHandle, Pool, Transaction
 
@@ -131,22 +130,11 @@ def _index_constraints(con_rows: Sequence[ResultRow]) -> _IndexedConstraints:
 
 
 def _extract_live_seeds(
-    seed_handles: Sequence[tuple[str, str, PipeHandle[Table]]],
+    seed_handles: Sequence[tuple[str, PipeHandle[ResultRow]]],
 ) -> dict[str, tuple[tuple[str, str], ...]]:
-    code_attr = "code"
     return {
-        tname: tuple(
-            sorted(
-                (
-                    str(raw_pk.value)
-                    if isinstance((raw_pk := getattr(inst, pk_name)), Enum)
-                    else str(raw_pk),
-                    str(getattr(inst, code_attr)),
-                )
-                for inst in handle.all()
-            )
-        )
-        for tname, pk_name, handle in seed_handles
+        tname: tuple(sorted((str(row[0]), str(row[1])) for row in handle.all()))
+        for tname, handle in seed_handles
     }
 
 
@@ -274,7 +262,7 @@ async def introspect_schema(
     schema: str,
     *,
     ignore_tables: frozenset[str] = frozenset(),
-    type_tables: Sequence[type[Table]] = (),
+    type_tables: Sequence[AnyTable] = (),
 ) -> SchemaSnapshot:
     """Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries."""
     rel_rows = await conn.all(
@@ -297,7 +285,7 @@ async def introspect_schema(
     idx_cls = PgClass.alias("idx_cls")
 
     # Wave 2: fuse ALL pg_catalog reads + TypeTable seed reads into ONE pipelined RTT!
-    seed_handles: list[tuple[str, str, PipeHandle[Table]]] = []
+    seed_handles: list[tuple[str, PipeHandle[ResultRow]]] = []
     async with catalog_pipeline(conn) as pipe:
         h_attrs = pipe.add(
             select(PgAttribute)
@@ -385,10 +373,13 @@ async def introspect_schema(
         h_exts = pipe.add(select(PgExtension).order_by(PgExtension.extname.asc()))
         for tbl in type_tables:
             if tbl.__pg_is_type_table__ and tbl.__pg_table__ in present_names:
-                pk_name = f"{tbl.__pg_table__}_id"
-                pk_col = tbl.__pg_columns__[pk_name]
+                pk_col = tbl.__pg_columns__[f"{tbl.__pg_table__}_id"]
+                code_col = tbl.__pg_columns__["code"]
                 seed_handles.append(
-                    (tbl.__pg_table__, pk_name, pipe.add(select(tbl).order_by(pk_col.asc())))
+                    (
+                        tbl.__pg_table__,
+                        pipe.add(select(tbl).columns(pk_col, code_col).order_by(pk_col.asc())),
+                    )
                 )
 
     def_map = {(as_int(r[0]), as_int(r[1])): str(r[2]) for r in h_defs.all()}

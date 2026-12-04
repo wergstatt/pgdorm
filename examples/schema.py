@@ -2,7 +2,6 @@ import os
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
-from enum import IntEnum
 from typing import Annotated
 from uuid import UUID
 
@@ -36,31 +35,31 @@ class LowerEmail(pg.TypeDecorator[str, str]):
 Email = Annotated[str, LowerEmail()]
 
 
-# ── Lookup Enums & TypeTables ───────────────────────────────────────────────────────────────
+# ── Lookup TypeTables ───────────────────────────────────────────────────────────────────────
 
 
-class Species(IntEnum):
+class SpeciesType(pg.TypeTable):
     SAVANNA = 1
     FOREST = 2
     PYGMY = 3
     MAMMOTH = 4
 
 
-class RoomCategory(IntEnum):
+class RoomCategoryType(pg.TypeTable):
     BUNK = 1
     POD = 2
     PRIVATE = 3
     PENTHOUSE = 4
 
 
-class LoyaltyTier(IntEnum):
+class LoyaltyTierType(pg.TypeTable):
     CALF = 1
     SILVER = 2
     GOLD = 3
     MATRIARCH = 4
 
 
-class BookingStatus(IntEnum):
+class BookingStatusType(pg.TypeTable):
     PENDING = 1
     CONFIRMED = 2
     CHECKED_IN = 3
@@ -68,60 +67,38 @@ class BookingStatus(IntEnum):
     CANCELLED = 5
 
 
-class BookingChannel(IntEnum):
+class BookingChannelType(pg.TypeTable):
     DIRECT = 1
     HERD_OTA = 2
     TRAVEL_DESK = 3
 
 
-class ChargeKind(IntEnum):
+class ChargeKindType(pg.TypeTable):
     NIGHTLY_RATE = 1
     PEANUT_BAR = 2
     MUD_SPA = 3
     CITY_TAX = 4
 
 
-class PaymentMethod(IntEnum):
+class PaymentMethodType(pg.TypeTable):
     CARD = 1
     TRANSFER = 2
     VOUCHER = 3
 
 
-class TaskKind(IntEnum):
+class TaskKindType(pg.TypeTable):
     CLEANING = 1
     MAINTENANCE = 2
 
 
-class SpeciesType(pg.TypeTable, enum=Species):
-    species_type_id: Col[Species] = pg.pk()
-
-
-class RoomCategoryType(pg.TypeTable, enum=RoomCategory):
-    room_category_type_id: Col[RoomCategory] = pg.pk()
-
-
-class LoyaltyTierType(pg.TypeTable, enum=LoyaltyTier):
-    loyalty_tier_type_id: Col[LoyaltyTier] = pg.pk()
-
-
-class BookingStatusType(pg.TypeTable, enum=BookingStatus):
-    booking_status_type_id: Col[BookingStatus] = pg.pk()
-
-
-class BookingChannelType(pg.TypeTable, enum=BookingChannel):
-    booking_channel_type_id: Col[BookingChannel] = pg.pk()
-
-
-class ChargeKindType(pg.TypeTable, enum=ChargeKind):
-    charge_kind_type_id: Col[ChargeKind] = pg.pk()
-
-
-class PaymentMethodType(pg.TypeTable, enum=PaymentMethod):
-    payment_method_type_id: Col[PaymentMethod] = pg.pk()
-
-
-class TaskKindType(pg.TypeTable, enum=TaskKind):
-    task_kind_type_id: Col[TaskKind] = pg.pk()
+Species = SpeciesType
+RoomCategory = RoomCategoryType
+LoyaltyTier = LoyaltyTierType
+BookingStatus = BookingStatusType
+BookingChannel = BookingChannelType
+ChargeKind = ChargeKindType
+PaymentMethod = PaymentMethodType
+TaskKind = TaskKindType
 
 
 # ── Act I — The Elephant Dormitory Core ─────────────────────────────────────────────────────
@@ -280,41 +257,39 @@ class Rate(pg.Table):
 
 class Payment(pg.Table):
     payment_id: Col[int] = pg.pk(default=pg.identity())
-    payment_method_type_id: Col[PaymentMethod] = pg.discriminator(
-        PaymentMethodType.payment_method_type_id
-    )
+    payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     amount: Col[Money]
     paid_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
-class CardPayment(Payment, variant=PaymentMethod.CARD):
+class CardPayment(Payment, variant=PaymentMethodType.CARD):
     card_last4: Col[str]
 
 
-class BankTransfer(Payment, variant=PaymentMethod.TRANSFER):
+class BankTransfer(Payment, variant=PaymentMethodType.TRANSFER):
     iban: Col[str]
 
 
-class VoucherPayment(Payment, variant=PaymentMethod.VOUCHER):
+class VoucherPayment(Payment, variant=PaymentMethodType.VOUCHER):
     voucher_code: Col[str]
 
 
 class Task(pg.Table):
     task_id: Col[int] = pg.pk(default=pg.identity())
-    task_kind_type_id: Col[TaskKind] = pg.discriminator(TaskKindType.task_kind_type_id)
+    task_kind_type_id: Col[TaskKindType] = pg.discriminator(TaskKindType)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: Col[str]
     claimed_by: Col[str | None] = pg.col(default=None)
     done: Col[bool] = pg.col(default=False)
 
 
-class CleaningTask(Task, joined=True, variant=TaskKind.CLEANING):
+class CleaningTask(Task, joined=True, variant=TaskKindType.CLEANING):
     extra_towels: Col[pg.Int2] = pg.col(default=2)
     peanut_refill_kg: Col[pg.Int2] = pg.col(default=5)
 
 
-class MaintenanceTask(Task, joined=True, variant=TaskKind.MAINTENANCE):
+class MaintenanceTask(Task, joined=True, variant=TaskKindType.MAINTENANCE):
     requires_welder: Col[bool] = pg.col(default=False)
     parts_cost: Col[Money] = pg.col(default=Decimal("0.00"))
 
@@ -383,7 +358,7 @@ class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
 
 # ── Progressive Table Groups ───────────────────────────────────────────────────────────────
 
-ACT1_TABLES: tuple[type[pg.Table], ...] = (
+ACT1_TABLES: tuple[pg.AnyTable, ...] = (
     SpeciesType,
     RoomCategoryType,
     LoyaltyTierType,
@@ -393,7 +368,7 @@ ACT1_TABLES: tuple[type[pg.Table], ...] = (
     Guest,
 )
 
-ACT2_TABLES: tuple[type[pg.Table], ...] = (
+ACT2_TABLES: tuple[pg.AnyTable, ...] = (
     *ACT1_TABLES,
     BookingStatusType,
     BookingChannelType,
@@ -412,7 +387,7 @@ ACT2_TABLES: tuple[type[pg.Table], ...] = (
     FrontDeskNote,
 )
 
-ACT4_TABLES: tuple[type[pg.Table], ...] = (
+ACT4_TABLES: tuple[pg.AnyTable, ...] = (
     *ACT1_TABLES,
     FrontDeskNote,
     DoorEvent,
@@ -420,7 +395,7 @@ ACT4_TABLES: tuple[type[pg.Table], ...] = (
     GuestReviewArchive,
 )
 
-ALL_TABLES: tuple[type[pg.Table], ...] = (
+ALL_TABLES: tuple[pg.AnyTable, ...] = (
     *ACT2_TABLES,
     DoorEvent,
     GuestReview,
@@ -433,7 +408,7 @@ TEMP_TABLES: tuple[type[pg.Table], ...] = (StageGuestFeed,)
 # Each step adds tables on top of everything before it (dependencies first), so the
 # Renovations tutorial can sync, inspect and draw the schema exactly as it grows.
 
-INTERNSHIP_STEPS: tuple[tuple[str, tuple[type[pg.Table], ...]], ...] = (
+INTERNSHIP_STEPS: tuple[tuple[str, tuple[pg.AnyTable, ...]], ...] = (
     ("first_table", (Region,)),
     ("lookups", (SpeciesType, RoomCategoryType, LoyaltyTierType)),
     ("buildings", (Dormitory, Room)),

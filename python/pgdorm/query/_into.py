@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from pgdorm.enums import JoinKind
-from pgdorm.model import QueryBuildError, Table
+from pgdorm.model import AnyTable, QueryBuildError, Table
 from pgdorm.query._joins import JoinSpec, TableSource
 
 type _PlanField = tuple[str, int] | tuple[str, _PlanNode]
@@ -14,7 +14,7 @@ type _PlanNode = tuple[type[object], bool, bool, int, int, tuple[_PlanField, ...
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _BoundSource:
-    table: type[Table]
+    table: AnyTable
     qualifier: str
     alias: str | None
     nullable: bool

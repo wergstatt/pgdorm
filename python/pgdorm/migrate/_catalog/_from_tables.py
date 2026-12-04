@@ -14,8 +14,8 @@ from pgdorm.migrate._catalog._models import (
     quote_ident,
 )
 from pgdorm.model import (
+    AnyTable,
     StiVariantInfo,
-    Table,
     TableIrSpec,
     auto_ck_ident,
     auto_fk_ident,
@@ -167,7 +167,7 @@ def _maybe_add_fk_index(
     added_fk_prefixes.append(fk_cols)
 
 
-def _snapshot_one_table(tbl: type[Table], schema: str) -> TableSnapshot:
+def _snapshot_one_table(tbl: AnyTable, schema: str) -> TableSnapshot:
     spec = tbl._to_ir_spec()
     pk_cols = spec.pk_order or tuple(c.name for c in spec.columns if c.primary_key)
     server_managed_cols = frozenset(
@@ -234,7 +234,7 @@ def _snapshot_one_table(tbl: type[Table], schema: str) -> TableSnapshot:
     )
 
 
-def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot:
+def snapshot_from_tables(*tables: AnyTable, schema: str) -> SchemaSnapshot:
     """Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection."""
     validate_schema_set(tables)
     table_snaps: dict[str, TableSnapshot] = {}

@@ -26,11 +26,10 @@ from pgdorm.migrate._assimilate._codegen_project import (
 )
 from pgdorm.migrate._assimilate._codegen_types import (
     render_adoption_map,
-    render_type_table_enum,
+    render_type_table_block,
 )
 from pgdorm.migrate._catalog import (
     SchemaSnapshot,
-    TableSnapshot,
     normalize_pg_type,
 )
 from pgdorm.migrate.enums import ScaffoldMode
@@ -49,44 +48,15 @@ class ScaffoldResult:
 
 
 def _build_class_header(
-    tbl: TableSnapshot,
-    *,
     cls_name: str,
-    src: str,
-    is_tt: bool,
+    *,
     preserved_constraints: tuple[str, ...],
-    type_table_rows: Mapping[str, Sequence[tuple[str, str]]],
-    imports: set[str],
-    warnings: list[str],
-    blocks: list[str],
-) -> tuple[str, str | None, str | None]:
+) -> str:
     header_kwargs: list[str] = []
-    pk_py_override: str | None = None
-    tt_enum_cls: str | None = None
-    if is_tt:
-        pk_cols = [c for c in tbl.columns if c.primary_key]
-        pk_pg = pk_cols[0].pg_type if pk_cols else "integer"
-        enum_cls, enum_block, codes_arg, pk_py_override = render_type_table_enum(
-            cls_name, pk_pg, type_table_rows.get(src, ()), imports, warnings, src
-        )
-        tt_enum_cls = enum_cls
-        blocks.append(enum_block)
-        base_cls = "pg.TypeTable"
-        header_kwargs.append(f"enum={enum_cls}")
-        if codes_arg is not None:
-            header_kwargs.append(codes_arg)
-    else:
-        base_cls = "pg.Table"
-
     if preserved_constraints:
         pc_lit = format_tuple_literal([repr(c) for c in sorted(preserved_constraints)])
         header_kwargs.append(f"preserved_constraints={pc_lit}")
-
-    return (
-        f"class {cls_name}({', '.join([base_cls, *header_kwargs])}):",
-        pk_py_override,
-        tt_enum_cls,
-    )
+    return f"class {cls_name}({', '.join(['pg.Table', *header_kwargs])}):"
 
 
 def _render_table_block(
@@ -106,7 +76,13 @@ def _render_table_block(
     tbl = proj.projected[target]
     mapping = proj.mapping_by_target[target]
     cls_name = proj.cls_by_target[target]
-    is_tt = mapping.as_type_table
+    if mapping.as_type_table:
+        tt_enum_by_target[target] = cls_name
+        src_name = proj.src_by_target[target]
+        blocks.append(
+            render_type_table_block(cls_name, type_table_rows.get(src_name, ()), warnings, src_name)
+        )
+        return
 
     classified = classify_table_fks(
         tbl,
@@ -117,19 +93,9 @@ def _render_table_block(
         cls_by_target=proj.cls_by_target,
         warnings=warnings,
     )
-    header_line, pk_py_override, tt_enum_cls = _build_class_header(
-        tbl,
-        cls_name=cls_name,
-        src=proj.src_by_target[target],
-        is_tt=is_tt,
-        preserved_constraints=classified.preserved_constraints,
-        type_table_rows=type_table_rows,
-        imports=imports,
-        warnings=warnings,
-        blocks=blocks,
+    header_line = _build_class_header(
+        cls_name, preserved_constraints=classified.preserved_constraints
     )
-    if tt_enum_cls is not None:
-        tt_enum_by_target[target] = tt_enum_cls
     cls_lines = [header_line, *(f"    {cmt}" for cmt in classified.deferred_comments)]
 
     pk_cols_list = tbl.pk_columns()
@@ -140,7 +106,7 @@ def _render_table_block(
     )
     hints = collect_inline_column_hints(
         tbl,
-        is_tt=is_tt,
+        is_tt=False,
         multi_pk=multi_pk,
         has_temporal_pk=has_temporal_pk,
         demoted_pk=proj.demoted_pks.get(target),
@@ -153,7 +119,7 @@ def _render_table_block(
             target=target,
             cls_name=cls_name,
             mapping=mapping,
-            pk_py_override=pk_py_override,
+            pk_py_override=None,
             multi_pk=multi_pk,
             has_temporal_pk=has_temporal_pk,
             classified=classified,
@@ -180,7 +146,7 @@ def _render_table_block(
     constraints = render_table_constraints(
         tbl,
         target=target,
-        is_tt=is_tt,
+        is_tt=False,
         multi_pk=multi_pk,
         pk_cols_list=pk_cols_list,
         demoted_pk=proj.demoted_pks.get(target),

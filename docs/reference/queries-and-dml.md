@@ -16,6 +16,9 @@ See [Patch & Returning](../story/02_patch_and_returning.md), [Bulk Insert & Upse
 def select[T: Table](table: type[T]) -> Select[T]: ...
 
 @overload
+def select[TT: TypeTable](table: type[TT]) -> Select[TT]: ...
+
+@overload
 def select(table: CteTarget) -> Select[ResultRow]: ...
 ```
 <!-- /dorm:sig -->

@@ -4,7 +4,14 @@ from typing import overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import JoinKind, LateralJoinKind, _require_enum
-from pgdorm.model import ColBase, Expr, PgValue, QueryBuildError, Table, unwrap_table_alias
+from pgdorm.model import (
+    AnyTable,
+    ColBase,
+    Expr,
+    PgValue,
+    QueryBuildError,
+    unwrap_table_alias,
+)
 from pgdorm.query._joins import (
     CrossJoin,
     CteTarget,
@@ -21,9 +28,9 @@ from pgdorm.query._joins import (
 
 
 def encode_from_tables(
-    sources: tuple[type[Table] | CteTarget, ...],
+    sources: tuple[AnyTable | CteTarget, ...],
     *,
-    resolve_schema_fn: Callable[[type[Table]], str | None],
+    resolve_schema_fn: Callable[[AnyTable], str | None],
 ) -> list[tuple[str | None, str, str | None, bool]] | None:
     if not sources:
         return None
@@ -65,7 +72,7 @@ def lateral(subquery: SelectSubquery, *, alias: str) -> LateralSubquery:
 def build_table_join(
     source: FromSource,
     joins: tuple[JoinSpec, ...],
-    target: type[Table],
+    target: AnyTable,
     *,
     kind: JoinKind,
     via: ColBase | tuple[ColBase, ...] | None,

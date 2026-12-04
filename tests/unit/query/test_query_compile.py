@@ -3,7 +3,6 @@ import sys
 from collections.abc import Callable
 from datetime import datetime
 from decimal import Decimal
-from enum import IntEnum
 from typing import Annotated, Any
 
 import pytest
@@ -12,12 +11,11 @@ import pgdorm as pg
 from pgdorm.testing import assert_compiles
 
 
-class OtherKind(IntEnum):
+class IntKindType(pg.TypeTable):
     X = 1
 
 
-class IntKindType(pg.TypeTable, enum=OtherKind):
-    int_kind_type_id: pg.Col[OtherKind] = pg.pk()
+OtherKind = IntKindType
 
 
 class Parent(pg.Table):
@@ -67,7 +65,7 @@ class GenCtiChild(GenCtiParent, joined=True):
 
 class DiscCtiRoot(pg.Table):
     disc_cti_root_id: pg.Col[int] = pg.pk(default=pg.identity())
-    int_kind_type_id: pg.Col[OtherKind] = pg.discriminator(IntKindType.int_kind_type_id)
+    int_kind_type_id: pg.Col[OtherKind] = pg.discriminator(IntKindType)
 
 
 class DiscCtiSub(DiscCtiRoot, joined=True, variant=OtherKind.X):
@@ -509,20 +507,17 @@ def test_join_and_cte_guardrails(
         action()
 
 
-class _PayKind(IntEnum):
+class UnitPayKindType(pg.TypeTable):
     CARD = 1
     WIRE = 2
 
 
-class UnitPayKindType(pg.TypeTable, enum=_PayKind):
-    unit_pay_kind_type_id: pg.Col[_PayKind] = pg.pk()
+_PayKind = UnitPayKindType
 
 
 class UnitPayment(pg.Table):
     unit_payment_id: pg.Col[int] = pg.pk(default=pg.identity())
-    unit_pay_kind_type_id: pg.Col[_PayKind] = pg.discriminator(
-        UnitPayKindType.unit_pay_kind_type_id
-    )
+    unit_pay_kind_type_id: pg.Col[UnitPayKindType] = pg.discriminator(UnitPayKindType)
     amount: pg.Col[int] = pg.col()
 
 

@@ -38,13 +38,13 @@ class _SeedExpected:
 
 
 async def _init_and_seed_v1(pg_db: TestDB) -> tuple[pgm.Migration, list[_SeedExpected]]:
-    class EntryStatusType(TypeTable, enum=StatusCodeV1):
-        entry_status_type_id: Col[StatusCodeV1] = pg.pk()
-        code: Col[str] = pg.col(unique=True)
+    class EntryStatusType(TypeTable):
+        DRAFT = 1
+        ACTIVE = 2
 
     class LedgerEntry(Table):
         ledger_entry_id: Col[int] = pg.pk(default=pg.identity())
-        entry_status_type_id: Col[StatusCodeV1] = pg.fk(EntryStatusType.entry_status_type_id)
+        entry_status_type_id: Col[EntryStatusType]
         external_id: Col[UUID]
         amount: Col[Annotated[Decimal, pg.Numeric(precision=18, scale=4)]]
         qty: Col[pg.Int4]
@@ -66,7 +66,7 @@ async def _init_and_seed_v1(pg_db: TestDB) -> tuple[pgm.Migration, list[_SeedExp
 
     seed_rows = [
         LedgerEntry(
-            entry_status_type_id=StatusCodeV1.DRAFT,
+            entry_status_type_id=EntryStatusType.DRAFT,
             external_id=UUID("00000000-0000-4000-8000-000000000001"),
             amount=Decimal("999999999999.9999"),
             qty=0,
@@ -75,7 +75,7 @@ async def _init_and_seed_v1(pg_db: TestDB) -> tuple[pgm.Migration, list[_SeedExp
             created_at=datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC),
         ),
         LedgerEntry(
-            entry_status_type_id=StatusCodeV1.ACTIVE,
+            entry_status_type_id=EntryStatusType.ACTIVE,
             external_id=UUID("ffffffff-ffff-4fff-bfff-ffffffffffff"),
             amount=Decimal("-0.0001"),
             qty=42,
@@ -84,7 +84,7 @@ async def _init_and_seed_v1(pg_db: TestDB) -> tuple[pgm.Migration, list[_SeedExp
             created_at=datetime(2026, 6, 15, 12, 30, 45, tzinfo=UTC),
         ),
         LedgerEntry(
-            entry_status_type_id=StatusCodeV1.ACTIVE,
+            entry_status_type_id=EntryStatusType.ACTIVE,
             external_id=UUID("12345678-1234-4567-89ab-123456789abc"),
             amount=Decimal("0.0000"),
             qty=2_147_483_647,
@@ -123,13 +123,14 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
     applied2 = await pgm.upgrade_schema(pg_db, [m0001, m0002], allow_breaking=True)
     assert [m.version for m in applied2] == [v2]
 
-    class EntryStatusType(TypeTable, enum=StatusCodeV2):
-        entry_status_type_id: Col[StatusCodeV2] = pg.pk()
-        code: Col[str] = pg.col(unique=True)
+    class EntryStatusType(TypeTable):
+        DRAFT = 1
+        ACTIVE = 2
+        ARCHIVED = 3
 
     class LedgerEntry(Table):
         ledger_entry_id: Col[int] = pg.pk(default=pg.identity())
-        entry_status_type_id: Col[StatusCodeV2] = pg.fk(EntryStatusType.entry_status_type_id)
+        entry_status_type_id: Col[EntryStatusType]
         external_id: Col[UUID]
         amount: Col[Annotated[Decimal, pg.Numeric(precision=18, scale=4)]]
         qty: Col[int]
@@ -183,7 +184,7 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
     await pg_db.execute(
         pg.insert(LedgerEntry).values(
             LedgerEntry(
-                entry_status_type_id=StatusCodeV2.ARCHIVED,
+                entry_status_type_id=EntryStatusType.ARCHIVED,
                 external_id=UUID("22222222-2222-4222-8222-222222222222"),
                 amount=Decimal("12.3400"),
                 qty=3_000_000_000,

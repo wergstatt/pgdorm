@@ -61,11 +61,11 @@ COMMIT;
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_grriefbz" ON "public"."order" ("order_status_type_id");
 -- [post-2] (SHARE UPDATE EXCLUSIVE) Create index ix_hltnpbgg on order
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_hltnpbgg" ON "public"."order" ("account_id");
--- [post-3] (NONE) Sync TypeTable seeds for order_status_type
+-- [post-3] (NONE) Seed new TypeTable rows for order_status_type
 -- (Parameterized query executed automatically by pgm.finalize_external())
 INSERT INTO "public"."order_status_type" ("order_status_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT ("order_status_type_id") DO UPDATE SET "code" = EXCLUDED."code";
+ON CONFLICT ("order_status_type_id") DO NOTHING;
 -- [post-4] (SHARE UPDATE EXCLUSIVE) Build unique index CONCURRENTLY uq_ebwjdgfd
 CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "uq_ebwjdgfd" ON "public"."order_tag" ("order_id", "tag_id");
 -- [post-5] (ACCESS EXCLUSIVE) Attach UNIQUE constraint uq_ebwjdgfd via index

@@ -154,9 +154,7 @@ def _render_regular_col_line(
     is_single_pk = col.primary_key and not multi_pk and not has_temporal_pk
     type_mods: tuple[str, ...]
     tt_enum = tt_enum_by_target.get(inline_fk.ref_table) if inline_fk is not None else None
-    if mapping.as_type_table and col.primary_key and pk_py_override is not None:
-        py_ty, type_mods = pk_py_override, ()
-    elif tt_enum is not None:
+    if tt_enum is not None:
         py_ty, type_mods = tt_enum, ()
     else:
         py_ty, type_mods = map_col_type_and_mods(
@@ -212,12 +210,8 @@ def render_table_columns(
     enum_info_by_type: Mapping[str, AssimilatedEnumInfo],
     tt_enum_by_target: Mapping[str, str] = frozendict(),
 ) -> list[str]:
-    is_tt = mapping.as_type_table
     lines: list[str] = []
     for col in tbl.columns:
-        # TypeTable inherits `code: Col[str] = col(unique=True)` (`TEXT`).
-        if is_tt and col.name == "code":
-            continue
         if (enum_info := enum_info_by_type.get(normalize_pg_type(col.pg_type))) is not None:
             lines.append(
                 _render_enum_col_line(col, enum_info, unique=col.name in hints.unique_cols)

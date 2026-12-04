@@ -1,25 +1,17 @@
 from datetime import datetime
 from decimal import Decimal
-from enum import IntEnum
 from typing import Annotated
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class OrderStatus(IntEnum):
+class OrderStatusType(pg.TypeTable):
     DRAFT = 1
     OPEN = 2
 
 
-class OrderStatusV2(IntEnum):
-    DRAFT = 1
-    OPEN = 2
-    SHIPPED = 3
-
-
-class OrderStatusType(pg.TypeTable, enum=OrderStatus):
-    order_status_type_id: pg.Col[OrderStatus] = pg.pk()
+OrderStatus = OrderStatusType
 
 
 class Account(pg.Table):
@@ -33,8 +25,8 @@ class Account(pg.Table):
 class CustomerOrder(pg.Table):
     customer_order_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.CASCADE)
-    order_status_type_id: pg.Col[OrderStatus] = pg.fk(
-        OrderStatusType.order_status_type_id, on_delete=pg.enums.OnDelete.RESTRICT
+    order_status_type_id: pg.Col[OrderStatusType] = pg.fk(
+        OrderStatusType, on_delete=pg.enums.OnDelete.RESTRICT
     )
     amount: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
     tax: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.generated(
@@ -59,8 +51,10 @@ class RoomBooking(pg.Table):
 
 
 class V2:
-    class OrderStatusType(pg.TypeTable, enum=OrderStatusV2):
-        order_status_type_id: pg.Col[OrderStatusV2] = pg.pk()
+    class OrderStatusType(pg.TypeTable):
+        DRAFT = 1
+        OPEN = 2
+        SHIPPED = 3
 
     class Account(pg.Table):
         account_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -76,12 +70,15 @@ class V2:
             return (pg.Unique(cls.full_name, cls.active),)
 
 
+OrderStatusV2 = V2.OrderStatusType
+
+
 class _V2OrderScope:
     class CustomerOrder(pg.Table):
         customer_order_id: pg.Col[int] = pg.pk(default=pg.identity())
         account_id: pg.Col[int] = pg.fk(V2.Account.account_id, on_delete=pg.enums.OnDelete.CASCADE)
         order_status_type_id: pg.Col[OrderStatusV2] = pg.fk(
-            V2.OrderStatusType.order_status_type_id, on_delete=pg.enums.OnDelete.RESTRICT
+            V2.OrderStatusType, on_delete=pg.enums.OnDelete.RESTRICT
         )
         amount: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
         tax: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.generated(

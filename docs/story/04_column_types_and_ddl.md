@@ -5,7 +5,7 @@
 
 `TypeTable` · `TypeDecorator` · `uuidv7()` · `VIRTUAL columns` · `Jsonb[T]` · `partial indexes`
 
-▶ Run it yourself: [`examples/157_column_types_and_ddl.py`](../../examples/157_column_types_and_ddl.py)
+▶ Run it yourself: [`examples/155_column_types_and_ddl.py`](../../examples/155_column_types_and_ddl.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
@@ -67,12 +67,10 @@ class StayPreferences:
 ## 2. Check Bram in, messy input and all
 
 <!-- dorm:code column_types_and_ddl#inspect_type_table_and_codecs -->
-```python title="examples/157_column_types_and_ddl.py · inspect_type_table_and_codecs" hl_lines="7 31 36 41"
+```python title="examples/155_column_types_and_ddl.py · inspect_type_table_and_codecs" hl_lines="5 29 34 39"
 async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
     # create_all seeds every TypeTable idempotently so SQL users see codes, not bare ints.
-    species_rows = await pool.all(
-        pg.select(SpeciesType).order_by(SpeciesType.species_type_id.asc())
-    )
+    species_rows = await pool.all(pg.select(SpeciesType).order_by(SpeciesType.pk.asc()))
     print("seeded species:", [row.code for row in species_rows])
     # => seeded species: ['savanna', 'forest', 'pygmy', 'mammoth']
 
@@ -152,7 +150,7 @@ class Room(pg.Table):
 <!-- /dorm:schema -->
 
 <!-- dorm:code column_types_and_ddl#query_arrays_and_partial_index -->
-```python title="examples/157_column_types_and_ddl.py · query_arrays_and_partial_index" hl_lines="66 72"
+```python title="examples/155_column_types_and_ddl.py · query_arrays_and_partial_index" hl_lines="66 72"
 async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     dorm = await pool.one(
         pg.insert(Dormitory)

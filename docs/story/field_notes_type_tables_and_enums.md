@@ -1,11 +1,11 @@
 # Field Note 2 — The Retired Room Category
 
 <!-- dorm:hero -->
-**Field Notes · ORM Design** · 🕛 Post-Launch · 15:10 · ⏱ 8 min read · 🥜🥜🥜◌◌
+**Field Notes · ORM Design** · 🕛 Post-Launch · 15:10 · ⏱ 7 min read · 🥜🥜🥜◌◌
 
 `TypeTable` · `SyncTypeTable` · `LockMode.NONE` · `FK 23503` · `assimilate_enums`
 
-▶ Run it yourself: [`examples/201_type_table_evolution.py`](../../examples/201_type_table_evolution.py)
+▶ Run it yourself: [`examples/210_type_table_evolution.py`](../../examples/210_type_table_evolution.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -34,9 +34,9 @@ PostgreSQL's native `CREATE TYPE ... AS ENUM` looks tempting at first glance, un
 
 When Management adds `ICE_GROTTO` and renames `PRIVATE -> THERMAL_SUITE` on canonical `RoomCategoryType` + `Room`, `pgm.plan_migration()` emits a single `SyncTypeTable` step with `LockMode.NONE`. Because it is plain DML, you can insert `ICE_GROTTO` and immediately book a room with it inside the **exact same transaction** — no `55P04` error — while `room` keeps its compact `INT4` foreign key (`3`) untouched:
 
-<!-- dorm:code type_table_evolution#add_and_rename_lock_free -->
-```python title="examples/201_type_table_evolution.py · add_and_rename_lock_free" hl_lines="52 84 95"
-async def add_and_rename_lock_free(pool: pg.Pool) -> None:
+<!-- dorm:code type_table_evolution#add_category_lock_free -->
+```python title="examples/210_type_table_evolution.py · add_category_lock_free" hl_lines="52 71 82"
+async def add_category_lock_free(pool: pg.Pool) -> None:
     # 1. Seed canonical V1 categories and three active rooms in Lisbon.
     await pool.create_all(Region, Dormitory, RoomCategoryType, Room)
     dorm = await pool.one(
@@ -82,46 +82,33 @@ async def add_and_rename_lock_free(pool: pg.Pool) -> None:
         )
     )
 
-    # 2. Plan V1 -> V2: adding SUITE and renaming POD -> CAPSULE is pure DML
-    #    (SyncTypeTable, LockMode.NONE) — zero ALTER TYPE, zero ACCESS EXCLUSIVE lock.
+    # 2. Plan & apply V1 -> V2: adding SUITE is pure DML (SyncTypeTable, LockMode.NONE)
+    #    — zero ALTER TYPE, zero ACCESS EXCLUSIVE lock.
     plan = await pgm.plan_migration(pool, (Region, Dormitory, V2.RoomCategoryType, V2Tables.Room))
     locks = sorted({step.lock_mode.name for step in plan.steps})
     print(f"evolution plan: steps={len(plan.steps)}, locks={locks}")
     # => evolution plan: steps=1, locks=['NONE']
 
-    # 3. Apply the new category and immediately insert a SUITE room in the SAME tx!
-    #    (Native PG ENUMs reject using a newly added value in the same tx with SQLSTATE 55P04.)
-    async with pool.trace() as tr, pool.transaction() as tx:
-        await tx.execute(
-            pg.insert(V2.RoomCategoryType).values(
-                V2.RoomCategoryType(
-                    room_category_type_id=RoomCategoryV2.SUITE,
-                    code="suite",
-                )
+    await pgm.sync_schema(
+        pool, (Region, Dormitory, V2.RoomCategoryType, V2Tables.Room), title="add_suite_category"
+    )
+    suite = await pool.one(
+        pg.insert(V2Tables.Room)
+        .values(
+            V2Tables.Room(
+                dormitory_id=dorm.dormitory_id,
+                number="401",
+                floor=4,
+                room_category_type_id=V2.RoomCategoryType.SUITE,
+                max_guests=4,
             )
         )
-        await tx.execute(
-            pg.update(V2.RoomCategoryType)
-            .set(code="capsule")
-            .where(V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.CAPSULE)
-        )
-        suite = await tx.one(
-            pg.insert(V2Tables.Room)
-            .values(
-                V2Tables.Room(
-                    dormitory_id=dorm.dormitory_id,
-                    number="401",
-                    floor=4,
-                    room_category_type_id=RoomCategoryV2.SUITE,
-                    max_guests=4,
-                )
-            )
-            .returning(V2Tables.Room)
-        )
-    print(f"same-tx add+use: {suite.number}={suite.room_category_type_id.name} ({tr.rtts} RTTs)")
-    # => same-tx add+use: 401=SUITE (4 RTTs)
+        .returning(V2Tables.Room)
+    )
+    print(f"added category: {suite.number}={suite.room_category_type_id.name}")
+    # => added category: 401=SUITE
 
-    # 4. Room 201 still points to INT4 key 2 — now named CAPSULE with zero table rewrite.
+    # 3. Join Room -> RoomCategoryType via USING (room_category_type_id).
     rows = await pool.all(
         pg.select(V2Tables.Room)
         .join(V2.RoomCategoryType)
@@ -130,7 +117,7 @@ async def add_and_rename_lock_free(pool: pg.Pool) -> None:
     )
     board = ", ".join(f"{num}:{code}" for num, code in rows)
     print(f"board: {board}")
-    # => board: 101:bunk, 201:capsule, 301:private, 401:suite
+    # => board: 101:bunk, 201:pod, 301:private, 401:suite
 ```
 <!-- /dorm:code -->
 
@@ -159,41 +146,36 @@ ALTER TYPE suite_tier_new RENAME TO suite_tier;
 With a `pg.TypeTable`, PostgreSQL's own Foreign Key protects you from leaving orphaned rows (`SQLSTATE 23503`), and retiring `HAMMOCK_LOFT` is a 1-RTT pipelined `UPDATE` + `DELETE`:
 
 <!-- dorm:code type_table_evolution#retire_category_safely -->
-```python title="examples/201_type_table_evolution.py · retire_category_safely" hl_lines="11 34"
+```python title="examples/210_type_table_evolution.py · retire_category_safely" hl_lines="11 29"
 async def retire_category_safely(pool: pg.Pool) -> None:
-    # 1. PostgreSQL's Foreign Key blocks retiring CAPSULE while room 201 still references it.
+    # 1. PostgreSQL's Foreign Key blocks retiring POD while room 201 still references it.
     try:
-        await pool.execute(
-            pg.delete(V2.RoomCategoryType).where(
-                V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.CAPSULE
-            )
+        await pgm.sync_schema(
+            pool,
+            (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room),
+            title="retire_pod_blocked",
         )
     except pg.ForeignKeyViolationError as exc:
         print(f"orphan blocked: sqlstate={exc.sqlstate} table={exc.table_name}")
         # => orphan blocked: sqlstate=23503 table=room
 
-    # 2. Reassign room 201 and DELETE CAPSULE atomically in 1 RTT — zero table rewrite.
-    async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        pipe.add(
-            pg.update(V2Tables.Room)
-            .set(room_category_type_id=RoomCategoryV2.PRIVATE)
-            .where(V2Tables.Room.room_category_type_id == RoomCategoryV2.CAPSULE)
-        )
-        pipe.add(
-            pg.delete(V2.RoomCategoryType).where(
-                V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.CAPSULE
-            )
-        )
+    # 2. Reassign room 201 to PRIVATE, then sync V3 to prune POD with zero table rewrite.
+    await pool.execute(
+        pg.update(V2Tables.Room)
+        .set(room_category_type_id=V2.RoomCategoryType.PRIVATE)
+        .where(V2Tables.Room.room_category_type_id == V2.RoomCategoryType.POD)
+    )
+    await pgm.sync_schema(
+        pool, (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room), title="retire_pod_category"
+    )
     remaining = [
-        code
-        for (code,) in await pool.all(
-            pg.select(V2.RoomCategoryType)
-            .columns(V2.RoomCategoryType.code)
-            .order_by(V2.RoomCategoryType.room_category_type_id.asc())
+        cat.code
+        for cat in await pool.all(
+            pg.select(V3.RoomCategoryType).order_by(V3.RoomCategoryType.pk.asc())
         )
     ]
-    print(f"retired POD in {tr.rtts} RTT; active={remaining}")
-    # => retired POD in 1 RTT; active=['bunk', 'private', 'penthouse', 'suite']
+    print(f"retired POD; active={remaining}")
+    # => retired POD; active=['bunk', 'private', 'penthouse', 'suite']
 ```
 <!-- /dorm:code -->
 
@@ -208,7 +190,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
 
 <!-- dorm:wire type_table_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 30 statements in 18 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 219 statements in 107 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 11 statements omitted · full transcript in examples/__wire__/type_table_evolution.sql
@@ -358,55 +340,227 @@ FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "contype" = $2;
 -- → 2 rows
 
--- ── round trip 11 · 2 statements pipelined ──
-BEGIN;
-INSERT INTO "room_category_type" ("room_category_type_id", "code")
-VALUES ($1, $2);
--- → 1 affected
-
--- ── round trip 12 ──
-UPDATE "room_category_type"
-SET "code" = $1
-WHERE "room_category_type_id" = $2;
--- → 1 affected
-
--- ── round trip 13 ──
-INSERT INTO "room" ("dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING "room_id", "dormitory_id", "number", "floor", "room_category_type_id", "max_weight_kg", "max_guests", "amenities", "out_of_service";
--- → 1 row
-
--- ── round trip 14 ──
-COMMIT;
-
--- ── round trip 15 ──
-SELECT "room"."number", "room_category_type"."code"
-FROM "room"
-INNER JOIN "room_category_type" USING ("room_category_type_id")
-ORDER BY "room"."number" ASC;
+-- ── round trip 11 ──
+SELECT
+  "pg_class"."oid",
+  "pg_class"."relname",
+  "pg_class"."relnamespace",
+  "pg_class"."relkind",
+  "pg_class"."relispartition",
+  "pg_class"."relam",
+  "pg_class"."relrowsecurity"
+FROM "pg_catalog"."pg_class"
+INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
+WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
+ORDER BY "pg_class"."relname" ASC;
 -- → 4 rows
 
--- ── round trip 16 ──
-DELETE FROM "room_category_type"
-WHERE "room_category_type_id" = $1;
--- ✗ PostgreSQL rejected this round trip: SQLSTATE 23503
-
--- ── round trip 17 · 4 statements pipelined ──
-BEGIN;
-UPDATE "room"
-SET "room_category_type_id" = $1
-WHERE "room_category_type_id" = $2;
--- → 1 affected
-DELETE FROM "room_category_type"
-WHERE "room_category_type_id" = $1;
--- → 1 affected
-COMMIT;
-
--- ── round trip 18 ──
-SELECT "code"
+-- ── round trip 12 · 8 statements pipelined ──
+SELECT
+  "attrelid",
+  "attnum",
+  "attname",
+  pg_catalog.format_type("atttypid", "atttypmod"),
+  "attnotnull",
+  "attidentity",
+  "attgenerated"
+FROM "pg_catalog"."pg_attribute"
+WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3
+ORDER BY "attrelid" ASC, "attnum" ASC;
+-- → 26 rows
+SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
+FROM "pg_catalog"."pg_attrdef"
+WHERE "adrelid" = ANY($1);
+-- → 3 rows
+SELECT
+  "conrelid",
+  "conname",
+  "contype",
+  "convalidated",
+  "conkey",
+  "confrelid",
+  "confkey",
+  "confdeltype",
+  "confdelsetcols",
+  "conindid",
+  pg_catalog.pg_get_constraintdef("oid"),
+  "condeferrable",
+  "condeferred"
+FROM "pg_catalog"."pg_constraint"
+WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
+ORDER BY "conname" ASC;
+-- → 38 rows
+SELECT
+  "pg_index"."indrelid",
+  "pg_index"."indexrelid",
+  "idx_cls"."relname",
+  "pg_index"."indkey",
+  "pg_index"."indnatts",
+  "pg_index"."indnkeyatts",
+  "pg_index"."indisunique",
+  "pg_index"."indisprimary",
+  "pg_index"."indisvalid",
+  pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
+  "pg_am"."amname",
+  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
+  "pg_index"."indoption"
+FROM "pg_catalog"."pg_index"
+INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
+INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
+WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
+ORDER BY "idx_cls"."relname" ASC;
+-- → 8 rows
+SELECT "partrelid", "partstrat", "partattrs"
+FROM "pg_catalog"."pg_partitioned_table"
+WHERE "partrelid" = ANY($1);
+SELECT
+  "view_nsp"."nspname",
+  "view_cls"."relname",
+  "view_cls"."relkind",
+  "pg_depend"."refobjid",
+  "pg_depend"."refobjsubid"
+FROM "pg_catalog"."pg_depend"
+INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
+INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
+INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
+WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC;
+-- → 4 rows
+SELECT "room_category_type_id", "code"
 FROM "room_category_type"
 ORDER BY "room_category_type_id" ASC;
 -- → 4 rows
+
+-- ── round trip 13 ──
+SELECT "pg_class"."relname"
+FROM "pg_catalog"."pg_class"
+INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
+WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relname" = $2;
+-- → 1 row
+
+-- ── round trip 14 ──
+SELECT
+  "migration_id",
+  "target_schema",
+  "version",
+  "parent_version",
+  "title",
+  "migration_mode_type_id",
+  "migration_status_type_id",
+  "checksum",
+  "ops_json",
+  "schema_snapshot",
+  "locked_by",
+  "lease_expires_at",
+  "started_at",
+  "finished_at",
+  "duration_ms",
+  "error_detail"
+FROM "_pgdorm"."migration"
+WHERE "target_schema" = $1 AND "migration_status_type_id" = $2
+ORDER BY "migration_id" DESC
+LIMIT $3;
+
+-- ── round trip 15 ──
+SELECT
+  "pg_class"."oid",
+  "pg_class"."relname",
+  "pg_class"."relnamespace",
+  "pg_class"."relkind",
+  "pg_class"."relispartition",
+  "pg_class"."relam",
+  "pg_class"."relrowsecurity"
+FROM "pg_catalog"."pg_class"
+INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
+WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
+ORDER BY "pg_class"."relname" ASC;
+-- → 4 rows
+
+-- ── round trip 16 · 8 statements pipelined ──
+SELECT
+  "attrelid",
+  "attnum",
+  "attname",
+  pg_catalog.format_type("atttypid", "atttypmod"),
+  "attnotnull",
+  "attidentity",
+  "attgenerated"
+FROM "pg_catalog"."pg_attribute"
+WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3
+ORDER BY "attrelid" ASC, "attnum" ASC;
+-- → 26 rows
+SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
+FROM "pg_catalog"."pg_attrdef"
+WHERE "adrelid" = ANY($1);
+-- → 3 rows
+SELECT
+  "conrelid",
+  "conname",
+  "contype",
+  "convalidated",
+  "conkey",
+  "confrelid",
+  "confkey",
+  "confdeltype",
+  "confdelsetcols",
+  "conindid",
+  pg_catalog.pg_get_constraintdef("oid"),
+  "condeferrable",
+  "condeferred"
+FROM "pg_catalog"."pg_constraint"
+WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
+ORDER BY "conname" ASC;
+-- → 38 rows
+SELECT
+  "pg_index"."indrelid",
+  "pg_index"."indexrelid",
+  "idx_cls"."relname",
+  "pg_index"."indkey",
+  "pg_index"."indnatts",
+  "pg_index"."indnkeyatts",
+  "pg_index"."indisunique",
+  "pg_index"."indisprimary",
+  "pg_index"."indisvalid",
+  pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
+  "pg_am"."amname",
+  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
+  "pg_index"."indoption"
+FROM "pg_catalog"."pg_index"
+INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
+INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
+WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
+ORDER BY "idx_cls"."relname" ASC;
+-- → 8 rows
+SELECT "partrelid", "partstrat", "partattrs"
+FROM "pg_catalog"."pg_partitioned_table"
+WHERE "partrelid" = ANY($1);
+SELECT
+  "view_nsp"."nspname",
+  "view_cls"."relname",
+  "view_cls"."relkind",
+  "pg_depend"."refobjid",
+  "pg_depend"."refobjsubid"
+FROM "pg_catalog"."pg_depend"
+INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
+INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
+INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
+WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC;
+-- → 4 rows
+SELECT "room_category_type_id", "code"
+FROM "room_category_type"
+ORDER BY "room_category_type_id" ASC;
+-- → 4 rows
+
+-- ── round trip 17 · 2 statements pipelined ──
+BEGIN;
+CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "region_id" BIGINT, "code" CHARACTER VARYING(8) NOT NULL, "name" TEXT NOT NULL, "city" TEXT NOT NULL, "country" CHARACTER VARYING(2) NOT NULL, "timezone" TEXT NOT NULL, "check_in" TIME WITHOUT TIME ZONE NOT NULL, "check_out" TIME WITHOUT TIME ZONE NOT NULL, "city_tax" NUMERIC(10,2) NOT NULL DEFAULT 2.50, "opened_on" DATE NOT NULL) ON COMMIT DROP;
+
+-- … 179 more statements in examples/__wire__/type_table_evolution.sql
 ```
 
 </details>

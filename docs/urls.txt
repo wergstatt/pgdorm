@@ -750,6 +750,7 @@
 /reference/models-and-types/#models-types
 /reference/models-and-types/#python-postgresql-type-map-python-to-postgresql-type-map
 /reference/models-and-types/#tables-columns
+/reference/models-and-types/#anytable-anytable
 /reference/models-and-types/#table-table
 /reference/models-and-types/#typetable-typetable
 /reference/models-and-types/#col-col

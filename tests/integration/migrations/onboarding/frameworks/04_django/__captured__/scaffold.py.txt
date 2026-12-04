@@ -1,19 +1,14 @@
 from datetime import datetime
 from decimal import Decimal
-from enum import IntEnum
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class BillingOrderstatusKind(IntEnum):
+class BillingOrderstatusType(pg.TypeTable):
     PENDING = 1
     PAID = 2
     CANCELLED = 3
-
-
-class BillingOrderstatusType(pg.TypeTable, enum=BillingOrderstatusKind):
-    billing_orderstatus_type_id: pg.Col[BillingOrderstatusKind] = pg.pk()
 
 
 class BillingAccount(pg.Table):
@@ -26,7 +21,7 @@ class BillingAccount(pg.Table):
 class BillingOrder(pg.Table):
     billing_order_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int] = pg.fk(BillingAccount, on_delete=pg.enums.OnDelete.CASCADE)
-    billing_orderstatus_type_id: pg.Col[BillingOrderstatusKind]
+    billing_orderstatus_type_id: pg.Col[BillingOrderstatusType]
     total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 

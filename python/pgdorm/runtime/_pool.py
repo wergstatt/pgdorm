@@ -18,7 +18,7 @@ from pgdorm._pgdorm import (
     RustTx,
 )
 from pgdorm.enums import IsolationLevel, PoolMode, _require_enum, _require_opt_enum
-from pgdorm.model import Table, validate_schema_set
+from pgdorm.model import AnyTable, Table, validate_schema_set
 from pgdorm.query import (
     Executable,
     HydrationTarget,
@@ -435,7 +435,7 @@ class Pool(_WriteExecutor, ReadPool):
             RustCompiledDdl.drop_schema(name, if_exists=if_exists, cascade=cascade)
         )
 
-    async def drop_all(self, *tables: type[Table], cascade: bool = False) -> list[str]:
+    async def drop_all(self, *tables: AnyTable, cascade: bool = False) -> list[str]:
         validate_schema_set(tables)
         async with self.transaction() as tx:
             return await drop_all_tables(tx, tables, search_path=self._search_path, cascade=cascade)
@@ -446,7 +446,7 @@ class Pool(_WriteExecutor, ReadPool):
     async def _debug_leave_conn_in_tx(self) -> None:
         await self._rust._debug_leave_conn_in_tx()
 
-    async def create_all(self, *tables: type[Table]) -> list[str]:
+    async def create_all(self, *tables: AnyTable) -> list[str]:
         validate_schema_set(tables)
         async with self.transaction() as tx:
             return await create_all_tables(tx, tables, search_path=self._search_path)

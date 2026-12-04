@@ -1,7 +1,6 @@
 # Advanced PG evolution: SyncTypeTable, self-FK, RLS policies, partitions & extensions.
 
 import asyncio
-from enum import IntEnum
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -20,7 +19,7 @@ from schema import (
 
 SCHEMA = "ex_mig_advanced_pg_evolution"
 
-BASE_TABLES: tuple[type[pg.Table], ...] = (
+BASE_TABLES: tuple[pg.AnyTable, ...] = (
     SpeciesType,
     RoomCategoryType,
     Region,
@@ -31,21 +30,17 @@ BASE_TABLES: tuple[type[pg.Table], ...] = (
 )
 
 
-class RoomCategoryEvolved(IntEnum):
-    BUNK = 1
-    CAPSULE = 2
-    PRIVATE = 3
-    PENTHOUSE = 4
-    SUITE = 5
-
-
 class EvolvedCategories:
-    class RoomCategoryType(pg.TypeTable, enum=RoomCategoryEvolved):
-        room_category_type_id: pg.Col[RoomCategoryEvolved] = pg.pk()
+    class RoomCategoryType(pg.TypeTable):
+        BUNK = 1
+        POD = 2
+        PRIVATE = 3
+        PENTHOUSE = 4
+        SUITE = 5
 
 
 EVOLVED_TABLES = replace_tables(BASE_TABLES, EvolvedCategories.RoomCategoryType)
-WITH_RATE_TABLES: tuple[type[pg.Table], ...] = (*EVOLVED_TABLES, Rate)
+WITH_RATE_TABLES: tuple[pg.AnyTable, ...] = (*EVOLVED_TABLES, Rate)
 
 M_RLS = pgm.Migration(
     version="20260601_aaaaaa",
@@ -66,7 +61,7 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
     # Initial sync seeds canonical RoomCategoryType + Region (self-FK), FrontDeskNote & DoorEvent.
     await pgm.sync_schema(pool, BASE_TABLES, title="init_estate")
 
-    # Evolve RoomCategoryType in place: rename POD->CAPSULE & add SUITE at LockMode.NONE!
+    # Evolve RoomCategoryType in place: add SUITE at LockMode.NONE!
     plan = await pgm.plan_migration(pool, EVOLVED_TABLES, title="evolve_categories")
     locks = [(s.op_kind, s.lock_mode.name) for s in plan.steps]
     print(f"type_table evolution locks: {locks}")
@@ -75,11 +70,11 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
     await pgm.sync_schema(pool, EVOLVED_TABLES, title="evolve_categories")
     cats = await pool.all(
         pg.select(EvolvedCategories.RoomCategoryType).order_by(
-            EvolvedCategories.RoomCategoryType.room_category_type_id.asc()
+            EvolvedCategories.RoomCategoryType.pk.asc()
         )
     )
-    print(f"synced: {[(c.room_category_type_id.value, c.code) for c in cats]}")
-    # => synced: [(1, 'bunk'), (2, 'capsule'), (3, 'private'), (4, 'penthouse'), (5, 'suite')]
+    print(f"synced: {[(c.value, c.code) for c in cats]}")
+    # => synced: [(1, 'bunk'), (2, 'pod'), (3, 'private'), (4, 'penthouse'), (5, 'suite')]
 
 
 async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:

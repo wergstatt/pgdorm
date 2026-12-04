@@ -24,7 +24,44 @@ from pgdorm.migrate._plan._op_base import (
     with_table,
 )
 from pgdorm.migrate.enums import GrantScope
+from pgdorm.model import SchemaLintError
 from pgdorm.runtime import Transaction
+
+
+def check_type_table_immutability(
+    table: str,
+    old_seeds: tuple[tuple[str, str], ...],
+    new_seeds: tuple[tuple[str, str], ...],
+) -> None:
+    old_map = dict(old_seeds)
+    for pk_val, new_code in new_seeds:
+        old_code = old_map.get(pk_val)
+        if old_code is not None and old_code != new_code:
+            raise SchemaLintError(
+                f"TypeTable {table!r}: cannot update code for existing id={pk_val} "
+                f"({old_code!r} -> {new_code!r}); TypeTable (id, code) pairs are immutable — "
+                "add a new member and remove the unused old one instead."
+            )
+
+
+def build_sync_type_table_diff(
+    tname: str,
+    cur_seeds: tuple[tuple[str, str], ...],
+    des_seeds: tuple[tuple[str, str], ...],
+    pk_info: tuple[str, str] | None,
+) -> list[SyncTypeTable]:
+    if not des_seeds or des_seeds == cur_seeds:
+        return []
+    check_type_table_immutability(tname, cur_seeds, des_seeds)
+    if pk_info is None:  # pragma: no cover - TypeTable always has a PK
+        return []
+    pk_col, pk_ty = pk_info
+    removed = bool({k for k, _ in cur_seeds} - {k for k, _ in des_seeds})
+    return [
+        SyncTypeTable(
+            table=tname, pk_column=pk_col, pk_pg_type=pk_ty, seeds=des_seeds, prune=removed
+        )
+    ]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -34,9 +71,11 @@ class SyncTypeTable(_TableOp):
     pk_column: str
     pk_pg_type: str
     seeds: tuple[tuple[str, str], ...]
+    prune: bool = False
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
+        check_type_table_immutability(self.table, tbl.type_seeds, self.seeds)
         return with_table(snapshot, replace(tbl, type_seeds=tuple(sorted(self.seeds))))
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
@@ -44,18 +83,36 @@ class SyncTypeTable(_TableOp):
             return ()
         wire_ty = NORM_TO_WIRE_TYPE.get(self.pk_pg_type, self.pk_pg_type)
         typed_seeds = [(parse_seed_pk(k, self.pk_pg_type), v) for k, v in self.seeds]
-        compiled = RustCompiledQuery.compile_type_table_seed(
+        seed_q = RustCompiledQuery.compile_type_table_seed(
             ctx.schema, self.table, self.pk_column, wire_ty, typed_seeds
         )
-        return (
+        steps: list[MigrationStep] = [
             MigrationStep(
-                action=QueryAction(query=compiled),
-                description=f"Sync TypeTable seeds for {self.table}",
+                action=QueryAction(query=seed_q),
+                description=f"Seed new TypeTable rows for {self.table}",
                 op_kind=self.op_kind,
                 target_table=self.table,
                 lock_mode=LockMode.NONE,
             ),
-        )
+        ]
+        if self.prune:
+            prune_q = RustCompiledQuery.compile_type_table_prune(
+                ctx.schema,
+                self.table,
+                self.pk_column,
+                wire_ty,
+                [pk_val for pk_val, _ in typed_seeds],
+            )
+            steps.append(
+                MigrationStep(
+                    action=QueryAction(query=prune_q),
+                    description=f"Prune removed TypeTable rows for {self.table}",
+                    op_kind=self.op_kind,
+                    target_table=self.table,
+                    lock_mode=LockMode.NONE,
+                )
+            )
+        return tuple(steps)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

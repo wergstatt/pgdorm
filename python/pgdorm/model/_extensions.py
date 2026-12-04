@@ -1,6 +1,6 @@
 from collections.abc import Iterable
 
-from pgdorm.model._table import Table
+from pgdorm.model._table import AnyTable
 
 # Extensions live once per database; pgdorm installs them here so dropping an app schema
 # never takes an extension away from other schemas.
@@ -12,7 +12,7 @@ def _gist_needs_btree_gist(pg_type: str) -> bool:
     return not pg_type.lower().endswith("range")
 
 
-def required_extensions(tables: Iterable[type[Table]]) -> tuple[str, ...]:
+def required_extensions(tables: Iterable[AnyTable]) -> tuple[str, ...]:
     """Extensions `tables` need: `btree_gist` when a WITHOUT OVERLAPS key has a scalar column."""
     for tbl in tables:
         temporals = tbl.__pg_resolved_temporal__

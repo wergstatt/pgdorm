@@ -490,7 +490,7 @@ CREATE TABLE IF NOT EXISTS "loyalty_tier_type" ("loyalty_tier_type_id" INTEGER N
 -- ── round trip 22 ──
 INSERT INTO "loyalty_tier_type" ("loyalty_tier_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT ("loyalty_tier_type_id") DO UPDATE SET "code" = EXCLUDED."code";
+ON CONFLICT ("loyalty_tier_type_id") DO NOTHING;
 -- → 4 affected
 
 -- ── round trip 23 ──
@@ -499,7 +499,7 @@ CREATE TABLE IF NOT EXISTS "species_type" ("species_type_id" INTEGER NOT NULL, "
 -- ── round trip 24 ──
 INSERT INTO "species_type" ("species_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT ("species_type_id") DO UPDATE SET "code" = EXCLUDED."code";
+ON CONFLICT ("species_type_id") DO NOTHING;
 -- → 4 affected
 
 -- … 236 more statements in examples/__wire__/mig_backfills_expand_contract.sql

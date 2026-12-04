@@ -4,7 +4,7 @@ from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, RustPgType, qualify_table
 from pgdorm.enums import CopyOnError, _require_enum
-from pgdorm.model import ColBase, Expr, ExprBase, PgValue, StiVariantInfo, Table
+from pgdorm.model import AnyTable, ColBase, Expr, ExprBase, PgValue, StiVariantInfo, Table
 from pgdorm.query._compile_specs import JoinCompileSpec, SelectCompileSpec
 from pgdorm.query._joins import (
     CrossJoin,
@@ -28,14 +28,14 @@ from pgdorm.query._select import (
 )
 
 
-def resolve_schema(tbl: type[Table], search_path: str | None) -> str | None:
+def resolve_schema(tbl: AnyTable, search_path: str | None) -> str | None:
     if tbl.__pg_temp_mode__ is not None:
         return "pg_temp"
     return tbl.__pg_schema__ or search_path
 
 
 def compile_type_table_seed(
-    tbl: type[Table],
+    tbl: AnyTable,
     *,
     search_path: str | None = None,
 ) -> tuple[str, RustCompiledQuery]:
@@ -176,7 +176,7 @@ def and_filter(base: Expr[bool] | None, extra: Expr[bool] | None) -> Expr[bool] 
 
 
 def relation_filter(
-    tbl: type[Table],
+    tbl: AnyTable,
     *,
     qualifier: str | None = None,
     include_user_filters: bool = True,
@@ -190,7 +190,7 @@ def relation_filter(
             col = col._with_alias(qualifier)
         combined = col._eq_raw(sti_info.variant)
     if include_user_filters and tbl.__pg_filters__:
-        target: type[Table] = tbl.alias(qualifier) if qualifier is not None else tbl
+        target: AnyTable = tbl.alias(qualifier) if qualifier is not None else tbl
         for fn in tbl.__pg_filters__:
             pred = fn(target)
             if pred is not None:
@@ -253,7 +253,7 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
 
     use_user_filters = stmt._unfiltered_reason is None
     eff_filter = stmt._filter
-    tbl: type[Table] | None = None
+    tbl: AnyTable | None = None
     match stmt._source:
         case TableSource(table=src_tbl, alias=table_alias):
             tbl = src_tbl

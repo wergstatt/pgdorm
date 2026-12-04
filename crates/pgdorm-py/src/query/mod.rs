@@ -14,12 +14,12 @@ use compose::{
 };
 use insert_select::{
     build_insert_from_select, build_temp_analyze, build_temp_ddl, build_temp_index,
-    wrap_query_server_json, PyInsertFromSelectSpec,
+    build_type_table_prune, build_type_table_seed, wrap_query_server_json, PyInsertFromSelectSpec,
 };
 use joins::{build_delete, build_update, parse_group_by, parse_join_clauses, PyFromTableSpec};
 use pgdorm_compiler::{
-    compile_insert, compile_insert_many, compile_select, compile_type_table_seed, CompiledQuery,
-    InsertManyStmt, InsertStmt, QueryAst, SelectColumn, SelectItem, SelectStmt,
+    compile_insert, compile_insert_many, compile_select, CompiledQuery, InsertManyStmt, InsertStmt,
+    QueryAst, SelectColumn, SelectItem, SelectStmt,
 };
 use pgdorm_ir::Value;
 use pyo3::exceptions::PyValueError;
@@ -199,19 +199,19 @@ impl PyCompiledQuery {
         pk_pg_type: &Bound<'_, PyAny>,
         seeds: &Bound<'_, PyList>,
     ) -> PyResult<Self> {
-        let pk_ty = extract_pg_type(pk_pg_type)?;
-        let mut parsed_seeds = Vec::with_capacity(seeds.len());
-        for item in seeds.iter() {
-            let (pk_any, code_str): (Bound<'_, PyAny>, String) = item.extract()?;
-            parsed_seeds.push((py_to_value(&pk_any, &pk_ty)?, code_str));
-        }
-        Ok(Self::from_compiled(compile_type_table_seed(
-            schema.as_deref(),
-            &table,
-            &pk_column,
-            &pk_ty,
-            &parsed_seeds,
-        )))
+        build_type_table_seed(schema, table, pk_column, pk_pg_type, seeds)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, table, pk_column, pk_pg_type, keep_pks))]
+    fn compile_type_table_prune(
+        schema: Option<String>,
+        table: String,
+        pk_column: String,
+        pk_pg_type: &Bound<'_, PyAny>,
+        keep_pks: &Bound<'_, PyList>,
+    ) -> PyResult<Self> {
+        build_type_table_prune(schema, table, pk_column, pk_pg_type, keep_pks)
     }
 
     #[staticmethod]

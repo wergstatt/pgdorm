@@ -24,8 +24,13 @@ from pgdorm.migrate._catalog import (
 )
 from pgdorm.migrate._exec._schema import (
     PGDORM_LEDGER_TABLES,
+    HazardLevelType,
+    LockModeType,
     MigrationEventRecord,
+    MigrationEventType,
+    MigrationModeType,
     MigrationRecord,
+    MigrationStatusType,
     MigrationStepRecord,
 )
 from pgdorm.migrate._plan import MigrationPlan, compile_plan, diff_snapshots, op_to_dict
@@ -40,7 +45,6 @@ def _runner_id() -> str:
 
 
 async def pgdorm_table_exists(pool: Pool, table_name: str = "migration") -> bool:
-    """Check whether `_pgdorm.<table_name>` exists using read-only `pg_catalog` ORM models."""
     rows = await pool.all(
         select(PgClass)
         .columns(PgClass.relname)
@@ -56,9 +60,7 @@ def _has_legacy_name_col(live: SchemaSnapshot) -> bool:
 
 
 async def ensure_pgdorm_schema(pool: Pool) -> None:
-    """Self-hosted bootstrap & self-migration of the internal `_pgdorm` schema."""
     desired = snapshot_from_tables(*PGDORM_LEDGER_TABLES, schema=PGDORM_SCHEMA)
-
     # Serialize bootstrap/self-migration across concurrent workers via PgBouncer-safe advisory lock.
     async with pool.transaction() as tx:
         await tx.advisory_xact_lock("pgdorm:_pgdorm_bootstrap")
@@ -67,7 +69,6 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
         )
         if existing_ns is None:
             await tx._execute_ddl(RustCompiledDdl.create_schema(PGDORM_SCHEMA, if_not_exists=True))
-
         live = await introspect_schema(tx, PGDORM_SCHEMA, type_tables=_PGDORM_TYPE_TABLES)
         if _has_legacy_name_col(live):  # pragma: no cover - pre-0.13.1 _pgdorm ledger upgrade
             await tx._execute_ddl(
@@ -104,7 +105,7 @@ async def latest_applied(
         select(MigrationRecord)
         .where(
             (MigrationRecord.target_schema == target_schema)
-            & (MigrationRecord.migration_status_type_id == MigrationStatusEnum.APPLIED)
+            & (MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED)
         )
         .order_by(MigrationRecord.migration_id.desc())
         .limit(1)
@@ -121,7 +122,7 @@ async def list_applied(pool: Pool, *, target_schema: str) -> list[MigrationRecor
         select(MigrationRecord)
         .where(
             (MigrationRecord.target_schema == target_schema)
-            & (MigrationRecord.migration_status_type_id == MigrationStatusEnum.APPLIED)
+            & (MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED)
         )
         .order_by(MigrationRecord.migration_id.asc())
     )
@@ -142,7 +143,6 @@ async def migration_history(pool: Pool, *, schema: str | None = None) -> list[Mi
 async def migration_steps(
     pool: Pool, *, schema: str | None = None, migration_id: int | None = None
 ) -> list[MigrationStepRecord]:
-    """Return `_pgdorm.migration_step` rows as hydrated `MigrationStepRecord`s."""
     if not await pgdorm_table_exists(pool):  # pragma: no cover - cold cluster before _pgdorm
         return []
     if migration_id is not None:
@@ -163,7 +163,6 @@ async def migration_steps(
 async def migration_events(
     pool: Pool, *, schema: str | None = None, migration_id: int | None = None
 ) -> list[MigrationEventRecord]:
-    """Return `_pgdorm.migration_event` rows as hydrated `MigrationEventRecord`s."""
     if not await pgdorm_table_exists(pool):  # pragma: no cover - cold cluster before _pgdorm
         return []
     if migration_id is not None:
@@ -199,13 +198,13 @@ async def acquire_running(
         await pool.execute(
             update(MigrationRecord)
             .set(
-                migration_status_type_id=MigrationStatusEnum.FAILED,
+                migration_status_type_id=MigrationStatusType.FAILED,
                 finished_at=now_utc,
                 error_detail="Migration lease expired and was reclaimed",
             )
             .where(
                 (MigrationRecord.target_schema == target_schema)
-                & (MigrationRecord.migration_status_type_id == MigrationStatusEnum.RUNNING)
+                & (MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING)
                 & (MigrationRecord.lease_expires_at < now_utc)
             )
         )
@@ -215,8 +214,8 @@ async def acquire_running(
         version=plan.version,
         parent_version=parent_version,
         title=plan.title,
-        migration_mode_type_id=mode,
-        migration_status_type_id=MigrationStatusEnum.RUNNING,
+        migration_mode_type_id=MigrationModeType(mode),
+        migration_status_type_id=MigrationStatusType.RUNNING,
         checksum=plan.checksum,
         ops_json=[op_to_dict(op) for op in plan.ops],
         schema_snapshot={},
@@ -255,10 +254,10 @@ async def record_step(
                 op_kind=op_kind,
                 target_table=target_table,
                 sql_text=sql_text,
-                lock_mode_type_id=lock_mode,
-                hazard_level_type_id=hazard_level,
+                lock_mode_type_id=LockModeType(lock_mode),
+                hazard_level_type_id=HazardLevelType(hazard_level),
                 transactional=transactional,
-                migration_status_type_id=status,
+                migration_status_type_id=MigrationStatusType(status),
                 duration_ms=duration_ms,
                 error_detail=error_detail,
             )
@@ -279,7 +278,7 @@ async def record_event(
         insert(MigrationEventRecord).values(
             MigrationEventRecord(
                 migration_id=migration_id,
-                migration_event_type_id=event_type,
+                migration_event_type_id=MigrationEventType(event_type),
                 step_index=step_index,
                 duration_ms=duration_ms,
                 detail=detail,
@@ -294,7 +293,7 @@ async def complete_migration(
     return await pool.one(
         update(MigrationRecord)
         .set(
-            migration_status_type_id=MigrationStatusEnum.APPLIED,
+            migration_status_type_id=MigrationStatusType.APPLIED,
             schema_snapshot=snapshot.to_dict(),
             finished_at=datetime.now(UTC),
             duration_ms=duration_ms,
@@ -312,7 +311,7 @@ async def fail_migration(
     await pool.execute(
         update(MigrationRecord)
         .set(
-            migration_status_type_id=MigrationStatusEnum.FAILED,
+            migration_status_type_id=MigrationStatusType.FAILED,
             finished_at=datetime.now(UTC),
             duration_ms=duration_ms,
             locked_by=None,
@@ -338,8 +337,8 @@ async def record_baseline(
         version=version,
         parent_version=None,
         title=title,
-        migration_mode_type_id=MigrationModeEnum.BASELINE,
-        migration_status_type_id=MigrationStatusEnum.APPLIED,
+        migration_mode_type_id=MigrationModeType.BASELINE,
+        migration_status_type_id=MigrationStatusType.APPLIED,
         checksum=checksum,
         ops_json=[],
         schema_snapshot=snapshot.to_dict(),

@@ -43,6 +43,7 @@ from pgdorm.migrate._plan._ops import (
     op_target_table,
 )
 from pgdorm.migrate._plan._ops_extension import extension_ops
+from pgdorm.migrate._plan._ops_misc import build_sync_type_table_diff
 from pgdorm.migrate._plan._order import expr_referenced_columns, order_ops_by_dependencies
 from pgdorm.migrate.enums import ConstraintKind as _CK
 from pgdorm.model import auto_pk_ident
@@ -376,19 +377,11 @@ def _diff_table_indexes(
 
 
 def _diff_table_seeds(tname: str, cur: TableSnapshot, des: TableSnapshot) -> list[MigrationOp]:
-    if not des.type_seeds or des.type_seeds == cur.type_seeds:
-        return []
-    pk_info = _pk_col_for_type_table(des)
-    if pk_info is None:  # pragma: no cover - TypeTable always has a PK
-        return []
-    return [
-        SyncTypeTable(
-            table=tname,
-            pk_column=pk_info[0],
-            pk_pg_type=pk_info[1],
-            seeds=des.type_seeds,
+    return list(
+        build_sync_type_table_diff(
+            tname, cur.type_seeds, des.type_seeds, _pk_col_for_type_table(des)
         )
-    ]
+    )
 
 
 def _diff_existing_table(

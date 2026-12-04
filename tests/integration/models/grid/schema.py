@@ -1,5 +1,4 @@
 from decimal import Decimal
-from enum import IntEnum
 from typing import Annotated
 
 import pgdorm as pg
@@ -23,20 +22,19 @@ class Generator(Vertex, joined=True):
     fuel_type: Col[str] = pg.col()
 
 
-class EdgeKind(IntEnum):
+class EdgeType(pg.TypeTable):
     LINE = 1
     TRANSFORMER = 2
 
 
-class EdgeType(pg.TypeTable, enum=EdgeKind):
-    edge_type_id: Col[EdgeKind] = pg.pk()
+EdgeKind = EdgeType
 
 
 class Edge(pg.Table):
     """Electrical grid branch (discriminated CTI root backed by `EdgeType` lookup table)."""
 
     edge_id: Col[int] = pg.pk(default=pg.identity())
-    edge_type_id: Col[EdgeKind] = pg.discriminator(EdgeType.edge_type_id)
+    edge_type_id: Col[EdgeType] = pg.discriminator(EdgeType)
     from_vertex_id: Col[int] = pg.fk(Vertex.vertex_id, on_delete=pg.enums.OnDelete.RESTRICT)
     to_vertex_id: Col[int] = pg.fk(Vertex.vertex_id, on_delete=pg.enums.OnDelete.RESTRICT)
     name: Col[str] = pg.col()

@@ -998,7 +998,7 @@ CREATE TABLE IF NOT EXISTS "loyalty_tier_type" ("loyalty_tier_type_id" INTEGER N
 -- [1] → 4 affected
 INSERT INTO "loyalty_tier_type" ("loyalty_tier_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT ("loyalty_tier_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("loyalty_tier_type_id") DO NOTHING
 
 -- flush 51 · 1 RTT
 -- [1]
@@ -1008,7 +1008,7 @@ CREATE TABLE IF NOT EXISTS "room_category_type" ("room_category_type_id" INTEGER
 -- [1] → 4 affected
 INSERT INTO "room_category_type" ("room_category_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT ("room_category_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("room_category_type_id") DO NOTHING
 
 -- flush 53 · 1 RTT
 -- [1]
@@ -1018,7 +1018,7 @@ CREATE TABLE IF NOT EXISTS "species_type" ("species_type_id" INTEGER NOT NULL, "
 -- [1] → 4 affected
 INSERT INTO "species_type" ("species_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT ("species_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("species_type_id") DO NOTHING
 
 -- flush 55 · 1 RTT
 -- [1]
@@ -3443,7 +3443,7 @@ CREATE TABLE IF NOT EXISTS "booking_channel_type" ("booking_channel_type_id" INT
 -- [1] → 3 affected
 INSERT INTO "booking_channel_type" ("booking_channel_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT ("booking_channel_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("booking_channel_type_id") DO NOTHING
 
 -- flush 210 · 1 RTT
 -- [1]
@@ -3453,7 +3453,7 @@ CREATE TABLE IF NOT EXISTS "booking_status_type" ("booking_status_type_id" INTEG
 -- [1] → 5 affected
 INSERT INTO "booking_status_type" ("booking_status_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8), ($9, $10)
-ON CONFLICT ("booking_status_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("booking_status_type_id") DO NOTHING
 
 -- flush 212 · 1 RTT
 -- [1]
@@ -4484,7 +4484,7 @@ CREATE TABLE IF NOT EXISTS "charge_kind_type" ("charge_kind_type_id" INTEGER NOT
 -- [1] → 4 affected
 INSERT INTO "charge_kind_type" ("charge_kind_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT ("charge_kind_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("charge_kind_type_id") DO NOTHING
 
 -- flush 305 · 1 RTT
 -- [1]
@@ -4494,7 +4494,7 @@ CREATE TABLE IF NOT EXISTS "payment_method_type" ("payment_method_type_id" INTEG
 -- [1] → 3 affected
 INSERT INTO "payment_method_type" ("payment_method_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT ("payment_method_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("payment_method_type_id") DO NOTHING
 
 -- flush 307 · 1 RTT
 -- [1]
@@ -5543,7 +5543,7 @@ CREATE TABLE IF NOT EXISTS "task_kind_type" ("task_kind_type_id" INTEGER NOT NUL
 -- [1] → 2 affected
 INSERT INTO "task_kind_type" ("task_kind_type_id", "code")
 VALUES ($1, $2), ($3, $4)
-ON CONFLICT ("task_kind_type_id") DO UPDATE SET "code" = EXCLUDED."code"
+ON CONFLICT ("task_kind_type_id") DO NOTHING
 
 -- flush 400 · 1 RTT
 -- [1]

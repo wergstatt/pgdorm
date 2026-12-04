@@ -1,4 +1,4 @@
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from pgdorm.model._columns import ColBase
 
@@ -31,11 +31,21 @@ class TableAlias:
     def __getattr__(self, item: str) -> Any:  # typing-boundary: dynamic proxy to aliased Table cls
         if item in self._aliased_cols:
             return self._aliased_cols[item]
+        if item == "pk" and getattr(self.__pg_alias_target__, "__pg_is_type_table__", False):
+            pk_name = f"{getattr(self.__pg_alias_target__, '__pg_table__', '')}_id"
+            return self._aliased_cols[pk_name]
         return getattr(self.__pg_alias_target__, item)
 
 
-def unwrap_table_alias[T: _AliasableTable](table: T | TableAlias) -> tuple[T, str | None]:
-    if isinstance(table, TableAlias):
-        t: T = table.__pg_alias_target__  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
-        return t, table.__pg_alias__
+def alias_table[T: _AliasableTable](cls: T, name: str) -> T:
+    if not name or not name.strip():
+        raise ValueError("Table alias must be a non-empty string")
+    return cast(T, TableAlias(cls, name))  # typing-boundary: TableAlias proxies Table/TypeTable
+
+
+def unwrap_table_alias[T: _AliasableTable](table: T) -> tuple[T, str | None]:
+    raw: object = table
+    if isinstance(raw, TableAlias):
+        t: T = raw.__pg_alias_target__  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
+        return t, raw.__pg_alias__
     return table, None

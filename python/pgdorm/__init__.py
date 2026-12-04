@@ -23,6 +23,7 @@ from pgdorm._pgdorm import (
 )
 from pgdorm.model import (
     UNSET,
+    AnyTable,
     Assign,
     BigInt,
     Check,
@@ -233,8 +234,8 @@ lazy from pgdorm.runtime import (
 
 # fmt: off
 __all__ = [
-    "UNSET", "AdminShutdownError", "ArrowStream", "Assign", "BigInt", "BoundQuery", "Check",
-    "CheckViolationError", "Col", "CompiledQuery", "Connection", "Create", "Cte",
+    "UNSET", "AdminShutdownError", "AnyTable", "ArrowStream", "Assign", "BigInt", "BoundQuery",
+    "Check", "CheckViolationError", "Col", "CompiledQuery", "Connection", "Create", "Cte",
     "CteRef", "CteTarget", "CurrvalRef", "CustomType", "Delete", "DoctorCheck", "DoctorReport",
     "ExclusionViolationError", "Executable", "ExecutedStmtInfo", "ExplainPlan", "Expr", "Float4",
     "ForeignKey", "ForeignKeyViolationError", "FrameBound", "FrozenRegistry", "Generated",
