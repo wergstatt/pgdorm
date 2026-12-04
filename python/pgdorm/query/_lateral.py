@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import overload
 
@@ -7,23 +7,36 @@ from pgdorm.enums import JoinKind, LateralJoinKind, _require_enum
 from pgdorm.model import (
     AnyTable,
     ColBase,
+    CtiSubtypeInfo,
     Expr,
+    ExprBase,
     PgValue,
     QueryBuildError,
+    Table,
     unwrap_table_alias,
 )
 from pgdorm.query._joins import (
     CrossJoin,
+    CteSource,
     CteTarget,
     FromSource,
     JoinPredicate,
     JoinSpec,
     LateralSource,
     OnExprJoin,
+    OnJoin,
     ScalarSource,
     SelectSubquery,
+    SemiJoinSpec,
     TableSource,
+    UsingJoin,
     resolve_join,
+)
+from pgdorm.query._select_cols import (
+    CteJoinCol,
+    CteJoinKey,
+    SelectedExprs,
+    normalize_cte_join_pairs,
 )
 
 
@@ -78,6 +91,7 @@ def build_table_join(
     via: ColBase | tuple[ColBase, ...] | None,
     on: Expr[bool] | None,
     require_using: bool,
+    prefer_using: bool = True,
 ) -> JoinSpec:
     if getattr(target, "__pg_is_cte__", False):
         raise TypeError(
@@ -112,7 +126,118 @@ def build_table_join(
             if isinstance(j.target, TableSource)
         ),
     )
-    return resolve_join(existing, target, kind=kind, via=via, require_using=require_using)
+    return resolve_join(
+        existing,
+        target,
+        kind=kind,
+        via=via,
+        require_using=require_using,
+        prefer_using=prefer_using,
+    )
+
+
+def _existing_table_qualifiers(source: FromSource, joins: tuple[JoinSpec, ...]) -> set[str]:
+    quals: set[str] = set()
+    if isinstance(source, TableSource):
+        quals.add(source.alias or source.table.__pg_table__)
+    for j in joins:
+        if isinstance(j.target, TableSource):
+            quals.add(j.target.alias or j.target.table.__pg_table__)
+    return quals
+
+
+def build_semi_join(
+    source: FromSource,
+    joins: tuple[JoinSpec, ...],
+    target: AnyTable,
+    *,
+    negated: bool,
+    via: ColBase | tuple[ColBase, ...] | None,
+    on: Expr[bool] | None,
+    where: Expr[bool] | None,
+) -> SemiJoinSpec:
+    if not getattr(target, "__pg_is_cte__", False):
+        base, alias = unwrap_table_alias(target)
+        target_qual = alias or base.__pg_table__
+        if target_qual in _existing_table_qualifiers(source, joins):
+            raise QueryBuildError(
+                f"Self semi_join/anti_join on {target_qual!r} requires Table.alias(...)"
+            )
+    spec = build_table_join(
+        source,
+        joins,
+        target,
+        kind=JoinKind.INNER,
+        via=via,
+        on=on,
+        require_using=False,
+        prefer_using=False,
+    )
+    assert isinstance(spec.target, TableSource)
+    if isinstance(spec.predicate, OnExprJoin):
+        pred: Expr[bool] = spec.predicate.expr
+    else:
+        assert isinstance(spec.predicate, OnJoin)
+        pred_acc: Expr[bool] | None = None
+        for lt, lc, rt, rc in spec.predicate.pairs:
+            eq = Expr[bool](RustExpr.binary(RustExpr.column(rc, rt), "=", RustExpr.column(lc, lt)))
+            pred_acc = eq if pred_acc is None else (pred_acc & eq)
+        assert pred_acc is not None
+        pred = pred_acc
+    if where is not None:
+        pred = pred & where
+    return SemiJoinSpec(
+        negated=negated, target=spec.target, predicate=pred, lint_warning=spec.lint_warning
+    )
+
+
+def build_cte_join(
+    target: CteTarget,
+    left: CteJoinKey | None,
+    right: CteJoinKey | None,
+    *,
+    on: Sequence[tuple[CteJoinCol, CteJoinCol]] | None,
+    kind: JoinKind,
+) -> JoinSpec:
+    _require_enum(kind, JoinKind, param="kind")
+    if not getattr(target, "__pg_is_cte__", False):
+        raise TypeError(
+            "Select.join_cte(...) only accepts a Cte or CteRef target; "
+            "use .join(Table) for foreign-key table joins."
+        )
+    pairs = normalize_cte_join_pairs(target, left, right, on)
+    return JoinSpec(kind=kind, target=CteSource(name=target.name), predicate=OnJoin(pairs=pairs))
+
+
+def build_selected_exprs(items: Sequence[ColBase | ExprBase]) -> SelectedExprs:
+    exprs: list[tuple[RustExpr, str | None]] = []
+    meta: list[tuple[str | None, str | None]] = []
+    for it in items:
+        if isinstance(it, ColBase):
+            exprs.append((it._rust_col(), None))
+            meta.append((it.name, it.pg_type))
+        else:
+            exprs.append((it._rust, it._alias))
+            col_name = it._alias or (it._col_ref[1] if it._col_ref is not None else None)
+            meta.append((col_name, it._pg_type))
+    return SelectedExprs(exprs=tuple(exprs), meta=tuple(meta))
+
+
+def build_cti_joins(base_table: AnyTable) -> tuple[JoinSpec, ...]:
+    joins: list[JoinSpec] = []
+    if issubclass(base_table, Table):
+        cur: type[Table] = base_table
+        while isinstance(cur.__pg_inheritance__, CtiSubtypeInfo):
+            cti = cur.__pg_inheritance__
+            joins.append(
+                JoinSpec(
+                    kind=JoinKind.INNER,
+                    target=TableSource(table=cti.parent),
+                    predicate=UsingJoin(cols=(cti.pk_name,)),
+                )
+            )
+            cur = cti.parent
+    return tuple(joins)
 
 
 def build_lateral_join(

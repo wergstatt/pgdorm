@@ -35,18 +35,14 @@ def resolve_schema(tbl: AnyTable, search_path: str | None) -> str | None:
 
 
 def compile_type_table_seed(
-    tbl: AnyTable,
-    *,
-    search_path: str | None = None,
+    tbl: AnyTable, *, search_path: str | None = None
 ) -> tuple[str, RustCompiledQuery]:
     pk_name = f"{tbl.__pg_table__}_id"
-    pk_col = tbl.__pg_columns__[pk_name]
-    schema = tbl.__pg_schema__ or search_path
     compiled = RustCompiledQuery.compile_type_table_seed(
-        schema,
+        tbl.__pg_schema__ or search_path,
         tbl.__pg_table__,
         pk_name,
-        pk_col.rust_pg_type,
+        tbl.__pg_columns__[pk_name].rust_pg_type,
         list(tbl.__pg_type_seeds__),
     )
     return compiled.sql, compiled
@@ -60,9 +56,8 @@ def compile_create_partition(
     default: bool = False,
     search_path: str | None = None,
 ) -> RustCompiledDdl:
-    schema = parent.__pg_schema__ or search_path
     return RustCompiledDdl.create_partition(
-        schema,
+        parent.__pg_schema__ or search_path,
         parent.__pg_table__,
         name,
         for_values=for_values,
@@ -143,28 +138,14 @@ def compile_copy_from(
     col_types = [c.rust_pg_type for c in col_objs]
     match on_error:
         case CopyOnError.STOP:
-            return (
-                f"COPY {q_table} ({cols_sql}) FROM STDIN (FORMAT binary)",
-                col_types,
-                False,
-                False,
-            )
+            opts, is_text, is_sn = "FORMAT binary", False, False
         case CopyOnError.IGNORE:
-            return (
-                f"COPY {q_table} ({cols_sql}) FROM STDIN (FORMAT text, ON_ERROR ignore)",
-                col_types,
-                True,
-                False,
-            )
+            opts, is_text, is_sn = "FORMAT text, ON_ERROR ignore", True, False
         case CopyOnError.SET_NULL:
-            return (
-                f"COPY {q_table} ({cols_sql}) FROM STDIN (FORMAT text, ON_ERROR set_null)",
-                col_types,
-                True,
-                True,
-            )
+            opts, is_text, is_sn = "FORMAT text, ON_ERROR set_null", True, True
         case _:
             assert_never(on_error)
+    return f"COPY {q_table} ({cols_sql}) FROM STDIN ({opts})", col_types, is_text, is_sn
 
 
 def and_filter(base: Expr[bool] | None, extra: Expr[bool] | None) -> Expr[bool] | None:
@@ -243,9 +224,24 @@ def _distinct_spec(distinct: tuple[RustExpr, ...] | None) -> list[RustExpr] | No
 
 def _check_join_lint(stmt: Select[object]) -> None:
     if stmt._allow_seq_scan_reason is None:
-        for j in stmt._joins:
-            if j.lint_warning is not None:
-                raise JoinLintError(j.lint_warning)
+        for warn in (
+            *(j.lint_warning for j in stmt._joins),
+            *(sj.lint_warning for sj in stmt._semi_joins),
+        ):
+            if warn is not None:
+                raise JoinLintError(warn)
+
+
+def _apply_semi_joins(
+    stmt: Select[object], eff_filter: Expr[bool] | None, *, search_path: str | None
+) -> Expr[bool] | None:
+    for sj in stmt._semi_joins:
+        sub: Select[object] = Select(
+            _source=sj.target, _filter=sj.predicate, _unfiltered_reason=stmt._unfiltered_reason
+        )
+        ex = Expr[bool](RustExpr.exists(compile_select(sub, search_path=search_path), sj.negated))
+        eff_filter = and_filter(eff_filter, ex)
+    return eff_filter
 
 
 def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> RustCompiledQuery:
@@ -274,6 +270,7 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
         case _:
             assert_never(stmt._source)
 
+    eff_filter = _apply_semi_joins(stmt, eff_filter, search_path=search_path)
     match stmt._projection:
         case AllTableCols():
             cols: list[tuple[str | None, str]] = (

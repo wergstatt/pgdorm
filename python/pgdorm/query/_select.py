@@ -4,12 +4,10 @@ from typing import Self, assert_never, cast, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind, RowLockMode, RowLockWait
-from pgdorm.enums import _require_enum as _req_enum
 from pgdorm.model import (
     UNSET,
     AnyTable,
     ColBase,
-    CtiSubtypeInfo,
     Expr,
     ExprBase,
     PgValue,
@@ -25,12 +23,19 @@ from pgdorm.query._joins import (
     CteTarget,
     FromSource,
     JoinSpec,
-    OnJoin,
     ScalarSource,
-    UsingJoin,
+    SemiJoinSpec,
 )
 from pgdorm.query._joins import TableSource as TableSource
-from pgdorm.query._lateral import LateralSubquery, build_lateral_join, build_table_join
+from pgdorm.query._lateral import (
+    LateralSubquery,
+    build_cte_join,
+    build_cti_joins,
+    build_lateral_join,
+    build_selected_exprs,
+    build_semi_join,
+    build_table_join,
+)
 from pgdorm.query._select_cols import (
     AllTableCols as AllTableCols,
 )
@@ -122,9 +127,6 @@ from pgdorm.query._select_cols import (
     new as new,
 )
 from pgdorm.query._select_cols import (
-    normalize_cte_join_pairs,
-)
-from pgdorm.query._select_cols import (
     normalize_returning as normalize_returning,
 )
 from pgdorm.query._select_cols import (
@@ -141,25 +143,12 @@ _ALL_TABLE_COLS = AllTableCols()
 _SCALAR_SOURCE = ScalarSource()
 
 
-def _build_selected_exprs(items: Sequence[ColBase | ExprBase]) -> SelectedExprs:
-    exprs: list[tuple[RustExpr, str | None]] = []
-    meta: list[tuple[str | None, str | None]] = []
-    for it in items:
-        if isinstance(it, ColBase):
-            exprs.append((it._rust_col(), None))
-            meta.append((it.name, it.pg_type))
-        else:
-            exprs.append((it._rust, it._alias))
-            col_name = it._alias or (it._col_ref[1] if it._col_ref is not None else None)
-            meta.append((col_name, it._pg_type))
-    return SelectedExprs(exprs=tuple(exprs), meta=tuple(meta))
-
-
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
     _source: FromSource
     _projection: Projection = _ALL_TABLE_COLS
     _joins: tuple[JoinSpec, ...] = ()
+    _semi_joins: tuple[SemiJoinSpec, ...] = ()
     _group_by: tuple[GroupBySpec, ...] = ()
     _having: Expr[bool] | None = None
     _qualify: Expr[bool] | None = None
@@ -187,6 +176,32 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
             require_using=require_using,
         )
         return replace(self, _joins=(*self._joins, spec))
+
+    def semi_join(
+        self,
+        target: AnyTable,
+        *,
+        via: ColBase | tuple[ColBase, ...] | None = None,
+        on: Expr[bool] | None = None,
+        where: Expr[bool] | None = None,
+    ) -> Select[RetT]:
+        spec = build_semi_join(
+            self._source, self._joins, target, negated=False, via=via, on=on, where=where
+        )
+        return replace(self, _semi_joins=(*self._semi_joins, spec))
+
+    def anti_join(
+        self,
+        target: AnyTable,
+        *,
+        via: ColBase | tuple[ColBase, ...] | None = None,
+        on: Expr[bool] | None = None,
+        where: Expr[bool] | None = None,
+    ) -> Select[RetT]:
+        spec = build_semi_join(
+            self._source, self._joins, target, negated=True, via=via, on=on, where=where
+        )
+        return replace(self, _semi_joins=(*self._semi_joins, spec))
 
     def join_lateral(
         self,
@@ -227,16 +242,7 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
         kind: JoinKind = JoinKind.INNER,
     ) -> Select[RetT]:
         """Join a transient `Cte` or recursive `CteRef` on one or more column pairs."""
-        _req_enum(kind, JoinKind, param="kind")
-        if not getattr(target, "__pg_is_cte__", False):
-            raise TypeError(
-                "Select.join_cte(...) only accepts a Cte or CteRef target; "
-                "use .join(Table) for foreign-key table joins."
-            )
-        pairs = normalize_cte_join_pairs(target, left, right, on)
-        spec = JoinSpec(
-            kind=kind, target=CteSource(name=target.name), predicate=OnJoin(pairs=pairs)
-        )
+        spec = build_cte_join(target, left, right, on=on, kind=kind)
         return replace(self, _joins=(*self._joins, spec))
 
     def _retype[NewRetT](
@@ -354,7 +360,7 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
             projected = tuple((c.qualifier, c.name) for c in col_items)
             pg_types = tuple(c.pg_type for c in col_items)
             return self._retype(projection=SelectedCols(cols=projected, pg_types=pg_types))
-        return self._retype(projection=_build_selected_exprs(items))
+        return self._retype(projection=build_selected_exprs(items))
 
     def distinct(self, *on: ColBase | ExprBase) -> Self:
         exprs = tuple(it._rust_col() if isinstance(it, ColBase) else it._rust for it in on)
@@ -446,23 +452,10 @@ def select(table: AnyTable | CteTarget) -> Select[QueryRow]:
     if isinstance(table, CteTarget):
         return Select(_source=CteSource(name=table.name))
     base_table, table_alias = unwrap_table_alias(table)
-    joins: list[JoinSpec] = []
-    if issubclass(base_table, Table):
-        cur: type[Table] = base_table
-        while isinstance(cur.__pg_inheritance__, CtiSubtypeInfo):
-            cti = cur.__pg_inheritance__
-            joins.append(
-                JoinSpec(
-                    kind=JoinKind.INNER,
-                    target=TableSource(table=cti.parent),
-                    predicate=UsingJoin(cols=(cti.pk_name,)),
-                )
-            )
-            cur = cti.parent
     return Select(
         _source=TableSource(table=base_table, alias=table_alias),
         _projection=_ALL_TABLE_COLS,
-        _joins=tuple(joins),
+        _joins=build_cti_joins(base_table),
     )
 
 
@@ -472,4 +465,4 @@ def select_expr[T1: PgValue](first: ProjectableExpr[T1], /) -> Select[tuple[T1]]
 def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[ResultRow]: ...
 def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[ResultRow]:
     """Build a table-less scalar `SELECT <expr>, ...` query without raw SQL."""
-    return Select(_source=_SCALAR_SOURCE, _projection=_build_selected_exprs((first, *rest)))
+    return Select(_source=_SCALAR_SOURCE, _projection=build_selected_exprs((first, *rest)))

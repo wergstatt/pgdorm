@@ -96,6 +96,14 @@ class JoinSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class SemiJoinSpec:
+    negated: bool
+    target: TableSource
+    predicate: Expr[bool]
+    lint_warning: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class _FkCandidate:
     left_table: str
     left_cols: tuple[str, ...]
@@ -153,6 +161,7 @@ def resolve_join(
     kind: JoinKind,
     via: ColBase | tuple[ColBase, ...] | None = None,
     require_using: bool,
+    prefer_using: bool = True,
 ) -> JoinSpec:
     target_alias: str | None = getattr(target, "__pg_alias__", None)
     target_base = _base_table(target)
@@ -238,7 +247,12 @@ def resolve_join(
     has_relation_filter = isinstance(target_base.__pg_inheritance__, StiVariantInfo) or bool(
         target_base.__pg_filters__
     )
-    if target_alias is None and not has_relation_filter and chosen.left_cols == chosen.target_cols:
+    if (
+        prefer_using
+        and target_alias is None
+        and not has_relation_filter
+        and chosen.left_cols == chosen.target_cols
+    ):
         return JoinSpec(
             kind=kind,
             target=TableSource(table=target_base),
