@@ -44,8 +44,8 @@ class Guest(pg.Table):
 
 class GuestMessage(pg.Table):
     guest_message_id: pg.Col[int] = pg.pk()
-    sender_guest_id: pg.Col[int] = pg.fk(Guest.guest_id)
-    recipient_guest_id: pg.Col[int] = pg.fk(Guest.guest_id)
+    sender_guest_id: pg.Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.NO_ACTION)
+    recipient_guest_id: pg.Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.NO_ACTION)
 
 
 class Order(pg.Table):
@@ -55,7 +55,7 @@ class Order(pg.Table):
 class LegacyNote(pg.Table):
     auto_index_fk = False
     legacy_note_id: pg.Col[int] = pg.pk()
-    order_id: pg.Col[int] = pg.fk(Order.order_id)
+    order_id: pg.Col[int] = pg.fk(Order.order_id, on_delete=pg.enums.OnDelete.NO_ACTION)
 
 
 class SessionToken(pg.Table):

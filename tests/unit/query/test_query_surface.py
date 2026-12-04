@@ -45,15 +45,17 @@ class Account(pg.Table, optimistic_lock=True):
 
 class Ledger(pg.Table, optimistic_lock=True):
     ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(Account.account_id)
-    reviewer_id: pg.Col[int] = pg.fk(Account.account_id)
+    account_id: pg.Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.NO_ACTION)
+    reviewer_id: pg.Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     amount: pg.Col[int] = pg.col(default=0)
     note: pg.Col[str | None] = pg.col(default=None)
 
 
 class UnindexedRef(pg.Table):
     unindexed_ref_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(Account.account_id, auto_index=False)
+    account_id: pg.Col[int] = pg.fk(
+        Account.account_id, auto_index=False, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
 
 
 class StageDel(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
@@ -76,7 +78,7 @@ class ReadonlyReport(pg.Table, read_only=True):
 
 class BaseItem(pg.Table):
     base_item_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(Account.account_id)
+    account_id: pg.Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     title: pg.Col[str] = pg.col()
 
 

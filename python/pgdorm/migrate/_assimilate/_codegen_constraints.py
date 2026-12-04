@@ -225,9 +225,8 @@ def _render_table_fk_constraint(
         rrefs_items = [f"{ref_cls}.{c}" for c in fk.ref_columns]
     rrefs_t = format_tuple_literal(rrefs_items)
     fk_parts = [lrefs_t, rrefs_t]
-    on_del = ON_DELETE_MAP.get(fk.on_delete or "")
-    if on_del and on_del != "no_action":
-        fk_parts.append(f"on_delete=pg.enums.OnDelete.{on_del.upper()}")
+    on_del = ON_DELETE_MAP.get(fk.on_delete or "") or "no_action"
+    fk_parts.append(f"on_delete=pg.enums.OnDelete.{on_del.upper()}")
     if fk.deferrable:
         fk_parts.append("deferrable=True")
         if fk.initially_deferred:

@@ -20,10 +20,15 @@ def test_initially_deferred_without_deferrable_raises_schema_lint_error() -> Non
         parent_id: pg.Col[int] = pg.pk()
 
     with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
-        pg.fk(Parent.parent_id, initially_deferred=True)
+        pg.fk(Parent.parent_id, initially_deferred=True, on_delete=pg.enums.OnDelete.NO_ACTION)
 
     with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
-        pg.fk(Parent.parent_id, deferrable=False, initially_deferred=True)
+        pg.fk(
+            Parent.parent_id,
+            deferrable=False,
+            initially_deferred=True,
+            on_delete=pg.enums.OnDelete.NO_ACTION,
+        )
 
     class Child(pg.Table):
         child_id: pg.Col[int] = pg.pk()
@@ -34,6 +39,7 @@ def test_initially_deferred_without_deferrable_raises_schema_lint_error() -> Non
             local_refs=(Child.parent_id,),
             ref_cols=(Parent.parent_id,),
             initially_deferred=True,
+            on_delete=pg.enums.OnDelete.NO_ACTION,
         )
 
 
@@ -88,6 +94,7 @@ def test_snapshot_from_tables_and_create_table_ddl() -> None:
                     ref_cols=(Parent.parent_id,),
                     deferrable=True,
                     initially_deferred=False,
+                    on_delete=pg.enums.OnDelete.NO_ACTION,
                 ),
             )
 
@@ -178,6 +185,7 @@ def test_scaffold_models_emits_deferrable_kwargs() -> None:
             Parent.parent_id,
             deferrable=True,
             initially_deferred=False,
+            on_delete=pg.enums.OnDelete.NO_ACTION,
         )
         alt_parent_id: pg.Col[int] = pg.col()
         alt_parent_code: pg.Col[str] = pg.col()
@@ -192,19 +200,21 @@ def test_scaffold_models_emits_deferrable_kwargs() -> None:
                     ref_cols=(Parent.parent_id, Parent.code),
                     deferrable=True,
                     initially_deferred=False,
+                    on_delete=pg.enums.OnDelete.NO_ACTION,
                 ),
                 pg.ForeignKey(
                     local_refs=(cls.alt_parent_2_id, cls.alt_parent_2_code),
                     ref_cols=(Parent.parent_id, Parent.code),
                     deferrable=True,
                     initially_deferred=True,
+                    on_delete=pg.enums.OnDelete.NO_ACTION,
                 ),
             )
 
     snap = snapshot_from_tables(Parent, Child, schema="public")
     code = scaffold_models(snap).code
     assert "deferrable=True, initially_deferred=True" in code
-    assert "pg.fk(Parent, deferrable=True)" in code
+    assert "pg.fk(Parent, on_delete=pg.enums.OnDelete.NO_ACTION, deferrable=True)" in code
     assert "pg.ForeignKey(" in code
     assert "deferrable=True, initially_deferred=True)" in code
     assert "deferrable=True)" in code

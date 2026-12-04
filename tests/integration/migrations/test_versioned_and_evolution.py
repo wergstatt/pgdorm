@@ -579,7 +579,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
 
     class EvCity(pg.Table):
         ev_city_id: pg.Col[int] = pg.pk(default=pg.identity())
-        country_iso: pg.Col[str] = pg.fk(V2.EvCountry.iso)
+        country_iso: pg.Col[str] = pg.fk(V2.EvCountry.iso, on_delete=pg.enums.OnDelete.NO_ACTION)
 
     assert V2.Circle is not None
     await pgm.sync_schema(

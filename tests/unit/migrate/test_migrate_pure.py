@@ -427,7 +427,7 @@ def test_new_table_fk_is_created_after_the_referenced_column_and_unique_exist() 
 
     class UnitCity(pg.Table):
         unit_city_id: pg.Col[int] = pg.pk(default=pg.identity())
-        country_iso: pg.Col[str] = pg.fk(V2.UnitCountry.iso)
+        country_iso: pg.Col[str] = pg.fk(V2.UnitCountry.iso, on_delete=pg.enums.OnDelete.NO_ACTION)
 
     ops = _diff_tables((V1.UnitCountry,), (V2.UnitCountry, UnitCity))
     add_unique_at = next(

@@ -310,7 +310,9 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
 
         class BadFkName(pg.Table):
             bad_fk_name_id: pg.Col[int] = pg.pk()
-            status_id: pg.Col[StatusCodeType] = pg.fk(StatusCodeType)
+            status_id: pg.Col[StatusCodeType] = pg.fk(
+                StatusCodeType, on_delete=pg.enums.OnDelete.NO_ACTION
+            )
 
     with pytest.raises(pg.SchemaLintError, match="must be named 'status_code_type_id'"):
 
@@ -323,7 +325,9 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
 
         class BadRawInt(pg.Table):
             bad_raw_int_id: pg.Col[int] = pg.pk()
-            status_code_type_id: pg.Col[pg.Int4] = pg.fk(StatusCodeType)
+            status_code_type_id: pg.Col[pg.Int4] = pg.fk(
+                StatusCodeType, on_delete=pg.enums.OnDelete.NO_ACTION
+            )
 
     # 4. Table-level pg.ForeignKey targeting a TypeTable enforces exact name and Enum type.
     with pytest.raises(pg.SchemaLintError, match="must be named 'status_code_type_id'"):
@@ -334,7 +338,13 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
 
             @classmethod
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.ForeignKey((cls.status_id,), (StatusCodeType.pk,)),)
+                return (
+                    pg.ForeignKey(
+                        (cls.status_id,),
+                        (StatusCodeType.pk,),
+                        on_delete=pg.enums.OnDelete.NO_ACTION,
+                    ),
+                )
 
     with pytest.raises(pg.SchemaLintError, match=r"must be annotated with Col\[StatusCodeType\]"):
 
@@ -344,7 +354,13 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
 
             @classmethod
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.ForeignKey((cls.status_code_type_id,), (StatusCodeType.pk,)),)
+                return (
+                    pg.ForeignKey(
+                        (cls.status_code_type_id,),
+                        (StatusCodeType.pk,),
+                        on_delete=pg.enums.OnDelete.NO_ACTION,
+                    ),
+                )
 
     # 5. Runtime DML on TypeTable is forbidden.
     tt_any: Any = StatusCodeType
@@ -361,7 +377,13 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.ForeignKey((cls.status_code_type_id,), (StatusCodeType.pk,)),)
+            return (
+                pg.ForeignKey(
+                    (cls.status_code_type_id,),
+                    (StatusCodeType.pk,),
+                    on_delete=pg.enums.OnDelete.NO_ACTION,
+                ),
+            )
 
     assert len(GoodTableFk.__pg_resolved_fks__) == 2  # auto-FK + explicit ForeignKey
 
@@ -406,7 +428,13 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
                     "__annotations__": {"bad_fk_empty_id": pg.Col[int]},
                     "bad_fk_empty_id": pg.pk(),
                     "__constraints__": classmethod(
-                        lambda cls: (pg.ForeignKey(local_refs=(cls.bad_fk_empty_id,), ref_cols=()),)
+                        lambda cls: (
+                            pg.ForeignKey(
+                                local_refs=(cls.bad_fk_empty_id,),
+                                ref_cols=(),
+                                on_delete=pg.enums.OnDelete.NO_ACTION,
+                            ),
+                        )
                     ),
                 },
             ),
@@ -425,7 +453,9 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
                     "__constraints__": classmethod(
                         lambda cls: (
                             pg.ForeignKey(
-                                local_refs=(cls.bad_fk_len_id, cls.a), ref_cols=(Plain.plain_id,)
+                                local_refs=(cls.bad_fk_len_id, cls.a),
+                                ref_cols=(Plain.plain_id,),
+                                on_delete=pg.enums.OnDelete.NO_ACTION,
                             ),
                         )
                     ),
@@ -746,7 +776,9 @@ def test_constraint_referencing_foreign_or_string_column_fails() -> None:
 
             @classmethod
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.ForeignKey((cls.email,), (bad_ref,)),)
+                return (
+                    pg.ForeignKey((cls.email,), (bad_ref,), on_delete=pg.enums.OnDelete.NO_ACTION),
+                )
 
     with pytest.raises(pg.SchemaLintError, match="duplicate PartitionBy"):
 
@@ -1043,7 +1075,9 @@ def test_strict_naming_and_anti_duplication_guardrails() -> None:
 
     class FkChild(pg.Table):
         fk_child_id: pg.Col[int] = pg.pk()
-        fk_target_id: pg.Col[int] = pg.fk(FkTarget.fk_target_id)
+        fk_target_id: pg.Col[int] = pg.fk(
+            FkTarget.fk_target_id, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
 
     pg.Registry(FkTarget, FkChild).freeze()
 
@@ -1067,7 +1101,9 @@ def test_to_svg_erd_focus_draws_excerpt_with_faded_neighbours() -> None:
 
     class ErdBook(pg.Table):
         erd_book_id: pg.Col[int] = pg.pk()
-        erd_shelf_id: pg.Col[int] = pg.fk(ErdShelf.erd_shelf_id)
+        erd_shelf_id: pg.Col[int] = pg.fk(
+            ErdShelf.erd_shelf_id, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
 
     class ErdLoose(pg.Table):
         erd_loose_id: pg.Col[int] = pg.pk()
@@ -1087,7 +1123,9 @@ def test_order_tables_for_ddl_topo_sorts_deduplicates_sti_and_rejects_cycles() -
 
     class TopoRoot(TopoMixin):
         topo_root_id: pg.Col[int] = pg.pk()
-        parent_id: pg.Col[int | None] = pg.self_fk(default=None)
+        parent_id: pg.Col[int | None] = pg.self_fk(
+            default=None, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
         good_type_id: pg.Col[GoodType] = pg.discriminator(GoodType)
 
     class TopoVariant(TopoRoot, variant=GoodType.A):
@@ -1095,7 +1133,9 @@ def test_order_tables_for_ddl_topo_sorts_deduplicates_sti_and_rejects_cycles() -
 
     class TopoChild(pg.Table):
         topo_child_id: pg.Col[int] = pg.pk()
-        topo_root_id: pg.Col[int] = pg.fk(TopoRoot.topo_root_id)
+        topo_root_id: pg.Col[int] = pg.fk(
+            TopoRoot.topo_root_id, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
         good_type_id: pg.Col[GoodType]
 
     class TopoJoined(TopoChild, joined=True):
@@ -1103,7 +1143,9 @@ def test_order_tables_for_ddl_topo_sorts_deduplicates_sti_and_rejects_cycles() -
 
     class TopoExternal(pg.Table):
         topo_external_id: pg.Col[int] = pg.pk()
-        topo_root_id: pg.Col[int] = pg.fk(TopoRoot.topo_root_id)
+        topo_root_id: pg.Col[int] = pg.fk(
+            TopoRoot.topo_root_id, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
 
     # Arbitrary input order + STI variant deduplication:
     ordered = order_tables_for_ddl(
@@ -1124,7 +1166,7 @@ def test_order_tables_for_ddl_topo_sorts_deduplicates_sti_and_rejects_cycles() -
 
     class CycleB(pg.Table):
         cycle_b_id: pg.Col[int] = pg.pk()
-        cycle_a_id: pg.Col[int] = pg.fk(CycleA.cycle_a_id)
+        cycle_a_id: pg.Col[int] = pg.fk(CycleA.cycle_a_id, on_delete=pg.enums.OnDelete.NO_ACTION)
 
     CycleA.__pg_resolved_fks__ = (
         ResolvedForeignKey(
@@ -1165,7 +1207,9 @@ def test_sti_variant_propagates_fks_indexes_and_validates_conflicts() -> None:
     # and redeclares `tag_code` with `index=True` (deduplicated index name):
     class StiFkVarB(StiFkRoot, variant=GoodType.B):
         sti_sub_kind_type_id: pg.Col[StiSubKindType]
-        shared_ref_id: pg.Col[int] = pg.fk(StiRefOne.sti_ref_one_id)
+        shared_ref_id: pg.Col[int] = pg.fk(
+            StiRefOne.sti_ref_one_id, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
         tag_code: pg.Col[str] = pg.col(index=True)
 
     fk_targets = {(fk.columns, fk.ref_table) for fk in StiFkRoot.__pg_resolved_fks__}
@@ -1187,9 +1231,36 @@ def test_sti_variant_propagates_fks_indexes_and_validates_conflicts() -> None:
         )
 
     class ConflictVarX(ConflictRoot, variant=ConflictingKindType.X):
-        target_id: pg.Col[int] = pg.fk(StiRefOne.sti_ref_one_id)
+        target_id: pg.Col[int] = pg.fk(
+            StiRefOne.sti_ref_one_id, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
 
     with pytest.raises(pg.SchemaLintError, match="conflicting foreign key target"):
 
         class ConflictVarY(ConflictRoot, variant=ConflictingKindType.Y):
-            target_id: pg.Col[int] = pg.fk(StiRefTwo.sti_ref_two_id)
+            target_id: pg.Col[int] = pg.fk(
+                StiRefTwo.sti_ref_two_id, on_delete=pg.enums.OnDelete.NO_ACTION
+            )
+
+
+def test_explicit_fks_require_on_delete_and_type_table_auto_fk_defaults_restrict() -> None:
+    class TargetNode(pg.Table):
+        target_node_id: pg.Col[int] = pg.pk()
+
+    with pytest.raises(TypeError, match="on_delete"):
+        pg.fk(TargetNode)  # type: ignore[call-arg]  # ty: ignore[missing-argument]
+
+    with pytest.raises(TypeError, match="on_delete"):
+        pg.self_fk()  # type: ignore[call-arg]  # ty: ignore[missing-argument]
+
+    with pytest.raises(TypeError, match="on_delete"):
+        pg.ForeignKey(  # type: ignore[call-arg]  # ty: ignore[missing-argument]
+            (TargetNode.target_node_id,), (TargetNode.target_node_id,)
+        )
+
+    class AutoTypeHolder(pg.Table):
+        auto_type_holder_id: pg.Col[int] = pg.pk()
+        good_type_id: pg.Col[GoodType]
+
+    assert len(AutoTypeHolder.__pg_resolved_fks__) == 1
+    assert AutoTypeHolder.__pg_resolved_fks__[0].on_delete == "restrict"

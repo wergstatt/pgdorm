@@ -5,7 +5,7 @@
 
 `plan_migration()` · `sync_schema()` · `check_drift()` · `CONCURRENTLY` · `NOT VALID`
 
-▶ Run it yourself: [`examples/130_online_migrations.py`](../../examples/130_online_migrations.py)
+▶ Run it yourself: [`examples/132_online_migrations.py`](../../examples/132_online_migrations.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=launch -->
@@ -66,7 +66,7 @@ class Guest(pg.Table):
 <!-- /dorm:schema -->
 
 <!-- dorm:code online_migrations#V2 -->
-```python title="examples/130_online_migrations.py · V2"
+```python title="examples/132_online_migrations.py · V2"
 class V2:
     class Guest(pg.Table):
         guest_id: Col[int] = pg.pk(default=pg.identity())
@@ -79,7 +79,9 @@ class V2:
         phone: Col[str | None] = pg.col(default=None)
         country: Col[Country | None] = pg.col(default=None)
         birth_date: Col[date | None] = pg.col(default=None)
-        loyalty_tier_type_id: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        loyalty_tier_type_id: Col[LoyaltyTier] = pg.fk(
+            LoyaltyTierType, default=LoyaltyTier.CALF, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
         peanut_points: Col[int] = pg.col(default=0)
         preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: Col[bool] = pg.col(default=False)
@@ -105,7 +107,7 @@ class V2:
 All migration primitives live in `pgdorm.migrate` (intentionally separated from the runtime query surface on root `pgdorm`):
 
 <!-- dorm:code online_migrations#evolve_schema_online -->
-```python title="examples/130_online_migrations.py · evolve_schema_online" hl_lines="6 12 32 38 51"
+```python title="examples/132_online_migrations.py · evolve_schema_online" hl_lines="6 12 32 38 51"
 async def evolve_schema_online(pool: pg.Pool) -> None:
     # 1. Initial schema sync creates canonical `guest` (+ lookup tables) and records in `_pgdorm`.
     rec1 = await pgm.sync_schema(pool, V1_TABLES, title="init_guests")

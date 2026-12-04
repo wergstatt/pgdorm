@@ -104,7 +104,9 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
 
     class RfDoc(SoftDeletable):
         rf_doc_id: pg.Col[int] = pg.pk(default=pg.identity())
-        rf_workspace_id: pg.Col[int] = pg.fk(RfWorkspace.rf_workspace_id)
+        rf_workspace_id: pg.Col[int] = pg.fk(
+            RfWorkspace.rf_workspace_id, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
         title: pg.Col[str] = pg.col()
 
     Workspace = RfWorkspace

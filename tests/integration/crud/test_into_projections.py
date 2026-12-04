@@ -18,7 +18,9 @@ class IntoCustomer(pg.Table):
 
 class IntoOrder(pg.Table):
     into_order_id: pg.Col[int] = pg.pk(default=pg.identity())
-    into_customer_id: pg.Col[int] = pg.fk(IntoCustomer.into_customer_id)
+    into_customer_id: pg.Col[int] = pg.fk(
+        IntoCustomer.into_customer_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
     sku: pg.Col[str] = pg.col()
     amount: pg.Col[Decimal] = pg.col()
 
@@ -216,19 +218,23 @@ class IntoRegion(pg.Table):
 
 class IntoDorm(pg.Table):
     into_dorm_id: pg.Col[int] = pg.pk(default=pg.identity())
-    into_region_id: pg.Col[int] = pg.fk(IntoRegion.into_region_id)
+    into_region_id: pg.Col[int] = pg.fk(
+        IntoRegion.into_region_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
     name: pg.Col[str] = pg.col()
 
 
 class IntoStay(pg.Table):
     into_stay_id: pg.Col[int] = pg.pk(default=pg.identity())
-    into_customer_id: pg.Col[int] = pg.fk(IntoCustomer.into_customer_id)
-    into_dorm_id: pg.Col[int] = pg.fk(IntoDorm.into_dorm_id)
+    into_customer_id: pg.Col[int] = pg.fk(
+        IntoCustomer.into_customer_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
+    into_dorm_id: pg.Col[int] = pg.fk(IntoDorm.into_dorm_id, on_delete=pg.enums.OnDelete.NO_ACTION)
 
 
 class IntoReceipt(pg.Table):
     into_receipt_id: pg.Col[int] = pg.pk(default=pg.identity())
-    into_stay_id: pg.Col[int] = pg.fk(IntoStay.into_stay_id)
+    into_stay_id: pg.Col[int] = pg.fk(IntoStay.into_stay_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     amount: pg.Col[Decimal] = pg.col()
 
 

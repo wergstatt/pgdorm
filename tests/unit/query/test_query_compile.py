@@ -25,7 +25,7 @@ class Parent(pg.Table):
 
 class Child(pg.Table):
     child_id: pg.Col[int] = pg.pk(default=pg.identity())
-    parent_id: pg.Col[int] = pg.fk(Parent.parent_id)
+    parent_id: pg.Col[int] = pg.fk(Parent.parent_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     other_id: pg.Col[int] = pg.col()
 
 
@@ -77,7 +77,9 @@ class JoinTarget(pg.Table):
 
 
 class JoinPkCov(pg.Table, temp=True):
-    join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
+    join_target_id: pg.Col[int] = pg.fk(
+        JoinTarget.join_target_id, auto_index=False, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
@@ -86,7 +88,9 @@ class JoinPkCov(pg.Table, temp=True):
 
 class JoinUqCov(pg.Table):
     join_uq_cov_id: pg.Col[int] = pg.pk(default=pg.identity())
-    join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
+    join_target_id: pg.Col[int] = pg.fk(
+        JoinTarget.join_target_id, auto_index=False, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
     extra_id: pg.Col[int] = pg.col()
 
     @classmethod
@@ -96,14 +100,16 @@ class JoinUqCov(pg.Table):
 
 class JoinUnidx(pg.Table):
     join_unidx_id: pg.Col[int] = pg.pk(default=pg.identity())
-    join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
+    join_target_id: pg.Col[int] = pg.fk(
+        JoinTarget.join_target_id, auto_index=False, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
     other_col: pg.Col[int] = pg.col()
 
 
 class JoinDbl(pg.Table):
     join_dbl_id: pg.Col[int] = pg.pk(default=pg.identity())
-    first_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id)
-    second_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id)
+    first_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, on_delete=pg.enums.OnDelete.NO_ACTION)
+    second_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, on_delete=pg.enums.OnDelete.NO_ACTION)
 
 
 JoinPkCovered = JoinPkCov
@@ -534,7 +540,9 @@ _CARD_SCOPE = '"unit_pay_kind_type_id" = $'
 
 class UnitOrderForPayment(pg.Table):
     unit_order_for_payment_id: pg.Col[int] = pg.pk(default=pg.identity())
-    unit_payment_id: pg.Col[int] = pg.fk(UnitPayment.unit_payment_id)
+    unit_payment_id: pg.Col[int] = pg.fk(
+        UnitPayment.unit_payment_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
 
 
 _Payment = UnitPayment
@@ -576,7 +584,9 @@ class UnitIdxAuthor(pg.Table):
 
 class UnitIdxBook(pg.Table):
     unit_idx_book_id: pg.Col[int] = pg.pk(default=pg.identity())
-    unit_idx_author_id: pg.Col[int] = pg.fk(UnitIdxAuthor.unit_idx_author_id, auto_index=False)
+    unit_idx_author_id: pg.Col[int] = pg.fk(
+        UnitIdxAuthor.unit_idx_author_id, auto_index=False, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
     other_col: pg.Col[int] = pg.col()
 
     @classmethod
@@ -599,7 +609,9 @@ class _AuthScope:
 
 class AuthLogin(pg.Table, schema="unit_auth"):
     auth_login_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(_AuthScope.Account.account_id)
+    account_id: pg.Col[int] = pg.fk(
+        _AuthScope.Account.account_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
 
 
 class _BillingScope:

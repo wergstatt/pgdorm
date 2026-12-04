@@ -29,7 +29,7 @@ Six core tables join the building from [`examples/schema.py`](../../../examples/
 class Booking(pg.Table):
     booking_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-    primary_guest_id: Col[int] = pg.fk(Guest)
+    primary_guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
     booking_status_type_id: Col[BookingStatus] = pg.col(default=BookingStatus.CONFIRMED)
     booking_channel_type_id: Col[BookingChannel] = pg.col(default=BookingChannel.DIRECT)
     stay: Col[Range[date]]
@@ -40,7 +40,7 @@ class Booking(pg.Table):
 class BookingGuest(pg.Table):
     booking_guest_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
-    guest_id: Col[int] = pg.fk(Guest)
+    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:

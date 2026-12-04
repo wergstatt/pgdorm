@@ -452,7 +452,9 @@ async def test_open_expression_algebra_atomic_counter_case_jsonb_and_subqueries(
 
     class QuickstartStockOrder(pg.Table):
         quickstart_stock_order_id: pg.Col[int] = pg.pk(default=pg.identity())
-        quickstart_stock_item_id: pg.Col[int] = pg.fk(QuickstartStockItem.quickstart_stock_item_id)
+        quickstart_stock_item_id: pg.Col[int] = pg.fk(
+            QuickstartStockItem.quickstart_stock_item_id, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
         qty: pg.Col[int] = pg.col()
 
     StockItem = QuickstartStockItem

@@ -38,10 +38,8 @@ def is_leftmost_prefix(needle: tuple[str, ...], haystack: tuple[str, ...]) -> bo
 
 
 def _canonical_on_delete(action: str | None, cols: tuple[str, ...]) -> str | None:
-    if not action:
-        return None
-    norm = action.strip().lower().replace(" ", "_")
-    if norm == "no_action":
+    norm = (action or "").strip().lower().replace(" ", "_")
+    if norm in ("", "no_action"):
         return None
     if simple := _SIMPLE_ON_DELETE.get(norm):
         return simple
@@ -50,7 +48,7 @@ def _canonical_on_delete(action: str | None, cols: tuple[str, ...]) -> str | Non
             cols_sql = ", ".join(quote_ident(c) for c in cols)
             return f"SET NULL ({cols_sql})"
         return "SET NULL"
-    return action.upper()  # pragma: no cover - defensive fallback for non-standard action
+    return norm.upper()  # pragma: no cover - defensive fallback for non-standard action
 
 
 def _build_columns_and_uniques(

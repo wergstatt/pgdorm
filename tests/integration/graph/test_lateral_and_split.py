@@ -144,12 +144,16 @@ async def test_split_load_two_rtts_dedup_empty_and_explain_helpers(
 
     class GraphNote(pg.Table):
         graph_note_id: pg.Col[int] = pg.pk(default=pg.identity())
-        graph_parent_id: pg.Col[int] = pg.fk(GraphParent.graph_parent_id)
+        graph_parent_id: pg.Col[int] = pg.fk(
+            GraphParent.graph_parent_id, on_delete=pg.enums.OnDelete.NO_ACTION
+        )
         body: pg.Col[str] = pg.col()
 
     class _NoPkView:
         class GraphNote(pg.Table, read_only=True):
-            graph_parent_id: pg.Col[int] = pg.fk(GraphParent.graph_parent_id)
+            graph_parent_id: pg.Col[int] = pg.fk(
+                GraphParent.graph_parent_id, on_delete=pg.enums.OnDelete.NO_ACTION
+            )
             body: pg.Col[str] = pg.col()
 
     NoPkNote = _NoPkView.GraphNote

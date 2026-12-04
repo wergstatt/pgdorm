@@ -19,7 +19,9 @@ class OracleGroup(Table):
 
 class OracleItem(Table):
     oracle_item_id: Col[int] = pg.pk(default=pg.identity())
-    oracle_group_id: Col[int | None] = pg.fk(OracleGroup.oracle_group_id, default=None)
+    oracle_group_id: Col[int | None] = pg.fk(
+        OracleGroup.oracle_group_id, default=None, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
     tag: Col[str | None] = pg.col(default=None)
     score: Col[int | None] = pg.col(default=None)
 

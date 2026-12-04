@@ -48,9 +48,8 @@ def render_inline_fk_rhs(
     unique: bool,
 ) -> str:
     fn, fk_args = _inline_fk_head(tbl, fk, cls_by_target, target=target, projected=projected)
-    on_del = ON_DELETE_MAP.get(fk.on_delete or "")
-    if on_del and on_del != "no_action":
-        fk_args.append(f"on_delete=pg.enums.OnDelete.{on_del.upper()}")
+    on_del = ON_DELETE_MAP.get(fk.on_delete or "") or "no_action"
+    fk_args.append(f"on_delete=pg.enums.OnDelete.{on_del.upper()}")
     if unique:
         fk_args.append("unique=True")
     if fk.deferrable:
@@ -123,13 +122,13 @@ def _render_enum_col_line(
     col: ColumnSnapshot, enum_info: AssimilatedEnumInfo, *, unique: bool
 ) -> str:
     ann_ty = f"{enum_info.enum_cls_name} | None" if col.nullable else enum_info.enum_cls_name
-    fk_args = [enum_info.cls_name]
+    if not unique and not col.nullable:
+        return f"    {enum_info.pk_col_name}: pg.Col[{ann_ty}]"
+    fk_args = [enum_info.cls_name, "on_delete=pg.enums.OnDelete.RESTRICT"]
     if unique:
         fk_args.append("unique=True")
     if col.nullable:
         fk_args.append("default=None")
-    if len(fk_args) == 1:
-        return f"    {enum_info.pk_col_name}: pg.Col[{ann_ty}]"
     return f"    {enum_info.pk_col_name}: pg.Col[{ann_ty}] = pg.fk({', '.join(fk_args)})"
 
 
@@ -183,7 +182,8 @@ def _render_regular_col_line(
     if (
         tt_enum is not None
         and inline_fk is not None
-        and rhs == f"pg.fk({proj.cls_by_target[inline_fk.ref_table]})"
+        and rhs
+        == f"pg.fk({proj.cls_by_target[inline_fk.ref_table]}, on_delete=pg.enums.OnDelete.RESTRICT)"
     ):
         rhs = None
     return (

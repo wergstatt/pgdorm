@@ -20,7 +20,7 @@ class Job(pg.Table):
 
 class JobAttempt(pg.Table):
     job_attempt_id: pg.Col[int] = pg.pk(default=pg.identity())
-    job_id: pg.Col[int] = pg.fk(Job.job_id)
+    job_id: pg.Col[int] = pg.fk(Job.job_id, on_delete=pg.enums.OnDelete.NO_ACTION)
 
 
 def build_registry() -> pg.FrozenRegistry:

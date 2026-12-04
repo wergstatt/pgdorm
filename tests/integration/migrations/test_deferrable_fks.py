@@ -59,6 +59,7 @@ async def test_deferrable_initially_immediate_checks_immediately(pg_db: TestDB) 
             Parent.parent_id,
             deferrable=True,
             initially_deferred=False,
+            on_delete=pg.enums.OnDelete.NO_ACTION,
         )
 
     await pg_db.create_all(Parent, Child)
