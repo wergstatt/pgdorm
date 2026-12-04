@@ -3,17 +3,17 @@
 <!-- dorm:hero -->
 **Field Notes · ORM Design** · 🕛 Post-Launch · 15:10 · ⏱ 7 min read · 🥜🥜🥜◌◌
 
-`TypeTable` · `SyncTypeTable` · `LockMode.NONE` · `FK 23503` · `assimilate_enums`
+`TypeTable` · `SyncTypeTable` · `LockMode.NONE` · `RESTRICT 23001` · `assimilate_enums`
 
 ▶ Run it yourself: [`examples/210_type_table_evolution.py`](../../examples/210_type_table_evolution.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
-> *Post-Launch, 15:10. A neon sticky note from Management is slapped onto the lobby monitor: "Peak check-in! Launch `ICE_GROTTO`, rename `PRIVATE` to `THERMAL_SUITE`, and retire `POD` before the 16:00 herd arrives."*
+> *Post-Launch, 15:10. A neon sticky note from Management is slapped onto the lobby monitor: "Peak check-in! Launch `SUITE` and retire `POD` before the 16:00 herd arrives."*
 >
 > **👩‍💻 Maya (worried):** Ferris, if `room_category` were a PostgreSQL `CREATE TYPE ... AS ENUM`, retiring `POD` at peak check-in would lock the entire table for a rewrite!
 >
-> **🦀 Ferris (smug):** Good thing it isn't. In `pgdorm`, enums live inside PostgreSQL as `INT4` `TypeTable` lookup tables with `UNIQUE (code)` and a real Foreign Key. Adding, renaming, and retiring are plain transactional DML — zero DDL locks, zero rewrites.
+> **🦀 Ferris (smug):** Good thing it isn't. In `pgdorm`, every `pg.TypeTable` subclasses `IntEnum` directly and lives inside PostgreSQL as a strict 2-column `(room_category_type_id, code)` lookup table with `UNIQUE (code)` and an `ON DELETE RESTRICT` Foreign Key. Adding, renaming, and retiring are plain transactional DML — zero DDL locks, zero rewrites.
 >
 > **👩‍💻 Maya (happy):** Let's run the whole evolution live and compare it side-by-side against native `pg_enum`.
 
@@ -21,18 +21,18 @@
 
 PostgreSQL's native `CREATE TYPE ... AS ENUM` looks tempting at first glance, until a production schema needs to evolve under traffic:
 
-| Operation | Native `CREATE TYPE ... AS ENUM` | `pgdorm` `pg.TypeTable` + `IntEnum` |
+| Operation | Native `CREATE TYPE ... AS ENUM` | `pgdorm` `pg.TypeTable` (`IntEnum`) |
 | :--- | :--- | :--- |
 | **Add a value** | `ALTER TYPE ... ADD VALUE` — **cannot be used in the same transaction** (`SQLSTATE 55P04: unsafe use of new value`) | `SyncTypeTable` / `INSERT` (`LockMode.NONE`) — usable immediately in the **same transaction** |
 | **Rename a value** | `ALTER TYPE ... RENAME VALUE` (DDL catalog lock) | `UPDATE room_category_type SET code = ...` (1 row, 0 rows touched on `room`) |
-| **Remove a value** | **No `ALTER TYPE ... DROP VALUE` exists in PostgreSQL!** Requires a 5-step `CREATE TYPE __new` + `ALTER TABLE ... ALTER COLUMN TYPE ... USING ::text` (**`ACCESS EXCLUSIVE` full table & index rewrite**) | Reassign rows + `DELETE FROM room_category_type` in **1 RTT**; Foreign Key (`23503`) blocks orphans automatically |
-| **Extra metadata** | Impossible — `pg_enum` stores only `(oid, label)` | Add columns right on the `TypeTable` (e.g. `nightly_rate`, `display_order`, `is_active`) |
+| **Remove a value** | **No `ALTER TYPE ... DROP VALUE` exists in PostgreSQL!** Requires a 5-step `CREATE TYPE __new` + `ALTER TABLE ... ALTER COLUMN TYPE ... USING ::text` (**`ACCESS EXCLUSIVE` full table & index rewrite**) | Reassign rows + `DELETE FROM room_category_type` in **1 RTT**; `ON DELETE RESTRICT` (`RestrictViolationError`, SQLSTATE `23001`) blocks orphans automatically |
+| **Python ergonomics** | Separate enum & string-cast boilerplate | `class RoomCategoryType(pg.TypeTable)` *is* the `IntEnum` — columns type as `Col[RoomCategoryType]` and auto-wire `ON DELETE RESTRICT` FKs (including multi-role `<role>_<type>_id` FKs) |
 
 ---
 
-## 1. Adding `ICE_GROTTO` & renaming `PRIVATE` with zero DDL locks
+## 1. Adding `SUITE` with zero DDL locks
 
-When Management adds `ICE_GROTTO` and renames `PRIVATE -> THERMAL_SUITE` on canonical `RoomCategoryType` + `Room`, `pgm.plan_migration()` emits a single `SyncTypeTable` step with `LockMode.NONE`. Because it is plain DML, you can insert `ICE_GROTTO` and immediately book a room with it inside the **exact same transaction** — no `55P04` error — while `room` keeps its compact `INT4` foreign key (`3`) untouched:
+When Management adds `SUITE` on canonical `RoomCategoryType` + `Room`, `pgm.plan_migration()` emits a single `SyncTypeTable` step with `LockMode.NONE`. Because it is plain DML, you can insert `SUITE` and immediately book a room with it inside the **exact same transaction** — no `55P04` error — while `room` keeps its compact `INT4` foreign key untouched:
 
 <!-- dorm:code type_table_evolution#add_category_lock_free -->
 ```python title="examples/210_type_table_evolution.py · add_category_lock_free" hl_lines="52 71 82"

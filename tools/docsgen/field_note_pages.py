@@ -29,7 +29,13 @@ FIELD_NOTE_PAGES: tuple[Page, ...] = (
         clock="Post-Launch · 15:10",
         example="type_table_evolution",
         difficulty=3,
-        features=("TypeTable", "SyncTypeTable", "LockMode.NONE", "FK 23503", "assimilate_enums"),
+        features=(
+            "TypeTable",
+            "SyncTypeTable",
+            "LockMode.NONE",
+            "RESTRICT 23001",
+            "assimilate_enums",
+        ),
         pitch=(
             "Lock-free enum evolution on PostgreSQL: adding, renaming, and retiring categories "
             "via TypeTable DML vs. native CREATE TYPE ... AS ENUM rewrites."

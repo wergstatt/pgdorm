@@ -3,8 +3,7 @@
 Coming from **Pure SQL**, **SQLAlchemy**, **SQLModel**, **Django**, **Tortoise**, **Piccolo**, or **Peewee**? Switching stacks usually fails in one of two places: translating your mental model for queries, or migrating an existing production schema without breaking live views, sequences, or indexes.
 
 - **Translating your mental model first?** Start with the 5-minute [Coming From Another ORM?](../guide/coming-from-other-orms.md) vocabulary map (`Session` → `Pool`, `selectinload` → `split_load`, `in_` → `in_any`, Alembic → `pgdorm.migrate`).
-- **Shared database or external SQL contract?** Start with **Zero-DDL Bind (`pgdorm scaffold --mode bind`)**: it generates typed `pgdorm` models that bind directly to your untouched PostgreSQL tables (`strict_pk=False`, exact `pk_order`, `preserved_constraints`, zero renames, zero DDL, `plan_migration().ops == ()`).
-- **Ready to normalize onto full `pgdorm` conventions?** Use the default **Full Assimilation (`pgdorm scaffold --mode assimilate`)**: it audits your live catalog, scaffolds compliant Python models plus an exact `AdoptionMap`, compiles atomic transactional DDL + online `CONCURRENTLY` steps, coordinates unmanaged views/triggers/routines atomically, and verifies zero drift and zero FK loss.
+- **Ready to normalize an existing database onto `pgdorm` conventions?** Run **Full Assimilation (`pgdorm scaffold`)**: it audits your live catalog, scaffolds compliant Python models plus an exact `AdoptionMap`, compiles atomic transactional DDL + online `CONCURRENTLY` steps, coordinates unmanaged views/triggers/routines atomically, and verifies zero drift and zero FK loss.
 
 > [!IMPORTANT]
 > **Built for AI coding agents and DBAs alike.** Nobody wants to hand-translate 60 tables and rewrite every view by memory. Every command below supports `--json` and deterministic 4-phase SQL blueprints so a coding agent can inspect the gap, plan exact renames, wrap view updates in an atomic transaction, and verify `check_drift().in_sync == True` without guesswork.
@@ -135,21 +134,12 @@ pgdorm --dsn "$DATABASE_URL" --schema public \
 #    - Inspect type_table_candidates and decide which lookup tables to promote.
 #    - Inspect unmanaged_objects (views, matviews, triggers, routines, special indexes).
 
-# 3. Scaffold Python models + APP directly from PostgreSQL.
+# 3. Scaffold Python models + APP + ADOPTION_MAP directly from PostgreSQL.
 #    Repeat the same --ignore-table flags you passed to audit-schema.
-#
-#    Option A — Zero-DDL Bind (shared DBs, external SQL, or phased adoption):
-#      Generates models bound to your exact existing tables/columns with ZERO DDL
-#      (plan_migration().ops == () on the live database immediately).
-pgdorm --dsn "$DATABASE_URL" --schema public \
-  --ignore-table alembic_version --ignore-table django_migrations \
-  scaffold --mode bind --out app/models.py
-
-#    Option B — Full Assimilation (default: --mode assimilate):
-#      Normalizes plural tables, bare id PKs, TypeTables, and missing FK indexes.
-#      Optional zero-rewrite cleanup flags:
-#        --modernize              Upgrade legacy UUID PK defaults (gen_random_uuid() / uuid_generate_v4()) -> pg.uuidv7()
-#        --surrogate-pk uuidv7    Use UUID DEFAULT uuidv7() (instead of BIGINT IDENTITY) for newly added surrogate PKs
+#    Normalizes plural tables, bare id PKs, PG 18 keyword names, TypeTables, and missing FK indexes.
+#    Optional zero-rewrite cleanup flags:
+#      --modernize              Upgrade legacy UUID PK defaults (gen_random_uuid() / uuid_generate_v4()) -> pg.uuidv7()
+#      --surrogate-pk uuidv7    Use UUID DEFAULT uuidv7() (instead of BIGINT IDENTITY) for newly added surrogate PKs
 pgdorm --dsn "$DATABASE_URL" --schema public \
   --ignore-table alembic_version --ignore-table django_migrations \
   scaffold --type-table order_statuses --modernize --out app/models.py

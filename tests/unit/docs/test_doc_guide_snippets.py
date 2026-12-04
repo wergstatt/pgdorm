@@ -111,10 +111,8 @@ def test_house_rules_pk_name() -> None:
 def test_house_rules_type_table_suffix() -> None:
     with pytest.raises(pg.SchemaLintError):
         # --- doc:bad_type_table_suffix ---
-        class _BadRoomStatus(
-            pg.TypeTable, enum=_RoomStatus
-        ):  # SchemaLintError: must end with 'Type'
-            pass
+        class _BadRoomStatus(pg.TypeTable):  # SchemaLintError: must end with 'Type'
+            AVAILABLE = 1
 
         # --- /doc:bad_type_table_suffix ---
 
@@ -139,7 +137,7 @@ def test_house_rules_discriminator() -> None:
     # --- doc:good_discriminator ---
     class Payment(pg.Table):
         payment_id: pg.Col[int] = pg.pk()
-        payment_method_type_id: pg.Col[PaymentMethod] = pg.discriminator(PaymentMethodType)
+        payment_method_type_id: pg.Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
 
     # --- /doc:good_discriminator ---
     assert Payment.__pg_table__ == "payment"
