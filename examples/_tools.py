@@ -53,35 +53,35 @@ def sync_names() -> int:
 
 
 def _shop_erd_tables() -> tuple[pg.AnyTable, ...]:
-    class OrderStatusType(pg.TypeTable):
-        PENDING = 1
-        PAID = 2
-        SHIPPED = 3
+    class RoomCategoryType(pg.TypeTable):
+        BUNK = 1
+        POD = 2
+        PRIVATE = 3
 
-    class Account(pg.Table):
-        account_id: pg.Col[int] = pg.pk()
+    class Dormitory(pg.Table):
+        dormitory_id: pg.Col[int] = pg.pk()
         email: pg.Col[str] = pg.col(unique=True)
         is_active: pg.Col[bool] = pg.col(default=True)
         created_at: pg.Col[datetime]
 
-    class ShopOrder(pg.Table):
-        shop_order_id: pg.Col[int] = pg.pk()
-        account_id: pg.Col[int] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-        order_status_type_id: pg.Col[OrderStatusType]
-        total_eur: pg.Col[Decimal] = pg.col(default=Decimal("0.00"))
+    class Room(pg.Table):
+        room_id: pg.Col[int] = pg.pk()
+        dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+        room_category_type_id: pg.Col[RoomCategoryType]
+        nightly_eur: pg.Col[Decimal] = pg.col(default=Decimal("0.00"))
         meta: pg.Col[pg.Jsonb[dict[str, str]]]
         placed_at: pg.Col[datetime]
 
-    class Tag(pg.Table):
-        tag_id: pg.Col[int] = pg.pk()
+    class Amenity(pg.Table):
+        amenity_id: pg.Col[int] = pg.pk()
         name: pg.Col[str] = pg.col(unique=True)
 
-    class ShopOrderTag(pg.Table):
-        shop_order_tag_id: pg.Col[int] = pg.pk()
-        shop_order_id: pg.Col[int] = pg.fk(ShopOrder, on_delete=pg.enums.OnDelete.CASCADE)
-        tag_id: pg.Col[int] = pg.fk(Tag, on_delete=pg.enums.OnDelete.CASCADE)
+    class RoomAmenity(pg.Table):
+        room_amenity_id: pg.Col[int] = pg.pk()
+        room_id: pg.Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
+        amenity_id: pg.Col[int] = pg.fk(Amenity, on_delete=pg.enums.OnDelete.CASCADE)
 
-    return (OrderStatusType, Account, ShopOrder, Tag, ShopOrderTag)
+    return (RoomCategoryType, Dormitory, Room, Amenity, RoomAmenity)
 
 
 def _load_bench_erd_tables() -> tuple[pg.AnyTable, ...] | None:

@@ -2,56 +2,56 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class OrderStatusType(pg.TypeTable):
-    PENDING = 1
-    PAID = 2
+class RoomCategoryType(pg.TypeTable):
+    BUNK = 1
+    POD = 2
     CANCELLED = 3
 
 
-class Account(pg.Table):
-    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    email: pg.Col[str] = pg.col(max_len=120, unique=True)
-
-
-class OrderRecord(pg.Table):
-    order_record_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-    order_status_type_id: pg.Col[OrderStatusType] = pg.fk(OrderStatusType, on_delete=pg.enums.OnDelete.NO_ACTION)
-
-
-class ShippingAddress(pg.Table):
-    shipping_address_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-    city: pg.Col[str] = pg.col(max_len=80)
-
-
-class Tag(pg.Table):
-    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+class Amenity(pg.Table):
+    amenity_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col(max_len=64, unique=True)
 
 
-class OrderTag(pg.Table):
-    order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_record_id: pg.Col[pg.Int4] = pg.fk(OrderRecord, on_delete=pg.enums.OnDelete.CASCADE)
-    tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete=pg.enums.OnDelete.CASCADE)
+class Dormitory(pg.Table):
+    dormitory_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    email: pg.Col[str] = pg.col(max_len=120, unique=True)
+
+
+class FrontDeskNote(pg.Table):
+    front_desk_note_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    dormitory_id: pg.Col[pg.Int4] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    city: pg.Col[str] = pg.col(max_len=80)
+
+
+class Room(pg.Table):
+    room_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    dormitory_id: pg.Col[pg.Int4] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    room_category_type_id: pg.Col[RoomCategoryType] = pg.fk(RoomCategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
+
+
+class RoomAmenity(pg.Table):
+    room_amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
+    room_id: pg.Col[pg.Int4] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
+    amenity_id: pg.Col[pg.Int4] = pg.fk(Amenity, on_delete=pg.enums.OnDelete.CASCADE)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.order_record_id, cls.tag_id),
+            pg.Unique(cls.room_id, cls.amenity_id),
         )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'account': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-        'order': pgm.TableMapping(target='order_record', columns={'id': 'order_record_id', 'status_id': 'order_status_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-        'orderstatus': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'ordertag': pgm.TableMapping(target='order_tag', columns={'order_id': 'order_record_id'}, pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'shippingaddress': pgm.TableMapping(target='shipping_address', columns={'id': 'shipping_address_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-        'tag': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'amenity': pgm.TableMapping(target='amenity', columns={'id': 'amenity_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'dormitory': pgm.TableMapping(target='dormitory', columns={'id': 'dormitory_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'frontdesknote': pgm.TableMapping(target='front_desk_note', columns={'id': 'front_desk_note_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'room': pgm.TableMapping(target='room', columns={'category_id': 'room_category_type_id', 'id': 'room_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'roomamenity': pgm.TableMapping(target='room_amenity', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'roomcategory': pgm.TableMapping(target='room_category_type', columns={'id': 'room_category_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
 )
 
 
-APP = pgm.MigrationApp(tables=(OrderStatusType, Account, OrderRecord, ShippingAddress, Tag, OrderTag))
+APP = pgm.MigrationApp(tables=(RoomCategoryType, Amenity, Dormitory, FrontDeskNote, Room, RoomAmenity))

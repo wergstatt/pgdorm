@@ -5,7 +5,7 @@
 SQLModel combines SQLAlchemy and Pydantic — which means existing SQLModel databases commonly have:
 
 1. `INT4 SERIAL` primary keys (SQLModel maps `id: int | None = Field(primary_key=True)` to PostgreSQL `SERIAL` / `INT4` unless overridden with `sa_column=Column(BigInteger)`).
-2. Explicit link models (`class OrderTagLink(SQLModel, table=True)`) with composite primary keys.
+2. Explicit link models (`class RoomAmenityLink(SQLModel, table=True)`) with composite primary keys.
 3. Unindexed foreign keys (`Field(foreign_key=...)` does not add an index unless `index=True` is set).
 4. An `alembic_version` table from Alembic migrations.
 
@@ -13,7 +13,7 @@ SQLModel combines SQLAlchemy and Pydantic — which means existing SQLModel data
 
 ## 1. Before & After — Table-by-Table Schema Comparison
 
-Notice that `Account.account_id`, `Order.order_id`, and `Tag.tag_id` accurately keep `pg.Int4` + `pg.pk(default=pg.identity())` (`migrate_serial_to_identity=True`) so existing 32-bit foreign keys stay binary-compatible without an invasive `INT4` → `BIGINT` table rewrite:
+Notice that `Account.dormitory_id`, `Order.order_id`, and `Tag.amenity_id` accurately keep `pg.Int4` + `pg.pk(default=pg.identity())` (`migrate_serial_to_identity=True`) so existing 32-bit foreign keys stay binary-compatible without an invasive `INT4` → `BIGINT` table rewrite:
 
 <!-- dorm:assimilation-case frameworks/03_sqlmodel compare -->
 <div class="dorm-compare" markdown="1">
@@ -49,13 +49,13 @@ import pgdorm.migrate as pgm
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>order_statuses</code> → <code>order_status_type</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">TypeTable + IntEnum</span><span class="dorm-pill dorm-pill--primary">id → order_status_type_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>room_categories</code> → <code>room_category_type</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">TypeTable + IntEnum</span><span class="dorm-pill dorm-pill--primary">id → room_category_type_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
 
 ```python
-class OrderStatus(SQLModel, table=True):
-    __tablename__ = "order_statuses"
+class RoomCategory(SQLModel, table=True):
+    __tablename__ = "room_categories"
 
     id: int = Field(primary_key=True)
     code: str = Field(max_length=32, unique=True)
@@ -66,23 +66,49 @@ class OrderStatus(SQLModel, table=True):
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class OrderStatusType(pg.TypeTable):
-    PENDING = 1
-    PAID = 2
-    CANCELLED = 3
+class RoomCategoryType(pg.TypeTable):
+    BUNK = 1
+    POD = 2
+    PRIVATE = 3
 ```
 
 </div>
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>accounts</code> → <code>account</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → account_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>amenities</code> → <code>amenity</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → amenity_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
 
 ```python
-class Account(SQLModel, table=True):
-    __tablename__ = "accounts"
+class Amenity(SQLModel, table=True):
+    __tablename__ = "amenities"
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(max_length=64, unique=True)
+```
+
+</div>
+<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
+
+```python
+class Amenity(pg.Table):
+    amenity_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    name: pg.Col[str] = pg.col(max_len=64, unique=True)
+```
+
+</div>
+</div>
+
+<div class="dorm-compare__row" markdown="1">
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>dormitories</code> → <code>dormitory</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → dormitory_id</span></div></div>
+<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
+
+```python
+class Dormitory(SQLModel, table=True):
+    __tablename__ = "dormitories"
 
     id: int | None = Field(default=None, primary_key=True)
     email: str = Field(max_length=120, unique=True)
@@ -97,8 +123,8 @@ class Account(SQLModel, table=True):
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Account(pg.Table):
-    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+class Dormitory(pg.Table):
+    dormitory_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(max_len=120, unique=True)
     is_active: pg.Col[bool] = pg.col(default=True)
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
@@ -108,18 +134,18 @@ class Account(pg.Table):
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>orders</code> → <code>order_record</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → order_record_id</span><span class="dorm-pill dorm-pill--primary">status_id → order_status_type_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>rooms</code> → <code>room</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">category_id → room_category_type_id</span><span class="dorm-pill dorm-pill--primary">id → room_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
 
 ```python
-class Order(SQLModel, table=True):
-    __tablename__ = "orders"
+class Room(SQLModel, table=True):
+    __tablename__ = "rooms"
 
     id: int | None = Field(default=None, primary_key=True)
-    account_id: int = Field(foreign_key="accounts.id")
-    status_id: int = Field(foreign_key="order_statuses.id")
-    total_eur: Decimal = Field(
+    dormitory_id: int = Field(foreign_key="dormitories.id")
+    category_id: int = Field(foreign_key="room_categories.id")
+    nightly_eur: Decimal = Field(
         sa_column=Column(Numeric(10, 2), server_default=text("0.00"), nullable=False)
     )
     placed_at: datetime = Field(
@@ -132,11 +158,11 @@ class Order(SQLModel, table=True):
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class OrderRecord(pg.Table):
-    order_record_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.NO_ACTION)
-    order_status_type_id: pg.Col[OrderStatusType] = pg.fk(OrderStatusType, on_delete=pg.enums.OnDelete.NO_ACTION)
-    total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
+class Room(pg.Table):
+    room_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    dormitory_id: pg.Col[pg.Int4] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.NO_ACTION)
+    room_category_type_id: pg.Col[RoomCategoryType] = pg.fk(RoomCategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
+    nightly_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 ```
 
@@ -144,16 +170,16 @@ class OrderRecord(pg.Table):
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>tags</code> → <code>tag</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → tag_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>room_amenity_links</code> → <code>room_amenity_link</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">+ room_amenity_link_id IDENTITY</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
 
 ```python
-class Tag(SQLModel, table=True):
-    __tablename__ = "tags"
+class RoomAmenityLink(SQLModel, table=True):
+    __tablename__ = "room_amenity_links"
 
-    id: int | None = Field(default=None, primary_key=True)
-    name: str = Field(max_length=64, unique=True)
+    room_id: int = Field(foreign_key="rooms.id", primary_key=True)
+    amenity_id: int = Field(foreign_key="amenities.id", primary_key=True)
 ```
 
 </div>
@@ -161,41 +187,15 @@ class Tag(SQLModel, table=True):
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Tag(pg.Table):
-    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    name: pg.Col[str] = pg.col(max_len=64, unique=True)
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>order_tag_links</code> → <code>order_tag_link</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">+ order_tag_link_id IDENTITY</span><span class="dorm-pill dorm-pill--primary">order_id → order_record_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
-
-```python
-class OrderTagLink(SQLModel, table=True):
-    __tablename__ = "order_tag_links"
-
-    order_id: int = Field(foreign_key="orders.id", primary_key=True)
-    tag_id: int = Field(foreign_key="tags.id", primary_key=True)
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
-
-```python
-class OrderTagLink(pg.Table):
-    order_tag_link_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_record_id: pg.Col[pg.Int4] = pg.fk(OrderRecord, on_delete=pg.enums.OnDelete.NO_ACTION)
-    tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete=pg.enums.OnDelete.NO_ACTION)
+class RoomAmenityLink(pg.Table):
+    room_amenity_link_id: pg.Col[int] = pg.pk(default=pg.identity())
+    room_id: pg.Col[pg.Int4] = pg.fk(Room, on_delete=pg.enums.OnDelete.NO_ACTION)
+    amenity_id: pg.Col[pg.Int4] = pg.fk(Amenity, on_delete=pg.enums.OnDelete.NO_ACTION)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.order_record_id, cls.tag_id),
+            pg.Unique(cls.room_id, cls.amenity_id),
         )
 ```
 
@@ -235,57 +235,57 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class OrderStatusType(pg.TypeTable):
-    PENDING = 1
-    PAID = 2
-    CANCELLED = 3
+class RoomCategoryType(pg.TypeTable):
+    BUNK = 1
+    POD = 2
+    PRIVATE = 3
 
 
-class Account(pg.Table):
-    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+class Amenity(pg.Table):
+    amenity_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    name: pg.Col[str] = pg.col(max_len=64, unique=True)
+
+
+class Dormitory(pg.Table):
+    dormitory_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(max_len=120, unique=True)
     is_active: pg.Col[bool] = pg.col(default=True)
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
 
 
-class OrderRecord(pg.Table):
-    order_record_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.NO_ACTION)
-    order_status_type_id: pg.Col[OrderStatusType] = pg.fk(OrderStatusType, on_delete=pg.enums.OnDelete.NO_ACTION)
-    total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
+class Room(pg.Table):
+    room_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    dormitory_id: pg.Col[pg.Int4] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.NO_ACTION)
+    room_category_type_id: pg.Col[RoomCategoryType] = pg.fk(RoomCategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
+    nightly_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 
 
-class Tag(pg.Table):
-    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    name: pg.Col[str] = pg.col(max_len=64, unique=True)
-
-
-class OrderTagLink(pg.Table):
-    order_tag_link_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_record_id: pg.Col[pg.Int4] = pg.fk(OrderRecord, on_delete=pg.enums.OnDelete.NO_ACTION)
-    tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete=pg.enums.OnDelete.NO_ACTION)
+class RoomAmenityLink(pg.Table):
+    room_amenity_link_id: pg.Col[int] = pg.pk(default=pg.identity())
+    room_id: pg.Col[pg.Int4] = pg.fk(Room, on_delete=pg.enums.OnDelete.NO_ACTION)
+    amenity_id: pg.Col[pg.Int4] = pg.fk(Amenity, on_delete=pg.enums.OnDelete.NO_ACTION)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.order_record_id, cls.tag_id),
+            pg.Unique(cls.room_id, cls.amenity_id),
         )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-        'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'order_tag_links': pgm.TableMapping(target='order_tag_link', columns={'order_id': 'order_record_id'}, pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'orders': pgm.TableMapping(target='order_record', columns={'id': 'order_record_id', 'status_id': 'order_status_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-        'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'amenities': pgm.TableMapping(target='amenity', columns={'id': 'amenity_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'dormitories': pgm.TableMapping(target='dormitory', columns={'id': 'dormitory_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'room_amenity_links': pgm.TableMapping(target='room_amenity_link', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'room_categories': pgm.TableMapping(target='room_category_type', columns={'id': 'room_category_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'rooms': pgm.TableMapping(target='room', columns={'category_id': 'room_category_type_id', 'id': 'room_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
     },
     ignore_tables=frozenset({'alembic_version'}),
 )
 
 
-APP = pgm.MigrationApp(tables=(OrderStatusType, Account, OrderRecord, Tag, OrderTagLink), ignore_tables=frozenset({'alembic_version'}))
+APP = pgm.MigrationApp(tables=(RoomCategoryType, Amenity, Dormitory, Room, RoomAmenityLink), ignore_tables=frozenset({'alembic_version'}))
 ```
 
 </details>
@@ -301,15 +301,15 @@ from sqlalchemy import Column, DateTime, Numeric, func, text
 from sqlmodel import Field, SQLModel
 
 
-class OrderStatus(SQLModel, table=True):
-    __tablename__ = "order_statuses"
+class RoomCategory(SQLModel, table=True):
+    __tablename__ = "room_categories"
 
     id: int = Field(primary_key=True)
     code: str = Field(max_length=32, unique=True)
 
 
-class Account(SQLModel, table=True):
-    __tablename__ = "accounts"
+class Dormitory(SQLModel, table=True):
+    __tablename__ = "dormitories"
 
     id: int | None = Field(default=None, primary_key=True)
     email: str = Field(max_length=120, unique=True)
@@ -319,13 +319,13 @@ class Account(SQLModel, table=True):
     )
 
 
-class Order(SQLModel, table=True):
-    __tablename__ = "orders"
+class Room(SQLModel, table=True):
+    __tablename__ = "rooms"
 
     id: int | None = Field(default=None, primary_key=True)
-    account_id: int = Field(foreign_key="accounts.id")
-    status_id: int = Field(foreign_key="order_statuses.id")
-    total_eur: Decimal = Field(
+    dormitory_id: int = Field(foreign_key="dormitories.id")
+    category_id: int = Field(foreign_key="room_categories.id")
+    nightly_eur: Decimal = Field(
         sa_column=Column(Numeric(10, 2), server_default=text("0.00"), nullable=False)
     )
     placed_at: datetime = Field(
@@ -333,18 +333,18 @@ class Order(SQLModel, table=True):
     )
 
 
-class Tag(SQLModel, table=True):
-    __tablename__ = "tags"
+class Amenity(SQLModel, table=True):
+    __tablename__ = "amenities"
 
     id: int | None = Field(default=None, primary_key=True)
     name: str = Field(max_length=64, unique=True)
 
 
-class OrderTagLink(SQLModel, table=True):
-    __tablename__ = "order_tag_links"
+class RoomAmenityLink(SQLModel, table=True):
+    __tablename__ = "room_amenity_links"
 
-    order_id: int = Field(foreign_key="orders.id", primary_key=True)
-    tag_id: int = Field(foreign_key="tags.id", primary_key=True)
+    room_id: int = Field(foreign_key="rooms.id", primary_key=True)
+    amenity_id: int = Field(foreign_key="amenities.id", primary_key=True)
 ```
 
 </details>
@@ -357,35 +357,35 @@ CREATE TABLE alembic_version (
     version_num VARCHAR(32) NOT NULL PRIMARY KEY
 );
 
-CREATE TABLE order_statuses (
+CREATE TABLE room_categories (
     id INTEGER NOT NULL PRIMARY KEY,
     code VARCHAR(32) NOT NULL UNIQUE
 );
 
-CREATE TABLE accounts (
+CREATE TABLE dormitories (
     id SERIAL NOT NULL PRIMARY KEY,
     email VARCHAR(120) NOT NULL UNIQUE,
     is_active BOOLEAN NOT NULL DEFAULT true,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE orders (
+CREATE TABLE rooms (
     id SERIAL NOT NULL PRIMARY KEY,
-    account_id INTEGER NOT NULL REFERENCES accounts(id),
-    status_id INTEGER NOT NULL REFERENCES order_statuses(id),
-    total_eur NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    dormitory_id INTEGER NOT NULL REFERENCES dormitories(id),
+    category_id INTEGER NOT NULL REFERENCES room_categories(id),
+    nightly_eur NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
     placed_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE tags (
+CREATE TABLE amenities (
     id SERIAL NOT NULL PRIMARY KEY,
     name VARCHAR(64) NOT NULL UNIQUE
 );
 
-CREATE TABLE order_tag_links (
-    order_id INTEGER NOT NULL REFERENCES orders(id),
-    tag_id INTEGER NOT NULL REFERENCES tags(id),
-    PRIMARY KEY (order_id, tag_id)
+CREATE TABLE room_amenity_links (
+    room_id INTEGER NOT NULL REFERENCES rooms(id),
+    amenity_id INTEGER NOT NULL REFERENCES amenities(id),
+    PRIMARY KEY (room_id, amenity_id)
 );
 ```
 
@@ -396,11 +396,11 @@ CREATE TABLE order_tag_links (
 
 ```sql title="tests/integration/migrations/onboarding/frameworks/03_sqlmodel/seed.sql"
 INSERT INTO alembic_version (version_num) VALUES ('20261128_0001');
-INSERT INTO order_statuses (id, code) VALUES (1, 'pending'), (2, 'paid'), (3, 'cancelled');
-INSERT INTO accounts (email) VALUES ('carol@example.com');
-INSERT INTO orders (account_id, status_id, total_eur) VALUES (1, 1, 35.50);
-INSERT INTO tags (name) VALUES ('self-serve');
-INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
+INSERT INTO room_categories (id, code) VALUES (1, 'bunk'), (2, 'pod'), (3, 'private');
+INSERT INTO dormitories (email) VALUES ('carol@example.com');
+INSERT INTO rooms (dormitory_id, category_id, nightly_eur) VALUES (1, 1, 35.50);
+INSERT INTO amenities (name) VALUES ('self-serve');
+INSERT INTO room_amenity_links (room_id, amenity_id) VALUES (1, 1);
 ```
 
 </details>
@@ -415,25 +415,25 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
 <div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">13 migration</span><span class="dorm-pill dorm-pill--muted">6 info</span></div>
 </div>
 <ul class="dorm-audit__list">
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">order_tag_links · order_tag_links_tag_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;order_tag_links_tag_id_fkey&#x27; on order_tag_links(tag_id) has no covering B-tree index.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">orders · orders_account_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;orders_account_id_fkey&#x27; on orders(account_id) has no covering B-tree index.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">orders · orders_status_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;orders_status_id_fkey&#x27; on orders(status_id) has no covering B-tree index.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">accounts</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">order_statuses</span></div><div class="dorm-audit__detail">Table &#x27;order_statuses&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">order_tag_links</span></div><div class="dorm-audit__detail">Table &#x27;order_tag_links&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">orders</span></div><div class="dorm-audit__detail">Table &#x27;orders&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">tags</span></div><div class="dorm-audit__detail">Table &#x27;tags&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">accounts · id</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; PK is &#x27;id&#x27; instead of &#x27;accounts_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">order_statuses · id</span></div><div class="dorm-audit__detail">Table &#x27;order_statuses&#x27; PK is &#x27;id&#x27; instead of &#x27;order_statuses_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_COMPOSITE</span></div><span class="dorm-audit__target">order_tag_links · order_id,tag_id</span></div><div class="dorm-audit__detail">Table &#x27;order_tag_links&#x27; uses composite PK (order_id, tag_id).</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">orders · id</span></div><div class="dorm-audit__detail">Table &#x27;orders&#x27; PK is &#x27;id&#x27; instead of &#x27;orders_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">tags · id</span></div><div class="dorm-audit__detail">Table &#x27;tags&#x27; PK is &#x27;id&#x27; instead of &#x27;tags_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">accounts · id</span></div><div class="dorm-audit__detail">Column accounts.id uses owned SERIAL sequence default (nextval(&#x27;accounts_id_seq&#x27;::regclass)).</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">orders · id</span></div><div class="dorm-audit__detail">Column orders.id uses owned SERIAL sequence default (nextval(&#x27;orders_id_seq&#x27;::regclass)).</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">tags · id</span></div><div class="dorm-audit__detail">Column tags.id uses owned SERIAL sequence default (nextval(&#x27;tags_id_seq&#x27;::regclass)).</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">accounts</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; looks like a lookup table (Single integer PK + unique character varying(120) <code>email</code>, referenced by orders.)</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">order_statuses</span></div><div class="dorm-audit__detail">Table &#x27;order_statuses&#x27; looks like a lookup table (Single integer PK + unique character varying(32) <code>code</code>, referenced by orders.)</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">tags</span></div><div class="dorm-audit__detail">Table &#x27;tags&#x27; looks like a lookup table (Single integer PK + unique character varying(64) <code>name</code>, referenced by order_tag_links.)</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">room_amenity_links · room_amenity_links_amenity_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;room_amenity_links_amenity_id_fkey&#x27; on room_amenity_links(amenity_id) has no covering B-tree index.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">rooms · rooms_category_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;rooms_category_id_fkey&#x27; on rooms(category_id) has no covering B-tree index.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">rooms · rooms_dormitory_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;rooms_dormitory_id_fkey&#x27; on rooms(dormitory_id) has no covering B-tree index.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">amenities</span></div><div class="dorm-audit__detail">Table &#x27;amenities&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">dormitories</span></div><div class="dorm-audit__detail">Table &#x27;dormitories&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">room_amenity_links</span></div><div class="dorm-audit__detail">Table &#x27;room_amenity_links&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">room_categories</span></div><div class="dorm-audit__detail">Table &#x27;room_categories&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">rooms</span></div><div class="dorm-audit__detail">Table &#x27;rooms&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">amenities · id</span></div><div class="dorm-audit__detail">Table &#x27;amenities&#x27; PK is &#x27;id&#x27; instead of &#x27;amenities_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">dormitories · id</span></div><div class="dorm-audit__detail">Table &#x27;dormitories&#x27; PK is &#x27;id&#x27; instead of &#x27;dormitories_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_COMPOSITE</span></div><span class="dorm-audit__target">room_amenity_links · room_id,amenity_id</span></div><div class="dorm-audit__detail">Table &#x27;room_amenity_links&#x27; uses composite PK (room_id, amenity_id).</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">room_categories · id</span></div><div class="dorm-audit__detail">Table &#x27;room_categories&#x27; PK is &#x27;id&#x27; instead of &#x27;room_categories_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">rooms · id</span></div><div class="dorm-audit__detail">Table &#x27;rooms&#x27; PK is &#x27;id&#x27; instead of &#x27;rooms_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">amenities · id</span></div><div class="dorm-audit__detail">Column amenities.id uses owned SERIAL sequence default (nextval(&#x27;amenities_id_seq&#x27;::regclass)).</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">dormitories · id</span></div><div class="dorm-audit__detail">Column dormitories.id uses owned SERIAL sequence default (nextval(&#x27;dormitories_id_seq&#x27;::regclass)).</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">rooms · id</span></div><div class="dorm-audit__detail">Column rooms.id uses owned SERIAL sequence default (nextval(&#x27;rooms_id_seq&#x27;::regclass)).</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">amenities</span></div><div class="dorm-audit__detail">Table &#x27;amenities&#x27; looks like a lookup table (Single integer PK + unique character varying(64) <code>name</code>, referenced by room_amenity_links.)</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">dormitories</span></div><div class="dorm-audit__detail">Table &#x27;dormitories&#x27; looks like a lookup table (Single integer PK + unique character varying(120) <code>email</code>, referenced by rooms.)</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">room_categories</span></div><div class="dorm-audit__detail">Table &#x27;room_categories&#x27; looks like a lookup table (Single integer PK + unique character varying(32) <code>code</code>, referenced by rooms.)</div></li>
 </ul>
 </div>
 
@@ -454,228 +454,228 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
       "category": "indexes",
       "code": "UNINDEXED_FK",
       "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'order_tag_links_tag_id_fkey' on order_tag_links(tag_id) has no covering B-tree index.",
+      "message": "FK 'room_amenity_links_amenity_id_fkey' on room_amenity_links(amenity_id) has no covering B-tree index.",
       "object_kind": "foreign_key",
-      "object_name": "order_tag_links_tag_id_fkey",
+      "object_name": "room_amenity_links_amenity_id_fkey",
       "severity": "migration_required",
       "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "order_tag_links"
+      "table": "room_amenity_links"
     },
     {
       "auto_fixable": true,
       "category": "indexes",
       "code": "UNINDEXED_FK",
       "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'orders_account_id_fkey' on orders(account_id) has no covering B-tree index.",
+      "message": "FK 'rooms_category_id_fkey' on rooms(category_id) has no covering B-tree index.",
       "object_kind": "foreign_key",
-      "object_name": "orders_account_id_fkey",
+      "object_name": "rooms_category_id_fkey",
       "severity": "migration_required",
       "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "orders"
+      "table": "rooms"
     },
     {
       "auto_fixable": true,
       "category": "indexes",
       "code": "UNINDEXED_FK",
       "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'orders_status_id_fkey' on orders(status_id) has no covering B-tree index.",
+      "message": "FK 'rooms_dormitory_id_fkey' on rooms(dormitory_id) has no covering B-tree index.",
       "object_kind": "foreign_key",
-      "object_name": "orders_status_id_fkey",
+      "object_name": "rooms_dormitory_id_fkey",
       "severity": "migration_required",
       "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "orders"
+      "table": "rooms"
     },
     {
       "auto_fixable": true,
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'accounts' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'amenities' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "accounts",
+      "object_name": "amenities",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "accounts"
+      "table": "amenities"
     },
     {
       "auto_fixable": true,
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'order_statuses' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'dormitories' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "order_statuses",
+      "object_name": "dormitories",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "order_statuses"
+      "table": "dormitories"
     },
     {
       "auto_fixable": true,
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'order_tag_links' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'room_amenity_links' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "order_tag_links",
+      "object_name": "room_amenity_links",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "order_tag_links"
+      "table": "room_amenity_links"
     },
     {
       "auto_fixable": true,
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'orders' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'room_categories' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "orders",
+      "object_name": "room_categories",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "orders"
+      "table": "room_categories"
     },
     {
       "auto_fixable": true,
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'tags' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'rooms' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "tags",
+      "object_name": "rooms",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "tags"
+      "table": "rooms"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'accounts' PK is 'id' instead of 'accounts_id'.",
+      "message": "Table 'amenities' PK is 'id' instead of 'amenities_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "accounts"
+      "table": "amenities"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'order_statuses' PK is 'id' instead of 'order_statuses_id'.",
+      "message": "Table 'dormitories' PK is 'id' instead of 'dormitories_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "order_statuses"
+      "table": "dormitories"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_COMPOSITE",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'order_tag_links' uses composite PK (order_id, tag_id).",
+      "message": "Table 'room_amenity_links' uses composite PK (room_id, amenity_id).",
       "object_kind": "primary_key",
-      "object_name": "order_id,tag_id",
+      "object_name": "room_id,amenity_id",
       "severity": "migration_required",
       "suggestion": "Add surrogate `<table_name>_id` PK and demote composite PK to `pg.Unique(...)`.",
-      "table": "order_tag_links"
+      "table": "room_amenity_links"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'orders' PK is 'id' instead of 'orders_id'.",
+      "message": "Table 'room_categories' PK is 'id' instead of 'room_categories_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "orders"
+      "table": "room_categories"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'tags' PK is 'id' instead of 'tags_id'.",
+      "message": "Table 'rooms' PK is 'id' instead of 'rooms_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "tags"
+      "table": "rooms"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "SERIAL_COLUMN",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Column accounts.id uses owned SERIAL sequence default (nextval('accounts_id_seq'::regclass)).",
+      "message": "Column amenities.id uses owned SERIAL sequence default (nextval('amenities_id_seq'::regclass)).",
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
       "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "accounts"
+      "table": "amenities"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "SERIAL_COLUMN",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Column orders.id uses owned SERIAL sequence default (nextval('orders_id_seq'::regclass)).",
+      "message": "Column dormitories.id uses owned SERIAL sequence default (nextval('dormitories_id_seq'::regclass)).",
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
       "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "orders"
+      "table": "dormitories"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "SERIAL_COLUMN",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Column tags.id uses owned SERIAL sequence default (nextval('tags_id_seq'::regclass)).",
+      "message": "Column rooms.id uses owned SERIAL sequence default (nextval('rooms_id_seq'::regclass)).",
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
       "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "tags"
+      "table": "rooms"
     },
     {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
       "doc_anchor": "type-table-namespace",
-      "message": "Table 'accounts' looks like a lookup table (Single integer PK + unique character varying(120) `email`, referenced by orders.)",
+      "message": "Table 'amenities' looks like a lookup table (Single integer PK + unique character varying(64) `name`, referenced by room_amenity_links.)",
       "object_kind": "table",
-      "object_name": "accounts",
+      "object_name": "amenities",
       "severity": "info",
       "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "accounts"
+      "table": "amenities"
     },
     {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
       "doc_anchor": "type-table-namespace",
-      "message": "Table 'order_statuses' looks like a lookup table (Single integer PK + unique character varying(32) `code`, referenced by orders.)",
+      "message": "Table 'dormitories' looks like a lookup table (Single integer PK + unique character varying(120) `email`, referenced by rooms.)",
       "object_kind": "table",
-      "object_name": "order_statuses",
+      "object_name": "dormitories",
       "severity": "info",
       "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "order_statuses"
+      "table": "dormitories"
     },
     {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
       "doc_anchor": "type-table-namespace",
-      "message": "Table 'tags' looks like a lookup table (Single integer PK + unique character varying(64) `name`, referenced by order_tag_links.)",
+      "message": "Table 'room_categories' looks like a lookup table (Single integer PK + unique character varying(32) `code`, referenced by rooms.)",
       "object_kind": "table",
-      "object_name": "tags",
+      "object_name": "room_categories",
       "severity": "info",
       "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "tags"
+      "table": "room_categories"
     }
   ],
   "ignored_tables": [
@@ -686,16 +686,28 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
   "table_count": 5,
   "type_table_candidates": [
     {
+      "code_column": "name",
+      "code_pg_type": "character varying(64)",
+      "confidence": "high",
+      "pk_column": "id",
+      "pk_pg_type": "integer",
+      "reason": "Single integer PK + unique character varying(64) `name`, referenced by room_amenity_links.",
+      "referencing_tables": [
+        "room_amenity_links"
+      ],
+      "table": "amenities"
+    },
+    {
       "code_column": "email",
       "code_pg_type": "character varying(120)",
       "confidence": "medium",
       "pk_column": "id",
       "pk_pg_type": "integer",
-      "reason": "Single integer PK + unique character varying(120) `email`, referenced by orders.",
+      "reason": "Single integer PK + unique character varying(120) `email`, referenced by rooms.",
       "referencing_tables": [
-        "orders"
+        "rooms"
       ],
-      "table": "accounts"
+      "table": "dormitories"
     },
     {
       "code_column": "code",
@@ -703,23 +715,11 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
       "confidence": "high",
       "pk_column": "id",
       "pk_pg_type": "integer",
-      "reason": "Single integer PK + unique character varying(32) `code`, referenced by orders.",
+      "reason": "Single integer PK + unique character varying(32) `code`, referenced by rooms.",
       "referencing_tables": [
-        "orders"
+        "rooms"
       ],
-      "table": "order_statuses"
-    },
-    {
-      "code_column": "name",
-      "code_pg_type": "character varying(64)",
-      "confidence": "high",
-      "pk_column": "id",
-      "pk_pg_type": "integer",
-      "reason": "Single integer PK + unique character varying(64) `name`, referenced by order_tag_links.",
-      "referencing_tables": [
-        "order_tag_links"
-      ],
-      "table": "tags"
+      "table": "room_categories"
     }
   ],
   "unmanaged_objects": {
@@ -766,69 +766,66 @@ BEGIN;
 
 -- (Optional PRE-DDL hook: DROP blocking views/matviews here)
 
--- [1] (ACCESS EXCLUSIVE) Rename table accounts -> account
-ALTER TABLE public.accounts
-  RENAME TO account;
--- [2] (ACCESS EXCLUSIVE) Rename table order_statuses -> order_status_type
-ALTER TABLE public.order_statuses
-  RENAME TO order_status_type;
--- [3] (ACCESS EXCLUSIVE) Rename table order_tag_links -> order_tag_link
-ALTER TABLE public.order_tag_links
-  RENAME TO order_tag_link;
--- [4] (ACCESS EXCLUSIVE) Rename table orders -> order_record
-ALTER TABLE public.orders
-  RENAME TO order_record;
--- [5] (ACCESS EXCLUSIVE) Rename table tags -> tag
-ALTER TABLE public.tags
-  RENAME TO tag;
--- [6] (ACCESS EXCLUSIVE) Rename column account.id -> account_id
-ALTER TABLE public.account
-  RENAME COLUMN id TO account_id;
--- [7] (ACCESS EXCLUSIVE) Rename column order_status_type.id -> order_status_type_id
-ALTER TABLE public.order_status_type
-  RENAME COLUMN id TO order_status_type_id;
--- [8] (ACCESS EXCLUSIVE) Rename column order_tag_link.order_id -> order_record_id
-ALTER TABLE public.order_tag_link
-  RENAME COLUMN order_id TO order_record_id;
--- [9] (ACCESS EXCLUSIVE) Rename column order_record.id -> order_record_id
-ALTER TABLE public.order_record
-  RENAME COLUMN id TO order_record_id;
--- [10] (ACCESS EXCLUSIVE) Rename column order_record.status_id -> order_status_type_id
-ALTER TABLE public.order_record
-  RENAME COLUMN status_id TO order_status_type_id;
--- [11] (ACCESS EXCLUSIVE) Rename column tag.id -> tag_id
-ALTER TABLE public.tag
-  RENAME COLUMN id TO tag_id;
--- [12] (ACCESS EXCLUSIVE) Drop default on account.account_id
-ALTER TABLE public.account
-  ALTER COLUMN account_id DROP DEFAULT;
--- [13] (ACCESS EXCLUSIVE) Add identity on account.account_id
-ALTER TABLE public.account
-  ALTER COLUMN account_id ADD GENERATED BY DEFAULT AS IDENTITY;
--- [14] (ACCESS EXCLUSIVE) Drop default on order_record.order_record_id
-ALTER TABLE public.order_record
-  ALTER COLUMN order_record_id DROP DEFAULT;
--- [15] (ACCESS EXCLUSIVE) Add identity on order_record.order_record_id
-ALTER TABLE public.order_record
-  ALTER COLUMN order_record_id ADD GENERATED BY DEFAULT AS IDENTITY;
--- [16] (ACCESS EXCLUSIVE) Alter column type order_status_type.code -> text
-ALTER TABLE public.order_status_type
+-- [1] (ACCESS EXCLUSIVE) Rename table amenities -> amenity
+ALTER TABLE public.amenities
+  RENAME TO amenity;
+-- [2] (ACCESS EXCLUSIVE) Rename table dormitories -> dormitory
+ALTER TABLE public.dormitories
+  RENAME TO dormitory;
+-- [3] (ACCESS EXCLUSIVE) Rename table room_amenity_links -> room_amenity_link
+ALTER TABLE public.room_amenity_links
+  RENAME TO room_amenity_link;
+-- [4] (ACCESS EXCLUSIVE) Rename table room_categories -> room_category_type
+ALTER TABLE public.room_categories
+  RENAME TO room_category_type;
+-- [5] (ACCESS EXCLUSIVE) Rename table rooms -> room
+ALTER TABLE public.rooms
+  RENAME TO room;
+-- [6] (ACCESS EXCLUSIVE) Rename column amenity.id -> amenity_id
+ALTER TABLE public.amenity
+  RENAME COLUMN id TO amenity_id;
+-- [7] (ACCESS EXCLUSIVE) Rename column dormitory.id -> dormitory_id
+ALTER TABLE public.dormitory
+  RENAME COLUMN id TO dormitory_id;
+-- [8] (ACCESS EXCLUSIVE) Rename column room_category_type.id -> room_category_type_id
+ALTER TABLE public.room_category_type
+  RENAME COLUMN id TO room_category_type_id;
+-- [9] (ACCESS EXCLUSIVE) Rename column room.category_id -> room_category_type_id
+ALTER TABLE public.room
+  RENAME COLUMN category_id TO room_category_type_id;
+-- [10] (ACCESS EXCLUSIVE) Rename column room.id -> room_id
+ALTER TABLE public.room
+  RENAME COLUMN id TO room_id;
+-- [11] (ACCESS EXCLUSIVE) Drop default on amenity.amenity_id
+ALTER TABLE public.amenity
+  ALTER COLUMN amenity_id DROP DEFAULT;
+-- [12] (ACCESS EXCLUSIVE) Add identity on amenity.amenity_id
+ALTER TABLE public.amenity
+  ALTER COLUMN amenity_id ADD GENERATED BY DEFAULT AS IDENTITY;
+-- [13] (ACCESS EXCLUSIVE) Drop default on dormitory.dormitory_id
+ALTER TABLE public.dormitory
+  ALTER COLUMN dormitory_id DROP DEFAULT;
+-- [14] (ACCESS EXCLUSIVE) Add identity on dormitory.dormitory_id
+ALTER TABLE public.dormitory
+  ALTER COLUMN dormitory_id ADD GENERATED BY DEFAULT AS IDENTITY;
+-- [15] (ACCESS EXCLUSIVE) Drop default on room.room_id
+ALTER TABLE public.room
+  ALTER COLUMN room_id DROP DEFAULT;
+-- [16] (ACCESS EXCLUSIVE) Add identity on room.room_id
+ALTER TABLE public.room
+  ALTER COLUMN room_id ADD GENERATED BY DEFAULT AS IDENTITY;
+-- [17] (ACCESS EXCLUSIVE) Add column room_amenity_link.room_amenity_link_id
+ALTER TABLE public.room_amenity_link
+  ADD COLUMN room_amenity_link_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL;
+-- [18] (ACCESS EXCLUSIVE) Drop constraint room_amenity_links_pkey on room_amenity_link
+ALTER TABLE public.room_amenity_link
+  DROP CONSTRAINT IF EXISTS room_amenity_links_pkey;
+-- [19] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_cldrflgm on room_amenity_link
+ALTER TABLE public.room_amenity_link
+  ADD CONSTRAINT pk_cldrflgm PRIMARY KEY (room_amenity_link_id);
+-- [20] (ACCESS EXCLUSIVE) Alter column type room_category_type.code -> text
+ALTER TABLE public.room_category_type
   ALTER COLUMN code TYPE TEXT;
--- [17] (ACCESS EXCLUSIVE) Add column order_tag_link.order_tag_link_id
-ALTER TABLE public.order_tag_link
-  ADD COLUMN order_tag_link_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL;
--- [18] (ACCESS EXCLUSIVE) Drop constraint order_tag_links_pkey on order_tag_link
-ALTER TABLE public.order_tag_link
-  DROP CONSTRAINT IF EXISTS order_tag_links_pkey;
--- [19] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_awiyigau on order_tag_link
-ALTER TABLE public.order_tag_link
-  ADD CONSTRAINT pk_awiyigau PRIMARY KEY (order_tag_link_id);
--- [20] (ACCESS EXCLUSIVE) Drop default on tag.tag_id
-ALTER TABLE public.tag
-  ALTER COLUMN tag_id DROP DEFAULT;
--- [21] (ACCESS EXCLUSIVE) Add identity on tag.tag_id
-ALTER TABLE public.tag
-  ALTER COLUMN tag_id ADD GENERATED BY DEFAULT AS IDENTITY;
 
 COMMIT;
 
@@ -836,26 +833,26 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Create index ix_actnpcqv on order_record
-CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_actnpcqv
-  ON public.order_record (order_status_type_id);
--- [post-2] (SHARE UPDATE EXCLUSIVE) Create index ix_ltnfxexl on order_record
-CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_ltnfxexl
-  ON public.order_record (account_id);
--- [post-3] (NONE) Seed new TypeTable rows for order_status_type
+-- [post-1] (SHARE UPDATE EXCLUSIVE) Create index ix_ahydnlmb on room
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_ahydnlmb
+  ON public.room (dormitory_id);
+-- [post-2] (SHARE UPDATE EXCLUSIVE) Create index ix_hmmggazq on room
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_hmmggazq
+  ON public.room (room_category_type_id);
+-- [post-3] (SHARE UPDATE EXCLUSIVE) Build unique index CONCURRENTLY uq_tsojtsia
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_tsojtsia
+  ON public.room_amenity_link (room_id, amenity_id);
+-- [post-4] (ACCESS EXCLUSIVE) Attach UNIQUE constraint uq_tsojtsia via index
+ALTER TABLE public.room_amenity_link
+  ADD CONSTRAINT uq_tsojtsia UNIQUE USING INDEX uq_tsojtsia;
+-- [post-5] (SHARE UPDATE EXCLUSIVE) Create index ix_bmxdtsiq on room_amenity_link
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_bmxdtsiq
+  ON public.room_amenity_link (amenity_id);
+-- [post-6] (NONE) Seed new TypeTable rows for room_category_type
 -- (Parameterized query executed automatically by pgm.finalize_external())
-INSERT INTO public.order_status_type (order_status_type_id, code)
+INSERT INTO public.room_category_type (room_category_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT (order_status_type_id) DO NOTHING;
--- [post-4] (SHARE UPDATE EXCLUSIVE) Build unique index CONCURRENTLY uq_fxhibuyn
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_fxhibuyn
-  ON public.order_tag_link (order_record_id, tag_id);
--- [post-5] (ACCESS EXCLUSIVE) Attach UNIQUE constraint uq_fxhibuyn via index
-ALTER TABLE public.order_tag_link
-  ADD CONSTRAINT uq_fxhibuyn UNIQUE USING INDEX uq_fxhibuyn;
--- [post-6] (SHARE UPDATE EXCLUSIVE) Create index ix_mdxyubdn on order_tag_link
-CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_mdxyubdn
-  ON public.order_tag_link (tag_id);
+ON CONFLICT (room_category_type_id) DO NOTHING;
 ```
 <!-- /dorm:assimilation-case -->
 

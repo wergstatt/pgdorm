@@ -4,15 +4,15 @@ CREATE TABLE django_migrations (
     name TEXT NOT NULL
 );
 
-CREATE TABLE accounts (
+CREATE TABLE dormitories (
     id BIGSERIAL PRIMARY KEY,
     email VARCHAR(120) NOT NULL UNIQUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE orders (
+CREATE TABLE rooms (
     id BIGSERIAL PRIMARY KEY,
-    account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    dormitory_id BIGINT NOT NULL REFERENCES dormitories(id) ON DELETE CASCADE,
     total NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
     paid BOOLEAN NOT NULL DEFAULT false
 );

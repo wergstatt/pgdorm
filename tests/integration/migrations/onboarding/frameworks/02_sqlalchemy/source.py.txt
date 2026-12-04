@@ -21,23 +21,23 @@ class Base(DeclarativeBase):
     pass
 
 
-order_tags = Table(
-    "order_tags",
+room_amenities = Table(
+    "room_amenities",
     Base.metadata,
-    Column("order_id", ForeignKey("orders.id", ondelete="CASCADE"), primary_key=True),
-    Column("tag_id", ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True),
+    Column("room_id", ForeignKey("rooms.id", ondelete="CASCADE"), primary_key=True),
+    Column("amenity_id", ForeignKey("amenities.id", ondelete="CASCADE"), primary_key=True),
 )
 
 
-class OrderStatus(Base):
-    __tablename__ = "order_statuses"
+class RoomCategory(Base):
+    __tablename__ = "room_categories"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
 
 
-class Account(Base):
-    __tablename__ = "accounts"
+class Dormitory(Base):
+    __tablename__ = "dormitories"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     email: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
@@ -47,26 +47,26 @@ class Account(Base):
     )
 
 
-class Order(Base):
-    __tablename__ = "orders"
+class Room(Base):
+    __tablename__ = "rooms"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    account_id: Mapped[int] = mapped_column(
-        ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False
+    dormitory_id: Mapped[int] = mapped_column(
+        ForeignKey("dormitories.id", ondelete="CASCADE"), nullable=False
     )
-    status_id: Mapped[int] = mapped_column(ForeignKey("order_statuses.id"), nullable=False)
-    total_eur: Mapped[Decimal] = mapped_column(
+    category_id: Mapped[int] = mapped_column(ForeignKey("room_categories.id"), nullable=False)
+    nightly_eur: Mapped[Decimal] = mapped_column(
         Numeric(10, 2), server_default=text("0.00"), nullable=False
     )
     placed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    tags: Mapped[list[Tag]] = relationship(secondary=order_tags)
+    amenities: Mapped[list[Amenity]] = relationship(secondary=room_amenities)
 
 
-class Tag(Base):
-    __tablename__ = "tags"
+class Amenity(Base):
+    __tablename__ = "amenities"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)

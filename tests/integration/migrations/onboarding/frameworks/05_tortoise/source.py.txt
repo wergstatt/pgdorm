@@ -2,39 +2,39 @@ from tortoise import fields
 from tortoise.models import Model
 
 
-class OrderStatus(Model):
+class RoomCategory(Model):
     id = fields.IntField(primary_key=True)
     code = fields.CharField(max_length=32, unique=True)
 
     class Meta:
-        table = "order_statuses"
+        table = "room_categories"
 
 
-class Account(Model):
+class Dormitory(Model):
     id = fields.IntField(primary_key=True)
     email = fields.CharField(max_length=120, unique=True)
     is_active = fields.BooleanField(default=True)
     created_at = fields.DatetimeField(auto_now_add=True)
 
     class Meta:
-        table = "accounts"
+        table = "dormitories"
 
 
-class Tag(Model):
+class Amenity(Model):
     id = fields.IntField(primary_key=True)
     name = fields.CharField(max_length=64, unique=True)
 
     class Meta:
-        table = "tags"
+        table = "amenities"
 
 
-class Order(Model):
+class Room(Model):
     id = fields.IntField(primary_key=True)
-    account = fields.ForeignKeyField("models.Account", on_delete=fields.CASCADE)
-    status = fields.ForeignKeyField("models.OrderStatus", on_delete=fields.RESTRICT)
-    total_eur = fields.DecimalField(max_digits=10, decimal_places=2, default=0)
+    dormitory = fields.ForeignKeyField("models.Dormitory", on_delete=fields.CASCADE)
+    category = fields.ForeignKeyField("models.RoomCategory", on_delete=fields.RESTRICT)
+    nightly_eur = fields.DecimalField(max_digits=10, decimal_places=2, default=0)
     placed_at = fields.DatetimeField(auto_now_add=True)
-    tags = fields.ManyToManyField("models.Tag", through="orders_tags", related_name="orders")
+    amenities = fields.ManyToManyField("models.Amenity", through="rooms_amenitys", related_name="rooms")
 
     class Meta:
-        table = "orders"
+        table = "rooms"

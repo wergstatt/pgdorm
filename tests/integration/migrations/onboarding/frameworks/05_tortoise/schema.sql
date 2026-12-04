@@ -5,33 +5,33 @@ CREATE TABLE aerich (
     content JSONB NOT NULL
 );
 
-CREATE TABLE order_statuses (
+CREATE TABLE room_categories (
     id SERIAL NOT NULL PRIMARY KEY,
     code VARCHAR(32) NOT NULL UNIQUE
 );
 
-CREATE TABLE accounts (
+CREATE TABLE dormitories (
     id SERIAL NOT NULL PRIMARY KEY,
     email VARCHAR(120) NOT NULL UNIQUE,
     is_active BOOLEAN NOT NULL DEFAULT true,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE tags (
+CREATE TABLE amenities (
     id SERIAL NOT NULL PRIMARY KEY,
     name VARCHAR(64) NOT NULL UNIQUE
 );
 
-CREATE TABLE orders (
+CREATE TABLE rooms (
     id SERIAL NOT NULL PRIMARY KEY,
-    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    status_id INTEGER NOT NULL REFERENCES order_statuses(id) ON DELETE RESTRICT,
-    total_eur NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    dormitory_id INTEGER NOT NULL REFERENCES dormitories(id) ON DELETE CASCADE,
+    category_id INTEGER NOT NULL REFERENCES room_categories(id) ON DELETE RESTRICT,
+    nightly_eur NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
     placed_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE orders_tags (
-    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
-    UNIQUE (order_id, tag_id)
+CREATE TABLE rooms_amenitys (
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    amenity_id INTEGER NOT NULL REFERENCES amenities(id) ON DELETE CASCADE,
+    UNIQUE (room_id, amenity_id)
 );

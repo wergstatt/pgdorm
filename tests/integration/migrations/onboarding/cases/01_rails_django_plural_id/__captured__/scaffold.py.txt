@@ -5,26 +5,26 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class Account(pg.Table):
-    account_id: pg.Col[int] = pg.pk(default=pg.identity())
+class Dormitory(pg.Table):
+    dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(max_len=120, unique=True)
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
 
 
-class OrderRecord(pg.Table):
-    order_record_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
+class Room(pg.Table):
+    room_id: pg.Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     total: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     paid: pg.Col[bool] = pg.col(default=False)
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-        'orders': pgm.TableMapping(target='order_record', columns={'id': 'order_record_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'dormitories': pgm.TableMapping(target='dormitory', columns={'id': 'dormitory_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'rooms': pgm.TableMapping(target='room', columns={'id': 'room_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
     },
     ignore_tables=frozenset({'django_migrations'}),
 )
 
 
-APP = pgm.MigrationApp(tables=(Account, OrderRecord), ignore_tables=frozenset({'django_migrations'}))
+APP = pgm.MigrationApp(tables=(Dormitory, Room), ignore_tables=frozenset({'django_migrations'}))

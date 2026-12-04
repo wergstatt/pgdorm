@@ -11,156 +11,156 @@
       "category": "indexes",
       "code": "UNINDEXED_FK",
       "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'orders_account_id_fkey' on orders(account_id) has no covering B-tree index.",
+      "message": "FK 'rooms_category_id_fkey' on rooms(category_id) has no covering B-tree index.",
       "object_kind": "foreign_key",
-      "object_name": "orders_account_id_fkey",
+      "object_name": "rooms_category_id_fkey",
       "severity": "migration_required",
       "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "orders"
+      "table": "rooms"
     },
     {
       "auto_fixable": true,
       "category": "indexes",
       "code": "UNINDEXED_FK",
       "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'orders_order_type_id_fkey' on orders(order_type_id) has no covering B-tree index.",
+      "message": "FK 'rooms_dormitory_id_fkey' on rooms(dormitory_id) has no covering B-tree index.",
       "object_kind": "foreign_key",
-      "object_name": "orders_order_type_id_fkey",
+      "object_name": "rooms_dormitory_id_fkey",
       "severity": "migration_required",
       "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "orders"
+      "table": "rooms"
     },
     {
       "auto_fixable": true,
       "category": "indexes",
       "code": "UNINDEXED_FK",
       "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'orders_status_id_fkey' on orders(status_id) has no covering B-tree index.",
+      "message": "FK 'rooms_room_type_id_fkey' on rooms(room_type_id) has no covering B-tree index.",
       "object_kind": "foreign_key",
-      "object_name": "orders_status_id_fkey",
+      "object_name": "rooms_room_type_id_fkey",
       "severity": "migration_required",
       "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "orders"
+      "table": "rooms"
     },
     {
       "auto_fixable": true,
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'accounts' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'dormitories' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "accounts",
+      "object_name": "dormitories",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "accounts"
+      "table": "dormitories"
     },
     {
       "auto_fixable": true,
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'order_statuses' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'room_categories' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "order_statuses",
+      "object_name": "room_categories",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "order_statuses"
+      "table": "room_categories"
     },
     {
       "auto_fixable": true,
       "category": "naming",
       "code": "NON_TYPE_TABLE_ENDS_WITH_TYPE",
       "doc_anchor": "type-table-namespace",
-      "message": "Table 'order_type' ends with `_type` (reserved for pg.TypeTable).",
+      "message": "Table 'room_type' ends with `_type` (reserved for pg.TypeTable).",
       "object_kind": "table",
-      "object_name": "order_type",
+      "object_name": "room_type",
       "severity": "migration_required",
       "suggestion": "Either promote to `pg.TypeTable` or rename the entity table (e.g. `*_kind`).",
-      "table": "order_type"
+      "table": "room_type"
     },
     {
       "auto_fixable": true,
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'orders' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'rooms' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "orders",
+      "object_name": "rooms",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "orders"
+      "table": "rooms"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'accounts' PK is 'id' instead of 'accounts_id'.",
+      "message": "Table 'dormitories' PK is 'id' instead of 'dormitories_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "accounts"
+      "table": "dormitories"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'order_statuses' PK is 'id' instead of 'order_statuses_id'.",
+      "message": "Table 'room_categories' PK is 'id' instead of 'room_categories_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "order_statuses"
+      "table": "room_categories"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'order_type' PK is 'id' instead of 'order_type_id'.",
+      "message": "Table 'room_type' PK is 'id' instead of 'room_type_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "order_type"
+      "table": "room_type"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'orders' PK is 'id' instead of 'orders_id'.",
+      "message": "Table 'rooms' PK is 'id' instead of 'rooms_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "orders"
+      "table": "rooms"
     },
     {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
       "doc_anchor": "type-table-namespace",
-      "message": "Table 'accounts' looks like a lookup table (Single bigint PK + unique text `email`, referenced by orders.)",
+      "message": "Table 'dormitories' looks like a lookup table (Single bigint PK + unique text `email`, referenced by rooms.)",
       "object_kind": "table",
-      "object_name": "accounts",
+      "object_name": "dormitories",
       "severity": "info",
       "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "accounts"
+      "table": "dormitories"
     },
     {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
       "doc_anchor": "type-table-namespace",
-      "message": "Table 'order_statuses' looks like a lookup table (Single integer PK + unique character varying(32) `slug`, referenced by orders.)",
+      "message": "Table 'room_categories' looks like a lookup table (Single integer PK + unique character varying(32) `slug`, referenced by rooms.)",
       "object_kind": "table",
-      "object_name": "order_statuses",
+      "object_name": "room_categories",
       "severity": "info",
       "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "order_statuses"
+      "table": "room_categories"
     }
   ],
   "ignored_tables": [],
@@ -174,11 +174,11 @@
       "confidence": "medium",
       "pk_column": "id",
       "pk_pg_type": "bigint",
-      "reason": "Single bigint PK + unique text `email`, referenced by orders.",
+      "reason": "Single bigint PK + unique text `email`, referenced by rooms.",
       "referencing_tables": [
-        "orders"
+        "rooms"
       ],
-      "table": "accounts"
+      "table": "dormitories"
     },
     {
       "code_column": "slug",
@@ -186,11 +186,11 @@
       "confidence": "high",
       "pk_column": "id",
       "pk_pg_type": "integer",
-      "reason": "Single integer PK + unique character varying(32) `slug`, referenced by orders.",
+      "reason": "Single integer PK + unique character varying(32) `slug`, referenced by rooms.",
       "referencing_tables": [
-        "orders"
+        "rooms"
       ],
-      "table": "order_statuses"
+      "table": "room_categories"
     }
   ],
   "unmanaged_objects": {

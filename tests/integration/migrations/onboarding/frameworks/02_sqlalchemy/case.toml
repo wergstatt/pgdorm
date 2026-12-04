@@ -1,6 +1,6 @@
 expect_migratable = true
 ignore_tables = ["alembic_version"]
-type_tables = ["order_statuses"]
+type_tables = ["room_categories"]
 expect_findings = [
     "TABLE_NAME_PLURAL",
     "PK_NAME_MISMATCH",
@@ -8,4 +8,4 @@ expect_findings = [
     "SERIAL_COLUMN",
     "UNINDEXED_FK",
 ]
-expect_tables = ["order_status_type", "account", "order_record", "tag", "order_tag"]
+expect_tables = ["room_category_type", "dormitory", "room", "amenity", "room_amenity"]

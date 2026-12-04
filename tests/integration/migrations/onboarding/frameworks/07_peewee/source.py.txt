@@ -8,43 +8,43 @@ class BaseModel(pw.Model):
         database = db
 
 
-class OrderStatus(BaseModel):
+class RoomCategory(BaseModel):
     code = pw.CharField(max_length=32, unique=True)
 
     class Meta:
-        table_name = "orderstatus"
+        table_name = "roomcategory"
 
 
-class Account(BaseModel):
+class Dormitory(BaseModel):
     email = pw.CharField(max_length=120, unique=True)
     is_active = pw.BooleanField(default=True)
     created_at = pw.DateTimeField()
 
     class Meta:
-        table_name = "account"
+        table_name = "dormitory"
 
 
-class Tag(BaseModel):
+class Amenity(BaseModel):
     name = pw.CharField(max_length=64, unique=True)
 
     class Meta:
-        table_name = "tag"
+        table_name = "amenity"
 
 
-class Order(BaseModel):
-    account = pw.ForeignKeyField(Account, backref="orders", on_delete="CASCADE")
-    status = pw.ForeignKeyField(OrderStatus, backref="orders")
-    total_eur = pw.DecimalField(max_digits=10, decimal_places=2, default=0)
+class Room(BaseModel):
+    dormitory = pw.ForeignKeyField(Dormitory, backref="rooms", on_delete="CASCADE")
+    category = pw.ForeignKeyField(RoomCategory, backref="rooms")
+    nightly_eur = pw.DecimalField(max_digits=10, decimal_places=2, default=0)
     placed_at = pw.DateTimeField()
 
     class Meta:
-        table_name = "order"
+        table_name = room
 
 
-class OrderTag(BaseModel):
-    order = pw.ForeignKeyField(Order, on_delete="CASCADE")
-    tag = pw.ForeignKeyField(Tag, on_delete="CASCADE")
+class RoomAmenity(BaseModel):
+    room = pw.ForeignKeyField(Room, on_delete="CASCADE")
+    amenity = pw.ForeignKeyField(Amenity, on_delete="CASCADE")
 
     class Meta:
-        table_name = "ordertag"
-        primary_key = pw.CompositeKey("order", "tag")
+        table_name = "roomamenity"
+        primary_key = pw.CompositeKey(room, "amenity")

@@ -11,108 +11,108 @@
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'billing_order_tags' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'dorm_room_amenitys' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "billing_order_tags",
+      "object_name": "dorm_room_amenitys",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "billing_order_tags"
+      "table": "dorm_room_amenitys"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'billing_account' PK is 'id' instead of 'billing_account_id'.",
+      "message": "Table 'dorm_amenity' PK is 'id' instead of 'dorm_amenity_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "billing_account"
+      "table": "dorm_amenity"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'billing_order' PK is 'id' instead of 'billing_order_id'.",
+      "message": "Table 'dorm_dormitory' PK is 'id' instead of 'dorm_dormitory_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "billing_order"
+      "table": "dorm_dormitory"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'billing_order_tags' PK is 'id' instead of 'billing_order_tags_id'.",
+      "message": "Table 'dorm_room' PK is 'id' instead of 'dorm_room_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "billing_order_tags"
+      "table": "dorm_room"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'billing_orderstatus' PK is 'id' instead of 'billing_orderstatus_id'.",
+      "message": "Table 'dorm_room_amenitys' PK is 'id' instead of 'dorm_room_amenitys_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "billing_orderstatus"
+      "table": "dorm_room_amenitys"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'billing_tag' PK is 'id' instead of 'billing_tag_id'.",
+      "message": "Table 'dorm_roomcategory' PK is 'id' instead of 'dorm_roomcategory_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "billing_tag"
+      "table": "dorm_roomcategory"
     },
     {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
       "doc_anchor": "type-table-namespace",
-      "message": "Table 'billing_account' looks like a lookup table (Single bigint PK + unique character varying(254) `email`, referenced by billing_order.)",
+      "message": "Table 'dorm_amenity' looks like a lookup table (Single bigint PK + unique character varying(64) `name`, referenced by dorm_room_amenitys.)",
       "object_kind": "table",
-      "object_name": "billing_account",
+      "object_name": "dorm_amenity",
       "severity": "info",
       "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "billing_account"
+      "table": "dorm_amenity"
     },
     {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
       "doc_anchor": "type-table-namespace",
-      "message": "Table 'billing_orderstatus' looks like a lookup table (Single integer PK + unique character varying(32) `code`, referenced by billing_order.)",
+      "message": "Table 'dorm_dormitory' looks like a lookup table (Single bigint PK + unique character varying(254) `email`, referenced by dorm_room.)",
       "object_kind": "table",
-      "object_name": "billing_orderstatus",
+      "object_name": "dorm_dormitory",
       "severity": "info",
       "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "billing_orderstatus"
+      "table": "dorm_dormitory"
     },
     {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
       "doc_anchor": "type-table-namespace",
-      "message": "Table 'billing_tag' looks like a lookup table (Single bigint PK + unique character varying(64) `name`, referenced by billing_order_tags.)",
+      "message": "Table 'dorm_roomcategory' looks like a lookup table (Single integer PK + unique character varying(32) `code`, referenced by dorm_room.)",
       "object_kind": "table",
-      "object_name": "billing_tag",
+      "object_name": "dorm_roomcategory",
       "severity": "info",
       "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "billing_tag"
+      "table": "dorm_roomcategory"
     }
   ],
   "ignored_tables": [
@@ -124,16 +124,28 @@
   "table_count": 5,
   "type_table_candidates": [
     {
+      "code_column": "name",
+      "code_pg_type": "character varying(64)",
+      "confidence": "high",
+      "pk_column": "id",
+      "pk_pg_type": "bigint",
+      "reason": "Single bigint PK + unique character varying(64) `name`, referenced by dorm_room_amenitys.",
+      "referencing_tables": [
+        "dorm_room_amenitys"
+      ],
+      "table": "dorm_amenity"
+    },
+    {
       "code_column": "email",
       "code_pg_type": "character varying(254)",
       "confidence": "medium",
       "pk_column": "id",
       "pk_pg_type": "bigint",
-      "reason": "Single bigint PK + unique character varying(254) `email`, referenced by billing_order.",
+      "reason": "Single bigint PK + unique character varying(254) `email`, referenced by dorm_room.",
       "referencing_tables": [
-        "billing_order"
+        "dorm_room"
       ],
-      "table": "billing_account"
+      "table": "dorm_dormitory"
     },
     {
       "code_column": "code",
@@ -141,23 +153,11 @@
       "confidence": "high",
       "pk_column": "id",
       "pk_pg_type": "integer",
-      "reason": "Single integer PK + unique character varying(32) `code`, referenced by billing_order.",
+      "reason": "Single integer PK + unique character varying(32) `code`, referenced by dorm_room.",
       "referencing_tables": [
-        "billing_order"
+        "dorm_room"
       ],
-      "table": "billing_orderstatus"
-    },
-    {
-      "code_column": "name",
-      "code_pg_type": "character varying(64)",
-      "confidence": "high",
-      "pk_column": "id",
-      "pk_pg_type": "bigint",
-      "reason": "Single bigint PK + unique character varying(64) `name`, referenced by billing_order_tags.",
-      "referencing_tables": [
-        "billing_order_tags"
-      ],
-      "table": "billing_tag"
+      "table": "dorm_roomcategory"
     }
   ],
   "unmanaged_objects": {

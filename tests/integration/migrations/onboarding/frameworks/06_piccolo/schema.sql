@@ -4,34 +4,34 @@ CREATE TABLE migration (
     ran_on TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE order_status (
+CREATE TABLE room_category (
     id SERIAL NOT NULL PRIMARY KEY,
     code VARCHAR(32) NOT NULL UNIQUE
 );
 
-CREATE TABLE account (
+CREATE TABLE dormitory (
     id SERIAL NOT NULL PRIMARY KEY,
     email VARCHAR(120) NOT NULL UNIQUE,
     is_active BOOLEAN NOT NULL DEFAULT true,
     created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT now()
 );
 
-CREATE TABLE tag (
+CREATE TABLE amenity (
     id SERIAL NOT NULL PRIMARY KEY,
     name VARCHAR(64) NOT NULL UNIQUE
 );
 
-CREATE TABLE "order" (
+CREATE TABLE room (
     id SERIAL NOT NULL PRIMARY KEY,
-    account_id INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
-    status_id INTEGER NOT NULL REFERENCES order_status(id),
-    total_eur NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    dormitory_id INTEGER NOT NULL REFERENCES dormitory(id) ON DELETE CASCADE,
+    category_id INTEGER NOT NULL REFERENCES room_category(id),
+    nightly_eur NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
     placed_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT now()
 );
 
-CREATE TABLE order_tag (
+CREATE TABLE room_amenity (
     id SERIAL NOT NULL PRIMARY KEY,
-    order_id INTEGER NOT NULL REFERENCES "order"(id) ON DELETE CASCADE,
-    tag_id INTEGER NOT NULL REFERENCES tag(id) ON DELETE CASCADE,
-    UNIQUE (order_id, tag_id)
+    room_id INTEGER NOT NULL REFERENCES room(id) ON DELETE CASCADE,
+    amenity_id INTEGER NOT NULL REFERENCES amenity(id) ON DELETE CASCADE,
+    UNIQUE (room_id, amenity_id)
 );

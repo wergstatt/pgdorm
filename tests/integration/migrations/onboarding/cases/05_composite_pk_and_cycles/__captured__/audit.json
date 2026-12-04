@@ -11,36 +11,36 @@
       "category": "indexes",
       "code": "UNINDEXED_FK",
       "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'categories_parent_id_fkey' on categories(parent_id) has no covering B-tree index.",
+      "message": "FK 'guest_amenities_amenity_id_fkey' on guest_amenities(amenity_id) has no covering B-tree index.",
       "object_kind": "foreign_key",
-      "object_name": "categories_parent_id_fkey",
+      "object_name": "guest_amenities_amenity_id_fkey",
       "severity": "migration_required",
       "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "categories"
+      "table": "guest_amenities"
     },
     {
       "auto_fixable": true,
       "category": "indexes",
       "code": "UNINDEXED_FK",
       "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'user_roles_role_id_fkey' on user_roles(role_id) has no covering B-tree index.",
+      "message": "FK 'regions_parent_id_fkey' on regions(parent_id) has no covering B-tree index.",
       "object_kind": "foreign_key",
-      "object_name": "user_roles_role_id_fkey",
+      "object_name": "regions_parent_id_fkey",
       "severity": "migration_required",
       "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "user_roles"
+      "table": "regions"
     },
     {
       "auto_fixable": true,
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'categories' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'amenities' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "categories",
+      "object_name": "amenities",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "categories"
+      "table": "amenities"
     },
     {
       "auto_fixable": true,
@@ -59,48 +59,48 @@
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'roles' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'guest_amenities' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "roles",
+      "object_name": "guest_amenities",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "roles"
+      "table": "guest_amenities"
     },
     {
       "auto_fixable": true,
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'user_roles' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'guests' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "user_roles",
+      "object_name": "guests",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "user_roles"
+      "table": "guests"
     },
     {
       "auto_fixable": true,
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'users' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'regions' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "users",
+      "object_name": "regions",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "users"
+      "table": "regions"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'categories' PK is 'id' instead of 'categories_id'.",
+      "message": "Table 'amenities' PK is 'id' instead of 'amenities_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "categories"
+      "table": "amenities"
     },
     {
       "auto_fixable": true,
@@ -117,50 +117,50 @@
     {
       "auto_fixable": true,
       "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'roles' PK is 'id' instead of 'roles_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "roles"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
       "code": "PK_COMPOSITE",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'user_roles' uses composite PK (user_id, role_id).",
+      "message": "Table 'guest_amenities' uses composite PK (guest_id, amenity_id).",
       "object_kind": "primary_key",
-      "object_name": "user_id,role_id",
+      "object_name": "guest_id,amenity_id",
       "severity": "migration_required",
       "suggestion": "Add surrogate `<table_name>_id` PK and demote composite PK to `pg.Unique(...)`.",
-      "table": "user_roles"
+      "table": "guest_amenities"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'users' PK is 'id' instead of 'users_id'.",
+      "message": "Table 'guests' PK is 'id' instead of 'guests_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "users"
+      "table": "guests"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'regions' PK is 'id' instead of 'regions_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
+      "table": "regions"
     },
     {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
       "doc_anchor": "type-table-namespace",
-      "message": "Table 'roles' looks like a lookup table (Single bigint PK + unique text `label`, referenced by user_roles.)",
+      "message": "Table 'amenities' looks like a lookup table (Single bigint PK + unique text `label`, referenced by guest_amenities.)",
       "object_kind": "table",
-      "object_name": "roles",
+      "object_name": "amenities",
       "severity": "info",
       "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "roles"
+      "table": "amenities"
     }
   ],
   "ignored_tables": [],
@@ -174,11 +174,11 @@
       "confidence": "high",
       "pk_column": "id",
       "pk_pg_type": "bigint",
-      "reason": "Single bigint PK + unique text `label`, referenced by user_roles.",
+      "reason": "Single bigint PK + unique text `label`, referenced by guest_amenities.",
       "referencing_tables": [
-        "user_roles"
+        "guest_amenities"
       ],
-      "table": "roles"
+      "table": "amenities"
     }
   ],
   "unmanaged_objects": {
