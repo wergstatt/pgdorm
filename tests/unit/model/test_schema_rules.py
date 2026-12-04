@@ -1249,13 +1249,13 @@ def test_explicit_fks_require_on_delete_and_type_table_auto_fk_defaults_restrict
         target_node_id: pg.Col[int] = pg.pk()
 
     with pytest.raises(TypeError, match="on_delete"):
-        pg.fk(TargetNode)  # type: ignore[call-arg]  # ty: ignore[missing-argument]
+        pg.fk(TargetNode)  # ty: ignore[missing-argument]
 
     with pytest.raises(TypeError, match="on_delete"):
-        pg.self_fk()  # type: ignore[call-arg]  # ty: ignore[missing-argument]
+        pg.self_fk()  # ty: ignore[missing-argument]
 
     with pytest.raises(TypeError, match="on_delete"):
-        pg.ForeignKey(  # type: ignore[call-arg]  # ty: ignore[missing-argument]
+        pg.ForeignKey(  # ty: ignore[missing-argument]
             (TargetNode.target_node_id,), (TargetNode.target_node_id,)
         )
 

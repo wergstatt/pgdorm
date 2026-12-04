@@ -76,11 +76,6 @@ def _fast_tasks() -> list[TaskSpec]:
             cmd=(*uv, "ty", "check", "--error", "unused-ignore-comment", *TY_TARGETS),
             weight=2,
         ),
-        TaskSpec(
-            name="mypy-check",
-            cmd=(*uv, "mypy", "python", "tests", "tools", "examples"),
-            weight=2,
-        ),
         TaskSpec(name="repo-hygiene", cmd=(*uv, "python", "tools/repo_hygiene.py")),
         TaskSpec(name="lockfiles-sync", cmd=("sh", "-c", lock_cmd), rust_path=True),
         TaskSpec(name="release-tool-tests", cmd=(*uv, "pytest", *TOOL_TESTS)),

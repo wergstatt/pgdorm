@@ -75,7 +75,7 @@ def test_typed_expr_positive_inference() -> None:
     assert pg.compile(pg.select_expr(case_req, case_opt, total_expr, qty_expr)).sql
 
 
-def test_typed_expr_rejects_mismatches_in_mypy_and_ty(tmp_path: Path) -> None:
+def test_typed_expr_rejects_mismatches_in_ty(tmp_path: Path) -> None:
     bad = tmp_path / "bad_exprs.py"
     bad.write_text(
         "\n".join(
@@ -121,27 +121,6 @@ def test_typed_expr_rejects_mismatches_in_mypy_and_ty(tmp_path: Path) -> None:
     assert "Found 10 diagnostics" in (ty_proc.stdout + ty_proc.stderr), (
         ty_proc.stdout + ty_proc.stderr
     )
-
-    mypy_proc = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "mypy",
-            "--strict",
-            "--no-incremental",
-            "--cache-dir=/dev/null",
-            str(bad),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    mypy_out = mypy_proc.stdout + mypy_proc.stderr
-    assert mypy_proc.returncode != 0, mypy_out
-    for line_no in range(10, 20):
-        assert f":{line_no}: error:" in mypy_out, (
-            f"Expected mypy error on line {line_no}:\n{mypy_out}"
-        )
 
 
 def test_typed_col_to_assignments_for_dml_and_merge() -> None:

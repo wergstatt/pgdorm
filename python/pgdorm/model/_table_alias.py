@@ -46,6 +46,6 @@ def alias_table[T: _AliasableTable](cls: T, name: str) -> T:
 def unwrap_table_alias[T: _AliasableTable](table: T) -> tuple[T, str | None]:
     raw: object = table
     if isinstance(raw, TableAlias):
-        t: T = raw.__pg_alias_target__  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
+        t: T = raw.__pg_alias_target__  # ty: ignore[invalid-assignment]
         return t, raw.__pg_alias__
     return table, None
