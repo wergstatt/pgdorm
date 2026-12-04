@@ -1,3 +1,3 @@
 expect_migratable = true
 expect_findings = ["PG_NATIVE_ENUM", "TIMESTAMP_WITHOUT_TZ", "TABLE_NAME_PLURAL", "PK_NAME_MISMATCH", "UNVALIDATED_CONSTRAINT"]
-expect_tables = ["order"]
+expect_tables = ["order_record"]

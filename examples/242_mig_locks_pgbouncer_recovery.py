@@ -52,9 +52,7 @@ class AfterNotNull:
         phone: pg.Col[str]
         country: pg.Col[Country | None] = pg.col(default=None)
         birth_date: pg.Col[date | None] = pg.col(default=None)
-        loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.fk(
-            LoyaltyTierType, default=LoyaltyTier.CALF, on_delete=pg.enums.OnDelete.NO_ACTION
-        )
+        loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
         peanut_points: pg.Col[int] = pg.col(default=0)
         preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: pg.Col[bool] = pg.col(default=False)
@@ -74,7 +72,7 @@ class AfterNote:
         booking_id: pg.Col[int] = pg.pk(default=pg.identity())
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         primary_guest_id: pg.Col[int] = pg.fk(
-            AfterNotNull.Guest, on_delete=pg.enums.OnDelete.NO_ACTION
+            AfterNotNull.Guest, on_delete=pg.enums.OnDelete.RESTRICT
         )
         booking_status_type_id: pg.Col[BookingStatus] = pg.col(default=BookingStatus.CONFIRMED)
         booking_channel_type_id: pg.Col[BookingChannel] = pg.col(default=BookingChannel.DIRECT)

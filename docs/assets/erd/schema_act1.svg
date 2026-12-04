@@ -122,7 +122,7 @@
       <line class="footer-line" x1="44" y1="113" x2="308" y2="113"/>
       <rect class="footer-bg" x="44" y="195" width="264" height="30"/>
       <line class="footer-line" x1="44" y1="195" x2="308" y2="195"/>
-      <text class="footer-text" x="56" y="210" dominant-baseline="central"><title>IDX ix_knrqdjrl (parent_region_id)</title>IDX ix_knrqdjrl (parent_region_id)</text>
+      <text class="footer-text" x="56" y="210" dominant-baseline="central"><title>IDX ix_oplurktf (parent_region_id)</title>IDX ix_oplurktf (parent_region_id)</text>
     </g>
     <rect class="card-stroke" x="44" y="48" width="264" height="177" rx="8"/>
   </g>
@@ -244,7 +244,7 @@
       <line class="footer-line" x1="592" y1="288" x2="856" y2="288"/>
       <rect class="footer-bg" x="592" y="552" width="264" height="30"/>
       <line class="footer-line" x1="592" y1="552" x2="856" y2="552"/>
-      <text class="footer-text" x="604" y="567" dominant-baseline="central"><title>IDX ix_dbeayyyr (region_id)</title>IDX ix_dbeayyyr (region_id)</text>
+      <text class="footer-text" x="604" y="567" dominant-baseline="central"><title>IDX ix_injmsxfq (region_id)</title>IDX ix_injmsxfq (region_id)</text>
     </g>
     <rect class="card-stroke" x="592" y="223" width="264" height="359" rx="8"/>
   </g>
@@ -292,9 +292,9 @@
       <rect class="footer-bg" x="960" y="490" width="459" height="102"/>
       <line class="footer-line" x1="960" y1="490" x2="1419" y2="490"/>
       <text class="footer-text" x="972" y="505" dominant-baseline="central"><title>UQ uq_shlxfdur (dormitory_id, number)</title>UQ uq_shlxfdur (dormitory_id, number)</text>
-      <text class="footer-text" x="972" y="523" dominant-baseline="central"><title>CHECK ck_skqudmpv: max_weight_kg &gt;= 500</title>CHECK ck_skqudmpv: max_weight_kg &gt;= 500</text>
-      <text class="footer-text" x="972" y="541" dominant-baseline="central"><title>CHECK ck_zzdaverq: max_guests BETWEEN 1 AND 8</title>CHECK ck_zzdaverq: max_guests BETWEEN 1 AND 8</text>
-      <text class="footer-text" x="972" y="559" dominant-baseline="central"><title>IDX ix_ekwvrucx (dormitory_id, room_category_type_id)</title>IDX ix_ekwvrucx (dormitory_id, room_category_type_id)</text>
+      <text class="footer-text" x="972" y="523" dominant-baseline="central"><title>CHECK ck_zbetsifn: max_weight_kg &gt;= 500</title>CHECK ck_zbetsifn: max_weight_kg &gt;= 500</text>
+      <text class="footer-text" x="972" y="541" dominant-baseline="central"><title>CHECK ck_pudrvrvh: max_guests BETWEEN 1 AND 8</title>CHECK ck_pudrvrvh: max_guests BETWEEN 1 AND 8</text>
+      <text class="footer-text" x="972" y="559" dominant-baseline="central"><title>IDX ix_cgjpzwul (dormitory_id, room_category_type_id)</title>IDX ix_cgjpzwul (dormitory_id, room_category_type_id)</text>
       <text class="footer-text" x="972" y="577" dominant-baseline="central"><title>IDX ix_hmmggazq (room_category_type_id)</title>IDX ix_hmmggazq (room_category_type_id)</text>
     </g>
     <rect class="card-stroke" x="960" y="213" width="459" height="379" rx="8"/>
@@ -375,7 +375,7 @@
     <rect class="card-stroke" x="651" y="846" width="295" height="95" rx="8"/>
   </g>
   <g class="fk-edge">
-    <title>dormitory.region_id → region.region_id (1:N, nullable)</title>
+    <title>dormitory.region_id → region.region_id (1:N, nullable, ON DELETE SET NULL)</title>
     <path class="fk-halo" d="M 308 99 L 514 99 Q 520 99 520 105 L 520 299 Q 520 305 526 305 L 592 305"/>
     <path class="fk-line fk-line--nullable" d="M 308 99 L 514 99 Q 520 99 520 105 L 520 299 Q 520 305 526 305 L 592 305"/>
     <path class="fk-line" d="M 592 300 L 582 305 L 592 310"/>
@@ -398,6 +398,8 @@
     <path class="fk-line" d="M 948 291 L 948 299"/>
     <path class="fk-line" d="M 863 268 L 863 276"/>
   </g>
+  <rect class="fk-pill" x="508" y="297" width="60" height="16" rx="8"/>
+  <text class="fk-label" x="538" y="305" text-anchor="middle" dominant-baseline="central">SET NULL</text>
   <rect class="fk-pill" x="379" y="174" width="60" height="16" rx="8"/>
   <text class="fk-label" x="409" y="182" text-anchor="middle" dominant-baseline="central">SET NULL</text>
   <rect class="legend-bg" x="28" y="965" width="1407" height="42" rx="8"/>

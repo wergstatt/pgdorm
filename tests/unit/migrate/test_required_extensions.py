@@ -68,7 +68,7 @@ def test_extensions_round_trip_and_survive_table_ops() -> None:
 def test_create_extension_compiles_and_renders() -> None:
     plan = pgm.compile_plan((pgm.CreateExtension(name="btree_gist"),), schema="s")
     assert [s.sql for s in plan.steps] == [
-        'CREATE EXTENSION IF NOT EXISTS "btree_gist" WITH SCHEMA "public"'
+        "CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public"
     ]
     rendered = pgm.render_python_migration(plan)
     assert "pgm.CreateExtension(name='btree_gist', schema='public')" in rendered

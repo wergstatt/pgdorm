@@ -196,9 +196,9 @@ def test_suggest_validate_and_build_adoption_ops_with_pk_surrogate_and_cycles() 
         type_tables=frozenset({"order_statuses", "kind", "kinds"}),
     )
     assert "alembic_version" in suggested.ignore_tables
-    assert suggested.target_for("users") == "user"
+    assert suggested.target_for("users") == "user_record"
     assert suggested.target_for("stay") == "stay"
-    assert suggested.tables["users"].columns["id"] == "user_id"
+    assert suggested.tables["users"].columns["id"] == "user_record_id"
     assert suggested.tables["users"].columns["order_status_id"] == "order_status_type_id"
     assert suggested.tables["order_statuses"].target == "order_status_type"
     assert suggested.tables["order_statuses"].columns["slug"] == "code"

@@ -33,7 +33,7 @@ All seven walkthroughs below assimilate the **same Billing & Orders domain** (`o
 
 ### [Pure SQL](frameworks/pure-sql.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">21 audit findings</span><span class="dorm-pill dorm-pill--ok">20 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">Atomic external TX</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">21 audit findings</span><span class="dorm-pill dorm-pill--ok">21 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">Atomic external TX</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">Plural tables, BIGSERIAL PKs, composite-PK join table, an unmanaged GIN index, and a live view rewritten atomically via the external transaction bridge.</p>
 
@@ -45,7 +45,7 @@ All seven walkthroughs below assimilate the **same Billing & Orders domain** (`o
 
 ### [SQLAlchemy 2](frameworks/sqlalchemy.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">19 audit findings</span><span class="dorm-pill dorm-pill--ok">20 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">alembic_version ignored</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">19 audit findings</span><span class="dorm-pill dorm-pill--ok">21 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">alembic_version ignored</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">Mapped classes + secondary Table('order_tags') composite PK + unindexed FKs + alembic_version preserved untouched via --ignore-table.</p>
 
@@ -57,7 +57,7 @@ All seven walkthroughs below assimilate the **same Billing & Orders domain** (`o
 
 ### [SQLModel](frameworks/sqlmodel.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">19 audit findings</span><span class="dorm-pill dorm-pill--ok">20 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">INT4 SERIAL preserved</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">19 audit findings</span><span class="dorm-pill dorm-pill--ok">21 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">INT4 SERIAL preserved</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">INT4 SERIAL PKs, VARCHAR lengths, OrderTagLink composite PK, and alembic_version assimilated into slotted pgdorm models with zero Pydantic import overhead.</p>
 
@@ -69,7 +69,7 @@ All seven walkthroughs below assimilate the **same Billing & Orders domain** (`o
 
 ### [Django ORM](frameworks/django.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">9 audit findings</span><span class="dorm-pill dorm-pill--ok">10 TX + 1 online steps</span><span class="dorm-pill dorm-pill--ok">django_content_type safe</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">9 audit findings</span><span class="dorm-pill dorm-pill--ok">13 TX + 1 online steps</span><span class="dorm-pill dorm-pill--ok">django_content_type safe</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">billing_* app-prefixed tables, django_migrations + django_content_type (_type!) isolated safely, existing FK indexes kept, and M2M table normalized.</p>
 
@@ -81,7 +81,7 @@ All seven walkthroughs below assimilate the **same Billing & Orders domain** (`o
 
 ### [Tortoise ORM](frameworks/tortoise.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">20 audit findings</span><span class="dorm-pill dorm-pill--ok">20 TX + 4 online steps</span><span class="dorm-pill dorm-pill--ok">Keyless M2M fixed</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">20 audit findings</span><span class="dorm-pill dorm-pill--ok">21 TX + 4 online steps</span><span class="dorm-pill dorm-pill--ok">Keyless M2M fixed</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">INT4 SERIAL PKs, aerich ledger ignored untouched, unindexed FKs indexed online, and keyless M2M table (orders_tags) promoted with a surrogate IDENTITY PK.</p>
 
@@ -93,7 +93,7 @@ All seven walkthroughs below assimilate the **same Billing & Orders domain** (`o
 
 ### [Piccolo ORM](frameworks/piccolo.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">18 audit findings</span><span class="dorm-pill dorm-pill--ok">17 TX + 4 online steps</span><span class="dorm-pill dorm-pill--ok">Zero entity renames</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">18 audit findings</span><span class="dorm-pill dorm-pill--ok">19 TX + 4 online steps</span><span class="dorm-pill dorm-pill--ok">Zero entity renames</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">Already-singular tables with zero entity renames, naive TIMESTAMP mapped cleanly to pg.Timestamp, migration ledger ignored, and missing FK indexes added online.</p>
 
@@ -105,7 +105,7 @@ All seven walkthroughs below assimilate the **same Billing & Orders domain** (`o
 
 ### [Peewee](frameworks/peewee.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">14 audit findings</span><span class="dorm-pill dorm-pill--ok">17 TX + 4 online steps</span><span class="dorm-pill dorm-pill--ok">FK indexes kept</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">14 audit findings</span><span class="dorm-pill dorm-pill--ok">19 TX + 4 online steps</span><span class="dorm-pill dorm-pill--ok">FK indexes kept</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">Existing FK indexes preserved untouched, migratehistory ignored, naive DateTimeField mapped to pg.Timestamp, and CompositeKey M2M promoted online.</p>
 
@@ -286,7 +286,7 @@ Every framework eventually meets raw PostgreSQL reality: legacy `SERIAL` sequenc
 
 ### [Composite PKs, Natural Keys & Self-Cycles](patterns/composite-and-natural-pks.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">13 audit findings</span><span class="dorm-pill dorm-pill--ok">14 TX + 6 online steps</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">13 audit findings</span><span class="dorm-pill dorm-pill--ok">16 TX + 6 online steps</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">Promote composite-PK join tables and natural-text PKs to surrogate IDENTITY keys with pg.Unique(...), and handle self-referential parent_id foreign keys.</p>
 
@@ -298,7 +298,7 @@ Every framework eventually meets raw PostgreSQL reality: legacy `SERIAL` sequenc
 
 ### [Renaming Concatenated Table Names](patterns/table-renames.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">14 audit findings</span><span class="dorm-pill dorm-pill--ok">22 TX + 4 online steps</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">14 audit findings</span><span class="dorm-pill dorm-pill--ok">24 TX + 4 online steps</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">Turn Peewee-style ordertag / shippingaddress into order_tag / shipping_address by naming the target in the AdoptionMap; renames, PKs and FKs follow in one plan.</p>
 

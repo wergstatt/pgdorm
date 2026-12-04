@@ -9,18 +9,18 @@ expect_findings = [
     "UNMANAGED_INDEX_PRESENT",
     "UNINDEXED_FK",
 ]
-expect_tables = ["order_status_type", "account", "order", "tag", "order_tag"]
+expect_tables = ["order_status_type", "account", "order_record", "tag", "order_tag"]
 external_tx = true
 pre_ddl_sql = [
     "DROP VIEW v_open_orders",
 ]
 post_ddl_sql = [
     """CREATE VIEW v_open_orders AS
-SELECT o.order_id, a.email, o.total_eur
-FROM "order" o
+SELECT o.order_record_id, a.email, o.total_eur
+FROM order_record o
 JOIN account a USING (account_id)
 JOIN order_status_type s USING (order_status_type_id)
 WHERE s.code = 'pending'""",
 ]
 expect_views = ["v_open_orders"]
-expect_unmanaged_indexes = { order = ["idx_orders_meta_gin"] }
+expect_unmanaged_indexes = { order_record = ["idx_orders_meta_gin"] }

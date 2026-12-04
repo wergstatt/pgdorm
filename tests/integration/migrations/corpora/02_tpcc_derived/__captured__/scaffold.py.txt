@@ -28,7 +28,7 @@ class Warehouse(pg.Table):
 class District(pg.Table):
     district_id: pg.Col[int] = pg.pk(default=pg.identity())
     d_id: pg.Col[pg.Int2]
-    d_w_id: pg.Col[pg.Int2] = pg.fk(Warehouse)
+    d_w_warehouse_id: pg.Col[pg.Int2] = pg.fk(Warehouse, on_delete=pg.enums.OnDelete.NO_ACTION)
     d_name: pg.Col[str | None] = pg.col(max_len=10, default=None)
     d_street_1: pg.Col[str | None] = pg.col(max_len=20, default=None)
     d_street_2: pg.Col[str | None] = pg.col(max_len=20, default=None)
@@ -42,7 +42,7 @@ class District(pg.Table):
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.d_w_id, cls.d_id),
+            pg.Unique(cls.d_w_warehouse_id, cls.d_id),
         )
 
 
@@ -50,7 +50,7 @@ class Customer(pg.Table):
     customer_id: pg.Col[int] = pg.pk(default=pg.identity())
     c_id: pg.Col[pg.Int4]
     c_d_id: pg.Col[pg.Int2]
-    c_w_id: pg.Col[pg.Int2]
+    c_w_d_w_d_w_warehouse_id: pg.Col[pg.Int2]
     c_first: pg.Col[str | None] = pg.col(max_len=16, default=None)
     c_middle: pg.Col[Annotated[str, pg.CustomType(pg_type='character(2)')] | None] = pg.col(default=None)
     c_last: pg.Col[str | None] = pg.col(max_len=16, default=None)
@@ -73,9 +73,9 @@ class Customer(pg.Table):
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.c_w_id, cls.c_d_id, cls.c_id),
-            pg.ForeignKey((cls.c_w_id, cls.c_d_id), (District.d_w_id, District.d_id)),
-            pg.Index(cls.c_w_id, cls.c_d_id, cls.c_last, cls.c_first),
+            pg.Unique(cls.c_w_d_w_d_w_warehouse_id, cls.c_d_id, cls.c_id),
+            pg.ForeignKey((cls.c_w_d_w_d_w_warehouse_id, cls.c_d_id), (District.d_w_warehouse_id, District.d_id), on_delete=pg.enums.OnDelete.NO_ACTION),
+            pg.Index(cls.c_w_d_w_d_w_warehouse_id, cls.c_d_id, cls.c_last, cls.c_first),
         )
 
 
@@ -83,9 +83,9 @@ class History(pg.Table):
     history_id: pg.Col[int] = pg.pk(default=pg.identity())
     h_c_id: pg.Col[pg.Int4 | None] = pg.col(default=None)
     h_c_d_id: pg.Col[pg.Int2 | None] = pg.col(default=None)
-    h_c_w_id: pg.Col[pg.Int2 | None] = pg.col(default=None)
+    h_c_w_c_w_d_w_c_w_d_w_d_w_warehouse_id: pg.Col[pg.Int2 | None] = pg.col(default=None)
     h_d_id: pg.Col[pg.Int2 | None] = pg.col(default=None)
-    h_w_id: pg.Col[pg.Int2 | None] = pg.col(default=None)
+    h_w_d_w_warehouse_id: pg.Col[pg.Int2 | None] = pg.col(default=None)
     h_date: pg.Col[pg.Timestamp | None] = pg.col(default=None)
     h_amount: pg.Col[Decimal | None] = pg.col(precision=6, scale=2, default=None)
     h_data: pg.Col[str | None] = pg.col(max_len=24, default=None)
@@ -93,16 +93,16 @@ class History(pg.Table):
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.ForeignKey((cls.h_c_w_id, cls.h_c_d_id, cls.h_c_id), (Customer.c_w_id, Customer.c_d_id, Customer.c_id)),
-            pg.ForeignKey((cls.h_w_id, cls.h_d_id), (District.d_w_id, District.d_id)),
+            pg.ForeignKey((cls.h_c_w_c_w_d_w_c_w_d_w_d_w_warehouse_id, cls.h_c_d_id, cls.h_c_id), (Customer.c_w_d_w_d_w_warehouse_id, Customer.c_d_id, Customer.c_id), on_delete=pg.enums.OnDelete.NO_ACTION),
+            pg.ForeignKey((cls.h_w_d_w_warehouse_id, cls.h_d_id), (District.d_w_warehouse_id, District.d_id), on_delete=pg.enums.OnDelete.NO_ACTION),
         )
 
 
-class Order(pg.Table):
-    order_id: pg.Col[int] = pg.pk(default=pg.identity())
+class OrderRecord(pg.Table):
+    order_record_id: pg.Col[int] = pg.pk(default=pg.identity())
     o_id: pg.Col[pg.Int4]
-    o_d_id: pg.Col[pg.Int2]
-    o_w_id: pg.Col[pg.Int2]
+    o_d_c_d_id: pg.Col[pg.Int2]
+    o_w_c_w_d_w_c_w_d_w_d_w_warehouse_id: pg.Col[pg.Int2]
     o_c_id: pg.Col[pg.Int4 | None] = pg.col(default=None)
     o_entry_d: pg.Col[pg.Timestamp | None] = pg.col(default=None)
     o_carrier_id: pg.Col[pg.Int2 | None] = pg.col(default=None)
@@ -112,29 +112,29 @@ class Order(pg.Table):
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.o_w_id, cls.o_d_id, cls.o_id),
-            pg.ForeignKey((cls.o_w_id, cls.o_d_id, cls.o_c_id), (Customer.c_w_id, Customer.c_d_id, Customer.c_id)),
+            pg.Unique(cls.o_w_c_w_d_w_c_w_d_w_d_w_warehouse_id, cls.o_d_c_d_id, cls.o_id),
+            pg.ForeignKey((cls.o_w_c_w_d_w_c_w_d_w_d_w_warehouse_id, cls.o_d_c_d_id, cls.o_c_id), (Customer.c_w_d_w_d_w_warehouse_id, Customer.c_d_id, Customer.c_id), on_delete=pg.enums.OnDelete.NO_ACTION),
         )
 
 
 class NewOrder(pg.Table):
     new_order_id: pg.Col[int] = pg.pk(default=pg.identity())
     no_o_id: pg.Col[pg.Int4]
-    no_d_id: pg.Col[pg.Int2]
-    no_w_id: pg.Col[pg.Int2]
+    no_d_o_d_o_d_c_d_id: pg.Col[pg.Int2]
+    no_w_o_w_o_w_c_w_d_w_o_w_c_w_d_w_c_w_d_w_d_w_warehouse_id: pg.Col[pg.Int2]
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.no_w_id, cls.no_d_id, cls.no_o_id),
-            pg.ForeignKey((cls.no_w_id, cls.no_d_id, cls.no_o_id), (Order.o_w_id, Order.o_d_id, Order.o_id)),
+            pg.Unique(cls.no_w_o_w_o_w_c_w_d_w_o_w_c_w_d_w_c_w_d_w_d_w_warehouse_id, cls.no_d_o_d_o_d_c_d_id, cls.no_o_id),
+            pg.ForeignKey((cls.no_w_o_w_o_w_c_w_d_w_o_w_c_w_d_w_c_w_d_w_d_w_warehouse_id, cls.no_d_o_d_o_d_c_d_id, cls.no_o_id), (OrderRecord.o_w_c_w_d_w_c_w_d_w_d_w_warehouse_id, OrderRecord.o_d_c_d_id, OrderRecord.o_id), on_delete=pg.enums.OnDelete.NO_ACTION),
         )
 
 
 class Stock(pg.Table):
     stock_id: pg.Col[int] = pg.pk(default=pg.identity())
-    s_i_id: pg.Col[pg.Int4] = pg.fk(Item)
-    s_w_id: pg.Col[pg.Int2] = pg.fk(Warehouse)
+    s_i_item_id: pg.Col[pg.Int4] = pg.fk(Item, on_delete=pg.enums.OnDelete.NO_ACTION)
+    s_w_warehouse_id: pg.Col[pg.Int2] = pg.fk(Warehouse, on_delete=pg.enums.OnDelete.NO_ACTION)
     s_quantity: pg.Col[pg.Int2 | None] = pg.col(default=None)
     s_dist_01: pg.Col[Annotated[str, pg.CustomType(pg_type='character(24)')] | None] = pg.col(default=None)
     s_dist_02: pg.Col[Annotated[str, pg.CustomType(pg_type='character(24)')] | None] = pg.col(default=None)
@@ -154,18 +154,18 @@ class Stock(pg.Table):
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.s_w_id, cls.s_i_id),
+            pg.Unique(cls.s_w_warehouse_id, cls.s_i_item_id),
         )
 
 
 class OrderLine(pg.Table):
     order_line_id: pg.Col[int] = pg.pk(default=pg.identity())
     ol_o_id: pg.Col[pg.Int4]
-    ol_d_id: pg.Col[pg.Int2]
-    ol_w_id: pg.Col[pg.Int2]
+    ol_d_o_d_o_d_c_d_id: pg.Col[pg.Int2]
+    ol_w_o_w_o_w_c_w_d_w_o_w_c_w_d_w_c_w_d_w_d_w_warehouse_id: pg.Col[pg.Int2]
     ol_number: pg.Col[pg.Int2]
-    ol_i_id: pg.Col[pg.Int4 | None] = pg.col(default=None)
-    ol_supply_w_id: pg.Col[pg.Int2 | None] = pg.col(default=None)
+    ol_i_s_i_s_i_item_id: pg.Col[pg.Int4 | None] = pg.col(default=None)
+    ol_supply_w_s_w_s_w_warehouse_id: pg.Col[pg.Int2 | None] = pg.col(default=None)
     ol_delivery_d: pg.Col[pg.Timestamp | None] = pg.col(default=None)
     ol_quantity: pg.Col[pg.Int2 | None] = pg.col(default=None)
     ol_amount: pg.Col[Decimal | None] = pg.col(precision=6, scale=2, default=None)
@@ -174,25 +174,25 @@ class OrderLine(pg.Table):
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.ol_w_id, cls.ol_d_id, cls.ol_o_id, cls.ol_number),
-            pg.ForeignKey((cls.ol_supply_w_id, cls.ol_i_id), (Stock.s_w_id, Stock.s_i_id)),
-            pg.ForeignKey((cls.ol_w_id, cls.ol_d_id, cls.ol_o_id), (Order.o_w_id, Order.o_d_id, Order.o_id)),
+            pg.Unique(cls.ol_w_o_w_o_w_c_w_d_w_o_w_c_w_d_w_c_w_d_w_d_w_warehouse_id, cls.ol_d_o_d_o_d_c_d_id, cls.ol_o_id, cls.ol_number),
+            pg.ForeignKey((cls.ol_supply_w_s_w_s_w_warehouse_id, cls.ol_i_s_i_s_i_item_id), (Stock.s_w_warehouse_id, Stock.s_i_item_id), on_delete=pg.enums.OnDelete.NO_ACTION),
+            pg.ForeignKey((cls.ol_w_o_w_o_w_c_w_d_w_o_w_c_w_d_w_c_w_d_w_d_w_warehouse_id, cls.ol_d_o_d_o_d_c_d_id, cls.ol_o_id), (OrderRecord.o_w_c_w_d_w_c_w_d_w_d_w_warehouse_id, OrderRecord.o_d_c_d_id, OrderRecord.o_id), on_delete=pg.enums.OnDelete.NO_ACTION),
         )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'customer': pgm.TableMapping(target='customer', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'district': pgm.TableMapping(target='district', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'history': pgm.TableMapping(target='history', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'customer': pgm.TableMapping(target='customer', columns={'c_w_id': 'c_w_d_w_d_w_warehouse_id'}, pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'district': pgm.TableMapping(target='district', columns={'d_w_id': 'd_w_warehouse_id'}, pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'history': pgm.TableMapping(target='history', columns={'h_c_w_id': 'h_c_w_c_w_d_w_c_w_d_w_d_w_warehouse_id', 'h_w_id': 'h_w_d_w_warehouse_id'}, pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
         'item': pgm.TableMapping(target='item', columns={'i_id': 'item_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'new_order': pgm.TableMapping(target='new_order', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'order_line': pgm.TableMapping(target='order_line', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'orders': pgm.TableMapping(target='order', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'stock': pgm.TableMapping(target='stock', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'new_order': pgm.TableMapping(target='new_order', columns={'no_d_id': 'no_d_o_d_o_d_c_d_id', 'no_w_id': 'no_w_o_w_o_w_c_w_d_w_o_w_c_w_d_w_c_w_d_w_d_w_warehouse_id'}, pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'order_line': pgm.TableMapping(target='order_line', columns={'ol_d_id': 'ol_d_o_d_o_d_c_d_id', 'ol_i_id': 'ol_i_s_i_s_i_item_id', 'ol_supply_w_id': 'ol_supply_w_s_w_s_w_warehouse_id', 'ol_w_id': 'ol_w_o_w_o_w_c_w_d_w_o_w_c_w_d_w_c_w_d_w_d_w_warehouse_id'}, pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'orders': pgm.TableMapping(target='order_record', columns={'o_d_id': 'o_d_c_d_id', 'o_w_id': 'o_w_c_w_d_w_c_w_d_w_d_w_warehouse_id'}, pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'stock': pgm.TableMapping(target='stock', columns={'s_i_id': 's_i_item_id', 's_w_id': 's_w_warehouse_id'}, pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
         'warehouse': pgm.TableMapping(target='warehouse', columns={'w_id': 'warehouse_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
 )
 
 
-APP = pgm.MigrationApp(tables=(Item, Warehouse, District, Customer, History, Order, NewOrder, Stock, OrderLine))
+APP = pgm.MigrationApp(tables=(Item, Warehouse, District, Customer, History, OrderRecord, NewOrder, Stock, OrderLine))

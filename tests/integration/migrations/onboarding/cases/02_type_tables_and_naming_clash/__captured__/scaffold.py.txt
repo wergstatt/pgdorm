@@ -18,11 +18,11 @@ class OrderKind(pg.Table):
     title: pg.Col[str]
 
 
-class Order(pg.Table):
-    order_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(Account)
-    order_status_type_id: pg.Col[OrderStatusType]
-    order_kind_id: pg.Col[int | None] = pg.fk(OrderKind, default=None)
+class OrderRecord(pg.Table):
+    order_record_id: pg.Col[int] = pg.pk(default=pg.identity())
+    account_id: pg.Col[int] = pg.fk(Account, on_delete=pg.enums.OnDelete.NO_ACTION)
+    order_status_type_id: pg.Col[OrderStatusType] = pg.fk(OrderStatusType, on_delete=pg.enums.OnDelete.NO_ACTION)
+    order_kind_id: pg.Col[int | None] = pg.fk(OrderKind, on_delete=pg.enums.OnDelete.NO_ACTION, default=None)
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
@@ -30,9 +30,9 @@ ADOPTION_MAP = pgm.AdoptionMap(
         'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id', 'slug': 'code'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'order_type': pgm.TableMapping(target='order_kind', columns={'id': 'order_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id', 'order_type_id': 'order_kind_id', 'status_id': 'order_status_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'orders': pgm.TableMapping(target='order_record', columns={'id': 'order_record_id', 'order_type_id': 'order_kind_id', 'status_id': 'order_status_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
 )
 
 
-APP = pgm.MigrationApp(tables=(OrderStatusType, Account, OrderKind, Order))
+APP = pgm.MigrationApp(tables=(OrderStatusType, Account, OrderKind, OrderRecord))

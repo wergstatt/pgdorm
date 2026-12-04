@@ -14,7 +14,7 @@ class Region(pg.Table):
 
 class Dormitory(pg.Table):
     dormitory_id: Col[int] = pg.pk(default=pg.identity())
-    region_id: Col[int | None] = pg.fk(Region, default=None)
+    region_id: Col[int | None] = pg.fk(Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL)
     code: Col[str] = pg.col(unique=True)
     name: Col[str]
     city: Col[str]

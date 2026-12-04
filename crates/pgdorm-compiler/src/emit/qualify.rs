@@ -166,7 +166,7 @@ pub(super) fn write_select_with_qualify(
     if hoisted.is_empty() {
         w.push_str("SELECT *\nFROM (\n");
         write_select_body(w, stmt, false, force_qualify, exists_one);
-        w.push_str("\n) AS \"_q\"\nWHERE ");
+        w.push_str("\n) AS _q\nWHERE ");
         w.write_expr(qualify_expr, 0, false);
         write_select_tail(w, stmt, false);
         return;
@@ -187,7 +187,7 @@ pub(super) fn write_select_with_qualify(
         });
     }
     write_select_body(w, &inner_stmt, false, force_qualify, exists_one);
-    w.push_str("\n) AS \"_q\"\nWHERE ");
+    w.push_str("\n) AS _q\nWHERE ");
     w.write_expr(&rewritten, 0, false);
     write_select_tail(w, stmt, false);
 }

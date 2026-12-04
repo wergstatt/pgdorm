@@ -42,8 +42,8 @@ def test_insert_from_select_variants_and_validations() -> None:
     # Default columns skip identity and generated columns
     q_def = pg.compile(pg.insert(TargetItem).from_select(src))
     assert q_def.sql.startswith(
-        'INSERT INTO "target_item" ("code", "name", "qty")\n'
-        'SELECT "code", "name", "qty"\nFROM "source_item"\nWHERE "qty" > $1'
+        "INSERT INTO target_item (code, name, qty)\n"
+        "SELECT code, name, qty\nFROM source_item\nWHERE qty > $1"
     )
 
     # Explicit columns + ON CONFLICT DO UPDATE (by_name & explicit where) + RETURNING + tag
@@ -59,9 +59,9 @@ def test_insert_from_select_variants_and_validations() -> None:
         .tag("target.sync")
     )
     q_up = pg.compile(stmt_upsert)
-    assert 'ON CONFLICT ("code") DO UPDATE SET' in q_up.sql
-    assert 'WHERE "target_item"."qty" < $2' in q_up.sql
-    assert 'RETURNING "target_item_id", "code", "name", "qty", "upper_code"' in q_up.sql
+    assert "ON CONFLICT (code) DO UPDATE SET" in q_up.sql
+    assert "WHERE target_item.qty < $2" in q_up.sql
+    assert "RETURNING target_item_id, code, name, qty, upper_code" in q_up.sql
     assert q_up.sql.endswith("\n/* op:target.sync */")
     assert hydration_target(stmt_upsert) is TargetItem
 
@@ -76,8 +76,8 @@ def test_insert_from_select_variants_and_validations() -> None:
     q_with = pg.compile(
         pg.insert(TargetItem).from_select(with_src).returning(TargetItem.target_item_id)
     )
-    assert 'INSERT INTO "target_item" ("code", "name", "qty")\nWITH "pending" AS' in q_with.sql
-    assert 'RETURNING "target_item_id"' in q_with.sql
+    assert "INSERT INTO target_item (code, name, qty)\nWITH pending AS" in q_with.sql
+    assert "RETURNING target_item_id" in q_with.sql
 
     # Validation errors
     with pytest.raises(pg.QueryBuildError, match="Cannot combine"):
@@ -114,8 +114,8 @@ def test_multi_column_join_cte_and_validation() -> None:
         )
     )
     assert (
-        'INNER JOIN "counts" ON "source_item"."code" = "counts"."code" '
-        'AND "source_item"."group_key" = "counts"."group_key"'
+        "INNER JOIN counts ON source_item.code = counts.code "
+        "AND source_item.group_key = counts.group_key"
     ) in q_tuple.sql
 
     # Explicit on=[...] form with LEFT JOIN
@@ -130,8 +130,8 @@ def test_multi_column_join_cte_and_validation() -> None:
         )
     )
     assert (
-        'LEFT JOIN "counts" ON "source_item"."code" = "counts"."code" '
-        'AND "source_item"."group_key" = "counts"."group_key"'
+        "LEFT JOIN counts ON source_item.code = counts.code "
+        "AND source_item.group_key = counts.group_key"
     ) in q_on.sql
 
     # Error cases
@@ -164,12 +164,12 @@ def test_eight_column_select_and_server_json_wrapping() -> None:
     compiled = compile_statement(q8.tag("items.list"))
     wrapped_arr = compiled.wrap_server_json(False)
     assert wrapped_arr.sql.startswith(
-        "SELECT COALESCE(json_agg(row_to_json(\"_pgdorm_j\")), '[]'::json)\nFROM ("
+        "SELECT COALESCE(json_agg(row_to_json(_pgdorm_j)), '[]'::json)\nFROM ("
     )
     assert wrapped_arr.sql.endswith("\n/* op:items.list */")
 
     wrapped_one = compiled.wrap_server_json(True)
-    assert wrapped_one.sql.startswith('SELECT row_to_json("_pgdorm_j")\nFROM (')
+    assert wrapped_one.sql.startswith("SELECT row_to_json(_pgdorm_j)\nFROM (")
 
     # DML without RETURNING fails wrap_server_json
     del_q = compile_statement(pg.delete(SourceItem).where(SourceItem.qty == 0))

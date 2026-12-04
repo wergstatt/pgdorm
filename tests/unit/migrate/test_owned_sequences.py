@@ -26,20 +26,20 @@ def test_create_table_and_add_column_emit_sequence_ddls() -> None:
 
     plan = compile_plan([CreateTable(table=tbl)], schema="app")
     sqls = [s.sql for s in plan.steps]
-    assert sqls[0] == 'CREATE SEQUENCE IF NOT EXISTS "app"."item_item_id_seq" AS BIGINT'
+    assert sqls[0] == "CREATE SEQUENCE IF NOT EXISTS app.item_item_id_seq AS BIGINT"
     assert sqls[1] is not None
-    assert sqls[1].startswith('CREATE TABLE IF NOT EXISTS "app"."item"')
-    assert sqls[2] == 'ALTER SEQUENCE "app"."item_item_id_seq" OWNED BY "app"."item"."item_id"'
+    assert sqls[1].startswith("CREATE TABLE IF NOT EXISTS app.item")
+    assert sqls[2] == "ALTER SEQUENCE app.item_item_id_seq OWNED BY app.item.item_id"
 
     for pg_type, expected_seq_type, default_sql, expected_seq in (
-        ("smallint", "SMALLINT", "nextval('app.s_col_seq'::regclass)", '"app"."s_col_seq"'),
+        ("smallint", "SMALLINT", "nextval('app.s_col_seq'::regclass)", "app.s_col_seq"),
         (
             "integer",
             "INTEGER",
             """nextval('"MySchema"."My""Seq"'::regclass)""",
             '"MySchema"."My""Seq"',
         ),
-        ("int4", "INTEGER", "nextval('plain_seq'::regclass)", '"app"."plain_seq"'),
+        ("int4", "INTEGER", "nextval('plain_seq'::regclass)", "app.plain_seq"),
     ):
         col = ColumnSnapshot(
             name="seq_num", pg_type=pg_type, nullable=False, default_sql=default_sql
@@ -48,8 +48,8 @@ def test_create_table_and_add_column_emit_sequence_ddls() -> None:
         add_sqls = [s.sql for s in add_plan.steps]
         assert add_sqls[0] == f"CREATE SEQUENCE IF NOT EXISTS {expected_seq} AS {expected_seq_type}"
         assert add_sqls[1] is not None
-        assert add_sqls[1].startswith('ALTER TABLE "app"."item" ADD COLUMN')
-        assert add_sqls[2] == f'ALTER SEQUENCE {expected_seq} OWNED BY "app"."item"."seq_num"'
+        assert add_sqls[1].startswith("ALTER TABLE app.item ADD COLUMN")
+        assert add_sqls[2] == f"ALTER SEQUENCE {expected_seq} OWNED BY app.item.seq_num"
 
     # Non-nextval / malformed defaults emit no sequence DDL.
     for bad_default in (

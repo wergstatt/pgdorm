@@ -38,7 +38,7 @@ ORDER BY dorm_event_id ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_business_hours -->
-```python title="examples/406_hall_of_shame.py · exhibit_business_hours" hl_lines="21"
+```python title="examples/410_hall_of_shame.py · exhibit_business_hours" hl_lines="21"
 async def exhibit_business_hours(pool: pg.Pool) -> None:
     local_ts = DormEvent.occurred_at.at_time_zone("Europe/Lisbon")
     isodow = pg.extract(pg.enums.ExtractField.ISODOW, local_ts)
@@ -68,9 +68,9 @@ async def exhibit_business_hours(pool: pg.Pool) -> None:
 <!-- dorm:sql hall_of_shame match="EXTRACT(ISODOW" -->
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
-SELECT "guest_name", CASE WHEN EXTRACT(ISODOW FROM "occurred_at" AT TIME ZONE $1) = ANY($2) THEN $3 WHEN EXTRACT(HOUR FROM "occurred_at" AT TIME ZONE $4) BETWEEN $5 AND $6 THEN $7 ELSE $8 END AS "bucket"
-FROM "dorm_event"
-ORDER BY "dorm_event_id" ASC;
+SELECT guest_name, CASE WHEN EXTRACT(ISODOW FROM occurred_at AT TIME ZONE $1) = ANY($2) THEN $3 WHEN EXTRACT(HOUR FROM occurred_at AT TIME ZONE $4) BETWEEN $5 AND $6 THEN $7 ELSE $8 END AS bucket
+FROM dorm_event
+ORDER BY dorm_event_id ASC;
 ```
 <!-- /dorm:sql -->
 
@@ -107,7 +107,7 @@ ORDER BY guest_name ASC, MIN(stay_day) ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_gap_and_island -->
-```python title="examples/406_hall_of_shame.py · exhibit_gap_and_island" hl_lines="53"
+```python title="examples/410_hall_of_shame.py · exhibit_gap_and_island" hl_lines="53"
 async def exhibit_gap_and_island(pool: pg.Pool) -> None:
     prev_day = pg.lag(StayCheckin.stay_day).over(
         partition_by=[StayCheckin.guest_name],
@@ -166,26 +166,26 @@ async def exhibit_gap_and_island(pool: pg.Pool) -> None:
 
 **Exact SQL PostgreSQL received on the wire (1 RTT):**
 
-<!-- dorm:sql hall_of_shame match='WITH "ordered"' -->
+<!-- dorm:sql hall_of_shame match='WITH ordered' -->
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
-WITH "ordered" AS (
-SELECT "guest_name", "stay_day", CASE WHEN CAST("stay_day" - LAG("stay_day") OVER (PARTITION BY "guest_name" ORDER BY "stay_day" ASC) AS INTEGER) = $1 THEN $2 ELSE $3 END AS "is_new"
-FROM "stay_checkin"
+WITH ordered AS (
+SELECT guest_name, stay_day, CASE WHEN CAST(stay_day - LAG(stay_day) OVER (PARTITION BY guest_name ORDER BY stay_day ASC) AS INTEGER) = $1 THEN $2 ELSE $3 END AS is_new
+FROM stay_checkin
 ),
-"islands" AS (
-SELECT "guest_name", "stay_day", SUM("is_new") OVER (PARTITION BY "guest_name" ORDER BY "stay_day" ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS "island_id"
-FROM "ordered"
+islands AS (
+SELECT guest_name, stay_day, SUM(is_new) OVER (PARTITION BY guest_name ORDER BY stay_day ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS island_id
+FROM ordered
 )
 SELECT
-  "guest_name",
-  MIN("stay_day") AS "start_day",
-  MAX("stay_day") AS "end_day",
-  COUNT(*) AS "nights"
-FROM "islands"
-GROUP BY "guest_name", "island_id"
+  guest_name,
+  MIN(stay_day) AS start_day,
+  MAX(stay_day) AS end_day,
+  COUNT(*) AS nights
+FROM islands
+GROUP BY guest_name, island_id
 HAVING COUNT(*) >= $4
-ORDER BY "guest_name" ASC, MIN("stay_day") ASC;
+ORDER BY guest_name ASC, MIN(stay_day) ASC;
 ```
 <!-- /dorm:sql -->
 
@@ -222,7 +222,7 @@ ORDER BY GROUPING(region_code, tier) ASC, region_code ASC, tier ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_recursive_cube -->
-```python title="examples/406_hall_of_shame.py · exhibit_recursive_cube" hl_lines="49"
+```python title="examples/410_hall_of_shame.py · exhibit_recursive_cube" hl_lines="49"
 async def exhibit_recursive_cube(pool: pg.Pool) -> None:
     tree = pg.recursive_cte(
         "wing_tree",
@@ -233,10 +233,10 @@ async def exhibit_recursive_cube(pool: pg.Pool) -> None:
             WingNode.tier,
             WingNode.beds,
         )
-        .where(WingNode.parent_wing_id.is_null()),
+        .where(WingNode.parent_wing_node_id.is_null()),
         step=lambda ref: (
             pg.select(WingNode)
-            .join_cte(ref, WingNode.parent_wing_id, ref.col("wing_node_id"))
+            .join_cte(ref, WingNode.parent_wing_node_id, ref.col("wing_node_id"))
             .columns(
                 WingNode.wing_node_id,
                 WingNode.region_code,
@@ -277,38 +277,38 @@ async def exhibit_recursive_cube(pool: pg.Pool) -> None:
 
 **Exact SQL PostgreSQL received on the wire (1 RTT):**
 
-<!-- dorm:sql hall_of_shame match='WITH RECURSIVE "wing_tree"' -->
+<!-- dorm:sql hall_of_shame match='WITH RECURSIVE wing_tree' -->
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
-WITH RECURSIVE "wing_tree" AS (
+WITH RECURSIVE wing_tree AS (
 SELECT
-  "wing_node_id",
-  "region_code",
-  "tier",
-  "beds"
-FROM "wing_node"
-WHERE "parent_wing_id" IS NULL
+  wing_node_id,
+  region_code,
+  tier,
+  beds
+FROM wing_node
+WHERE parent_wing_node_id IS NULL
 UNION ALL
 SELECT
-  "wing_node"."wing_node_id",
-  "wing_node"."region_code",
-  "wing_node"."tier",
-  "wing_node"."beds"
-FROM "wing_node"
-INNER JOIN "wing_tree" ON "wing_node"."parent_wing_id" = "wing_tree"."wing_node_id"
+  wing_node.wing_node_id,
+  wing_node.region_code,
+  wing_node.tier,
+  wing_node.beds
+FROM wing_node
+INNER JOIN wing_tree ON wing_node.parent_wing_node_id = wing_tree.wing_node_id
 )
-SEARCH DEPTH FIRST BY "wing_node_id" SET "depth_ord"
-CYCLE "wing_node_id" SET "is_cycle" USING "path"
+SEARCH DEPTH FIRST BY wing_node_id SET depth_ord
+CYCLE wing_node_id SET is_cycle USING path
 SELECT
-  "region_code",
-  "tier",
-  GROUPING("region_code", "tier") AS "grp_mask",
-  SUM("beds") FILTER (WHERE "tier" = $1) AS "vip_beds",
-  SUM("beds") AS "total_beds"
-FROM "wing_tree"
-WHERE "is_cycle" = $2
-GROUP BY ROLLUP ("region_code", "tier")
-ORDER BY GROUPING("region_code", "tier") ASC, "region_code" ASC, "tier" ASC;
+  region_code,
+  tier,
+  GROUPING(region_code, tier) AS grp_mask,
+  SUM(beds) FILTER (WHERE tier = $1) AS vip_beds,
+  SUM(beds) AS total_beds
+FROM wing_tree
+WHERE is_cycle = $2
+GROUP BY ROLLUP (region_code, tier)
+ORDER BY GROUPING(region_code, tier) ASC, region_code ASC, tier ASC;
 ```
 <!-- /dorm:sql -->
 
@@ -336,7 +336,7 @@ ORDER BY score DESC, concierge_item_id ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_hybrid_fts_jsonpath -->
-```python title="examples/406_hall_of_shame.py · exhibit_hybrid_fts_jsonpath" hl_lines="24"
+```python title="examples/410_hall_of_shame.py · exhibit_hybrid_fts_jsonpath" hl_lines="24"
 async def exhibit_hybrid_fts_jsonpath(pool: pg.Pool) -> None:
     vec = pg.to_tsvector(ConciergeItem.body, config="english")
     q_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
@@ -369,10 +369,10 @@ async def exhibit_hybrid_fts_jsonpath(pool: pg.Pool) -> None:
 <!-- dorm:sql hall_of_shame match="ts_rank_cd" -->
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
-SELECT "title", GREATEST(COALESCE(ts_rank_cd(to_tsvector(CAST($1 AS REGCONFIG), "body"), websearch_to_tsquery(CAST($2 AS REGCONFIG), $3)), $4) * CASE WHEN jsonb_path_exists("meta", $5) THEN $6 ELSE $7 END, $8) AS "score"
-FROM "concierge_item"
-WHERE to_tsvector(CAST($9 AS REGCONFIG), "body") @@ websearch_to_tsquery(CAST($10 AS REGCONFIG), $11) AND jsonb_path_exists("meta", $12)
-ORDER BY GREATEST(COALESCE(ts_rank_cd(to_tsvector(CAST($13 AS REGCONFIG), "body"), websearch_to_tsquery(CAST($14 AS REGCONFIG), $15)), $16) * CASE WHEN jsonb_path_exists("meta", $17) THEN $18 ELSE $19 END, $20) DESC, "concierge_item_id" ASC;
+SELECT title, GREATEST(COALESCE(ts_rank_cd(to_tsvector(CAST($1 AS REGCONFIG), body), websearch_to_tsquery(CAST($2 AS REGCONFIG), $3)), $4) * CASE WHEN jsonb_path_exists(meta, $5) THEN $6 ELSE $7 END, $8) AS score
+FROM concierge_item
+WHERE to_tsvector(CAST($9 AS REGCONFIG), body) @@ websearch_to_tsquery(CAST($10 AS REGCONFIG), $11) AND jsonb_path_exists(meta, $12)
+ORDER BY GREATEST(COALESCE(ts_rank_cd(to_tsvector(CAST($13 AS REGCONFIG), body), websearch_to_tsquery(CAST($14 AS REGCONFIG), $15)), $16) * CASE WHEN jsonb_path_exists(meta, $17) THEN $18 ELSE $19 END, $20) DESC, concierge_item_id ASC;
 ```
 <!-- /dorm:sql -->
 
@@ -419,7 +419,7 @@ RETURNING wing_code, priority;
 **The zero-SQL `pgdorm` AST (1+1 RTTs, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_queue_claim_and_archive -->
-```python title="examples/406_hall_of_shame.py · exhibit_queue_claim_and_archive" hl_lines="51"
+```python title="examples/410_hall_of_shame.py · exhibit_queue_claim_and_archive" hl_lines="51"
 async def exhibit_queue_claim_and_archive(pool: pg.Pool) -> None:
     # 1. Single-statement lock-free queue claim: FOR UPDATE SKIP LOCKED + UPDATE ... FROM.
     candidate = pg.cte(
@@ -479,35 +479,35 @@ async def exhibit_queue_claim_and_archive(pool: pg.Pool) -> None:
 <!-- dorm:sql hall_of_shame match="FOR UPDATE SKIP LOCKED" -->
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
-WITH "candidate" AS (
-SELECT "dispatch_job_id"
-FROM "dispatch_job"
-WHERE "state" = $1
-ORDER BY "priority" DESC, "dispatch_job_id" ASC
+WITH candidate AS (
+SELECT dispatch_job_id
+FROM dispatch_job
+WHERE state = $1
+ORDER BY priority DESC, dispatch_job_id ASC
 LIMIT $2
 FOR UPDATE SKIP LOCKED
 )
-UPDATE "dispatch_job"
-SET "state" = $3
-FROM "candidate"
-WHERE "dispatch_job"."dispatch_job_id" = "candidate"."dispatch_job_id"
-RETURNING "wing_code", "state", "priority";
+UPDATE dispatch_job
+SET state = $3
+FROM candidate
+WHERE dispatch_job.dispatch_job_id = candidate.dispatch_job_id
+RETURNING wing_code, state, priority;
 ```
 <!-- /dorm:sql -->
 
-<!-- dorm:sql hall_of_shame match='WITH "purged"' -->
+<!-- dorm:sql hall_of_shame match='WITH purged' -->
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
-WITH "purged" AS (
-DELETE FROM "dispatch_job"
-USING "wing_node"
-WHERE "dispatch_job"."wing_code" = "wing_node"."code" AND "dispatch_job"."state" = $1
-RETURNING "wing_code", "priority"
+WITH purged AS (
+DELETE FROM dispatch_job
+USING wing_node
+WHERE dispatch_job.wing_code = wing_node.code AND dispatch_job.state = $1
+RETURNING wing_code, priority
 )
-INSERT INTO "dispatch_archive" ("wing_code", "priority")
-SELECT "wing_code", "priority"
-FROM "purged"
-RETURNING "wing_code", "priority";
+INSERT INTO dispatch_archive (wing_code, priority)
+SELECT wing_code, priority
+FROM purged
+RETURNING wing_code, priority;
 ```
 <!-- /dorm:sql -->
 
@@ -539,7 +539,7 @@ ORDER BY w.code ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_lateral_percentiles_jsonb -->
-```python title="examples/406_hall_of_shame.py · exhibit_lateral_percentiles_jsonb" hl_lines="40"
+```python title="examples/410_hall_of_shame.py · exhibit_lateral_percentiles_jsonb" hl_lines="40"
 async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
     top_two = pg.lateral(
         pg.select(ConciergeItem)
@@ -573,7 +573,7 @@ async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
                     order_by=[top_two.col("fee", Decimal).desc()],
                 ).alias("floors"),
             )
-            .where(WingNode.parent_wing_id.is_not_null())
+            .where(WingNode.parent_wing_node_id.is_not_null())
             .group_by(WingNode.code)
             .order_by(WingNode.code.asc())
         )
@@ -588,18 +588,18 @@ async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
 <!-- dorm:sql hall_of_shame match="LEFT JOIN LATERAL" -->
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
-SELECT "wing_node"."code", PERCENTILE_CONT($1) WITHIN GROUP (ORDER BY "top_two"."fee" ASC) AS "p95_fee", STRING_AGG("top_two"."floor", $2 ORDER BY "top_two"."fee" DESC) AS "floors"
-FROM "wing_node"
+SELECT wing_node.code, PERCENTILE_CONT($1) WITHIN GROUP (ORDER BY top_two.fee ASC) AS p95_fee, STRING_AGG(top_two.floor, $2 ORDER BY top_two.fee DESC) AS floors
+FROM wing_node
 LEFT JOIN LATERAL (
-SELECT "title", "fee", "meta" #>> $3 AS "floor"
-FROM "concierge_item"
-WHERE "wing_code" = "code" AND "meta" ?& $4
-ORDER BY "fee" DESC
+SELECT title, fee, meta #>> $3 AS floor
+FROM concierge_item
+WHERE wing_code = code AND meta ?& $4
+ORDER BY fee DESC
 LIMIT $5
-) AS "top_two" ON $6
-WHERE "wing_node"."parent_wing_id" IS NOT NULL
-GROUP BY "wing_node"."code"
-ORDER BY "wing_node"."code" ASC;
+) AS top_two ON $6
+WHERE wing_node.parent_wing_node_id IS NOT NULL
+GROUP BY wing_node.code
+ORDER BY wing_node.code ASC;
 ```
 <!-- /dorm:sql -->
 

@@ -33,7 +33,7 @@ async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
 | ✅ | Audit the live schema | 5 tables; left untouched: nothing | — |
 | ✅ | Bind models to the live schema, zero DDL | 0 planned DDL operations | — |
 | ❌ | Build a fresh database from the models alone | type "coalescepolicy" does not exist (pipeline step 1) | [#31](https://gitlab.com/wergstatt/pgdorm/-/issues/31) |
-| ✅ | Assimilate the upstream schema into idiomatic pgdorm (with TypeTables) | 22 assimilation ops applied cleanly, 0 blockers, 0 residual ops | — |
+| ✅ | Assimilate the upstream schema into idiomatic pgdorm (with TypeTables) | 23 assimilation ops applied cleanly, 0 blockers, 0 residual ops | — |
 | ✅ | Run core DataStore + EventBroker operations (add_task, acquire_jobs, release_job, listen/notify) | 5 of 5 named queries, each graded upstream | — |
 | ✅ | Run real APScheduler AsyncScheduler jobs end-to-end on pgdorm | Live AsyncScheduler + 1-RTT release_job pipeline + SKIP LOCKED + Pool.listen/notify | — |
 <!-- /dorm:case-ladder -->

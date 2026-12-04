@@ -12,8 +12,8 @@ pytestmark = pytest.mark.unit
 
 class AccessTuple(Table):
     access_tuple_id: Col[int] = pg.pk(default=pg.identity())
-    _user: Col[str]
-    _object: Annotated[Col[str], "meta"]
+    subject_user: Col[str]
+    target_object: Annotated[Col[str], "meta"]
     _private_helper: int = 42
     __dunder__: Col[str] = pg.col(default="x")
 
@@ -26,26 +26,30 @@ class Booking(Table):
     created_at: Col[datetime] = pg.col(default=pg.now())
 
 
-def test_leading_underscore_columns_distinguished_from_private_attrs() -> None:
-    assert "_user" in AccessTuple.__pg_columns__
-    assert "_object" in AccessTuple.__pg_columns__
+def test_leading_underscore_columns_rejected_and_private_attrs_ignored() -> None:
+    assert "subject_user" in AccessTuple.__pg_columns__
+    assert "target_object" in AccessTuple.__pg_columns__
     assert "_private_helper" not in AccessTuple.__pg_columns__
-    assert "_col__user" in AccessTuple.__slots__
-    assert "_col__object" in AccessTuple.__slots__
-    row = AccessTuple(_user="user:anne", _object="doc:1")
-    assert row._user == "user:anne"
-    assert row._object == "doc:1"
+    assert "_col_subject_user" in AccessTuple.__slots__
+    row = AccessTuple(subject_user="user:anne", target_object="doc:1")
+    assert row.subject_user == "user:anne"
+    assert row.target_object == "doc:1"
+    with pytest.raises(pg.SchemaLintError, match="lowercase snake_case"):
+
+        class BadLeadingUnderscore(Table):
+            bad_leading_underscore_id: Col[int] = pg.pk()
+            _user: Annotated[Col[str], "meta"]
 
 
 def test_column_alias_projection_on_table_and_table_alias() -> None:
     aliased = Booking.start_date.alias("start")
     assert isinstance(aliased, pg.Expr)
     q = compile_stmt(pg.select(Booking).columns(aliased))
-    assert '"start_date" AS "start"' in q.sql
+    assert "start_date AS start" in q.sql
 
     b = Booking.alias("b")
     q2 = compile_stmt(pg.select(b).columns(b.start_date.alias("start")))
-    assert '"b"."start_date" AS "start"' in q2.sql
+    assert "b.start_date AS start" in q2.sql
 
 
 def test_temporal_arithmetic_type_promotion() -> None:
@@ -78,4 +82,4 @@ def test_now_serves_as_column_default_and_scalar_expr() -> None:
     assert isinstance(now_expr, pg.Expr)
     assert now_expr._pg_type == "timestamptz"
     q = compile_stmt(pg.select(Booking).where(Booking.run_after <= now_expr))
-    assert '"run_after" <= now()' in q.sql
+    assert "run_after <= now()" in q.sql

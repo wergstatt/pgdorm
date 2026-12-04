@@ -185,7 +185,7 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
 
     cti_q = pg.select(SubItem)
     assert "JOIN" in compile_statement(cti_q).sql
-    assert '"xmin"' in compile_statement(pg.select(Account)).sql
+    assert "xmin" in compile_statement(pg.select(Account)).sql
     assert (
         compile_statement(
             pg.select(Ledger)
@@ -286,7 +286,7 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     assert hydration_target(ins_curr.into(AcctSummaryDC)) is AcctSummaryDC
 
     ins_acct = pg.insert(Account).values(Account(name="Ada")).returning(Account)
-    assert '"xmin"' in compile_statement(ins_acct).sql
+    assert "xmin" in compile_statement(ins_acct).sql
     ins_badge = pg.insert(Account).values(Account(name="Ada")).returning(Account.badge)
     assert compile_statement(ins_badge).sql is not None
 
@@ -414,7 +414,7 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
         sql_cf, _, _, _ = compile_copy_from(Account, on_error=mode)
         assert "FROM STDIN" in sql_cf
     sql_cf_cols, _, _, _ = compile_copy_from(Account, columns=(Account.name,))
-    assert '"name"' in sql_cf_cols
+    assert "name" in sql_cf_cols
     with pytest.raises(ValueError, match="No writable columns"):
         compile_copy_from(OnlyIdentity)
 
@@ -423,8 +423,8 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     assert "SELECT" in pq_stmt.sql
     bq_read = pq_stmt.bind(1)
     assert hydration_target(bq_read) is Account
-    assert '"s1"' in compile_statement(bq_read, search_path="s1").sql
-    assert '"s1"' in compile_statement(bq_read, search_path="s1").sql  # cache hit
+    assert "s1" in compile_statement(bq_read, search_path="s1").sql
+    assert "s1" in compile_statement(bq_read, search_path="s1").sql  # cache hit
 
     pq_fn = pg.prepare(
         lambda aid, nm: pg.update(Account).set(name=nm).where(Account.account_id == aid)

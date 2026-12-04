@@ -90,10 +90,10 @@ def test_by_name_exclude_overrides_and_asymmetric_on() -> None:
         )
     )
     sql = pg.compile(stmt).sql
-    assert '"name" = s."name"' in sql
-    assert '"price" = s."cost"' in sql
-    assert 'INSERT ("name", "sku", "price")' in sql
-    assert 'VALUES (s."name", s."ext_sku", s."cost")' in sql
+    assert "name = s.name" in sql
+    assert "price = s.cost" in sql
+    assert "INSERT (name, sku, price)" in sql
+    assert "VALUES (s.name, s.ext_sku, s.cost)" in sql
     assert "scratch" not in sql
 
     # Same-name column explicitly overridden by another source column
@@ -110,7 +110,7 @@ def test_by_name_exclude_overrides_and_asymmetric_on() -> None:
         .when_matched_update(by_name=True, price=AltPriceStage.alt_price)
         .when_not_matched_insert(by_name=True, price=AltPriceStage.alt_price)
     )
-    assert '"price" = s."alt_price"' in overridden.sql
+    assert "price = s.alt_price" in overridden.sql
 
 
 def test_by_name_insert_before_on_and_smart_update_auto_skip() -> None:
@@ -132,11 +132,11 @@ def test_by_name_insert_before_on_and_smart_update_auto_skip() -> None:
     sql = pg.compile(ins_first).sql
     # Update skips item_id (PK+identity), sku (_on), and created_at (server_managed)
     upd_part = sql.split("WHEN MATCHED THEN")[1]
-    assert '"item_id"' not in upd_part
-    assert '"sku"' not in upd_part
-    assert '"created_at"' not in upd_part
-    assert '"name" = s."name"' in upd_part
-    assert '"price" = s."price"' in upd_part
+    assert "item_id" not in upd_part
+    assert "sku" not in upd_part
+    assert "created_at" not in upd_part
+    assert "name = s.name" in upd_part
+    assert "price = s.price" in upd_part
 
 
 def test_by_name_self_merge_and_unnest_rows() -> None:
@@ -148,10 +148,10 @@ def test_by_name_self_merge_and_unnest_rows() -> None:
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
     ).sql
-    assert '"item_id"' not in self_sql
-    assert '"full_label"' not in self_sql
-    assert '"created_at"' not in self_sql
-    assert 'INSERT ("sku", "name", "country", "qty", "price", "tags")' in self_sql
+    assert "item_id" not in self_sql
+    assert "full_label" not in self_sql
+    assert "created_at" not in self_sql
+    assert "INSERT (sku, name, country, qty, price, tags)" in self_sql
 
     # using_rows omits unset identity/server_managed columns matching UNNEST
     rows = [Item(sku="A1", name="Alpha", price=Decimal("9.99"))]
@@ -162,11 +162,11 @@ def test_by_name_self_merge_and_unnest_rows() -> None:
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
     ).sql
-    assert '"item_id"' not in unnest_sql
-    assert '"created_at"' not in unnest_sql
-    assert '"full_label"' not in unnest_sql
-    assert '"sku"' in unnest_sql
-    assert '"price"' in unnest_sql
+    assert "item_id" not in unnest_sql
+    assert "created_at" not in unnest_sql
+    assert "full_label" not in unnest_sql
+    assert "sku" in unnest_sql
+    assert "price" in unnest_sql
 
 
 def test_by_name_select_sources_all_projections() -> None:
@@ -179,7 +179,7 @@ def test_by_name_select_sources_all_projections() -> None:
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
     ).sql
-    assert 'INSERT ("sku", "name", "country", "qty", "price", "tags")' in sql_all
+    assert "INSERT (sku, name, country, qty, price, tags)" in sql_all
 
     # 2. SelectedCols
     q_cols = pg.select(StageItem).columns(StageItem.sku, StageItem.name, StageItem.price)
@@ -190,7 +190,7 @@ def test_by_name_select_sources_all_projections() -> None:
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
     ).sql
-    assert 'INSERT ("sku", "name", "price")' in sql_cols
+    assert "INSERT (sku, name, price)" in sql_cols
 
     # 3. SelectedExprs (mix of ColBase, typed aliased Expr, untyped func alias)
     q_exprs = pg.select(StageItem).columns(
@@ -205,7 +205,7 @@ def test_by_name_select_sources_all_projections() -> None:
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
     ).sql
-    assert 'INSERT ("sku", "name", "price")' in sql_exprs
+    assert "INSERT (sku, name, price)" in sql_exprs
 
     # 4. CTE/scalar Select without .columns(...) fails
     cte = pg.cte("stage_cte", pg.select(StageItem))
@@ -371,5 +371,5 @@ def test_by_name_error_guards() -> None:
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
     ).sql
-    assert '"category" = s."category"' in evolved_sql
-    assert 'INSERT ("sku", "name", "category")' in evolved_sql
+    assert "category = s.category" in evolved_sql
+    assert "INSERT (sku, name, category)" in evolved_sql

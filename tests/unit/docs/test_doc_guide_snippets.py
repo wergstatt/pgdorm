@@ -48,14 +48,16 @@ class GuestMessage(pg.Table):
     recipient_guest_id: pg.Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.NO_ACTION)
 
 
-class Order(pg.Table):
-    order_id: pg.Col[int] = pg.pk()
+class ShopOrder(pg.Table):
+    shop_order_id: pg.Col[int] = pg.pk()
 
 
 class LegacyNote(pg.Table):
     auto_index_fk = False
     legacy_note_id: pg.Col[int] = pg.pk()
-    order_id: pg.Col[int] = pg.fk(Order.order_id, on_delete=pg.enums.OnDelete.NO_ACTION)
+    shop_order_id: pg.Col[int] = pg.fk(
+        ShopOrder.shop_order_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    )
 
 
 class SessionToken(pg.Table):
@@ -83,11 +85,11 @@ def test_house_rules_table_name() -> None:
         # --- /doc:bad_table_name ---
 
     # --- doc:good_table_name ---
-    class User(pg.Table):
-        user_id: pg.Col[int] = pg.pk()
+    class Account(pg.Table):
+        account_id: pg.Col[int] = pg.pk()
 
     # --- /doc:good_table_name ---
-    assert User.__pg_table__ == "user"
+    assert Account.__pg_table__ == "account"
 
 
 def test_house_rules_pk_name() -> None:
@@ -159,8 +161,8 @@ def test_house_rules_ambiguous_join() -> None:
 def test_house_rules_unindexed_fk_join() -> None:
     # --- doc:good_allow_seq_scan ---
     q = (
-        pg.select(Order)
-        .join(LegacyNote, on=LegacyNote.order_id == Order.order_id)
+        pg.select(ShopOrder)
+        .join(LegacyNote, on=LegacyNote.shop_order_id == ShopOrder.shop_order_id)
         .allow_seq_scan(reason="legacy_note has <200 lookup rows")
     )
     # --- /doc:good_allow_seq_scan ---

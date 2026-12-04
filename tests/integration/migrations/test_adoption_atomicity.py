@@ -171,7 +171,7 @@ async def test_schema_override_partitioned_unique_and_pk_drift(
         amount: pg.Col[int] = pg.col()
 
     plan_sales = await pgm.plan_migration(pg_db, (Ledger,), schema=pg_db.schema)
-    assert any(s.sql and '"sales"."ledger"' in s.sql for s in plan_sales.steps)
+    assert any(s.sql and "sales.ledger" in s.sql for s in plan_sales.steps)
 
     # Adding pg.Unique to an existing partitioned table succeeds (no CONCURRENTLY 0A000).
     def _reading_v1() -> type[pg.Table]:

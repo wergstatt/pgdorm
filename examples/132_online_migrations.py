@@ -36,14 +36,14 @@ class V2:
         phone: Col[str | None] = pg.col(default=None)
         country: Col[Country | None] = pg.col(default=None)
         birth_date: Col[date | None] = pg.col(default=None)
-        loyalty_tier_type_id: Col[LoyaltyTier] = pg.fk(
-            LoyaltyTierType, default=LoyaltyTier.CALF, on_delete=pg.enums.OnDelete.NO_ACTION
-        )
+        loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
         peanut_points: Col[int] = pg.col(default=0)
         preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: Col[bool] = pg.col(default=False)
         created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-        badge_code: Col[str | None] = pg.col(default=None, unique=True)
+        badge_code: Col[str | None] = pg.col(
+            default=None, unique=True, nulls=pg.enums.UniqueNulls.DISTINCT
+        )
         tusk_span_cm: Col[int | None] = pg.col(default=None)
 
         @classmethod

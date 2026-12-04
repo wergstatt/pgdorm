@@ -102,7 +102,7 @@ class Account(pg.Table):
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>order</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → order_id</span><span class="dorm-pill dorm-pill--primary">status_id → order_status_type_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>order</code> → <code>order_record</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → order_record_id</span><span class="dorm-pill dorm-pill--primary">status_id → order_status_type_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · Piccolo ORM</div>
 
@@ -119,10 +119,10 @@ class Order(Table, tablename="order"):
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Order(pg.Table):
-    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+class OrderRecord(pg.Table):
+    order_record_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-    order_status_type_id: pg.Col[OrderStatusType]
+    order_status_type_id: pg.Col[OrderStatusType] = pg.fk(OrderStatusType, on_delete=pg.enums.OnDelete.NO_ACTION)
     total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
 ```
@@ -154,7 +154,7 @@ class Tag(pg.Table):
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>order_tag</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → order_tag_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>order_tag</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → order_tag_id</span><span class="dorm-pill dorm-pill--primary">order_id → order_record_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · Piccolo ORM</div>
 
@@ -171,13 +171,13 @@ class OrderTag(Table, tablename="order_tag"):
 ```python
 class OrderTag(pg.Table):
     order_tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    order_id: pg.Col[pg.Int4] = pg.fk(Order, on_delete=pg.enums.OnDelete.CASCADE)
+    order_record_id: pg.Col[pg.Int4] = pg.fk(OrderRecord, on_delete=pg.enums.OnDelete.CASCADE)
     tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete=pg.enums.OnDelete.CASCADE)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.order_id, cls.tag_id),
+            pg.Unique(cls.order_record_id, cls.tag_id),
         )
 ```
 
@@ -231,10 +231,10 @@ class Account(pg.Table):
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
 
 
-class Order(pg.Table):
-    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+class OrderRecord(pg.Table):
+    order_record_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-    order_status_type_id: pg.Col[OrderStatusType]
+    order_status_type_id: pg.Col[OrderStatusType] = pg.fk(OrderStatusType, on_delete=pg.enums.OnDelete.NO_ACTION)
     total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
 
@@ -246,29 +246,29 @@ class Tag(pg.Table):
 
 class OrderTag(pg.Table):
     order_tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    order_id: pg.Col[pg.Int4] = pg.fk(Order, on_delete=pg.enums.OnDelete.CASCADE)
+    order_record_id: pg.Col[pg.Int4] = pg.fk(OrderRecord, on_delete=pg.enums.OnDelete.CASCADE)
     tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete=pg.enums.OnDelete.CASCADE)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.order_id, cls.tag_id),
+            pg.Unique(cls.order_record_id, cls.tag_id),
         )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
         'account': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-        'order': pgm.TableMapping(target='order', columns={'id': 'order_id', 'status_id': 'order_status_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'order': pgm.TableMapping(target='order_record', columns={'id': 'order_record_id', 'status_id': 'order_status_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
         'order_status': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'order_tag': pgm.TableMapping(target='order_tag', columns={'id': 'order_tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'order_tag': pgm.TableMapping(target='order_tag', columns={'id': 'order_tag_id', 'order_id': 'order_record_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
         'tag': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
     },
     ignore_tables=frozenset({'migration'}),
 )
 
 
-APP = pgm.MigrationApp(tables=(OrderStatusType, Account, Order, Tag, OrderTag), ignore_tables=frozenset({'migration'}))
+APP = pgm.MigrationApp(tables=(OrderStatusType, Account, OrderRecord, Tag, OrderTag), ignore_tables=frozenset({'migration'}))
 ```
 
 </details>
@@ -720,40 +720,44 @@ BEGIN;
 
 -- (Optional PRE-DDL hook: DROP blocking views/matviews here)
 
--- [1] (ACCESS EXCLUSIVE) Rename table order_status -> order_status_type
-ALTER TABLE "public"."order_status" RENAME TO "order_status_type";
--- [2] (ACCESS EXCLUSIVE) Rename column account.id -> account_id
-ALTER TABLE "public"."account" RENAME COLUMN "id" TO "account_id";
--- [3] (ACCESS EXCLUSIVE) Rename column order.id -> order_id
-ALTER TABLE "public"."order" RENAME COLUMN "id" TO "order_id";
--- [4] (ACCESS EXCLUSIVE) Rename column order.status_id -> order_status_type_id
-ALTER TABLE "public"."order" RENAME COLUMN "status_id" TO "order_status_type_id";
--- [5] (ACCESS EXCLUSIVE) Rename column order_status_type.id -> order_status_type_id
-ALTER TABLE "public"."order_status_type" RENAME COLUMN "id" TO "order_status_type_id";
--- [6] (ACCESS EXCLUSIVE) Rename column order_tag.id -> order_tag_id
-ALTER TABLE "public"."order_tag" RENAME COLUMN "id" TO "order_tag_id";
--- [7] (ACCESS EXCLUSIVE) Rename column tag.id -> tag_id
-ALTER TABLE "public"."tag" RENAME COLUMN "id" TO "tag_id";
--- [8] (ACCESS EXCLUSIVE) Drop default on account.account_id
-ALTER TABLE "public"."account" ALTER COLUMN "account_id" DROP DEFAULT;
--- [9] (ACCESS EXCLUSIVE) Add identity on account.account_id
-ALTER TABLE "public"."account" ALTER COLUMN "account_id" ADD GENERATED BY DEFAULT AS IDENTITY;
--- [10] (ACCESS EXCLUSIVE) Drop default on order.order_id
-ALTER TABLE "public"."order" ALTER COLUMN "order_id" DROP DEFAULT;
--- [11] (ACCESS EXCLUSIVE) Add identity on order.order_id
-ALTER TABLE "public"."order" ALTER COLUMN "order_id" ADD GENERATED BY DEFAULT AS IDENTITY;
--- [12] (ACCESS EXCLUSIVE) Drop default on order_status_type.order_status_type_id
-ALTER TABLE "public"."order_status_type" ALTER COLUMN "order_status_type_id" DROP DEFAULT;
--- [13] (ACCESS EXCLUSIVE) Alter column type order_status_type.code -> text
-ALTER TABLE "public"."order_status_type" ALTER COLUMN "code" TYPE TEXT;
--- [14] (ACCESS EXCLUSIVE) Drop default on order_tag.order_tag_id
-ALTER TABLE "public"."order_tag" ALTER COLUMN "order_tag_id" DROP DEFAULT;
--- [15] (ACCESS EXCLUSIVE) Add identity on order_tag.order_tag_id
-ALTER TABLE "public"."order_tag" ALTER COLUMN "order_tag_id" ADD GENERATED BY DEFAULT AS IDENTITY;
--- [16] (ACCESS EXCLUSIVE) Drop default on tag.tag_id
-ALTER TABLE "public"."tag" ALTER COLUMN "tag_id" DROP DEFAULT;
--- [17] (ACCESS EXCLUSIVE) Add identity on tag.tag_id
-ALTER TABLE "public"."tag" ALTER COLUMN "tag_id" ADD GENERATED BY DEFAULT AS IDENTITY;
+-- [1] (ACCESS EXCLUSIVE) Rename table order -> order_record
+ALTER TABLE public."order" RENAME TO order_record;
+-- [2] (ACCESS EXCLUSIVE) Rename table order_status -> order_status_type
+ALTER TABLE public.order_status RENAME TO order_status_type;
+-- [3] (ACCESS EXCLUSIVE) Rename column account.id -> account_id
+ALTER TABLE public.account RENAME COLUMN id TO account_id;
+-- [4] (ACCESS EXCLUSIVE) Rename column order_record.id -> order_record_id
+ALTER TABLE public.order_record RENAME COLUMN id TO order_record_id;
+-- [5] (ACCESS EXCLUSIVE) Rename column order_record.status_id -> order_status_type_id
+ALTER TABLE public.order_record RENAME COLUMN status_id TO order_status_type_id;
+-- [6] (ACCESS EXCLUSIVE) Rename column order_status_type.id -> order_status_type_id
+ALTER TABLE public.order_status_type RENAME COLUMN id TO order_status_type_id;
+-- [7] (ACCESS EXCLUSIVE) Rename column order_tag.id -> order_tag_id
+ALTER TABLE public.order_tag RENAME COLUMN id TO order_tag_id;
+-- [8] (ACCESS EXCLUSIVE) Rename column order_tag.order_id -> order_record_id
+ALTER TABLE public.order_tag RENAME COLUMN order_id TO order_record_id;
+-- [9] (ACCESS EXCLUSIVE) Rename column tag.id -> tag_id
+ALTER TABLE public.tag RENAME COLUMN id TO tag_id;
+-- [10] (ACCESS EXCLUSIVE) Drop default on account.account_id
+ALTER TABLE public.account ALTER COLUMN account_id DROP DEFAULT;
+-- [11] (ACCESS EXCLUSIVE) Add identity on account.account_id
+ALTER TABLE public.account ALTER COLUMN account_id ADD GENERATED BY DEFAULT AS IDENTITY;
+-- [12] (ACCESS EXCLUSIVE) Drop default on order_record.order_record_id
+ALTER TABLE public.order_record ALTER COLUMN order_record_id DROP DEFAULT;
+-- [13] (ACCESS EXCLUSIVE) Add identity on order_record.order_record_id
+ALTER TABLE public.order_record ALTER COLUMN order_record_id ADD GENERATED BY DEFAULT AS IDENTITY;
+-- [14] (ACCESS EXCLUSIVE) Drop default on order_status_type.order_status_type_id
+ALTER TABLE public.order_status_type ALTER COLUMN order_status_type_id DROP DEFAULT;
+-- [15] (ACCESS EXCLUSIVE) Alter column type order_status_type.code -> text
+ALTER TABLE public.order_status_type ALTER COLUMN code TYPE TEXT;
+-- [16] (ACCESS EXCLUSIVE) Drop default on order_tag.order_tag_id
+ALTER TABLE public.order_tag ALTER COLUMN order_tag_id DROP DEFAULT;
+-- [17] (ACCESS EXCLUSIVE) Add identity on order_tag.order_tag_id
+ALTER TABLE public.order_tag ALTER COLUMN order_tag_id ADD GENERATED BY DEFAULT AS IDENTITY;
+-- [18] (ACCESS EXCLUSIVE) Drop default on tag.tag_id
+ALTER TABLE public.tag ALTER COLUMN tag_id DROP DEFAULT;
+-- [19] (ACCESS EXCLUSIVE) Add identity on tag.tag_id
+ALTER TABLE public.tag ALTER COLUMN tag_id ADD GENERATED BY DEFAULT AS IDENTITY;
 
 COMMIT;
 
@@ -761,17 +765,17 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Create index ix_grriefbz on order
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_grriefbz" ON "public"."order" ("order_status_type_id");
--- [post-2] (SHARE UPDATE EXCLUSIVE) Create index ix_hltnpbgg on order
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_hltnpbgg" ON "public"."order" ("account_id");
+-- [post-1] (SHARE UPDATE EXCLUSIVE) Create index ix_actnpcqv on order_record
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_actnpcqv ON public.order_record (order_status_type_id);
+-- [post-2] (SHARE UPDATE EXCLUSIVE) Create index ix_ltnfxexl on order_record
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_ltnfxexl ON public.order_record (account_id);
 -- [post-3] (NONE) Seed new TypeTable rows for order_status_type
 -- (Parameterized query executed automatically by pgm.finalize_external())
-INSERT INTO "public"."order_status_type" ("order_status_type_id", "code")
+INSERT INTO public.order_status_type (order_status_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT ("order_status_type_id") DO NOTHING;
+ON CONFLICT (order_status_type_id) DO NOTHING;
 -- [post-4] (SHARE UPDATE EXCLUSIVE) Create index ix_tedtbckb on order_tag
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_tedtbckb" ON "public"."order_tag" ("tag_id");
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_tedtbckb ON public.order_tag (tag_id);
 ```
 <!-- /dorm:assimilation-case -->
 

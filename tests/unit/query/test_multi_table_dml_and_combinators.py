@@ -51,14 +51,14 @@ def test_multi_table_update_and_delete() -> None:
         .returning(Job.job_id, Job.status)
     )
     sql = pg.compile(pg.with_(cand, query=claim)).sql
-    assert 'WITH "candidate" AS' in sql
-    assert 'UPDATE "job"' in sql
-    assert 'FROM "candidate"' in sql
+    assert "WITH candidate AS" in sql
+    assert "UPDATE job" in sql
+    assert "FROM candidate" in sql
     assert "RETURNING" in sql
 
     w_alias = Worker.alias("w")
     upd_tbl = pg.update(Job).set(status="assigned").from_(w_alias).where(Job.queue == w_alias.queue)
-    assert 'FROM "worker" AS "w"' in pg.compile(upd_tbl).sql
+    assert "FROM worker AS w" in pg.compile(upd_tbl).sql
 
     del_q = (
         pg.delete(Job)
@@ -67,8 +67,8 @@ def test_multi_table_update_and_delete() -> None:
         .returning(Job.job_id)
     )
     del_sql = pg.compile(del_q).sql
-    assert 'DELETE FROM "job"' in del_sql
-    assert 'USING "worker"' in del_sql
+    assert "DELETE FROM job" in del_sql
+    assert "USING worker" in del_sql
 
     with pytest.raises(pg.QueryBuildError, match="at least one source"):
         pg.update(Job).from_()
@@ -91,8 +91,8 @@ def test_writable_ctes_and_with_query_typing() -> None:
     assert isinstance(wq, pg.WriteWithQuery)
     assert not isinstance(wq, pg.ReadQuery)
     sql = pg.compile(wq).sql
-    assert 'WITH "deleted" AS (\nDELETE FROM "job"' in sql
-    assert 'INSERT INTO "job_archive"' in sql
+    assert "WITH deleted AS (\nDELETE FROM job" in sql
+    assert "INSERT INTO job_archive" in sql
 
     read_from_write = pg.with_(
         deleted, query=pg.select(deleted).columns(deleted.col("queue", str))
@@ -138,7 +138,7 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
     )
     lat_sql = pg.compile(q_lat).sql
     assert "LEFT JOIN LATERAL" in lat_sql
-    assert 'AS "top_j"' in lat_sql
+    assert "AS top_j" in lat_sql
 
     q_cross_lat = (
         pg.select(Worker)
@@ -154,8 +154,8 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
         .columns(Worker.worker_id, Job.job_id)
     )
     on_sql = pg.compile(q_on).sql
-    assert 'RIGHT JOIN "job" ON' in on_sql
-    assert 'CROSS JOIN "job_archive"' in on_sql
+    assert "RIGHT JOIN job ON" in on_sql
+    assert "CROSS JOIN job_archive" in on_sql
 
     c = pg.cte("c", pg.select(Worker).columns(Worker.queue))
     q_cte_join = (
@@ -163,7 +163,7 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
         .join(Job, kind=pg.enums.JoinKind.FULL, on=(c.col("queue", str) == Job.queue))
         .columns(Job.job_id)
     )
-    assert 'FULL JOIN "job" ON' in pg.compile(q_cte_join).sql
+    assert "FULL JOIN job ON" in pg.compile(q_cte_join).sql
 
     with pytest.raises(pg.QueryBuildError, match="non-empty alias"):
         pg.lateral(pg.select(Job), alias="  ")

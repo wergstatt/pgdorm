@@ -4,6 +4,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from pgdorm._pgdorm import is_pg_keyword
 from pgdorm.enums import _require_enum
 from pgdorm.migrate._assimilate._audit import is_likely_plural
 from pgdorm.migrate._catalog import TableSnapshot, dataclass_to_json_dict
@@ -110,7 +111,7 @@ def assimilate_table_name(raw: str, *, as_type_table: bool = False) -> str:
     if s.endswith("_type"):
         return f"{singularize_ident(s.removesuffix('_type'))}_kind"
     s = singularize_ident(s)
-    if keyword.iskeyword(s) or s == "type" or is_builtin_class_name(s):
+    if keyword.iskeyword(s) or is_pg_keyword(s) or s == "type" or is_builtin_class_name(s):
         s = f"{s}_record"
     return s
 
@@ -118,7 +119,7 @@ def assimilate_table_name(raw: str, *, as_type_table: bool = False) -> str:
 def assimilate_column_name(raw: str) -> str:
     """Compute a compliant `snake_case` Python identifier for a column."""
     s = _to_snake_ident(raw)
-    if keyword.iskeyword(s):
+    if keyword.iskeyword(s) or is_pg_keyword(s):
         return f"{s}_val"
     return s
 

@@ -41,16 +41,16 @@ def test_on_conflict_preserve_shorthand_compiles_excluded() -> None:
         .values(c)
         .on_conflict_do_update(Credential.email, preserve=(Credential.api_token, Credential.note))
     )
-    assert 'ON CONFLICT ("email") DO UPDATE SET' in q_single.sql
-    assert '"api_token" = EXCLUDED."api_token"' in q_single.sql
-    assert '"note" = EXCLUDED."note"' in q_single.sql
+    assert "ON CONFLICT (email) DO UPDATE SET" in q_single.sql
+    assert "api_token = EXCLUDED.api_token" in q_single.sql
+    assert "note = EXCLUDED.note" in q_single.sql
 
     q_many = pg.compile(
         pg.insert_many(Credential, [c]).on_conflict_do_update(
             Credential.email, preserve=(Credential.note,)
         )
     )
-    assert '"note" = EXCLUDED."note"' in q_many.sql
+    assert "note = EXCLUDED.note" in q_many.sql
 
     p_ins = pg.prepare(
         lambda email, tok: (
@@ -60,9 +60,9 @@ def test_on_conflict_preserve_shorthand_compiles_excluded() -> None:
         )
     )
     assert p_ins.param_names == ("email", "tok")
-    assert 'INSERT INTO "credential"' in p_ins.sql
+    assert "INSERT INTO credential" in p_ins.sql
     bound = p_ins.bind(email="a@b.c", tok="secret")
-    assert 'INSERT INTO "credential"' in pg.compile(bound).sql
+    assert "INSERT INTO credential" in pg.compile(bound).sql
 
 
 @pytest.mark.unit
@@ -78,7 +78,7 @@ def test_trace_n_plus_1_detection_unit() -> None:
         )
 
     st_a = ExecutedStmtInfo(
-        sql='SELECT "x" FROM "t" WHERE "id" = $1',
+        sql="SELECT x FROM t WHERE id = $1",
         op_tag="orders.load_one",
         shape_hash=111,
         prepared_hit=True,
@@ -86,7 +86,7 @@ def test_trace_n_plus_1_detection_unit() -> None:
         rows_affected=1,
     )
     st_b = ExecutedStmtInfo(
-        sql='SELECT "y" FROM "u"',
+        sql="SELECT y FROM u",
         op_tag=None,
         shape_hash=222,
         prepared_hit=True,

@@ -5,8 +5,13 @@ use sha2::{Digest, Sha256};
 /// PostgreSQL `NAMEDATALEN - 1` maximum identifier length in UTF-8 bytes.
 pub const PG_MAX_IDENT_BYTES: usize = 63;
 
-/// Append a PostgreSQL double-quoted identifier (`"` escaped as `""`) into `out`.
+/// Append a PostgreSQL identifier into `out`, omitting `"` for safe unquoted identifiers
+/// (`^[a-z_][a-z0-9_]*$` and not a PG 18 `R`/`T`/`C` keyword) and double-quoting otherwise.
 pub fn push_quoted_ident(out: &mut String, name: &str) {
+    if crate::keywords::is_safe_unquoted_ident(name) {
+        out.push_str(name);
+        return;
+    }
     out.push('"');
     for ch in name.chars() {
         if ch == '"' {
@@ -136,7 +141,9 @@ mod tests {
 
     #[test]
     fn quotes_and_escapes_identifiers() {
-        assert_eq!(quote_ident("guest_id"), "\"guest_id\"");
+        assert_eq!(quote_ident("guest_id"), "guest_id");
+        assert_eq!(quote_ident("order"), "\"order\"");
+        assert_eq!(quote_ident("User"), "\"User\"");
         assert_eq!(quote_ident("a\"b\"c"), "\"a\"\"b\"\"c\"");
         let mut buf = String::from("SELECT ");
         push_quoted_ident(&mut buf, "weird\"col");

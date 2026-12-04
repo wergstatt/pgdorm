@@ -124,15 +124,15 @@ fn golden_select_joins_predicates_and_row_locks() {
     assert_eq!(
         compiled.sql,
         concat!(
-            "SELECT \"guest\".\"guest_id\", \"guest\".\"name\"\n",
-            "FROM \"dorm\".\"guest\"\n",
-            "INNER JOIN \"dorm\".\"room\" USING (\"room_id\")\n",
-            "LEFT JOIN \"dorm\".\"region\" AS \"parent\" ON \"guest\".\"region_id\" = \"parent\".\"region_id\" AND \"parent\".\"code\" IS NOT NULL\n",
-            "WHERE \"guest\".\"guest_id\" = ANY($1) AND (\"guest\".\"country\" <> ALL($2) AND (\"guest\".\"peanut_points\" BETWEEN $3 AND $4 AND EXISTS (SELECT 1\n",
-            "FROM \"dorm\".\"booking\")))\n",
-            "ORDER BY \"guest\".\"guest_id\" DESC NULLS LAST\n",
+            "SELECT guest.guest_id, guest.name\n",
+            "FROM dorm.guest\n",
+            "INNER JOIN dorm.room USING (room_id)\n",
+            "LEFT JOIN dorm.region AS parent ON guest.region_id = parent.region_id AND parent.code IS NOT NULL\n",
+            "WHERE guest.guest_id = ANY($1) AND (guest.country <> ALL($2) AND (guest.peanut_points BETWEEN $3 AND $4 AND EXISTS (SELECT 1\n",
+            "FROM dorm.booking)))\n",
+            "ORDER BY guest.guest_id DESC NULLS LAST\n",
             "LIMIT $5\n",
-            "FOR UPDATE OF \"guest\" SKIP LOCKED\n",
+            "FOR UPDATE OF guest SKIP LOCKED\n",
             "/* op:dorm.list_guests */"
         )
     );
@@ -236,13 +236,13 @@ fn golden_select_rollup_windows_and_qualify() {
     let compiled = compile_select(&stmt);
     assert!(!compiled.requires_pg19);
     assert!(compiled.sql.starts_with("SELECT *\nFROM (\nSELECT "));
-    assert!(compiled.sql.contains("FILTER (WHERE \"paid\" IS TRUE)"));
+    assert!(compiled.sql.contains("FILTER (WHERE paid IS TRUE)"));
     assert!(compiled.sql.contains("OVER (PARTITION BY"));
     assert!(compiled
         .sql
         .contains("ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW"));
-    assert!(compiled.sql.contains("GROUP BY ROLLUP (\"booking_id\")"));
-    assert!(compiled.sql.ends_with("\nWHERE \"prev_amt\" > $2"));
+    assert!(compiled.sql.contains("GROUP BY ROLLUP (booking_id)"));
+    assert!(compiled.sql.ends_with("\nWHERE prev_amt > $2"));
 }
 
 #[test]
@@ -298,13 +298,13 @@ fn golden_set_op_recursive_cte_lateral_nested_and_explain() {
     let c_with = compile_with_ctes(&with_stmt);
     assert!(c_with
         .sql
-        .starts_with("WITH RECURSIVE \"tree\" (\"region_id\", \"name\") AS NOT MATERIALIZED ("));
+        .starts_with("WITH RECURSIVE tree (region_id, name) AS NOT MATERIALIZED ("));
     assert!(c_with
         .sql
-        .contains("SEARCH DEPTH FIRST BY \"region_id\" SET \"ord_col\""));
+        .contains("SEARCH DEPTH FIRST BY region_id SET ord_col"));
     assert!(c_with
         .sql
-        .contains("CYCLE \"region_id\" SET \"is_cycle\" USING \"path\""));
+        .contains("CYCLE region_id SET is_cycle USING path"));
 
     let lat = LateralJsonbStmt {
         parent_schema: Some("dorm".into()),

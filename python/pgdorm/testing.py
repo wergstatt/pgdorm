@@ -103,7 +103,7 @@ class TestDB(Pool):
         self.schema = schema
 
 
-_SCHEMA_QUAL_RE = re.compile(r'"(?:t_[0-9a-f]{12}|dorm_(?:ro|rw)_[a-z0-9_]+)"\.')
+_SCHEMA_QUAL_RE = re.compile(r'"?(?:t_[0-9a-f]{12}|dorm_(?:ro|rw)_[a-z0-9_]+)"?\.')
 _PG_PARAM_SUFFIX_RE = re.compile(r"\[pg\d+\]")
 _SNAPSHOT_TYPES = (Table, Trace, ExplainPlan, Range, UUID, datetime, tuple)
 _SNAPSHOT_LIST_ELEMS = (Table, ExplainPlan, Range, tuple)

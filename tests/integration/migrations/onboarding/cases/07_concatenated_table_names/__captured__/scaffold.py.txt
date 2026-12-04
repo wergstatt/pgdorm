@@ -13,10 +13,10 @@ class Account(pg.Table):
     email: pg.Col[str] = pg.col(max_len=120, unique=True)
 
 
-class Order(pg.Table):
-    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+class OrderRecord(pg.Table):
+    order_record_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-    order_status_type_id: pg.Col[OrderStatusType]
+    order_status_type_id: pg.Col[OrderStatusType] = pg.fk(OrderStatusType, on_delete=pg.enums.OnDelete.NO_ACTION)
 
 
 class ShippingAddress(pg.Table):
@@ -32,26 +32,26 @@ class Tag(pg.Table):
 
 class OrderTag(pg.Table):
     order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[pg.Int4] = pg.fk(Order, on_delete=pg.enums.OnDelete.CASCADE)
+    order_record_id: pg.Col[pg.Int4] = pg.fk(OrderRecord, on_delete=pg.enums.OnDelete.CASCADE)
     tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete=pg.enums.OnDelete.CASCADE)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.order_id, cls.tag_id),
+            pg.Unique(cls.order_record_id, cls.tag_id),
         )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
         'account': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-        'order': pgm.TableMapping(target='order', columns={'id': 'order_id', 'status_id': 'order_status_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'order': pgm.TableMapping(target='order_record', columns={'id': 'order_record_id', 'status_id': 'order_status_type_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
         'orderstatus': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'ordertag': pgm.TableMapping(target='order_tag', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'ordertag': pgm.TableMapping(target='order_tag', columns={'order_id': 'order_record_id'}, pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
         'shippingaddress': pgm.TableMapping(target='shipping_address', columns={'id': 'shipping_address_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
         'tag': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
     },
 )
 
 
-APP = pgm.MigrationApp(tables=(OrderStatusType, Account, Order, ShippingAddress, Tag, OrderTag))
+APP = pgm.MigrationApp(tables=(OrderStatusType, Account, OrderRecord, ShippingAddress, Tag, OrderTag))

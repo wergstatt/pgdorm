@@ -7,4 +7,4 @@ expect_findings = [
     "TIMESTAMP_WITHOUT_TZ",
     "UNINDEXED_FK",
 ]
-expect_tables = ["order_status_type", "account", "order", "tag", "order_tag"]
+expect_tables = ["order_status_type", "account", "order_record", "tag", "order_tag"]

@@ -150,7 +150,7 @@ def test_scaffold_end_to_end_roundtrip_and_exec() -> None:
             )
         },
     )
-    assert res.table_names == ("order_status_type", "user", "user_role")
+    assert res.table_names == ("order_status_type", "user_record", "user_role")
     assert "ADOPTION_MAP = pgm.AdoptionMap(" in res.code
     assert "migrate_serial_to_identity=True" in res.code
     assert "codes={" in res.code

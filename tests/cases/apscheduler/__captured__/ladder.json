@@ -18,7 +18,7 @@
     }
   },
   "2_bind": {
-    "adoption_ops": 22,
+    "adoption_ops": 23,
     "status": "pass"
   },
   "3_fresh_build": {
@@ -26,9 +26,9 @@
     "status": "fail"
   },
   "5_assimilate": {
-    "detail": "22 assimilation ops applied cleanly, 0 blockers, 0 residual ops",
+    "detail": "23 assimilation ops applied cleanly, 0 blockers, 0 residual ops",
     "impact_warnings": 0,
-    "planned_ops": 22,
+    "planned_ops": 23,
     "residual_ops": 0,
     "status": "pass"
   },

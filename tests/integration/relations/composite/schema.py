@@ -38,20 +38,20 @@ class Task(pg.Table):
         )
 
 
-class Order(pg.Table):
-    order_id: Col[int] = pg.pk(default=pg.identity())
+class ShopOrder(pg.Table):
+    shop_order_id: Col[int] = pg.pk(default=pg.identity())
     tenant_id: Col[int] = pg.fk(Tenant.tenant_id, on_delete=pg.enums.OnDelete.CASCADE)
     status: Col[str] = pg.col()
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Unique(cls.tenant_id, cls.order_id),)
+        return (pg.Unique(cls.tenant_id, cls.shop_order_id),)
 
 
-class OrderItem(pg.Table):
-    order_item_id: Col[int] = pg.pk(default=pg.identity())
+class ShopOrderItem(pg.Table):
+    shop_order_item_id: Col[int] = pg.pk(default=pg.identity())
     tenant_id: Col[int] = pg.col()
-    order_id: Col[int] = pg.col()
+    shop_order_id: Col[int] = pg.col()
     line_no: Col[pg.Int4] = pg.col()
     sku: Col[str] = pg.col()
     amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
@@ -59,10 +59,10 @@ class OrderItem(pg.Table):
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.tenant_id, cls.order_id, cls.line_no),
+            pg.Unique(cls.tenant_id, cls.shop_order_id, cls.line_no),
             pg.ForeignKey(
-                local_refs=(cls.tenant_id, cls.order_id),
-                ref_cols=(Order.tenant_id, Order.order_id),
+                local_refs=(cls.tenant_id, cls.shop_order_id),
+                ref_cols=(ShopOrder.tenant_id, ShopOrder.shop_order_id),
                 on_delete=pg.enums.OnDelete.CASCADE,
             ),
         )
@@ -71,15 +71,15 @@ class OrderItem(pg.Table):
 class UnindexedNote(pg.Table):
     unindexed_note_id: Col[int] = pg.pk(default=pg.identity())
     tenant_id: Col[int] = pg.col()
-    order_id: Col[int] = pg.col()
+    shop_order_id: Col[int] = pg.col()
     body: Col[str] = pg.col()
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
             pg.ForeignKey(
-                local_refs=(cls.tenant_id, cls.order_id),
-                ref_cols=(Order.tenant_id, Order.order_id),
+                local_refs=(cls.tenant_id, cls.shop_order_id),
+                ref_cols=(ShopOrder.tenant_id, ShopOrder.shop_order_id),
                 on_delete=pg.enums.OnDelete.CASCADE,
                 auto_index=False,
             ),

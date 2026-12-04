@@ -17,7 +17,7 @@ pub fn compile_type_table_seed(
     w.push_str(&qualify_table(schema, table));
     w.push_str(" (");
     w.push_str(&q_pk);
-    w.push_str(", \"code\")\nVALUES ");
+    w.push_str(", code)\nVALUES ");
     w.write_sep(seeds, ", ", |w, (pk_val, code)| {
         w.push_str("(");
         w.push_param(pk_val.clone(), pk_type.clone());
@@ -73,7 +73,7 @@ mod tests {
         assert!(!q.is_safe_to_cache_prepared);
         assert_eq!(
             q.sql,
-            "INSERT INTO \"dorm\".\"room_type\" (\"room_type_id\", \"code\")\nVALUES ($1, $2), ($3, $4)\nON CONFLICT (\"room_type_id\") DO NOTHING"
+            "INSERT INTO dorm.room_type (room_type_id, code)\nVALUES ($1, $2), ($3, $4)\nON CONFLICT (room_type_id) DO NOTHING"
         );
         let p = compile_type_table_prune(
             Some("dorm"),
@@ -85,7 +85,7 @@ mod tests {
         assert!(!p.is_safe_to_cache_prepared);
         assert_eq!(
             p.sql,
-            "DELETE FROM \"dorm\".\"room_type\"\nWHERE \"room_type_id\" <> ALL($1)"
+            "DELETE FROM dorm.room_type\nWHERE room_type_id <> ALL($1)"
         );
     }
 }

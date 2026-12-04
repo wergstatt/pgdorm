@@ -13,7 +13,11 @@ from pgdorm.model._rules_constraints import (
     resolve_generated,
     resolve_table_index_names,
 )
-from pgdorm.model._rules_inline import validate_fk_column_name, validate_unique_nulls
+from pgdorm.model._rules_inline import (
+    validate_fk_column_name,
+    validate_identifier,
+    validate_unique_nulls,
+)
 from pgdorm.model._types import (
     PgValue,
     ResolvedColType,
@@ -32,6 +36,7 @@ __all__ = [
     "resolve_generated",
     "resolve_table_index_names",
     "validate_fk_column_name",
+    "validate_identifier",
     "validate_primary_key",
     "validate_schema_set",
     "validate_table_naming",
@@ -56,7 +61,10 @@ def validate_table_naming(
     temp_mode: OnCommit | None,
     read_only: bool,
 ) -> None:
-    if read_only or temp_mode is not None:
+    if read_only:
+        return
+    validate_identifier("Table", cls_name, table_name)
+    if temp_mode is not None:
         return
     ends_with_type = (
         cls_name.endswith("Type") or table_name.endswith("_type") or table_name == "type"

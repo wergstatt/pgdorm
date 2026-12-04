@@ -18,8 +18,8 @@ async def first_table(pool: pg.Pool) -> None:
     # => plan: ['create_table']
     for step in plan.steps:
         print(f"  {(step.sql or step.description).split(' (')[0].split(' ON ')[0]}")
-    # =>   CREATE TABLE IF NOT EXISTS "region"
-    # =>   CREATE INDEX IF NOT EXISTS "ix_knrqdjrl"
+    # =>   CREATE TABLE IF NOT EXISTS region
+    # =>   CREATE INDEX IF NOT EXISTS ix_oplurktf
     rec = await pgm.sync_schema(pool, tables, title=title)
     assert rec is not None
     replan = await pgm.plan_migration(pool, tables)

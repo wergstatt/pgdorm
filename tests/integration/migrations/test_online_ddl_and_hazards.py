@@ -178,13 +178,10 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
 
 
 async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: TestDB) -> None:
-    class _ReservedScope:
-        class Order(pg.Table):
-            order_id: pg.Col[int] = pg.pk(default=pg.identity())
-            from_src: pg.Col[str] = pg.col(default="web")
-            CamelCase: pg.Col[str | None] = pg.col(default=None)
-
-    ReservedOrder = _ReservedScope.Order
+    class ShopOrder(pg.Table):
+        shop_order_id: pg.Col[int] = pg.pk(default=pg.identity())
+        from_src: pg.Col[str] = pg.col(default="web")
+        camel_case: pg.Col[str | None] = pg.col(default=None)
 
     class Employee(pg.Table):
         employee_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -194,7 +191,9 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
         very_long_enterprise_order_fulfillment_audit_record_id: pg.Col[int] = pg.pk(
             default=pg.identity()
         )
-        order_id: pg.Col[int] = pg.fk(ReservedOrder.order_id, on_delete=pg.enums.OnDelete.CASCADE)
+        shop_order_id: pg.Col[int] = pg.fk(
+            ShopOrder.shop_order_id, on_delete=pg.enums.OnDelete.CASCADE
+        )
 
     VeryLongChildTable = VeryLongEnterpriseOrderFulfillmentAuditRecord
 
@@ -207,7 +206,7 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (pg.PartitionBy.range(cls.occurred_on),)
 
-    all_tbls = (ReservedOrder, Employee, VeryLongChildTable, MetricEvent)
+    all_tbls = (ShopOrder, Employee, VeryLongChildTable, MetricEvent)
     desired = pgm.snapshot_from_tables(*all_tbls, schema=pg_db.schema)
     for tsnap in desired.tables.values():
         for idx in tsnap.indexes:

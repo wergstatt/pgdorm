@@ -31,7 +31,7 @@ fn compiles_unqualified_predicates_and_arithmetic() {
         op: BinOp::Ge,
         right: Box::new(int8(0)),
     };
-    assert_eq!(compile_ddl_expr(&check).unwrap(), r#""retries" >= 0"#);
+    assert_eq!(compile_ddl_expr(&check).unwrap(), r#"retries >= 0"#);
 
     let compound = Expr::Binary {
         left: Box::new(check),
@@ -40,7 +40,7 @@ fn compiles_unqualified_predicates_and_arithmetic() {
     };
     assert_eq!(
         compile_ddl_expr(&compound).unwrap(),
-        r#"("retries" >= 0) AND ("deleted_at" IS NULL)"#
+        r#"(retries >= 0) AND (deleted_at IS NULL)"#
     );
 
     let gen = Expr::Binary {
@@ -48,7 +48,7 @@ fn compiles_unqualified_predicates_and_arithmetic() {
         op: BinOp::Add,
         right: Box::new(col("invoice", "tax")),
     };
-    assert_eq!(compile_ddl_expr(&gen).unwrap(), r#""subtotal" + "tax""#);
+    assert_eq!(compile_ddl_expr(&gen).unwrap(), r#"subtotal + tax"#);
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn compiles_text_escaping_and_any_all_and_funcs() {
         op: BinOp::Eq,
         right: Box::new(text("o'hare")),
     };
-    assert_eq!(compile_ddl_expr(&eq_str).unwrap(), r#""label" = 'o''hare'"#);
+    assert_eq!(compile_ddl_expr(&eq_str).unwrap(), r#"label = 'o''hare'"#);
 
     let eq_any = Expr::EqAny {
         expr: Box::new(col("room", "status")),
@@ -70,7 +70,7 @@ fn compiles_text_escaping_and_any_all_and_funcs() {
     };
     assert_eq!(
         compile_ddl_expr(&eq_any).unwrap(),
-        r#""status" = ANY (ARRAY['open', 'closed']::TEXT[])"#
+        r#"status = ANY (ARRAY['open', 'closed']::TEXT[])"#
     );
 
     let lower = Expr::Func {
@@ -82,7 +82,7 @@ fn compiles_text_escaping_and_any_all_and_funcs() {
         filter: None,
         over: None,
     };
-    assert_eq!(compile_ddl_expr(&lower).unwrap(), r#"lower("email")"#);
+    assert_eq!(compile_ddl_expr(&lower).unwrap(), r#"lower(email)"#);
 }
 
 #[test]

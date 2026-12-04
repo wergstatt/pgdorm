@@ -7,9 +7,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_unquote_simple_idents_preserves_sql_types_and_keywords() -> None:
-    expr = (
-        "setweight(to_tsvector('english'::regconfig, COALESCE(\"title\", ''::text)), 'A'::\"char\")"
-    )
+    expr = "setweight(to_tsvector('english'::regconfig, COALESCE(title, ''::text)), 'A'::\"char\")"
     expected = (
         "setweight(to_tsvector('english'::regconfig, COALESCE(title, ''::text)), 'A'::\"char\")"
     )

@@ -3,7 +3,9 @@
 
 use std::collections::HashSet;
 
-use pgdorm_ir::{clamp_pg_ident, push_quoted_ident, quote_ident, PG_MAX_IDENT_BYTES};
+use pgdorm_ir::{
+    clamp_pg_ident, is_safe_unquoted_ident, push_quoted_ident, quote_ident, PG_MAX_IDENT_BYTES,
+};
 
 struct SplitMix64(u64);
 
@@ -41,6 +43,13 @@ fn random_ident(rng: &mut SplitMix64, min_chars: usize, max_chars: usize) -> Str
 }
 
 fn unquote_ident(quoted: &str) -> String {
+    if !quoted.starts_with('"') {
+        assert!(
+            is_safe_unquoted_ident(quoted),
+            "unquoted unsafe ident {quoted:?}"
+        );
+        return quoted.to_owned();
+    }
     assert!(quoted.starts_with('"') && quoted.ends_with('"'));
     let inner = &quoted[1..quoted.len() - 1];
     let mut out = String::with_capacity(inner.len());
@@ -67,7 +76,11 @@ fn quote_and_push_quoted_ident_roundtrip_1500_cases() {
         push_quoted_ident(&mut pushed, &raw);
         assert_eq!(&pushed["PREFIX:".len()..], quoted);
 
-        let expected_quotes = 2 + 2 * raw.chars().filter(|&c| c == '"').count();
+        let expected_quotes = if is_safe_unquoted_ident(&raw) {
+            0
+        } else {
+            2 + 2 * raw.chars().filter(|&c| c == '"').count()
+        };
         assert_eq!(
             quoted.chars().filter(|&c| c == '"').count(),
             expected_quotes,

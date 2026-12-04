@@ -103,9 +103,11 @@ mod tests {
             returning: vec![ReturningItem::Column("dst_id".into())],
             tag: Some("dst.sync".into()),
         });
-        assert!(q.sql.starts_with("INSERT INTO \"public\".\"dst\" (\"dst_id\", \"label\")\nSELECT \"id\", \"name\"\nFROM \"src\"\nWHERE \"active\" = $1"));
-        assert!(q.sql.contains("WHERE \"dst\".\"label\" <> $2"));
-        assert!(q.sql.ends_with("\nRETURNING \"dst_id\"\n/* op:dst.sync */"));
+        assert!(q.sql.starts_with(
+            "INSERT INTO public.dst (dst_id, label)\nSELECT id, name\nFROM src\nWHERE active = $1"
+        ));
+        assert!(q.sql.contains("WHERE dst.label <> $2"));
+        assert!(q.sql.ends_with("\nRETURNING dst_id\n/* op:dst.sync */"));
         assert_eq!(q.params.len(), 2);
     }
 }

@@ -1,5 +1,5 @@
 expect_migratable = true
 ignore_tables = ["django_migrations"]
 expect_findings = ["TABLE_NAME_PLURAL", "PK_NAME_MISMATCH", "SERIAL_COLUMN", "UNINDEXED_FK"]
-expect_tables = ["account", "order"]
+expect_tables = ["account", "order_record"]
 migrate_serial_tables = ["accounts"]

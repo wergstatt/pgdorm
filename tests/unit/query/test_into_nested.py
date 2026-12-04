@@ -97,11 +97,11 @@ def test_nested_multi_hop_and_left_join_sql_compilation() -> None:
         .into(_StaySummary)
     )
     compiled = pg.compile(q)
-    assert '"nested_booking"."nested_booking_id"' in compiled.sql
-    assert '"nested_guest"."nested_guest_id"' in compiled.sql
-    assert '"nested_dorm"."nested_dorm_id"' in compiled.sql
-    assert '"nested_region"."nested_region_id"' in compiled.sql
-    assert '"nested_payment"."amount_cents"' in compiled.sql
+    assert "nested_booking.nested_booking_id" in compiled.sql
+    assert "nested_guest.nested_guest_id" in compiled.sql
+    assert "nested_dorm.nested_dorm_id" in compiled.sql
+    assert "nested_region.nested_region_id" in compiled.sql
+    assert "nested_payment.amount_cents" in compiled.sql
     assert '"email"' not in compiled.sql
     assert '"nights"' not in compiled.sql
 
@@ -123,8 +123,8 @@ def test_nested_alias_matching_and_column_coverage_matching() -> None:
         .into(_MsgCard)
     )
     sql = pg.compile(q_msg).sql
-    assert '"sender"."nested_guest_id"' in sql
-    assert '"recipient"."nested_guest_id"' in sql
+    assert "sender.nested_guest_id" in sql
+    assert "recipient.nested_guest_id" in sql
 
     @dataclass(frozen=True, slots=True)
     class _ByColsCard:
@@ -135,8 +135,8 @@ def test_nested_alias_matching_and_column_coverage_matching() -> None:
 
     q_by_cols = pg.select(NestedBooking).join(NestedGuest).into(_ByColsCard)
     sql_cols = pg.compile(q_by_cols).sql
-    assert '"nested_guest"."nested_guest_id"' in sql_cols
-    assert '"nested_guest"."email"' in sql_cols
+    assert "nested_guest.nested_guest_id" in sql_cols
+    assert "nested_guest.email" in sql_cols
 
 
 def test_nested_into_error_guardrails() -> None:

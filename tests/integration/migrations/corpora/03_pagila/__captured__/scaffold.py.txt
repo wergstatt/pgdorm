@@ -131,7 +131,7 @@ class Payment(pg.Table, preserved_constraints=('payment_rental_id_fkey', 'paymen
     # Preserved cycle FK 'payment_rental_id_fkey': ('rental_id',) -> rental(rental_id)
     # Preserved cycle FK 'payment_staff_id_fkey': ('staff_id',) -> staff(staff_id)
     payment_id: pg.Col[pg.Int4] = pg.col(default=pg.identity())
-    customer_id: pg.Col[pg.Int4] = pg.fk(Customer)
+    customer_id: pg.Col[pg.Int4] = pg.fk(Customer, on_delete=pg.enums.OnDelete.NO_ACTION)
     staff_id: pg.Col[pg.Int4]
     rental_id: pg.Col[pg.Int4]
     amount: pg.Col[Decimal] = pg.col(precision=5, scale=2)

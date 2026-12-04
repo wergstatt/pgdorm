@@ -116,9 +116,9 @@ class DuckBaseModel:
 def test_insert_values_by_name_all_sources_and_overrides() -> None:
     # 1. @dataclass + nullable default=UNSET column omitted + TypeDecorator bound
     c_dc = pg.compile(pg.insert(BnItem).values(ItemDto(sku="  A1 ", name="Alpha"), by_name=True))
-    assert 'INSERT INTO "bn_item" ("sku", "name", "qty", "tags")' in c_dc.sql
-    assert '"note"' not in c_dc.sql
-    assert '"public_id"' not in c_dc.sql
+    assert "INSERT INTO bn_item (sku, name, qty, tags)" in c_dc.sql
+    assert "note" not in c_dc.sql
+    assert "public_id" not in c_dc.sql
 
     # 2. Duck-typed Pydantic v2 BaseModel + overrides (currval, param, UNSET)
     c_bm = pg.compile(
@@ -130,8 +130,8 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
             tags=pg.UNSET,
         )
     )
-    assert "currval(pg_get_serial_sequence('\"bn_item\"', 'bn_item_id'))" in c_bm.sql
-    assert '"note"' in c_bm.sql
+    assert "currval(pg_get_serial_sequence('bn_item', 'bn_item_id'))" in c_bm.sql
+    assert "note" in c_bm.sql
 
     # 3. Mapping + exclude + override replacing source field
     c_map = pg.compile(
@@ -142,13 +142,13 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
             name="Gamma",
         )
     )
-    assert 'INSERT INTO "bn_item" ("sku", "name", "qty", "tags")' in c_map.sql
+    assert "INSERT INTO bn_item (sku, name, qty, tags)" in c_map.sql
 
     # 4. Create (same-table and cross-table)
     c_create_same = pg.compile(
         pg.insert(BnItem).values(pg.Create(BnItem, sku="D1", name="Delta"), by_name=True)
     )
-    assert '"sku", "name"' in c_create_same.sql
+    assert "sku, name" in c_create_same.sql
 
     c_create_cross = pg.compile(
         pg.insert(BnItem).values(
@@ -157,7 +157,7 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
             exclude=(BnItemStage.extra,),
         )
     )
-    assert '"extra"' not in c_create_cross.sql
+    assert "extra" not in c_create_cross.sql
 
     # 5. Table sources: same-table hydrated (skips identity & server_managed) & cross-table
     hydrated = BnItem(
@@ -168,8 +168,8 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
         created_at=datetime(2026, 1, 1, tzinfo=UTC),
     )
     c_same_tbl = pg.compile(pg.insert(BnItem).values(hydrated, by_name=True))
-    assert '"bn_item_id"' not in c_same_tbl.sql
-    assert '"created_at"' not in c_same_tbl.sql
+    assert "bn_item_id" not in c_same_tbl.sql
+    assert "created_at" not in c_same_tbl.sql
 
     c_cross_tbl = pg.compile(
         pg.insert(BnItem).values(
@@ -178,7 +178,7 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
             exclude=("extra",),
         )
     )
-    assert '"sku", "name", "qty", "tags"' in c_cross_tbl.sql
+    assert "sku, name, qty, tags" in c_cross_tbl.sql
 
     # 6. STI variant and disjoint CTI subtype auto-inject discriminator
     @dataclass(frozen=True, kw_only=True, slots=True)
@@ -191,11 +191,11 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
         score: int
 
     assert (
-        '"bn_kind_type_id"'
+        "bn_kind_type_id"
         in pg.compile(pg.insert(BnStiAlpha).values(StiDto(title="x"), by_name=True)).sql
     )
     assert (
-        '"bn_kind_type_id"'
+        "bn_kind_type_id"
         in pg.compile(pg.insert(BnCtiSub).values(CtiDto(title="y", score=5), by_name=True)).sql
     )
 
@@ -217,7 +217,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
             by_name=True,
         )
     )
-    assert '"bn_item" ("sku", "name", "qty", "tags")' in dc_q.sql
+    assert "bn_item (sku, name, qty, tags)" in dc_q.sql
 
     # 2. Duck-typed BaseModel batch
     bm_q = pg.compile(
@@ -227,7 +227,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
             by_name=True,
         )
     )
-    assert '"bn_item" ("sku", "name", "qty", "tags")' in bm_q.sql
+    assert "bn_item (sku, name, qty, tags)" in bm_q.sql
 
     # 3. Mapping batch: homogeneous + heterogeneous sparse keys (factory/default/sql/nullable)
     hom_q = pg.compile(
@@ -267,7 +267,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
             by_name=True,
         )
     )
-    assert '"sku", "name", "qty", "tags"' in cr_q.sql
+    assert "sku, name, qty, tags" in cr_q.sql
 
     cr_cross_q = pg.compile(
         pg.insert_many(
@@ -277,7 +277,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
             exclude=("extra",),
         )
     )
-    assert '"extra"' not in cr_cross_q.sql
+    assert "extra" not in cr_cross_q.sql
 
     # 5. Table batch (same-table + cross-table + mixed omitted)
     tbl_q = pg.compile(
@@ -296,7 +296,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
             by_name=True,
         )
     )
-    assert '"bn_item_id"' not in tbl_q.sql
+    assert "bn_item_id" not in tbl_q.sql
 
     class BnDated(pg.Table):
         bn_dated_id: Col[int] = pg.pk(default=pg.identity())
@@ -314,7 +314,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
             by_name=True,
         )
     )
-    assert '"ts"' in mixed_tbl_q.sql
+    assert "ts" in mixed_tbl_q.sql
 
     # 6. STI variant batch auto-injects fixed variant
     @dataclass(frozen=True, kw_only=True, slots=True)
@@ -322,7 +322,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
         title: str
 
     sti_q = pg.compile(pg.insert_many(BnStiAlpha, [StiDto(title="t1")], by_name=True))
-    assert '"bn_kind_type_id"' in sti_q.sql
+    assert "bn_kind_type_id" in sti_q.sql
 
     # 7. Empty insert_many(..., by_name=True) builds cleanly; compile raises ValueError
     empty_stmt = pg.insert_many(BnItem, [], by_name=True)
@@ -346,7 +346,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
 
     # 9. Normal InsertMany with TypeDecorator fast/slow paths
     typed_many = pg.compile(pg.insert_many(BnItem, [BnItem(sku="  X ", name="Ex", note=None)]))
-    assert '"bn_item" ("sku", "name", "qty", "note", "tags")' in typed_many.sql
+    assert "bn_item (sku, name, qty, note, tags)" in typed_many.sql
 
 
 def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> None:
@@ -356,13 +356,13 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
         .values(BnItem(sku="A", name="Alpha", qty=2, note=None))
         .on_conflict_do_update(BnItem.sku, by_name=True, exclude=(BnItem.qty,))
     )
-    assert '"public_id"' not in q1.sql
-    assert '"bn_item_id"' not in q1.sql
-    assert '"created_at"' not in q1.sql
-    assert '"full_label"' not in q1.sql
-    assert '"qty" = EXCLUDED' not in q1.sql
-    assert '"name" = EXCLUDED."name"' in q1.sql
-    assert '"note" = EXCLUDED."note"' in q1.sql
+    assert "public_id" not in q1.sql
+    assert "bn_item_id" not in q1.sql
+    assert "created_at" not in q1.sql
+    assert "full_label" not in q1.sql
+    assert "qty = EXCLUDED" not in q1.sql
+    assert "name = EXCLUDED.name" in q1.sql
+    assert "note = EXCLUDED.note" in q1.sql
 
     # 2. Reversed order: .on_conflict_do_update(..., by_name=True).values(Table) matches exact SQL!
     q2 = pg.compile(
@@ -379,17 +379,17 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
         .on_conflict_do_update(BnItem.sku, by_name=True)
     )
     upd_part = q_create.sql.split("DO UPDATE SET")[1]
-    assert '"name" = EXCLUDED."name"' in upd_part
-    assert '"qty"' not in upd_part
-    assert '"tags"' not in upd_part
-    assert '"public_id"' not in upd_part
+    assert "name = EXCLUDED.name" in upd_part
+    assert "qty" not in upd_part
+    assert "tags" not in upd_part
+    assert "public_id" not in upd_part
 
     q_dto_rev = pg.compile(
         pg.insert(BnItem)
         .on_conflict_do_update(BnItem.sku, by_name=True)
         .values(DuckBaseModel(sku="A", name="Alpha"), by_name=True)
     )
-    assert 'DO UPDATE SET "name" = EXCLUDED."name"' in q_dto_rev.sql
+    assert "DO UPDATE SET name = EXCLUDED.name" in q_dto_rev.sql
 
     # 4. InsertMany + by_name=True (both Table rows and DTO rows) + explicit overrides + UNSET
     q_many_tbl = pg.compile(
@@ -405,16 +405,16 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
         )
     )
     upd_many = q_many_tbl.sql.split("DO UPDATE SET")[1]
-    assert '"public_id"' not in upd_many
-    assert '"tags"' not in upd_many
-    assert '"qty" = "bn_item"."qty" + $' in upd_many
+    assert "public_id" not in upd_many
+    assert "tags" not in upd_many
+    assert "qty = bn_item.qty + $" in upd_many
 
     q_many_dto = pg.compile(
         pg.insert_many(
             BnItem, [DuckBaseModel(sku="A", name="Alpha")], by_name=True
         ).on_conflict_do_update(BnItem.sku, by_name=True)
     )
-    assert 'DO UPDATE SET "name" = EXCLUDED."name"' in q_many_dto.sql
+    assert "DO UPDATE SET name = EXCLUDED.name" in q_many_dto.sql
 
     # 5. Reversed order fails if 0 sets remain, succeeds if explicit set present
     with pytest.raises(pg.QueryBuildError, match="matched 0 columns"):
@@ -427,7 +427,7 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
         .on_conflict_do_update(BnOptionalOnly.bn_optional_only_id, by_name=True, label="kept")
         .values({}, by_name=True)
     )
-    assert '"label" = $' in q_keep_explicit.sql
+    assert "label = $" in q_keep_explicit.sql
 
     # Empty InsertMany with on_conflict_do_update(by_name=True) builds cleanly
     stmt_empty = pg.insert_many(BnItem, [], by_name=True).on_conflict_do_update(

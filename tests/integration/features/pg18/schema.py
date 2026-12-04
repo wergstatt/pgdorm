@@ -7,9 +7,9 @@ import pgdorm as pg
 from pgdorm import Col, Range
 
 
-class Order(pg.Table):
+class ShopOrder(pg.Table):
     # PG 18 native `DEFAULT uuidv7()` (server-generated monotonic UUIDv7)
-    order_id: Col[UUID] = pg.pk(default=pg.uuidv7())
+    shop_order_id: Col[UUID] = pg.pk(default=pg.uuidv7())
     # Client-generated RFC 9562 UUIDv7 in Rust (zero RTT dependency!)
     correlation_id: Col[UUID] = pg.col(default=pg.uuidv7(client_generated=True))
     subtotal: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()

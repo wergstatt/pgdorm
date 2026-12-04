@@ -6,6 +6,7 @@ from datetime import timedelta
 from typing import Literal, Self, cast, overload
 
 from pgdorm._pgdorm import RustExpr
+from pgdorm._pgdorm import quote_ident as quote_ident
 from pgdorm.enums import RowLockMode, RowLockWait
 from pgdorm.model import (
     Col,
@@ -202,10 +203,6 @@ class _FilterableReturningMixin[T: Table](_ReturningMixin[T]):
     def unfiltered(self, *, reason: str) -> Self:
         """Bypass declarative table `default_filter`s (never bypasses STI discriminator scope)."""
         return replace(self, _unfiltered_reason=_require_unfiltered_reason(reason))
-
-
-def quote_ident(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

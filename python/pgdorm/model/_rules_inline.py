@@ -1,6 +1,7 @@
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
+from pgdorm._pgdorm import is_pg_keyword, is_valid_pgdorm_ident
 from pgdorm.enums import UniqueNulls, _require_enum
 from pgdorm.model._auto_ident import auto_fk_ident, auto_ix_ident
 from pgdorm.model._columns import ColBase
@@ -17,6 +18,18 @@ from pgdorm.model._types import SchemaLintError, TableRef
 
 class _HookOwner(Protocol):
     __name__: str
+
+
+def validate_identifier(kind: str, owner: str, name: str) -> None:
+    """Enforce lowercase snake_case and forbid PostgreSQL 18 R/T/C keywords."""
+    if is_pg_keyword(name):
+        raise SchemaLintError(
+            f"{kind} {owner!r} ({name!r}) cannot use PostgreSQL keyword {name!r}."
+        )
+    if not is_valid_pgdorm_ident(name):
+        raise SchemaLintError(
+            f"{kind} {owner!r} ({name!r}) must be lowercase snake_case (`^[a-z][a-z0-9_]*$`)."
+        )
 
 
 def validate_unique_nulls(

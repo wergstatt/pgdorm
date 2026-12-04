@@ -16,6 +16,7 @@ from pgdorm.model._rules import (
     camel_to_snake,
     resolve_discriminator_pg_type,
     validate_fk_column_name,
+    validate_identifier,
     validate_table_naming,
     validate_type_table_fk,
     validate_unique_nulls,
@@ -250,6 +251,7 @@ def _resolve_and_validate_col[TableClsT: TableRef](
     elif spec.fk is not None and not cls.__pg_read_only__ and cls.__pg_temp_mode__ is None:
         validate_fk_column_name(cls.__name__, field_name, spec.fk.ref_table, spec.fk.ref_column)
     if not cls.__pg_read_only__:
+        validate_identifier("Column", f"{cls.__name__}.{field_name}", field_name)
         validate_unique_nulls(
             cls.__name__,
             field_name,

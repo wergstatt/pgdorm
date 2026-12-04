@@ -82,7 +82,7 @@ fn golden_multi_table_update_and_delete() {
     };
     assert_eq!(
         compile_update(&upd).sql,
-        "UPDATE \"job\"\nSET \"score\" = \"candidate\".\"score\"\nFROM \"candidate\"\nWHERE \"job\".\"job_id\" = \"candidate\".\"job_id\"\nRETURNING \"job_id\""
+        "UPDATE job\nSET score = candidate.score\nFROM candidate\nWHERE job.job_id = candidate.job_id\nRETURNING job_id"
     );
 
     let del = DeleteStmt {
@@ -104,7 +104,7 @@ fn golden_multi_table_update_and_delete() {
     };
     assert_eq!(
         compile_delete(&del).sql,
-        "DELETE FROM \"job\"\nUSING \"old_batch\" AS \"b\"\nWHERE \"job\".\"batch_id\" = \"b\".\"batch_id\"\nRETURNING \"job_id\""
+        "DELETE FROM job\nUSING old_batch AS b\nWHERE job.batch_id = b.batch_id\nRETURNING job_id"
     );
 }
 
@@ -155,14 +155,14 @@ fn golden_writable_ctes_preserve_param_numbering_and_shape_hash() {
     assert_eq!(
         q1.sql,
         concat!(
-            "WITH \"removed\" AS (\n",
-            "DELETE FROM \"job\"\n",
-            "WHERE \"status\" = $1\n",
-            "RETURNING \"job_id\"\n",
+            "WITH removed AS (\n",
+            "DELETE FROM job\n",
+            "WHERE status = $1\n",
+            "RETURNING job_id\n",
             ")\n",
-            "INSERT INTO \"audit_log\" (\"note\")\n",
+            "INSERT INTO audit_log (note)\n",
             "VALUES ($2)\n",
-            "RETURNING \"audit_log_id\""
+            "RETURNING audit_log_id"
         )
     );
 }
@@ -199,12 +199,12 @@ fn golden_qualify_hoists_inline_window_without_leaking_synthetic_columns() {
     assert_eq!(
         q.sql,
         concat!(
-            "SELECT \"employee_id\", \"salary\"\n",
+            "SELECT employee_id, salary\n",
             "FROM (\n",
-            "SELECT \"employee_id\", \"salary\", ROW_NUMBER() OVER (PARTITION BY \"dept_id\" ORDER BY \"salary\" DESC) AS \"_q_w0\"\n",
-            "FROM \"employee\"\n",
-            ") AS \"_q\"\n",
-            "WHERE \"_q_w0\" <= $1"
+            "SELECT employee_id, salary, ROW_NUMBER() OVER (PARTITION BY dept_id ORDER BY salary DESC) AS _q_w0\n",
+            "FROM employee\n",
+            ") AS _q\n",
+            "WHERE _q_w0 <= $1"
         )
     );
     assert_eq!(q.params.len(), 1);
@@ -259,12 +259,12 @@ fn golden_lateral_and_general_joins() {
     });
 
     let q = compile_select(&stmt);
-    assert!(q.sql.contains("LEFT JOIN LATERAL (\nSELECT \"order_id\"\nFROM \"order\"\nWHERE \"total\" > $1\nLIMIT $2\n) AS \"top_orders\" ON TRUE"));
-    assert!(q.sql.contains("\nCROSS JOIN \"region\""));
+    assert!(q.sql.contains("LEFT JOIN LATERAL (\nSELECT order_id\nFROM \"order\"\nWHERE total > $1\nLIMIT $2\n) AS top_orders ON TRUE"));
+    assert!(q.sql.contains("\nCROSS JOIN region"));
     assert!(q
         .sql
-        .contains("\nFULL JOIN \"tier\" ON \"customer\".\"tier_id\" = \"tier\".\"tier_id\""));
-    assert!(q.sql.contains("\nWHERE \"customer\".\"active\" = $3"));
+        .contains("\nFULL JOIN tier ON customer.tier_id = tier.tier_id"));
+    assert!(q.sql.contains("\nWHERE customer.active = $3"));
     assert_eq!(q.params.len(), 3);
 }
 
@@ -336,14 +336,12 @@ fn golden_ordered_aggregates_cube_grouping_sets_and_operators() {
     let q = compile_select(&stmt);
     assert!(q
         .sql
-        .contains("string_agg(\"name\", $1 ORDER BY \"name\" DESC) AS \"names\""));
+        .contains("string_agg(name, $1 ORDER BY name DESC) AS names"));
     assert!(q
         .sql
-        .contains("percentile_cont($2) WITHIN GROUP (ORDER BY \"amount\" ASC) AS \"p95\""));
+        .contains("percentile_cont($2) WITHIN GROUP (ORDER BY amount ASC) AS p95"));
     assert!(q
         .sql
-        .contains("GROUP BY CUBE (\"region\", \"category\"), GROUPING SETS ((\"region\"), ())"));
-    assert!(q
-        .sql
-        .contains("\"code\" NOT ILIKE $3 AND \"tags\" <@ \"allowed\""));
+        .contains("GROUP BY CUBE (region, category), GROUPING SETS ((region), ())"));
+    assert!(q.sql.contains("code NOT ILIKE $3 AND tags <@ allowed"));
 }

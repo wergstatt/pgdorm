@@ -531,7 +531,7 @@
     <path class="fk-line" d="M 331 429 L 331 437"/>
   </g>
   <g class="fk-edge">
-    <title>booking.guest_id → guest.guest_id (1:N)</title>
+    <title>booking.guest_id → guest.guest_id (1:N, ON DELETE CASCADE)</title>
     <path class="fk-halo" d="M 308 252 L 373 252 Q 379 252 379 258 L 379 680 Q 379 686 385 686 L 434 686"/>
     <path class="fk-line" d="M 308 252 L 373 252 Q 379 252 379 258 L 379 680 Q 379 686 385 686 L 434 686"/>
     <path class="fk-line" d="M 434 681 L 424 686 L 434 691"/>
@@ -539,7 +539,7 @@
     <path class="fk-line" d="M 315 248 L 315 256"/>
   </g>
   <g class="fk-edge">
-    <title>dormitory.region_id → region.region_id (1:N)</title>
+    <title>dormitory.region_id → region.region_id (1:N, ON DELETE CASCADE)</title>
     <path class="fk-halo" d="M 308 97 L 396 97 Q 402 97 402 103 L 402 495 Q 402 501 408 501 L 434 501"/>
     <path class="fk-line" d="M 308 97 L 396 97 Q 402 97 402 103 L 402 495 Q 402 501 408 501 L 434 501"/>
     <path class="fk-line" d="M 434 496 L 424 501 L 434 506"/>
@@ -547,7 +547,7 @@
     <path class="fk-line" d="M 315 93 L 315 101"/>
   </g>
   <g class="fk-edge">
-    <title>payment.booking_id → booking.booking_id (1:N)</title>
+    <title>payment.booking_id → booking.booking_id (1:N, ON DELETE CASCADE)</title>
     <path class="fk-halo" d="M 698 657 L 740 657 Q 746 657 746 663 L 746 957 Q 746 963 752 963 L 838 963"/>
     <path class="fk-line" d="M 698 657 L 740 657 Q 746 657 746 663 L 746 957 Q 746 963 752 963 L 838 963"/>
     <path class="fk-line" d="M 838 958 L 828 963 L 838 968"/>
@@ -555,7 +555,7 @@
     <path class="fk-line" d="M 705 653 L 705 661"/>
   </g>
   <g class="fk-edge">
-    <title>charge.booking_id → booking.booking_id (1:N)</title>
+    <title>charge.booking_id → booking.booking_id (1:N, ON DELETE CASCADE)</title>
     <path class="fk-halo" d="M 698 653 L 760 653 Q 766 653 766 659 L 766 746 Q 766 752 772 752 L 838 752"/>
     <path class="fk-line" d="M 698 653 L 760 653 Q 766 653 766 659 L 766 746 Q 766 752 772 752 L 838 752"/>
     <path class="fk-line" d="M 838 747 L 828 752 L 838 757"/>
@@ -563,7 +563,7 @@
     <path class="fk-line" d="M 705 649 L 705 657"/>
   </g>
   <g class="fk-edge">
-    <title>room_assignment.booking_id → booking.booking_id (1:N)</title>
+    <title>room_assignment.booking_id → booking.booking_id (1:N, ON DELETE CASCADE)</title>
     <path class="fk-halo" d="M 698 649 L 780 649 Q 786 649 786 643 L 786 421 Q 786 415 792 415 L 1135 415 Q 1141 415 1141 421 L 1141 710 Q 1141 716 1147 716 L 1213 716"/>
     <path class="fk-line" d="M 698 649 L 780 649 Q 786 649 786 643 L 786 421 Q 786 415 792 415 L 1135 415 Q 1141 415 1141 421 L 1141 710 Q 1141 716 1147 716 L 1213 716"/>
     <path class="fk-line" d="M 1213 711 L 1203 716 L 1213 721"/>
@@ -571,7 +571,7 @@
     <path class="fk-line" d="M 705 645 L 705 653"/>
   </g>
   <g class="fk-edge">
-    <title>room.dormitory_id → dormitory.dormitory_id (1:N)</title>
+    <title>room.dormitory_id → dormitory.dormitory_id (1:N, ON DELETE CASCADE)</title>
     <path class="fk-halo" d="M 698 468 L 800 468 Q 806 468 806 474 L 806 535 Q 806 541 812 541 L 838 541"/>
     <path class="fk-line" d="M 698 468 L 800 468 Q 806 468 806 474 L 806 535 Q 806 541 812 541 L 838 541"/>
     <path class="fk-line" d="M 838 536 L 828 541 L 838 546"/>
@@ -579,7 +579,7 @@
     <path class="fk-line" d="M 705 464 L 705 472"/>
   </g>
   <g class="fk-edge">
-    <title>room_assignment.room_id → room.room_id (1:N)</title>
+    <title>room_assignment.room_id → room.room_id (1:N, ON DELETE CASCADE)</title>
     <path class="fk-halo" d="M 1102 508 L 1175 508 Q 1181 508 1181 514 L 1181 736 Q 1181 742 1187 742 L 1213 742"/>
     <path class="fk-line" d="M 1102 508 L 1175 508 Q 1181 508 1181 514 L 1181 736 Q 1181 742 1187 742 L 1213 742"/>
     <path class="fk-line" d="M 1213 737 L 1203 742 L 1213 747"/>
@@ -588,6 +588,20 @@
   </g>
   <rect class="fk-pill" x="355" y="915" width="54" height="16" rx="8"/>
   <text class="fk-label" x="382" y="923" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="334" y="244" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="361" y="252" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="375" y="223" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="402" y="231" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="749" y="955" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="776" y="963" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="757" y="744" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="784" y="752" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="1114" y="587" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="1141" y="595" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="725" y="460" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="752" y="468" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="1154" y="640" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="1181" y="648" text-anchor="middle" dominant-baseline="central">CASCADE</text>
   <rect class="legend-bg" x="28" y="1459" width="1473" height="42" rx="8"/>
   <text class="legend-text" x="42" y="1480" dominant-baseline="central">Legend: PK primary key · FK foreign key · DSC discriminator · GEN generated · TMP temporal · → *_type lookup · solid = NOT NULL · dashed + ○ = nullable · crow's foot = 1:N · || = 1:1</text>
 </svg>

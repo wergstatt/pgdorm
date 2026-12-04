@@ -3,18 +3,18 @@
   ExplainPlan(
     sql:
       SELECT
-        "door_event_id",
-        "scanned_at",
-        "dormitory_id",
-        "room_id",
-        "badge_code",
-        "species_type_id",
-        "granted",
-        "weight_kg",
-        "tariff_eur",
-        "tags"
-      FROM "door_event"
-      WHERE "scanned_at" >= $1 AND "scanned_at" < $2
+        door_event_id,
+        scanned_at,
+        dormitory_id,
+        room_id,
+        badge_code,
+        species_type_id,
+        granted,
+        weight_kg,
+        tariff_eur,
+        tags
+      FROM door_event
+      WHERE scanned_at >= $1 AND scanned_at < $2
     plan:
       Bitmap Heap Scan on door_event_2026_05
         recheck_cond: ((scanned_at >= '2026-05-10 00:00:00+00'::timestamp with time zone) AND (scanned_at < '2026-05-20 00:00:00+00'::timestamp with time zone))
@@ -25,10 +25,10 @@
 # name: test_fk_using_join_uses_auto_fk_index
   ExplainPlan(
     sql:
-      SELECT "dormitory"."code", "room"."number"
-      FROM "dormitory"
-      INNER JOIN "room" USING ("dormitory_id")
-      WHERE "dormitory"."code" = $1
+      SELECT dormitory.code, room.number
+      FROM dormitory
+      INNER JOIN room USING (dormitory_id)
+      WHERE dormitory.code = $1
     plan:
       Nested Loop (Inner)
         -> [Outer] Index Scan using uq_ivjxbpoj on dormitory
@@ -43,24 +43,24 @@
   ExplainPlan(
     sql:
       SELECT
-        "guest_id",
-        "public_id",
-        "email",
-        "first_name",
-        "last_name",
-        "full_name",
-        "species_type_id",
-        "phone",
-        "country",
-        "birth_date",
-        "loyalty_tier_type_id",
-        "peanut_points",
-        "preferences",
-        "marketing_opt_in",
-        "created_at"
-      FROM "guest"
-      WHERE ("last_name", "guest_id") > ($1, $2)
-      ORDER BY "last_name" ASC, "guest_id" ASC
+        guest_id,
+        public_id,
+        email,
+        first_name,
+        last_name,
+        full_name,
+        species_type_id,
+        phone,
+        country,
+        birth_date,
+        loyalty_tier_type_id,
+        peanut_points,
+        preferences,
+        marketing_opt_in,
+        created_at
+      FROM guest
+      WHERE (last_name, guest_id) > ($1, $2)
+      ORDER BY last_name ASC, guest_id ASC
       LIMIT $3
     plan:
       Limit
@@ -72,19 +72,19 @@
   ExplainPlan(
     sql:
       SELECT
-        "room_id",
-        "dormitory_id",
-        "number",
-        "floor",
-        "room_category_type_id",
-        "max_weight_kg",
-        "max_guests",
-        "amenities",
-        "out_of_service"
-      FROM "room"
-      WHERE "dormitory_id" = $1 AND "room_category_type_id" = $2 AND "out_of_service" IS FALSE
+        room_id,
+        dormitory_id,
+        number,
+        floor,
+        room_category_type_id,
+        max_weight_kg,
+        max_guests,
+        amenities,
+        out_of_service
+      FROM room
+      WHERE dormitory_id = $1 AND room_category_type_id = $2 AND out_of_service IS FALSE
     plan:
-      Index Scan using ix_ekwvrucx on room
+      Index Scan using ix_cgjpzwul on room
         index_cond: ((dormitory_id = '1'::bigint) AND (room_category_type_id = 3))
   )
 # ---
@@ -92,17 +92,17 @@
   ExplainPlan(
     sql:
       SELECT
-        "cleaning_task"."task_id",
-        "cleaning_task"."task_kind_type_id",
-        "task"."room_id",
-        "task"."summary",
-        "task"."claimed_by",
-        "task"."done",
-        "cleaning_task"."extra_towels",
-        "cleaning_task"."peanut_refill_kg"
-      FROM "cleaning_task"
-      INNER JOIN "task" USING ("task_id")
-      WHERE "task"."room_id" = $1
+        cleaning_task.task_id,
+        cleaning_task.task_kind_type_id,
+        task.room_id,
+        task.summary,
+        task.claimed_by,
+        task.done,
+        cleaning_task.extra_towels,
+        cleaning_task.peanut_refill_kg
+      FROM cleaning_task
+      INNER JOIN task USING (task_id)
+      WHERE task.room_id = $1
     plan:
       Nested Loop (Inner)
         -> [Outer] Bitmap Heap Scan on task
@@ -117,14 +117,14 @@
   ExplainPlan(
     sql:
       SELECT
-        "payment_id",
-        "payment_method_type_id",
-        "booking_id",
-        "amount",
-        "paid_at",
-        "card_last4"
-      FROM "payment"
-      WHERE "payment_method_type_id" = $1 AND "booking_id" = $2
+        payment_id,
+        payment_method_type_id,
+        booking_id,
+        amount,
+        paid_at,
+        card_last4
+      FROM payment
+      WHERE payment_method_type_id = $1 AND booking_id = $2
     plan:
       Bitmap Heap Scan on payment
         recheck_cond: (booking_id = '1'::bigint)
@@ -136,9 +136,9 @@
 # name: test_temporal_primary_key_index_lookup
   ExplainPlan(
     sql:
-      SELECT "room_id", "stay", "booking_id"
-      FROM "room_assignment"
-      WHERE "room_id" = $1
+      SELECT room_id, stay, booking_id
+      FROM room_assignment
+      WHERE room_id = $1
     plan:
       Bitmap Heap Scan on room_assignment
         recheck_cond: (room_id = '3'::bigint)

@@ -23,7 +23,7 @@ In `pgdorm`, every permanent table — including many-to-many junction tables an
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>categories</code> → <code>category</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → category_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>categories</code> → <code>category</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → category_id</span><span class="dorm-pill dorm-pill--primary">parent_id → parent_category_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · Pure SQL DDL</div>
 
@@ -42,7 +42,7 @@ CREATE TABLE categories (
 ```python
 class Category(pg.Table):
     category_id: pg.Col[int] = pg.pk(default=pg.identity())
-    parent_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
+    parent_category_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     title: pg.Col[str]
 ```
 
@@ -101,7 +101,7 @@ class Role(pg.Table):
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>users</code> → <code>user</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → user_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>users</code> → <code>user_record</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → user_record_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · Pure SQL DDL</div>
 
@@ -117,8 +117,8 @@ CREATE TABLE users (
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class User(pg.Table):
-    user_id: pg.Col[int] = pg.pk(default=pg.identity())
+class UserRecord(pg.Table):
+    user_record_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str]
 ```
 
@@ -126,7 +126,7 @@ class User(pg.Table):
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>user_roles</code> → <code>user_role</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">+ user_role_id IDENTITY</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>user_roles</code> → <code>user_role</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">+ user_role_id IDENTITY</span><span class="dorm-pill dorm-pill--primary">user_id → user_record_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · Pure SQL DDL</div>
 
@@ -145,13 +145,13 @@ CREATE TABLE user_roles (
 ```python
 class UserRole(pg.Table):
     user_role_id: pg.Col[int] = pg.pk(default=pg.identity())
-    user_id: pg.Col[int] = pg.fk(User, on_delete=pg.enums.OnDelete.CASCADE)
+    user_record_id: pg.Col[int] = pg.fk(UserRecord, on_delete=pg.enums.OnDelete.CASCADE)
     role_id: pg.Col[int] = pg.fk(Role, on_delete=pg.enums.OnDelete.CASCADE)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.user_id, cls.role_id),
+            pg.Unique(cls.user_record_id, cls.role_id),
         )
 ```
 
@@ -170,7 +170,7 @@ import pgdorm.migrate as pgm
 
 class Category(pg.Table):
     category_id: pg.Col[int] = pg.pk(default=pg.identity())
-    parent_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
+    parent_category_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     title: pg.Col[str]
 
 
@@ -185,35 +185,35 @@ class Role(pg.Table):
     label: pg.Col[str] = pg.col(unique=True)
 
 
-class User(pg.Table):
-    user_id: pg.Col[int] = pg.pk(default=pg.identity())
+class UserRecord(pg.Table):
+    user_record_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str]
 
 
 class UserRole(pg.Table):
     user_role_id: pg.Col[int] = pg.pk(default=pg.identity())
-    user_id: pg.Col[int] = pg.fk(User, on_delete=pg.enums.OnDelete.CASCADE)
+    user_record_id: pg.Col[int] = pg.fk(UserRecord, on_delete=pg.enums.OnDelete.CASCADE)
     role_id: pg.Col[int] = pg.fk(Role, on_delete=pg.enums.OnDelete.CASCADE)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.Unique(cls.user_id, cls.role_id),
+            pg.Unique(cls.user_record_id, cls.role_id),
         )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'categories': pgm.TableMapping(target='category', columns={'id': 'category_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'categories': pgm.TableMapping(target='category', columns={'id': 'category_id', 'parent_id': 'parent_category_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'countries': pgm.TableMapping(target='country', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
         'roles': pgm.TableMapping(target='role', columns={'id': 'role_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'user_roles': pgm.TableMapping(target='user_role', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'users': pgm.TableMapping(target='user', columns={'id': 'user_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'user_roles': pgm.TableMapping(target='user_role', columns={'user_id': 'user_record_id'}, pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'users': pgm.TableMapping(target='user_record', columns={'id': 'user_record_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
 )
 
 
-APP = pgm.MigrationApp(tables=(Category, Country, Role, User, UserRole))
+APP = pgm.MigrationApp(tables=(Category, Country, Role, UserRecord, UserRole))
 ```
 
 </details>
@@ -523,33 +523,37 @@ BEGIN;
 -- (Optional PRE-DDL hook: DROP blocking views/matviews here)
 
 -- [1] (ACCESS EXCLUSIVE) Rename table categories -> category
-ALTER TABLE "public"."categories" RENAME TO "category";
+ALTER TABLE public.categories RENAME TO category;
 -- [2] (ACCESS EXCLUSIVE) Rename table countries -> country
-ALTER TABLE "public"."countries" RENAME TO "country";
+ALTER TABLE public.countries RENAME TO country;
 -- [3] (ACCESS EXCLUSIVE) Rename table roles -> role
-ALTER TABLE "public"."roles" RENAME TO "role";
+ALTER TABLE public.roles RENAME TO role;
 -- [4] (ACCESS EXCLUSIVE) Rename table user_roles -> user_role
-ALTER TABLE "public"."user_roles" RENAME TO "user_role";
--- [5] (ACCESS EXCLUSIVE) Rename table users -> user
-ALTER TABLE "public"."users" RENAME TO "user";
+ALTER TABLE public.user_roles RENAME TO user_role;
+-- [5] (ACCESS EXCLUSIVE) Rename table users -> user_record
+ALTER TABLE public.users RENAME TO user_record;
 -- [6] (ACCESS EXCLUSIVE) Rename column category.id -> category_id
-ALTER TABLE "public"."category" RENAME COLUMN "id" TO "category_id";
--- [7] (ACCESS EXCLUSIVE) Rename column role.id -> role_id
-ALTER TABLE "public"."role" RENAME COLUMN "id" TO "role_id";
--- [8] (ACCESS EXCLUSIVE) Rename column user.id -> user_id
-ALTER TABLE "public"."user" RENAME COLUMN "id" TO "user_id";
--- [9] (ACCESS EXCLUSIVE) Add column country.country_id
-ALTER TABLE "public"."country" ADD COLUMN "country_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL;
--- [10] (ACCESS EXCLUSIVE) Drop constraint countries_pkey on country
-ALTER TABLE "public"."country" DROP CONSTRAINT IF EXISTS "countries_pkey";
--- [11] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_bwnktuqj on country
-ALTER TABLE "public"."country" ADD CONSTRAINT "pk_bwnktuqj" PRIMARY KEY ("country_id");
--- [12] (ACCESS EXCLUSIVE) Add column user_role.user_role_id
-ALTER TABLE "public"."user_role" ADD COLUMN "user_role_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL;
--- [13] (ACCESS EXCLUSIVE) Drop constraint user_roles_pkey on user_role
-ALTER TABLE "public"."user_role" DROP CONSTRAINT IF EXISTS "user_roles_pkey";
--- [14] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_tqmelnbx on user_role
-ALTER TABLE "public"."user_role" ADD CONSTRAINT "pk_tqmelnbx" PRIMARY KEY ("user_role_id");
+ALTER TABLE public.category RENAME COLUMN id TO category_id;
+-- [7] (ACCESS EXCLUSIVE) Rename column category.parent_id -> parent_category_id
+ALTER TABLE public.category RENAME COLUMN parent_id TO parent_category_id;
+-- [8] (ACCESS EXCLUSIVE) Rename column role.id -> role_id
+ALTER TABLE public.role RENAME COLUMN id TO role_id;
+-- [9] (ACCESS EXCLUSIVE) Rename column user_role.user_id -> user_record_id
+ALTER TABLE public.user_role RENAME COLUMN user_id TO user_record_id;
+-- [10] (ACCESS EXCLUSIVE) Rename column user_record.id -> user_record_id
+ALTER TABLE public.user_record RENAME COLUMN id TO user_record_id;
+-- [11] (ACCESS EXCLUSIVE) Add column country.country_id
+ALTER TABLE public.country ADD COLUMN country_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL;
+-- [12] (ACCESS EXCLUSIVE) Drop constraint countries_pkey on country
+ALTER TABLE public.country DROP CONSTRAINT IF EXISTS countries_pkey;
+-- [13] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_bwnktuqj on country
+ALTER TABLE public.country ADD CONSTRAINT pk_bwnktuqj PRIMARY KEY (country_id);
+-- [14] (ACCESS EXCLUSIVE) Add column user_role.user_role_id
+ALTER TABLE public.user_role ADD COLUMN user_role_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL;
+-- [15] (ACCESS EXCLUSIVE) Drop constraint user_roles_pkey on user_role
+ALTER TABLE public.user_role DROP CONSTRAINT IF EXISTS user_roles_pkey;
+-- [16] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_tqmelnbx on user_role
+ALTER TABLE public.user_role ADD CONSTRAINT pk_tqmelnbx PRIMARY KEY (user_role_id);
 
 COMMIT;
 
@@ -557,18 +561,18 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Create index ix_tilfkgrm on category
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_tilfkgrm" ON "public"."category" ("parent_id") WHERE parent_id IS NOT NULL;
+-- [post-1] (SHARE UPDATE EXCLUSIVE) Create index ix_bshukoux on category
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_bshukoux ON public.category (parent_category_id) WHERE parent_category_id IS NOT NULL;
 -- [post-2] (SHARE UPDATE EXCLUSIVE) Build unique index CONCURRENTLY uq_inixjchm
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "uq_inixjchm" ON "public"."country" ("iso_code");
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_inixjchm ON public.country (iso_code);
 -- [post-3] (ACCESS EXCLUSIVE) Attach UNIQUE constraint uq_inixjchm via index
-ALTER TABLE "public"."country" ADD CONSTRAINT "uq_inixjchm" UNIQUE USING INDEX "uq_inixjchm";
--- [post-4] (SHARE UPDATE EXCLUSIVE) Build unique index CONCURRENTLY uq_aremkgpy
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "uq_aremkgpy" ON "public"."user_role" ("user_id", "role_id");
--- [post-5] (ACCESS EXCLUSIVE) Attach UNIQUE constraint uq_aremkgpy via index
-ALTER TABLE "public"."user_role" ADD CONSTRAINT "uq_aremkgpy" UNIQUE USING INDEX "uq_aremkgpy";
+ALTER TABLE public.country ADD CONSTRAINT uq_inixjchm UNIQUE USING INDEX uq_inixjchm;
+-- [post-4] (SHARE UPDATE EXCLUSIVE) Build unique index CONCURRENTLY uq_vzhgkhpw
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_vzhgkhpw ON public.user_role (user_record_id, role_id);
+-- [post-5] (ACCESS EXCLUSIVE) Attach UNIQUE constraint uq_vzhgkhpw via index
+ALTER TABLE public.user_role ADD CONSTRAINT uq_vzhgkhpw UNIQUE USING INDEX uq_vzhgkhpw;
 -- [post-6] (SHARE UPDATE EXCLUSIVE) Create index ix_vabejtly on user_role
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_vabejtly" ON "public"."user_role" ("role_id");
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_vabejtly ON public.user_role (role_id);
 ```
 <!-- /dorm:assimilation-case -->
 

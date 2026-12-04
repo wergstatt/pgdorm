@@ -257,18 +257,18 @@ fn write_filtered_parent_cte(
         for_lock: None,
         tag: None,
     };
-    w.push_str("WITH \"_p\" AS NOT MATERIALIZED (\n");
+    w.push_str("WITH _p AS NOT MATERIALIZED (\n");
     write_select(w, &parent_cte);
     w.push_str("\n)\n");
 }
 
 fn write_parent_from(w: &mut SqlWriter, has_filter: bool, p_rel: &str) {
     if has_filter {
-        w.push_str("\nFROM \"_p\"");
+        w.push_str("\nFROM _p");
     } else {
         w.push_str("\nFROM ");
         w.push_str(p_rel);
-        w.push_str(" AS \"_p\"");
+        w.push_str(" AS _p");
     }
 }
 
@@ -304,10 +304,10 @@ pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
 
     w.push_str("SELECT ");
     w.write_sep(&stmt.parent_cols, ", ", |w, col| {
-        w.push_str("\"_p\".");
+        w.push_str("_p.");
         w.push_str(&quote_ident(col));
     });
-    w.push_str(", \"_lat\".");
+    w.push_str(", _lat.");
     w.push_str(&lat_alias);
 
     write_parent_from(&mut w, stmt.parent_filter.is_some(), &p_rel);
@@ -321,16 +321,16 @@ pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
     w.push_str(&lat_alias);
     w.push_str("\n  FROM ");
     w.push_str(&c_rel);
-    w.push_str(" AS \"_c\"\n  WHERE \"_c\".");
+    w.push_str(" AS _c\n  WHERE _c.");
     w.push_str(&quote_ident(&stmt.child_fk));
-    w.push_str(" = \"_p\".");
+    w.push_str(" = _p.");
     w.push_str(&quote_ident(&stmt.parent_key));
     if let Some(cf) = &stmt.child_filter {
         w.push_str(" AND (");
         w.write_expr(cf, 0, true);
         w.push_str(")");
     }
-    w.push_str("\n) AS \"_lat\" ON TRUE");
+    w.push_str("\n) AS _lat ON TRUE");
 
     write_parent_order_limit(&mut w, &stmt.order_by, stmt.limit);
     w.finish()
@@ -421,7 +421,7 @@ fn write_aliased_select(w: &mut SqlWriter, items: &[(String, String)]) {
 /// Compile a 1-RTT atomic multi-table CTI INSERT via writable CTEs directly in `SqlWriter` (M1).
 pub fn compile_cti_insert(stmt: &CtiInsertStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
-    w.push_str("WITH \"_pgdorm_cti_0\" AS (\n  INSERT INTO ");
+    w.push_str("WITH _pgdorm_cti_0 AS (\n  INSERT INTO ");
     w.push_str(&qualify_table(
         stmt.root_schema.as_deref(),
         &stmt.root_table,
@@ -454,7 +454,7 @@ pub fn compile_cti_insert(stmt: &CtiInsertStmt) -> CompiledQuery {
     if has_ret {
         w.push_str("\n");
         write_aliased_select(&mut w, &stmt.returning);
-        w.push_str("\nFROM \"_pgdorm_cti_0\"");
+        w.push_str("\nFROM _pgdorm_cti_0");
         for (idx, step) in stmt.steps.iter().enumerate() {
             let alias = format!("_pgdorm_cti_{}", idx + 1);
             w.push_str("\nINNER JOIN ");
@@ -492,7 +492,7 @@ pub fn compile_insert_subtype(stmt: &InsertSubtypeStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
     let q_sub = qualify_table(stmt.schema.as_deref(), &stmt.table);
     if !stmt.returning.is_empty() && stmt.hydrate_table {
-        w.push_str("WITH \"_pgdorm_sub\" AS (\n  INSERT INTO ");
+        w.push_str("WITH _pgdorm_sub AS (\n  INSERT INTO ");
         w.push_str(&q_sub);
         w.push_str(" (");
         w.write_idents(&stmt.columns);
@@ -502,7 +502,7 @@ pub fn compile_insert_subtype(stmt: &InsertSubtypeStmt) -> CompiledQuery {
         w.write_idents(&stmt.sub_returning_cols);
         w.push_str("\n)\n");
         write_aliased_select(&mut w, &stmt.returning);
-        w.push_str("\nFROM \"_pgdorm_sub\"");
+        w.push_str("\nFROM _pgdorm_sub");
         for (anc_schema, anc_table) in &stmt.ancestors {
             w.push_str("\nINNER JOIN ");
             w.push_str(&qualify_table(anc_schema.as_deref(), anc_table));
@@ -540,7 +540,7 @@ mod tests {
         let sql = format_chunked_jsonb_object("child", &fields);
         assert_eq!(sql.matches("jsonb_build_object(").count(), 2);
         assert!(sql.contains(" || "));
-        assert!(sql.contains("'f0', \"child\".\"c0\""));
-        assert!(sql.contains("'f59', \"child\".\"c59\""));
+        assert!(sql.contains("'f0', child.c0"));
+        assert!(sql.contains("'f59', child.c59"));
     }
 }

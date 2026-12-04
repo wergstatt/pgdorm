@@ -12,17 +12,17 @@ from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
 )
-from tests.integration.crud.schema import Post, User
+from tests.integration.crud.schema import Account, Post
 
 
 async def test_insert_and_select_binary_roundtrip(pg_db: TestDB, pg_snapshot: Any) -> None:
-    await pg_db.create_all(User, Post)
+    await pg_db.create_all(Account, Post)
     assert pg_db.server_version_num >= 180_000
 
     alice = await pg_db.one(
-        pg.insert(User)
+        pg.insert(Account)
         .values(
-            User(
+            Account(
                 external_id=uuid4(),
                 email="alice@example.com",
                 display_name="Alice",
@@ -31,47 +31,49 @@ async def test_insert_and_select_binary_roundtrip(pg_db: TestDB, pg_snapshot: An
                 bio=None,
             )
         )
-        .returning(User)
+        .returning(Account)
     )
     assert alice == pg_snapshot
     # Verify true C-level __slots__ (zero per-instance __dict__) and hashable Col descriptors
     assert not hasattr(alice, "__dict__")
-    assert len({User.user_id, User.email}) == 2
+    assert len({Account.account_id, Account.email}) == 2
 
     fetched = await pg_db.one_or_none(
-        pg.select(User).where((User.email == "alice@example.com") & User.bio.is_null())
+        pg.select(Account).where((Account.email == "alice@example.com") & Account.bio.is_null())
     )
     assert fetched == alice
 
     # Single-shape null-safe comparisons (`IS [NOT] DISTINCT FROM`) + 3-state `pg.UNSET` patch
     bob = await pg_db.one(
-        pg.insert(User)
+        pg.insert(Account)
         .values(
-            User(
+            Account(
                 external_id=uuid4(),
                 email="bob@example.com",
                 display_name="Bob",
                 bio="Builder",
             )
         )
-        .returning(User)
+        .returning(Account)
     )
-    assert (await pg_db.all(pg.select(User).where(User.bio.is_not_distinct_from(None)))) == [alice]
-    assert (await pg_db.all(pg.select(User).where(User.bio.is_not_distinct_from("Builder")))) == [
-        bob
+    assert (await pg_db.all(pg.select(Account).where(Account.bio.is_not_distinct_from(None)))) == [
+        alice
     ]
-    assert (await pg_db.all(pg.select(User).where(User.bio.is_distinct_from(None)))) == [bob]
+    assert (
+        await pg_db.all(pg.select(Account).where(Account.bio.is_not_distinct_from("Builder")))
+    ) == [bob]
+    assert (await pg_db.all(pg.select(Account).where(Account.bio.is_distinct_from(None)))) == [bob]
 
     # Pool-scoped dry-run compile injects the active schema automatically
-    compiled = pg_db.compile(pg.select(User).where(User.bio.is_not_distinct_from(None)))
-    assert f'"{pg_db.schema}"."user"' in compiled.sql
+    compiled = pg_db.compile(pg.select(Account).where(Account.bio.is_not_distinct_from(None)))
+    assert f"{pg_db.schema}.account" in compiled.sql
     assert compiled.cacheable is True
 
     patched = await pg_db.one(
-        pg.update(User)
+        pg.update(Account)
         .set(display_name=pg.UNSET, bio=None, balance=Decimal("0.00"))
-        .where(User.user_id == bob.user_id)
-        .returning(User)
+        .where(Account.account_id == bob.account_id)
+        .returning(Account)
     )
     assert patched.display_name == "Bob"  # UNSET left untouched
     assert patched.bio is None  # None explicitly cleared to SQL NULL
@@ -79,18 +81,18 @@ async def test_insert_and_select_binary_roundtrip(pg_db: TestDB, pg_snapshot: An
 
     # Explicit full-table DML opt-in works end-to-end
     deleted_all = await pg_db.execute(
-        pg.delete(User).allow_full_table(reason="clear isolated test schema")
+        pg.delete(Account).allow_full_table(reason="clear isolated test schema")
     )
     assert deleted_all == 2
 
 
 async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_snapshot: Any) -> None:
-    await pg_db.create_all(User, Post)
+    await pg_db.create_all(Account, Post)
 
     alice = await pg_db.one(
-        pg.insert(User)
-        .values(User(external_id=uuid4(), email="a@example.com", display_name="Alice"))
-        .returning(User)
+        pg.insert(Account)
+        .values(Account(external_id=uuid4(), email="a@example.com", display_name="Alice"))
+        .returning(Account)
     )
 
     # Bulk insert via PostgreSQL `UNNEST(...) WITH ORDINALITY` (1 fixed SQL & ordered RETURNING!)
@@ -98,10 +100,15 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_sna
         pg.insert_many(
             Post,
             [
-                Post(author_user_id=alice.user_id, title="Intro", published=True, views=10),
-                Post(author_user_id=alice.user_id, title="Draft", published=False, views=0),
-                Post(author_user_id=alice.user_id, title="Pipelining", published=True, views=250),
-                Post(author_user_id=alice.user_id, title="PG18", published=True, views=95),
+                Post(author_account_id=alice.account_id, title="Intro", published=True, views=10),
+                Post(author_account_id=alice.account_id, title="Draft", published=False, views=0),
+                Post(
+                    author_account_id=alice.account_id,
+                    title="Pipelining",
+                    published=True,
+                    views=250,
+                ),
+                Post(author_account_id=alice.account_id, title="PG18", published=True, views=95),
             ],
         )
         .returning(Post)
@@ -142,19 +149,19 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_sna
 
 @pytest.mark.pool_mode("direct")
 async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_snapshot: Any) -> None:
-    await pg_db.create_all(User, Post)
+    await pg_db.create_all(Account, Post)
 
     alice = await pg_db.one(
-        pg.insert(User)
-        .values(User(external_id=uuid4(), email="pipe@example.com", display_name="Piper"))
-        .returning(User)
+        pg.insert(Account)
+        .values(Account(external_id=uuid4(), email="pipe@example.com", display_name="Piper"))
+        .returning(Account)
     )
     await pg_db.all(
         pg.insert_many(
             Post,
             [
-                Post(author_user_id=alice.user_id, title="One", published=True, views=100),
-                Post(author_user_id=alice.user_id, title="Two", published=True, views=200),
+                Post(author_account_id=alice.account_id, title="One", published=True, views=100),
+                Post(author_account_id=alice.account_id, title="Two", published=True, views=200),
             ],
         ).returning(Post)
     )
@@ -162,11 +169,13 @@ async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_sna
     # Cold pipeline: 2 separate statements flushed in ONE PostgreSQL network round-trip!
     async with pg_db.trace() as cold, pg_db.pipeline() as pipe:
         user_h = pipe.add(
-            pg.select(User).where(User.user_id == alice.user_id).tag("quickstart.get_user")
+            pg.select(Account)
+            .where(Account.account_id == alice.account_id)
+            .tag("quickstart.get_user")
         )
         posts_h = pipe.add(
             pg.select(Post)
-            .where(Post.author_user_id == alice.user_id)
+            .where(Post.author_account_id == alice.account_id)
             .order_by(Post.views.desc())
             .tag("quickstart.posts_by_author")
         )
@@ -180,10 +189,14 @@ async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_sna
 
     # Warm pipeline: 1 RTT AND 100% prepared-statement cache hits (zero Parse messages!)
     async with pg_db.trace() as warm, pg_db.pipeline() as pipe:
-        pipe.add(pg.select(User).where(User.user_id == alice.user_id).tag("quickstart.get_user"))
+        pipe.add(
+            pg.select(Account)
+            .where(Account.account_id == alice.account_id)
+            .tag("quickstart.get_user")
+        )
         pipe.add(
             pg.select(Post)
-            .where(Post.author_user_id == alice.user_id)
+            .where(Post.author_account_id == alice.account_id)
             .order_by(Post.views.desc())
             .tag("quickstart.posts_by_author")
         )
@@ -206,14 +219,14 @@ async def test_auto_fk_index_created_and_container_ready(
     assert pg_db.schema.startswith("t_")
     assert pg_info.major_version >= 18
 
-    await pg_db.create_all(User, Post)
+    await pg_db.create_all(Account, Post)
     idx_rows = await pg_db.all(
         pg.select(pgm.PgIndexes)
         .columns(pgm.PgIndexes.indexname)
         .where((pgm.PgIndexes.schemaname == pg_db.schema) & (pgm.PgIndexes.tablename == "post"))
     )
-    post_snap = pgm.snapshot_from_tables(User, Post, schema=pg_db.schema).tables["post"]
-    expected_fk_idx = next(i.name for i in post_snap.indexes if i.columns == ("author_user_id",))
+    post_snap = pgm.snapshot_from_tables(Account, Post, schema=pg_db.schema).tables["post"]
+    expected_fk_idx = next(i.name for i in post_snap.indexes if i.columns == ("author_account_id",))
     assert expected_fk_idx in {r[0] for r in idx_rows}
 
 
