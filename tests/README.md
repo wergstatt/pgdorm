@@ -18,7 +18,7 @@ Tests that need PostgreSQL start a throwaway container on their own.
 | Folder | Marker | Needs PostgreSQL | Proves that… | Modules |
 | :--- | :--- | :---: | :--- | :---: |
 | [`tests/unit/`](./unit/) | `unit` | no | Pure logic: SQL compilation, schema rules, migration planning | 42 |
-| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against a real PostgreSQL server, directly and behind PgBouncer | 98 |
+| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against a real PostgreSQL server, directly and behind PgBouncer | 99 |
 | [`tests/docs/`](./docs/) | `docs` | yes | Every tutorial runs and prints exactly what the docs claim, SQL included | 3 |
 | [`tests/compat/`](./compat/) | `unit` | no | Older release snapshots still load and diff | 1 |
 | [`tests/cases/`](./cases/) | `cases` | yes | Real open-source applications adopted step by step, graded by their own SQL | 21 |
@@ -67,7 +67,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 </details>
 
 <details>
-<summary><strong><code>tests/integration/</code></strong> — 28 scopes · 98 modules</summary>
+<summary><strong><code>tests/integration/</code></strong> — 28 scopes · 99 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
@@ -90,7 +90,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | [`query/`](./integration/query/) | `test_correlated_subqueries_and_distinct`, `test_expr_oracle_property`, `test_expressions_and_json_mode`, `test_expressions_casts_and_enums`, `test_multi_table_dml_and_lateral`, `test_output_equivalence`, `test_relational_oracle` | `test_support.onboarding` |
 | [`relations/composite/`](./integration/relations/composite/) | `schema`, `test_composite`, `typecheck` | — |
 | [`relations/links/`](./integration/relations/links/) | `schema`, `test_links` | — |
-| [`runtime/`](./integration/runtime/) | `test_concurrency_anomalies` | — |
+| [`runtime/`](./integration/runtime/) | `test_concurrency_anomalies`, `test_pool_drop_all` | `test_support.dorm` |
 | [`runtime/cloud/`](./integration/runtime/cloud/) | `schema`, `test_cloud`, `test_doctor` | — |
 | [`runtime/listen/`](./integration/runtime/listen/) | `schema`, `test_listen` | — |
 | [`runtime/pgbouncer/`](./integration/runtime/pgbouncer/) | `schema`, `test_pgbouncer` | — |
@@ -162,4 +162,4 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (183 test modules across 47 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (184 test modules across 47 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.

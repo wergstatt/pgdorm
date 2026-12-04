@@ -376,7 +376,7 @@
       [
         "pgdorm.runtime",
         "pgdorm.query",
-        6
+        7
       ],
       [
         "pgdorm.testing",

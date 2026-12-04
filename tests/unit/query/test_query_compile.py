@@ -976,9 +976,8 @@ def test_insert_default_values_without_values_call() -> None:
     assert c1.sql == 'INSERT INTO "identity_node"\nDEFAULT VALUES\nRETURNING "identity_node_id"'
 
     c2 = pg.compile(pg.insert(OptionalNode).returning(OptionalNode))
-    assert (
-        c2.sql
-        == 'INSERT INTO "optional_node" ("label")\nVALUES ($1)\nRETURNING "optional_node_id", "label"'
+    assert c2.sql == (
+        'INSERT INTO "optional_node" ("label")\nVALUES ($1)\nRETURNING "optional_node_id", "label"'
     )
 
     with pytest.raises(ValueError, match="Insert statement has no \\.values"):
