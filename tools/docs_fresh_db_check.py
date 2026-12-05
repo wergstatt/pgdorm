@@ -14,6 +14,8 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import docker
+
 from pgdorm.testing import postgres_container
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -25,26 +27,23 @@ def discover_examples() -> list[Path]:
     return sorted(p for p in EXAMPLES_DIR.glob("*.py") if _EXAMPLE_RE.match(p.name))
 
 
+def _psql_exec(container_id: str, database: str, sql: str, *, check: bool = True) -> None:
+    client = docker.from_env()
+    try:
+        container = client.containers.get(container_id)
+        exit_code, output = container.exec_run(
+            ["psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-c", sql]
+        )
+    finally:
+        client.close()
+    if check and exit_code != 0:
+        msg = output.decode("utf-8", errors="replace") if isinstance(output, bytes) else str(output)
+        raise RuntimeError(f"psql_exec failed on {database} (exit {exit_code}): {msg}")
+
+
 def _run_example(path: Path, container_id: str, base_dsn: str) -> str | None:
     db_name = f"ex_{path.stem}"
-    subprocess.run(
-        [
-            "docker",
-            "exec",
-            container_id,
-            "psql",
-            "-U",
-            "postgres",
-            "-d",
-            "postgres",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-c",
-            f'CREATE DATABASE "{db_name}";',
-        ],
-        check=True,
-        stdout=subprocess.DEVNULL,
-    )
+    _psql_exec(container_id, "postgres", f'CREATE DATABASE "{db_name}";')
     env = os.environ.copy()
     env["DATABASE_URL"] = f"{base_dsn}/{db_name}"
     res = subprocess.run(
@@ -54,23 +53,11 @@ def _run_example(path: Path, container_id: str, base_dsn: str) -> str | None:
         capture_output=True,
         text=True,
     )
-    subprocess.run(
-        [
-            "docker",
-            "exec",
-            container_id,
-            "psql",
-            "-U",
-            "postgres",
-            "-d",
-            "postgres",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-c",
-            f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE);',
-        ],
+    _psql_exec(
+        container_id,
+        "postgres",
+        f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE);',
         check=False,
-        stdout=subprocess.DEVNULL,
     )
     if res.returncode == 0:
         return None
@@ -95,20 +82,11 @@ def main() -> int:
     with postgres_container(password="dorm", dbname="postgres") as pg_ctr:
         container_id = pg_ctr.get_wrapped_container().id
         # Apply ONLY the exact setup commands documented in docs/guide/first-shift.md.
-        setup_cmd = [
-            "docker",
-            "exec",
-            "-i",
+        _psql_exec(
             str(container_id),
-            "psql",
-            "-U",
             "postgres",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-c",
             "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;",
-        ]
-        subprocess.run(setup_cmd, check=True, stdout=subprocess.DEVNULL)
+        )
 
         base_dsn = (
             f"postgresql://postgres:dorm@"

@@ -1,6 +1,9 @@
 import ast
 import shlex
 import tomllib
+from pathlib import Path
+
+from tools.verify_tasks import build_tasks
 
 from tests.architecture._common import REPO_ROOT
 
@@ -239,3 +242,41 @@ def test_ci_mr_gate_is_non_blocking_and_separated_from_lint() -> None:
     assert "allow_failure: true" in gate_body
     rust_body = ci_text.split("\nrust-checks:\n", 1)[1].split("\n\n", 1)[0]
     assert "stage: lint" in rust_body
+
+
+def _is_docker_cmd_node(node: ast.expr) -> bool:
+    if isinstance(node, (ast.List, ast.Tuple)) and node.elts:
+        first = node.elts[0]
+        return isinstance(first, ast.Constant) and first.value == "docker"
+    return False
+
+
+def test_no_docker_cli_subprocess_in_tests_or_tools() -> None:
+    """Forbid `subprocess.*(["docker", ...])` in `tests/` and `tools/` (DinD CI has no CLI)."""
+    hits: list[str] = []
+    for dirname in ("tests", "tools"):
+        for p in sorted((REPO_ROOT / dirname).rglob("*.py")):
+            tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "subprocess"
+                    and node.args
+                    and _is_docker_cmd_node(node.args[0])
+                ):
+                    hits.append(f"{p.relative_to(REPO_ROOT)}:{node.lineno}")
+    assert not hits, (
+        "Use `docker.from_env()` (`docker-py`) instead of `subprocess.*(['docker', ...])`:\n  "
+        + "\n  ".join(hits)
+    )
+
+
+def test_pre_push_includes_pytest_unit_coverage_gate(tmp_path: Path) -> None:
+    """`pre-push` enforces the same `pytest-unit` 100% pure-layer coverage gate as CI."""
+    tasks = {t.name: t for t in build_tasks(stage="pre-push", cpus=8, cov_dir=tmp_path)}
+    assert "pytest-unit" in tasks
+    cmd = tasks["pytest-unit"].cmd
+    assert "--cov-config=.coveragerc.unit" in cmd
+    assert "--cov-fail-under=100" in cmd

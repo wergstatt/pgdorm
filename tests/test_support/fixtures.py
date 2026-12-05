@@ -1,11 +1,11 @@
 """Pytest plugin providing capability markers, auto-tiering, and 3-tier Dormitory DB fixtures."""
 
 import re
-import subprocess
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+import docker
 import pytest
 
 import pgdorm as pg
@@ -107,24 +107,17 @@ def unregister_test_db_name(test_db: TestDB) -> None:
 
 
 def psql_exec(container_id: str, database: str, sql: str) -> None:
-    subprocess.run(
-        [
-            "docker",
-            "exec",
-            container_id,
-            "psql",
-            "-U",
-            "postgres",
-            "-d",
-            database,
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-c",
-            sql,
-        ],
-        check=True,
-        capture_output=True,
-    )
+    client = docker.from_env()
+    try:
+        container = client.containers.get(container_id)
+        exit_code, output = container.exec_run(
+            ["psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-c", sql]
+        )
+    finally:
+        client.close()
+    if exit_code != 0:
+        msg = output.decode("utf-8", errors="replace") if isinstance(output, bytes) else str(output)
+        raise RuntimeError(f"psql_exec failed on {database} (exit {exit_code}): {msg}")
 
 
 def worker_db_dsn(pg_info: PgContainerInfo, db_name: str) -> str:

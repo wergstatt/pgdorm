@@ -644,3 +644,39 @@ def test_create_table_with_registered_expression_index_emits_function_ddl() -> N
     assert "unaccent" in sql
     assert "CREATE OR REPLACE FUNCTION" in sql
     assert "immutable_unaccent" in sql
+
+
+def test_compile_plan_collects_explicit_and_default_table_schemas() -> None:
+    explicit_tbl = pgm.TableSnapshot(
+        name="guest",
+        schema="front_desk",
+        columns=(pgm.ColumnSnapshot(name="guest_id", pg_type="bigint", primary_key=True),),
+    )
+    default_tbl = pgm.TableSnapshot(
+        name="note",
+        schema="",
+        columns=(pgm.ColumnSnapshot(name="note_id", pg_type="bigint", primary_key=True),),
+    )
+    current = pgm.SchemaSnapshot(schema="public", tables={"guest": explicit_tbl})
+    target = pgm.SchemaSnapshot(
+        schema="public", tables={"guest": explicit_tbl, "note": default_tbl}
+    )
+    ops = (
+        pgm.AddColumn(
+            table="guest", column=pgm.ColumnSnapshot(name="badge", pg_type="text", nullable=True)
+        ),
+        pgm.AddColumn(
+            table="note", column=pgm.ColumnSnapshot(name="body", pg_type="text", nullable=True)
+        ),
+    )
+    plan = pgm.compile_plan(
+        ops,
+        version="20261205_aaaaaa",
+        title="multi_schema",
+        schema="public",
+        current_snapshot=current,
+        target_snapshot=target,
+    )
+    sql = "\n".join(s.sql for s in plan.steps if s.sql)
+    assert "ALTER TABLE front_desk.guest" in sql
+    assert "ALTER TABLE public.note" in sql
