@@ -105,7 +105,7 @@ Python user code (model/, query/, runtime/)
 - **Coverage gates**:
   - Pure unit gate: `pytest -m unit --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100`
   - Core gate: `pytest -n 4 -m "not docs" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=100`
-  - Rust: `cargo llvm-cov --workspace --exclude pgdorm-py --fail-under-lines 55`
+  - Rust: `cargo llvm-cov --workspace --exclude pgdorm-py --fail-under-lines 62`
 
 ---
 

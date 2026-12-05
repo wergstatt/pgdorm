@@ -276,7 +276,7 @@ verify-release:
     - cargo fmt --all -- --check
     - cargo clippy --locked --workspace --exclude pgdorm-py --all-targets -- -D warnings
     - PYO3_CROSS_PYTHON_VERSION=3.15 PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython cargo clippy --locked -p pgdorm-py --lib -- -D warnings
-    - cargo llvm-cov --locked --workspace --exclude pgdorm-py --fail-under-lines 55 --cobertura --output-path rust-coverage.xml
+    - cargo llvm-cov --locked --workspace --exclude pgdorm-py --fail-under-lines 62 --cobertura --output-path rust-coverage.xml
   artifacts:
     when: always
     expire_in: 1 week

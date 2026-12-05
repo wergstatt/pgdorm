@@ -487,3 +487,40 @@ fn multi_host_target_session_attrs_skips_readonly_standby() {
         h2.await.unwrap();
     });
 }
+
+#[test]
+fn malformed_data_row_column_count_returns_protocol_error() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = read_startup(&mut s).await;
+            write_handshake(&mut s, "18.1").await;
+
+            let _ = read_until_sync(&mut s).await;
+            let mut resp = Vec::new();
+            put_msg(&mut resp, b'1', &[]); // ParseComplete
+            put_msg(&mut resp, b't', &0i16.to_be_bytes()); // ParameterDescription
+            resp.extend_from_slice(&row_desc_int8_text()); // declares 2 columns
+            put_msg(&mut resp, b'2', &[]); // BindComplete
+            resp.extend_from_slice(&data_row_single_text("only-one")); // sends 1 column
+            resp.extend_from_slice(&command_complete_frame("SELECT 1"));
+            put_msg(&mut resp, b'3', &[]); // CloseComplete
+            resp.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&resp).await.unwrap();
+        });
+
+        let cfg =
+            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
+        let mut conn = PgConn::connect(&cfg).await.unwrap();
+        let q = simple_select_query("SELECT 7, 'Jumbo'");
+        let err = conn
+            .query_compiled(&q, &FlushHooks::default())
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(err, WireError::Protocol(_)));
+        srv.await.unwrap();
+    });
+}

@@ -2,7 +2,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.query import compile_statement as compile_stmt
-from tests.test_support.dorm import Dormitory, Guest, Room
+from tests.test_support.dorm import CleaningTask, Dormitory, Guest, Region, Room, Task
 
 pytestmark = pytest.mark.unit
 
@@ -66,3 +66,39 @@ def test_window_order_by_expr_and_nulls_first() -> None:
         pg.select(Guest).order_by((Guest.peanut_points + 1).desc(nulls_first=True))
     )
     assert "ORDER BY peanut_points + $1 DESC NULLS FIRST" in unaliased_q.sql
+
+
+def test_select_except_projection_and_validation() -> None:
+    q = pg.compile(pg.select(Region).select_except(Region.region_id, Region.parent_region_id))
+    assert q.sql == "SELECT code, name\nFROM core.region"
+
+    q_none = pg.compile(pg.select(Region).select_except())
+    assert q_none.sql == "SELECT region_id, code, name, parent_region_id\nFROM core.region"
+
+    r = Region.alias("r")
+    q_alias = pg.compile(pg.select(r).select_except(r.region_id, r.parent_region_id))
+    assert q_alias.sql == "SELECT r.code, r.name\nFROM core.region AS r"
+
+    q_cti = pg.compile(pg.select(CleaningTask).select_except(Task.summary))
+    assert "summary" not in q_cti.sql
+    assert "cleaning_task.task_id" in q_cti.sql or "task_id" in q_cti.sql
+
+    with pytest.raises(pg.QueryBuildError, match="requires a Table or TypeTable source"):
+        pg.select_expr(pg.lit(1)).select_except(Region.code)
+
+    with pytest.raises(pg.QueryBuildError, match="expects column references"):
+        pg.select(Region).select_except("code")  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(pg.QueryBuildError, match="does not belong to Region"):
+        pg.select(Region).select_except(Guest.email)
+
+    with pytest.raises(pg.QueryBuildError, match="does not belong to Region"):
+        pg.select(Region).select_except(Dormitory.name)
+
+    with pytest.raises(pg.QueryBuildError, match="excluded all columns"):
+        pg.select(Region).select_except(
+            Region.region_id,
+            Region.code,
+            Region.name,
+            Region.parent_region_id,
+        )

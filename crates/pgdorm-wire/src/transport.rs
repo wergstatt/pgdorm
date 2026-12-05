@@ -536,6 +536,7 @@ pub(crate) async fn send_cancel_request_to_host(host: &PgHost, pid: i32, secret_
     match host {
         PgHost::Tcp { host: h, port } => {
             if let Ok(mut tcp) = TcpStream::connect(format!("{h}:{port}")).await {
+                let _ = tcp.set_nodelay(true);
                 let _ = tcp.write_all(&buf).await;
                 let _ = tcp.flush().await;
             }
@@ -559,12 +560,11 @@ pub(crate) async fn send_cancel_request_to_host(host: &PgHost, pid: i32, secret_
 
 #[cfg(test)]
 mod tests {
-    use sha2::{Digest, Sha256, Sha384, Sha512};
-
     use super::{
         tls_server_end_point_digest, OID_ECDSA_WITH_SHA384, OID_ECDSA_WITH_SHA512,
         OID_SHA384_WITH_RSA, OID_SHA512_WITH_RSA,
     };
+    use sha2::{Digest, Sha256, Sha384, Sha512};
 
     fn synthetic_cert_with_oid(oid: &[u8]) -> Vec<u8> {
         let mut alg_seq = vec![0x06, oid.len() as u8];

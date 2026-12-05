@@ -12,6 +12,7 @@ from tests.integration.runtime.pgbouncer.schema import (
     TenantItem,
 )
 from tests.test_support.dorm import Guest, Species, StageGuestFeed
+from tests.test_support.onboarding import load_sql_schema
 
 
 async def test_transaction_pool_mode_guards_and_drop_staging(
@@ -172,6 +173,45 @@ async def test_unnamed_prepared_statements_mode(
         assert r2.peanut_points == 77
         selects = [
             s for s in tr_q.statements if s.sql.startswith("SELECT") and "set_config" not in s.sql
+        ]
+        assert [s.prepared_hit for s in selects] == [False, False]
+    finally:
+        await pool.close()
+
+
+async def test_unnamed_prepared_statements_custom_enum_and_domain_params(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        (
+            "CREATE TYPE unnamed_mood AS ENUM ('calm', 'alert');"
+            "CREATE DOMAIN unnamed_badge AS text CHECK (length(VALUE) >= 2);"
+        ),
+    )
+    pool = await pg.Pool.connect(
+        pg_db.dsn,
+        max_size=2,
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        prepared_statements=False,
+    )
+    try:
+
+        def build_query(mood: str, badge: str) -> pg.Select[pg.ResultRow]:
+            return pg.select_expr(
+                pg.cast(pg.lit(mood, pg_type="unnamed_mood"), "unnamed_mood", returns=str),
+                pg.cast(pg.lit(badge, pg_type="unnamed_badge"), "unnamed_badge", returns=str),
+            )
+
+        async with pool.trace() as tr:
+            first = await pool.one(build_query("calm", "VIP"))
+            second = await pool.one(build_query("alert", "STAFF"))
+        assert first == ("calm", "VIP")
+        assert second == ("alert", "STAFF")
+        selects = [
+            s for s in tr.statements if s.sql.startswith("SELECT") and "set_config" not in s.sql
         ]
         assert [s.prepared_hit for s in selects] == [False, False]
     finally:
