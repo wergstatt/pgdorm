@@ -1,12 +1,13 @@
 """Strict `StrEnum` option types for `pgdorm` (`pg.enums.*`).
 
 Every discrete choice in the ORM API uses a dedicated `StrEnum` rather than raw strings,
-enforced both statically (`ty` / `mypy`) and at runtime via `_require_enum`.
+enforced both statically (`ty`) and at runtime via `_require_enum`.
 """
 
 from enum import StrEnum
 
 __all__ = [
+    "AsofDirection",
     "CheckStatus",
     "CopyOnError",
     "ExtractField",
@@ -30,6 +31,13 @@ __all__ = [
     "SetOpKind",
     "UniqueNulls",
 ]
+
+
+class AsofDirection(StrEnum):
+    BACKWARD = "backward"
+    FORWARD = "forward"
+    BACKWARD_STRICT = "backward_strict"
+    FORWARD_STRICT = "forward_strict"
 
 
 class OnDelete(StrEnum):

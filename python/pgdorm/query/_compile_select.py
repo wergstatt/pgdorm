@@ -1,12 +1,20 @@
-from collections.abc import Sequence
 from dataclasses import replace
 from typing import assert_never
 
-from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, RustPgType, qualify_table
-from pgdorm.enums import CopyOnError, _require_enum
-from pgdorm.model import AnyTable, ColBase, Expr, ExprBase, PgValue, StiVariantInfo, Table
+from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr
+from pgdorm.model import (
+    AnyTable,
+    ColBase,
+    Expr,
+    ExprBase,
+    OrderSpec,
+    PgValue,
+    StiVariantInfo,
+    Table,
+)
 from pgdorm.query._compile_specs import JoinCompileSpec, SelectCompileSpec
 from pgdorm.query._joins import (
+    AsofLateralSpec,
     CrossJoin,
     CteSource,
     JoinLintError,
@@ -20,11 +28,9 @@ from pgdorm.query._joins import (
 )
 from pgdorm.query._select import (
     AllTableCols,
-    QueryRow,
     Select,
     SelectedCols,
     SelectedExprs,
-    quote_ident,
 )
 
 
@@ -63,89 +69,6 @@ def compile_create_partition(
         for_values=for_values,
         is_default=default,
     )
-
-
-def compile_copy_to(
-    source: type[Table] | Select[QueryRow],
-    *,
-    search_path: str | None = None,
-) -> tuple[str, list[tuple[str, RustPgType]]]:
-    match source:
-        case Select():
-            compiled = compile_select(source, search_path=search_path)
-            if compiled.param_types:
-                raise ValueError(
-                    "copy_to_arrow requires a Table or parameter-free Select; "
-                    "use db.arrow(stmt) for parameterized queries."
-                )
-            if not isinstance(source._source, TableSource):
-                raise ValueError("copy_to_arrow requires a Table-backed Select")
-            tbl = source._source.table
-            match source._projection:
-                case SelectedCols(cols=cols):
-                    col_specs = [
-                        (col_name, tbl.__pg_columns__[col_name].rust_pg_type)
-                        for _, col_name in cols
-                    ]
-                case AllTableCols():
-                    col_specs = [
-                        (name, tbl.__pg_columns__[name].rust_pg_type)
-                        for name in tbl.__pg_column_order__
-                    ]
-                case SelectedExprs():
-                    raise ValueError(
-                        "copy_to_arrow requires column projections; "
-                        "use db.arrow(stmt) for expressions."
-                    )
-                case _:
-                    assert_never(source._projection)
-            sql_body = compiled.sql
-            return f"COPY ({sql_body}) TO STDOUT (FORMAT binary)", col_specs
-        case _:
-            tbl = source
-            schema = resolve_schema(tbl, search_path)
-            q_table = qualify_table(schema, tbl.__pg_table__)
-            col_specs = [
-                (name, tbl.__pg_columns__[name].rust_pg_type) for name in tbl.__pg_column_order__
-            ]
-            cols_sql = ", ".join(quote_ident(n) for n, _ in col_specs)
-            return f"COPY {q_table} ({cols_sql}) TO STDOUT (FORMAT binary)", col_specs
-
-
-def compile_copy_from(
-    table: type[Table],
-    *,
-    columns: Sequence[ColBase] | None = None,
-    on_error: CopyOnError = CopyOnError.STOP,
-    search_path: str | None = None,
-) -> tuple[str, list[RustPgType], bool, bool]:
-    _require_enum(on_error, CopyOnError, param="on_error")
-    schema = resolve_schema(table, search_path)
-    q_table = qualify_table(schema, table.__pg_table__)
-    if columns is not None:
-        col_objs = list(columns)
-    else:
-        col_objs = [
-            table.__pg_columns__[name]
-            for name in table.__pg_column_order__
-            if table.__pg_columns__[name].generated is None
-            and not table.__pg_columns__[name].identity
-            and not table.__pg_columns__[name].server_managed
-        ]
-    if not col_objs:
-        raise ValueError(f"No writable columns selected for COPY INTO {table.__name__}")
-    cols_sql = ", ".join(quote_ident(c.name) for c in col_objs)
-    col_types = [c.rust_pg_type for c in col_objs]
-    match on_error:
-        case CopyOnError.STOP:
-            opts, is_text, is_sn = "FORMAT binary", False, False
-        case CopyOnError.IGNORE:
-            opts, is_text, is_sn = "FORMAT text, ON_ERROR ignore", True, False
-        case CopyOnError.SET_NULL:
-            opts, is_text, is_sn = "FORMAT text, ON_ERROR set_null", True, True
-        case _:
-            assert_never(on_error)
-    return f"COPY {q_table} ({cols_sql}) FROM STDIN ({opts})", col_types, is_text, is_sn
 
 
 def and_filter(base: Expr[bool] | None, extra: Expr[bool] | None) -> Expr[bool] | None:
@@ -198,11 +121,19 @@ def _compile_join_spec(
         case CteSource(name=cte_name):
             spec = replace(spec, table=cte_name)
         case LateralSource(subquery=sub, alias=lat_alias):
-            if not isinstance(sub, Select):
+            if isinstance(sub, AsofLateralSpec):
+                ob = OrderSpec(
+                    table=sub.target.alias, column=sub.order_col, descending=sub.descending
+                )
+                asof_sel: Select[object] = Select(
+                    _source=sub.target, _filter=sub.predicate, _order_by=(ob,), _limit=1
+                )
+                compiled_lat = compile_select(asof_sel, search_path=search_path)
+            elif isinstance(sub, Select):
+                compiled_lat = compile_select(sub, search_path=search_path)
+            else:
                 raise TypeError(f"pg.lateral() expects a Select query, got {type(sub).__name__}")
-            spec = replace(
-                spec, alias=lat_alias, lateral_subquery=compile_select(sub, search_path=search_path)
-            )
+            spec = replace(spec, alias=lat_alias, lateral_subquery=compiled_lat)
         case _:
             assert_never(j.target)
     match j.predicate:

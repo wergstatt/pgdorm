@@ -31,9 +31,8 @@ from pgdorm.query._compile import (
     compile_statement,
     hydration_target,
 )
+from pgdorm.query._compile_compose import compile_copy_from, compile_copy_to
 from pgdorm.query._compile_select import (
-    compile_copy_from,
-    compile_copy_to,
     compile_create_partition,
     compile_type_table_seed,
     exists,
