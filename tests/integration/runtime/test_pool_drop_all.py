@@ -1,7 +1,8 @@
 import pytest
 
 import pgdorm as pg
-from pgdorm.testing import TestDB
+import pgdorm.migrate as pgm
+from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Dormitory, Region, Room, RoomCategoryType
 
 
@@ -51,3 +52,21 @@ async def test_pool_create_and_drop_all_deduplicates_sti_variants(pg_db: TestDB)
     assert len(dropped) == 2
     assert "drop_sti_root" in dropped[0]
     assert "drop_sti_kind_type" in dropped[1]
+
+
+@pytest.mark.integration
+async def test_drop_all_follows_the_search_path_create_all_used(
+    pg_db: TestDB, pg_info: PgContainerInfo
+) -> None:
+    # A multi-schema search_path leaves no single default schema: both calls stay unqualified.
+    pool = await pg.Pool.connect(pg_info.dsn, max_size=1, search_path=[pg_db.schema, "public"])
+    try:
+        await pool.create_all(Region, RoomCategoryType)
+        assert {"region", "room_category_type"} <= set(
+            (await pgm.introspect_schema(pg_db, pg_db.schema)).tables
+        )
+        await pool.drop_all(Region, RoomCategoryType)
+        live = await pgm.introspect_schema(pg_db, pg_db.schema)
+        assert not {"region", "room_category_type"} & set(live.tables)
+    finally:
+        await pool.close()
