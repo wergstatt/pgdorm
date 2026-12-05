@@ -323,7 +323,7 @@ Independent upstream throughput (`rows/sec`, higher is better) and transitive in
 
 ### [External ORM Benchmarks (11 Ops × 3 Models)](orm-benchmarks.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Higher rows/s is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 35.8k / 101k (pipe)</span><span class="dorm-pill dorm-pill--muted">Best peer (Tortoise ORM): 27.8k</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Higher rows/s is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 101k rows/s</span><span class="dorm-pill dorm-pill--muted">Best peer (Tortoise ORM): 27.8k</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![tortoise/orm-benchmarks overall geometric mean rows/sec chart](../assets/art/diagrams/bench-orm-benchmarks.svg)

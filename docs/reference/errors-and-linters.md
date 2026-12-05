@@ -88,6 +88,8 @@ Raised when compiling or executing an `update(...)` or `delete(...)` without a `
 ```python title="signature"
 class NoResultError(PgdormError, LookupError): ...
 ```
+
+Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md)
 <!-- /dorm:sig -->
 
 Raised by `Pool.one(...)`, `Transaction.one(...)`, and `Pool.json_one(...)` when the query returns zero rows.
@@ -147,7 +149,7 @@ Base class for PostgreSQL class `23` integrity constraint violations.
 class UniqueViolationError(IntegrityError): ...
 ```
 
-Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [7 · Schema Guardrails & UniqueNulls](../story/field_notes_schema_guardrails.md)
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [7 · Schema Guardrails & UniqueNulls](../story/field_notes_schema_guardrails.md)
 <!-- /dorm:sig -->
 
 PostgreSQL SQLSTATE `23505` (`unique_violation`). Raised when an `INSERT`, `UPDATE`, or `MERGE` violates a unique index or primary key constraint.

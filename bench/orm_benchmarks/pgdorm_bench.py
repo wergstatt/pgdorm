@@ -4,7 +4,6 @@ Reads the same environment variables as upstream (`DBTYPE`, `PASSWORD`, `PGPORT`
 `ITERATIONS`, `CONCURRENTS`) and emits identical `<ORM>, <A..K>: Rows/sec: <val>` lines.
 """
 
-import argparse
 import asyncio
 import os
 import time
@@ -113,7 +112,7 @@ def _make_tables(
     return Journal, (Journal,), col_names
 
 
-async def run_pgdorm_suite(mode: str) -> None:
+async def run_pgdorm_suite() -> None:
     test_num = int(os.environ.get("TEST", "1"))
     concurrents = int(os.environ.get("CONCURRENTS", "10"))
     iters = int(os.environ.get("ITERATIONS", "1000"))
@@ -122,14 +121,13 @@ async def run_pgdorm_suite(mode: str) -> None:
     port = os.environ.get("PGPORT", "5432")
     dsn = f"postgresql://postgres:{pw}@127.0.0.1:{port}/tbench"
 
-    prepared = mode == "prepared"
-    label = "pgdorm (prepared + pipe)" if prepared else "pgdorm"
+    label = "pgdorm"
 
     Journal, all_tables, col_names = _make_tables(test_num)
     j_any: Any = Journal
     select_cols = tuple(getattr(Journal, c) for c in col_names)
 
-    # Pre-compiled templates used when mode == "prepared"
+    # Idiomatic compile-once templates bound per call and pipelined inside transactions.
     p_ins = pg.prepare(
         lambda ts, lvl, txt: (
             pg.insert(Journal)
@@ -171,37 +169,19 @@ async def run_pgdorm_suite(mode: str) -> None:
             for i in range(n):
                 lvl = choice(LEVEL_CHOICE)
                 txt = f"Insert from A, item {i}"
-                if prepared:
-                    await pool.one(p_ins.bind(_now(), lvl, txt))
-                else:
-                    await pool.one(
-                        pg.insert(Journal)
-                        .values(j_any(level=lvl, text=txt))
-                        .returning(j_any.journal_id)
-                    )
+                await pool.one(p_ins.bind(_now(), lvl, txt))
 
         t0 = time.perf_counter()
         await asyncio.gather(*[_a(count // concurrents) for _ in range(concurrents)])
         print(f"{label}, A: Rows/sec: {count / (time.perf_counter() - t0): 10.2f}", flush=True)
 
-        # B: Insert batch (1 transaction per coroutine)
+        # B: Insert batch (1 transaction per coroutine, 1-RTT pipeline)
         async def _b(n: int) -> None:
-            if prepared:
-                async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-                    for i in range(n):
-                        pipe.add(
-                            p_ins_no_ret.bind(
-                                _now(), choice(LEVEL_CHOICE), f"Insert from B, item {i}"
-                            )
-                        )
-            else:
-                async with pool.transaction() as tx:
-                    for i in range(n):
-                        await tx.execute(
-                            pg.insert(Journal).values(
-                                j_any(level=choice(LEVEL_CHOICE), text=f"Insert from B, item {i}")
-                            )
-                        )
+            async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+                for i in range(n):
+                    pipe.add(
+                        p_ins_no_ret.bind(_now(), choice(LEVEL_CHOICE), f"Insert from B, item {i}")
+                    )
 
         t0 = time.perf_counter()
         await asyncio.gather(*[_b(count // concurrents) for _ in range(concurrents)])
@@ -225,12 +205,7 @@ async def run_pgdorm_suite(mode: str) -> None:
             n = 0
             for _ in range(inrange):
                 for lvl in LEVEL_CHOICE:
-                    stmt = (
-                        p_filter_all.bind(lvl)
-                        if prepared
-                        else pg.select(Journal).where(j_any.level == lvl)
-                    )
-                    n += len(await pool.all(stmt))
+                    n += len(await pool.all(p_filter_all.bind(lvl)))
             return n
 
         t0 = time.perf_counter()
@@ -245,15 +220,7 @@ async def run_pgdorm_suite(mode: str) -> None:
             for _ in range(e_loops):
                 for lvl in LEVEL_CHOICE:
                     after_id = randrange(max(1, iters - 20))
-                    if prepared:
-                        res = await pool.all(p_filter_small.bind(lvl, after_id))
-                    else:
-                        res = await pool.all(
-                            pg.select(Journal)
-                            .where((j_any.level == lvl) & (j_any.journal_id > after_id))
-                            .order_by(j_any.journal_id.asc())
-                            .limit(20)
-                        )
+                    res = await pool.all(p_filter_small.bind(lvl, after_id))
                     n += len(res)
             return n
 
@@ -277,12 +244,7 @@ async def run_pgdorm_suite(mode: str) -> None:
             n = 0
             for _ in range(inrange):
                 for lvl in LEVEL_CHOICE:
-                    stmt = (
-                        p_filter_tuples.bind(lvl)
-                        if prepared
-                        else pg.select(Journal).columns(*select_cols).where(j_any.level == lvl)
-                    )
-                    rows = await pool.all(stmt)
+                    rows = await pool.all(p_filter_tuples.bind(lvl))
                     n += len([dict(zip(col_names, row, strict=False)) for row in rows])
             return n
 
@@ -295,12 +257,7 @@ async def run_pgdorm_suite(mode: str) -> None:
             n = 0
             for _ in range(inrange):
                 for lvl in LEVEL_CHOICE:
-                    stmt = (
-                        p_filter_tuples.bind(lvl)
-                        if prepared
-                        else pg.select(Journal).columns(*select_cols).where(j_any.level == lvl)
-                    )
-                    n += len(await pool.all(stmt))
+                    n += len(await pool.all(p_filter_tuples.bind(lvl)))
             return n
 
         t0 = time.perf_counter()
@@ -311,22 +268,11 @@ async def run_pgdorm_suite(mode: str) -> None:
         slices_i = _chunk_rows(await pool.all(pg.select(Journal)), concurrents)
 
         async def _i(objs: list[Any]) -> int:
-            if prepared:
-                async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-                    for obj in objs:
-                        pipe.add(
-                            p_upd_whole.bind(
-                                obj.journal_id, choice(LEVEL_CHOICE), f"{obj.text} Update"
-                            )
-                        )
-            else:
-                async with pool.transaction() as tx:
-                    for obj in objs:
-                        await tx.execute(
-                            pg.update(Journal)
-                            .set(level=choice(LEVEL_CHOICE), text=f"{obj.text} Update")
-                            .where(j_any.journal_id == obj.journal_id)
-                        )
+            async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+                for obj in objs:
+                    pipe.add(
+                        p_upd_whole.bind(obj.journal_id, choice(LEVEL_CHOICE), f"{obj.text} Update")
+                    )
             return len(objs)
 
         t0 = time.perf_counter()
@@ -337,18 +283,9 @@ async def run_pgdorm_suite(mode: str) -> None:
         slices_j = _chunk_rows(await pool.all(pg.select(Journal)), concurrents)
 
         async def _j(objs: list[Any]) -> int:
-            if prepared:
-                async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-                    for obj in objs:
-                        pipe.add(p_upd_part.bind(obj.journal_id, choice(LEVEL_CHOICE)))
-            else:
-                async with pool.transaction() as tx:
-                    for obj in objs:
-                        await tx.execute(
-                            pg.update(Journal)
-                            .set(level=choice(LEVEL_CHOICE))
-                            .where(j_any.journal_id == obj.journal_id)
-                        )
+            async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+                for obj in objs:
+                    pipe.add(p_upd_part.bind(obj.journal_id, choice(LEVEL_CHOICE)))
             return len(objs)
 
         t0 = time.perf_counter()
@@ -359,16 +296,9 @@ async def run_pgdorm_suite(mode: str) -> None:
         slices_k = _chunk_rows(await pool.all(pg.select(Journal)), concurrents)
 
         async def _k(objs: list[Any]) -> int:
-            if prepared:
-                async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-                    for obj in objs:
-                        pipe.add(p_del.bind(obj.journal_id))
-            else:
-                async with pool.transaction() as tx:
-                    for obj in objs:
-                        await tx.execute(
-                            pg.delete(Journal).where(j_any.journal_id == obj.journal_id)
-                        )
+            async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+                for obj in objs:
+                    pipe.add(p_del.bind(obj.journal_id))
             return len(objs)
 
         t0 = time.perf_counter()
@@ -379,9 +309,7 @@ async def run_pgdorm_suite(mode: str) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run pgdorm under tortoise/orm-benchmarks.")
-    parser.add_argument("--mode", choices=("standard", "prepared"), default="standard")
-    asyncio.run(run_pgdorm_suite(parser.parse_args().mode))
+    asyncio.run(run_pgdorm_suite())
 
 
 if __name__ == "__main__":
