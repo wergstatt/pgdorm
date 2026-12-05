@@ -54,6 +54,14 @@ pub(crate) fn ddl_set_comment(
             table: table.ok_or_else(|| PyValueError::new_err("table name required"))?,
             column: column.ok_or_else(|| PyValueError::new_err("column name required"))?,
         },
+        "view" => CommentTarget::View {
+            schema,
+            view: table.ok_or_else(|| PyValueError::new_err("view name required"))?,
+        },
+        "materialized_view" => CommentTarget::MaterializedView {
+            schema,
+            view: table.ok_or_else(|| PyValueError::new_err("materialized view name required"))?,
+        },
         other => {
             return Err(PyValueError::new_err(format!(
                 "unknown comment target: {other}"

@@ -194,3 +194,50 @@ class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     peanut_points: Col[int] = pg.col(default=0)
     preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
     marketing_opt_in: Col[bool] = pg.col(default=False)
+
+
+class DormitoryHeadcount(
+    pg.View,
+    schema="front_desk",
+    comment="Active booking headcount per dormitory.",
+):
+    dormitory_id: Col[int]
+    booking_count: Col[int]
+
+    @classmethod
+    def __query__(cls) -> pg.Select[object]:
+        return (
+            pg.select(Booking)
+            .columns(
+                Booking.dormitory_id,
+                pg.count(Booking.booking_id).alias("booking_count"),
+            )
+            .group_by(Booking.dormitory_id)
+        )
+
+
+class DormitoryRevenue(
+    pg.MaterializedView,
+    schema="front_desk",
+    comment="Materialized payment revenue rollup per dormitory.",
+):
+    dormitory_id: Col[int]
+    payment_count: Col[int]
+    total_revenue: Col[Money]
+
+    @classmethod
+    def __query__(cls) -> pg.Select[object]:
+        return (
+            pg.select(Booking)
+            .join(Payment, via=Payment.booking_id)
+            .columns(
+                Booking.dormitory_id,
+                pg.count(Payment.payment_id).alias("payment_count"),
+                pg.sum(Payment.amount).alias("total_revenue"),
+            )
+            .group_by(Booking.dormitory_id)
+        )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Index(cls.dormitory_id, unique=True),)

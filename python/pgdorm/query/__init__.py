@@ -97,6 +97,7 @@ from pgdorm.query._prepare import (
     prepare,
 )
 from pgdorm.query._select import (
+    AllTableCols,
     CurrvalRef,
     Executable,
     QueryRow,
@@ -105,6 +106,8 @@ from pgdorm.query._select import (
     Returning,
     ReturningRef,
     Select,
+    SelectedCols,
+    SelectedExprs,
     UnsafeDmlError,
     currval,
     merge_action,
@@ -127,6 +130,7 @@ type DmlStatement[T: Table = Table, S: Table = Table] = (
 type Statement[T: Table = Table, S: Table = Table, RetT = T] = Select[RetT] | DmlStatement[T, S]
 
 __all__ = [
+    "AllTableCols",
     "BoundQuery",
     "CompiledQuery",
     "Cte",
@@ -155,6 +159,8 @@ __all__ = [
     "Returning",
     "ReturningRef",
     "Select",
+    "SelectedCols",
+    "SelectedExprs",
     "SetOp",
     "Statement",
     "UnsafeDmlError",

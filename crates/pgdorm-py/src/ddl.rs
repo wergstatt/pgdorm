@@ -371,6 +371,52 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
+    #[pyo3(signature = (schema, name, query_sql, or_replace=true))]
+    fn create_view(schema: String, name: String, query_sql: String, or_replace: bool) -> Self {
+        crate::ddl_view::ddl_create_view(schema, name, query_sql, or_replace)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, name, if_exists=true, cascade=false))]
+    fn drop_view(schema: String, name: String, if_exists: bool, cascade: bool) -> Self {
+        crate::ddl_view::ddl_drop_view(schema, name, if_exists, cascade)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, name, query_sql, with_data=true, if_not_exists=false))]
+    fn create_materialized_view(
+        schema: String,
+        name: String,
+        query_sql: String,
+        with_data: bool,
+        if_not_exists: bool,
+    ) -> Self {
+        crate::ddl_view::ddl_create_matview(schema, name, query_sql, with_data, if_not_exists)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, name, concurrently=false, with_data=true))]
+    fn refresh_materialized_view(
+        schema: String,
+        name: String,
+        concurrently: bool,
+        with_data: bool,
+    ) -> Self {
+        crate::ddl_view::ddl_refresh_matview(schema, name, concurrently, with_data)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, name, if_exists=true, cascade=false))]
+    fn drop_materialized_view(
+        schema: String,
+        name: String,
+        if_exists: bool,
+        cascade: bool,
+    ) -> Self {
+        crate::ddl_view::ddl_drop_matview(schema, name, if_exists, cascade)
+    }
+
+    #[staticmethod]
     fn deallocate_all() -> Self {
         Self::from_stmt(&DdlStmt::DeallocateAll)
     }

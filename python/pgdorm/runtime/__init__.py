@@ -6,7 +6,7 @@ from pgdorm.runtime._executors import (
     Transaction,
 )
 from pgdorm.runtime._pipeline import PipeHandle, Pipeline
-from pgdorm.runtime._pool import Pool, ReadPool
+from pgdorm.runtime._pool import Pool, ReadPool, refresh
 from pgdorm.runtime._split import SplitRelation, SplitResult
 from pgdorm.runtime._trace import (
     ExecutedStmtInfo,
@@ -48,4 +48,5 @@ __all__ = [
     "Transaction",
     "WireFlushInfo",
     "doctor",
+    "refresh",
 ]

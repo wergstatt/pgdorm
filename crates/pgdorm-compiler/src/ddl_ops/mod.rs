@@ -6,6 +6,7 @@ mod comment;
 pub(crate) mod index;
 pub(crate) mod sequence;
 pub(crate) mod table;
+mod view;
 
 pub use ast::{CommentTarget, DdlColumn, DdlFk, DdlStmt, GrantScope, IdentitySeqOptions};
 pub use table::compile_create_extension;
@@ -73,6 +74,11 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::RenameTable { .. }
         | DdlStmt::SetTablePersistence { .. } => table::compile_schema_and_table_ddl(stmt),
         DdlStmt::SetComment { .. } => comment::compile_comment_ddl(stmt),
+        DdlStmt::CreateView { .. }
+        | DdlStmt::DropView { .. }
+        | DdlStmt::CreateMaterializedView { .. }
+        | DdlStmt::RefreshMaterializedView { .. }
+        | DdlStmt::DropMaterializedView { .. } => view::compile_view_ddl(stmt),
         DdlStmt::AddColumn { .. }
         | DdlStmt::DropColumn { .. }
         | DdlStmt::RenameColumn { .. }

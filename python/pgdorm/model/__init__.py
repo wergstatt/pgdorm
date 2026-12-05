@@ -104,10 +104,10 @@ from pgdorm.model._fts_json import (
     ts_rank_cd,
     websearch_to_tsquery,
 )
-from pgdorm.model._meta import TableMeta
+from pgdorm.model._meta import TableMeta, extract_class_annotations
 from pgdorm.model._object_specs import RelationProtocol, TriggerSpec
 from pgdorm.model._registry import FrozenRegistry, Registry
-from pgdorm.model._rules import validate_schema_set
+from pgdorm.model._rules import camel_to_snake, resolve_constraints, validate_schema_set
 from pgdorm.model._table import AnyTable, Table, to_svg_erd
 from pgdorm.model._table_alias import cti_qualifier, unwrap_table_alias
 from pgdorm.model._topo import order_tables_for_ddl
@@ -142,6 +142,7 @@ from pgdorm.model._types import (
     TsVector,
     TypeDecorator,
     UnsetType,
+    resolve_pg_type,
 )
 from pgdorm.model._window import (
     FrameBound,
@@ -235,6 +236,7 @@ __all__ = [
     "auto_pk_ident",
     "auto_temporal_ident",
     "auto_uq_ident",
+    "camel_to_snake",
     "case",
     "cast",
     "coalesce",
@@ -245,6 +247,7 @@ __all__ = [
     "discriminator",
     "dump_json",
     "extract",
+    "extract_class_annotations",
     "fk",
     "func",
     "generated",
@@ -273,6 +276,8 @@ __all__ = [
     "plainto_tsquery",
     "range_between",
     "required_extensions",
+    "resolve_constraints",
+    "resolve_pg_type",
     "row_to_json",
     "rows_between",
     "self_fk",
