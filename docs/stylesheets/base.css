@@ -98,16 +98,16 @@ body {
   font-size: 0.82rem;
   line-height: 1.72;
 }
-@media screen and (min-width: 37.5em) {
-  .md-content__inner > p,
-  .md-content__inner > :where(ul, ol) li,
-  .md-content__inner > blockquote p,
-  .md-content__inner > .admonition:not(.sticky) :where(p, li),
-  .md-content__inner > details:not(.wire) :where(p, li) {
-    text-align: justify;
-    hyphens: auto;
-    -webkit-hyphens: auto;
-  }
+:where(.md-typeset p) {
+  text-wrap: pretty;
+}
+.md-content__inner > p,
+.md-content__inner > :where(ul, ol) li,
+.md-content__inner > blockquote p,
+.md-content__inner > .admonition:not(.sticky) :where(p, li),
+.md-content__inner > details:not(.wire) :where(p, li) {
+  text-align: start;
+  text-wrap: pretty;
 }
 .md-typeset :where(code, pre, kbd, .admonition-title) {
   hyphens: none;
@@ -157,14 +157,15 @@ body {
 }
 .md-typeset :not(pre) > code {
   font-family: var(--dorm-inline-code-font);
-  font-size: 0.83em;
-  font-weight: 450;
-  letter-spacing: -0.015em;
-  padding: 0.08em 0.34em;
-  border: 1px solid color-mix(in srgb, var(--dorm-line) 42%, transparent);
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--dorm-code-chip) 45%, transparent);
+  font-size: 0.91em;
+  font-weight: inherit;
+  letter-spacing: 0;
+  padding: 0.1em 0.32em;
+  border: 0;
+  border-radius: 4px;
+  background: var(--dorm-code-wash);
   color: var(--dorm-code-ink);
+  box-shadow: none;
   font-variant-ligatures: none;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
@@ -172,23 +173,21 @@ body {
   overflow-wrap: anywhere;
 }
 .md-typeset table :not(pre) > code {
-  display: inline-block;
-  max-width: 100%;
-  font-size: 0.85em;
-  font-weight: 500;
-  line-height: 1.45;
-  padding: 0.04em 0.32em;
-  margin: 0.1rem 0.22rem 0.1rem 0;
-  border: 0;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--dorm-code-chip) 40%, transparent);
-  color: var(--dorm-ink);
-  vertical-align: baseline;
+  display: inline;
+  margin: 0;
   word-break: normal;
   overflow-wrap: break-word;
 }
 .md-typeset a > code {
   color: var(--dorm-primary);
+}
+.md-typeset a:is(:hover, :focus) > code {
+  color: var(--md-accent-fg-color);
+  background: var(--md-accent-fg-color--transparent);
+}
+.md-typeset .admonition-title code,
+.md-typeset summary code {
+  box-shadow: none;
 }
 .md-typeset__table {
   min-width: 100%;

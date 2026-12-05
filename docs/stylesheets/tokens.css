@@ -88,6 +88,7 @@
   --dorm-rust-soft: #fdf0e8;
   --dorm-rose-ink: #c8243f;
   --dorm-code-chip: #ebe9e4;
+  --dorm-code-wash: color-mix(in srgb, var(--dorm-code-chip) 55%, transparent);
   --dorm-code-ink: #161a26;
   --dorm-shadow: 0 1px 2px rgb(16 19 31 / 6%), 0 8px 24px rgb(16 19 31 / 6%);
 
@@ -127,6 +128,7 @@
   --dorm-rust-soft: rgb(255 154 98 / 9%);
   --dorm-rose-ink: #ff7a93;
   --dorm-code-chip: #232a3d;
+  --dorm-code-wash: color-mix(in srgb, var(--dorm-code-chip) 55%, transparent);
   --dorm-code-ink: #eef0f6;
   --dorm-shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 10px 30px rgb(0 0 0 / 35%);
   --md-code-bg-color: #0d1120;
