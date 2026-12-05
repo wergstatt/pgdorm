@@ -264,3 +264,18 @@ def test_temporal_join_rejects_joined_table_subtype_targets(join_name: str) -> N
     towel_lookup = getattr(pg.select(Room), join_name)
     with pytest.raises(pg.QueryBuildError, match="joined-table subtype 'CleaningTask'"):
         towel_lookup(CleaningTask, on_at=(pg.lit(3), CleaningTask.extra_towels))
+
+
+@pytest.mark.unit
+def test_repeated_join_targets_require_an_alias() -> None:
+    """A second door_event (lateral or plain) would collide with the first relation name."""
+    at = pg.lit(datetime(2026, 6, 1, tzinfo=UTC))
+    last_scan = pg.select(Room).asof_join(
+        DoorEvent, on_at=(at, DoorEvent.scanned_at), via=DoorEvent.room_id
+    )
+    with pytest.raises(pg.QueryBuildError, match=r"requires Table\.alias"):
+        last_scan.asof_join(DoorEvent, on_at=(at, DoorEvent.scanned_at), via=DoorEvent.room_id)
+    with pytest.raises(pg.QueryBuildError, match="'door_event' is already part of this query"):
+        last_scan.join(DoorEvent)
+    with pytest.raises(pg.QueryBuildError, match="'dormitory' is already part of this query"):
+        pg.select(Room).join(Dormitory).join(Dormitory, kind=pg.enums.JoinKind.CROSS)

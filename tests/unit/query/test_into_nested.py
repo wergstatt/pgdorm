@@ -201,17 +201,26 @@ def test_nested_into_error_guardrails() -> None:
     Sender1 = NestedGuest.alias("sender")
     Sender2 = NestedGuest.alias("sender")
 
-    @dataclass(frozen=True, slots=True)
-    class _DupAliasCard:
-        nested_message_id: int
-        sender: _GuestNT
-
-    with pytest.raises(pg.QueryBuildError, match="ambiguously matches multiple joined tables"):
+    # A repeated alias is rejected at join time, before into() could map it ambiguously.
+    with pytest.raises(pg.QueryBuildError, match="'sender' is already part of this query"):
         (
             pg.select(NestedMessage)
             .join(Sender1, via=NestedMessage.sender_nested_guest_id)
             .join(Sender2, via=NestedMessage.recipient_nested_guest_id)
-            .into(_DupAliasCard)
+        )
+
+    @dataclass(frozen=True, slots=True)
+    class _TableNamedCard:
+        nested_message_id: int
+        nested_guest: _GuestNT
+
+    # The plain join and the aliased join both answer to the table name `nested_guest`.
+    with pytest.raises(pg.QueryBuildError, match="ambiguously matches multiple joined tables"):
+        (
+            pg.select(NestedMessage)
+            .join(NestedGuest, via=NestedMessage.sender_nested_guest_id)
+            .join(NestedGuest.alias("recipient"), via=NestedMessage.recipient_nested_guest_id)
+            .into(_TableNamedCard)
         )
 
     @dataclass(frozen=True, slots=True)

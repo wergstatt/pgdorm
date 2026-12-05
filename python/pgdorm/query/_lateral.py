@@ -144,6 +144,12 @@ def build_table_join(
     if isinstance(source, ScalarSource):
         raise TypeError("Cannot join a Table onto a table-less Select")
     _require_enum(kind, JoinKind, param="kind")
+    target_base, target_alias = unwrap_table_alias(target)
+    target_qual = target_alias or target_base.__pg_table__
+    if target_qual in _existing_table_qualifiers(source, joins):
+        raise QueryBuildError(
+            f"{target_qual!r} is already part of this query; join it again via Table.alias(...)"
+        )
     if kind is JoinKind.CROSS:
         if on is not None or via is not None:
             raise QueryBuildError("CROSS JOIN cannot specify on= or via=")
@@ -186,6 +192,8 @@ def _existing_table_qualifiers(source: FromSource, joins: tuple[JoinSpec, ...]) 
     for j in joins:
         if isinstance(j.target, TableSource):
             quals.add(j.target.alias or j.target.table.__pg_table__)
+        elif isinstance(j.target, LateralSource):
+            quals.add(j.target.alias)
     return quals
 
 
