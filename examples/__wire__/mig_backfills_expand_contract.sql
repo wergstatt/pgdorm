@@ -1,6 +1,7 @@
 -- pgdorm wire transcript · example `mig_backfills_expand_contract`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
+-- round trips: 154
 
 -- flush 1 · 1 RTT
 -- [1]

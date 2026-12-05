@@ -1,6 +1,7 @@
 -- pgdorm wire transcript · example `joins_and_folios`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
+-- round trips: 14
 
 -- flush 1 · 1 RTT
 -- [1]

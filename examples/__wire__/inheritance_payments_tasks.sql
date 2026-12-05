@@ -1,6 +1,7 @@
 -- pgdorm wire transcript · example `inheritance_payments_tasks`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
+-- round trips: 16
 
 -- flush 1 · 1 RTT
 -- [1]
