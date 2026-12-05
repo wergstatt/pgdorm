@@ -172,7 +172,7 @@ pub(super) fn compile_schema_and_table_ddl(stmt: &DdlStmt) -> String {
             let cas = if *cascade { " CASCADE" } else { "" };
             format!(
                 "DROP TABLE IF EXISTS {}{cas}",
-                qualify_table(Some(schema), table)
+                qualify_table(schema.as_deref(), table)
             )
         }
         DdlStmt::RenameTable {

@@ -63,7 +63,11 @@ async def drop_all_tables(
     ordered = order_tables_for_ddl(tables, default_schema=search_path)
     executed: list[str] = []
     for tbl in reversed(ordered):
-        target_schema = tbl.__pg_schema__ or search_path or "public"
+        # Mirror create_all: temp tables and tables without a known schema stay unqualified so
+        # the session search_path resolves the drop to the very relation it created.
+        target_schema = (
+            None if tbl.__pg_temp_mode__ is not None else tbl.__pg_schema__ or search_path
+        )
         ddl = RustCompiledDdl.drop_table(target_schema, tbl.__pg_table__, cascade=cascade)
         await tx._execute_ddl(ddl)
         executed.append(ddl.sql)

@@ -76,7 +76,7 @@ pub enum DdlStmt {
         is_default: bool,
     },
     DropTable {
-        schema: String,
+        schema: Option<String>,
         table: String,
         cascade: bool,
     },

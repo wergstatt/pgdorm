@@ -101,11 +101,19 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
     );
     assert_eq!(
         compile_ddl(&DdlStmt::DropTable {
-            schema: "dorm".into(),
+            schema: Some("dorm".into()),
             table: "old_tbl".into(),
             cascade: true,
         }),
         "DROP TABLE IF EXISTS dorm.old_tbl CASCADE"
+    );
+    assert_eq!(
+        compile_ddl(&DdlStmt::DropTable {
+            schema: None,
+            table: "old_tbl".into(),
+            cascade: false,
+        }),
+        "DROP TABLE IF EXISTS old_tbl"
     );
     assert_eq!(
         compile_ddl(&DdlStmt::RenameTable {

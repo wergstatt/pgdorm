@@ -141,7 +141,7 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     #[pyo3(signature = (schema, table, cascade=false))]
-    fn drop_table(schema: String, table: String, cascade: bool) -> Self {
+    fn drop_table(schema: Option<String>, table: String, cascade: bool) -> Self {
         Self::from_stmt(&DdlStmt::DropTable {
             schema,
             table,

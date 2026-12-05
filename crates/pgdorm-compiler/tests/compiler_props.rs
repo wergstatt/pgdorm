@@ -339,7 +339,7 @@ fn ddl_compiler_produces_balanced_sql_250_cases() {
                 new_name: format!("tbl_new_{idx}"),
             },
             _ => DdlStmt::DropTable {
-                schema,
+                schema: Some(schema),
                 table,
                 cascade: rng.coin(),
             },
