@@ -94,15 +94,8 @@ impl SqlWriter {
             self.sql.push_str(s);
             return;
         }
-        let mut first = true;
-        for part in s.split('\n') {
-            if !first {
-                self.sql.push('\n');
-                self.push_indent();
-            }
-            self.sql.push_str(part);
-            first = false;
-        }
+        let pad = "  ".repeat(self.indent);
+        crate::layout::push_indented(&mut self.sql, s, &pad);
     }
 
     pub(crate) fn with_indented_parens(&mut self, f: impl FnOnce(&mut Self)) {

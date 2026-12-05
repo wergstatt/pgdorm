@@ -9,6 +9,7 @@ pub use table::compile_create_extension;
 use std::fmt::Arguments;
 
 use crate::ddl::{format_column_def, qualify_table, quote_ident, ColumnDdlSpec};
+use crate::layout::indent_continuations;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DdlColumn {
@@ -292,7 +293,7 @@ pub(super) fn format_column_ddl(col: &DdlColumn) -> String {
 
 pub(super) fn alter_table(schema: &str, table: &str, action: Arguments<'_>) -> String {
     let t = qualify_table(Some(schema), table);
-    let body = format!("{action}").replace('\n', "\n  ");
+    let body = indent_continuations(&format!("{action}"), "  ");
     format!("ALTER TABLE {t}\n  {body}")
 }
 

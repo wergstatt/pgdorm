@@ -19,6 +19,7 @@ mod ddl_literal;
 pub mod ddl_ops;
 pub mod emit;
 mod expr;
+mod layout;
 pub mod writer;
 
 pub use ast::{
