@@ -356,9 +356,9 @@ async def check_drift(
             items=(),
             invalid_indexes=live.invalid_indexes,
             unvalidated_constraints=live.unvalidated_constraints,
+            has_baseline=False,
         )
-    _, recorded = latest
-    return detect_drift(recorded, live)
+    return detect_drift(latest[1], live)
 
 
 async def plan_migration(

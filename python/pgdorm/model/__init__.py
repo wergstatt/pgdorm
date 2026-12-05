@@ -43,6 +43,7 @@ from pgdorm.model._defaults import (
     ServerDefault,
     current_date,
     identity,
+    make_legacy_default,
     now,
     server_default,
     time_ordered_bigint,
@@ -50,6 +51,7 @@ from pgdorm.model._defaults import (
     uuidv7,
 )
 from pgdorm.model._dto import Create, Patch
+from pgdorm.model._error_match import install_violation_matchers
 from pgdorm.model._expr import Expr, ExprArg, ExprBase
 from pgdorm.model._expr_builders import (
     cast,
@@ -258,6 +260,7 @@ __all__ = [
     "lit",
     "make_func_expr",
     "make_legacy_check",
+    "make_legacy_default",
     "make_legacy_generated",
     "make_lit_expr",
     "now",
@@ -291,3 +294,5 @@ __all__ = [
     "websearch_to_tsquery",
     "xmin",
 ]
+
+install_violation_matchers()

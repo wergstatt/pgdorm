@@ -164,7 +164,8 @@ def _render_literal_default(raw: str, pg_type: str, imports: set[str]) -> str:
         if norm_ty.endswith("[]") and unescaped == "{}":
             return "[]"
         return repr(unescaped)
-    return SERVER_MANAGED_DEFAULT
+    imports.add("import pgdorm.migrate as pgm")
+    return f"pgm.legacy_default({raw!r})"
 
 
 def render_default_arg(

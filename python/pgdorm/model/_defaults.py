@@ -73,6 +73,14 @@ def current_date() -> ServerDefault:
     return ServerDefault(sql="CURRENT_DATE")
 
 
+def make_legacy_default(expr_sql: str) -> ServerDefault:
+    """Internal helper for `pgdorm.migrate.legacy_default` (never exposed on root `pg`)."""
+    stripped = expr_sql.strip()
+    if not stripped:
+        raise ValueError("pgm.legacy_default(...) requires a non-empty SQL expression")
+    return ServerDefault(sql=stripped)
+
+
 def uuidv4(*, client_generated: bool = False) -> ServerDefault:
     return ServerDefault(
         sql="gen_random_uuid()",

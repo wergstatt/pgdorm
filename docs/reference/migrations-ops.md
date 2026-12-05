@@ -452,9 +452,11 @@ type MigrationOp = (
     | AddPrimaryKey
     | RestartIdentity
     | DropConstraint
+    | RenameConstraint
     | ValidateConstraint
     | CreateIndex
     | DropIndex
+    | RenameIndex
     | SyncTypeTable
     | AnalyzeTable
     | EnableRls

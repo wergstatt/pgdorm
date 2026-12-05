@@ -89,17 +89,17 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate._cli` | 8 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums` | 1 | 0.89 |
 | `migrate._assimilate` | 21 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.82 |
 | `migrate._exec` | 8 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.70 |
-| `migrate._plan` | 25 | `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 4 | 0.60 |
+| `migrate._plan` | 26 | `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 4 | 0.60 |
 | `migrate._catalog` | 14 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.50 |
 | `migrate.enums` | 1 | — | 5 | 0.00 |
 | `runtime` | 12 | `query`, `model`, `enums`, `_pgdorm` | 7 | 0.36 |
 | `query` | 24 | `model`, `enums`, `_pgdorm` | 6 | 0.33 |
-| `model` | 33 | `enums`, `_pgdorm` | 9 | 0.18 |
+| `model` | 34 | `enums`, `_pgdorm` | 9 | 0.18 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (59), `pgdorm.model` (59), `pgdorm.migrate._catalog` (52), `pgdorm.enums` (49), `pgdorm.migrate.enums` (24).
+**Most imported from other packages:** `pgdorm._pgdorm` (61), `pgdorm.model` (59), `pgdorm.migrate._catalog` (53), `pgdorm.enums` (49), `pgdorm.migrate.enums` (25).
 
-**Widest importers:** `pgdorm.model` (22), `pgdorm.migrate._assimilate._runner` (15), `pgdorm.model._table` (14), `pgdorm.query` (13), `pgdorm.query._compile` (13).
+**Widest importers:** `pgdorm.model` (23), `pgdorm.migrate._assimilate._runner` (15), `pgdorm.model._table` (14), `pgdorm.query` (13), `pgdorm.query._compile` (13).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -228,7 +228,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-wire/src/codec/mod.rs` | 386 |
 | `bench/adapters/tortoise_adapter.py` | 385 |
 | `bench/orm_benchmarks/run.py` | 381 |
-| `crates/pgdorm-py/src/ddl.rs` | 380 |
+| `crates/pgdorm-py/src/ddl.rs` | 379 |
 | `bench/adapters/peewee_adapter.py` | 378 |
 | `crates/pgdorm-wire/src/copy.rs` | 378 |
 | `python/pgdorm/migrate/_assimilate/_rules.py` | 377 |

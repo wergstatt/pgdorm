@@ -91,24 +91,71 @@ def apply_rename_overrides(
     return tuple(result)
 
 
-def format_rename_hints(ops: Sequence[MigrationOp]) -> str:
+_TYPE_FAMILY_GROUPS: tuple[frozenset[str], ...] = (
+    frozenset({"smallint", "integer", "bigint", "numeric", "real", "double precision"}),
+    frozenset({"text", "character varying", "character"}),
+    frozenset({"timestamp without time zone", "timestamp with time zone", "date"}),
+    frozenset({"json", "jsonb"}),
+)
+
+
+def _base_pg_type(pg_type: str) -> str:
+    low = pg_type.strip().lower()
+    if "(" in low:
+        low = low.split("(", 1)[0].strip()
+    return low
+
+
+def _type_compat_rank(old_type: str | None, new_type: str) -> int | None:
+    """Return 0 for exact match, 1 for PG-coercible pair, or None when incompatible."""
+    if old_type is None:
+        return 0
+    old_base, new_base = _base_pg_type(old_type), _base_pg_type(new_type)
+    if old_base == new_base:
+        return 0
+    for family in _TYPE_FAMILY_GROUPS:
+        if old_base in family and new_base in family:
+            return 1
+    return None
+
+
+def _collect_table_rename_hints(
+    table: str,
+    old_cols: Sequence[str],
+    new_cols: Sequence[tuple[str, str]],
+    current: SchemaSnapshot | None,
+) -> list[tuple[int, str, str, str]]:
+    cur_tbl = current.tables.get(table) if current is not None else None
+    cur_cols = cur_tbl.column_map() if cur_tbl is not None else {}
+    out: list[tuple[int, str, str, str]] = []
+    for old_col in old_cols:
+        old_ty = cur_cols[old_col].pg_type if old_col in cur_cols else None
+        for new_col, new_ty in new_cols:
+            if (rank := _type_compat_rank(old_ty, new_ty)) is not None:
+                out.append((rank, table, old_col, new_col))
+    return out
+
+
+def format_rename_hints(
+    ops: Sequence[MigrationOp],
+    *,
+    current: SchemaSnapshot | None = None,
+) -> str:
     dropped: dict[str, list[str]] = {}
-    added: dict[str, list[str]] = {}
+    added: dict[str, list[tuple[str, str]]] = {}
     for op in ops:
         if isinstance(op, DropColumn):
             dropped.setdefault(op.table, []).append(op.column)
         elif isinstance(op, AddColumn):
-            added.setdefault(op.table, []).append(op.column.name)
-    hints: list[tuple[str, str, str]] = [
-        (table, old_col, new_col)
-        for table, old_cols in sorted(dropped.items())
-        for old_col in old_cols
-        for new_col in added.get(table, ())
-    ]
-    if not hints:
+            added.setdefault(op.table, []).append((op.column.name, op.column.pg_type))
+    ranked: list[tuple[int, str, str, str]] = []
+    for table, old_cols in sorted(dropped.items()):
+        ranked.extend(_collect_table_rename_hints(table, old_cols, added.get(table, ()), current))
+    if not ranked:
         return ""
+    ranked.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
     lines = ["", "Potential renames detected (pass --rename to preserve data):"]
-    for table, old_col, new_col in hints:
+    for _, table, old_col, new_col in ranked:
         lines.append(
             f"  - {table}.{old_col} -> {table}.{new_col} "
             f"(try: --rename {table}.{old_col}={new_col})"

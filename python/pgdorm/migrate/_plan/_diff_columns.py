@@ -1,4 +1,9 @@
-from pgdorm.migrate._catalog import ColumnSnapshot, TableSnapshot, normalize_sql_expr
+from pgdorm.migrate._catalog import (
+    ColumnSnapshot,
+    TableSnapshot,
+    clamp_pg_ident,
+    normalize_sql_expr,
+)
 from pgdorm.migrate._plan._ops import (
     AddColumn,
     AddColumnIdentity,
@@ -9,6 +14,7 @@ from pgdorm.migrate._plan._ops import (
     DropColumnIdentity,
     DropNotNull,
     MigrationOp,
+    RenameConstraint,
     SetColumnDefault,
     SetNotNull,
     ValidateConstraint,
@@ -83,14 +89,18 @@ def _diff_column_nullability(
         return [SetNotNull(table=tname, column=col.name, constraint_name=col.not_null_constraint)]
     if not old.nullable and col.nullable:
         return [DropNotNull(table=tname, column=col.name)]
-    if (
-        not old.nullable
-        and not col.nullable
-        and not old.not_null_validated
-        and old.not_null_constraint
-    ):
-        return [ValidateConstraint(table=tname, name=old.not_null_constraint)]
-    return []
+    ops: list[MigrationOp] = []
+    if not old.nullable and not col.nullable and old.not_null_constraint is not None:
+        des_nn = col.not_null_constraint or clamp_pg_ident(f"{tname}_{col.name}_not_null")
+        eff_name = old.not_null_constraint
+        if old.not_null_constraint != des_nn:
+            ops.append(
+                RenameConstraint(table=tname, old_name=old.not_null_constraint, new_name=des_nn)
+            )
+            eff_name = des_nn
+        if not old.not_null_validated:
+            ops.append(ValidateConstraint(table=tname, name=eff_name))
+    return ops
 
 
 def _pg_types_equal(old_ty: str, new_ty: str, *, schema: str) -> bool:

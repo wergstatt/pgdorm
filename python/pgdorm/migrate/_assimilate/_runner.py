@@ -74,7 +74,7 @@ async def plan_adoption(
     )
     conversions = await introspect_serial_conversions(pool, live, adoption)
     ops = apply_serial_conversions(ops, conversions)
-    impacts = detect_rename_impacts(adoption, live, extras)
+    impacts = detect_rename_impacts(adoption, live, extras, desired=raw_desired)
     plan = compile_plan(
         ops,
         schema=target_schema,

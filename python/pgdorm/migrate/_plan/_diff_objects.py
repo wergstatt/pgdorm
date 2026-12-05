@@ -8,6 +8,7 @@ from pgdorm.migrate._plan._ops import (
     CreateTable,
     DropIndex,
     MigrationOp,
+    RenameIndex,
     SyncTypeTable,
 )
 from pgdorm.migrate._plan._ops_misc import build_sync_type_table_diff
@@ -113,8 +114,13 @@ def diff_table_indexes(
     cur_idx_by_sig = {_index_sig(i): i for i in cur_valid_indexes}
     des_idx_by_sig = {_index_sig(i): i for i in des.indexes}
     for sig, idx in cur_idx_by_sig.items():
-        if sig not in des_idx_by_sig and not (set(idx.columns) & dropped_col_names):
-            ops.append(DropIndex(table=tname, name=idx.name, partitioned=is_part))
+        if sig not in des_idx_by_sig:
+            if not (set(idx.columns) & dropped_col_names):
+                ops.append(DropIndex(table=tname, name=idx.name, partitioned=is_part))
+        else:
+            des_idx = des_idx_by_sig[sig]
+            if idx.name != des_idx.name:
+                ops.append(RenameIndex(table=tname, old_name=idx.name, new_name=des_idx.name))
     for sig, idx in des_idx_by_sig.items():
         if sig not in cur_idx_by_sig:
             ops.append(CreateIndex(table=tname, index=idx, partitioned=is_part))

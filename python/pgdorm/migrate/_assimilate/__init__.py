@@ -41,6 +41,7 @@ from pgdorm.migrate._assimilate._external import (
 )
 from pgdorm.migrate._assimilate._legacy import (
     legacy_check,
+    legacy_default,
     legacy_generated,
     legacy_where,
 )
@@ -103,6 +104,7 @@ __all__ = [
     "finalize_external",
     "introspect_catalog_extras",
     "legacy_check",
+    "legacy_default",
     "legacy_generated",
     "legacy_where",
     "parse_nextval_ref",

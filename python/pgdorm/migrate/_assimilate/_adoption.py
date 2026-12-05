@@ -193,6 +193,7 @@ def suggest_adoption_map(
     *,
     candidates: Sequence[TypeTableCandidate] = (),
     type_tables: frozenset[str] = frozenset(),
+    promote_type_tables: bool = False,
     ignore_tables: frozenset[str] = frozenset(),
     enum_types: Mapping[str, Sequence[str]] = frozendict(),
     modernize: bool = False,
@@ -205,6 +206,15 @@ def suggest_adoption_map(
     auto_ignore = set(ignore_tables) | {t for t in snapshot.tables if is_legacy_migration_table(t)}
 
     cand_by_table = {c.table: c for c in candidates}
+    effective_type_tables = set(type_tables)
+    if promote_type_tables:
+        effective_type_tables.update(
+            c.table
+            for c in candidates
+            if c.table.endswith(("_type", "_types"))
+            and c.table in snapshot.tables
+            and len(snapshot.tables[c.table].columns) <= 4
+        )
     used_targets: set[str] = set()
     target_by_src: dict[str, str] = {}
     pk_strategy_by_src: dict[str, PkStrategy] = {}
@@ -213,7 +223,7 @@ def suggest_adoption_map(
     for src in sorted(snapshot.tables):
         if src in auto_ignore:
             continue
-        is_tt = src in type_tables
+        is_tt = src in effective_type_tables
         target = _unique_target_name(src, is_tt=is_tt, used_targets=used_targets)
         target_by_src[src] = target
         tbl = snapshot.tables[src]
@@ -224,7 +234,8 @@ def suggest_adoption_map(
             tbl, target=target, strat=strat, code_column=code_col
         )
 
-    _align_all_table_fks(snapshot, col_maps, target_by_src, type_tables)
+    frozen_type_tables = frozenset(effective_type_tables)
+    _align_all_table_fks(snapshot, col_maps, target_by_src, frozen_type_tables)
 
     mappings: dict[str, TableMapping] = {}
     for src, target in target_by_src.items():
@@ -233,7 +244,7 @@ def suggest_adoption_map(
             target,
             snapshot.tables[src],
             strat=pk_strategy_by_src[src],
-            is_tt=src in type_tables,
+            is_tt=src in frozen_type_tables,
             cmap=col_maps[src],
             modernize=modernize,
             surrogate_pk=surrogate_pk,

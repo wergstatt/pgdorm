@@ -52,12 +52,19 @@ def format_drift(
 ) -> str:
     if as_json:
         summary = {
+            "has_baseline": report.has_baseline,
             "in_sync": report.in_sync,
             "items": [{"kind": i.kind, "table": i.table, "detail": i.detail} for i in report.items],
             "invalid_indexes": [list(x) for x in report.invalid_indexes],
             "unvalidated_constraints": [list(x) for x in report.unvalidated_constraints],
         }
         return json.dumps(summary, indent=2)
+    if not report.has_baseline:
+        return (
+            f"No baseline recorded in schema {target_schema!r} "
+            "(run 'pgdorm baseline' or 'pgdorm sync' to record a snapshot; "
+            "use 'pgdorm plan' to compare against Python models)."
+        )
     if report.in_sync:
         return f"Schema {target_schema!r} is in sync with recorded snapshot."
     lines = [f"Drift detected in schema {target_schema!r}:"]

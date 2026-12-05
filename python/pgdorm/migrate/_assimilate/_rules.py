@@ -177,10 +177,10 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     OnboardingRule(
         code="UNINDEXED_FK",
         category=RuleCategory.INDEXES,
-        severity=AuditSeverity.MIGRATION_REQUIRED,
+        severity=AuditSeverity.INFO,
         support_status=SupportStatus.MIGRATABLE,
         title="Foreign key missing a leftmost-prefix B-tree index",
-        summary="pgdorm enforces indexed FKs (`auto_index=True`) to avoid parent-delete seq scans.",
+        summary="pgdorm enforces indexed FKs (`auto_index=True`); adoption adds them.",
         action="Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
         auto_fixable=True,
         doc_anchor="constraints-and-indexes",

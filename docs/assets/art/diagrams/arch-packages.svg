@@ -1,4 +1,4 @@
-<!-- archmap source sha256=76abcc52ba7c14ad7da6b0b3954be012b5174e6a635d7152a20d221532740a1a -->
+<!-- archmap source sha256=5d7c041e35a3d37c1dea4acd91c4e25cc3fd83605278f346fc6c3a415f2d9bd1 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 386.00 706.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:515px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -114,7 +114,7 @@
 <title>pgdorm.migrate._plan</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M219.16,-352.56C219.16,-352.56 138.84,-352.56 138.84,-352.56 133.38,-352.56 127.92,-347.1 127.92,-341.64 127.92,-341.64 127.92,-330.72 127.92,-330.72 127.92,-325.26 133.38,-319.8 138.84,-319.8 138.84,-319.8 219.16,-319.8 219.16,-319.8 224.61,-319.8 230.07,-325.26 230.07,-330.72 230.07,-330.72 230.07,-341.64 230.07,-341.64 230.07,-347.1 224.61,-352.56 219.16,-352.56"/>
 <text xml:space="preserve" text-anchor="middle" x="179" y="-339.23" font-family="Courier,monospace" font-size="11.00">migrate._plan</text>
-<text xml:space="preserve" text-anchor="middle" x="179" y="-325.73" font-family="Courier,monospace" font-size="11.00">25 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="179" y="-325.73" font-family="Courier,monospace" font-size="11.00">26 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._plan&#45;&gt;pgdorm.migrate.enums</title>
@@ -168,7 +168,7 @@
 <title>pgdorm.model</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M182.03,-105.52C182.03,-105.52 121.97,-105.52 121.97,-105.52 116.51,-105.52 111.05,-100.06 111.05,-94.6 111.05,-94.6 111.05,-83.68 111.05,-83.68 111.05,-78.22 116.51,-72.76 121.97,-72.76 121.97,-72.76 182.03,-72.76 182.03,-72.76 187.49,-72.76 192.95,-78.22 192.95,-83.68 192.95,-83.68 192.95,-94.6 192.95,-94.6 192.95,-100.06 187.49,-105.52 182.03,-105.52"/>
 <text xml:space="preserve" text-anchor="middle" x="152" y="-92.19" font-family="Courier,monospace" font-size="11.00">model</text>
-<text xml:space="preserve" text-anchor="middle" x="152" y="-78.69" font-family="Courier,monospace" font-size="11.00">33 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="152" y="-78.69" font-family="Courier,monospace" font-size="11.00">34 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.model&#45;&gt;pgdorm.enums</title>

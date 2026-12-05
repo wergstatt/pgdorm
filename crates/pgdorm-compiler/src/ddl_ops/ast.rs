@@ -202,6 +202,12 @@ pub enum DdlStmt {
         table: String,
         name: String,
     },
+    RenameConstraint {
+        schema: String,
+        table: String,
+        old_name: String,
+        new_name: String,
+    },
     ValidateConstraint {
         schema: String,
         table: String,
@@ -221,6 +227,11 @@ pub enum DdlStmt {
         schema: String,
         name: String,
         concurrently: bool,
+    },
+    RenameIndex {
+        schema: String,
+        old_name: String,
+        new_name: String,
     },
     AnalyzeTable {
         schema: String,

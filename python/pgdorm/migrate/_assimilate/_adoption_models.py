@@ -100,7 +100,7 @@ def is_builtin_class_name(snake: str) -> bool:
 
 def assimilate_table_name(raw: str, *, as_type_table: bool = False) -> str:
     """Compute a compliant singular `snake_case` target table name for full assimilation."""
-    s = _to_snake_ident(raw)
+    s = singularize_ident(_to_snake_ident(raw))
     if as_type_table:
         base = singularize_ident(s.removesuffix("_type"))
         if keyword.iskeyword(base):
@@ -110,8 +110,7 @@ def assimilate_table_name(raw: str, *, as_type_table: bool = False) -> str:
         return "kind_record"
     if s.endswith("_type"):
         return f"{singularize_ident(s.removesuffix('_type'))}_kind"
-    s = singularize_ident(s)
-    if keyword.iskeyword(s) or is_pg_keyword(s) or s == "type" or is_builtin_class_name(s):
+    if keyword.iskeyword(s) or is_pg_keyword(s) or is_builtin_class_name(s):
         s = f"{s}_record"
     return s
 

@@ -81,6 +81,32 @@ pub(crate) fn ddl_add_primary_key(
     })
 }
 
+pub(crate) fn ddl_rename_constraint(
+    schema: String,
+    table: String,
+    old_name: String,
+    new_name: String,
+) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::RenameConstraint {
+        schema,
+        table,
+        old_name,
+        new_name,
+    })
+}
+
+pub(crate) fn ddl_rename_index(
+    schema: String,
+    old_name: String,
+    new_name: String,
+) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::RenameIndex {
+        schema,
+        old_name,
+        new_name,
+    })
+}
+
 pub(crate) fn ddl_restart_identity(
     schema: String,
     table: String,

@@ -45,11 +45,15 @@ async def _cmd_status(ctx: AppContext) -> CmdResult:
         online=ctx.app.online,
         ignore_tables=ctx.ignore_tables,
     )
+    drift_status = (
+        "unknown" if not drift.has_baseline else ("clean" if drift.in_sync else "DRIFTED")
+    )
     summary: JsonObject = {
         "schema": ctx.schema,
         "ledger_schema": PGDORM_SCHEMA,
         "applied_count": len(hist),
         "latest_version": hist[-1].version if hist else None,
+        "has_baseline": drift.has_baseline,
         "in_sync": drift.in_sync,
         "pending_ops": len(plan.ops),
         "pending_steps": len(plan.steps),
@@ -60,7 +64,7 @@ async def _cmd_status(ctx: AppContext) -> CmdResult:
         else (
             f"schema={summary['schema']} ledger={PGDORM_SCHEMA} "
             f"latest={summary['latest_version'] or '<none>'} "
-            f"drift={'clean' if drift.in_sync else 'DRIFTED'} "
+            f"drift={drift_status} "
             f"pending_ops={summary['pending_ops']}"
         )
     )
@@ -153,9 +157,10 @@ async def _cmd_drift(ctx: AppContext) -> CmdResult:
     report = await check_drift(
         ctx.pool, schema=ctx.schema, tables=ctx.app.tables, ignore_tables=ctx.ignore_tables
     )
+    exit_code = 3 if not report.has_baseline else (0 if report.in_sync else 2)
     return CmdResult(
         output=format_drift(report, ctx.schema, as_json=ctx.as_json),
-        exit_code=0 if report.in_sync else 2,
+        exit_code=exit_code,
     )
 
 
@@ -225,6 +230,16 @@ async def _cmd_adopt_plan(ctx: AppContext, cmd: AdoptPlanCmd) -> CmdResult:
         out = render_phased_sql(ap)
     else:
         parts = [format_plan(ap.plan, as_json=False)]
+        renamed_tables = [
+            f"{src} -> {tm.target}"
+            for src, tm in sorted(ap.adoption.tables.items())
+            if tm.target != src
+        ]
+        if renamed_tables:
+            parts.append(
+                "\nLEGACY NAME IMPACTS (direct renames; zero compatibility views created):"
+            )
+            parts.extend(f"  - table {entry}" for entry in renamed_tables)
         if ap.impact_warnings:
             parts.append("\nIMPACT WARNINGS (unmanaged objects):")
             parts.extend(
