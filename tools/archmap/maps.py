@@ -56,6 +56,30 @@ DIAGRAMS: tuple[Diagram, ...] = (
         build=lambda: modules_dot(python_graph(), ("pgdorm.query",), "query"),
     ),
     Diagram(
+        stem="arch-view",
+        title="Module dependencies inside pgdorm.view",
+        source="python",
+        build=lambda: modules_dot(python_graph(), ("pgdorm.view",), "view"),
+    ),
+    Diagram(
+        stem="arch-routine",
+        title="Module dependencies inside pgdorm.routine",
+        source="python",
+        build=lambda: modules_dot(python_graph(), ("pgdorm.routine",), "routine"),
+    ),
+    Diagram(
+        stem="arch-plpgsql",
+        title="Module dependencies inside pgdorm.plpgsql",
+        source="python",
+        build=lambda: modules_dot(python_graph(), ("pgdorm.plpgsql",), "plpgsql"),
+    ),
+    Diagram(
+        stem="arch-trigger",
+        title="Module dependencies inside pgdorm.trigger",
+        source="python",
+        build=lambda: modules_dot(python_graph(), ("pgdorm.trigger",), "trigger"),
+    ),
+    Diagram(
         stem="arch-runtime",
         title="Module dependencies inside pgdorm.runtime",
         source="python",

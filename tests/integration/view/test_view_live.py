@@ -26,6 +26,9 @@ pytestmark = pytest.mark.integration
 
 
 async def test_view_and_materialized_view_live_pg18(pg_db: pg.Pool) -> None:
+    from tests.test_support.factories import ensure_front_desk_unaccent
+
+    await ensure_front_desk_unaccent(pg_db)
     await pg_db.create_all(
         SpeciesType,
         LoyaltyTierType,

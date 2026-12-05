@@ -5,7 +5,7 @@ from datetime import date
 from decimal import Decimal
 
 import pgdorm as pg
-from pgdorm._pgdorm import RustCompiledDdl, create_extension_ddl
+import pgdorm.migrate as pgm
 from tests.test_support.dorm import (
     DORM_CORE_TABLES,
     MUTABLE_DORM_TABLES,
@@ -68,14 +68,27 @@ class DormSeededEnv:
     seed: DormSeed
 
 
-async def create_dorm_schema(pool: pg.Pool) -> None:
-    """Create every Dormitory table in 1 RTT, then the partitions inserts route into."""
+async def ensure_front_desk_unaccent(pool: pg.Pool) -> None:
+    """Install `unaccent`, `pg_trgm`, `front_desk` schema, and `immutable_unaccent`."""
+    prep = pgm.compile_plan(
+        (
+            pgm.CreateExtension(name="unaccent", schema="public"),
+            pgm.CreateExtension(name="pg_trgm", schema="public"),
+            pgm.CreateSchema(schema="front_desk", if_not_exists=True),
+        ),
+        schema="public",
+        title="dorm_prep",
+    )
     async with pool.transaction() as tx:
-        await tx._rust.execute_ddl(create_extension_ddl("unaccent", "public"))
-        await tx._rust.execute_ddl(create_extension_ddl("pg_trgm", "public"))
-        await tx._rust.execute_ddl(RustCompiledDdl.create_schema("front_desk", True))
+        for step in prep.steps:
+            await pgm.execute_step(tx, step)
         for ddl in immutable_unaccent.to_ddl():
             await tx._rust.execute_ddl(ddl)
+
+
+async def create_dorm_schema(pool: pg.Pool) -> None:
+    """Create every Dormitory table in 1 RTT, then the partitions inserts route into."""
+    await ensure_front_desk_unaccent(pool)
     await pool.create_all(*DORM_CORE_TABLES)
     async with pool.transaction() as tx:
         for ddl in nightly_price.to_ddl():
@@ -100,6 +113,8 @@ async def reset_dorm_tables(pool: pg.Pool) -> None:
             .allow_full_table(reason="reset worker dorm_db")
         )
         for tbl in MUTABLE_DORM_TABLES:
+            if tbl.__pg_table__ == "guest_review_archive":
+                continue
             pipe.add(pg.delete(tbl).allow_full_table(reason="reset worker dorm_db"))
 
 

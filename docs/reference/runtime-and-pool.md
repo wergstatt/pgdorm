@@ -20,6 +20,13 @@ class Pool(_WriteExecutor, ReadPool):
     ) -> None: ...
     async def drop_all(self, *tables: AnyTable, cascade: bool = False) -> list[str]: ...
     async def create_all(self, *tables: AnyTable) -> list[str]: ...
+    async def refresh(
+        self,
+        view: type[MaterializedView],
+        *,
+        concurrently: bool = False,
+        with_data: bool = True,
+    ) -> None: ...
     async def simulate_scale(
         self,
         table: type[Table],
@@ -711,3 +718,19 @@ class CheckStatus(StrEnum):
 <!-- /dorm:sig -->
 
 Outcome status of a `DoctorCheck`.
+
+### `refresh` {#refresh}
+
+<!-- dorm:sig pgdorm:refresh -->
+```python title="signature"
+async def refresh(
+    pool: Pool,
+    view: type[MaterializedView],
+    *,
+    concurrently: bool = False,
+    with_data: bool = True,
+) -> None: ...
+```
+<!-- /dorm:sig -->
+
+Refresh a `MaterializedView` (`REFRESH MATERIALIZED VIEW [CONCURRENTLY] ...`).

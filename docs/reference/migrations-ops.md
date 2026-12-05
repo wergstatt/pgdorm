@@ -409,6 +409,8 @@ Pure immutable migration value (no subclassing ceremony required).
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationApp:
     tables: tuple[AnyTable, ...]
+    views: tuple[type[View], ...] = ()
+    routines: tuple[SqlFunction[object] | LegacyRoutineLike, ...] = ()
     migrations: tuple[Migration, ...] = ()
     schema: str = "public"
     ignore_tables: frozenset[str] = frozenset()
@@ -862,3 +864,76 @@ Wraps a pre-existing brownfield PostgreSQL `GENERATED ALWAYS AS (...)` expressio
 | :--- | ---: |
 | [← Migrations: Snapshots & Diff](migrations-snapshots-and-diff.md) | [Migrations: Assimilation →](migrations-assimilation.md) |
 <!-- /dorm:nav -->
+
+## Rename & Legacy Routine Operations
+
+### `RenameConstraint` {#RenameConstraint}
+
+<!-- dorm:sig pgdorm.migrate:RenameConstraint -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RenameConstraint(_TableOp):
+    op_kind: ClassVar[str] = "rename_constraint"
+    table: str
+    old_name: str
+    new_name: str
+```
+<!-- /dorm:sig -->
+
+Migration operation renaming an existing table constraint (`ALTER TABLE ... RENAME CONSTRAINT`).
+
+### `RenameIndex` {#RenameIndex}
+
+<!-- dorm:sig pgdorm.migrate:RenameIndex -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RenameIndex(_TableOp):
+    op_kind: ClassVar[str] = "rename_index"
+    table: str
+    old_name: str
+    new_name: str
+```
+<!-- /dorm:sig -->
+
+Migration operation renaming an existing index (`ALTER INDEX ... RENAME TO`).
+
+### `legacy_default` {#legacy_default}
+
+<!-- dorm:sig pgdorm.migrate:legacy_default -->
+```python title="signature"
+def legacy_default(expr_sql: str) -> ServerDefault: ...
+```
+<!-- /dorm:sig -->
+
+Preserve a legacy SQL default expression during schema assimilation.
+
+### `LegacyRoutines` {#LegacyRoutines}
+
+<!-- dorm:sig pgdorm.migrate:LegacyRoutines -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class LegacyRoutines:
+    path: Path
+    sql: str
+    checksum: str
+    depends_on: tuple[tuple[str, str], ...]
+    check: RoutineCheck
+```
+<!-- /dorm:sig -->
+
+Managed legacy SQL/PLpgSQL routine file tracked by SHA-256 checksum with optional `plpgsql_check` verification.
+
+### `legacy_routines` {#legacy_routines}
+
+<!-- dorm:sig pgdorm.migrate:legacy_routines -->
+```python title="signature"
+def legacy_routines(
+    path: str | Path,
+    *,
+    depends_on: Sequence[type[Table]] = (),
+    check: RoutineCheck = RoutineCheck.PLPGSQL_CHECK,
+) -> LegacyRoutines: ...
+```
+<!-- /dorm:sig -->
+
+Load a legacy SQL/PLpgSQL routine file into a `LegacyRoutines` carrier for `MigrationApp.routines`.

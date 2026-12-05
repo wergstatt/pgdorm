@@ -10,7 +10,7 @@ from pgdorm.enums import RoutineCheck, _require_enum
 from pgdorm.migrate._catalog import MigrationError, PgExtension
 from pgdorm.model import Table
 from pgdorm.query import func, lit, select, select_expr
-from pgdorm.runtime import Connection, Pool, Transaction
+from pgdorm.runtime import Pool, Transaction
 
 
 def _normalize_table_key(item: type[Table] | tuple[str, str]) -> tuple[str, str]:
@@ -48,7 +48,7 @@ class LegacyRoutines:
 
     async def apply_and_verify(
         self,
-        target: Pool | Connection | Transaction,
+        target: Pool | Transaction,
         *,
         changed_tables: Iterable[type[Table] | tuple[str, str]] = (),
         routine_signatures: Sequence[str] = (),
@@ -66,7 +66,7 @@ class LegacyRoutines:
 
     async def _exec_in_tx(
         self,
-        tx: Connection | Transaction,
+        tx: Transaction,
         ddl: RustCompiledDdl,
         should_check: bool,
         routine_signatures: Sequence[str],

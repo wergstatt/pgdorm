@@ -29,7 +29,7 @@ class _CreateIndexSpec:
     nulls_not_distinct: bool
     concurrently: bool
     where_sql: str | None
-    method: str
+    using: str
     opclass: str | None
     exprs: list[str | None]
 
@@ -66,7 +66,7 @@ def compile_create_view(
                 nulls_not_distinct=idx.nulls_not_distinct,
                 concurrently=False,
                 where_sql=idx.where_sql,
-                method=str(idx.using),
+                using=str(idx.using),
                 opclass=idx.opclass,
                 exprs=list(idx.exprs),
             )

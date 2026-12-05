@@ -815,3 +815,181 @@ def min_postgres_version() -> int: ...
 <!-- /dorm:sig -->
 
 Returns the minimum supported PostgreSQL `server_version_num` (see [Requirements](../guide/first-shift.md#requirements)).
+
+## Server Defaults & Programmable Objects
+
+### `ServerDefault` {#ServerDefault}
+
+<!-- dorm:sig pgdorm:ServerDefault -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ServerDefault:
+    sql: str | None = None
+    is_identity: bool = False
+    is_pk_mode: bool = False
+    client_factory: Callable[[], PgValue] | None = None
+```
+<!-- /dorm:sig -->
+
+Typed marker for a PostgreSQL server-side column default expression.
+
+### `server_default` {#server_default}
+
+<!-- dorm:sig pgdorm:server_default -->
+```python title="signature"
+def server_default(
+    expr: str,
+    *,
+    client_factory: Callable[[], PgValue] | None = None,
+) -> ServerDefault: ...
+```
+<!-- /dorm:sig -->
+
+Construct a typed `ServerDefault` from a SQL expression or built-in server default.
+
+### `time_ordered_bigint` {#time_ordered_bigint}
+
+<!-- dorm:sig pgdorm:time_ordered_bigint -->
+```python title="signature"
+def time_ordered_bigint(
+    *,
+    epoch: datetime = _DEFAULT_TIME_ORDERED_EPOCH,
+    random_bits: int = 13,
+    client_generated: bool = False,
+) -> ServerDefault: ...
+```
+<!-- /dorm:sig -->
+
+Server-side time-ordered `BIGINT` primary-key generator default.
+
+### `View` {#View}
+
+<!-- dorm:sig pgdorm:View -->
+```python title="signature"
+class View(Table, abstract=True): ...
+```
+<!-- /dorm:sig -->
+
+Declarative base class for typed PostgreSQL views (`CREATE OR REPLACE VIEW`).
+
+### `MaterializedView` {#MaterializedView}
+
+<!-- dorm:sig pgdorm:MaterializedView -->
+```python title="signature"
+class MaterializedView(View, abstract=True): ...
+```
+<!-- /dorm:sig -->
+
+Declarative base class for typed PostgreSQL materialized views (`CREATE MATERIALIZED VIEW`).
+
+### `Arg` {#Arg}
+
+<!-- dorm:sig pgdorm:Arg -->
+```python title="signature"
+class Arg[T](Expr[T]):
+    arg_name: str
+```
+<!-- /dorm:sig -->
+
+Parameter type annotation wrapper for typed `@pg.function` SQL-standard routines.
+
+### `function` {#function}
+
+<!-- dorm:sig pgdorm:function -->
+```python title="signature"
+def function(
+    *,
+    schema: str = "public",
+    volatility: Volatility = Volatility.VOLATILE,
+    parallel: Parallel = Parallel.SAFE,
+    strict: bool = False,
+    comment: str | None = None,
+    volatility_override: str | None = None,
+) -> Callable[[Callable[..., object]], SqlFunction[object]]: ...
+```
+<!-- /dorm:sig -->
+
+Decorator declaring a typed PostgreSQL SQL-standard function (`RETURN` / `BEGIN ATOMIC`).
+
+### `Trigger` {#Trigger}
+
+<!-- dorm:sig pgdorm:Trigger -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Trigger:
+    fn: TriggerFunction[Any]  # typing-boundary: heterogeneous trigger functions on a table
+    timing: TriggerTiming
+    events: tuple[TriggerEvent, ...]
+    for_each: TriggerLevel = TriggerLevel.ROW
+    name: str = ""
+    update_of: tuple[str, ...] = ()
+    when: Expr[bool] | None = None
+```
+<!-- /dorm:sig -->
+
+Declarative trigger descriptor attached to a `pg.Table` via `__triggers__()`.
+
+### `TriggerContext` {#TriggerContext}
+
+<!-- dorm:sig pgdorm:TriggerContext -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TriggerContext[M]:
+    table: AnyTable | None = None
+    accessed_cols: set[str] = field(default_factory=set)
+```
+<!-- /dorm:sig -->
+
+Typed context (`NEW`, `OLD`, `TG_OP`) passed to `@pg.trigger_function` bodies.
+
+### `TriggerFunction` {#TriggerFunction}
+
+<!-- dorm:sig pgdorm:TriggerFunction -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TriggerFunction[M]:
+    name: str
+    fn: Callable[[TriggerContext[M]], Body]
+    schema: str | None = None
+    security_definer: bool = False
+    per_table_name: bool = False
+```
+<!-- /dorm:sig -->
+
+Compiled PL/pgSQL trigger function descriptor.
+
+### `trigger_function` {#trigger_function}
+
+<!-- dorm:sig pgdorm:trigger_function -->
+```python title="signature"
+def trigger_function[M](
+    fn: Callable[[TriggerContext[M]], Body] | None = None,
+    *,
+    schema: str | None = None,
+    name: str | None = None,
+    security_definer: bool = False,
+) -> Any: ...
+```
+<!-- /dorm:sig -->
+
+Decorator declaring a typed PL/pgSQL trigger function.
+
+### `triggers` {#triggers}
+
+<!-- dorm:sig pgdorm:triggers -->
+```python title="signature"
+import pgdorm.trigger._presets as triggers
+```
+<!-- /dorm:sig -->
+
+Namespace of built-in trigger presets (`forbid`, `immutable_columns`, `mutable_only`, `stamp`, `write_protect_when`).
+
+### `plpgsql` {#plpgsql}
+
+<!-- dorm:sig pgdorm:plpgsql -->
+```python title="signature"
+import pgdorm.plpgsql as plpgsql
+```
+<!-- /dorm:sig -->
+
+Typed PL/pgSQL AST namespace (`block`, `assign`, `if_`, `raise_exception`, `return_`).

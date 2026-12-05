@@ -1,7 +1,7 @@
 # Chapter 4 — Moving Elephants Mid-Renovation
 
 <!-- dorm:hero -->
-**Act II · Chapter 4** · 🕛 Year 2 · Summer · 11:30 · ⏱ 8 min read · 🥜🥜🥜◌◌
+**Act II · Chapter 4** · 🕛 Year 2 · Summer · 11:30 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
 `RunPython` · `add_column() / set_not_null()` · `Expand-Contract` · `apply_ddl()` · `apply_ops()`
 
@@ -54,6 +54,18 @@ First, expand `Guest` with a nullable `phone_e164` column while keeping `phone` 
 +    phone_e164: Col[str | None] = pg.col(default=None)
      country: Col[Country | None] = pg.col(default=None)
      birth_date: Col[date | None] = pg.col(default=None)
+     ...
+     @classmethod
+     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+-        return (
+-            pg.Index(cls.last_name, cls.guest_id),
+-            pg.Index(
+-                immutable_unaccent(cls.last_name),
+-                using=pg.enums.IndexMethod.GIN,
+-                opclass="gin_trgm_ops",
+-            ),
+-        )
++        return (pg.Index(cls.last_name, cls.guest_id),)
 ```
 <!-- /dorm:schema-diff -->
 

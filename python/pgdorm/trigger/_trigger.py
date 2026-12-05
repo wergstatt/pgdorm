@@ -53,10 +53,12 @@ class Trigger:
     def when_sql(self) -> str | None:
         return self.when._rust.to_plpgsql_sql() if self.when is not None else None
 
-    def validate_for_table(self, table_cls: AnyTable) -> None:
+    def validate_for_table(self, table_cls: object) -> None:
         """Verify that `table_cls` carries every column referenced by this trigger."""
-        _, accessed = self.fn.build_body(table_cls=table_cls)
-        table_cols = set(table_cls.__pg_columns__)
+        if not isinstance(table_cls, type) or not hasattr(table_cls, "__pg_columns__"):
+            return  # pragma: no cover - defensive guard for protocol compatibility
+        _, accessed = self.fn.build_body(table_cls=table_cls)  # ty: ignore[invalid-argument-type]
+        table_cols = set(getattr(table_cls, "__pg_columns__", ()))
         missing = sorted((accessed | set(self.update_of)) - table_cols)
         if missing:
             raise SchemaLintError(

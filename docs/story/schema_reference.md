@@ -191,7 +191,14 @@ class Guest(FrontDeskTable, comment="Registered elephant guests across all dormi
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Index(cls.last_name, cls.guest_id),)
+        return (
+            pg.Index(cls.last_name, cls.guest_id),
+            pg.Index(
+                immutable_unaccent(cls.last_name),
+                using=pg.enums.IndexMethod.GIN,
+                opclass="gin_trgm_ops",
+            ),
+        )
 ```
 <!-- /dorm:schema -->
 
@@ -209,6 +216,16 @@ class Booking(FrontDeskTable):
     reference_code: Col[str] = pg.col(unique=True)
     created_at: Col[datetime] = pg.created_at()
     updated_at: Col[datetime] = pg.updated_at()
+
+    @classmethod
+    def __triggers__(cls) -> tuple[pg.Trigger, ...]:
+        return (
+            pg.triggers.immutable_columns(cls.reference_code, cls.created_at),
+            pg.triggers.stamp(
+                cls.updated_at,
+                on=(pg.enums.TriggerEvent.INSERT, pg.enums.TriggerEvent.UPDATE),
+            ),
+        )
 
 
 class BookingGuest(FrontDeskTable):

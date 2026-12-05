@@ -342,7 +342,7 @@ def function(
         variant = _build_variant(
             fn,
             schema=schema,
-            name=fn.__name__,
+            name=getattr(fn, "__name__", "<lambda>"),
             volatility=volatility,
             parallel=parallel,
             strict=strict,

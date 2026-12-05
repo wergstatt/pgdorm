@@ -340,26 +340,26 @@ def test_rename_constraint_and_index_diff_apply_compile() -> None:
 def test_error_matches_on_violation_errors() -> None:
     uq_err = pg.UniqueViolationError("dup")
     assert not uq_err.matches(Dormitory.code)
-    uq_err.table_name = "dormitory"  # ty: ignore[unresolved-attribute]
-    uq_err.constraint_name = pg.model.auto_uq_ident("dormitory", ("code",))  # ty: ignore[unresolved-attribute]
+    uq_err.table_name = "dormitory"
+    uq_err.constraint_name = pg.model.auto_uq_ident("dormitory", ("code",))
     assert isinstance(uq_err, pg.UniqueViolationError)
     assert uq_err.matches(Dormitory.code)
     assert uq_err.matches(pg.Unique(Dormitory.code))
-    assert uq_err.matches(uq_err.constraint_name)  # ty: ignore[unresolved-attribute]
+    assert uq_err.matches(uq_err.constraint_name)
     assert not uq_err.matches(Guest.full_name)
     assert not uq_err.matches(123)
 
     pk_err = pg.UniqueViolationError("pk dup")
-    pk_err.table_name = "dormitory"  # ty: ignore[unresolved-attribute]
-    pk_err.constraint_name = pg.model.auto_pk_ident("dormitory", ("dormitory_id",))  # ty: ignore[unresolved-attribute]
+    pk_err.table_name = "dormitory"
+    pk_err.constraint_name = pg.model.auto_pk_ident("dormitory", ("dormitory_id",))
     assert pk_err.matches(Dormitory.dormitory_id)
 
     ck_err = pg.CheckViolationError("chk")
     assert not ck_err.matches("ck_x")
-    ck_err.table_name = "dormitory"  # ty: ignore[unresolved-attribute]
-    ck_err.constraint_name = pg.model.auto_ck_ident("dormitory", "length(code) > 0")  # ty: ignore[unresolved-attribute]
+    ck_err.table_name = "dormitory"
+    ck_err.constraint_name = pg.model.auto_ck_ident("dormitory", "length(code) > 0")
     assert ck_err.matches(pgm.legacy_check("length(code) > 0"))
-    assert ck_err.matches(ck_err.constraint_name)  # ty: ignore[unresolved-attribute]
+    assert ck_err.matches(ck_err.constraint_name)
     assert not ck_err.matches(pg.Check(Dormitory.code != ""))
     assert not ck_err.matches(123)
 
@@ -368,8 +368,8 @@ def test_error_matches_on_violation_errors() -> None:
     dorm_region_fk = next(
         fk for fk in Dormitory.__pg_resolved_fks__ if fk.columns == ("region_id",)
     )
-    fk_err.table_name = "dormitory"  # ty: ignore[unresolved-attribute]
-    fk_err.constraint_name = dorm_region_fk.name  # ty: ignore[unresolved-attribute]
+    fk_err.table_name = "dormitory"
+    fk_err.constraint_name = dorm_region_fk.name
     assert fk_err.matches(Dormitory.region_id)
     assert fk_err.matches(
         pg.ForeignKey(

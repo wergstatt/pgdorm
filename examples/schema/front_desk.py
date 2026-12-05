@@ -31,7 +31,7 @@ from pgdorm import Col, Range
     volatility_override="unaccent dictionary is pinned to public.unaccent",
 )
 def immutable_unaccent(value: pg.Arg[str]) -> str:
-    return pg.func("public.unaccent", pg.lit("public.unaccent"), value, returns=str)
+    return pg.func("public.unaccent", pg.lit("public.unaccent"), value, returns=str)  # ty: ignore[invalid-explicit-return]
 
 
 class Guest(FrontDeskTable, comment="Registered elephant guests across all dormitories."):
@@ -143,7 +143,7 @@ class Rate(FrontDeskTable):
     parallel=pg.enums.Parallel.SAFE,
 )
 def nightly_price(dorm_id: pg.Arg[int], stay_date: pg.Arg[date]) -> Decimal | None:
-    return pg.scalar(
+    return pg.scalar(  # ty: ignore[invalid-explicit-return]
         pg.select(Rate)
         .columns(Rate.nightly_price)
         .where(pg.and_(Rate.dormitory_id == dorm_id, Rate.valid_during.contains(stay_date)))

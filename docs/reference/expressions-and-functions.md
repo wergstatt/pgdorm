@@ -862,3 +862,13 @@ def json_object(**fields: ExprArg) -> Expr[JsonObject]: ...
 <!-- /dorm:sig -->
 
 Emits SQL/JSON `json_build_object(k1, v1, ...)` from keyword pairs.
+
+### `scalar` {#scalar}
+
+<!-- dorm:sig pgdorm:scalar -->
+```python title="signature"
+def scalar[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> ScalarExpr[PgValue]: ...
+```
+<!-- /dorm:sig -->
+
+Wrap a single-column `Select` query as a typed scalar subquery expression.

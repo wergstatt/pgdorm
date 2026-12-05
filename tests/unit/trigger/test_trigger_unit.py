@@ -82,7 +82,7 @@ def test_trigger_context_and_function_decorators() -> None:
 
     @pg.trigger_function(schema="security")
     def bad_fn(tg: TriggerContext[Booking]) -> pg.plpgsql.Body:
-        return "not a body"  # ty: ignore[invalid-return-type]
+        return "not a body"  # ty: ignore[invalid-explicit-return]
 
     with pytest.raises(pg.QueryBuildError, match=r"must return a pg\.plpgsql\.Body"):
         bad_fn.build_body(table_cls=Booking)

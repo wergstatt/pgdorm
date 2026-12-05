@@ -93,6 +93,15 @@ from pgdorm.model import (
     ValueExpr,
     WindowFrame,
 )
+from pgdorm.plpgsql import (
+    AssignStmt,
+    Body,
+    IfStmt,
+    RaiseExceptionStmt,
+    RecordRef,
+    ReturnStmt,
+    Stmt,
+)
 from pgdorm.query import (
     BoundQuery,
     CompiledQuery,
@@ -127,6 +136,11 @@ from pgdorm.query import (
     WriteCte,
     WriteWithQuery,
 )
+from pgdorm.routine import (
+    Arg,
+    FunctionVariant,
+    SqlFunction,
+)
 from pgdorm.runtime import (
     ArrowStreamExportable,
     Connection,
@@ -150,13 +164,25 @@ from pgdorm.runtime import (
     Transaction,
     WireFlushInfo,
 )
+from pgdorm.trigger import (
+    Trigger,
+    TriggerContext,
+    TriggerFunction,
+)
+from pgdorm.view import (
+    MaterializedView,
+    View,
+)
 
 __all__ = [
     "AdoptOutputFormat",
+    "Arg",
     "ArrowStream",
     "ArrowStreamExportable",
     "Assign",
+    "AssignStmt",
     "BigInt",
+    "Body",
     "BoundQuery",
     "CheckStatus",
     "Col",
@@ -189,6 +215,7 @@ __all__ = [
     "FrameOffsetDir",
     "FrameUnits",
     "FrozenRegistry",
+    "FunctionVariant",
     "Generated",
     "GeneratedMode",
     "GrantScope",
@@ -196,6 +223,7 @@ __all__ = [
     "GroupBySpec",
     "HazardLevel",
     "HydrationTarget",
+    "IfStmt",
     "IndexOrder",
     "Insert",
     "InsertFromSelect",
@@ -216,6 +244,7 @@ __all__ = [
     "LateralJsonb",
     "LateralSubquery",
     "Listener",
+    "MaterializedView",
     "MaxLen",
     "Merge",
     "Migration",
@@ -246,14 +275,17 @@ __all__ = [
     "PoolStats",
     "PreparedQuery",
     "QueryRow",
+    "RaiseExceptionStmt",
     "Range",
     "ReadBoundQuery",
     "ReadPool",
     "ReadPreparedQuery",
     "ReadQuery",
     "ReadTransaction",
+    "RecordRef",
     "Registry",
     "ResultRow",
+    "ReturnStmt",
     "Returning",
     "ReturningRef",
     "RoutineKind",
@@ -269,7 +301,9 @@ __all__ = [
     "SetOpKind",
     "SplitRelation",
     "SplitResult",
+    "SqlFunction",
     "Statement",
+    "Stmt",
     "SupportStatus",
     "SurrogatePkType",
     "Table",
@@ -279,6 +313,9 @@ __all__ = [
     "TelemetryHook",
     "Trace",
     "Transaction",
+    "Trigger",
+    "TriggerContext",
+    "TriggerFunction",
     "TsQuery",
     "TsVector",
     "TypeDecorator",
@@ -287,6 +324,7 @@ __all__ = [
     "UntypedParamRef",
     "Update",
     "ValueExpr",
+    "View",
     "WindowFrame",
     "WireFlushInfo",
     "WithQuery",

@@ -217,24 +217,18 @@ from pgdorm.routine import (
 )
 from pgdorm.runtime import (
     Connection,
-    DoctorCheck,
-    DoctorReport,
     ExecutedStmtInfo,
     ExplainPlan,
-    Listener,
-    Notification,
     NPlusOnePattern,
     PipeHandle,
     Pipeline,
     PlanNode,
     Pool,
-    PoolStats,
     ReadPool,
     ReadTransaction,
     RowStream,
     SplitRelation,
     SplitResult,
-    TelemetryHook,
     Trace,
     Transaction,
     WireFlushInfo,
@@ -249,6 +243,12 @@ from pgdorm.trigger import (
 )
 from pgdorm.view import MaterializedView, View
 lazy from pgdorm.runtime import (
+    DoctorCheck,
+    DoctorReport,
+    Listener,
+    Notification,
+    PoolStats,
+    TelemetryHook,
     doctor,
 )
 

@@ -225,7 +225,7 @@ RENOVATION_STEPS: tuple[RenovationStep, ...] = (
         chapter=3,
         slug="mig_versioned_migrations",
         replacements=(Step3.Guest,),
-        expected_op_kinds=("AddColumn", "DropColumn"),
+        expected_op_kinds=("AddColumn", "DropColumn", "DropIndex"),
     ),
     RenovationStep(
         chapter=4,

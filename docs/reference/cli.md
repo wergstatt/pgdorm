@@ -135,6 +135,7 @@ Introspect a live PostgreSQL schema and generate `pgdorm` `Table` models plus an
 
 - `--mode` (`assimilate`, the only mode): Generate idiomatic `pgdorm` models plus rename/modernize mappings in an `AdoptionMap`.
 - `--type-table` (repeatable): Mark specific lookup tables to scaffold as `pg.TypeTable` subclasses.
+- `--assimilate-enums`: Convert PostgreSQL `ENUM` columns into normalized `pg.TypeTable` lookup tables in the scaffolded models.
 - `--modernize`: Upgrade legacy UUID primary-key defaults (`gen_random_uuid()` / `uuid_generate_v4()`) to `pg.uuidv7()` in the generated models (renamed `SERIAL` PKs always auto-upgrade to `IDENTITY`).
 - `--surrogate-pk` (`bigint` | `uuidv7`, default `bigint`): Surrogate primary key type for tables lacking a compliant `<table_name>_id` key.
 - `--out` (`PATH`, default stdout): Write generated Python module to a file instead of stdout.

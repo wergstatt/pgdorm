@@ -2,7 +2,7 @@ from collections.abc import Callable
 from typing import Any
 
 from pgdorm.enums import TriggerEvent, TriggerLevel, TriggerTiming, _require_enum
-from pgdorm.model import ColBase, Expr, QueryBuildError, now
+from pgdorm.model import ColBase, Expr, ExprBase, QueryBuildError, now
 from pgdorm.plpgsql import Body, Stmt, assign, block, if_, raise_exception, return_
 from pgdorm.query import Select, exists
 from pgdorm.trigger._context import TriggerContext
@@ -121,7 +121,7 @@ def stamp(
     col: ColBase | str,
     *,
     on: tuple[TriggerEvent, ...] = (TriggerEvent.INSERT, TriggerEvent.UPDATE),
-    value: Expr[object] | None = None,
+    value: ExprBase | None = None,
     name: str | None = None,
 ) -> Trigger:
     """Stamp `NEW.<col> := now()` (or `value`) before the given events."""
@@ -130,7 +130,7 @@ def stamp(
     for ev in on:
         _require_enum(ev, TriggerEvent, param="on")
     col_name = _col_name(col)
-    stamp_expr: Expr[object] = now() if value is None else value
+    stamp_expr: ExprBase = now() if value is None else value
     fn_name = name or f"stamp_{col_name}"
 
     def _body(tg: TriggerContext[Any]) -> Body:  # typing-boundary: generic preset
@@ -150,7 +150,7 @@ def stamp(
 
 
 def write_protect_when(
-    condition: Select[Any]
+    condition: Select[Any]  # typing-boundary: polymorphic predicate
     | Expr[bool]
     | Callable[[TriggerContext[Any]], Expr[bool]],  # typing-boundary: polymorphic predicate
     *,
@@ -171,12 +171,13 @@ def write_protect_when(
     fn_name = name or "write_protect_when"
 
     def _body(tg: TriggerContext[Any]) -> Body:  # typing-boundary: generic preset
-        if callable(condition):
-            pred = condition(tg)
-        elif isinstance(condition, Select):
+        pred: Expr[bool]
+        if isinstance(condition, Select):
             pred = exists(condition)
-        else:
+        elif isinstance(condition, Expr):
             pred = condition
+        else:
+            pred = condition(tg)
         ret_stmt = if_(tg.is_delete(), return_(tg.old), else_=return_(tg.new))
         return block(
             if_(pred, raise_exception(message, errcode=errcode)),

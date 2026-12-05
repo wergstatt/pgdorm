@@ -589,3 +589,145 @@ class SetOpKind(StrEnum):
 <!-- /dorm:sig -->
 
 SQL set-operation combinator kind (`UNION`, `UNION_ALL`, `INTERSECT`, `INTERSECT_ALL`, `EXCEPT`, `EXCEPT_ALL`).
+
+## Programmable Object Types
+
+### `AssignStmt` {#AssignStmt}
+
+<!-- dorm:sig pgdorm.typing:AssignStmt -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AssignStmt:
+    target: ExprBase
+    expr: ExprBase
+```
+<!-- /dorm:sig -->
+
+PL/pgSQL assignment statement node (`target := expr;`).
+
+### `Body` {#Body}
+
+<!-- dorm:sig pgdorm.typing:Body -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Body:
+    stmts: tuple[Stmt, ...]
+```
+<!-- /dorm:sig -->
+
+PL/pgSQL trigger function body container.
+
+### `FunctionVariant` {#FunctionVariant}
+
+<!-- dorm:sig pgdorm.typing:FunctionVariant -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class FunctionVariant:
+    schema: str
+    name: str
+    args: tuple[tuple[str, str], ...]
+    returns_pg_type: str
+    volatility: Volatility
+    parallel: Parallel
+    strict: bool
+    body_kind: str
+    body_sql: str
+    comment: str | None = None
+```
+<!-- /dorm:sig -->
+
+Compiled metadata for a single `@pg.function` overload signature.
+
+### `IfStmt` {#IfStmt}
+
+<!-- dorm:sig pgdorm.typing:IfStmt -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class IfStmt:
+    cond: Expr[bool]
+    then_stmts: tuple[Stmt, ...]
+    else_stmts: tuple[Stmt, ...] = ()
+```
+<!-- /dorm:sig -->
+
+PL/pgSQL conditional branch statement node.
+
+### `RaiseExceptionStmt` {#RaiseExceptionStmt}
+
+<!-- dorm:sig pgdorm.typing:RaiseExceptionStmt -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RaiseExceptionStmt:
+    message: str
+    args: tuple[Expr[object], ...] = ()
+    errcode: str | None = None
+```
+<!-- /dorm:sig -->
+
+PL/pgSQL `RAISE EXCEPTION` statement node.
+
+### `RecordRef` {#RecordRef}
+
+<!-- dorm:sig pgdorm.typing:RecordRef -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RecordRef[M]:
+    qualifier: str
+    accessed_cols: set[str] | None = None
+```
+<!-- /dorm:sig -->
+
+Typed proxy for `NEW` or `OLD` trigger record columns.
+
+### `ReturnStmt` {#ReturnStmt}
+
+<!-- dorm:sig pgdorm.typing:ReturnStmt -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ReturnStmt:
+    expr: RecordRef[Any] | ExprBase | None = None  # typing-boundary: generic record ref
+```
+<!-- /dorm:sig -->
+
+PL/pgSQL `RETURN` statement node.
+
+### `SqlFunction` {#SqlFunction}
+
+<!-- dorm:sig pgdorm.typing:SqlFunction -->
+```python title="signature"
+class SqlFunction[R]:
+    schema: str
+    name: str
+    @property
+    def qualified_name(self) -> str: ...
+    @property
+    def variants(self) -> tuple[FunctionVariant, ...]: ...
+    @property
+    def volatility(self) -> Volatility: ...
+    def overload(
+        self,
+        *,
+        volatility: Volatility | None = None,
+        parallel: Parallel | None = None,
+        strict: bool | None = None,
+        comment: str | None = None,
+        volatility_override: str | None = None,
+    ) -> Callable[[Callable[..., object]], SqlFunction[R]]: ...
+    def to_ddl(self, *, or_replace: bool = True) -> tuple[RustCompiledDdl, ...]: ...
+    def to_drop_ddl(
+        self, *, if_exists: bool = True, cascade: bool = False
+    ) -> tuple[RustCompiledDdl, ...]: ...
+```
+<!-- /dorm:sig -->
+
+Typed SQL-standard function descriptor supporting `.overload(...)` and DDL compilation.
+
+### `Stmt` {#Stmt}
+
+<!-- dorm:sig pgdorm.typing:Stmt -->
+```python title="signature"
+type Stmt = IfStmt | RaiseExceptionStmt | AssignStmt | ReturnStmt
+```
+<!-- /dorm:sig -->
+
+Union of all PL/pgSQL statement AST nodes.

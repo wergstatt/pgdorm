@@ -85,7 +85,7 @@ def trigger_function[M](
 
     def decorator(f: Callable[[TriggerContext[M]], Body]) -> TriggerFunction[M]:
         return TriggerFunction(
-            name=name or f.__name__,
+            name=name or getattr(f, "__name__", "<lambda>"),
             fn=f,
             schema=schema,
             security_definer=security_definer,
