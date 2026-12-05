@@ -77,7 +77,7 @@ async def first_table(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_internship -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 828 statements in 265 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 818 statements in 193 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -525,7 +525,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- … 782 more statements in examples/__wire__/mig_internship.sql
+-- … 772 more statements in examples/__wire__/mig_internship.sql
 ```
 
 </details>

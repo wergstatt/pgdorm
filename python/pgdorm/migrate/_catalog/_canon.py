@@ -1,6 +1,6 @@
 from dataclasses import replace
 
-from pgdorm._pgdorm import RustCompiledDdl
+from pgdorm._pgdorm import RustCompiledDdl, ddl_as_query
 from pgdorm.migrate._catalog._from_pg import strip_check_wrapper
 from pgdorm.migrate._catalog._models import SchemaSnapshot, TableSnapshot, normalize_sql_expr
 from pgdorm.migrate._catalog._pg_catalog import PgAttrdef, PgAttribute, PgClass, PgConstraint
@@ -8,11 +8,26 @@ from pgdorm.migrate._catalog._pooler import as_int, pooler_search_path
 from pgdorm.query import func, select
 from pgdorm.runtime import Pool
 
-_FALSE = False
-
 
 class _RollbackScratch(Exception):
     pass
+
+
+def _scratch_ddl(scratch_name: str, tbl: TableSnapshot) -> RustCompiledDdl:
+    col_specs = [
+        (
+            c.name,
+            c.pg_type,
+            c.nullable,
+            c.identity,
+            c.default_sql,
+            c.generated_expr,
+            c.generated_stored,
+        )
+        for c in tbl.columns
+    ]
+    chk_specs = [(chk.name, chk.expr_sql) for chk in tbl.checks]
+    return RustCompiledDdl.create_temp_scratch(scratch_name, col_specs, chk_specs)
 
 
 async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> SchemaSnapshot:
@@ -26,78 +41,62 @@ async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> 
     if not targets:
         return desired
 
-    scratch_to_orig: dict[str, str] = {}
+    scratch_to_orig = {f"_pgdorm_canon_{idx}": tbl.name for idx, tbl in enumerate(targets)}
     canon_defs: dict[tuple[str, str], str] = {}
     canon_checks: dict[tuple[str, str], str] = {}
+    # Three round trips in total: all scratch DDL, all catalog reads (joined by relname, so they
+    # need no oids from a previous read), and the ROLLBACK that discards the scratch tables.
     try:
         async with pool.transaction(local_settings=pooler_search_path(pool)) as tx:
-            for idx, tbl in enumerate(targets):
-                scratch_name = f"_pgdorm_canon_{idx}"
-                scratch_to_orig[scratch_name] = tbl.name
-                col_specs = [
-                    (
-                        c.name,
-                        c.pg_type,
-                        c.nullable,
-                        c.identity,
-                        c.default_sql,
-                        c.generated_expr,
-                        c.generated_stored,
-                    )
-                    for c in tbl.columns
-                ]
-                chk_specs = [(chk.name, chk.expr_sql) for chk in tbl.checks]
-                ddl = RustCompiledDdl.create_temp_scratch(scratch_name, col_specs, chk_specs)
-                await tx._execute_ddl(ddl)
-
-            scratch_names = list(scratch_to_orig)
-            rels = await tx.all(
-                select(PgClass).where(
-                    (PgClass.relnamespace == func("pg_catalog.pg_my_temp_schema"))
-                    & PgClass.relname.in_any(scratch_names)
-                )
+            await tx._rust.execute_pipeline(
+                [
+                    ddl_as_query(_scratch_ddl(scratch, tbl))
+                    for scratch, tbl in zip(scratch_to_orig, targets, strict=True)
+                ],
+                commit=False,
             )
-            oid_to_orig = {r.oid: scratch_to_orig[r.relname] for r in rels}
-            rel_oids = list(oid_to_orig)
-            if rel_oids:  # pragma: no branch - scratch tables were just created
-                attr_rows = await tx.all(
+            scratch_rel = (PgClass.relnamespace == func("pg_catalog.pg_my_temp_schema")) & (
+                PgClass.relname.in_any(list(scratch_to_orig))
+            )
+            async with tx.pipeline() as pipe:
+                attrs = pipe.add(
                     select(PgAttribute)
-                    .columns(PgAttribute.attrelid, PgAttribute.attnum, PgAttribute.attname)
-                    .where(
-                        PgAttribute.attrelid.in_any(rel_oids)
-                        & (PgAttribute.attnum > 0)
-                        & (PgAttribute.attisdropped == _FALSE)
-                    )
+                    .join(PgClass)
+                    .columns(PgClass.relname, PgAttribute.attnum, PgAttribute.attname)
+                    .where(scratch_rel & (PgAttribute.attnum > 0))
+                    .allow_seq_scan(reason="catalog lookup of freshly created temp tables")
                 )
-                attname = {(r, n): name for r, n, name in attr_rows}
-                def_rows = await tx.all(
+                defaults = pipe.add(
                     select(PgAttrdef)
+                    .join(PgClass)
                     .columns(
-                        PgAttrdef.adrelid,
+                        PgClass.relname,
                         PgAttrdef.adnum,
                         func("pg_catalog.pg_get_expr", PgAttrdef.adbin, PgAttrdef.adrelid),
                     )
-                    .where(PgAttrdef.adrelid.in_any(rel_oids))
+                    .where(scratch_rel)
+                    .allow_seq_scan(reason="catalog lookup of freshly created temp tables")
                 )
-                for r_raw, n_raw, expr in def_rows:
-                    tname = oid_to_orig[as_int(r_raw)]
-                    cname = attname[(as_int(r_raw), as_int(n_raw))]
-                    norm = normalize_sql_expr(str(expr))
-                    if norm is not None:  # pragma: no branch
-                        canon_defs[(tname, cname)] = norm
-
-                chk_rows = await tx.all(
+                checks = pipe.add(
                     select(PgConstraint)
+                    .join(PgClass)
                     .columns(
-                        PgConstraint.conrelid,
+                        PgClass.relname,
                         PgConstraint.conname,
                         func("pg_catalog.pg_get_constraintdef", PgConstraint.oid),
                     )
-                    .where(PgConstraint.conrelid.in_any(rel_oids) & (PgConstraint.contype == "c"))
+                    .where(scratch_rel & (PgConstraint.contype == "c"))
+                    .allow_seq_scan(reason="catalog lookup of freshly created temp tables")
                 )
-                for r_raw, conname, condef in chk_rows:
-                    tname = oid_to_orig[as_int(r_raw)]
-                    canon_checks[(tname, str(conname))] = strip_check_wrapper(str(condef))
+            attname = {(str(rel), as_int(num)): str(name) for rel, num, name in attrs.all()}
+            for rel, num, expr in defaults.all():
+                norm = normalize_sql_expr(str(expr))
+                if norm is not None:  # pragma: no branch
+                    cname = attname[(str(rel), as_int(num))]
+                    canon_defs[(scratch_to_orig[str(rel)], cname)] = norm
+            for rel, conname, condef in checks.all():
+                tname = scratch_to_orig[str(rel)]
+                canon_checks[(tname, str(conname))] = strip_check_wrapper(str(condef))
             raise _RollbackScratch
     except _RollbackScratch:
         pass
