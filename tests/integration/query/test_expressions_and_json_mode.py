@@ -7,7 +7,7 @@ import pytest
 import pgdorm as pg
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Guest, GuestReview, GuestReviewArchive, Region
-from tests.test_support.factories import seed_full_dorm
+from tests.test_support.factories import create_dorm_schema, seed_full_dorm
 
 
 async def _seed_docs(dorm_db: pg.Pool) -> tuple[Guest, Guest]:
@@ -331,10 +331,11 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
     assert row8[5] is False
 
 
-async def test_guest_reviews_full_text_search_and_archive(dorm_db: TestDB) -> None:
-    seed = await seed_full_dorm(dorm_db)
+async def test_guest_reviews_full_text_search_and_archive(pg_db: TestDB) -> None:
+    await create_dorm_schema(pg_db)
+    seed = await seed_full_dorm(pg_db)
     jumbo, pip = seed.guests[0], seed.guests[1]
-    await dorm_db.execute(
+    await pg_db.execute(
         pg.insert_many(
             GuestReview,
             [
@@ -355,12 +356,12 @@ async def test_guest_reviews_full_text_search_and_archive(dorm_db: TestDB) -> No
     )
     vec = pg.to_tsvector(GuestReview.body, config="english")
     spa = pg.websearch_to_tsquery("mud spa", config="english")
-    hits = await dorm_db.all(
+    hits = await pg_db.all(
         pg.select(GuestReview).columns(GuestReview.title).where(vec.ts_match(spa))
     )
     assert hits == [("Warm Mud Spa",)]
 
-    archived = await dorm_db.all(
+    archived = await pg_db.all(
         pg.insert(GuestReviewArchive)
         .from_select(
             pg.select(GuestReview)

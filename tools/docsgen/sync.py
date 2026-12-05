@@ -20,7 +20,15 @@ from docsgen.regions import REGION_KINDS, Region, replace_regions
 from docsgen.render import RENDERERS, Ctx
 from docsgen.schema_diff import render_schema_diff
 from docsgen.sig_sync import render_sig
-from docsgen.story import PAGES, SECTIONS, Page, chapter_for_example, chapters, page_by_path
+from docsgen.story import (
+    PAGES,
+    SECTIONS,
+    Page,
+    Section,
+    chapter_for_example,
+    chapters,
+    page_by_path,
+)
 from docsgen.test_code_sync import RENDERERS as TEST_CODE_RENDERERS
 from docsgen.urls import URLS_TXT_PATH, render_urls_manifest
 
@@ -75,38 +83,42 @@ def _yaml_str(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def _render_section_nav(section: Section, pages: list[Page]) -> list[str]:
+    if section == "Home":
+        return [f"  - {_yaml_str(section)}: {pages[0].path}"]
+    lines = [f"  - {_yaml_str(section)}:"]
+    act_nums = {p.act for p in pages if p.kind == "act"}
+    active_group: str | None = None
+    for page in pages:
+        if page.kind == "chapter":
+            if page.act not in act_nums:
+                lines.append(f"      - {_yaml_str(f'Path 2 · {page.nav}')}: {page.path}")
+            continue
+        if page.kind == "act":
+            active_group = None
+            lines += [f"      - {_yaml_str(page.nav)}:", f"          - {page.path}"]
+            lines += [
+                f"          - {_yaml_str(f'{ch.chapter} · {ch.nav}')}: {ch.path}"
+                for ch in chapters(page.act, section=section)
+            ]
+        elif page.group is not None:
+            if page.group != active_group:
+                lines.append(f"      - {_yaml_str(page.group)}:")
+                active_group = page.group
+            lines.append(f"          - {_yaml_str(page.nav)}: {page.path}")
+        elif page.path.endswith("index.md"):
+            active_group = None
+            lines.append(f"      - {page.path}")
+        else:
+            active_group = None
+            lines.append(f"      - {_yaml_str(page.nav)}: {page.path}")
+    return lines
+
+
 def render_mkdocs_nav() -> list[str]:
     lines = [NAV_OPEN]
     for section in SECTIONS:
-        pages = [p for p in PAGES if p.section == section]
-        if section == "Home":
-            lines.append(f"  - {_yaml_str(section)}: {pages[0].path}")
-            continue
-        lines.append(f"  - {_yaml_str(section)}:")
-        active_group: str | None = None
-        for page in pages:
-            if page.kind == "chapter":
-                if not any(p.kind == "act" and p.act == page.act for p in pages):
-                    lines.append(f"      - {_yaml_str(f'Path 2 · {page.nav}')}: {page.path}")
-                continue
-            if page.kind == "act":
-                active_group = None
-                lines += [f"      - {_yaml_str(page.nav)}:", f"          - {page.path}"]
-                lines += [
-                    f"          - {_yaml_str(f'{ch.chapter} · {ch.nav}')}: {ch.path}"
-                    for ch in chapters(page.act, section=section)
-                ]
-            elif page.group is not None:
-                if page.group != active_group:
-                    lines.append(f"      - {_yaml_str(page.group)}:")
-                    active_group = page.group
-                lines.append(f"          - {_yaml_str(page.nav)}: {page.path}")
-            elif page.path.endswith("index.md"):
-                active_group = None
-                lines.append(f"      - {page.path}")
-            else:
-                active_group = None
-                lines.append(f"      - {_yaml_str(page.nav)}: {page.path}")
+        lines.extend(_render_section_nav(section, [p for p in PAGES if p.section == section]))
     lines.append(NAV_CLOSE)
     return lines
 

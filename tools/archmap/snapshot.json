@@ -60,20 +60,20 @@
   "python": {
     "fan_in": [
       [
+        "pgdorm.model",
+        72
+      ],
+      [
         "pgdorm._pgdorm",
         70
       ],
       [
-        "pgdorm.model",
-        70
+        "pgdorm.enums",
+        55
       ],
       [
         "pgdorm.migrate._catalog",
         55
-      ],
-      [
-        "pgdorm.enums",
-        54
       ],
       [
         "pgdorm.migrate.enums",
@@ -346,12 +346,12 @@
       [
         "pgdorm.migrate._plan",
         "pgdorm.model",
-        7
+        8
       ],
       [
         "pgdorm.migrate._plan",
         "pgdorm.routine",
-        2
+        3
       ],
       [
         "pgdorm.migrate._plan",
@@ -416,12 +416,12 @@
       [
         "pgdorm.routine",
         "pgdorm.enums",
-        1
+        2
       ],
       [
         "pgdorm.routine",
         "pgdorm.model",
-        1
+        2
       ],
       [
         "pgdorm.routine",
@@ -447,6 +447,11 @@
         "pgdorm.runtime",
         "pgdorm.query",
         7
+      ],
+      [
+        "pgdorm.runtime",
+        "pgdorm.routine",
+        1
       ],
       [
         "pgdorm.runtime",
@@ -578,7 +583,7 @@
       "pgdorm.model": 34,
       "pgdorm.plpgsql": 3,
       "pgdorm.query": 24,
-      "pgdorm.routine": 2,
+      "pgdorm.routine": 3,
       "pgdorm.runtime": 12,
       "pgdorm.testing": 1,
       "pgdorm.trigger": 5,

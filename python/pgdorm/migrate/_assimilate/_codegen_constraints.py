@@ -334,17 +334,17 @@ def render_table_constraints(
             legacy_flag.append(True)
             constraints.append(f"pgm.legacy_check({ck.expr_sql!r})")
     for idx in tbl.indexes:
-        if (
+        skip = (
             not idx.columns
+            or any(idx.exprs)
             or _is_plain_fk_index(idx, classified, tbl.column_map())
             or (_is_inlinable_plain_index(idx) and idx.columns[0] in hints.index_cols)
-        ):
-            continue
-        constraints.append(
-            _render_index_constraint(idx, col_types, nullable_cols, imports, legacy_flag)
         )
+        if not skip:
+            constraints.append(
+                _render_index_constraint(idx, col_types, nullable_cols, imports, legacy_flag)
+            )
     if tbl.partition_by is not None:
-        strat = tbl.partition_by.strategy.lower()
         pcols = ", ".join(f"cls.{c}" for c in tbl.partition_by.columns)
-        constraints.append(f"pg.PartitionBy.{strat}({pcols})")
+        constraints.append(f"pg.PartitionBy.{tbl.partition_by.strategy.lower()}({pcols})")
     return constraints

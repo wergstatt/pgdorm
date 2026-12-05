@@ -171,12 +171,20 @@ def test_feature_ledger_owners_exist_and_are_exercised() -> None:
     """Rule F: every FEATURES owner is a real Dormitory table/column, used by examples and tests."""
     import examples.schema as schema
 
+    import pgdorm as pg
+
     examples_dir = REPO_ROOT / "examples"
     if str(examples_dir) not in sys.path:
         sys.path.insert(0, str(examples_dir))
     features_mod = _load_example_module("_pgdorm_examples_features", "_features.py")
+    views = tuple(
+        v
+        for v in vars(schema).values()
+        if isinstance(v, type) and issubclass(v, pg.View) and v is not pg.View
+    )
     canonical = {
-        t.__name__: t for t in (*schema.ALL_TABLES, *schema.TEMP_TABLES, *schema.READ_ONLY_TABLES)
+        t.__name__: t
+        for t in (*schema.ALL_TABLES, *schema.TEMP_TABLES, *schema.READ_ONLY_TABLES, *views)
     }
     example_sources = {
         p.name: p.read_text(encoding="utf-8")

@@ -256,7 +256,7 @@ async def test_field_note_uow_sqlalchemy_comparison(
     )
 
     engine = sa_async.create_async_engine(
-        _asyncpg_dsn(pg_info.dsn),
+        _asyncpg_dsn(pg_db.dsn),
         connect_args={"server_settings": {"search_path": pg_db.schema}},
     )
     sql_log: list[str] = []
