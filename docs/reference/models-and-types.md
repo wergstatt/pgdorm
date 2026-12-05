@@ -152,6 +152,7 @@ def col(
     secret: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
     default_factory: Callable[[], PgValue] | None = None,
+    comment: str | None = None,
 ) -> Any: ...
 ```
 <!-- /dorm:sig -->
@@ -426,6 +427,8 @@ class Index:
     unique: bool = False
     nulls: UniqueNulls | None = None
     where_sql: str | None = None
+    using: IndexMethod = IndexMethod.BTREE
+    opclass: str | None = None
 ```
 <!-- /dorm:sig -->
 

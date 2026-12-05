@@ -1,6 +1,6 @@
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import ClassVar
 from uuid import UUID
 
@@ -212,6 +212,9 @@ class CreateIndexDdlSpec:
     concurrently: bool = False
     where_sql: str | None = None
     column_orders: list[str] | None = None
+    using: str | None = None
+    opclass: str | None = None
+    exprs: list[str | None] = field(default_factory=list)
 
 
 def parse_seed_pk(raw: str, pg_type: str) -> int | UUID | str:

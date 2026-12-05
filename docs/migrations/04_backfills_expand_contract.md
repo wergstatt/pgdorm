@@ -38,10 +38,16 @@ First, expand `Guest` with a nullable `phone_e164` column while keeping `phone` 
 
 <!-- dorm:schema-diff mig_backfills_expand_contract#AfterExpand.Guest title="models.py · Guest (Stage 1: Expand)" -->
 ```diff title="models.py · Guest (Stage 1: Expand)"
--class Guest(FrontDeskTable):
+-class Guest(FrontDeskTable, comment="Registered elephant guests across all dormitories."):
 +class Guest(pg.Table, schema="public"):
      guest_id: Col[int] = pg.pk(default=pg.identity())
      public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+-    email: Col[Email] = pg.col(
+-        unique=True, comment="Primary contact email for booking confirmations."
+-    )
++    email: Col[Email] = pg.col(unique=True)
+     first_name: Col[str]
+     last_name: Col[str]
      ...
      species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)
      phone: Col[str | None] = pg.col(default=None)

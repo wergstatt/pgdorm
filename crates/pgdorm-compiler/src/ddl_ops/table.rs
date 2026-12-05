@@ -184,6 +184,22 @@ pub(super) fn compile_schema_and_table_ddl(stmt: &DdlStmt) -> String {
             old_name,
             format_args!("RENAME TO {}", quote_ident(new_name)),
         ),
+        DdlStmt::SetTablePersistence {
+            schema,
+            table,
+            unlogged,
+        } => alter_table(
+            schema,
+            table,
+            format_args!(
+                "{}",
+                if *unlogged {
+                    "SET UNLOGGED"
+                } else {
+                    "SET LOGGED"
+                }
+            ),
+        ),
         _ => unreachable!("non-table variant routed to compile_schema_and_table_ddl"),
     }
 }
@@ -246,19 +262,19 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
             nulls_not_distinct,
             concurrently,
             where_sql,
-        } => {
-            let target_table = qualify_table(Some(schema), table);
-            format_create_index_sql(&CreateIndexSqlSpec {
-                unique: *unique,
-                nulls_not_distinct: *nulls_not_distinct,
-                concurrently: *concurrently,
-                name,
-                target_table: &target_table,
-                cols: columns,
-                column_orders: &[],
-                where_sql: where_sql.as_deref(),
-            })
-        }
+        } => format_create_index_sql(&CreateIndexSqlSpec {
+            unique: *unique,
+            nulls_not_distinct: *nulls_not_distinct,
+            concurrently: *concurrently,
+            name,
+            target_table: &qualify_table(Some(schema), table),
+            cols: columns,
+            column_orders: &[],
+            where_sql: where_sql.as_deref(),
+            method: pgdorm_ir::IndexMethod::Btree,
+            opclass: None,
+            exprs: &[],
+        }),
         DdlStmt::DropIndex {
             schema,
             name,

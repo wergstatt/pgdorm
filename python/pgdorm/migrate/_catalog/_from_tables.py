@@ -1,3 +1,5 @@
+from collections.abc import Mapping
+
 from pgdorm._pgdorm import auto_fk_indexes
 from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
@@ -51,6 +53,7 @@ def _build_columns_and_uniques(
     tbl: TableIrSpec,
     pk_cols: tuple[str, ...],
     server_managed_cols: frozenset[str],
+    col_comments: Mapping[str, str | None] = frozendict(),
 ) -> tuple[tuple[ColumnSnapshot, ...], tuple[UniqueSnapshot, ...]]:
     cols: list[ColumnSnapshot] = []
     uniques: list[UniqueSnapshot] = []
@@ -69,6 +72,7 @@ def _build_columns_and_uniques(
                 generated_expr=normalize_sql_expr(c.generated.expr_sql) if c.generated else None,
                 generated_stored=bool(c.generated.stored) if c.generated else False,
                 server_managed=c.name in server_managed_cols,
+                comment=col_comments.get(c.name),
             )
         )
         if c.unique and not (len(pk_cols) == 1 and pk_cols[0] == c.name):
@@ -105,6 +109,11 @@ def _build_fks_and_indexes(
                 nulls_not_distinct=idx_spec.nulls_not_distinct,
                 where_sql=norm_where,
                 valid=True,
+                using=idx_spec.using,
+                opclass=idx_spec.opclass,
+                exprs=tuple(
+                    normalize_sql_expr(e) if e is not None else None for e in idx_spec.exprs
+                ),
             )
         )
     indexes.extend(
@@ -145,7 +154,8 @@ def _snapshot_one_table(tbl: AnyTable, schema: str) -> TableSnapshot:
     server_managed_cols = frozenset(
         name for name, col_desc in tbl.__pg_columns__.items() if col_desc.server_managed
     )
-    cols, uniques = _build_columns_and_uniques(spec, pk_cols, server_managed_cols)
+    col_comments = {name: c.comment for name, c in tbl.__pg_columns__.items() if c.comment}
+    cols, uniques = _build_columns_and_uniques(spec, pk_cols, server_managed_cols, col_comments)
     fks, indexes = _build_fks_and_indexes(spec, schema)
     temporals = tuple(
         sorted(
@@ -203,10 +213,14 @@ def _snapshot_one_table(tbl: AnyTable, schema: str) -> TableSnapshot:
         preserved_constraints=spec.preserved_constraints,
         partition_by=part,
         type_seeds=seeds,
+        unlogged=spec.unlogged,
+        comment=getattr(tbl, "__pg_comment__", None),
     )
 
 
-def snapshot_from_tables(*tables: AnyTable, schema: str) -> SchemaSnapshot:
+def snapshot_from_tables(
+    *tables: AnyTable, schema: str, schema_comment: str | None = None
+) -> SchemaSnapshot:
     """Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection."""
     validate_schema_set(tables)
     active = [
@@ -236,4 +250,5 @@ def snapshot_from_tables(*tables: AnyTable, schema: str) -> SchemaSnapshot:
         schemas=emit_schemas,
         tables=table_snaps,
         extensions=exts,
+        schema_comment=schema_comment,
     )

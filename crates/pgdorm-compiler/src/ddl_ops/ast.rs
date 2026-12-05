@@ -41,6 +41,22 @@ pub struct IdentitySeqOptions {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommentTarget {
+    Schema {
+        schema: String,
+    },
+    Table {
+        schema: String,
+        table: String,
+    },
+    Column {
+        schema: String,
+        table: String,
+        column: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DdlStmt {
     CreateSchema {
         schema: String,
@@ -271,6 +287,15 @@ pub enum DdlStmt {
         schema: String,
         name: String,
         if_exists: bool,
+    },
+    SetTablePersistence {
+        schema: String,
+        table: String,
+        unlogged: bool,
+    },
+    SetComment {
+        target: CommentTarget,
+        comment: Option<String>,
     },
     DeallocateAll,
 }

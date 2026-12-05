@@ -19,6 +19,7 @@ from pgdorm.migrate._plan._op_base import (
     OperationDependency,
     _BaseOp,
     _TableOp,
+    dep,
     dep_absent,
     ident_len_hazards,
     parse_seed_pk,
@@ -217,6 +218,91 @@ class DropSequence(_BaseOp):
         target_schema = self.seq_schema or ctx.schema
         ddl = RustCompiledDdl.drop_sequence(target_schema, self.name, self.if_exists)
         return (self._step(ddl, f"Drop sequence {target_schema}.{self.name}", retry=True),)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SetTablePersistence(_BaseOp):
+    op_kind: ClassVar[str] = "set_table_persistence"
+    table: str
+    unlogged: bool
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        tbl = require_table(snapshot, self.table, self.op_kind)
+        return with_table(snapshot, replace(tbl, unlogged=self.unlogged))
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        if is_new_table:
+            return ()
+        mode = "UNLOGGED" if self.unlogged else "LOGGED"
+        return (
+            MigrationHazard(
+                level=HazardLevel.LOCK_SENSITIVE,
+                code="table_persistence_rewrite",
+                table=self.table,
+                message=(
+                    f"Changing table persistence to {mode} rewrites the table under "
+                    "ACCESS EXCLUSIVE lock."
+                ),
+            ),
+        )
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        return frozenset({dep("table", schema, self.table)})
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        ddl = RustCompiledDdl.set_table_persistence(ctx.schema, self.table, self.unlogged)
+        mode = "UNLOGGED" if self.unlogged else "LOGGED"
+        return (
+            self._step(
+                ddl,
+                f"Set table {self.table} to {mode}",
+                lock=LockMode.ACCESS_EXCLUSIVE,
+                hazard=HazardLevel.LOCK_SENSITIVE,
+            ),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SetComment(_BaseOp):
+    op_kind: ClassVar[str] = "set_comment"
+    kind: str  # "schema" | "table" | "column"
+    table: str | None = None
+    column: str | None = None
+    comment: str | None = None
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        if self.kind == "schema" or self.table is None:
+            return replace(snapshot, schema_comment=self.comment)
+        tbl = require_table(snapshot, self.table, self.op_kind)
+        if self.kind == "table":
+            return with_table(snapshot, replace(tbl, comment=self.comment))
+        new_cols = tuple(
+            replace(c, comment=self.comment) if c.name == self.column else c for c in tbl.columns
+        )
+        return with_table(snapshot, replace(tbl, columns=new_cols))
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        if self.kind == "table" and self.table:
+            return frozenset({dep("table", schema, self.table)})
+        if self.kind == "column" and self.table and self.column:
+            return frozenset(
+                {dep("table", schema, self.table), dep("col", schema, self.table, self.column)}
+            )
+        return frozenset()
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        ddl = RustCompiledDdl.set_comment(
+            self.kind, ctx.schema, self.table, self.column, self.comment
+        )
+        target = self.table or ctx.schema
+        if self.column:
+            target = f"{target}.{self.column}"
+        action = "Set" if self.comment is not None else "Clear"
+        return (self._step(ddl, f"{action} comment on {self.kind} {target}"),)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

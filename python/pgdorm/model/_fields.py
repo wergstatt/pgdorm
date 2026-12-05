@@ -78,6 +78,7 @@ def col(
     secret: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
     default_factory: Callable[[], PgValue] | None = None,
+    comment: str | None = None,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     _require_opt_enum(nulls, UniqueNulls, param="nulls")
     _validate_col_modifiers(max_len=max_len, precision=precision, scale=scale)
@@ -94,6 +95,7 @@ def col(
             identity=default.is_identity,
             default_sql=default.sql,
             default_factory=default.client_factory,
+            comment=comment,
         )
     return _FieldSpec(
         unique=unique,
@@ -106,6 +108,7 @@ def col(
         secret=secret,
         default=default,
         default_factory=default_factory,
+        comment=comment,
     )
 
 
@@ -118,7 +121,7 @@ def pk(
         if not default.is_pk_mode:
             raise SchemaLintError(
                 "pg.pk(default=...) only accepts pg.identity(), pg.uuidv4(), pg.uuidv7(), "
-                "pg.time_ordered_bigint(), pg.server_default(...), or no default."
+                "or no default."
             )
         return _FieldSpec(
             primary_key=True,
@@ -130,7 +133,7 @@ def pk(
     if default is not UNSET:
         raise SchemaLintError(
             "pg.pk(default=...) only accepts pg.identity(), pg.uuidv4(), pg.uuidv7(), "
-            "pg.time_ordered_bigint(), pg.server_default(...), or no default."
+            "or no default."
         )
     return _FieldSpec(primary_key=True, server_managed=server_managed)
 

@@ -15,7 +15,6 @@ from pgdorm.enums import OnCommit, _require_enum
 from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._constraints import (
     PLAIN_INHERITANCE,
-    ColumnIrSpec,
     CtiSubtypeInfo,
     DiscriminatedRootInfo,
     Generated,
@@ -34,6 +33,7 @@ from pgdorm.model._constraints import (
 )
 from pgdorm.model._expr import Expr
 from pgdorm.model._inheritance import build_inheritance_checks, init_cti_subclass
+from pgdorm.model._ir_specs import build_table_ir_spec
 from pgdorm.model._meta import TableMeta, extract_class_annotations, iter_own_field_specs
 from pgdorm.model._pydantic import (
     PydanticCoreSchema,
@@ -46,6 +46,7 @@ from pgdorm.model._rules import (
     validate_primary_key,
     validate_schema_set,
 )
+from pgdorm.model._rules_inline import validate_unlogged_table
 from pgdorm.model._table_alias import alias_table
 from pgdorm.model._table_builder import (
     TableFilter,
@@ -105,6 +106,8 @@ class Table(metaclass=TableMeta):
     __pg_resolved_temporal__: ClassVar[tuple[ResolvedTemporal, ...]] = ()
     __pg_resolved_checks__: ClassVar[list[ResolvedCheck]] = []
     __pg_partition_by__: ClassVar[PartitionBy | None] = None
+    __pg_unlogged__: ClassVar[bool] = False
+    __pg_comment__: ClassVar[str | None] = None
 
     @classmethod
     def __constraints__(cls) -> tuple[TableConstraint, ...]:
@@ -152,9 +155,12 @@ class Table(metaclass=TableMeta):
         joined: bool = False,
         preserved_constraints: Sequence[str] = (),
         optimistic_lock: bool = False,
+        unlogged: bool = False,
+        comment: str | None = None,
         **kwargs: Any,  # typing-boundary: cooperative super().__init_subclass__ forwarding
     ) -> None:
         _require_enum(on_commit, OnCommit, param="on_commit")
+        validate_unlogged_table(cls.__name__, unlogged=unlogged, temp=temp, partitioned=False)
         if "name" in kwargs:
             raise SchemaLintError(
                 f"{cls.__name__}: explicit `name=` table overrides are forbidden; "
@@ -175,6 +181,8 @@ class Table(metaclass=TableMeta):
             optimistic_lock=optimistic_lock,
             preserved_constraints=preserved_constraints,
         )
+        cls.__pg_unlogged__ = unlogged
+        cls.__pg_comment__ = comment
 
         all_hints = get_type_hints(cls, include_extras=True)
         own_anns = extract_class_annotations(dict(cls.__dict__))
@@ -289,6 +297,12 @@ class Table(metaclass=TableMeta):
 
         resolve_generated(cls, columns)
         resolve_constraints(cls, columns, order)
+        validate_unlogged_table(
+            cls.__name__,
+            unlogged=cls.__pg_unlogged__,
+            temp=False,
+            partitioned=cls.__pg_partition_by__ is not None,
+        )
         if sti_root is not None:
             propagate_sti_variant_constraints(sti_root, cls)
         elif not read_only and cls.__pg_temp_mode__ is None:
@@ -406,36 +420,7 @@ class Table(metaclass=TableMeta):
                 else None
             )
         )
-        cols_spec = tuple(
-            ColumnIrSpec(
-                name=c.name,
-                pg_type=c.pg_type,
-                nullable=c.nullable,
-                primary_key=c.primary_key,
-                unique=c.unique,
-                nulls_not_distinct=c.nulls_not_distinct,
-                identity=c.identity,
-                is_discriminator=c.name == disc_col,
-                default_sql=c.default_sql,
-                generated=c.generated,
-            )
-            for name in cls.__pg_own_columns__
-            for c in (cls.__pg_columns__[name],)
-        )
-        return TableIrSpec(
-            schema=cls.__pg_schema__,
-            name=cls.__pg_table__,
-            columns=cols_spec,
-            pk_order=cls.__pg_pk_order__,
-            foreign_keys=cls.__pg_resolved_fks__,
-            unique_constraints=cls.__pg_resolved_uniques__,
-            indexes=cls.__pg_resolved_indexes__,
-            temporal_constraints=cls.__pg_resolved_temporal__,
-            checks=tuple(build_inheritance_checks(cls)),
-            preserved_constraints=cls.__pg_preserved_constraints__,
-            partition_by=cls.__pg_partition_by__,
-            temp_mode=cls.__pg_temp_mode__,
-        )
+        return build_table_ir_spec(cls, disc_col, build_inheritance_checks(cls))
 
     @classmethod
     def alias(cls, name: str) -> type[Self]:

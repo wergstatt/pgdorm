@@ -37,11 +37,16 @@ Rename `phone` to `contact_phone` on `Guest` in `models.py`:
 
 <!-- dorm:schema-diff mig_versioned_migrations#RenamedPhone.Guest -->
 ```diff title="models.py · Guest"
--class Guest(FrontDeskTable):
+-class Guest(FrontDeskTable, comment="Registered elephant guests across all dormitories."):
 +class Guest(pg.Table, schema="public"):
      guest_id: Col[int] = pg.pk(default=pg.identity())
      public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
-     ...
+-    email: Col[Email] = pg.col(
+-        unique=True, comment="Primary contact email for booking confirmations."
+-    )
++    email: Col[Email] = pg.col(unique=True)
+     first_name: Col[str]
+     last_name: Col[str]
      full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
      species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)
 -    phone: Col[str | None] = pg.col(default=None)

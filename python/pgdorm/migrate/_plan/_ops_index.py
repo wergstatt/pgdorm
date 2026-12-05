@@ -206,7 +206,11 @@ class CreateIndex(_TableOp):
             dep("table", schema, self.table),
             dep("index", schema, self.table, self.index.name, state=DependencyState.ABSENT),
         }
-        req.update(dep("col", schema, self.table, c) for c in self.index.columns)
+        req.update(
+            dep("col", schema, self.table, c)
+            for i, c in enumerate(self.index.columns)
+            if i >= len(self.index.exprs) or self.index.exprs[i] is None
+        )
         return frozenset(req)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
@@ -222,6 +226,9 @@ class CreateIndex(_TableOp):
                 concurrently=use_concurrent,
                 where_sql=self.index.where_sql,
                 column_orders=list(self.index.column_orders) or None,
+                using=self.index.using,
+                opclass=self.index.opclass,
+                exprs=list(self.index.exprs),
             )
         )
         return (

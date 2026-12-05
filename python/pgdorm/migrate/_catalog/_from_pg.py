@@ -6,13 +6,11 @@ from pgdorm.migrate._catalog._ext_filter import (
     classify_table_indexes,
     fetch_existing_schemas,
     fetch_schema_rels_and_exts,
-    format_col_type,
     index_rows_by_rel,
     merge_schema_snapshots,
 )
 from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
-    ColumnSnapshot,
     FkSnapshot,
     PartitionSnapshot,
     SchemaSnapshot,
@@ -35,12 +33,14 @@ from pgdorm.migrate._catalog._pg_catalog import (
 from pgdorm.migrate._catalog._pooler import (
     as_int,
     as_int_list,
+    build_table_columns,
     catalog_pipeline,
     decode_confdeltype,
+    extract_comments,
 )
 from pgdorm.migrate._catalog._view_deps import build_view_deps_query, parse_view_deps
 from pgdorm.model import AnyTable
-from pgdorm.query import ResultRow, func, select
+from pgdorm.query import ResultRow, func, lit, select
 from pgdorm.runtime import PipeHandle, Pool, Transaction
 
 _CHECK_WRAP_RE = re.compile(r"^CHECK\s*\((.*)\)(?:\s+NOT\s+VALID)?$", re.IGNORECASE | re.DOTALL)
@@ -119,35 +119,6 @@ def _index_constraints(con_rows: Sequence[ResultRow]) -> _IndexedConstraints:
             nn_by_col[(relid, conkey[0])] = (conname, bool(row[3]))
         cons_by_rel[relid].append(row)
     return pk_order, pk_name_by_rel, nn_by_col, cons_by_rel, con_idx_oids
-
-
-def _build_table_columns(
-    relid: int,
-    attr_rows: Sequence[ResultRow],
-    def_map: dict[tuple[int, int], str],
-    pk_nums: set[int],
-    nn_by_col: dict[tuple[int, int], tuple[str, bool]],
-    user_type_nsp: Mapping[int, str],
-) -> tuple[ColumnSnapshot, ...]:
-    return tuple(
-        ColumnSnapshot(
-            name=str(row[2]),
-            pg_type=format_col_type(str(row[3]), as_int(row[7]), user_type_nsp),
-            nullable=not bool(row[4]),
-            not_null_constraint=nn_info[0] if nn_info else None,
-            not_null_validated=nn_info[1] if nn_info else True,
-            primary_key=attnum_i in pk_nums,
-            identity=is_id,
-            default_sql=normalize_sql_expr(expr_raw) if (not is_gen and not is_id) else None,
-            generated_expr=normalize_sql_expr(expr_raw) if is_gen else None,
-            generated_stored=(row[6] == "s"),
-        )
-        for row in attr_rows
-        for attnum_i, is_id, is_gen in ((as_int(row[1]), bool(row[5]), bool(row[6])),)
-        for expr_raw, nn_info in (
-            (def_map.get((relid, attnum_i)), nn_by_col.get((relid, attnum_i))),
-        )
-    )
 
 
 def _build_table_constraints(
@@ -246,6 +217,8 @@ async def introspect_schema(
                 PgAttribute.attidentity,
                 PgAttribute.attgenerated,
                 PgAttribute.atttypid,
+                PgAttribute.attndims,
+                func("pg_catalog.col_description", PgAttribute.attrelid, PgAttribute.attnum),
             )
             .where(
                 PgAttribute.attrelid.in_any(table_oids)
@@ -253,6 +226,16 @@ async def introspect_schema(
                 & (PgAttribute.attisdropped == _FALSE)
             )
             .order_by(PgAttribute.attrelid.asc(), PgAttribute.attnum.asc())
+        )
+        h_tbl_comments = pipe.add(
+            select(PgClass)
+            .columns(PgClass.oid, func("pg_catalog.obj_description", PgClass.oid, lit("pg_class")))
+            .where(PgClass.oid.in_any(table_oids))
+        )
+        h_schema_comment = pipe.add(
+            select(PgNamespace)
+            .columns(func("pg_catalog.obj_description", PgNamespace.oid, lit("pg_namespace")))
+            .where(PgNamespace.nspname == schema)
         )
         h_defs = pipe.add(
             select(PgAttrdef)
@@ -356,6 +339,7 @@ async def introspect_schema(
         tname: tuple(sorted((str(r[0]), str(r[1])) for r in h.all())) for tname, h in seed_handles
     }
     user_type_nsp = {as_int(r[0]): str(r[1]) for r in h_user_types.all()}
+    tbl_comments, schema_comment = extract_comments(h_tbl_comments.all(), h_schema_comment.all())
     tables: dict[str, TableSnapshot] = {}
     for rel in target_rels:
         relid, col_map = rel.oid, attname_by_rel[rel.oid]
@@ -374,7 +358,7 @@ async def introspect_schema(
         )
         tables[rel.relname] = TableSnapshot(
             name=rel.relname,
-            columns=_build_table_columns(
+            columns=build_table_columns(
                 relid, attrs_by_rel[relid], def_map, set(pk_nums), nn_by_col, user_type_nsp
             ),
             primary_key_columns=tuple(col_map[n] for n in pk_nums if n in col_map),
@@ -387,9 +371,17 @@ async def introspect_schema(
             unmanaged_indexes=unmanaged,
             partition_by=part_spec,
             type_seeds=live_seeds.get(rel.relname, ()),
+            unlogged=(rel.relpersistence == "u"),
+            comment=tbl_comments.get(relid),
         )
     vdeps = parse_view_deps(h_vdeps.all(), rel_name_by_oid, attname_by_rel)
-    return SchemaSnapshot(schema=schema, tables=tables, view_dependencies=vdeps, extensions=exts)
+    return SchemaSnapshot(
+        schema=schema,
+        tables=tables,
+        view_dependencies=vdeps,
+        extensions=exts,
+        schema_comment=schema_comment,
+    )
 
 
 async def introspect_schemas(

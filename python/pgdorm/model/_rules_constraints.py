@@ -1,9 +1,10 @@
+import hashlib
 from collections.abc import Callable, Sequence
 from enum import Enum
 from typing import Protocol
 
 from pgdorm._pgdorm import auto_fk_indexes
-from pgdorm.enums import IndexOrder, OnCommit, OnDelete
+from pgdorm.enums import IndexMethod, IndexOrder, OnCommit, OnDelete
 from pgdorm.model._auto_ident import (
     auto_ck_ident,
     auto_fk_ident,
@@ -35,6 +36,7 @@ from pgdorm.model._constraints import (
     _IndexOrder,
     canonical_index_order,
 )
+from pgdorm.model._expr import ExprBase
 from pgdorm.model._expr_ops import OrderSpec
 from pgdorm.model._ir_specs import TableIrSpec
 from pgdorm.model._rules_inline import (
@@ -140,13 +142,14 @@ def _resolve_index_col(
     item: IndexColArg,
     columns: dict[str, ColBase],
     resolve_ref: Callable[[ColRefArg], str],
-) -> tuple[str, IndexOrder]:
+) -> tuple[str, IndexOrder, str | None]:
     if isinstance(item, _IndexOrder):
         return (
             resolve_ref(item.col_ref),
             canonical_index_order(
                 desc=item.desc, nulls_first=item.nulls_first, nulls_last=item.nulls_last
             ),
+            None,
         )
     if isinstance(item, OrderSpec):
         if not item.column:
@@ -162,8 +165,13 @@ def _resolve_index_col(
             canonical_index_order(
                 desc=item.descending, nulls_first=item.nulls_first, nulls_last=item.nulls_last
             ),
+            None,
         )
-    return (resolve_ref(item), IndexOrder.ASC)
+    if isinstance(item, ExprBase) and not isinstance(item, ColBase):
+        expr_sql = item._rust.to_ddl_sql()
+        slug = f"expr_{hashlib.blake2b(expr_sql.encode(), digest_size=4).hexdigest()}"
+        return (slug, IndexOrder.ASC, expr_sql)
+    return (resolve_ref(item), IndexOrder.ASC, None)
 
 
 def _resolve_index_constraint(
@@ -174,12 +182,19 @@ def _resolve_index_constraint(
     seen_index_names: set[str],
 ) -> ResolvedIndex:
     resolved = [_resolve_index_col(cls, r, columns, resolve_ref) for r in constraint.col_refs]
-    col_names = tuple(c for c, _ in resolved)
-    orders = tuple(o for _, o in resolved)
+    col_names = tuple(c for c, _, _ in resolved)
+    orders = tuple(o for _, o, _ in resolved)
+    exprs_raw = tuple(e for _, _, e in resolved)
+    exprs = exprs_raw if any(e is not None for e in exprs_raw) else ()
     column_orders = orders if any(orders) else ()
+    name_parts = (
+        (*col_names, str(constraint.using))
+        if constraint.using is not IndexMethod.BTREE
+        else col_names
+    )
     final_idx_name = auto_ix_ident(
         cls.__pg_table__,
-        col_names,
+        name_parts,
         column_orders,
         unique=constraint.unique,
         where_sql=constraint.where_sql,
@@ -194,7 +209,7 @@ def _resolve_index_constraint(
         cls.__name__,
         f"Index({', '.join(col_names)})",
         unique=constraint.unique,
-        nullable=any(columns[c].nullable for c in col_names),
+        nullable=any(columns[c].nullable for c in col_names if c in columns),
         nulls=constraint.nulls,
         guarded=constraint.where_sql is not None,
     )
@@ -205,6 +220,9 @@ def _resolve_index_constraint(
         unique=constraint.unique,
         nulls_not_distinct=nnd,
         where_sql=constraint.where_sql,
+        using=str(constraint.using),
+        opclass=constraint.opclass,
+        exprs=exprs,
     )
 
 

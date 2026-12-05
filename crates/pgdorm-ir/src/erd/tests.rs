@@ -52,6 +52,7 @@ fn tbl(name: &str, columns: Vec<ColumnDef>, foreign_keys: Vec<ForeignKeyDef>) ->
         checks: vec![],
         partition_by: None,
         temp_mode: None,
+        unlogged: false,
     }
 }
 

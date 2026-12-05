@@ -45,6 +45,8 @@ from pgdorm.migrate._plan._ops_misc import (
     EnableRls,
     GrantSchema,
     RunPython,
+    SetComment,
+    SetTablePersistence,
     SyncTypeTable,
 )
 from pgdorm.migrate._plan._ops_rename import RenameConstraint, RenameIndex
@@ -79,7 +81,8 @@ __all__ = [
     "DropIndex", "DropNotNull", "DropSchema", "DropSequence", "DropTable", "EnableRls",
     "GrantSchema",
     "MigrationOp", "RenameColumn", "RenameConstraint", "RenameIndex", "RenameTable",
-    "RestartIdentity", "RunPython", "SetColumnDefault", "SetNotNull", "SyncTypeTable",
+    "RestartIdentity", "RunPython", "SetColumnDefault", "SetComment", "SetNotNull",
+    "SetTablePersistence", "SyncTypeTable",
     "ValidateConstraint", "add_check", "add_column", "add_primary_key", "add_unique",
     "analyze_table", "compute_checksum", "create_index", "create_policy", "create_schema",
     "drop_column", "drop_not_null", "drop_schema", "enable_rls", "grant_schema", "op_target_table",
@@ -96,6 +99,8 @@ type MigrationOp = (
     | CreateTable
     | DropTable
     | RenameTable
+    | SetTablePersistence
+    | SetComment
     | AddColumn
     | DropColumn
     | RenameColumn

@@ -3,15 +3,9 @@
 use pgdorm_compiler::{compile_create_table, compile_ddl, DdlStmt};
 use pyo3::prelude::*;
 
-use crate::ddl_helpers::{
-    build_alter_column_type, build_col_identity, build_create_partition, build_create_table,
-    build_temp_scratch, build_temporal_constraint, compile_create_index_sql,
-    PyIdentitySeqOptionsTuple,
-};
+use crate::ddl_helpers::*;
 use crate::ddl_objects::*;
-use crate::schema::{
-    parse_table_def, PyCreateIndexSpec, PyCreateTableSpec, PyDdlColSpec, PyDdlFkSpec, PyTableIrSpec,
-};
+use crate::schema::{parse_table_def, PyCreateTableSpec, PyDdlColSpec, PyDdlFkSpec, PyTableIrSpec};
 
 #[pyclass(name = "RustCompiledDdl", frozen, from_py_object)]
 #[derive(Clone)]
@@ -110,10 +104,7 @@ impl PyCompiledDdl {
     #[staticmethod]
     #[pyo3(signature = (schema, if_not_exists=true))]
     fn create_schema(schema: String, if_not_exists: bool) -> Self {
-        Self::from_stmt(&DdlStmt::CreateSchema {
-            schema,
-            if_not_exists,
-        })
+        ddl_create_schema(schema, if_not_exists)
     }
 
     #[staticmethod]
@@ -144,11 +135,7 @@ impl PyCompiledDdl {
     #[staticmethod]
     #[pyo3(signature = (schema, table, cascade=false))]
     fn drop_table(schema: Option<String>, table: String, cascade: bool) -> Self {
-        Self::from_stmt(&DdlStmt::DropTable {
-            schema,
-            table,
-            cascade,
-        })
+        ddl_drop_table(schema, table, cascade)
     }
 
     #[staticmethod]
@@ -232,19 +219,19 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    fn set_not_null(schema: String, table: String, column: String) -> Self {
+    fn set_not_null(s: String, t: String, column: String) -> Self {
         Self::from_stmt(&DdlStmt::SetNotNull {
-            schema,
-            table,
+            schema: s,
+            table: t,
             column,
         })
     }
 
     #[staticmethod]
-    fn drop_not_null(schema: String, table: String, column: String) -> Self {
+    fn drop_not_null(s: String, t: String, column: String) -> Self {
         Self::from_stmt(&DdlStmt::DropNotNull {
-            schema,
-            table,
+            schema: s,
+            table: t,
             column,
         })
     }
@@ -256,15 +243,9 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (schema, table, name, expr_sql, not_valid=false))]
-    fn add_check(
-        schema: String,
-        table: String,
-        name: String,
-        expr_sql: String,
-        not_valid: bool,
-    ) -> Self {
-        ddl_add_check(schema, table, name, expr_sql, not_valid)
+    #[pyo3(signature = (s, t, n, expr, not_valid=false))]
+    fn add_check(s: String, t: String, n: String, expr: String, not_valid: bool) -> Self {
+        ddl_add_check(s, t, n, expr, not_valid)
     }
 
     #[staticmethod]
@@ -339,15 +320,15 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (schema, table, name, using_sql, with_check_sql=None))]
+    #[pyo3(signature = (s, t, n, using_sql, with_check_sql=None))]
     fn create_policy(
-        schema: String,
-        table: String,
-        name: String,
+        s: String,
+        t: String,
+        n: String,
         using_sql: String,
         with_check_sql: Option<String>,
     ) -> Self {
-        ddl_create_policy(schema, table, name, using_sql, with_check_sql)
+        ddl_create_policy(s, t, n, using_sql, with_check_sql)
     }
 
     #[staticmethod]
@@ -370,6 +351,23 @@ impl PyCompiledDdl {
     #[pyo3(signature = (schema, name, if_exists=true))]
     fn drop_sequence(schema: String, name: String, if_exists: bool) -> Self {
         ddl_drop_sequence(schema, name, if_exists)
+    }
+
+    #[staticmethod]
+    fn set_table_persistence(s: String, t: String, unlogged: bool) -> Self {
+        crate::ddl_objects::ddl_set_table_persistence(s, t, unlogged)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (kind, s, t=None, col=None, comment=None))]
+    fn set_comment(
+        kind: &str,
+        s: String,
+        t: Option<String>,
+        col: Option<String>,
+        comment: Option<String>,
+    ) -> PyResult<Self> {
+        crate::ddl_objects::ddl_set_comment(kind, s, t, col, comment)
     }
 
     #[staticmethod]

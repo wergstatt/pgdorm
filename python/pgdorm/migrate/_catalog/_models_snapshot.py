@@ -23,6 +23,7 @@ class SchemaSnapshot:
     schemas: tuple[str, ...] = ()
     view_dependencies: tuple[ViewDependencySnapshot, ...] = ()
     extensions: tuple[str, ...] = ()
+    schema_comment: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.tables, frozendict):
@@ -51,7 +52,15 @@ class SchemaSnapshot:
     def to_dict(self) -> JsonObject:
         # Omit empty `extensions` / `schemas` so single-schema snapshots keep their old format.
         out = dataclass_to_json_dict(self)
-        omit = {k for k, v in (("extensions", self.extensions), ("schemas", self.schemas)) if not v}
+        omit = {
+            k
+            for k, v in (
+                ("extensions", self.extensions),
+                ("schemas", self.schemas),
+                ("schema_comment", self.schema_comment),
+            )
+            if not v
+        }
         return {k: v for k, v in out.items() if k not in omit} if omit else out
 
     @classmethod
@@ -65,8 +74,15 @@ class SchemaSnapshot:
         vdeps = tuple(ViewDependencySnapshot.from_dict(d) for d in raw_vdeps)
         exts, schema = _str_tuple(data.get("extensions", [])), str(data.get("schema", "public"))
         schemas = _str_tuple(data.get("schemas", []))
+        raw_sc = data.get("schema_comment")
+        schema_comment = str(raw_sc) if raw_sc is not None else None
         return cls(
-            schema=schema, schemas=schemas, tables=tables, view_dependencies=vdeps, extensions=exts
+            schema=schema,
+            schemas=schemas,
+            tables=tables,
+            view_dependencies=vdeps,
+            extensions=exts,
+            schema_comment=schema_comment,
         )
 
 

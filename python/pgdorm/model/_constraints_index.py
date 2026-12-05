@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from pgdorm.enums import IndexOrder, UniqueNulls, _require_opt_enum
+from pgdorm.enums import IndexMethod, IndexOrder, UniqueNulls, _require_enum, _require_opt_enum
 from pgdorm.model._columns import ColBase
 from pgdorm.model._expr import Expr, ExprBase
 from pgdorm.model._expr_ops import OrderSpec
@@ -23,7 +23,7 @@ class _IndexOrder:
     nulls_last: bool = False
 
 
-type IndexColArg = ColRefArg | _IndexOrder | OrderSpec
+type IndexColArg = ColRefArg | _IndexOrder | OrderSpec | ExprBase
 
 
 def canonical_index_order(*, desc: bool, nulls_first: bool, nulls_last: bool) -> IndexOrder:
@@ -36,12 +36,14 @@ def canonical_index_order(*, desc: bool, nulls_first: bool, nulls_last: bool) ->
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Index:
-    """Declarative table-level B-tree index (composite, unique, sort order, and `where=`)."""
+    """Declarative table-level index (B-tree/GIN/GiST/BRIN/Hash, expressions, opclass, `where=`)."""
 
     col_refs: tuple[IndexColArg, ...]
     unique: bool = False
     nulls: UniqueNulls | None = None
     where_sql: str | None = None
+    using: IndexMethod = IndexMethod.BTREE
+    opclass: str | None = None
 
     def __init__(
         self,
@@ -50,8 +52,11 @@ class Index:
         unique: bool = False,
         nulls: UniqueNulls | None = None,
         where: Expr[bool] | LegacyWhere | None = None,
+        using: IndexMethod = IndexMethod.BTREE,
+        opclass: str | None = None,
     ) -> None:
         _require_opt_enum(nulls, UniqueNulls, param="nulls")
+        _require_enum(using, IndexMethod, param="using")
         if where is None:
             where_sql: str | None = None
         elif isinstance(where, LegacyWhere):
@@ -67,6 +72,8 @@ class Index:
         object.__setattr__(self, "unique", unique)
         object.__setattr__(self, "nulls", nulls)
         object.__setattr__(self, "where_sql", where_sql)
+        object.__setattr__(self, "using", using)
+        object.__setattr__(self, "opclass", opclass)
 
     @staticmethod
     def asc(col: ColRefArg, *, nulls_first: bool = False, nulls_last: bool = False) -> _IndexOrder:

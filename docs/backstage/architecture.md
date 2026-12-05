@@ -97,9 +97,9 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model` | 34 | `enums`, `_pgdorm` | 9 | 0.18 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (61), `pgdorm.model` (59), `pgdorm.migrate._catalog` (53), `pgdorm.enums` (49), `pgdorm.migrate.enums` (25).
+**Most imported from other packages:** `pgdorm._pgdorm` (61), `pgdorm.model` (59), `pgdorm.migrate._catalog` (53), `pgdorm.enums` (49), `pgdorm.migrate.enums` (28).
 
-**Widest importers:** `pgdorm.model` (23), `pgdorm.migrate._assimilate._runner` (15), `pgdorm.model._table` (14), `pgdorm.query` (13), `pgdorm.query._compile` (13).
+**Widest importers:** `pgdorm.model` (23), `pgdorm.model._table` (16), `pgdorm.migrate._assimilate._runner` (15), `pgdorm.query` (13), `pgdorm.query._compile` (13).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -212,31 +212,31 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-compiler/src/emit/mod.rs` | 523 |
 | `crates/pgdorm-wire/src/conn/pipeline.rs` | 488 |
 | `python/pgdorm/runtime/_executors.py` | 483 |
-| `python/pgdorm/model/_table.py` | 477 |
 | `bench/adapters/django_adapter.py` | 473 |
+| `python/pgdorm/model/_table.py` | 462 |
 | `crates/pgdorm-wire/src/arrow/copy_in.rs` | 459 |
 | `crates/pgdorm-py/src/pool/mod.rs` | 455 |
 | `crates/pgdorm-py/src/query/compose.rs` | 441 |
 | `bench/adapters/pgdorm_adapter.py` | 430 |
 | `crates/pgdorm-wire/src/tx.rs` | 422 |
 | `bench/adapters/piccolo_adapter.py` | 414 |
-| `python/pgdorm/migrate/_catalog/_from_pg.py` | 411 |
 | `python/pgdorm/query/_select.py` | 407 |
+| `python/pgdorm/migrate/_catalog/_from_pg.py` | 403 |
 | `python/pgdorm/migrate/_assimilate/_audit_pg.py` | 398 |
 | `crates/pgdorm-wire/src/pool.rs` | 396 |
 | `bench/orm_benchmarks/pgdorm_bench.py` | 388 |
-| `crates/pgdorm-wire/src/codec/mod.rs` | 386 |
 | `bench/adapters/tortoise_adapter.py` | 385 |
+| `crates/pgdorm-wire/src/codec/mod.rs` | 385 |
 | `bench/orm_benchmarks/run.py` | 381 |
-| `crates/pgdorm-py/src/ddl.rs` | 379 |
 | `bench/adapters/peewee_adapter.py` | 378 |
 | `crates/pgdorm-wire/src/copy.rs` | 378 |
+| `crates/pgdorm-py/src/ddl.rs` | 377 |
 | `python/pgdorm/migrate/_assimilate/_rules.py` | 377 |
 | `tools/docsgen/bench_orm.py` | 374 |
 | `crates/pgdorm-wire/src/arrow/mod.rs` | 371 |
 | `python/pgdorm/model/_types.py` | 371 |
 | `crates/pgdorm-py/src/convert.rs` | 367 |
-| `python/pgdorm/model/_columns.py` | 367 |
+| `python/pgdorm/model/_columns.py` | 366 |
 | `tools/docsgen/bench_code.py` | 366 |
 | `crates/pgdorm-ir/src/numeric.rs` | 363 |
 | `crates/pgdorm-py/src/query/mod.rs` | 352 |

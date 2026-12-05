@@ -74,6 +74,7 @@ fn auto_index_fk_skips_pk_leftmost_prefix_and_indexes_others() {
         checks: vec![],
         partition_by: None,
         temp_mode: None,
+        unlogged: false,
     };
 
     let indexes = table.resolved_indexes();
@@ -136,6 +137,7 @@ fn auto_index_fk_skips_table_unique_leftmost_prefix() {
         checks: vec![],
         partition_by: None,
         temp_mode: None,
+        unlogged: false,
     };
 
     let indexes = table.resolved_indexes();

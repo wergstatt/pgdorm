@@ -9,16 +9,62 @@ from pgdorm.migrate._plan._ops import (
     DropIndex,
     MigrationOp,
     RenameIndex,
+    SetComment,
     SyncTypeTable,
 )
 from pgdorm.migrate._plan._ops_misc import build_sync_type_table_diff
+from pgdorm.migrate.enums import CommentPolicy
 
-type _IdxSig = tuple[tuple[str, ...], tuple[str, ...], bool, bool, str | None]
+
+def diff_table_comments(
+    tname: str,
+    cur: TableSnapshot | None,
+    des: TableSnapshot,
+    *,
+    comment_policy: CommentPolicy = CommentPolicy.IGNORE_UNDECLARED,
+) -> list[MigrationOp]:
+    ops: list[MigrationOp] = []
+    cur_tbl_c = cur.comment if cur is not None else None
+    if des.comment != cur_tbl_c and (
+        des.comment is not None or comment_policy is CommentPolicy.MANAGE
+    ):
+        ops.append(SetComment(kind="table", table=tname, comment=des.comment))
+    cur_cols = cur.column_map() if cur is not None else {}
+    for col in des.columns:
+        cur_col = cur_cols.get(col.name)
+        cur_c = cur_col.comment if cur_col is not None else None
+        if col.comment != cur_c and (
+            col.comment is not None or comment_policy is CommentPolicy.MANAGE
+        ):
+            ops.append(SetComment(kind="column", table=tname, column=col.name, comment=col.comment))
+    return ops
+
+
+type _IdxSig = tuple[
+    tuple[str, ...],
+    tuple[str, ...],
+    bool,
+    bool,
+    str | None,
+    str,
+    str | None,
+    tuple[str | None, ...],
+]
 
 
 def _index_sig(idx: IndexSnapshot) -> _IdxSig:
     w = (normalize_sql_expr(idx.where_sql) or "").lower() or None
-    return (idx.columns, idx.column_orders, idx.unique, idx.nulls_not_distinct, w)
+    exprs = tuple((normalize_sql_expr(e) or "").lower() or None for e in idx.exprs)
+    return (
+        idx.columns,
+        idx.column_orders,
+        idx.unique,
+        idx.nulls_not_distinct,
+        w,
+        idx.using.lower(),
+        idx.opclass,
+        exprs,
+    )
 
 
 def pk_col_for_type_table(tbl: TableSnapshot) -> tuple[str, str] | None:

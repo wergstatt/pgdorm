@@ -1,6 +1,7 @@
 """Resolved table-constraint and Rust FFI IR specification dataclasses."""
 
 from dataclasses import dataclass
+from typing import Any
 
 from pgdorm.enums import IndexOrder, OnCommit, OnDelete, PartitionStrategy, _require_enum
 from pgdorm.model._columns import ColBase
@@ -83,6 +84,9 @@ class ResolvedIndex:
     unique: bool = False
     nulls_not_distinct: bool = False
     where_sql: str | None = None
+    using: str = "btree"
+    opclass: str | None = None
+    exprs: tuple[str | None, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -113,3 +117,52 @@ class TableIrSpec:
     preserved_constraints: tuple[str, ...] = ()
     partition_by: PartitionBy | None = None
     temp_mode: OnCommit | None = None
+    unlogged: bool = False
+
+
+def build_table_ir_spec(
+    cls: Any,  # typing-boundary: Table class reference
+    disc_col: str | None,
+    inh_checks: tuple[ResolvedCheck, ...] | list[ResolvedCheck],
+) -> TableIrSpec:
+    cols_spec = tuple(
+        ColumnIrSpec(
+            name=c.name,
+            pg_type=c.pg_type,
+            nullable=c.nullable,
+            primary_key=c.primary_key,
+            unique=c.unique,
+            nulls_not_distinct=c.nulls_not_distinct,
+            identity=c.identity,
+            is_discriminator=c.name == disc_col,
+            default_sql=c.default_sql,
+            generated=c.generated,
+        )
+        for name in cls.__pg_own_columns__
+        for c in (cls.__pg_columns__[name],)
+    )
+    array_dim_checks = tuple(
+        ResolvedCheck(
+            name=f"ck_{cls.__pg_table__}_{c.name}_ndims",
+            expr_sql=f"array_ndims({c.name}) IS NULL OR array_ndims({c.name}) = {dims}",
+        )
+        for name in cls.__pg_own_columns__
+        for c in (cls.__pg_columns__[name],)
+        for dims in ((len(c.pg_type) - len(c.pg_type.rstrip("[]"))) // 2,)
+        if dims >= 2
+    )
+    return TableIrSpec(
+        schema=cls.__pg_schema__,
+        name=cls.__pg_table__,
+        columns=cols_spec,
+        pk_order=cls.__pg_pk_order__,
+        foreign_keys=cls.__pg_resolved_fks__,
+        unique_constraints=cls.__pg_resolved_uniques__,
+        indexes=cls.__pg_resolved_indexes__,
+        temporal_constraints=cls.__pg_resolved_temporal__,
+        checks=(*inh_checks, *array_dim_checks),
+        preserved_constraints=cls.__pg_preserved_constraints__,
+        partition_by=cls.__pg_partition_by__,
+        temp_mode=cls.__pg_temp_mode__,
+        unlogged=cls.__pg_unlogged__,
+    )

@@ -181,7 +181,7 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
         severity=AuditSeverity.INFO,
         support_status=SupportStatus.MIGRATABLE,
         title="Foreign key missing a leftmost-prefix B-tree index",
-        summary="pgdorm enforces indexed FKs (`auto_index=True`); adoption adds them.",
+        summary="pgdorm enforces indexed FKs (`auto_index=True`) to avoid parent-delete seq scans.",
         action="Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
         auto_fixable=True,
         doc_anchor="constraints-and-indexes",
@@ -353,14 +353,14 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="MULTIDIM_ARRAY_TYPE",
-        category=RuleCategory.UNSUPPORTED,
-        severity=AuditSeverity.BLOCKER,
-        support_status=SupportStatus.UNSUPPORTED,
+        category=RuleCategory.TYPES,
+        severity=AuditSeverity.INFO,
+        support_status=SupportStatus.SUPPORTED,
         title="Multi-dimensional PostgreSQL array column",
-        summary="pgdorm binary array codecs support 1-D arrays (`T[]`), not `T[][]`.",
-        action="Store nested arrays as `JSONB` or normalize into a child table.",
+        summary="Rectangular N-D arrays map to nested `list[...]` with an `array_ndims` CHECK.",
+        action="Scaffold emits nested `list[...]` automatically.",
         auto_fixable=False,
-        doc_anchor="unsupported-blockers",
+        doc_anchor="column-types",
     ),
     OnboardingRule(
         code="RESERVED_SCHEMA_PGDORM",
@@ -505,6 +505,7 @@ def diff_snapshots(
     desired: SchemaSnapshot,
     *,
     canonical_desired: SchemaSnapshot | None = None,
+    comment_policy: CommentPolicy = CommentPolicy.IGNORE_UNDECLARED,
 ) -> tuple[MigrationOp, ...]: ...
 ```
 <!-- /dorm:sig -->
@@ -571,6 +572,7 @@ class ColumnSnapshot:
     generated_expr: str | None = None
     generated_stored: bool = False
     server_managed: bool = False
+    comment: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -653,6 +655,9 @@ class IndexSnapshot(_ToDictMixin):
     nulls_not_distinct: bool = False
     where_sql: str | None = None
     valid: bool = True
+    using: str = "btree"
+    opclass: str | None = None
+    exprs: tuple[str | None, ...] = ()
 ```
 <!-- /dorm:sig -->
 
@@ -809,6 +814,7 @@ class PgClass(Table, schema="pg_catalog", read_only=True):
     relname: Col[str] = col()
     relnamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
     relkind: Col[str] = col()
+    relpersistence: Col[str] = col()
     relispartition: Col[bool] = col()
     relam: Col[int] = fk(PgAm.oid, on_delete=OnDelete.RESTRICT)
     relrowsecurity: Col[bool] = col()
@@ -941,6 +947,7 @@ class SchemaSnapshot:
     schemas: tuple[str, ...] = ()
     view_dependencies: tuple[ViewDependencySnapshot, ...] = ()
     extensions: tuple[str, ...] = ()
+    schema_comment: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -966,6 +973,8 @@ class TableSnapshot:
     preserved_constraints: tuple[str, ...] = ()
     partition_by: PartitionSnapshot | None = None
     type_seeds: tuple[tuple[str, str], ...] = ()
+    unlogged: bool = False
+    comment: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -1045,7 +1054,9 @@ Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
 
 <!-- dorm:sig pgdorm.migrate:snapshot_from_tables -->
 ```python title="signature"
-def snapshot_from_tables(*tables: AnyTable, schema: str) -> SchemaSnapshot: ...
+def snapshot_from_tables(
+    *tables: AnyTable, schema: str, schema_comment: str | None = None
+) -> SchemaSnapshot: ...
 ```
 <!-- /dorm:sig -->
 

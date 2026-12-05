@@ -1,4 +1,4 @@
-<!-- archmap source sha256=5d7c041e35a3d37c1dea4acd91c4e25cc3fd83605278f346fc6c3a415f2d9bd1 -->
+<!-- archmap source sha256=0a94ceb8e9d43ebeb2da58ef59c77fc339d6cf06613d191146e0c047eabf348d -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 386.00 706.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:515px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -118,8 +118,8 @@
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._plan&#45;&gt;pgdorm.migrate.enums</title>
-<path fill="none" stroke="black" stroke-width="2" d="M173.22,-319.34C171.46,-314.53 169.49,-309.14 167.59,-303.94"/>
-<polygon fill="black" stroke="black" stroke-width="2" points="169.44,-303.38 165.74,-298.88 165.82,-304.7 169.44,-303.38"/>
+<path fill="none" stroke="black" stroke-width="2.6" d="M173.22,-319.34C171.54,-314.76 169.68,-309.65 167.86,-304.68"/>
+<polygon fill="black" stroke="black" stroke-width="2.6" points="169.75,-304.24 166.05,-299.73 166.13,-305.56 169.75,-304.24"/>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._plan&#45;&gt;pgdorm.migrate._catalog</title>

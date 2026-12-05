@@ -20,7 +20,7 @@ pub use keywords::{
 };
 pub use numeric::{PgNumeric, NUMERIC_NAN, NUMERIC_NEG, NUMERIC_NINF, NUMERIC_PINF, NUMERIC_POS};
 pub use schema::{
-    CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, PartitionSpec,
+    CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, IndexMethod, PartitionSpec,
     PartitionStrategy, ReferentialAction, TableDef, TempMode, TemporalConstraint, UniqueConstraint,
 };
 pub use types::{PgType, RangeSubType};

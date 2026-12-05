@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import pgdorm.migrate._catalog._json_serde as _js
@@ -26,6 +26,7 @@ class ColumnSnapshot:
     generated_expr: str | None = None
     generated_stored: bool = False
     server_managed: bool = False
+    comment: str | None = None
 
     def to_dict(self) -> JsonObject:
         return dataclass_to_json_dict(self)
@@ -44,6 +45,7 @@ class ColumnSnapshot:
             generated_expr=_opt_str(data.get("generated_expr")),
             generated_stored=bool(data.get("generated_stored", False)),
             server_managed=bool(data.get("server_managed", False)),
+            comment=_opt_str(data.get("comment")),
         )
 
 
@@ -133,9 +135,18 @@ class IndexSnapshot(_ToDictMixin):
     nulls_not_distinct: bool = False
     where_sql: str | None = None
     valid: bool = True
+    using: str = "btree"
+    opclass: str | None = None
+    exprs: tuple[str | None, ...] = ()
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> IndexSnapshot:
+        raw_exprs = data.get("exprs")
+        exprs = (
+            tuple(_opt_str(e) for e in raw_exprs)
+            if isinstance(raw_exprs, Sequence) and not isinstance(raw_exprs, (str, bytes))
+            else ()
+        )
         return cls(
             name=str(data["name"]),
             columns=_str_tuple(data["columns"]),
@@ -144,6 +155,9 @@ class IndexSnapshot(_ToDictMixin):
             nulls_not_distinct=bool(data.get("nulls_not_distinct", False)),
             where_sql=_opt_str(data.get("where_sql")),
             valid=bool(data.get("valid", True)),
+            using=str(data.get("using", "btree")),
+            opclass=_opt_str(data.get("opclass")),
+            exprs=exprs,
         )
 
 
@@ -195,6 +209,8 @@ class TableSnapshot:
     preserved_constraints: tuple[str, ...] = ()
     partition_by: PartitionSnapshot | None = None
     type_seeds: tuple[tuple[str, str], ...] = ()
+    unlogged: bool = False
+    comment: str | None = None
 
     def pk_columns(self) -> tuple[str, ...]:
         return self.primary_key_columns or tuple(c.name for c in self.columns if c.primary_key)
@@ -242,4 +258,6 @@ class TableSnapshot:
             if part_val
             else None,
             type_seeds=seeds,
+            unlogged=bool(data.get("unlogged", False)),
+            comment=_opt_str(data.get("comment")),
         )

@@ -35,6 +35,7 @@ class ColBase:
     """Non-generic column descriptor base so heterogeneous column collections avoid `Col[Any]`."""
 
     __slots__ = (
+        "comment",
         "default",
         "default_factory",
         "default_sql",
@@ -87,11 +88,8 @@ class ColBase:
         self.pg_type, self.rust_pg_type = pg_type, RustPgType.parse(pg_type)
         self.nullable, self.owner, self.table_alias = nullable, owner, table_alias
         self.py_type, self.enum_type = py_type, enum_type
-        self.max_length, self.numeric_precision, self.numeric_scale = (
-            max_length,
-            numeric_precision,
-            numeric_scale,
-        )
+        self.max_length = max_length
+        self.numeric_precision, self.numeric_scale = numeric_precision, numeric_scale
         self.type_decorator, self.json_adapter = type_decorator, json_adapter
         self.primary_key, self.identity = spec.primary_key, spec.identity
         self.unique, self.indexed = spec.unique, spec.index
@@ -101,6 +99,7 @@ class ColBase:
         self.default_sql = spec.default_sql
         self.fk, self.self_fk = spec.fk, spec.self_fk
         self.generated, self.discriminator = spec.generated, spec.discriminator
+        self.comment = spec.comment
 
     @property
     def qualifier(self) -> str:
