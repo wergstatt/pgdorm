@@ -1,7 +1,7 @@
 from typing import assert_type
 
 import pgdorm as pg
-from tests.integration.runtime.telemetry.schema import ServiceEvent
+from tests.test_support.dorm import Region
 
 
 class _NoopTelemetryHook:
@@ -15,7 +15,7 @@ def _check_telemetry_types(pool: pg.Pool) -> None:
     assert_type(stats.prepared_hit_ratio, float)
     assert_type(stats.connections_open, int)
 
-    compiled = pool.compile(pg.select(ServiceEvent).tag("telemetry.check"))
+    compiled = pool.compile(pg.select(Region).tag("telemetry.check"))
     assert_type(compiled.op_tag, str | None)
 
     hook: pg.TelemetryHook = _NoopTelemetryHook()

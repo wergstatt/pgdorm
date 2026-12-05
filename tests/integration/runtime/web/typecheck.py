@@ -1,22 +1,22 @@
-from decimal import Decimal
-
 import pgdorm as pg
-from tests.integration.runtime.web.schema import Invoice
+from tests.test_support.dorm import Guest
 
 
 def check_dto_static_types() -> None:
-    create_dto: pg.Create[Invoice] = pg.Create(Invoice, code="INV-1", amount=Decimal("10.00"))
-    model: Invoice = create_dto.to_model()
-    ins_stmt: pg.Returning[Invoice] = pg.insert(Invoice).values(create_dto).returning(Invoice)
+    create_dto: pg.Create[Guest] = pg.Create(
+        Guest, email="ada@dorm.test", first_name="Ada", last_name="Tusk"
+    )
+    model: Guest = create_dto.to_model()
+    ins_stmt: pg.Returning[Guest] = pg.insert(Guest).values(create_dto).returning(Guest)
 
-    patch: pg.Patch[Invoice] = (
-        pg.Patch(Invoice)
-        .set(Invoice.amount, Decimal("20.00"))
-        .set(Invoice.discount, 0)
-        .set(Invoice.note, None)
+    patch: pg.Patch[Guest] = (
+        pg.Patch(Guest)
+        .set(Guest.first_name, "Ada")
+        .set(Guest.peanut_points, 0)
+        .set(Guest.phone, None)
     )
-    amt: Decimal | pg.UnsetType = patch.get(Invoice.amount)
-    upd_stmt: pg.Returning[Invoice] = (
-        pg.update(Invoice).patch(patch).where(Invoice.invoice_id == 1).returning(Invoice)
+    pts: int | pg.UnsetType = patch.get(Guest.peanut_points)
+    upd_stmt: pg.Returning[Guest] = (
+        pg.update(Guest).patch(patch).where(Guest.guest_id == 1).returning(Guest)
     )
-    _ = (model, ins_stmt, amt, upd_stmt)
+    _ = (model, ins_stmt, pts, upd_stmt)

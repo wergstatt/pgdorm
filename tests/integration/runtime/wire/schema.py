@@ -1,20 +1,11 @@
 import pgdorm as pg
-from pgdorm import Col
-
-
-class Account(pg.Table, schema="public"):
-    account_id: Col[int] = pg.pk(default=pg.identity())
-    code: Col[str] = pg.col(unique=True)
-    balance: Col[int] = pg.col(default=0)
+from tests.test_support.dorm import Region
 
 
 class Transfer(pg.Table, schema="public"):
-    transfer_id: Col[int] = pg.pk(default=pg.identity())
-    from_account_id: Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.NO_ACTION)
-    to_account_id: Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.NO_ACTION)
-    amount: Col[int] = pg.col()
+    """Minimal local table with two FKs to Region for ambiguous-join disambiguation tests."""
 
-
-class StageTransfer(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
-    code: Col[str] = pg.col()
-    delta: Col[int] = pg.col()
+    transfer_id: pg.Col[int] = pg.pk(default=pg.identity())
+    from_region_id: pg.Col[int] = pg.fk(Region.region_id, on_delete=pg.enums.OnDelete.NO_ACTION)
+    to_region_id: pg.Col[int] = pg.fk(Region.region_id, on_delete=pg.enums.OnDelete.NO_ACTION)
+    amount: pg.Col[int] = pg.col()

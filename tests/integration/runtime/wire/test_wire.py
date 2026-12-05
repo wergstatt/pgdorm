@@ -9,7 +9,19 @@ from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
 )
-from tests.integration.runtime.wire.schema import Account, StageTransfer, Transfer
+from tests.integration.runtime.wire.schema import Transfer
+from tests.test_support.dorm import Guest, RatePlan, Region
+
+
+class StageTransfer(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
+    """Minimal local temp table for ON COMMIT DELETE ROWS rollback/recreation tests."""
+
+    code: pg.Col[str] = pg.col()
+    delta: pg.Col[int] = pg.col()
+
+
+def _guest(email: str, points: int = 0) -> Guest:
+    return Guest(email=email, first_name="Wire", last_name="Test", peanut_points=points)
 
 
 async def _connect_pool(
@@ -30,60 +42,49 @@ async def _connect_pool(
 
 
 async def test_mid_pipeline_failure_recovers_on_single_connection(
-    pg_db: TestDB,
+    dorm_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    await pg_db.create_all(Account)
-
-    async with await _connect_pool(pg_info, pg_db) as pool:
+    async with await _connect_pool(pg_info, dorm_db) as pool:
         # 5-statement pipeline inside tx where stmt #3 violates UNIQUE(code) (SQLSTATE 23505)
         async def _run_failing_pipeline() -> None:
             async with pool.transaction() as tx, tx.pipeline() as p:
-                p.add(pg.insert(Account).values(Account(code="A1", balance=10)))
-                p.add(pg.insert(Account).values(Account(code="A2", balance=20)))
-                p.add(pg.insert(Account).values(Account(code="A1", balance=99)))
-                p.add(pg.insert(Account).values(Account(code="A3", balance=30)))
-                p.add(pg.insert(Account).values(Account(code="A4", balance=40)))
+                p.add(pg.insert(Region).values(Region(code="A1", name="10")))
+                p.add(pg.insert(Region).values(Region(code="A2", name="20")))
+                p.add(pg.insert(Region).values(Region(code="A1", name="99")))
+                p.add(pg.insert(Region).values(Region(code="A3", name="30")))
+                p.add(pg.insert(Region).values(Region(code="A4", name="40")))
 
         with pytest.raises(pg.UniqueViolationError) as exc_info:
             await _run_failing_pipeline()
         from pgdorm.migrate import snapshot_from_tables
 
-        acc_uq = (
-            snapshot_from_tables(Account, schema=pg_db.schema)
-            .tables["account"]
-            .unique_constraints[0]
-            .name
+        reg_uq = (
+            snapshot_from_tables(Region, schema="core").tables["region"].unique_constraints[0].name
         )
         assert exc_info.value.sqlstate == "23505"
-        assert exc_info.value.table == "account"
-        assert exc_info.value.constraint == acc_uq
+        assert exc_info.value.table == "region"
+        assert exc_info.value.constraint == reg_uq
         assert exc_info.value.detail is not None
         assert "A1" in exc_info.value.detail
 
         # Transaction rolled back cleanly; exact same max_size=1 connection is healthy!
-        assert await pool.all(pg.select(Account)) == []
+        assert await pool.all(pg.select(Region)) == []
         inserted = await pool.one(
-            pg.insert(Account).values(Account(code="OK", balance=50)).returning(Account)
+            pg.insert(Region).values(Region(code="OK", name="50")).returning(Region)
         )
         assert inserted.code == "OK"
-        assert inserted.balance == 50
+        assert inserted.name == "50"
 
 
 async def test_duplicate_cold_statements_in_single_pipeline(
-    pg_db: TestDB,
+    dorm_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    await pg_db.create_all(Account)
-
-    async with await _connect_pool(pg_info, pg_db) as pool:
+    async with await _connect_pool(pg_info, dorm_db) as pool:
         async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as p:
-            h1 = p.add(
-                pg.insert(Account).values(Account(code="C1", balance=100)).returning(Account)
-            )
-            h2 = p.add(
-                pg.insert(Account).values(Account(code="C2", balance=200)).returning(Account)
-            )
+            h1 = p.add(pg.insert(Region).values(Region(code="C1", name="100")).returning(Region))
+            h2 = p.add(pg.insert(Region).values(Region(code="C2", name="200")).returning(Region))
 
         assert h1.one().code == "C1"
         assert h2.one().code == "C2"
@@ -98,18 +99,18 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    await pg_db.create_all(Account)
-    await pg_db.execute(pg.insert(Account).values(Account(code="S1", balance=42)))
+    await pg_db.create_all(Region)
+    await pg_db.execute(pg.insert(Region).values(Region(code="S1", name="42")))
 
     async with await _connect_pool(pg_info, pg_db) as pool:
-        q = pg.select(Account).where(Account.code == "S1").tag("wire.stale_plan_select")
+        q = pg.select(Region).where(Region.code == "S1").tag("wire.stale_plan_select")
 
         # 1. Warm up prepared statement cache
         first = await pool.one(q)
-        assert first.balance == 42
+        assert first.name == "42"
         async with pool.trace() as tr_warm:
             second = await pool.one(q)
-        assert second.balance == 42
+        assert second.name == "42"
         assert any(
             s.op_tag == "wire.stale_plan_select" and s.prepared_hit for s in tr_warm.statements
         )
@@ -120,7 +121,7 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
             await pool._deallocate_all()
             after_dealloc = await pool.one(q)
             assert after_dealloc.code == "S1"
-            assert after_dealloc.balance == 42
+            assert after_dealloc.name == "42"
 
         # 3. ALTER COLUMN TYPE int8 -> int4 triggers SQLSTATE 0A000 (cached plan must not
         #    change result type) -> transparent eviction & auto-retry (and stays healthy
@@ -128,45 +129,45 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
         await pgm.apply_ddl(
             pool,
             pgm.AlterColumnType(
-                table="account", column="balance", old_type="bigint", new_type="integer"
+                table="region",
+                column="parent_region_id",
+                old_type="bigint",
+                new_type="integer",
             ),
+            schema="core",
             online=False,
         )
         after_alter = await pool.one(q)
         assert after_alter.code == "S1"
-        assert after_alter.balance == 42
+        assert after_alter.name == "42"
         after_alter_again = await pool.one(q)
         assert after_alter_again.code == "S1"
-        assert after_alter_again.balance == 42
+        assert after_alter_again.name == "42"
 
 
-async def test_typed_postgres_error_subclasses(pg_db: TestDB) -> None:
-    await pg_db.create_all(Account, Transfer)
-
+async def test_typed_postgres_error_subclasses(dorm_db: TestDB) -> None:
     # ForeignKeyViolationError (23503) exposes table + constraint + detail
     with pytest.raises(pg.ForeignKeyViolationError) as fk_exc:
-        await pg_db.execute(
-            pg.insert(Transfer).values(Transfer(from_account_id=999, to_account_id=999, amount=10))
-        )
+        await dorm_db.execute(pg.insert(RatePlan).values(RatePlan(dormitory_id=999, name="orphan")))
     assert isinstance(fk_exc.value, pg.IntegrityError)
     assert isinstance(fk_exc.value, pg.PostgresError)
     assert fk_exc.value.sqlstate == "23503"
-    assert fk_exc.value.table == "transfer"
+    assert fk_exc.value.table == "rate_plan"
     assert fk_exc.value.constraint is not None
 
     # NotNullViolationError (23502) exposes table + column
     class _Raw:
-        class Account(pg.Table, schema="public"):
-            account_id: pg.Col[int] = pg.pk(default=pg.identity())
+        class Region(pg.Table, schema="core"):
+            region_id: pg.Col[int] = pg.pk(default=pg.identity())
             code: pg.Col[str | None] = pg.col(default=None)
-            balance: pg.Col[int] = pg.col(default=0)
+            name: pg.Col[str] = pg.col(default="")
 
-    RawAccount = _Raw.Account
+    RawRegion = _Raw.Region
 
     with pytest.raises(pg.NotNullViolationError) as nn_exc:
-        await pg_db.execute(pg.insert(RawAccount).values(RawAccount(code=None, balance=0)))
+        await dorm_db.execute(pg.insert(RawRegion).values(RawRegion(code=None, name="x")))
     assert nn_exc.value.sqlstate == "23502"
-    assert nn_exc.value.table == "account"
+    assert nn_exc.value.table == "region"
     assert nn_exc.value.column == "code"
 
 
@@ -232,41 +233,41 @@ async def test_ambiguous_multiple_fks_and_disambiguation(
     pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
-    await pg_db.create_all(Account, Transfer)
+    await pg_db.create_all(Region, Transfer)
 
     alice = await pg_db.one(
-        pg.insert(Account).values(Account(code="ALICE", balance=500)).returning(Account)
+        pg.insert(Region).values(Region(code="ALICE", name="Alice")).returning(Region)
     )
     bob = await pg_db.one(
-        pg.insert(Account).values(Account(code="BOB", balance=100)).returning(Account)
+        pg.insert(Region).values(Region(code="BOB", name="Bob")).returning(Region)
     )
     await pg_db.execute(
         pg.insert(Transfer).values(
             Transfer(
-                from_account_id=alice.account_id,
-                to_account_id=bob.account_id,
+                from_region_id=alice.region_id,
+                to_region_id=bob.region_id,
                 amount=75,
             )
         )
     )
 
-    # Two FKs from Transfer -> Account: implicit .join(Account) MUST fail loudly!
+    # Two FKs from Transfer -> Region: implicit .join(Region) MUST fail loudly!
     with pytest.raises(pg.JoinLintError, match="ambiguous join") as exc_info:
-        pg.select(Transfer).join(Account)
-    assert "from_account_id" in str(exc_info.value)
-    assert "to_account_id" in str(exc_info.value)
+        pg.select(Transfer).join(Region)
+    assert "from_region_id" in str(exc_info.value)
+    assert "to_region_id" in str(exc_info.value)
 
     # Explicit disambiguation via `via=` selects the exact FK cleanly
     q_sender = (
         pg.select(Transfer)
-        .join(Account, via=Transfer.from_account_id)
-        .columns(Account.code, Transfer.amount)
+        .join(Region, via=Transfer.from_region_id)
+        .columns(Region.code, Transfer.amount)
         .tag("wire.transfer_sender")
     )
     q_receiver = (
         pg.select(Transfer)
-        .join(Account, via=Transfer.to_account_id)
-        .columns(Account.code, Transfer.amount)
+        .join(Region, via=Transfer.to_region_id)
+        .columns(Region.code, Transfer.amount)
         .tag("wire.transfer_receiver")
     )
     assert await pg_db.all(q_sender) == [("ALICE", 75)]
@@ -274,9 +275,9 @@ async def test_ambiguous_multiple_fks_and_disambiguation(
 
     # Parent -> child direction also disambiguates cleanly
     q_incoming = (
-        pg.select(Account)
-        .join(Transfer, via=Transfer.to_account_id)
-        .columns(Account.code, Transfer.amount)
+        pg.select(Region)
+        .join(Transfer, via=Transfer.to_region_id)
+        .columns(Region.code, Transfer.amount)
         .tag("wire.account_incoming")
     )
     assert await pg_db.all(q_incoming) == [("BOB", 75)]
@@ -318,27 +319,27 @@ async def test_pool_acquire_timeout_prevents_nested_checkout_deadlock(
 async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
     pg_db: TestDB,
 ) -> None:
-    await pg_db.create_all(Account, Transfer)
+    await pg_db.create_all(Region)
     await pg_db.execute(
-        pg.insert_many(Account, [Account(code="E1", balance=10), Account(code="E2", balance=20)])
+        pg.insert_many(Region, [Region(code="E1", name="10"), Region(code="E2", name="20")])
     )
 
     # M7: NoResultError / MultipleResultsError inherit from PgdormError & LookupError
     with pytest.raises(pg.NoResultError) as no_res:
-        await pg_db.one(pg.select(Account).where(Account.code == "MISSING"))
+        await pg_db.one(pg.select(Region).where(Region.code == "MISSING"))
     assert isinstance(no_res.value, pg.PgdormError)
     assert isinstance(no_res.value, LookupError)
 
     with pytest.raises(pg.MultipleResultsError) as multi_res:
-        await pg_db.one(pg.select(Account))
+        await pg_db.one(pg.select(Region))
     assert isinstance(multi_res.value, pg.PgdormError)
 
     with pytest.raises(pg.MultipleResultsError):
-        await pg_db.one_or_none(pg.select(Account))
+        await pg_db.one_or_none(pg.select(Region))
 
     # O10: retry_transaction validation + backoff + exhaustion
     with pytest.raises(ValueError, match="base_delay"):
-        await pg_db.retry_transaction(lambda _tx: _tx.all(pg.select(Account)), base_delay=-0.1)
+        await pg_db.retry_transaction(lambda _tx: _tx.all(pg.select(Region)), base_delay=-0.1)
 
     attempts = 0
 
@@ -368,11 +369,9 @@ async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
         async with ro.read_transaction() as _rtx:
             raise RuntimeError("boom-ro")
 
-    class NonexistentSplitTbl(pg.Table, schema="public"):
-        nonexistent_split_tbl_id: pg.Col[int] = pg.pk(default=pg.identity())
-
+    # `RatePlan` is not created in `pg_db`, so split_load hits a real PG 42P01 error.
     with pytest.raises(pg.PostgresError):
-        await ro.split_load(pg.select(NonexistentSplitTbl), relations=())
+        await ro.split_load(pg.select(RatePlan), relations=())
 
 
 async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeouts(
@@ -381,9 +380,9 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
 ) -> None:
     # 1. Per-statement .timeout(...) validation
     with pytest.raises(ValueError, match="positive finite"):
-        pg.select(Account).timeout(0)
+        pg.select(Region).timeout(0)
     with pytest.raises(ValueError, match="positive finite"):
-        pg.select(Account).timeout(timedelta(milliseconds=-5))
+        pg.select(Region).timeout(timedelta(milliseconds=-5))
 
     # 2. Per-statement .timeout(...) fused at 1 RTT on Pool & Transaction
     fast_q = pg.select_expr(pg.lit(7)).timeout(timedelta(seconds=2))
@@ -475,40 +474,39 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
 
 
 async def test_incremental_streaming_and_prepared_queries(
-    pg_db: TestDB,
+    dorm_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    await pg_db.create_all(Account)
-    await pg_db.execute(
+    await dorm_db.execute(
         pg.insert_many(
-            Account,
-            [Account(code=f"ACC-{i:02d}", balance=i * 10) for i in range(1, 11)],
+            Guest,
+            [_guest(f"acc-{i:02d}@dorm.test", i * 10) for i in range(1, 11)],
         )
     )
 
     # 1. E6: pool.stream(stmt, batch_size=3) yields incremental hydrated batches in 1 RTT
-    async with pg_db.trace() as tr_stream:
+    async with dorm_db.trace() as tr_stream:
         batches = [
             batch
-            async for batch in pg_db.stream(
-                pg.select(Account).order_by(Account.balance.asc()), batch_size=3
+            async for batch in dorm_db.stream(
+                pg.select(Guest).order_by(Guest.peanut_points.asc()), batch_size=3
             )
         ]
     assert [len(b) for b in batches] == [3, 3, 3, 1]
-    assert [a.code for b in batches for a in b] == [f"ACC-{i:02d}" for i in range(1, 11)]
+    assert [g.email for b in batches for g in b] == [f"acc-{i:02d}@dorm.test" for i in range(1, 11)]
     assert tr_stream.rtts == 1
 
     # Closing an unopened stream (Pool and ReadPool) is a clean no-op
-    unopened = pg_db.stream(pg.select(Account), batch_size=2)
+    unopened = dorm_db.stream(pg.select(Guest), batch_size=2)
     await unopened.aclose()
-    unopened_ro = pg_db.read_only().stream(pg.select(Account), batch_size=2)
+    unopened_ro = dorm_db.read_only().stream(pg.select(Guest), batch_size=2)
     await unopened_ro.aclose()
 
     # Early break on Pool.stream cleanly closes/discards without poisoning a max_size=1 pool
-    async with await _connect_pool(pg_info, pg_db) as small_pool:
-        seen_early: list[Account] = []
+    async with await _connect_pool(pg_info, dorm_db) as small_pool:
+        seen_early: list[Guest] = []
         async for batch in small_pool.stream(
-            pg.select(Account).order_by(Account.balance.asc()), batch_size=2
+            pg.select(Guest).order_by(Guest.peanut_points.asc()), batch_size=2
         ):
             seen_early.extend(batch)
             break
@@ -518,24 +516,24 @@ async def test_incremental_streaming_and_prepared_queries(
     # ReadPool.stream runs under BEGIN READ ONLY
     ro_batches = [
         batch
-        async for batch in pg_db.read_only().stream(
-            pg.select(Account).order_by(Account.balance.asc()), batch_size=4
+        async for batch in dorm_db.read_only().stream(
+            pg.select(Guest).order_by(Guest.peanut_points.asc()), batch_size=4
         )
     ]
     assert [len(b) for b in ro_batches] == [4, 4, 2]
 
     # Transaction.stream supports full exhaustion AND early break while keeping tx healthy
-    async with pg_db.transaction() as tx:
+    async with dorm_db.transaction() as tx:
         tx_batches = [
             batch
             async for batch in tx.stream(
-                pg.select(Account).order_by(Account.balance.asc()), batch_size=5
+                pg.select(Guest).order_by(Guest.peanut_points.asc()), batch_size=5
             )
         ]
         assert [len(b) for b in tx_batches] == [5, 5]
 
         async for batch in tx.stream(
-            pg.select(Account).order_by(Account.balance.asc()), batch_size=2
+            pg.select(Guest).order_by(Guest.peanut_points.asc()), batch_size=2
         ):
             assert len(batch) == 2
             break
@@ -543,36 +541,40 @@ async def test_incremental_streaming_and_prepared_queries(
         assert await tx.all(pg.select_expr(pg.lit(88))) == [(88,)]
 
     # 2. E7: compile-once / bind-many with lambda factory AND explicit pg.param(...)
-    by_code = pg.prepare(lambda code: pg.select(Account).where(Account.code == code))
-    assert by_code.param_names == ("code",)
-    assert "$1" in by_code.sql
+    by_email = pg.prepare(lambda email: pg.select(Guest).where(Guest.email == email))
+    assert by_email.param_names == ("email",)
+    assert "$1" in by_email.sql
 
-    acc1 = await pg_db.one(by_code.bind("ACC-01"))
-    acc5 = await pg_db.one(by_code.bind(code="ACC-05"))
-    assert acc1.balance == 10
-    assert acc5.balance == 50
+    g1 = await dorm_db.one(by_email.bind("acc-01@dorm.test"))
+    g5 = await dorm_db.one(by_email.bind(email="acc-05@dorm.test"))
+    assert g1.peanut_points == 10
+    assert g5.peanut_points == 50
 
     # Explicit pg.param with type + in_any + func + pipeline + compile()
-    min_bal = pg.param("min_bal", int)
-    codes = pg.param("codes")
+    min_pts = pg.param("min_pts", int)
+    emails = pg.param("emails")
     filtered = pg.prepare(
-        pg.select(Account)
-        .where((Account.balance >= min_bal) & Account.code.in_any(codes))
-        .order_by(Account.balance.asc())
+        pg.select(Guest)
+        .where((Guest.peanut_points >= min_pts) & Guest.email.in_any(emails))
+        .order_by(Guest.peanut_points.asc())
     )
-    assert filtered.param_names == ("min_bal", "codes")
-    rows = await pg_db.all(filtered.bind(min_bal=30, codes=["ACC-02", "ACC-04", "ACC-06"]))
-    assert [r.code for r in rows] == ["ACC-04", "ACC-06"]
+    assert filtered.param_names == ("min_pts", "emails")
+    rows = await dorm_db.all(
+        filtered.bind(
+            min_pts=30, emails=["acc-02@dorm.test", "acc-04@dorm.test", "acc-06@dorm.test"]
+        )
+    )
+    assert [r.email for r in rows] == ["acc-04@dorm.test", "acc-06@dorm.test"]
 
     # pg.param inside pg.func(...) + pg.compile(bound) + pipeline
     fn_q = pg.prepare(pg.select_expr(pg.func("upper", pg.param("s", str))))
     assert pg.compile(fn_q.bind("ok")).param_types == ("TEXT",)
-    async with pg_db.pipeline() as p:
+    async with dorm_db.pipeline() as p:
         h = p.add(fn_q.bind("hello"))
     assert h.one() == ("HELLO",)
 
-    del_by_code = pg.prepare(lambda code: pg.delete(Account).where(Account.code == code))
-    assert await pg_db.execute(del_by_code.bind("ACC-MISSING")) == 0
+    del_by_email = pg.prepare(lambda email: pg.delete(Guest).where(Guest.email == email))
+    assert await dorm_db.execute(del_by_email.bind("acc-missing@dorm.test")) == 0
 
     # Guardrails for E7
     with pytest.raises(ValueError, match="non-empty"):
@@ -580,15 +582,15 @@ async def test_incremental_streaming_and_prepared_queries(
     with pytest.raises(TypeError, match="explicit Python or PG type"):
         pg.select_expr(pg.func("upper", pg.param("untyped")))
     with pytest.raises(TypeError, match="\\*args or \\*\\*kwargs"):
-        pg.prepare(lambda *xs: pg.select(Account))
+        pg.prepare(lambda *xs: pg.select(Guest))
     with pytest.raises(TypeError, match="at most 1 positional"):
-        by_code.bind("ACC-01", "extra")
+        by_email.bind("acc-01@dorm.test", "extra")
     with pytest.raises(TypeError, match="multiple values"):
-        by_code.bind("ACC-01", code="ACC-02")
+        by_email.bind("acc-01@dorm.test", email="acc-02@dorm.test")
     with pytest.raises(ValueError, match="missing bind parameter"):
-        pg.compile(by_code.bind())
+        pg.compile(by_email.bind())
     with pytest.raises(ValueError, match="unexpected bind parameter"):
-        pg.compile(by_code.bind(code="ACC-01", bogus=1))
+        pg.compile(by_email.bind(email="acc-01@dorm.test", bogus=1))
 
 
 async def _abandoned_transaction(pg_db: TestDB) -> None:

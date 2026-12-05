@@ -7,94 +7,101 @@ import pytest
 import pgdorm as pg
 from pgdorm import Col, CustomType, Table
 from pgdorm.testing import PgContainerInfo, TestDB
+from tests.test_support.dorm import Guest, Region
 from tests.test_support.onboarding import load_sql_schema
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
-class Booking(Table, schema="public"):
-    booking_id: Col[int] = pg.pk(default=pg.identity())
-    guest_name: Col[str]
-    start_date: Col[date]
-    end_date: Col[date]
-
-
-class MetricSample(Table, schema="public"):
-    metric_sample_id: Col[int] = pg.pk(default=pg.identity())
-    kind: Col[str]
-    score: Col[int]
-    day: Col[date]
-
-
-class AccessTuple(Table, schema="public"):
-    access_tuple_id: Col[int] = pg.pk(default=pg.identity())
-    subject_user: Col[str]
-
-
-async def test_date_subtraction_and_column_alias_projection(pg_db: TestDB) -> None:
-    await pg_db.create_all(Booking)
-    await pg_db.execute(
+async def test_date_subtraction_and_column_alias_projection(dorm_db: TestDB) -> None:
+    await dorm_db.execute(
         pg.insert_many(
-            Booking,
+            Guest,
             [
-                Booking(guest_name="Ada", start_date=date(2026, 1, 1), end_date=date(2026, 1, 5)),
-                Booking(guest_name="Grace", start_date=date(2026, 1, 1), end_date=date(2026, 1, 3)),
+                Guest(
+                    email="ada@dorm.test",
+                    first_name="Ada",
+                    last_name="Tusk",
+                    birth_date=date(2026, 1, 5),
+                ),
+                Guest(
+                    email="grace@dorm.test",
+                    first_name="Grace",
+                    last_name="Tusk",
+                    birth_date=date(2026, 1, 3),
+                ),
             ],
         )
     )
-    cost_rows = await pg_db.all(
-        pg.select(Booking)
+    cost_rows = await dorm_db.all(
+        pg.select(Guest)
         .columns(
-            Booking.guest_name.alias("fname"),
-            ((Booking.end_date - Booking.start_date) * 25).alias("cost"),
+            Guest.first_name.alias("fname"),
+            ((Guest.birth_date - pg.lit(date(2026, 1, 1))) * 25).alias("cost"),
         )
-        .order_by(Booking.guest_name.asc())
+        .order_by(Guest.first_name.asc())
     )
     assert cost_rows == [("Ada", 100), ("Grace", 50)]
 
 
-async def test_reverse_arithmetic_extract_and_sql_cast_spellings(pg_db: TestDB) -> None:
-    await pg_db.create_all(MetricSample)
-    await pg_db.insert_many(
+async def test_reverse_arithmetic_extract_and_sql_cast_spellings(dorm_db: TestDB) -> None:
+    await dorm_db.insert_many(
         [
-            MetricSample(kind="a", score=10, day=date(2025, 3, 15)),
-            MetricSample(kind="a", score=30, day=date(2026, 7, 20)),
-            MetricSample(kind="b", score=20, day=date(2026, 1, 5)),
+            Guest(
+                email="a1@dorm.test",
+                first_name="a",
+                last_name="One",
+                peanut_points=10,
+                birth_date=date(2025, 3, 15),
+            ),
+            Guest(
+                email="a2@dorm.test",
+                first_name="a",
+                last_name="Two",
+                peanut_points=30,
+                birth_date=date(2026, 7, 20),
+            ),
+            Guest(
+                email="b1@dorm.test",
+                first_name="b",
+                last_name="One",
+                peanut_points=20,
+                birth_date=date(2026, 1, 5),
+            ),
         ]
     )
 
-    rsub_rows = await pg_db.all(
-        pg.select(MetricSample)
-        .columns(100 - MetricSample.score)
-        .where((MetricSample.score + 5).in_any([15, 25]))
-        .order_by(MetricSample.score.asc())
+    rsub_rows = await dorm_db.all(
+        pg.select(Guest)
+        .columns(100 - Guest.peanut_points)
+        .where((Guest.peanut_points + 5).in_any([15, 25]))
+        .order_by(Guest.peanut_points.asc())
     )
     assert rsub_rows == [(90,), (80,)]
 
-    years = await pg_db.all(
-        pg.select(MetricSample)
-        .columns(pg.extract(pg.enums.ExtractField.YEAR, MetricSample.day))
+    years = await dorm_db.all(
+        pg.select(Guest)
+        .columns(pg.extract(pg.enums.ExtractField.YEAR, Guest.birth_date))
         .distinct()
-        .order_by(pg.extract(pg.enums.ExtractField.YEAR, MetricSample.day).asc())
+        .order_by(pg.extract(pg.enums.ExtractField.YEAR, Guest.birth_date).asc())
     )
     assert years == [(Decimal(2025),), (Decimal(2026),)]
 
-    cast_row = await pg_db.one(
-        pg.select(MetricSample)
+    cast_row = await dorm_db.one(
+        pg.select(Guest)
         .columns(
-            pg.cast(MetricSample.score, "integer", returns=int),
-            pg.cast(MetricSample.score, "double precision", returns=float),
+            pg.cast(Guest.peanut_points, "integer", returns=int),
+            pg.cast(Guest.peanut_points, "double precision", returns=float),
         )
-        .where(MetricSample.score == 30)
+        .where(Guest.peanut_points == 30)
     )
     assert cast_row == (30, 30.0)
 
 
-async def test_leading_underscore_column_roundtrip(pg_db: TestDB) -> None:
-    await pg_db.create_all(AccessTuple)
-    await pg_db.execute(pg.insert(AccessTuple).values(AccessTuple(subject_user="user:anne")))
-    tup = await pg_db.one(pg.select(AccessTuple))
-    assert tup.subject_user == "user:anne"
+async def test_leading_underscore_column_roundtrip(dorm_db: TestDB) -> None:
+    await dorm_db.execute(pg.insert(Region).values(Region(code="U1", name="user:anne")))
+    reg = await dorm_db.one(pg.select(Region))
+    assert reg.name == "user:anne"
 
 
 async def test_custom_pg_enum_in_any_array_cast(pg_db: TestDB, pg_info: PgContainerInfo) -> None:

@@ -6,22 +6,18 @@ import pgdorm.model as model
 import pgdorm.query as query
 import pgdorm.runtime as runtime
 import pgdorm.typing as pgt
-
-
-class DemoItem(model.Table, schema="public"):
-    demo_item_id: model.Col[int] = model.pk(default=model.identity())
-    label: model.Col[str] = model.col()
+from tests.test_support.dorm import Region
 
 
 def test_public_submodule_imports_and_typing_facade() -> None:
-    sel: pgt.Select[DemoItem] = query.select(DemoItem).where(DemoItem.label == "a")
-    assert_type(sel, pgt.Select[DemoItem])
-    read_q: pgt.ReadQuery[DemoItem] = sel
-    exec_q: pgt.Executable[DemoItem] = read_q
+    sel: pgt.Select[Region] = query.select(Region).where(Region.name == "a")
+    assert_type(sel, pgt.Select[Region])
+    read_q: pgt.ReadQuery[Region] = sel
+    exec_q: pgt.Executable[Region] = read_q
     assert isinstance(exec_q, query.ReadQuery)
 
-    ins: pgt.Insert[DemoItem] = query.insert(DemoItem).values(DemoItem(label="b"))
-    ret: pgt.Returning[tuple[int, str]] = ins.returning(DemoItem.demo_item_id, DemoItem.label)
+    ins: pgt.Insert[Region] = query.insert(Region).values(Region(code="EU", name="b"))
+    ret: pgt.Returning[tuple[int, str]] = ins.returning(Region.region_id, Region.name)
     assert_type(ret, pgt.Returning[tuple[int, str]])
     assert isinstance(ret, query.Executable)
     assert not isinstance(ret, query.ReadQuery)

@@ -5,7 +5,7 @@ from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
 )
-from tests.integration.runtime.telemetry.schema import ServiceEvent
+from tests.test_support.dorm import Region
 
 
 class _RecordingHook:
@@ -17,15 +17,13 @@ class _RecordingHook:
 
 
 async def test_pool_stats_and_op_tag_counters(
-    pg_db: TestDB,
+    dorm_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    await pg_db.create_all(ServiceEvent)
-
     pool = await pg.Pool.connect(
-        pg_db.dsn,
+        dorm_db.dsn,
         max_size=2,
-        search_path=pg_db.schema,
+        search_path="core",
         pool_mode=pg_info.pool_mode,
     )
     try:
@@ -38,19 +36,15 @@ async def test_pool_stats_and_op_tag_counters(
         assert initial.prepared_hit_ratio == 0.0
 
         ins = (
-            pg.insert(ServiceEvent)
-            .values(ServiceEvent(code="evt-1", latency_ms=12))
-            .returning(ServiceEvent)
+            pg.insert(Region)
+            .values(Region(code="EVT1", name="Event 1"))
+            .returning(Region)
             .tag("telemetry.insert_event")
         )
         assert pool.compile(ins).op_tag == "telemetry.insert_event"
         await pool.one(ins)
 
-        q = (
-            pg.select(ServiceEvent)
-            .where(ServiceEvent.code == "evt-1")
-            .tag("telemetry.fetch_by_code")
-        )
+        q = pg.select(Region).where(Region.code == "EVT1").tag("telemetry.fetch_by_code")
         # First call = prepared miss; second call = prepared hit.
         await pool.one(q)
         await pool.one(q)
@@ -75,26 +69,24 @@ async def test_pool_stats_and_op_tag_counters(
 
 
 async def test_telemetry_hook_connect_swap_and_detach(
-    pg_db: TestDB,
+    dorm_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    await pg_db.create_all(ServiceEvent)
-
     hook1 = _RecordingHook()
     assert isinstance(hook1, pg.TelemetryHook)
 
     pool = await pg.Pool.connect(
-        pg_db.dsn,
+        dorm_db.dsn,
         max_size=2,
-        search_path=pg_db.schema,
+        search_path="core",
         pool_mode=pg_info.pool_mode,
         telemetry=hook1,
     )
     try:
         ins = (
-            pg.insert(ServiceEvent)
-            .values(ServiceEvent(code="evt-hook", latency_ms=25))
-            .returning(ServiceEvent)
+            pg.insert(Region)
+            .values(Region(code="EVTH", name="Event Hook"))
+            .returning(Region)
             .tag("telemetry.hook_insert")
         )
         await pool.one(ins)
@@ -113,14 +105,10 @@ async def test_telemetry_hook_connect_swap_and_detach(
 
         hook2 = _RecordingHook()
         pool.set_telemetry(hook2)
-        q = (
-            pg.select(ServiceEvent)
-            .where(ServiceEvent.code == "evt-hook")
-            .tag("telemetry.hook_select")
-        )
+        q = pg.select(Region).where(Region.code == "EVTH").tag("telemetry.hook_select")
         async with pool.trace() as tr:
             fetched = await pool.one(q)
-        assert fetched.latency_ms == 25
+        assert fetched.name == "Event Hook"
         assert tr.rtts == 1
         assert [s.op_tag for s in tr.statements if s.op_tag is not None] == [
             "telemetry.hook_select"

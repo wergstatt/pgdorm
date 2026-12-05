@@ -6,6 +6,7 @@ import pytest
 import pgdorm as pg
 from pgdorm import Col, Table
 from pgdorm.query import compile_statement as compile_stmt
+from tests.test_support.dorm import Dormitory, Payment
 
 pytestmark = pytest.mark.unit
 
@@ -16,14 +17,6 @@ class AccessTuple(Table, schema="public"):
     target_object: Annotated[Col[str], "meta"]
     _private_helper: int = 42
     __dunder__: Col[str] = pg.col(default="x")
-
-
-class Booking(Table, schema="public"):
-    booking_id: Col[int] = pg.pk(default=pg.identity())
-    start_date: Col[date]
-    end_date: Col[date]
-    run_after: Col[datetime] = pg.col(default=pg.now())
-    created_at: Col[datetime] = pg.col(default=pg.now())
 
 
 def test_leading_underscore_columns_rejected_and_private_attrs_ignored() -> None:
@@ -42,44 +35,44 @@ def test_leading_underscore_columns_rejected_and_private_attrs_ignored() -> None
 
 
 def test_column_alias_projection_on_table_and_table_alias() -> None:
-    aliased = Booking.start_date.alias("start")
+    aliased = Dormitory.opened_on.alias("start")
     assert isinstance(aliased, pg.Expr)
-    q = compile_stmt(pg.select(Booking).columns(aliased))
-    assert "start_date AS start" in q.sql
+    q = compile_stmt(pg.select(Dormitory).columns(aliased))
+    assert "opened_on AS start" in q.sql
 
-    b = Booking.alias("b")
-    q2 = compile_stmt(pg.select(b).columns(b.start_date.alias("start")))
-    assert "b.start_date AS start" in q2.sql
+    d = Dormitory.alias("d")
+    q2 = compile_stmt(pg.select(d).columns(d.opened_on.alias("start")))
+    assert "d.opened_on AS start" in q2.sql
 
 
 def test_temporal_arithmetic_type_promotion() -> None:
-    days = Booking.end_date - Booking.start_date
+    days = Dormitory.opened_on - Dormitory.opened_on
     assert days._pg_type == "int4"
     cost = days * 25
     assert cost._pg_type == "int4"
 
-    next_week = Booking.start_date + 7
+    next_week = Dormitory.opened_on + 7
     assert next_week._pg_type == "date"
-    prev_day = Booking.start_date - 1
+    prev_day = Dormitory.opened_on - 1
     assert prev_day._pg_type == "date"
 
-    elapsed = Booking.run_after - Booking.created_at
+    elapsed = Payment.paid_at - Payment.paid_at
     assert elapsed._pg_type == "interval"
-    assert (Booking.end_date - date(2026, 1, 1))._pg_type == "int4"
-    assert (Booking.run_after - datetime(2026, 1, 1, tzinfo=UTC))._pg_type == "interval"
-    assert (pg.func("coalesce", Booking.start_date, Booking.end_date) + 1)._pg_type is None
-    assert (Booking.start_date + pg.lit("x"))._pg_type == "date"  # ty: ignore[unsupported-operator]
-    assert (Booking.run_after + pg.lit("x"))._pg_type == "timestamptz"  # ty: ignore[unsupported-operator]
-    later = Booking.run_after + timedelta(hours=1)
+    assert (Dormitory.opened_on - date(2026, 1, 1))._pg_type == "int4"
+    assert (Payment.paid_at - datetime(2026, 1, 1, tzinfo=UTC))._pg_type == "interval"
+    assert (pg.func("coalesce", Dormitory.opened_on, Dormitory.opened_on) + 1)._pg_type is None
+    assert (Dormitory.opened_on + pg.lit("x"))._pg_type == "date"  # ty: ignore[unsupported-operator]
+    assert (Payment.paid_at + pg.lit("x"))._pg_type == "timestamptz"  # ty: ignore[unsupported-operator]
+    later = Payment.paid_at + timedelta(hours=1)
     assert later._pg_type == "timestamptz"
-    earlier = Booking.run_after - timedelta(minutes=5)
+    earlier = Payment.paid_at - timedelta(minutes=5)
     assert earlier._pg_type == "timestamptz"
 
 
 def test_now_serves_as_column_default_and_scalar_expr() -> None:
-    assert Booking.run_after.default_sql == "now()"
+    assert Payment.paid_at.default_sql == "now()"
     now_expr = pg.now()
     assert isinstance(now_expr, pg.Expr)
     assert now_expr._pg_type == "timestamptz"
-    q = compile_stmt(pg.select(Booking).where(Booking.run_after <= now_expr))
-    assert "run_after <= now()" in q.sql
+    q = compile_stmt(pg.select(Payment).where(Payment.paid_at <= now_expr))
+    assert "paid_at <= now()" in q.sql

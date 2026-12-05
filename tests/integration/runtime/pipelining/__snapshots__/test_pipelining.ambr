@@ -1,23 +1,29 @@
 # serializer version: 1
 # name: test_1rtt_transactional_currval_and_rls_local_settings[rls_currval_1rtt_rows]
   [
-    Account(
-      account_id: int = 1,
-      tenant_id: str = 'acme',
-      code: str = 'ACCT-001',
+    Dormitory(
+      dormitory_id: int = 1,
+      region_id: NoneType = None,
+      code: str = 'DORM-001',
       name: str = 'Operating',
-      created_at: datetime = <datetime(UTC)>,
+      city: str = 'Berlin',
+      country: str = 'DE',
+      timezone: str = 'Europe/Berlin',
+      check_in: time = datetime.time(15, 0),
+      check_out: time = datetime.time(11, 0),
+      city_tax: Decimal = Decimal('2.50'),
+      opened_on: date = datetime.date(2025, 1, 1),
     ),
-    LedgerEntry(
-      ledger_entry_id: int = 1,
-      account_id: int = 1,
-      amount: Decimal = Decimal('1000.00'),
-      memo: str = 'Opening deposit',
+    RatePlan(
+      rate_plan_id: int = 1,
+      dormitory_id: int = 1,
+      name: str = 'Opening plan',
     ),
-    AuditEvent(
-      audit_event_id: UUID = <UUID(v7)>,
-      entity_code: str = 'ACCT-001',
-      action: str = 'opened',
+    Region(
+      region_id: int = 1,
+      code: str = 'REG-001',
+      name: str = 'opened',
+      parent_region_id: NoneType = None,
     ),
   ]
 # ---
@@ -31,19 +37,19 @@
       ---
         SELECT set_config($1, $2, true)
       ---
-        INSERT INTO public.account (tenant_id, code, name)
-        VALUES ($1, $2, $3)
-        RETURNING account_id, tenant_id, code, name, created_at
+        INSERT INTO core.dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        RETURNING dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
         /* op:pipelining.insert_account */
       ---
-        INSERT INTO public.ledger_entry (account_id, amount, memo)
-        VALUES (currval(pg_get_serial_sequence('public.account', 'account_id')), $1, $2)
-        RETURNING ledger_entry_id, account_id, amount, memo
+        INSERT INTO front_desk.rate_plan (dormitory_id, name)
+        VALUES (currval(pg_get_serial_sequence('core.dormitory', 'dormitory_id')), $1)
+        RETURNING rate_plan_id, dormitory_id, name
         /* op:pipelining.insert_ledger_currval */
       ---
-        INSERT INTO public.audit_event (audit_event_id, entity_code, action)
+        INSERT INTO core.region (code, name, parent_region_id)
         VALUES ($1, $2, $3)
-        RETURNING audit_event_id, entity_code, action
+        RETURNING region_id, code, name, parent_region_id
         /* op:pipelining.insert_audit */
       ---
         COMMIT
@@ -56,28 +62,28 @@
       ---
         BEGIN
       ---
-        INSERT INTO public.account (tenant_id, code, name)
-        VALUES ($1, $2, $3)
-        RETURNING account_id, tenant_id, code, name, created_at
+        INSERT INTO core.dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        RETURNING dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
         /* op:pipelining.wf_wave1_account */
       ---
-        INSERT INTO public.audit_event (audit_event_id, entity_code, action)
+        INSERT INTO core.region (code, name, parent_region_id)
         VALUES ($1, $2, $3)
-        RETURNING audit_event_id, entity_code, action
+        RETURNING region_id, code, name, parent_region_id
         /* op:pipelining.wf_wave1_audit */
     ]),
     Wave(sync=1, sql=[
       ---
-        INSERT INTO public.ledger_entry (account_id, amount, memo)
-        SELECT u.c0, u.c1, u.c2
-        FROM unnest($1, $2, $3) WITH ORDINALITY AS u(c0, c1, c2, ord)
+        INSERT INTO front_desk.rate_plan (dormitory_id, name)
+        SELECT u.c0, u.c1
+        FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
         ORDER BY u.ord
-        RETURNING ledger_entry_id, account_id, amount, memo
+        RETURNING rate_plan_id, dormitory_id, name
         /* op:pipelining.wf_wave2_entries */
       ---
-        SELECT account_id, tenant_id, code, name, created_at
-        FROM public.account
-        WHERE account_id = $1
+        SELECT dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
+        FROM core.dormitory
+        WHERE dormitory_id = $1
         /* op:pipelining.wf_wave2_readback */
       ---
         COMMIT

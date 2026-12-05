@@ -1,8 +1,6 @@
 """Unit tests for Rust `RustExpr.to_ddl_sql()` compilation and `model` expr helpers."""
 
-from datetime import UTC, date, datetime, time, timedelta
-from decimal import Decimal
-from uuid import UUID
+from datetime import UTC, datetime
 
 import pytest
 
@@ -18,56 +16,47 @@ from pgdorm.model import (
     nullif,
     tuple_,
 )
-
-
-class DdlSample(pg.Table, schema="public"):
-    ddl_sample_id: pg.Col[int] = pg.pk(default=pg.identity())
-    retries: pg.Col[int]
-    amount: pg.Col[Decimal]
-    label: pg.Col[str]
-    active: pg.Col[bool]
-    deleted_at: pg.Col[datetime | None]
-    created_on: pg.Col[date]
-    start_at: pg.Col[time]
-    span: pg.Col[timedelta]
-    token: pg.Col[UUID]
+from tests.test_support.dorm import DoorEvent, Dormitory, SecurityShift
 
 
 @pytest.mark.unit
 def test_rust_expr_to_ddl_sql_compiles_unqualified_predicates_and_literals() -> None:
-    assert (DdlSample.retries >= 0)._rust.to_ddl_sql() == "retries >= 0"
+    assert (DoorEvent.door_event_id >= 0)._rust.to_ddl_sql() == "door_event_id >= 0"
     assert (
-        (DdlSample.retries >= 0) & DdlSample.deleted_at.is_null()
-    )._rust.to_ddl_sql() == "(retries >= 0) AND (deleted_at IS NULL)"
-    assert (DdlSample.label == "o'hare")._rust.to_ddl_sql() == "label = 'o''hare'"
-    assert DdlSample.active.is_false()._rust.to_ddl_sql() == "active IS FALSE"
+        (DoorEvent.door_event_id >= 0) & SecurityShift.closed_at.is_null()
+    )._rust.to_ddl_sql() == "(door_event_id >= 0) AND (closed_at IS NULL)"
+    assert (DoorEvent.badge_code == "o'hare")._rust.to_ddl_sql() == "badge_code = 'o''hare'"
+    assert DoorEvent.granted.is_false()._rust.to_ddl_sql() == "granted IS FALSE"
     assert (
-        DdlSample.label.in_any(["open", "closed"])._rust.to_ddl_sql()
-        == "label = ANY (ARRAY['open', 'closed']::TEXT[])"
+        DoorEvent.badge_code.in_any(["open", "closed"])._rust.to_ddl_sql()
+        == "badge_code = ANY (ARRAY['open', 'closed']::TEXT[])"
     )
-    assert func("lower", DdlSample.label)._rust.to_ddl_sql() == "lower(label)"
+    assert func("lower", DoorEvent.badge_code)._rust.to_ddl_sql() == "lower(badge_code)"
     assert (
-        coalesce(DdlSample.deleted_at, lit(datetime(2025, 1, 1, tzinfo=UTC)))._rust.to_ddl_sql()
-        == "coalesce(deleted_at, '2025-01-01 00:00:00+00'::timestamptz)"
+        coalesce(SecurityShift.closed_at, lit(datetime(2025, 1, 1, tzinfo=UTC)))._rust.to_ddl_sql()
+        == "coalesce(closed_at, '2025-01-01 00:00:00+00'::timestamptz)"
     )
     assert (
-        extract(pg.enums.ExtractField.YEAR, DdlSample.created_on)._rust.to_ddl_sql()
-        == "extract(YEAR FROM created_on)"
+        extract(pg.enums.ExtractField.YEAR, Dormitory.opened_on)._rust.to_ddl_sql()
+        == "extract(YEAR FROM opened_on)"
     )
-    assert cast(DdlSample.retries, "text")._rust.to_ddl_sql() == "cast(retries AS TEXT)"
-    assert greatest(DdlSample.retries, 0)._rust.to_ddl_sql() == "greatest(retries, 0)"
-    assert least(DdlSample.retries, 10)._rust.to_ddl_sql() == "least(retries, 10)"
-    assert nullif(DdlSample.label, "")._rust.to_ddl_sql() == "nullif(label, '')"
-    assert tuple_(DdlSample.retries, DdlSample.label)._rust.to_ddl_sql() == "(retries, label)"
+    assert cast(DoorEvent.door_event_id, "text")._rust.to_ddl_sql() == "cast(door_event_id AS TEXT)"
+    assert greatest(DoorEvent.door_event_id, 0)._rust.to_ddl_sql() == "greatest(door_event_id, 0)"
+    assert least(DoorEvent.door_event_id, 10)._rust.to_ddl_sql() == "least(door_event_id, 10)"
+    assert nullif(DoorEvent.badge_code, "")._rust.to_ddl_sql() == "nullif(badge_code, '')"
+    assert (
+        tuple_(DoorEvent.door_event_id, DoorEvent.badge_code)._rust.to_ddl_sql()
+        == "(door_event_id, badge_code)"
+    )
 
 
 @pytest.mark.unit
 def test_rust_expr_to_ddl_sql_rejects_non_ddl_constructs() -> None:
     with pytest.raises(ValueError, match="parameter slots"):
-        (DdlSample.retries >= pg.param("min_retries", int))._rust.to_ddl_sql()
+        (DoorEvent.door_event_id >= pg.param("min_retries", int))._rust.to_ddl_sql()
     with pytest.raises(ValueError, match="EXCLUDED"):
-        (pg.excluded(DdlSample.retries) >= 0)._rust.to_ddl_sql()
+        (pg.excluded(DoorEvent.door_event_id) >= 0)._rust.to_ddl_sql()
     with pytest.raises(ValueError, match="window and aggregate"):
-        pg.row_number().over(order_by=[DdlSample.retries.asc()])._rust.to_ddl_sql()
+        pg.row_number().over(order_by=[DoorEvent.door_event_id.asc()])._rust.to_ddl_sql()
     with pytest.raises(ValueError, match="NUL bytes"):
-        (DdlSample.label == "bad\x00value")._rust.to_ddl_sql()
+        (DoorEvent.badge_code == "bad\x00value")._rust.to_ddl_sql()
