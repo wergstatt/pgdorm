@@ -93,6 +93,35 @@
   cursor: not-allowed;
 }
 
+.dorm-bbar__latwrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.dorm-bbar__slider {
+  width: 7.5rem;
+  height: 0.35rem;
+  accent-color: var(--dorm-primary);
+  cursor: pointer;
+}
+
+.dorm-bbar__slider:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dorm-bbar__latval {
+  min-width: 3.7rem;
+  font-family: var(--md-code-font-family, ui-monospace, monospace);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--dorm-primary);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .dorm-bbar__legend {
   display: inline-flex;
   align-items: center;

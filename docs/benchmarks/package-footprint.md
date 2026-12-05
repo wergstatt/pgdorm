@@ -19,7 +19,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 | ORM | PG Driver | ORM Wheel | Driver Wheel | Transitive Deps | **Total Wheel** | **Total Unpacked** | Packages |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Tortoise ORM `1.1.9` | asyncpg | 0.27 MiB | 0.66 MiB | 0.26 MiB | **1.19 MiB** | 4.37 MiB | 7 |
-| **pgdorm** `0.13.0` | built-in Rust wire | 1.97 MiB | 0.00 MiB | 0.00 MiB | **1.97 MiB** | 4.09 MiB | 1 |
+| **pgdorm** `0.49.0` | built-in Rust wire | 2.00 MiB | 0.00 MiB | 0.00 MiB | **2.00 MiB** | 4.18 MiB | 1 |
 | SQLAlchemy 2 `2.1.9` | asyncpg | 2.37 MiB | 0.66 MiB | 0.33 MiB | **3.35 MiB** | 13.06 MiB | 4 |
 | Peewee `4.5.3` | psycopg[binary] | 0.19 MiB | 4.14 MiB | 0.00 MiB | **4.32 MiB** | 11.24 MiB | 3 |
 | Piccolo ORM `1.39.0` | asyncpg | 0.42 MiB | 0.66 MiB | 3.85 MiB | **4.93 MiB** | 15.49 MiB | 23 |
@@ -31,7 +31,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 ### Key Observations
 
 - **Smallest wheel download:** **Tortoise ORM + asyncpg** stays tiny (`1.19 MiB` wheel / `4.37 MiB` unpacked) because both Tortoise and `asyncpg` avoid `pydantic` and `libpq`.
-- **Smallest on-disk install, driver included:** `pgdorm`'s required install is a single stripped wheel (`1.95 MiB`, `1` package) — PostgreSQL wire client, TLS, Arrow C Stream bridge, and compiler included. That is **42% smaller** than **SQLAlchemy 2 + asyncpg** (`3.35 MiB`), smaller than the bare SQLAlchemy wheel alone (`2.37 MiB`), and the **smallest unpacked footprint of all 8 ORMs** (`4.05 MiB` vs Tortoise's `4.37 MiB`).
+- **Smallest on-disk install, driver included:** `pgdorm`'s required install is a single stripped wheel (`2.00 MiB`, `1` package) — PostgreSQL wire client, TLS, Arrow C Stream bridge, and compiler included. That is **40% smaller** than **SQLAlchemy 2 + asyncpg** (`3.35 MiB`), smaller than the bare SQLAlchemy wheel alone (`2.37 MiB`), and the **smallest unpacked footprint of all 8 ORMs** (`4.18 MiB` vs Tortoise's `4.37 MiB`).
 - **Opt-in extras stay off the default install:** `pgdorm[pydantic]` adds `+2.56 MiB` wheel (`+6.83 MiB` unpacked; zero extra cost if your app already uses Pydantic/FastAPI) for dataclass JSON validation and FastAPI DTOs; `pgdorm[arrow]` adds `pyarrow` (`+35.60 MiB` wheel / `+124.23 MiB` unpacked) only if you materialize `pyarrow.Table` objects directly.
 - **Dependency-graph breadth:** **pgdorm** (`1` package), **Peewee** (`3`), **SQLAlchemy 2** (`4`), and **Django** (`5`) keep small, auditable base dependency trees, whereas **Piccolo ORM** pulls `23` transitive packages (`pydantic[email]`, `black`, `jinja2`, `dnspython`, `click`, ...).
 
@@ -40,7 +40,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 <!-- dorm:bench-footprint meta -->
 - **Method:** Compressed wheel sizes come from `uv.lock` (matching active platform tags and PEP 508 markers) plus a freshly built stripped release wheel (`maturin build --release --strip`) for `pgdorm`; unpacked sizes sum installed package files excluding `__pycache__`/`.pyc`.
 - **Environment:** Darwin 25.6.0 (arm64) · Python `3.15.2` · wheel tag `cp315-cp315-macosx_26_0_arm64`
-- **Snapshot:** `2026-12-03T18:42:55+00:00` · rev `oylzzpwwvqly/088a2508ba16`
+- **Snapshot:** `2026-12-05T12:20:46+00:00` · rev `rqnqqkonkqss/942eabcd61ac`
 <!-- /dorm:bench-footprint -->
 
 ```bash
@@ -64,11 +64,11 @@ uv run --no-sync python tools/docsgen sync
 | `deps` | `aiosqlite` | `0.22.1` | 17.0 KiB | 54.7 KiB |
 | `deps` | `iso8601` | `2.1.0` | 7.4 KiB | 20.8 KiB |
 
-### pgdorm `0.13.0` (built-in Rust wire) — 1.97 MiB wheel · 4.09 MiB unpacked · 1 package
+### pgdorm `0.49.0` (built-in Rust wire) — 2.00 MiB wheel · 4.18 MiB unpacked · 1 package
 
 | Role | Package | Version | Wheel | Unpacked |
 | :--- | :--- | :--- | ---: | ---: |
-| `orm` | `pgdorm` | `0.13.0` | 1.97 MiB | 4.09 MiB |
+| `orm` | `pgdorm` | `0.49.0` | 2.00 MiB | 4.18 MiB |
 
 ### SQLAlchemy 2 `2.1.9` (asyncpg) — 3.35 MiB wheel · 13.06 MiB unpacked · 4 packages
 

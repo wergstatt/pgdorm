@@ -174,12 +174,8 @@ def render_tradeoff_table(key: str, adapters: list[tuple[str, dict[str, Any]]]) 
         if sc is None:
             continue
         lbl = f"**{info['label']}**" if name == "pgdorm" else str(info["label"])
-        if key == "point_lookup" and name == "pgdorm":
-            lbl = "**pgdorm (ad-hoc)**"
-        rows.append((instr_key(sc), lbl, sc["work"], sc["wire"]))
-        if key == "point_lookup" and name == "pgdorm" and "prepared_variant" in sc:
-            pv = sc["prepared_variant"]
-            rows.append((instr_key(pv), "**pgdorm (`pg.prepare()`)**", pv["work"], pv["wire"]))
+        best = sc.get("prepared_variant", sc) if key == "point_lookup" and name == "pgdorm" else sc
+        rows.append((instr_key(best), lbl, best["work"], best["wire"]))
     rows.sort(key=lambda r: r[0])
     for _, lbl, w, wire in rows:
         lines.append(

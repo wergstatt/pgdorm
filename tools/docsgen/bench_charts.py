@@ -126,12 +126,12 @@ def _bar_svg(
     parts = [f'<g clip-path="url(#{clip_id})">']
     cur = x
     segs = (
-        (cw, f'class="b-{tkey}"'),
-        (sw, f'fill="url(#{prefix}-hatch-{tkey})"'),
-        (nw, f'fill="url(#{prefix}-dots-{tkey})"'),
+        (cw, f'class="b-{tkey}"', 0.0),
+        (sw, f'fill="url(#{prefix}-hatch-{tkey})"', sv),
+        (nw, f'fill="url(#{prefix}-dots-{tkey})"', nv),
     )
-    pg_mid: float | None = None
-    for idx, (seg_w, attr) in enumerate(segs):
+    pct_labels: list[tuple[float, int]] = []
+    for seg_w, attr, seg_v in segs:
         if seg_w <= 0.0:
             continue
         if cur > x + 1.0:
@@ -139,15 +139,14 @@ def _bar_svg(
                 f'<line x1="{cur:.1f}" y1="{y}" x2="{cur:.1f}" y2="{y + bar_h}" class="b-div"/>'
             )
         parts.append(f'<rect x="{cur:.1f}" y="{y}" width="{seg_w:.1f}" height="{bar_h}" {attr}/>')
-        if idx == 1 and seg_w >= 34.0 and sv > 0.0:
-            pg_mid = cur + seg_w / 2.0
+        if seg_w >= 34.0 and seg_v > 0.0:
+            pct_labels.append((cur + seg_w / 2.0, round((seg_v / val) * 100)))
         cur += seg_w
     parts.append("</g>")
-    if pg_mid is not None:
-        pg_pct = round((sv / val) * 100)
+    for mid, pct in pct_labels:
         parts.append(
-            f'<text x="{pg_mid:.1f}" y="{y + bar_h / 2 + 3.5:.1f}" '
-            f'text-anchor="middle" class="b-pgpct">{pg_pct}%</text>'
+            f'<text x="{mid:.1f}" y="{y + bar_h / 2 + 3.5:.1f}" '
+            f'text-anchor="middle" class="b-pgpct">{pct}%</text>'
         )
     return parts
 

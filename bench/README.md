@@ -53,8 +53,7 @@ For the full illustrated write-up (including day/night interactive charts and **
 <!-- dorm:bench pipeline_tx -->
 | ORM / Path | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (IQR) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm (`pg.prepare()`)** | **1** | **3.1M** (996k + 2.1M) | 0.38 ms | 502 B / 495 B | 2.32 ms (IQR 1.32) |
-| **pgdorm (ad-hoc AST)** | **1** | **4.6M** (2.6M + 2.0M) | 0.15 ms | 502 B / 495 B | 1.80 ms (IQR 0.14) |
+| **pgdorm** | **1** | **3.1M** (996k + 2.1M) | 0.38 ms | 502 B / 495 B | 2.32 ms (IQR 1.32) |
 | SQLDataclass | **4** | **5.1M** (1.9M + 3.2M) | 0.14 ms | 603 B / 209 B | 2.46 ms (IQR 0.44) |
 | Peewee | **4** | **5.8M** (1.9M + 3.8M) | 0.14 ms | 766 B / 240 B | 3.16 ms (IQR 1.91) |
 | Django ORM | **4** | **6.0M** (2.4M + 3.6M) | 0.09 ms | 589 B / 220 B | 2.72 ms (IQR 0.49) |
@@ -107,9 +106,7 @@ For the full illustrated write-up (including day/night interactive charts and **
 <!-- dorm:bench api_json -->
 | ORM / Path | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm (`pool.json()`)** | **20.1M** (7.2M + 12.9M) | 258.4 KiB | 1 | 2.40 ms | 3.89 ms |
-| **pgdorm (`pool.json(mode="server")`)** | **32.5M** (936k + 31.6M) | 266.2 KiB | 1 | 3.39 ms | 6.15 ms |
-| **pgdorm (`pool.all()` + Pydantic)** | **74.0M** (61.8M + 12.2M) | 977.0 KiB | 1 | 2.71 ms | 7.88 ms |
+| **pgdorm** | **20.1M** (7.2M + 12.9M) | 258.4 KiB | 1 | 2.40 ms | 3.89 ms |
 | SQLDataclass | **90.8M** (74.0M + 16.8M) | 939.8 KiB | 3 | 1.68 ms | 7.90 ms |
 | Django ORM | **97.0M** (81.2M + 15.8M) | 1.77 MiB | 1 | 1.22 ms | 6.80 ms |
 | Peewee | **104.1M** (89.6M + 14.5M) | 1.55 MiB | 1 | 1.31 ms | 7.92 ms |

@@ -11,9 +11,7 @@ Query **2,000 rows** and return a verified UTF-8 JSON byte payload ready for an 
 <!-- dorm:bench api_json -->
 | ORM / Path | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm (`pool.json()`)** | **20.1M** (7.2M + 12.9M) | 258.4 KiB | 1 | 2.40 ms | 3.89 ms |
-| **pgdorm (`pool.json(mode="server")`)** | **32.5M** (936k + 31.6M) | 266.2 KiB | 1 | 3.39 ms | 6.15 ms |
-| **pgdorm (`pool.all()` + Pydantic)** | **74.0M** (61.8M + 12.2M) | 977.0 KiB | 1 | 2.71 ms | 7.88 ms |
+| **pgdorm** | **20.1M** (7.2M + 12.9M) | 258.4 KiB | 1 | 2.40 ms | 3.89 ms |
 | SQLDataclass | **90.8M** (74.0M + 16.8M) | 939.8 KiB | 3 | 1.68 ms | 7.90 ms |
 | Django ORM | **97.0M** (81.2M + 15.8M) | 1.77 MiB | 1 | 1.22 ms | 6.80 ms |
 | Peewee | **104.1M** (89.6M + 14.5M) | 1.55 MiB | 1 | 1.31 ms | 7.92 ms |

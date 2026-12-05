@@ -45,7 +45,6 @@ def _breakdown(info: dict[str, Any], kind: str) -> str:
 def _build_rows(contenders: list[tuple[str, dict[str, Any]]], *, kind: str) -> list[BarRow]:
     rows: list[BarRow] = []
     for key, info in contenders:
-        orm = int(info[f"orm_{kind}_bytes"])
         driver = int(info[f"driver_{kind}_bytes"])
         deps = int(info[f"deps_{kind}_bytes"])
         total = int(info[f"total_{kind}_bytes"])
@@ -53,7 +52,7 @@ def _build_rows(contenders: list[tuple[str, dict[str, Any]]], *, kind: str) -> l
         rows.append(
             BarRow(
                 label=label,
-                value=_mib(orm),
+                value=_mib(total),
                 server_value=_mib(driver),
                 network_value=_mib(deps),
                 value_text=_fmt_mib(total),
@@ -65,7 +64,7 @@ def _build_rows(contenders: list[tuple[str, dict[str, Any]]], *, kind: str) -> l
                 ),
             )
         )
-    rows.sort(key=lambda r: r.value + r.server_value + r.network_value)
+    rows.sort(key=lambda r: r.value)
     return rows
 
 
