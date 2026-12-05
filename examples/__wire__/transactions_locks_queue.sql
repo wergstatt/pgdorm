@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `transactions_locks_queue`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 33
+-- round trips: 34
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -542,23 +542,9 @@ SELECT pg_notify($1, $2)
 
 -- flush 20 · 1 RTT
 -- [1]
-BEGIN
--- [2] → 1 row
-SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
-FROM task
-WHERE claimed_by IS NULL AND done IS FALSE
-ORDER BY task_id ASC
-LIMIT $1
-FOR UPDATE SKIP LOCKED
+ROLLBACK
 
 -- flush 21 · 1 RTT
--- [1] → 1 row
-UPDATE task
-SET claimed_by = $1
-WHERE task_id = $2
-RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done
-
--- flush 22 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -569,41 +555,53 @@ ORDER BY task_id ASC
 LIMIT $1
 FOR UPDATE SKIP LOCKED
 
--- flush 23 · 1 RTT
+-- flush 22 · 1 RTT
 -- [1] → 1 row
 UPDATE task
 SET claimed_by = $1
 WHERE task_id = $2
 RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done
 
--- flush 24 · 1 RTT
+-- flush 23 · 1 RTT
 -- [1]
+BEGIN
+-- [2] → 1 row
 SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
 FROM task
 WHERE claimed_by IS NULL AND done IS FALSE
 ORDER BY task_id ASC
 LIMIT $1
 FOR UPDATE SKIP LOCKED
+
+-- flush 24 · 1 RTT
+-- [1] → 1 row
+UPDATE task
+SET claimed_by = $1
+WHERE task_id = $2
+RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done
 
 -- flush 25 · 1 RTT
 -- [1]
-COMMIT
+SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
+FROM task
+WHERE claimed_by IS NULL AND done IS FALSE
+ORDER BY task_id ASC
+LIMIT $1
+FOR UPDATE SKIP LOCKED
 
 -- flush 26 · 1 RTT
 -- [1]
 COMMIT
 
 -- flush 27 · 1 RTT
+-- [1]
+COMMIT
+
+-- flush 28 · 1 RTT
 -- [1] → 1 row
 INSERT INTO front_desk_note (dormitory_id, room_id, message)
 VALUES ($1, $2, $3)
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin
-
--- flush 28 · 1 RTT
--- [1] → 1 row
-SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
-FROM front_desk_note
-WHERE front_desk_note_id = $1
 
 -- flush 29 · 1 RTT
 -- [1] → 1 row
@@ -613,25 +611,31 @@ WHERE front_desk_note_id = $1
 
 -- flush 30 · 1 RTT
 -- [1] → 1 row
-UPDATE front_desk_note
-SET message = $1
-WHERE xmin = $2 AND front_desk_note_id = $3
-RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin
+SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
+FROM front_desk_note
+WHERE front_desk_note_id = $1
 
 -- flush 31 · 1 RTT
--- [1]
+-- [1] → 1 row
 UPDATE front_desk_note
 SET message = $1
 WHERE xmin = $2 AND front_desk_note_id = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin
 
 -- flush 32 · 1 RTT
+-- [1]
+UPDATE front_desk_note
+SET message = $1
+WHERE xmin = $2 AND front_desk_note_id = $3
+RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin
+
+-- flush 33 · 1 RTT
 -- [1] → 1 row
 SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM front_desk_note
 WHERE front_desk_note_id = $1
 
--- flush 33 · 1 RTT
+-- flush 34 · 1 RTT
 -- [1] → 1 row
 UPDATE front_desk_note
 SET message = $1

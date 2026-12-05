@@ -24,31 +24,31 @@ Every number below comes from the SQL transcripts the test suite captures live f
 | The Story | [Group Bookings & Folios](../story/05_joins_and_folios.md) | 74 | 14 | 1 | 5.3 |
 | The Story | [No Double Bookings](../story/06_temporal_bookings.md) | 70 | 13 | 1 | 5.4 |
 | The Story | [Payments & Chores](../story/07_inheritance_payments_tasks.md) | 73 | 16 | 1 | 4.6 |
-| The Story | [The 3 AM Task Board](../story/08_transactions_locks_queue.md) | 97 | 33 | 1 | 2.9 |
+| The Story | [The 3 AM Task Board](../story/08_transactions_locks_queue.md) | 98 | 34 | 1 | 2.9 |
 | The Story | [The Endless Guest List](../story/09_keyset_pagination_plans.md) | 29 | 10 | 1 | 2.9 |
 | The Story | [Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) | 76 | 12 | 1 | 6.3 |
 | The Story | [The Morning Revenue Digest](../story/11_analytics_revenue_report.md) | 67 | 10 | 1 | 6.7 |
 | The Story | [Mapping the Empire](../story/12_hierarchy_regions_cte.md) | 30 | 12 | 1 | 2.5 |
 | The Story | [The Nightly Feed](../story/13_staging_and_merge_import.md) | 32 | 7 | 1 | 4.6 |
-| The Story | [Lisbon Can't See Porto](../story/14_multitenancy_rls.md) | 54 | 17 | 1 | 3.2 |
+| The Story | [Lisbon Can't See Porto](../story/14_multitenancy_rls.md) | 55 | 18 | 1 | 3.1 |
 | The Story | [A Million Door Scans](../story/15_partitioning_door_events.md) | 41 | 11 | 1 | 3.7 |
 | The Story | [The Polar Bears Arrive](../story/16_arrow_polars_analytics.md) | 38 | 8 | 1 | 4.8 |
 | The Story | [ETL, Lakehouse & Reverse ETL](../story/17_arrow_duckdb_lakehouse.md) | 37 | 7 | 1 | 5.3 |
-| The Story | [The Booking Desk API](../story/18_web_api_and_telemetry.md) | 44 | 19 | 1 | 2.3 |
-| The Story | [Renovating While Open](../story/19_online_migrations.md) | 182 | 55 | 0 | 3.3 |
+| The Story | [The Booking Desk API](../story/18_web_api_and_telemetry.md) | 45 | 20 | 1 | 2.2 |
+| The Story | [Renovating While Open](../story/19_online_migrations.md) | 186 | 48 | 0 | 3.9 |
 | The Story | [Moby's Test Lab](../story/20_testing_your_app.md) | 27 | 6 | 1 | 4.5 |
-| Renovations | [The Internship](../migrations/00_internship.md) | 683 | 142 | 0 | 4.8 |
-| Renovations | [Opening the Blueprints](../migrations/01_blueprints_and_sync.md) | 391 | 126 | 1 | 3.1 |
-| Renovations | [Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) | 272 | 88 | 0 | 3.1 |
-| Renovations | [Signed Work Orders](../migrations/03_versioned_migrations.md) | 90 | 34 | 0 | 2.6 |
-| Renovations | [Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) | 185 | 73 | 0 | 2.5 |
-| Renovations | [Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) | 291 | 78 | 0 | 3.7 |
-| Renovations | [Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) | 267 | 81 | 0 | 3.3 |
+| Renovations | [The Internship](../migrations/00_internship.md) | 693 | 124 | 0 | 5.6 |
+| Renovations | [Opening the Blueprints](../migrations/01_blueprints_and_sync.md) | 402 | 120 | 1 | 3.4 |
+| Renovations | [Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) | 278 | 77 | 0 | 3.6 |
+| Renovations | [Signed Work Orders](../migrations/03_versioned_migrations.md) | 91 | 27 | 0 | 3.4 |
+| Renovations | [Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) | 186 | 51 | 0 | 3.6 |
+| Renovations | [Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) | 297 | 69 | 0 | 4.3 |
+| Renovations | [Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) | 271 | 65 | 0 | 4.2 |
 | Renovations | [The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) | 4 | 2 | 0 | 2.0 |
-| Renovations | [Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) | 188 | 63 | 0 | 3.0 |
+| Renovations | [Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) | 189 | 55 | 0 | 3.4 |
 <!-- /dorm:rtt-ledger -->
 
-The renovation (migration) chapters spend most of their round trips on catalog introspection and the migration ledger. That is the current optimization frontier, and the table above will show its progress release by release.
+The renovation (migration) chapters still spend most of their round trips reading the catalog: introspecting the live schema and canonicalizing the desired one. The migration ledger costs little: a pool reads it once, each step group commits its ledger rows together with its DDL, and starting or completing a migration takes one round trip each. Catalog reads are the current optimization frontier, and the table above will show their progress release by release.
 
 ## 3. No raw SQL, and SQL you can read
 

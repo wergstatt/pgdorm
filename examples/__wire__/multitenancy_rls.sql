@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `multitenancy_rls`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 17
+-- round trips: 18
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -273,3 +273,7 @@ SELECT set_config($1, $2, true)
 -- [4]
 INSERT INTO front_desk_note (dormitory_id, room_id, message)
 VALUES ($1, $2, $3)
+
+-- flush 18 · 1 RTT
+-- [1]
+ROLLBACK

@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `assimilating_legacy_hostel`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 40
+-- round trips: 35
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -309,6 +309,10 @@ JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2
 
 -- flush 14 · 1 RTT
+-- [1]
+ROLLBACK
+
+-- flush 15 · 1 RTT
 -- [1] → 1 row
 SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
 FROM pg_catalog.pg_class
@@ -316,7 +320,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 15 · 1 RTT
+-- flush 16 · 1 RTT
 -- [1] → 5 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated
 FROM pg_catalog.pg_attribute
@@ -354,7 +358,7 @@ SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 16 · 1 RTT
+-- flush 17 · 1 RTT
 -- [1]
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
@@ -362,7 +366,7 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3
 
--- flush 17 · 1 RTT
+-- flush 18 · 1 RTT
 -- [1] → 1 row
 SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
 FROM pg_catalog.pg_class
@@ -370,7 +374,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 18 · 1 RTT
+-- flush 19 · 1 RTT
 -- [1] → 5 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated
 FROM pg_catalog.pg_attribute
@@ -408,7 +412,7 @@ SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 19 · 1 RTT
+-- flush 20 · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -423,7 +427,7 @@ CREATE TEMP TABLE _pgdorm_canon_0 (
   CONSTRAINT ck_leeolrcs CHECK (stay_duration > '0 mon 0 day 0 us'::interval)
 ) ON COMMIT DROP
 
--- flush 20 · 1 RTT
+-- flush 21 · 1 RTT
 -- [1] → 6 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
 FROM pg_catalog.pg_attribute
@@ -440,7 +444,11 @@ FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2
 
--- flush 21 · 1 RTT
+-- flush 22 · 1 RTT
+-- [1]
+ROLLBACK
+
+-- flush 23 · 1 RTT
 -- [1]
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
@@ -448,7 +456,7 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3
 
--- flush 22 · 1 RTT
+-- flush 24 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration
 SET
@@ -456,17 +464,13 @@ SET
   finished_at = $2,
   error_detail = $3
 WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6
-
--- flush 23 · 1 RTT
--- [1] → 1 row
+-- [2] → 1 row
 INSERT INTO _pgdorm.migration (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-
--- flush 24 · 1 RTT
--- [1] → 1 affected
+-- [3] → 1 affected
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES ($1, $2, $3, $4, $5)
+VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4)
 
 -- flush 25 · 1 RTT
 -- [1]
@@ -483,39 +487,35 @@ ALTER TABLE bunk_stay
 -- [6]
 ALTER TABLE bunk_stay
   ADD CONSTRAINT ck_leeolrcs CHECK (stay_duration > '0 mon 0 day 0 us'::interval) NOT VALID
--- [7]
+-- [7] → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
+-- [8] → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5
+-- [9] → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
+-- [10] → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5
+-- [11]
 COMMIT
 
 -- flush 26 · 1 RTT
+-- [1]
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_vonmmhfx
+  ON bunk_stay (folio_ref)
+
+-- flush 27 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 -- [2] → 1 affected
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
--- [3] → 1 affected
-INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
--- [4] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES ($1, $2, $3, $4, $5)
-
--- flush 27 · 1 RTT
--- [1]
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_vonmmhfx
-  ON bunk_stay (folio_ref)
 
 -- flush 28 · 1 RTT
--- [1] → 1 affected
-INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-
--- flush 29 · 1 RTT
--- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES ($1, $2, $3, $4, $5)
-
--- flush 30 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -527,18 +527,16 @@ SELECT pg_advisory_xact_lock(hashtext($1))
 -- [5]
 ALTER TABLE bunk_stay
   ADD CONSTRAINT uq_vonmmhfx UNIQUE USING INDEX uq_vonmmhfx
--- [6]
+-- [6] → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
+-- [7] → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5
+-- [8]
 COMMIT
 
--- flush 31 · 1 RTT
--- [1] → 1 affected
-INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
--- [2] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES ($1, $2, $3, $4, $5)
-
--- flush 32 · 1 RTT
+-- flush 29 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -550,18 +548,16 @@ SELECT pg_advisory_xact_lock(hashtext($1))
 -- [5]
 ALTER TABLE bunk_stay
   VALIDATE CONSTRAINT ck_leeolrcs
--- [6]
+-- [6] → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
+-- [7] → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5
+-- [8]
 COMMIT
 
--- flush 33 · 1 RTT
--- [1] → 1 affected
-INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
--- [2] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES ($1, $2, $3, $4, $5)
-
--- flush 34 · 1 RTT
+-- flush 30 · 1 RTT
 -- [1] → 1 row
 SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
 FROM pg_catalog.pg_class
@@ -569,7 +565,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 35 · 1 RTT
+-- flush 31 · 1 RTT
 -- [1] → 6 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated
 FROM pg_catalog.pg_attribute
@@ -607,7 +603,7 @@ SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 36 · 1 RTT
+-- flush 32 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
@@ -619,26 +615,24 @@ SET
   duration_ms = $6
 WHERE migration_id = $7
 RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-
--- flush 37 · 1 RTT
--- [1] → 1 affected
+-- [2] → 1 affected
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 38 · 1 RTT
+-- flush 33 · 1 RTT
 -- [1] → 3 affected
 INSERT INTO bunk_stay (guest_email, bunk_code, stay_duration, checked_in_at, folio_ref)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4
 FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, ord)
 ORDER BY u.ord
 
--- flush 39 · 1 RTT
+-- flush 34 · 1 RTT
 -- [1] → 2 rows
 SELECT DISTINCT ON (guest_email) bunk_stay_id, guest_email, bunk_code, stay_duration, checked_in_at, folio_ref
 FROM bunk_stay
 ORDER BY guest_email ASC, checked_in_at DESC
 
--- flush 40 · 1 RTT · error 23514
+-- flush 35 · 1 RTT · error 23514
 -- [1]
 INSERT INTO bunk_stay (guest_email, bunk_code, stay_duration, checked_in_at, folio_ref)
 VALUES ($1, $2, $3, $4, $5)

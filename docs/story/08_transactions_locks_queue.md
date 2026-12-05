@@ -238,7 +238,7 @@ async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Roo
 
 <!-- dorm:wire transactions_locks_queue -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 40 statements in 32 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 41 statements in 33 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 57 statements omitted · full transcript in examples/__wire__/transactions_locks_queue.sql
@@ -356,7 +356,10 @@ BEGIN;
 SELECT pg_notify($1, $2);
 -- → 1 row
 
--- ── round trip 19 · 2 statements pipelined ──
+-- ── round trip 19 ──
+ROLLBACK;
+
+-- ── round trip 20 · 2 statements pipelined ──
 BEGIN;
 SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
 FROM task
@@ -366,14 +369,14 @@ LIMIT $1
 FOR UPDATE SKIP LOCKED;
 -- → 1 row
 
--- ── round trip 20 ──
+-- ── round trip 21 ──
 UPDATE task
 SET claimed_by = $1
 WHERE task_id = $2
 RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done;
 -- → 1 row
 
--- ── round trip 21 · 2 statements pipelined ──
+-- ── round trip 22 · 2 statements pipelined ──
 BEGIN;
 SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
 FROM task
@@ -381,39 +384,33 @@ WHERE claimed_by IS NULL AND done IS FALSE
 ORDER BY task_id ASC
 LIMIT $1
 FOR UPDATE SKIP LOCKED;
--- → 1 row
-
--- ── round trip 22 ──
-UPDATE task
-SET claimed_by = $1
-WHERE task_id = $2
-RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done;
 -- → 1 row
 
 -- ── round trip 23 ──
+UPDATE task
+SET claimed_by = $1
+WHERE task_id = $2
+RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done;
+-- → 1 row
+
+-- ── round trip 24 ──
 SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
 FROM task
 WHERE claimed_by IS NULL AND done IS FALSE
 ORDER BY task_id ASC
 LIMIT $1
 FOR UPDATE SKIP LOCKED;
-
--- ── round trip 24 ──
-COMMIT;
 
 -- ── round trip 25 ──
 COMMIT;
 
 -- ── round trip 26 ──
+COMMIT;
+
+-- ── round trip 27 ──
 INSERT INTO front_desk_note (dormitory_id, room_id, message)
 VALUES ($1, $2, $3)
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
--- → 1 row
-
--- ── round trip 27 ──
-SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
-FROM front_desk_note
-WHERE front_desk_note_id = $1;
 -- → 1 row
 
 -- ── round trip 28 ──
@@ -423,10 +420,9 @@ WHERE front_desk_note_id = $1;
 -- → 1 row
 
 -- ── round trip 29 ──
-UPDATE front_desk_note
-SET message = $1
-WHERE xmin = $2 AND front_desk_note_id = $3
-RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
+SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
+FROM front_desk_note
+WHERE front_desk_note_id = $1;
 -- → 1 row
 
 -- ── round trip 30 ──
@@ -434,19 +430,21 @@ UPDATE front_desk_note
 SET message = $1
 WHERE xmin = $2 AND front_desk_note_id = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
+-- → 1 row
 
 -- ── round trip 31 ──
+UPDATE front_desk_note
+SET message = $1
+WHERE xmin = $2 AND front_desk_note_id = $3
+RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
+
+-- ── round trip 32 ──
 SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM front_desk_note
 WHERE front_desk_note_id = $1;
 -- → 1 row
 
--- ── round trip 32 ──
-UPDATE front_desk_note
-SET message = $1
-WHERE xmin = $2 AND front_desk_note_id = $3
-RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
--- → 1 row
+-- … 1 more statements in examples/__wire__/transactions_locks_queue.sql
 ```
 
 </details>

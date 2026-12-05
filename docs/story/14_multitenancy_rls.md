@@ -193,7 +193,7 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
 
 <!-- dorm:wire multitenancy_rls -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 32 statements in 16 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 33 statements in 17 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 22 statements omitted · full transcript in examples/__wire__/multitenancy_rls.sql
@@ -289,6 +289,9 @@ SELECT set_config($1, $2, true);
 INSERT INTO front_desk_note (dormitory_id, room_id, message)
 VALUES ($1, $2, $3);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 42501
+
+-- ── round trip 17 ──
+ROLLBACK;
 ```
 
 </details>

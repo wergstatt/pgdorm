@@ -3,7 +3,6 @@ from pgdorm.migrate._exec._ledger import (
     complete_migration,
     ensure_pgdorm_schema,
     fail_migration,
-    record_event,
     record_step,
 )
 from pgdorm.migrate._exec._ledger_reads import (
@@ -57,7 +56,6 @@ __all__ = [
     "migration_history",
     "migration_steps",
     "plan_migration",
-    "record_event",
     "record_step",
     "sync_schema",
     "type_tables",

@@ -277,3 +277,54 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
         assert "mig_atomic_good" not in live.tables
     finally:
         await pg_db.drop_schema(other, cascade=True)
+
+
+async def test_one_sync_apply_has_a_pinned_round_trip_budget(pg_db: TestDB) -> None:
+    await pgm.ensure_pgdorm_schema(pg_db)  # this pool now knows the ledger layout stamp
+    async with pg_db.trace() as tr:
+        await pgm.sync_schema(pg_db, (Account,), title="init")
+    # latest applied (1) + live introspection (1, empty schema) + canonicalization (3) +
+    # plan read (1) + lease, RUNNING row & START event (1) + BEGIN..DDL..ledger rows..COMMIT (1) +
+    # after-introspection (2) + APPLIED row & COMPLETE event (1) + drift read (1).
+    assert tr.rtts == 12
+    # The step row rides the same flush as the DDL it records, ending in COMMIT.
+    (group,) = [
+        [s.sql.split(" (")[0] for s in ev.statements]
+        for ev in tr.events
+        if any(s.sql.startswith("INSERT INTO _pgdorm.migration_step") for s in ev.statements)
+    ]
+    assert any(sql.startswith("CREATE TABLE") for sql in group)
+    assert group[-1] == "COMMIT"
+
+
+async def test_a_failing_group_commits_none_of_its_ledger_rows(pg_db: TestDB) -> None:
+    await pgm.sync_schema(pg_db, (Account,), title="init")
+    clash = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="duplicate_column",
+        ops=(
+            pgm.AddColumn(
+                table="account",
+                column=pgm.ColumnSnapshot(name="nickname", pg_type="text", nullable=True),
+            ),
+            pgm.AddColumn(
+                table="account",
+                column=pgm.ColumnSnapshot(name="nickname", pg_type="text", nullable=True),
+            ),
+        ),
+    )
+    with pytest.raises(pg.PostgresError):
+        await pgm.upgrade_schema(pg_db, [clash])
+
+    failed = (await pgm.migration_history(pg_db))[-1]
+    assert failed.migration_status_type_id is pgm.MigrationStatus.FAILED
+    steps = await pgm.migration_steps(pg_db, migration_id=failed.migration_id)
+    assert [s.migration_status_type_id for s in steps] == [pgm.MigrationStatus.FAILED]
+    events = await pgm.migration_events(pg_db, migration_id=failed.migration_id)
+    assert [e.migration_event_type_id for e in events] == [
+        pgm.MigrationEventType.START,
+        pgm.MigrationEventType.STEP_FAIL,
+    ]
+    assert "nickname" not in {
+        c.name for c in (await pgm.introspect_schema(pg_db, pg_db.schema)).tables["account"].columns
+    }

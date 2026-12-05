@@ -401,21 +401,18 @@ impl PgTx {
         self.finished = true;
         self.pending_temp_inits.clear();
         if self.started {
-            let is_in_flight = self
-                .conn
-                .as_mut()
-                .and_then(|g| g.conn_mut())
-                .is_some_and(|c| c.is_in_flight());
-            if is_in_flight {
+            let hooks = self.take_hooks();
+            // Observed like COMMIT, so traces and wire transcripts show the ROLLBACK.
+            let rolled_back = match self.conn.as_mut().and_then(|g| g.conn_mut()) {
+                Some(c) if !c.is_in_flight() => {
+                    let rb = [control_query("ROLLBACK".into())];
+                    c.query_pipeline(&rb, &hooks).await.is_ok()
+                }
+                _ => false,
+            };
+            if !rolled_back {
                 if let Some(g) = self.conn.as_mut() {
                     g.discard();
-                }
-            } else if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
-                let res = c.execute_simple("ROLLBACK").await;
-                if res.is_err() {
-                    if let Some(g) = self.conn.as_mut() {
-                        g.discard();
-                    }
                 }
             }
         }
