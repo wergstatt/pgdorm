@@ -54,6 +54,14 @@ pub enum CommentTarget {
         table: String,
         column: String,
     },
+    View {
+        schema: String,
+        view: String,
+    },
+    MaterializedView {
+        schema: String,
+        view: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -296,6 +304,37 @@ pub enum DdlStmt {
     SetComment {
         target: CommentTarget,
         comment: Option<String>,
+    },
+    CreateView {
+        schema: String,
+        name: String,
+        query_sql: String,
+        or_replace: bool,
+    },
+    DropView {
+        schema: String,
+        name: String,
+        if_exists: bool,
+        cascade: bool,
+    },
+    CreateMaterializedView {
+        schema: String,
+        name: String,
+        query_sql: String,
+        with_data: bool,
+        if_not_exists: bool,
+    },
+    RefreshMaterializedView {
+        schema: String,
+        name: String,
+        concurrently: bool,
+        with_data: bool,
+    },
+    DropMaterializedView {
+        schema: String,
+        name: String,
+        if_exists: bool,
+        cascade: bool,
     },
     DeallocateAll,
 }

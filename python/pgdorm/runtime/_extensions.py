@@ -18,6 +18,7 @@ from pgdorm.model import (
 )
 from pgdorm.query import compile_type_table_seed
 from pgdorm.runtime._executors import Transaction
+from pgdorm.view import View, compile_create_view, compile_drop_view
 
 
 async def _commit_batch(tx: Transaction, queries: list[RustCompiledQuery]) -> None:
@@ -90,8 +91,10 @@ async def create_all_tables(
     *,
     search_path: str | None,
 ) -> list[str]:
-    """Create extensions, schemas, tables (FK/CTI order), and TypeTable seeds in 1 RTT."""
-    ordered, deferred_fks = order_tables_for_ddl(tables, default_schema=search_path)
+    """Create extensions, schemas, tables (FK/CTI order), TypeTable seeds, and views in 1 RTT."""
+    phys_tables = [t for t in tables if not issubclass(t, View)]
+    views: list[type[View]] = [t for t in tables if issubclass(t, View)]
+    ordered, deferred_fks = order_tables_for_ddl(phys_tables, default_schema=search_path)
     queries: list[RustCompiledQuery] = []
     executed: list[str] = []
     owner_by_sql: dict[str, AnyTable] = {}
@@ -99,7 +102,7 @@ async def create_all_tables(
         ddl = create_extension_ddl(name, EXTENSION_SCHEMA)
         queries.append(ddl_as_query(ddl))
         executed.append(ddl.sql)
-    for sch in _collect_non_public_schemas(ordered, search_path):
+    for sch in _collect_non_public_schemas([*ordered, *views], search_path):
         ddl = RustCompiledDdl.create_schema(sch, if_not_exists=True)
         queries.append(ddl_as_query(ddl))
         executed.append(ddl.sql)
@@ -111,6 +114,11 @@ async def create_all_tables(
         queries.append(ddl_as_query(ddl))
         executed.append(ddl.sql)
         owner_by_sql[ddl.sql] = tbl
+    for view_cls in views:
+        for ddl in compile_create_view(view_cls):
+            queries.append(ddl_as_query(ddl))
+            executed.append(ddl.sql)
+            owner_by_sql[ddl.sql] = view_cls
     try:
         await _commit_batch(tx, queries)
     except PostgresError as err:
@@ -131,9 +139,13 @@ async def drop_all_tables(
     search_path: str | None,
     cascade: bool = False,
 ) -> list[str]:
-    """Drop `tables` in reverse FK/CTI order (`DROP TABLE IF EXISTS`) as one committed pipeline."""
-    ordered, _ = order_tables_for_ddl(tables, default_schema=search_path)
-    ddls: list[RustCompiledDdl] = []
+    """Drop views then `tables` in reverse FK/CTI order as one committed pipeline."""
+    phys_tables = [t for t in tables if not issubclass(t, View)]
+    views: list[type[View]] = [t for t in tables if issubclass(t, View)]
+    ordered, _ = order_tables_for_ddl(phys_tables, default_schema=search_path)
+    ddls: list[RustCompiledDdl] = [
+        compile_drop_view(v, if_exists=True, cascade=cascade) for v in reversed(views)
+    ]
     for tbl in reversed(ordered):
         # Mirror create_all: temp tables and tables without a known schema stay unqualified so
         # the session search_path resolves the drop to the very relation it created.

@@ -25,6 +25,12 @@ pub(super) fn compile_comment_ddl(stmt: &DdlStmt) -> String {
                     qualify_table(Some(schema), table),
                     quote_ident(column)
                 ),
+                CommentTarget::View { schema, view } => {
+                    format!("VIEW {}", qualify_table(Some(schema), view))
+                }
+                CommentTarget::MaterializedView { schema, view } => {
+                    format!("MATERIALIZED VIEW {}", qualify_table(Some(schema), view))
+                }
             };
             let val_sql = match comment {
                 Some(text) => quote_sql_literal(text),

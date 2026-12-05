@@ -653,6 +653,42 @@ class RustCompiledDdl:
     @staticmethod
     def drop_sequence(schema: str, name: str, if_exists: bool = True) -> RustCompiledDdl: ...
     @staticmethod
+    def create_view(
+        schema: str,
+        name: str,
+        query_sql: str,
+        or_replace: bool = True,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def drop_view(
+        schema: str,
+        name: str,
+        if_exists: bool = True,
+        cascade: bool = False,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def create_materialized_view(
+        schema: str,
+        name: str,
+        query_sql: str,
+        with_data: bool = True,
+        if_not_exists: bool = False,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def refresh_materialized_view(
+        schema: str,
+        name: str,
+        concurrently: bool = False,
+        with_data: bool = True,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def drop_materialized_view(
+        schema: str,
+        name: str,
+        if_exists: bool = True,
+        cascade: bool = False,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
     def deallocate_all() -> RustCompiledDdl: ...
 
 class _OrderBySpecProto(Protocol):

@@ -49,6 +49,7 @@ from pgdorm.runtime._split import (
     group_split_children,
 )
 from pgdorm.runtime._trace import ExplainPlan, Trace, wire_flush_from_raw
+from pgdorm.view import MaterializedView, compile_refresh_materialized_view
 lazy from pgdorm.runtime._listen import Listener
 lazy from pgdorm.runtime._telemetry import PoolStats, TelemetryHook
 
@@ -451,6 +452,19 @@ class Pool(_WriteExecutor, ReadPool):
         async with self.transaction() as tx:
             return await create_all_tables(tx, tables, search_path=self._search_path)
 
+    async def refresh(
+        self,
+        view: type[MaterializedView],
+        *,
+        concurrently: bool = False,
+        with_data: bool = True,
+    ) -> None:
+        """Execute `REFRESH MATERIALIZED VIEW [CONCURRENTLY] ...` in 1 RTT."""
+        ddl = compile_refresh_materialized_view(
+            view, concurrently=concurrently, with_data=with_data
+        )
+        await self._rust.execute_ddl(ddl)
+
     async def simulate_scale(
         self,
         table: type[Table],
@@ -639,3 +653,14 @@ class Pool(_WriteExecutor, ReadPool):
         raise AssertionError(
             "unreachable"
         )  # pragma: no cover - max_attempts >= 1 always exits loop
+
+
+async def refresh(
+    pool: Pool,
+    view: type[MaterializedView],
+    *,
+    concurrently: bool = False,
+    with_data: bool = True,
+) -> None:
+    """Refresh a `MaterializedView` on `pool` (`REFRESH MATERIALIZED VIEW [CONCURRENTLY]`)."""
+    await pool.refresh(view, concurrently=concurrently, with_data=with_data)
