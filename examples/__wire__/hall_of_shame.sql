@@ -242,7 +242,7 @@ LEFT JOIN LATERAL (
   WHERE wing_code = code AND meta ?& $4
   ORDER BY fee DESC
   LIMIT $5
-) AS top_two ON $6
+) AS top_two ON TRUE
 WHERE wing_node.parent_wing_node_id IS NOT NULL
 GROUP BY wing_node.code
 ORDER BY wing_node.code ASC

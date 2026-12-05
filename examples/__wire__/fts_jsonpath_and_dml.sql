@@ -349,8 +349,8 @@ LEFT JOIN LATERAL (
   WHERE guest_id = guest_id
   ORDER BY score DESC
   LIMIT $1
-) AS top_note ON $2
-WHERE guest.peanut_points >= $3
+) AS top_note ON TRUE
+WHERE guest.peanut_points >= $2
 ORDER BY guest.guest_id ASC
 
 -- flush 11 · 1 RTT

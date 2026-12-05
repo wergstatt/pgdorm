@@ -303,7 +303,8 @@ def build_lateral_join(
             raise QueryBuildError("CROSS JOIN LATERAL cannot specify on=")
         pred: JoinPredicate = CrossJoin()
     else:
-        pred = OnExprJoin(expr=on if on is not None else Expr(RustExpr.param(True, "bool")))
+        # No predicate renders as a literal `ON TRUE`, never as a bound `ON $n` parameter.
+        pred = OnExprJoin(expr=on) if on is not None else CrossJoin()
     return JoinSpec(
         kind=JoinKind(kind.value),
         target=LateralSource(subquery=target.subquery, alias=target.alias),
