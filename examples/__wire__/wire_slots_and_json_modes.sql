@@ -1,6 +1,7 @@
 -- pgdorm wire transcript · example `wire_slots_and_json_modes`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
+-- round trips: 12
 
 -- flush 1 · 1 RTT
 -- [1]

@@ -7,7 +7,8 @@ from docsgen.paths import WIRE_DIR
 _FLUSH_RE = re.compile(r"^-- flush (\d+) · (\d+) RTT(?: · error (\w+))?$")
 _STMT_RE = re.compile(r"^-- \[(\d+)\](?: → (\d+) (rows?|affected))?$")
 _SETUP_RE = re.compile(r"^(BEGIN|COMMIT|CREATE |ALTER |COMMENT )")
-_TYPE_SEED_RE = re.compile(r'^INSERT INTO "[a-z_]+_type" .*ON CONFLICT', re.DOTALL)
+_TYPE_SEED_RE = re.compile(r'^INSERT INTO "?[a-z_]+_type"? .*ON CONFLICT', re.DOTALL)
+_TOTAL_RE = re.compile(r"^-- round trips: (\d+)$", re.MULTILINE)
 
 BOOK_STATEMENT_LIMIT = 40
 
@@ -43,6 +44,7 @@ def format_transcript(slug: str, flushes: list[Flush]) -> str:
         f"-- pgdorm wire transcript · example `{slug}`",
         "-- Captured live from PostgreSQL by tests/test_examples.py.",
         "-- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples",
+        f"-- round trips: {sum(fl.rtts for fl in flushes)}",
     ]
     for i, fl in enumerate(flushes, start=1):
         err = f" · error {fl.error}" if fl.error else ""
@@ -51,6 +53,12 @@ def format_transcript(slug: str, flushes: list[Flush]) -> str:
             lines.append(_stmt_meta(j, st))
             lines.append(st.sql.rstrip())
     return "\n".join(lines) + "\n"
+
+
+def recorded_round_trips(text: str) -> int | None:
+    """The `-- round trips: N` budget line of a pinned transcript (None for legacy files)."""
+    m = _TOTAL_RE.search(text)
+    return int(m.group(1)) if m else None
 
 
 def parse_transcript(text: str) -> list[Flush]:

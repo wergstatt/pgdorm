@@ -110,6 +110,21 @@ def _rewrite_expected_lines(path: Path, actual: list[str]) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _guard_round_trip_budget(example_path: Path, snapshot: Path, flushes: list[wire.Flush]) -> None:
+    """Ratchet: regenerating a transcript may lower its round trips, never silently raise them."""
+    budget = (
+        wire.recorded_round_trips(snapshot.read_text(encoding="utf-8"))
+        if snapshot.is_file()
+        else None
+    )
+    live = sum(fl.rtts for fl in flushes)
+    if budget is not None and live > budget and not os.environ.get("PGDORM_ACCEPT_RTT_GROWTH"):
+        raise AssertionError(
+            f"{example_path.name}: round trips grew from {budget} to {live}. Find the extra "
+            "flush, or re-run with PGDORM_ACCEPT_RTT_GROWTH=1 and justify the growth in review."
+        )
+
+
 @pytest.mark.parametrize(
     "example_path",
     _discover_example_paths(),
@@ -164,6 +179,7 @@ async def test_example_sqllogictest(
     if bool(request.config.getoption("--update-examples")):
         _rewrite_expected_lines(example_path, actual)
         if canonical_wire:
+            _guard_round_trip_budget(example_path, snapshot, recorder.flushes)
             snapshot.parent.mkdir(parents=True, exist_ok=True)
             snapshot.write_text(transcript, encoding="utf-8")
         return
