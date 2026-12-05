@@ -19,11 +19,15 @@ from pgdorm.migrate._catalog import (
     QueryAction,
     UnsafeMigrationError,
     canonicalize_snapshot_with_pg,
-    introspect_schema,
     pooler_search_path,
     snapshot_from_tables,
+    validate_external_fks,
 )
-from pgdorm.migrate._exec._batch import group_ledger_rows, run_steps_committed
+from pgdorm.migrate._exec._batch import (
+    group_ledger_rows,
+    introspect_for_tables,
+    run_steps_committed,
+)
 from pgdorm.migrate._exec._history import resolve_pending_migrations
 from pgdorm.migrate._exec._ledger import (
     acquire_running,
@@ -310,11 +314,8 @@ async def _execute_plan(
             else:
                 idx, step = group[0]
                 await _run_non_tx_step(pool, migration_id=migration_id, idx=idx, step=step)
-        live_after = await introspect_schema(
-            pool,
-            target_schema,
-            ignore_tables=ignore_tables,
-            type_tables=type_tables(tables),
+        live_after = await introspect_for_tables(
+            pool, target_schema, tables, ignore_tables, type_tables(tables)
         )
         total_ms = int((time.monotonic() - started) * 1000)
         return await complete_migration(
@@ -345,11 +346,8 @@ async def check_drift(
     """Compare last `_pgdorm.migration` snapshot against live `pg_catalog` state."""
     _require_write_pool(pool)
     target_schema = _resolve_schema(pool, schema)
-    live = await introspect_schema(
-        pool,
-        target_schema,
-        ignore_tables=ignore_tables,
-        type_tables=type_tables(tables),
+    live = await introspect_for_tables(
+        pool, target_schema, tables, ignore_tables, type_tables(tables)
     )
     latest = await latest_applied(pool, target_schema=target_schema)
     if latest is None:
@@ -375,13 +373,11 @@ async def plan_migration(
     """Dry-run diff of `tables` against live `pg_catalog` and compile online steps."""
     _require_write_pool(pool)
     target_schema = _resolve_schema(pool, schema)
-    live = await introspect_schema(
-        pool,
-        target_schema,
-        ignore_tables=ignore_tables,
-        type_tables=type_tables(tables),
+    live = await introspect_for_tables(
+        pool, target_schema, tables, ignore_tables, type_tables(tables)
     )
     raw_desired = snapshot_from_tables(*tables, schema=target_schema)
+    await validate_external_fks(pool, raw_desired)
     canon_desired = await canonicalize_snapshot_with_pg(pool, raw_desired)
     ops = diff_snapshots(live, raw_desired, canonical_desired=canon_desired)
     return compile_plan(
@@ -481,10 +477,14 @@ async def upgrade_schema(
     latest = await latest_applied(pool, target_schema=target_schema)
     parent_version = latest[0].version if latest is not None else None
 
-    for m in pending:
-        plan = compile_plan(
-            m.ops, schema=target_schema, version=m.version, title=m.title, online=online
-        )
+    compiled = [
+        compile_plan(m.ops, schema=target_schema, version=m.version, title=m.title, online=online)
+        for m in pending
+    ]
+    for plan in compiled:
+        _enforce_hazards(plan, allow_destructive=allow_destructive, allow_breaking=allow_breaking)
+
+    for plan in compiled:
         rec = await _execute_plan(
             pool,
             plan,
@@ -525,11 +525,8 @@ async def baseline_schema(
             f"Cannot baseline schema {target_schema!r}: already has {len(existing)} applied "
             "migration(s)."
         )
-    live = await introspect_schema(
-        pool,
-        target_schema,
-        ignore_tables=ignore_tables,
-        type_tables=type_tables(tables),
+    live = await introspect_for_tables(
+        pool, target_schema, tables, ignore_tables, type_tables(tables)
     )
     ver = as_of.version if as_of is not None else new_migration_version()
     checksum = compute_checksum(ver, ())

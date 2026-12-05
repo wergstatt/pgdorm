@@ -93,12 +93,26 @@ def _diff_column_nullability(
     return []
 
 
+def _pg_types_equal(old_ty: str, new_ty: str, *, schema: str) -> bool:
+    if old_ty == new_ty:
+        return True
+    old_arr, new_arr = old_ty.endswith("[]"), new_ty.endswith("[]")
+    if old_arr != new_arr:
+        return False
+    old_base = old_ty.removesuffix("[]")
+    new_base = new_ty.removesuffix("[]")
+    old_q = old_base if "." in old_base else f"{schema}.{old_base}"
+    new_q = new_base if "." in new_base else f"{schema}.{new_base}"
+    return old_q == new_q
+
+
 def _diff_existing_column(
     tname: str,
     old: ColumnSnapshot,
     col: ColumnSnapshot,
     cmp_col: ColumnSnapshot,
     *,
+    schema: str,
     cur_col_names: set[str],
     altered_type_cols: set[str],
 ) -> list[MigrationOp]:
@@ -113,7 +127,7 @@ def _diff_existing_column(
     if replaced:
         return gen_ops
     ops: list[MigrationOp] = list(gen_ops)
-    if old.pg_type != col.pg_type:
+    if not _pg_types_equal(old.pg_type, col.pg_type, schema=schema):
         ops.append(
             AlterColumnType(
                 table=tname, column=col.name, old_type=old.pg_type, new_type=col.pg_type
@@ -129,6 +143,7 @@ def diff_table_columns(
     cur: TableSnapshot,
     des: TableSnapshot,
     *,
+    schema: str = "public",
     canon_des: TableSnapshot | None = None,
 ) -> list[MigrationOp]:
     ops: list[MigrationOp] = []
@@ -148,7 +163,7 @@ def diff_table_columns(
         if (old := cur_cols.get(col.name)) is not None
         and old.generated_expr is None
         and col.generated_expr is None
-        and old.pg_type != col.pg_type
+        and not _pg_types_equal(old.pg_type, col.pg_type, schema=schema)
     }
     cur_col_names = set(cur_cols)
     for col in des.columns:
@@ -162,6 +177,7 @@ def diff_table_columns(
                 old,
                 col,
                 cmp_col,
+                schema=schema,
                 cur_col_names=cur_col_names,
                 altered_type_cols=altered_type_cols,
             )

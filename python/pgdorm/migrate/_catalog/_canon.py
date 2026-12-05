@@ -66,15 +66,15 @@ async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> 
     """Canonicalize CHECK/DEFAULT/generated expressions on the server in a rolled-back temp tx."""
     await validate_pk_default_volatility(pool, desired)
     targets = [
-        tbl
-        for tbl in desired.tables.values()
+        (tname, tbl)
+        for tname, tbl in desired.tables.items()
         if tbl.checks
         or any(c.default_sql is not None or c.generated_expr is not None for c in tbl.columns)
     ]
     if not targets:
         return desired
 
-    scratch_to_orig = {f"_pgdorm_canon_{idx}": tbl.name for idx, tbl in enumerate(targets)}
+    scratch_to_orig = {f"_pgdorm_canon_{idx}": tname for idx, (tname, _) in enumerate(targets)}
     canon_defs: dict[tuple[str, str], str] = {}
     canon_checks: dict[tuple[str, str], str] = {}
     # Three round trips in total: all scratch DDL, all catalog reads (joined by relname, so they
@@ -84,7 +84,7 @@ async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> 
             await tx._rust.execute_pipeline(
                 [
                     ddl_as_query(_scratch_ddl(scratch, tbl))
-                    for scratch, tbl in zip(scratch_to_orig, targets, strict=True)
+                    for scratch, (_, tbl) in zip(scratch_to_orig, targets, strict=True)
                 ],
                 commit=False,
             )

@@ -20,7 +20,6 @@ LEGACY_MIGRATION_TABLES: frozenset[str] = frozenset(
         "knex_migrations_lock",
         "_prisma_migrations",
         "schema_migrations",
-        "spatial_ref_sys",
     }
 )
 ```
@@ -938,6 +937,7 @@ Read-only ORM model for `pg_catalog.pg_type`.
 class SchemaSnapshot:
     schema: str
     tables: Mapping[str, TableSnapshot]
+    schemas: tuple[str, ...] = ()
     view_dependencies: tuple[ViewDependencySnapshot, ...] = ()
     extensions: tuple[str, ...] = ()
 ```

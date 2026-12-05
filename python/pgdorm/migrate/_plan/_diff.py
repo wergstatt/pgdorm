@@ -19,6 +19,7 @@ from pgdorm.migrate._plan._diff_renames import (
     detect_potential_renames as detect_potential_renames,
 )
 from pgdorm.migrate._plan._ops import (
+    CreateSchema,
     CreateTable,
     DropColumn,
     DropIndex,
@@ -53,7 +54,7 @@ def _diff_existing_table(
         else:
             cur_valid_indexes.append(idx)
 
-    ops.extend(diff_table_columns(tname, cur, des, canon_des=canon_des))
+    ops.extend(diff_table_columns(tname, cur, des, schema=schema, canon_des=canon_des))
     ops.extend(
         diff_table_constraints(tname, cur, des, schema=schema, canon_des=canon_des, is_part=is_part)
     )
@@ -81,7 +82,12 @@ def diff_snapshots(
     canonical_desired: SchemaSnapshot | None = None,
 ) -> tuple[MigrationOp, ...]:
     """Compute ordered declarative `MigrationOp`s transforming `current` into `desired`."""
-    ops: list[MigrationOp] = [*extension_ops(current, desired)]
+    ops: list[MigrationOp] = [
+        CreateSchema(schema=sch, if_not_exists=True)
+        for sch in sorted(desired.schemas)
+        if sch != "public" and sch not in current.schemas
+    ]
+    ops.extend(extension_ops(current, desired))
     schema = desired.schema
 
     new_table_names = sorted(set(desired.tables) - set(current.tables))
@@ -94,14 +100,19 @@ def diff_snapshots(
     for tname in shared_table_names:
         canon_tbl = canonical_desired.tables[tname] if canonical_desired is not None else None
         cur, des = current.tables[tname], desired.tables[tname]
-        ops.extend(_diff_existing_table(tname, cur, des, schema=schema, canon_des=canon_tbl))
+        ops.extend(
+            _diff_existing_table(
+                des.name, cur, des, schema=des.schema or schema, canon_des=canon_tbl
+            )
+        )
 
     if dropped_table_names:
         drop_order, _ = topo_sort_tables(
             {n: current.tables[n] for n in dropped_table_names}, schema=schema
         )
         for tname in reversed(drop_order):
-            ops.append(DropTable(table=tname))
+            dtbl = current.tables[tname]
+            ops.append(DropTable(table=dtbl.name, schema=dtbl.schema))
 
     return tuple(order_ops_by_dependencies(ops, schema=schema, current=current))
 

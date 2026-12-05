@@ -55,7 +55,7 @@ class RenovationStep:
 
 
 class Step1:
-    class Dormitory(pg.Table, schema="public"):
+    class Dormitory(pg.Table, schema="core"):
         dormitory_id: Col[int] = pg.pk(default=pg.identity())
         region_id: Col[int | None] = pg.fk(
             Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None
@@ -73,7 +73,7 @@ class Step1:
 
 
 class Step2:
-    class Room(pg.Table, schema="public"):
+    class Room(pg.Table, schema="housekeeping"):
         room_id: Col[int] = pg.pk(default=pg.identity())
         dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: Col[Code]
@@ -104,7 +104,7 @@ class Step2:
 
 
 class Step3:
-    class Guest(pg.Table, schema="public"):
+    class Guest(pg.Table, schema="front_desk"):
         guest_id: Col[int] = pg.pk(default=pg.identity())
         public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: Col[Email] = pg.col(unique=True)
@@ -131,7 +131,7 @@ class Step3:
 
 
 class Step4:
-    class Guest(pg.Table, schema="public"):
+    class Guest(pg.Table, schema="front_desk"):
         guest_id: Col[int] = pg.pk(default=pg.identity())
         public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: Col[Email] = pg.col(unique=True)
@@ -158,7 +158,7 @@ class Step4:
 
 
 class Step5:
-    class Guest(pg.Table, schema="public"):
+    class Guest(pg.Table, schema="front_desk"):
         guest_id: Col[int] = pg.pk(default=pg.identity())
         public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: Col[Email] = pg.col(unique=True)
@@ -186,7 +186,7 @@ class Step5:
                 pg.Check(pg.func("length", cls.phone_e164, returns=int) > 0),
             )
 
-    class Booking(pg.Table, schema="public"):
+    class Booking(pg.Table, schema="front_desk"):
         booking_id: Col[int] = pg.pk(default=pg.identity())
         dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         primary_guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -200,7 +200,7 @@ class Step5:
 
 
 class Step6:
-    class RoomCategoryType(pg.TypeTable, schema="public"):
+    class RoomCategoryType(pg.TypeTable, schema="core"):
         BUNK = 1
         POD = 2
         PRIVATE = 3

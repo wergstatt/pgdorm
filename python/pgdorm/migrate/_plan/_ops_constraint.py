@@ -35,6 +35,7 @@ class AddForeignKey(_TableOp):
     op_kind: ClassVar[str] = "add_foreign_key"
     table: str
     fk: FkSnapshot
+    schema: str | None = None
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -49,32 +50,34 @@ class AddForeignKey(_TableOp):
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        fk, rs = self.fk, self.fk.ref_schema or schema
+        eff = self.schema or schema
+        fk, rs = self.fk, self.fk.ref_schema or eff
         req = {
-            dep("table", schema, self.table),
+            dep("table", eff, self.table),
             dep("table", rs, fk.ref_table),
-            dep_absent("constraint", schema, self.table, fk.name),
+            dep_absent("constraint", eff, self.table, fk.name),
             dep("unique", rs, fk.ref_table, cols_key(fk.ref_columns)),
             dep_absent("pk", rs, fk.ref_table),
         }
-        req.update(dep("col", schema, self.table, c) for c in fk.columns)
+        req.update(dep("col", eff, self.table, c) for c in fk.columns)
         req.update(dep("col", rs, fk.ref_table, rc) for rc in fk.ref_columns)
         return frozenset(req)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff_schema = self.schema or ctx.schema
         if ctx.online and not ctx.is_new_table:
             return self._two_phase(
-                ctx,
+                replace(ctx, schema=eff_schema),
                 self.fk.name,
                 RustCompiledDdl.add_foreign_key(
-                    ctx.schema, self.table, fk_spec(self.fk), not_valid=True
+                    eff_schema, self.table, fk_spec(self.fk), not_valid=True
                 ),
                 f"Add NOT VALID FK {self.fk.name} on {self.table}",
                 f"Validate FK {self.fk.name} on {self.table}",
                 lock=LockMode.SHARE_ROW_EXCLUSIVE,
             )
         ddl = RustCompiledDdl.add_foreign_key(
-            ctx.schema, self.table, fk_spec(self.fk), not_valid=False
+            eff_schema, self.table, fk_spec(self.fk), not_valid=False
         )
         return (
             self._step(

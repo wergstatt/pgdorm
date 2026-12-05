@@ -90,7 +90,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate._assimilate` | 21 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.82 |
 | `migrate._exec` | 8 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.70 |
 | `migrate._plan` | 25 | `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 4 | 0.60 |
-| `migrate._catalog` | 13 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.50 |
+| `migrate._catalog` | 14 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.50 |
 | `migrate.enums` | 1 | — | 5 | 0.00 |
 | `runtime` | 12 | `query`, `model`, `enums`, `_pgdorm` | 7 | 0.36 |
 | `query` | 24 | `model`, `enums`, `_pgdorm` | 6 | 0.33 |
@@ -207,8 +207,8 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `tools/release.py` | 606 |
 | `tools/docsgen/assimilation_compare.py` | 589 |
 | `python/pgdorm/model/_expr.py` | 565 |
-| `python/pgdorm/migrate/_exec/_runner.py` | 543 |
 | `crates/pgdorm-compiler/src/compose.rs` | 540 |
+| `python/pgdorm/migrate/_exec/_runner.py` | 540 |
 | `crates/pgdorm-compiler/src/emit/mod.rs` | 523 |
 | `crates/pgdorm-wire/src/conn/pipeline.rs` | 488 |
 | `python/pgdorm/runtime/_executors.py` | 483 |
@@ -218,11 +218,11 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-py/src/pool/mod.rs` | 455 |
 | `crates/pgdorm-py/src/query/compose.rs` | 441 |
 | `bench/adapters/pgdorm_adapter.py` | 430 |
-| `python/pgdorm/migrate/_catalog/_from_pg.py` | 429 |
 | `crates/pgdorm-wire/src/tx.rs` | 422 |
 | `bench/adapters/piccolo_adapter.py` | 414 |
+| `python/pgdorm/migrate/_catalog/_from_pg.py` | 411 |
 | `python/pgdorm/query/_select.py` | 407 |
-| `python/pgdorm/migrate/_assimilate/_audit_pg.py` | 404 |
+| `python/pgdorm/migrate/_assimilate/_audit_pg.py` | 398 |
 | `crates/pgdorm-wire/src/pool.rs` | 396 |
 | `bench/orm_benchmarks/pgdorm_bench.py` | 388 |
 | `crates/pgdorm-wire/src/codec/mod.rs` | 386 |

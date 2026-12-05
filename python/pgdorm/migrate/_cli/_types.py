@@ -126,6 +126,7 @@ class AuditSchemaCmd:
 class ScaffoldCmd:
     mode: ScaffoldMode
     type_tables: tuple[str, ...]
+    assimilate_enums: bool = False
     modernize: bool
     surrogate_pk: SurrogatePkType
     out: Path | None

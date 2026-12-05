@@ -221,12 +221,12 @@
       [
         "pgdorm.migrate._catalog",
         "pgdorm.query",
-        3
+        4
       ],
       [
         "pgdorm.migrate._catalog",
         "pgdorm.runtime",
-        4
+        5
       ],
       [
         "pgdorm.migrate._cli",
@@ -425,7 +425,7 @@
       "pgdorm.enums": 1,
       "pgdorm.migrate": 2,
       "pgdorm.migrate._assimilate": 21,
-      "pgdorm.migrate._catalog": 13,
+      "pgdorm.migrate._catalog": 14,
       "pgdorm.migrate._cli": 8,
       "pgdorm.migrate._exec": 8,
       "pgdorm.migrate._plan": 25,

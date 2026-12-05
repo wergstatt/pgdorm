@@ -1,0 +1,274 @@
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+
+from pgdorm.migrate._catalog._models import (
+    IndexSnapshot,
+    MigrationError,
+    SchemaSnapshot,
+    TableSnapshot,
+    UnmanagedIndexSnapshot,
+    normalize_pg_type,
+    normalize_sql_expr,
+)
+from pgdorm.migrate._catalog._pg_catalog import (
+    PgAttribute,
+    PgClass,
+    PgDepend,
+    PgExtension,
+    PgNamespace,
+)
+from pgdorm.migrate._catalog._pooler import (
+    as_int,
+    as_int_list,
+    catalog_pipeline,
+    decode_indoptions,
+    unmanaged_index_reason,
+)
+from pgdorm.query import ResultRow, select
+from pgdorm.runtime import Pool, Transaction
+
+_FALSE = False
+
+
+def format_col_type(raw_fmt: str, atttypid: int, user_type_nsp: Mapping[int, str]) -> str:
+    fmt = normalize_pg_type(raw_fmt)
+    nsp = user_type_nsp.get(atttypid)
+    if nsp is not None and "." not in fmt:
+        return f"{nsp}.{fmt}"
+    return fmt
+
+
+def build_ext_owner_map(
+    ext_rows: Sequence[ResultRow], dep_rows: Sequence[ResultRow]
+) -> dict[int, str]:
+    ext_name_by_oid = {as_int(r[0]): str(r[1]) for r in ext_rows}
+    return {
+        as_int(r[0]): ext_name_by_oid[as_int(r[1])]
+        for r in dep_rows
+        if as_int(r[1]) in ext_name_by_oid
+    }
+
+
+def filter_extension_rels(
+    raw_rels: Sequence[ResultRow], ext_owner_by_oid: Mapping[int, str]
+) -> tuple[list[ResultRow], tuple[tuple[str, str], ...]]:
+    ext_owned_tables = tuple(
+        sorted(
+            (str(name_raw), ext_owner_by_oid[as_int(oid_raw)])
+            for oid_raw, name_raw, kind_raw, is_part_raw in raw_rels
+            if as_int(oid_raw) in ext_owner_by_oid
+            and str(kind_raw) in ("r", "p")
+            and not bool(is_part_raw)
+        )
+    )
+    user_rels = [r for r in raw_rels if as_int(r[0]) not in ext_owner_by_oid]
+    return user_rels, ext_owned_tables
+
+
+async def fetch_existing_schemas(
+    conn: Pool | Transaction, schemas: Sequence[str]
+) -> tuple[str, ...]:
+    if not schemas:
+        return ()
+    rows = await conn.all(
+        select(PgNamespace)
+        .columns(PgNamespace.nspname)
+        .where(PgNamespace.nspname.in_any(list(schemas)))
+        .order_by(PgNamespace.nspname.asc())
+    )
+    return tuple(str(r[0]) for r in rows)
+
+
+type _ExtFkRef = tuple[str, str, str, str, str, tuple[str, ...]]
+
+
+def _collect_external_fk_refs(desired: SchemaSnapshot) -> list[_ExtFkRef]:
+    internal = {(tbl.schema or desired.schema, tbl.name) for tbl in desired.tables.values()}
+    ext_refs: list[_ExtFkRef] = []
+    for tbl in desired.tables.values():
+        t_schema = tbl.schema or desired.schema
+        for fk in tbl.foreign_keys:
+            r_schema = fk.ref_schema or t_schema
+            if (r_schema, fk.ref_table) not in internal:
+                ext_refs.append(
+                    (t_schema, tbl.name, fk.name, r_schema, fk.ref_table, fk.ref_columns)
+                )
+    return ext_refs
+
+
+def _verify_external_fk_refs(
+    ext_refs: Sequence[_ExtFkRef],
+    oid_by_key: Mapping[tuple[str, str], int],
+    cols_by_oid: Mapping[int, set[str]],
+) -> None:
+    for t_schema, t_name, fk_name, r_schema, r_table, r_cols in ext_refs:
+        oid = oid_by_key.get((r_schema, r_table))
+        if oid is None:
+            raise MigrationError(
+                f"External FK {fk_name!r} on {t_schema}.{t_name} references missing table "
+                f"{r_schema}.{r_table!r}."
+            )
+        missing_cols = [c for c in r_cols if c not in cols_by_oid.get(oid, set())]
+        if missing_cols:
+            raise MigrationError(
+                f"External FK {fk_name!r} on {t_schema}.{t_name} references missing column(s) "
+                f"{missing_cols!r} on {r_schema}.{r_table!r}."
+            )
+
+
+async def validate_external_fks(conn: Pool | Transaction, desired: SchemaSnapshot) -> None:
+    """Verify FKs targeting tables outside `desired.tables` exist in `pg_catalog`."""
+    ext_refs = _collect_external_fk_refs(desired)
+    if not ext_refs:
+        return
+    ref_schemas = sorted({r[3] for r in ext_refs})
+    ref_tables = sorted({r[4] for r in ext_refs})
+    rel_rows = await conn.all(
+        select(PgClass)
+        .columns(PgClass.oid, PgNamespace.nspname, PgClass.relname)
+        .join(PgNamespace)
+        .where(
+            PgNamespace.nspname.in_any(ref_schemas)
+            & PgClass.relname.in_any(ref_tables)
+            & PgClass.relkind.in_any(["r", "p"])
+        )
+    )
+    oid_by_key = {(str(r[1]), str(r[2])): as_int(r[0]) for r in rel_rows}
+    found_oids = sorted(oid_by_key.values())
+    cols_by_oid: dict[int, set[str]] = defaultdict(set)
+    if found_oids:
+        attr_rows = await conn.all(
+            select(PgAttribute)
+            .columns(PgAttribute.attrelid, PgAttribute.attname)
+            .where(
+                PgAttribute.attrelid.in_any(found_oids)
+                & (PgAttribute.attnum > 0)
+                & (PgAttribute.attisdropped == _FALSE)
+            )
+        )
+        for relid, attname in attr_rows:
+            cols_by_oid[as_int(relid)].add(str(attname))
+    _verify_external_fk_refs(ext_refs, oid_by_key, cols_by_oid)
+
+
+def merge_schema_snapshots(
+    default_schema: str,
+    existing_schemas: tuple[str, ...],
+    snaps: Mapping[str, SchemaSnapshot],
+) -> SchemaSnapshot:
+    tables: dict[str, TableSnapshot] = {}
+    vdeps = []
+    exts: set[str] = set()
+    for sch in sorted(snaps):
+        snap = snaps[sch]
+        exts.update(snap.extensions)
+        vdeps.extend(snap.view_dependencies)
+        for tname, tbl in snap.tables.items():
+            tables[f"{sch}.{tname}"] = replace(tbl, schema=sch)
+    return SchemaSnapshot(
+        schema=default_schema,
+        schemas=existing_schemas,
+        tables=tables,
+        view_dependencies=tuple(vdeps),
+        extensions=tuple(sorted(exts)),
+    )
+
+
+async def fetch_schema_rels_and_exts(
+    conn: Pool | Transaction, schema: str
+) -> tuple[list[PgClass], dict[int, str], tuple[str, ...]]:
+    async with catalog_pipeline(conn) as pipe:
+        h_rels = pipe.add(
+            select(PgClass)
+            .join(PgNamespace)
+            .where(
+                (PgNamespace.nspname == schema)
+                & PgClass.relkind.in_any(["r", "p"])
+                & (PgClass.relispartition == _FALSE)
+            )
+            .order_by(PgClass.relname.asc())
+        )
+        h_ext_deps = pipe.add(
+            select(PgDepend)
+            .columns(PgDepend.objid, PgDepend.refobjid)
+            .where(PgDepend.deptype == "e")
+        )
+        h_exts = pipe.add(
+            select(PgExtension)
+            .columns(PgExtension.oid, PgExtension.extname)
+            .order_by(PgExtension.extname.asc())
+        )
+    ext_rows = h_exts.all()
+    ext_owners = build_ext_owner_map(ext_rows, h_ext_deps.all())
+    return h_rels.all(), ext_owners, tuple(str(r[1]) for r in ext_rows)
+
+
+def classify_table_indexes(
+    idx_rows: Sequence[ResultRow], col_map: dict[int, str]
+) -> tuple[tuple[IndexSnapshot, ...], tuple[UnmanagedIndexSnapshot, ...]]:
+    indexes: list[IndexSnapshot] = []
+    unmanaged: list[UnmanagedIndexSnapshot] = []
+    for row in idx_rows:
+        iname, am_str, nkey, natts = str(row[2]), str(row[10]), as_int(row[5]), as_int(row[4])
+        key_attnums = as_int_list(row[3])[:nkey]
+        if (reason := unmanaged_index_reason(am_str, key_attnums, natts, nkey)) is not None:
+            unmanaged.append(
+                UnmanagedIndexSnapshot(
+                    name=iname, access_method=am_str, indexdef=str(row[11]), reason=reason
+                )
+            )
+            continue
+        ords = decode_indoptions(as_int_list(row[12]) if len(row) > 12 else [], nkey)
+        where = normalize_sql_expr(str(row[9]) if row[9] is not None else None)
+        indexes.append(
+            IndexSnapshot(
+                name=iname,
+                columns=tuple(col_map[n] for n in key_attnums if n > 0 and n in col_map),
+                column_orders=ords,
+                unique=bool(row[6]),
+                nulls_not_distinct=bool(row[13]) if len(row) > 13 else False,
+                where_sql=where,
+                valid=bool(row[8]),
+            )
+        )
+    return (
+        tuple(sorted(indexes, key=lambda i: i.name)),
+        tuple(sorted(unmanaged, key=lambda i: i.name)),
+    )
+
+
+def index_rows_by_rel(
+    idx_rows: Sequence[ResultRow],
+    con_idx_oids: set[int],
+    ext_owned_oids: Mapping[int, str],
+) -> tuple[dict[int, list[ResultRow]], dict[int, bool]]:
+    idxs_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
+    nnd_by_idx_oid: dict[int, bool] = {}
+    for idx_row in idx_rows:
+        idx_oid = as_int(idx_row[1])
+        if idx_oid in ext_owned_oids:
+            continue
+        nnd_by_idx_oid[idx_oid] = bool(idx_row[13]) if len(idx_row) > 13 else False
+        if idx_oid not in con_idx_oids:
+            idxs_by_rel[as_int(idx_row[0])].append(idx_row)
+    return idxs_by_rel, nnd_by_idx_oid
+
+
+def classify_pg_types(
+    type_rows: Sequence[ResultRow], table_names: set[str], *, schema: str
+) -> tuple[list[int], dict[int, str], frozenset[str], frozenset[str]]:
+    enum_oids: list[int] = []
+    enum_names: dict[int, str] = {}
+    domains: set[str] = set()
+    composites: set[str] = set()
+    for toid_raw, tname_raw, tty_raw in type_rows:
+        toid_i, tname_s, tty_s = as_int(toid_raw), str(tname_raw), str(tty_raw)
+        if tty_s == "e":
+            enum_oids.append(toid_i)
+            enum_names[toid_i] = f"{schema}.{tname_s}"
+        elif tty_s == "d":
+            domains.add(tname_s)
+        elif tty_s == "c" and tname_s not in table_names and not tname_s.startswith("_"):
+            composites.add(tname_s)
+    return enum_oids, enum_names, frozenset(domains), frozenset(composites)

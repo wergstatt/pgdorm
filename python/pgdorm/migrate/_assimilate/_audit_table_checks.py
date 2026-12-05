@@ -123,14 +123,18 @@ def _check_column_type(
     tname: str, col: ColumnSnapshot, ext: CatalogExtras, findings: list[OnboardingFinding]
 ) -> None:
     base_ty = col.pg_type.removesuffix("[]")
-    if base_ty in ext.pg_composites:
+    unqual_ty = base_ty.rsplit(".", 1)[-1]
+    enum_key = (
+        base_ty if base_ty in ext.pg_enums else (unqual_ty if unqual_ty in ext.pg_enums else None)
+    )
+    if base_ty in ext.pg_composites or unqual_ty in ext.pg_composites:
         code = "COMPOSITE_COLUMN_TYPE"
         msg = f"Column {tname}.{col.name} uses composite row type {base_ty!r}."
-    elif base_ty in ext.pg_enums:
+    elif enum_key is not None:
         code = "PG_NATIVE_ENUM"
         msg = (
             f"Column {tname}.{col.name} uses native PG enum {base_ty!r} "
-            f"({', '.join(ext.pg_enums[base_ty])})."
+            f"({', '.join(ext.pg_enums[enum_key])})."
         )
     elif base_ty == "timestamp without time zone":
         code = "TIMESTAMP_WITHOUT_TZ"

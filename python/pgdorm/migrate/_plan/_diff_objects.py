@@ -25,20 +25,30 @@ def pk_col_for_type_table(tbl: TableSnapshot) -> tuple[str, str] | None:
     return (pks[0].name, pks[0].pg_type) if len(pks) == 1 else None  # pragma: no branch
 
 
+def _build_fk_dep_graph(
+    names: list[str], tables: dict[str, TableSnapshot], schema: str
+) -> tuple[dict[str, set[str]], dict[tuple[str, str], list[str]]]:
+    key_by_pair = {(tables[n].schema or schema, tables[n].name): n for n in names}
+    deps: dict[str, set[str]] = {n: set() for n in names}
+    fk_by_dep: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for name in names:
+        tbl = tables[name]
+        t_schema = tbl.schema or schema
+        for fk in tbl.foreign_keys:
+            ref_key = key_by_pair.get((fk.ref_schema or t_schema, fk.ref_table))
+            if ref_key is not None and ref_key != name:
+                deps[name].add(ref_key)
+                fk_by_dep[(name, ref_key)].append(fk.name)
+    return deps, fk_by_dep
+
+
 def topo_sort_tables(
     tables: dict[str, TableSnapshot],
     *,
     schema: str,
 ) -> tuple[list[str], dict[str, tuple[str, ...]]]:
     names = sorted(tables)
-    deps: dict[str, set[str]] = {n: set() for n in names}
-    fk_by_dep: dict[tuple[str, str], list[str]] = defaultdict(list)
-    for name in names:
-        for fk in tables[name].foreign_keys:
-            ref = fk.ref_table
-            if (fk.ref_schema or schema) == schema and ref != name and ref in tables:
-                deps[name].add(ref)
-                fk_by_dep[(name, ref)].append(fk.name)
+    deps, fk_by_dep = _build_fk_dep_graph(names, tables, schema)
     deferred_fks: dict[str, list[str]] = defaultdict(list)
     while True:
         sorter: TopologicalSorter[str] = TopologicalSorter({n: sorted(deps[n]) for n in names})
@@ -71,14 +81,17 @@ def diff_new_tables(new_map: dict[str, TableSnapshot], *, schema: str) -> list[M
         if defer_names:
             defer_set = set(defer_names)
             deferred_ops.extend(
-                AddForeignKey(table=tname, fk=fk) for fk in tbl.foreign_keys if fk.name in defer_set
+                AddForeignKey(table=tbl.name, schema=tbl.schema, fk=fk)
+                for fk in tbl.foreign_keys
+                if fk.name in defer_set
             )
         if tbl.type_seeds:
             pk_info = pk_col_for_type_table(tbl)
             if pk_info is not None:  # pragma: no branch - TypeTable always has a PK
                 ops.append(
                     SyncTypeTable(
-                        table=tname,
+                        table=tbl.name,
+                        schema=tbl.schema,
                         pk_column=pk_info[0],
                         pk_pg_type=pk_info[1],
                         seeds=tbl.type_seeds,

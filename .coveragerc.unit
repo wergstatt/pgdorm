@@ -7,6 +7,7 @@ source =
     pgdorm.typing
 omit =
     */pgdorm/migrate/_catalog/_canon.py
+    */pgdorm/migrate/_catalog/_ext_filter.py
     */pgdorm/migrate/_catalog/_from_pg.py
     */pgdorm/migrate/_catalog/_pooler.py
     */pgdorm/migrate/_catalog/_view_deps.py

@@ -208,6 +208,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_scaf = sub.add_parser("scaffold", help="Generate pgdorm models + AdoptionMap.")
     p_scaf.add_argument("--mode", choices=("assimilate",), default="assimilate")
     p_scaf.add_argument("--type-table", dest="type_tables", action="append", default=[])
+    p_scaf.add_argument(
+        "--assimilate-enums",
+        dest="assimilate_enums",
+        action="store_true",
+        default=False,
+        help="Promote native PostgreSQL ENUM types into pg.TypeTable lookup tables.",
+    )
     p_scaf.add_argument("--modernize", action="store_true")
     p_scaf.add_argument("--surrogate-pk", choices=("bigint", "uuidv7"), default="bigint")
     p_scaf.add_argument("--out", type=Path, default=None)
@@ -286,6 +293,7 @@ _CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendi
         "scaffold": lambda ns: ScaffoldCmd(
             mode=_parse_scaffold_mode(str(ns.mode)),
             type_tables=tuple(str(x) for x in ns.type_tables),
+            assimilate_enums=bool(ns.assimilate_enums),
             modernize=bool(ns.modernize),
             surrogate_pk=_parse_surrogate_pk(str(ns.surrogate_pk)),
             out=ns.out if isinstance(ns.out, Path) else None,

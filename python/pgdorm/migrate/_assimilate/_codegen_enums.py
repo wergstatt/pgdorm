@@ -18,6 +18,15 @@ class AssimilatedEnumInfo:
     pk_col_name: str
 
 
+def _matches_used_type(name: str, schema: str, used_types: set[str]) -> bool:
+    norm = normalize_pg_type(name)
+    if norm in used_types:
+        return True
+    if "." not in norm and f"{schema}.{norm}" in used_types:
+        return True
+    return "." in norm and norm.rsplit(".", 1)[-1] in used_types
+
+
 def collect_referenced_enums(
     snapshot: SchemaSnapshot,
     ignore_tables: frozenset[str],
@@ -36,7 +45,7 @@ def collect_referenced_enums(
         {
             name: tuple(labels)
             for name, labels in sorted(enum_types.items())
-            if normalize_pg_type(name) in used_types
+            if _matches_used_type(name, snapshot.schema, used_types)
         }
     )
 
@@ -53,7 +62,8 @@ def render_assimilated_enums(
     emitted_cls_names: list[str] = []
     used = set(existing_targets)
     for enum_name, labels in sorted(enum_types.items()):
-        base_target = assimilate_table_name(enum_name, as_type_table=True)
+        short_name = enum_name.rsplit(".", 1)[-1]
+        base_target = assimilate_table_name(short_name, as_type_table=True)
         target = base_target
         suffix = 2
         while target in used:
@@ -64,12 +74,16 @@ def render_assimilated_enums(
         pk_col = f"{target}_id"
         rows = tuple((str(i), lbl) for i, lbl in enumerate(labels, start=1))
         blocks.append(render_type_table_block(cls_name, rows, warnings, enum_name))
-        info_by_enum[normalize_pg_type(enum_name)] = AssimilatedEnumInfo(
+        info = AssimilatedEnumInfo(
             enum_name=enum_name,
             table_name=target,
             cls_name=cls_name,
             enum_cls_name=cls_name,
             pk_col_name=pk_col,
         )
+        norm_name = normalize_pg_type(enum_name)
+        info_by_enum[norm_name] = info
+        if "." in norm_name:
+            info_by_enum.setdefault(norm_name.rsplit(".", 1)[-1], info)
         emitted_cls_names.append(cls_name)
     return info_by_enum, tuple(emitted_cls_names)
