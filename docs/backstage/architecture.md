@@ -94,7 +94,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate.enums` | 1 | — | 5 | 0.00 |
 | `runtime` | 12 | `query`, `model`, `enums`, `_pgdorm` | 7 | 0.36 |
 | `query` | 22 | `model`, `enums`, `_pgdorm` | 6 | 0.33 |
-| `model` | 30 | `enums`, `_pgdorm` | 9 | 0.18 |
+| `model` | 31 | `enums`, `_pgdorm` | 9 | 0.18 |
 | `enums` | 1 | — | 10 | 0.00 |
 
 **Most imported from other packages:** `pgdorm.model` (52), `pgdorm._pgdorm` (50), `pgdorm.enums` (46), `pgdorm.migrate._catalog` (44), `pgdorm.migrate.enums` (24).
@@ -172,7 +172,6 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `tools/docsgen/assimilation_compare.py::_split_sql_statements` | 37 |
 | `bench/proxy.py::PgWireProxy::_parse_frontend_frames` | 36 |
 | `tools/docsgen/assimilation_compare.py::_parse_scaffold` | 36 |
-| `pgdorm/query/_joins.py::resolve_join` | 32 |
 | `pgdorm/query/_cti.py::compile_cti_insert` | 31 |
 | `pgdorm/migrate/_assimilate/_external.py::render_phased_sql` | 24 |
 | `tools/docsgen/bench.py::render_value` | 24 |
@@ -191,6 +190,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `tools/docsgen/sync.py::render_mkdocs_nav` | 18 |
 | `tools/docsgen/wire.py::render_book_sql` | 18 |
 | `pgdorm/migrate/_exec/_runner.py::_run_tx_group` | 17 |
+| `pgdorm/query/_joins.py::resolve_join` | 17 |
 | `tools/docsgen/art.py::_eyes` | 17 |
 | `pgdorm/query/_compile_select.py::compile_select` | 16 |
 | `tools/docsgen/lint.py::check_registry` | 16 |

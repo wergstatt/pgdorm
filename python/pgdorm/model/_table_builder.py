@@ -7,6 +7,7 @@ from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._constraints import (
     DiscriminatedRootInfo,
     ForeignKeySpec,
+    StiVariantInfo,
     _FieldSpec,
 )
 from pgdorm.model._expr import Expr
@@ -22,6 +23,7 @@ from pgdorm.model._rules import (
     validate_unique_nulls,
     validate_variant_member,
 )
+from pgdorm.model._sti_scope import scoped_variant_constraints
 from pgdorm.model._types import (
     PgValue,
     ResolvedColType,
@@ -119,10 +121,9 @@ def _propagate_sti_variant_column[TableClsT: TableRef](
 ) -> None:
     existing = sti_root.__pg_columns__.get(field_name)
     if existing is None:
+        # Uniqueness is scoped to the declaring variant's rows (see `_sti_scope`), never root-wide.
         root_spec = _FieldSpec(
             default=None,
-            unique=spec.unique,
-            nulls=spec.nulls,
             index=spec.index,
             fk=spec.fk,
             self_fk=spec.self_fk,
@@ -181,7 +182,7 @@ def propagate_sti_variant_constraints[TableClsT: TableRef](
     sti_root: InheritanceTableCls[TableClsT],
     variant_cls: InheritanceTableCls[TableClsT],
 ) -> None:
-    """Merge resolved FKs and indexes from an STI variant onto its physical root table."""
+    """Merge a variant's FKs, indexes, CHECKs, and UNIQUEs onto its physical root table."""
     existing_fks = {fk.name: fk for fk in sti_root.__pg_resolved_fks__}
     merged_fks = list(sti_root.__pg_resolved_fks__)
     for fk in variant_cls.__pg_resolved_fks__:
@@ -190,9 +191,15 @@ def propagate_sti_variant_constraints[TableClsT: TableRef](
             merged_fks.append(fk)
     sti_root.__pg_resolved_fks__ = tuple(merged_fks)
 
+    info = variant_cls.__pg_inheritance__
+    assert isinstance(info, StiVariantInfo)
+    scoped_checks, scoped_uniques = scoped_variant_constraints(sti_root, variant_cls, info)
+    sti_root.__pg_resolved_checks__ = [*sti_root.__pg_resolved_checks__, *scoped_checks]
+
     existing_ix = {ix.name for ix in sti_root.__pg_resolved_indexes__}
     merged_ix = list(sti_root.__pg_resolved_indexes__)
-    for ix in variant_cls.__pg_resolved_indexes__:
+    plain_ix = (ix for ix in variant_cls.__pg_resolved_indexes__ if not ix.unique)
+    for ix in (*plain_ix, *scoped_uniques):
         if ix.name not in existing_ix:
             existing_ix.add(ix.name)
             merged_ix.append(ix)
