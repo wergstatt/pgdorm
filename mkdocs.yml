@@ -48,19 +48,30 @@ theme:
   features:
     - announce.dismiss
     - content.action.edit
+    - content.action.view
     - content.code.copy
+    - content.code.select
+    - content.footnote.tooltips
     - content.tabs.link
     - content.tooltips
     - navigation.indexes
     - navigation.instant
+    - navigation.instant.prefetch
     - navigation.instant.progress
+    - navigation.path
+    - navigation.prune
     - navigation.sections
     - navigation.tabs
     - navigation.top
     - navigation.tracking
     - search.highlight
+    - search.share
     - search.suggest
     - toc.follow
+
+plugins:
+  - search:
+      separator: '[\s\-,:!=\[\]()"`/]+|\.(?!\d)|&[lg]t;|(?!\b)(?=[A-Z][a-z])'
 
 extra_css:
   - stylesheets/tokens.css
@@ -83,6 +94,7 @@ markdown_extensions:
   - admonition
   - attr_list
   - def_list
+  - footnotes
   - md_in_html
   - tables
   - toc:
@@ -93,6 +105,7 @@ markdown_extensions:
       line_spans: __span
       pygments_lang_class: true
   - pymdownx.inlinehilite
+  - pymdownx.keys
   - pymdownx.superfences
   - pymdownx.tabbed:
       alternate_style: true

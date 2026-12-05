@@ -19,6 +19,12 @@
 *[WAL]: Write-Ahead Log: PostgreSQL's crash-safe durability log
 *[ORM]: Object-Relational Mapper
 *[GiST]: Generalized Search Tree index used by PostgreSQL for ranges and WITHOUT OVERLAPS
+*[GIN]: Generalized Inverted Index used by PostgreSQL for JSONB, arrays, and full-text search
+*[MVCC]: Multi-Version Concurrency Control: PostgreSQL's snapshot isolation model where readers never block writers
+*[OID]: Object Identifier: internal 32-bit unsigned integer PostgreSQL uses for system catalog rows and wire type tags
+*[OIDs]: Object Identifiers: internal 32-bit unsigned integers PostgreSQL uses for system catalog rows and wire type tags
+*[PgBouncer]: Lightweight PostgreSQL connection pooler supporting session and transaction pooling
+*[UNNEST]: PostgreSQL set-returning function that expands typed arrays into rows in a single statement
 *[OTA]: Online Travel Agency sending partner booking feeds
 *[API]: Application Programming Interface
 *[CI]: Continuous Integration

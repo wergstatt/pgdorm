@@ -149,6 +149,21 @@
 .dorm-mini p {
   margin: 0;
 }
+.dorm-mini code {
+  font-family: var(--dorm-inline-code-font);
+  font-size: 0.91em;
+  font-weight: inherit;
+  letter-spacing: 0;
+  padding: 0.1em 0.32em;
+  border: 0;
+  border-radius: 4px;
+  background: rgb(20 24 39 / 8%);
+  color: #141827;
+  box-shadow: none;
+  font-variant-ligatures: none;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
 .dorm-home__code {
   min-width: 0;
   font-size: 0.8rem;

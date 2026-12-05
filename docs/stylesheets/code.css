@@ -1,19 +1,19 @@
 /* Code blocks look like an editor window; `# =>` lines are live-verified output. */
 
-.md-typeset .highlight {
+.md-typeset div.highlight {
   border-radius: var(--dorm-radius-sm);
   overflow: hidden;
   border: 1px solid #1d2438;
   box-shadow: var(--dorm-shadow);
   margin: 1.1em 0 1.4em;
 }
-.md-typeset .highlight pre,
+.md-typeset div.highlight pre,
 .md-typeset pre > code {
   font-size: 0.74rem;
   line-height: 1.6;
   font-variant-ligatures: none;
 }
-.md-typeset .highlight code {
+.md-typeset div.highlight code {
   scrollbar-color: #2b3350 transparent;
 }
 

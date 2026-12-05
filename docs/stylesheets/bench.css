@@ -210,7 +210,7 @@
 }
 
 .dorm-btip span {
-  font-family: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  font-family: var(--md-code-font-family);
   font-size: 0.66rem;
   opacity: 0.9;
 }
