@@ -135,3 +135,52 @@ async def test_multiline_literals_survive_ddl_layout_without_drift(pg_db: TestDB
     assert row.rule == house_rule
     with pytest.raises(pg.CheckViolationError):
         await pg_db.execute(pg.insert(HouseRule).values(HouseRule(rule=f"{house_rule}!")))
+
+
+@pytest.mark.integration
+async def test_unique_nulls_and_keyword_like_columns_round_trip_without_drift(
+    pg_db: TestDB,
+) -> None:
+    """Both NULLS modes and unquoted unreserved-keyword columns survive create -> introspect."""
+
+    class LockerSlot(pg.Table):
+        locker_slot_id: pg.Col[int] = pg.pk(default=pg.identity())
+        name: pg.Col[str]
+        type: pg.Col[str]
+        key: pg.Col[str | None] = pg.col(
+            unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT, default=None
+        )
+        value: pg.Col[str | None] = pg.col(
+            unique=True, nulls=pg.enums.UniqueNulls.DISTINCT, default=None
+        )
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Unique(cls.name, cls.value, nulls=pg.enums.UniqueNulls.NOT_DISTINCT),
+                pg.Index(cls.type, cls.key, unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT),
+            )
+
+    await pg_db.create_all(LockerSlot)
+    plan = await pgm.plan_migration(pg_db, (LockerSlot,), schema=pg_db.schema)
+    assert plan.ops == ()
+    assert await pgm.sync_schema(pg_db, (LockerSlot,), title="noop", schema=pg_db.schema) is None
+
+    first = await pg_db.one(
+        pg.insert(LockerSlot)
+        .values(LockerSlot(name="tusk", type="locker", key=None, value=None))
+        .returning(LockerSlot)
+    )
+    assert (first.name, first.type) == ("tusk", "locker")
+    # NULLS NOT DISTINCT on `key`: a second NULL key collides.
+    with pytest.raises(pg.UniqueViolationError):
+        await pg_db.execute(
+            pg.insert(LockerSlot).values(LockerSlot(name="trunk", type="hook", key=None))
+        )
+    updated = await pg_db.one(
+        pg.update(LockerSlot)
+        .set(value="peanuts")
+        .where(LockerSlot.type == "locker")
+        .returning(LockerSlot)
+    )
+    assert updated.value == "peanuts"
