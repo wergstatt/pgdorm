@@ -1244,6 +1244,39 @@ def test_sti_variant_propagates_fks_indexes_and_validates_conflicts() -> None:
             )
 
 
+def test_sti_variant_checks_and_uniques_are_scoped_to_variant_rows() -> None:
+    class BadgeKindType(pg.TypeTable):
+        GUEST = 1
+        STAFF = 2
+
+    class Badge(pg.Table):
+        badge_id: pg.Col[int] = pg.pk()
+        badge_kind_type_id: pg.Col[BadgeKindType] = pg.discriminator(BadgeKindType)
+
+    class StaffBadge(Badge, variant=BadgeKindType.STAFF):
+        employee_code: pg.Col[str] = pg.col(unique=True)
+        wing: pg.Col[str]
+        level: pg.Col[int] = pg.col(index=True)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Check(cls.level > 0),
+                pg.Unique(cls.wing, cls.level),
+            )
+
+    assert [ck.expr_sql for ck in Badge.__pg_resolved_checks__] == [
+        "badge_kind_type_id <> 2 OR (level > 0)"
+    ]
+    scoped = {ix.columns: ix.where_sql for ix in Badge.__pg_resolved_indexes__ if ix.unique}
+    assert scoped == {
+        ("employee_code",): "badge_kind_type_id = 2",
+        ("wing", "level"): "badge_kind_type_id = 2",
+    }
+    assert not Badge.__pg_columns__["employee_code"].unique
+    assert any(ix.columns == ("level",) and not ix.unique for ix in Badge.__pg_resolved_indexes__)
+
+
 def test_explicit_fks_require_on_delete_and_type_table_auto_fk_defaults_restrict() -> None:
     class TargetNode(pg.Table):
         target_node_id: pg.Col[int] = pg.pk()

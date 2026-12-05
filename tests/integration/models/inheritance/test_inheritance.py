@@ -312,3 +312,56 @@ async def test_sti_variant_type_table_fks_enforced_in_postgres(pg_db: TestDB) ->
         await pgm.sync_schema(
             pg_db, (ElemKindType, V2.VoltKindType, GridAsset), title="prune_lv_blocked"
         )
+
+
+@pytest.mark.integration
+async def test_sti_variant_uniques_and_checks_bind_only_their_own_rows(pg_db: TestDB) -> None:
+    class StayTokenKindType(pg.TypeTable):
+        ROOM_KEY = 1
+        PEANUT_VOUCHER = 2
+
+    class StayToken(pg.Table):
+        stay_token_id: pg.Col[int] = pg.pk(default=pg.identity())
+        stay_token_kind_type_id: pg.Col[StayTokenKindType] = pg.discriminator(StayTokenKindType)
+        serial: pg.Col[str]
+
+    class RoomKeyToken(StayToken, variant=StayTokenKindType.ROOM_KEY):
+        floor: pg.Col[int | None] = pg.col(default=None)
+
+    class PeanutVoucherToken(StayToken, variant=StayTokenKindType.PEANUT_VOUCHER):
+        voucher_code: pg.Col[str] = pg.col(unique=True)
+        peanuts_kg: pg.Col[int]
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Check(cls.peanuts_kg > 0),)
+
+    await pg_db.create_all(StayTokenKindType, StayToken, RoomKeyToken, PeanutVoucherToken)
+    plan = await pgm.plan_migration(
+        pg_db, (StayTokenKindType, StayToken, RoomKeyToken, PeanutVoucherToken), schema=pg_db.schema
+    )
+    assert plan.ops == ()
+
+    await pg_db.execute(
+        pg.insert(PeanutVoucherToken).values(
+            PeanutVoucherToken(serial="V-1", voucher_code="NUTS-1", peanuts_kg=5)
+        )
+    )
+    with pytest.raises(pg.UniqueViolationError):
+        await pg_db.execute(
+            pg.insert(PeanutVoucherToken).values(
+                PeanutVoucherToken(serial="V-2", voucher_code="NUTS-1", peanuts_kg=3)
+            )
+        )
+    with pytest.raises(pg.CheckViolationError):
+        await pg_db.execute(
+            pg.insert(PeanutVoucherToken).values(
+                PeanutVoucherToken(serial="V-3", voucher_code="NUTS-3", peanuts_kg=0)
+            )
+        )
+    # The voucher rule never binds sibling room keys, which share the physical table.
+    for floor in (1, 2):
+        await pg_db.execute(
+            pg.insert(RoomKeyToken).values(RoomKeyToken(serial=f"K-{floor}", floor=floor))
+        )
+    assert len(await pg_db.all(pg.select(RoomKeyToken))) == 2

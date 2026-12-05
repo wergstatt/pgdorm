@@ -430,7 +430,7 @@
       "pgdorm.migrate._exec": 5,
       "pgdorm.migrate._plan": 21,
       "pgdorm.migrate.enums": 1,
-      "pgdorm.model": 30,
+      "pgdorm.model": 31,
       "pgdorm.query": 22,
       "pgdorm.runtime": 12,
       "pgdorm.testing": 1,
