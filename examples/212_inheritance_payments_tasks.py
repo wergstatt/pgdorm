@@ -16,10 +16,13 @@ from schema import (
     Dormitory,
     Guest,
     MaintenanceTask,
+    MudBath,
     Payment,
     PaymentMethodType,
     Room,
+    RoomFixture,
     Task,
+    TrunkShower,
     VoucherPayment,
 )
 
@@ -141,11 +144,58 @@ async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
         # => queue [MAINTENANCE]: Weld mammoth bunk ladder in 104
 
 
+async def fixtures_open_cti(pool: pg.Pool, rooms: list[Room]) -> None:
+    # Open CTI without a discriminator, three levels deep: room_fixture -> bath -> mud_bath.
+    # One writable-CTE INSERT fills all three tables in 1 RTT.
+    async with pool.trace() as tr:
+        spa = await pool.one(
+            pg.insert(MudBath)
+            .values(
+                MudBath(
+                    room_id=rooms[0].room_id,
+                    installed_on=date(2026, 4, 1),
+                    capacity_liters=900,
+                    mud_temp_c=41,
+                )
+            )
+            .returning(MudBath)
+        )
+    print(f"mud bath #{spa.room_fixture_id} across 3 tables in {tr.rtts} RTT")
+    # => mud bath #1 across 3 tables in 1 RTT
+
+    # Roles overlap: the same fixture is also a trunk shower (no discriminator to forbid it).
+    await pool.execute(
+        pg.insert_subtype(TrunkShower, room_fixture_id=spa.room_fixture_id, nozzle_count=6)
+    )
+
+    # An aliased subtype joins each ancestor as `<alias>__<ancestor>`; filters may use any level.
+    hot = MudBath.alias("hot")
+    warm_spas = await pool.all(
+        pg.select(Room)
+        .join(hot)
+        .columns(Room.number, hot.capacity_liters, hot.mud_temp_c)
+        .where(hot.mud_temp_c >= 40)
+    )
+    print("warm spas:", warm_spas)
+    # => warm spas: [('101', 900, 41)]
+
+    showers = await pool.all(pg.select(TrunkShower).columns(TrunkShower.room_id))
+    print("trunk showers in rooms:", [room_id for (room_id,) in showers])
+    # => trunk showers in rooms: [1]
+
+    # Deleting a subtype deletes its root row, so every role of that fixture goes with it.
+    gone = await pool.execute(pg.delete(MudBath).where(MudBath.installed_on < date(2026, 5, 1)))
+    left = await pool.all(pg.select(RoomFixture))
+    print(f"retired {gone} fixture(s); fixtures left: {len(left)}")
+    # => retired 1 fixture(s); fixtures left: 0
+
+
 async def run(pool: pg.Pool) -> None:
     await pool.create_all(*ACT2_TABLES)
     dorm, rooms, guests = await seed_lisbon_dorm(pool)
     await polymorphic_payments_sti(pool, dorm, guests[0])
     await joined_tasks_cti(pool, rooms)
+    await fixtures_open_cti(pool, rooms)
 
 
 async def main() -> None:

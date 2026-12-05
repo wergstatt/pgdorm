@@ -44,5 +44,17 @@ FEATURES: frozendict[str, FeatureOwner] = frozendict(
         "temp_staging": FeatureOwner(table="StageGuestFeed"),
         "fts_jsonpath_and_archive": FeatureOwner(table="GuestReview", column="body"),
         "dml_archive": FeatureOwner(table="GuestReviewArchive"),
+        "open_cti_multi_level": FeatureOwner(
+            table="RoomFixture", note="Bath -> MudBath chain; TrunkShower overlaps as a second role"
+        ),
+        "list_partitioning": FeatureOwner(table="SecurityAlert", column="wing"),
+        "hash_partitioning": FeatureOwner(table="KeycardIssue", column="guest_id"),
+        "abstract_mixin": FeatureOwner(
+            table="SecurityAlert", column="logged_by", note="SecurityDeskLog mixin"
+        ),
+        "read_only_relation": FeatureOwner(
+            table="DoorEventDefault", note="DoorEvent's catch-all partition"
+        ),
+        "composite_fk_set_null_columns": FeatureOwner(table="StayQuote", column="rate_plan_id"),
     }
 )

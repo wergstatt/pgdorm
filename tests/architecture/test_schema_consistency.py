@@ -21,7 +21,7 @@ def _load_example_module(name: str, filename: str) -> ModuleType:
 
 
 def test_schema_has_no_dead_tables() -> None:
-    """Rule A: every Table/TypeTable in examples/schema.py belongs to ALL_TABLES or TEMP_TABLES."""
+    """Rule A: every concrete table in examples/schema.py is in ALL/TEMP/READ_ONLY_TABLES."""
     tools = _load_example_module("_pgdorm_examples_tools", "_tools.py")
     errors: list[str] = tools.check_schema_dead_tables()
     assert not errors, "Dead tables in examples/schema.py:\n  " + "\n  ".join(errors)
@@ -154,7 +154,9 @@ def test_feature_ledger_owners_exist_and_are_exercised() -> None:
         sys.path.insert(0, str(examples_dir))
     schema = _load_example_module("_pgdorm_examples_schema", "schema.py")
     features_mod = _load_example_module("_pgdorm_examples_features", "_features.py")
-    canonical = {t.__name__: t for t in (*schema.ALL_TABLES, *schema.TEMP_TABLES)}
+    canonical = {
+        t.__name__: t for t in (*schema.ALL_TABLES, *schema.TEMP_TABLES, *schema.READ_ONLY_TABLES)
+    }
     example_sources = {
         p.name: p.read_text(encoding="utf-8")
         for p in sorted(examples_dir.glob("[0-9][0-9][0-9]_*.py"))

@@ -1,11 +1,11 @@
 # Chapter 7 — Payments & Chores
 
 <!-- dorm:hero -->
-**Act II · Chapter 7** · 🕛 Week 2 · Saturday 09:30 · ⏱ 10 min read · 🥜🥜🥜◌◌
+**Act II · Chapter 7** · 🕛 Week 2 · Saturday 09:30 · ⏱ 13 min read · 🥜🥜🥜◌◌
 
 `discriminator()` · `single-table inheritance` · `class-table inheritance` · `polymorphic loads`
 
-▶ Run it yourself: [`examples/162_inheritance_payments_tasks.py`](../../examples/162_inheritance_payments_tasks.py)
+▶ Run it yourself: [`examples/212_inheritance_payments_tasks.py`](../../examples/212_inheritance_payments_tasks.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=closet -->
@@ -23,6 +23,7 @@ Real domains are full of "one of several kinds" entities. PostgreSQL has two cla
 
 1. **Single-Table Inheritance (STI)** for `Payment` (`CardPayment`, `BankTransfer`, `VoucherPayment`) — one fast table when variants only add one or two columns.
 2. **Class-Table Inheritance (CTI, `joined=True`)** for `Task` (`CleaningTask`, `MaintenanceTask`) — a shared base table plus dedicated subtype tables when each kind has its own rich set of fields.
+3. **Open CTI** for the room fixtures Maya installs: a `MudBath` is a `Bath` is a `RoomFixture` (three tables deep), and the same fixture may also be a `TrunkShower`, because nothing forces one kind per row.
 
 Both use a **TypeTable integer discriminator** (`pg.discriminator(...)`) — never free-text strings.
 
@@ -84,7 +85,7 @@ Notice that `pg.discriminator(PaymentMethodType)` references the `TypeTable` dir
 ## 2. Single-table payments with polymorphic hydration
 
 <!-- dorm:code inheritance_payments_tasks#polymorphic_payments_sti -->
-```python title="examples/162_inheritance_payments_tasks.py · polymorphic_payments_sti" hl_lines="48 53 63"
+```python title="examples/212_inheritance_payments_tasks.py · polymorphic_payments_sti" hl_lines="48 53 63"
 async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest) -> None:
     booking = await pool.one(
         pg.insert(Booking)
@@ -163,7 +164,7 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
 When subtypes carry distinct columns and defaults (`extra_towels` and `peanut_refill_kg` vs `requires_welder` and `parts_cost`), `joined=True` puts shared columns in `task` and subtype columns in `cleaning_task` and `maintenance_task` sharing the same `task_id` primary key:
 
 <!-- dorm:code inheritance_payments_tasks#joined_tasks_cti -->
-```python title="examples/162_inheritance_payments_tasks.py · joined_tasks_cti" hl_lines="30 32 34 41 47 48"
+```python title="examples/212_inheritance_payments_tasks.py · joined_tasks_cti" hl_lines="30 32 34 41 47 48"
 async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
     # Class-table inheritance (`joined=True`) inserts into both `task` and the subtype table
     # atomically in 1 RTT via a writable CTE (`WITH _pgdorm_cti_0 AS (...) INSERT INTO ...`).
@@ -248,14 +249,97 @@ JOIN _pgdorm_cti_1 USING (task_id);
 >
 > In pgdorm, `pg.discriminator(...)` **must** point to a `TypeTable` primary key, and every `variant=` must be a member of its `IntEnum`. That gives you three wins at once: 4-byte integer storage instead of repeated strings, a real foreign key to a self-documenting lookup table, and compile-time safety against typos like `variant="crad"`.
 
+## 4. Room fixtures: open, multi-level inheritance
+
+Not every hierarchy is a set of mutually exclusive kinds. A mammoth-sized mud bath can also carry a trunk shower, so `RoomFixture` has **no discriminator**, and roles are added per fixture with `pg.insert_subtype(...)`:
+
+<!-- dorm:schema RoomFixture, Bath, MudBath, TrunkShower -->
+```python title="examples/schema.py · RoomFixture, Bath, MudBath, TrunkShower"
+class RoomFixture(pg.Table):
+    """Open class-table inheritance: one fixture may play several roles (bath and shower)."""
+
+    room_fixture_id: Col[int] = pg.pk(default=pg.identity())
+    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
+    installed_on: Col[date]
+
+
+class Bath(RoomFixture, joined=True):
+    capacity_liters: Col[pg.Int4]
+
+
+class MudBath(Bath, joined=True):
+    mud_temp_c: Col[pg.Int2]
+
+
+class TrunkShower(RoomFixture, joined=True):
+    nozzle_count: Col[pg.Int2]
+```
+<!-- /dorm:schema -->
+
+<!-- dorm:code inheritance_payments_tasks#fixtures_open_cti -->
+```python title="examples/212_inheritance_payments_tasks.py · fixtures_open_cti" hl_lines="18 34 38 44"
+async def fixtures_open_cti(pool: pg.Pool, rooms: list[Room]) -> None:
+    # Open CTI without a discriminator, three levels deep: room_fixture -> bath -> mud_bath.
+    # One writable-CTE INSERT fills all three tables in 1 RTT.
+    async with pool.trace() as tr:
+        spa = await pool.one(
+            pg.insert(MudBath)
+            .values(
+                MudBath(
+                    room_id=rooms[0].room_id,
+                    installed_on=date(2026, 4, 1),
+                    capacity_liters=900,
+                    mud_temp_c=41,
+                )
+            )
+            .returning(MudBath)
+        )
+    print(f"mud bath #{spa.room_fixture_id} across 3 tables in {tr.rtts} RTT")
+    # => mud bath #1 across 3 tables in 1 RTT
+
+    # Roles overlap: the same fixture is also a trunk shower (no discriminator to forbid it).
+    await pool.execute(
+        pg.insert_subtype(TrunkShower, room_fixture_id=spa.room_fixture_id, nozzle_count=6)
+    )
+
+    # An aliased subtype joins each ancestor as `<alias>__<ancestor>`; filters may use any level.
+    hot = MudBath.alias("hot")
+    warm_spas = await pool.all(
+        pg.select(Room)
+        .join(hot)
+        .columns(Room.number, hot.capacity_liters, hot.mud_temp_c)
+        .where(hot.mud_temp_c >= 40)
+    )
+    print("warm spas:", warm_spas)
+    # => warm spas: [('101', 900, 41)]
+
+    showers = await pool.all(pg.select(TrunkShower).columns(TrunkShower.room_id))
+    print("trunk showers in rooms:", [room_id for (room_id,) in showers])
+    # => trunk showers in rooms: [1]
+
+    # Deleting a subtype deletes its root row, so every role of that fixture goes with it.
+    gone = await pool.execute(pg.delete(MudBath).where(MudBath.installed_on < date(2026, 5, 1)))
+    left = await pool.all(pg.select(RoomFixture))
+    print(f"retired {gone} fixture(s); fixtures left: {len(left)}")
+    # => retired 1 fixture(s); fixtures left: 0
+```
+<!-- /dorm:code -->
+
+**What just happened**
+
+- One writable-CTE `INSERT` filled `room_fixture`, `bath` and `mud_bath` in a single round trip.
+- `pg.insert_subtype(TrunkShower, room_fixture_id=...)` gave the same fixture a second role. Open CTI allows overlapping roles; a discriminated hierarchy like `Task` would refuse.
+- `MudBath.alias("hot")` joins `bath AS hot__bath` and `room_fixture AS hot__room_fixture`, so the filter on `mud_temp_c` and the projection of `capacity_liters` each read the right table. Joining it from `Room` follows `room_fixture.room_id`.
+- `pg.delete(MudBath)` deleted the `room_fixture` row; `ON DELETE CASCADE` removed every role it had, the shower included.
+
 ## What PostgreSQL actually received
 
 <!-- dorm:wire inheritance_payments_tasks -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 16 statements in 15 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 22 statements in 21 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 57 statements omitted · full transcript in examples/__wire__/inheritance_payments_tasks.sql
+-- ⚙ schema setup (create_all): 67 statements omitted · full transcript in examples/__wire__/inheritance_payments_tasks.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;
@@ -365,6 +449,58 @@ SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
 FROM task
 ORDER BY task_id ASC;
 -- → 2 rows
+
+-- ── round trip 16 ──
+WITH _pgdorm_cti_0 AS (
+  INSERT INTO room_fixture (room_id, installed_on)
+  VALUES ($1, $2)
+  RETURNING room_fixture_id, room_id, installed_on
+), _pgdorm_cti_1 AS (
+  INSERT INTO bath (room_fixture_id, capacity_liters)
+  SELECT room_fixture_id, $3
+  FROM _pgdorm_cti_0
+  RETURNING room_fixture_id, capacity_liters
+), _pgdorm_cti_2 AS (
+  INSERT INTO mud_bath (room_fixture_id, mud_temp_c)
+  SELECT room_fixture_id, $4
+  FROM _pgdorm_cti_1
+  RETURNING room_fixture_id, mud_temp_c
+)
+SELECT _pgdorm_cti_2.room_fixture_id, _pgdorm_cti_0.room_id, _pgdorm_cti_0.installed_on, _pgdorm_cti_1.capacity_liters, _pgdorm_cti_2.mud_temp_c
+FROM _pgdorm_cti_0
+JOIN _pgdorm_cti_1 USING (room_fixture_id)
+JOIN _pgdorm_cti_2 USING (room_fixture_id);
+-- → 1 row
+
+-- ── round trip 17 ──
+INSERT INTO trunk_shower (room_fixture_id, nozzle_count)
+VALUES ($1, $2);
+-- → 1 affected
+
+-- ── round trip 18 ──
+SELECT room.number, hot__bath.capacity_liters, hot.mud_temp_c
+FROM room
+JOIN room_fixture AS hot__room_fixture ON room.room_id = hot__room_fixture.room_id
+JOIN mud_bath AS hot ON hot__room_fixture.room_fixture_id = hot.room_fixture_id
+JOIN bath AS hot__bath ON hot.room_fixture_id = hot__bath.room_fixture_id
+WHERE hot.mud_temp_c >= $1;
+-- → 1 row
+
+-- ── round trip 19 ──
+SELECT room_fixture.room_id
+FROM trunk_shower
+JOIN room_fixture USING (room_fixture_id);
+-- → 1 row
+
+-- ── round trip 20 ──
+DELETE FROM room_fixture
+USING mud_bath, bath
+WHERE bath.room_fixture_id = mud_bath.room_fixture_id AND room_fixture.room_fixture_id = mud_bath.room_fixture_id AND room_fixture.installed_on < $1;
+-- → 1 affected
+
+-- ── round trip 21 ──
+SELECT room_fixture_id, room_id, installed_on
+FROM room_fixture;
 ```
 
 </details>
