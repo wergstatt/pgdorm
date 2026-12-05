@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 import pgdorm as pg
-from tests.test_support.dorm import DoorEvent, Dormitory, Room
+from tests.test_support.dorm import CleaningTask, DoorEvent, Dormitory, Room
 
 
 class AsofDorm(pg.Table):
@@ -255,3 +255,12 @@ def test_temporal_join_rejects_ambiguous_foreign_keys(join_name: str) -> None:
     )
     sql = pg.compile(by_room.allow_seq_scan(reason="tiny fixture")).sql
     assert "door_event.room_id = room.room_id" in sql
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("join_name", ["asof_join", "knn_join"])
+def test_temporal_join_rejects_joined_table_subtype_targets(join_name: str) -> None:
+    """CleaningTask's summary/room_id live on task; a lone cleaning_task scan cannot see them."""
+    towel_lookup = getattr(pg.select(Room), join_name)
+    with pytest.raises(pg.QueryBuildError, match="joined-table subtype 'CleaningTask'"):
+        towel_lookup(CleaningTask, on_at=(pg.lit(3), CleaningTask.extra_towels))
