@@ -696,9 +696,9 @@ ORDER BY u.ord
 -- [1] → 3 rows
 SELECT
   dormitory.city,
-  GROUPING(dormitory.city) AS is_total,
-  SUM(charge.amount) AS gross,
-  SUM(charge.amount) FILTER (WHERE charge.charge_kind_type_id = $1) AS peanut_rev
+  grouping(dormitory.city) AS is_total,
+  sum(charge.amount) AS gross,
+  sum(charge.amount) FILTER (WHERE charge.charge_kind_type_id = $1) AS peanut_rev
 FROM charge
 JOIN booking USING (booking_id)
 JOIN dormitory USING (dormitory_id)
@@ -714,8 +714,8 @@ FROM (
     charge.description,
     charge.amount,
     CASE WHEN charge.amount >= $1 THEN $2 ELSE $3 END AS bucket,
-    ROW_NUMBER() OVER (PARTITION BY dormitory.city ORDER BY charge.amount DESC, charge.charge_id ASC) AS rn,
-    SUM(charge.amount) OVER (PARTITION BY dormitory.city ORDER BY charge.amount DESC, charge.charge_id ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running
+    row_number() OVER (PARTITION BY dormitory.city ORDER BY charge.amount DESC, charge.charge_id ASC) AS rn,
+    sum(charge.amount) OVER (PARTITION BY dormitory.city ORDER BY charge.amount DESC, charge.charge_id ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running
   FROM charge
   JOIN booking USING (booking_id)
   JOIN dormitory USING (dormitory_id)

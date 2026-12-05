@@ -64,7 +64,7 @@ def func[R: PgValue](
 
 
 def extract(field: ExtractField, source: ColBase | ExprBase | PgValue) -> Expr[Decimal]:
-    """Emit a typed PostgreSQL `EXTRACT(<FIELD> FROM <source>)` expression."""
+    """Emit a typed PostgreSQL `extract(<FIELD> FROM <source>)` expression."""
     _require_enum(field, ExtractField, param="field")
     src_rust = (
         source._rust_col()
@@ -94,7 +94,7 @@ def cast(
 def cast[R: PgValue](
     value: ColBase | ExprBase | PgValue, pg_type: str, *, returns: type[R] | None = None
 ) -> Expr[R] | Expr[PgValue]:
-    """Emit a typed PostgreSQL `CAST(expr AS pg_type)` expression."""
+    """Emit a typed PostgreSQL `cast(expr AS pg_type)` expression."""
     match value:
         case ColBase():
             return value.cast(pg_type) if returns is None else value.cast(pg_type, returns=returns)
@@ -152,26 +152,26 @@ def tuple_(
 def coalesce[T: PgValue](
     first: ValueExpr[T | None] | ValueExpr[T], *rest: TypedOperand[T]
 ) -> Expr[T]:
-    """Emit PostgreSQL `COALESCE(a, b, ...)` returning the first non-null argument."""
+    """Emit PostgreSQL `coalesce(a, b, ...)` returning the first non-null argument."""
     if not rest:
         raise QueryBuildError("pg.coalesce(...) requires at least two arguments")
-    return make_func_expr("COALESCE", (first, *rest), pg_type=_expr_pg_type(first))
+    return make_func_expr("coalesce", (first, *rest), pg_type=_expr_pg_type(first))
 
 
 def nullif[T: PgValue](a: ValueExpr[T] | ValueExpr[T | None], b: TypedOperand[T]) -> Expr[T | None]:
-    """Emit PostgreSQL `NULLIF(a, b)` returning `NULL` when `a = b`."""
-    return make_func_expr("NULLIF", (a, b), pg_type=_expr_pg_type(a))
+    """Emit PostgreSQL `nullif(a, b)` returning `NULL` when `a = b`."""
+    return make_func_expr("nullif", (a, b), pg_type=_expr_pg_type(a))
 
 
 def greatest[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]:
-    """Emit PostgreSQL `GREATEST(a, b, ...)`."""
+    """Emit PostgreSQL `greatest(a, b, ...)`."""
     if not rest:
         raise QueryBuildError("pg.greatest(...) requires at least two arguments")
-    return make_func_expr("GREATEST", (first, *rest), pg_type=_expr_pg_type(first))
+    return make_func_expr("greatest", (first, *rest), pg_type=_expr_pg_type(first))
 
 
 def least[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]:
-    """Emit PostgreSQL `LEAST(a, b, ...)`."""
+    """Emit PostgreSQL `least(a, b, ...)`."""
     if not rest:
         raise QueryBuildError("pg.least(...) requires at least two arguments")
-    return make_func_expr("LEAST", (first, *rest), pg_type=_expr_pg_type(first))
+    return make_func_expr("least", (first, *rest), pg_type=_expr_pg_type(first))

@@ -18,7 +18,7 @@ Act III adds no new tables; every chapter works on the Act II schema ([view Act 
 | :---: | :--- | :--- | :--- |
 | 9 | [The Endless Guest List](../09_keyset_pagination_plans.md) | Page 10,000 is as fast as page 1, and the planner's index choice is asserted in tests. | `pg.tuple_()` `keyset pagination` `explain()` |
 | 10 | [Harbour Wi-Fi](../10_pipelining_prepared_stream.md) | BEGIN, two inserts and COMMIT in a single round trip, even over terrible Wi-Fi. | `pipeline()` `currval()` `pg.prepare()` |
-| 11 | [The Morning Revenue Digest](../11_analytics_revenue_report.md) | Subtotals, grand totals and top-N per group without pulling a single row into Python. | `FILTER (WHERE …)` `ROLLUP` `GROUPING()` |
+| 11 | [The Morning Revenue Digest](../11_analytics_revenue_report.md) | Subtotals, grand totals and top-N per group without pulling a single row into Python. | `FILTER (WHERE …)` `ROLLUP` `grouping()` |
 | 12 | [Mapping the Empire](../12_hierarchy_regions_cte.md) | Walk a whole tree in one typed recursive query, with cycle protection built in. | `Table.alias()` `recursive_cte()` `SEARCH DEPTH FIRST` |
 <!-- /dorm:chapters -->
 

@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Act III · Chapter 11** · 🕛 Month 2 · 06:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
-`FILTER (WHERE …)` · `ROLLUP` · `GROUPING()` · `window frames` · `qualify()`
+`FILTER (WHERE …)` · `ROLLUP` · `grouping()` · `window frames` · `qualify()`
 
 ▶ Run it yourself: [`examples/173_analytics_revenue_report.py`](../../examples/173_analytics_revenue_report.py)
 <!-- /dorm:hero -->
@@ -186,7 +186,7 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `pg.sum(Charge.amount).filter(Charge.kind == ChargeKind.PEANUT_BAR)` compiles to PostgreSQL's crisp SQL-standard `SUM("charge"."amount") FILTER (WHERE "charge"."kind" = $1)` — no ugly `SUM(CASE WHEN ...)` boilerplate.
+- `pg.sum(Charge.amount).filter(Charge.kind == ChargeKind.PEANUT_BAR)` compiles to PostgreSQL's crisp SQL-standard `sum(charge.amount) FILTER (WHERE charge.kind = $1)` — no ugly `sum(CASE WHEN ...)` boilerplate.
 - `.group_by(pg.rollup(Dormitory.city))` computes per-city rows **plus** the `ALL CITIES` grand total in a single scan. `pg.grouping(Dormitory.city)` returns `1` on the rollup subtotal row and `0` on real cities, so you never confuse a grand total with a `NULL` city!
 - In the second query, `pg.row_number().over(partition_by=[Dormitory.city], ...)` ranks charges within each city, while `pg.sum(Charge.amount).over(..., frame=pg.rows_between(pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW))` maintains a running city total.
 - `.qualify(rn == 1)` keeps only the top charge per city! Because PostgreSQL does not have native `QUALIFY` syntax yet, pgdorm's Rust compiler automatically wraps the window query in a clean subquery (`SELECT * FROM (...) AS _q WHERE "rn" = $1`) so your Python stays flat and readable.
@@ -198,9 +198,9 @@ Look at the actual `ROLLUP` SQL PostgreSQL received:
 -- captured live from PostgreSQL · examples/__wire__/analytics_revenue_report.sql
 SELECT
   dormitory.city,
-  GROUPING(dormitory.city) AS is_total,
-  SUM(charge.amount) AS gross,
-  SUM(charge.amount) FILTER (WHERE charge.charge_kind_type_id = $1) AS peanut_rev
+  grouping(dormitory.city) AS is_total,
+  sum(charge.amount) AS gross,
+  sum(charge.amount) FILTER (WHERE charge.charge_kind_type_id = $1) AS peanut_rev
 FROM charge
 JOIN booking USING (booking_id)
 JOIN dormitory USING (dormitory_id)
@@ -212,7 +212,7 @@ ORDER BY is_total ASC, dormitory.city ASC NULLS LAST;
 > [!TIP]
 > **🦀 Ferris' basement: how `.qualify()` compiles cleanly on PostgreSQL**
 >
-> SQL evaluates `WHERE` *before* window functions (`ROW_NUMBER()`, `RANK()`, `LAG()`), so you can't write `WHERE row_number() OVER (...) = 1` directly in PostgreSQL. `.qualify(rn == 1)` gives you the ergonomic single-level API while the Rust compiler lowers it into a derived table with the exact outer `WHERE` predicate and preserved `ORDER BY`.
+> SQL evaluates `WHERE` *before* window functions (`row_number()`, `rank()`, `lag()`), so you can't write `WHERE row_number() OVER (...) = 1` directly in PostgreSQL. `.qualify(rn == 1)` gives you the ergonomic single-level API while the Rust compiler lowers it into a derived table with the exact outer `WHERE` predicate and preserved `ORDER BY`.
 
 ## What PostgreSQL actually received
 

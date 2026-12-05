@@ -163,7 +163,7 @@ def test_eight_column_select_and_server_json_wrapping() -> None:
     compiled = compile_statement(q8.tag("items.list"))
     wrapped_arr = compiled.wrap_server_json(False)
     assert wrapped_arr.sql.startswith(
-        "SELECT COALESCE(json_agg(row_to_json(_pgdorm_j)), '[]'::json)\nFROM ("
+        "SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)\nFROM ("
     )
     assert wrapped_arr.sql.endswith("\n/* op:items.list */")
 

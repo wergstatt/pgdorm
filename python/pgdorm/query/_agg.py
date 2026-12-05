@@ -94,8 +94,8 @@ def excluded(col: ColBase) -> ExprBase:
 
 def count(col: ColBase | ExprBase | None = None, *, distinct: bool = False) -> Expr[int]:
     if col is None:
-        return make_func_expr("COUNT", [Expr(RustExpr.star())], pg_type="int8")
-    return make_func_expr("COUNT", [col], pg_type="int8", distinct=distinct)
+        return make_func_expr("count", [Expr(RustExpr.star())], pg_type="int8")
+    return make_func_expr("count", [col], pg_type="int8", distinct=distinct)
 
 
 _SUM_RESULT_TYPES: frozendict[str, str] = frozendict(
@@ -126,25 +126,25 @@ def sum(col: ColBase | ExprBase, *, distinct: bool = False) -> Expr[PgValue]: ..
 def sum(col: ColBase | ExprBase, *, distinct: bool = False) -> ExprBase:
     in_ty = col.pg_type if isinstance(col, ColBase) else col._pg_type
     pg_ty = _SUM_RESULT_TYPES.get(in_ty, in_ty) if in_ty is not None else None
-    return make_func_expr("SUM", [col], pg_type=pg_ty, distinct=distinct)
+    return make_func_expr("sum", [col], pg_type=pg_ty, distinct=distinct)
 
 
 def avg(col: ColBase | ExprBase, *, distinct: bool = False) -> Expr[Decimal | None]:
-    return make_func_expr("AVG", [col], pg_type="numeric", distinct=distinct)
+    return make_func_expr("avg", [col], pg_type="numeric", distinct=distinct)
 
 
 def min[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
     pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr("MIN", [col], pg_type=pg_ty)
+    return make_func_expr("min", [col], pg_type=pg_ty)
 
 
 def max[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
     pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr("MAX", [col], pg_type=pg_ty)
+    return make_func_expr("max", [col], pg_type=pg_ty)
 
 
 def grouping(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> Expr[int]:
-    return make_func_expr("GROUPING", (first, *rest), pg_type="int4")
+    return make_func_expr("grouping", (first, *rest), pg_type="int4")
 
 
 def rollup(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec:
@@ -154,15 +154,15 @@ def rollup(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec:
 
 
 def row_number() -> Expr[int]:
-    return make_func_expr("ROW_NUMBER", (), pg_type="int8")
+    return make_func_expr("row_number", (), pg_type="int8")
 
 
 def rank() -> Expr[int]:
-    return make_func_expr("RANK", (), pg_type="int8")
+    return make_func_expr("rank", (), pg_type="int8")
 
 
 def dense_rank() -> Expr[int]:
-    return make_func_expr("DENSE_RANK", (), pg_type="int8")
+    return make_func_expr("dense_rank", (), pg_type="int8")
 
 
 def _offset_window_fn[T: PgValue](
@@ -186,7 +186,7 @@ def lag[T: PgValue](
     offset: int | None = None,
     default: TypedOperand[T] | None = None,
 ) -> Expr[T | None]:
-    return _offset_window_fn("LAG", col, offset, default)
+    return _offset_window_fn("lag", col, offset, default)
 
 
 def lead[T: PgValue](
@@ -194,14 +194,14 @@ def lead[T: PgValue](
     offset: int | None = None,
     default: TypedOperand[T] | None = None,
 ) -> Expr[T | None]:
-    return _offset_window_fn("LEAD", col, offset, default)
+    return _offset_window_fn("lead", col, offset, default)
 
 
 def first_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
     pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr("FIRST_VALUE", [col], pg_type=pg_ty)
+    return make_func_expr("first_value", [col], pg_type=pg_ty)
 
 
 def last_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
     pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr("LAST_VALUE", [col], pg_type=pg_ty)
+    return make_func_expr("last_value", [col], pg_type=pg_ty)

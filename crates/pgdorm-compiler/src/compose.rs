@@ -311,7 +311,7 @@ pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
     w.push_str(&lat_alias);
 
     write_parent_from(&mut w, stmt.parent_filter.is_some(), &p_rel);
-    w.push_str("\nLEFT JOIN LATERAL (\n  SELECT COALESCE(jsonb_agg(");
+    w.push_str("\nLEFT JOIN LATERAL (\n  SELECT coalesce(jsonb_agg(");
     w.push_str(&obj_sql);
     if !stmt.child_order_by.is_empty() {
         w.push_str(" ORDER BY ");

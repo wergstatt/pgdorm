@@ -153,29 +153,29 @@ ORDER BY u.ord
 
 -- flush 15 · 1 RTT
 -- [1] → 3 rows
-SELECT guest_name, CASE WHEN EXTRACT(ISODOW FROM occurred_at AT TIME ZONE $1) = ANY($2) THEN $3 WHEN EXTRACT(HOUR FROM occurred_at AT TIME ZONE $4) BETWEEN $5 AND $6 THEN $7 ELSE $8 END AS bucket
+SELECT guest_name, CASE WHEN extract(ISODOW FROM occurred_at AT TIME ZONE $1) = ANY($2) THEN $3 WHEN extract(HOUR FROM occurred_at AT TIME ZONE $4) BETWEEN $5 AND $6 THEN $7 ELSE $8 END AS bucket
 FROM dorm_event
 ORDER BY dorm_event_id ASC
 
 -- flush 16 · 1 RTT
 -- [1] → 2 rows
 WITH ordered AS (
-  SELECT guest_name, stay_day, CASE WHEN CAST(stay_day - LAG(stay_day) OVER (PARTITION BY guest_name ORDER BY stay_day ASC) AS INTEGER) = $1 THEN $2 ELSE $3 END AS is_new
+  SELECT guest_name, stay_day, CASE WHEN cast(stay_day - lag(stay_day) OVER (PARTITION BY guest_name ORDER BY stay_day ASC) AS INTEGER) = $1 THEN $2 ELSE $3 END AS is_new
   FROM stay_checkin
 ),
 islands AS (
-  SELECT guest_name, stay_day, SUM(is_new) OVER (PARTITION BY guest_name ORDER BY stay_day ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS island_id
+  SELECT guest_name, stay_day, sum(is_new) OVER (PARTITION BY guest_name ORDER BY stay_day ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS island_id
   FROM ordered
 )
 SELECT
   guest_name,
-  MIN(stay_day) AS start_day,
-  MAX(stay_day) AS end_day,
-  COUNT(*) AS nights
+  min(stay_day) AS start_day,
+  max(stay_day) AS end_day,
+  count(*) AS nights
 FROM islands
 GROUP BY guest_name, island_id
-HAVING COUNT(*) >= $4
-ORDER BY guest_name ASC, MIN(stay_day) ASC
+HAVING count(*) >= $4
+ORDER BY guest_name ASC, min(stay_day) ASC
 
 -- flush 17 · 1 RTT
 -- [1] → 4 rows
@@ -201,20 +201,20 @@ CYCLE wing_node_id SET is_cycle USING path
 SELECT
   region_code,
   tier,
-  GROUPING(region_code, tier) AS grp_mask,
-  SUM(beds) FILTER (WHERE tier = $1) AS vip_beds,
-  SUM(beds) AS total_beds
+  grouping(region_code, tier) AS grp_mask,
+  sum(beds) FILTER (WHERE tier = $1) AS vip_beds,
+  sum(beds) AS total_beds
 FROM wing_tree
 WHERE is_cycle = $2
 GROUP BY ROLLUP (region_code, tier)
-ORDER BY GROUPING(region_code, tier) ASC, region_code ASC, tier ASC
+ORDER BY grouping(region_code, tier) ASC, region_code ASC, tier ASC
 
 -- flush 18 · 1 RTT
 -- [1] → 3 rows
-SELECT title, GREATEST(COALESCE(ts_rank_cd(to_tsvector(CAST($1 AS REGCONFIG), body), websearch_to_tsquery(CAST($2 AS REGCONFIG), $3)), $4) * CASE WHEN jsonb_path_exists(meta, $5) THEN $6 ELSE $7 END, $8) AS score
+SELECT title, greatest(coalesce(ts_rank_cd(to_tsvector(cast($1 AS REGCONFIG), body), websearch_to_tsquery(cast($2 AS REGCONFIG), $3)), $4) * CASE WHEN jsonb_path_exists(meta, $5) THEN $6 ELSE $7 END, $8) AS score
 FROM concierge_item
-WHERE to_tsvector(CAST($9 AS REGCONFIG), body) @@ websearch_to_tsquery(CAST($10 AS REGCONFIG), $11) AND jsonb_path_exists(meta, $12)
-ORDER BY GREATEST(COALESCE(ts_rank_cd(to_tsvector(CAST($13 AS REGCONFIG), body), websearch_to_tsquery(CAST($14 AS REGCONFIG), $15)), $16) * CASE WHEN jsonb_path_exists(meta, $17) THEN $18 ELSE $19 END, $20) DESC, concierge_item_id ASC
+WHERE to_tsvector(cast($9 AS REGCONFIG), body) @@ websearch_to_tsquery(cast($10 AS REGCONFIG), $11) AND jsonb_path_exists(meta, $12)
+ORDER BY greatest(coalesce(ts_rank_cd(to_tsvector(cast($13 AS REGCONFIG), body), websearch_to_tsquery(cast($14 AS REGCONFIG), $15)), $16) * CASE WHEN jsonb_path_exists(meta, $17) THEN $18 ELSE $19 END, $20) DESC, concierge_item_id ASC
 
 -- flush 19 · 1 RTT
 -- [1] → 1 row
@@ -247,7 +247,7 @@ RETURNING wing_code, priority
 
 -- flush 21 · 1 RTT
 -- [1] → 2 rows
-SELECT wing_node.code, PERCENTILE_CONT($1) WITHIN GROUP (ORDER BY top_two.fee ASC) AS p95_fee, STRING_AGG(top_two.floor, $2 ORDER BY top_two.fee DESC) AS floors
+SELECT wing_node.code, percentile_cont($1) WITHIN GROUP (ORDER BY top_two.fee ASC) AS p95_fee, string_agg(top_two.floor, $2 ORDER BY top_two.fee DESC) AS floors
 FROM wing_node
 LEFT JOIN LATERAL (
   SELECT title, fee, meta #>> $3 AS floor

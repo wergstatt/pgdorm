@@ -54,33 +54,33 @@ def test_expr_in_any_and_param_slot() -> None:
 
 def test_custom_type_array_paths_and_cast() -> None:
     q_in = compile_stmt(pg.select(TaskRun).where(TaskRun.state.in_any(["queued", "running"])))
-    assert "ANY(CAST($1 AS task_state[]))" in q_in.sql
+    assert "ANY(cast($1 AS task_state[]))" in q_in.sql
 
     q_ne = compile_stmt(pg.select(TaskRun).where(TaskRun.state.ne_all(["failed"])))
-    assert "ALL(CAST($1 AS task_state[]))" in q_ne.sql
+    assert "ALL(cast($1 AS task_state[]))" in q_ne.sql
 
     q_ins = compile_stmt(pg.insert_many(TaskRun, [TaskRun(dag_id="d1", state="queued")]))
-    assert "CAST($2 AS task_state[])" in q_ins.sql
+    assert "cast($2 AS task_state[])" in q_ins.sql
 
     cast_expr = pg.cast(TaskRun.dag_id, "task_state")
     assert cast_expr._pg_type == "task_state"
     q_cast = compile_stmt(pg.select(TaskRun).columns(cast_expr.alias("s")))
-    assert "CAST(dag_id AS task_state)" in q_cast.sql
+    assert "cast(dag_id AS task_state)" in q_cast.sql
 
 
 def test_extract_and_common_sql_cast_spellings() -> None:
     q_col = pg.compile(
         pg.select(Metric).columns(pg.extract(pg.enums.ExtractField.YEAR, Metric.day))
     )
-    assert q_col.sql == "SELECT EXTRACT(YEAR FROM day)\nFROM metric"
+    assert q_col.sql == "SELECT extract(YEAR FROM day)\nFROM metric"
 
     q_expr = pg.compile(
         pg.select(Metric).columns(pg.extract(pg.enums.ExtractField.MONTH, Metric.day + 1))
     )
-    assert q_expr.sql == "SELECT EXTRACT(MONTH FROM day + $1)\nFROM metric"
+    assert q_expr.sql == "SELECT extract(MONTH FROM day + $1)\nFROM metric"
 
     q_lit = pg.compile(pg.select_expr(pg.extract(pg.enums.ExtractField.DAY, date(2026, 4, 15))))
-    assert q_lit.sql == "SELECT EXTRACT(DAY FROM $1)"
+    assert q_lit.sql == "SELECT extract(DAY FROM $1)"
 
     with pytest.raises(TypeError, match="ExtractField"):
         pg.extract("not_a_field", Metric.day)  # ty: ignore[invalid-argument-type]
@@ -97,4 +97,4 @@ def test_extract_and_common_sql_cast_spellings() -> None:
         ("character varying", "TEXT"),
     ):
         q_cast = pg.compile(pg.select(Metric).columns(pg.cast(Metric.score, spelling)))
-        assert f"CAST(score AS {expected_sql})" in q_cast.sql
+        assert f"cast(score AS {expected_sql})" in q_cast.sql

@@ -404,7 +404,7 @@ ORDER BY guest_review_id ASC
 
 -- flush 31 · 1 RTT
 -- [1] → 1 row
-SELECT COALESCE(json_agg(row_to_json(_pgdorm_j)), '[]'::json)
+SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)
 FROM (
   SELECT title, score
   FROM guest_review
@@ -413,10 +413,10 @@ FROM (
 
 -- flush 32 · 1 RTT
 -- [1] → 1 row
-SELECT title, ts_rank(to_tsvector(CAST($1 AS REGCONFIG), body), websearch_to_tsquery(CAST($2 AS REGCONFIG), $3)) AS rank
+SELECT title, ts_rank(to_tsvector(cast($1 AS REGCONFIG), body), websearch_to_tsquery(cast($2 AS REGCONFIG), $3)) AS rank
 FROM guest_review
-WHERE to_tsvector(CAST($4 AS REGCONFIG), body) @@ websearch_to_tsquery(CAST($5 AS REGCONFIG), $6) AND jsonb_path_exists(meta, $7)
-ORDER BY ts_rank(to_tsvector(CAST($8 AS REGCONFIG), body), websearch_to_tsquery(CAST($9 AS REGCONFIG), $10)) DESC
+WHERE to_tsvector(cast($4 AS REGCONFIG), body) @@ websearch_to_tsquery(cast($5 AS REGCONFIG), $6) AND jsonb_path_exists(meta, $7)
+ORDER BY ts_rank(to_tsvector(cast($8 AS REGCONFIG), body), websearch_to_tsquery(cast($9 AS REGCONFIG), $10)) DESC
 
 -- flush 33 · 1 RTT
 -- [1] → 1 row

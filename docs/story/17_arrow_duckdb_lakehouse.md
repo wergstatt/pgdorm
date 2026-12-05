@@ -544,7 +544,7 @@ RETURNING
 COMMIT;
 
 -- ── round trip 33 ──
-SELECT COUNT(*)
+SELECT count(*)
 FROM door_event;
 -- → 1 row
 ```

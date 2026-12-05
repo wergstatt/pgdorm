@@ -432,7 +432,7 @@ RETURNING
 COMMIT;
 
 -- ── round trip 23 ──
-SELECT COUNT(*)
+SELECT count(*)
 FROM guest;
 -- → 1 row
 ```

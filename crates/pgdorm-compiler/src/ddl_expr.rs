@@ -157,7 +157,7 @@ fn write_ddl_predicate(expr: &Expr, parent_prec: u8, out: &mut String) -> Result
             with_parens(true, out, |out| write_ddl_expr(inner, 0, out))
         }
         Expr::Cast { expr, pg_type } => {
-            out.push_str("CAST(");
+            out.push_str("cast(");
             write_ddl_expr(expr, 0, out)?;
             out.push_str(" AS ");
             out.push_str(&pg_type.sql_name());
@@ -165,7 +165,7 @@ fn write_ddl_predicate(expr: &Expr, parent_prec: u8, out: &mut String) -> Result
             Ok(())
         }
         Expr::Extract { field, source } => {
-            out.push_str("EXTRACT(");
+            out.push_str("extract(");
             out.push_str(field);
             out.push_str(" FROM ");
             write_ddl_expr(source, 0, out)?;
@@ -209,7 +209,7 @@ fn write_ddl_binary(
         out.push_str(op.as_sql());
         out.push(' ');
         if matches!(op, BinOp::JsonPathExists) {
-            out.push_str("CAST(");
+            out.push_str("cast(");
             write_ddl_expr(right, 0, out)?;
             out.push_str(" AS JSONPATH)");
             Ok(())

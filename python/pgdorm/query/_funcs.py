@@ -51,10 +51,10 @@ def array_agg[T: PgValue](
     order_by: Sequence[OrderSpec] = (),
     filter: Expr[bool] | None = None,
 ) -> Expr[list[T] | None]:
-    """Emit PostgreSQL `ARRAY_AGG([DISTINCT] expr [ORDER BY ...]) [FILTER (WHERE ...)]`."""
+    """Emit PostgreSQL `array_agg([DISTINCT] expr [ORDER BY ...]) [FILTER (WHERE ...)]`."""
     in_ty = expr.pg_type if isinstance(expr, ColBase) else None
     return make_func_expr(
-        "ARRAY_AGG",
+        "array_agg",
         (expr,),
         pg_type=f"{in_ty}[]" if in_ty is not None else None,
         distinct=distinct,
@@ -71,9 +71,9 @@ def string_agg(
     order_by: Sequence[OrderSpec] = (),
     filter: Expr[bool] | None = None,
 ) -> Expr[str | None]:
-    """Emit PostgreSQL `STRING_AGG([DISTINCT] expr, sep [ORDER BY ...]) [FILTER (WHERE ...)]`."""
+    """Emit PostgreSQL `string_agg([DISTINCT] expr, sep [ORDER BY ...]) [FILTER (WHERE ...)]`."""
     return make_func_expr(
-        "STRING_AGG",
+        "string_agg",
         (expr, sep),
         pg_type="text",
         distinct=distinct,
@@ -89,9 +89,9 @@ def jsonb_agg(
     order_by: Sequence[OrderSpec] = (),
     filter: Expr[bool] | None = None,
 ) -> Expr[JsonValue | None]:
-    """Emit PostgreSQL `JSONB_AGG([DISTINCT] expr [ORDER BY ...]) [FILTER (WHERE ...)]`."""
+    """Emit PostgreSQL `jsonb_agg([DISTINCT] expr [ORDER BY ...]) [FILTER (WHERE ...)]`."""
     return make_func_expr(
-        "JSONB_AGG",
+        "jsonb_agg",
         (expr,),
         pg_type="jsonb",
         distinct=distinct,
@@ -103,15 +103,15 @@ def jsonb_agg(
 def bool_and(
     expr: ValueExpr[bool] | ValueExpr[bool | None], *, filter: Expr[bool] | None = None
 ) -> Expr[bool | None]:
-    """Emit PostgreSQL `BOOL_AND(expr) [FILTER (WHERE ...)]`."""
-    return make_func_expr("BOOL_AND", (expr,), pg_type="bool", filter_expr=filter)
+    """Emit PostgreSQL `bool_and(expr) [FILTER (WHERE ...)]`."""
+    return make_func_expr("bool_and", (expr,), pg_type="bool", filter_expr=filter)
 
 
 def bool_or(
     expr: ValueExpr[bool] | ValueExpr[bool | None], *, filter: Expr[bool] | None = None
 ) -> Expr[bool | None]:
-    """Emit PostgreSQL `BOOL_OR(expr) [FILTER (WHERE ...)]`."""
-    return make_func_expr("BOOL_OR", (expr,), pg_type="bool", filter_expr=filter)
+    """Emit PostgreSQL `bool_or(expr) [FILTER (WHERE ...)]`."""
+    return make_func_expr("bool_or", (expr,), pg_type="bool", filter_expr=filter)
 
 
 def percentile_cont(
@@ -119,12 +119,12 @@ def percentile_cont(
     *,
     order_by: OrderSpec | ColBase | Sequence[OrderSpec | ColBase],
 ) -> Expr[float | None]:
-    """Emit PostgreSQL `PERCENTILE_CONT(fraction) WITHIN GROUP (ORDER BY ...)`."""
+    """Emit PostgreSQL `percentile_cont(fraction) WITHIN GROUP (ORDER BY ...)`."""
     arg: ExprArg = (
         make_lit_expr(fraction, pg_type="float8") if isinstance(fraction, float) else fraction
     )
     return make_func_expr(
-        "PERCENTILE_CONT",
+        "percentile_cont",
         (arg,),
         pg_type="float8",
         within_group=_normalize_order_by(order_by),
@@ -136,12 +136,12 @@ def percentile_disc[T: PgValue](
     *,
     order_by: OrderSpec | ColBase | Sequence[OrderSpec | ColBase],
 ) -> Expr[T | None]:
-    """Emit PostgreSQL `PERCENTILE_DISC(fraction) WITHIN GROUP (ORDER BY ...)`."""
+    """Emit PostgreSQL `percentile_disc(fraction) WITHIN GROUP (ORDER BY ...)`."""
     arg: ExprArg = (
         make_lit_expr(fraction, pg_type="float8") if isinstance(fraction, float) else fraction
     )
     return make_func_expr(
-        "PERCENTILE_DISC",
+        "percentile_disc",
         (arg,),
         within_group=_normalize_order_by(order_by),
     )

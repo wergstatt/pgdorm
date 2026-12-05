@@ -392,5 +392,5 @@ COMMIT
 
 -- flush 34 · 1 RTT
 -- [1] → 1 row
-SELECT COUNT(*)
+SELECT count(*)
 FROM door_event

@@ -172,7 +172,7 @@ def cast(
 ```
 <!-- /dorm:sig -->
 
-Emits `CAST(<expr> AS <pg_type>)`.
+Emits `cast(<expr> AS <pg_type>)`.
 
 ### `case` {#case}
 
@@ -200,7 +200,7 @@ def extract(field: ExtractField, source: ColBase | ExprBase | PgValue) -> Expr[D
 ```
 <!-- /dorm:sig -->
 
-Emits `EXTRACT(<field> FROM <source>)`.
+Emits `extract(<field> FROM <source>)`.
 
 ### `now` {#now}
 
@@ -282,7 +282,7 @@ def coalesce[T: PgValue](
 ```
 <!-- /dorm:sig -->
 
-Emits `COALESCE(arg1, arg2, ...)`.
+Emits `coalesce(arg1, arg2, ...)`.
 
 ### `nullif` {#nullif}
 
@@ -292,7 +292,7 @@ def nullif[T: PgValue](a: ValueExpr[T] | ValueExpr[T | None], b: TypedOperand[T]
 ```
 <!-- /dorm:sig -->
 
-Emits `NULLIF(a, b)`.
+Emits `nullif(a, b)`.
 
 ### `greatest` {#greatest}
 
@@ -302,7 +302,7 @@ def greatest[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Exp
 ```
 <!-- /dorm:sig -->
 
-Emits `GREATEST(arg1, arg2, ...)`.
+Emits `greatest(arg1, arg2, ...)`.
 
 ### `least` {#least}
 
@@ -312,7 +312,7 @@ def least[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T
 ```
 <!-- /dorm:sig -->
 
-Emits `LEAST(arg1, arg2, ...)`.
+Emits `least(arg1, arg2, ...)`.
 
 ---
 
@@ -517,7 +517,7 @@ def grouping(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> Expr[int]:
 ```
 <!-- /dorm:sig -->
 
-Emits PostgreSQL `GROUPING(...)` bitmask expression for distinguishing subtotal rows.
+Emits PostgreSQL `grouping(...)` bitmask expression for distinguishing subtotal rows.
 
 ### `GroupBySpec` {#GroupBySpec}
 
