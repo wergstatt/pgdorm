@@ -18,6 +18,7 @@ from pgdorm.model import (
 )
 from pgdorm.query import compile_type_table_seed
 from pgdorm.runtime._executors import Transaction
+from pgdorm.trigger import Trigger
 from pgdorm.view import View, compile_create_view, compile_drop_view
 
 
@@ -119,6 +120,24 @@ async def create_all_tables(
             queries.append(ddl_as_query(ddl))
             executed.append(ddl.sql)
             owner_by_sql[ddl.sql] = view_cls
+    emitted_fns: set[tuple[str, str]] = set()
+    for tbl in ordered:
+        for tr in getattr(tbl, "__pg_triggers__", ()):
+            if not isinstance(tr, Trigger):
+                continue
+            fn_ddl, tr_ddl = tr.compile_ddl(tbl, default_schema=search_path)
+            fn_key = (
+                tr.fn.resolve_schema(table_cls=tbl, default_schema=search_path),
+                tr.fn.resolve_name(table_cls=tbl),
+            )
+            if fn_key not in emitted_fns:
+                emitted_fns.add(fn_key)
+                queries.append(ddl_as_query(fn_ddl))
+                executed.append(fn_ddl.sql)
+                owner_by_sql[fn_ddl.sql] = tbl
+            queries.append(ddl_as_query(tr_ddl))
+            executed.append(tr_ddl.sql)
+            owner_by_sql[tr_ddl.sql] = tbl
     try:
         await _commit_batch(tx, queries)
     except PostgresError as err:

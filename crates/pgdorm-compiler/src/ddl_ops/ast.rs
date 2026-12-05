@@ -1,5 +1,8 @@
 //! Pure algebraic PostgreSQL 18+ DDL statement AST types.
 
+use crate::ddl_ops::plpgsql::PlpgsqlStmt;
+use crate::ddl_ops::trigger::CreateTriggerSpec;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DdlColumn {
     pub name: String,
@@ -382,6 +385,29 @@ pub enum DdlStmt {
         schema: String,
         name: String,
         arg_types: Vec<String>,
+        if_exists: bool,
+        cascade: bool,
+    },
+    CreateTriggerFunction {
+        schema: String,
+        name: String,
+        stmts: Vec<PlpgsqlStmt>,
+        or_replace: bool,
+        security_definer: bool,
+    },
+    DropTriggerFunction {
+        schema: String,
+        name: String,
+        if_exists: bool,
+        cascade: bool,
+    },
+    CreateTrigger {
+        spec: CreateTriggerSpec,
+    },
+    DropTrigger {
+        schema: String,
+        table: String,
+        name: String,
         if_exists: bool,
         cascade: bool,
     },
