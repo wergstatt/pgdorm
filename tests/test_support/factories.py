@@ -68,13 +68,13 @@ class DormSeededEnv:
     seed: DormSeed
 
 
-async def ensure_front_desk_unaccent(pool: pg.Pool) -> None:
-    """Install `unaccent`, `pg_trgm`, `front_desk` schema, and `immutable_unaccent`."""
+async def ensure_desk_unaccent(pool: pg.Pool) -> None:
+    """Install `unaccent`, `pg_trgm`, `desk` schema, and `immutable_unaccent`."""
     prep = pgm.compile_plan(
         (
             pgm.CreateExtension(name="unaccent", schema="public"),
             pgm.CreateExtension(name="pg_trgm", schema="public"),
-            pgm.CreateSchema(schema="front_desk", if_not_exists=True),
+            pgm.CreateSchema(schema="desk", if_not_exists=True),
         ),
         schema="public",
         title="dorm_prep",
@@ -88,7 +88,7 @@ async def ensure_front_desk_unaccent(pool: pg.Pool) -> None:
 
 async def create_dorm_schema(pool: pg.Pool) -> None:
     """Create every Dormitory table in 1 RTT, then the partitions inserts route into."""
-    await ensure_front_desk_unaccent(pool)
+    await ensure_desk_unaccent(pool)
     await pool.create_all(*DORM_CORE_TABLES)
     async with pool.transaction() as tx:
         for ddl in nightly_price.to_ddl():

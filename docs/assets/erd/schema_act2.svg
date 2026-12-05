@@ -2,7 +2,7 @@
   <title>PostgreSQL Schema ERD</title>
   <desc>20 entity table(s), 8 lookup type table(s), and 34 foreign key(s).</desc>
   <defs>
-    <filter id="erd-72812c80-shadow" x="-6%" y="-6%" width="112%" height="116%">
+    <filter id="erd-57d20fd1-shadow" x="-6%" y="-6%" width="112%" height="116%">
       <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.07"/>
     </filter>
     <style>
@@ -82,42 +82,42 @@
       .pgdorm-erd .legend-bg { fill: var(--erd-footer-bg, #f3f6f9); stroke: var(--erd-stroke, #cfd7e2); stroke-width: 1; }
       .pgdorm-erd .legend-text { font: 500 11px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: var(--erd-footer-text, #334155); }
     </style>
-    <clipPath id="erd-72812c80-clip-3"><rect x="44" y="1012" width="264" height="177" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-6"><rect x="412" y="646" width="444" height="517" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-4"><rect x="412" y="1197" width="264" height="359" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-5"><rect x="1050" y="431" width="459" height="379" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-12"><rect x="1050" y="844" width="489" height="361" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-22"><rect x="1050" y="1401" width="284" height="151" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-16"><rect x="1050" y="1586" width="459" height="239" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-24"><rect x="1789" y="48" width="264" height="151" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-18"><rect x="1789" y="233" width="423" height="283" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-13"><rect x="1789" y="550" width="264" height="169" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-14"><rect x="1789" y="753" width="429" height="273" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-21"><rect x="1789" y="1060" width="272" height="195" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-17"><rect x="1789" y="1289" width="498" height="371" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-15"><rect x="1789" y="1694" width="264" height="187" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-23"><rect x="1789" y="1915" width="290" height="239" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-25"><rect x="2411" y="778" width="279" height="95" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-19"><rect x="2411" y="907" width="295" height="177" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-20"><rect x="2411" y="1118" width="295" height="177" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-27"><rect x="2411" y="1329" width="272" height="95" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-26"><rect x="2810" y="1053" width="272" height="95" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-0"><rect x="28" y="2242" width="264" height="95" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-1"><rect x="375" y="2242" width="303" height="95" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-2"><rect x="706" y="2242" width="295" height="95" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-7"><rect x="1045" y="2242" width="311" height="95" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-8"><rect x="28" y="2359" width="319" height="95" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-9"><rect x="375" y="2359" width="287" height="95" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-10"><rect x="706" y="2359" width="311" height="95" rx="8"/></clipPath>
-    <clipPath id="erd-72812c80-clip-11"><rect x="1045" y="2359" width="271" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-3"><rect x="44" y="1012" width="264" height="177" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-6"><rect x="412" y="646" width="444" height="517" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-4"><rect x="412" y="1197" width="264" height="359" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-5"><rect x="1050" y="431" width="459" height="379" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-12"><rect x="1050" y="844" width="489" height="361" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-22"><rect x="1050" y="1401" width="284" height="151" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-16"><rect x="1050" y="1586" width="459" height="239" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-24"><rect x="1789" y="48" width="264" height="151" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-18"><rect x="1789" y="233" width="423" height="283" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-13"><rect x="1789" y="550" width="264" height="169" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-14"><rect x="1789" y="753" width="429" height="273" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-21"><rect x="1789" y="1060" width="272" height="195" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-17"><rect x="1789" y="1289" width="498" height="371" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-15"><rect x="1789" y="1694" width="264" height="187" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-23"><rect x="1789" y="1915" width="290" height="239" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-25"><rect x="2411" y="778" width="279" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-19"><rect x="2411" y="907" width="295" height="177" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-20"><rect x="2411" y="1118" width="295" height="177" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-27"><rect x="2411" y="1329" width="272" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-26"><rect x="2810" y="1053" width="272" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-0"><rect x="28" y="2242" width="264" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-1"><rect x="375" y="2242" width="303" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-2"><rect x="706" y="2242" width="295" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-7"><rect x="1045" y="2242" width="311" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-8"><rect x="28" y="2359" width="319" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-9"><rect x="375" y="2359" width="287" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-10"><rect x="706" y="2359" width="311" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-57d20fd1-clip-11"><rect x="1045" y="2359" width="271" height="95" rx="8"/></clipPath>
   </defs>
   <rect class="bg" x="0" y="0" width="3126" height="2534" rx="12"/>
   <line class="footer-line" x1="28" y1="2200" x2="3098" y2="2200"/>
   <text class="strip-title" x="28" y="2222">Lookup Type Tables (*_type) — referenced via inline column badges</text>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>region</title>
     <rect class="card-fill" x="44" y="1012" width="264" height="177" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-3)">
+    <g clip-path="url(#erd-57d20fd1-clip-3)">
       <rect class="header" x="44" y="1012" width="264" height="36"/>
       <rect class="accent" x="44" y="1012" width="264" height="3"/>
       <line class="footer-line" x1="44" y1="1048" x2="308" y2="1048"/>
@@ -149,18 +149,18 @@
     </g>
     <rect class="card-stroke" x="44" y="1012" width="264" height="177" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>guest</title>
     <rect class="card-fill" x="412" y="646" width="444" height="517" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-6)">
+    <g clip-path="url(#erd-57d20fd1-clip-6)">
       <rect class="header" x="412" y="646" width="444" height="36"/>
       <rect class="accent" x="412" y="646" width="444" height="3"/>
       <line class="footer-line" x1="412" y1="682" x2="856" y2="682"/>
       <rect class="tbl-icon" x="424" y="659" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 424 663 L 436 663 M 429 663 L 429 671"/>
       <text class="title" x="442" y="665" dominant-baseline="central">guest</text>
-      <rect class="tag-pill" x="774" y="657" width="72" height="16" rx="4"/>
-      <text class="schema-tag" x="810" y="665" text-anchor="middle" dominant-baseline="central">front_desk</text>
+      <rect class="tag-pill" x="810" y="657" width="36" height="16" rx="4"/>
+      <text class="schema-tag" x="828" y="665" text-anchor="middle" dominant-baseline="central">desk</text>
       <rect class="b-pk-bg" x="422" y="688" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="434" y="695" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="458" y="695" dominant-baseline="central">guest_id</text>
@@ -218,16 +218,16 @@
       <rect class="footer-bg" x="412" y="1079" width="444" height="84"/>
       <line class="footer-line" x1="412" y1="1079" x2="856" y2="1079"/>
       <text class="footer-text" x="424" y="1094" dominant-baseline="central"><title>IDX ix_hlopfaiy (last_name, guest_id)</title>IDX ix_hlopfaiy (last_name, guest_id)</text>
-      <text class="footer-text" x="424" y="1112" dominant-baseline="central"><title>IDX ix_guelbjgz (expr_368480c3)</title>IDX ix_guelbjgz (expr_368480c3)</text>
+      <text class="footer-text" x="424" y="1112" dominant-baseline="central"><title>IDX ix_rgcvnxex (expr_b76470d5)</title>IDX ix_rgcvnxex (expr_b76470d5)</text>
       <text class="footer-text" x="424" y="1130" dominant-baseline="central"><title>IDX ix_ebqgezgc (species_type_id)</title>IDX ix_ebqgezgc (species_type_id)</text>
       <text class="footer-text" x="424" y="1148" dominant-baseline="central"><title>IDX ix_zklspgrt (loyalty_tier_type_id)</title>IDX ix_zklspgrt (loyalty_tier_type_id)</text>
     </g>
     <rect class="card-stroke" x="412" y="646" width="444" height="517" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>dormitory</title>
     <rect class="card-fill" x="412" y="1197" width="264" height="359" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-4)">
+    <g clip-path="url(#erd-57d20fd1-clip-4)">
       <rect class="header" x="412" y="1197" width="264" height="36"/>
       <rect class="accent" x="412" y="1197" width="264" height="3"/>
       <line class="footer-line" x1="412" y1="1233" x2="676" y2="1233"/>
@@ -276,18 +276,18 @@
     </g>
     <rect class="card-stroke" x="412" y="1197" width="264" height="359" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>room</title>
     <rect class="card-fill" x="1050" y="431" width="459" height="379" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-5)">
+    <g clip-path="url(#erd-57d20fd1-clip-5)">
       <rect class="header" x="1050" y="431" width="459" height="36"/>
       <rect class="accent" x="1050" y="431" width="459" height="3"/>
       <line class="footer-line" x1="1050" y1="467" x2="1509" y2="467"/>
       <rect class="tbl-icon" x="1062" y="444" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 1062 448 L 1074 448 M 1067 448 L 1067 456"/>
       <text class="title" x="1080" y="450" dominant-baseline="central">room</text>
-      <rect class="tag-pill" x="1415" y="442" width="84" height="16" rx="4"/>
-      <text class="schema-tag" x="1457" y="450" text-anchor="middle" dominant-baseline="central">housekeeping</text>
+      <rect class="tag-pill" x="1469" y="442" width="30" height="16" rx="4"/>
+      <text class="schema-tag" x="1484" y="450" text-anchor="middle" dominant-baseline="central">ops</text>
       <rect class="b-pk-bg" x="1060" y="473" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="1072" y="480" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="1096" y="480" dominant-baseline="central">room_id</text>
@@ -329,18 +329,18 @@
     </g>
     <rect class="card-stroke" x="1050" y="431" width="459" height="379" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>booking</title>
     <rect class="card-fill" x="1050" y="844" width="489" height="361" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-12)">
+    <g clip-path="url(#erd-57d20fd1-clip-12)">
       <rect class="header" x="1050" y="844" width="489" height="36"/>
       <rect class="accent" x="1050" y="844" width="489" height="3"/>
       <line class="footer-line" x1="1050" y1="880" x2="1539" y2="880"/>
       <rect class="tbl-icon" x="1062" y="857" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 1062 861 L 1074 861 M 1067 861 L 1067 869"/>
       <text class="title" x="1080" y="863" dominant-baseline="central">booking</text>
-      <rect class="tag-pill" x="1457" y="855" width="72" height="16" rx="4"/>
-      <text class="schema-tag" x="1493" y="863" text-anchor="middle" dominant-baseline="central">front_desk</text>
+      <rect class="tag-pill" x="1493" y="855" width="36" height="16" rx="4"/>
+      <text class="schema-tag" x="1511" y="863" text-anchor="middle" dominant-baseline="central">desk</text>
       <rect class="b-pk-bg" x="1060" y="886" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="1072" y="893" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="1096" y="893" dominant-baseline="central">booking_id</text>
@@ -389,18 +389,18 @@
     </g>
     <rect class="card-stroke" x="1050" y="844" width="489" height="361" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>rate_plan</title>
     <rect class="card-fill" x="1050" y="1401" width="284" height="151" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-22)">
+    <g clip-path="url(#erd-57d20fd1-clip-22)">
       <rect class="header" x="1050" y="1401" width="284" height="36"/>
       <rect class="accent" x="1050" y="1401" width="284" height="3"/>
       <line class="footer-line" x1="1050" y1="1437" x2="1334" y2="1437"/>
       <rect class="tbl-icon" x="1062" y="1414" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 1062 1418 L 1074 1418 M 1067 1418 L 1067 1426"/>
       <text class="title" x="1080" y="1420" dominant-baseline="central">rate_plan</text>
-      <rect class="tag-pill" x="1252" y="1412" width="72" height="16" rx="4"/>
-      <text class="schema-tag" x="1288" y="1420" text-anchor="middle" dominant-baseline="central">front_desk</text>
+      <rect class="tag-pill" x="1288" y="1412" width="36" height="16" rx="4"/>
+      <text class="schema-tag" x="1306" y="1420" text-anchor="middle" dominant-baseline="central">desk</text>
       <rect class="b-pk-bg" x="1060" y="1443" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="1072" y="1450" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="1096" y="1450" dominant-baseline="central">rate_plan_id</text>
@@ -419,18 +419,18 @@
     </g>
     <rect class="card-stroke" x="1050" y="1401" width="284" height="151" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>rate</title>
     <rect class="card-fill" x="1050" y="1586" width="459" height="239" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-16)">
+    <g clip-path="url(#erd-57d20fd1-clip-16)">
       <rect class="header" x="1050" y="1586" width="459" height="36"/>
       <rect class="accent" x="1050" y="1586" width="459" height="3"/>
       <line class="footer-line" x1="1050" y1="1622" x2="1509" y2="1622"/>
       <rect class="tbl-icon" x="1062" y="1599" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 1062 1603 L 1074 1603 M 1067 1603 L 1067 1611"/>
       <text class="title" x="1080" y="1605" dominant-baseline="central">rate</text>
-      <rect class="tag-pill" x="1427" y="1597" width="72" height="16" rx="4"/>
-      <text class="schema-tag" x="1463" y="1605" text-anchor="middle" dominant-baseline="central">front_desk</text>
+      <rect class="tag-pill" x="1463" y="1597" width="36" height="16" rx="4"/>
+      <text class="schema-tag" x="1481" y="1605" text-anchor="middle" dominant-baseline="central">desk</text>
       <rect class="b-pk-bg" x="1060" y="1628" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="1072" y="1635" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="1096" y="1635" dominant-baseline="central">rate_id</text>
@@ -462,18 +462,18 @@
     </g>
     <rect class="card-stroke" x="1050" y="1586" width="459" height="239" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>room_fixture</title>
     <rect class="card-fill" x="1789" y="48" width="264" height="151" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-24)">
+    <g clip-path="url(#erd-57d20fd1-clip-24)">
       <rect class="header" x="1789" y="48" width="264" height="36"/>
       <rect class="accent" x="1789" y="48" width="264" height="3"/>
       <line class="footer-line" x1="1789" y1="84" x2="2053" y2="84"/>
       <rect class="tbl-icon" x="1801" y="61" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 1801 65 L 1813 65 M 1806 65 L 1806 73"/>
       <text class="title" x="1819" y="67" dominant-baseline="central">room_fixture</text>
-      <rect class="tag-pill" x="1959" y="59" width="84" height="16" rx="4"/>
-      <text class="schema-tag" x="2001" y="67" text-anchor="middle" dominant-baseline="central">housekeeping</text>
+      <rect class="tag-pill" x="2013" y="59" width="30" height="16" rx="4"/>
+      <text class="schema-tag" x="2028" y="67" text-anchor="middle" dominant-baseline="central">ops</text>
       <rect class="b-pk-bg" x="1799" y="90" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="1811" y="97" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="1835" y="97" dominant-baseline="central">room_fixture_id</text>
@@ -492,18 +492,18 @@
     </g>
     <rect class="card-stroke" x="1789" y="48" width="264" height="151" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>task</title>
     <rect class="card-fill" x="1789" y="233" width="423" height="283" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-18)">
+    <g clip-path="url(#erd-57d20fd1-clip-18)">
       <rect class="header" x="1789" y="233" width="423" height="36"/>
       <rect class="accent" x="1789" y="233" width="423" height="3"/>
       <line class="footer-line" x1="1789" y1="269" x2="2212" y2="269"/>
       <rect class="tbl-icon" x="1801" y="246" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 1801 250 L 1813 250 M 1806 250 L 1806 258"/>
       <text class="title" x="1819" y="252" dominant-baseline="central">task</text>
-      <rect class="tag-pill" x="2118" y="244" width="84" height="16" rx="4"/>
-      <text class="schema-tag" x="2160" y="252" text-anchor="middle" dominant-baseline="central">housekeeping</text>
+      <rect class="tag-pill" x="2172" y="244" width="30" height="16" rx="4"/>
+      <text class="schema-tag" x="2187" y="252" text-anchor="middle" dominant-baseline="central">ops</text>
       <rect class="b-pk-bg" x="1799" y="275" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="1811" y="282" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="1859" y="282" dominant-baseline="central">task_id</text>
@@ -539,18 +539,18 @@
     </g>
     <rect class="card-stroke" x="1789" y="233" width="423" height="283" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>booking_guest</title>
     <rect class="card-fill" x="1789" y="550" width="264" height="169" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-13)">
+    <g clip-path="url(#erd-57d20fd1-clip-13)">
       <rect class="header" x="1789" y="550" width="264" height="36"/>
       <rect class="accent" x="1789" y="550" width="264" height="3"/>
       <line class="footer-line" x1="1789" y1="586" x2="2053" y2="586"/>
       <rect class="tbl-icon" x="1801" y="563" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 1801 567 L 1813 567 M 1806 567 L 1806 575"/>
       <text class="title" x="1819" y="569" dominant-baseline="central">booking_guest</text>
-      <rect class="tag-pill" x="1971" y="561" width="72" height="16" rx="4"/>
-      <text class="schema-tag" x="2007" y="569" text-anchor="middle" dominant-baseline="central">front_desk</text>
+      <rect class="tag-pill" x="2007" y="561" width="36" height="16" rx="4"/>
+      <text class="schema-tag" x="2025" y="569" text-anchor="middle" dominant-baseline="central">desk</text>
       <rect class="b-pk-bg" x="1799" y="592" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="1811" y="599" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="1835" y="599" dominant-baseline="central">booking_guest_id</text>
@@ -572,18 +572,18 @@
     </g>
     <rect class="card-stroke" x="1789" y="550" width="264" height="169" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>charge</title>
     <rect class="card-fill" x="1789" y="753" width="429" height="273" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-14)">
+    <g clip-path="url(#erd-57d20fd1-clip-14)">
       <rect class="header" x="1789" y="753" width="429" height="36"/>
       <rect class="accent" x="1789" y="753" width="429" height="3"/>
       <line class="footer-line" x1="1789" y1="789" x2="2218" y2="789"/>
       <rect class="tbl-icon" x="1801" y="766" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 1801 770 L 1813 770 M 1806 770 L 1806 778"/>
       <text class="title" x="1819" y="772" dominant-baseline="central">charge</text>
-      <rect class="tag-pill" x="2136" y="764" width="72" height="16" rx="4"/>
-      <text class="schema-tag" x="2172" y="772" text-anchor="middle" dominant-baseline="central">front_desk</text>
+      <rect class="tag-pill" x="2172" y="764" width="36" height="16" rx="4"/>
+      <text class="schema-tag" x="2190" y="772" text-anchor="middle" dominant-baseline="central">desk</text>
       <rect class="b-pk-bg" x="1799" y="795" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="1811" y="802" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="1835" y="802" dominant-baseline="central">charge_id</text>
@@ -619,18 +619,18 @@
     </g>
     <rect class="card-stroke" x="1789" y="753" width="429" height="273" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>front_desk_note</title>
     <rect class="card-fill" x="1789" y="1060" width="272" height="195" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-21)">
+    <g clip-path="url(#erd-57d20fd1-clip-21)">
       <rect class="header" x="1789" y="1060" width="272" height="36"/>
       <rect class="accent" x="1789" y="1060" width="272" height="3"/>
       <line class="footer-line" x1="1789" y1="1096" x2="2061" y2="1096"/>
       <rect class="tbl-icon" x="1801" y="1073" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 1801 1077 L 1813 1077 M 1806 1077 L 1806 1085"/>
       <text class="title" x="1819" y="1079" dominant-baseline="central">front_desk_note</text>
-      <rect class="tag-pill" x="1967" y="1071" width="84" height="16" rx="4"/>
-      <text class="schema-tag" x="2009" y="1079" text-anchor="middle" dominant-baseline="central">housekeeping</text>
+      <rect class="tag-pill" x="2021" y="1071" width="30" height="16" rx="4"/>
+      <text class="schema-tag" x="2036" y="1079" text-anchor="middle" dominant-baseline="central">ops</text>
       <rect class="b-pk-bg" x="1799" y="1102" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="1811" y="1109" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="1835" y="1109" dominant-baseline="central">front_desk_note_id</text>
@@ -655,18 +655,18 @@
     </g>
     <rect class="card-stroke" x="1789" y="1060" width="272" height="195" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>payment</title>
     <rect class="card-fill" x="1789" y="1289" width="498" height="371" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-17)">
+    <g clip-path="url(#erd-57d20fd1-clip-17)">
       <rect class="header" x="1789" y="1289" width="498" height="36"/>
       <rect class="accent" x="1789" y="1289" width="498" height="3"/>
       <line class="footer-line" x1="1789" y1="1325" x2="2287" y2="1325"/>
       <rect class="tbl-icon" x="1801" y="1302" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 1801 1306 L 1813 1306 M 1806 1306 L 1806 1314"/>
       <text class="title" x="1819" y="1308" dominant-baseline="central">payment</text>
-      <rect class="tag-pill" x="2205" y="1300" width="72" height="16" rx="4"/>
-      <text class="schema-tag" x="2241" y="1308" text-anchor="middle" dominant-baseline="central">front_desk</text>
+      <rect class="tag-pill" x="2241" y="1300" width="36" height="16" rx="4"/>
+      <text class="schema-tag" x="2259" y="1308" text-anchor="middle" dominant-baseline="central">desk</text>
       <rect class="b-pk-bg" x="1799" y="1331" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="1811" y="1338" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="1859" y="1338" dominant-baseline="central">payment_id</text>
@@ -709,18 +709,18 @@
     </g>
     <rect class="card-stroke" x="1789" y="1289" width="498" height="371" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>room_assignment</title>
     <rect class="card-fill" x="1789" y="1694" width="264" height="187" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-15)">
+    <g clip-path="url(#erd-57d20fd1-clip-15)">
       <rect class="header" x="1789" y="1694" width="264" height="36"/>
       <rect class="accent" x="1789" y="1694" width="264" height="3"/>
       <line class="footer-line" x1="1789" y1="1730" x2="2053" y2="1730"/>
       <rect class="tbl-icon" x="1801" y="1707" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 1801 1711 L 1813 1711 M 1806 1711 L 1806 1719"/>
       <text class="title" x="1819" y="1713" dominant-baseline="central">room_assignment</text>
-      <rect class="tag-pill" x="1971" y="1705" width="72" height="16" rx="4"/>
-      <text class="schema-tag" x="2007" y="1713" text-anchor="middle" dominant-baseline="central">front_desk</text>
+      <rect class="tag-pill" x="2007" y="1705" width="36" height="16" rx="4"/>
+      <text class="schema-tag" x="2025" y="1713" text-anchor="middle" dominant-baseline="central">desk</text>
       <rect class="b-pk-bg" x="1799" y="1736" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="1811" y="1743" text-anchor="middle" dominant-baseline="central">PK</text>
       <rect class="b-fk-bg" x="1826" y="1736" width="24" height="15" rx="3.5"/>
@@ -745,18 +745,18 @@
     </g>
     <rect class="card-stroke" x="1789" y="1694" width="264" height="187" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>stay_quote</title>
     <rect class="card-fill" x="1789" y="1915" width="290" height="239" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-23)">
+    <g clip-path="url(#erd-57d20fd1-clip-23)">
       <rect class="header" x="1789" y="1915" width="290" height="36"/>
       <rect class="accent" x="1789" y="1915" width="290" height="3"/>
       <line class="footer-line" x1="1789" y1="1951" x2="2079" y2="1951"/>
       <rect class="tbl-icon" x="1801" y="1928" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 1801 1932 L 1813 1932 M 1806 1932 L 1806 1940"/>
       <text class="title" x="1819" y="1934" dominant-baseline="central">stay_quote</text>
-      <rect class="tag-pill" x="1997" y="1926" width="72" height="16" rx="4"/>
-      <text class="schema-tag" x="2033" y="1934" text-anchor="middle" dominant-baseline="central">front_desk</text>
+      <rect class="tag-pill" x="2033" y="1926" width="36" height="16" rx="4"/>
+      <text class="schema-tag" x="2051" y="1934" text-anchor="middle" dominant-baseline="central">desk</text>
       <rect class="b-pk-bg" x="1799" y="1957" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="1811" y="1964" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="1835" y="1964" dominant-baseline="central">stay_quote_id</text>
@@ -786,18 +786,18 @@
     </g>
     <rect class="card-stroke" x="1789" y="1915" width="290" height="239" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>bath</title>
     <rect class="card-fill" x="2411" y="778" width="279" height="95" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-25)">
+    <g clip-path="url(#erd-57d20fd1-clip-25)">
       <rect class="header" x="2411" y="778" width="279" height="36"/>
       <rect class="accent" x="2411" y="778" width="279" height="3"/>
       <line class="footer-line" x1="2411" y1="814" x2="2690" y2="814"/>
       <rect class="tbl-icon" x="2423" y="791" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 2423 795 L 2435 795 M 2428 795 L 2428 803"/>
       <text class="title" x="2441" y="797" dominant-baseline="central">bath</text>
-      <rect class="tag-pill" x="2596" y="789" width="84" height="16" rx="4"/>
-      <text class="schema-tag" x="2638" y="797" text-anchor="middle" dominant-baseline="central">housekeeping</text>
+      <rect class="tag-pill" x="2650" y="789" width="30" height="16" rx="4"/>
+      <text class="schema-tag" x="2665" y="797" text-anchor="middle" dominant-baseline="central">ops</text>
       <rect class="b-pk-bg" x="2421" y="820" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="2433" y="827" text-anchor="middle" dominant-baseline="central">PK</text>
       <rect class="b-fk-bg" x="2448" y="820" width="24" height="15" rx="3.5"/>
@@ -811,18 +811,18 @@
     </g>
     <rect class="card-stroke" x="2411" y="778" width="279" height="95" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>cleaning_task</title>
     <rect class="card-fill" x="2411" y="907" width="295" height="177" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-19)">
+    <g clip-path="url(#erd-57d20fd1-clip-19)">
       <rect class="header" x="2411" y="907" width="295" height="36"/>
       <rect class="accent" x="2411" y="907" width="295" height="3"/>
       <line class="footer-line" x1="2411" y1="943" x2="2706" y2="943"/>
       <rect class="tbl-icon" x="2423" y="920" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 2423 924 L 2435 924 M 2428 924 L 2428 932"/>
       <text class="title" x="2441" y="926" dominant-baseline="central">cleaning_task</text>
-      <rect class="tag-pill" x="2612" y="918" width="84" height="16" rx="4"/>
-      <text class="schema-tag" x="2654" y="926" text-anchor="middle" dominant-baseline="central">housekeeping</text>
+      <rect class="tag-pill" x="2666" y="918" width="30" height="16" rx="4"/>
+      <text class="schema-tag" x="2681" y="926" text-anchor="middle" dominant-baseline="central">ops</text>
       <rect class="b-pk-bg" x="2421" y="949" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="2433" y="956" text-anchor="middle" dominant-baseline="central">PK</text>
       <rect class="b-fk-bg" x="2448" y="949" width="24" height="15" rx="3.5"/>
@@ -848,18 +848,18 @@
     </g>
     <rect class="card-stroke" x="2411" y="907" width="295" height="177" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>maintenance_task</title>
     <rect class="card-fill" x="2411" y="1118" width="295" height="177" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-20)">
+    <g clip-path="url(#erd-57d20fd1-clip-20)">
       <rect class="header" x="2411" y="1118" width="295" height="36"/>
       <rect class="accent" x="2411" y="1118" width="295" height="3"/>
       <line class="footer-line" x1="2411" y1="1154" x2="2706" y2="1154"/>
       <rect class="tbl-icon" x="2423" y="1131" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 2423 1135 L 2435 1135 M 2428 1135 L 2428 1143"/>
       <text class="title" x="2441" y="1137" dominant-baseline="central">maintenance_task</text>
-      <rect class="tag-pill" x="2612" y="1129" width="84" height="16" rx="4"/>
-      <text class="schema-tag" x="2654" y="1137" text-anchor="middle" dominant-baseline="central">housekeeping</text>
+      <rect class="tag-pill" x="2666" y="1129" width="30" height="16" rx="4"/>
+      <text class="schema-tag" x="2681" y="1137" text-anchor="middle" dominant-baseline="central">ops</text>
       <rect class="b-pk-bg" x="2421" y="1160" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="2433" y="1167" text-anchor="middle" dominant-baseline="central">PK</text>
       <rect class="b-fk-bg" x="2448" y="1160" width="24" height="15" rx="3.5"/>
@@ -885,18 +885,18 @@
     </g>
     <rect class="card-stroke" x="2411" y="1118" width="295" height="177" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>trunk_shower</title>
     <rect class="card-fill" x="2411" y="1329" width="272" height="95" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-27)">
+    <g clip-path="url(#erd-57d20fd1-clip-27)">
       <rect class="header" x="2411" y="1329" width="272" height="36"/>
       <rect class="accent" x="2411" y="1329" width="272" height="3"/>
       <line class="footer-line" x1="2411" y1="1365" x2="2683" y2="1365"/>
       <rect class="tbl-icon" x="2423" y="1342" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 2423 1346 L 2435 1346 M 2428 1346 L 2428 1354"/>
       <text class="title" x="2441" y="1348" dominant-baseline="central">trunk_shower</text>
-      <rect class="tag-pill" x="2589" y="1340" width="84" height="16" rx="4"/>
-      <text class="schema-tag" x="2631" y="1348" text-anchor="middle" dominant-baseline="central">housekeeping</text>
+      <rect class="tag-pill" x="2643" y="1340" width="30" height="16" rx="4"/>
+      <text class="schema-tag" x="2658" y="1348" text-anchor="middle" dominant-baseline="central">ops</text>
       <rect class="b-pk-bg" x="2421" y="1371" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="2433" y="1378" text-anchor="middle" dominant-baseline="central">PK</text>
       <rect class="b-fk-bg" x="2448" y="1371" width="24" height="15" rx="3.5"/>
@@ -910,18 +910,18 @@
     </g>
     <rect class="card-stroke" x="2411" y="1329" width="272" height="95" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>mud_bath</title>
     <rect class="card-fill" x="2810" y="1053" width="272" height="95" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-26)">
+    <g clip-path="url(#erd-57d20fd1-clip-26)">
       <rect class="header" x="2810" y="1053" width="272" height="36"/>
       <rect class="accent" x="2810" y="1053" width="272" height="3"/>
       <line class="footer-line" x1="2810" y1="1089" x2="3082" y2="1089"/>
       <rect class="tbl-icon" x="2822" y="1066" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 2822 1070 L 2834 1070 M 2827 1070 L 2827 1078"/>
       <text class="title" x="2840" y="1072" dominant-baseline="central">mud_bath</text>
-      <rect class="tag-pill" x="2988" y="1064" width="84" height="16" rx="4"/>
-      <text class="schema-tag" x="3030" y="1072" text-anchor="middle" dominant-baseline="central">housekeeping</text>
+      <rect class="tag-pill" x="3042" y="1064" width="30" height="16" rx="4"/>
+      <text class="schema-tag" x="3057" y="1072" text-anchor="middle" dominant-baseline="central">ops</text>
       <rect class="b-pk-bg" x="2820" y="1095" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="2832" y="1102" text-anchor="middle" dominant-baseline="central">PK</text>
       <rect class="b-fk-bg" x="2847" y="1095" width="24" height="15" rx="3.5"/>
@@ -935,10 +935,10 @@
     </g>
     <rect class="card-stroke" x="2810" y="1053" width="272" height="95" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>species_type</title>
     <rect class="card-fill" x="28" y="2242" width="264" height="95" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-0)">
+    <g clip-path="url(#erd-57d20fd1-clip-0)">
       <rect class="header-lookup" x="28" y="2242" width="264" height="36"/>
       <rect class="accent-lookup" x="28" y="2242" width="264" height="3"/>
       <line class="footer-line" x1="28" y1="2278" x2="292" y2="2278"/>
@@ -960,10 +960,10 @@
     </g>
     <rect class="card-stroke" x="28" y="2242" width="264" height="95" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>room_category_type</title>
     <rect class="card-fill" x="375" y="2242" width="303" height="95" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-1)">
+    <g clip-path="url(#erd-57d20fd1-clip-1)">
       <rect class="header-lookup" x="375" y="2242" width="303" height="36"/>
       <rect class="accent-lookup" x="375" y="2242" width="303" height="3"/>
       <line class="footer-line" x1="375" y1="2278" x2="678" y2="2278"/>
@@ -985,10 +985,10 @@
     </g>
     <rect class="card-stroke" x="375" y="2242" width="303" height="95" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>loyalty_tier_type</title>
     <rect class="card-fill" x="706" y="2242" width="295" height="95" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-2)">
+    <g clip-path="url(#erd-57d20fd1-clip-2)">
       <rect class="header-lookup" x="706" y="2242" width="295" height="36"/>
       <rect class="accent-lookup" x="706" y="2242" width="295" height="3"/>
       <line class="footer-line" x1="706" y1="2278" x2="1001" y2="2278"/>
@@ -1010,10 +1010,10 @@
     </g>
     <rect class="card-stroke" x="706" y="2242" width="295" height="95" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>booking_status_type</title>
     <rect class="card-fill" x="1045" y="2242" width="311" height="95" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-7)">
+    <g clip-path="url(#erd-57d20fd1-clip-7)">
       <rect class="header-lookup" x="1045" y="2242" width="311" height="36"/>
       <rect class="accent-lookup" x="1045" y="2242" width="311" height="3"/>
       <line class="footer-line" x1="1045" y1="2278" x2="1356" y2="2278"/>
@@ -1035,10 +1035,10 @@
     </g>
     <rect class="card-stroke" x="1045" y="2242" width="311" height="95" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>booking_channel_type</title>
     <rect class="card-fill" x="28" y="2359" width="319" height="95" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-8)">
+    <g clip-path="url(#erd-57d20fd1-clip-8)">
       <rect class="header-lookup" x="28" y="2359" width="319" height="36"/>
       <rect class="accent-lookup" x="28" y="2359" width="319" height="3"/>
       <line class="footer-line" x1="28" y1="2395" x2="347" y2="2395"/>
@@ -1060,10 +1060,10 @@
     </g>
     <rect class="card-stroke" x="28" y="2359" width="319" height="95" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>charge_kind_type</title>
     <rect class="card-fill" x="375" y="2359" width="287" height="95" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-9)">
+    <g clip-path="url(#erd-57d20fd1-clip-9)">
       <rect class="header-lookup" x="375" y="2359" width="287" height="36"/>
       <rect class="accent-lookup" x="375" y="2359" width="287" height="3"/>
       <line class="footer-line" x1="375" y1="2395" x2="662" y2="2395"/>
@@ -1085,10 +1085,10 @@
     </g>
     <rect class="card-stroke" x="375" y="2359" width="287" height="95" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>payment_method_type</title>
     <rect class="card-fill" x="706" y="2359" width="311" height="95" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-10)">
+    <g clip-path="url(#erd-57d20fd1-clip-10)">
       <rect class="header-lookup" x="706" y="2359" width="311" height="36"/>
       <rect class="accent-lookup" x="706" y="2359" width="311" height="3"/>
       <line class="footer-line" x1="706" y1="2395" x2="1017" y2="2395"/>
@@ -1110,10 +1110,10 @@
     </g>
     <rect class="card-stroke" x="706" y="2359" width="311" height="95" rx="8"/>
   </g>
-  <g filter="url(#erd-72812c80-shadow)">
+  <g filter="url(#erd-57d20fd1-shadow)">
     <title>task_kind_type</title>
     <rect class="card-fill" x="1045" y="2359" width="271" height="95" rx="8"/>
-    <g clip-path="url(#erd-72812c80-clip-11)">
+    <g clip-path="url(#erd-57d20fd1-clip-11)">
       <rect class="header-lookup" x="1045" y="2359" width="271" height="36"/>
       <rect class="accent-lookup" x="1045" y="2359" width="271" height="3"/>
       <line class="footer-line" x1="1045" y1="2395" x2="1316" y2="2395"/>

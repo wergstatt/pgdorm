@@ -57,7 +57,7 @@ FEATURES: frozendict[str, FeatureOwner] = frozendict(
         ),
         "composite_fk_set_null_columns": FeatureOwner(table="StayQuote", column="rate_plan_id"),
         "sql_view": FeatureOwner(
-            table="DormitoryHeadcount", note="pg.View rollup over front_desk.booking"
+            table="DormitoryHeadcount", note="pg.View rollup over desk.booking"
         ),
         "materialized_view": FeatureOwner(
             table="DormitoryRevenue",

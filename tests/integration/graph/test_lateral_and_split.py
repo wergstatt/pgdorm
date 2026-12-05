@@ -139,7 +139,7 @@ async def test_split_load_two_rtts_dedup_empty_and_explain_helpers(
 
     # No-PK read-only view child dedup + Delete plan structure
     class _NoPkView:
-        class Room(pg.Table, read_only=True, schema="housekeeping"):
+        class Room(pg.Table, read_only=True, schema="ops"):
             dormitory_id: pg.Col[int] = pg.fk(
                 Dormitory.dormitory_id, on_delete=pg.enums.OnDelete.NO_ACTION
             )

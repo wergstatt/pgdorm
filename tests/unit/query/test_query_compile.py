@@ -541,7 +541,7 @@ def test_sti_variant_update_is_scoped_to_its_discriminator() -> None:
 
 def test_sti_variant_join_and_alias_are_scoped_to_discriminator() -> None:
     joined = pg.compile(pg.select(Booking).join(CardPayment, kind=pg.enums.JoinKind.LEFT))
-    assert "LEFT JOIN front_desk.payment ON" in joined.sql
+    assert "LEFT JOIN desk.payment ON" in joined.sql
     assert "payment.payment_method_type_id = $1" in joined.sql
     cp_alias = CardPayment.alias("cp")
     aliased = pg.compile(pg.select(cp_alias).where(cp_alias.amount > 0))

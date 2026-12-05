@@ -19,7 +19,7 @@ from tests.test_support.dorm import (
     SpeciesType,
     StageGuestFeed,
 )
-from tests.test_support.factories import ensure_front_desk_unaccent
+from tests.test_support.factories import ensure_desk_unaccent
 
 
 def _openssl(args: list[str], cwd: Path) -> None:
@@ -482,7 +482,7 @@ async def test_pgbouncer_zero_prepared_statements_proxy(pg_info: PgContainerInfo
                     "pool_mode=pg.enums.PoolMode.TRANSACTION" in report.recommended_connect_snippet
                 )
 
-                await ensure_front_desk_unaccent(pool)
+                await ensure_desk_unaccent(pool)
                 await pool.create_all(SpeciesType, LoyaltyTierType, Guest)
                 async with (
                     pool.trace() as tr,
@@ -532,7 +532,7 @@ async def test_cloud_conformance_smoke(
     pg_info: PgContainerInfo,
 ) -> None:
     """Portable PG 18+ conformance smoke suite — runs locally AND against any `--dsn`."""
-    await ensure_front_desk_unaccent(pg_db)
+    await ensure_desk_unaccent(pg_db)
     await pg_db.create_all(SpeciesType, LoyaltyTierType, Guest)
 
     inserted = await pg_db.all(
@@ -636,9 +636,7 @@ async def test_cloud_conformance_smoke(
         plan_lookup = await pg_db.explain(q_lookup, disable_seqscan=True)
         email_uq = next(
             uq.name
-            for uq in snapshot_from_tables(Guest, schema="front_desk")
-            .tables["guest"]
-            .unique_constraints
+            for uq in snapshot_from_tables(Guest, schema="desk").tables["guest"].unique_constraints
             if uq.columns == ("email",)
         )
         plan_lookup.assert_uses_index(email_uq)

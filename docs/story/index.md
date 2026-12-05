@@ -1,9 +1,9 @@
 # The Elephant Dormitory — Hub-and-Spoke Tutorial
 
-Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL program in [`examples/`](../../examples/README.md) built on one shared 4-schema Dormitory (`core`, `front_desk`, `housekeeping`, `security`). Start with the **Foundation** (Prologue + 4 core shifts), then pick whichever **Path** matches what you are shipping today.
+Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL program in [`examples/`](../../examples/README.md) built on one shared 4-schema Dormitory (`core`, `desk`, `ops`, `security`). Start with the **Foundation** (Prologue + 4 core shifts), then pick whichever **Path** matches what you are shipping today.
 
 <!-- dorm:stats -->
-**40** runnable programs · **261** outputs verified on every test run · **7,026** SQL statements captured live from PostgreSQL
+**40** runnable programs · **261** outputs verified on every test run · **7,028** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 <div class="dorm-progress" data-track="story" data-chapters="30"></div>
@@ -17,18 +17,18 @@ Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL
 
 | Track | Best for | Entry point |
 | :--- | :--- | :--- |
-| **Foundation** | Everyone new to `pgdorm` — explicit `core`/`front_desk` schemas, 1-RTT CRUD, `UNNEST` bulk/upsert, `TypeTable`, JSONB | [Prologue](00_prologue.md) → [Foundation](act1/index.md) |
+| **Foundation** | Everyone new to `pgdorm` — explicit `core`/`desk` schemas, 1-RTT CRUD, `UNNEST` bulk/upsert, `TypeTable`, JSONB | [Prologue](00_prologue.md) → [Foundation](act1/index.md) |
 | **Path 1 — Schema Evolution & Zero-Downtime Migrations** | Experienced PostgreSQL engineers — catalog diffing, `CONCURRENTLY` / `NOT VALID`, signed versioned migrations, expand/contract, PgBouncer lock recovery, CI drift gates, legacy adoption | [Path 1 Map](../migrations/index.md) |
 | **Path 2 — Programmable Postgres** | Moving invariants into PostgreSQL — `pg.View`, `pg.MaterializedView` + `CONCURRENTLY` refresh, `@pg.function` (`BEGIN ATOMIC`, `immutable_unaccent` + GIN trigram), `pg.plpgsql` & `pg.triggers.*` | [Views, Functions & Triggers](21_programmable_postgres.md) |
 | **Path 3 — Relational Modeling, Concurrency & Queues** | Rich domain models — `JOIN … USING`, `WITHOUT OVERLAPS` temporal PKs, STI/CTI inheritance, `SKIP LOCKED` & `LISTEN/NOTIFY` | [Path 3 Overview](act2/index.md) |
 | **Path 4 — High-Throughput Wire, Queries & Analytics** | Scale & reporting — keyset pagination, 1-RTT pipelining, `ROLLUP`/`QUALIFY`, recursive CTEs, `pg_temp` `MERGE`, RLS behind PgBouncer, partitioning | [Path 4 Overview](act3/index.md) |
 | **Path 5 — Zero-Copy Arrow, Lakehouse & Web APIs** | Analytics & APIs — Arrow/Polars, DuckDB/Parquet Reverse ETL, FastAPI `Create`/`Patch` & wire JSON, 1-RTT plan testing lab | [Path 5 Overview](act4/index.md) |
-| **Epilogue** | Stitched 4-schema (`core`, `front_desk`, `housekeeping`, `security`) ERD & wrap-up | [Epilogue](epilogue.md) |
+| **Epilogue** | Stitched 4-schema (`core`, `desk`, `ops`, `security`) ERD & wrap-up | [Epilogue](epilogue.md) |
 
 <!-- dorm:chapters all -->
 ## [Foundation — The First Night](act1/index.md)
 
-*Night 1.* A spreadsheet just crashed under a mammoth. Put the hostel into PostgreSQL by dawn across explicit core and front_desk schemas.
+*Night 1.* A spreadsheet just crashed under a mammoth. Put the hostel into PostgreSQL by dawn across explicit core and desk schemas.
 
 | Ch. | Shift | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |

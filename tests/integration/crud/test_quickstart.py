@@ -69,7 +69,7 @@ async def test_insert_and_select_binary_roundtrip(pg_db: TestDB, pg_snapshot: An
 
     # Pool-scoped dry-run compile emits the table's explicit schema
     compiled = pg_db.compile(pg.select(Guest).where(Guest.phone.is_not_distinct_from(None)))
-    assert "front_desk.guest" in compiled.sql
+    assert "desk.guest" in compiled.sql
     assert compiled.cacheable is True
 
     patched = await pg_db.one(
@@ -229,12 +229,10 @@ async def test_auto_fk_index_created_and_container_ready(
     idx_rows = await pg_db.all(
         pg.select(pgm.PgIndexes)
         .columns(pgm.PgIndexes.indexname)
-        .where(
-            (pgm.PgIndexes.schemaname == "front_desk") & (pgm.PgIndexes.tablename == "guest_review")
-        )
+        .where((pgm.PgIndexes.schemaname == "desk") & (pgm.PgIndexes.tablename == "guest_review"))
     )
     review_snap = pgm.snapshot_from_tables(*GUEST_TABLES, schema=pg_db.schema).tables[
-        "front_desk.guest_review"
+        "desk.guest_review"
     ]
     expected_fk_idx = next(i.name for i in review_snap.indexes if i.columns == ("guest_id",))
     assert expected_fk_idx in {r[0] for r in idx_rows}

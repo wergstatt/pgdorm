@@ -35,15 +35,9 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
         pgm.grant_schema("core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.SCHEMA_USAGE),
         pgm.grant_schema("core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_TABLES),
         pgm.grant_schema("core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_SEQUENCES),
-        pgm.grant_schema(
-            "front_desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.SCHEMA_USAGE
-        ),
-        pgm.grant_schema(
-            "front_desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_TABLES
-        ),
-        pgm.grant_schema(
-            "front_desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_SEQUENCES
-        ),
+        pgm.grant_schema("desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.SCHEMA_USAGE),
+        pgm.grant_schema("desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_TABLES),
+        pgm.grant_schema("desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_SEQUENCES),
         pgm.enable_rls(Dormitory, force=True),
         pgm.create_policy(
             Dormitory,
@@ -306,7 +300,7 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
 
     plan_fk = await dorm_db.explain(q_fk, disable_seqscan=True)
     plan_fk.assert_no_seq_scan()
-    rp_snap = snapshot_from_tables(RatePlan, schema="front_desk").tables["rate_plan"]
+    rp_snap = snapshot_from_tables(RatePlan, schema="desk").tables["rate_plan"]
     fk_idx = next(u.name for u in rp_snap.unique_constraints if u.columns[0] == "dormitory_id")
     plan_fk.assert_uses_index(fk_idx)
 

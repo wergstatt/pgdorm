@@ -5,7 +5,7 @@
 
 `SyncTypeTable` · `DEFERRABLE FKs` · `enable_rls() / create_policy()` · `PartitionBy.range()` · `order_ops_by_dependencies()`
 
-▶ Run it yourself: [`examples/149_mig_advanced_pg_evolution.py`](../../examples/149_mig_advanced_pg_evolution.py)
+▶ Run it yourself: [`examples/145_mig_advanced_pg_evolution.py`](../../examples/145_mig_advanced_pg_evolution.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=arctic -->
@@ -69,7 +69,7 @@ class Region(CoreTable):
 
 <!-- dorm:schema FrontDeskNote -->
 ```python title="examples/schema/ · FrontDeskNote"
-class FrontDeskNote(HousekeepingTable, optimistic_lock=True):
+class FrontDeskNote(OpsTable, optimistic_lock=True):
     front_desk_note_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     room_id: Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
@@ -106,7 +106,7 @@ class DoorEvent(SecurityTable):
 Because `pg.TypeTable` stores enum codes as real indexed rows (with foreign keys pointing to integer or UUID PKs), renaming a code or adding a new tier compiles to pure idempotent `INSERT ... ON CONFLICT DO UPDATE` DML — **`LockMode.NONE`**, never touching a table lock:
 
 <!-- dorm:code mig_advanced_pg_evolution#evolve_type_tables_lock_free -->
-```python title="examples/149_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="9 18"
+```python title="examples/145_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="9 18"
 async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
     # Initial sync seeds canonical RoomCategoryType + Region (self-FK), FrontDeskNote & DoorEvent.
     await pgm.sync_schema(pool, BASE_TABLES, title="init_estate")
@@ -133,7 +133,7 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
 `pgdorm.migrate` captures `condeferrable`, `condeferred`, `relrowsecurity`, and `pg_partitioned_table` directly from PostgreSQL's catalog so deferrable FKs, RLS enablement, and range partitions stay 100% in sync:
 
 <!-- dorm:code mig_advanced_pg_evolution#deferrable_fk_and_rls_migrations -->
-```python title="examples/149_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="11 25 27"
+```python title="examples/145_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="11 23 25"
 async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     # Canonical Region uses a self-FK (parent_region_id -> region_id) for nested regions.
     (eu_id,) = await pool.one(
@@ -147,13 +147,11 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     # => self-FK regions committed: 2
 
     # Apply EnableRls + CreatePolicy on canonical FrontDeskNote inside a versioned Migration!
-    applied = await pgm.upgrade_schema(pool, (M_RLS,), schema="housekeeping")
+    applied = await pgm.upgrade_schema(pool, (M_RLS,), schema="ops")
     note_rel = await pool.read_only().one(
         pg.select(pgm.PgClass)
         .join(pgm.PgNamespace)
-        .where(
-            (pgm.PgNamespace.nspname == "housekeeping") & (pgm.PgClass.relname == "front_desk_note")
-        )
+        .where((pgm.PgNamespace.nspname == "ops") & (pgm.PgClass.relname == "front_desk_note"))
     )
     live = await pgm.introspect_schema(pool, "security")
     door_snap = live.tables["door_event"]
@@ -169,7 +167,7 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
 Extensions are tracked as first-class `MigrationOp`s (`pgm.CreateExtension(name="pg_trgm")`) and are **inferred automatically** whenever a table requires one — for example, adding a `TemporalPrimaryKey` (`WITHOUT OVERLAPS` over a scalar FK + range) emits `CREATE EXTENSION IF NOT EXISTS "btree_gist"` before creating the table:
 
 <!-- dorm:code mig_advanced_pg_evolution#extensions_explicit_and_inferred -->
-```python title="examples/149_mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="10 16"
+```python title="examples/145_mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="10 16"
 async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     # 1. Explicit extension op in a versioned migration (e.g. pg_trgm, citext, ltree).
     m_ext = pgm.Migration(
@@ -177,7 +175,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
         title="install_pg_trgm",
         ops=(pgm.CreateExtension(name="pg_trgm"),),
     )
-    applied = await pgm.upgrade_schema(pool, (M_RLS, m_ext), schema="housekeeping")
+    applied = await pgm.upgrade_schema(pool, (M_RLS, m_ext), schema="ops")
     print(f"explicit extension applied={[r.slug for r in applied]}")
     # => explicit extension applied=['<UTC_VER>_install_pg_trgm']
 
@@ -187,9 +185,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     print(f"temporal table plan ops={op_kinds}")
     # => temporal table plan ops=['create_schema', 'create_table', 'create_table', 'create_table']
     m_rates = pgm.Migration(version=plan.version, title=plan.title, ops=plan.ops)
-    await pgm.upgrade_schema(
-        pool, (M_RLS, m_ext, m_rates), tables=WITH_RATE_TABLES, schema="housekeeping"
-    )
+    await pgm.upgrade_schema(pool, (M_RLS, m_ext, m_rates), tables=WITH_RATE_TABLES, schema="ops")
 ```
 <!-- /dorm:code -->
 
@@ -300,7 +296,7 @@ SELECT set_config($1, $2, true);
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
 CREATE SCHEMA IF NOT EXISTS core;
-CREATE SCHEMA IF NOT EXISTS housekeeping;
+CREATE SCHEMA IF NOT EXISTS ops;
 CREATE SCHEMA IF NOT EXISTS security;
 CREATE TABLE IF NOT EXISTS core.region (
   region_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
@@ -359,7 +355,7 @@ CREATE TABLE IF NOT EXISTS core.dormitory (
 CREATE INDEX IF NOT EXISTS ix_injmsxfq
   ON core.dormitory (region_id)
   WHERE region_id IS NOT NULL;
-CREATE TABLE IF NOT EXISTS housekeeping.room (
+CREATE TABLE IF NOT EXISTS ops.room (
   room_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   dormitory_id BIGINT NOT NULL,
   number CHARACTER VARYING(8) NOT NULL,
@@ -380,11 +376,11 @@ CREATE TABLE IF NOT EXISTS housekeeping.room (
   CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500)
 );
 CREATE INDEX IF NOT EXISTS ix_cgjpzwul
-  ON housekeeping.room (dormitory_id, room_category_type_id)
+  ON ops.room (dormitory_id, room_category_type_id)
   WHERE out_of_service IS FALSE;
 CREATE INDEX IF NOT EXISTS ix_hmmggazq
-  ON housekeeping.room (room_category_type_id);
-CREATE TABLE IF NOT EXISTS housekeeping.front_desk_note (
+  ON ops.room (room_category_type_id);
+CREATE TABLE IF NOT EXISTS ops.front_desk_note (
   front_desk_note_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   dormitory_id BIGINT NOT NULL,
   room_id BIGINT,
@@ -394,12 +390,12 @@ CREATE TABLE IF NOT EXISTS housekeeping.front_desk_note (
   CONSTRAINT fk_nxfxutbe FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
   CONSTRAINT fk_vaarujcd FOREIGN KEY (room_id)
-    REFERENCES housekeeping.room (room_id) ON DELETE SET NULL
+    REFERENCES ops.room (room_id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS ix_bjarnyne
-  ON housekeeping.front_desk_note (dormitory_id, room_id);
+  ON ops.front_desk_note (dormitory_id, room_id);
 CREATE INDEX IF NOT EXISTS ix_mapetmqh
-  ON housekeeping.front_desk_note (room_id)
+  ON ops.front_desk_note (room_id)
   WHERE room_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS security.door_event (
   door_event_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
@@ -419,7 +415,7 @@ CREATE TABLE IF NOT EXISTS security.door_event (
   CONSTRAINT fk_orwehxtt FOREIGN KEY (species_type_id)
     REFERENCES core.species_type (species_type_id) ON DELETE RESTRICT,
   CONSTRAINT fk_ydtfoiww FOREIGN KEY (room_id)
-    REFERENCES housekeeping.room (room_id) ON DELETE RESTRICT
+    REFERENCES ops.room (room_id) ON DELETE RESTRICT
 ) PARTITION BY RANGE (scanned_at);
 CREATE INDEX IF NOT EXISTS ix_gqpwlohi
   ON security.door_event (room_id);

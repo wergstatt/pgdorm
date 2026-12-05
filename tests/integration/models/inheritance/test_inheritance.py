@@ -209,7 +209,7 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
 
     # Auto-generated PostgreSQL CHECK + FK constraints enforce strict variant invariants!
     class _Raw:
-        class Payment(pg.Table, schema="front_desk"):
+        class Payment(pg.Table, schema="desk"):
             payment_id: Col[int] = pg.pk(default=pg.identity())
             payment_method_type_id: Col[pg.Int4] = pg.col()
             booking_id: Col[int] = pg.col()
@@ -227,7 +227,7 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
     with pytest.raises(pg.CheckViolationError) as chk_card:
         await dorm_db.execute(pg.insert(RawPayment).values(raw(1, card_last4=None)))
     pay_snap = pgm.snapshot_from_tables(*DORM_CORE_TABLES, schema=dorm_db.schema).tables[
-        "front_desk.payment"
+        "desk.payment"
     ]
     card_chk = next(c.name for c in pay_snap.checks if "card_last4 IS NOT NULL" in c.expr_sql)
     assert chk_card.value.sqlstate == "23514"

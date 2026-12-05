@@ -25,7 +25,7 @@ V1_TABLES: tuple[pg.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest)
 
 
 class V2:
-    class Guest(pg.Table, schema="front_desk"):
+    class Guest(pg.Table, schema="desk"):
         guest_id: Col[int] = pg.pk(default=pg.identity())
         public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: Col[Email] = pg.col(unique=True)

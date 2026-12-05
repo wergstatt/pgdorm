@@ -2,8 +2,8 @@ from datetime import datetime
 
 from examples.schema._types import Code, Money, SecurityTable, Species
 from examples.schema.core import Dormitory
-from examples.schema.front_desk import Guest
-from examples.schema.housekeeping import Room
+from examples.schema.desk import Guest
+from examples.schema.ops import Room
 
 import pgdorm as pg
 from pgdorm import Col

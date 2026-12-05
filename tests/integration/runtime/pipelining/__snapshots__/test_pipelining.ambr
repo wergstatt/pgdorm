@@ -42,7 +42,7 @@
         RETURNING dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
         /* op:pipelining.insert_account */
       ---
-        INSERT INTO front_desk.rate_plan (dormitory_id, name)
+        INSERT INTO desk.rate_plan (dormitory_id, name)
         VALUES (currval(pg_get_serial_sequence('core.dormitory', 'dormitory_id')), $1)
         RETURNING rate_plan_id, dormitory_id, name
         /* op:pipelining.insert_ledger_currval */
@@ -74,7 +74,7 @@
     ]),
     Wave(sync=1, sql=[
       ---
-        INSERT INTO front_desk.rate_plan (dormitory_id, name)
+        INSERT INTO desk.rate_plan (dormitory_id, name)
         SELECT u.c0, u.c1
         FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
         ORDER BY u.ord

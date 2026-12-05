@@ -24,7 +24,7 @@ BASE_TABLES: tuple[pg.AnyTable, ...] = (Region, RoomCategoryType, Dormitory, Roo
 
 
 class OnlineHardened:
-    class Room(pg.Table, schema="housekeeping"):
+    class Room(pg.Table, schema="ops"):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: pg.Col[str]
@@ -55,7 +55,7 @@ class OnlineHardened:
 
 
 class RewriteBlocked:
-    class Room(pg.Table, schema="housekeeping"):
+    class Room(pg.Table, schema="ops"):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: pg.Col[str]
@@ -93,7 +93,7 @@ class RewriteBlocked:
 
 
 class DropOutOfService:
-    class Room(pg.Table, schema="housekeeping"):
+    class Room(pg.Table, schema="ops"):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: pg.Col[str]

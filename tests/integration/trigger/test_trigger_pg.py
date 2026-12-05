@@ -77,9 +77,9 @@ async def test_booking_immutable_columns_and_stamp_triggers(dorm_db: pg.Pool) ->
 
 
 async def test_guest_review_archive_forbid_update_and_delete(pg_db: pg.Pool) -> None:
-    from tests.test_support.factories import ensure_front_desk_unaccent
+    from tests.test_support.factories import ensure_desk_unaccent
 
-    await ensure_front_desk_unaccent(pg_db)
+    await ensure_desk_unaccent(pg_db)
     await pg_db.create_all(SpeciesType, LoyaltyTierType, Guest, GuestReviewArchive)
     guest = await pg_db.one(
         pg.insert(Guest)

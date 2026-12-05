@@ -8,7 +8,7 @@ ACTS: tuple[Act, ...] = (
         period="Night 1",
         tagline=(
             "A spreadsheet just crashed under a mammoth. Put the hostel into PostgreSQL by dawn "
-            "across explicit core and front_desk schemas."
+            "across explicit core and desk schemas."
         ),
         scene="lobby",
         erd="act1",

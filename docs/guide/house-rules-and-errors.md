@@ -40,7 +40,7 @@ class _Users(
 
 <!-- dorm:schema BookingGuest -->
 ```python title="examples/schema/ · BookingGuest"
-class BookingGuest(FrontDeskTable):
+class BookingGuest(DeskTable):
     booking_guest_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -127,7 +127,7 @@ class _Payment(pg.Table, schema="public"):
 
 <!-- dorm:schema Payment -->
 ```python title="examples/schema/ · Payment"
-class Payment(FrontDeskTable):
+class Payment(DeskTable):
     payment_id: Col[int] = pg.pk(default=pg.identity())
     payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)

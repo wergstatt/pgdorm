@@ -22,8 +22,8 @@ def test_scalar_without_overlaps_key_needs_btree_gist_range_only_does_not() -> N
 
 
 def test_diff_creates_missing_extensions_first_and_never_drops_them() -> None:
-    desired = pgm.snapshot_from_tables(RoomAssignment, schema="front_desk")
-    empty = pgm.SchemaSnapshot(schema="front_desk", tables={})
+    desired = pgm.snapshot_from_tables(RoomAssignment, schema="desk")
+    empty = pgm.SchemaSnapshot(schema="desk", tables={})
     ops = pgm.diff_snapshots(empty, desired)
     assert ops[0] == pgm.CreateExtension(name="btree_gist")
     assert [op.op_kind for op in ops].count("create_extension") == 1
@@ -33,7 +33,7 @@ def test_diff_creates_missing_extensions_first_and_never_drops_them() -> None:
     assert pgm.diff_snapshots(live, desired) == ()
     # Extra live extensions are shared database state: neither dropped nor reported.
     extra = pgm.SchemaSnapshot(
-        schema="front_desk",
+        schema="desk",
         tables=live.tables,
         extensions=("btree_gist", "plpgsql"),
     )
@@ -53,7 +53,7 @@ def test_extensions_round_trip_and_survive_table_ops() -> None:
     snap = pgm.snapshot_from_tables(Room, RoomAssignment, schema="s")
     assert pgm.SchemaSnapshot.from_dict(snap.to_dict()).extensions == ("btree_gist",)
     assert pgm.SchemaSnapshot.from_dict({"schema": "s", "tables": {}}).extensions == ()
-    dropped = pgm.apply_ops(snap, (pgm.DropTable(table="front_desk.room_assignment"),))
+    dropped = pgm.apply_ops(snap, (pgm.DropTable(table="desk.room_assignment"),))
     assert dropped.extensions == ("btree_gist",)
 
 

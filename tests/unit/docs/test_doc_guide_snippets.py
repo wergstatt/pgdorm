@@ -94,7 +94,7 @@ def test_house_rules_ambiguous_join() -> None:
     # --- doc:good_ambiguous_join ---
     party = pg.select(Booking).join(BookingGuest).join(Guest, via=BookingGuest.guest_id)
     # --- /doc:good_ambiguous_join ---
-    assert "JOIN front_desk.guest" in pg.compile(party).sql
+    assert "JOIN desk.guest" in pg.compile(party).sql
 
 
 def test_house_rules_unindexed_fk_join() -> None:
@@ -107,7 +107,7 @@ def test_house_rules_unindexed_fk_join() -> None:
         .allow_seq_scan(reason="cleaning_task rows match their task by primary key")
     )
     # --- /doc:good_allow_seq_scan ---
-    assert "JOIN housekeeping.cleaning_task" in pg.compile(q).sql
+    assert "JOIN ops.cleaning_task" in pg.compile(q).sql
 
 
 def test_house_rules_unsafe_dml() -> None:

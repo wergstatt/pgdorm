@@ -17,13 +17,13 @@ from examples.schema._types import (
     Code,
     CoreTable,
     Country,
+    DeskTable,
     Email,
-    FrontDeskTable,
-    HousekeepingTable,
     LowerEmail,
     LoyaltyTier,
     LoyaltyTierType,
     Money,
+    OpsTable,
     PaymentMethod,
     PaymentMethodType,
     RoomCategory,
@@ -36,7 +36,7 @@ from examples.schema._types import (
     TaskKindType,
 )
 from examples.schema.core import Dormitory, Region
-from examples.schema.front_desk import (
+from examples.schema.desk import (
     BankTransfer,
     Booking,
     BookingGuest,
@@ -57,7 +57,7 @@ from examples.schema.front_desk import (
     immutable_unaccent,
     nightly_price,
 )
-from examples.schema.housekeeping import (
+from examples.schema.ops import (
     Bath,
     CleaningTask,
     FrontDeskNote,
@@ -96,7 +96,7 @@ CORE_TABLES: tuple[pg.AnyTable, ...] = (
     Dormitory,
 )
 
-FRONT_DESK_TABLES: tuple[pg.AnyTable, ...] = (
+DESK_TABLES: tuple[pg.AnyTable, ...] = (
     Guest,
     Booking,
     BookingGuest,
@@ -110,7 +110,7 @@ FRONT_DESK_TABLES: tuple[pg.AnyTable, ...] = (
     GuestReviewArchive,
 )
 
-HOUSEKEEPING_TABLES: tuple[pg.AnyTable, ...] = (
+OPS_TABLES: tuple[pg.AnyTable, ...] = (
     Room,
     Task,
     CleaningTask,
@@ -244,9 +244,9 @@ __all__ = [
     "ALL_TABLES",
     "CORE_TABLES",
     "DATABASE_URL",
-    "FRONT_DESK_TABLES",
-    "HOUSEKEEPING_TABLES",
+    "DESK_TABLES",
     "INTERNSHIP_STEPS",
+    "OPS_TABLES",
     "READ_ONLY_TABLES",
     "SECURITY_TABLES",
     "TEMP_TABLES",
@@ -266,6 +266,7 @@ __all__ = [
     "Code",
     "CoreTable",
     "Country",
+    "DeskTable",
     "DoorEvent",
     "DoorEventDefault",
     "Dormitory",
@@ -273,11 +274,9 @@ __all__ = [
     "DormitoryRevenue",
     "Email",
     "FrontDeskNote",
-    "FrontDeskTable",
     "Guest",
     "GuestReview",
     "GuestReviewArchive",
-    "HousekeepingTable",
     "KeycardIssue",
     "LowerEmail",
     "LoyaltyTier",
@@ -285,6 +284,7 @@ __all__ = [
     "MaintenanceTask",
     "Money",
     "MudBath",
+    "OpsTable",
     "Payment",
     "PaymentMethod",
     "PaymentMethodType",

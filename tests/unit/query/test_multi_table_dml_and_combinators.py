@@ -33,7 +33,7 @@ def test_multi_table_update_and_delete() -> None:
     )
     sql = pg.compile(pg.with_(cand, query=claim)).sql
     assert "WITH candidate AS" in sql
-    assert "UPDATE front_desk.guest_review" in sql
+    assert "UPDATE desk.guest_review" in sql
     assert "FROM candidate" in sql
     assert "RETURNING" in sql
 
@@ -53,7 +53,7 @@ def test_multi_table_update_and_delete() -> None:
         .returning(GuestReview.guest_review_id)
     )
     del_sql = pg.compile(del_q).sql
-    assert "DELETE FROM front_desk.guest_review" in del_sql
+    assert "DELETE FROM desk.guest_review" in del_sql
     assert "USING security.door_event" in del_sql
 
     with pytest.raises(pg.QueryBuildError, match="at least one source"):
@@ -79,8 +79,8 @@ def test_writable_ctes_and_with_query_typing() -> None:
     assert isinstance(wq, pg.WriteWithQuery)
     assert not isinstance(wq, pg.ReadQuery)
     sql = pg.compile(wq).sql
-    assert "WITH deleted AS (\n  DELETE FROM front_desk.guest_review" in sql
-    assert "INSERT INTO front_desk.guest_review_archive" in sql
+    assert "WITH deleted AS (\n  DELETE FROM desk.guest_review" in sql
+    assert "INSERT INTO desk.guest_review_archive" in sql
 
     read_from_write = pg.with_(
         deleted, query=pg.select(deleted).columns(deleted.col("title", str))
@@ -150,8 +150,8 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
         .columns(DoorEvent.door_event_id, GuestReview.guest_review_id)
     )
     on_sql = pg.compile(q_on).sql
-    assert "RIGHT JOIN front_desk.guest_review ON" in on_sql
-    assert "CROSS JOIN front_desk.guest_review_archive" in on_sql
+    assert "RIGHT JOIN desk.guest_review ON" in on_sql
+    assert "CROSS JOIN desk.guest_review_archive" in on_sql
 
     c = pg.cte("c", pg.select(DoorEvent).columns(DoorEvent.badge_code))
     q_cte_join = (
@@ -163,7 +163,7 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
         )
         .columns(GuestReview.guest_review_id)
     )
-    assert "FULL JOIN front_desk.guest_review ON" in pg.compile(q_cte_join).sql
+    assert "FULL JOIN desk.guest_review ON" in pg.compile(q_cte_join).sql
 
     with pytest.raises(pg.QueryBuildError, match="non-empty alias"):
         pg.lateral(pg.select(GuestReview), alias="  ")

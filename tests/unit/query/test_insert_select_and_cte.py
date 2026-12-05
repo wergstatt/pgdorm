@@ -14,7 +14,7 @@ def test_insert_from_select_variants_and_validations() -> None:
 
     # Default columns skip identity and generated columns
     q_def = pg.compile(pg.insert(Guest).from_select(src))
-    assert q_def.sql.startswith("INSERT INTO front_desk.guest (")
+    assert q_def.sql.startswith("INSERT INTO desk.guest (")
     assert "guest_id" not in q_def.sql.splitlines()[0]
     assert "full_name" not in q_def.sql.splitlines()[0]
     assert "SELECT badge_code, badge_code, badge_code\nFROM security.door_event" in q_def.sql
@@ -60,9 +60,7 @@ def test_insert_from_select_variants_and_validations() -> None:
         .from_select(with_src, columns=[Guest.email, Guest.first_name, Guest.last_name])
         .returning(Guest.guest_id)
     )
-    assert "INSERT INTO front_desk.guest (email, first_name, last_name)\nWITH pending AS" in (
-        q_with.sql
-    )
+    assert "INSERT INTO desk.guest (email, first_name, last_name)\nWITH pending AS" in (q_with.sql)
     assert "RETURNING guest_id" in q_with.sql
 
     # Validation errors

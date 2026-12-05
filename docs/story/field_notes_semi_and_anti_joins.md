@@ -71,10 +71,10 @@ Look at the exact SQL `pgdorm` emits for a filtered `semi_join` and a self-refer
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/semi_and_anti_joins.sql
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
-FROM front_desk.guest
+FROM desk.guest
 WHERE EXISTS (
   SELECT 1
-  FROM front_desk.booking
+  FROM desk.booking
   WHERE booking.primary_guest_id = guest.guest_id AND booking.booking_status_type_id = $1
 )
 ORDER BY first_name ASC;

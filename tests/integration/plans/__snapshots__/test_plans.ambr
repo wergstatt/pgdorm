@@ -17,7 +17,7 @@
     sql:
       SELECT dormitory.code, room.number
       FROM core.dormitory
-      JOIN housekeeping.room USING (dormitory_id)
+      JOIN ops.room USING (dormitory_id)
       WHERE dormitory.code = $1
     plan:
       Nested Loop (Inner)
@@ -33,7 +33,7 @@
   ExplainPlan(
     sql:
       SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
-      FROM front_desk.guest
+      FROM desk.guest
       WHERE (last_name, guest_id) > ($1, $2)
       ORDER BY last_name ASC, guest_id ASC
       LIMIT $3
@@ -47,7 +47,7 @@
   ExplainPlan(
     sql:
       SELECT room_id, dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service
-      FROM housekeeping.room
+      FROM ops.room
       WHERE dormitory_id = $1 AND room_category_type_id = $2 AND out_of_service IS FALSE
     plan:
       Index Scan using ix_cgjpzwul on room
@@ -58,8 +58,8 @@
   ExplainPlan(
     sql:
       SELECT cleaning_task.task_id, cleaning_task.task_kind_type_id, task.room_id, task.summary, task.claimed_by, task.done, cleaning_task.extra_towels, cleaning_task.peanut_refill_kg
-      FROM housekeeping.cleaning_task
-      JOIN housekeeping.task USING (task_id)
+      FROM ops.cleaning_task
+      JOIN ops.task USING (task_id)
       WHERE task.room_id = $1
     plan:
       Nested Loop (Inner)
@@ -75,7 +75,7 @@
   ExplainPlan(
     sql:
       SELECT payment_id, payment_method_type_id, booking_id, amount, paid_at, card_last4
-      FROM front_desk.payment
+      FROM desk.payment
       WHERE payment_method_type_id = $1 AND booking_id = $2
     plan:
       Bitmap Heap Scan on payment
@@ -89,7 +89,7 @@
   ExplainPlan(
     sql:
       SELECT room_id, stay, booking_id
-      FROM front_desk.room_assignment
+      FROM desk.room_assignment
       WHERE room_id = $1
     plan:
       Bitmap Heap Scan on room_assignment
