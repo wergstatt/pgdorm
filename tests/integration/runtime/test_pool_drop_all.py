@@ -3,7 +3,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB
-from tests.test_support.dorm import Dormitory, Region, Room, RoomCategoryType
+from tests.test_support.dorm import ALL_TABLES, Dormitory, Region, Room, RoomCategoryType
 
 
 class DropStiKindType(pg.TypeTable):
@@ -70,3 +70,19 @@ async def test_drop_all_follows_the_search_path_create_all_used(
         assert not {"region", "room_category_type"} & set(live.tables)
     finally:
         await pool.close()
+
+
+@pytest.mark.integration
+async def test_whole_dormitory_schema_is_created_and_dropped_in_one_round_trip(
+    pg_db: TestDB,
+) -> None:
+    # Extensions, every CREATE TABLE/INDEX, TypeTable seeds, BEGIN, and COMMIT share one Sync.
+    async with pg_db.trace() as created:
+        executed = await pg_db.create_all(*ALL_TABLES)
+    assert created.rtts == 1
+    assert sum(sql.startswith("CREATE TABLE") for sql in executed) >= 20
+
+    async with pg_db.trace() as dropped:
+        await pg_db.drop_all(*ALL_TABLES)
+    assert dropped.rtts == 1
+    assert not set((await pgm.introspect_schema(pg_db, pg_db.schema)).tables)

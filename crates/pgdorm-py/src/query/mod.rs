@@ -39,7 +39,7 @@ pub struct PyCompiledQuery {
 }
 
 impl PyCompiledQuery {
-    pub(super) fn from_compiled(inner: CompiledQuery) -> Self {
+    pub(crate) fn from_compiled(inner: CompiledQuery) -> Self {
         Self { inner, ast: None }
     }
 }

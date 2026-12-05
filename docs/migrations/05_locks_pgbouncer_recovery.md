@@ -312,7 +312,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
 
 <!-- dorm:wire mig_locks_pgbouncer_recovery -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 370 statements in 198 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 373 statements in 201 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -684,7 +684,7 @@ VALUES ($1, $2), ($3, $4), ($5, $6)
 ON CONFLICT (booking_channel_type_id) DO NOTHING;
 -- → 3 affected
 
--- … 330 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
+-- … 333 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
 ```
 
 </details>

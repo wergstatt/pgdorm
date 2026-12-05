@@ -323,7 +323,7 @@ async def test_view_and_matview_dependencies_block_drop_and_retype_preflight(
 
 <!-- dorm:wire mig_online_ddl_and_hazards -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 337 statements in 189 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 340 statements in 192 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -693,7 +693,7 @@ CREATE TABLE IF NOT EXISTS room_category_type (
   CONSTRAINT uq_wzwrddnw UNIQUE (code)
 );
 
--- … 297 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
+-- … 300 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
 ```
 
 </details>

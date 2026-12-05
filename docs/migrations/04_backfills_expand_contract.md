@@ -208,7 +208,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_backfills_expand_contract -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 276 statements in 152 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 278 statements in 154 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -568,7 +568,7 @@ VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
 ON CONFLICT (species_type_id) DO NOTHING;
 -- → 4 affected
 
--- … 236 more statements in examples/__wire__/mig_backfills_expand_contract.sql
+-- … 238 more statements in examples/__wire__/mig_backfills_expand_contract.sql
 ```
 
 </details>

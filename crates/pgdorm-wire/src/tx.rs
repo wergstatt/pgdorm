@@ -57,7 +57,7 @@ impl Default for TxOptions {
     }
 }
 
-pub(crate) fn control_query(sql: String) -> CompiledQuery {
+pub fn control_query(sql: String) -> CompiledQuery {
     CompiledQuery {
         sql,
         shape_hash: 0,

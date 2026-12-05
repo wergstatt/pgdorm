@@ -104,14 +104,15 @@ class TestDB(Pool):
 
 
 _SCHEMA_QUAL_RE = re.compile(r'"?(?:t_[0-9a-f]{12}|dorm_(?:ro|rw)_[a-z0-9_]+)"?\.')
+_SCHEMA_NAME_RE = re.compile(r'"?\b(?:t_[0-9a-f]{12}|dorm_(?:ro|rw)_[a-z0-9_]+)\b"?')
 _PG_PARAM_SUFFIX_RE = re.compile(r"\[pg\d+\]")
 _SNAPSHOT_TYPES = (Table, Trace, ExplainPlan, Range, UUID, datetime, tuple)
 _SNAPSHOT_LIST_ELEMS = (Table, ExplainPlan, Range, tuple)
 
 
 def normalize_sql_for_docs(sql: str) -> str:
-    """Strip ephemeral per-test schema prefixes (`\"t_<hex>\".`) for stable README snapshots."""
-    return _SCHEMA_QUAL_RE.sub("", sql)
+    """Strip ephemeral per-test schema prefixes (`\"t_<hex>\".`) and name bare ones `<schema>`."""
+    return _SCHEMA_NAME_RE.sub("<schema>", _SCHEMA_QUAL_RE.sub("", sql))
 
 
 def assert_compiles(
