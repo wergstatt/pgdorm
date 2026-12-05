@@ -333,6 +333,11 @@
 /story/field_notes_semi_and_anti_joins/#1-why-semi_join-beats-join-distinct
 /story/field_notes_semi_and_anti_joins/#2-indented-exists-not-exists-on-the-wire
 /story/field_notes_semi_and_anti_joins/#3-rules-of-thumb
+/story/field_notes_asof_and_knn_joins/
+/story/field_notes_asof_and_knn_joins/#field-note-9-point-in-time-closest-k-asof_join-knn_join
+/story/field_notes_asof_and_knn_joins/#1-index-enforced-asof_join-and-knn_joink
+/story/field_notes_asof_and_knn_joins/#2-clean-1-seek-asof-2-way-b-tree-union-all-on-the-wire
+/story/field_notes_asof_and_knn_joins/#3-performance-index-checklist
 /story/schema_reference/
 /story/schema_reference/#schema-reference
 /story/schema_reference/#full-entity-relationship-diagram

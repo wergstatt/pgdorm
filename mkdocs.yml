@@ -161,6 +161,7 @@ nav:
           - "6 · Search, JSONPath & DML": story/field_notes_search_json_and_dml.md
           - "7 · Schema Guardrails & UniqueNulls": story/field_notes_schema_guardrails.md
           - "8 · Semi-Joins & Anti-Joins": story/field_notes_semi_and_anti_joins.md
+          - "9 · ASOF & k-NN Joins": story/field_notes_asof_and_knn_joins.md
       - "Dormitory Schema": story/schema_reference.md
       - "Zero-SQL Hall of Shame": story/hall_of_shame.md
   - "Renovations":

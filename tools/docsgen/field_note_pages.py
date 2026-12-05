@@ -189,6 +189,30 @@ FIELD_NOTE_PAGES: tuple[Page, ...] = (
         scene="basement",
         deep_dives=("tests/integration/query/test_semi_anti_joins.py",),
     ),
+    Page(
+        path="story/field_notes_asof_and_knn_joins.md",
+        title="Field Note 9 — Point-in-Time & Closest-K (asof_join & knn_join)",
+        nav="9 · ASOF & k-NN Joins",
+        kind="guide",
+        section="The Story",
+        group="Field Notes · ORM Design",
+        clock="Post-Launch · 19:15",
+        example="asof_and_knn_joins",
+        difficulty=4,
+        features=(
+            "Select.asof_join()",
+            "Select.knn_join(k=...)",
+            "Composite B-tree JoinLintError",
+            "2-way UNION ALL lateral",
+            "EXPLAIN zero-Sort proof",
+        ),
+        pitch=(
+            "Point-in-time ASOF lookups and bidirectional k-NN joins in O(k log N) on plain "
+            "B-tree indexes, guarded at compile time by composite-index JoinLintError."
+        ),
+        scene="basement",
+        deep_dives=("tests/integration/query/test_asof_and_nearest_joins.py",),
+    ),
 )
 
 HALL_OF_SHAME_PAGE = Page(
