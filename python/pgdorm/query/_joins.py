@@ -174,19 +174,14 @@ def _base_table(table_like: AnyTable) -> AnyTable:
     return base
 
 
-def resolve_join(
-    existing_tables: tuple[AnyTable, ...],
-    target: AnyTable,
-    *,
-    kind: JoinKind,
-    via: ColBase | tuple[ColBase, ...] | None = None,
-    require_using: bool,
-    prefer_using: bool = True,
-) -> JoinSpec:
-    target_alias: str | None = getattr(target, "__pg_alias__", None)
+def has_fk_relation(existing_tables: tuple[AnyTable, ...], target: AnyTable) -> bool:
+    """Whether any foreign key links `target` with one of `existing_tables` (either direction)."""
+    return bool(_fk_candidates(existing_tables, target))
+
+
+def _fk_candidates(existing_tables: tuple[AnyTable, ...], target: AnyTable) -> list[_FkCandidate]:
     target_base = _base_table(target)
     target_qual = _qualifier_of(target)
-
     candidates: list[_FkCandidate] = []
     for left in existing_tables:
         left_base = _base_table(left)
@@ -230,6 +225,23 @@ def resolve_join(
                         lint_msg=None,
                     )
                 )
+
+    return candidates
+
+
+def resolve_join(
+    existing_tables: tuple[AnyTable, ...],
+    target: AnyTable,
+    *,
+    kind: JoinKind,
+    via: ColBase | tuple[ColBase, ...] | None = None,
+    require_using: bool,
+    prefer_using: bool = True,
+) -> JoinSpec:
+    target_alias: str | None = getattr(target, "__pg_alias__", None)
+    target_base = _base_table(target)
+    target_qual = _qualifier_of(target)
+    candidates = _fk_candidates(existing_tables, target)
 
     if via is not None:
         via_cols = (via,) if isinstance(via, ColBase) else tuple(via)

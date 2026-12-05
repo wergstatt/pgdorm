@@ -1,9 +1,10 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 
 import pgdorm as pg
+from tests.test_support.dorm import DoorEvent, Dormitory, Room
 
 
 class AsofDorm(pg.Table):
@@ -238,3 +239,19 @@ def test_knn_join_compiles_two_way_union_all_and_validates_k() -> None:
         pg.select(AsofBooking).knn_join(
             AsofFxRate, on_at=(AsofBooking.booked_at, AsofFxRate.quoted_at), k=True
         )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("join_name", ["asof_join", "knn_join"])
+def test_temporal_join_rejects_ambiguous_foreign_keys(join_name: str) -> None:
+    """DoorEvent references both Room and Dormitory: picking neither key would match globally."""
+    at = pg.lit(datetime(2026, 6, 1, tzinfo=UTC))
+    scanned_at_lookup = getattr(pg.select(Room).join(Dormitory), join_name)
+    with pytest.raises(pg.JoinLintError, match="ambiguous"):
+        scanned_at_lookup(DoorEvent, on_at=(at, DoorEvent.scanned_at))
+
+    by_room = getattr(pg.select(Room).join(Dormitory), join_name)(
+        DoorEvent, on_at=(at, DoorEvent.scanned_at), via=DoorEvent.room_id
+    )
+    sql = pg.compile(by_room.allow_seq_scan(reason="tiny fixture")).sql
+    assert "door_event.room_id = room.room_id" in sql
