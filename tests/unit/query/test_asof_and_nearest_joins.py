@@ -52,6 +52,26 @@ class AsofEvent(pg.Table):
         return (pg.Unique(cls.asof_booking_id, cls.recorded_at),)
 
 
+class AsofLedgerKindType(pg.TypeTable):
+    DEPOSIT = 1
+    REFUND = 2
+
+
+class AsofLedgerEntry(pg.Table):
+    asof_ledger_entry_id: pg.Col[int] = pg.pk(default=pg.identity())
+    asof_ledger_kind_type_id: pg.Col[AsofLedgerKindType] = pg.discriminator(AsofLedgerKindType)
+    asof_booking_id: pg.Col[int] = pg.fk(AsofBooking, on_delete=pg.enums.OnDelete.CASCADE)
+    posted_at: pg.Col[datetime]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Index(cls.asof_booking_id, cls.posted_at),)
+
+
+class AsofDeposit(AsofLedgerEntry, variant=AsofLedgerKindType.DEPOSIT):
+    note: pg.Col[str | None] = pg.col(default=None)
+
+
 @pytest.mark.unit
 def test_asof_join_compiles_backward_forward_tolerance_and_where() -> None:
     q = pg.compile(
@@ -279,3 +299,13 @@ def test_repeated_join_targets_require_an_alias() -> None:
         last_scan.join(DoorEvent)
     with pytest.raises(pg.QueryBuildError, match="'dormitory' is already part of this query"):
         pg.select(Room).join(Dormitory).join(Dormitory, kind=pg.enums.JoinKind.CROSS)
+
+
+@pytest.mark.unit
+def test_asof_index_lint_reads_the_single_table_root_for_variants() -> None:
+    """AsofDeposit rows live in asof_ledger_entry, whose (booking, posted_at) index covers them."""
+    q = pg.select(AsofBooking).asof_join(
+        AsofDeposit, on_at=(AsofBooking.booked_at, AsofDeposit.posted_at)
+    )
+    sql = pg.compile(q).sql
+    assert "asof_ledger_entry.asof_booking_id = asof_booking.asof_booking_id" in sql
