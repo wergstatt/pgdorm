@@ -69,6 +69,8 @@ from schema import (
     TaskKindType,
     TrunkShower,
     VoucherPayment,
+    immutable_unaccent,
+    nightly_price,
 )
 
 # Every Dormitory table; `create_dorm_schema` also adds the partitions inserts route into.
@@ -174,4 +176,6 @@ __all__ = [
     "TaskKindType",
     "TrunkShower",
     "VoucherPayment",
+    "immutable_unaccent",
+    "nightly_price",
 ]

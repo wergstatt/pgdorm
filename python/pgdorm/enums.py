@@ -24,13 +24,16 @@ __all__ = [
     "LateralJoinKind",
     "OnCommit",
     "OnDelete",
+    "Parallel",
     "PartitionStrategy",
     "PoolMode",
+    "RoutineCheck",
     "RowLockMode",
     "RowLockWait",
     "SearchOrder",
     "SetOpKind",
     "UniqueNulls",
+    "Volatility",
 ]
 
 
@@ -202,6 +205,23 @@ class IndexOrder(StrEnum):
 class UniqueNulls(StrEnum):
     DISTINCT = "distinct"
     NOT_DISTINCT = "not_distinct"
+
+
+class Volatility(StrEnum):
+    IMMUTABLE = "immutable"
+    STABLE = "stable"
+    VOLATILE = "volatile"
+
+
+class Parallel(StrEnum):
+    SAFE = "safe"
+    RESTRICTED = "restricted"
+    UNSAFE = "unsafe"
+
+
+class RoutineCheck(StrEnum):
+    NONE = "none"
+    PLPGSQL_CHECK = "plpgsql_check"
 
 
 def _require_enum[E: StrEnum](value: E, enum_cls: type[E], *, param: str) -> E:

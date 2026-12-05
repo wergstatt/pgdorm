@@ -23,6 +23,17 @@ import pgdorm as pg
 from pgdorm import Col, Range
 
 
+@pg.function(
+    schema="front_desk",
+    volatility=pg.enums.Volatility.IMMUTABLE,
+    parallel=pg.enums.Parallel.SAFE,
+    strict=True,
+    volatility_override="unaccent dictionary is pinned to public.unaccent",
+)
+def immutable_unaccent(value: pg.Arg[str]) -> str:
+    return pg.func("public.unaccent", pg.lit("public.unaccent"), value, returns=str)
+
+
 class Guest(FrontDeskTable, comment="Registered elephant guests across all dormitories."):
     guest_id: Col[int] = pg.pk(default=pg.identity())
     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
@@ -48,7 +59,14 @@ class Guest(FrontDeskTable, comment="Registered elephant guests across all dormi
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Index(cls.last_name, cls.guest_id),)
+        return (
+            pg.Index(cls.last_name, cls.guest_id),
+            pg.Index(
+                immutable_unaccent(cls.last_name),
+                using=pg.enums.IndexMethod.GIN,
+                opclass="gin_trgm_ops",
+            ),
+        )
 
 
 class Booking(FrontDeskTable):
@@ -107,6 +125,20 @@ class Rate(FrontDeskTable):
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (pg.TemporalUnique(cls.dormitory_id, cls.room_category_type_id, cls.valid_during),)
+
+
+@pg.function(
+    schema="front_desk",
+    volatility=pg.enums.Volatility.STABLE,
+    parallel=pg.enums.Parallel.SAFE,
+)
+def nightly_price(dorm_id: pg.Arg[int], stay_date: pg.Arg[date]) -> Decimal | None:
+    return pg.scalar(
+        pg.select(Rate)
+        .columns(Rate.nightly_price)
+        .where(pg.and_(Rate.dormitory_id == dorm_id, Rate.valid_during.contains(stay_date)))
+        .limit(1)
+    )
 
 
 class RatePlan(FrontDeskTable):

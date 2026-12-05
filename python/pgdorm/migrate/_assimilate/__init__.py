@@ -45,6 +45,10 @@ from pgdorm.migrate._assimilate._legacy import (
     legacy_generated,
     legacy_where,
 )
+from pgdorm.migrate._assimilate._legacy_routines import (
+    LegacyRoutines,
+    legacy_routines,
+)
 from pgdorm.migrate._assimilate._rules import (
     ONBOARDING_RULES,
     RULE_BY_CODE,
@@ -80,6 +84,7 @@ __all__ = [
     "ExternalPlanPhases",
     "ExternalSqlExecutor",
     "FkMetaInfo",
+    "LegacyRoutines",
     "OnboardingFinding",
     "OnboardingReport",
     "OnboardingRule",
@@ -106,6 +111,7 @@ __all__ = [
     "legacy_check",
     "legacy_default",
     "legacy_generated",
+    "legacy_routines",
     "legacy_where",
     "parse_nextval_ref",
     "plan_adoption",

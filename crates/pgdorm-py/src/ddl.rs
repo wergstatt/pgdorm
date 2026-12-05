@@ -417,6 +417,39 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
+    fn create_function(spec: PyCreateFunctionSpec) -> PyResult<Self> {
+        ddl_create_function(spec)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, name, arg_types, if_exists=true, cascade=false))]
+    fn drop_function(
+        schema: String,
+        name: String,
+        arg_types: Vec<String>,
+        if_exists: bool,
+        cascade: bool,
+    ) -> Self {
+        ddl_drop_function(schema, name, arg_types, if_exists, cascade)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, name, arg_types, comment=None))]
+    fn set_function_comment(
+        schema: String,
+        name: String,
+        arg_types: Vec<String>,
+        comment: Option<String>,
+    ) -> Self {
+        ddl_set_function_comment(schema, name, arg_types, comment)
+    }
+
+    #[staticmethod]
+    fn legacy_routine(sql: String) -> PyResult<Self> {
+        ddl_legacy_routine(sql)
+    }
+
+    #[staticmethod]
     fn deallocate_all() -> Self {
         Self::from_stmt(&DdlStmt::DeallocateAll)
     }

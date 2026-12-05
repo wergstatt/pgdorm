@@ -41,6 +41,32 @@ pub struct IdentitySeqOptions {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FunctionArg {
+    pub name: String,
+    pub pg_type: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FunctionVolatility {
+    Immutable,
+    Stable,
+    Volatile,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FunctionParallel {
+    Safe,
+    Restricted,
+    Unsafe,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FunctionBody {
+    ReturnExpr(String),
+    BeginAtomic(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommentTarget {
     Schema {
         schema: String,
@@ -61,6 +87,11 @@ pub enum CommentTarget {
     MaterializedView {
         schema: String,
         view: String,
+    },
+    Function {
+        schema: String,
+        name: String,
+        arg_types: Vec<String>,
     },
 }
 
@@ -333,6 +364,24 @@ pub enum DdlStmt {
     DropMaterializedView {
         schema: String,
         name: String,
+        if_exists: bool,
+        cascade: bool,
+    },
+    CreateFunction {
+        schema: String,
+        name: String,
+        args: Vec<FunctionArg>,
+        returns: String,
+        volatility: FunctionVolatility,
+        parallel: FunctionParallel,
+        strict: bool,
+        body: FunctionBody,
+        or_replace: bool,
+    },
+    DropFunction {
+        schema: String,
+        name: String,
+        arg_types: Vec<String>,
         if_exists: bool,
         cascade: bool,
     },
