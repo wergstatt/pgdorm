@@ -77,13 +77,24 @@ Moving an existing codebase? Read **[Porting Existing Apps](porting-existing-app
 | Piccolo `await User.select().where(...)` | `await pool.all(pg.select(User).where(...))` |
 | Peewee `User.select().join(Org)` (sync) | `await pool.all(pg.select(User).join(Org))` (async-only) |
 
+## Relational Join Sugar You Don't Have to Hand-Roll
+
+Most ORMs stop at `INNER` / `LEFT` joins and force you into `DISTINCT` band-aids, `NOT IN` `NULL` traps, or hand-written `LATERAL` subqueries for existence checks and time-series lookups. `pgdorm` ships four index-enforced relational join primitives that compile directly to optimal PostgreSQL plans:
+
+| Need | SQLAlchemy 2 / Django / Prisma | `pgdorm` (1 line, zero raw SQL) | What PostgreSQL runs |
+| :--- | :--- | :--- | :--- |
+| **Existence filter without row multiplication** | Manual `exists(select(1).where(...))` or `JOIN ... DISTINCT` | `pg.select(Guest).semi_join(Booking, where=...)` | Native **Semi Join** (`EXISTS`), auto-FK + `JoinLintError` ([Field Note 8](../story/field_notes_semi_and_anti_joins.md)) |
+| **`NULL`-safe exclusion** | `~exists(...)` boilerplate or risky `NOT IN` (breaks on `NULL`) | `pg.select(Guest).anti_join(Booking)` | Native **Anti Join** (`NOT EXISTS`), 100% `NULL`-safe ([Field Note 8](../story/field_notes_semi_and_anti_joins.md)) |
+| **Point-in-time ASOF lookup** | Hand-rolled `LATERAL (SELECT ... ORDER BY ... LIMIT 1)` or `$queryRaw` | `pg.select(Booking).asof_join(TariffQuote, by=..., on_at=..., tolerance=...)` | **1 B-tree seek** (`Index Scan Backward` + `LIMIT 1`, zero `Sort`), composite-index `JoinLintError` ([Field Note 9](../story/field_notes_asof_and_knn_joins.md)) |
+| **Bidirectional closest-K (k-NN)** | `ORDER BY ABS(a - b)` (full scan + breaks on `interval`) or raw SQL | `pg.select(Booking).knn_join(TariffQuote, by=..., on_at=..., k=2, max_distance=...)` | **2 B-tree seeks** (`UNION ALL` lateral, $O(k \log N)$, zero extensions), composite-index `JoinLintError` ([Field Note 9](../story/field_notes_asof_and_knn_joins.md)) |
+
 ### Schema Assimilation Walkthroughs (All 7 Frameworks)
 
 - [Django](../assimilation/frameworks/django.md) · [SQLAlchemy 2](../assimilation/frameworks/sqlalchemy.md) · [SQLModel](../assimilation/frameworks/sqlmodel.md) · [Tortoise ORM](../assimilation/frameworks/tortoise.md) · [Piccolo ORM](../assimilation/frameworks/piccolo.md) · [Peewee](../assimilation/frameworks/peewee.md) · [Pure SQL](../assimilation/frameworks/pure-sql.md)
 
 ## House rules that will surprise you (in a good way)
 
-- **Strict `<table_name>_id` PKs:** Permanent tables declare `<table_name>_id` (for instance `guest_id`, `booking_id`). That lets `.join(Booking)` emit `JOIN "booking" USING ("booking_id")` automatically — and fail loudly with `JoinLintError` on ambiguous or unindexed joins.
+- **Strict `<table_name>_id` PKs:** Permanent tables declare `<table_name>_id` (for instance `guest_id`, `booking_id`). That lets `.join(Booking)` emit `JOIN booking USING (booking_id)` automatically — and fail loudly with `JoinLintError` on ambiguous or unindexed joins.
 - **No accidental full-table wipes:** `pg.delete(Room)` or `pg.update(Room).set(...)` without a `.where(...)` raises `UnsafeDmlError` at query-build time (before anything hits the wire) unless you explicitly pass `.allow_full_table(reason="...")`.
 - **Constant SQL shapes (one prepared statement forever):** `in_any(...)` always compiles to `= ANY($1)` and `insert_many(...)` always compiles to `UNNEST(...)`. Whether you send 3 items or 3,000, PostgreSQL sees **one** SQL text, **one** prepared statement, and **one** cached plan. (Modern PostgreSQL also squashes variable `IN` lists inside `pg_stat_statements`; pgdorm gives you the same stability at the wire protocol level and for bulk inserts too.)
 - **PgBouncer-first:** `Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)` handles transaction-pooling constraints cleanly, `local_settings=` uses transaction-scoped `set_config(..., true)`, and `on_commit=pg.enums.OnCommit.DROP` keeps temp staging tables collision-free.
