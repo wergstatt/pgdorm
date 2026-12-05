@@ -130,5 +130,5 @@ ORDER BY code ASC;
 
 | Previous | Next |
 | :--- | ---: |
-| [← 7 · Schema Guardrails & UniqueNulls](field_notes_schema_guardrails.md) | [Dormitory Schema →](schema_reference.md) |
+| [← 7 · Schema Guardrails & UniqueNulls](field_notes_schema_guardrails.md) | [9 · ASOF & k-NN Joins →](field_notes_asof_and_knn_joins.md) |
 <!-- /dorm:nav -->

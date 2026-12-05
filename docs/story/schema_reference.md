@@ -361,5 +361,5 @@ class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
 
 | Previous | Next |
 | :--- | ---: |
-| [← 8 · Semi-Joins & Anti-Joins](field_notes_semi_and_anti_joins.md) | [Zero-SQL Hall of Shame →](hall_of_shame.md) |
+| [← 9 · ASOF & k-NN Joins](field_notes_asof_and_knn_joins.md) | [Zero-SQL Hall of Shame →](hall_of_shame.md) |
 <!-- /dorm:nav -->

@@ -20,6 +20,18 @@ class CompanionEntry:
 
 COMPANIONS: tuple[CompanionEntry, ...] = (
     CompanionEntry(
+        example_slug="asof_and_knn_joins",
+        class_name="TariffQuote",
+        category=CompanionCategory.TYPE_DEMO,
+        reason="Composite-indexed tariff quote series for asof_join and knn_join demo.",
+    ),
+    CompanionEntry(
+        example_slug="asof_and_knn_joins",
+        class_name="UnindexedQuote",
+        category=CompanionCategory.COUNTER_EXAMPLE,
+        reason="Counter-example missing (dormitory_id, effective_at) index for JoinLintError.",
+    ),
+    CompanionEntry(
         example_slug="assimilating_legacy_hostel",
         class_name="BunkStay",
         category=CompanionCategory.LEGACY,
