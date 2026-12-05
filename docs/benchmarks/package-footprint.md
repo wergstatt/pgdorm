@@ -159,5 +159,5 @@ uv run --no-sync python tools/docsgen sync
 
 | Previous | Next |
 | :--- | ---: |
-| [← External ORM Suite (A–K)](orm-benchmarks.md) | [Proving Grounds →](../proving/index.md) |
+| [← External ORM Suite (A–K)](orm-benchmarks.md) | [API Overview →](../reference/index.md) |
 <!-- /dorm:nav -->

@@ -142,7 +142,7 @@ For a copy-paste per-test `t_<hex>` schema isolation `conftest.py` (zero mocks, 
 
 | Capability | Supported? | How to express it in `pgdorm` |
 | :--- | :---: | :--- |
-| Standard PostgreSQL SQL (`SELECT`, joins, CTEs, `WITH RECURSIVE`, `LATERAL`, windows, `ROLLUP`/`CUBE`, `MERGE`, `RETURNING OLD/NEW`) | **Yes** | Typed query builders (see [Hall of Shame](../story/hall_of_shame.md)) |
+| Standard PostgreSQL SQL (`SELECT`, joins, CTEs, `WITH RECURSIVE`, `LATERAL`, windows, `ROLLUP`/`CUBE`, `MERGE`, `RETURNING OLD/NEW`) | **Yes** | Typed query builders (see [Field Note 6](../story/field_notes_search_json_and_dml.md)) |
 | Extension functions (`pg_trgm` `similarity()`, `postgis` `ST_DWithin()`, `pgcrypto`, etc.) | **Yes** | `pg.func("similarity", Guest.full_name, term, returns=float)` |
 | Extension column types (`citext`, `ltree`, `vector(384)`, `geometry`, custom `DOMAIN`s) | **Yes** | `Annotated[str, pg.CustomType(pg_type="...")]` + `pgm.CreateExtension(name="...")` |
 | Custom infix extension operators not built into `Col` (e.g. `<->` vector distance, `%` trigram) | **Function form** | Call the underlying PostgreSQL function via `pg.func(...)` (e.g., `cosine_distance(...)`, `word_similarity(...)`) |

@@ -7,10 +7,10 @@
 
 This book teaches it over one very long night shift at a hostel for elephants.
 
-**[Start your first shift →](story/00_prologue.md)** · [Why pgdorm? (10-minute evaluation)](guide/why-pgdorm.md) · [60-Second Quickstart](guide/first-shift.md) · [Renovations (Migrations)](migrations/index.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [Hall of Shame](story/hall_of_shame.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md) · [Story map](story/index.md)
+**[Start your first shift →](story/00_prologue.md)** · [Why pgdorm? (10-minute evaluation)](guide/why-pgdorm.md) · [60-Second Quickstart](guide/first-shift.md) · [Renovations (Migrations)](migrations/index.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md) · [Story map](story/index.md)
 
 !!! tip "Evaluating `pgdorm` for production?"
-    Jump straight to **[The Zero-SQL Hall of Shame](story/hall_of_shame.md)**, the **[House Rules & Error Fixes](guide/house-rules-and-errors.md)**, and the **[API Reference](reference/index.md)** — or append `.md` to any page URL for clean Markdown.
+    Jump straight to **[House Rules & Error Fixes](guide/house-rules-and-errors.md)**, **[Field Notes](story/field_notes_uow_and_identity_map.md)**, and the **[API Reference](reference/index.md)** — or append `.md` to any page URL for clean Markdown.
 <!-- /site:skip -->
 
 ## A 30-second taste
@@ -49,7 +49,7 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**40** runnable programs · **258** outputs verified on every test run · **4,370** SQL statements captured live from PostgreSQL
+**39** runnable programs · **252** outputs verified on every test run · **4,348** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL instance, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.

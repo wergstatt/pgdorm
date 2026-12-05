@@ -34,13 +34,6 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
         ),
         ("compat", "tests/compat/", "unit", "no", "Older release snapshots still load and diff"),
         (
-            "cases",
-            "tests/cases/",
-            "cases",
-            "yes",
-            "Real open-source applications adopted step by step, graded by their own SQL",
-        ),
-        (
             "typing",
             "tests/typing/",
             "typing",

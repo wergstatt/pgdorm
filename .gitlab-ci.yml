@@ -157,7 +157,7 @@ python-lint:
     - uv run --no-sync ruff format --check python tests examples tools bench
     - uv run --no-sync python examples/_tools.py check
     - uv run --no-sync python tools/repo_hygiene.py
-    - uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_upstream_refs.py tools/test_compat.py tools/test_giants.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_local_tables.py -q
+    - uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_local_tables.py -q
     - git fetch origin --tags --quiet || true
     - uv run --no-sync python tools/compat.py api
     - |
@@ -619,21 +619,6 @@ bench-regression:
       allow_failure: true
     - *is-default-or-release-branch
     - *is-web-or-schedule
-
-# Weekly alarm: fails when pgexercises.com (or another pinned upstream reference behind the
-# Proving Grounds docs) changes, forcing `tools/upstream_refs.py refresh` + re-verified solutions.
-upstream-drift:
-  image: "${UV_IMAGE}"
-  stage: lint
-  needs: []
-  interruptible: true
-  script:
-    - python3 tools/upstream_refs.py check
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
-    - if: '$CI_PIPELINE_SOURCE == "web"'
-      when: manual
-      allow_failure: true
 
 security-audit:
   image: "${RUST_IMAGE}"

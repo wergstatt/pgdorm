@@ -54,7 +54,7 @@ The renovation (migration) chapters still spend most of their round trips readin
 
 There is no `execute_raw`. Queries, DDL, catalog introspection and migrations are typed Python, compiled by a Rust core into deterministic SQL: one clause per line, upper-case keywords, lower-case function calls, and one prepared statement per query shape (`= ANY($1)`, never a variable-length `IN` list).
 
-- See it: [The Zero-SQL Hall of Shame](../story/hall_of_shame.md) compares the hardest hand-written queries with their pgdorm form, side by side with the SQL PostgreSQL received.
+- See it: [Field Note 6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) shows full-text search, JSONPath, `LATERAL`, `QUALIFY`, percentiles, and data-modifying CTEs side by side with the SQL PostgreSQL received.
 
 ## 4. Mistakes fail at import time
 
