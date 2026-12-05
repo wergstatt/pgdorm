@@ -82,7 +82,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | [`features/pg18/`](./integration/features/pg18/) | `schema`, `test_pg18` | `test_support.dorm`, `test_support.factories` |
 | [`features/pg19/`](./integration/features/pg19/) | `schema`, `test_pg19` | — |
 | [`graph/`](./integration/graph/) | `test_lateral_and_split`, `test_recursive_cte`, `test_set_ops` | `test_support.dorm`, `test_support.factories` |
-| [`migrate/`](./integration/migrate/) | `test_constraint_convergence`, `test_multischema_and_extensions` | `test_support.dorm` |
+| [`migrate/`](./integration/migrate/) | `test_constraint_convergence`, `test_multischema_and_extensions` | `test_support.dorm`, `test_support.onboarding` |
 | [`migrations/`](./integration/migrations/) | `schema`, `test_adoption_atomicity`, `test_adoption_expression_rewrite`, `test_brownfield_bind_roundtrip`, `test_cli`, `test_data_preservation`, `test_defaults_and_serial_conversion`, `test_deferrable_fks`, `test_ledger_layout`, `test_locks_and_recovery`, `test_online_ddl_and_hazards`, `test_owned_sequences`, `test_pool_mode_roundtrip`, `test_required_extensions`, `test_roundtrip_property`, `test_starter_e2e`, `test_sync_lifecycle`, `test_type_roundtrip`, `test_versioned_and_evolution`, `test_view_dependency_hazards`, `typecheck` | `test_support.dorm`, `test_support.ladder`, `test_support.onboarding` |
 | [`migrations/onboarding/`](./integration/migrations/onboarding/) | `test_onboarding_cases`, `test_onboarding_cli` | `test_support.onboarding` |
 | [`models/`](./integration/models/) | `test_index_names`, `test_timestamp_stamps` | `test_support`, `test_support.dorm`, `test_support.factories` |

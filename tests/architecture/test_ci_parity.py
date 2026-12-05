@@ -244,18 +244,33 @@ def test_ci_mr_gate_is_non_blocking_and_separated_from_lint() -> None:
     assert "stage: lint" in rust_body
 
 
-def _is_docker_cmd_node(node: ast.expr) -> bool:
+_FORBIDDEN_CLI_EXES = frozenset({"docker", "psql"})
+_PSQL_SUBPROCESS_ALLOWLIST = frozenset(
+    {
+        "tests/test_support/onboarding.py",
+        "tests/unit/docs/test_doc_guide_snippets.py",
+    }
+)
+
+
+def _forbidden_cli_exe(node: ast.expr) -> str | None:
     if isinstance(node, (ast.List, ast.Tuple)) and node.elts:
         first = node.elts[0]
-        return isinstance(first, ast.Constant) and first.value == "docker"
-    return False
+        if (
+            isinstance(first, ast.Constant)
+            and isinstance(first.value, str)
+            and first.value in _FORBIDDEN_CLI_EXES
+        ):
+            return first.value
+    return None
 
 
 def test_no_docker_cli_subprocess_in_tests_or_tools() -> None:
-    """Forbid `subprocess.*(["docker", ...])` in `tests/` and `tools/` (DinD CI has no CLI)."""
+    """Forbid `subprocess.*(["docker"|"psql", ...])` in `tests/` and `tools/` (no DinD CLIs)."""
     hits: list[str] = []
     for dirname in ("tests", "tools"):
         for p in sorted((REPO_ROOT / dirname).rglob("*.py")):
+            rel = str(p.relative_to(REPO_ROOT))
             tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
             for node in ast.walk(tree):
                 if (
@@ -264,12 +279,13 @@ def test_no_docker_cli_subprocess_in_tests_or_tools() -> None:
                     and isinstance(node.func.value, ast.Name)
                     and node.func.value.id == "subprocess"
                     and node.args
-                    and _is_docker_cmd_node(node.args[0])
+                    and (exe := _forbidden_cli_exe(node.args[0])) is not None
+                    and not (exe == "psql" and rel in _PSQL_SUBPROCESS_ALLOWLIST)
                 ):
-                    hits.append(f"{p.relative_to(REPO_ROOT)}:{node.lineno}")
+                    hits.append(f"{rel}:{node.lineno} ({exe})")
     assert not hits, (
-        "Use `docker.from_env()` (`docker-py`) instead of `subprocess.*(['docker', ...])`:\n  "
-        + "\n  ".join(hits)
+        "Use `docker.from_env()` (`docker-py`) / `load_sql_schema(...)` instead of "
+        "`subprocess.*(['docker'|'psql', ...])`:\n  " + "\n  ".join(hits)
     )
 
 
