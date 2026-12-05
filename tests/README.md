@@ -18,7 +18,7 @@ Tests that need PostgreSQL start a throwaway container on their own.
 | Folder | Marker | Needs PostgreSQL | Proves that… | Modules |
 | :--- | :--- | :---: | :--- | :---: |
 | [`tests/unit/`](./unit/) | `unit` | no | Pure logic: SQL compilation, schema rules, migration planning | 45 |
-| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against a real PostgreSQL server, directly and behind PgBouncer | 104 |
+| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against a real PostgreSQL server, directly and behind PgBouncer | 101 |
 | [`tests/docs/`](./docs/) | `docs` | yes | Every tutorial runs and prints exactly what the docs claim, SQL included | 3 |
 | [`tests/compat/`](./compat/) | `unit` | no | Older release snapshots still load and diff | 1 |
 | [`tests/cases/`](./cases/) | `cases` | yes | Real open-source applications adopted step by step, graded by their own SQL | 21 |
@@ -67,14 +67,14 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 </details>
 
 <details>
-<summary><strong><code>tests/integration/</code></strong> — 28 scopes · 104 modules</summary>
+<summary><strong><code>tests/integration/</code></strong> — 28 scopes · 101 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
 | [`analytics/`](./integration/analytics/) | `test_keyset_and_locks`, `test_rollup_and_grouping`, `test_self_join`, `test_windows_and_qualify` | `test_support.dorm`, `test_support.factories` |
 | [`arrow/`](./integration/arrow/) | `schema`, `test_arrow`, `typecheck` | — |
 | [`codecs/`](./integration/codecs/) | `schema`, `test_codecs` | — |
-| [`crud/`](./integration/crud/) | `schema`, `test_crud_verbs`, `test_into_projections`, `test_quickstart`, `test_readonly` | `test_support.dorm`, `test_support.factories` |
+| [`crud/`](./integration/crud/) | `test_crud_verbs`, `test_into_projections`, `test_quickstart`, `test_readonly` | `test_support.dorm`, `test_support.factories` |
 | [`docs/`](./integration/docs/) | `test_doc_quickstart_and_library`, `test_field_notes_assimilation`, `test_field_notes_enums`, `test_field_notes_hydration`, `test_field_notes_uow`, `test_field_notes_wire_json` | — |
 | [`features/pg18/`](./integration/features/pg18/) | `schema`, `test_pg18` | `test_support.dorm`, `test_support.factories` |
 | [`features/pg19/`](./integration/features/pg19/) | `schema`, `test_pg19` | — |
@@ -83,9 +83,9 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | [`migrations/onboarding/`](./integration/migrations/onboarding/) | `test_onboarding_cases`, `test_onboarding_cli` | `test_support.onboarding` |
 | [`models/`](./integration/models/) | `test_index_names`, `test_timestamp_stamps` | `test_support`, `test_support.dorm`, `test_support.factories` |
 | [`models/grid/`](./integration/models/grid/) | `schema`, `test_grid`, `typecheck` | — |
-| [`models/inheritance/`](./integration/models/inheritance/) | `schema`, `test_inheritance`, `typecheck` | — |
+| [`models/inheritance/`](./integration/models/inheritance/) | `test_inheritance`, `typecheck` | `test_support.dorm`, `test_support.factories` |
 | [`models/mixins/`](./integration/models/mixins/) | `schema`, `test_mixins`, `typecheck` | — |
-| [`models/partitioning/`](./integration/models/partitioning/) | `schema`, `test_partitioning`, `typecheck` | — |
+| [`models/partitioning/`](./integration/models/partitioning/) | `test_partitioning`, `typecheck` | `test_support.dorm`, `test_support.factories` |
 | [`plans/`](./integration/plans/) | `test_plans` | `test_support.dorm`, `test_support.factories` |
 | [`query/`](./integration/query/) | `test_asof_and_nearest_joins`, `test_correlated_subqueries_and_distinct`, `test_expr_oracle_property`, `test_expressions_and_json_mode`, `test_expressions_casts_and_enums`, `test_joined_subtypes`, `test_multi_table_dml_and_lateral`, `test_output_equivalence`, `test_relational_oracle`, `test_semi_anti_joins` | `test_support.dorm`, `test_support.factories`, `test_support.onboarding` |
 | [`relations/composite/`](./integration/relations/composite/) | `schema`, `test_composite`, `typecheck` | — |
@@ -162,4 +162,4 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (192 test modules across 47 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (189 test modules across 47 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.

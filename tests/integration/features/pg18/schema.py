@@ -1,10 +1,9 @@
-from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
 import pgdorm as pg
-from pgdorm import Col, Range
+from pgdorm import Col
 
 
 class ShopOrder(pg.Table):
@@ -29,13 +28,3 @@ class ShopOrder(pg.Table):
                 pg.func("round", cls.subtotal * (Decimal(1) + cls.tax_rate), 2, returns=Decimal),
             ),
         )
-
-
-class Reservation(pg.Table):
-    room_id: Col[int] = pg.col()
-    during: Col[Range[datetime]] = pg.col()
-    guest: Col[str] = pg.col()
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.TemporalPrimaryKey(cls.room_id, cls.during),)

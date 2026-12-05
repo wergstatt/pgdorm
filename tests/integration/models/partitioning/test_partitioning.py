@@ -1,68 +1,68 @@
 from datetime import UTC, datetime
-from typing import Any
+from decimal import Decimal
 
 import pytest
 
 import pgdorm as pg
 from pgdorm.testing import (
-    PgContainerInfo,
     TestDB,
 )
-from tests.integration.models.partitioning.schema import MetricEvent
+from tests.test_support.dorm import ACT4_TABLES, DoorEvent, Species
+from tests.test_support.factories import seed_lisbon
 
 
-async def test_declarative_range_partitioning_and_pg18_partition_pruning(
-    pg_db: TestDB,
-    pg_snapshot: Any,
-    pg_info: PgContainerInfo,
-    request: pytest.FixtureRequest,
-) -> None:
-    await pg_db.create_all(MetricEvent)
+async def test_declarative_range_partitioning_and_pg18_partition_pruning(pg_db: TestDB) -> None:
+    await pg_db.create_all(*ACT4_TABLES)
+    dorm, rooms, _guests = await seed_lisbon(pg_db)
     await pg_db.create_partition(
-        MetricEvent,
-        name="metric_event_2026_01",
-        for_values="FROM ('2026-01-01 00:00:00+00') TO ('2026-02-01 00:00:00+00')",
+        DoorEvent,
+        name="door_event_2026_05",
+        for_values="FROM ('2026-05-01 00:00:00+00') TO ('2026-06-01 00:00:00+00')",
     )
     await pg_db.create_partition(
-        MetricEvent,
-        name="metric_event_2026_02",
-        for_values="FROM ('2026-02-01 00:00:00+00') TO ('2026-03-01 00:00:00+00')",
+        DoorEvent,
+        name="door_event_2026_06",
+        for_values="FROM ('2026-06-01 00:00:00+00') TO ('2026-07-01 00:00:00+00')",
     )
 
-    await pg_db.all(
-        pg.insert_many(
-            MetricEvent,
-            [
-                MetricEvent(
-                    occurred_at=datetime(2026, 1, 15, 12, 0, tzinfo=UTC),
-                    service="api",
-                    latency_ms=14,
-                ),
-                MetricEvent(
-                    occurred_at=datetime(2026, 2, 10, 9, 30, tzinfo=UTC),
-                    service="api",
-                    latency_ms=22,
-                ),
-            ],
-        ).returning(MetricEvent)
-    )
-
-    q_jan = (
-        pg.select(MetricEvent)
-        .where(
-            (MetricEvent.occurred_at >= datetime(2026, 1, 1, 0, 0, tzinfo=UTC))
-            & (MetricEvent.occurred_at < datetime(2026, 2, 1, 0, 0, tzinfo=UTC))
+    def scan(at: datetime, badge: str) -> DoorEvent:
+        return DoorEvent(
+            scanned_at=at,
+            dormitory_id=dorm.dormitory_id,
+            room_id=rooms[0].room_id,
+            badge_code=badge,
+            species_type_id=Species.SAVANNA,
+            granted=True,
+            weight_kg=5400.0,
+            tariff_eur=Decimal("0.00"),
         )
-        .tag("partitioning.jan_metrics")
-    )
-    jan_rows = await pg_db.all(q_jan)
-    assert jan_rows == pg_snapshot(name="jan_partition_rows")
 
-    # Verify live PostgreSQL 18 partition pruning: ONLY `metric_event_2026_01` appears in EXPLAIN!
-    plan_jan = await pg_db.explain(q_jan, disable_seqscan=True)
-    plan_jan.assert_no_seq_scan()
-    assert "metric_event_2026_01" in plan_jan.raw_json
-    assert "metric_event_2026_02" not in plan_jan.raw_json
+    await pg_db.execute(
+        pg.insert_many(
+            DoorEvent,
+            [
+                scan(datetime(2026, 5, 18, 21, 0, tzinfo=UTC), "MAY-1"),
+                scan(datetime(2026, 6, 2, 7, 30, tzinfo=UTC), "JUN-1"),
+            ],
+        )
+    )
+
+    q_may = (
+        pg.select(DoorEvent)
+        .columns(DoorEvent.badge_code)
+        .where(
+            (DoorEvent.scanned_at >= datetime(2026, 5, 1, tzinfo=UTC))
+            & (DoorEvent.scanned_at < datetime(2026, 6, 1, tzinfo=UTC))
+        )
+        .tag("partitioning.may_scans")
+    )
+    assert await pg_db.all(q_may) == [("MAY-1",)]
+
+    # Live PostgreSQL 18 partition pruning: ONLY `door_event_2026_05` appears in EXPLAIN!
+    plan_may = await pg_db.explain(q_may, disable_seqscan=True)
+    plan_may.assert_no_seq_scan()
+    assert "door_event_2026_05" in plan_may.raw_json
+    assert "door_event_2026_06" not in plan_may.raw_json
 
 
 async def test_list_hash_partitioning_and_temporal_unique(pg_db: TestDB) -> None:

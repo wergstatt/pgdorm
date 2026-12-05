@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -8,11 +8,10 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import Range
 from pgdorm.testing import (
-    PgContainerInfo,
     TestDB,
 )
-from tests.integration.features.pg18.schema import Reservation, ShopOrder
-from tests.test_support.dorm import Rate, RoomCategory
+from tests.integration.features.pg18.schema import ShopOrder
+from tests.test_support.dorm import Rate, RoomAssignment, RoomCategory
 from tests.test_support.factories import seed_full_dorm
 
 
@@ -52,66 +51,6 @@ async def test_uuidv7_virtual_generated_and_returning_old_new(
     )
     assert delta == pg_snapshot(name="order_update_old_new")
 
-
-async def test_temporal_without_overlaps_and_range_codec(
-    pg_db: TestDB,
-    pg_snapshot: Any,
-    pg_info: PgContainerInfo,
-    request: pytest.FixtureRequest,
-) -> None:
-    await pg_db.create_all(Reservation)
-
-    jan_slot = Range(
-        lower=datetime(2026, 1, 10, 14, 0, tzinfo=UTC),
-        upper=datetime(2026, 1, 12, 11, 0, tzinfo=UTC),
-    )
-    adjacent_slot = Range(
-        lower=datetime(2026, 1, 12, 11, 0, tzinfo=UTC),
-        upper=datetime(2026, 1, 15, 11, 0, tzinfo=UTC),
-    )
-    overlapping_slot = Range(
-        lower=datetime(2026, 1, 11, 12, 0, tzinfo=UTC),
-        upper=datetime(2026, 1, 13, 12, 0, tzinfo=UTC),
-    )
-
-    r1 = await pg_db.one(
-        pg.insert(Reservation)
-        .values(Reservation(room_id=101, during=jan_slot, guest="Alice"))
-        .returning(Reservation)
-    )
-    # Adjacent (non-overlapping) half-open range succeeds!
-    r2 = await pg_db.one(
-        pg.insert(Reservation)
-        .values(Reservation(room_id=101, during=adjacent_slot, guest="Bob"))
-        .returning(Reservation)
-    )
-    assert [r1, r2] == pg_snapshot(name="non_overlapping_reservations")
-
-    # Overlapping range for the same room is rejected natively by PG 18 WITHOUT OVERLAPS PK!
-    with pytest.raises(pg.ExclusionViolationError) as exc_info:
-        await pg_db.one(
-            pg.insert(Reservation)
-            .values(Reservation(room_id=101, during=overlapping_slot, guest="Eve"))
-            .returning(Reservation)
-        )
-    tpk_name = Reservation.__pg_resolved_temporal__[0].name
-    assert tpk_name is not None
-    assert exc_info.value.sqlstate == "23P01"
-    assert exc_info.value.constraint == tpk_name
-
-    # Range overlap query (`&&`) hits the PG 18 temporal GiST PK index!
-    q_overlap = (
-        pg.select(Reservation)
-        .where((Reservation.room_id == 101) & Reservation.during.overlaps(overlapping_slot))
-        .tag("pg18.find_overlapping_reservations")
-    )
-    hits = await pg_db.all(q_overlap)
-    assert [h.guest for h in hits] == ["Alice", "Bob"]
-
-    plan_overlap = await pg_db.explain(q_overlap, disable_seqscan=True)
-    plan_overlap.assert_no_seq_scan()
-    plan_overlap.assert_uses_index(tpk_name)
-
     q_upd_old_new = (
         pg.update(ShopOrder)
         .set(subtotal=Decimal("250.00"))
@@ -119,8 +58,55 @@ async def test_temporal_without_overlaps_and_range_codec(
         .returning(pg.old(ShopOrder.total), pg.new(ShopOrder.total))
         .tag("pg18.update_order_returning_old_new")
     )
-    await pg_db.create_all(ShopOrder)
     assert await pg_db.explain(q_upd_old_new, disable_seqscan=True) is not None
+
+
+async def test_temporal_without_overlaps_and_range_codec(dorm_db: TestDB) -> None:
+    seed = await seed_full_dorm(dorm_db)
+    room = seed.rooms[2]  # seeded stay: 2026-05-01 .. 2026-05-04 for the first Lisbon booking
+    second_booking = seed.bookings[1]
+    adjacent = Range(lower=date(2026, 5, 4), upper=date(2026, 5, 7))
+    overlapping = Range(lower=date(2026, 5, 3), upper=date(2026, 5, 5))
+
+    # Adjacent (non-overlapping) half-open range succeeds!
+    await dorm_db.execute(
+        pg.insert(RoomAssignment).values(
+            RoomAssignment(
+                room_id=room.room_id, stay=adjacent, booking_id=second_booking.booking_id
+            )
+        )
+    )
+
+    # Overlapping range for the same room is rejected natively by PG 18 WITHOUT OVERLAPS PK!
+    with pytest.raises(pg.ExclusionViolationError) as exc_info:
+        await dorm_db.execute(
+            pg.insert(RoomAssignment).values(
+                RoomAssignment(
+                    room_id=room.room_id, stay=overlapping, booking_id=second_booking.booking_id
+                )
+            )
+        )
+    tpk_name = RoomAssignment.__pg_resolved_temporal__[0].name
+    assert tpk_name is not None
+    assert exc_info.value.sqlstate == "23P01"
+    assert exc_info.value.constraint == tpk_name
+
+    # Range overlap query (`&&`) hits the PG 18 temporal GiST PK index!
+    q_overlap = (
+        pg.select(RoomAssignment)
+        .where((RoomAssignment.room_id == room.room_id) & RoomAssignment.stay.overlaps(overlapping))
+        .order_by(RoomAssignment.stay.asc())
+        .tag("pg18.find_overlapping_assignments")
+    )
+    hits = await dorm_db.all(q_overlap)
+    assert [h.stay for h in hits] == [
+        Range(lower=date(2026, 5, 1), upper=date(2026, 5, 4)),
+        adjacent,
+    ]
+
+    plan_overlap = await dorm_db.explain(q_overlap, disable_seqscan=True)
+    plan_overlap.assert_no_seq_scan()
+    plan_overlap.assert_uses_index(tpk_name)
 
 
 async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestDB) -> None:
