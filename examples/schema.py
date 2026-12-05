@@ -256,6 +256,42 @@ class Rate(pg.Table):
         return (pg.TemporalUnique(cls.dormitory_id, cls.room_category_type_id, cls.valid_during),)
 
 
+class RatePlan(pg.Table):
+    """A dormitory's own named price plan; `(dormitory_id, rate_plan_id)` keys tenant-safe refs."""
+
+    rate_plan_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    name: Col[str]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.dormitory_id, cls.rate_plan_id),)
+
+
+class StayQuote(pg.Table):
+    """A price quoted to a guest; it can only cite its own dormitory's plans.
+
+    Retiring a plan clears just `rate_plan_id` (`ON DELETE SET NULL (rate_plan_id)`), so the quote
+    keeps its NOT NULL `dormitory_id` and never leaks across tenants.
+    """
+
+    stay_quote_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
+    rate_plan_id: Col[int | None] = pg.col(default=None)
+    nightly_price: Col[Money]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.ForeignKey(
+                local_refs=(cls.dormitory_id, cls.rate_plan_id),
+                ref_cols=(RatePlan.dormitory_id, RatePlan.rate_plan_id),
+                on_delete=pg.SetNull(cls.rate_plan_id),
+            ),
+        )
+
+
 class Payment(pg.Table):
     payment_id: Col[int] = pg.pk(default=pg.identity())
     payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
@@ -306,6 +342,26 @@ class FrontDeskNote(pg.Table, optimistic_lock=True):
         return (pg.Index(cls.dormitory_id, cls.room_id),)
 
 
+class RoomFixture(pg.Table):
+    """Open class-table inheritance: one fixture may play several roles (bath and shower)."""
+
+    room_fixture_id: Col[int] = pg.pk(default=pg.identity())
+    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
+    installed_on: Col[date]
+
+
+class Bath(RoomFixture, joined=True):
+    capacity_liters: Col[pg.Int4]
+
+
+class MudBath(Bath, joined=True):
+    mud_temp_c: Col[pg.Int2]
+
+
+class TrunkShower(RoomFixture, joined=True):
+    nozzle_count: Col[pg.Int2]
+
+
 # ── Act IV — Partitioned IoT Telemetry, Reviews & Ephemeral Staging ────────────────────────
 
 
@@ -324,6 +380,50 @@ class DoorEvent(pg.Table):
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (pg.PartitionBy.range(cls.scanned_at),)
+
+
+class SecurityDeskLog(pg.Table, abstract=True):
+    """Columns every security-desk table shares (an abstract mixin, never a table itself)."""
+
+    logged_by: Col[str]
+    shift_code: Col[Code]
+
+
+class SecurityAlert(SecurityDeskLog):
+    security_alert_id: Col[int] = pg.pk(default=pg.identity())
+    wing: Col[Code] = pg.pk()
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    message: Col[str]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.PartitionBy.list(cls.wing),)
+
+
+class KeycardIssue(SecurityDeskLog):
+    keycard_issue_id: Col[int] = pg.pk(default=pg.identity())
+    guest_id: Col[int] = pg.pk()
+    badge_code: Col[str]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.PartitionBy.hash(cls.guest_id),
+            pg.ForeignKey(
+                local_refs=(cls.guest_id,),
+                ref_cols=(Guest.guest_id,),
+                on_delete=pg.enums.OnDelete.CASCADE,
+            ),
+        )
+
+
+class DoorEventDefault(pg.Table, read_only=True):
+    """The night auditor's read-only view of DoorEvent's catch-all partition (late scans)."""
+
+    door_event_id: Col[int]
+    scanned_at: Col[datetime]
+    room_id: Col[int]
+    badge_code: Col[str]
 
 
 class GuestReview(pg.Table):
@@ -386,12 +486,20 @@ ACT2_TABLES: tuple[pg.AnyTable, ...] = (
     CleaningTask,
     MaintenanceTask,
     FrontDeskNote,
+    RatePlan,
+    StayQuote,
+    RoomFixture,
+    Bath,
+    MudBath,
+    TrunkShower,
 )
 
 ACT4_TABLES: tuple[pg.AnyTable, ...] = (
     *ACT1_TABLES,
     FrontDeskNote,
     DoorEvent,
+    SecurityAlert,
+    KeycardIssue,
     GuestReview,
     GuestReviewArchive,
 )
@@ -399,11 +507,16 @@ ACT4_TABLES: tuple[pg.AnyTable, ...] = (
 ALL_TABLES: tuple[pg.AnyTable, ...] = (
     *ACT2_TABLES,
     DoorEvent,
+    SecurityAlert,
+    KeycardIssue,
     GuestReview,
     GuestReviewArchive,
 )
 
 TEMP_TABLES: tuple[type[pg.Table], ...] = (StageGuestFeed,)
+
+# Read-only models over relations PostgreSQL creates for us (never in `create_all`).
+READ_ONLY_TABLES: tuple[type[pg.Table], ...] = (DoorEventDefault,)
 
 # ── The Internship: the Dormitory schema grown one migration at a time ─────────────────────
 # Each step adds tables on top of everything before it (dependencies first), so the
@@ -416,7 +529,16 @@ INTERNSHIP_STEPS: tuple[tuple[str, tuple[pg.AnyTable, ...]], ...] = (
     ("guests", (Guest,)),
     (
         "bookings",
-        (BookingStatusType, BookingChannelType, Booking, BookingGuest, RoomAssignment, Rate),
+        (
+            BookingStatusType,
+            BookingChannelType,
+            Booking,
+            BookingGuest,
+            RoomAssignment,
+            Rate,
+            RatePlan,
+            StayQuote,
+        ),
     ),
     ("money", (ChargeKindType, PaymentMethodType, Charge, Payment)),
     (
@@ -427,7 +549,13 @@ INTERNSHIP_STEPS: tuple[tuple[str, tuple[pg.AnyTable, ...]], ...] = (
             CleaningTask,
             MaintenanceTask,
             FrontDeskNote,
+            RoomFixture,
+            Bath,
+            MudBath,
+            TrunkShower,
             DoorEvent,
+            SecurityAlert,
+            KeycardIssue,
             GuestReview,
             GuestReviewArchive,
         ),

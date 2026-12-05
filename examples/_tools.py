@@ -160,14 +160,23 @@ def _collect_table_columns(path: Path) -> dict[str, tuple[set[str], set[str]]]:
 def check_schema_dead_tables() -> list[str]:
     import schema as dorm_schema
 
-    registered = {t.__pg_table__ for t in (*dorm_schema.ALL_TABLES, *dorm_schema.TEMP_TABLES)}
+    registered = {
+        t.__pg_table__
+        for t in (
+            *dorm_schema.ALL_TABLES,
+            *dorm_schema.TEMP_TABLES,
+            *dorm_schema.READ_ONLY_TABLES,
+        )
+    }
     return [
-        f"examples/schema.py: {name} ({obj.__pg_table__!r}) is not in ALL_TABLES or TEMP_TABLES"
+        f"examples/schema.py: {name} ({obj.__pg_table__!r}) is not in ALL_TABLES, TEMP_TABLES "
+        "or READ_ONLY_TABLES"
         for name, obj in vars(dorm_schema).items()
         if isinstance(obj, type)
         and issubclass(obj, pg.Table)
         and obj not in {pg.Table, pg.TypeTable}
         and obj.__module__ == dorm_schema.__name__
+        and not obj.__pg_abstract__
         and obj.__pg_table__ not in registered
     ]
 

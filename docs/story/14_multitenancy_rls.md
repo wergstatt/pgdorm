@@ -1,11 +1,11 @@
 # Chapter 14 — Lisbon Can't See Porto
 
 <!-- dorm:hero -->
-**Act IV · Chapter 14** · 🕛 Month 6 · 09:00 · ⏱ 8 min read · 🥜🥜🥜🥜◌
+**Act IV · Chapter 14** · 🕛 Month 6 · 09:00 · ⏱ 11 min read · 🥜🥜🥜🥜◌
 
 `enable_rls()` · `create_policy()` · `local_settings=` · `PgBouncer-safe`
 
-▶ Run it yourself: [`examples/135_multitenancy_rls.py`](../../examples/135_multitenancy_rls.py)
+▶ Run it yourself: [`examples/188_multitenancy_rls.py`](../../examples/188_multitenancy_rls.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=office -->
@@ -58,9 +58,9 @@ class FrontDeskNote(pg.Table, optimistic_lock=True):
 <!-- /dorm:schema -->
 
 <!-- dorm:code multitenancy_rls#configure_rls -->
-```python title="examples/135_multitenancy_rls.py · configure_rls"
+```python title="examples/188_multitenancy_rls.py · configure_rls"
 async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
-    await pool.create_all(*ACT1_TABLES, FrontDeskNote)
+    await pool.create_all(*ACT1_TABLES, FrontDeskNote, RatePlan, StayQuote)
     lis, opo = await pool.all(
         pg.insert_many(
             Dormitory,
@@ -118,7 +118,7 @@ async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
 Now Lisbon and Porto run the **exact same unfiltered `pg.select(FrontDeskNote)`** — and PostgreSQL guarantees each city only ever sees and writes its own rows:
 
 <!-- dorm:code multitenancy_rls#exercise_tenant_isolation -->
-```python title="examples/135_multitenancy_rls.py · exercise_tenant_isolation" hl_lines="15 33 41 55"
+```python title="examples/188_multitenancy_rls.py · exercise_tenant_isolation" hl_lines="15 33 41 55"
 async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None:
     # `local_settings` fuses `BEGIN` + `set_config(..., true)` + DML + `COMMIT` in 1 RTT
     # and stays 100% safe under PgBouncer transaction pooling (settings reset at COMMIT).
@@ -189,14 +189,108 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
 >
 > When connecting through PgBouncer (`Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)`), pgdorm automatically omits startup `options` (which would otherwise trigger `08P01` protocol errors), supports `prepared_statements=False` when proxies disable prepared statements, and ensures `local_settings=` always uses `set_config(..., true)` inside the transaction so no session state ever leaks between pooled tenants.
 
+## 3. Tenant-safe references: composite keys with `SET NULL (column)`
+
+Row-level security hides rows, but a foreign key could still point across tenants. A `StayQuote` therefore cites a `RatePlan` through the composite key `(dormitory_id, rate_plan_id)`, which can only match a plan of the quote's own dormitory:
+
+<!-- dorm:schema RatePlan, StayQuote -->
+```python title="examples/schema.py · RatePlan, StayQuote"
+class RatePlan(pg.Table):
+    """A dormitory's own named price plan; `(dormitory_id, rate_plan_id)` keys tenant-safe refs."""
+
+    rate_plan_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    name: Col[str]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.dormitory_id, cls.rate_plan_id),)
+
+
+class StayQuote(pg.Table):
+    """A price quoted to a guest; it can only cite its own dormitory's plans.
+
+    Retiring a plan clears just `rate_plan_id` (`ON DELETE SET NULL (rate_plan_id)`), so the quote
+    keeps its NOT NULL `dormitory_id` and never leaks across tenants.
+    """
+
+    stay_quote_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
+    rate_plan_id: Col[int | None] = pg.col(default=None)
+    nightly_price: Col[Money]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.ForeignKey(
+                local_refs=(cls.dormitory_id, cls.rate_plan_id),
+                ref_cols=(RatePlan.dormitory_id, RatePlan.rate_plan_id),
+                on_delete=pg.SetNull(cls.rate_plan_id),
+            ),
+        )
+```
+<!-- /dorm:schema -->
+
+<!-- dorm:code multitenancy_rls#tenant_safe_rate_plans -->
+```python title="examples/188_multitenancy_rls.py · tenant_safe_rate_plans" hl_lines="32 41"
+async def tenant_safe_rate_plans(pool: pg.Pool, lis_id: int, opo_id: int) -> None:
+    # A quote cites a plan through the composite FK (dormitory_id, rate_plan_id) -> rate_plan,
+    # so Lisbon can only ever quote Lisbon's own plans.
+    lis_plan, opo_plan = await pool.all(
+        pg.insert_many(
+            RatePlan,
+            [
+                RatePlan(dormitory_id=lis_id, name="Lisbon Summer"),
+                RatePlan(dormitory_id=opo_id, name="Porto Winter"),
+            ],
+        ).returning(RatePlan)
+    )
+    jumbo = await pool.one(
+        pg.insert(Guest)
+        .values(Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Savanna"))
+        .returning(Guest)
+    )
+
+    def quote(plan: RatePlan) -> StayQuote:
+        return StayQuote(
+            dormitory_id=lis_id,
+            guest_id=jumbo.guest_id,
+            rate_plan_id=plan.rate_plan_id,
+            nightly_price=Decimal("240.00"),
+        )
+
+    summer = await pool.one(pg.insert(StayQuote).values(quote(lis_plan)).returning(StayQuote))
+    try:
+        await pool.execute(pg.insert(StayQuote).values(quote(opo_plan)))
+    except pg.ForeignKeyViolationError:
+        print("Lisbon cannot quote Porto's plan")
+        # => Lisbon cannot quote Porto's plan
+
+    # Retiring a plan clears only `rate_plan_id` (`ON DELETE SET NULL (rate_plan_id)`); the quote
+    # keeps its NOT NULL `dormitory_id` instead of being deleted or orphaned across tenants.
+    await pool.execute(pg.delete(RatePlan).where(RatePlan.rate_plan_id == lis_plan.rate_plan_id))
+    kept = await pool.one(
+        pg.select(StayQuote).where(StayQuote.stay_quote_id == summer.stay_quote_id)
+    )
+    print(f"quote kept for dormitory {kept.dormitory_id}, plan now {kept.rate_plan_id}")
+    # => quote kept for dormitory 1, plan now None
+```
+<!-- /dorm:code -->
+
+**What just happened**
+
+- Quoting Porto's plan from a Lisbon quote failed with `ForeignKeyViolationError`, because no `rate_plan` row has Lisbon's `dormitory_id` together with Porto's `rate_plan_id`.
+- `pg.SetNull(cls.rate_plan_id)` compiled to PostgreSQL's `ON DELETE SET NULL (rate_plan_id)`. Retiring the plan cleared only the plan reference. A plain `SET NULL` would also have nulled the NOT NULL `dormitory_id` and failed.
+
 ## What PostgreSQL actually received
 
 <!-- dorm:wire multitenancy_rls -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 33 statements in 17 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 39 statements in 23 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 22 statements omitted · full transcript in examples/__wire__/multitenancy_rls.sql
+-- ⚙ schema setup (create_all): 27 statements omitted · full transcript in examples/__wire__/multitenancy_rls.sql
 
 -- ── round trip 1 ──
 INSERT INTO dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
@@ -292,6 +386,42 @@ VALUES ($1, $2, $3);
 
 -- ── round trip 17 ──
 ROLLBACK;
+
+-- ── round trip 18 ──
+INSERT INTO rate_plan (dormitory_id, name)
+SELECT u.c0, u.c1
+FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
+ORDER BY u.ord
+RETURNING rate_plan_id, dormitory_id, name;
+-- → 2 rows
+
+-- ── round trip 19 ──
+INSERT INTO guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at;
+-- → 1 row
+
+-- ── round trip 20 ──
+INSERT INTO stay_quote (dormitory_id, guest_id, rate_plan_id, nightly_price)
+VALUES ($1, $2, $3, $4)
+RETURNING stay_quote_id, dormitory_id, guest_id, rate_plan_id, nightly_price;
+-- → 1 row
+
+-- ── round trip 21 ──
+INSERT INTO stay_quote (dormitory_id, guest_id, rate_plan_id, nightly_price)
+VALUES ($1, $2, $3, $4);
+-- ✗ PostgreSQL rejected this round trip: SQLSTATE 23503
+
+-- ── round trip 22 ──
+DELETE FROM rate_plan
+WHERE rate_plan_id = $1;
+-- → 1 affected
+
+-- ── round trip 23 ──
+SELECT stay_quote_id, dormitory_id, guest_id, rate_plan_id, nightly_price
+FROM stay_quote
+WHERE stay_quote_id = $1;
+-- → 1 row
 ```
 
 </details>

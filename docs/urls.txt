@@ -195,6 +195,7 @@
 /story/07_inheritance_payments_tasks/#1-choosing-sti-vs-cti
 /story/07_inheritance_payments_tasks/#2-single-table-payments-with-polymorphic-hydration
 /story/07_inheritance_payments_tasks/#3-class-table-tasks-with-1-rtt-writable-cte-inserts
+/story/07_inheritance_payments_tasks/#4-room-fixtures-open-multi-level-inheritance
 /story/07_inheritance_payments_tasks/#what-postgresql-actually-received
 /story/08_transactions_locks_queue/
 /story/08_transactions_locks_queue/#chapter-8-the-3-am-task-board
@@ -246,12 +247,15 @@
 /story/14_multitenancy_rls/#the-mission
 /story/14_multitenancy_rls/#1-enable-forced-rls-with-typed-ddl
 /story/14_multitenancy_rls/#2-fuse-local_settings-into-1-rtt-transactions
+/story/14_multitenancy_rls/#3-tenant-safe-references-composite-keys-with-set-null-column
 /story/14_multitenancy_rls/#what-postgresql-actually-received
 /story/15_partitioning_door_events/
 /story/15_partitioning_door_events/#chapter-15-a-million-door-scans
 /story/15_partitioning_door_events/#the-mission
 /story/15_partitioning_door_events/#1-declarative-range-partitioning-with-a-default-catch-all
 /story/15_partitioning_door_events/#2-prove-partition-pruning-with-explain
+/story/15_partitioning_door_events/#3-the-night-auditor-reads-the-catch-all-partition
+/story/15_partitioning_door_events/#4-the-security-desk-list-and-hash-partitions-sharing-a-mixin
 /story/15_partitioning_door_events/#what-postgresql-actually-received
 /story/16_arrow_polars_analytics/
 /story/16_arrow_polars_analytics/#chapter-16-the-polar-bears-arrive

@@ -21,23 +21,23 @@ Every number below comes from the SQL transcripts the test suite captures live f
 | The Story | [Partial Updates & Guardrails](../story/02_patch_and_returning.md) | 28 | 10 | 1 | 2.8 |
 | The Story | [The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) | 26 | 7 | 1 | 3.7 |
 | The Story | [A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) | 25 | 7 | 1 | 3.6 |
-| The Story | [Group Bookings & Folios](../story/05_joins_and_folios.md) | 74 | 14 | 1 | 5.3 |
-| The Story | [No Double Bookings](../story/06_temporal_bookings.md) | 70 | 13 | 1 | 5.4 |
-| The Story | [Payments & Chores](../story/07_inheritance_payments_tasks.md) | 73 | 16 | 1 | 4.6 |
-| The Story | [The 3 AM Task Board](../story/08_transactions_locks_queue.md) | 98 | 34 | 1 | 2.9 |
+| The Story | [Group Bookings & Folios](../story/05_joins_and_folios.md) | 84 | 14 | 1 | 6.0 |
+| The Story | [No Double Bookings](../story/06_temporal_bookings.md) | 80 | 13 | 1 | 6.2 |
+| The Story | [Payments & Chores](../story/07_inheritance_payments_tasks.md) | 89 | 22 | 1 | 4.0 |
+| The Story | [The 3 AM Task Board](../story/08_transactions_locks_queue.md) | 108 | 34 | 1 | 3.2 |
 | The Story | [The Endless Guest List](../story/09_keyset_pagination_plans.md) | 29 | 10 | 1 | 2.9 |
-| The Story | [Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) | 76 | 12 | 1 | 6.3 |
-| The Story | [The Morning Revenue Digest](../story/11_analytics_revenue_report.md) | 67 | 10 | 1 | 6.7 |
+| The Story | [Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) | 86 | 12 | 1 | 7.2 |
+| The Story | [The Morning Revenue Digest](../story/11_analytics_revenue_report.md) | 77 | 10 | 1 | 7.7 |
 | The Story | [Mapping the Empire](../story/12_hierarchy_regions_cte.md) | 30 | 12 | 1 | 2.5 |
 | The Story | [The Nightly Feed](../story/13_staging_and_merge_import.md) | 32 | 7 | 1 | 4.6 |
-| The Story | [Lisbon Can't See Porto](../story/14_multitenancy_rls.md) | 55 | 18 | 1 | 3.1 |
-| The Story | [A Million Door Scans](../story/15_partitioning_door_events.md) | 41 | 11 | 1 | 3.7 |
-| The Story | [The Polar Bears Arrive](../story/16_arrow_polars_analytics.md) | 38 | 8 | 1 | 4.8 |
-| The Story | [ETL, Lakehouse & Reverse ETL](../story/17_arrow_duckdb_lakehouse.md) | 37 | 7 | 1 | 5.3 |
+| The Story | [Lisbon Can't See Porto](../story/14_multitenancy_rls.md) | 66 | 24 | 1 | 2.8 |
+| The Story | [A Million Door Scans](../story/15_partitioning_door_events.md) | 53 | 19 | 1 | 2.8 |
+| The Story | [The Polar Bears Arrive](../story/16_arrow_polars_analytics.md) | 42 | 8 | 1 | 5.2 |
+| The Story | [ETL, Lakehouse & Reverse ETL](../story/17_arrow_duckdb_lakehouse.md) | 41 | 7 | 1 | 5.9 |
 | The Story | [The Booking Desk API](../story/18_web_api_and_telemetry.md) | 45 | 20 | 1 | 2.2 |
 | The Story | [Renovating While Open](../story/19_online_migrations.md) | 186 | 48 | 0 | 3.9 |
 | The Story | [Moby's Test Lab](../story/20_testing_your_app.md) | 27 | 6 | 1 | 4.5 |
-| Renovations | [The Internship](../migrations/00_internship.md) | 693 | 124 | 0 | 5.6 |
+| Renovations | [The Internship](../migrations/00_internship.md) | 735 | 124 | 0 | 5.9 |
 | Renovations | [Opening the Blueprints](../migrations/01_blueprints_and_sync.md) | 402 | 120 | 1 | 3.4 |
 | Renovations | [Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) | 278 | 77 | 0 | 3.6 |
 | Renovations | [Signed Work Orders](../migrations/03_versioned_migrations.md) | 91 | 27 | 0 | 3.4 |

@@ -1,11 +1,11 @@
 # Chapter 15 — A Million Door Scans
 
 <!-- dorm:hero -->
-**Act IV · Chapter 15** · 🕛 Month 6 · 00:00 on the 1st · ⏱ 7 min read · 🥜🥜🥜◌◌
+**Act IV · Chapter 15** · 🕛 Month 6 · 00:00 on the 1st · ⏱ 12 min read · 🥜🥜🥜◌◌
 
 `PartitionBy.range()` · `create_partition()` · `default partition` · `partition pruning`
 
-▶ Run it yourself: [`examples/116_partitioning_door_events.py`](../../examples/116_partitioning_door_events.py)
+▶ Run it yourself: [`examples/198_partitioning_door_events.py`](../../examples/198_partitioning_door_events.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -59,7 +59,7 @@ class DoorEvent(pg.Table):
 Now create the monthly partitions, add a catch-all default partition, and insert events spanning May, June, and August:
 
 <!-- dorm:code partitioning_door_events#setup_partitions_and_events -->
-```python title="examples/116_partitioning_door_events.py · setup_partitions_and_events" hl_lines="60"
+```python title="examples/198_partitioning_door_events.py · setup_partitions_and_events" hl_lines="60"
 async def setup_partitions_and_events(
     pool: pg.Pool, dormitory_id: int, room_ids: list[int]
 ) -> None:
@@ -134,7 +134,7 @@ async def setup_partitions_and_events(
 Let's query June scans and inspect the live PostgreSQL plan to confirm May is never even touched:
 
 <!-- dorm:code partitioning_door_events#verify_partition_pruning -->
-```python title="examples/116_partitioning_door_events.py · verify_partition_pruning" hl_lines="13 20"
+```python title="examples/198_partitioning_door_events.py · verify_partition_pruning" hl_lines="13 20"
 async def verify_partition_pruning(pool: pg.Pool) -> None:
     june_q = (
         pg.select(DoorEvent)
@@ -169,14 +169,156 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
 >
 > Just like hotel stay dates in [Chapter 6](06_temporal_bookings.md), PostgreSQL range partitions are half-open: `FROM ('2026-06-01') TO ('2026-07-01')` includes `2026-06-01 00:00:00+00` and excludes `2026-07-01 00:00:00+00`. Writing `(scanned_at >= start) & (scanned_at < next_month)` matches the partition boundaries identically and never misses a microsecond at `23:59:59.999999`.
 
+## 3. The night auditor reads the catch-all partition
+
+Scans that fall outside every planned month land in `door_event_default`. That partition is an ordinary relation, so a `read_only=True` model can map it. `create_all` never creates it, and pgdorm refuses any write to it:
+
+<!-- dorm:schema DoorEventDefault -->
+```python title="examples/schema.py · DoorEventDefault"
+class DoorEventDefault(pg.Table, read_only=True):
+    """The night auditor's read-only view of DoorEvent's catch-all partition (late scans)."""
+
+    door_event_id: Col[int]
+    scanned_at: Col[datetime]
+    room_id: Col[int]
+    badge_code: Col[str]
+```
+<!-- /dorm:schema -->
+
+<!-- dorm:code partitioning_door_events#night_auditor_reads_the_catch_all -->
+```python title="examples/198_partitioning_door_events.py · night_auditor_reads_the_catch_all" hl_lines="10"
+async def night_auditor_reads_the_catch_all(pool: pg.Pool) -> None:
+    # The catch-all partition is a real table. A read-only model lets the night auditor scan
+    # just the scans that fell outside every planned month, without touching May or June.
+    late = await pool.all(
+        pg.select(DoorEventDefault)
+        .columns(DoorEventDefault.badge_code)
+        .order_by(DoorEventDefault.scanned_at.asc())
+    )
+    print("scans outside planned months:", [badge for (badge,) in late])
+    # => scans outside planned months: ['AUG-DEF']
+```
+<!-- /dorm:code -->
+
+## 4. The security desk: LIST and HASH partitions sharing a mixin
+
+Door scans are partitioned by time. The security desk splits its data differently: alerts by **wing** (`LIST`), so the east wing's night shift reads only its own partition, and keycards by **guest** (`HASH`), so a busy herd never piles into one partition. Both tables share the abstract `SecurityDeskLog` mixin, which is never a table of its own:
+
+<!-- dorm:schema SecurityDeskLog, SecurityAlert, KeycardIssue -->
+```python title="examples/schema.py · SecurityDeskLog, SecurityAlert, KeycardIssue"
+class SecurityDeskLog(pg.Table, abstract=True):
+    """Columns every security-desk table shares (an abstract mixin, never a table itself)."""
+
+    logged_by: Col[str]
+    shift_code: Col[Code]
+
+
+class SecurityAlert(SecurityDeskLog):
+    security_alert_id: Col[int] = pg.pk(default=pg.identity())
+    wing: Col[Code] = pg.pk()
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    message: Col[str]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.PartitionBy.list(cls.wing),)
+
+
+class KeycardIssue(SecurityDeskLog):
+    keycard_issue_id: Col[int] = pg.pk(default=pg.identity())
+    guest_id: Col[int] = pg.pk()
+    badge_code: Col[str]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.PartitionBy.hash(cls.guest_id),
+            pg.ForeignKey(
+                local_refs=(cls.guest_id,),
+                ref_cols=(Guest.guest_id,),
+                on_delete=pg.enums.OnDelete.CASCADE,
+            ),
+        )
+```
+<!-- /dorm:schema -->
+
+<!-- dorm:code partitioning_door_events#security_desk_partitions -->
+```python title="examples/198_partitioning_door_events.py · security_desk_partitions" hl_lines="39 58"
+async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: list[int]) -> None:
+    # Alerts are LIST-partitioned by wing; keycards are HASH-partitioned by guest to spread
+    # busy guests. Both share the abstract `SecurityDeskLog` columns (logged_by, shift_code).
+    await pool.create_partition(SecurityAlert, name="security_alert_east", for_values="IN ('east')")
+    await pool.create_partition(SecurityAlert, name="security_alert_other", default=True)
+    for remainder in (0, 1):
+        await pool.create_partition(
+            KeycardIssue,
+            name=f"keycard_issue_{remainder}",
+            for_values=f"WITH (MODULUS 2, REMAINDER {remainder})",
+        )
+    await pool.execute(
+        pg.insert_many(
+            SecurityAlert,
+            [
+                SecurityAlert(
+                    wing="east",
+                    dormitory_id=dormitory_id,
+                    message="Trunk stuck in the revolving door",
+                    logged_by="Oskar",
+                    shift_code="NIGHT",
+                ),
+                SecurityAlert(
+                    wing="west",
+                    dormitory_id=dormitory_id,
+                    message="Peanut spill on the stairs",
+                    logged_by="Maya",
+                    shift_code="DAY",
+                ),
+            ],
+        )
+    )
+    east = await pool.all(
+        pg.select(SecurityAlert)
+        .columns(SecurityAlert.message, SecurityAlert.logged_by)
+        .where(SecurityAlert.wing == "east")
+    )
+    print("east wing alerts:", east)
+    # => east wing alerts: [('Trunk stuck in the revolving door', 'Oskar')]
+
+    await pool.execute(
+        pg.insert_many(
+            KeycardIssue,
+            [
+                KeycardIssue(
+                    guest_id=guest_id,
+                    badge_code=f"KC-{guest_id}",
+                    logged_by="Oskar",
+                    shift_code="NIGHT",
+                )
+                for guest_id in guest_ids
+            ],
+        )
+    )
+    plan = await pool.explain(pg.select(KeycardIssue).where(KeycardIssue.guest_id == guest_ids[0]))
+    scanned = [p for p in ("keycard_issue_0", "keycard_issue_1") if p in plan.summary()]
+    print(f"one guest's keycards live in {len(scanned)} of 2 hash partitions")
+    # => one guest's keycards live in 1 of 2 hash partitions
+```
+<!-- /dorm:code -->
+
+**What just happened**
+
+- `PartitionBy.list(cls.wing)` and `PartitionBy.hash(cls.guest_id)` each required their key in the primary key, as PostgreSQL does for partitioned tables.
+- The `DEFAULT` partition caught the west-wing alert; `WITH (MODULUS 2, REMAINDER r)` split keycards across two hash partitions.
+- Looking up one guest's keycards touched a single hash partition: PostgreSQL pruned the other at plan time.
+
 ## What PostgreSQL actually received
 
 <!-- dorm:wire partitioning_door_events -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 11 statements in 10 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 19 statements in 18 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 30 statements omitted · full transcript in examples/__wire__/partitioning_door_events.sql
+-- ⚙ schema setup (create_all): 34 statements omitted · full transcript in examples/__wire__/partitioning_door_events.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;
@@ -228,6 +370,44 @@ WHERE scanned_at >= $1 AND scanned_at < $2
 ORDER BY scanned_at ASC
 /* op:examples.partition_june_only */;
 -- → 1 row
+
+-- ── round trip 11 ──
+SELECT badge_code
+FROM door_event_default
+ORDER BY scanned_at ASC;
+-- → 1 row
+
+-- ── round trip 12 ──
+CREATE TABLE IF NOT EXISTS security_alert_east PARTITION OF security_alert FOR VALUES IN ('east');
+
+-- ── round trip 13 ──
+CREATE TABLE IF NOT EXISTS security_alert_other PARTITION OF security_alert DEFAULT;
+
+-- ── round trip 14 ──
+CREATE TABLE IF NOT EXISTS keycard_issue_0 PARTITION OF keycard_issue FOR VALUES WITH (MODULUS 2, REMAINDER 0);
+
+-- ── round trip 15 ──
+CREATE TABLE IF NOT EXISTS keycard_issue_1 PARTITION OF keycard_issue FOR VALUES WITH (MODULUS 2, REMAINDER 1);
+
+-- ── round trip 16 ──
+INSERT INTO security_alert (logged_by, shift_code, wing, dormitory_id, message)
+SELECT u.c0, u.c1, u.c2, u.c3, u.c4
+FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, ord)
+ORDER BY u.ord;
+-- → 2 affected
+
+-- ── round trip 17 ──
+SELECT message, logged_by
+FROM security_alert
+WHERE wing = $1;
+-- → 1 row
+
+-- ── round trip 18 ──
+INSERT INTO keycard_issue (logged_by, shift_code, guest_id, badge_code)
+SELECT u.c0, u.c1, u.c2, u.c3
+FROM unnest($1, $2, $3, $4) WITH ORDINALITY AS u(c0, c1, c2, c3, ord)
+ORDER BY u.ord;
+-- → 3 affected
 ```
 
 </details>

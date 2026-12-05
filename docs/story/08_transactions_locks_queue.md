@@ -241,7 +241,7 @@ async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Roo
 <summary>🔭 What PostgreSQL received: 41 statements in 33 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 57 statements omitted · full transcript in examples/__wire__/transactions_locks_queue.sql
+-- ⚙ schema setup (create_all): 67 statements omitted · full transcript in examples/__wire__/transactions_locks_queue.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;

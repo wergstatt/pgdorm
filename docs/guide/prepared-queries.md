@@ -211,7 +211,7 @@ Every query above ran against PostgreSQL; expand to inspect the exact SQL and `=
 <summary>🔭 What PostgreSQL received: 16 statements in 9 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 57 statements omitted · full transcript in examples/__wire__/prepared_queries.sql
+-- ⚙ schema setup (create_all): 67 statements omitted · full transcript in examples/__wire__/prepared_queries.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;

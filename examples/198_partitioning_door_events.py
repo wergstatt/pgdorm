@@ -6,7 +6,15 @@ from decimal import Decimal
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
-from schema import ACT4_TABLES, DATABASE_URL, DoorEvent, Species
+from schema import (
+    ACT4_TABLES,
+    DATABASE_URL,
+    DoorEvent,
+    DoorEventDefault,
+    KeycardIssue,
+    SecurityAlert,
+    Species,
+)
 
 SCHEMA = "ex_partitioning_door_events"
 
@@ -95,11 +103,85 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
     # => EXPLAIN pruned May=True, scanned June=True
 
 
+async def night_auditor_reads_the_catch_all(pool: pg.Pool) -> None:
+    # The catch-all partition is a real table. A read-only model lets the night auditor scan
+    # just the scans that fell outside every planned month, without touching May or June.
+    late = await pool.all(
+        pg.select(DoorEventDefault)
+        .columns(DoorEventDefault.badge_code)
+        .order_by(DoorEventDefault.scanned_at.asc())
+    )
+    print("scans outside planned months:", [badge for (badge,) in late])
+    # => scans outside planned months: ['AUG-DEF']
+
+
+async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: list[int]) -> None:
+    # Alerts are LIST-partitioned by wing; keycards are HASH-partitioned by guest to spread
+    # busy guests. Both share the abstract `SecurityDeskLog` columns (logged_by, shift_code).
+    await pool.create_partition(SecurityAlert, name="security_alert_east", for_values="IN ('east')")
+    await pool.create_partition(SecurityAlert, name="security_alert_other", default=True)
+    for remainder in (0, 1):
+        await pool.create_partition(
+            KeycardIssue,
+            name=f"keycard_issue_{remainder}",
+            for_values=f"WITH (MODULUS 2, REMAINDER {remainder})",
+        )
+    await pool.execute(
+        pg.insert_many(
+            SecurityAlert,
+            [
+                SecurityAlert(
+                    wing="east",
+                    dormitory_id=dormitory_id,
+                    message="Trunk stuck in the revolving door",
+                    logged_by="Oskar",
+                    shift_code="NIGHT",
+                ),
+                SecurityAlert(
+                    wing="west",
+                    dormitory_id=dormitory_id,
+                    message="Peanut spill on the stairs",
+                    logged_by="Maya",
+                    shift_code="DAY",
+                ),
+            ],
+        )
+    )
+    east = await pool.all(
+        pg.select(SecurityAlert)
+        .columns(SecurityAlert.message, SecurityAlert.logged_by)
+        .where(SecurityAlert.wing == "east")
+    )
+    print("east wing alerts:", east)
+    # => east wing alerts: [('Trunk stuck in the revolving door', 'Oskar')]
+
+    await pool.execute(
+        pg.insert_many(
+            KeycardIssue,
+            [
+                KeycardIssue(
+                    guest_id=guest_id,
+                    badge_code=f"KC-{guest_id}",
+                    logged_by="Oskar",
+                    shift_code="NIGHT",
+                )
+                for guest_id in guest_ids
+            ],
+        )
+    )
+    plan = await pool.explain(pg.select(KeycardIssue).where(KeycardIssue.guest_id == guest_ids[0]))
+    scanned = [p for p in ("keycard_issue_0", "keycard_issue_1") if p in plan.summary()]
+    print(f"one guest's keycards live in {len(scanned)} of 2 hash partitions")
+    # => one guest's keycards live in 1 of 2 hash partitions
+
+
 async def run(pool: pg.Pool) -> None:
     await pool.create_all(*ACT4_TABLES)
-    dorm, rooms, _ = await seed_lisbon_dorm(pool)
+    dorm, rooms, guests = await seed_lisbon_dorm(pool)
     await setup_partitions_and_events(pool, dorm.dormitory_id, [r.room_id for r in rooms])
     await verify_partition_pruning(pool)
+    await night_auditor_reads_the_catch_all(pool)
+    await security_desk_partitions(pool, dorm.dormitory_id, [g.guest_id for g in guests])
 
 
 async def main() -> None:

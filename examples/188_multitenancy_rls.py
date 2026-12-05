@@ -3,17 +3,26 @@
 
 import asyncio
 from datetime import date
+from decimal import Decimal
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
-from schema import ACT1_TABLES, DATABASE_URL, Dormitory, FrontDeskNote
+from schema import (
+    ACT1_TABLES,
+    DATABASE_URL,
+    Dormitory,
+    FrontDeskNote,
+    Guest,
+    RatePlan,
+    StayQuote,
+)
 
 SCHEMA = "ex_multitenancy_rls"
 RLS_ROLE = "pgdorm_rls_user"
 
 
 async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
-    await pool.create_all(*ACT1_TABLES, FrontDeskNote)
+    await pool.create_all(*ACT1_TABLES, FrontDeskNote, RatePlan, StayQuote)
     lis, opo = await pool.all(
         pg.insert_many(
             Dormitory,
@@ -116,9 +125,53 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
         # => cross-tenant insert blocked by RLS: sqlstate=42501
 
 
+async def tenant_safe_rate_plans(pool: pg.Pool, lis_id: int, opo_id: int) -> None:
+    # A quote cites a plan through the composite FK (dormitory_id, rate_plan_id) -> rate_plan,
+    # so Lisbon can only ever quote Lisbon's own plans.
+    lis_plan, opo_plan = await pool.all(
+        pg.insert_many(
+            RatePlan,
+            [
+                RatePlan(dormitory_id=lis_id, name="Lisbon Summer"),
+                RatePlan(dormitory_id=opo_id, name="Porto Winter"),
+            ],
+        ).returning(RatePlan)
+    )
+    jumbo = await pool.one(
+        pg.insert(Guest)
+        .values(Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Savanna"))
+        .returning(Guest)
+    )
+
+    def quote(plan: RatePlan) -> StayQuote:
+        return StayQuote(
+            dormitory_id=lis_id,
+            guest_id=jumbo.guest_id,
+            rate_plan_id=plan.rate_plan_id,
+            nightly_price=Decimal("240.00"),
+        )
+
+    summer = await pool.one(pg.insert(StayQuote).values(quote(lis_plan)).returning(StayQuote))
+    try:
+        await pool.execute(pg.insert(StayQuote).values(quote(opo_plan)))
+    except pg.ForeignKeyViolationError:
+        print("Lisbon cannot quote Porto's plan")
+        # => Lisbon cannot quote Porto's plan
+
+    # Retiring a plan clears only `rate_plan_id` (`ON DELETE SET NULL (rate_plan_id)`); the quote
+    # keeps its NOT NULL `dormitory_id` instead of being deleted or orphaned across tenants.
+    await pool.execute(pg.delete(RatePlan).where(RatePlan.rate_plan_id == lis_plan.rate_plan_id))
+    kept = await pool.one(
+        pg.select(StayQuote).where(StayQuote.stay_quote_id == summer.stay_quote_id)
+    )
+    print(f"quote kept for dormitory {kept.dormitory_id}, plan now {kept.rate_plan_id}")
+    # => quote kept for dormitory 1, plan now None
+
+
 async def run(pool: pg.Pool) -> None:
     lis_id, opo_id = await configure_rls(pool)
     await exercise_tenant_isolation(pool, lis_id, opo_id)
+    await tenant_safe_rate_plans(pool, lis_id, opo_id)
 
 
 async def main() -> None:
