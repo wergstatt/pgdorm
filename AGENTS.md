@@ -85,9 +85,13 @@ Python user code (model/, query/, runtime/)
 
 - **Zero mocking**: `unittest.mock`, `mock`, and `pytest_mock` are AST-forbidden in `tests/`. The only sanctioned fault injector is the loopback `TcpListener` in `crates/pgdorm-wire/tests/protocol_faults.rs`.
 - **Concept-scoped, single-responsibility tests**: Organize unit and integration tests by domain concept rather than change history, fold regression proofs into topical suites, and rely on global `asyncio_mode = "auto"` without redundant `@pytest.mark.asyncio` decorators.
+- **Dormitory first ("lifting all boats")**: Every unit and integration test uses the one Elephant Dormitory schema (`examples/schema.py`, imported via `tests/test_support/dorm.py`).
+  - Do not declare `pg.Table` / `pg.TypeTable` classes in tests. The only exception is a negative schema-rule test, where the class sits lexically inside `with pytest.raises(...)`. Row models for `.into(...)` are plain classes, not tables, and stay local.
+  - When a test needs something the Dormitory lacks, grow the Dormitory through the story: a table with a story reason in a chapter or field note, plus a `FEATURES` ledger owner (`examples/_features.py`). Its ERDs, `dorm:` docs regions and wire transcripts then regenerate, so a coverage gap refreshes tests and docs together.
+  - Legacy local tables are counted per file in `[test_local_tables]` of `tools/archmap/budget.toml` (checked by `tests/architecture/test_archmap.py`). The count only shrinks; never pass `--accept-new-debt` to grow it.
 - **Single-source container & Domain fixtures (`tests/test_support/`)**:
   - Use `pgdorm.testing.postgres_container(...)` / `PG18_IMAGE` (lazy PEP 810 `testcontainers` import) instead of duplicating `PostgresContainer("postgres:18-alpine", ...)` in new harnesses.
-  - Never put test-only hacks in `examples/schema.py`; re-export through `tests/test_support/dorm.py`.
+  - Never put test-only hacks in `examples/schema.py`; a Dormitory table needs a story reason. Re-export through `tests/test_support/dorm.py`.
   - Fixtures: `dorm_seeded` (worker read-only), `dorm_db` (worker writable with 1-RTT pipelined `DELETE` reset), `pg_db` (per-test `t_<hex>` schema).
   - Markers: `@pytest.mark.pg("==18" | ">=19")`, `@pytest.mark.pool_mode("direct" | "transaction")`. Default local runs target `--pg=18`; pass `--pg=18,19` and `--pgbouncer` for full matrix.
 - **Planner proofs & README map**: Pin canonical PG 18 `EXPLAIN` snapshots in `tests/integration/plans/test_plans.py` + `.ambr`, keep explicit `assert tr.rtts == 1` budgets, and maintain only `tests/README.md` (`--update-readmes` / `--check-readmes`).

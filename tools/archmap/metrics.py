@@ -5,6 +5,7 @@ from pathlib import Path
 
 lazy import complexipy
 
+from archmap.local_tables import local_table_counts
 from archmap.paths import BENCH_DIR, BUDGET_TOML, CRATES_DIR, PKG_ROOT, TOOLS_DIR, rel
 
 
@@ -14,6 +15,7 @@ class Budget:
     function_cognitive: int
     modules: dict[str, int]
     functions: dict[str, int]
+    test_local_tables: dict[str, int]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -72,6 +74,7 @@ def load_budget(path: Path = BUDGET_TOML) -> Budget:
         function_cognitive=int(limits["function_cognitive"]),
         modules={str(k): int(v) for k, v in data.get("modules", {}).items()},
         functions={str(k): int(v) for k, v in data.get("functions", {}).items()},
+        test_local_tables={str(k): int(v) for k, v in data.get("test_local_tables", {}).items()},
     )
 
 
@@ -87,9 +90,12 @@ def _overruns(values: dict[str, int], limit: int, caps: dict[str, int]) -> list[
 def budget_violations(budget: Budget) -> list[str]:
     loc_over = _overruns(module_sizes(), budget.module_loc, budget.modules)
     cc_over = _overruns(function_complexity(), budget.function_cognitive, budget.functions)
-    return [o.describe("lines") for o in loc_over] + [
-        o.describe("cognitive complexity") for o in cc_over
-    ]
+    tables_over = _overruns(local_table_counts(), 0, budget.test_local_tables)
+    return (
+        [o.describe("lines") for o in loc_over]
+        + [o.describe("cognitive complexity") for o in cc_over]
+        + [o.describe("local tables (use the Dormitory)") for o in tables_over]
+    )
 
 
 def _debt(values: dict[str, int], limit: int, caps: dict[str, int], accept: bool) -> dict[str, int]:
@@ -110,6 +116,7 @@ def render_budget(budget: Budget, *, accept_new_debt: bool) -> str:
     functions = _debt(
         function_complexity(), budget.function_cognitive, budget.functions, accept_new_debt
     )
+    tables = _debt(local_table_counts(), 0, budget.test_local_tables, accept_new_debt)
     lines = [
         "# Size & complexity ratchet, checked by tests/architecture/test_archmap.py.",
         "# `python tools/archmap update` only tightens caps; adding debt needs --accept-new-debt.",
@@ -125,6 +132,12 @@ def render_budget(budget: Budget, *, accept_new_debt: bool) -> str:
         "# Grandfathered functions over `function_cognitive`: path::function = cap.",
         "[functions]",
         *(f'"{k}" = {v}' for k, v in functions.items()),
+        "",
+        "# Legacy test files declaring their own tables instead of using the Elephant Dormitory",
+        "# (tests/test_support/dorm.py): path = count. Only shrinks; tables inside",
+        "# `with pytest.raises(...)` (negative schema-rule tests) are not counted.",
+        "[test_local_tables]",
+        *(f'"{k}" = {v}' for k, v in tables.items()),
         "",
     ]
     return "\n".join(lines)

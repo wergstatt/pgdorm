@@ -41,7 +41,7 @@ repos:
 
       - id: release-tool-tests
         name: pytest tools/ (release, repo hygiene & upstream-reference pin tests)
-        entry: uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_upstream_refs.py tools/test_compat.py tools/test_giants.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py
+        entry: uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_upstream_refs.py tools/test_compat.py tools/test_giants.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_local_tables.py
         language: system
         pass_filenames: false
         files: ^(tools/|examples/_tools\.py|python/pgdorm/|tests/cases/|Cargo\.toml|Cargo\.lock|pyproject\.toml|uv\.lock)
