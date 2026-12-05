@@ -1,9 +1,9 @@
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from typing import overload
+from dataclasses import dataclass, replace
+from typing import Self, overload
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.enums import JoinKind, LateralJoinKind, _require_enum
+from pgdorm.enums import JoinKind, LateralJoinKind, RowLockMode, RowLockWait, _require_enum
 from pgdorm.model import (
     AnyTable,
     ColBase,
@@ -35,9 +35,52 @@ from pgdorm.query._joins import (
 from pgdorm.query._select_cols import (
     CteJoinCol,
     CteJoinKey,
+    RowLockSpec,
     SelectedExprs,
+    _WhereOrderLimitMixin,
     normalize_cte_join_pairs,
 )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RowLockMixin(_WhereOrderLimitMixin):
+    _for_lock: RowLockSpec | None = None
+
+    def _with_lock(
+        self,
+        mode: RowLockMode,
+        *,
+        of: Sequence[type[Table]] = (),
+        nowait: bool = False,
+        skip_locked: bool = False,
+    ) -> Self:
+        if nowait and skip_locked:
+            raise ValueError("Cannot combine nowait=True and skip_locked=True")
+        rlw = RowLockWait
+        wait = rlw.NOWAIT if nowait else (rlw.SKIP_LOCKED if skip_locked else rlw.WAIT)
+        of_names = tuple(getattr(t, "__pg_alias__", None) or t.__pg_table__ for t in of)
+        return replace(self, _for_lock=RowLockSpec(mode=mode, of_tables=of_names, wait=wait))
+
+    def for_update(
+        self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
+    ) -> Self:
+        return self._with_lock(RowLockMode.UPDATE, of=of, nowait=nowait, skip_locked=skip_locked)
+
+    def for_no_key_update(
+        self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
+    ) -> Self:
+        m = RowLockMode.NO_KEY_UPDATE
+        return self._with_lock(m, of=of, nowait=nowait, skip_locked=skip_locked)
+
+    def for_share(
+        self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
+    ) -> Self:
+        return self._with_lock(RowLockMode.SHARE, of=of, nowait=nowait, skip_locked=skip_locked)
+
+    def for_key_share(
+        self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
+    ) -> Self:
+        return self._with_lock(RowLockMode.KEY_SHARE, of=of, nowait=nowait, skip_locked=skip_locked)
 
 
 def encode_from_tables(

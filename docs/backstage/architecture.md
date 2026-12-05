@@ -93,13 +93,13 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate._catalog` | 10 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.50 |
 | `migrate.enums` | 1 | — | 5 | 0.00 |
 | `runtime` | 12 | `query`, `model`, `enums`, `_pgdorm` | 7 | 0.36 |
-| `query` | 21 | `model`, `enums`, `_pgdorm` | 6 | 0.33 |
+| `query` | 22 | `model`, `enums`, `_pgdorm` | 6 | 0.33 |
 | `model` | 30 | `enums`, `_pgdorm` | 9 | 0.18 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (50), `pgdorm._pgdorm` (48), `pgdorm.enums` (44), `pgdorm.migrate._catalog` (44), `pgdorm.migrate.enums` (24).
+**Most imported from other packages:** `pgdorm.model` (52), `pgdorm._pgdorm` (49), `pgdorm.enums` (45), `pgdorm.migrate._catalog` (44), `pgdorm.migrate.enums` (24).
 
-**Widest importers:** `pgdorm.model` (21), `pgdorm.migrate._assimilate._runner` (14), `pgdorm.model._table` (14), `pgdorm.query._compile` (13), `pgdorm.runtime._pool` (13).
+**Widest importers:** `pgdorm.model` (21), `pgdorm.migrate._assimilate._runner` (14), `pgdorm.model._table` (14), `pgdorm.query` (13), `pgdorm.query._compile` (13).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -221,11 +221,11 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `python/pgdorm/model/_table.py` | 484 |
 | `python/pgdorm/runtime/_executors.py` | 483 |
 | `bench/adapters/django_adapter.py` | 473 |
-| `python/pgdorm/query/_select.py` | 468 |
 | `crates/pgdorm-wire/src/arrow/copy_in.rs` | 459 |
 | `crates/pgdorm-py/src/pool/mod.rs` | 455 |
 | `crates/pgdorm-py/src/ddl.rs` | 451 |
 | `crates/pgdorm-py/src/query/compose.rs` | 441 |
+| `python/pgdorm/query/_select.py` | 439 |
 | `bench/adapters/pgdorm_adapter.py` | 430 |
 | `python/pgdorm/migrate/_catalog/_from_pg.py` | 429 |
 | `crates/pgdorm-wire/src/tx.rs` | 425 |

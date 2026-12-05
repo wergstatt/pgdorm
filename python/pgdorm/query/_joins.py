@@ -50,8 +50,16 @@ class SelectSubquery(Protocol):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class AsofLateralSpec:
+    target: TableSource
+    predicate: Expr[bool]
+    order_col: str
+    descending: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class LateralSource:
-    subquery: SelectSubquery
+    subquery: SelectSubquery | AsofLateralSpec
     alias: str
 
 

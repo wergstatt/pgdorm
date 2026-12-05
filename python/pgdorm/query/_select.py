@@ -3,7 +3,12 @@ from dataclasses import dataclass, replace
 from typing import Self, assert_never, cast, overload
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind, RowLockMode, RowLockWait
+from pgdorm.enums import (
+    AsofDirection,
+    GroupByKind,
+    JoinKind,
+    LateralJoinKind,
+)
 from pgdorm.model import (
     UNSET,
     AnyTable,
@@ -29,6 +34,7 @@ from pgdorm.query._joins import (
 from pgdorm.query._joins import TableSource as TableSource
 from pgdorm.query._lateral import (
     LateralSubquery,
+    RowLockMixin,
     build_cte_join,
     build_cti_joins,
     build_lateral_join,
@@ -37,114 +43,90 @@ from pgdorm.query._lateral import (
     build_table_join,
 )
 from pgdorm.query._select_cols import (
-    AllTableCols as AllTableCols,
+    AllTableCols,
+    CteJoinCol,
+    CteJoinKey,
+    CurrvalRef,
+    Executable,
+    ProjectableExpr,
+    Projection,
+    QueryRow,
+    ReadQuery,
+    ResultRow,
+    Returning,
+    ReturningExpr,
+    ReturningRef,
+    ReturningRefBase,
+    ReturningTarget,
+    RowLockSpec,
+    SelectedCols,
+    SelectedExprs,
+    UnsafeDmlError,
+    UpdateValue,
+    _FilterableReturningMixin,
+    _OrderLimitMixin,
+    _ReturningMixin,
+    _TaggableMixin,
+    _TimeoutMixin,
+    _WhereOrderLimitMixin,
+    currval,
+    ensure_writable,
+    merge_action,
+    new,
+    normalize_returning,
+    old,
+    quote_ident,
+    row_model_fields,
 )
-from pgdorm.query._select_cols import (
-    CteJoinCol as CteJoinCol,
-)
-from pgdorm.query._select_cols import (
-    CteJoinKey as CteJoinKey,
-)
-from pgdorm.query._select_cols import (
-    CurrvalRef as CurrvalRef,
-)
-from pgdorm.query._select_cols import (
-    Executable as Executable,
-)
-from pgdorm.query._select_cols import (
-    ProjectableExpr as ProjectableExpr,
-)
-from pgdorm.query._select_cols import (
-    Projection as Projection,
-)
-from pgdorm.query._select_cols import (
-    QueryRow as QueryRow,
-)
-from pgdorm.query._select_cols import (
-    ReadQuery as ReadQuery,
-)
-from pgdorm.query._select_cols import (
-    ResultRow as ResultRow,
-)
-from pgdorm.query._select_cols import (
-    Returning as Returning,
-)
-from pgdorm.query._select_cols import (
-    ReturningExpr as ReturningExpr,
-)
-from pgdorm.query._select_cols import (
-    ReturningRef as ReturningRef,
-)
-from pgdorm.query._select_cols import (
-    ReturningRefBase as ReturningRefBase,
-)
-from pgdorm.query._select_cols import (
-    ReturningTarget as ReturningTarget,
-)
-from pgdorm.query._select_cols import (
-    RowLockSpec as RowLockSpec,
-)
-from pgdorm.query._select_cols import (
-    SelectedCols as SelectedCols,
-)
-from pgdorm.query._select_cols import (
-    SelectedExprs as SelectedExprs,
-)
-from pgdorm.query._select_cols import (
-    UnsafeDmlError as UnsafeDmlError,
-)
-from pgdorm.query._select_cols import (
-    UpdateValue as UpdateValue,
-)
-from pgdorm.query._select_cols import (
-    _FilterableReturningMixin as _FilterableReturningMixin,
-)
-from pgdorm.query._select_cols import (
-    _OrderLimitMixin as _OrderLimitMixin,
-)
-from pgdorm.query._select_cols import (
-    _ReturningMixin as _ReturningMixin,
-)
-from pgdorm.query._select_cols import (
-    _TaggableMixin as _TaggableMixin,
-)
-from pgdorm.query._select_cols import (
-    _TimeoutMixin as _TimeoutMixin,
-)
-from pgdorm.query._select_cols import (
-    _WhereOrderLimitMixin as _WhereOrderLimitMixin,
-)
-from pgdorm.query._select_cols import (
-    currval as currval,
-)
-from pgdorm.query._select_cols import (
-    ensure_writable as ensure_writable,
-)
-from pgdorm.query._select_cols import (
-    merge_action as merge_action,
-)
-from pgdorm.query._select_cols import (
-    new as new,
-)
-from pgdorm.query._select_cols import (
-    normalize_returning as normalize_returning,
-)
-from pgdorm.query._select_cols import (
-    old as old,
-)
-from pgdorm.query._select_cols import (
-    quote_ident as quote_ident,
-)
-from pgdorm.query._select_cols import (
-    row_model_fields as row_model_fields,
-)
+from pgdorm.query._temporal_joins import TemporalBy, build_asof_join
+
+__all__ = [
+    "AllTableCols",
+    "CteJoinCol",
+    "CteJoinKey",
+    "CurrvalRef",
+    "Executable",
+    "ProjectableExpr",
+    "Projection",
+    "QueryRow",
+    "ReadQuery",
+    "ResultRow",
+    "Returning",
+    "ReturningExpr",
+    "ReturningRef",
+    "ReturningRefBase",
+    "ReturningTarget",
+    "RowLockSpec",
+    "Select",
+    "SelectedCols",
+    "SelectedExprs",
+    "TableSource",
+    "UnsafeDmlError",
+    "UpdateValue",
+    "_FilterableReturningMixin",
+    "_OrderLimitMixin",
+    "_ReturningMixin",
+    "_TaggableMixin",
+    "_TimeoutMixin",
+    "_WhereOrderLimitMixin",
+    "currval",
+    "ensure_writable",
+    "merge_action",
+    "new",
+    "normalize_returning",
+    "old",
+    "quote_ident",
+    "row_model_fields",
+    "select",
+    "select_expr",
+]
 
 _ALL_TABLE_COLS = AllTableCols()
 _SCALAR_SOURCE = ScalarSource()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
+class Select[RetT](RowLockMixin, ReadQuery[RetT]):
     _source: FromSource
     _projection: Projection = _ALL_TABLE_COLS
     _joins: tuple[JoinSpec, ...] = ()
@@ -152,7 +134,6 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
     _group_by: tuple[GroupBySpec, ...] = ()
     _having: Expr[bool] | None = None
     _qualify: Expr[bool] | None = None
-    _for_lock: RowLockSpec | None = None
     _allow_seq_scan_reason: str | None = None
     _into: type[object] | None = None
     _distinct: tuple[RustExpr, ...] | None = None
@@ -202,6 +183,32 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
             self._source, self._joins, target, negated=True, via=via, on=on, where=where
         )
         return replace(self, _semi_joins=(*self._semi_joins, spec))
+
+    def asof_join(
+        self,
+        target: AnyTable,
+        *,
+        on_at: tuple[ColBase | ExprBase, ColBase],
+        by: TemporalBy | None = None,
+        via: ColBase | tuple[ColBase, ...] | None = None,
+        direction: AsofDirection = AsofDirection.BACKWARD,
+        tolerance: PgValue | None = None,
+        where: Expr[bool] | None = None,
+        kind: LateralJoinKind = LateralJoinKind.LEFT,
+    ) -> Select[RetT]:
+        spec = build_asof_join(
+            self._source,
+            self._joins,
+            target,
+            on_at=on_at,
+            by=by,
+            via=via,
+            direction=direction,
+            tolerance=tolerance,
+            where=where,
+            kind=kind,
+        )
+        return replace(self, _joins=(*self._joins, spec))
 
     def join_lateral(
         self,
@@ -399,42 +406,6 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
     def qualify(self, predicate: Expr[bool]) -> Select[RetT]:
         combined = predicate if self._qualify is None else (self._qualify & predicate)
         return replace(self, _qualify=combined)
-
-    def _with_lock(
-        self,
-        mode: RowLockMode,
-        *,
-        of: Sequence[type[Table]] = (),
-        nowait: bool = False,
-        skip_locked: bool = False,
-    ) -> Select[RetT]:
-        if nowait and skip_locked:
-            raise ValueError("Cannot combine nowait=True and skip_locked=True")
-        rlw = RowLockWait
-        wait = rlw.NOWAIT if nowait else (rlw.SKIP_LOCKED if skip_locked else rlw.WAIT)
-        of_names = tuple(getattr(t, "__pg_alias__", None) or t.__pg_table__ for t in of)
-        return replace(self, _for_lock=RowLockSpec(mode=mode, of_tables=of_names, wait=wait))
-
-    def for_update(
-        self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
-    ) -> Select[RetT]:
-        return self._with_lock(RowLockMode.UPDATE, of=of, nowait=nowait, skip_locked=skip_locked)
-
-    def for_no_key_update(
-        self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
-    ) -> Select[RetT]:
-        m = RowLockMode.NO_KEY_UPDATE
-        return self._with_lock(m, of=of, nowait=nowait, skip_locked=skip_locked)
-
-    def for_share(
-        self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
-    ) -> Select[RetT]:
-        return self._with_lock(RowLockMode.SHARE, of=of, nowait=nowait, skip_locked=skip_locked)
-
-    def for_key_share(
-        self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
-    ) -> Select[RetT]:
-        return self._with_lock(RowLockMode.KEY_SHARE, of=of, nowait=nowait, skip_locked=skip_locked)
 
     def allow_seq_scan(self, *, reason: str) -> Select[RetT]:
         if not reason.strip():
