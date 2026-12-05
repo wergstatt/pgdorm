@@ -614,7 +614,7 @@ Notice `PK_MISSING` on `rooms_amenitys` alongside plural table names, `SERIAL` d
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "amenities"
     },
     {
@@ -626,7 +626,7 @@ Notice `PK_MISSING` on `rooms_amenitys` alongside plural table names, `SERIAL` d
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "dormitories"
     },
     {
@@ -638,7 +638,7 @@ Notice `PK_MISSING` on `rooms_amenitys` alongside plural table names, `SERIAL` d
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "room_categories"
     },
     {
@@ -650,7 +650,7 @@ Notice `PK_MISSING` on `rooms_amenitys` alongside plural table names, `SERIAL` d
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "rooms"
     },
     {

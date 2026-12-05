@@ -469,7 +469,7 @@ class LateralJoinKind(StrEnum):
 ```
 <!-- /dorm:sig -->
 
-Join kind for `Select.join_lateral(...)` (`INNER JOIN LATERAL` or `LEFT JOIN LATERAL ... ON TRUE`).
+Join kind for `Select.join_lateral(...)` (`JOIN LATERAL` or `LEFT JOIN LATERAL ... ON TRUE`).
 
 ### `lateral_jsonb` {#lateral_jsonb}
 

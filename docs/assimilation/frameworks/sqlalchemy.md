@@ -662,7 +662,7 @@ Pass `--ignore-table alembic_version` so Alembic's revision history is neither a
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "amenities"
     },
     {
@@ -674,7 +674,7 @@ Pass `--ignore-table alembic_version` so Alembic's revision history is neither a
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "dormitories"
     },
     {
@@ -686,7 +686,7 @@ Pass `--ignore-table alembic_version` so Alembic's revision history is neither a
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "rooms"
     },
     {
@@ -907,7 +907,7 @@ ON CONFLICT (room_category_type_id) DO NOTHING;
 <!-- /dorm:assimilation-case -->
 
 > [!TIP]
-> **Post-assimilation ergonomics:** Once assimilated, `Order.dormitory_id` matches `Account.dormitory_id`, so `pg.select(Order, Account).join(Account)` automatically emits `JOIN "account" USING ("dormitory_id")` — and every foreign key is backed by an index verified by `JoinLintError`.
+> **Post-assimilation ergonomics:** Once assimilated, `Order.dormitory_id` matches `Account.dormitory_id`, so `pg.select(Order, Account).join(Account)` automatically emits `JOIN account USING (dormitory_id)` — and every foreign key is backed by an index verified by `JoinLintError`.
 
 ## 4. Apply directly with `upgrade_schema()`
 

@@ -536,7 +536,7 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "amenity"
     },
     {
@@ -548,7 +548,7 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "dormitory"
     },
     {
@@ -560,7 +560,7 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "room"
     },
     {
@@ -572,7 +572,7 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "roomcategory"
     },
     {

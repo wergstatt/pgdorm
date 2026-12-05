@@ -134,7 +134,7 @@ async def create_group_bookings(
 
 ![Cartesian join multiplication versus 2-RTT split_load under one REPEATABLE READ snapshot](../assets/art/diagrams/split-load.svg)
 
-Because every table uses `<table_name>_id`, `BookingGuest.booking_id` and `Booking.booking_id` share the exact same name. pgdorm sees that symmetry and emits `JOIN … USING ("booking_id")` automatically — and refuses to guess when a join is ambiguous or violates `require_using=True`:
+Because every table uses `<table_name>_id`, `BookingGuest.booking_id` and `Booking.booking_id` share the exact same name. pgdorm sees that symmetry and emits `JOIN … USING (booking_id)` automatically — and refuses to guess when a join is ambiguous or violates `require_using=True`:
 
 <!-- dorm:code joins_and_folios#demonstrate_joins_and_split_load -->
 ```python title="examples/207_joins_and_folios.py · demonstrate_joins_and_split_load" hl_lines="11 15 16 17 18 26 35 57 68 69 78"
@@ -221,7 +221,7 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `.join(Booking, require_using=True)` emits `INNER JOIN "booking" USING ("booking_id")` with zero manual `ON` condition.
+- `.join(Booking, require_using=True)` emits `JOIN booking USING (booking_id)` with zero manual `ON` condition.
 - Joining `Guest` after `Booking` and `BookingGuest` has two paths (`Booking.primary_guest_id` and `BookingGuest.guest_id`), so `via=BookingGuest.guest_id` picks the exact foreign key unambiguously.
 - `Booking.primary_guest_id` does **not** share a column name with `Guest.guest_id`, so `.join(Guest, require_using=True)` fails immediately with `pg.JoinLintError`. Without `require_using=True`, pgdorm falls back cleanly to `ON "booking"."primary_guest_id" = "guest"."guest_id"`.
 - `pool.split_load(...)` fetches all parent bookings in **round trip 1**, then pipelines **all** child queries (`Charge` and `BookingGuest`) in **round trip 2** using `= ANY($1)` — all inside a single `REPEATABLE READ` snapshot so parent and child views are always consistent, with zero Cartesian explosion.

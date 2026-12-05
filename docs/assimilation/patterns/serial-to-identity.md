@@ -275,7 +275,7 @@ INSERT INTO rooms (dormitory_id, total, paid) VALUES (1, 42.50, true), (2, 19.99
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "dormitories"
     },
     {
@@ -287,7 +287,7 @@ INSERT INTO rooms (dormitory_id, total, paid) VALUES (1, 42.50, true), (2, 19.99
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "rooms"
     },
     {

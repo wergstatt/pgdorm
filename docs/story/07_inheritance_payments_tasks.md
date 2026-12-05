@@ -218,7 +218,7 @@ async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
 **What just happened**
 
 - Inserting a `CleaningTask` writes to **both** `task` and `cleaning_task` in **1 round trip** using a single PostgreSQL writable CTE (`WITH _pgdorm_cti_0 AS (INSERT INTO "task" ... RETURNING ...) INSERT INTO "cleaning_task" ...`). Two tasks across three tables = 2 RTTs total.
-- `pg.select(MaintenanceTask)` automatically joins `task` and `maintenance_task` via `USING ("task_id")` and returns fully typed `MaintenanceTask` objects.
+- `pg.select(MaintenanceTask)` automatically joins `task` and `maintenance_task` via `USING (task_id)` and returns fully typed `MaintenanceTask` objects.
 - `pg.select(Task)` reads only the base `task` table — perfect for a unified housekeeping dashboard that doesn't need subtype details yet.
 
 Here is the actual writable CTE that PostgreSQL executed for `CleaningTask`:
