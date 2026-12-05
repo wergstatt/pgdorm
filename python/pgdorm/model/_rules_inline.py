@@ -2,7 +2,7 @@ from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from pgdorm._pgdorm import is_pg_keyword, is_valid_pgdorm_ident
-from pgdorm.enums import UniqueNulls, _require_enum
+from pgdorm.enums import OnCommit, UniqueNulls, _require_enum
 from pgdorm.model._auto_ident import auto_fk_ident, auto_ix_ident
 from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
@@ -18,6 +18,17 @@ from pgdorm.model._types import SchemaLintError, TableRef
 
 class _HookOwner(Protocol):
     __name__: str
+
+
+class FkNamingOwner(Protocol):
+    __name__: str
+    __pg_read_only__: bool
+    __pg_temp_mode__: OnCommit | None
+
+
+def enforces_fk_names(cls: FkNamingOwner) -> bool:
+    """Read-only and temp tables mirror external or staging shapes whose names pgdorm can't own."""
+    return not cls.__pg_read_only__ and cls.__pg_temp_mode__ is None
 
 
 def validate_identifier(kind: str, owner: str, name: str) -> None:
@@ -81,14 +92,16 @@ def validate_fk_column_name(
 
 
 def validate_table_fk_type_table(
-    cls_name: str,
+    cls: FkNamingOwner,
     local_cols: tuple[str, ...],
     local_ref: ColBase,
     ref_owner: TableRef,
     ref_cols: tuple[str, ...],
 ) -> None:
+    cls_name = cls.__name__
     for local_name, ref_name in zip(local_cols, ref_cols, strict=True):
-        validate_fk_column_name(cls_name, local_name, ref_owner.__pg_table__, ref_name)
+        if enforces_fk_names(cls):
+            validate_fk_column_name(cls_name, local_name, ref_owner.__pg_table__, ref_name)
     if not getattr(ref_owner, "__pg_is_type_table__", False) or len(local_cols) != 1:
         return
     local_name = local_cols[0]
@@ -218,7 +231,7 @@ def collect_inline_col_constraints(
 
 
 def resolve_self_fks(
-    cls_name: str,
+    cls: FkNamingOwner,
     table_name: str,
     schema_name: str | None,
     columns: dict[str, ColBase],
@@ -227,6 +240,7 @@ def resolve_self_fks(
     seen_constraint_names: set[str],
 ) -> list[ResolvedForeignKey]:
     out: list[ResolvedForeignKey] = []
+    cls_name = cls.__name__
     for col_name in order:
         c = columns[col_name]
         sfk = c.self_fk
@@ -246,7 +260,8 @@ def resolve_self_fks(
                     "(or pass target_col=...)."
                 )
             ref_col = pk_order[0]
-        validate_fk_column_name(cls_name, c.name, table_name, ref_col)
+        if enforces_fk_names(cls):
+            validate_fk_column_name(cls_name, c.name, table_name, ref_col)
         c.fk = ForeignKeySpec(
             ref_table=table_name,
             ref_column=ref_col,

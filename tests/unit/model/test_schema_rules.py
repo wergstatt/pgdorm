@@ -1355,6 +1355,49 @@ def test_fk_column_naming_accepts_exact_and_role_prefixed_and_rejects_others() -
             voltage_id: pg.Col[VoltageLevelType]
 
 
+def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> None:
+    """External (read-only) and staging (temp) shapes keep their names, whatever the FK form."""
+
+    class LegacyGuest(pg.Table):
+        legacy_guest_id: pg.Col[int] = pg.pk()
+
+    class LegacyStayMemo(pg.Table, read_only=True):
+        legacy_stay_memo_id: pg.Col[int] = pg.pk()
+        author: pg.Col[int]
+        reply_to: pg.Col[int | None] = pg.self_fk(
+            on_delete=pg.enums.OnDelete.NO_ACTION, default=None
+        )
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.ForeignKey(
+                    (cls.author,),
+                    (LegacyGuest.legacy_guest_id,),
+                    on_delete=pg.enums.OnDelete.NO_ACTION,
+                ),
+            )
+
+    class StageStayMemo(pg.Table, temp=True):
+        author: pg.Col[int]
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.ForeignKey(
+                    (cls.author,),
+                    (LegacyGuest.legacy_guest_id,),
+                    on_delete=pg.enums.OnDelete.NO_ACTION,
+                ),
+            )
+
+    assert {fk.columns for fk in LegacyStayMemo.__pg_resolved_fks__} == {
+        ("author",),
+        ("reply_to",),
+    }
+    assert [fk.columns for fk in StageStayMemo.__pg_resolved_fks__] == [("author",)]
+
+
 def test_nullable_unique_requires_unique_nulls_and_emits_nulls_not_distinct() -> None:
     import pgdorm.migrate as pgm
 

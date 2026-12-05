@@ -108,9 +108,7 @@ def _resolve_foreign_key_constraint(
             )
     ref_owner: TableRef = fk_ref_cols[0].owner
     ref_cols = tuple(c.name for c in fk_ref_cols)
-    validate_table_fk_type_table(
-        cls.__name__, local_cols, constraint.local_refs[0], ref_owner, ref_cols
-    )
+    validate_table_fk_type_table(cls, local_cols, constraint.local_refs[0], ref_owner, ref_cols)
     match constraint.on_delete:
         case SetNull(col_refs=sn_refs):
             on_del: OnDelete | None = OnDelete.SET_NULL
@@ -302,7 +300,7 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
     )
     resolved_fks.extend(
         resolve_self_fks(
-            cls.__name__,
+            cls,
             cls.__pg_table__,
             cls.__pg_schema__,
             columns,
