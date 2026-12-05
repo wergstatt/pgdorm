@@ -9,7 +9,7 @@ from pgdorm.testing import (
     TestDB,
 )
 from tests.integration.relations.links.schema import Member, Project, ProjectMembership, Role
-from tests.test_support.dorm import Booking, BookingGuest, FrontDeskNote, Guest
+from tests.test_support.dorm import Booking, BookingGuest, FrontDeskNote, Guest, Region
 from tests.test_support.factories import seed_full_dorm
 
 
@@ -128,68 +128,77 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
 
 
 async def test_typed_projections_and_xmin_optimistic_locking(
-    pg_db: TestDB,
+    dorm_db: TestDB,
 ) -> None:
-    class NrAuthor(pg.Table, optimistic_lock=True, schema="public"):
-        nr_author_id: pg.Col[int] = pg.pk(default=pg.identity())
-        name: pg.Col[str] = pg.col()
-        bio: pg.Col[str | None] = pg.col(default=None)
-
-    Author = NrAuthor
-
-    await pg_db.create_all(Author)
+    seed = await seed_full_dorm(dorm_db)
+    dorm_id = seed.dormitories[0].dormitory_id
 
     # E9: INSERT RETURNING hydrates PostgreSQL system `xmin`
-    ada = await pg_db.one(
-        pg.insert(Author).values(Author(name="Ada", bio="Pioneer")).returning(Author)
+    ada = await dorm_db.one(
+        pg.insert(FrontDeskNote)
+        .values(FrontDeskNote(dormitory_id=dorm_id, message="Ada"))
+        .returning(FrontDeskNote)
     )
-    grace = await pg_db.one(
-        pg.insert(Author).values(Author(name="Grace", bio="Compiler")).returning(Author)
+    grace = await dorm_db.one(
+        pg.insert(FrontDeskNote)
+        .values(FrontDeskNote(dormitory_id=dorm_id, message="Grace"))
+        .returning(FrontDeskNote)
     )
     assert isinstance(ada.xmin, int)
     assert ada.xmin > 0
 
     # E8: ty statically infers exact tuple element types for .columns(...) and .returning(...)
-    proj_2: list[tuple[int, str]] = await pg_db.all(
-        pg.select(Author).columns(Author.nr_author_id, Author.name).order_by(Author.name.asc())
+    proj_2: list[tuple[int, str]] = await dorm_db.all(
+        pg.select(FrontDeskNote)
+        .columns(FrontDeskNote.front_desk_note_id, FrontDeskNote.message)
+        .where(
+            FrontDeskNote.front_desk_note_id.in_any(
+                [ada.front_desk_note_id, grace.front_desk_note_id]
+            )
+        )
+        .order_by(FrontDeskNote.message.asc())
     )
-    assert proj_2 == [(ada.nr_author_id, "Ada"), (grace.nr_author_id, "Grace")]
+    assert proj_2 == [(ada.front_desk_note_id, "Ada"), (grace.front_desk_note_id, "Grace")]
 
-    ret_2: tuple[int, str] = await pg_db.one(
-        pg.update(Author)
-        .set(bio="Mathematician")
-        .where(Author.nr_author_id == ada.nr_author_id)
-        .returning(Author.nr_author_id, Author.name)
+    ret_2: tuple[int, str] = await dorm_db.one(
+        pg.update(FrontDeskNote)
+        .set(message="Mathematician")
+        .where(FrontDeskNote.front_desk_note_id == ada.front_desk_note_id)
+        .returning(FrontDeskNote.front_desk_note_id, FrontDeskNote.message)
     )
-    assert ret_2 == (ada.nr_author_id, "Ada")
+    assert ret_2 == (ada.front_desk_note_id, "Mathematician")
 
     # E9: Stale `ada.xmin` after the concurrent UPDATE above MUST raise OptimisticLockError!
     with pytest.raises(pg.OptimisticLockError, match="Concurrent modification"):
-        await pg_db.update_versioned(ada, pg.Patch(Author, bio="Stale write"))
+        await dorm_db.update_versioned(ada, pg.Patch(FrontDeskNote, message="Stale write"))
 
     # Freshly loaded `ada_fresh` has updated `xmin`; update_versioned succeeds in 1 RTT!
-    ada_fresh = await pg_db.one(pg.select(Author).where(Author.nr_author_id == ada.nr_author_id))
+    ada_fresh = await dorm_db.one(
+        pg.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == ada.front_desk_note_id)
+    )
     assert ada_fresh.xmin is not None
     assert ada_fresh.xmin != ada.xmin
-    async with pg_db.trace() as tr_ver:
-        ada_v2 = await pg_db.update_versioned(ada_fresh, pg.Patch(Author, bio="Analyst"))
+    async with dorm_db.trace() as tr_ver:
+        ada_v2 = await dorm_db.update_versioned(
+            ada_fresh, pg.Patch(FrontDeskNote, message="Analyst")
+        )
     assert tr_ver.rtts == 1
-    assert ada_v2.bio == "Analyst"
+    assert ada_v2.message == "Analyst"
     assert ada_v2.xmin is not None
     assert ada_v2.xmin != ada_fresh.xmin
 
     # E9 guardrails: unsaved instance (xmin=None) and non-locked table
     with pytest.raises(pg.OptimisticLockError, match="without a hydrated xmin"):
-        await pg_db.update_versioned(Author(name="Unsaved"), pg.Patch(Author, bio="x"))
-
-    class NrPlain(pg.Table, schema="public"):
-        nr_plain_id: pg.Col[int] = pg.pk(default=pg.identity())
-        val: pg.Col[str] = pg.col()
-
-    PlainRow = NrPlain
+        await dorm_db.update_versioned(
+            FrontDeskNote(dormitory_id=dorm_id, message="Unsaved"),
+            pg.Patch(FrontDeskNote, message="x"),
+        )
 
     with pytest.raises(pg.SchemaLintError, match="optimistic_lock=True"):
-        await pg_db.update_versioned(PlainRow(nr_plain_id=1, val="a"), pg.Patch(PlainRow, val="b"))
+        await dorm_db.update_versioned(
+            Region(region_id=1, code="EUR", name="Europe"),
+            pg.Patch(Region, name="Updated"),
+        )
 
 
 async def test_booking_guests_link_many_guests_to_many_bookings(dorm_db: TestDB) -> None:

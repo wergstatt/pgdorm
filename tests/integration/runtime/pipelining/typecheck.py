@@ -1,52 +1,60 @@
-from decimal import Decimal
+from datetime import date
 from typing import assert_type
 
 import pgdorm as pg
-from tests.integration.runtime.pipelining.schema import Account, LedgerEntry
+from tests.test_support.dorm import Dormitory, RatePlan
 
 
 async def verify_transaction_and_pipeline_types(pool: pg.Pool) -> None:
-    ref = pg.currval(Account.account_id)
+    ref = pg.currval(Dormitory.dormitory_id)
     assert_type(ref, int)
 
     async with pool.transaction(
         isolation=pg.enums.IsolationLevel.SERIALIZABLE,
-        local_settings={"app.tenant_id": "acme"},
+        local_settings={"app.tenant_id": "DE"},
         max_savepoints=64,
     ) as tx:
         assert_type(tx, pg.Transaction)
 
         async with tx.pipeline(commit=True) as pipe:
-            h_acc = pipe.add(
-                pg.insert(Account)
-                .values(Account(tenant_id="acme", code="A1", name="Main"))
-                .returning(Account)
-            )
-            assert_type(h_acc, pg.PipeHandle[Account])
-
-            h_led = pipe.add(
-                pg.insert(LedgerEntry)
+            h_dorm = pipe.add(
+                pg.insert(Dormitory)
                 .values(
-                    LedgerEntry(
-                        account_id=pg.currval(Account.account_id),
-                        amount=Decimal("10.00"),
-                        memo="init",
+                    Dormitory(
+                        code="D1",
+                        name="Main",
+                        city="Berlin",
+                        country="DE",
+                        timezone="Europe/Berlin",
+                        opened_on=date(2025, 1, 1),
                     )
                 )
-                .returning(LedgerEntry)
+                .returning(Dormitory)
             )
-            assert_type(h_led, pg.PipeHandle[LedgerEntry])
+            assert_type(h_dorm, pg.PipeHandle[Dormitory])
 
-        acc = h_acc.one()
-        assert_type(acc, Account)
-        entries = h_led.all()
-        assert_type(entries, list[LedgerEntry])
+            h_plan = pipe.add(
+                pg.insert(RatePlan)
+                .values(
+                    RatePlan(
+                        dormitory_id=pg.currval(Dormitory.dormitory_id),
+                        name="init",
+                    )
+                )
+                .returning(RatePlan)
+            )
+            assert_type(h_plan, pg.PipeHandle[RatePlan])
+
+        dorm = h_dorm.one()
+        assert_type(dorm, Dormitory)
+        plans = h_plan.all()
+        assert_type(plans, list[RatePlan])
 
         async with tx.savepoint() as sp_name:
             assert_type(sp_name, str)
 
-    async def work(tx: pg.Transaction) -> list[Account]:
-        return await tx.all(pg.select(Account))
+    async def work(tx: pg.Transaction) -> list[Dormitory]:
+        return await tx.all(pg.select(Dormitory))
 
     result = await pool.retry_transaction(work, max_attempts=3)
-    assert_type(result, list[Account])
+    assert_type(result, list[Dormitory])

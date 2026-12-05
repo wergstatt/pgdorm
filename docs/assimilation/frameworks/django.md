@@ -733,61 +733,91 @@ ALTER TABLE public.dorm_room_amenity
 -- [11] (ACCESS EXCLUSIVE) Rename column dorm_roomcategory_type.id -> dorm_roomcategory_type_id
 ALTER TABLE public.dorm_roomcategory_type
   RENAME COLUMN id TO dorm_roomcategory_type_id;
--- [12] (ACCESS EXCLUSIVE) Rename constraint dorm_amenity_pkey to pk_gzynboyw on dorm_amenity
+-- [12] (ACCESS EXCLUSIVE) Rename constraint dorm_amenity_id_not_null to nn_gjlfnktw on dorm_amenity
+ALTER TABLE public.dorm_amenity
+  RENAME CONSTRAINT dorm_amenity_id_not_null TO nn_gjlfnktw;
+-- [13] (ACCESS EXCLUSIVE) Rename constraint dorm_amenity_pkey to pk_gzynboyw on dorm_amenity
 ALTER TABLE public.dorm_amenity
   RENAME CONSTRAINT dorm_amenity_pkey TO pk_gzynboyw;
--- [13] (ACCESS EXCLUSIVE) Rename constraint dorm_amenity_name_key to uq_mcukolnj on dorm_amenity
+-- [14] (ACCESS EXCLUSIVE) Rename constraint dorm_amenity_name_key to uq_mcukolnj on dorm_amenity
 ALTER TABLE public.dorm_amenity
   RENAME CONSTRAINT dorm_amenity_name_key TO uq_mcukolnj;
--- [14] (ACCESS EXCLUSIVE) Rename constraint dorm_dormitory_pkey to pk_ljlthkyp on dorm_dormitory
+-- [15] (ACCESS EXCLUSIVE) Rename constraint dorm_dormitory_id_not_null to nn_vbppfoec on dorm_dormitory
+ALTER TABLE public.dorm_dormitory
+  RENAME CONSTRAINT dorm_dormitory_id_not_null TO nn_vbppfoec;
+-- [16] (ACCESS EXCLUSIVE) Rename constraint dorm_dormitory_pkey to pk_ljlthkyp on dorm_dormitory
 ALTER TABLE public.dorm_dormitory
   RENAME CONSTRAINT dorm_dormitory_pkey TO pk_ljlthkyp;
--- [15] (ACCESS EXCLUSIVE) Rename constraint dorm_dormitory_email_key to uq_tqeaxypx on dorm_dormitory
+-- [17] (ACCESS EXCLUSIVE) Rename constraint dorm_dormitory_email_key to uq_tqeaxypx on dorm_dormitory
 ALTER TABLE public.dorm_dormitory
   RENAME CONSTRAINT dorm_dormitory_email_key TO uq_tqeaxypx;
--- [16] (ACCESS EXCLUSIVE) Rename constraint dorm_room_pkey to pk_ehbtddrl on dorm_room
+-- [18] (ACCESS EXCLUSIVE) Rename constraint dorm_room_id_not_null to nn_kjzpnqys on dorm_room
+ALTER TABLE public.dorm_room
+  RENAME CONSTRAINT dorm_room_id_not_null TO nn_kjzpnqys;
+-- [19] (ACCESS EXCLUSIVE) Rename constraint dorm_room_dormitory_id_not_null to nn_hzehuijy on dorm_room
+ALTER TABLE public.dorm_room
+  RENAME CONSTRAINT dorm_room_dormitory_id_not_null TO nn_hzehuijy;
+-- [20] (ACCESS EXCLUSIVE) Rename constraint dorm_room_category_id_not_null to nn_ofkbjafk on dorm_room
+ALTER TABLE public.dorm_room
+  RENAME CONSTRAINT dorm_room_category_id_not_null TO nn_ofkbjafk;
+-- [21] (ACCESS EXCLUSIVE) Rename constraint dorm_room_pkey to pk_ehbtddrl on dorm_room
 ALTER TABLE public.dorm_room
   RENAME CONSTRAINT dorm_room_pkey TO pk_ehbtddrl;
--- [17] (ACCESS EXCLUSIVE) Rename constraint dorm_room_category_id_fkey to fk_aocuxpyh on dorm_room
+-- [22] (ACCESS EXCLUSIVE) Rename constraint dorm_room_category_id_fkey to fk_aocuxpyh on dorm_room
 ALTER TABLE public.dorm_room
   RENAME CONSTRAINT dorm_room_category_id_fkey TO fk_aocuxpyh;
--- [18] (ACCESS EXCLUSIVE) Rename constraint dorm_room_dormitory_id_fkey to fk_skaqaxvp on dorm_room
+-- [23] (ACCESS EXCLUSIVE) Rename constraint dorm_room_dormitory_id_fkey to fk_skaqaxvp on dorm_room
 ALTER TABLE public.dorm_room
   RENAME CONSTRAINT dorm_room_dormitory_id_fkey TO fk_skaqaxvp;
--- [19] (ACCESS EXCLUSIVE) Rename index dorm_room_category_id_idx to ix_tybfsnep on dorm_room
+-- [24] (ACCESS EXCLUSIVE) Rename index dorm_room_category_id_idx to ix_tybfsnep on dorm_room
 ALTER INDEX public.dorm_room_category_id_idx
   RENAME TO ix_tybfsnep;
--- [20] (ACCESS EXCLUSIVE) Rename index dorm_room_dormitory_id_idx to ix_wujjqwip on dorm_room
+-- [25] (ACCESS EXCLUSIVE) Rename index dorm_room_dormitory_id_idx to ix_wujjqwip on dorm_room
 ALTER INDEX public.dorm_room_dormitory_id_idx
   RENAME TO ix_wujjqwip;
--- [21] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_pkey to pk_wuswyqmv on dorm_room_amenity
+-- [26] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_id_not_null to nn_qhtncwhr on dorm_room_amenity
+ALTER TABLE public.dorm_room_amenity
+  RENAME CONSTRAINT dorm_room_amenitys_id_not_null TO nn_qhtncwhr;
+-- [27] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_room_id_not_null to nn_niildsvx on dorm_room_amenity
+ALTER TABLE public.dorm_room_amenity
+  RENAME CONSTRAINT dorm_room_amenitys_room_id_not_null TO nn_niildsvx;
+-- [28] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_amenity_id_not_null to nn_uakgcenr on dorm_room_amenity
+ALTER TABLE public.dorm_room_amenity
+  RENAME CONSTRAINT dorm_room_amenitys_amenity_id_not_null TO nn_uakgcenr;
+-- [29] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_pkey to pk_wuswyqmv on dorm_room_amenity
 ALTER TABLE public.dorm_room_amenity
   RENAME CONSTRAINT dorm_room_amenitys_pkey TO pk_wuswyqmv;
--- [22] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_amenity_id_fkey to fk_mhwfquvm on dorm_room_amenity
+-- [30] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_amenity_id_fkey to fk_mhwfquvm on dorm_room_amenity
 ALTER TABLE public.dorm_room_amenity
   RENAME CONSTRAINT dorm_room_amenitys_amenity_id_fkey TO fk_mhwfquvm;
--- [23] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_room_id_fkey to fk_taraalhy on dorm_room_amenity
+-- [31] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_room_id_fkey to fk_taraalhy on dorm_room_amenity
 ALTER TABLE public.dorm_room_amenity
   RENAME CONSTRAINT dorm_room_amenitys_room_id_fkey TO fk_taraalhy;
--- [24] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_room_id_amenity_id_key to uq_svznoxkp on dorm_room_amenity
+-- [32] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_room_id_amenity_id_key to uq_svznoxkp on dorm_room_amenity
 ALTER TABLE public.dorm_room_amenity
   RENAME CONSTRAINT dorm_room_amenitys_room_id_amenity_id_key TO uq_svznoxkp;
--- [25] (ACCESS EXCLUSIVE) Rename index dorm_room_amenitys_amenity_id_idx to ix_yyvuqtym on dorm_room_amenity
+-- [33] (ACCESS EXCLUSIVE) Rename index dorm_room_amenitys_amenity_id_idx to ix_yyvuqtym on dorm_room_amenity
 ALTER INDEX public.dorm_room_amenitys_amenity_id_idx
   RENAME TO ix_yyvuqtym;
--- [26] (ACCESS EXCLUSIVE) Rename index dorm_room_amenitys_room_id_idx to ix_npyxhnok on dorm_room_amenity
+-- [34] (ACCESS EXCLUSIVE) Rename index dorm_room_amenitys_room_id_idx to ix_npyxhnok on dorm_room_amenity
 ALTER INDEX public.dorm_room_amenitys_room_id_idx
   RENAME TO ix_npyxhnok;
--- [27] (ACCESS EXCLUSIVE) Drop identity on dorm_roomcategory_type.dorm_roomcategory_type_id
+-- [35] (ACCESS EXCLUSIVE) Drop identity on dorm_roomcategory_type.dorm_roomcategory_type_id
 ALTER TABLE public.dorm_roomcategory_type
   ALTER COLUMN dorm_roomcategory_type_id DROP IDENTITY IF EXISTS;
--- [28] (ACCESS EXCLUSIVE) Alter column type dorm_roomcategory_type.code -> text
+-- [36] (ACCESS EXCLUSIVE) Rename constraint dorm_roomcategory_id_not_null to nn_ufgoirym on dorm_roomcategory_type
+ALTER TABLE public.dorm_roomcategory_type
+  RENAME CONSTRAINT dorm_roomcategory_id_not_null TO nn_ufgoirym;
+-- [37] (ACCESS EXCLUSIVE) Alter column type dorm_roomcategory_type.code -> text
 ALTER TABLE public.dorm_roomcategory_type
   ALTER COLUMN code TYPE TEXT;
--- [29] (ACCESS EXCLUSIVE) Rename constraint dorm_roomcategory_pkey to pk_kshtsblc on dorm_roomcategory_type
+-- [38] (ACCESS EXCLUSIVE) Rename constraint dorm_roomcategory_code_not_null to nn_wdiokxsr on dorm_roomcategory_type
+ALTER TABLE public.dorm_roomcategory_type
+  RENAME CONSTRAINT dorm_roomcategory_code_not_null TO nn_wdiokxsr;
+-- [39] (ACCESS EXCLUSIVE) Rename constraint dorm_roomcategory_pkey to pk_kshtsblc on dorm_roomcategory_type
 ALTER TABLE public.dorm_roomcategory_type
   RENAME CONSTRAINT dorm_roomcategory_pkey TO pk_kshtsblc;
--- [30] (ACCESS EXCLUSIVE) Rename constraint dorm_roomcategory_code_key to uq_ojaiwwhx on dorm_roomcategory_type
+-- [40] (ACCESS EXCLUSIVE) Rename constraint dorm_roomcategory_code_key to uq_ojaiwwhx on dorm_roomcategory_type
 ALTER TABLE public.dorm_roomcategory_type
   RENAME CONSTRAINT dorm_roomcategory_code_key TO uq_ojaiwwhx;
 

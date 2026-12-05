@@ -5,27 +5,26 @@ from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
 )
-from tests.integration.runtime.listen.schema import EventLog
+from tests.test_support.dorm import Region
 
 
 async def test_listen_notify_transactional_delivery_and_pgbouncer_guard(
-    pg_db: TestDB,
+    dorm_db: TestDB,
     pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
-    await pg_db.create_all(EventLog)
-    channel = f"orders_{pg_db.schema}"
+    channel = f"orders_{dorm_db.schema}"
 
     # Under PgBouncer transaction pooling, LISTEN must fail loudly!
     if pg_info.pgbouncer:
         with pytest.raises(RuntimeError, match="pool_mode='direct'"):
-            async with pg_db.listen(channel):
+            async with dorm_db.listen(channel):
                 pass
         return
 
-    async with pg_db.listen(channel) as listener:
+    async with dorm_db.listen(channel) as listener:
         # 1. Direct notify arrives immediately with exact channel + payload + sender pid
-        await pg_db.notify(channel, "order:42")
+        await dorm_db.notify(channel, "order:42")
         note = await listener.recv(timeout=2.0)
         assert note is not None
         assert note.channel == channel
@@ -34,7 +33,7 @@ async def test_listen_notify_transactional_delivery_and_pgbouncer_guard(
 
         # 2. Transactional NOTIFY is only delivered on COMMIT (never on ROLLBACK!)
         async def _abort_notify() -> None:
-            async with pg_db.transaction() as tx:
+            async with dorm_db.transaction() as tx:
                 await tx.notify(channel, "rolled-back")
                 raise RuntimeError("abort-notify")
 
@@ -43,10 +42,8 @@ async def test_listen_notify_transactional_delivery_and_pgbouncer_guard(
 
         assert await listener.recv(timeout=0.1) is None
 
-        async with pg_db.transaction() as tx:
-            await tx.execute(
-                pg.insert(EventLog).values(EventLog(channel=channel, payload="committed:99"))
-            )
+        async with dorm_db.transaction() as tx:
+            await tx.execute(pg.insert(Region).values(Region(code="LST1", name="committed:99")))
             await tx.notify(channel, "committed:99")
 
         committed = await listener.recv(timeout=2.0)
@@ -54,7 +51,7 @@ async def test_listen_notify_transactional_delivery_and_pgbouncer_guard(
         assert committed.payload == "committed:99"
 
         await listener.unlisten(channel)
-        await pg_db.notify(channel, "after-unlisten")
+        await dorm_db.notify(channel, "after-unlisten")
         assert await listener.recv(timeout=0.1) is None
 
 

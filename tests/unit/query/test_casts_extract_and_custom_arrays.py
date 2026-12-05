@@ -6,15 +6,9 @@ import pytest
 import pgdorm as pg
 from pgdorm import Col, CustomType, Table
 from pgdorm.query import compile_statement as compile_stmt
+from tests.test_support.dorm import Dormitory
 
 pytestmark = pytest.mark.unit
-
-
-class Metric(Table, schema="public"):
-    metric_id: Col[int] = pg.pk()
-    kind: Col[str]
-    score: Col[int]
-    day: Col[date]
 
 
 class TaskRun(Table, schema="public"):
@@ -24,30 +18,30 @@ class TaskRun(Table, schema="public"):
 
 
 def test_reverse_arithmetic_preserves_order() -> None:
-    q_sub = pg.compile(pg.select(Metric).columns(100 - Metric.score))
-    assert q_sub.sql == "SELECT $1 - score\nFROM public.metric"
+    q_sub = pg.compile(pg.select(Dormitory).columns(100 - Dormitory.dormitory_id))
+    assert q_sub.sql == "SELECT $1 - dormitory_id\nFROM core.dormitory"
 
-    q_add = pg.compile(pg.select(Metric).columns(10 + Metric.score))
-    assert q_add.sql == "SELECT $1 + score\nFROM public.metric"
+    q_add = pg.compile(pg.select(Dormitory).columns(10 + Dormitory.dormitory_id))
+    assert q_add.sql == "SELECT $1 + dormitory_id\nFROM core.dormitory"
 
-    q_mul = pg.compile(pg.select(Metric).columns(2 * Metric.score))
-    assert q_mul.sql == "SELECT $1 * score\nFROM public.metric"
+    q_mul = pg.compile(pg.select(Dormitory).columns(2 * Dormitory.dormitory_id))
+    assert q_mul.sql == "SELECT $1 * dormitory_id\nFROM core.dormitory"
 
 
 def test_expr_in_any_and_param_slot() -> None:
-    expr = Metric.score + 1
-    q = pg.compile(pg.select(Metric).where(expr.in_any([10, 20])))
-    assert "WHERE score + $1 = ANY($2)" in q.sql
+    expr = Dormitory.dormitory_id + 1
+    q = pg.compile(pg.select(Dormitory).where(expr.in_any([10, 20])))
+    assert "WHERE dormitory_id + $1 = ANY($2)" in q.sql
 
-    q_empty = pg.compile(pg.select(Metric).where((Metric.score + 1).in_any([])))
+    q_empty = pg.compile(pg.select(Dormitory).where((Dormitory.dormitory_id + 1).in_any([])))
     assert "= ANY($2)" in q_empty.sql
 
     p = pg.param("scores", list[int])
-    q_slot = pg.compile(pg.select(Metric).where(expr.in_any(p)))
+    q_slot = pg.compile(pg.select(Dormitory).where(expr.in_any(p)))
     assert "= ANY($2)" in q_slot.sql
 
-    untyped_expr = pg.func("coalesce", Metric.kind, "x")
-    assert "= ANY($2)" in pg.compile(pg.select(Metric).where(untyped_expr.in_any(["a"]))).sql
+    untyped_expr = pg.func("coalesce", Dormitory.name, "x")
+    assert "= ANY($2)" in pg.compile(pg.select(Dormitory).where(untyped_expr.in_any(["a"]))).sql
     with pytest.raises(TypeError, match="requires an explicit Python or PG type"):
         untyped_expr.in_any(pg.param("p"))
 
@@ -70,20 +64,22 @@ def test_custom_type_array_paths_and_cast() -> None:
 
 def test_extract_and_common_sql_cast_spellings() -> None:
     q_col = pg.compile(
-        pg.select(Metric).columns(pg.extract(pg.enums.ExtractField.YEAR, Metric.day))
+        pg.select(Dormitory).columns(pg.extract(pg.enums.ExtractField.YEAR, Dormitory.opened_on))
     )
-    assert q_col.sql == "SELECT extract(YEAR FROM day)\nFROM public.metric"
+    assert q_col.sql == "SELECT extract(YEAR FROM opened_on)\nFROM core.dormitory"
 
     q_expr = pg.compile(
-        pg.select(Metric).columns(pg.extract(pg.enums.ExtractField.MONTH, Metric.day + 1))
+        pg.select(Dormitory).columns(
+            pg.extract(pg.enums.ExtractField.MONTH, Dormitory.opened_on + 1)
+        )
     )
-    assert q_expr.sql == "SELECT extract(MONTH FROM day + $1)\nFROM public.metric"
+    assert q_expr.sql == "SELECT extract(MONTH FROM opened_on + $1)\nFROM core.dormitory"
 
     q_lit = pg.compile(pg.select_expr(pg.extract(pg.enums.ExtractField.DAY, date(2026, 4, 15))))
     assert q_lit.sql == "SELECT extract(DAY FROM $1)"
 
     with pytest.raises(TypeError, match="ExtractField"):
-        pg.extract("not_a_field", Metric.day)  # ty: ignore[invalid-argument-type]
+        pg.extract("not_a_field", Dormitory.opened_on)  # ty: ignore[invalid-argument-type]
 
     for spelling, expected_sql in (
         ("integer", "INTEGER"),
@@ -96,5 +92,5 @@ def test_extract_and_common_sql_cast_spellings() -> None:
         ("real", "REAL"),
         ("character varying", "TEXT"),
     ):
-        q_cast = pg.compile(pg.select(Metric).columns(pg.cast(Metric.score, spelling)))
-        assert f"cast(score AS {expected_sql})" in q_cast.sql
+        q_cast = pg.compile(pg.select(Dormitory).columns(pg.cast(Dormitory.dormitory_id, spelling)))
+        assert f"cast(dormitory_id AS {expected_sql})" in q_cast.sql

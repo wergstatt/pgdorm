@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import NamedTuple, assert_type
 
@@ -7,334 +8,345 @@ from pydantic import BaseModel
 
 import pgdorm as pg
 from pgdorm.testing import TestDB
-
-
-class IntoCustomer(pg.Table, schema="public"):
-    into_customer_id: pg.Col[int] = pg.pk(default=pg.identity())
-    name: pg.Col[str] = pg.col()
-    email: pg.Col[str] = pg.col()
-    tier: pg.Col[str] = pg.col(default="free")
-
-
-class IntoOrder(pg.Table, schema="public"):
-    into_order_id: pg.Col[int] = pg.pk(default=pg.identity())
-    into_customer_id: pg.Col[int] = pg.fk(
-        IntoCustomer.into_customer_id, on_delete=pg.enums.OnDelete.NO_ACTION
-    )
-    sku: pg.Col[str] = pg.col()
-    amount: pg.Col[Decimal] = pg.col()
+from tests.test_support.dorm import (
+    Booking,
+    Charge,
+    ChargeKind,
+    Dormitory,
+    Guest,
+    GuestReview,
+    LoyaltyTier,
+    Region,
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class _CustomerCard:
-    into_customer_id: int
-    name: str
+class _GuestCard:
+    guest_id: int
+    first_name: str
 
 
-class _OrderLineNT(NamedTuple):
-    name: str
-    sku: str
-    amount: Decimal
+class _ReviewLineNT(NamedTuple):
+    first_name: str
+    title: str
+    score: Decimal
 
 
-class _CustomerSpendModel(BaseModel):
-    name: str
-    order_count: int
-    total_spend: Decimal
+class _GuestScoreModel(BaseModel):
+    first_name: str
+    review_count: int
+    total_score: Decimal
 
 
-class _InsertedOrderRef(NamedTuple):
-    into_order_id: int
-    sku: str
+class _InsertedReviewRef(NamedTuple):
+    guest_review_id: int
+    title: str
 
 
 class _NameOnly(NamedTuple):
-    name: str
+    first_name: str
 
 
-async def test_into_named_projections_end_to_end(pg_db: TestDB) -> None:
-    await pg_db.create_all(IntoCustomer, IntoOrder)
-
-    alice = await pg_db.one(
-        pg.insert(IntoCustomer)
-        .values(IntoCustomer(name="Alice", email="alice@example.com", tier="pro"))
-        .returning(IntoCustomer)
+async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
+    alice = await dorm_db.one(
+        pg.insert(Guest)
+        .values(
+            Guest(
+                email="alice@savanna.org",
+                first_name="Alice",
+                last_name="Savanna",
+                loyalty_tier_type_id=LoyaltyTier.MATRIARCH,
+            )
+        )
+        .returning(Guest)
     )
-    bob = await pg_db.one(
-        pg.insert(IntoCustomer)
-        .values(IntoCustomer(name="Bob", email="bob@example.com", tier="free"))
-        .returning(IntoCustomer)
+    bob = await dorm_db.one(
+        pg.insert(Guest)
+        .values(
+            Guest(
+                email="bob@savanna.org",
+                first_name="Bob",
+                last_name="Savanna",
+                loyalty_tier_type_id=LoyaltyTier.CALF,
+            )
+        )
+        .returning(Guest)
     )
 
     # 1. Returning.into(NamedTuple)
-    inserted_ref = await pg_db.one(
-        pg.insert(IntoOrder)
+    inserted_ref = await dorm_db.one(
+        pg.insert(GuestReview)
         .values(
-            IntoOrder(
-                into_customer_id=alice.into_customer_id,
-                sku="BOOK-1",
-                amount=Decimal("25.00"),
+            GuestReview(
+                guest_id=alice.guest_id,
+                title="BOOK-1",
+                body="Quiet mud bath",
+                score=Decimal("4.5"),
             )
         )
-        .returning(IntoOrder.into_order_id, IntoOrder.sku)
-        .into(_InsertedOrderRef)
+        .returning(GuestReview.guest_review_id, GuestReview.title)
+        .into(_InsertedReviewRef)
     )
-    assert_type(inserted_ref, _InsertedOrderRef)
-    assert inserted_ref.sku == "BOOK-1"
+    assert_type(inserted_ref, _InsertedReviewRef)
+    assert inserted_ref.title == "BOOK-1"
 
-    await pg_db.execute(
+    await dorm_db.execute(
         pg.insert_many(
-            IntoOrder,
+            GuestReview,
             [
-                IntoOrder(
-                    into_customer_id=alice.into_customer_id,
-                    sku="MUG-2",
-                    amount=Decimal("15.50"),
+                GuestReview(
+                    guest_id=alice.guest_id,
+                    title="MUG-2",
+                    body="Warm shower",
+                    score=Decimal("3.5"),
                 ),
-                IntoOrder(
-                    into_customer_id=bob.into_customer_id,
-                    sku="PEN-3",
-                    amount=Decimal("4.50"),
+                GuestReview(
+                    guest_id=bob.guest_id,
+                    title="PEN-3",
+                    body="Fresh peanuts",
+                    score=Decimal("5.0"),
                 ),
             ],
         )
     )
 
     # 2. Single-table auto-projection into @dataclass (emits ONLY declared fields, zero over-fetch!)
-    q_cards = (
-        pg.select(IntoCustomer).order_by(IntoCustomer.into_customer_id.asc()).into(_CustomerCard)
-    )
-    assert_type(q_cards, pg.Select[_CustomerCard])
+    q_cards = pg.select(Guest).order_by(Guest.guest_id.asc()).into(_GuestCard)
+    assert_type(q_cards, pg.Select[_GuestCard])
     compiled_cards = pg.compile(q_cards)
     assert '"email"' not in compiled_cards.sql
-    assert '"tier"' not in compiled_cards.sql
-    cards = await pg_db.all(q_cards)
-    assert_type(cards, list[_CustomerCard])
+    assert '"last_name"' not in compiled_cards.sql
+    cards = await dorm_db.all(q_cards)
+    assert_type(cards, list[_GuestCard])
     assert cards == [
-        _CustomerCard(into_customer_id=alice.into_customer_id, name="Alice"),
-        _CustomerCard(into_customer_id=bob.into_customer_id, name="Bob"),
+        _GuestCard(guest_id=alice.guest_id, first_name="Alice"),
+        _GuestCard(guest_id=bob.guest_id, first_name="Bob"),
     ]
 
     # 3. Explicit multi-table join projection into NamedTuple + ReadPool + PreparedQuery + Stream
     q_lines = (
-        pg.select(IntoOrder)
-        .join(IntoCustomer, require_using=True)
-        .columns(IntoCustomer.name, IntoOrder.sku, IntoOrder.amount)
-        .order_by(IntoOrder.into_order_id.asc())
-        .into(_OrderLineNT)
+        pg.select(GuestReview)
+        .join(Guest, require_using=True)
+        .columns(Guest.first_name, GuestReview.title, GuestReview.score)
+        .order_by(GuestReview.guest_review_id.asc())
+        .into(_ReviewLineNT)
     )
-    assert_type(q_lines, pg.Select[_OrderLineNT])
-    ro = pg_db.read_only()
+    assert_type(q_lines, pg.Select[_ReviewLineNT])
+    ro = dorm_db.read_only()
     lines = await ro.all(q_lines)
-    assert_type(lines, list[_OrderLineNT])
+    assert_type(lines, list[_ReviewLineNT])
     assert lines == [
-        _OrderLineNT(name="Alice", sku="BOOK-1", amount=Decimal("25.00")),
-        _OrderLineNT(name="Alice", sku="MUG-2", amount=Decimal("15.50")),
-        _OrderLineNT(name="Bob", sku="PEN-3", amount=Decimal("4.50")),
+        _ReviewLineNT(first_name="Alice", title="BOOK-1", score=Decimal("4.5")),
+        _ReviewLineNT(first_name="Alice", title="MUG-2", score=Decimal("3.5")),
+        _ReviewLineNT(first_name="Bob", title="PEN-3", score=Decimal("5.0")),
     ]
 
     pq_cards = pg.prepare(
-        pg.select(IntoCustomer)
-        .where(IntoCustomer.tier == pg.param("tier", str))
-        .into(_CustomerCard)
+        pg.select(Guest)
+        .where(Guest.loyalty_tier_type_id == pg.param("tier", LoyaltyTier))
+        .into(_GuestCard)
     )
-    pro_cards = await ro.all(pq_cards.bind("pro"))
-    assert_type(pro_cards, list[_CustomerCard])
-    assert pro_cards == [_CustomerCard(into_customer_id=alice.into_customer_id, name="Alice")]
+    pro_cards = await ro.all(pq_cards.bind(LoyaltyTier.MATRIARCH))
+    assert_type(pro_cards, list[_GuestCard])
+    assert pro_cards == [_GuestCard(guest_id=alice.guest_id, first_name="Alice")]
 
-    streamed: list[_CustomerCard] = []
+    streamed: list[_GuestCard] = []
     async for batch in ro.stream(q_cards, batch_size=1):
-        assert_type(batch, list[_CustomerCard])
+        assert_type(batch, list[_GuestCard])
         streamed.extend(batch)
     assert streamed == cards
 
     # 4. Aggregate projection into Pydantic BaseModel (calls model_validate) + pipeline
     q_spend = (
-        pg.select(IntoOrder)
-        .join(IntoCustomer, require_using=True)
+        pg.select(GuestReview)
+        .join(Guest, require_using=True)
         .columns(
-            IntoCustomer.name,
-            pg.count(IntoOrder.into_order_id).alias("order_count"),
-            pg.sum(IntoOrder.amount).alias("total_spend"),
+            Guest.first_name,
+            pg.count(GuestReview.guest_review_id).alias("review_count"),
+            pg.sum(GuestReview.score).alias("total_score"),
         )
-        .group_by(IntoCustomer.name)
-        .order_by(IntoCustomer.name.asc())
-        .into(_CustomerSpendModel)
+        .group_by(Guest.first_name)
+        .order_by(Guest.first_name.asc())
+        .into(_GuestScoreModel)
     )
-    async with pg_db.pipeline() as pipe:
+    async with dorm_db.pipeline() as pipe:
         h_spend = pipe.add(q_spend)
     spend = h_spend.all()
-    assert_type(spend, list[_CustomerSpendModel])
+    assert_type(spend, list[_GuestScoreModel])
     assert spend == [
-        _CustomerSpendModel(name="Alice", order_count=2, total_spend=Decimal("40.50")),
-        _CustomerSpendModel(name="Bob", order_count=1, total_spend=Decimal("4.50")),
+        _GuestScoreModel(first_name="Alice", review_count=2, total_score=Decimal("8.0")),
+        _GuestScoreModel(first_name="Bob", review_count=1, total_score=Decimal("5.0")),
     ]
 
     # 5. SetOp.into(Model) & WithQuery.into(Model)
     q_union = (
         pg.union(
-            pg.select(IntoCustomer).columns(IntoCustomer.name).where(IntoCustomer.tier == "pro"),
-            pg.select(IntoCustomer).columns(IntoCustomer.name).where(IntoCustomer.tier == "free"),
+            pg.select(Guest)
+            .columns(Guest.first_name)
+            .where(Guest.loyalty_tier_type_id == LoyaltyTier.MATRIARCH),
+            pg.select(Guest)
+            .columns(Guest.first_name)
+            .where(Guest.loyalty_tier_type_id == LoyaltyTier.CALF),
         )
-        .order_by(pg.col_ref("name").asc())
+        .order_by(pg.col_ref("first_name").asc())
         .into(_NameOnly)
     )
-    assert await ro.all(q_union) == [_NameOnly(name="Alice"), _NameOnly(name="Bob")]
+    assert await ro.all(q_union) == [_NameOnly(first_name="Alice"), _NameOnly(first_name="Bob")]
 
-    c_pro = pg.cte("c_pro", pg.select(IntoCustomer).columns(IntoCustomer.name))
+    c_pro = pg.cte("c_pro", pg.select(Guest).columns(Guest.first_name))
     q_with = pg.with_(
         c_pro,
-        query=pg.select(c_pro).columns(c_pro.col("name")).order_by(c_pro.col("name").asc()),
+        query=pg.select(c_pro)
+        .columns(c_pro.col("first_name"))
+        .order_by(c_pro.col("first_name").asc()),
     ).into(_NameOnly)
-    assert await ro.all(q_with) == [_NameOnly(name="Alice"), _NameOnly(name="Bob")]
+    assert await ro.all(q_with) == [_NameOnly(first_name="Alice"), _NameOnly(first_name="Bob")]
 
     # 6. Duplicate wire column names raise ValueError from Rust hydrator
     with pytest.raises(ValueError, match="Duplicate column name"):
-        await ro.all(
-            pg.select(IntoCustomer).columns(IntoCustomer.name, IntoCustomer.name).into(_NameOnly)
-        )
+        await ro.all(pg.select(Guest).columns(Guest.first_name, Guest.first_name).into(_NameOnly))
 
 
 def test_into_guardrails() -> None:
     @dataclass(frozen=True, slots=True)
     class _BadFieldDto:
-        into_customer_id: int
+        guest_id: int
         nonexistent_col: str
 
     with pytest.raises(TypeError, match=r"is a pg\.Table"):
-        pg.select(IntoCustomer).into(IntoCustomer)
+        pg.select(Guest).into(Guest)
     with pytest.raises(
         TypeError, match=r"requires a @dataclass, NamedTuple, or Pydantic BaseModel"
     ):
-        pg.select(IntoCustomer).into(int)
-    with pytest.raises(pg.QueryBuildError, match="do not exist on IntoCustomer"):
-        pg.select(IntoCustomer).into(_BadFieldDto)
-
-
-class IntoRegion(pg.Table, schema="public"):
-    into_region_id: pg.Col[int] = pg.pk(default=pg.identity())
-    name: pg.Col[str] = pg.col()
-
-
-class IntoDorm(pg.Table, schema="public"):
-    into_dorm_id: pg.Col[int] = pg.pk(default=pg.identity())
-    into_region_id: pg.Col[int] = pg.fk(
-        IntoRegion.into_region_id, on_delete=pg.enums.OnDelete.NO_ACTION
-    )
-    name: pg.Col[str] = pg.col()
-
-
-class IntoStay(pg.Table, schema="public"):
-    into_stay_id: pg.Col[int] = pg.pk(default=pg.identity())
-    into_customer_id: pg.Col[int] = pg.fk(
-        IntoCustomer.into_customer_id, on_delete=pg.enums.OnDelete.NO_ACTION
-    )
-    into_dorm_id: pg.Col[int] = pg.fk(IntoDorm.into_dorm_id, on_delete=pg.enums.OnDelete.NO_ACTION)
-
-
-class IntoReceipt(pg.Table, schema="public"):
-    into_receipt_id: pg.Col[int] = pg.pk(default=pg.identity())
-    into_stay_id: pg.Col[int] = pg.fk(IntoStay.into_stay_id, on_delete=pg.enums.OnDelete.NO_ACTION)
-    amount: pg.Col[Decimal] = pg.col()
+        pg.select(Guest).into(int)
+    with pytest.raises(pg.QueryBuildError, match="do not exist on Guest"):
+        pg.select(Guest).into(_BadFieldDto)
 
 
 @dataclass(frozen=True, slots=True)
 class _RegionCard:
-    into_region_id: int
+    region_id: int
     name: str
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _DormCard:
-    into_dorm_id: int
+    dormitory_id: int
     name: str
-    into_region: _RegionCard
+    region: _RegionCard
 
 
 @dataclass(frozen=True, slots=True)
-class _ReceiptCard:
-    into_receipt_id: int
-    amount: Decimal
+class _ChargeCard:
+    charge_id: int
+    unit_price: Decimal
 
 
 @dataclass(frozen=True, slots=True)
-class _StaySummary:
-    into_stay_id: int
-    into_customer: _CustomerCard
-    into_dorm: _DormCard
-    into_receipt: _ReceiptCard | None
+class _BookingSummary:
+    booking_id: int
+    guest: _GuestCard
+    dormitory: _DormCard
+    charge: _ChargeCard | None
 
 
-async def test_into_nested_multi_hop_and_left_join_end_to_end(pg_db: TestDB) -> None:
-    await pg_db.create_all(IntoRegion, IntoDorm, IntoCustomer, IntoStay, IntoReceipt)
-
-    reg = await pg_db.one(
-        pg.insert(IntoRegion).values(IntoRegion(name="Savanna")).returning(IntoRegion)
+async def test_into_nested_multi_hop_and_left_join_end_to_end(dorm_db: TestDB) -> None:
+    reg = await dorm_db.one(
+        pg.insert(Region).values(Region(code="SAV", name="Savanna")).returning(Region)
     )
-    dorm = await pg_db.one(
-        pg.insert(IntoDorm)
-        .values(IntoDorm(into_region_id=reg.into_region_id, name="Baobab Hall"))
-        .returning(IntoDorm)
+    dorm = await dorm_db.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                region_id=reg.region_id,
+                code="BAO",
+                name="Baobab Hall",
+                city="Maun",
+                country="BW",
+                timezone="Africa/Gaborone",
+                opened_on=date(2025, 1, 1),
+            )
+        )
+        .returning(Dormitory)
     )
-    alice = await pg_db.one(
-        pg.insert(IntoCustomer)
-        .values(IntoCustomer(name="Alice", email="alice@example.com"))
-        .returning(IntoCustomer)
+    alice = await dorm_db.one(
+        pg.insert(Guest)
+        .values(Guest(email="alice@savanna.org", first_name="Alice", last_name="Savanna"))
+        .returning(Guest)
     )
-    bob = await pg_db.one(
-        pg.insert(IntoCustomer)
-        .values(IntoCustomer(name="Bob", email="bob@example.com"))
-        .returning(IntoCustomer)
+    bob = await dorm_db.one(
+        pg.insert(Guest)
+        .values(Guest(email="bob@savanna.org", first_name="Bob", last_name="Savanna"))
+        .returning(Guest)
     )
-    stay_paid = await pg_db.one(
-        pg.insert(IntoStay)
-        .values(IntoStay(into_customer_id=alice.into_customer_id, into_dorm_id=dorm.into_dorm_id))
-        .returning(IntoStay)
+    stay_paid = await dorm_db.one(
+        pg.insert(Booking)
+        .values(
+            Booking(
+                dormitory_id=dorm.dormitory_id,
+                primary_guest_id=alice.guest_id,
+                stay=pg.Range(lower=date(2026, 6, 1), upper=date(2026, 6, 5)),
+                reference_code="DORM-BAO-001",
+            )
+        )
+        .returning(Booking)
     )
-    stay_unpaid = await pg_db.one(
-        pg.insert(IntoStay)
-        .values(IntoStay(into_customer_id=bob.into_customer_id, into_dorm_id=dorm.into_dorm_id))
-        .returning(IntoStay)
+    stay_unpaid = await dorm_db.one(
+        pg.insert(Booking)
+        .values(
+            Booking(
+                dormitory_id=dorm.dormitory_id,
+                primary_guest_id=bob.guest_id,
+                stay=pg.Range(lower=date(2026, 6, 6), upper=date(2026, 6, 9)),
+                reference_code="DORM-BAO-002",
+            )
+        )
+        .returning(Booking)
     )
-    receipt = await pg_db.one(
-        pg.insert(IntoReceipt)
-        .values(IntoReceipt(into_stay_id=stay_paid.into_stay_id, amount=Decimal("99.50")))
-        .returning(IntoReceipt)
+    charge = await dorm_db.one(
+        pg.insert(Charge)
+        .values(
+            Charge(
+                booking_id=stay_paid.booking_id,
+                charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
+                description="4 nights",
+                unit_price=Decimal("99.50"),
+            )
+        )
+        .returning(Charge)
     )
 
     q = (
-        pg.select(IntoStay)
-        .join(IntoCustomer)
-        .join(IntoDorm)
-        .join(IntoRegion)
-        .join(IntoReceipt, kind=pg.enums.JoinKind.LEFT)
-        .order_by(IntoStay.into_stay_id.asc())
-        .into(_StaySummary)
+        pg.select(Booking)
+        .join(Guest)
+        .join(Dormitory)
+        .join(Region)
+        .join(Charge, kind=pg.enums.JoinKind.LEFT)
+        .order_by(Booking.booking_id.asc())
+        .into(_BookingSummary)
     )
-    assert_type(q, pg.Select[_StaySummary])
+    assert_type(q, pg.Select[_BookingSummary])
 
-    async with pg_db.trace() as tr:
-        rows = await pg_db.all(q)
+    async with dorm_db.trace() as tr:
+        rows = await dorm_db.all(q)
     assert tr.rtts == 1
-    assert_type(rows, list[_StaySummary])
+    assert_type(rows, list[_BookingSummary])
     expected_dorm = _DormCard(
-        into_dorm_id=dorm.into_dorm_id,
+        dormitory_id=dorm.dormitory_id,
         name="Baobab Hall",
-        into_region=_RegionCard(into_region_id=reg.into_region_id, name="Savanna"),
+        region=_RegionCard(region_id=reg.region_id, name="Savanna"),
     )
     assert rows == [
-        _StaySummary(
-            into_stay_id=stay_paid.into_stay_id,
-            into_customer=_CustomerCard(into_customer_id=alice.into_customer_id, name="Alice"),
-            into_dorm=expected_dorm,
-            into_receipt=_ReceiptCard(
-                into_receipt_id=receipt.into_receipt_id, amount=Decimal("99.50")
-            ),
+        _BookingSummary(
+            booking_id=stay_paid.booking_id,
+            guest=_GuestCard(guest_id=alice.guest_id, first_name="Alice"),
+            dormitory=expected_dorm,
+            charge=_ChargeCard(charge_id=charge.charge_id, unit_price=Decimal("99.50")),
         ),
-        _StaySummary(
-            into_stay_id=stay_unpaid.into_stay_id,
-            into_customer=_CustomerCard(into_customer_id=bob.into_customer_id, name="Bob"),
-            into_dorm=expected_dorm,
-            into_receipt=None,
+        _BookingSummary(
+            booking_id=stay_unpaid.booking_id,
+            guest=_GuestCard(guest_id=bob.guest_id, first_name="Bob"),
+            dormitory=expected_dorm,
+            charge=None,
         ),
     ]

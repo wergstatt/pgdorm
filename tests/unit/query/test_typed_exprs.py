@@ -9,16 +9,9 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.typing as pgt
+from tests.test_support.dorm import Guest, GuestReview, Region, StageGuestFeed
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
-
-
-class TypedWidget(pg.Table, schema="public"):
-    typed_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
-    name: pg.Col[str] = pg.col()
-    note: pg.Col[str | None] = pg.col(default=None)
-    price: pg.Col[Decimal] = pg.col()
-    qty: pg.Col[int] = pg.col(default=0)
 
 
 def test_typed_expr_positive_inference() -> None:
@@ -29,45 +22,45 @@ def test_typed_expr_positive_inference() -> None:
     assert_type(p_any, pgt.UntypedParamRef)
 
     pred = (
-        (TypedWidget.name == "a")
-        & (TypedWidget.name == p_name)
-        & (TypedWidget.name == p_any)
-        & (TypedWidget.note == TypedWidget.name)
-        & (TypedWidget.typed_widget_id.in_any([1, 2]))
-        & (TypedWidget.typed_widget_id.in_any(p_ids))
-        & (TypedWidget.typed_widget_id.in_any(p_any))
-        & (TypedWidget.price > Decimal("1.50"))
-        & (pg.tuple_(TypedWidget.name, TypedWidget.price) > ("a", Decimal("1.00")))
+        (Guest.first_name == "a")
+        & (Guest.first_name == p_name)
+        & (Guest.first_name == p_any)
+        & (Guest.phone == Guest.first_name)
+        & (Guest.guest_id.in_any([1, 2]))
+        & (Guest.guest_id.in_any(p_ids))
+        & (Guest.guest_id.in_any(p_any))
+        & (GuestReview.score > Decimal("1.50"))
+        & (pg.tuple_(GuestReview.title, GuestReview.score) > ("a", Decimal("1.00")))
     )
     assert_type(pred, pg.Expr[bool])
 
-    total_expr = TypedWidget.price + Decimal("1.00")
+    total_expr = GuestReview.score + Decimal("1.00")
     assert_type(total_expr, pg.Expr[Decimal])
-    qty_expr = TypedWidget.qty + 1
+    qty_expr = Guest.peanut_points + 1
     assert_type(qty_expr, pg.Expr[int])
     lit_expr = pg.lit(42)
     assert_type(lit_expr, pg.Expr[int])
     pid_expr = pg.func("pg_backend_pid", returns=int)
     assert_type(pid_expr, pg.Expr[int])
-    cast_expr = TypedWidget.qty.cast("text", returns=str)
+    cast_expr = Guest.peanut_points.cast("text", returns=str)
     assert_type(cast_expr, pg.Expr[str])
-    cast_expr2 = pg.cast(TypedWidget.qty, "text", returns=str)
+    cast_expr2 = pg.cast(Guest.peanut_points, "text", returns=str)
     assert_type(cast_expr2, pg.Expr[str])
     cast_expr3 = pg.cast(1, "text", returns=str)
     assert_type(cast_expr3, pg.Expr[str])
     cast_expr4 = pg.cast(lit_expr, "text", returns=str)
     assert_type(cast_expr4, pg.Expr[str])
-    cref = pg.col_ref("name", returns=str)
+    cref = pg.col_ref("first_name", returns=str)
     assert_type(cref, pg.Expr[str])
-    case_req = pg.case((TypedWidget.qty > 0, "ok"), else_="empty")
+    case_req = pg.case((Guest.peanut_points > 0, "ok"), else_="empty")
     assert_type(case_req, pg.Expr[str])
-    case_opt = pg.case((TypedWidget.qty > 0, "ok"))
+    case_opt = pg.case((Guest.peanut_points > 0, "ok"))
     assert_type(case_opt, pg.Expr[str | None])
 
     q_scalar = pg.select_expr(pid_expr)
     assert_type(q_scalar, pg.Select[tuple[int]])
-    q_agg = pg.select(TypedWidget).columns(
-        TypedWidget.name, pg.count(), pg.sum(TypedWidget.price), pg.min(TypedWidget.qty)
+    q_agg = pg.select(GuestReview).columns(
+        GuestReview.title, pg.count(), pg.sum(GuestReview.score), pg.min(GuestReview.guest_id)
     )
     assert_type(q_agg, pg.Select[tuple[str, int, Decimal | None, int | None]])
     assert pg.compile(q_agg).sql.startswith("SELECT")
@@ -124,117 +117,113 @@ def test_typed_expr_rejects_mismatches_in_ty(tmp_path: Path) -> None:
 
 
 def test_typed_col_to_assignments_for_dml_and_merge() -> None:
-    class TypedOther(pg.Table, schema="public"):
-        typed_other_id: pg.Col[int] = pg.pk(default=pg.identity())
-        name: pg.Col[str] = pg.col()
-
-    class TypedWidgetStage(pg.Table, temp=True):
-        name: pg.Col[str] = pg.col()
-        price: pg.Col[Decimal] = pg.col()
-        qty: pg.Col[int] = pg.col()
-
     upd = (
-        pg.update(TypedWidget)
+        pg.update(Guest)
         .set(
-            TypedWidget.name.to("renamed"),
-            TypedWidget.qty.to(TypedWidget.qty + 1),
-            TypedWidget.note.to(pg.UNSET),
+            Guest.first_name.to("renamed"),
+            Guest.peanut_points.to(Guest.peanut_points + 1),
+            Guest.phone.to(pg.UNSET),
         )
-        .where(TypedWidget.typed_widget_id == 1)
+        .where(Guest.guest_id == 1)
     )
-    assert "name = $1,\n  qty = qty + $2" in pg.compile(upd).sql
+    assert "first_name = $1,\n  peanut_points = peanut_points + $2" in pg.compile(upd).sql
 
     ins_one = (
-        pg.insert(TypedWidget)
-        .values(TypedWidget(name="a", price=Decimal("1.00"), qty=1))
+        pg.insert(Guest)
+        .values(Guest(email="a@dorm.pt", first_name="A", last_name="B", peanut_points=1))
         .on_conflict_do_update(
-            TypedWidget.name,
-            assignments=[TypedWidget.qty.to(TypedWidget.qty + 1), TypedWidget.note.to(pg.UNSET)],
+            Guest.email,
+            assignments=[
+                Guest.peanut_points.to(Guest.peanut_points + 1),
+                Guest.phone.to(pg.UNSET),
+            ],
         )
     )
     assert "ON CONFLICT" in pg.compile(ins_one).sql
 
     ins_many = pg.insert_many(
-        TypedWidget, [TypedWidget(name="a", price=Decimal("1.00"), qty=1)]
+        Guest, [Guest(email="a@dorm.pt", first_name="A", last_name="B", peanut_points=1)]
     ).on_conflict_do_update(
-        TypedWidget.name,
-        assignments=[TypedWidget.price.to(pg.excluded(TypedWidget.price))],
+        Guest.email,
+        assignments=[Guest.first_name.to(pg.excluded(Guest.first_name))],
     )
     assert "EXCLUDED" in pg.compile(ins_many).sql
 
     mrg = (
-        pg.merge(TypedWidget)
-        .using(TypedWidgetStage)
-        .on((TypedWidget.name, TypedWidgetStage.name))
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on((Guest.email, StageGuestFeed.email))
         .when_matched_update(
-            TypedWidget.price.to(TypedWidgetStage.price),
-            TypedWidget.qty.to(TypedWidgetStage.qty),
+            Guest.first_name.to(StageGuestFeed.first_name),
+            Guest.peanut_points.to(StageGuestFeed.peanut_points),
         )
         .when_not_matched_insert(
-            TypedWidget.name.to(TypedWidgetStage.name),
-            TypedWidget.price.to(TypedWidgetStage.price),
-            TypedWidget.qty.to(TypedWidgetStage.qty),
+            Guest.email.to(StageGuestFeed.email),
+            Guest.first_name.to(StageGuestFeed.first_name),
+            Guest.last_name.to(StageGuestFeed.last_name),
+            Guest.peanut_points.to(StageGuestFeed.peanut_points),
         )
     )
     assert "MERGE INTO" in pg.compile(mrg).sql
 
     mrg_by_name = (
-        pg.merge(TypedWidget)
-        .using(TypedWidgetStage)
-        .on(TypedWidget.name)
-        .when_matched_update(by_name=True, exclude=(TypedWidgetStage.qty,))
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(by_name=True, exclude=(StageGuestFeed.peanut_points,))
         .when_not_matched_insert(
-            TypedWidget.price.to(TypedWidgetStage.price),
+            Guest.first_name.to(StageGuestFeed.first_name),
             by_name=True,
-            exclude=["qty"],
+            exclude=["peanut_points"],
         )
     )
-    assert_type(mrg_by_name, pg.Merge[TypedWidget, TypedWidgetStage])
+    assert_type(mrg_by_name, pg.Merge[Guest, StageGuestFeed])
     assert "MERGE INTO" in pg.compile(mrg_by_name).sql
 
     @dataclass(frozen=True, kw_only=True, slots=True)
-    class TypedWidgetDto:
-        name: str
-        price: Decimal
-        qty: int = 1
+    class GuestDto:
+        email: str
+        first_name: str
+        last_name: str
+        peanut_points: int = 1
 
     ins_dto = (
-        pg.insert(TypedWidget)
-        .values(TypedWidgetDto(name="a", price=Decimal("1.00")), by_name=True, note="hi")
-        .on_conflict_do_update(TypedWidget.name, by_name=True, exclude=(TypedWidget.qty,))
+        pg.insert(Guest)
+        .values(GuestDto(email="a@dorm.pt", first_name="A", last_name="B"), by_name=True, phone="1")
+        .on_conflict_do_update(Guest.email, by_name=True, exclude=(Guest.peanut_points,))
     )
-    assert_type(ins_dto, pg.Insert[TypedWidget])
+    assert_type(ins_dto, pg.Insert[Guest])
     assert "ON CONFLICT" in pg.compile(ins_dto).sql
 
     ins_many_dto = pg.insert_many(
-        TypedWidget,
-        [TypedWidgetDto(name="a", price=Decimal("1.00"))],
+        Guest,
+        [GuestDto(email="a@dorm.pt", first_name="A", last_name="B")],
         by_name=True,
-    ).on_conflict_do_update(TypedWidget.name, by_name=True)
-    assert_type(ins_many_dto, pg.InsertMany[TypedWidget])
+    ).on_conflict_do_update(Guest.email, by_name=True)
+    assert_type(ins_many_dto, pg.InsertMany[Guest])
     assert "EXCLUDED" in pg.compile(ins_many_dto).sql
 
     with pytest.raises(pg.QueryBuildError, match="does not belong"):
-        pg.update(TypedWidget).set(TypedOther.name.to("wrong"))
+        pg.update(Guest).set(Region.name.to("wrong"))
     with pytest.raises(pg.QueryBuildError, match="does not belong"):
-        pg.merge(TypedWidget).using(TypedWidgetStage).on(TypedWidget.name).when_matched_update(
-            TypedOther.name.to(TypedWidgetStage.name)
+        pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
+            Region.name.to(StageGuestFeed.first_name)
         )
     with pytest.raises(pg.QueryBuildError, match="requires a source column"):
-        pg.merge(TypedWidget).using(TypedWidgetStage).on(TypedWidget.name).when_matched_update(
-            TypedWidget.price.to(Decimal("1.00"))
+        pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
+            Guest.first_name.to("nope")
         )
 
 
 def test_col_hash_and_expr_param_rhs() -> None:
-    col_set = {TypedWidget.name, TypedWidget.qty}
-    assert TypedWidget.name in col_set
-    assert hash(TypedWidget.qty) == object.__hash__(TypedWidget.qty)
+    col_set = {Guest.first_name, Guest.peanut_points}
+    assert Guest.first_name in col_set
+    assert hash(Guest.peanut_points) == object.__hash__(Guest.peanut_points)
 
     # Typed param on Expr RHS compiles cleanly
-    q = pg.select(TypedWidget).where((TypedWidget.qty + 1) == pg.param("target", int))
+    q = pg.select(Guest).where((Guest.peanut_points + 1) == pg.param("target", int))
     assert "$2" in pg.compile(q).sql
 
     # Untyped param on untyped Expr RHS raises TypeError
     with pytest.raises(TypeError, match="requires an explicit Python or PG type"):
-        _ = pg.func("abs", TypedWidget.qty) == pg.param("target")
+        _ = pg.func("abs", Guest.peanut_points) == pg.param("target")

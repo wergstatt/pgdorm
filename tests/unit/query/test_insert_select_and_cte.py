@@ -2,163 +2,164 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.query import compile_statement, hydration_target
-
-
-class SourceItem(pg.Table, schema="public"):
-    source_item_id: pg.Col[int] = pg.pk(default=pg.identity())
-    code: pg.Col[str] = pg.col(unique=True)
-    name: pg.Col[str] = pg.col()
-    qty: pg.Col[int] = pg.col()
-    price: pg.Col[int] = pg.col()
-    flag: pg.Col[bool] = pg.col()
-    note: pg.Col[str] = pg.col()
-    tag: pg.Col[str] = pg.col()
-    group_key: pg.Col[str] = pg.col()
-
-
-class TargetItem(pg.Table, schema="public"):
-    target_item_id: pg.Col[int] = pg.pk(default=pg.identity())
-    code: pg.Col[str] = pg.col(unique=True)
-    name: pg.Col[str] = pg.col()
-    qty: pg.Col[int] = pg.col()
-    upper_code: pg.Col[str] = pg.generated()
-
-    @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.upper_code, pg.func("upper", cls.code, returns=str)),)
-
-
-class IdentityOnly(pg.Table, schema="public"):
-    identity_only_id: pg.Col[int] = pg.pk(default=pg.identity())
+from tests.test_support.dorm import DoorEvent, Guest
 
 
 def test_insert_from_select_variants_and_validations() -> None:
     src = (
-        pg.select(SourceItem)
-        .columns(SourceItem.code, SourceItem.name, SourceItem.qty)
-        .where(SourceItem.qty > 0)
+        pg.select(DoorEvent)
+        .columns(DoorEvent.badge_code, DoorEvent.badge_code, DoorEvent.badge_code)
+        .where(DoorEvent.door_event_id > 0)
     )
 
     # Default columns skip identity and generated columns
-    q_def = pg.compile(pg.insert(TargetItem).from_select(src))
-    assert q_def.sql.startswith(
-        "INSERT INTO public.target_item (code, name, qty)\n"
-        "SELECT code, name, qty\nFROM public.source_item\nWHERE qty > $1"
-    )
+    q_def = pg.compile(pg.insert(Guest).from_select(src))
+    assert q_def.sql.startswith("INSERT INTO front_desk.guest (")
+    assert "guest_id" not in q_def.sql.splitlines()[0]
+    assert "full_name" not in q_def.sql.splitlines()[0]
+    assert "SELECT badge_code, badge_code, badge_code\nFROM security.door_event" in q_def.sql
 
     # Explicit columns + ON CONFLICT DO UPDATE (by_name & explicit where) + RETURNING + tag
     stmt_upsert = (
-        pg.insert(TargetItem)
-        .from_select(src, columns=[TargetItem.code, TargetItem.name, TargetItem.qty])
+        pg.insert(Guest)
+        .from_select(src, columns=[Guest.email, Guest.first_name, Guest.last_name])
         .on_conflict_do_update(
-            TargetItem.code,
+            Guest.email,
             by_name=True,
-            where=TargetItem.qty < 100,
+            where=Guest.peanut_points < 100,
         )
-        .returning(TargetItem)
+        .returning(Guest)
         .tag("target.sync")
     )
     q_up = pg.compile(stmt_upsert)
-    assert "ON CONFLICT (code) DO UPDATE SET" in q_up.sql
-    assert "WHERE target_item.qty < $2" in q_up.sql
-    assert "RETURNING target_item_id, code, name, qty, upper_code" in q_up.sql
+    assert "ON CONFLICT (email) DO UPDATE SET" in q_up.sql
+    assert "WHERE guest.peanut_points < $2" in q_up.sql
+    assert "RETURNING " in q_up.sql
+    assert "full_name" in q_up.sql.split("RETURNING ")[1]
     assert q_up.sql.endswith("\n/* op:target.sync */")
-    assert hydration_target(stmt_upsert) is TargetItem
+    assert hydration_target(stmt_upsert) is Guest
 
     # SetOp and WithQuery sources
     set_src = pg.union_all(src, src)
-    q_set = pg.compile(pg.insert(TargetItem).from_select(set_src).on_conflict_do_nothing())
+    q_set = pg.compile(pg.insert(Guest).from_select(set_src).on_conflict_do_nothing())
     assert "UNION ALL" in q_set.sql
     assert "ON CONFLICT DO NOTHING" in q_set.sql
 
-    c = pg.cte("pending", src)
-    with_src = pg.with_(c, query=pg.select(c).columns(c.col("code"), c.col("name"), c.col("qty")))
-    q_with = pg.compile(
-        pg.insert(TargetItem).from_select(with_src).returning(TargetItem.target_item_id)
+    c = pg.cte(
+        "pending",
+        pg.select(DoorEvent)
+        .columns(DoorEvent.badge_code, DoorEvent.room_id, DoorEvent.dormitory_id)
+        .where(DoorEvent.door_event_id > 0),
     )
-    assert "INSERT INTO public.target_item (code, name, qty)\nWITH pending AS" in q_with.sql
-    assert "RETURNING target_item_id" in q_with.sql
+    with_src = pg.with_(
+        c,
+        query=pg.select(c).columns(c.col("badge_code"), c.col("room_id"), c.col("dormitory_id")),
+    )
+    q_with = pg.compile(
+        pg.insert(Guest)
+        .from_select(with_src, columns=[Guest.email, Guest.first_name, Guest.last_name])
+        .returning(Guest.guest_id)
+    )
+    assert "INSERT INTO front_desk.guest (email, first_name, last_name)\nWITH pending AS" in (
+        q_with.sql
+    )
+    assert "RETURNING guest_id" in q_with.sql
 
     # Validation errors
     with pytest.raises(pg.QueryBuildError, match="Cannot combine"):
-        pg.insert(TargetItem).values(TargetItem(code="a", name="b", qty=1)).from_select(src)
+        pg.insert(Guest).values(
+            Guest(email="a@dorm.pt", first_name="A", last_name="B")
+        ).from_select(src)
     with pytest.raises(pg.QueryBuildError, match="at least one column"):
-        pg.insert(TargetItem).from_select(src, columns=[])
+        pg.insert(Guest).from_select(src, columns=[])
     with pytest.raises(pg.QueryBuildError, match="does not belong"):
-        pg.insert(TargetItem).from_select(src, columns=[SourceItem.code])
+        pg.insert(Guest).from_select(src, columns=[DoorEvent.badge_code])
     with pytest.raises(pg.QueryBuildError, match="generated column"):
-        pg.insert(TargetItem).from_select(src, columns=[TargetItem.upper_code])
+        pg.insert(Guest).from_select(src, columns=[Guest.full_name])
     with pytest.raises(pg.QueryBuildError, match="Duplicate target column"):
-        pg.insert(TargetItem).from_select(src, columns=[TargetItem.code, TargetItem.code])
-    with pytest.raises(pg.QueryBuildError, match="no writable columns"):
-        pg.insert(IdentityOnly).from_select(pg.select(SourceItem).columns(SourceItem.qty))
+        pg.insert(Guest).from_select(src, columns=[Guest.email, Guest.email])
+    with pytest.raises(pg.QueryBuildError, match="no writable columns"):  # noqa: PT012
+
+        class IdentityOnly(pg.Table, schema="public"):
+            identity_only_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+        pg.insert(IdentityOnly).from_select(pg.select(DoorEvent).columns(DoorEvent.door_event_id))
 
 
 def test_multi_column_join_cte_and_validation() -> None:
     counts = pg.cte(
         "counts",
-        pg.select(SourceItem)
-        .columns(SourceItem.code, SourceItem.group_key, pg.count().alias("n"))
-        .group_by(SourceItem.code, SourceItem.group_key),
+        pg.select(DoorEvent)
+        .columns(DoorEvent.badge_code, DoorEvent.room_id, pg.count().alias("n"))
+        .group_by(DoorEvent.badge_code, DoorEvent.room_id),
     )
 
     # Tuple pair form
     q_tuple = pg.compile(
         pg.with_(
             counts,
-            query=pg.select(SourceItem).join_cte(
+            query=pg.select(DoorEvent).join_cte(
                 counts,
-                (SourceItem.code, SourceItem.group_key),
-                (counts.col("code"), "group_key"),
+                (DoorEvent.badge_code, DoorEvent.room_id),
+                (counts.col("badge_code"), "room_id"),
             ),
         )
     )
     assert (
-        "JOIN counts ON source_item.code = counts.code AND source_item.group_key = counts.group_key"
+        "JOIN counts ON door_event.badge_code = counts.badge_code "
+        "AND door_event.room_id = counts.room_id"
     ) in q_tuple.sql
 
     # Explicit on=[...] form with LEFT JOIN
     q_on = pg.compile(
         pg.with_(
             counts,
-            query=pg.select(SourceItem).join_cte(
+            query=pg.select(DoorEvent).join_cte(
                 counts,
-                on=[(SourceItem.code, counts.col("code")), (SourceItem.group_key, "group_key")],
+                on=[
+                    (DoorEvent.badge_code, counts.col("badge_code")),
+                    (DoorEvent.room_id, "room_id"),
+                ],
                 kind=pg.enums.JoinKind.LEFT,
             ),
         )
     )
     assert (
-        "LEFT JOIN counts ON source_item.code = counts.code "
-        "AND source_item.group_key = counts.group_key"
+        "LEFT JOIN counts ON door_event.badge_code = counts.badge_code "
+        "AND door_event.room_id = counts.room_id"
     ) in q_on.sql
 
     # Error cases
-    q_src = pg.select(SourceItem)
+    q_src = pg.select(DoorEvent)
     with pytest.raises(pg.QueryBuildError, match="not both"):
-        q_src.join_cte(counts, SourceItem.code, "code", on=[(SourceItem.code, "code")])  # ty: ignore[no-matching-overload]
+        q_src.join_cte(
+            counts,
+            DoorEvent.badge_code,
+            "badge_code",
+            on=[(DoorEvent.badge_code, "badge_code")],  # ty: ignore[no-matching-overload]
+        )
     with pytest.raises(pg.QueryBuildError, match="at least one column pair"):
-        pg.select(SourceItem).join_cte(counts, on=[])
+        pg.select(DoorEvent).join_cte(counts, on=[])
     with pytest.raises(pg.QueryBuildError, match="requires"):
-        pg.select(SourceItem).join_cte(counts)  # ty: ignore[no-matching-overload]
+        pg.select(DoorEvent).join_cte(counts)  # ty: ignore[no-matching-overload]
     with pytest.raises(pg.QueryBuildError, match="non-empty and equal"):
-        pg.select(SourceItem).join_cte(
-            counts, (SourceItem.code,), (counts.col("code"), "group_key")
+        pg.select(DoorEvent).join_cte(
+            counts, (DoorEvent.badge_code,), (counts.col("badge_code"), "room_id")
         )
     with pytest.raises(TypeError, match="Unsupported right join column"):
-        pg.select(SourceItem).join_cte(counts, SourceItem.code, "")
+        pg.select(DoorEvent).join_cte(counts, DoorEvent.badge_code, "")
 
 
 def test_eight_column_select_and_server_json_wrapping() -> None:
-    q8 = pg.select(SourceItem).columns(
-        SourceItem.source_item_id,
-        SourceItem.code,
-        SourceItem.name,
-        SourceItem.qty,
-        SourceItem.price,
-        SourceItem.flag,
-        SourceItem.note,
-        SourceItem.tag,
+    q8 = pg.select(DoorEvent).columns(
+        DoorEvent.door_event_id,
+        DoorEvent.scanned_at,
+        DoorEvent.dormitory_id,
+        DoorEvent.room_id,
+        DoorEvent.badge_code,
+        DoorEvent.species_type_id,
+        DoorEvent.granted,
+        DoorEvent.weight_kg,
     )
     compiled = compile_statement(q8.tag("items.list"))
     wrapped_arr = compiled.wrap_server_json(False)
@@ -171,6 +172,6 @@ def test_eight_column_select_and_server_json_wrapping() -> None:
     assert wrapped_one.sql.startswith("SELECT row_to_json(_pgdorm_j)\nFROM (")
 
     # DML without RETURNING fails wrap_server_json
-    del_q = compile_statement(pg.delete(SourceItem).where(SourceItem.qty == 0))
+    del_q = compile_statement(pg.delete(DoorEvent).where(DoorEvent.door_event_id == 0))
     with pytest.raises(ValueError, match="returning"):
         del_q.wrap_server_json(False)

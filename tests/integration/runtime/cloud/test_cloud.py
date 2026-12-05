@@ -12,7 +12,14 @@ from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 import pgdorm as pg
 from pgdorm.testing import PG18_IMAGE, PgContainerInfo, TestDB, postgres_container
-from tests.integration.runtime.cloud.schema import CloudEventStage, CloudTenant
+from tests.test_support.dorm import (
+    Guest,
+    LoyaltyTierType,
+    Species,
+    SpeciesType,
+    StageGuestFeed,
+)
+from tests.test_support.factories import ensure_front_desk_unaccent
 
 
 def _openssl(args: list[str], cwd: Path) -> None:
@@ -475,31 +482,43 @@ async def test_pgbouncer_zero_prepared_statements_proxy(pg_info: PgContainerInfo
                     "pool_mode=pg.enums.PoolMode.TRANSACTION" in report.recommended_connect_snippet
                 )
 
-                await pool.create_all(CloudTenant)
+                await ensure_front_desk_unaccent(pool)
+                await pool.create_all(SpeciesType, LoyaltyTierType, Guest)
                 async with (
                     pool.trace() as tr,
                     pool.transaction() as tx,
                     tx.pipeline(commit=True) as pipe,
                 ):
                     pipe.stage(
-                        CloudEventStage,
-                        [CloudEventStage(slug="acme", plan="pro", credits=50)],
+                        StageGuestFeed,
+                        [
+                            StageGuestFeed(
+                                email="acme@dorm.test",
+                                first_name="Acme",
+                                last_name="Tusks",
+                                species_type_id=Species.SAVANNA,
+                                peanut_points=50,
+                            )
+                        ],
                         analyze=False,
                     )
                     h = pipe.add(
-                        pg.merge(CloudTenant)
-                        .using(CloudEventStage)
-                        .on(CloudTenant.slug)
-                        .when_matched_update(credits=CloudEventStage.credits)
+                        pg.merge(Guest)
+                        .using(StageGuestFeed)
+                        .on(Guest.email)
+                        .when_matched_update(peanut_points=StageGuestFeed.peanut_points)
                         .when_not_matched_insert(
-                            slug=CloudEventStage.slug,
-                            plan=CloudEventStage.plan,
-                            credits=CloudEventStage.credits,
+                            email=StageGuestFeed.email,
+                            first_name=StageGuestFeed.first_name,
+                            last_name=StageGuestFeed.last_name,
+                            species_type_id=StageGuestFeed.species_type_id,
+                            peanut_points=StageGuestFeed.peanut_points,
+                            preferences=StageGuestFeed.preferences,
                         )
-                        .returning(pg.merge_action(), CloudTenant.slug, CloudTenant.credits)
+                        .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
                     )
                 assert tr.rtts == 1
-                assert h.all() == [("INSERT", "acme", 50)]
+                assert h.all() == [("INSERT", "acme@dorm.test", 50)]
         finally:
             bouncer.stop()
     finally:
@@ -513,19 +532,30 @@ async def test_cloud_conformance_smoke(
     pg_info: PgContainerInfo,
 ) -> None:
     """Portable PG 18+ conformance smoke suite — runs locally AND against any `--dsn`."""
-    await pg_db.create_all(CloudTenant)
+    await ensure_front_desk_unaccent(pg_db)
+    await pg_db.create_all(SpeciesType, LoyaltyTierType, Guest)
 
     inserted = await pg_db.all(
         pg.insert_many(
-            CloudTenant,
+            Guest,
             [
-                CloudTenant(slug="alpha", plan="starter", credits=100),
-                CloudTenant(slug="beta", plan="pro", credits=250),
+                Guest(
+                    email="alpha@dorm.test",
+                    first_name="Alpha",
+                    last_name="One",
+                    peanut_points=100,
+                ),
+                Guest(
+                    email="beta@dorm.test",
+                    first_name="Beta",
+                    last_name="Two",
+                    peanut_points=250,
+                ),
             ],
-        ).returning(CloudTenant)
+        ).returning(Guest)
     )
     assert len(inserted) == 2
-    assert all(row.cloud_tenant_id.version == 7 for row in inserted)
+    assert all(row.public_id.version == 7 for row in inserted)
 
     # 1-RTT transaction pipeline with RLS local_settings + PG 18 RETURNING OLD/NEW
     async with (
@@ -535,10 +565,10 @@ async def test_cloud_conformance_smoke(
     ):
         h_rls = pipe.add(pg.select_expr(pg.func("current_setting", "app.tenant", True)))
         h_upd = pipe.add(
-            pg.update(CloudTenant)
-            .set(credits=CloudTenant.credits + 50)
-            .where(CloudTenant.slug == "alpha")
-            .returning(pg.old(CloudTenant.credits), pg.new(CloudTenant.credits))
+            pg.update(Guest)
+            .set(peanut_points=Guest.peanut_points + 50)
+            .where(Guest.email == "alpha@dorm.test")
+            .returning(pg.old(Guest.peanut_points), pg.new(Guest.peanut_points))
             .tag("cloud.topup_credits")
         )
     assert tr.rtts == 1
@@ -547,16 +577,19 @@ async def test_cloud_conformance_smoke(
 
     # Transaction-pooler-safe ON COMMIT DROP staging + MERGE in 1 RTT
     merge_stmt = (
-        pg.merge(CloudTenant)
-        .using(CloudEventStage)
-        .on(CloudTenant.slug)
-        .when_matched_update(credits=CloudEventStage.credits)
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(peanut_points=StageGuestFeed.peanut_points)
         .when_not_matched_insert(
-            slug=CloudEventStage.slug,
-            plan=CloudEventStage.plan,
-            credits=CloudEventStage.credits,
+            email=StageGuestFeed.email,
+            first_name=StageGuestFeed.first_name,
+            last_name=StageGuestFeed.last_name,
+            species_type_id=StageGuestFeed.species_type_id,
+            peanut_points=StageGuestFeed.peanut_points,
+            preferences=StageGuestFeed.preferences,
         )
-        .returning(pg.merge_action(), CloudTenant.slug, CloudTenant.credits)
+        .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
         .tag("cloud.merge_credits")
     )
     async with (
@@ -565,19 +598,34 @@ async def test_cloud_conformance_smoke(
         tx.pipeline(commit=True) as pipe,
     ):
         pipe.stage(
-            CloudEventStage,
+            StageGuestFeed,
             [
-                CloudEventStage(slug="alpha", plan="starter", credits=175),
-                CloudEventStage(slug="gamma", plan="enterprise", credits=500),
+                StageGuestFeed(
+                    email="alpha@dorm.test",
+                    first_name="Alpha",
+                    last_name="One",
+                    species_type_id=Species.SAVANNA,
+                    peanut_points=175,
+                ),
+                StageGuestFeed(
+                    email="gamma@dorm.test",
+                    first_name="Gamma",
+                    last_name="Three",
+                    species_type_id=Species.FOREST,
+                    peanut_points=500,
+                ),
             ],
             analyze=False,
         )
         h_m = pipe.add(merge_stmt)
     assert tr_m.rtts == 1
-    assert sorted(h_m.all()) == [("INSERT", "gamma", 500), ("UPDATE", "alpha", 175)]
+    assert sorted(h_m.all()) == [
+        ("INSERT", "gamma@dorm.test", 500),
+        ("UPDATE", "alpha@dorm.test", 175),
+    ]
 
-    q_lookup = pg.select(CloudTenant).where(CloudTenant.slug == "alpha").tag("cloud.tenant_by_slug")
-    assert (await pg_db.one(q_lookup)).credits == 175
+    q_lookup = pg.select(Guest).where(Guest.email == "alpha@dorm.test").tag("cloud.tenant_by_slug")
+    assert (await pg_db.one(q_lookup)).peanut_points == 175
 
     report = await pg.doctor(pg_db, write_probe=True)
     assert report.ok is True
@@ -586,13 +634,14 @@ async def test_cloud_conformance_smoke(
         from pgdorm.migrate import snapshot_from_tables
 
         plan_lookup = await pg_db.explain(q_lookup, disable_seqscan=True)
-        slug_uq = (
-            snapshot_from_tables(CloudTenant, schema=pg_db.schema)
-            .tables["cloud_tenant"]
-            .unique_constraints[0]
-            .name
+        email_uq = next(
+            uq.name
+            for uq in snapshot_from_tables(Guest, schema="front_desk")
+            .tables["guest"]
+            .unique_constraints
+            if uq.columns == ("email",)
         )
-        plan_lookup.assert_uses_index(slug_uq)
+        plan_lookup.assert_uses_index(email_uq)
 
 
 def test_postgres_container_defaults_and_overrides(pg_info: PgContainerInfo) -> None:

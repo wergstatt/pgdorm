@@ -61,7 +61,7 @@ async def test_lateral_jsonb_60_field_chunking_and_limit(dorm_seeded: DormSeeded
 
 async def test_split_load_two_rtts_dedup_empty_and_explain_helpers(
     dorm_seeded: DormSeededEnv,
-    pg_db: TestDB,
+    dorm_db: TestDB,
 ) -> None:
     lis, opo, _mad = dorm_seeded.seed.dormitories
     rooms_rel = pg.SplitRelation(
@@ -137,48 +137,30 @@ async def test_split_load_two_rtts_dedup_empty_and_explain_helpers(
     with pytest.raises(AssertionError, match="Unexpected Seq Scan"):
         plan_seq.assert_no_seq_scan()
 
-    # temp no-PK child dedup + Delete plan structure on isolated pg_db
-    class GraphParent(pg.Table, schema="public"):
-        graph_parent_id: pg.Col[int] = pg.pk(default=pg.identity())
-        name: pg.Col[str] = pg.col()
-
-    class GraphNote(pg.Table, schema="public"):
-        graph_note_id: pg.Col[int] = pg.pk(default=pg.identity())
-        graph_parent_id: pg.Col[int] = pg.fk(
-            GraphParent.graph_parent_id, on_delete=pg.enums.OnDelete.NO_ACTION
-        )
-        body: pg.Col[str] = pg.col()
-
+    # No-PK read-only view child dedup + Delete plan structure
     class _NoPkView:
-        class GraphNote(pg.Table, read_only=True, schema="public"):
-            graph_parent_id: pg.Col[int] = pg.fk(
-                GraphParent.graph_parent_id, on_delete=pg.enums.OnDelete.NO_ACTION
+        class Room(pg.Table, read_only=True, schema="housekeeping"):
+            dormitory_id: pg.Col[int] = pg.fk(
+                Dormitory.dormitory_id, on_delete=pg.enums.OnDelete.NO_ACTION
             )
-            body: pg.Col[str] = pg.col()
+            number: pg.Col[str] = pg.col()
 
-    NoPkNote = _NoPkView.GraphNote
-
-    await pg_db.create_all(GraphParent, GraphNote)
-    parent = await pg_db.one(
-        pg.insert(GraphParent).values(GraphParent(name="P1")).returning(GraphParent)
+    NoPkRoom = _NoPkView.Room
+    no_pk_rel = pg.SplitRelation(
+        name="rooms_no_pk",
+        child_table=NoPkRoom,
+        child_fk=NoPkRoom.dormitory_id,
+        parent_key=Dormitory.dormitory_id,
+        order_by=(NoPkRoom.number.asc(),),
     )
-    await pg_db.execute(
-        pg.insert(GraphNote).values(GraphNote(graph_parent_id=parent.graph_parent_id, body="hi"))
-    )
-    notes_rel = pg.SplitRelation(
-        name="notes",
-        child_table=NoPkNote,
-        child_fk=NoPkNote.graph_parent_id,
-        parent_key=GraphParent.graph_parent_id,
-    )
-    no_pk_split = await pg_db.split_load(
-        pg.select(GraphParent).where(GraphParent.graph_parent_id == parent.graph_parent_id),
-        relations=(notes_rel,),
+    no_pk_split = await dorm_seeded.pool.split_load(
+        pg.select(Dormitory).where(Dormitory.dormitory_id == lis.dormitory_id),
+        relations=(no_pk_rel,),
         dedup=True,
     )
-    assert [n.body for n in no_pk_split.for_parent(notes_rel, parent.graph_parent_id)] == ["hi"]
+    assert len(no_pk_split.for_parent(no_pk_rel, lis.dormitory_id)) == 8
 
-    plan_del = await pg_db.explain(
-        pg.delete(GraphParent).where(GraphParent.graph_parent_id == -999), disable_seqscan=True
+    plan_del = await dorm_db.explain(
+        pg.delete(Dormitory).where(Dormitory.dormitory_id == -999), disable_seqscan=True
     )
     assert "(Delete)" in plan_del.format_structure()

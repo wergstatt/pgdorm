@@ -3,84 +3,67 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 import pgdorm as pg
-from pgdorm import Col, Table
 from pgdorm.testing import TestDB
+from tests.test_support.dorm import Guest, Region, SecurityShift
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
-class Dag(Table, schema="public"):
-    dag_id: Col[str] = pg.pk()
-    is_paused: Col[bool]
-
-
-class TaskRun(Table, schema="public"):
-    task_run_id: Col[int] = pg.pk(default=pg.identity())
-    dag_id: Col[str]
-    run_after: Col[datetime] = pg.col(default=pg.now())
-
-
-class ClubMember(Table, schema="public"):
-    club_member_id: Col[int] = pg.pk(default=pg.identity())
-    firstname: Col[str]
-    surname: Col[str]
-    slots: Col[int]
-
-
-class MetricSample(Table, schema="public"):
-    metric_sample_id: Col[int] = pg.pk(default=pg.identity())
-    kind: Col[str]
-    score: Col[int]
-    day: Col[date]
-
-
-async def test_correlated_exists_filters_unaliased_outer_rows_with_now(pg_db: TestDB) -> None:
-    await pg_db.create_all(Dag, TaskRun)
-    await pg_db.execute(pg.insert_many(Dag, [Dag(dag_id="active_dag", is_paused=False)]))
+async def test_correlated_exists_filters_unaliased_outer_rows_with_now(dorm_db: TestDB) -> None:
+    await dorm_db.execute(pg.insert_many(Region, [Region(code="ACT1", name="Active")]))
     past = datetime.now(UTC) - timedelta(hours=1)
     future = datetime.now(UTC) + timedelta(hours=1)
-    await pg_db.execute(
+    await dorm_db.execute(
         pg.insert_many(
-            TaskRun,
+            SecurityShift,
             [
-                TaskRun(dag_id="active_dag", run_after=past),
-                TaskRun(dag_id="orphan_dag", run_after=past),
-                TaskRun(dag_id="active_dag", run_after=future),
+                SecurityShift(shift_code="ACT1", closed_at=past),
+                SecurityShift(shift_code="ORPH1", closed_at=past),
+                SecurityShift(shift_code="ACT2", closed_at=future),
             ],
         )
     )
 
-    rows = await pg_db.all(
-        pg.select(TaskRun).where(
-            pg.exists(pg.select(Dag).where(Dag.dag_id == TaskRun.dag_id))
-            & (TaskRun.run_after <= pg.now())
+    rows = await dorm_db.all(
+        pg.select(SecurityShift).where(
+            pg.exists(pg.select(Region).where(Region.code == SecurityShift.shift_code))
+            & (SecurityShift.closed_at <= pg.now())
         )
     )
     assert len(rows) == 1
-    assert rows[0].dag_id == "active_dag"
+    assert rows[0].shift_code == "ACT1"
 
 
 async def test_group_by_expression_and_window_order_by_aggregate_nulls_first(
-    pg_db: TestDB,
+    dorm_db: TestDB,
 ) -> None:
-    await pg_db.create_all(ClubMember)
-    await pg_db.execute(
+    await dorm_db.execute(
         pg.insert_many(
-            ClubMember,
+            Guest,
             [
-                ClubMember(firstname="Ada", surname="Lovelace", slots=4),
-                ClubMember(firstname="Grace", surname="Hopper", slots=10),
+                Guest(
+                    email="ada@dorm.test",
+                    first_name="Ada",
+                    last_name="Lovelace",
+                    peanut_points=4,
+                ),
+                Guest(
+                    email="grace@dorm.test",
+                    first_name="Grace",
+                    last_name="Hopper",
+                    peanut_points=10,
+                ),
             ],
         )
     )
-    member_name = ClubMember.firstname.concat(" ").concat(ClubMember.surname).alias("member")
-    total_slots = pg.sum(ClubMember.slots).alias("total")
-    rk = pg.rank().over(order_by=[total_slots.desc(nulls_first=True)]).alias("rk")
-    grouped = await pg_db.all(
-        pg.select(ClubMember)
-        .columns(member_name, total_slots, rk)
+    member_name = Guest.first_name.concat(" ").concat(Guest.last_name).alias("member")
+    total_points = pg.sum(Guest.peanut_points).alias("total")
+    rk = pg.rank().over(order_by=[total_points.desc(nulls_first=True)]).alias("rk")
+    grouped = await dorm_db.all(
+        pg.select(Guest)
+        .columns(member_name, total_points, rk)
         .group_by(member_name)
-        .order_by(total_slots.desc(nulls_first=True))
+        .order_by(total_points.desc(nulls_first=True))
     )
     assert grouped == [
         ("Grace Hopper", 10, 1),
@@ -88,28 +71,42 @@ async def test_group_by_expression_and_window_order_by_aggregate_nulls_first(
     ]
 
 
-async def test_select_distinct_and_distinct_on(pg_db: TestDB) -> None:
-    await pg_db.create_all(MetricSample)
-    await pg_db.insert_many(
+async def test_select_distinct_and_distinct_on(dorm_db: TestDB) -> None:
+    await dorm_db.insert_many(
         [
-            MetricSample(kind="a", score=10, day=date(2025, 3, 15)),
-            MetricSample(kind="a", score=30, day=date(2026, 7, 20)),
-            MetricSample(kind="b", score=20, day=date(2026, 1, 5)),
+            Guest(
+                email="a1@dorm.test",
+                first_name="a",
+                last_name="One",
+                peanut_points=10,
+                birth_date=date(2025, 3, 15),
+            ),
+            Guest(
+                email="a2@dorm.test",
+                first_name="a",
+                last_name="Two",
+                peanut_points=30,
+                birth_date=date(2026, 7, 20),
+            ),
+            Guest(
+                email="b1@dorm.test",
+                first_name="b",
+                last_name="One",
+                peanut_points=20,
+                birth_date=date(2026, 1, 5),
+            ),
         ]
     )
 
-    kinds = await pg_db.all(
-        pg.select(MetricSample)
-        .columns(MetricSample.kind)
-        .distinct()
-        .order_by(MetricSample.kind.asc())
+    kinds = await dorm_db.all(
+        pg.select(Guest).columns(Guest.first_name).distinct().order_by(Guest.first_name.asc())
     )
     assert kinds == [("a",), ("b",)]
 
-    top_per_kind = await pg_db.all(
-        pg.select(MetricSample)
-        .columns(MetricSample.kind, MetricSample.score)
-        .distinct(MetricSample.kind)
-        .order_by(MetricSample.kind.asc(), MetricSample.score.desc())
+    top_per_kind = await dorm_db.all(
+        pg.select(Guest)
+        .columns(Guest.first_name, Guest.peanut_points)
+        .distinct(Guest.first_name)
+        .order_by(Guest.first_name.asc(), Guest.peanut_points.desc())
     )
     assert top_per_kind == [("a", 30), ("b", 20)]

@@ -1,101 +1,103 @@
+from datetime import date
+
 import pytest
 
 import pgdorm as pg
-
-
-class DormWing(pg.Table, schema="public"):
-    dorm_wing_id: pg.Col[int] = pg.pk(default=pg.identity())
-    name: pg.Col[str] = pg.col(unique=True)
-
-
-class WingRoom(pg.Table, schema="public"):
-    wing_room_id: pg.Col[int] = pg.pk(default=pg.identity())
-    dorm_wing_id: pg.Col[int] = pg.fk(DormWing.dorm_wing_id, on_delete=pg.enums.OnDelete.CASCADE)
-    code: pg.Col[str] = pg.col(unique=True)
-
-
-class WingGuest(pg.Table, schema="public"):
-    wing_guest_id: pg.Col[int] = pg.pk(default=pg.identity())
-    name: pg.Col[str] = pg.col(unique=True)
-
-
-class WingStay(pg.Table, schema="public"):
-    wing_stay_id: pg.Col[int] = pg.pk(default=pg.identity())
-    wing_room_id: pg.Col[int] = pg.fk(WingRoom.wing_room_id, on_delete=pg.enums.OnDelete.RESTRICT)
-    wing_guest_id: pg.Col[int | None] = pg.fk(
-        WingGuest.wing_guest_id, on_delete=pg.enums.OnDelete.SET_NULL
-    )
-    checked_in: pg.Col[bool] = pg.col(default=True)
+from tests.test_support.dorm import Dormitory, FrontDeskNote, Room, RoomCategory
 
 
 @pytest.mark.integration
-async def test_semi_and_anti_join_execution_null_safety_and_explain(pg_db: pg.Pool) -> None:
-    await pg_db.create_all(DormWing, WingRoom, WingGuest, WingStay)
-
-    wing = await pg_db.one(pg.insert(DormWing).values(DormWing(name="North")).returning(DormWing))
-    rooms = await pg_db.all(
-        pg.insert_many(
-            WingRoom,
-            [
-                WingRoom(dorm_wing_id=wing.dorm_wing_id, code="N-101"),
-                WingRoom(dorm_wing_id=wing.dorm_wing_id, code="N-102"),
-                WingRoom(dorm_wing_id=wing.dorm_wing_id, code="N-103"),
-            ],
-        ).returning(WingRoom)
+async def test_semi_and_anti_join_execution_null_safety_and_explain(dorm_db: pg.Pool) -> None:
+    dorm = await dorm_db.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="NORTH",
+                name="North Wing",
+                city="Berlin",
+                country="DE",
+                timezone="Europe/Berlin",
+                opened_on=date(2025, 1, 1),
+            )
+        )
+        .returning(Dormitory)
     )
-    guests = await pg_db.all(
+    rooms = await dorm_db.all(
         pg.insert_many(
-            WingGuest,
+            Room,
             [
-                WingGuest(name="Dumbo"),
-                WingGuest(name="Babar"),
-                WingGuest(name="Horton"),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="N-101",
+                    floor=1,
+                    room_category_type_id=RoomCategory.BUNK,
+                    max_guests=2,
+                ),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="N-102",
+                    floor=1,
+                    room_category_type_id=RoomCategory.BUNK,
+                    max_guests=2,
+                ),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="N-103",
+                    floor=1,
+                    room_category_type_id=RoomCategory.BUNK,
+                    max_guests=2,
+                ),
             ],
-        ).returning(WingGuest)
+        ).returning(Room)
     )
 
-    # Room N-101 has TWO stays (proves semi_join does not duplicate rows).
-    # One stay has wing_guest_id=None (proves anti_join is NULL-safe unlike NOT IN).
-    await pg_db.execute(
+    # Room N-101 has TWO notes (proves semi_join does not duplicate rows).
+    # One note has room_id=None (proves anti_join is NULL-safe unlike NOT IN).
+    await dorm_db.execute(
         pg.insert_many(
-            WingStay,
+            FrontDeskNote,
             [
-                WingStay(
-                    wing_room_id=rooms[0].wing_room_id,
-                    wing_guest_id=guests[0].wing_guest_id,
-                    checked_in=True,
+                FrontDeskNote(
+                    dormitory_id=dorm.dormitory_id,
+                    room_id=rooms[0].room_id,
+                    message="urgent",
                 ),
-                WingStay(
-                    wing_room_id=rooms[0].wing_room_id,
-                    wing_guest_id=guests[1].wing_guest_id,
-                    checked_in=False,
+                FrontDeskNote(
+                    dormitory_id=dorm.dormitory_id,
+                    room_id=rooms[0].room_id,
+                    message="archived",
                 ),
-                WingStay(
-                    wing_room_id=rooms[1].wing_room_id,
-                    wing_guest_id=None,
-                    checked_in=True,
+                FrontDeskNote(
+                    dormitory_id=dorm.dormitory_id,
+                    room_id=rooms[1].room_id,
+                    message="urgent",
+                ),
+                FrontDeskNote(
+                    dormitory_id=dorm.dormitory_id,
+                    room_id=None,
+                    message="general",
                 ),
             ],
         )
     )
 
     # 1. semi_join returns each matching room exactly once (no 2x duplication on N-101).
-    occupied = await pg_db.all(
-        pg.select(WingRoom)
-        .semi_join(WingStay, where=WingStay.checked_in.is_true())
-        .order_by(WingRoom.code.asc())
+    flagged = await dorm_db.all(
+        pg.select(Room)
+        .semi_join(FrontDeskNote, where=FrontDeskNote.message == "urgent")
+        .order_by(Room.number.asc())
     )
-    assert [r.code for r in occupied] == ["N-101", "N-102"]
+    assert [r.number for r in flagged] == ["N-101", "N-102"]
 
-    # 2. anti_join is strictly NULL-safe: Horton has no stays even though a NULL guest stay exists.
-    unbooked_guests = await pg_db.all(
-        pg.select(WingGuest).anti_join(WingStay).order_by(WingGuest.name.asc())
+    # 2. anti_join is strictly NULL-safe: N-103 has no notes even though a NULL-room note exists.
+    quiet_rooms = await dorm_db.all(
+        pg.select(Room).anti_join(FrontDeskNote).order_by(Room.number.asc())
     )
-    assert [g.name for g in unbooked_guests] == ["Horton"]
+    assert [r.number for r in quiet_rooms] == ["N-103"]
 
     # 3. Planner flattens EXISTS / NOT EXISTS into native join plans (zero correlated SubPlan).
-    semi_plan = await pg_db.explain(pg.select(WingRoom).semi_join(WingStay))
-    anti_plan = await pg_db.explain(pg.select(WingGuest).anti_join(WingStay))
+    semi_plan = await dorm_db.explain(pg.select(Room).semi_join(FrontDeskNote))
+    anti_plan = await dorm_db.explain(pg.select(Room).anti_join(FrontDeskNote))
     assert '"SubPlan"' not in semi_plan.raw_json
     assert '"SubPlan"' not in anti_plan.raw_json
     assert "Anti" in anti_plan.raw_json

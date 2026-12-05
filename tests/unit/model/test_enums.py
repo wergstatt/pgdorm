@@ -7,26 +7,18 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.query import compile_copy_from, compile_stage_batch
-
-
-class EnumParent(pg.Table, schema="public"):
-    enum_parent_id: pg.Col[int] = pg.pk(default=pg.identity())
-    code: pg.Col[str]
-
-
-class EnumStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
-    code: pg.Col[str]
+from tests.test_support.dorm import Region, StageGuestFeed
 
 
 @pytest.mark.unit
 def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
     bad: Any = "cascade"
     with pytest.raises(TypeError, match="OnDelete"):
-        pg.fk(EnumParent, on_delete=bad)
+        pg.fk(Region, on_delete=bad)
     with pytest.raises(TypeError, match="OnDelete"):
         pg.self_fk(on_delete=bad)
     with pytest.raises(TypeError, match="OnDelete"):
-        pg.ForeignKey((EnumParent.code,), (EnumParent.enum_parent_id,), on_delete=bad)
+        pg.ForeignKey((Region.code,), (Region.region_id,), on_delete=bad)
 
     bad_commit: Any = "drop"
     with pytest.raises(TypeError, match="OnCommit"):
@@ -44,39 +36,37 @@ def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
 
     bad_join: Any = "left"
     with pytest.raises(TypeError, match="JoinKind"):
-        pg.select(EnumParent).join(EnumParent, kind=bad_join)
+        pg.select(Region).join(Region, kind=bad_join)
     with pytest.raises(TypeError, match="LateralJoinKind"):
-        pg.select(EnumParent).join_lateral(
-            pg.lateral(pg.select(EnumParent), alias="lat"), kind=bad_join
-        )
+        pg.select(Region).join_lateral(pg.lateral(pg.select(Region), alias="lat"), kind=bad_join)
 
     bad_copy: Any = "ignore"
     with pytest.raises(TypeError, match="CopyOnError"):
-        compile_copy_from(EnumParent, on_error=bad_copy)
+        compile_copy_from(Region, on_error=bad_copy)
 
     bad_pool: Any = "direct"
     with pytest.raises(TypeError, match="PoolMode"):
-        compile_stage_batch(EnumStage, [], pool_mode=bad_pool)
+        compile_stage_batch(StageGuestFeed, [], pool_mode=bad_pool)
 
     bad_lock: Any = "update"
     with pytest.raises(TypeError, match="RowLockMode"):
-        pg.insert(EnumParent).values(EnumParent(code="a")).on_conflict_do_select(
-            EnumParent.code, for_lock=bad_lock
+        pg.insert(Region).values(Region(code="a", name="A")).on_conflict_do_select(
+            Region.code, for_lock=bad_lock
         )
 
     bad_search: Any = "depth"
     with pytest.raises(TypeError, match="SearchOrder"):
         pg.recursive_cte(
             "r",
-            pg.select(EnumParent),
-            lambda ref: pg.select(EnumParent),
+            pg.select(Region),
+            lambda ref: pg.select(Region),
             search=(bad_search, ["code"], "ord"),
         )
 
     valid_cte = pg.recursive_cte(
         "r",
-        pg.select(EnumParent),
-        lambda ref: pg.select(EnumParent),
+        pg.select(Region),
+        lambda ref: pg.select(Region),
         search=(pg.enums.SearchOrder.DEPTH, ["code"], "ord"),
     )
     assert valid_cte.search == (pg.enums.SearchOrder.DEPTH, ("code",), "ord")
@@ -104,8 +94,8 @@ def test_runtime_rejects_bare_strings_for_migrate_enums() -> None:
     with pytest.raises(TypeError, match="SurrogatePkType"):
         pgm.TableMapping(target="t", surrogate_pk=bad_surr)
 
-    snap = pgm.snapshot_from_tables(EnumParent, schema="public")
-    assert isinstance(snap.tables["enum_parent"].column_map(), frozendict)
+    snap = pgm.snapshot_from_tables(Region, schema="core")
+    assert isinstance(snap.tables["region"].column_map(), frozendict)
 
     bad_mode: Any = "bind"
     with pytest.raises(TypeError, match="ScaffoldMode"):

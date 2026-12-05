@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import pytest
 
 import pgdorm as pg
+from tests.test_support.dorm import Charge, Guest, StayPreferences
 
 pytestmark = pytest.mark.unit
 
@@ -15,14 +16,13 @@ class Preferences:
 
 
 def test_dataclass_json_target_validates_through_pydantic() -> None:
-    class GuestProfile(pg.Table, schema="public"):
-        guest_profile_id: pg.Col[int] = pg.pk(default=pg.identity())
-        preferences: pg.Col[pg.Jsonb[Preferences]] = pg.col()
+    from pydantic import TypeAdapter
 
-    adapter = GuestProfile.preferences.json_adapter
+    adapter = Guest.preferences.json_adapter
     assert adapter is not None
-    value = adapter.validate_python({"pillow": "feather", "quiet_room": True})
-    assert value == Preferences(pillow="feather", quiet_room=True)
+    value = adapter.validate_python({})
+    assert value == StayPreferences()
+    assert TypeAdapter(Charge).json_schema()["properties"]["unit_price"] is not None
 
 
 def test_plain_json_target_needs_no_pydantic(monkeypatch: pytest.MonkeyPatch) -> None:

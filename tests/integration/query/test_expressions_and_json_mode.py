@@ -6,205 +6,228 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.testing import TestDB
-from tests.test_support.dorm import GuestReview, GuestReviewArchive
+from tests.test_support.dorm import Guest, GuestReview, GuestReviewArchive, Region
 from tests.test_support.factories import seed_full_dorm
 
 
-class CatalogDoc(pg.Table, schema="public"):
-    catalog_doc_id: pg.Col[int] = pg.pk(default=pg.identity())
-    slug: pg.Col[str] = pg.col(unique=True)
-    title: pg.Col[str] = pg.col()
-    category: pg.Col[str] = pg.col()
-    price: pg.Col[Decimal] = pg.col()
-    qty: pg.Col[int] = pg.col()
-    published_on: pg.Col[date] = pg.col()
-    created_at: pg.Col[datetime] = pg.col()
-    duration: pg.Col[timedelta] = pg.col()
-    payload: pg.Col[pg.Jsonb[pg.JsonObject]] = pg.col()
-    search_vec: pg.Col[pg.TsVector] = pg.col()
-
-
-class CatalogArchive(pg.Table, schema="public"):
-    catalog_archive_id: pg.Col[int] = pg.pk(default=pg.identity())
-    slug: pg.Col[str] = pg.col(unique=True)
-    title: pg.Col[str] = pg.col()
-    qty: pg.Col[int] = pg.col()
-    upper_slug: pg.Col[str] = pg.generated()
-
-    @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.upper_slug, pg.func("upper", cls.slug, returns=str)),)
-
-
-async def _seed_docs(pg_db: pg.Pool) -> None:
-    await pg_db.create_all(CatalogDoc, CatalogArchive)
-    base_ts = datetime(2026, 5, 1, 9, 0, tzinfo=UTC)
-    await pg_db.insert_many(
+async def _seed_docs(dorm_db: pg.Pool) -> tuple[Guest, Guest]:
+    guests = await dorm_db.all(
+        pg.insert_many(
+            Guest,
+            [
+                Guest(
+                    email="rust-pg@dorm.test",
+                    first_name="rust-pg",
+                    last_name="systems",
+                    peanut_points=4,
+                    birth_date=date(2026, 5, 1),
+                ),
+                Guest(
+                    email="python-typing@dorm.test",
+                    first_name="python-typing",
+                    last_name="systems",
+                    peanut_points=2,
+                    birth_date=date(2026, 5, 3),
+                ),
+            ],
+        ).returning(Guest)
+    )
+    g1, g2 = guests
+    await dorm_db.insert_many(
         [
-            CatalogDoc(
-                slug="rust-pg",
-                title="Rust and PostgreSQL 18 Wire Protocol",
-                category="systems",
-                price=Decimal("25.50"),
-                qty=4,
-                published_on=date(2026, 5, 1),
-                created_at=base_ts,
-                duration=timedelta(minutes=30),
-                payload={"tags": ["rust", "pg18"], "score": 95, "active": True},
-                search_vec="'18':4 'postgresql':3 'protocol':6 'rust':1 'wire':5",
+            GuestReview(
+                guest_id=g1.guest_id,
+                title="rust-pg",
+                body="Rust and PostgreSQL 18 Wire Protocol",
+                score=Decimal("25.50"),
+                meta={"tags": ["rust", "pg18"], "score": 95, "active": True},
             ),
-            CatalogDoc(
-                slug="python-typing",
-                title="Typed Python ORM Queries",
-                category="systems",
-                price=Decimal("10.00"),
-                qty=2,
-                published_on=date(2026, 5, 3),
-                created_at=base_ts + timedelta(hours=2),
-                duration=timedelta(minutes=15),
-                payload={"tags": ["python", "typing"], "score": 80, "active": True},
-                search_vec="'orm':3 'python':2 'queri':4 'type':1",
+            GuestReview(
+                guest_id=g2.guest_id,
+                title="python-typing",
+                body="Typed Python ORM Queries",
+                score=Decimal("10.00"),
+                meta={"tags": ["python", "typing"], "score": 80, "active": True},
             ),
         ]
     )
+    return g1, g2
 
 
-async def test_server_side_json_mode_and_json_object_chunking(pg_db: pg.Pool) -> None:
-    await _seed_docs(pg_db)
+async def test_server_side_json_mode_and_json_object_chunking(dorm_db: pg.Pool) -> None:
+    await _seed_docs(dorm_db)
     q = (
-        pg.select(CatalogDoc)
-        .columns(CatalogDoc.slug, CatalogDoc.title, CatalogDoc.qty)
-        .order_by(CatalogDoc.catalog_doc_id.asc())
+        pg.select(Guest)
+        .columns(Guest.first_name, Guest.last_name, Guest.peanut_points)
+        .order_by(Guest.guest_id.asc())
         .tag("docs.list")
     )
 
-    async with pg_db.trace() as tr:
-        client_bytes = await pg_db.json(q, mode=pg.enums.JsonMode.CLIENT)
-        server_bytes = await pg_db.json(q, mode=pg.enums.JsonMode.SERVER)
+    async with dorm_db.trace() as tr:
+        client_bytes = await dorm_db.json(q, mode=pg.enums.JsonMode.CLIENT)
+        server_bytes = await dorm_db.json(q, mode=pg.enums.JsonMode.SERVER)
     assert tr.rtts == 2
     assert json.loads(server_bytes) == json.loads(client_bytes)
     assert len(json.loads(server_bytes)) == 2
 
     # Empty result returns b"[]" in server mode
-    empty_bytes = await pg_db.json(
-        pg.select(CatalogDoc).where(CatalogDoc.qty < 0), mode=pg.enums.JsonMode.SERVER
+    empty_bytes = await dorm_db.json(
+        pg.select(Guest).where(Guest.peanut_points < 0), mode=pg.enums.JsonMode.SERVER
     )
     assert json.loads(empty_bytes) == []
 
     # json_one(JsonMode.SERVER): 1 row ok, 0 -> NoResultError, >1 -> MultipleResultsError
     one_q = (
-        pg.select(CatalogDoc)
-        .columns(CatalogDoc.slug, CatalogDoc.qty)
-        .where(CatalogDoc.slug == "rust-pg")
+        pg.select(Guest)
+        .columns(Guest.first_name, Guest.peanut_points)
+        .where(Guest.first_name == "rust-pg")
     )
-    assert json.loads(await pg_db.json_one(one_q, mode=pg.enums.JsonMode.SERVER)) == json.loads(
-        await pg_db.json_one(one_q, mode=pg.enums.JsonMode.CLIENT)
+    assert json.loads(await dorm_db.json_one(one_q, mode=pg.enums.JsonMode.SERVER)) == json.loads(
+        await dorm_db.json_one(one_q, mode=pg.enums.JsonMode.CLIENT)
     )
     with pytest.raises(pg.NoResultError):
-        await pg_db.json_one(
-            pg.select(CatalogDoc).where(CatalogDoc.qty < 0), mode=pg.enums.JsonMode.SERVER
+        await dorm_db.json_one(
+            pg.select(Guest).where(Guest.peanut_points < 0), mode=pg.enums.JsonMode.SERVER
         )
     with pytest.raises(pg.MultipleResultsError):
-        await pg_db.json_one(q, mode=pg.enums.JsonMode.SERVER)
+        await dorm_db.json_one(q, mode=pg.enums.JsonMode.SERVER)
 
     # DML with RETURNING works in server mode; DML without RETURNING raises QueryBuildError
     ins_ret = (
-        pg.insert(CatalogArchive)
-        .values(CatalogArchive(slug="dml-json", title="DML JSON", qty=7))
-        .returning(CatalogArchive.slug, CatalogArchive.qty)
+        pg.insert(Region)
+        .values(Region(code="DML-JSON", name="7"))
+        .returning(Region.code, Region.name)
     )
-    dml_obj = json.loads(await pg_db.json_one(ins_ret, mode=pg.enums.JsonMode.SERVER))
-    assert dml_obj == {"slug": "dml-json", "qty": 7}
+    dml_obj = json.loads(await dorm_db.json_one(ins_ret, mode=pg.enums.JsonMode.SERVER))
+    assert dml_obj == {"code": "DML-JSON", "name": "7"}
 
     with pytest.raises(pg.QueryBuildError, match="returning"):
-        await pg_db.json(
-            pg.delete(CatalogArchive).where(CatalogArchive.slug == "dml-json"),
+        await dorm_db.json(
+            pg.delete(GuestReview).where(GuestReview.title == "rust-pg"),
             mode=pg.enums.JsonMode.SERVER,
         )
     with pytest.raises(TypeError, match="JsonMode"):
-        await pg_db.json(q, mode="bogus")  # ty: ignore[invalid-argument-type]
+        await dorm_db.json(q, mode="bogus")  # ty: ignore[invalid-argument-type]
 
     # Transaction & ReadPool support mode=pg.enums.JsonMode.SERVER
-    async with pg_db.transaction() as tx:
+    async with dorm_db.transaction() as tx:
         tx_rows = json.loads(await tx.json(q, mode=pg.enums.JsonMode.SERVER))
         assert len(tx_rows) == 2
-    async with pg_db.read_only() as ro:
+    async with dorm_db.read_only() as ro:
         ro_one = json.loads(await ro.json_one(one_q, mode=pg.enums.JsonMode.SERVER))
-        assert ro_one["slug"] == "rust-pg"
+        assert ro_one["first_name"] == "rust-pg"
 
     # pg.json_object with <=50 and 60 (>50 auto-chunked) fields
     small_obj = (
-        await pg_db.one(
-            pg.select(CatalogDoc)
-            .columns(pg.json_object(slug=CatalogDoc.slug, qty=CatalogDoc.qty))
-            .where(CatalogDoc.slug == "rust-pg")
+        await dorm_db.one(
+            pg.select(Guest)
+            .columns(pg.json_object(slug=Guest.first_name, qty=Guest.peanut_points))
+            .where(Guest.first_name == "rust-pg")
         )
     )[0]
     assert small_obj == {"slug": "rust-pg", "qty": 4}
 
     many_fields = {f"k{i}": i for i in range(60)}
-    big_obj = (await pg_db.one(pg.select_expr(pg.json_object(**many_fields))))[0]
+    big_obj = (await dorm_db.one(pg.select_expr(pg.json_object(**many_fields))))[0]
     assert isinstance(big_obj, dict)
     assert len(big_obj) == 60
     assert big_obj["k0"] == 0
     assert big_obj["k59"] == 59
 
 
-async def test_insert_from_select_and_pipeline_live(pg_db: pg.Pool) -> None:
-    await _seed_docs(pg_db)
-    src = (
-        pg.select(CatalogDoc)
-        .columns(CatalogDoc.slug, CatalogDoc.title, CatalogDoc.qty)
-        .where(CatalogDoc.qty >= 2)
+async def test_insert_from_select_and_pipeline_live(dorm_db: pg.Pool) -> None:
+    await _seed_docs(dorm_db)
+    inserted = await dorm_db.all(
+        pg.insert(Region)
+        .from_select(
+            pg.select(Guest)
+            .columns(
+                pg.func("left", Guest.first_name, pg.cast(pg.lit(8), "integer"), returns=str),
+                Guest.first_name,
+            )
+            .where(Guest.peanut_points >= 2),
+            columns=[Region.code, Region.name],
+        )
+        .returning(Region)
     )
-    inserted = await pg_db.all(pg.insert(CatalogArchive).from_select(src).returning(CatalogArchive))
-    assert {r.slug for r in inserted} == {"rust-pg", "python-typing"}
-    assert {r.upper_slug for r in inserted} == {"RUST-PG", "PYTHON-TYPING"}
+    assert {r.name for r in inserted} == {"rust-pg", "python-typing"}
 
     # ON CONFLICT DO UPDATE with parameter renumbering across SELECT + WHERE
-    updated = await pg_db.all(
-        pg.insert(CatalogArchive)
+    updated = await dorm_db.all(
+        pg.insert(Guest)
         .from_select(
-            pg.select(CatalogDoc)
-            .columns(CatalogDoc.slug, CatalogDoc.title, CatalogDoc.qty + 10)
-            .where(CatalogDoc.slug == "rust-pg"),
-            columns=[CatalogArchive.slug, CatalogArchive.title, CatalogArchive.qty],
+            pg.select(Guest)
+            .columns(
+                Guest.email,
+                Guest.first_name,
+                Guest.last_name,
+                Guest.peanut_points + 10,
+                Guest.preferences,
+            )
+            .where(Guest.first_name == "rust-pg"),
+            columns=[
+                Guest.email,
+                Guest.first_name,
+                Guest.last_name,
+                Guest.peanut_points,
+                Guest.preferences,
+            ],
         )
         .on_conflict_do_update(
-            CatalogArchive.slug,
+            Guest.email,
             by_name=True,
-            where=CatalogArchive.qty < 10,
+            where=Guest.peanut_points < 10,
         )
-        .returning(CatalogArchive.slug, CatalogArchive.qty)
+        .returning(Guest.first_name, Guest.peanut_points, Guest.full_name)
     )
-    assert updated == [("rust-pg", 14)]
+    assert updated == [("rust-pg", 14, "rust-pg systems")]
 
     # Pipeline compatibility
-    async with pg_db.pipeline() as pipe:
+    async with dorm_db.pipeline() as pipe:
         h = pipe.add(
-            pg.insert(CatalogArchive)
-            .from_select(src)
-            .on_conflict_do_nothing(CatalogArchive.slug)
-            .returning(CatalogArchive.slug)
+            pg.insert(Guest)
+            .from_select(
+                pg.select(Guest).columns(
+                    Guest.email,
+                    Guest.first_name,
+                    Guest.last_name,
+                    Guest.peanut_points,
+                    Guest.preferences,
+                ),
+                columns=[
+                    Guest.email,
+                    Guest.first_name,
+                    Guest.last_name,
+                    Guest.peanut_points,
+                    Guest.preferences,
+                ],
+            )
+            .on_conflict_do_nothing(Guest.email)
+            .returning(Guest.email)
         )
     assert h.all() == []
 
 
-async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(pg_db: pg.Pool) -> None:
-    await _seed_docs(pg_db)
+async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
+    dorm_db: pg.Pool,
+) -> None:
+    await _seed_docs(dorm_db)
 
     # Mixed-type & nullable arithmetic + temporal arithmetic
-    total_qty = pg.sum(CatalogDoc.qty)
-    arith_row = await pg_db.one(
-        pg.select(CatalogDoc)
+    total_qty = pg.sum(Guest.peanut_points)
+    dur = pg.lit(timedelta(minutes=30))
+    base_ts = pg.lit(datetime(2026, 5, 1, 9, 0, tzinfo=UTC))
+    arith_row = await dorm_db.one(
+        pg.select(GuestReview)
+        .join(Guest)
         .columns(
-            CatalogDoc.price * CatalogDoc.qty,
-            CatalogDoc.created_at + CatalogDoc.qty * pg.lit(timedelta(minutes=30)),
-            CatalogDoc.published_on + 5,
-            CatalogDoc.duration * 2,
-            2 * CatalogDoc.duration,
+            GuestReview.score * Guest.peanut_points,
+            base_ts + Guest.peanut_points * dur,
+            Guest.birth_date + 5,
+            dur * 2,
+            2 * dur,
         )
-        .where((CatalogDoc.price > 20) & (CatalogDoc.slug == "rust-pg"))
+        .where((GuestReview.score > Decimal(20)) & (GuestReview.title == "rust-pg"))
     )
     assert arith_row[0] == Decimal("102.00")
     assert arith_row[1] == datetime(2026, 5, 1, 11, 0, tzinfo=UTC)
@@ -212,37 +235,40 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(pg_db:
     assert arith_row[3] == timedelta(hours=1)
     assert arith_row[4] == timedelta(hours=1)
 
-    agg_row = await pg_db.one(
-        pg.select(CatalogDoc).columns(total_qty + 10, pg.sum(CatalogDoc.price) / Decimal(2))
+    agg_row = await dorm_db.one(
+        pg.select(GuestReview)
+        .join(Guest)
+        .columns(total_qty + 10, pg.sum(GuestReview.score) / Decimal(2))
     )
     assert agg_row[0] == 16
     assert agg_row[1] == Decimal("17.75")
 
     # SQL/JSON path functions + pg.cast(..., "jsonpath")
-    jp_rows = await pg_db.all(
-        pg.select(CatalogDoc)
+    jp_rows = await dorm_db.all(
+        pg.select(GuestReview)
         .columns(
-            CatalogDoc.slug,
-            pg.jsonb_path_query_array(CatalogDoc.payload, "$.tags[*]"),
-            pg.jsonb_path_query_first(CatalogDoc.payload, pg.cast(pg.lit("$.score"), "jsonpath")),
+            GuestReview.title,
+            pg.jsonb_path_query_array(GuestReview.meta, "$.tags[*]"),
+            pg.jsonb_path_query_first(GuestReview.meta, pg.cast(pg.lit("$.score"), "jsonpath")),
         )
         .where(
-            pg.jsonb_path_exists(CatalogDoc.payload, "$.active")
-            & pg.jsonb_path_match(CatalogDoc.payload, "$.score >= $min", vars={"min": 90})
+            pg.jsonb_path_exists(GuestReview.meta, "$.active")
+            & pg.jsonb_path_match(GuestReview.meta, "$.score >= $min", vars={"min": 90})
         )
     )
     assert jp_rows == [("rust-pg", ["rust", "pg18"], 95)]
 
     # Full-text search: tsvector @@ tsquery, to_tsvector, websearch_to_tsquery, ts_rank
     q_ts = pg.websearch_to_tsquery("rust postgresql", config="english")
-    fts_rows = await pg_db.all(
-        pg.select(CatalogDoc)
+    vec = pg.to_tsvector(GuestReview.body, config="english")
+    fts_rows = await dorm_db.all(
+        pg.select(GuestReview)
         .columns(
-            CatalogDoc.slug,
-            pg.ts_rank(CatalogDoc.search_vec, q_ts),
-            pg.ts_rank_cd(pg.to_tsvector(CatalogDoc.title, config="english"), q_ts),
+            GuestReview.title,
+            pg.ts_rank(vec, q_ts),
+            pg.ts_rank_cd(vec, q_ts),
         )
-        .where(CatalogDoc.search_vec.ts_match(q_ts))
+        .where(vec.ts_match(q_ts))
     )
     assert len(fts_rows) == 1
     assert fts_rows[0][0] == "rust-pg"
@@ -250,60 +276,59 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(pg_db:
     assert fts_rows[0][2] > 0.0
 
     # Whole-row references: row_to_json(Table) & to_jsonb(alias)
-    d_alias = CatalogDoc.alias("d")
-    whole_row = await pg_db.one(
+    d_alias = Guest.alias("d")
+    whole_row = await dorm_db.one(
         pg.select(d_alias)
         .columns(pg.row_to_json(d_alias), pg.to_jsonb(d_alias))
-        .where(d_alias.slug == "rust-pg")
+        .where(d_alias.first_name == "rust-pg")
     )
     assert isinstance(whole_row[0], dict)
-    assert whole_row[0]["slug"] == "rust-pg"
+    assert whole_row[0]["first_name"] == "rust-pg"
     assert isinstance(whole_row[1], dict)
-    assert whole_row[1]["qty"] == 4
+    assert whole_row[1]["peanut_points"] == 4
 
     # Multi-column join_cte
     by_cat_slug = pg.cte(
         "by_cat_slug",
-        pg.select(CatalogDoc)
-        .columns(CatalogDoc.category, CatalogDoc.slug, pg.count().alias("cnt"))
-        .group_by(CatalogDoc.category, CatalogDoc.slug),
+        pg.select(Guest)
+        .columns(Guest.last_name, Guest.first_name, pg.count().alias("cnt"))
+        .group_by(Guest.last_name, Guest.first_name),
     )
-    joined_cte = await pg_db.all(
+    joined_cte = await dorm_db.all(
         pg.with_(
             by_cat_slug,
-            query=pg.select(CatalogDoc)
-            .columns(CatalogDoc.slug, by_cat_slug.col("cnt"))
+            query=pg.select(Guest)
+            .columns(Guest.first_name, by_cat_slug.col("cnt"))
             .join_cte(
                 by_cat_slug,
                 on=[
-                    (CatalogDoc.category, by_cat_slug.col("category")),
-                    (CatalogDoc.slug, "slug"),
+                    (Guest.last_name, by_cat_slug.col("last_name")),
+                    (Guest.first_name, "first_name"),
                 ],
             )
-            .order_by(CatalogDoc.slug.asc()),
+            .order_by(Guest.first_name.asc()),
         )
     )
     assert joined_cte == [("python-typing", 1), ("rust-pg", 1)]
 
     # 8-column typed Select.columns(...)
-    row8 = await pg_db.one(
-        pg.select(CatalogDoc)
+    row8 = await dorm_db.one(
+        pg.select(GuestReview)
         .columns(
-            CatalogDoc.catalog_doc_id,
-            CatalogDoc.slug,
-            CatalogDoc.title,
-            CatalogDoc.category,
-            CatalogDoc.price,
-            CatalogDoc.qty,
-            CatalogDoc.published_on,
-            CatalogDoc.duration,
+            GuestReview.guest_review_id,
+            GuestReview.guest_id,
+            GuestReview.title,
+            GuestReview.body,
+            GuestReview.score,
+            GuestReview.featured,
+            GuestReview.meta,
+            GuestReview.created_at,
         )
-        .where(CatalogDoc.slug == "rust-pg")
+        .where(GuestReview.title == "rust-pg")
     )
-    assert row8[1] == "rust-pg"
+    assert row8[2] == "rust-pg"
     assert row8[4] == Decimal("25.50")
-    assert row8[5] == 4
-    assert row8[7] == timedelta(minutes=30)
+    assert row8[5] is False
 
 
 async def test_guest_reviews_full_text_search_and_archive(dorm_db: TestDB) -> None:

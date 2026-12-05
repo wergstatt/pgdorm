@@ -13,20 +13,18 @@ from pgdorm.testing import (
     postgres_container,
     write_or_check_readme,
 )
-
-
-class Sample(pg.Table, schema="app"):
-    sample_id: pg.Col[int] = pg.pk(default=pg.identity())
-    created_at: pg.Col[datetime] = pg.col(default=pg.now())
+from tests.test_support.dorm import SecurityShift
 
 
 def test_assert_compiles_metadata_and_mismatch() -> None:
-    stmt = pg.select(Sample).where(Sample.sample_id == 42)
+    stmt = pg.select(SecurityShift).where(SecurityShift.security_shift_id == 42)
     compiled = assert_compiles(
         stmt,
-        "SELECT sample_id, created_at\nFROM app.sample\nWHERE sample_id = $1",
+        "SELECT security_shift_id, shift_code, closed_at\n"
+        "FROM security.security_shift\n"
+        "WHERE security_shift_id = $1",
         param_types=("BIGINT",),
-        search_path="app",
+        search_path="security",
         cacheable=True,
         requires_pg19=False,
     )
@@ -44,7 +42,9 @@ def test_syrupy_extension_and_readme_checks(tmp_path: Path) -> None:
         snapshot_name = "test_foo[pg18]"
 
     assert ext_cls.get_snapshot_name(test_location=_Loc(), index=2) == "test_foo.2"
-    assert "<datetime(naive)>" in ext.serialize(Sample(created_at=datetime(2026, 1, 1, 0, 0)))
+    assert "<datetime(naive)>" in ext.serialize(
+        SecurityShift(shift_code="S1", closed_at=datetime(2026, 1, 1, 0, 0))
+    )
 
     readme_p = tmp_path / "README.md"
     with pytest.raises(AssertionError, match="Missing generated artifact"):

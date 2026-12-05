@@ -202,97 +202,120 @@ async def test_merge_using_unnest_rows_and_select_subquery(pg_db: TestDB) -> Non
     assert [(r.sku, r.name, r.price) for r in remaining] == [("P1", "New P1", Decimal("12.50"))]
 
 
-async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(pg_db: TestDB) -> None:
-    class CatalogItem(pg.Table, schema="public"):
-        catalog_item_id: pg.Col[int] = pg.pk(default=pg.identity())
-        sku: pg.Col[str] = pg.col(unique=True)
-        name: pg.Col[str] = pg.col()
-        price: pg.Col[Decimal] = pg.col()
-        category: pg.Col[str | None] = pg.col(default=None)
-
-    class StageCatalogItem(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
-        sku: pg.Col[str] = pg.col()
-        name: pg.Col[str] = pg.col()
-        price: pg.Col[Decimal] = pg.col()
-        category: pg.Col[str | None] = pg.col(default=None)
-
-    await pg_db.create_all(CatalogItem)
-    await pg_db.execute(
-        pg.insert(CatalogItem).values(
-            CatalogItem(sku="C1", name="Original", price=Decimal("10.00"), category="alpha")
+async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(
+    dorm_db: TestDB,
+) -> None:
+    await dorm_db.execute(
+        pg.insert(Guest).values(
+            Guest(
+                email="c1@savanna.org",
+                first_name="Original",
+                last_name="Elephant",
+                country="BW",
+                peanut_points=10,
+            )
         )
     )
 
-    # 1. Stage + MERGE by_name=True in 1 RTT (new optional `category` auto-propagates!)
+    # 1. Stage + MERGE by_name=True in 1 RTT (new optional `country` auto-propagates!)
     merge_stmt = (
-        pg.merge(CatalogItem)
-        .using(StageCatalogItem)
-        .on(CatalogItem.sku)
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
-        .returning(pg.merge_action(), CatalogItem.sku, CatalogItem.category)
+        .returning(pg.merge_action(), Guest.email, Guest.country)
     )
-    async with pg_db.trace() as tr, pg_db.transaction() as tx, tx.pipeline(commit=True) as pipe:
+    async with (
+        dorm_db.trace() as tr,
+        dorm_db.transaction() as tx,
+        tx.pipeline(commit=True) as pipe,
+    ):
         pipe.stage(
-            StageCatalogItem,
+            StageGuestFeed,
             [
-                StageCatalogItem(sku="C1", name="Updated", price=Decimal("12.00"), category="beta"),
-                StageCatalogItem(sku="C2", name="Added", price=Decimal("25.00"), category="gamma"),
+                StageGuestFeed(
+                    email="c1@savanna.org",
+                    first_name="Updated",
+                    last_name="Elephant",
+                    species_type_id=Species.SAVANNA,
+                    country="KE",
+                ),
+                StageGuestFeed(
+                    email="c2@savanna.org",
+                    first_name="Added",
+                    last_name="Elephant",
+                    species_type_id=Species.SAVANNA,
+                    country="TZ",
+                ),
             ],
-            index_on=(StageCatalogItem.sku,),
+            index_on=(StageGuestFeed.email,),
             analyze=True,
         )
         h_res = pipe.add(merge_stmt)
 
     assert tr.rtts == 1
-    assert sorted(h_res.all()) == [("INSERT", "C2", "gamma"), ("UPDATE", "C1", "beta")]
+    assert sorted(h_res.all()) == [
+        ("INSERT", "c2@savanna.org", "TZ"),
+        ("UPDATE", "c1@savanna.org", "KE"),
+    ]
 
     # 2. Inline UNNEST using_rows(...) + by_name=True in 1 RTT
-    async with pg_db.trace() as tr_rows:
-        res_rows = await pg_db.all(
-            pg.merge(CatalogItem)
+    async with dorm_db.trace() as tr_rows:
+        res_rows = await dorm_db.all(
+            pg.merge(Guest)
             .using_rows(
                 [
-                    CatalogItem(
-                        sku="C2", name="Added v2", price=Decimal("30.00"), category="delta"
+                    Guest(
+                        email="c2@savanna.org",
+                        first_name="Added v2",
+                        last_name="Elephant",
+                        country="NA",
+                        peanut_points=30,
                     ),
-                    CatalogItem(sku="C3", name="Third", price=Decimal("5.00"), category=None),
+                    Guest(
+                        email="c3@savanna.org",
+                        first_name="Third",
+                        last_name="Elephant",
+                        country=None,
+                        peanut_points=5,
+                    ),
                 ]
             )
-            .on(CatalogItem.sku)
+            .on(Guest.email)
             .when_matched_update(by_name=True)
             .when_not_matched_insert(by_name=True)
-            .returning(pg.merge_action(), CatalogItem.sku, CatalogItem.price)
+            .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
         )
     assert tr_rows.rtts == 1
-    assert res_rows == [("UPDATE", "C2", Decimal("30.00")), ("INSERT", "C3", Decimal("5.00"))]
+    assert res_rows == [("UPDATE", "c2@savanna.org", 30), ("INSERT", "c3@savanna.org", 5)]
 
     # 3. Select projection with computed .alias(...) + by_name=True in 1 RTT
     sub = (
-        pg.select(CatalogItem)
+        pg.select(Guest)
         .columns(
-            CatalogItem.sku,
-            CatalogItem.name,
-            (CatalogItem.price + Decimal("1.00")).alias("price"),
+            Guest.email,
+            Guest.first_name,
+            (Guest.peanut_points + 1).alias("peanut_points"),
         )
-        .where(CatalogItem.sku == "C3")
+        .where(Guest.email == "c3@savanna.org")
     )
-    async with pg_db.trace() as tr_sel:
-        res_sel = await pg_db.all(
-            pg.merge(CatalogItem)
+    async with dorm_db.trace() as tr_sel:
+        res_sel = await dorm_db.all(
+            pg.merge(Guest)
             .using(sub)
-            .on(CatalogItem.sku)
+            .on(Guest.email)
             .when_matched_update(by_name=True)
-            .returning(pg.merge_action(), CatalogItem.sku, CatalogItem.price)
+            .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
         )
     assert tr_sel.rtts == 1
-    assert res_sel == [("UPDATE", "C3", Decimal("6.00"))]
+    assert res_sel == [("UPDATE", "c3@savanna.org", 6)]
 
-    final = await pg_db.all(pg.select(CatalogItem).order_by(CatalogItem.sku.asc()))
-    assert [(r.sku, r.name, r.price, r.category) for r in final] == [
-        ("C1", "Updated", Decimal("12.00"), "beta"),
-        ("C2", "Added v2", Decimal("30.00"), "delta"),
-        ("C3", "Third", Decimal("6.00"), None),
+    final = await dorm_db.all(pg.select(Guest).order_by(Guest.email.asc()))
+    assert [(r.email, r.first_name, r.peanut_points, r.country) for r in final] == [
+        ("c1@savanna.org", "Updated", 0, "KE"),
+        ("c2@savanna.org", "Added v2", 30, "NA"),
+        ("c3@savanna.org", "Third", 6, None),
     ]
 
 

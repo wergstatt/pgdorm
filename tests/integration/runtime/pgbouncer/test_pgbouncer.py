@@ -7,24 +7,20 @@ import pgdorm as pg
 from pgdorm.migrate import CreateSchema, DropSchema, apply_ddl
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.integration.runtime.pgbouncer.schema import (
-    LedgerEntry,
-    LedgerStageDelete,
-    LedgerStageDrop,
     SharedCatalog,
+    StageDeleteRows,
     TenantItem,
 )
+from tests.test_support.dorm import Guest, Species, StageGuestFeed
 
 
 async def test_transaction_pool_mode_guards_and_drop_staging(
-    pg_db: TestDB,
+    dorm_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    await pg_db.create_all(LedgerEntry)
-
     pool = await pg.Pool.connect(
-        pg_db.dsn,
+        dorm_db.dsn,
         max_size=2,
-        search_path=pg_db.schema,
         pool_mode=pg.enums.PoolMode.TRANSACTION,
     )
     try:
@@ -35,28 +31,31 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
         with pytest.raises(ValueError, match=r"on_commit=OnCommit\.DROP"):
             async with pool.transaction() as tx:
                 await tx.stage(
-                    LedgerStageDelete,
-                    [LedgerStageDelete(tenant_id="t1", code="BAD", amount=1)],
+                    StageDeleteRows,
+                    [StageDeleteRows(email="bad@dorm.test")],
                 )
 
         with pytest.raises(ValueError, match=r"on_commit=OnCommit\.DROP"):
             async with pool.transaction() as tx, tx.pipeline() as pipe:
                 pipe.stage(
-                    LedgerStageDelete,
-                    [LedgerStageDelete(tenant_id="t1", code="BAD", amount=1)],
+                    StageDeleteRows,
+                    [StageDeleteRows(email="bad@dorm.test")],
                 )
 
         merge_stmt = (
-            pg.merge(LedgerEntry)
-            .using(LedgerStageDrop)
-            .on(LedgerEntry.code)
-            .when_matched_update(amount=LedgerStageDrop.amount)
+            pg.merge(Guest)
+            .using(StageGuestFeed)
+            .on(Guest.email)
+            .when_matched_update(peanut_points=StageGuestFeed.peanut_points)
             .when_not_matched_insert(
-                tenant_id=LedgerStageDrop.tenant_id,
-                code=LedgerStageDrop.code,
-                amount=LedgerStageDrop.amount,
+                email=StageGuestFeed.email,
+                first_name=StageGuestFeed.first_name,
+                last_name=StageGuestFeed.last_name,
+                species_type_id=StageGuestFeed.species_type_id,
+                peanut_points=StageGuestFeed.peanut_points,
+                preferences=StageGuestFeed.preferences,
             )
-            .returning(pg.merge_action(), LedgerEntry.code, LedgerEntry.amount)
+            .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
             .tag("pgbouncer.merge_drop_stage")
         )
 
@@ -67,16 +66,28 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
             tx.pipeline(commit=True) as pipe,
         ):
             pipe.stage(
-                LedgerStageDrop,
+                StageGuestFeed,
                 [
-                    LedgerStageDrop(tenant_id="acme", code="L-1", amount=100),
-                    LedgerStageDrop(tenant_id="acme", code="L-2", amount=200),
+                    StageGuestFeed(
+                        email="l1@dorm.test",
+                        first_name="L1",
+                        last_name="Guest",
+                        species_type_id=Species.SAVANNA,
+                        peanut_points=100,
+                    ),
+                    StageGuestFeed(
+                        email="l2@dorm.test",
+                        first_name="L2",
+                        last_name="Guest",
+                        species_type_id=Species.SAVANNA,
+                        peanut_points=200,
+                    ),
                 ],
                 analyze=False,
             )
             h1 = pipe.add(merge_stmt)
         assert tr1.rtts == 1
-        assert h1.all() == [("INSERT", "L-1", 100), ("INSERT", "L-2", 200)]
+        assert h1.all() == [("INSERT", "l1@dorm.test", 100), ("INSERT", "l2@dorm.test", 200)]
 
         async with (
             pool.trace() as tr2,
@@ -84,43 +95,49 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
             tx.pipeline(commit=True) as pipe,
         ):
             pipe.stage(
-                LedgerStageDrop,
-                [LedgerStageDrop(tenant_id="acme", code="L-1", amount=150)],
+                StageGuestFeed,
+                [
+                    StageGuestFeed(
+                        email="l1@dorm.test",
+                        first_name="L1",
+                        last_name="Guest",
+                        species_type_id=Species.SAVANNA,
+                        peanut_points=150,
+                    )
+                ],
                 analyze=False,
             )
             h2 = pipe.add(merge_stmt)
         assert tr2.rtts == 1
-        assert h2.all() == [("UPDATE", "L-1", 150)]
+        assert h2.all() == [("UPDATE", "l1@dorm.test", 150)]
 
         q_select = (
-            pg.select(LedgerEntry).where(LedgerEntry.code == "L-1").tag("pgbouncer.select_by_code")
+            pg.select(Guest).where(Guest.email == "l1@dorm.test").tag("pgbouncer.select_by_code")
         )
-        assert (await pool.one(q_select)).amount == 150
+        assert (await pool.one(q_select)).peanut_points == 150
 
         from pgdorm.migrate import snapshot_from_tables
 
         plan_select = await pool.explain(q_select, disable_seqscan=True)
-        code_uq = (
-            snapshot_from_tables(LedgerEntry, schema=pg_db.schema)
-            .tables["ledger_entry"]
-            .unique_constraints[0]
-            .name
+        email_uq = next(
+            uq.name
+            for uq in snapshot_from_tables(Guest, schema="front_desk")
+            .tables["guest"]
+            .unique_constraints
+            if uq.columns == ("email",)
         )
-        plan_select.assert_uses_index(code_uq)
+        plan_select.assert_uses_index(email_uq)
     finally:
         await pool.close()
 
 
 async def test_unnamed_prepared_statements_mode(
-    pg_db: TestDB,
+    dorm_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    await pg_db.create_all(LedgerEntry)
-
     pool = await pg.Pool.connect(
-        pg_db.dsn,
+        dorm_db.dsn,
         max_size=2,
-        search_path=pg_db.schema,
         pool_mode=pg.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
     )
@@ -134,20 +151,27 @@ async def test_unnamed_prepared_statements_mode(
             tx.pipeline(commit=True) as pipe,
         ):
             h = pipe.add(
-                pg.insert(LedgerEntry)
-                .values(LedgerEntry(tenant_id="t-unnamed", code="U-1", amount=77))
-                .returning(LedgerEntry)
+                pg.insert(Guest)
+                .values(
+                    Guest(
+                        email="u1@dorm.test",
+                        first_name="U1",
+                        last_name="Guest",
+                        peanut_points=77,
+                    )
+                )
+                .returning(Guest)
             )
         assert tr_ins.rtts == 1
-        assert h.one().amount == 77
+        assert h.one().peanut_points == 77
 
         # Repeated identical queries never cache named statements (`prepared_hit == False`)
-        q = pg.select(LedgerEntry).where(LedgerEntry.code == "U-1")
+        q = pg.select(Guest).where(Guest.email == "u1@dorm.test")
         async with pool.trace() as tr_q:
             r1 = await pool.one(q)
             r2 = await pool.one(q)
-        assert r1.amount == 77
-        assert r2.amount == 77
+        assert r1.peanut_points == 77
+        assert r2.peanut_points == 77
         selects = [
             s for s in tr_q.statements if s.sql.startswith("SELECT") and "set_config" not in s.sql
         ]
@@ -158,17 +182,14 @@ async def test_unnamed_prepared_statements_mode(
 
 @pytest.mark.pool_mode("transaction")
 async def test_live_pgbouncer_multiplexing_and_rls_isolation(
-    pg_db: TestDB,
+    dorm_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    await pg_db.create_all(LedgerEntry)
-
     # Client pool (max_size=8) exceeds PgBouncer DEFAULT_POOL_SIZE=4 -> forces multiplexing!
     for use_prepared in (True, False):
         pool = await pg.Pool.connect(
-            pg_db.dsn,
+            dorm_db.dsn,
             max_size=8,
-            search_path=pg_db.schema,
             pool_mode=pg.enums.PoolMode.TRANSACTION,
             prepared_statements=use_prepared,
         )
@@ -184,8 +205,13 @@ async def test_live_pgbouncer_multiplexing_and_rls_isolation(
                 tenant = f"tenant-{tag}-{idx}"
                 async with active_pool.transaction(local_settings={"app.tenant_id": tenant}) as tx:
                     await tx.execute(
-                        pg.insert(LedgerEntry).values(
-                            LedgerEntry(tenant_id=tenant, code=f"{tag}-{idx}", amount=idx)
+                        pg.insert(Guest).values(
+                            Guest(
+                                email=f"{tag}-{idx}@dorm.test",
+                                first_name=tag,
+                                last_name=str(idx),
+                                peanut_points=idx,
+                            )
                         )
                     )
                     [(seen_tenant, pid)] = await tx.all(

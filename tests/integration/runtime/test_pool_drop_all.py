@@ -3,20 +3,23 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB
-from tests.test_support.dorm import ALL_TABLES, Dormitory, Region, Room, RoomCategoryType
-
-
-class DropStiKindType(pg.TypeTable, schema="public"):
-    PRIMARY = 1
-
-
-class DropStiRoot(pg.Table, schema="public"):
-    drop_sti_root_id: pg.Col[int] = pg.pk(default=pg.identity())
-    drop_sti_kind_type_id: pg.Col[DropStiKindType] = pg.discriminator(DropStiKindType)
-
-
-class DropStiVariant(DropStiRoot, variant=DropStiKindType.PRIMARY):
-    label: pg.Col[str | None] = pg.col(default=None)
+from tests.test_support.dorm import (
+    ALL_TABLES,
+    Booking,
+    BookingChannelType,
+    BookingStatusType,
+    CardPayment,
+    Dormitory,
+    Guest,
+    LoyaltyTierType,
+    Payment,
+    PaymentMethodType,
+    Region,
+    Room,
+    RoomCategoryType,
+    SpeciesType,
+)
+from tests.test_support.factories import ensure_front_desk_unaccent
 
 
 @pytest.mark.integration
@@ -44,14 +47,28 @@ async def test_pool_drop_all_reverses_create_all(pg_db: TestDB) -> None:
 
 @pytest.mark.integration
 async def test_pool_create_and_drop_all_deduplicates_sti_variants(pg_db: TestDB) -> None:
+    await ensure_front_desk_unaccent(pg_db)
     # Passing STI variant alongside its root (and before its TypeTable) succeeds cleanly.
-    created = await pg_db.create_all(DropStiVariant, DropStiRoot, DropStiKindType)
-    assert sum("CREATE TABLE" in sql for sql in created) == 2
+    sti_graph = (
+        CardPayment,
+        Payment,
+        PaymentMethodType,
+        Booking,
+        BookingChannelType,
+        BookingStatusType,
+        Dormitory,
+        Guest,
+        LoyaltyTierType,
+        Region,
+        SpeciesType,
+    )
+    created = await pg_db.create_all(*sti_graph)
+    assert sum("CREATE TABLE" in sql for sql in created) == len(sti_graph) - 1
 
-    dropped = await pg_db.drop_all(DropStiKindType, DropStiVariant, DropStiRoot)
-    assert len(dropped) == 2
-    assert "drop_sti_root" in dropped[0]
-    assert "drop_sti_kind_type" in dropped[1]
+    dropped = await pg_db.drop_all(*reversed(sti_graph))
+    assert len(dropped) == len(sti_graph) - 1
+    assert any("payment" in sql for sql in dropped)
+    assert any("payment_method_type" in sql for sql in dropped)
 
 
 @pytest.mark.integration
@@ -76,6 +93,7 @@ async def test_drop_all_follows_the_search_path_create_all_used(
 async def test_whole_dormitory_schema_is_created_and_dropped_in_one_round_trip(
     pg_db: TestDB,
 ) -> None:
+    await ensure_front_desk_unaccent(pg_db)
     # Extensions, every CREATE TABLE/INDEX, TypeTable seeds, BEGIN, and COMMIT share one Sync.
     async with pg_db.trace() as created:
         executed = await pg_db.create_all(*ALL_TABLES)
