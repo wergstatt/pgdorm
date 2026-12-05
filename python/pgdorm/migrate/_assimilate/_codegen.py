@@ -50,9 +50,10 @@ class ScaffoldResult:
 def _build_class_header(
     cls_name: str,
     *,
+    schema: str,
     preserved_constraints: tuple[str, ...],
 ) -> str:
-    header_kwargs: list[str] = []
+    header_kwargs: list[str] = [f"schema={schema!r}"]
     if preserved_constraints:
         pc_lit = format_tuple_literal([repr(c) for c in sorted(preserved_constraints)])
         header_kwargs.append(f"preserved_constraints={pc_lit}")
@@ -80,7 +81,9 @@ def _render_table_block(
         tt_enum_by_target[target] = cls_name
         src_name = proj.src_by_target[target]
         blocks.append(
-            render_type_table_block(cls_name, type_table_rows.get(src_name, ()), warnings, src_name)
+            render_type_table_block(
+                cls_name, type_table_rows.get(src_name, ()), warnings, src_name, schema=schema
+            )
         )
         return
 
@@ -94,7 +97,7 @@ def _render_table_block(
         warnings=warnings,
     )
     header_line = _build_class_header(
-        cls_name, preserved_constraints=classified.preserved_constraints
+        cls_name, schema=schema, preserved_constraints=classified.preserved_constraints
     )
     cls_lines = [header_line, *(f"    {cmt}" for cmt in classified.deferred_comments)]
 

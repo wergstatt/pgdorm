@@ -7,7 +7,7 @@ import pgdorm as pg
 from tests.test_support.dorm import Booking, DoorEvent, Dormitory, Room
 
 
-class AsofTariff(pg.Table):
+class AsofTariff(pg.Table, schema="public"):
     asof_tariff_id: pg.Col[int] = pg.pk(default=pg.identity())
     dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     effective_at: pg.Col[datetime]
@@ -18,20 +18,20 @@ class AsofTariff(pg.Table):
         return (pg.Index(cls.dormitory_id, cls.effective_at),)
 
 
-class AsofUnindexedTariff(pg.Table):
+class AsofUnindexedTariff(pg.Table, schema="public"):
     asof_unindexed_tariff_id: pg.Col[int] = pg.pk(default=pg.identity())
     dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     effective_at: pg.Col[datetime]
     rate: pg.Col[Decimal]
 
 
-class AsofFxRate(pg.Table):
+class AsofFxRate(pg.Table, schema="public"):
     asof_fx_rate_id: pg.Col[int] = pg.pk(default=pg.identity())
     quoted_at: pg.Col[datetime] = pg.col(unique=True)
     usd_per_eur: pg.Col[Decimal]
 
 
-class AsofEvent(pg.Table):
+class AsofEvent(pg.Table, schema="public"):
     asof_event_id: pg.Col[int] = pg.pk(default=pg.identity())
     booking_id: pg.Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     recorded_at: pg.Col[datetime]
@@ -41,12 +41,12 @@ class AsofEvent(pg.Table):
         return (pg.Unique(cls.booking_id, cls.recorded_at),)
 
 
-class AsofLedgerKindType(pg.TypeTable):
+class AsofLedgerKindType(pg.TypeTable, schema="public"):
     DEPOSIT = 1
     REFUND = 2
 
 
-class AsofLedgerEntry(pg.Table):
+class AsofLedgerEntry(pg.Table, schema="public"):
     asof_ledger_entry_id: pg.Col[int] = pg.pk(default=pg.identity())
     asof_ledger_kind_type_id: pg.Col[AsofLedgerKindType] = pg.discriminator(AsofLedgerKindType)
     booking_id: pg.Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
@@ -130,7 +130,7 @@ def test_asof_join_auto_fk_cte_and_validation_guards() -> None:
         )
         .allow_seq_scan(reason="tiny test table")
     )
-    assert "FROM asof_unindexed_tariff AS asof_unindexed_tariff" in q_opt.sql
+    assert "FROM public.asof_unindexed_tariff AS asof_unindexed_tariff" in q_opt.sql
 
     # Validation guards
     cte = pg.cte("b_cte", pg.select(Booking).columns(Booking.created_at))

@@ -7,7 +7,7 @@ import os
 import pgdorm as pg
 
 
-class Guest(pg.Table):
+class Guest(pg.Table, schema="public"):
     guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(unique=True)
     first_name: pg.Col[str]
@@ -68,13 +68,13 @@ async def test_first_shift_quickstart(pg_db: TestDB) -> None:
 
 
 # --- doc:lib_registry ---
-class Job(pg.Table):
+class Job(pg.Table, schema="public"):
     job_id: pg.Col[int] = pg.pk(default=pg.identity())
     queue: pg.Col[str] = pg.col(index=True)
     payload: pg.Col[pg.Jsonb[dict[str, object]]] = pg.col()
 
 
-class JobAttempt(pg.Table):
+class JobAttempt(pg.Table, schema="public"):
     job_attempt_id: pg.Col[int] = pg.pk(default=pg.identity())
     job_id: pg.Col[int] = pg.fk(Job.job_id, on_delete=pg.enums.OnDelete.NO_ACTION)
 

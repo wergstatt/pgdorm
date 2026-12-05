@@ -41,7 +41,7 @@ BASE_TABLES: tuple[pg.AnyTable, ...] = (
 
 
 class AfterNotNull:
-    class Guest(pg.Table):
+    class Guest(pg.Table, schema="public"):
         guest_id: pg.Col[int] = pg.pk(default=pg.identity())
         public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: pg.Col[Email] = pg.col(unique=True)
@@ -68,7 +68,7 @@ class AfterNotNull:
 
 
 class AfterNote:
-    class Booking(pg.Table):
+    class Booking(pg.Table, schema="public"):
         booking_id: pg.Col[int] = pg.pk(default=pg.identity())
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         primary_guest_id: pg.Col[int] = pg.fk(

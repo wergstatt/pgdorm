@@ -18,7 +18,7 @@ from pgdorm.query import (
 )
 
 
-class StatusEnumType(pg.TypeTable):
+class StatusEnumType(pg.TypeTable, schema="public"):
     OPEN = 1
     CLOSED = 2
 
@@ -26,7 +26,7 @@ class StatusEnumType(pg.TypeTable):
 StatusEnum = StatusEnumType
 
 
-class Account(pg.Table, optimistic_lock=True):
+class Account(pg.Table, optimistic_lock=True, schema="public"):
     account_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col()
     active: pg.Col[bool] = pg.col(default=True)
@@ -43,7 +43,7 @@ class Account(pg.Table, optimistic_lock=True):
         return cls.active == True  # noqa: E712
 
 
-class Ledger(pg.Table, optimistic_lock=True):
+class Ledger(pg.Table, optimistic_lock=True, schema="public"):
     ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     reviewer_account_id: pg.Col[int] = pg.fk(
@@ -53,7 +53,7 @@ class Ledger(pg.Table, optimistic_lock=True):
     note: pg.Col[str | None] = pg.col(default=None)
 
 
-class UnindexedRef(pg.Table):
+class UnindexedRef(pg.Table, schema="public"):
     unindexed_ref_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int] = pg.fk(
         Account.account_id, auto_index=False, on_delete=pg.enums.OnDelete.NO_ACTION
@@ -70,15 +70,15 @@ class StageDrop(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     name: pg.Col[str] = pg.col()
 
 
-class OnlyIdentity(pg.Table):
+class OnlyIdentity(pg.Table, schema="public"):
     only_identity_id: pg.Col[int] = pg.pk(default=pg.identity())
 
 
-class ReadonlyReport(pg.Table, read_only=True):
+class ReadonlyReport(pg.Table, read_only=True, schema="public"):
     label: pg.Col[str] = pg.col()
 
 
-class BaseItem(pg.Table):
+class BaseItem(pg.Table, schema="public"):
     base_item_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     title: pg.Col[str] = pg.col()
@@ -88,7 +88,7 @@ class SubItem(BaseItem, joined=True):
     detail: pg.Col[str] = pg.col()
 
 
-class EventPart(pg.Table):
+class EventPart(pg.Table, schema="public"):
     event_part_id: pg.Col[int] = pg.pk(default=pg.identity())
     day_key: pg.Col[int] = pg.pk()
 
@@ -423,8 +423,8 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     assert "SELECT" in pq_stmt.sql
     bq_read = pq_stmt.bind(1)
     assert hydration_target(bq_read) is Account
-    assert "s1" in compile_statement(bq_read, search_path="s1").sql
-    assert "s1" in compile_statement(bq_read, search_path="s1").sql  # cache hit
+    assert "public.account" in compile_statement(bq_read, search_path="s1").sql
+    assert "public.account" in compile_statement(bq_read, search_path="s1").sql  # cache hit
 
     pq_fn = pg.prepare(
         lambda aid, nm: pg.update(Account).set(name=nm).where(Account.account_id == aid)

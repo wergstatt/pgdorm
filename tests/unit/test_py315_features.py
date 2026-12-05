@@ -7,7 +7,7 @@ import pgdorm as pg
 from pgdorm.migrate import SchemaSnapshot
 
 
-class Py315Sample(pg.Table):
+class Py315Sample(pg.Table, schema="public"):
     py315_sample_id: pg.Col[int] = pg.pk()
     name: pg.Col[str]
 
@@ -15,7 +15,7 @@ class Py315Sample(pg.Table):
 def test_frozendict_registry_and_schema_snapshot_are_immutable_and_hashable() -> None:
     frozen = pg.Registry(Py315Sample).freeze()
     assert isinstance(frozen._by_key, frozendict)
-    assert hash(frozen._by_key) == hash(frozendict({(None, "py315_sample"): Py315Sample}))
+    assert hash(frozen._by_key) == hash(frozendict({("public", "py315_sample"): Py315Sample}))
 
     snap = SchemaSnapshot(schema="public", tables={})
     assert isinstance(snap.tables, frozendict)

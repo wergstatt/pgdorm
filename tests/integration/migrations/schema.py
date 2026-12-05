@@ -6,7 +6,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class OrderStatusType(pg.TypeTable):
+class OrderStatusType(pg.TypeTable, schema="public"):
     DRAFT = 1
     OPEN = 2
 
@@ -14,7 +14,7 @@ class OrderStatusType(pg.TypeTable):
 OrderStatus = OrderStatusType
 
 
-class Account(pg.Table):
+class Account(pg.Table, schema="public"):
     account_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
     full_name: pg.Col[str] = pg.col()
@@ -22,7 +22,7 @@ class Account(pg.Table):
     created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
-class CustomerOrder(pg.Table):
+class CustomerOrder(pg.Table, schema="public"):
     customer_order_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.CASCADE)
     order_status_type_id: pg.Col[OrderStatusType] = pg.fk(
@@ -41,7 +41,7 @@ class CustomerOrder(pg.Table):
 Order = CustomerOrder
 
 
-class RoomBooking(pg.Table):
+class RoomBooking(pg.Table, schema="public"):
     room_id: pg.Col[int] = pg.col()
     during: pg.Col[pg.Range[datetime]] = pg.col()
 
@@ -51,12 +51,12 @@ class RoomBooking(pg.Table):
 
 
 class V2:
-    class OrderStatusType(pg.TypeTable):
+    class OrderStatusType(pg.TypeTable, schema="public"):
         DRAFT = 1
         OPEN = 2
         SHIPPED = 3
 
-    class Account(pg.Table):
+    class Account(pg.Table, schema="public"):
         account_id: pg.Col[int] = pg.pk(default=pg.identity())
         email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
         full_name: pg.Col[str] = pg.col()
@@ -74,7 +74,7 @@ OrderStatusV2 = V2.OrderStatusType
 
 
 class _V2OrderScope:
-    class CustomerOrder(pg.Table):
+    class CustomerOrder(pg.Table, schema="public"):
         customer_order_id: pg.Col[int] = pg.pk(default=pg.identity())
         account_id: pg.Col[int] = pg.fk(V2.Account.account_id, on_delete=pg.enums.OnDelete.CASCADE)
         order_status_type_id: pg.Col[OrderStatusV2] = pg.fk(
@@ -100,7 +100,7 @@ AccountV2 = V2.Account
 OrderV2 = _V2OrderScope.CustomerOrder
 
 
-class AuditLog(pg.Table):
+class AuditLog(pg.Table, schema="public"):
     audit_log_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int | None] = pg.fk(
         AccountV2.account_id, on_delete=pg.enums.OnDelete.SET_NULL

@@ -29,7 +29,9 @@ Explicit `name="..."` overrides raise `SchemaLintError` at class definition; sin
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_table_name -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_table_name"
-class _Users(pg.Table, name="users"):  # SchemaLintError: explicit name= is forbidden
+class _Users(
+    pg.Table, name="users", schema="public"
+):  # SchemaLintError: explicit name= is forbidden
     id: pg.Col[int] = pg.pk()
 ```
 <!-- /dorm:test-code -->
@@ -37,8 +39,8 @@ class _Users(pg.Table, name="users"):  # SchemaLintError: explicit name= is forb
 **Idiomatic `pgdorm` fix:** Name the class in singular `PascalCase`; `pgdorm` derives singular `snake_case`, as the Dormitory's `BookingGuest` -> `booking_guest` shows. Avoid PostgreSQL reserved/type/column keywords (`user`, `order`, `group`, `window`, etc.) — they raise `SchemaLintError` so compiled SQL stays cleanly unquoted:
 
 <!-- dorm:schema BookingGuest -->
-```python title="examples/schema.py · BookingGuest"
-class BookingGuest(pg.Table):
+```python title="examples/schema/ · BookingGuest"
+class BookingGuest(FrontDeskTable):
     booking_guest_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -55,7 +57,7 @@ class BookingGuest(pg.Table):
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_pk_name -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_pk_name"
-class _Guest(pg.Table):
+class _Guest(pg.Table, schema="public"):
     id: pg.Col[int] = pg.pk()  # SchemaLintError: expected guest_id
 ```
 <!-- /dorm:test-code -->
@@ -63,8 +65,8 @@ class _Guest(pg.Table):
 **Idiomatic `pgdorm` fix:** Declare `<table_name>_id` (the Dormitory's `Region` owns `region_id`) so joins emit `JOIN ... USING (region_id)` cleanly. For legacy tables with bare `id` primary keys, normalize them atomically with `pgdorm scaffold` + `adopt-plan` (see the [Assimilation Handbook](../assimilation/index.md)):
 
 <!-- dorm:schema Region -->
-```python title="examples/schema.py · Region"
-class Region(pg.Table):
+```python title="examples/schema/ · Region"
+class Region(CoreTable):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
@@ -90,7 +92,9 @@ class Region(pg.Table):
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_type_table_suffix -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_type_table_suffix"
-class _BadRoomStatus(pg.TypeTable):  # SchemaLintError: must end with 'Type'
+class _BadRoomStatus(
+    pg.TypeTable, schema="public"
+):  # SchemaLintError: must end with 'Type'
     AVAILABLE = 1
 ```
 <!-- /dorm:test-code -->
@@ -98,8 +102,8 @@ class _BadRoomStatus(pg.TypeTable):  # SchemaLintError: must end with 'Type'
 **Idiomatic `pgdorm` fix:** `pg.TypeTable` subclasses must end with `Type` (`_type`), and regular `pg.Table` subclasses cannot. The Dormitory's species lookup:
 
 <!-- dorm:schema SpeciesType -->
-```python title="examples/schema.py · SpeciesType"
-class SpeciesType(pg.TypeTable):
+```python title="examples/schema/ · SpeciesType"
+class SpeciesType(pg.TypeTable, schema="core"):
     SAVANNA = 1
     FOREST = 2
     PYGMY = 3
@@ -113,7 +117,7 @@ class SpeciesType(pg.TypeTable):
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_discriminator -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_discriminator"
-class _Payment(pg.Table):
+class _Payment(pg.Table, schema="public"):
     payment_id: pg.Col[int] = pg.pk()
     kind: pg.Col[str] = pg.discriminator(PaymentMethodType)  # SchemaLintError
 ```
@@ -122,8 +126,8 @@ class _Payment(pg.Table):
 **Idiomatic `pgdorm` fix:** Point `pg.discriminator(...)` at a `TypeTable` primary key backed by an `IntEnum` (see [Chapter 7](../story/07_inheritance_payments_tasks.md)):
 
 <!-- dorm:schema Payment -->
-```python title="examples/schema.py · Payment"
-class Payment(pg.Table):
+```python title="examples/schema/ · Payment"
+class Payment(FrontDeskTable):
     payment_id: Col[int] = pg.pk(default=pg.identity())
     payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)

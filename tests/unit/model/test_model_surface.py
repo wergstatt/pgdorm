@@ -21,7 +21,7 @@ class UpperText(TypeDecorator[str, str]):
         return value.lower()
 
 
-class KindCodeType(pg.TypeTable, codes={"ALPHA": "a_code"}):
+class KindCodeType(pg.TypeTable, codes={"ALPHA": "a_code"}, schema="public"):
     ALPHA = 1
     BETA = 2
 
@@ -29,7 +29,7 @@ class KindCodeType(pg.TypeTable, codes={"ALPHA": "a_code"}):
 KindCode = KindCodeType
 
 
-class Widget(pg.Table):
+class Widget(pg.Table, schema="public"):
     widget_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[Annotated[str, UpperText()]] = pg.col()
     note: pg.Col[str | None] = pg.col(default=None)
@@ -49,17 +49,17 @@ class Widget(pg.Table):
         return cls.active == True  # noqa: E712
 
 
-class SingleCol(pg.Table):
+class SingleCol(pg.Table, schema="public"):
     single_col_id: pg.Col[int] = pg.pk(default=pg.identity())
 
 
-class PlainWidget(pg.Table):
+class PlainWidget(pg.Table, schema="public"):
     plain_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
     title: pg.Col[str] = pg.col()
     note: pg.Col[str | None] = pg.col(default=None)
 
 
-class StiEvent(pg.Table):
+class StiEvent(pg.Table, schema="public"):
     sti_event_id: pg.Col[int] = pg.pk(default=pg.identity())
     kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType)
 
@@ -73,7 +73,7 @@ class StiAlpha(StiEvent, variant=KindCode.ALPHA):
         return (pg.Generated(cls.computed, cls.payload),)
 
 
-class CtiBase(pg.Table):
+class CtiBase(pg.Table, schema="public"):
     cti_base_id: pg.Col[int] = pg.pk(default=pg.identity())
     kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType)
 
@@ -273,13 +273,13 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
 
     with pytest.raises(pg.SchemaLintError, match="non-empty"):
 
-        class EmptyCustom(pg.Table):
+        class EmptyCustom(pg.Table, schema="public"):
             empty_custom_id: pg.Col[int] = pg.pk(default=pg.identity())
             bad_col: pg.Col[Annotated[str, CustomType(pg_type="  ")]] = pg.col()
 
     NestedInt = Annotated[Annotated[int, pg.Int4], pg.BigInt]
 
-    class NestedIntTable(pg.Table):
+    class NestedIntTable(pg.Table, schema="public"):
         nested_int_table_id: pg.Col[int] = pg.pk(default=pg.identity())
         val: pg.Col[NestedInt] = pg.col()
         rng: pg.Col[pg.Range[int]] = pg.col()
@@ -295,7 +295,7 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     with pytest.raises(TypeError, match="abstract mixin"):
         MyMixin._to_ir_spec()
 
-    class ReadonlyView(pg.Table, read_only=True):
+    class ReadonlyView(pg.Table, read_only=True, schema="public"):
         label: pg.Col[str] = pg.col()
 
     with pytest.raises(pg.SchemaLintError, match="read_only=True"):
@@ -315,7 +315,7 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
 
     with pytest.raises(pg.SchemaLintError, match=r"must return pg\.Expr"):
 
-        class BadFilter2(pg.Table):
+        class BadFilter2(pg.Table, schema="public"):
             bad_filter2_id: pg.Col[int] = pg.pk(default=pg.identity())
 
             @classmethod
@@ -329,12 +329,12 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
         def __default_filter__(cls) -> pg.Expr[bool]:
             return cls.active == True  # noqa: E712
 
-    class InheritedFilterTable(FilterMix):
+    class InheritedFilterTable(FilterMix, schema="public"):
         inherited_filter_table_id: pg.Col[int] = pg.pk(default=pg.identity())
 
     assert len(InheritedFilterTable.__pg_filters__) == 1
 
-    class NoneFilterTable(pg.Table):
+    class NoneFilterTable(pg.Table, schema="public"):
         none_filter_table_id: pg.Col[int] = pg.pk(default=pg.identity())
 
         @classmethod
@@ -362,7 +362,7 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
             x: pg.Col[str] = pg.col()
 
     # Discriminated root with zero STI/CTI variants exercises build_inheritance_checks empty path
-    class LonelyRoot(pg.Table):
+    class LonelyRoot(pg.Table, schema="public"):
         lonely_root_id: pg.Col[int] = pg.pk(default=pg.identity())
         kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType)
 
@@ -376,12 +376,12 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     # TypeTable enum= rejection, unknown codes key, duplicate variant
     with pytest.raises(pg.SchemaLintError, match="subclasses IntEnum directly"):
 
-        class EnumKwBadType(pg.TypeTable, enum=KindCode):
+        class EnumKwBadType(pg.TypeTable, enum=KindCode, schema="public"):
             A = 1
 
     with pytest.raises(pg.SchemaLintError, match="contains keys not in"):
 
-        class BadCodesType(pg.TypeTable, codes={"NOPE": "z"}):
+        class BadCodesType(pg.TypeTable, codes={"NOPE": "z"}, schema="public"):
             ALPHA = 1
 
     with pytest.raises(pg.SchemaLintError, match="Duplicate variant"):
@@ -392,23 +392,23 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     # Primary key lint branches: missing PK, composite PK, wrong PK name, partitioned PK mismatch
     with pytest.raises(pg.SchemaLintError, match="must declare primary key"):
 
-        class NoPk(pg.Table):
+        class NoPk(pg.Table, schema="public"):
             val: pg.Col[str] = pg.col()
 
     with pytest.raises(pg.SchemaLintError, match="composite PK"):
 
-        class CompPk(pg.Table):
+        class CompPk(pg.Table, schema="public"):
             a: pg.Col[int] = pg.pk()
             b: pg.Col[int] = pg.pk()
 
     with pytest.raises(pg.SchemaLintError, match="primary key must be named"):
 
-        class WrongPk(pg.Table):
+        class WrongPk(pg.Table, schema="public"):
             id: pg.Col[int] = pg.pk()
 
     with pytest.raises(pg.SchemaLintError, match=r"Partitioned table .* must declare"):
 
-        class BadPart(pg.Table):
+        class BadPart(pg.Table, schema="public"):
             bad_part_id: pg.Col[int] = pg.pk()
             ts: pg.Col[date] = pg.col()
 
@@ -442,7 +442,7 @@ def test_arbitrary_py_type_decorator_and_non_scalar_enum_json() -> None:
         def process_result_value(self, value: int) -> Cents:
             return Cents(value)
 
-    class LedgerEntry(pg.Table):
+    class LedgerEntry(pg.Table, schema="public"):
         ledger_entry_id: pg.Col[int] = pg.pk()
         amount: pg.Col[Annotated[Cents, CentsCodec()]] = pg.col()
 

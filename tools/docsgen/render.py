@@ -29,6 +29,7 @@ from docsgen.examples import (
     EXPECT_RE,
     discover_examples,
     expectation_count,
+    extract_schema_symbol,
     extract_symbol_source,
     find_example_by_slug,
 )
@@ -78,8 +79,8 @@ def render_code(ctx: Ctx, region: Region) -> str:
 
 def render_schema(ctx: Ctx, region: Region) -> str:
     symbols = [s.strip() for s in region.arg.split(",") if s.strip()]
-    body = "\n\n\n".join(extract_symbol_source(SCHEMA_PATH, sym) for sym in symbols)
-    return _python_block(f"examples/schema.py · {', '.join(symbols)}", body)
+    body = "\n\n\n".join(extract_schema_symbol(SCHEMA_PATH, sym) for sym in symbols)
+    return _python_block(f"examples/schema/ · {', '.join(symbols)}", body)
 
 
 _ERD_LABELS: frozendict[str, str] = frozendict(

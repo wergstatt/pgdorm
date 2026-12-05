@@ -8,7 +8,7 @@ import pgdorm.migrate as pgm
 
 
 def test_column_first_sugar_and_positional_constraints() -> None:
-    class Account(pg.Table):
+    class Account(pg.Table, schema="public"):
         account_id: pg.Col[int] = pg.pk(default=pg.identity())
         email: pg.Col[str] = pg.col(max_len=120, unique=True)
         display_name: pg.Col[str]
@@ -22,14 +22,14 @@ def test_column_first_sugar_and_positional_constraints() -> None:
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (pg.Check(cls.score >= 0),)
 
-    class Profile(pg.Table):
+    class Profile(pg.Table, schema="public"):
         profile_id: pg.Col[int] = pg.pk(default=pg.identity())
         account_id: pg.Col[int] = pg.fk(Account, unique=True, on_delete=pg.enums.OnDelete.CASCADE)
         verified_account_id: pg.Col[int] = pg.fk(
             Account, default=pg.identity(), on_delete=pg.enums.OnDelete.NO_ACTION
         )
 
-    class Category(pg.Table):
+    class Category(pg.Table, schema="public"):
         category_id: pg.Col[int] = pg.pk(default=pg.identity())
         parent_category_id: pg.Col[int | None] = pg.self_fk(
             on_delete=pg.enums.OnDelete.SET_NULL, default=None
@@ -51,7 +51,7 @@ def test_column_first_sugar_and_positional_constraints() -> None:
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (pg.PrimaryKey(cls.a, cls.b),)
 
-    class CompositeChild(pg.Table):
+    class CompositeChild(pg.Table, schema="public"):
         composite_child_id: pg.Col[int] = pg.pk(default=pg.identity())
         a: pg.Col[int]
         b: pg.Col[int]
@@ -144,13 +144,13 @@ def test_column_first_sugar_validation_errors() -> None:
 
     with pytest.raises(pg.SchemaLintError, match="max_len= only applies"):
 
-        class BadMaxLen(pg.Table):
+        class BadMaxLen(pg.Table, schema="public"):
             bad_max_len_id: pg.Col[int] = pg.pk()
             n: pg.Col[int] = pg.col(max_len=10)
 
     with pytest.raises(pg.SchemaLintError, match="precision=/scale= only apply"):
 
-        class BadPrecision(pg.Table):
+        class BadPrecision(pg.Table, schema="public"):
             bad_precision_id: pg.Col[int] = pg.pk()
             s: pg.Col[str] = pg.col(precision=10, scale=2)
 
@@ -159,7 +159,7 @@ def test_column_first_sugar_validation_errors() -> None:
 
     with pytest.raises(pg.SchemaLintError, match="unknown column"):
 
-        class BadSelfFkCol(pg.Table):
+        class BadSelfFkCol(pg.Table, schema="public"):
             bad_self_fk_col_id: pg.Col[int] = pg.pk()
             parent_id: pg.Col[int | None] = pg.self_fk(
                 "nope", default=None, on_delete=pg.enums.OnDelete.NO_ACTION

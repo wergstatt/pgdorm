@@ -11,13 +11,13 @@ from pgdorm.testing import TestDB
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
-class OracleGroup(Table):
+class OracleGroup(Table, schema="public"):
     oracle_group_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[str] = pg.col(unique=True)
     tier: Col[int | None] = pg.col(default=None)
 
 
-class OracleItem(Table):
+class OracleItem(Table, schema="public"):
     oracle_item_id: Col[int] = pg.pk(default=pg.identity())
     oracle_group_id: Col[int | None] = pg.fk(
         OracleGroup.oracle_group_id, default=None, on_delete=pg.enums.OnDelete.NO_ACTION

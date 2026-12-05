@@ -12,13 +12,13 @@ This guide covers the exact contracts for embedding `pgdorm` inside a downstream
 
 <!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_registry -->
 ```python title="tests/integration/docs/test_doc_quickstart_and_library.py · lib_registry"
-class Job(pg.Table):
+class Job(pg.Table, schema="public"):
     job_id: pg.Col[int] = pg.pk(default=pg.identity())
     queue: pg.Col[str] = pg.col(index=True)
     payload: pg.Col[pg.Jsonb[dict[str, object]]] = pg.col()
 
 
-class JobAttempt(pg.Table):
+class JobAttempt(pg.Table, schema="public"):
     job_attempt_id: pg.Col[int] = pg.pk(default=pg.identity())
     job_id: pg.Col[int] = pg.fk(Job.job_id, on_delete=pg.enums.OnDelete.NO_ACTION)
 

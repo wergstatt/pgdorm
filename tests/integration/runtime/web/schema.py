@@ -6,7 +6,7 @@ import pgdorm as pg
 from pgdorm import Col, Jsonb, Range
 
 
-class InvoiceStatusType(pg.TypeTable):
+class InvoiceStatusType(pg.TypeTable, schema="public"):
     DRAFT = 1
     OPEN = 2
     PAID = 3
@@ -15,7 +15,7 @@ class InvoiceStatusType(pg.TypeTable):
 InvoiceStatus = InvoiceStatusType
 
 
-class Invoice(pg.Table):
+class Invoice(pg.Table, schema="public"):
     invoice_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Annotated[str, pg.MaxLen(length=32)]] = pg.col(unique=True)
     invoice_status_type_id: Col[InvoiceStatusType] = pg.fk(

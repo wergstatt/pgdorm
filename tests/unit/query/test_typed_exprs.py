@@ -13,7 +13,7 @@ import pgdorm.typing as pgt
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-class TypedWidget(pg.Table):
+class TypedWidget(pg.Table, schema="public"):
     typed_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col()
     note: pg.Col[str | None] = pg.col(default=None)
@@ -124,7 +124,7 @@ def test_typed_expr_rejects_mismatches_in_ty(tmp_path: Path) -> None:
 
 
 def test_typed_col_to_assignments_for_dml_and_merge() -> None:
-    class TypedOther(pg.Table):
+    class TypedOther(pg.Table, schema="public"):
         typed_other_id: pg.Col[int] = pg.pk(default=pg.identity())
         name: pg.Col[str] = pg.col()
 

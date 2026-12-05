@@ -5,7 +5,7 @@ import pgdorm as pg
 from pgdorm import Col
 
 
-class Vertex(pg.Table):
+class Vertex(pg.Table, schema="public"):
     """Electrical grid bus/node (open Class-Table Inheritance root — roles may overlap)."""
 
     vertex_id: Col[int] = pg.pk(default=pg.identity())
@@ -22,7 +22,7 @@ class Generator(Vertex, joined=True):
     fuel_type: Col[str] = pg.col()
 
 
-class EdgeType(pg.TypeTable):
+class EdgeType(pg.TypeTable, schema="public"):
     LINE = 1
     TRANSFORMER = 2
 
@@ -30,7 +30,7 @@ class EdgeType(pg.TypeTable):
 EdgeKind = EdgeType
 
 
-class Edge(pg.Table):
+class Edge(pg.Table, schema="public"):
     """Electrical grid branch (discriminated CTI root backed by `EdgeType` lookup table)."""
 
     edge_id: Col[int] = pg.pk(default=pg.identity())

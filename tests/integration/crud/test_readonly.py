@@ -54,7 +54,7 @@ async def test_readonly_pool_and_transaction_capabilities(
 
     # Standalone ReadPool.connect() owns and closes its own connection pool.
     async with await pg.ReadPool.connect(
-        pg_info.dsn,
+        dorm_db.dsn,
         max_size=2,
         search_path=dorm_db.schema,
         pool_mode=pg_info.pool_mode,

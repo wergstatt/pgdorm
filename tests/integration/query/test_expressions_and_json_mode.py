@@ -10,7 +10,7 @@ from tests.test_support.dorm import GuestReview, GuestReviewArchive
 from tests.test_support.factories import seed_full_dorm
 
 
-class CatalogDoc(pg.Table):
+class CatalogDoc(pg.Table, schema="public"):
     catalog_doc_id: pg.Col[int] = pg.pk(default=pg.identity())
     slug: pg.Col[str] = pg.col(unique=True)
     title: pg.Col[str] = pg.col()
@@ -24,7 +24,7 @@ class CatalogDoc(pg.Table):
     search_vec: pg.Col[pg.TsVector] = pg.col()
 
 
-class CatalogArchive(pg.Table):
+class CatalogArchive(pg.Table, schema="public"):
     catalog_archive_id: pg.Col[int] = pg.pk(default=pg.identity())
     slug: pg.Col[str] = pg.col(unique=True)
     title: pg.Col[str] = pg.col()

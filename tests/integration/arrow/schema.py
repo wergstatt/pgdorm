@@ -6,7 +6,7 @@ import pgdorm as pg
 from pgdorm import Col
 
 
-class Metric(pg.Table):
+class Metric(pg.Table, schema="public"):
     metric_id: Col[int] = pg.pk(default=pg.identity())
     service: Col[str] = pg.col()
     code: Col[pg.Int4] = pg.col()

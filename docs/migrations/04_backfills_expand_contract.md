@@ -38,7 +38,10 @@ First, expand `Guest` with a nullable `phone_e164` column while keeping `phone` 
 
 <!-- dorm:schema-diff mig_backfills_expand_contract#AfterExpand.Guest title="models.py · Guest (Stage 1: Expand)" -->
 ```diff title="models.py · Guest (Stage 1: Expand)"
- class Guest(pg.Table):
+-class Guest(FrontDeskTable):
++class Guest(pg.Table, schema="public"):
+     guest_id: Col[int] = pg.pk(default=pg.identity())
+     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
      ...
      species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)
      phone: Col[str | None] = pg.col(default=None)
@@ -52,7 +55,7 @@ Once backfilled and enforced, contract `Guest` by dropping `phone` and locking d
 
 <!-- dorm:schema-diff mig_backfills_expand_contract#AfterExpand.Guest mig_backfills_expand_contract#AfterContract.Guest title="models.py · Guest (Stages 3–4: Enforce & Contract)" -->
 ```diff title="models.py · Guest (Stages 3–4: Enforce & Contract)"
- class Guest(pg.Table):
+ class Guest(pg.Table, schema="public"):
      ...
      full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
      species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)

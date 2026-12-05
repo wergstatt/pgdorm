@@ -9,7 +9,7 @@ import pgdorm.migrate as pgm
 from pgdorm.query import compile_copy_from, compile_stage_batch
 
 
-class EnumParent(pg.Table):
+class EnumParent(pg.Table, schema="public"):
     enum_parent_id: pg.Col[int] = pg.pk(default=pg.identity())
     code: pg.Col[str]
 

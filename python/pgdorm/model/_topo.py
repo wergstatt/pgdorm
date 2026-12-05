@@ -1,9 +1,9 @@
 import heapq
 from collections.abc import Sequence
 
-from pgdorm.model._constraints import CtiSubtypeInfo, StiVariantInfo
+from pgdorm.model._constraints import CtiSubtypeInfo, ResolvedForeignKey, StiVariantInfo
 from pgdorm.model._table import AnyTable
-from pgdorm.model._types import SchemaLintError, TableRef
+from pgdorm.model._types import TableRef
 
 
 def _table_key(tbl: TableRef, default_schema: str | None) -> tuple[str | None, str]:
@@ -65,29 +65,52 @@ def _collect_dependency_graph(
     return dependents, in_degree
 
 
+def _collect_deferred_fks(
+    unique: Sequence[AnyTable],
+    ordered_idx: Sequence[int],
+    index_by_key: dict[tuple[str | None, str], int],
+    default_schema: str | None,
+) -> tuple[tuple[AnyTable, ResolvedForeignKey], ...]:
+    pos = {idx: order_pos for order_pos, idx in enumerate(ordered_idx)}
+    deferred: list[tuple[AnyTable, ResolvedForeignKey]] = []
+    for idx in ordered_idx:
+        tbl = unique[idx]
+        for fk in tbl.__pg_resolved_fks__:
+            ref_idx = index_by_key.get((fk.ref_schema or default_schema, fk.ref_table))
+            if ref_idx is not None and pos[ref_idx] > pos[idx]:
+                deferred.append((tbl, fk))
+    return tuple(deferred)
+
+
 def order_tables_for_ddl(
     tables: Sequence[AnyTable],
     *,
     default_schema: str | None = None,
-) -> tuple[AnyTable, ...]:
-    """Deduplicate STI variants and return physical tables in FK/CTI topological order."""
+) -> tuple[tuple[AnyTable, ...], tuple[tuple[AnyTable, ResolvedForeignKey], ...]]:
+    """Deduplicate STI variants and return `(ordered_tables, deferred_fks)` in FK/CTI order.
+
+    Cross-table/cross-schema FK cycles are broken deterministically: the cycle-closing FK(s)
+    are returned in `deferred_fks` so `create_all` emits them via `ALTER TABLE ... ADD CONSTRAINT`
+    after all `CREATE TABLE` statements.
+    """
     unique, index_by_key = _deduplicate_physical_tables(tables, default_schema)
     dependents, in_degree = _collect_dependency_graph(unique, index_by_key, default_schema)
     ready = [i for i, deg in enumerate(in_degree) if deg == 0]
     heapq.heapify(ready)
     ordered_idx: list[int] = []
-    while ready:
+    ordered_set: set[int] = set()
+    while len(ordered_idx) < len(unique):
+        if not ready:
+            breaker = next(i for i in range(len(unique)) if i not in ordered_set)
+            in_degree[breaker] = 0
+            heapq.heappush(ready, breaker)
         cur = heapq.heappop(ready)
         ordered_idx.append(cur)
+        ordered_set.add(cur)
         for nxt in dependents[cur]:
-            in_degree[nxt] -= 1
-            if in_degree[nxt] == 0:
-                heapq.heappush(ready, nxt)
-    if len(ordered_idx) != len(unique):
-        ordered_set = set(ordered_idx)
-        cyclic = sorted(unique[i].__name__ for i in range(len(unique)) if i not in ordered_set)
-        raise SchemaLintError(
-            "Circular foreign-key dependency detected among tables: "
-            f"{', '.join(cyclic)}; break the cycle before calling create_all/drop_all."
-        )
-    return tuple(unique[i] for i in ordered_idx)
+            if nxt not in ordered_set:
+                in_degree[nxt] -= 1
+                if in_degree[nxt] == 0:
+                    heapq.heappush(ready, nxt)
+    deferred_fks = _collect_deferred_fks(unique, ordered_idx, index_by_key, default_schema)
+    return tuple(unique[i] for i in ordered_idx), deferred_fks

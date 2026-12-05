@@ -8,7 +8,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES_DIR = REPO_ROOT / "examples"
-SCHEMA_PATH = EXAMPLES_DIR / "schema.py"
+SCHEMA_PATH = EXAMPLES_DIR / "schema"
 DEFAULT_GUIDE_SNIPPET_PATHS: tuple[Path, ...] = (
     REPO_ROOT / "tests/unit/docs/test_doc_guide_snippets.py",
     REPO_ROOT / "tests/integration/docs/test_doc_quickstart_and_library.py",
@@ -36,7 +36,17 @@ ALLOWED_PGDORM_IMPORTS = frozenset(
         "pgdorm.testing",
     }
 )
-_TABLE_BASE_NAMES = frozenset({"Table", "TypeTable"})
+_TABLE_BASE_NAMES = frozenset(
+    {
+        "Table",
+        "TypeTable",
+        "CoreTable",
+        "FrontDeskTable",
+        "HousekeepingTable",
+        "SecurityTable",
+        "SecurityDeskLog",
+    }
+)
 
 
 def sync_names() -> int:
@@ -53,18 +63,18 @@ def sync_names() -> int:
 
 
 def _shop_erd_tables() -> tuple[pg.AnyTable, ...]:
-    class RoomCategoryType(pg.TypeTable):
+    class RoomCategoryType(pg.TypeTable, schema="shop"):
         BUNK = 1
         POD = 2
         PRIVATE = 3
 
-    class Dormitory(pg.Table):
+    class Dormitory(pg.Table, schema="shop"):
         dormitory_id: pg.Col[int] = pg.pk()
         email: pg.Col[str] = pg.col(unique=True)
         is_active: pg.Col[bool] = pg.col(default=True)
         created_at: pg.Col[datetime]
 
-    class Room(pg.Table):
+    class Room(pg.Table, schema="shop"):
         room_id: pg.Col[int] = pg.pk()
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         room_category_type_id: pg.Col[RoomCategoryType]
@@ -72,11 +82,11 @@ def _shop_erd_tables() -> tuple[pg.AnyTable, ...]:
         meta: pg.Col[pg.Jsonb[dict[str, str]]]
         placed_at: pg.Col[datetime]
 
-    class Amenity(pg.Table):
+    class Amenity(pg.Table, schema="shop"):
         amenity_id: pg.Col[int] = pg.pk()
         name: pg.Col[str] = pg.col(unique=True)
 
-    class RoomAmenity(pg.Table):
+    class RoomAmenity(pg.Table, schema="shop"):
         room_amenity_id: pg.Col[int] = pg.pk()
         room_id: pg.Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
         amenity_id: pg.Col[int] = pg.fk(Amenity, on_delete=pg.enums.OnDelete.CASCADE)
@@ -139,21 +149,23 @@ def _col_call_info(value: ast.expr | None) -> tuple[str | None, set[str]]:
 
 
 def _collect_table_columns(path: Path) -> dict[str, tuple[set[str], set[str]]]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    paths = sorted(path.glob("*.py")) if path.is_dir() else [path]
     result: dict[str, tuple[set[str], set[str]]] = {}
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.ClassDef) or not _is_table_subclass(node):
-            continue
-        plain: set[str] = set()
-        generated: set[str] = set()
-        for stmt in node.body:
-            if not isinstance(stmt, ast.AnnAssign) or not isinstance(stmt.target, ast.Name):
+    for file_path in paths:
+        tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ClassDef) or not _is_table_subclass(node):
                 continue
-            call_name, kws = _col_call_info(stmt.value)
-            (generated if call_name == "generated" or "generated" in kws else plain).add(
-                stmt.target.id
-            )
-        result[node.name] = (plain, generated)
+            plain: set[str] = set()
+            generated: set[str] = set()
+            for stmt in node.body:
+                if not isinstance(stmt, ast.AnnAssign) or not isinstance(stmt.target, ast.Name):
+                    continue
+                call_name, kws = _col_call_info(stmt.value)
+                (generated if call_name == "generated" or "generated" in kws else plain).add(
+                    stmt.target.id
+                )
+            result[node.name] = (plain, generated)
     return result
 
 
@@ -175,7 +187,10 @@ def check_schema_dead_tables() -> list[str]:
         if isinstance(obj, type)
         and issubclass(obj, pg.Table)
         and obj not in {pg.Table, pg.TypeTable}
-        and obj.__module__ == dorm_schema.__name__
+        and (
+            obj.__module__ == dorm_schema.__name__
+            or obj.__module__.startswith(f"{dorm_schema.__name__}.")
+        )
         and not obj.__pg_abstract__
         and obj.__pg_table__ not in registered
     ]

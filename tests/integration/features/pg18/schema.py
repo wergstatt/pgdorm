@@ -6,7 +6,7 @@ import pgdorm as pg
 from pgdorm import Col
 
 
-class ShopOrder(pg.Table):
+class ShopOrder(pg.Table, schema="public"):
     # PG 18 native `DEFAULT uuidv7()` (server-generated monotonic UUIDv7)
     shop_order_id: Col[UUID] = pg.pk(default=pg.uuidv7())
     # Client-generated RFC 9562 UUIDv7 in Rust (zero RTT dependency!)

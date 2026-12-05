@@ -38,11 +38,11 @@ class _SeedExpected:
 
 
 async def _init_and_seed_v1(pg_db: TestDB) -> tuple[pgm.Migration, list[_SeedExpected]]:
-    class EntryStatusType(TypeTable):
+    class EntryStatusType(TypeTable, schema="public"):
         DRAFT = 1
         ACTIVE = 2
 
-    class LedgerEntry(Table):
+    class LedgerEntry(Table, schema="public"):
         ledger_entry_id: Col[int] = pg.pk(default=pg.identity())
         entry_status_type_id: Col[EntryStatusType]
         external_id: Col[UUID]
@@ -123,12 +123,12 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
     applied2 = await pgm.upgrade_schema(pg_db, [m0001, m0002], allow_breaking=True)
     assert [m.version for m in applied2] == [v2]
 
-    class EntryStatusType(TypeTable):
+    class EntryStatusType(TypeTable, schema="public"):
         DRAFT = 1
         ACTIVE = 2
         ARCHIVED = 3
 
-    class LedgerEntry(Table):
+    class LedgerEntry(Table, schema="public"):
         ledger_entry_id: Col[int] = pg.pk(default=pg.identity())
         entry_status_type_id: Col[EntryStatusType]
         external_id: Col[UUID]
@@ -147,7 +147,7 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
                 Index(cls.memo, where=cls.memo.is_not_null()),
             )
 
-    class LedgerTag(Table):
+    class LedgerTag(Table, schema="public"):
         ledger_tag_id: Col[int] = pg.pk(default=pg.identity())
         ledger_entry_id: Col[int] = pg.fk(
             LedgerEntry.ledger_entry_id, on_delete=pg.enums.OnDelete.NO_ACTION
@@ -241,6 +241,6 @@ async def test_apply_ddl_runs_python_steps_inside_the_callers_transaction(pg_db:
     assert await pg_db.all(pg.select(PreservedNote)) == []
 
 
-class PreservedNote(Table):
+class PreservedNote(Table, schema="public"):
     preserved_note_id: Col[int] = pg.pk(default=pg.identity())
     body: Col[str]

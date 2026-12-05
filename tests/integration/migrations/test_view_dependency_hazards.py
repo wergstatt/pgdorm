@@ -37,7 +37,7 @@ async def test_view_and_matview_dependencies_block_drop_and_retype_preflight(
     assert ("invoice_totals_mv", True, "invoice", "amount") in dep_triples
 
     # 1. Dropping a column referenced by view & matview emits a blocking view_dependency hazard.
-    class Invoice(pg.Table):
+    class Invoice(pg.Table, schema="public"):
         invoice_id: pg.Col[int] = pg.pk()
         memo: pg.Col[str | None] = pg.col(default=None)
 
@@ -49,7 +49,7 @@ async def test_view_and_matview_dependencies_block_drop_and_retype_preflight(
 
     # 2. Retyping a dependent column also emits a blocking view_dependency hazard.
     class _Retype:
-        class Invoice(pg.Table):
+        class Invoice(pg.Table, schema="public"):
             invoice_id: pg.Col[int] = pg.pk()
             amount: pg.Col[pg.BigInt] = pg.col()
             memo: pg.Col[str | None] = pg.col(default=None)
@@ -61,7 +61,7 @@ async def test_view_and_matview_dependencies_block_drop_and_retype_preflight(
 
     # 3. Dropping an unrelated column (`memo`) is NOT blocked by view_dependency.
     class _DropMemo:
-        class Invoice(pg.Table):
+        class Invoice(pg.Table, schema="public"):
             invoice_id: pg.Col[int] = pg.pk()
             amount: pg.Col[pg.Int4] = pg.col()
 

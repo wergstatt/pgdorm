@@ -31,7 +31,7 @@ BASE_TABLES: tuple[pg.AnyTable, ...] = (
 
 
 class EvolvedCategories:
-    class RoomCategoryType(pg.TypeTable):
+    class RoomCategoryType(pg.TypeTable, schema="public"):
         BUNK = 1
         POD = 2
         PRIVATE = 3

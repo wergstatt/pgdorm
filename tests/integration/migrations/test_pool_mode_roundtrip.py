@@ -56,7 +56,7 @@ async def test_migration_apis_match_across_pool_modes(
     )
     try:
         pool = await pg.Pool.connect(
-            pg_info.dsn,
+            pg_db.dsn,
             search_path=src_schema,
             max_size=2,
             pool_mode=pool_mode,

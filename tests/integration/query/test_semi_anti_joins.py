@@ -3,23 +3,23 @@ import pytest
 import pgdorm as pg
 
 
-class DormWing(pg.Table):
+class DormWing(pg.Table, schema="public"):
     dorm_wing_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col(unique=True)
 
 
-class WingRoom(pg.Table):
+class WingRoom(pg.Table, schema="public"):
     wing_room_id: pg.Col[int] = pg.pk(default=pg.identity())
     dorm_wing_id: pg.Col[int] = pg.fk(DormWing.dorm_wing_id, on_delete=pg.enums.OnDelete.CASCADE)
     code: pg.Col[str] = pg.col(unique=True)
 
 
-class WingGuest(pg.Table):
+class WingGuest(pg.Table, schema="public"):
     wing_guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col(unique=True)
 
 
-class WingStay(pg.Table):
+class WingStay(pg.Table, schema="public"):
     wing_stay_id: pg.Col[int] = pg.pk(default=pg.identity())
     wing_room_id: pg.Col[int] = pg.fk(WingRoom.wing_room_id, on_delete=pg.enums.OnDelete.RESTRICT)
     wing_guest_id: pg.Col[int | None] = pg.fk(

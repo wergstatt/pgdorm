@@ -67,9 +67,9 @@ async def test_insert_and_select_binary_roundtrip(pg_db: TestDB, pg_snapshot: An
     ]
     assert (await pg_db.all(pg.select(Guest).where(Guest.phone.is_distinct_from(None)))) == [pip]
 
-    # Pool-scoped dry-run compile injects the active schema automatically
+    # Pool-scoped dry-run compile emits the table's explicit schema
     compiled = pg_db.compile(pg.select(Guest).where(Guest.phone.is_not_distinct_from(None)))
-    assert f"{pg_db.schema}.guest" in compiled.sql
+    assert "front_desk.guest" in compiled.sql
     assert compiled.cacheable is True
 
     patched = await pg_db.one(
@@ -222,7 +222,7 @@ async def test_auto_fk_index_created_and_container_ready(
     ver = rows[0][0]
     assert isinstance(ver, int)
     assert ver >= pg.min_postgres_version()
-    assert pg_db.schema.startswith("t_")
+    assert pg_db.schema == "public"
     assert pg_info.major_version >= 18
 
     await pg_db.create_all(*GUEST_TABLES)
@@ -230,7 +230,7 @@ async def test_auto_fk_index_created_and_container_ready(
         pg.select(pgm.PgIndexes)
         .columns(pgm.PgIndexes.indexname)
         .where(
-            (pgm.PgIndexes.schemaname == pg_db.schema) & (pgm.PgIndexes.tablename == "guest_review")
+            (pgm.PgIndexes.schemaname == "front_desk") & (pgm.PgIndexes.tablename == "guest_review")
         )
     )
     review_snap = pgm.snapshot_from_tables(*GUEST_TABLES, schema=pg_db.schema).tables[
@@ -243,7 +243,7 @@ async def test_auto_fk_index_created_and_container_ready(
 async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_column(
     pg_db: TestDB,
 ) -> None:
-    class QuickstartEvent(pg.Table):
+    class QuickstartEvent(pg.Table, schema="public"):
         quickstart_event_id: pg.Col[int] = pg.pk(default=pg.identity())
         title: pg.Col[str] = pg.col()
         created_at: pg.Col[datetime] = pg.col(default=pg.now())

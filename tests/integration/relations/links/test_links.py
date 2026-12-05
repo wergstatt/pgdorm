@@ -130,7 +130,7 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
 async def test_typed_projections_and_xmin_optimistic_locking(
     pg_db: TestDB,
 ) -> None:
-    class NrAuthor(pg.Table, optimistic_lock=True):
+    class NrAuthor(pg.Table, optimistic_lock=True, schema="public"):
         nr_author_id: pg.Col[int] = pg.pk(default=pg.identity())
         name: pg.Col[str] = pg.col()
         bio: pg.Col[str | None] = pg.col(default=None)
@@ -182,7 +182,7 @@ async def test_typed_projections_and_xmin_optimistic_locking(
     with pytest.raises(pg.OptimisticLockError, match="without a hydrated xmin"):
         await pg_db.update_versioned(Author(name="Unsaved"), pg.Patch(Author, bio="x"))
 
-    class NrPlain(pg.Table):
+    class NrPlain(pg.Table, schema="public"):
         nr_plain_id: pg.Col[int] = pg.pk(default=pg.identity())
         val: pg.Col[str] = pg.col()
 

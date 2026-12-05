@@ -138,11 +138,11 @@ async def test_split_load_two_rtts_dedup_empty_and_explain_helpers(
         plan_seq.assert_no_seq_scan()
 
     # temp no-PK child dedup + Delete plan structure on isolated pg_db
-    class GraphParent(pg.Table):
+    class GraphParent(pg.Table, schema="public"):
         graph_parent_id: pg.Col[int] = pg.pk(default=pg.identity())
         name: pg.Col[str] = pg.col()
 
-    class GraphNote(pg.Table):
+    class GraphNote(pg.Table, schema="public"):
         graph_note_id: pg.Col[int] = pg.pk(default=pg.identity())
         graph_parent_id: pg.Col[int] = pg.fk(
             GraphParent.graph_parent_id, on_delete=pg.enums.OnDelete.NO_ACTION
@@ -150,7 +150,7 @@ async def test_split_load_two_rtts_dedup_empty_and_explain_helpers(
         body: pg.Col[str] = pg.col()
 
     class _NoPkView:
-        class GraphNote(pg.Table, read_only=True):
+        class GraphNote(pg.Table, read_only=True, schema="public"):
             graph_parent_id: pg.Col[int] = pg.fk(
                 GraphParent.graph_parent_id, on_delete=pg.enums.OnDelete.NO_ACTION
             )

@@ -93,14 +93,15 @@ class PgContainerInfo:
 
 
 class TestDB(Pool):
-    """Test-scoped Pool pinned to an isolated PostgreSQL schema."""
+    """Test-scoped Pool pinned to an isolated PostgreSQL schema or database."""
 
     __test__ = False
-    __slots__ = ("schema",)
+    __slots__ = ("dsn", "schema")
 
-    def __init__(self, pool: Pool, schema: str) -> None:
+    def __init__(self, pool: Pool, schema: str, *, dsn: str = "") -> None:
         super().__init__(pool._rust, search_path=schema, pool_mode=pool._pool_mode)
         self.schema = schema
+        self.dsn = dsn
 
 
 _SCHEMA_QUAL_RE = re.compile(r'"?(?:t_[0-9a-f]{12}|dorm_(?:ro|rw)_[a-z0-9_]+)"?\.')

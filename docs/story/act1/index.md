@@ -22,7 +22,7 @@
 
 ## The Act I schema
 
-Rather than dumping a twenty-table enterprise diagram on Maya at midnight, Act I uses just the core tables from the shared [`examples/schema.py`](../../../examples/schema.py). Every example in the book imports from that one file, so you'll recognise these classes everywhere.
+Rather than dumping a twenty-table enterprise diagram on Maya at midnight, Act I uses just the core tables from the shared [`examples/schema/__init__.py`](../../../examples/schema/__init__.py). Every example in the book imports from that one file, so you'll recognise these classes everywhere.
 
 Three house rules make the schema boring in the best way:
 
@@ -31,15 +31,15 @@ Three house rules make the schema boring in the best way:
 - **No raw SQL.** Tables, constraints, defaults and indexes are all typed Python, compiled to SQL by pgdorm's Rust compiler.
 
 <!-- dorm:schema SpeciesType, Dormitory, Room, Guest -->
-```python title="examples/schema.py · SpeciesType, Dormitory, Room, Guest"
-class SpeciesType(pg.TypeTable):
+```python title="examples/schema/ · SpeciesType, Dormitory, Room, Guest"
+class SpeciesType(pg.TypeTable, schema="core"):
     SAVANNA = 1
     FOREST = 2
     PYGMY = 3
     MAMMOTH = 4
 
 
-class Dormitory(pg.Table):
+class Dormitory(CoreTable):
     dormitory_id: Col[int] = pg.pk(default=pg.identity())
     region_id: Col[int | None] = pg.fk(Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     code: Col[Code] = pg.col(unique=True)
@@ -53,7 +53,7 @@ class Dormitory(pg.Table):
     opened_on: Col[date]
 
 
-class Room(pg.Table):
+class Room(HousekeepingTable):
     room_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
@@ -76,7 +76,7 @@ class Room(pg.Table):
         )
 
 
-class Guest(pg.Table):
+class Guest(FrontDeskTable):
     guest_id: Col[int] = pg.pk(default=pg.identity())
     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
     email: Col[Email] = pg.col(unique=True)

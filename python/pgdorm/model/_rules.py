@@ -38,6 +38,7 @@ __all__ = [
     "validate_fk_column_name",
     "validate_identifier",
     "validate_primary_key",
+    "validate_required_schema",
     "validate_schema_set",
     "validate_table_naming",
     "validate_type_table_fk",
@@ -51,6 +52,17 @@ _INT_PG_TYPES = frozenset({"int2", "int4", "int8"})
 def camel_to_snake(name: str) -> str:
     s1 = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", name)
     return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
+
+
+def validate_required_schema(cls_name: str, schema: str | None) -> str:
+    """Enforce explicit `schema="..."` on every concrete non-temp Table and TypeTable."""
+    if schema is None or not schema.strip():
+        raise SchemaLintError(
+            f'{cls_name}: explicit `schema="..."` is required (either on the class or '
+            "inherited from an `abstract=True` base class); putting tables into `public` "
+            'implicitly is an antipattern (pass `schema="public"` explicitly if intended).'
+        )
+    return schema
 
 
 def validate_table_naming(

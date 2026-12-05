@@ -20,7 +20,7 @@ class LowerTag(pg.TypeDecorator[str, str]):
         return value.lower()
 
 
-class BnKindType(pg.TypeTable):
+class BnKindType(pg.TypeTable, schema="public"):
     ALPHA = 1
     BETA = 2
 
@@ -28,7 +28,7 @@ class BnKindType(pg.TypeTable):
 BnKind = BnKindType
 
 
-class BnItem(pg.Table):
+class BnItem(pg.Table, schema="public"):
     bn_item_id: Col[int] = pg.pk(default=pg.identity())
     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
     sku: Col[Annotated[str, LowerTag()]] = pg.col(unique=True)
@@ -61,7 +61,7 @@ class BnBadStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     name: Col[str] = pg.col()
 
 
-class BnStiRoot(pg.Table):
+class BnStiRoot(pg.Table, schema="public"):
     bn_sti_root_id: Col[int] = pg.pk(default=pg.identity())
     bn_kind_type_id: Col[BnKind] = pg.discriminator(BnKindType)
     title: Col[str] = pg.col()
@@ -71,7 +71,7 @@ class BnStiAlpha(BnStiRoot, variant=BnKind.ALPHA):
     detail: Col[str | None] = pg.col(default=None)
 
 
-class BnCtiRoot(pg.Table):
+class BnCtiRoot(pg.Table, schema="public"):
     bn_cti_root_id: Col[int] = pg.pk(default=pg.identity())
     bn_kind_type_id: Col[BnKind] = pg.discriminator(BnKindType)
     title: Col[str] = pg.col()
@@ -81,7 +81,7 @@ class BnCtiSub(BnCtiRoot, joined=True, variant=BnKind.BETA):
     score: Col[int] = pg.col()
 
 
-class BnOptionalOnly(pg.Table):
+class BnOptionalOnly(pg.Table, schema="public"):
     bn_optional_only_id: Col[int] = pg.pk(default=pg.identity())
     label: Col[str | None] = pg.col()
 
@@ -116,7 +116,7 @@ class DuckBaseModel:
 def test_insert_values_by_name_all_sources_and_overrides() -> None:
     # 1. @dataclass + nullable default=UNSET column omitted + TypeDecorator bound
     c_dc = pg.compile(pg.insert(BnItem).values(ItemDto(sku="  A1 ", name="Alpha"), by_name=True))
-    assert "INSERT INTO bn_item (sku, name, qty, tags)" in c_dc.sql
+    assert "INSERT INTO public.bn_item (sku, name, qty, tags)" in c_dc.sql
     assert "note" not in c_dc.sql
     assert "public_id" not in c_dc.sql
 
@@ -130,7 +130,7 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
             tags=pg.UNSET,
         )
     )
-    assert "currval(pg_get_serial_sequence('bn_item', 'bn_item_id'))" in c_bm.sql
+    assert "currval(pg_get_serial_sequence('public.bn_item', 'bn_item_id'))" in c_bm.sql
     assert "note" in c_bm.sql
 
     # 3. Mapping + exclude + override replacing source field
@@ -142,7 +142,7 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
             name="Gamma",
         )
     )
-    assert "INSERT INTO bn_item (sku, name, qty, tags)" in c_map.sql
+    assert "INSERT INTO public.bn_item (sku, name, qty, tags)" in c_map.sql
 
     # 4. Create (same-table and cross-table)
     c_create_same = pg.compile(
@@ -298,7 +298,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     )
     assert "bn_item_id" not in tbl_q.sql
 
-    class BnDated(pg.Table):
+    class BnDated(pg.Table, schema="public"):
         bn_dated_id: Col[int] = pg.pk(default=pg.identity())
         sku: Col[str] = pg.col()
         ts: Col[datetime] = pg.col(default=pg.now())

@@ -239,7 +239,7 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
     await pg_db.create_schema(other)
     try:
 
-        class MigFkOwner(pg.Table):
+        class MigFkOwner(pg.Table, schema="public"):
             mig_fk_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
             label: pg.Col[str] = pg.col()
 
@@ -259,10 +259,10 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
         assert pet.mig_fk_owner_id == owner.mig_fk_owner_id
 
         # O9: transactional create_all rolls back earlier tables if a later table fails DDL
-        class MigAtomicGood(pg.Table):
+        class MigAtomicGood(pg.Table, schema="public"):
             mig_atomic_good_id: pg.Col[int] = pg.pk(default=pg.identity())
 
-        class MigAtomicBad(pg.Table):
+        class MigAtomicBad(pg.Table, schema="public"):
             mig_atomic_bad_id: pg.Col[int] = pg.pk(default=pg.identity())
 
             @classmethod

@@ -45,7 +45,7 @@ def test_render_schema_diff_single_target() -> None:
     )
     rendered = render_schema_diff(Ctx(src=Path("docs/migrations/01.md"), page=None), region)
     assert rendered.startswith('```diff title="models.py · Dormitory"\n')
-    assert " class Dormitory(pg.Table):" in rendered
+    assert "Dormitory(" in rendered
     assert "+    quiet_hours: Col[bool] = pg.col(default=True)" in rendered
     assert "class AfterAdd:" not in rendered
 

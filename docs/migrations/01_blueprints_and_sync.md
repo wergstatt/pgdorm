@@ -44,8 +44,8 @@ dsn = "postgresql://postgres@localhost:5432/myapp"
 From that point on, your normal loop is simply: edit a model in `models.py`, run `pgdorm plan`, then run `pgdorm sync --title "..."`. Here is the starting `Dormitory` model from the Dormitory schema:
 
 <!-- dorm:schema Dormitory -->
-```python title="examples/schema.py · Dormitory"
-class Dormitory(pg.Table):
+```python title="examples/schema/ · Dormitory"
+class Dormitory(CoreTable):
     dormitory_id: Col[int] = pg.pk(default=pg.identity())
     region_id: Col[int | None] = pg.fk(Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     code: Col[Code] = pg.col(unique=True)
@@ -71,7 +71,8 @@ Edit `Dormitory` in place to add `quiet_hours`, and add a new `MaintenanceNote` 
 
 <!-- dorm:schema-diff mig_blueprints_and_sync#AfterAdd.Dormitory -->
 ```diff title="models.py · Dormitory"
- class Dormitory(pg.Table):
+-class Dormitory(CoreTable):
++class Dormitory(pg.Table, schema="public"):
      dormitory_id: Col[int] = pg.pk(default=pg.identity())
 -    region_id: Col[int | None] = pg.fk(Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
 +    region_id: Col[int | None] = pg.fk(
@@ -88,7 +89,7 @@ Edit `Dormitory` in place to add `quiet_hours`, and add a new `MaintenanceNote` 
 
 <!-- dorm:code mig_blueprints_and_sync#MaintenanceNote -->
 ```python title="examples/245_mig_blueprints_and_sync.py · MaintenanceNote"
-class MaintenanceNote(pg.Table):
+class MaintenanceNote(pg.Table, schema="public"):
     maintenance_note_id: pg.Col[int] = pg.pk(default=pg.identity())
     room_id: pg.Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: pg.Col[str] = pg.col()
@@ -134,7 +135,7 @@ Next, Management decides hostel codes can exceed 8 characters (`Code` / `VARCHAR
 
 <!-- dorm:schema-diff mig_blueprints_and_sync#AfterAdd.Dormitory mig_blueprints_and_sync#AfterUpdate.Dormitory -->
 ```diff title="models.py · Dormitory"
- class Dormitory(pg.Table):
+ class Dormitory(pg.Table, schema="public"):
      ...
          Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
      )
@@ -180,7 +181,7 @@ An hour later, Management scraps `quiet_hours`. Remove the line from `Dormitory`
 
 <!-- dorm:schema-diff mig_blueprints_and_sync#AfterUpdate.Dormitory mig_blueprints_and_sync#AfterDrop.Dormitory -->
 ```diff title="models.py · Dormitory"
- class Dormitory(pg.Table):
+ class Dormitory(pg.Table, schema="public"):
      ...
      city_tax: Col[Money] = pg.col(default=Decimal("3.00"))
      opened_on: Col[date]

@@ -37,8 +37,10 @@ Edit `RoomCategory` and `RoomCategoryType` in place to rename `POD` → `CAPSULE
 
 <!-- dorm:schema-diff mig_advanced_pg_evolution#EvolvedCategories.RoomCategoryType -->
 ```diff title="models.py · RoomCategoryType"
- class RoomCategoryType(pg.TypeTable):
-     ...
+-class RoomCategoryType(pg.TypeTable, schema="core"):
++class RoomCategoryType(pg.TypeTable, schema="public"):
+     BUNK = 1
+     POD = 2
      PRIVATE = 3
      PENTHOUSE = 4
 +    SUITE = 5
@@ -46,8 +48,8 @@ Edit `RoomCategory` and `RoomCategoryType` in place to rename `POD` → `CAPSULE
 <!-- /dorm:schema-diff -->
 
 <!-- dorm:schema Region -->
-```python title="examples/schema.py · Region"
-class Region(pg.Table):
+```python title="examples/schema/ · Region"
+class Region(CoreTable):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
@@ -68,8 +70,8 @@ class Region(pg.Table):
 <!-- /dorm:schema -->
 
 <!-- dorm:schema FrontDeskNote -->
-```python title="examples/schema.py · FrontDeskNote"
-class FrontDeskNote(pg.Table, optimistic_lock=True):
+```python title="examples/schema/ · FrontDeskNote"
+class FrontDeskNote(HousekeepingTable, optimistic_lock=True):
     front_desk_note_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     room_id: Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
@@ -82,8 +84,8 @@ class FrontDeskNote(pg.Table, optimistic_lock=True):
 <!-- /dorm:schema -->
 
 <!-- dorm:schema DoorEvent -->
-```python title="examples/schema.py · DoorEvent"
-class DoorEvent(pg.Table):
+```python title="examples/schema/ · DoorEvent"
+class DoorEvent(SecurityTable):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)

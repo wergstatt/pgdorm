@@ -22,11 +22,11 @@
 
 ## The Act II schema
 
-Six core tables join the building from [`examples/schema.py`](../../../examples/schema.py): `Booking` and `BookingGuest` for group stays, `Charge` for line-item bills, `RoomAssignment` and `Rate` with temporal constraints, `Payment` (single-table inheritance), and `Task` (class-table inheritance).
+Six core tables join the building from [`examples/schema/__init__.py`](../../../examples/schema/__init__.py): `Booking` and `BookingGuest` for group stays, `Charge` for line-item bills, `RoomAssignment` and `Rate` with temporal constraints, `Payment` (single-table inheritance), and `Task` (class-table inheritance).
 
 <!-- dorm:schema Booking, BookingGuest, Charge, RoomAssignment -->
-```python title="examples/schema.py · Booking, BookingGuest, Charge, RoomAssignment"
-class Booking(pg.Table):
+```python title="examples/schema/ · Booking, BookingGuest, Charge, RoomAssignment"
+class Booking(FrontDeskTable):
     booking_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     primary_guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -38,7 +38,7 @@ class Booking(pg.Table):
     updated_at: Col[datetime] = pg.updated_at()
 
 
-class BookingGuest(pg.Table):
+class BookingGuest(FrontDeskTable):
     booking_guest_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -48,7 +48,7 @@ class BookingGuest(pg.Table):
         return (pg.Unique(cls.booking_id, cls.guest_id),)
 
 
-class Charge(pg.Table):
+class Charge(FrontDeskTable):
     charge_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     charge_kind_type_id: Col[ChargeKind]
@@ -62,7 +62,7 @@ class Charge(pg.Table):
         return (pg.Generated(cls.amount, cls.quantity * cls.unit_price),)
 
 
-class RoomAssignment(pg.Table):
+class RoomAssignment(FrontDeskTable):
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     stay: Col[Range[date]]
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)

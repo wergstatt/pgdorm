@@ -23,7 +23,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
     pg_db: TestDB,
 ) -> None:
-    class Tag(pg.Table):
+    class Tag(pg.Table, schema="public"):
         tag_id: pg.Col[int] = pg.pk(default=pg.identity())
         slug: pg.Col[str]
         label: pg.Col[str | None] = pg.col(default=None)
@@ -54,7 +54,7 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
     await pg_db.execute(pg.delete(Tag).where(Tag.tag_id == 2))
 
     class V2:
-        class Tag(pg.Table):
+        class Tag(pg.Table, schema="public"):
             tag_id: pg.Col[int] = pg.pk(default=pg.identity())
             slug: pg.Col[str]
             label: pg.Col[str]
@@ -84,7 +84,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
     await pgm.sync_schema(pg_db, (Account,), title="init_account")
 
     class _VAdd:
-        class Account(pg.Table):
+        class Account(pg.Table, schema="public"):
             account_id: pg.Col[int] = pg.pk(default=pg.identity())
             email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
             full_name: pg.Col[str] = pg.col()
@@ -95,7 +95,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
     AccountAdd = _VAdd.Account
 
     blocker_pool = await pg.Pool.connect(
-        pg_info.dsn, max_size=2, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
+        pg_db.dsn, max_size=2, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
     )
     try:
         async with blocker_pool.transaction() as btx:
@@ -165,7 +165,7 @@ async def test_pgbouncer_safe_lease_lock_and_expired_lease_reclaim(pg_db: TestDB
     )
 
     class _VNext:
-        class Account(pg.Table):
+        class Account(pg.Table, schema="public"):
             account_id: pg.Col[int] = pg.pk(default=pg.identity())
             email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
             full_name: pg.Col[str] = pg.col()

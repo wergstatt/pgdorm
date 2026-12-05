@@ -23,7 +23,7 @@ from tests.integration.models.grid.schema import (
 
 
 def test_cti_schema_lint_rules() -> None:
-    class BaseAsset(pg.Table):
+    class BaseAsset(pg.Table, schema="public"):
         base_asset_id: Col[int] = pg.pk(default=pg.identity())
         label: Col[str] = pg.col()
 
@@ -46,10 +46,10 @@ def test_cti_schema_lint_rules() -> None:
             extra: Col[str] = pg.col()
 
     # Discriminated parent requires typed `variant=<EnumMember>` on `joined=True` subtypes
-    class DiscType(pg.TypeTable):
+    class DiscType(pg.TypeTable, schema="public"):
         A = 1
 
-    class DiscAsset(pg.Table):
+    class DiscAsset(pg.Table, schema="public"):
         disc_asset_id: Col[int] = pg.pk(default=pg.identity())
         disc_type_id: Col[DiscType] = pg.discriminator(DiscType)
 
@@ -179,14 +179,14 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     # DB-enforced strict disjointness on discriminated CTI (ZERO triggers, verified via
     # unconstrained shadow pg.Table models bypassing Python's subtype guards):
     class _Raw:
-        class Edge(pg.Table):
+        class Edge(pg.Table, schema="public"):
             edge_id: pg.Col[int] = pg.pk(default=pg.identity())
             edge_type_id: pg.Col[pg.Int4] = pg.col()
             from_vertex_id: pg.Col[int] = pg.col()
             to_vertex_id: pg.Col[int] = pg.col()
             name: pg.Col[str] = pg.col()
 
-        class PowerLine(pg.Table):
+        class PowerLine(pg.Table, schema="public"):
             power_line_id: pg.Col[int] = pg.pk(default=pg.identity())
             edge_id: pg.Col[int] = pg.col()
             edge_type_id: pg.Col[pg.Int4] = pg.col()

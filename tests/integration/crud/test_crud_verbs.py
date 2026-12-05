@@ -7,7 +7,7 @@ from pgdorm.model import Col
 from pgdorm.testing import TestDB
 
 
-class CrudItem(pg.Table):
+class CrudItem(pg.Table, schema="public"):
     crud_item_id: Col[int] = pg.pk(default=pg.identity())
     name: Col[str]
     qty: Col[int] = pg.col(default=1)
@@ -99,7 +99,7 @@ async def test_crud_convenience_verbs_live(pg_db: TestDB) -> None:
         await pg_db.get(CompositeKeyRow, 1)
 
 
-class GuestbookEntry(pg.Table):
+class GuestbookEntry(pg.Table, schema="public"):
     guestbook_entry_id: Col[int] = pg.pk(default=pg.identity())
     doodle: Col[str | None]
     stamped: Col[bool] = pg.col(default=False)

@@ -7,7 +7,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class TagEnumType(pg.TypeTable):
+class TagEnumType(pg.TypeTable, schema="public"):
     ONE = 1
     TWO = 2
 
@@ -15,7 +15,7 @@ class TagEnumType(pg.TypeTable):
 TagEnum = TagEnumType
 
 
-class SampleEntity(pg.Table):
+class SampleEntity(pg.Table, schema="public"):
     sample_entity_id: pg.Col[int] = pg.pk(default=pg.identity())
     label: pg.Col[str] = pg.col(default="x")
     note: pg.Col[str | None] = pg.col(default=None)
@@ -86,7 +86,7 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
     assert pgm.LockMode.SHARE_UPDATE_EXCLUSIVE.label == "SHARE UPDATE EXCLUSIVE"
 
     # Exercise normalize_sql_expr via legacy_where / snapshot_from_tables and typed create_index
-    class NormWhere(pg.Table):
+    class NormWhere(pg.Table, schema="public"):
         norm_where_id: pg.Col[int] = pg.pk(default=pg.identity())
         label: pg.Col[str] = pg.col()
 
@@ -105,7 +105,7 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
     with pytest.raises(TypeError, match=r"pg\.Expr\[bool\]"):
         pgm.create_index(SampleEntity, SampleEntity.label, where=cast(Any, "label <> ''"))
 
-    class ChildSetNull(pg.Table):
+    class ChildSetNull(pg.Table, schema="public"):
         child_set_null_id: pg.Col[int] = pg.pk(default=pg.identity())
         sample_entity_id: pg.Col[int | None] = pg.col(default=None)
 
@@ -428,7 +428,7 @@ def test_snapshot_from_tables_covers_all_table_shapes() -> None:
     class MixinSkip(pg.Table, abstract=True):
         pass
 
-    class ReadOnlySkip(pg.Table, read_only=True):
+    class ReadOnlySkip(pg.Table, read_only=True, schema="public"):
         ro_id: pg.Col[int] = pg.pk()
 
     class TempSkip(pg.Table, temp=True):
@@ -437,14 +437,14 @@ def test_snapshot_from_tables_covers_all_table_shapes() -> None:
     class NoPkTbl(pg.Table, temp=True):
         val: pg.Col[str] = pg.col()
 
-    class PolyRoot(pg.Table):
+    class PolyRoot(pg.Table, schema="public"):
         poly_root_id: pg.Col[int] = pg.pk(default=pg.identity())
         tag_enum_type_id: pg.Col[TagEnum] = pg.discriminator(TagEnumType)
 
     class PolyVariant(PolyRoot, variant=TagEnum.ONE):
         extra: pg.Col[str | None] = pg.col(default=None)
 
-    class FullFeatures(pg.Table):
+    class FullFeatures(pg.Table, schema="public"):
         full_features_id: pg.Col[int] = pg.pk(default=pg.identity())
         code: pg.Col[str] = pg.col(unique=True)
         span: pg.Col[pg.Range[date]] = pg.col()

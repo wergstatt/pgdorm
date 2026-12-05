@@ -203,7 +203,7 @@ async def test_merge_using_unnest_rows_and_select_subquery(pg_db: TestDB) -> Non
 
 
 async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(pg_db: TestDB) -> None:
-    class CatalogItem(pg.Table):
+    class CatalogItem(pg.Table, schema="public"):
         catalog_item_id: pg.Col[int] = pg.pk(default=pg.identity())
         sku: pg.Col[str] = pg.col(unique=True)
         name: pg.Col[str] = pg.col()

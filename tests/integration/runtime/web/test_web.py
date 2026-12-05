@@ -344,7 +344,7 @@ def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
     assert int_range_ta.validate_python(parsed) is parsed
 
     # 2. Single-column table Pydantic validation & serialization
-    class Solo(pg.Table):
+    class Solo(pg.Table, schema="public"):
         solo_id: pg.Col[int] = pg.pk()
 
     solo_ta = TypeAdapter(Solo)
@@ -354,13 +354,13 @@ def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
     assert solo_ta.dump_python(s_inst) == {"solo_id": 7}
 
     # 3. STI polymorphic Table + Create/Patch discriminator handling in Pydantic
-    class PayKindType(pg.TypeTable):
+    class PayKindType(pg.TypeTable, schema="public"):
         CARD = 1
         WIRE = 2
 
     PayKind = PayKindType
 
-    class PayBase(pg.Table):
+    class PayBase(pg.Table, schema="public"):
         pay_base_id: pg.Col[int] = pg.pk(default=pg.identity())
         pay_kind_type_id: pg.Col[PayKindType] = pg.discriminator(PayKindType)
         amount: pg.Col[Decimal] = pg.col()

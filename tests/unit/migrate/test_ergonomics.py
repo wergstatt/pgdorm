@@ -116,11 +116,11 @@ async def test_cli_init_new_offline_plan_render_and_renames(
         "from datetime import date\n"
         "import pgdorm as pg\n"
         "from pgdorm import Col\n\n\n"
-        "class Region(pg.Table):\n"
+        'class Region(pg.Table, schema="public"):\n'
         "    region_id: Col[int] = pg.pk(default=pg.identity())\n"
         "    code: Col[str] = pg.col(unique=True)\n"
         "    label: Col[str]\n\n\n"
-        "class Hostel(pg.Table):\n"
+        'class Hostel(pg.Table, schema="public"):\n'
         "    hostel_id: Col[int] = pg.pk(default=pg.identity())\n"
         "    name: Col[str]\n\n\n"
         "TABLES: tuple[type[pg.Table], ...] = (Region, Hostel)\n",

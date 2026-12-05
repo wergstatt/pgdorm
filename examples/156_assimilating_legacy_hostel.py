@@ -13,7 +13,7 @@ SCHEMA = "ex_assimilating_legacy_hostel"
 
 
 class BunkStayV1:
-    class BunkStay(pg.Table):
+    class BunkStay(pg.Table, schema="public"):
         bunk_stay_id: Col[int] = pg.pk(default=pg.identity())
         guest_email: Col[str]
         bunk_code: Col[str]
@@ -26,7 +26,7 @@ class BunkStayV1:
 
 
 class BunkStayV2:
-    class BunkStay(pg.Table):
+    class BunkStay(pg.Table, schema="public"):
         bunk_stay_id: Col[int] = pg.pk(default=pg.identity())
         guest_email: Col[str]
         bunk_code: Col[str]

@@ -162,20 +162,20 @@ def test_assimilate_suggest_and_scaffold_all_table_shapes() -> None:
         adoption=am,
         type_table_rows={"status_type": (("1", "open"),)},
     )
-    assert "class MediaKind(pg.Table):" in res.code
+    assert "class MediaKind(pg.Table, schema='public'):" in res.code
     assert "pg.CustomType(pg_type='character(4)')" in res.code
-    assert "class Parent(pg.Table):" in res.code
-    assert "class TemporalItem(pg.Table):" in res.code
-    assert "class PartTbl(pg.Table):" in res.code
+    assert "class Parent(pg.Table, schema='public'):" in res.code
+    assert "class TemporalItem(pg.Table, schema='public'):" in res.code
+    assert "class PartTbl(pg.Table, schema='public'):" in res.code
     assert "pg.PartitionBy.hash(cls.aid_parent_id)" in res.code
 
 
 def test_set_default_fk_duplicate_pk_ref_and_preserved_constraints() -> None:
-    class MediaKind(pg.Table):
+    class MediaKind(pg.Table, schema="public"):
         media_kind_id: pg.Col[int] = pg.pk()
         label: pg.Col[str] = pg.col()
 
-    class TrackItem(pg.Table, preserved_constraints=("fk_keep", "chk_keep")):
+    class TrackItem(pg.Table, preserved_constraints=("fk_keep", "chk_keep"), schema="public"):
         track_item_id: pg.Col[int] = pg.pk()
         a_id: pg.Col[int] = pg.col()
         b_id: pg.Col[int] = pg.col()

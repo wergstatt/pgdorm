@@ -9,14 +9,14 @@ import pgdorm as pg
 from pgdorm.testing import TestDB
 
 
-class IntoCustomer(pg.Table):
+class IntoCustomer(pg.Table, schema="public"):
     into_customer_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col()
     email: pg.Col[str] = pg.col()
     tier: pg.Col[str] = pg.col(default="free")
 
 
-class IntoOrder(pg.Table):
+class IntoOrder(pg.Table, schema="public"):
     into_order_id: pg.Col[int] = pg.pk(default=pg.identity())
     into_customer_id: pg.Col[int] = pg.fk(
         IntoCustomer.into_customer_id, on_delete=pg.enums.OnDelete.NO_ACTION
@@ -211,12 +211,12 @@ def test_into_guardrails() -> None:
         pg.select(IntoCustomer).into(_BadFieldDto)
 
 
-class IntoRegion(pg.Table):
+class IntoRegion(pg.Table, schema="public"):
     into_region_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col()
 
 
-class IntoDorm(pg.Table):
+class IntoDorm(pg.Table, schema="public"):
     into_dorm_id: pg.Col[int] = pg.pk(default=pg.identity())
     into_region_id: pg.Col[int] = pg.fk(
         IntoRegion.into_region_id, on_delete=pg.enums.OnDelete.NO_ACTION
@@ -224,7 +224,7 @@ class IntoDorm(pg.Table):
     name: pg.Col[str] = pg.col()
 
 
-class IntoStay(pg.Table):
+class IntoStay(pg.Table, schema="public"):
     into_stay_id: pg.Col[int] = pg.pk(default=pg.identity())
     into_customer_id: pg.Col[int] = pg.fk(
         IntoCustomer.into_customer_id, on_delete=pg.enums.OnDelete.NO_ACTION
@@ -232,7 +232,7 @@ class IntoStay(pg.Table):
     into_dorm_id: pg.Col[int] = pg.fk(IntoDorm.into_dorm_id, on_delete=pg.enums.OnDelete.NO_ACTION)
 
 
-class IntoReceipt(pg.Table):
+class IntoReceipt(pg.Table, schema="public"):
     into_receipt_id: pg.Col[int] = pg.pk(default=pg.identity())
     into_stay_id: pg.Col[int] = pg.fk(IntoStay.into_stay_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     amount: pg.Col[Decimal] = pg.col()

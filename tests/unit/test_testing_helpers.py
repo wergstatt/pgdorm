@@ -15,7 +15,7 @@ from pgdorm.testing import (
 )
 
 
-class Sample(pg.Table):
+class Sample(pg.Table, schema="app"):
     sample_id: pg.Col[int] = pg.pk(default=pg.identity())
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
 

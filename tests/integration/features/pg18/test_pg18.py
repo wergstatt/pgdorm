@@ -112,7 +112,7 @@ async def test_temporal_without_overlaps_and_range_codec(dorm_db: TestDB) -> Non
 async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestDB) -> None:
     # A column type without a GiST opclass (text[] has none in btree_gist) triggers PG 42704
     # on `access method "gist"`, exercising the actionable btree_gist hint in create_all().
-    class ArrayTemporalSlot(pg.Table):
+    class ArrayTemporalSlot(pg.Table, schema="public"):
         tags: pg.Col[list[str]] = pg.col()
         during: pg.Col[Range[datetime]] = pg.col()
 
@@ -126,7 +126,7 @@ async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestD
     assert exc_info.value.__cause__.sqlstate == "42704"
 
     # Unrelated DDL PostgresErrors still propagate directly as PostgresError.
-    class BadGeneratedExpr(pg.Table):
+    class BadGeneratedExpr(pg.Table, schema="public"):
         bad_generated_expr_id: pg.Col[int] = pg.pk(default=pg.identity())
         broken: pg.Col[int] = pg.generated()
 
@@ -144,7 +144,7 @@ async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestD
 
 
 async def test_unique_nulls_distinct_and_not_distinct_roundtrip(pg_db: TestDB) -> None:
-    class PartnerBadge(pg.Table):
+    class PartnerBadge(pg.Table, schema="public"):
         partner_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
         single_null_code: pg.Col[str | None] = pg.col(
             default=None, unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT

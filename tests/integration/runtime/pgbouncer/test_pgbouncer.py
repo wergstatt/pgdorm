@@ -22,7 +22,7 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
     await pg_db.create_all(LedgerEntry)
 
     pool = await pg.Pool.connect(
-        pg_info.dsn,
+        pg_db.dsn,
         max_size=2,
         search_path=pg_db.schema,
         pool_mode=pg.enums.PoolMode.TRANSACTION,
@@ -118,7 +118,7 @@ async def test_unnamed_prepared_statements_mode(
     await pg_db.create_all(LedgerEntry)
 
     pool = await pg.Pool.connect(
-        pg_info.dsn,
+        pg_db.dsn,
         max_size=2,
         search_path=pg_db.schema,
         pool_mode=pg.enums.PoolMode.TRANSACTION,
@@ -166,7 +166,7 @@ async def test_live_pgbouncer_multiplexing_and_rls_isolation(
     # Client pool (max_size=8) exceeds PgBouncer DEFAULT_POOL_SIZE=4 -> forces multiplexing!
     for use_prepared in (True, False):
         pool = await pg.Pool.connect(
-            pg_info.dsn,
+            pg_db.dsn,
             max_size=8,
             search_path=pg_db.schema,
             pool_mode=pg.enums.PoolMode.TRANSACTION,
@@ -211,7 +211,7 @@ async def test_multi_schema_search_path_direct_and_transaction(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    pg_dsn = pg_info.dsn
+    pg_dsn = pg_db.dsn
     s1 = f"t_{uuid.uuid4().hex[:10]}_s1"
     s2 = f"t_{uuid.uuid4().hex[:10]}_s2"
     await apply_ddl(pg_db, CreateSchema(schema=s1), CreateSchema(schema=s2), schema=s1)

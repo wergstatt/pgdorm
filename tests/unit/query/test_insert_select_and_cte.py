@@ -4,7 +4,7 @@ import pgdorm as pg
 from pgdorm.query import compile_statement, hydration_target
 
 
-class SourceItem(pg.Table):
+class SourceItem(pg.Table, schema="public"):
     source_item_id: pg.Col[int] = pg.pk(default=pg.identity())
     code: pg.Col[str] = pg.col(unique=True)
     name: pg.Col[str] = pg.col()
@@ -16,7 +16,7 @@ class SourceItem(pg.Table):
     group_key: pg.Col[str] = pg.col()
 
 
-class TargetItem(pg.Table):
+class TargetItem(pg.Table, schema="public"):
     target_item_id: pg.Col[int] = pg.pk(default=pg.identity())
     code: pg.Col[str] = pg.col(unique=True)
     name: pg.Col[str] = pg.col()
@@ -28,7 +28,7 @@ class TargetItem(pg.Table):
         return (pg.Generated(cls.upper_code, pg.func("upper", cls.code, returns=str)),)
 
 
-class IdentityOnly(pg.Table):
+class IdentityOnly(pg.Table, schema="public"):
     identity_only_id: pg.Col[int] = pg.pk(default=pg.identity())
 
 
@@ -42,8 +42,8 @@ def test_insert_from_select_variants_and_validations() -> None:
     # Default columns skip identity and generated columns
     q_def = pg.compile(pg.insert(TargetItem).from_select(src))
     assert q_def.sql.startswith(
-        "INSERT INTO target_item (code, name, qty)\n"
-        "SELECT code, name, qty\nFROM source_item\nWHERE qty > $1"
+        "INSERT INTO public.target_item (code, name, qty)\n"
+        "SELECT code, name, qty\nFROM public.source_item\nWHERE qty > $1"
     )
 
     # Explicit columns + ON CONFLICT DO UPDATE (by_name & explicit where) + RETURNING + tag
@@ -76,7 +76,7 @@ def test_insert_from_select_variants_and_validations() -> None:
     q_with = pg.compile(
         pg.insert(TargetItem).from_select(with_src).returning(TargetItem.target_item_id)
     )
-    assert "INSERT INTO target_item (code, name, qty)\nWITH pending AS" in q_with.sql
+    assert "INSERT INTO public.target_item (code, name, qty)\nWITH pending AS" in q_with.sql
     assert "RETURNING target_item_id" in q_with.sql
 
     # Validation errors

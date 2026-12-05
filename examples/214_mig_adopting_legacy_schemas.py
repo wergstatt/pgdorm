@@ -10,13 +10,13 @@ SCHEMA = "ex_mig_adopting_legacy_schemas"
 
 
 class Assimilated:
-    class RoomKind(pg.Table):
+    class RoomKind(pg.Table, schema="public"):
         room_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
         code: pg.Col[str] = pg.col(unique=True)
 
 
 class AssimilatedBunk:
-    class Bunk(pg.Table):
+    class Bunk(pg.Table, schema="public"):
         bunk_id: pg.Col[int] = pg.pk(default=pg.identity())
         room_kind_id: pg.Col[int] = pg.fk(
             Assimilated.RoomKind.room_kind_id, on_delete=pg.enums.OnDelete.RESTRICT
@@ -141,7 +141,7 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
     # => joined=("Bram's Top Bunk", 'top_bunk') in_sync=True
 
 
-class LegacyTariff(pg.Table):
+class LegacyTariff(pg.Table, schema="public"):
     """Brownfield escape hatches for legacy SQL predicates that predate typed Expr[bool]."""
 
     legacy_tariff_id: pg.Col[int] = pg.pk(default=pg.identity())

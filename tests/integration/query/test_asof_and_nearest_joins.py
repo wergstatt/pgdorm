@@ -6,12 +6,12 @@ import pytest
 import pgdorm as pg
 
 
-class RateDorm(pg.Table):
+class RateDorm(pg.Table, schema="public"):
     rate_dorm_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col(unique=True)
 
 
-class RateQuote(pg.Table):
+class RateQuote(pg.Table, schema="public"):
     rate_quote_id: pg.Col[int] = pg.pk(default=pg.identity())
     rate_dorm_id: pg.Col[int] = pg.fk(RateDorm, on_delete=pg.enums.OnDelete.CASCADE)
     effective_at: pg.Col[datetime]
@@ -22,7 +22,7 @@ class RateQuote(pg.Table):
         return (pg.Index(cls.rate_dorm_id, cls.effective_at),)
 
 
-class RateStay(pg.Table):
+class RateStay(pg.Table, schema="public"):
     rate_stay_id: pg.Col[int] = pg.pk(default=pg.identity())
     rate_dorm_id: pg.Col[int] = pg.fk(RateDorm, on_delete=pg.enums.OnDelete.CASCADE)
     code: pg.Col[str] = pg.col(unique=True)

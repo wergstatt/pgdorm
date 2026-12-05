@@ -102,6 +102,21 @@ def extract_symbol_source(path: Path, symbol: str) -> str:
     raise KeyError(f"Symbol {symbol!r} not found in {path.name}")
 
 
+def extract_schema_symbol(schema_path: Path, symbol: str) -> str:
+    if not schema_path.is_dir():
+        return extract_symbol_source(schema_path, symbol)
+    subs = [p for p in sorted(schema_path.glob("*.py")) if p.name != "__init__.py"]
+    init = schema_path / "__init__.py"
+    if init.is_file():
+        subs.append(init)
+    for sub in subs:
+        try:
+            return extract_symbol_source(sub, symbol)
+        except KeyError:
+            continue
+    raise KeyError(f"Symbol {symbol!r} not found in {schema_path}")
+
+
 @cache
 def expectation_count(path: Path) -> int:
     return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if EXPECT_RE.match(line))

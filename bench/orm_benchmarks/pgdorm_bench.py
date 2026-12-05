@@ -34,7 +34,7 @@ def _make_tables(
 ) -> tuple[type[pg.Table], tuple[type[pg.Table], ...], tuple[str, ...]]:
     if test_num == 1:
 
-        class Journal(pg.Table):
+        class Journal(pg.Table, schema="public"):
             journal_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
             timestamp: pg.Col[datetime] = pg.col(default_factory=_now)
             level: pg.Col[pg.Int2] = pg.col(index=True)
@@ -44,14 +44,14 @@ def _make_tables(
 
     if test_num == 2:
 
-        class Journal(pg.Table):
+        class Journal(pg.Table, schema="public"):
             journal_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
             timestamp: pg.Col[datetime] = pg.col(default_factory=_now)
             level: pg.Col[pg.Int2] = pg.col(index=True)
             text: pg.Col[str] = pg.col(index=True)
             parent_id: pg.Col[pg.Int4 | None] = pg.col(default=None, index=True)
 
-        class JournalRelated(pg.Table):
+        class JournalRelated(pg.Table, schema="public"):
             journal_related_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
             journal_id: pg.Col[pg.Int4] = pg.fk(Journal, on_delete=pg.enums.OnDelete.CASCADE)
             journal_from_id: pg.Col[pg.Int4] = pg.fk(Journal, on_delete=pg.enums.OnDelete.CASCADE)
@@ -63,7 +63,7 @@ def _make_tables(
         )
 
     # Test 3: Wide (35 columns matching upstream tortoise/orm-benchmarks TEST=3)
-    class Journal(pg.Table):
+    class Journal(pg.Table, schema="public"):
         journal_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
         timestamp: pg.Col[datetime] = pg.col(default_factory=_now)
         level: pg.Col[pg.Int2] = pg.col(index=True)

@@ -46,7 +46,7 @@ async def test_expanded_sqlstate_exceptions_and_pipeline_error_context(
 
     # 3. LockNotAvailableError (55P03) via FOR UPDATE NOWAIT
     pool2 = await pg.Pool.connect(
-        pg_info.dsn, max_size=2, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
+        pg_db.dsn, max_size=2, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
     )
     try:
         async with pg_db.transaction() as holder:
@@ -124,7 +124,7 @@ async def test_pool_max_waiting_max_queries_drain_and_prepare_threshold(
 
     # 1. max_waiting=0 sheds load immediately when the single permit is held
     shed_pool = await pg.Pool.connect(
-        pg_info.dsn,
+        pg_db.dsn,
         max_size=1,
         max_waiting=0,
         search_path=pg_db.schema,
@@ -140,7 +140,7 @@ async def test_pool_max_waiting_max_queries_drain_and_prepare_threshold(
 
     # 2. max_queries=2 retires connections after 2 queries + drain() retires idle conns
     cap_pool = await pg.Pool.connect(
-        pg_info.dsn,
+        pg_db.dsn,
         max_size=1,
         max_queries=2,
         prepare_threshold=2,
