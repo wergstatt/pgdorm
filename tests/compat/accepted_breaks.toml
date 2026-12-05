@@ -149,5 +149,11 @@
 "245_mig_blueprints_and_sync.py" = "v0.52.0 mandatory explicit schema= on concrete Table/TypeTable (v0.41.0 schema.py)"
 "410_hall_of_shame.py" = "v0.52.0 mandatory explicit schema= on concrete Table/TypeTable (v0.41.0 schema.py)"
 
-# v0.68.0 requires explicit `schemas=(...)` on MigrationApp.
+# v0.68.0 requires explicit `schemas=(...)` on MigrationApp, and v0.66.0 renamed front_desk/housekeeping to desk/ops.
+"085_mig_internship.py" = "v0.66.0 desk/ops schema rename & v0.68.0 explicit schemas= (v0.65.2 examples)"
+"149_mig_advanced_pg_evolution.py" = "v0.66.0 desk/ops schema rename & v0.68.0 explicit schemas= (v0.65.2 examples)"
 "166_mig_versioned_migrations.py" = "v0.68.0 mandatory explicit `schemas=(...)` on MigrationApp"
+"213_mig_adopting_legacy_schemas.py" = "v0.66.0 desk/ops schema rename & v0.68.0 explicit schemas= (v0.65.2 examples)"
+"218_mig_backfills_expand_contract.py" = "v0.66.0 desk/ops schema rename & v0.68.0 explicit schemas= (v0.65.2 examples)"
+"242_mig_locks_pgbouncer_recovery.py" = "v0.66.0 desk/ops schema rename & v0.68.0 explicit schemas= (v0.65.2 examples)"
+"244_programmable_postgres.py" = "v0.66.0 desk/ops schema rename & v0.68.0 explicit schemas= (v0.65.2 examples)"

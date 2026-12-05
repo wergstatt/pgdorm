@@ -122,40 +122,20 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
         sc = info["scenarios"].get("pipeline_tx")
         if sc is None:
             continue
-        rtts = int(sc["wire"]["rtts"])
-        _, _, instr_txt = metric_parts(sc["work"])
-        ms_txt = fmt_ms(float(sc["work"]["wall_ms_median"]))
-        lbl = "pgdorm (ad-hoc)" if name == "pgdorm" and "prepared_variant" in sc else info["label"]
+        best = sc.get("prepared_variant", sc) if name == "pgdorm" else sc
+        rtts = int(best["wire"]["rtts"])
+        _, _, instr_txt = metric_parts(best["work"])
+        ms_txt = fmt_ms(float(best["work"]["wall_ms_median"]))
         rows_tx.append(
             BarRow(
-                label=lbl,
+                label=info["label"],
                 value=float(rtts),
                 value_text=f"{rtts} RTT{'s' if rtts != 1 else ''}",
                 note=f"{instr_txt}, {ms_txt}",
-                tone="pgdorm" if name == "pgdorm" else "peer",
+                tone="fast" if name == "pgdorm" else "peer",
             )
         )
-        if name == "pgdorm" and "prepared_variant" in sc:
-            pv = sc["prepared_variant"]
-            p_rtts = int(pv["wire"]["rtts"])
-            _, _, p_instr = metric_parts(pv["work"])
-            p_ms = fmt_ms(float(pv["work"]["wall_ms_median"]))
-            rows_tx.append(
-                BarRow(
-                    label="pgdorm (prepared)",
-                    value=float(p_rtts),
-                    value_text=f"{p_rtts} RTT{'s' if p_rtts != 1 else ''}",
-                    note=f"{p_instr}, {p_ms}",
-                    tone="fast",
-                )
-            )
-    rows_tx.sort(
-        key=lambda r: (
-            r.value,
-            0 if r.tone == "fast" else 1 if r.tone == "pgdorm" else 2,
-            r.label,
-        )
-    )
+    rows_tx.sort(key=lambda r: (r.value, 0 if r.tone == "fast" else 1, r.label))
     pg_tx_r = int(loaded["adapters"]["pgdorm"]["scenarios"]["pipeline_tx"]["wire"]["rtts"])
     peer_tx_rs = [
         int(info["scenarios"]["pipeline_tx"]["wire"]["rtts"])

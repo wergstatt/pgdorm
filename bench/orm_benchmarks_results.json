@@ -39,7 +39,6 @@
   ],
   "contender_order": [
     "pgdorm",
-    "pgdorm_prepared",
     "tortoise",
     "piccolo",
     "django",
@@ -51,71 +50,6 @@
     "pgdorm": {
       "name": "pgdorm",
       "label": "pgdorm",
-      "driver": "pgdorm-wire (Rust)",
-      "is_async": true,
-      "source": "pgdorm",
-      "version": "0.13.0",
-      "overall_geomean_rows_per_sec": 35790.7,
-      "family_geomean_rows_per_sec": {
-        "writes": 14573.4,
-        "reads": 76655.8,
-        "projections": 464740.6,
-        "mutations": 7428.6
-      },
-      "tests": {
-        "test_1": {
-          "ops": {
-            "A": 6019.85,
-            "B": 8638.8,
-            "C": 113156.85,
-            "D": 1161833.76,
-            "E": 106357.61,
-            "F": 10266.42,
-            "G": 818432.0,
-            "H": 1274792.06,
-            "I": 7330.71,
-            "J": 7275.38,
-            "K": 8588.66
-          },
-          "geomean_rows_per_sec": 48593.9
-        },
-        "test_2": {
-          "ops": {
-            "A": 6078.21,
-            "B": 7929.81,
-            "C": 129118.34,
-            "D": 1157386.95,
-            "E": 95725.88,
-            "F": 10182.93,
-            "G": 781741.13,
-            "H": 1216380.59,
-            "I": 7299.53,
-            "J": 7168.66,
-            "K": 8332.45
-          },
-          "geomean_rows_per_sec": 47703.4
-        },
-        "test_3": {
-          "ops": {
-            "A": 4510.35,
-            "B": 5401.2,
-            "C": 33235.1,
-            "D": 150462.11,
-            "E": 58528.99,
-            "F": 7250.95,
-            "G": 100823.69,
-            "H": 100727.21,
-            "I": 6475.93,
-            "J": 6853.38,
-            "K": 7772.28
-          },
-          "geomean_rows_per_sec": 19777.8
-        }
-      }
-    },
-    "pgdorm_prepared": {
-      "name": "pgdorm_prepared",
-      "label": "pgdorm (prepared + pipe)",
       "driver": "pgdorm-wire (Rust)",
       "is_async": true,
       "source": "pgdorm",

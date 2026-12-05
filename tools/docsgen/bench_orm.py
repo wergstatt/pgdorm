@@ -24,7 +24,6 @@ _OP_NAMES: dict[str, str] = {
 
 _SHORT_HEADERS: dict[str, str] = {
     "pgdorm": "pgdorm",
-    "pgdorm_prepared": "pgdorm (pipe)",
     "tortoise": "Tortoise",
     "piccolo": "Piccolo",
     "django": "Django",
@@ -62,16 +61,10 @@ def _fmt_rate(v: float) -> str:
 
 
 def _tone(name: str) -> str:
-    if name == "pgdorm_prepared":
-        return "fast"
-    if name == "pgdorm":
-        return "pgdorm"
-    return "peer"
+    return "fast" if name == "pgdorm" else "peer"
 
 
 def _short_label(name: str, info: dict[str, Any]) -> str:
-    if name == "pgdorm_prepared":
-        return "pgdorm (prep+pipe)"
     if name == "sqlalchemy_async":
         return "SQLAlchemy 2"
     return str(info["label"])
@@ -106,12 +99,11 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
             )
         )
     rows_overall.sort(key=lambda r: -r.value)
-    pg_p = float(loaded["contenders"]["pgdorm_prepared"]["overall_geomean_rows_per_sec"])
-    pg_s = float(loaded["contenders"]["pgdorm"]["overall_geomean_rows_per_sec"])
+    pg_gm = float(loaded["contenders"]["pgdorm"]["overall_geomean_rows_per_sec"])
     out[DIAGRAMS_DIR / "bench-orm-benchmarks.svg"] = bench.render_single_chart(
         aria_label=(
             f"tortoise/orm-benchmarks overall geometric mean rows/sec (higher is better): "
-            f"pgdorm prepared+pipe {_fmt_rate(pg_p)}, pgdorm standard {_fmt_rate(pg_s)}"
+            f"pgdorm {_fmt_rate(pg_gm)}"
         ),
         title="Overall Geometric Mean — 33 Workloads (rows/sec, higher is better)",
         subtitle=(
@@ -205,9 +197,7 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
             "Operation Families — Projections (G-H) vs. Mutations (I-K) "
             "(rows/sec, higher is better)"
         ),
-        subtitle=(
-            "Sequential in-tx loops (pgdorm) vs 1-RTT pipelining (pgdorm prep+pipe) vs peers"
-        ),
+        subtitle="1-RTT pipelined pgdorm (pg.prepare() + tx.pipeline()) vs upstream peer ORMs",
         left_heading="Projections (G dicts, H tuples)",
         right_heading="Mutations (I whole, J part, K del)",
         rows=rows_pm,
@@ -225,12 +215,11 @@ def render_featured_tile(src: Path, data: dict[str, Any] | None = None) -> str:
         )
 
     contenders = loaded["contenders"]
-    pg_prep = float(contenders["pgdorm_prepared"]["overall_geomean_rows_per_sec"])
-    pg_std = float(contenders["pgdorm"]["overall_geomean_rows_per_sec"])
+    pg_gm = float(contenders["pgdorm"]["overall_geomean_rows_per_sec"])
     peers = [
         (k, float(v["overall_geomean_rows_per_sec"]))
         for k, v in contenders.items()
-        if k not in ("pgdorm", "pgdorm_prepared")
+        if k != "pgdorm"
     ]
     best_peer_key, best_peer_gm = max(peers, key=lambda kv: kv[1])
     best_peer_lbl = contenders[best_peer_key]["label"]
@@ -239,7 +228,7 @@ def render_featured_tile(src: Path, data: dict[str, Any] | None = None) -> str:
 
     pills = [
         ("Higher rows/s is better", "primary"),
-        (f"pgdorm: {_fmt_rate(pg_std)} / {_fmt_rate(pg_prep)} (pipe)", "ok"),
+        (f"pgdorm: {_fmt_rate(pg_gm)} rows/s", "ok"),
         (f"Best peer ({best_peer_lbl}): {_fmt_rate(best_peer_gm)}", "muted"),
     ]
     pill_html = "".join(

@@ -37,7 +37,6 @@ OP_ORDER: tuple[str, ...] = ("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "
 
 CONTENDER_ORDER: tuple[str, ...] = (
     "pgdorm",
-    "pgdorm_prepared",
     "tortoise",
     "piccolo",
     "django",
@@ -49,7 +48,6 @@ CONTENDER_ORDER: tuple[str, ...] = (
 CONTENDER_META: dict[str, tuple[str, str, bool]] = {
     # key -> (display_label, driver, is_async)
     "pgdorm": ("pgdorm", "pgdorm-wire (Rust)", True),
-    "pgdorm_prepared": ("pgdorm (prepared + pipe)", "pgdorm-wire (Rust)", True),
     "tortoise": ("Tortoise ORM", "asyncpg", True),
     "piccolo": ("Piccolo ORM", "asyncpg", True),
     "django": ("Django ORM", "psycopg3", False),
@@ -80,7 +78,7 @@ def _geomean(values: list[float]) -> float:
 
 
 def _lib_version(key: str) -> str:
-    if key in ("pgdorm", "pgdorm_prepared"):
+    if key == "pgdorm":
         import pgdorm
 
         return str(pgdorm.__version__)
@@ -151,11 +149,10 @@ def _run_contender_test(
         }
     )
 
-    if key in ("pgdorm", "pgdorm_prepared"):
-        mode = "prepared" if key == "pgdorm_prepared" else "standard"
+    if key == "pgdorm":
         env["PYTHONPATH"] = str(REPO_ROOT)
         r = subprocess.run(
-            [sys.executable, "-m", "bench.orm_benchmarks.pgdorm_bench", "--mode", mode],
+            [sys.executable, "-m", "bench.orm_benchmarks.pgdorm_bench"],
             cwd=REPO_ROOT,
             env=env,
             capture_output=True,
@@ -303,7 +300,7 @@ def _run_suite(
                 "label": label,
                 "driver": driver,
                 "is_async": is_async,
-                "source": "pgdorm" if key in ("pgdorm", "pgdorm_prepared") else "upstream",
+                "source": "pgdorm" if key == "pgdorm" else "upstream",
                 "version": _lib_version(key),
                 "overall_geomean_rows_per_sec": overall,
                 "family_geomean_rows_per_sec": family_gm,
