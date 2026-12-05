@@ -14,13 +14,18 @@ from pgdorm.migrate._catalog import (
     MigrationLockError,
     MigrationModeEnum,
     MigrationStatusEnum,
-    PgClass,
     PgNamespace,
     PythonAction,
     QueryAction,
     SchemaSnapshot,
     introspect_schema,
     snapshot_from_tables,
+)
+from pgdorm.migrate._exec._ledger_layout import (
+    knows_current_layout,
+    remember_current_layout,
+    stamp_layout,
+    stamped_layout_is_current,
 )
 from pgdorm.migrate._exec._schema import (
     PGDORM_LEDGER_TABLES,
@@ -44,22 +49,15 @@ def _runner_id() -> str:
     return f"{socket.gethostname()}:{os.getpid()}"
 
 
-async def pgdorm_table_exists(pool: Pool, table_name: str = "migration") -> bool:
-    rows = await pool.all(
-        select(PgClass)
-        .columns(PgClass.relname)
-        .join(PgNamespace)
-        .where((PgNamespace.nspname == PGDORM_SCHEMA) & (PgClass.relname == table_name))
-    )
-    return bool(rows)
-
-
 def _has_legacy_name_col(live: SchemaSnapshot) -> bool:
     mig = live.tables.get("migration")
     return mig is not None and any(c.name == "name" for c in mig.columns)
 
 
 async def ensure_pgdorm_schema(pool: Pool) -> None:
+    """Create or self-migrate `_pgdorm`; free once this pool has seen the current layout stamp."""
+    if knows_current_layout(pool) or await stamped_layout_is_current(pool):
+        return
     desired = snapshot_from_tables(*PGDORM_LEDGER_TABLES, schema=PGDORM_SCHEMA)
     # Serialize bootstrap/self-migration across concurrent workers via PgBouncer-safe advisory lock.
     async with pool.transaction() as tx:
@@ -94,90 +92,8 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
                         await fn(tx)
                     case _:
                         assert_never(step.action)
-
-
-async def latest_applied(
-    pool: Pool, *, target_schema: str
-) -> tuple[MigrationRecord, SchemaSnapshot] | None:
-    if not await pgdorm_table_exists(pool):  # pragma: no cover - cold cluster before _pgdorm
-        return None
-    row = await pool.one_or_none(
-        select(MigrationRecord)
-        .where(
-            (MigrationRecord.target_schema == target_schema)
-            & (MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED)
-        )
-        .order_by(MigrationRecord.migration_id.desc())
-        .limit(1)
-    )
-    if row is None:
-        return None
-    return row, SchemaSnapshot.from_dict(row.schema_snapshot)
-
-
-async def list_applied(pool: Pool, *, target_schema: str) -> list[MigrationRecord]:
-    if not await pgdorm_table_exists(pool):  # pragma: no cover - cold cluster before _pgdorm
-        return []
-    return await pool.all(
-        select(MigrationRecord)
-        .where(
-            (MigrationRecord.target_schema == target_schema)
-            & (MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED)
-        )
-        .order_by(MigrationRecord.migration_id.asc())
-    )
-
-
-async def migration_history(pool: Pool, *, schema: str | None = None) -> list[MigrationRecord]:
-    """Return all `_pgdorm.migration` rows for `schema` as hydrated `MigrationRecord`s."""
-    target_schema = schema or pool._search_path or "public"
-    if not await pgdorm_table_exists(pool):  # pragma: no cover - cold cluster before _pgdorm
-        return []
-    return await pool.all(
-        select(MigrationRecord)
-        .where(MigrationRecord.target_schema == target_schema)
-        .order_by(MigrationRecord.migration_id.asc())
-    )
-
-
-async def migration_steps(
-    pool: Pool, *, schema: str | None = None, migration_id: int | None = None
-) -> list[MigrationStepRecord]:
-    if not await pgdorm_table_exists(pool):  # pragma: no cover - cold cluster before _pgdorm
-        return []
-    if migration_id is not None:
-        return await pool.all(
-            select(MigrationStepRecord)
-            .where(MigrationStepRecord.migration_id == migration_id)
-            .order_by(MigrationStepRecord.step_index.asc())
-        )
-    target_schema = schema or pool._search_path or "public"
-    return await pool.all(
-        select(MigrationStepRecord)
-        .join(MigrationRecord)
-        .where(MigrationRecord.target_schema == target_schema)
-        .order_by(MigrationStepRecord.migration_id.asc(), MigrationStepRecord.step_index.asc())
-    )
-
-
-async def migration_events(
-    pool: Pool, *, schema: str | None = None, migration_id: int | None = None
-) -> list[MigrationEventRecord]:
-    if not await pgdorm_table_exists(pool):  # pragma: no cover - cold cluster before _pgdorm
-        return []
-    if migration_id is not None:
-        return await pool.all(
-            select(MigrationEventRecord)
-            .where(MigrationEventRecord.migration_id == migration_id)
-            .order_by(MigrationEventRecord.migration_event_id.asc())
-        )
-    target_schema = schema or pool._search_path or "public"
-    return await pool.all(
-        select(MigrationEventRecord)
-        .join(MigrationRecord)
-        .where(MigrationRecord.target_schema == target_schema)
-        .order_by(MigrationEventRecord.migration_event_id.asc())
-    )
+        await stamp_layout(tx)
+    remember_current_layout(pool)
 
 
 async def acquire_running(

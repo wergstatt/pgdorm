@@ -409,6 +409,7 @@ PGDORM_LEDGER_TABLES: tuple[AnyTable, ...] = (
     Migration,
     MigrationStep,
     MigrationEvent,
+    LedgerLayout,
 )
 ```
 <!-- /dorm:sig -->

@@ -190,7 +190,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
 
 <!-- dorm:wire type_table_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 216 statements in 80 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 160 statements in 60 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 11 statements omitted · full transcript in examples/__wire__/type_table_evolution.sql
@@ -350,10 +350,8 @@ ORDER BY room_category_type_id ASC;
 -- → 4 rows
 
 -- ── round trip 9 ──
-SELECT pg_class.relname
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2;
+SELECT ledger_layout_id, fingerprint
+FROM _pgdorm.ledger_layout;
 -- → 1 row
 
 -- ── round trip 10 ──
@@ -441,7 +439,7 @@ CREATE TEMP TABLE _pgdorm_canon_1 (
   CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500)
 ) ON COMMIT DROP;
 
--- … 176 more statements in examples/__wire__/type_table_evolution.sql
+-- … 120 more statements in examples/__wire__/type_table_evolution.sql
 ```
 
 </details>

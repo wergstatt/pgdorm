@@ -75,6 +75,8 @@ async def ensure_pgdorm_schema(pool: Pool) -> None: ...
 
 Self-hosted bootstrap & self-migration of the internal `_pgdorm` schema.
 
+The bootstrap stamps a fingerprint of the ledger layout into `_pgdorm.ledger_layout`, and each pool remembers the stamp once it has seen it. After that, `ensure_pgdorm_schema` and the ledger reads (`migration_history`, …) cost no extra round trip. The first call on a new pool reads the stamp in 1 round trip. Only a missing or different stamp takes the locked introspect-and-diff path. If someone drops `_pgdorm` under a running pool, the next ledger read sees the missing relation, forgets the stamp and checks again.
+
 ### `execute_step` {#execute_step}
 
 <!-- dorm:sig pgdorm.migrate:execute_step -->

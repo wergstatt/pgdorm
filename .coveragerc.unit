@@ -13,6 +13,8 @@ omit =
     */pgdorm/migrate/_exec/_batch.py
     */pgdorm/migrate/_exec/_history.py
     */pgdorm/migrate/_exec/_ledger.py
+    */pgdorm/migrate/_exec/_ledger_layout.py
+    */pgdorm/migrate/_exec/_ledger_reads.py
     */pgdorm/migrate/_exec/_runner.py
     */pgdorm/migrate/_assimilate/_audit_pg.py
     */pgdorm/migrate/_assimilate/_runner.py

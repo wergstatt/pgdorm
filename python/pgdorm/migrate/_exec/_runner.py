@@ -29,12 +29,11 @@ from pgdorm.migrate._exec._ledger import (
     acquire_running,
     complete_migration,
     fail_migration,
-    latest_applied,
-    list_applied,
     record_baseline,
     record_event,
     record_step,
 )
+from pgdorm.migrate._exec._ledger_reads import latest_applied, list_applied
 from pgdorm.migrate._exec._schema import MigrationRecord
 from pgdorm.migrate._plan import (
     Migration,

@@ -144,7 +144,7 @@ async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
 
 <!-- dorm:wire assimilating_legacy_hostel -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 137 statements in 46 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 118 statements in 39 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/assimilating_legacy_hostel.sql
@@ -384,7 +384,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- … 93 more statements in examples/__wire__/assimilating_legacy_hostel.sql
+-- … 74 more statements in examples/__wire__/assimilating_legacy_hostel.sql
 ```
 
 </details>
