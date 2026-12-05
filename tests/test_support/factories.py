@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pgdorm as pg
 from tests.test_support.dorm import (
+    DORM_CORE_TABLES,
     MUTABLE_DORM_TABLES,
     BankTransfer,
     Booking,
@@ -16,6 +17,7 @@ from tests.test_support.dorm import (
     Charge,
     ChargeKind,
     CleaningTask,
+    DoorEvent,
     Dormitory,
     Guest,
     LoyaltyTier,
@@ -59,6 +61,12 @@ class DormSeededEnv:
     pool: pg.ReadPool
     schema: str
     seed: DormSeed
+
+
+async def create_dorm_schema(pool: pg.Pool) -> None:
+    """Create every Dormitory table in 1 RTT, then DoorEvent's catch-all partition."""
+    await pool.create_all(*DORM_CORE_TABLES)
+    await pool.create_partition(DoorEvent, name="door_event_default", default=True)
 
 
 async def reset_dorm_tables(pool: pg.Pool) -> None:

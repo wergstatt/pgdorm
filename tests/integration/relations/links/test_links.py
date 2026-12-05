@@ -9,6 +9,8 @@ from pgdorm.testing import (
     TestDB,
 )
 from tests.integration.relations.links.schema import Member, Project, ProjectMembership, Role
+from tests.test_support.dorm import Booking, BookingGuest, FrontDeskNote, Guest
+from tests.test_support.factories import seed_full_dorm
 
 
 async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
@@ -188,3 +190,35 @@ async def test_typed_projections_and_xmin_optimistic_locking(
 
     with pytest.raises(pg.SchemaLintError, match="optimistic_lock=True"):
         await pg_db.update_versioned(PlainRow(nr_plain_id=1, val="a"), pg.Patch(PlainRow, val="b"))
+
+
+async def test_booking_guests_link_many_guests_to_many_bookings(dorm_db: TestDB) -> None:
+    seed = await seed_full_dorm(dorm_db)
+    async with dorm_db.trace() as tr:
+        party = await dorm_db.all(
+            pg.select(Booking)
+            .join(BookingGuest)
+            .join(Guest, via=BookingGuest.guest_id)
+            .columns(Booking.reference_code, Guest.first_name)
+            .where(Booking.booking_id == seed.bookings[0].booking_id)
+            .order_by(Guest.first_name.asc())
+        )
+    assert tr.rtts == 1
+    assert [name for _, name in party] == ["Jumbo", "Pip"]
+
+
+async def test_front_desk_note_rejects_stale_xmin_updates(dorm_db: TestDB) -> None:
+    seed = await seed_full_dorm(dorm_db)
+    note = await dorm_db.one(
+        pg.insert(FrontDeskNote)
+        .values(FrontDeskNote(dormitory_id=seed.dormitories[0].dormitory_id, message="Extra hay"))
+        .returning(FrontDeskNote)
+    )
+    by_id = pg.select(FrontDeskNote).where(
+        FrontDeskNote.front_desk_note_id == note.front_desk_note_id
+    )
+    first, stale = await dorm_db.one(by_id), await dorm_db.one(by_id)
+    await dorm_db.update_versioned(first, pg.Patch(FrontDeskNote, message="Extra hay + peanuts"))
+    with pytest.raises(pg.OptimisticLockError):
+        await dorm_db.update_versioned(stale, pg.Patch(FrontDeskNote, message="Quiet floor"))
+    assert (await dorm_db.one(by_id)).message == "Extra hay + peanuts"

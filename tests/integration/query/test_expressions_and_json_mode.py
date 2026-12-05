@@ -5,6 +5,9 @@ from decimal import Decimal
 import pytest
 
 import pgdorm as pg
+from pgdorm.testing import TestDB
+from tests.test_support.dorm import GuestReview, GuestReviewArchive
+from tests.test_support.factories import seed_full_dorm
 
 
 class CatalogDoc(pg.Table):
@@ -301,3 +304,49 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(pg_db:
     assert row8[4] == Decimal("25.50")
     assert row8[5] == 4
     assert row8[7] == timedelta(minutes=30)
+
+
+async def test_guest_reviews_full_text_search_and_archive(dorm_db: TestDB) -> None:
+    seed = await seed_full_dorm(dorm_db)
+    jumbo, pip = seed.guests[0], seed.guests[1]
+    await dorm_db.execute(
+        pg.insert_many(
+            GuestReview,
+            [
+                GuestReview(
+                    guest_id=jumbo.guest_id,
+                    title="Warm Mud Spa",
+                    body="The warm mud spa soothed my tired feet.",
+                    score=Decimal("92.00"),
+                ),
+                GuestReview(
+                    guest_id=pip.guest_id,
+                    title="Noisy Pipes",
+                    body="The water pipes rattled all night long.",
+                    score=Decimal("41.00"),
+                ),
+            ],
+        )
+    )
+    vec = pg.to_tsvector(GuestReview.body, config="english")
+    spa = pg.websearch_to_tsquery("mud spa", config="english")
+    hits = await dorm_db.all(
+        pg.select(GuestReview).columns(GuestReview.title).where(vec.ts_match(spa))
+    )
+    assert hits == [("Warm Mud Spa",)]
+
+    archived = await dorm_db.all(
+        pg.insert(GuestReviewArchive)
+        .from_select(
+            pg.select(GuestReview)
+            .columns(GuestReview.guest_id, GuestReview.title, GuestReview.score)
+            .where(GuestReview.score >= Decimal("80.00")),
+            columns=(
+                GuestReviewArchive.guest_id,
+                GuestReviewArchive.title,
+                GuestReviewArchive.score,
+            ),
+        )
+        .returning(GuestReviewArchive.title)
+    )
+    assert archived == [("Warm Mud Spa",)]
