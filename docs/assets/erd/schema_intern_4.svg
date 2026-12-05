@@ -1,8 +1,8 @@
-<svg class="pgdorm-erd" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 676 810" width="676" height="810" role="img" aria-label="PostgreSQL Schema ERD">
+<svg class="pgdorm-erd" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 676 828" width="676" height="828" role="img" aria-label="PostgreSQL Schema ERD">
   <title>PostgreSQL Schema ERD excerpt: guest</title>
   <desc>1 entity table(s), 2 lookup type table(s), and 2 foreign key(s). Highlighted: guest; neighbouring tables are shown faded with key columns only.</desc>
   <defs>
-    <filter id="erd-a4604379-shadow" x="-6%" y="-6%" width="112%" height="116%">
+    <filter id="erd-a7afb94e-shadow" x="-6%" y="-6%" width="112%" height="116%">
       <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.07"/>
     </filter>
     <style>
@@ -82,17 +82,17 @@
       .pgdorm-erd .legend-bg { fill: var(--erd-footer-bg, #f3f6f9); stroke: var(--erd-stroke, #cfd7e2); stroke-width: 1; }
       .pgdorm-erd .legend-text { font: 500 11px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: var(--erd-footer-text, #334155); }
     </style>
-    <clipPath id="erd-a4604379-clip-2"><rect x="44" y="48" width="444" height="499" rx="8"/></clipPath>
-    <clipPath id="erd-a4604379-clip-0"><rect x="28" y="635" width="264" height="95" rx="8"/></clipPath>
-    <clipPath id="erd-a4604379-clip-1"><rect x="320" y="635" width="295" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-a7afb94e-clip-2"><rect x="44" y="48" width="444" height="517" rx="8"/></clipPath>
+    <clipPath id="erd-a7afb94e-clip-0"><rect x="28" y="653" width="264" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-a7afb94e-clip-1"><rect x="320" y="653" width="295" height="95" rx="8"/></clipPath>
   </defs>
-  <rect class="bg" x="0" y="0" width="676" height="810" rx="12"/>
-  <line class="footer-line" x1="28" y1="593" x2="648" y2="593"/>
-  <text class="strip-title" x="28" y="615">Lookup Type Tables (*_type) — referenced via inline column badges</text>
-  <g filter="url(#erd-a4604379-shadow)">
+  <rect class="bg" x="0" y="0" width="676" height="828" rx="12"/>
+  <line class="footer-line" x1="28" y1="611" x2="648" y2="611"/>
+  <text class="strip-title" x="28" y="633">Lookup Type Tables (*_type) — referenced via inline column badges</text>
+  <g filter="url(#erd-a7afb94e-shadow)">
     <title>guest</title>
-    <rect class="card-fill" x="44" y="48" width="444" height="499" rx="8"/>
-    <g clip-path="url(#erd-a4604379-clip-2)">
+    <rect class="card-fill" x="44" y="48" width="444" height="517" rx="8"/>
+    <g clip-path="url(#erd-a7afb94e-clip-2)">
       <rect class="header-focus" x="44" y="48" width="444" height="36"/>
       <rect class="accent-focus" x="44" y="48" width="444" height="3"/>
       <line class="footer-line" x1="44" y1="84" x2="488" y2="84"/>
@@ -155,64 +155,65 @@
       <text class="col-name" x="90" y="468" dominant-baseline="central">created_at</text>
       <text class="col-type" x="476" y="468" text-anchor="end" dominant-baseline="central">TIMESTAMPTZ</text>
       <line class="footer-line" x1="44" y1="113" x2="488" y2="113"/>
-      <rect class="footer-bg" x="44" y="481" width="444" height="66"/>
+      <rect class="footer-bg" x="44" y="481" width="444" height="84"/>
       <line class="footer-line" x1="44" y1="481" x2="488" y2="481"/>
       <text class="footer-text" x="56" y="496" dominant-baseline="central"><title>IDX ix_hlopfaiy (last_name, guest_id)</title>IDX ix_hlopfaiy (last_name, guest_id)</text>
-      <text class="footer-text" x="56" y="514" dominant-baseline="central"><title>IDX ix_ebqgezgc (species_type_id)</title>IDX ix_ebqgezgc (species_type_id)</text>
-      <text class="footer-text" x="56" y="532" dominant-baseline="central"><title>IDX ix_zklspgrt (loyalty_tier_type_id)</title>IDX ix_zklspgrt (loyalty_tier_type_id)</text>
+      <text class="footer-text" x="56" y="514" dominant-baseline="central"><title>IDX ix_guelbjgz (expr_368480c3)</title>IDX ix_guelbjgz (expr_368480c3)</text>
+      <text class="footer-text" x="56" y="532" dominant-baseline="central"><title>IDX ix_ebqgezgc (species_type_id)</title>IDX ix_ebqgezgc (species_type_id)</text>
+      <text class="footer-text" x="56" y="550" dominant-baseline="central"><title>IDX ix_zklspgrt (loyalty_tier_type_id)</title>IDX ix_zklspgrt (loyalty_tier_type_id)</text>
     </g>
-    <rect class="card-focus" x="44" y="48" width="444" height="499" rx="8"/>
+    <rect class="card-focus" x="44" y="48" width="444" height="517" rx="8"/>
   </g>
-  <g filter="url(#erd-a4604379-shadow)" class="ghost">
+  <g filter="url(#erd-a7afb94e-shadow)" class="ghost">
     <title>species_type</title>
-    <rect class="card-fill" x="28" y="635" width="264" height="95" rx="8"/>
-    <g clip-path="url(#erd-a4604379-clip-0)">
-      <rect class="header-lookup" x="28" y="635" width="264" height="36"/>
-      <rect class="accent-lookup" x="28" y="635" width="264" height="3"/>
-      <line class="footer-line" x1="28" y1="671" x2="292" y2="671"/>
-      <rect class="tbl-icon" x="40" y="648" width="12" height="12" rx="2"/>
-      <path class="tbl-icon" d="M 40 652 L 52 652 M 45 652 L 45 660"/>
-      <text class="title" x="58" y="654" dominant-baseline="central">species_type</text>
-      <rect class="tag-pill" x="246" y="646" width="36" height="16" rx="4"/>
-      <text class="schema-tag" x="264" y="654" text-anchor="middle" dominant-baseline="central">type</text>
-      <rect class="b-pk-bg" x="38" y="677" width="24" height="15" rx="3.5"/>
-      <text class="badge-text b-pk-fg" x="50" y="684" text-anchor="middle" dominant-baseline="central">PK</text>
-      <text class="col-name" x="74" y="684" dominant-baseline="central">species_type_id</text>
-      <text class="col-type" x="280" y="684" text-anchor="end" dominant-baseline="central">INTEGER</text>
-      <rect class="row-alt" x="28" y="704" width="264" height="26"/>
-      <rect class="b-uk-bg" x="38" y="710" width="24" height="15" rx="3.5"/>
-      <text class="badge-text b-uk-fg" x="50" y="717" text-anchor="middle" dominant-baseline="central">UK</text>
-      <text class="col-name" x="74" y="717" dominant-baseline="central">code</text>
-      <text class="col-type" x="280" y="717" text-anchor="end" dominant-baseline="central">TEXT</text>
-      <line class="footer-line" x1="28" y1="700" x2="292" y2="700"/>
+    <rect class="card-fill" x="28" y="653" width="264" height="95" rx="8"/>
+    <g clip-path="url(#erd-a7afb94e-clip-0)">
+      <rect class="header-lookup" x="28" y="653" width="264" height="36"/>
+      <rect class="accent-lookup" x="28" y="653" width="264" height="3"/>
+      <line class="footer-line" x1="28" y1="689" x2="292" y2="689"/>
+      <rect class="tbl-icon" x="40" y="666" width="12" height="12" rx="2"/>
+      <path class="tbl-icon" d="M 40 670 L 52 670 M 45 670 L 45 678"/>
+      <text class="title" x="58" y="672" dominant-baseline="central">species_type</text>
+      <rect class="tag-pill" x="246" y="664" width="36" height="16" rx="4"/>
+      <text class="schema-tag" x="264" y="672" text-anchor="middle" dominant-baseline="central">type</text>
+      <rect class="b-pk-bg" x="38" y="695" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-pk-fg" x="50" y="702" text-anchor="middle" dominant-baseline="central">PK</text>
+      <text class="col-name" x="74" y="702" dominant-baseline="central">species_type_id</text>
+      <text class="col-type" x="280" y="702" text-anchor="end" dominant-baseline="central">INTEGER</text>
+      <rect class="row-alt" x="28" y="722" width="264" height="26"/>
+      <rect class="b-uk-bg" x="38" y="728" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-uk-fg" x="50" y="735" text-anchor="middle" dominant-baseline="central">UK</text>
+      <text class="col-name" x="74" y="735" dominant-baseline="central">code</text>
+      <text class="col-type" x="280" y="735" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <line class="footer-line" x1="28" y1="718" x2="292" y2="718"/>
     </g>
-    <rect class="card-stroke" x="28" y="635" width="264" height="95" rx="8"/>
+    <rect class="card-stroke" x="28" y="653" width="264" height="95" rx="8"/>
   </g>
-  <g filter="url(#erd-a4604379-shadow)" class="ghost">
+  <g filter="url(#erd-a7afb94e-shadow)" class="ghost">
     <title>loyalty_tier_type</title>
-    <rect class="card-fill" x="320" y="635" width="295" height="95" rx="8"/>
-    <g clip-path="url(#erd-a4604379-clip-1)">
-      <rect class="header-lookup" x="320" y="635" width="295" height="36"/>
-      <rect class="accent-lookup" x="320" y="635" width="295" height="3"/>
-      <line class="footer-line" x1="320" y1="671" x2="615" y2="671"/>
-      <rect class="tbl-icon" x="332" y="648" width="12" height="12" rx="2"/>
-      <path class="tbl-icon" d="M 332 652 L 344 652 M 337 652 L 337 660"/>
-      <text class="title" x="350" y="654" dominant-baseline="central">loyalty_tier_type</text>
-      <rect class="tag-pill" x="569" y="646" width="36" height="16" rx="4"/>
-      <text class="schema-tag" x="587" y="654" text-anchor="middle" dominant-baseline="central">type</text>
-      <rect class="b-pk-bg" x="330" y="677" width="24" height="15" rx="3.5"/>
-      <text class="badge-text b-pk-fg" x="342" y="684" text-anchor="middle" dominant-baseline="central">PK</text>
-      <text class="col-name" x="366" y="684" dominant-baseline="central">loyalty_tier_type_id</text>
-      <text class="col-type" x="603" y="684" text-anchor="end" dominant-baseline="central">INTEGER</text>
-      <rect class="row-alt" x="320" y="704" width="295" height="26"/>
-      <rect class="b-uk-bg" x="330" y="710" width="24" height="15" rx="3.5"/>
-      <text class="badge-text b-uk-fg" x="342" y="717" text-anchor="middle" dominant-baseline="central">UK</text>
-      <text class="col-name" x="366" y="717" dominant-baseline="central">code</text>
-      <text class="col-type" x="603" y="717" text-anchor="end" dominant-baseline="central">TEXT</text>
-      <line class="footer-line" x1="320" y1="700" x2="615" y2="700"/>
+    <rect class="card-fill" x="320" y="653" width="295" height="95" rx="8"/>
+    <g clip-path="url(#erd-a7afb94e-clip-1)">
+      <rect class="header-lookup" x="320" y="653" width="295" height="36"/>
+      <rect class="accent-lookup" x="320" y="653" width="295" height="3"/>
+      <line class="footer-line" x1="320" y1="689" x2="615" y2="689"/>
+      <rect class="tbl-icon" x="332" y="666" width="12" height="12" rx="2"/>
+      <path class="tbl-icon" d="M 332 670 L 344 670 M 337 670 L 337 678"/>
+      <text class="title" x="350" y="672" dominant-baseline="central">loyalty_tier_type</text>
+      <rect class="tag-pill" x="569" y="664" width="36" height="16" rx="4"/>
+      <text class="schema-tag" x="587" y="672" text-anchor="middle" dominant-baseline="central">type</text>
+      <rect class="b-pk-bg" x="330" y="695" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-pk-fg" x="342" y="702" text-anchor="middle" dominant-baseline="central">PK</text>
+      <text class="col-name" x="366" y="702" dominant-baseline="central">loyalty_tier_type_id</text>
+      <text class="col-type" x="603" y="702" text-anchor="end" dominant-baseline="central">INTEGER</text>
+      <rect class="row-alt" x="320" y="722" width="295" height="26"/>
+      <rect class="b-uk-bg" x="330" y="728" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-uk-fg" x="342" y="735" text-anchor="middle" dominant-baseline="central">UK</text>
+      <text class="col-name" x="366" y="735" dominant-baseline="central">code</text>
+      <text class="col-type" x="603" y="735" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <line class="footer-line" x1="320" y1="718" x2="615" y2="718"/>
     </g>
-    <rect class="card-stroke" x="320" y="635" width="295" height="95" rx="8"/>
+    <rect class="card-stroke" x="320" y="653" width="295" height="95" rx="8"/>
   </g>
-  <rect class="legend-bg" x="28" y="754" width="620" height="42" rx="8"/>
-  <text class="legend-text" x="42" y="775" dominant-baseline="central">Legend: PK primary key · FK foreign key · DSC discriminator · GEN generated · TMP temporal · → *_type lookup · solid = NOT NULL · dashed + ○ = nullable · crow's foot = 1:N · || = 1:1</text>
+  <rect class="legend-bg" x="28" y="772" width="620" height="42" rx="8"/>
+  <text class="legend-text" x="42" y="793" dominant-baseline="central">Legend: PK primary key · FK foreign key · DSC discriminator · GEN generated · TMP temporal · → *_type lookup · solid = NOT NULL · dashed + ○ = nullable · crow's foot = 1:N · || = 1:1</text>
 </svg>

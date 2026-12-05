@@ -1,11 +1,11 @@
 # Chapter 5 — Hard Hats, Locks & Power Cuts
 
 <!-- dorm:hero -->
-**Act II · Chapter 5** · 🕛 Year 2 · Summer · 02:15 · ⏱ 12 min read · 🥜🥜🥜🥜◌
+**Path 1 · Chapter 5** · 🕛 Year 2 · Summer · 02:15 · ⏱ 12 min read · 🥜🥜🥜🥜◌
 
 `lock_timeout / lock_retries` · `MigrationLockError` · `PgBouncer leases` · `invalid_indexes` · `unvalidated_constraints`
 
-▶ Run it yourself: [`examples/243_mig_locks_pgbouncer_recovery.py`](../../examples/243_mig_locks_pgbouncer_recovery.py)
+▶ Run it yourself: [`examples/242_mig_locks_pgbouncer_recovery.py`](../../examples/242_mig_locks_pgbouncer_recovery.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -38,7 +38,7 @@ When `CREATE UNIQUE INDEX CONCURRENTLY` fails on duplicate data, PostgreSQL leav
 `pgm.check_drift()` surfaces both, and `pgm.plan_migration()` automatically schedules `drop_index` + `validate_constraint`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#recover_invalid_index_and_constraint -->
-```python title="examples/243_mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="63 78 80 85 90"
+```python title="examples/242_mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="64 77 79 84 89"
 async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     await pgm.sync_schema(pool, BASE_TABLES, title="init_bookings")
     (dorm_id,) = await pool.one(
@@ -98,17 +98,16 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
                 unique=True,
             ),
             online=True,
+            schema="front_desk",
         )
     except pg.UniqueViolationError:
         print("concurrent index failed on duplicate rows (left INVALID)")
         # => concurrent index failed on duplicate rows (left INVALID)
 
     # Simulate a crash right after step 0 of NOT NULL NOT VALID (leaves convalidated = false).
-    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
-    assert isinstance(schema_name, str)
     nn_plan = pgm.compile_plan(
         [pgm.set_not_null(Guest.phone, constraint_name="guest_phone_not_null")],
-        schema=schema_name,
+        schema="front_desk",
         online=True,
     )
     await pgm.execute_step(pool, nn_plan.steps[0])
@@ -116,14 +115,14 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     # check_drift() detects BOTH broken catalog artifacts immediately!
     drift = await pgm.check_drift(pool, tables=BASE_TABLES)
     print(f"invalid_indexes={drift.invalid_indexes}")
-    # => invalid_indexes=(('booking', 'idx_booking_guest_bad'),)
+    # => invalid_indexes=(('front_desk.booking', 'idx_booking_guest_bad'),)
     print(f"unvalidated_constraints={drift.unvalidated_constraints}")
-    # => unvalidated_constraints=(('guest', 'guest_phone_not_null'),)
+    # => unvalidated_constraints=(('front_desk.guest', 'guest_phone_not_null'),)
 
     # Plan + sync: pgdorm drops the invalid index and validates NOT NULL automatically!
     plan = await pgm.plan_migration(pool, NOT_NULL_TABLES, title="recover")
     print(f"recovery ops: {[op.op_kind for op in plan.ops]}")
-    # => recovery ops: ['drop_index', 'validate_constraint']
+    # => recovery ops: ['drop_index', 'validate_constraint', 'drop_index']
 
     await pgm.sync_schema(pool, NOT_NULL_TABLES, title="recover", allow_drift=True)
     clean = await pgm.check_drift(pool, tables=NOT_NULL_TABLES)
@@ -137,7 +136,7 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
 Behind Rocco's PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`), session-scoped advisory locks (`pg_advisory_lock`) are forbidden because backend connections rotate after every transaction. `pgdorm.migrate` combines short transaction-scoped `pg_advisory_xact_lock` checks with a durable **lease row** (`status=RUNNING`, `locked_by`, `lease_expires_at`) inside `_pgdorm.migration`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#pgbouncer_lease_lock_and_reclaim -->
-```python title="examples/243_mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="28 42"
+```python title="examples/242_mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="28 42"
 async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
@@ -312,15 +311,14 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
 
 <!-- dorm:wire mig_locks_pgbouncer_recovery -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 297 statements in 69 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 535 statements in 114 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
 
 -- ── round trip 2 ──
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
@@ -330,11 +328,10 @@ ORDER BY migration_id DESC
 LIMIT $3;
 
 -- ── round trip 3 ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
 
 -- ── round trip 4 · 4 statements pipelined ──
 BEGIN;
@@ -421,7 +418,7 @@ INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4);
 -- → 1 affected
 
--- ── round trip 9 · 68 statements pipelined ──
+-- ── round trip 9 · 95 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
@@ -429,40 +426,43 @@ SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
-CREATE TABLE IF NOT EXISTS booking_channel_type (
+CREATE SCHEMA IF NOT EXISTS core;
+CREATE SCHEMA IF NOT EXISTS front_desk;
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+CREATE TABLE IF NOT EXISTS core.booking_channel_type (
   booking_channel_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
   CONSTRAINT pk_syomxykx PRIMARY KEY (booking_channel_type_id),
   CONSTRAINT uq_ejhlwkrw UNIQUE (code)
 );
-INSERT INTO booking_channel_type (booking_channel_type_id, code)
+INSERT INTO core.booking_channel_type (booking_channel_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6)
 ON CONFLICT (booking_channel_type_id) DO NOTHING;
 -- → 3 affected
-CREATE TABLE IF NOT EXISTS booking_status_type (
+CREATE TABLE IF NOT EXISTS core.booking_status_type (
   booking_status_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
   CONSTRAINT pk_tvoondlt PRIMARY KEY (booking_status_type_id),
   CONSTRAINT uq_dqtlqyuy UNIQUE (code)
 );
-INSERT INTO booking_status_type (booking_status_type_id, code)
+INSERT INTO core.booking_status_type (booking_status_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8), ($9, $10)
 ON CONFLICT (booking_status_type_id) DO NOTHING;
 -- → 5 affected
-CREATE TABLE IF NOT EXISTS loyalty_tier_type (
+CREATE TABLE IF NOT EXISTS core.loyalty_tier_type (
   loyalty_tier_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
   CONSTRAINT pk_moawehkq PRIMARY KEY (loyalty_tier_type_id),
   CONSTRAINT uq_jharczyy UNIQUE (code)
 );
-INSERT INTO loyalty_tier_type (loyalty_tier_type_id, code)
+INSERT INTO core.loyalty_tier_type (loyalty_tier_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
 ON CONFLICT (loyalty_tier_type_id) DO NOTHING;
 -- → 4 affected
-CREATE TABLE IF NOT EXISTS region (
+CREATE TABLE IF NOT EXISTS core.region (
   region_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   code CHARACTER VARYING(8) NOT NULL,
   name TEXT NOT NULL,
@@ -471,23 +471,23 @@ CREATE TABLE IF NOT EXISTS region (
   CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id),
   CONSTRAINT uq_mkyshoqo UNIQUE (code),
   CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id)
-    REFERENCES region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
+    REFERENCES core.region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX IF NOT EXISTS ix_oplurktf
-  ON region (parent_region_id)
+  ON core.region (parent_region_id)
   WHERE parent_region_id IS NOT NULL;
-CREATE TABLE IF NOT EXISTS species_type (
+CREATE TABLE IF NOT EXISTS core.species_type (
   species_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
   CONSTRAINT pk_vjlybvfa PRIMARY KEY (species_type_id),
   CONSTRAINT uq_gctslywg UNIQUE (code)
 );
-INSERT INTO species_type (species_type_id, code)
+INSERT INTO core.species_type (species_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
 ON CONFLICT (species_type_id) DO NOTHING;
 -- → 4 affected
-CREATE TABLE IF NOT EXISTS dormitory (
+CREATE TABLE IF NOT EXISTS core.dormitory (
   dormitory_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   region_id BIGINT,
   code CHARACTER VARYING(8) NOT NULL,
@@ -503,12 +503,21 @@ CREATE TABLE IF NOT EXISTS dormitory (
   CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id),
   CONSTRAINT uq_ivjxbpoj UNIQUE (code),
   CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id)
-    REFERENCES region (region_id) ON DELETE SET NULL
+    REFERENCES core.region (region_id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS ix_injmsxfq
-  ON dormitory (region_id)
+  ON core.dormitory (region_id)
   WHERE region_id IS NOT NULL;
-CREATE TABLE IF NOT EXISTS guest (
+CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+CREATE OR REPLACE FUNCTION front_desk.immutable_unaccent(value TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+STRICT
+RETURN public.unaccent('public.unaccent', value);
+COMMENT ON FUNCTION front_desk.immutable_unaccent(TEXT) IS 'unaccent dictionary is pinned to public.unaccent';
+CREATE TABLE IF NOT EXISTS front_desk.guest (
   guest_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   public_id UUID NOT NULL DEFAULT uuidv7(),
   email TEXT NOT NULL,
@@ -529,17 +538,19 @@ CREATE TABLE IF NOT EXISTS guest (
   CONSTRAINT uq_euqhjqyj UNIQUE (email),
   CONSTRAINT uq_nrhxillz UNIQUE (public_id),
   CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id)
-    REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT,
+    REFERENCES core.loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT,
   CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id)
-    REFERENCES species_type (species_type_id) ON DELETE RESTRICT
+    REFERENCES core.species_type (species_type_id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS ix_ebqgezgc
-  ON guest (species_type_id);
+  ON front_desk.guest (species_type_id);
+CREATE INDEX IF NOT EXISTS ix_guelbjgz
+  ON front_desk.guest USING gin ((front_desk.immutable_unaccent(last_name)) gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS ix_hlopfaiy
-  ON guest (last_name, guest_id);
+  ON front_desk.guest (last_name, guest_id);
 CREATE INDEX IF NOT EXISTS ix_zklspgrt
-  ON guest (loyalty_tier_type_id);
-CREATE TABLE IF NOT EXISTS booking (
+  ON front_desk.guest (loyalty_tier_type_id);
+CREATE TABLE IF NOT EXISTS front_desk.booking (
   booking_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   dormitory_id BIGINT NOT NULL,
   primary_guest_id BIGINT NOT NULL,
@@ -553,22 +564,78 @@ CREATE TABLE IF NOT EXISTS booking (
   CONSTRAINT pk_pqoixbdn PRIMARY KEY (booking_id),
   CONSTRAINT uq_jdwdrdoy UNIQUE (reference_code),
   CONSTRAINT fk_ehvcwbxj FOREIGN KEY (booking_status_type_id)
-    REFERENCES booking_status_type (booking_status_type_id) ON DELETE RESTRICT,
+    REFERENCES core.booking_status_type (booking_status_type_id) ON DELETE RESTRICT,
   CONSTRAINT fk_kmdrxfhm FOREIGN KEY (dormitory_id)
-    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
+    REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
   CONSTRAINT fk_txdzmfwe FOREIGN KEY (primary_guest_id)
-    REFERENCES guest (guest_id) ON DELETE RESTRICT,
+    REFERENCES front_desk.guest (guest_id) ON DELETE RESTRICT,
   CONSTRAINT fk_yvntgxmo FOREIGN KEY (booking_channel_type_id)
-    REFERENCES booking_channel_type (booking_channel_type_id) ON DELETE RESTRICT
+    REFERENCES core.booking_channel_type (booking_channel_type_id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS ix_anoydxhl
-  ON booking (primary_guest_id);
+  ON front_desk.booking (primary_guest_id);
 CREATE INDEX IF NOT EXISTS ix_mlojkudg
-  ON booking (booking_status_type_id);
+  ON front_desk.booking (booking_status_type_id);
 CREATE INDEX IF NOT EXISTS ix_tzapozhe
-  ON booking (booking_channel_type_id);
+  ON front_desk.booking (booking_channel_type_id);
 CREATE INDEX IF NOT EXISTS ix_ypybwupj
-  ON booking (dormitory_id);
+  ON front_desk.booking (dormitory_id);
+COMMENT ON TABLE front_desk.guest IS 'Registered elephant guests across all dormitories.';
+COMMENT ON COLUMN front_desk.guest.email IS 'Primary contact email for booking confirmations.';
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
 -- → 1 affected
@@ -697,7 +764,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- … 214 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
+-- … 425 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
 ```
 
 </details>
@@ -729,5 +796,5 @@ COMMIT;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 4 · Moving Elephants Mid-Renovation](04_backfills_expand_contract.md) | [Act III · The Whole Estate →](act3/index.md) |
+| [← Chapter 4 · Moving Elephants Mid-Renovation](04_backfills_expand_contract.md) | [Chapter 6 · Wings, Policies & Living Lookups →](06_advanced_pg_evolution.md) |
 <!-- /dorm:nav -->

@@ -1,7 +1,7 @@
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
-from pgdorm._pgdorm import RustCompiledDdl
+from pgdorm._pgdorm import RustCompiledDdl, create_extension_ddl
 from pgdorm.migrate._catalog import (
     HazardLevel,
     LockMode,
@@ -28,6 +28,8 @@ from pgdorm.migrate._plan._op_base import (
     with_table,
 )
 from pgdorm.migrate._plan._seq_helpers import sequence_ddls_for_columns
+from pgdorm.model import EXTENSION_SCHEMA
+from pgdorm.routine import registered_functions
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -159,7 +161,22 @@ class CreateTable(_BaseOp):
         seq_before, seq_after = sequence_ddls_for_columns(
             tbl.columns, table_schema=eff_schema, table_name=tbl.name
         )
+        fn_ddls: list[RustCompiledDdl] = []
+        seen_fns: set[str] = set()
+        reg = registered_functions()
+        for idx in tbl.indexes:
+            for expr in idx.exprs:
+                if not expr:
+                    continue
+                for qname, fn in reg.items():
+                    if qname not in seen_fns and f"{qname}(" in expr:
+                        seen_fns.add(qname)
+                        stmts = fn.to_ddl()
+                        if any("unaccent(" in s.sql for s in stmts):
+                            fn_ddls.append(create_extension_ddl("unaccent", EXTENSION_SCHEMA))
+                        fn_ddls.extend(stmts)
         ddls = [
+            *fn_ddls,
             *seq_before,
             RustCompiledDdl.create_table(
                 CreateTableDdlSpec(
@@ -192,6 +209,10 @@ class CreateTable(_BaseOp):
                         nulls_not_distinct=i.nulls_not_distinct,
                         concurrently=False,
                         where_sql=i.where_sql,
+                        column_orders=list(i.column_orders) or None,
+                        using=i.using,
+                        opclass=i.opclass,
+                        exprs=list(i.exprs),
                     )
                 )
                 for i in tbl.indexes

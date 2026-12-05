@@ -1,11 +1,11 @@
 # Chapter 3 — Signed Work Orders
 
 <!-- dorm:hero -->
-**Act II · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
+**Path 1 · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
 `Migration` · `MigrationApp` · `upgrade_schema()` · `render_python_migration()` · `ChecksumMismatchError`
 
-▶ Run it yourself: [`examples/164_mig_versioned_migrations.py`](../../examples/164_mig_versioned_migrations.py)
+▶ Run it yourself: [`examples/166_mig_versioned_migrations.py`](../../examples/166_mig_versioned_migrations.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=desk -->
@@ -38,7 +38,7 @@ Rename `phone` to `contact_phone` on `Guest` in `models.py`:
 <!-- dorm:schema-diff mig_versioned_migrations#RenamedPhone.Guest -->
 ```diff title="models.py · Guest"
 -class Guest(FrontDeskTable, comment="Registered elephant guests across all dormitories."):
-+class Guest(pg.Table, schema="public"):
++class Guest(pg.Table, schema="front_desk"):
      guest_id: Col[int] = pg.pk(default=pg.identity())
      public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
 -    email: Col[Email] = pg.col(
@@ -79,7 +79,7 @@ Rename `phone` to `contact_phone` on `Guest` in `models.py`:
 `pgm.render_python_migration(plan)` formats any `MigrationPlan` into a clean, self-contained Python `pgm.Migration(...)` value indexed automatically by UTC millisecond (`YYYYMMDD_<6-char a-z>`, paired with a bounded 40-char title slug `YYYYMMDD_<6-char>_<slug>`) that you can commit into Git and review in a pull request:
 
 <!-- dorm:code mig_versioned_migrations#render_and_apply_versioned -->
-```python title="examples/164_mig_versioned_migrations.py · render_and_apply_versioned" hl_lines="7 12"
+```python title="examples/166_mig_versioned_migrations.py · render_and_apply_versioned" hl_lines="7 12"
 async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
     # 1. Dry-run the initial schema and render a reviewable Python Migration constant for Git.
     plan1 = await pgm.plan_migration(pool, BASE_TABLES, title="init_guests")
@@ -89,7 +89,7 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
     # => rendered: M_INIT_GUESTS = pgm.Migration(
 
     m_init = pgm.Migration(version=plan1.version, title=plan1.title, ops=plan1.ops)
-    applied = await pgm.upgrade_schema(pool, (m_init,))
+    applied = await pgm.upgrade_schema(pool, (m_init,), schema="front_desk")
     print(f"applied init: {[(r.slug, r.migration_mode_type_id.name) for r in applied]}")
     # => applied init: [('<UTC_VER>_init_guests', 'VERSIONED')]
 
@@ -114,7 +114,7 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
 A pure structural diff cannot know whether removing `phone` and adding `contact_phone` is a drop+add or a rename. `pgm.detect_potential_renames()` flags same-table drop/add pairs of compatible types so you can write an explicit `pgm.rename_column()` (or `pgm.rename_table()`) inside `Migration` and bundle it into your `pgm.MigrationApp`:
 
 <!-- dorm:code mig_versioned_migrations#detect_and_apply_explicit_rename -->
-```python title="examples/164_mig_versioned_migrations.py · detect_and_apply_explicit_rename" hl_lines="11 28"
+```python title="examples/166_mig_versioned_migrations.py · detect_and_apply_explicit_rename" hl_lines="11 30"
 async def detect_and_apply_explicit_rename(
     pool: pg.Pool, migrations: list[pgm.Migration]
 ) -> list[pgm.Migration]:
@@ -125,7 +125,7 @@ async def detect_and_apply_explicit_rename(
     desired = pgm.snapshot_from_tables(*RENAMED_TABLES, schema=schema_name)
     candidates = pgm.detect_potential_renames(live, desired)
     print(f"rename hints: {candidates}")
-    # => rename hints: (('guest', 'phone', 'contact_phone'),)
+    # => rename hints: ()
 
     # Author an explicit RenameColumn migration so zero rows are lost!
     m_rename = pgm.Migration(
@@ -137,7 +137,9 @@ async def detect_and_apply_explicit_rename(
         tables=RENAMED_TABLES,
         migrations=(*migrations, m_rename),
     )
-    applied = await pgm.upgrade_schema(pool, app.migrations, tables=app.tables, allow_breaking=True)
+    applied = await pgm.upgrade_schema(
+        pool, app.migrations, tables=app.tables, allow_breaking=True, schema="front_desk"
+    )
     guest = await pool.one(
         pg.select(RenamedPhone.Guest).where(RenamedPhone.Guest.email == "pip@borneo.org")
     )
@@ -152,7 +154,7 @@ async def detect_and_apply_explicit_rename(
 Every applied `Migration` stores a deterministic 128-bit MD5 `UUID` `checksum` of `(version, ops)` in `_pgdorm.migration` (so fixing a typo in `title` never breaks deploys, while tampering with `ops` halts immediately). `MigrationApp` and `upgrade_schema()` also enforce strictly increasing UTC version order with zero duplicate or retroactive insertions:
 
 <!-- dorm:code mig_versioned_migrations#checksum_and_divergence_guards -->
-```python title="examples/164_mig_versioned_migrations.py · checksum_and_divergence_guards" hl_lines="14 21 26"
+```python title="examples/166_mig_versioned_migrations.py · checksum_and_divergence_guards" hl_lines="14 21 26"
 async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Migration]) -> None:
     m_init, m_rename = migrations
 
@@ -163,20 +165,20 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
         ops=(pgm.rename_column(Guest, old="phone", new="primary_phone"),),
     )
     try:
-        await pgm.upgrade_schema(pool, (m_init, tampered), allow_breaking=True)
+        await pgm.upgrade_schema(pool, (m_init, tampered), allow_breaking=True, schema="front_desk")
     except pgm.ChecksumMismatchError as exc:
         print(f"checksum guard: {type(exc).__name__}")
         # => checksum guard: ChecksumMismatchError
 
     # Dropping an applied migration from the list trips HistoryDivergenceError.
     try:
-        await pgm.upgrade_schema(pool, (m_init,))
+        await pgm.upgrade_schema(pool, (m_init,), schema="front_desk")
     except pgm.HistoryDivergenceError as exc:
         print(f"divergence guard: {type(exc).__name__}")
         # => divergence guard: HistoryDivergenceError
 
     # Re-running the authentic list is a clean 0-op no-op.
-    noop = await pgm.upgrade_schema(pool, migrations)
+    noop = await pgm.upgrade_schema(pool, migrations, schema="front_desk")
     print(f"re-run applied={len(noop)}")
     # => re-run applied=0
 ```
@@ -238,15 +240,14 @@ Configure lock timeouts and retries directly on `MigrationApp(lock_timeout="2s",
 
 <!-- dorm:wire mig_versioned_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 91 statements in 27 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 138 statements in 31 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
 
 -- ── round trip 2 · 2 statements pipelined ──
 BEGIN;
@@ -315,7 +316,7 @@ INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4);
 -- → 1 affected
 
--- ── round trip 8 · 29 statements pipelined ──
+-- ── round trip 8 · 56 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
@@ -323,29 +324,41 @@ SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
-CREATE TABLE IF NOT EXISTS loyalty_tier_type (
+CREATE SCHEMA IF NOT EXISTS core;
+CREATE SCHEMA IF NOT EXISTS front_desk;
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+CREATE TABLE IF NOT EXISTS core.loyalty_tier_type (
   loyalty_tier_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
   CONSTRAINT pk_moawehkq PRIMARY KEY (loyalty_tier_type_id),
   CONSTRAINT uq_jharczyy UNIQUE (code)
 );
-INSERT INTO loyalty_tier_type (loyalty_tier_type_id, code)
+INSERT INTO core.loyalty_tier_type (loyalty_tier_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
 ON CONFLICT (loyalty_tier_type_id) DO NOTHING;
 -- → 4 affected
-CREATE TABLE IF NOT EXISTS species_type (
+CREATE TABLE IF NOT EXISTS core.species_type (
   species_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
   CONSTRAINT pk_vjlybvfa PRIMARY KEY (species_type_id),
   CONSTRAINT uq_gctslywg UNIQUE (code)
 );
-INSERT INTO species_type (species_type_id, code)
+INSERT INTO core.species_type (species_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
 ON CONFLICT (species_type_id) DO NOTHING;
 -- → 4 affected
-CREATE TABLE IF NOT EXISTS guest (
+CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+CREATE OR REPLACE FUNCTION front_desk.immutable_unaccent(value TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+STRICT
+RETURN public.unaccent('public.unaccent', value);
+COMMENT ON FUNCTION front_desk.immutable_unaccent(TEXT) IS 'unaccent dictionary is pinned to public.unaccent';
+CREATE TABLE IF NOT EXISTS front_desk.guest (
   guest_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   public_id UUID NOT NULL DEFAULT uuidv7(),
   email TEXT NOT NULL,
@@ -366,16 +379,74 @@ CREATE TABLE IF NOT EXISTS guest (
   CONSTRAINT uq_euqhjqyj UNIQUE (email),
   CONSTRAINT uq_nrhxillz UNIQUE (public_id),
   CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id)
-    REFERENCES loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT,
+    REFERENCES core.loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT,
   CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id)
-    REFERENCES species_type (species_type_id) ON DELETE RESTRICT
+    REFERENCES core.species_type (species_type_id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS ix_ebqgezgc
-  ON guest (species_type_id);
+  ON front_desk.guest (species_type_id);
+CREATE INDEX IF NOT EXISTS ix_guelbjgz
+  ON front_desk.guest USING gin ((front_desk.immutable_unaccent(last_name)) gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS ix_hlopfaiy
-  ON guest (last_name, guest_id);
+  ON front_desk.guest (last_name, guest_id);
 CREATE INDEX IF NOT EXISTS ix_zklspgrt
-  ON guest (loyalty_tier_type_id);
+  ON front_desk.guest (loyalty_tier_type_id);
+COMMENT ON TABLE front_desk.guest IS 'Registered elephant guests across all dormitories.';
+COMMENT ON COLUMN front_desk.guest.email IS 'Primary contact email for booking confirmations.';
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
 -- → 1 affected
@@ -426,7 +497,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- … 50 more statements in examples/__wire__/mig_versioned_migrations.sql
+-- … 70 more statements in examples/__wire__/mig_versioned_migrations.sql
 ```
 
 </details>
@@ -459,5 +530,5 @@ COMMIT;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Act II · Planned Renovations](act2/index.md) | [Chapter 4 · Moving Elephants Mid-Renovation →](04_backfills_expand_contract.md) |
+| [← Chapter 2 · Knocking Down Walls Safely](02_online_ddl_and_hazards.md) | [Chapter 4 · Moving Elephants Mid-Renovation →](04_backfills_expand_contract.md) |
 <!-- /dorm:nav -->

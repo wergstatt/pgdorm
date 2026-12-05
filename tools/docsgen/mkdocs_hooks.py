@@ -109,7 +109,11 @@ def on_page_context(context: dict[str, Any], *, page: Any, config: Any, nav: Any
                 "title": a.title,
                 "period": a.period,
                 "tagline": a.tagline,
-                "url": _site_url(act_pages[a.number].path),
+                "url": _site_url(
+                    act_pages[a.number].path
+                    if a.number in act_pages
+                    else next(ch.path for ch in chapters() if ch.act == a.number)
+                ),
                 "chapters": [
                     {
                         "chapter": ch.chapter,

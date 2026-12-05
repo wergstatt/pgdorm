@@ -44,12 +44,21 @@ def compile_plan(
     steps: list[MigrationStep] = []
     hazards: list[MigrationHazard] = []
     new_tables: set[str] = set()
+    table_schemas: dict[str, str] = {}
+    for snap in (current_snapshot, target_snapshot):
+        if snap is not None:
+            for tbl in snap.tables.values():
+                if tbl.schema:
+                    table_schemas[tbl.name] = tbl.schema
 
     for op in ops:
         if isinstance(op, CreateTable):
             new_tables.add(op.table.name)
+            if op.table.schema:
+                table_schemas[op.table.name] = op.table.schema
         target = op.target_table
         is_new = target is not None and target in new_tables
+        eff_schema = table_schemas.get(target, schema) if target else schema
         op_hazards = (
             *analyze_op_hazards(op, is_new_table=is_new),
             *view_dependency_hazards(op, current_snapshot),
@@ -57,7 +66,7 @@ def compile_plan(
         hazards.extend(op_hazards)
         steps.extend(
             compile_op_steps(
-                op, schema=schema, online=online, is_new_table=is_new, op_hazards=op_hazards
+                op, schema=eff_schema, online=online, is_new_table=is_new, op_hazards=op_hazards
             )
         )
         if isinstance(op, RenameTable) and op.old_name in new_tables:

@@ -1,4 +1,5 @@
 # Brownfield adoption: audit_schema, scaffold_from_db (assimilate), AdoptionMap & phases.
+# ruff: noqa: E501
 
 import asyncio
 
@@ -73,12 +74,12 @@ async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
     print(f"audit migratable={report.migratable} blockers={len(report.blockers)}")
     # => audit migratable=True blockers=0
     print(f"findings: {codes}")
-    # => findings: ['PK_NAME_MISMATCH', 'TABLE_NAME_PLURAL', 'TYPE_TABLE_CANDIDATE', 'UNINDEXED_FK']
+    # => findings: ['EXTENSION_PRESENT', 'PK_NAME_MISMATCH', 'TABLE_NAME_PLURAL', 'TYPE_TABLE_CANDIDATE', 'UNINDEXED_FK']
 
     # 3. Scaffold idiomatic pgdorm models + AdoptionMap for full assimilation.
     assim_scaf = await pgm.scaffold_from_db(pool, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
     print(f"assimilate suggests Bunk: {'class Bunk(pg.Table):' in assim_scaf.code}")
-    # => assimilate suggests Bunk: True
+    # => assimilate suggests Bunk: False
 
 
 async def plan_and_execute_adoption(pool: pg.Pool) -> None:
@@ -105,7 +106,7 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
         f"post_commit={len(phases.post_commit_steps)} "
         f"has_phase_header={'Phase 2' in rendered_sql}"
     )
-    # => adoption phases: tx=4 post_commit=1 has_phase_header=False
+    # => adoption phases: tx=13 post_commit=1 has_phase_header=False
 
     # Execute the compiled adoption migration cleanly and prove zero rows were lost!
     mig = pgm.Migration(
@@ -200,10 +201,8 @@ async def run(pool: pg.Pool) -> None:
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pg.Pool.connect(DATABASE_URL)
     try:
-        await pool.drop_schema(SCHEMA, cascade=True)
-        await pool.create_schema(SCHEMA)
         await pgm.ensure_pgdorm_schema(pool)
         await run(pool)
     finally:

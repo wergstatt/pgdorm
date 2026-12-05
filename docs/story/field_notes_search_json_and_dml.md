@@ -1,7 +1,7 @@
 # Field Note 6 — Search, JSONPath, Lateral & Multi-Table DML
 
 <!-- dorm:hero -->
-**Field Notes · ORM Design** · 🕛 Post-Launch · 17:45 · ⏱ 9 min read · 🥜🥜🥜🥜◌
+**Field Notes · Design & Internals** · 🕛 Post-Launch · 17:45 · ⏱ 9 min read · 🥜🥜🥜🥜◌
 
 `ts_match() & ts_rank()` · `jsonb_path_exists()` · `LATERAL & QUALIFY` · `WITHIN GROUP percentiles` · `Data-modifying CTEs` · `DEFERRABLE FKs`
 

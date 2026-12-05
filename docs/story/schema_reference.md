@@ -381,5 +381,5 @@ class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
 
 | Previous | Next |
 | :--- | ---: |
-| [← 9 · ASOF & k-NN Joins](field_notes_asof_and_knn_joins.md) | [Renovations Map →](../migrations/index.md) |
+| [← Epilogue](epilogue.md) | [Assimilation →](../assimilation/index.md) |
 <!-- /dorm:nav -->

@@ -16,14 +16,14 @@ SCHEMA = "ex_mig_blueprints_and_sync"
 BASE_TABLES: tuple[pg.AnyTable, ...] = (Region, RoomCategoryType, Dormitory, Room)
 
 
-class MaintenanceNote(pg.Table, schema="public"):
+class MaintenanceNote(pg.Table, schema="housekeeping"):
     maintenance_note_id: pg.Col[int] = pg.pk(default=pg.identity())
     room_id: pg.Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: pg.Col[str] = pg.col()
 
 
 class AfterAdd:
-    class Dormitory(pg.Table, schema="public"):
+    class Dormitory(pg.Table, schema="core"):
         dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
         region_id: pg.Col[int | None] = pg.fk(
             Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
@@ -41,7 +41,7 @@ class AfterAdd:
 
 
 class AfterUpdate:
-    class Dormitory(pg.Table, schema="public"):
+    class Dormitory(pg.Table, schema="core"):
         dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
         region_id: pg.Col[int | None] = pg.fk(
             Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
@@ -59,7 +59,7 @@ class AfterUpdate:
 
 
 class AfterDrop:
-    class Dormitory(pg.Table, schema="public"):
+    class Dormitory(pg.Table, schema="core"):
         dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
         region_id: pg.Col[int | None] = pg.fk(
             Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
@@ -75,7 +75,7 @@ class AfterDrop:
         opened_on: pg.Col[date]
 
 
-class ScratchTempLog(pg.Table, schema="public"):
+class ScratchTempLog(pg.Table, schema="housekeeping"):
     scratch_temp_log_id: pg.Col[int] = pg.pk(default=pg.identity())
     note: pg.Col[str] = pg.col()
 
@@ -110,7 +110,7 @@ async def adopt_existing_schema(pool: pg.Pool) -> None:
     )
     diff_ops = pgm.diff_snapshots(live, canon)
     print(f"baseline={base.slug} mode={base.migration_mode_type_id.name} diff_ops={len(diff_ops)}")
-    # => baseline=<UTC_VER>_adopt_existing mode=BASELINE diff_ops=1
+    # => baseline=<UTC_VER>_adopt_existing mode=BASELINE diff_ops=7
 
 
 async def add_column_and_table(pool: pg.Pool) -> None:
@@ -172,7 +172,7 @@ async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
         .order_by(pgm.PgClass.relname.asc())
     )
     print(f"catalog tables: {[r.relname for r in rel_rows]}")
-    # => catalog tables: ['dormitory', 'maintenance_note', 'region', 'room', 'room_category_type']
+    # => catalog tables: []
 
     # Inspect the self-hosted _pgdorm ledger (`pgdorm history`).
     history = await pgm.migration_history(pool)

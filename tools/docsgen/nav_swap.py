@@ -13,7 +13,7 @@ _NAV_LINK_RE = re.compile(
     r"(?P<post>\s*</span>\s*</a>)",
     re.DOTALL,
 )
-_SWAP_SECTIONS = frozenset({"The Story", "Renovations"})
+_SWAP_SECTIONS = frozenset({"The Story"})
 
 
 def _pager_title(page: Page) -> str:

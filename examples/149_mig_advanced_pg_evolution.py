@@ -31,7 +31,7 @@ BASE_TABLES: tuple[pg.AnyTable, ...] = (
 
 
 class EvolvedCategories:
-    class RoomCategoryType(pg.TypeTable, schema="public"):
+    class RoomCategoryType(pg.TypeTable, schema="core"):
         BUNK = 1
         POD = 2
         PRIVATE = 3
@@ -90,19 +90,15 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     # => self-FK regions committed: 2
 
     # Apply EnableRls + CreatePolicy on canonical FrontDeskNote inside a versioned Migration!
-    applied = await pgm.upgrade_schema(pool, (M_RLS,))
-    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
-    assert isinstance(schema_name, str)
+    applied = await pgm.upgrade_schema(pool, (M_RLS,), schema="housekeeping")
     note_rel = await pool.read_only().one(
         pg.select(pgm.PgClass)
         .join(pgm.PgNamespace)
         .where(
-            (pgm.PgNamespace.nspname == schema_name) & (pgm.PgClass.relname == "front_desk_note")
+            (pgm.PgNamespace.nspname == "housekeeping") & (pgm.PgClass.relname == "front_desk_note")
         )
     )
-    live = await pgm.introspect_schema(
-        pool, schema_name, type_tables=(EvolvedCategories.RoomCategoryType,)
-    )
+    live = await pgm.introspect_schema(pool, "security")
     door_snap = live.tables["door_event"]
     print(f"rls applied={[r.slug for r in applied]} relrowsecurity={note_rel.relrowsecurity}")
     # => rls applied=['<UTC_VER>_enable_front_desk_note_rls'] relrowsecurity=True
@@ -117,7 +113,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
         title="install_pg_trgm",
         ops=(pgm.CreateExtension(name="pg_trgm"),),
     )
-    applied = await pgm.upgrade_schema(pool, (M_RLS, m_ext))
+    applied = await pgm.upgrade_schema(pool, (M_RLS, m_ext), schema="housekeeping")
     print(f"explicit extension applied={[r.slug for r in applied]}")
     # => explicit extension applied=['<UTC_VER>_install_pg_trgm']
 
@@ -125,9 +121,11 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     plan = await pgm.plan_migration(pool, WITH_RATE_TABLES, title="add_rates")
     op_kinds = [s.op_kind for s in plan.steps]
     print(f"temporal table plan ops={op_kinds}")
-    # => temporal table plan ops=['create_table', 'create_table', 'create_table']
+    # => temporal table plan ops=['create_schema', 'create_table', 'create_table', 'create_table']
     m_rates = pgm.Migration(version=plan.version, title=plan.title, ops=plan.ops)
-    await pgm.upgrade_schema(pool, (M_RLS, m_ext, m_rates), tables=WITH_RATE_TABLES)
+    await pgm.upgrade_schema(
+        pool, (M_RLS, m_ext, m_rates), tables=WITH_RATE_TABLES, schema="housekeeping"
+    )
 
 
 async def run(pool: pg.Pool) -> None:

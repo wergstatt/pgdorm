@@ -4,12 +4,12 @@
   const TRACKS = {
     story: {
       key: "pgdorm.shifts.v1",
-      noun: "shifts",
+      noun: "chapters",
       tierLabel: "Loyalty tier",
       tiers: [
-        [20, "MATRIARCH", "🏆"],
-        [12, "GOLD", "🥇"],
-        [4, "SILVER", "🥈"],
+        [30, "MATRIARCH", "🏆"],
+        [18, "GOLD", "🥇"],
+        [6, "SILVER", "🥈"],
         [0, "CALF", "🐣"],
       ],
     },
@@ -18,9 +18,9 @@
       noun: "renovations",
       tierLabel: "Crew rank",
       tiers: [
-        [8, "MASTER BUILDER", "🏛️"],
-        [5, "ARCHITECT", "📐"],
-        [2, "FOREMAN", "👷"],
+        [9, "MASTER BUILDER", "🏛️"],
+        [6, "ARCHITECT", "📐"],
+        [3, "FOREMAN", "👷"],
         [0, "APPRENTICE", "🔨"],
       ],
     },
@@ -53,7 +53,7 @@
       const trackName = el.dataset.track || "story";
       const cfg = TRACKS[trackName] || TRACKS.story;
       const read = reads[trackName] || new Set();
-      const total = Number(el.dataset.chapters || 20);
+      const total = Number(el.dataset.chapters || 30);
       const done = Math.min(read.size, total);
       const [, tier, badge] = cfg.tiers.find(([min]) => done >= min);
       const pct = Math.round((done / total) * 100);

@@ -75,7 +75,7 @@ def render_nav(ctx: RenderCtx, region: Region) -> str:
 
 
 def _chapter_table(ctx: RenderCtx, act: int, *, section: Section) -> list[str]:
-    col = "Renovation" if section == "Renovations" else "Shift"
+    col = "Renovation" if act == 2 else "Shift"
     rows = [f"| Ch. | {col} | What you'll get | Superpowers |", "| :---: | :--- | :--- | :--- |"]
     for ch in chapters(act, section=section):
         chips = " ".join(f"`{f}`" for f in ch.features[:3])
@@ -88,17 +88,22 @@ def render_chapters(ctx: RenderCtx, region: Region) -> str:
     section: Section = "The Story"
     target = args[0] if args else "all"
     if target in {"migrations", "renovations"}:
-        section = "Renovations"
-        target = args[1] if len(args) > 1 else "all"
+        return "\n".join(_chapter_table(ctx, 2, section=section))
     if target != "all":
         return "\n".join(_chapter_table(ctx, int(target), section=section))
     out: list[str] = []
     for act in acts_for_section(section):
         act_page = next(
-            p for p in PAGES if p.kind == "act" and p.section == section and p.act == act.number
+            (p for p in PAGES if p.kind == "act" and p.section == section and p.act == act.number),
+            None,
+        )
+        heading = (
+            f"## [{act.label} — {act.title}]({ctx.link_page(act_page)})"
+            if act_page is not None
+            else f"## {act.label} — {act.title}"
         )
         out += [
-            f"## [{act.label} — {act.title}]({ctx.link_page(act_page)})",
+            heading,
             "",
             f"*{act.period}.* {act.tagline}",
             "",
@@ -108,7 +113,8 @@ def render_chapters(ctx: RenderCtx, region: Region) -> str:
 
 
 def render_features(ctx: RenderCtx, region: Region) -> str:
-    section: Section = "Renovations" if region.positional[:1] == ["migrations"] else "The Story"
+    act = 2 if region.positional[:1] == ["migrations"] else None
     return "\n".join(
-        f"- **[{ch.nav}]({ctx.link_page(ch)})**: {ch.pitch}" for ch in chapters(section=section)
+        f"- **[{ch.nav}]({ctx.link_page(ch)})**: {ch.pitch}"
+        for ch in chapters(act, section="The Story")
     )

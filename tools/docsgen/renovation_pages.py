@@ -59,7 +59,7 @@ def _mch(
     path: str,
     nav: str,
     *,
-    act: int,
+    act: int = 2,
     clock: str,
     example: str,
     difficulty: int,
@@ -70,13 +70,14 @@ def _mch(
     deep_dives: tuple[str, ...] = (),
     wire: bool = True,
 ) -> Page:
+    _ = act
     return Page(
         path=f"migrations/{path}",
         title=f"Chapter {n} — {nav}",
         nav=nav,
         kind="chapter",
-        section="Renovations",
-        act=act,
+        section="The Story",
+        act=2,
         chapter=n,
         clock=clock,
         example=example,
@@ -93,12 +94,15 @@ def _mch(
 RENOVATION_PAGES: tuple[Page, ...] = (
     Page(
         path="migrations/index.md",
-        title="The Renovations — Migrations Story",
-        nav="Renovations Map",
-        kind="story-map",
-        section="Renovations",
+        title="Path 1 — Schema Evolution & Zero-Downtime Migrations",
+        nav="Path 1 · Schema Evolution & Migrations",
+        kind="act",
+        section="The Story",
+        act=2,
+        clock="Year 2",
+        scene="office",
+        tech_nav="Online DDL, Versioned Apps & Drift",
     ),
-    _mact(1),
     _mch(
         0,
         "00_internship.md",
@@ -170,7 +174,6 @@ RENOVATION_PAGES: tuple[Page, ...] = (
             "tests/integration/migrations/test_view_dependency_hazards.py",
         ),
     ),
-    _mact(2),
     _mch(
         3,
         "03_versioned_migrations.md",
@@ -246,7 +249,6 @@ RENOVATION_PAGES: tuple[Page, ...] = (
             "tests/integration/migrations/test_pool_mode_roundtrip.py",
         ),
     ),
-    _mact(3),
     _mch(
         6,
         "06_advanced_pg_evolution.md",

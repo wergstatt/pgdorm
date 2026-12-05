@@ -12,12 +12,18 @@
 ## This week's shifts
 
 <!-- dorm:chapters 2 -->
-| Ch. | Shift | What you'll get | Superpowers |
+| Ch. | Renovation | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
-| 5 | [Group Bookings & Folios](../05_joins_and_folios.md) | Joins that write themselves, refuse to be ambiguous, and load parents plus children in 2 round trips. | `JOIN … USING` `JoinLintError` `link tables` |
-| 6 | [No Double Bookings](../06_temporal_bookings.md) | PostgreSQL makes double bookings impossible inside the primary key itself. | `TemporalPrimaryKey` `WITHOUT OVERLAPS` `Range[date]` |
-| 7 | [Payments & Chores](../07_inheritance_payments_tasks.md) | Polymorphic models backed by real foreign keys instead of magic strings. | `discriminator()` `single-table inheritance` `class-table inheritance` |
-| 8 | [The 3 AM Task Board](../08_transactions_locks_queue.md) | A transactional work queue with no broker: PostgreSQL does the locking and the messaging. | `savepoint()` `advisory_xact_lock()` `retry_transaction()` |
+| 0 | [The Internship](../../migrations/00_internship.md) | Build the Dormitory schema from its first table, one reviewed migration per step, with a diagram of where you are after each one. | `plan_migration()` `sync_schema()` `migration_history()` |
+| 1 | [Opening the Blueprints](../../migrations/01_blueprints_and_sync.md) | Query pg_catalog with typed models, baseline an existing schema, sync declaratively, and catch out-of-band drift. | `baseline_schema()` `plan_migration()` `sync_schema()` |
+| 2 | [Knocking Down Walls Safely](../../migrations/02_online_ddl_and_hazards.md) | Expand DDL into CONCURRENTLY and NOT VALID steps, block table rewrites and drops, and guard dependent views. | `LockMode` `HazardLevel` `UnsafeMigrationError` |
+| 3 | [Signed Work Orders](../../migrations/03_versioned_migrations.md) | Ship code-reviewed Python migrations with explicit renames, MD5 UUID checksums, and history-divergence guards. | `Migration` `MigrationApp` `upgrade_schema()` |
+| 4 | [Moving Elephants Mid-Renovation](../../migrations/04_backfills_expand_contract.md) | Split columns zero-downtime via Expand -> RunPython Backfill -> Enforce -> Contract and replay ops in memory. | `RunPython` `add_column() / set_not_null()` `Expand-Contract` |
+| 5 | [Hard Hats, Locks & Power Cuts](../../migrations/05_locks_pgbouncer_recovery.md) | Survive lock queues, PgBouncer transaction pooling, and interrupted CONCURRENTLY indexes with self-healing recovery. | `lock_timeout / lock_retries` `MigrationLockError` `PgBouncer leases` |
+| 6 | [Wings, Policies & Living Lookups](../../migrations/06_advanced_pg_evolution.md) | Evolve TypeTables lock-free, manage RLS policies and deferrable FK graphs, and introspect partitioned tables. | `SyncTypeTable` `DEFERRABLE FKs` `enable_rls() / create_policy()` |
+| 7 | [The Foreman's Toolkit](../../migrations/07_cli_and_ci_gates.md) | Drive migrations from the pgdorm CLI in CI/CD with --json plans, exit-code-2 drift alarms, and static ReadPool checks. | `pgdorm doctor` `plan / render / sync` `pgdorm drift (exit 2)` |
+| 8 | [Buying the Building Next Door](../../migrations/08_adopting_legacy_schemas.md) | Audit legacy schemas, plan a full assimilation with an AdoptionMap, and migrate in place with zero data loss. | `audit_schema()` `scaffold_from_db()` `AdoptionMap` |
+| 19 | [Renovating While Open](../19_online_migrations.md) | Schema changes planned into lock-friendly steps, applied while the lobby stays open. | `plan_migration()` `sync_schema()` `check_drift()` |
 <!-- /dorm:chapters -->
 
 ## The Act II schema
@@ -94,5 +100,5 @@ Here is the full Act II data model rendered directly from those classes:
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 4 · A Mammoth at the Kiosk](../04_column_types_and_ddl.md) | [Chapter 5 · Group Bookings & Folios →](../05_joins_and_folios.md) |
+| [← Chapter 21 · Views, Functions & Triggers](../21_programmable_postgres.md) | [Chapter 5 · Group Bookings & Folios →](../05_joins_and_folios.md) |
 <!-- /dorm:nav -->

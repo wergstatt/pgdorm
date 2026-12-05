@@ -295,8 +295,12 @@ class SetComment(_BaseOp):
         return frozenset()
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff_schema = ctx.schema
+        eff_table = self.table
+        if eff_table and "." in eff_table:
+            eff_schema, eff_table = eff_table.split(".", 1)
         ddl = RustCompiledDdl.set_comment(
-            self.kind, ctx.schema, self.table, self.column, self.comment
+            self.kind, eff_schema, eff_table, self.column, self.comment
         )
         target = self.table or ctx.schema
         if self.column:

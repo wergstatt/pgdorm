@@ -76,7 +76,8 @@ GUIDE_PAGES: tuple[Page, ...] = (
         title="Migrations Quickstart",
         nav="Migrations Quickstart",
         kind="guide",
-        section="Renovations",
+        section="The Story",
+        group="Path 1 · Quickstarts & Cookbook",
         tech_nav="Default Mode B Loop, Starter & Mode A -> B",
     ),
     Page(
@@ -84,7 +85,8 @@ GUIDE_PAGES: tuple[Page, ...] = (
         title="Migration Cookbook",
         nav="Migration Cookbook",
         kind="guide",
-        section="Renovations",
+        section="The Story",
+        group="Path 1 · Quickstarts & Cookbook",
         tech_nav="Copy-Paste Recipes for Every Schema Change",
     ),
 )

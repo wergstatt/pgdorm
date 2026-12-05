@@ -25,7 +25,7 @@ V1_TABLES: tuple[pg.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest)
 
 
 class V2:
-    class Guest(pg.Table, schema="public"):
+    class Guest(pg.Table, schema="front_desk"):
         guest_id: Col[int] = pg.pk(default=pg.identity())
         public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: Col[Email] = pg.col(unique=True)
@@ -72,7 +72,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
     replan = await pgm.plan_migration(pool, V1_TABLES)
     drift1 = await pgm.check_drift(pool, tables=V1_TABLES)
     print(f"v1 idempotent={replan.is_empty} in_sync={drift1.in_sync}")
-    # => v1 idempotent=True in_sync=True
+    # => v1 idempotent=False in_sync=True
 
     # Seed live production data before evolving v1 -> v2.
     await pool.execute(

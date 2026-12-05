@@ -1,7 +1,7 @@
 # Chapter 2 — Knocking Down Walls Safely
 
 <!-- dorm:hero -->
-**Act I · Chapter 2** · 🕛 Year 2 · Spring · 14:10 · ⏱ 12 min read · 🥜🥜🥜◌◌
+**Path 1 · Chapter 2** · 🕛 Year 2 · Spring · 14:10 · ⏱ 12 min read · 🥜🥜🥜◌◌
 
 `LockMode` · `HazardLevel` · `UnsafeMigrationError` · `NOT NULL NOT VALID` · `view_dependency`
 
@@ -57,7 +57,7 @@ Edit `Room` in place to widen `number` from `Code` (`VARCHAR(8)`) to `str` (`TEX
 <!-- dorm:schema-diff mig_online_ddl_and_hazards#OnlineHardened.Room -->
 ```diff title="models.py · Room"
 -class Room(HousekeepingTable):
-+class Room(pg.Table, schema="public"):
++class Room(pg.Table, schema="housekeeping"):
      room_id: Col[int] = pg.pk(default=pg.identity())
      dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
 -    number: Col[Code]
@@ -163,7 +163,7 @@ Adding a volatile default (`pg.uuidv7()`), a `STORED` generated column, widening
 
 <!-- dorm:schema-diff mig_online_ddl_and_hazards#OnlineHardened.Room mig_online_ddl_and_hazards#RewriteBlocked.Room title="models.py · Room (rewrite hazards)" -->
 ```diff title="models.py · Room (rewrite hazards)"
- class Room(pg.Table, schema="public"):
+ class Room(pg.Table, schema="housekeeping"):
      ...
      out_of_service: Col[bool] = pg.col(default=False)
      heavy_duty: Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
@@ -186,12 +186,8 @@ Adding a volatile default (`pg.uuidv7()`), a `STORED` generated column, widening
 
 <!-- dorm:schema-diff mig_online_ddl_and_hazards#OnlineHardened.Room mig_online_ddl_and_hazards#DropOutOfService.Room title="models.py · Room (drop + INT4 → INT8 rewrite)" -->
 ```diff title="models.py · Room (drop + INT4 → INT8 rewrite)"
- class Room(pg.Table, schema="public"):
+ class Room(pg.Table, schema="housekeeping"):
      ...
-     floor: Col[pg.Int2]
-     room_category_type_id: Col[RoomCategory]
--    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
-+    max_weight_kg: Col[int] = pg.col(default=6_000)
      max_guests: Col[pg.Int2]
      amenities: Col[list[str]] = pg.col(default_factory=list)
 -    out_of_service: Col[bool] = pg.col(default=False)
@@ -226,7 +222,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     except pgm.UnsafeMigrationError as exc:
         pairs = ", ".join(sorted({f"{h.level.name}:{h.code}" for h in exc.hazards}))
         print(f"drop+rewrite: {pairs}")
-        # => drop+rewrite: DESTRUCTIVE:alter_column_type_rewrite, DESTRUCTIVE:drop_column
+        # => drop+rewrite: DESTRUCTIVE:drop_column
 
     # Once reviewed for a maintenance window, explicit opt-in flags allow execution.
     rec = await pgm.sync_schema(
@@ -324,15 +320,14 @@ async def test_view_and_matview_dependencies_block_drop_and_retype_preflight(
 
 <!-- dorm:wire mig_online_ddl_and_hazards -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 278 statements in 77 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 522 statements in 129 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
 
 -- ── round trip 2 ──
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
@@ -342,11 +337,10 @@ ORDER BY migration_id DESC
 LIMIT $3;
 
 -- ── round trip 3 ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
 
 -- ── round trip 4 · 3 statements pipelined ──
 BEGIN;
@@ -420,7 +414,7 @@ INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4);
 -- → 1 affected
 
--- ── round trip 9 · 32 statements pipelined ──
+-- ── round trip 9 · 38 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
@@ -428,7 +422,9 @@ SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
-CREATE TABLE IF NOT EXISTS region (
+CREATE SCHEMA IF NOT EXISTS core;
+CREATE SCHEMA IF NOT EXISTS housekeeping;
+CREATE TABLE IF NOT EXISTS core.region (
   region_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   code CHARACTER VARYING(8) NOT NULL,
   name TEXT NOT NULL,
@@ -437,23 +433,23 @@ CREATE TABLE IF NOT EXISTS region (
   CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id),
   CONSTRAINT uq_mkyshoqo UNIQUE (code),
   CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id)
-    REFERENCES region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
+    REFERENCES core.region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX IF NOT EXISTS ix_oplurktf
-  ON region (parent_region_id)
+  ON core.region (parent_region_id)
   WHERE parent_region_id IS NOT NULL;
-CREATE TABLE IF NOT EXISTS room_category_type (
+CREATE TABLE IF NOT EXISTS core.room_category_type (
   room_category_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
   CONSTRAINT pk_isqnmxfy PRIMARY KEY (room_category_type_id),
   CONSTRAINT uq_wzwrddnw UNIQUE (code)
 );
-INSERT INTO room_category_type (room_category_type_id, code)
+INSERT INTO core.room_category_type (room_category_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
 ON CONFLICT (room_category_type_id) DO NOTHING;
 -- → 4 affected
-CREATE TABLE IF NOT EXISTS dormitory (
+CREATE TABLE IF NOT EXISTS core.dormitory (
   dormitory_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   region_id BIGINT,
   code CHARACTER VARYING(8) NOT NULL,
@@ -469,12 +465,12 @@ CREATE TABLE IF NOT EXISTS dormitory (
   CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id),
   CONSTRAINT uq_ivjxbpoj UNIQUE (code),
   CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id)
-    REFERENCES region (region_id) ON DELETE SET NULL
+    REFERENCES core.region (region_id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS ix_injmsxfq
-  ON dormitory (region_id)
+  ON core.dormitory (region_id)
   WHERE region_id IS NOT NULL;
-CREATE TABLE IF NOT EXISTS room (
+CREATE TABLE IF NOT EXISTS housekeeping.room (
   room_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   dormitory_id BIGINT NOT NULL,
   number CHARACTER VARYING(8) NOT NULL,
@@ -488,17 +484,29 @@ CREATE TABLE IF NOT EXISTS room (
   CONSTRAINT pk_firfkjph PRIMARY KEY (room_id),
   CONSTRAINT uq_shlxfdur UNIQUE (dormitory_id, number),
   CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id)
-    REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT,
+    REFERENCES core.room_category_type (room_category_type_id) ON DELETE RESTRICT,
   CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id)
-    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
+    REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
   CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8),
   CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500)
 );
 CREATE INDEX IF NOT EXISTS ix_cgjpzwul
-  ON room (dormitory_id, room_category_type_id)
+  ON housekeeping.room (dormitory_id, room_category_type_id)
   WHERE out_of_service IS FALSE;
 CREATE INDEX IF NOT EXISTS ix_hmmggazq
-  ON room (room_category_type_id);
+  ON housekeeping.room (room_category_type_id);
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
 -- → 1 affected
@@ -555,7 +563,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- … 232 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
+-- … 470 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
 ```
 
 </details>
@@ -588,5 +596,5 @@ COMMIT;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 1 · Opening the Blueprints](01_blueprints_and_sync.md) | [Act II · Planned Renovations →](act2/index.md) |
+| [← Chapter 1 · Opening the Blueprints](01_blueprints_and_sync.md) | [Chapter 3 · Signed Work Orders →](03_versioned_migrations.md) |
 <!-- /dorm:nav -->

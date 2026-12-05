@@ -16,11 +16,10 @@
 <!-- dorm:chapters 4 -->
 | Ch. | Shift | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
-| 13 | [The Nightly Feed](../13_staging_and_merge_import.md) | Stage a whole partner feed and MERGE it with full OLD/NEW reporting in one round trip. | `temp=True tables` `pipe.stage()` `pg.merge()` |
-| 14 | [Lisbon Can't See Porto](../14_multitenancy_rls.md) | Tenant isolation enforced by PostgreSQL itself, and still one round trip behind PgBouncer. | `enable_rls()` `create_policy()` `local_settings=` |
-| 15 | [A Million Door Scans](../15_partitioning_door_events.md) | Monthly partitions with a safety-net default, and EXPLAIN proof that old months are skipped. | `PartitionBy.range()` `create_partition()` `default partition` |
-| 16 | [The Polar Bears Arrive](../16_arrow_polars_analytics.md) | PostgreSQL to Polars and back over Arrow and binary COPY, with zero Python row objects. | `copy_from_arrow()` `on_error="ignore"` `pool.arrow()` |
-| 17 | [ETL, Lakehouse & Reverse ETL](../17_arrow_duckdb_lakehouse.md) | Zero-CSV ETL, Parquet archival, and Reverse ETL across PostgreSQL, Polars, and DuckDB. | `__arrow_c_stream__` `ETL / EtLT` `Reverse ETL` |
+| 5 | [Group Bookings & Folios](../05_joins_and_folios.md) | Joins that write themselves, refuse to be ambiguous, and load parents plus children in 2 round trips. | `JOIN … USING` `JoinLintError` `link tables` |
+| 6 | [No Double Bookings](../06_temporal_bookings.md) | PostgreSQL makes double bookings impossible inside the primary key itself. | `TemporalPrimaryKey` `WITHOUT OVERLAPS` `Range[date]` |
+| 7 | [Payments & Chores](../07_inheritance_payments_tasks.md) | Polymorphic models backed by real foreign keys instead of magic strings. | `discriminator()` `single-table inheritance` `class-table inheritance` |
+| 8 | [The 3 AM Task Board](../08_transactions_locks_queue.md) | A transactional work queue with no broker: PostgreSQL does the locking and the messaging. | `savepoint()` `advisory_xact_lock()` `retry_transaction()` |
 <!-- /dorm:chapters -->
 
 ## The Act IV schema
@@ -56,5 +55,5 @@ class DoorEvent(SecurityTable):
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 12 · Mapping the Empire](../12_hierarchy_regions_cte.md) | [Chapter 13 · The Nightly Feed →](../13_staging_and_merge_import.md) |
+| [← Chapter 15 · A Million Door Scans](../15_partitioning_door_events.md) | [Chapter 16 · The Polar Bears Arrive →](../16_arrow_polars_analytics.md) |
 <!-- /dorm:nav -->

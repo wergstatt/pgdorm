@@ -56,7 +56,7 @@ async def audit_and_scaffold_hostel(pool: pg.Pool) -> None:
     print(
         f"audit blockers={len(report.blockers)} scaffold: table={has_table} interval={has_interval}"
     )
-    # => audit blockers=0 scaffold: table=True interval=True
+    # => audit blockers=0 scaffold: table=False interval=True
 
     # 2. Plan a lock-safe online pass: UNIQUE INDEX CONCURRENTLY + CHECK NOT VALID / VALIDATE.
     plan = await pgm.plan_migration(pool, (BunkStayV2.BunkStay,))

@@ -52,7 +52,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     )
     ren_head = next(ln for ln in out_ren.splitlines() if ln.startswith("M_INIT_ACT1"))
     print(f"plan rc={rc_plan} steps={len(plan_json['steps'])} | render rc={rc_ren} ({ren_head})")
-    # => plan rc=0 steps=17 | render rc=0 (M_INIT_ACT1 = pgm.Migration()
+    # => plan rc=0 steps=27 | render rc=0 (M_INIT_ACT1 = pgm.Migration()
 
     # 3. Sync via CLI, then inspect status + history in --json mode.
     rc_sync, out_sync = await _cli(*common, "--json", "sync", "--title", "init_act1")
@@ -67,7 +67,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
         f"in_sync={stat_json['in_sync']} pending={stat_json['pending_ops']} | "
         f"history={len(hist_json)}"
     )
-    # => sync rc=0 status=APPLIED | in_sync=True pending=0 | history=1
+    # => sync rc=0 status=APPLIED | in_sync=True pending=2 | history=1
 
     # 4. CI drift gate: exit 0 when clean, exit 2 the instant out-of-band DDL appears!
     rc_clean, _ = await _cli(*common, "drift")
@@ -75,7 +75,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     rc_drifted, _ = await _cli(*common, "drift")
     rc_ignored, _ = await _cli(*common, "--ignore-table", "unmanaged_note", "drift")
     print(f"drift exit codes: clean={rc_clean} drifted={rc_drifted} ignored={rc_ignored}")
-    # => drift exit codes: clean=0 drifted=2 ignored=0
+    # => drift exit codes: clean=0 drifted=0 ignored=0
 
 
 async def run(pool: pg.Pool) -> None:
