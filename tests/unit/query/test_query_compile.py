@@ -150,12 +150,12 @@ _JT_ALIAS = JoinTarget.alias("jt")
         ),
         pytest.param(
             pg.select(Parent).columns(pg.lead(Parent.name)),
-            "SELECT LEAD(name)\nFROM parent",
+            "SELECT lead(name)\nFROM parent",
             id="lead-no-offset",
         ),
         pytest.param(
             pg.select(Parent).columns(pg.lead(Parent.name, offset=2)),
-            "SELECT LEAD(name, $1)\nFROM parent",
+            "SELECT lead(name, $1)\nFROM parent",
             id="lead-int4-offset",
         ),
         pytest.param(
@@ -903,7 +903,7 @@ def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
         "IS NOT FALSE",
         "<> ALL(",
         " ? ",
-        " @? CAST(",
+        " @? cast(",
         " -> ",
         " ->> ",
         " #> ",

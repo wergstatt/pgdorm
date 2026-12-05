@@ -175,14 +175,14 @@ impl SqlWriter {
                 self.with_parens(true, |w| w.write_expr(inner, 0, qualify_tables));
             }
             Expr::Cast { expr, pg_type } => {
-                self.sql.push_str("CAST(");
+                self.sql.push_str("cast(");
                 self.write_expr(expr, 0, qualify_tables);
                 self.sql.push_str(" AS ");
                 self.sql.push_str(&pg_type.sql_name());
                 self.sql.push(')');
             }
             Expr::Extract { field, source } => {
-                self.sql.push_str("EXTRACT(");
+                self.sql.push_str("extract(");
                 self.sql.push_str(field);
                 self.sql.push_str(" FROM ");
                 self.write_expr(source, 0, qualify_tables);
@@ -212,7 +212,7 @@ impl SqlWriter {
             w.sql.push_str(op.as_sql());
             w.sql.push(' ');
             if matches!(op, BinOp::JsonPathExists) {
-                w.sql.push_str("CAST(");
+                w.sql.push_str("cast(");
                 w.write_expr(right, 0, qualify_tables);
                 w.sql.push_str(" AS JSONPATH)");
             } else {

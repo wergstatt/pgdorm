@@ -42,7 +42,7 @@ Python user code (model/, query/, runtime/)
   - Fuse lazy `BEGIN`, transaction-scoped `set_config(..., true)` (RLS / pooler `search_path`), `pg_temp` staging (`ON COMMIT DELETE ROWS` with per-connection init tracking on direct pools, `ON COMMIT DROP` on transaction poolers), and `COMMIT` into single-`Sync` pipelines.
   - **PgBouncer / transaction-pooling hygiene**: `Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)` omits startup `options` (`08P01`), rejects `on_commit=pg.enums.OnCommit.DELETE_ROWS`, and supports `prepared_statements=False` (unnamed `""` statements).
   - Send `Execute { max_rows: 0 }` (preserves parallel query workers) and eager `Close(Portal)` before `Sync`.
-- **Canonical SQL formatting**: Clause-per-line uppercase keywords, 2-space indent for >3-column projections / multi-field `SET` / `MERGE` arms, and optional trailing `\n/* op:<area>.<op> */` when `.tag(...)` is set.
+- **Canonical SQL formatting**: Clause-per-line uppercase keywords and types, lowercase function calls (`count(*)`, `coalesce(...)`, `cast(x AS INTEGER)`, `extract(HOUR FROM ...)`), 2-space indent for >3-column projections / multi-field `SET` / `MERGE` arms, and optional trailing `\n/* op:<area>.<op> */` when `.tag(...)` is set.
 - **Schema & Join Defaults**:
   - **Strict 1-to-1 table naming**: Derived from class name in singular `snake_case` (`OrderItem` -> `"order_item"`). Explicit `name="..."` overrides are forbidden (`SchemaLintError`).
   - **Disjoint `TypeTable` namespace**: `pg.TypeTable` subclasses must end with `Type` (`_type`); regular `pg.Table` subclasses cannot. User tables cannot target `_pgdorm`.

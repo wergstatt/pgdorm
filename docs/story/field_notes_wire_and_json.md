@@ -52,7 +52,7 @@ When an API endpoint only needs UTF-8 JSON bytes, hydrating Python objects just 
 | Mode | Where JSON is built | Wire format | `NUMERIC` / `Decimal` | Best for |
 | :--- | :--- | :--- | :--- | :--- |
 | `mode="client"` (default) | **Wire JSON Transcoding** in Rust | Compact PG binary `DataRow` | Exact string-quoted (`"95.00"`) | Offloading CPU from PostgreSQL; exact financial precision |
-| `mode="server"` | **Server JSON Aggregation** in PostgreSQL (`COALESCE(json_agg(row_to_json(...)), '[]'::json)`) | Single JSON text column | JSON number (`95.0`) | Near-zero Python/Rust CPU for shaped/nested API payloads |
+| `mode="server"` | **Server JSON Aggregation** in PostgreSQL (`coalesce(json_agg(row_to_json(...)), '[]'::json)`) | Single JSON text column | JSON number (`95.0`) | Near-zero Python/Rust CPU for shaped/nested API payloads |
 
 <!-- dorm:code wire_slots_and_json_modes#client_vs_server_json_modes -->
 ```python title="examples/168_wire_slots_and_json_modes.py · client_vs_server_json_modes" hl_lines="22"

@@ -455,7 +455,7 @@ class ExtractField(StrEnum):
 ```
 <!-- /dorm:sig -->
 
-Closed set of PostgreSQL `EXTRACT(field FROM ...)` field names accepted by `pg.extract(...)`.
+Closed set of PostgreSQL `extract(field FROM ...)` field names accepted by `pg.extract(...)`.
 
 ### `FrameBoundKind` {#FrameBoundKind}
 

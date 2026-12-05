@@ -85,7 +85,7 @@ async def jsonpath_and_jsonb_ops(pool: pg.Pool) -> None:
 ## 3. Correlated `LATERAL`, Hoisted `QUALIFY`, and `.pipe()`
 
 - `pg.lateral(..., alias=...)` + `Select.join_lateral(..., kind="left")` expresses correlated top-K subqueries with typed `.col(name, py_type)` references.
-- `Select.qualify(predicate)` hoists window-function filters (`ROW_NUMBER() OVER (...) = 1`) into a clean wrapping subquery automatically.
+- `Select.qualify(predicate)` hoists window-function filters (`row_number() OVER (...) = 1`) into a clean wrapping subquery automatically.
 - `Select.pipe(fn)` composes reusable query filters without subclassing.
 
 <!-- dorm:code fts_jsonpath_and_dml#lateral_qualify_and_pipe -->

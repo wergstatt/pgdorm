@@ -48,16 +48,16 @@ def test_rust_expr_to_ddl_sql_compiles_unqualified_predicates_and_literals() -> 
     assert func("lower", DdlSample.label)._rust.to_ddl_sql() == "lower(label)"
     assert (
         coalesce(DdlSample.deleted_at, lit(datetime(2025, 1, 1, tzinfo=UTC)))._rust.to_ddl_sql()
-        == "COALESCE(deleted_at, '2025-01-01 00:00:00+00'::timestamptz)"
+        == "coalesce(deleted_at, '2025-01-01 00:00:00+00'::timestamptz)"
     )
     assert (
         extract(pg.enums.ExtractField.YEAR, DdlSample.created_on)._rust.to_ddl_sql()
-        == "EXTRACT(YEAR FROM created_on)"
+        == "extract(YEAR FROM created_on)"
     )
-    assert cast(DdlSample.retries, "text")._rust.to_ddl_sql() == "CAST(retries AS TEXT)"
-    assert greatest(DdlSample.retries, 0)._rust.to_ddl_sql() == "GREATEST(retries, 0)"
-    assert least(DdlSample.retries, 10)._rust.to_ddl_sql() == "LEAST(retries, 10)"
-    assert nullif(DdlSample.label, "")._rust.to_ddl_sql() == "NULLIF(label, '')"
+    assert cast(DdlSample.retries, "text")._rust.to_ddl_sql() == "cast(retries AS TEXT)"
+    assert greatest(DdlSample.retries, 0)._rust.to_ddl_sql() == "greatest(retries, 0)"
+    assert least(DdlSample.retries, 10)._rust.to_ddl_sql() == "least(retries, 10)"
+    assert nullif(DdlSample.label, "")._rust.to_ddl_sql() == "nullif(label, '')"
     assert tuple_(DdlSample.retries, DdlSample.label)._rust.to_ddl_sql() == "(retries, label)"
 
 

@@ -31,7 +31,7 @@ pub fn wrap_server_json(
     let proj = if single_object {
         "SELECT row_to_json(_pgdorm_j)"
     } else {
-        "SELECT COALESCE(json_agg(row_to_json(_pgdorm_j)), '[]'::json)"
+        "SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)"
     };
     let indented = crate::layout::indent_continuations(inner, "  ");
     let mut wrapped = if is_top_level_dml(inner) {
@@ -82,7 +82,7 @@ mod tests {
         let arr = wrap_server_json(&q, false).unwrap();
         assert_eq!(
             arr.sql,
-            "SELECT COALESCE(json_agg(row_to_json(_pgdorm_j)), '[]'::json)\nFROM (\n  SELECT id\n  FROM guest\n  WHERE id = $1\n) AS _pgdorm_j\n/* op:guest.list */"
+            "SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)\nFROM (\n  SELECT id\n  FROM guest\n  WHERE id = $1\n) AS _pgdorm_j\n/* op:guest.list */"
         );
         assert_eq!(arr.params, q.params);
         assert_eq!(arr.param_types, q.param_types);

@@ -77,7 +77,7 @@ def test_window_order_by_expr_and_nulls_first() -> None:
         .group_by(ClubMember.club_member_id)
         .order_by(ClubMember.slots.asc(nulls_first=True))
     )
-    assert "OVER (ORDER BY SUM(slots) DESC NULLS FIRST)" in q.sql
+    assert "OVER (ORDER BY sum(slots) DESC NULLS FIRST)" in q.sql
     assert "ORDER BY slots ASC NULLS FIRST" in q.sql
 
     unaliased_q = compile_stmt(

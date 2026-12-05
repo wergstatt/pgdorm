@@ -410,7 +410,7 @@ VALUES
 
 -- flush 35 · 1 RTT
 -- [1] → 1 row
-SELECT COUNT(*)
+SELECT count(*)
 FROM door_event
 
 -- flush 36 · 1 RTT

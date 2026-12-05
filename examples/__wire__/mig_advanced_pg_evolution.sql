@@ -2066,7 +2066,7 @@ VALUES ($1, $2, $3)
 
 -- flush 123 · 1 RTT
 -- [1] → 1 row
-SELECT COUNT(*)
+SELECT count(*)
 FROM region
 
 -- flush 124 · 1 RTT
@@ -2337,7 +2337,7 @@ ALTER TABLE front_desk_note
 
 -- flush 139 · 1 RTT
 -- [1]
-CREATE POLICY front_desk_note_dorm_iso ON front_desk_note USING (CAST(dormitory_id AS TEXT) = current_setting('app.dormitory_id', TRUE))
+CREATE POLICY front_desk_note_dorm_iso ON front_desk_note USING (cast(dormitory_id AS TEXT) = current_setting('app.dormitory_id', TRUE))
 
 -- flush 140 · 1 RTT
 -- [1]

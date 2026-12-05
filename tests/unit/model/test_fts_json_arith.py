@@ -114,7 +114,7 @@ def test_json_object_and_sql_json_path_helpers() -> None:
     # >50 fields automatically chunk into (jsonb_build_object(...) || ...)::json
     many_fields = {f"f{i}": i for i in range(55)}
     chunked_q = pg.compile(pg.select_expr(pg.json_object(**many_fields)))
-    assert "CAST(jsonb_build_object(" in chunked_q.sql
+    assert "cast(jsonb_build_object(" in chunked_q.sql
     assert " || jsonb_build_object(" in chunked_q.sql
     assert " AS JSON)" in chunked_q.sql
 
@@ -137,7 +137,7 @@ def test_json_object_and_sql_json_path_helpers() -> None:
     assert "jsonb_path_query_first(" in q_path.sql
     assert "jsonb_path_exists(" in q_path.sql
     assert "jsonb_path_match(" in q_path.sql
-    assert "CAST($2 AS JSONPATH)" in q_path.sql
+    assert "cast($2 AS JSONPATH)" in q_path.sql
     assert "JSONPATH" in q_path.param_types
 
 
@@ -159,8 +159,8 @@ def test_full_text_search_and_whole_row_helpers() -> None:
     )
     assert "ts_rank(" in q_fts.sql
     assert "ts_rank_cd(" in q_fts.sql
-    assert "websearch_to_tsquery(CAST($1 AS REGCONFIG), $2)" in q_fts.sql
-    assert "plainto_tsquery(CAST($4 AS REGCONFIG), $5)" in q_fts.sql
+    assert "websearch_to_tsquery(cast($1 AS REGCONFIG), $2)" in q_fts.sql
+    assert "plainto_tsquery(cast($4 AS REGCONFIG), $5)" in q_fts.sql
     assert "phraseto_tsquery($6)" in q_fts.sql
     assert "@@ websearch_to_tsquery($8)" in q_fts.sql
     assert "@@ $9" in q_fts.sql

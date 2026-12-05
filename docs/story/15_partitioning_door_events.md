@@ -546,7 +546,7 @@ VALUES
 -- → 3 affected
 
 -- ── round trip 34 ──
-SELECT COUNT(*)
+SELECT count(*)
 FROM door_event;
 -- → 1 row
 

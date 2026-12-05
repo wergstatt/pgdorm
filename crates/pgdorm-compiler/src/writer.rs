@@ -193,7 +193,7 @@ impl SqlWriter {
                 Value::Array(_, items) => Value::Array(PgType::Text, items),
                 other => other,
             };
-            self.sql.push_str("CAST(");
+            self.sql.push_str("cast(");
             self.push_bind(bound_val, bind_ty, slot);
             self.sql.push_str(" AS ");
             self.sql.push_str(&elem_type.sql_name());

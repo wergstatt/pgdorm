@@ -639,7 +639,7 @@ async def sync_identity_from_max(
 ```
 <!-- /dorm:sig -->
 
-Compute `MAX(column) + 1` via typed ORM and emit `ALTER COLUMN ... RESTART WITH`.
+Compute `max(column) + 1` via typed ORM and emit `ALTER COLUMN ... RESTART WITH`.
 
 ### `validate_adoption_map` {#validate_adoption_map}
 

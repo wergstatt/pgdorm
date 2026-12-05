@@ -368,7 +368,7 @@ PAGES: tuple[Page, ...] = (
         clock="Month 2 · 06:00",
         example="analytics_revenue_report",
         difficulty=3,
-        features=("FILTER (WHERE …)", "ROLLUP", "GROUPING()", "window frames", "qualify()"),
+        features=("FILTER (WHERE …)", "ROLLUP", "grouping()", "window frames", "qualify()"),
         pitch=(
             "Subtotals, grand totals and top-N per group without pulling a single row into Python."
         ),

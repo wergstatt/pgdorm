@@ -526,7 +526,7 @@ WITH _p AS NOT MATERIALIZED (
 SELECT _p.dormitory_id, _p.region_id, _p.code, _p.name, _p.city, _p.country, _p.timezone, _p.check_in, _p.check_out, _p.city_tax, _p.opened_on, _lat.rooms_json
 FROM _p
 LEFT JOIN LATERAL (
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('number', _c.number, 'floor', _c.floor) ORDER BY _c.number ASC), '[]'::jsonb) AS rooms_json
+  SELECT coalesce(jsonb_agg(jsonb_build_object('number', _c.number, 'floor', _c.floor) ORDER BY _c.number ASC), '[]'::jsonb) AS rooms_json
   FROM room AS _c
   WHERE _c.dormitory_id = _p.dormitory_id
 ) AS _lat ON TRUE
