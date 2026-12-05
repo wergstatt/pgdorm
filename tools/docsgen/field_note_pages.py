@@ -215,31 +215,6 @@ FIELD_NOTE_PAGES: tuple[Page, ...] = (
     ),
 )
 
-HALL_OF_SHAME_PAGE = Page(
-    path="story/hall_of_shame.md",
-    title="Zero-SQL Hall of Shame",
-    nav="Zero-SQL Hall of Shame",
-    kind="guide",
-    section="The Story",
-    example="hall_of_shame",
-    wire=True,
-    difficulty=4,
-    features=(
-        "generate_series() + FILTER",
-        "Gap-and-Island Windows",
-        "Recursive CTE + CUBE",
-        "FTS + JSONPath Hybrid",
-        "SKIP LOCKED + Write CTE",
-        "LATERAL + PERCENTILE_CONT",
-    ),
-    pitch=(
-        "Six gnarly production PostgreSQL queries that ORMs normally punt to raw SQL — "
-        "all expressed 100% typed in pgdorm."
-    ),
-    scene="basement",
-    tech_nav="6 Gnarly 1-RTT PG Queries",
-)
-
 STORY_CLOSER_PAGES: tuple[Page, ...] = (
     Page(
         path="story/schema_reference.md",
@@ -248,7 +223,6 @@ STORY_CLOSER_PAGES: tuple[Page, ...] = (
         kind="ref",
         section="The Story",
     ),
-    HALL_OF_SHAME_PAGE,
 )
 
 BACKSTAGE_PAGES: tuple[Page, ...] = (

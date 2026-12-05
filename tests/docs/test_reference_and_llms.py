@@ -45,8 +45,6 @@ def test_swap_nav_links_wraps_story_chapters_and_sets_wcag_aria_label() -> None:
         '\n  <span class="md-ellipsis">\n    8 · The 3 AM Task Board\n  </span>\n</a>'
         '<a href="../migrations/act1/" class="md-nav__link">'
         '\n  <span class="md-ellipsis">\n    Act I · Blueprints &amp; Guardrails\n  </span>\n</a>'
-        '<a href="../story/hall_of_shame/" class="md-nav__link">'
-        '\n  <span class="md-ellipsis">\n    Zero-SQL Hall of Shame\n  </span>\n</a>'
     )
     out = components.swap_nav_links(sample)
     assert '<span class="dorm-swap">' in out
@@ -54,7 +52,6 @@ def test_swap_nav_links_wraps_story_chapters_and_sets_wcag_aria_label() -> None:
     assert '<span class="dorm-swap__tech">8 · Locks, SKIP LOCKED &amp; NOTIFY</span>' in out
     assert 'aria-label="8 · The 3 AM Task Board — Locks, SKIP LOCKED &amp; NOTIFY"' in out
     assert '<span class="dorm-swap__tech">Act I · Catalog Diff, Sync &amp; Online DDL</span>' in out
-    assert '<span class="dorm-swap__tech">6 Gnarly 1-RTT PG Queries</span>' in out
 
 
 def test_pager_md_emits_dorm_swap_for_story_chapters() -> None:

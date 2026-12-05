@@ -38,42 +38,6 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         reason="Legacy hostel stay table snapshots (V1/V2) during assimilation.",
     ),
     CompanionEntry(
-        example_slug="hall_of_shame",
-        class_name="ConciergeItem",
-        category=CompanionCategory.COUNTER_EXAMPLE,
-        reason="Hall-of-shame counter-example table for schema/query anti-patterns.",
-    ),
-    CompanionEntry(
-        example_slug="hall_of_shame",
-        class_name="DispatchArchive",
-        category=CompanionCategory.COUNTER_EXAMPLE,
-        reason="Hall-of-shame counter-example archive table.",
-    ),
-    CompanionEntry(
-        example_slug="hall_of_shame",
-        class_name="DispatchJob",
-        category=CompanionCategory.COUNTER_EXAMPLE,
-        reason="Hall-of-shame counter-example queue table.",
-    ),
-    CompanionEntry(
-        example_slug="hall_of_shame",
-        class_name="DormEvent",
-        category=CompanionCategory.COUNTER_EXAMPLE,
-        reason="Hall-of-shame counter-example event table.",
-    ),
-    CompanionEntry(
-        example_slug="hall_of_shame",
-        class_name="StayCheckin",
-        category=CompanionCategory.COUNTER_EXAMPLE,
-        reason="Hall-of-shame counter-example check-in table.",
-    ),
-    CompanionEntry(
-        example_slug="hall_of_shame",
-        class_name="WingNode",
-        category=CompanionCategory.COUNTER_EXAMPLE,
-        reason="Hall-of-shame counter-example hierarchy table.",
-    ),
-    CompanionEntry(
         example_slug="mig_adopting_legacy_schemas",
         class_name="Bunk",
         category=CompanionCategory.LEGACY,

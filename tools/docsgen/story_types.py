@@ -1,4 +1,4 @@
-"""Story data types shared by `story.py` and section modules such as `proving.py`."""
+"""Story data types shared by `story.py` and section modules."""
 
 from dataclasses import dataclass
 from typing import Literal
@@ -14,7 +14,6 @@ type Section = Literal[
     "Renovations",
     "Assimilation",
     "Benchmarks",
-    "Proving Grounds",
     "Reference",
     "Backstage",
 ]

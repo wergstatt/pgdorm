@@ -72,5 +72,5 @@ After all nine renovation chapters, the canonical Dormitory schema carries the n
 
 | Previous | Next |
 | :--- | ---: |
-| [← Zero-SQL Hall of Shame](../story/hall_of_shame.md) | [Act I · Blueprints & Guardrails →](act1/index.md) |
+| [← Dormitory Schema](../story/schema_reference.md) | [Act I · Blueprints & Guardrails →](act1/index.md) |
 <!-- /dorm:nav -->

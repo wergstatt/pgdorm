@@ -21,7 +21,6 @@ Tests that need PostgreSQL start a throwaway container on their own.
 | [`tests/integration/`](./integration/) | `integration` | yes | Every feature against a real PostgreSQL server, directly and behind PgBouncer | 100 |
 | [`tests/docs/`](./docs/) | `docs` | yes | Every tutorial runs and prints exactly what the docs claim, SQL included | 3 |
 | [`tests/compat/`](./compat/) | `unit` | no | Older release snapshots still load and diff | 1 |
-| [`tests/cases/`](./cases/) | `cases` | yes | Real open-source applications adopted step by step, graded by their own SQL | 21 |
 | [`tests/typing/`](./typing/) | `typing` | no | Correct code type-checks; wrong code is rejected | 2 |
 | [`tests/architecture/`](./architecture/) | `architecture` | no | Layering, size budgets and repository-wide rules hold | 9 |
 | [`tests/test_support/`](./test_support/) | `—` | — | Shared fixtures, seed data and database helpers (no tests) | 7 |
@@ -121,20 +120,6 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 </details>
 
 <details>
-<summary><strong><code>tests/cases/</code></strong> — 6 scopes · 21 modules</summary>
-
-| Scope | Modules | Shared helpers |
-| :--- | :--- | :--- |
-| [`tests/cases/`](./cases/) | `test_giants_conformance` | — |
-| [`apscheduler/`](./cases/apscheduler/) | `datastore`, `test_conformance`, `test_ladder`, `test_their_code` | `test_support.ladder` |
-| [`eventsourcing/`](./cases/eventsourcing/) | `recorder`, `test_conformance`, `test_ladder`, `test_their_code` | `test_support.ladder` |
-| [`fastapi_users/`](./cases/fastapi_users/) | `db`, `test_conformance`, `test_ladder`, `test_their_code` | `test_support.ladder` |
-| [`langgraph/`](./cases/langgraph/) | `saver`, `test_conformance`, `test_ladder`, `test_their_code` | `test_support.ladder` |
-| [`langgraph_store/`](./cases/langgraph_store/) | `store`, `test_conformance`, `test_ladder`, `test_their_code` | `test_support.ladder` |
-
-</details>
-
-<details>
 <summary><strong><code>tests/typing/</code></strong> — 1 scope · 2 modules</summary>
 
 | Scope | Modules | Shared helpers |
@@ -162,4 +147,4 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (188 test modules across 47 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (167 test modules across 41 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.

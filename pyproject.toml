@@ -55,21 +55,16 @@ pgdorm = "pgdorm.migrate:cli_main"
 
 [dependency-groups]
 dev = [
-    "apscheduler==4.0.0a6",
     "complexipy>=9.0",
     "duckdb>=1.2",
-    "eventsourcing==9.5.8",
     "fastapi>=0.115",
-    "fastapi-users==15.0.5",
     "filelock>=3.16",
     "griffe>=2.0",
     "httpx>=0.28",
     "hypothesis>=6.120",
     "import-linter>=2.17",
-    "langgraph==1.2.24",
     "maturin>=1.14,<2.0",
     "packaging>=24.0",
-    "pgqueuer==2.2.0",
     "polars>=1.25",
     "pre-commit>=4.0",
     "pydantic>=2.10",
@@ -96,13 +91,6 @@ bench = [
     "sqldataclass>=0.4.3",
     "sqlmodel>=0.0.24",
     "tortoise-orm>=0.25",
-]
-
-[tool.uv]
-# Python 3.15 ships PEP 784 stdlib `compression.zstd`; `zstandard==0.25.0` has zero cp315
-# wheels on PyPI and `langsmith` guards `from zstandard import ZstdCompressor` with ImportError.
-override-dependencies = [
-    "zstandard ; sys_platform == 'never'",
 ]
 
 [tool.maturin]
@@ -190,7 +178,6 @@ markers = [
     "unit: Fast pure-Python unit tests (0 Docker)",
     "integration: Live PostgreSQL 18/19 integration tests",
     "docs: Executable Elephant Dormitory examples and docsgen checks",
-    "cases: Real upstream applications bound, replayed and driven by pgdorm (adoption ladders)",
     "typing: Static typing reveal and negative compile-fail suites",
     "architecture: AST layering, zero-raw-SQL, and zero-mocking invariants",
     "pg(spec): Require a PostgreSQL major version constraint (e.g. '>=19')",

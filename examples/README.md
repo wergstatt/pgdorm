@@ -59,6 +59,5 @@ Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` c
 | `243` | [`243_mig_locks_pgbouncer_recovery.py`](./243_mig_locks_pgbouncer_recovery.py) | [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../docs/migrations/05_locks_pgbouncer_recovery.md) | Self-healing invalid index / unvalidated constraint recovery and PgBouncer-safe lease locks. |
 | `245` | [`245_mig_blueprints_and_sync.py`](./245_mig_blueprints_and_sync.py) | [Renovations Ch. 1 — Opening the Blueprints](../docs/migrations/01_blueprints_and_sync.md) | Everyday column edits (add, update, delete), baseline adoption, _pgdorm ledger, and drift. |
 | `293` | [`293_fts_jsonpath_and_dml.py`](./293_fts_jsonpath_and_dml.py) | [Field Notes · ORM Design · 6 · Search, JSONPath & DML](../docs/story/field_notes_search_json_and_dml.md) | Field Note 6 — Search, JSONPath, Lateral, Multi-Table DML & Deferrable FKs. |
-| `410` | [`410_hall_of_shame.py`](./410_hall_of_shame.py) | [Zero-SQL Hall of Shame](../docs/story/hall_of_shame.md) | The Zero-SQL Hall of Shame — 6 Live-Verified 1-RTT PostgreSQL Monster Exhibits. |
 
 > Keep line-count prefixes, this index and the book in sync after edits with `uv run --no-sync python examples/_tools.py sync-names`.

@@ -21,7 +21,7 @@ _HEADING_SYMBOL_RE = re.compile(
     r"^#{2,4}\s+`?(?P<sym>[A-Za-z_][A-Za-z0-9_]*)`?(?:\s*\([^)]*\))?\s*(?:\{#(?P<id>[^}]+)\})?$",
     re.MULTILINE,
 )
-_BACKLINK_RE = re.compile(r"\]\((?:\.\./)+(?:story|guide|assimilation|proving)/")
+_BACKLINK_RE = re.compile(r"\]\((?:\.\./)+(?:story|guide|assimilation)/")
 _SIG_BLOCK_RE = re.compile(
     r'```python\s+title="signature"\n(?P<code>.*?)```',
     re.DOTALL,

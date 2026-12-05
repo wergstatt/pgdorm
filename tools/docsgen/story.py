@@ -2,7 +2,6 @@ from docsgen.assimilation_pages import ASSIMILATION_PAGES
 from docsgen.benchmark_pages import BENCHMARK_PAGES
 from docsgen.field_note_pages import BACKSTAGE_PAGES, FIELD_NOTE_PAGES, STORY_CLOSER_PAGES
 from docsgen.guide_pages import GUIDE_PAGES
-from docsgen.proving_pages import PROVING_PAGES
 from docsgen.reference_pages import REFERENCE_PAGES
 from docsgen.renovation_pages import RENOVATION_ACTS, RENOVATION_PAGES
 from docsgen.story_types import ROMAN, Act, Kind, Page, Section
@@ -577,7 +576,6 @@ PAGES: tuple[Page, ...] = (
     *RENOVATION_PAGES,
     *ASSIMILATION_PAGES,
     *BENCHMARK_PAGES,
-    *PROVING_PAGES,
     *REFERENCE_PAGES,
     *BACKSTAGE_PAGES,
 )
@@ -589,7 +587,6 @@ SECTIONS: tuple[Section, ...] = (
     "Renovations",
     "Assimilation",
     "Benchmarks",
-    "Proving Grounds",
     "Reference",
     "Backstage",
 )

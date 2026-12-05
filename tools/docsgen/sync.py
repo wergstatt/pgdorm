@@ -7,7 +7,6 @@ from docsgen.bench import chart_files
 from docsgen.bench_footprint import chart_files as footprint_chart_files
 from docsgen.bench_interactive import render_duration_svg_files
 from docsgen.bench_orm import chart_files as orm_chart_files
-from docsgen.cases import RENDERERS as LADDER_RENDERERS
 from docsgen.examples import discover_examples
 from docsgen.paths import (
     BENCH_README,
@@ -17,7 +16,6 @@ from docsgen.paths import (
     REPO_ROOT,
     rel_link,
 )
-from docsgen.proving_cases import RENDERERS as CASE_RENDERERS
 from docsgen.regions import REGION_KINDS, Region, replace_regions
 from docsgen.render import RENDERERS, Ctx
 from docsgen.schema_diff import render_schema_diff
@@ -50,8 +48,6 @@ def markdown_sources() -> list[Path]:
 _ALL_RENDERERS: frozendict[str, Callable[[Ctx, Region], str | None]] = frozendict(
     {
         **RENDERERS,
-        **LADDER_RENDERERS,
-        **CASE_RENDERERS,
         "schema-diff": render_schema_diff,
         "sig": render_sig,
         **TEST_CODE_RENDERERS,
