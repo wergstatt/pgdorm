@@ -116,7 +116,7 @@ class DuckBaseModel:
 def test_insert_values_by_name_all_sources_and_overrides() -> None:
     # 1. @dataclass + nullable default=UNSET column omitted + TypeDecorator bound
     c_dc = pg.compile(pg.insert(BnItem).values(ItemDto(sku="  A1 ", name="Alpha"), by_name=True))
-    assert "INSERT INTO bn_item (\n  sku,\n  name,\n  qty,\n  tags\n)" in c_dc.sql
+    assert "INSERT INTO bn_item (sku, name, qty, tags)" in c_dc.sql
     assert "note" not in c_dc.sql
     assert "public_id" not in c_dc.sql
 
@@ -142,13 +142,13 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
             name="Gamma",
         )
     )
-    assert "INSERT INTO bn_item (\n  sku,\n  name,\n  qty,\n  tags\n)" in c_map.sql
+    assert "INSERT INTO bn_item (sku, name, qty, tags)" in c_map.sql
 
     # 4. Create (same-table and cross-table)
     c_create_same = pg.compile(
         pg.insert(BnItem).values(pg.Create(BnItem, sku="D1", name="Delta"), by_name=True)
     )
-    assert "sku,\n  name" in c_create_same.sql
+    assert "sku, name" in c_create_same.sql
 
     c_create_cross = pg.compile(
         pg.insert(BnItem).values(
@@ -178,7 +178,7 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
             exclude=("extra",),
         )
     )
-    assert "sku,\n  name,\n  qty,\n  tags" in c_cross_tbl.sql
+    assert "sku, name, qty, tags" in c_cross_tbl.sql
 
     # 6. STI variant and disjoint CTI subtype auto-inject discriminator
     @dataclass(frozen=True, kw_only=True, slots=True)
@@ -217,7 +217,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
             by_name=True,
         )
     )
-    assert "bn_item (\n  sku,\n  name,\n  qty,\n  tags\n)" in dc_q.sql
+    assert "bn_item (sku, name, qty, tags)" in dc_q.sql
 
     # 2. Duck-typed BaseModel batch
     bm_q = pg.compile(
@@ -227,7 +227,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
             by_name=True,
         )
     )
-    assert "bn_item (\n  sku,\n  name,\n  qty,\n  tags\n)" in bm_q.sql
+    assert "bn_item (sku, name, qty, tags)" in bm_q.sql
 
     # 3. Mapping batch: homogeneous + heterogeneous sparse keys (factory/default/sql/nullable)
     hom_q = pg.compile(
@@ -267,7 +267,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
             by_name=True,
         )
     )
-    assert "sku,\n  name,\n  qty,\n  tags" in cr_q.sql
+    assert "sku, name, qty, tags" in cr_q.sql
 
     cr_cross_q = pg.compile(
         pg.insert_many(
@@ -346,7 +346,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
 
     # 9. Normal InsertMany with TypeDecorator fast/slow paths
     typed_many = pg.compile(pg.insert_many(BnItem, [BnItem(sku="  X ", name="Ex", note=None)]))
-    assert "bn_item (\n  sku,\n  name,\n  qty,\n  note,\n  tags\n)" in typed_many.sql
+    assert "bn_item (sku, name, qty, note, tags)" in typed_many.sql
 
 
 def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> None:

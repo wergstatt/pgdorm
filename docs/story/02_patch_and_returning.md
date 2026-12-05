@@ -205,108 +205,29 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
 -- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/patch_and_returning.sql
 
 -- ── round trip 1 ──
-INSERT INTO dormitory (
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on
-)
+INSERT INTO dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING
-  dormitory_id,
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on;
+RETURNING dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on;
 -- → 1 row
 
 -- ── round trip 2 ──
-INSERT INTO guest (
-  email,
-  first_name,
-  last_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in
-)
+INSERT INTO guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING
-  guest_id,
-  public_id,
-  email,
-  first_name,
-  last_name,
-  full_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in,
-  created_at;
+RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at;
 -- → 1 row
 
 -- ── round trip 3 ──
 UPDATE guest
 SET marketing_opt_in = $1
 WHERE guest_id = $2
-RETURNING
-  guest_id,
-  public_id,
-  email,
-  first_name,
-  last_name,
-  full_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in,
-  created_at;
+RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at;
 -- → 1 row
 
 -- ── round trip 4 ──
 UPDATE guest
 SET phone = $1
 WHERE guest_id = $2
-RETURNING
-  guest_id,
-  public_id,
-  email,
-  first_name,
-  last_name,
-  full_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in,
-  created_at;
+RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at;
 -- → 1 row
 
 -- ── round trip 5 ──
@@ -317,58 +238,22 @@ RETURNING OLD.peanut_points, NEW.peanut_points;
 -- → 1 row
 
 -- ── round trip 6 ──
-INSERT INTO room (
-  dormitory_id,
-  number,
-  floor,
-  room_category_type_id,
-  max_weight_kg,
-  max_guests,
-  amenities,
-  out_of_service
-)
+INSERT INTO room (dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 -- → 1 affected
 
 -- ── round trip 7 ──
-INSERT INTO room (
-  dormitory_id,
-  number,
-  floor,
-  room_category_type_id,
-  max_weight_kg,
-  max_guests,
-  amenities,
-  out_of_service
-)
+INSERT INTO room (dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 23505
 
 -- ── round trip 8 ──
-INSERT INTO room (
-  dormitory_id,
-  number,
-  floor,
-  room_category_type_id,
-  max_weight_kg,
-  max_guests,
-  amenities,
-  out_of_service
-)
+INSERT INTO room (dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 23514
 
 -- ── round trip 9 ──
-INSERT INTO room (
-  dormitory_id,
-  number,
-  floor,
-  room_category_type_id,
-  max_weight_kg,
-  max_guests,
-  amenities,
-  out_of_service
-)
+INSERT INTO room (dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 23503
 ```

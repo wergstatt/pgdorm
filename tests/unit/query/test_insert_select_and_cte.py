@@ -61,7 +61,7 @@ def test_insert_from_select_variants_and_validations() -> None:
     q_up = pg.compile(stmt_upsert)
     assert "ON CONFLICT (code) DO UPDATE SET" in q_up.sql
     assert "WHERE target_item.qty < $2" in q_up.sql
-    assert "RETURNING\n  target_item_id,\n  code,\n  name,\n  qty,\n  upper_code" in q_up.sql
+    assert "RETURNING target_item_id, code, name, qty, upper_code" in q_up.sql
     assert q_up.sql.endswith("\n/* op:target.sync */")
     assert hydration_target(stmt_upsert) is TargetItem
 

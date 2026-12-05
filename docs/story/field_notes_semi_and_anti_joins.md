@@ -1,7 +1,7 @@
 # Field Note 8 — Who's Actually Checked In? (Semi-Joins & Anti-Joins)
 
 <!-- dorm:hero -->
-**Field Notes · ORM Design** · 🕛 Post-Launch · 18:45 · ⏱ 5 min read · 🥜🥜🥜◌◌
+**Field Notes · ORM Design** · 🕛 Post-Launch · 18:45 · ⏱ 4 min read · 🥜🥜🥜◌◌
 
 `Select.semi_join()` · `Select.anti_join()` · `NULL-safe NOT EXISTS` · `Self-join Table.alias()` · `EXPLAIN Anti Join`
 
@@ -70,22 +70,7 @@ Look at the exact SQL `pgdorm` emits for a filtered `semi_join` and a self-refer
 <!-- dorm:sql semi_and_anti_joins match="WHERE EXISTS (" -->
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/semi_and_anti_joins.sql
-SELECT
-  guest_id,
-  public_id,
-  email,
-  first_name,
-  last_name,
-  full_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in,
-  created_at
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
 FROM guest
 WHERE EXISTS (
   SELECT 1
@@ -99,11 +84,7 @@ ORDER BY first_name ASC;
 <!-- dorm:sql semi_and_anti_joins match="FROM region AS child_region" -->
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/semi_and_anti_joins.sql
-SELECT
-  region_id,
-  code,
-  name,
-  parent_region_id
+SELECT region_id, code, name, parent_region_id
 FROM region
 WHERE NOT EXISTS (
   SELECT 1

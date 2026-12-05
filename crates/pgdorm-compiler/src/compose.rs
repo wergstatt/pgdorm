@@ -404,14 +404,8 @@ fn write_cti_step(
 }
 
 fn write_aliased_select(w: &mut SqlWriter, items: &[(String, String)]) {
-    let (prefix, sep, lead) = if items.len() > 3 {
-        ("SELECT\n", ",\n", "  ")
-    } else {
-        ("SELECT ", ", ", "")
-    };
-    w.push_str(prefix);
-    w.write_sep(items, sep, |w, (alias, col)| {
-        w.push_str(lead);
+    w.push_str("SELECT ");
+    w.write_sep(items, ", ", |w, (alias, col)| {
         w.push_str(&quote_ident(alias));
         w.push_str(".");
         w.push_str(&quote_ident(col));

@@ -151,76 +151,41 @@ COMMIT
 -- [1] → 1 row
 INSERT INTO region (code, name, parent_region_id)
 VALUES ($1, $2, $3)
-RETURNING
-  region_id,
-  code,
-  name,
-  parent_region_id
+RETURNING region_id, code, name, parent_region_id
 
 -- flush 3 · 1 RTT
 -- [1] → 1 row
 INSERT INTO region (code, name, parent_region_id)
 VALUES ($1, $2, $3)
-RETURNING
-  region_id,
-  code,
-  name,
-  parent_region_id
+RETURNING region_id, code, name, parent_region_id
 
 -- flush 4 · 1 RTT
 -- [1] → 1 row
 INSERT INTO region (code, name, parent_region_id)
 VALUES ($1, $2, $3)
-RETURNING
-  region_id,
-  code,
-  name,
-  parent_region_id
+RETURNING region_id, code, name, parent_region_id
 
 -- flush 5 · 1 RTT
 -- [1] → 1 row
 INSERT INTO region (code, name, parent_region_id)
 VALUES ($1, $2, $3)
-RETURNING
-  region_id,
-  code,
-  name,
-  parent_region_id
+RETURNING region_id, code, name, parent_region_id
 
 -- flush 6 · 1 RTT
 -- [1] → 1 row
 INSERT INTO region (code, name, parent_region_id)
 VALUES ($1, $2, $3)
-RETURNING
-  region_id,
-  code,
-  name,
-  parent_region_id
+RETURNING region_id, code, name, parent_region_id
 
 -- flush 7 · 1 RTT
 -- [1] → 1 row
 INSERT INTO region (code, name, parent_region_id)
 VALUES ($1, $2, $3)
-RETURNING
-  region_id,
-  code,
-  name,
-  parent_region_id
+RETURNING region_id, code, name, parent_region_id
 
 -- flush 8 · 1 RTT
 -- [1] → 2 affected
-INSERT INTO dormitory (
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on
-)
+INSERT INTO dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, ord)
 ORDER BY u.ord
@@ -235,19 +200,11 @@ ORDER BY region.region_id ASC
 -- flush 10 · 1 RTT
 -- [1] → 6 rows
 WITH RECURSIVE region_tree (region_id, code, name, parent_region_id) AS (
-  SELECT
-    region_id,
-    code,
-    name,
-    parent_region_id
+  SELECT region_id, code, name, parent_region_id
   FROM region
   WHERE parent_region_id IS NULL
   UNION ALL
-  SELECT
-    region.region_id,
-    region.code,
-    region.name,
-    region.parent_region_id
+  SELECT region.region_id, region.code, region.name, region.parent_region_id
   FROM region
   JOIN region_tree ON region.parent_region_id = region_tree.region_id
 )

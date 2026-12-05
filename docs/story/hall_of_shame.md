@@ -177,11 +177,7 @@ islands AS (
   SELECT guest_name, stay_day, sum(is_new) OVER (PARTITION BY guest_name ORDER BY stay_day ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS island_id
   FROM ordered
 )
-SELECT
-  guest_name,
-  min(stay_day) AS start_day,
-  max(stay_day) AS end_day,
-  count(*) AS nights
+SELECT guest_name, min(stay_day) AS start_day, max(stay_day) AS end_day, count(*) AS nights
 FROM islands
 GROUP BY guest_name, island_id
 HAVING count(*) >= $4
@@ -281,30 +277,17 @@ async def exhibit_recursive_cube(pool: pg.Pool) -> None:
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
 WITH RECURSIVE wing_tree AS (
-  SELECT
-    wing_node_id,
-    region_code,
-    tier,
-    beds
+  SELECT wing_node_id, region_code, tier, beds
   FROM wing_node
   WHERE parent_wing_node_id IS NULL
   UNION ALL
-  SELECT
-    wing_node.wing_node_id,
-    wing_node.region_code,
-    wing_node.tier,
-    wing_node.beds
+  SELECT wing_node.wing_node_id, wing_node.region_code, wing_node.tier, wing_node.beds
   FROM wing_node
   JOIN wing_tree ON wing_node.parent_wing_node_id = wing_tree.wing_node_id
 )
 SEARCH DEPTH FIRST BY wing_node_id SET depth_ord
 CYCLE wing_node_id SET is_cycle USING path
-SELECT
-  region_code,
-  tier,
-  grouping(region_code, tier) AS grp_mask,
-  sum(beds) FILTER (WHERE tier = $1) AS vip_beds,
-  sum(beds) AS total_beds
+SELECT region_code, tier, grouping(region_code, tier) AS grp_mask, sum(beds) FILTER (WHERE tier = $1) AS vip_beds, sum(beds) AS total_beds
 FROM wing_tree
 WHERE is_cycle = $2
 GROUP BY ROLLUP (region_code, tier)

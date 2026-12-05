@@ -87,46 +87,22 @@ ORDER BY u.ord
 
 -- flush 4 · 1 RTT
 -- [1] → 1 row
-INSERT INTO wing_node (
-  code,
-  parent_wing_node_id,
-  region_code,
-  tier,
-  beds
-)
+INSERT INTO wing_node (code, parent_wing_node_id, region_code, tier, beds)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4
 FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, ord)
 ORDER BY u.ord
-RETURNING
-  wing_node_id,
-  code,
-  parent_wing_node_id,
-  region_code,
-  tier,
-  beds
+RETURNING wing_node_id, code, parent_wing_node_id, region_code, tier, beds
 
 -- flush 5 · 1 RTT
 -- [1] → 2 affected
-INSERT INTO wing_node (
-  code,
-  parent_wing_node_id,
-  region_code,
-  tier,
-  beds
-)
+INSERT INTO wing_node (code, parent_wing_node_id, region_code, tier, beds)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4
 FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, ord)
 ORDER BY u.ord
 
 -- flush 6 · 1 RTT
 -- [1] → 3 affected
-INSERT INTO concierge_item (
-  wing_code,
-  title,
-  body,
-  fee,
-  meta
-)
+INSERT INTO concierge_item (wing_code, title, body, fee, meta)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4
 FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, ord)
 ORDER BY u.ord
@@ -154,11 +130,7 @@ islands AS (
   SELECT guest_name, stay_day, sum(is_new) OVER (PARTITION BY guest_name ORDER BY stay_day ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS island_id
   FROM ordered
 )
-SELECT
-  guest_name,
-  min(stay_day) AS start_day,
-  max(stay_day) AS end_day,
-  count(*) AS nights
+SELECT guest_name, min(stay_day) AS start_day, max(stay_day) AS end_day, count(*) AS nights
 FROM islands
 GROUP BY guest_name, island_id
 HAVING count(*) >= $4
@@ -167,30 +139,17 @@ ORDER BY guest_name ASC, min(stay_day) ASC
 -- flush 10 · 1 RTT
 -- [1] → 4 rows
 WITH RECURSIVE wing_tree AS (
-  SELECT
-    wing_node_id,
-    region_code,
-    tier,
-    beds
+  SELECT wing_node_id, region_code, tier, beds
   FROM wing_node
   WHERE parent_wing_node_id IS NULL
   UNION ALL
-  SELECT
-    wing_node.wing_node_id,
-    wing_node.region_code,
-    wing_node.tier,
-    wing_node.beds
+  SELECT wing_node.wing_node_id, wing_node.region_code, wing_node.tier, wing_node.beds
   FROM wing_node
   JOIN wing_tree ON wing_node.parent_wing_node_id = wing_tree.wing_node_id
 )
 SEARCH DEPTH FIRST BY wing_node_id SET depth_ord
 CYCLE wing_node_id SET is_cycle USING path
-SELECT
-  region_code,
-  tier,
-  grouping(region_code, tier) AS grp_mask,
-  sum(beds) FILTER (WHERE tier = $1) AS vip_beds,
-  sum(beds) AS total_beds
+SELECT region_code, tier, grouping(region_code, tier) AS grp_mask, sum(beds) FILTER (WHERE tier = $1) AS vip_beds, sum(beds) AS total_beds
 FROM wing_tree
 WHERE is_cycle = $2
 GROUP BY ROLLUP (region_code, tier)
