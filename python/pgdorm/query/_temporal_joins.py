@@ -7,6 +7,7 @@ from pgdorm.enums import AsofDirection, JoinKind, LateralJoinKind, _require_enum
 from pgdorm.model import (
     AnyTable,
     ColBase,
+    CtiSubtypeInfo,
     Expr,
     ExprBase,
     PgValue,
@@ -133,6 +134,13 @@ def resolve_temporal_join(
         raise QueryBuildError("Cannot combine by= with via=")
 
     base, alias = unwrap_table_alias(target)
+    if isinstance(base.__pg_inheritance__, CtiSubtypeInfo):
+        parent = base.__pg_inheritance__.parent.__name__
+        raise QueryBuildError(
+            f"asof_join/knn_join cannot target joined-table subtype {base.__name__!r}: its "
+            f"inherited columns live on {parent!r}. Join {parent!r} (filtered by its "
+            "discriminator) instead."
+        )
     target_qual = alias or base.__pg_table__
     if target_qual in _existing_table_qualifiers(source, joins):
         raise QueryBuildError(
