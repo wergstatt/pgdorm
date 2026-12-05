@@ -155,7 +155,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 <!-- dorm:arch budget -->
 - **File size:** 29 Python modules and 18 Rust files are over the 350-line budget.
-- **Cognitive complexity:** 31 Python functions score over 15.
+- **Cognitive complexity:** 30 Python functions score over 15.
 
 <details markdown="1">
 <summary>Grandfathered functions (cognitive-complexity caps)</summary>
@@ -183,7 +183,6 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm/migrate/_plan/_order.py::_defer_cross_op_fks` | 21 |
 | `pgdorm/query/_cti.py::compile_insert_subtype` | 21 |
 | `tools/archmap/dot.py::modules_dot` | 20 |
-| `pgdorm/migrate/_catalog/_canon.py::canonicalize_snapshot_with_pg` | 19 |
 | `bench/metrics.py::measure_work` | 18 |
 | `tools/docsgen/assimilation_compare.py::render_compare` | 18 |
 | `tools/docsgen/lint.py::check_markdown` | 18 |

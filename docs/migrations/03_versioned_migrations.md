@@ -218,7 +218,7 @@ Configure lock timeouts and retries directly on `MigrationApp(lock_timeout="2s",
 
 <!-- dorm:wire mig_versioned_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 133 statements in 55 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 132 statements in 52 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -255,44 +255,30 @@ CREATE TEMP TABLE _pgdorm_canon_0 (
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 ) ON COMMIT DROP;
 
--- ── round trip 3 ──
-SELECT
-  oid,
-  relname,
-  relnamespace,
-  relkind,
-  relispartition,
-  relam,
-  relrowsecurity
-FROM pg_catalog.pg_class
-WHERE relnamespace = pg_catalog.pg_my_temp_schema() AND relname = ANY($1);
--- → 1 row
+-- ── round trip 3 · 3 statements pipelined ──
+SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
+FROM pg_catalog.pg_attribute
+JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2;
+-- → 15 rows
+SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
+FROM pg_catalog.pg_attrdef
+JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1);
+-- → 7 rows
+SELECT pg_class.relname, pg_constraint.conname, pg_catalog.pg_get_constraintdef(pg_constraint.oid)
+FROM pg_catalog.pg_constraint
+JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2;
 
 -- ── round trip 4 ──
-SELECT attrelid, attnum, attname
-FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3;
--- → 15 rows
-
--- ── round trip 5 ──
-SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
-FROM pg_catalog.pg_attrdef
-WHERE adrelid = ANY($1);
--- → 7 rows
-
--- ── round trip 6 ──
-SELECT conrelid, conname, pg_catalog.pg_get_constraintdef(oid)
-FROM pg_catalog.pg_constraint
-WHERE conrelid = ANY($1) AND contype = $2;
-
--- ── round trip 7 ──
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2;
 -- → 1 row
 
--- ── round trip 8 ──
+-- ── round trip 5 ──
 SELECT
   migration_id,
   target_schema,
@@ -314,14 +300,14 @@ FROM _pgdorm.migration
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id ASC;
 
--- ── round trip 9 ──
+-- ── round trip 6 ──
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2;
 -- → 1 row
 
--- ── round trip 10 ──
+-- ── round trip 7 ──
 SELECT
   migration_id,
   target_schema,
@@ -344,18 +330,18 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3;
 
--- ── round trip 11 · 2 statements pipelined ──
+-- ── round trip 8 · 2 statements pipelined ──
 BEGIN;
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
 
--- ── round trip 12 ──
+-- ── round trip 9 ──
 SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = $1;
 -- → 1 row
 
--- ── round trip 13 ──
+-- ── round trip 10 ──
 SELECT
   pg_class.oid,
   pg_class.relname,
@@ -370,7 +356,7 @@ WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.reli
 ORDER BY pg_class.relname ASC;
 -- → 8 rows
 
--- ── round trip 14 · 12 statements pipelined ──
+-- ── round trip 11 · 12 statements pipelined ──
 SELECT
   attrelid,
   attnum,
@@ -465,10 +451,10 @@ FROM _pgdorm.lock_mode_type
 ORDER BY lock_mode_type_id ASC;
 -- → 5 rows
 
--- ── round trip 15 ──
+-- ── round trip 12 ──
 COMMIT;
 
--- ── round trip 16 ──
+-- ── round trip 13 ──
 UPDATE _pgdorm.migration
 SET
   migration_status_type_id = $1,
@@ -476,7 +462,7 @@ SET
   error_detail = $3
 WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6;
 
--- ── round trip 17 ──
+-- ── round trip 14 ──
 INSERT INTO _pgdorm.migration (
   target_schema,
   version,
@@ -513,7 +499,7 @@ RETURNING
   error_detail;
 -- → 1 row
 
--- ── round trip 18 ──
+-- ── round trip 15 ──
 INSERT INTO _pgdorm.migration_event (
   migration_id,
   migration_event_type_id,
@@ -524,7 +510,7 @@ INSERT INTO _pgdorm.migration_event (
 VALUES ($1, $2, $3, $4, $5);
 -- → 1 affected
 
--- ── round trip 19 · 13 statements pipelined ──
+-- ── round trip 16 · 13 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row

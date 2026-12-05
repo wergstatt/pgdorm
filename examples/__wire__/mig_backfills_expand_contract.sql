@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `mig_backfills_expand_contract`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 108
+-- round trips: 105
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -87,44 +87,30 @@ CREATE TEMP TABLE _pgdorm_canon_0 (
 ) ON COMMIT DROP
 
 -- flush 6 · 1 RTT
--- [1] → 1 row
-SELECT
-  oid,
-  relname,
-  relnamespace,
-  relkind,
-  relispartition,
-  relam,
-  relrowsecurity
-FROM pg_catalog.pg_class
-WHERE relnamespace = pg_catalog.pg_my_temp_schema() AND relname = ANY($1)
+-- [1] → 15 rows
+SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
+FROM pg_catalog.pg_attribute
+JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2
+-- [2] → 7 rows
+SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
+FROM pg_catalog.pg_attrdef
+JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1)
+-- [3]
+SELECT pg_class.relname, pg_constraint.conname, pg_catalog.pg_get_constraintdef(pg_constraint.oid)
+FROM pg_catalog.pg_constraint
+JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2
 
 -- flush 7 · 1 RTT
--- [1] → 15 rows
-SELECT attrelid, attnum, attname
-FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-
--- flush 8 · 1 RTT
--- [1] → 7 rows
-SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
-FROM pg_catalog.pg_attrdef
-WHERE adrelid = ANY($1)
-
--- flush 9 · 1 RTT
--- [1]
-SELECT conrelid, conname, pg_catalog.pg_get_constraintdef(oid)
-FROM pg_catalog.pg_constraint
-WHERE conrelid = ANY($1) AND contype = $2
-
--- flush 10 · 1 RTT
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
--- flush 11 · 1 RTT
+-- flush 8 · 1 RTT
 -- [1]
 SELECT
   migration_id,
@@ -148,19 +134,19 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3
 
--- flush 12 · 1 RTT
+-- flush 9 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1))
 
--- flush 13 · 1 RTT
+-- flush 10 · 1 RTT
 -- [1] → 1 row
 SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = $1
 
--- flush 14 · 1 RTT
+-- flush 11 · 1 RTT
 -- [1] → 8 rows
 SELECT
   pg_class.oid,
@@ -175,7 +161,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 15 · 1 RTT
+-- flush 12 · 1 RTT
 -- [1] → 46 rows
 SELECT
   attrelid,
@@ -272,11 +258,11 @@ SELECT lock_mode_type_id, code
 FROM _pgdorm.lock_mode_type
 ORDER BY lock_mode_type_id ASC
 
--- flush 16 · 1 RTT
+-- flush 13 · 1 RTT
 -- [1]
 COMMIT
 
--- flush 17 · 1 RTT
+-- flush 14 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration
 SET
@@ -285,7 +271,7 @@ SET
   error_detail = $3
 WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6
 
--- flush 18 · 1 RTT
+-- flush 15 · 1 RTT
 -- [1] → 1 row
 INSERT INTO _pgdorm.migration (
   target_schema,
@@ -322,7 +308,7 @@ RETURNING
   duration_ms,
   error_detail
 
--- flush 19 · 1 RTT
+-- flush 16 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -333,7 +319,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 20 · 1 RTT
+-- flush 17 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -404,7 +390,7 @@ CREATE INDEX IF NOT EXISTS ix_zklspgrt
 -- [13]
 COMMIT
 
--- flush 21 · 1 RTT
+-- flush 18 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (
   migration_id,
@@ -598,7 +584,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 22 · 1 RTT
+-- flush 19 · 1 RTT
 -- [1] → 3 rows
 SELECT
   pg_class.oid,
@@ -613,7 +599,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 23 · 1 RTT
+-- flush 20 · 1 RTT
 -- [1] → 19 rows
 SELECT
   attrelid,
@@ -698,7 +684,7 @@ SELECT loyalty_tier_type_id, code
 FROM loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
--- flush 24 · 1 RTT
+-- flush 21 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
@@ -727,7 +713,7 @@ RETURNING
   duration_ms,
   error_detail
 
--- flush 25 · 1 RTT
+-- flush 22 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -738,7 +724,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 26 · 1 RTT
+-- flush 23 · 1 RTT
 -- [1] → 3 affected
 INSERT INTO guest (
   email,
@@ -757,14 +743,14 @@ SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
 ORDER BY u.ord
 
--- flush 27 · 1 RTT
+-- flush 24 · 1 RTT
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
--- flush 28 · 1 RTT
+-- flush 25 · 1 RTT
 -- [1] → 1 row
 SELECT
   migration_id,
@@ -787,14 +773,14 @@ FROM _pgdorm.migration
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id ASC
 
--- flush 29 · 1 RTT
+-- flush 26 · 1 RTT
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
--- flush 30 · 1 RTT
+-- flush 27 · 1 RTT
 -- [1] → 1 row
 SELECT
   migration_id,
@@ -818,19 +804,19 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3
 
--- flush 31 · 1 RTT
+-- flush 28 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1))
 
--- flush 32 · 1 RTT
+-- flush 29 · 1 RTT
 -- [1] → 1 row
 SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = $1
 
--- flush 33 · 1 RTT
+-- flush 30 · 1 RTT
 -- [1] → 8 rows
 SELECT
   pg_class.oid,
@@ -845,7 +831,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 34 · 1 RTT
+-- flush 31 · 1 RTT
 -- [1] → 46 rows
 SELECT
   attrelid,
@@ -942,11 +928,11 @@ SELECT lock_mode_type_id, code
 FROM _pgdorm.lock_mode_type
 ORDER BY lock_mode_type_id ASC
 
--- flush 35 · 1 RTT
+-- flush 32 · 1 RTT
 -- [1]
 COMMIT
 
--- flush 36 · 1 RTT
+-- flush 33 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration
 SET
@@ -955,7 +941,7 @@ SET
   error_detail = $3
 WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6
 
--- flush 37 · 1 RTT
+-- flush 34 · 1 RTT
 -- [1] → 1 row
 INSERT INTO _pgdorm.migration (
   target_schema,
@@ -992,7 +978,7 @@ RETURNING
   duration_ms,
   error_detail
 
--- flush 38 · 1 RTT
+-- flush 35 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -1003,7 +989,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 39 · 1 RTT
+-- flush 36 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -1018,7 +1004,7 @@ ALTER TABLE guest
 -- [6]
 COMMIT
 
--- flush 40 · 1 RTT
+-- flush 37 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (
   migration_id,
@@ -1044,7 +1030,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 41 · 1 RTT
+-- flush 38 · 1 RTT
 -- [1] → 3 rows
 SELECT
   pg_class.oid,
@@ -1059,7 +1045,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 42 · 1 RTT
+-- flush 39 · 1 RTT
 -- [1] → 20 rows
 SELECT
   attrelid,
@@ -1136,7 +1122,7 @@ SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 43 · 1 RTT
+-- flush 40 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
@@ -1165,7 +1151,7 @@ RETURNING
   duration_ms,
   error_detail
 
--- flush 44 · 1 RTT
+-- flush 41 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -1176,19 +1162,19 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 45 · 1 RTT
+-- flush 42 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1))
 
--- flush 46 · 1 RTT
+-- flush 43 · 1 RTT
 -- [1] → 1 row
 SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = $1
 
--- flush 47 · 1 RTT
+-- flush 44 · 1 RTT
 -- [1] → 8 rows
 SELECT
   pg_class.oid,
@@ -1203,7 +1189,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 48 · 1 RTT
+-- flush 45 · 1 RTT
 -- [1] → 46 rows
 SELECT
   attrelid,
@@ -1300,11 +1286,11 @@ SELECT lock_mode_type_id, code
 FROM _pgdorm.lock_mode_type
 ORDER BY lock_mode_type_id ASC
 
--- flush 49 · 1 RTT
+-- flush 46 · 1 RTT
 -- [1]
 COMMIT
 
--- flush 50 · 1 RTT
+-- flush 47 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration
 SET
@@ -1313,7 +1299,7 @@ SET
   error_detail = $3
 WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6
 
--- flush 51 · 1 RTT
+-- flush 48 · 1 RTT
 -- [1] → 1 row
 INSERT INTO _pgdorm.migration (
   target_schema,
@@ -1350,7 +1336,7 @@ RETURNING
   duration_ms,
   error_detail
 
--- flush 52 · 1 RTT
+-- flush 49 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -1361,7 +1347,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 53 · 1 RTT
+-- flush 50 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -1371,7 +1357,7 @@ SELECT set_config($1, $2, true)
 -- [4] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1))
 
--- flush 54 · 1 RTT
+-- flush 51 · 1 RTT
 -- [1] → 3 rows
 SELECT
   guest_id,
@@ -1394,29 +1380,29 @@ FROM guest
 WHERE phone_e164 IS NULL
 ORDER BY guest_id ASC
 
+-- flush 52 · 1 RTT
+-- [1] → 1 affected
+UPDATE guest
+SET phone_e164 = $1
+WHERE guest_id = $2
+
+-- flush 53 · 1 RTT
+-- [1] → 1 affected
+UPDATE guest
+SET phone_e164 = $1
+WHERE guest_id = $2
+
+-- flush 54 · 1 RTT
+-- [1] → 1 affected
+UPDATE guest
+SET phone_e164 = $1
+WHERE guest_id = $2
+
 -- flush 55 · 1 RTT
--- [1] → 1 affected
-UPDATE guest
-SET phone_e164 = $1
-WHERE guest_id = $2
-
--- flush 56 · 1 RTT
--- [1] → 1 affected
-UPDATE guest
-SET phone_e164 = $1
-WHERE guest_id = $2
-
--- flush 57 · 1 RTT
--- [1] → 1 affected
-UPDATE guest
-SET phone_e164 = $1
-WHERE guest_id = $2
-
--- flush 58 · 1 RTT
 -- [1]
 COMMIT
 
--- flush 59 · 1 RTT
+-- flush 56 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (
   migration_id,
@@ -1442,7 +1428,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 60 · 1 RTT
+-- flush 57 · 1 RTT
 -- [1] → 3 rows
 SELECT
   pg_class.oid,
@@ -1457,7 +1443,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 61 · 1 RTT
+-- flush 58 · 1 RTT
 -- [1] → 20 rows
 SELECT
   attrelid,
@@ -1534,7 +1520,7 @@ SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 62 · 1 RTT
+-- flush 59 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
@@ -1563,7 +1549,7 @@ RETURNING
   duration_ms,
   error_detail
 
--- flush 63 · 1 RTT
+-- flush 60 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -1574,19 +1560,19 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 64 · 1 RTT
+-- flush 61 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1))
 
--- flush 65 · 1 RTT
+-- flush 62 · 1 RTT
 -- [1] → 1 row
 SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = $1
 
--- flush 66 · 1 RTT
+-- flush 63 · 1 RTT
 -- [1] → 8 rows
 SELECT
   pg_class.oid,
@@ -1601,7 +1587,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 67 · 1 RTT
+-- flush 64 · 1 RTT
 -- [1] → 46 rows
 SELECT
   attrelid,
@@ -1698,11 +1684,11 @@ SELECT lock_mode_type_id, code
 FROM _pgdorm.lock_mode_type
 ORDER BY lock_mode_type_id ASC
 
--- flush 68 · 1 RTT
+-- flush 65 · 1 RTT
 -- [1]
 COMMIT
 
--- flush 69 · 1 RTT
+-- flush 66 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration
 SET
@@ -1711,7 +1697,7 @@ SET
   error_detail = $3
 WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6
 
--- flush 70 · 1 RTT
+-- flush 67 · 1 RTT
 -- [1] → 1 row
 INSERT INTO _pgdorm.migration (
   target_schema,
@@ -1748,7 +1734,7 @@ RETURNING
   duration_ms,
   error_detail
 
--- flush 71 · 1 RTT
+-- flush 68 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -1759,7 +1745,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 72 · 1 RTT
+-- flush 69 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -1779,7 +1765,7 @@ ANALYZE guest
 -- [8]
 COMMIT
 
--- flush 73 · 1 RTT
+-- flush 70 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (
   migration_id,
@@ -1853,7 +1839,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 74 · 1 RTT
+-- flush 71 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -1868,7 +1854,7 @@ ALTER TABLE guest
 -- [6]
 COMMIT
 
--- flush 75 · 1 RTT
+-- flush 72 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (
   migration_id,
@@ -1894,7 +1880,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 76 · 1 RTT
+-- flush 73 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -1909,7 +1895,7 @@ ALTER TABLE guest
 -- [6]
 COMMIT
 
--- flush 77 · 1 RTT
+-- flush 74 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (
   migration_id,
@@ -1935,12 +1921,12 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 78 · 1 RTT
+-- flush 75 · 1 RTT
 -- [1]
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_guest_phone_e164
   ON guest (phone_e164)
 
--- flush 79 · 1 RTT
+-- flush 76 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (
   migration_id,
@@ -1957,7 +1943,7 @@ INSERT INTO _pgdorm.migration_step (
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
--- flush 80 · 1 RTT
+-- flush 77 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -1968,7 +1954,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 81 · 1 RTT
+-- flush 78 · 1 RTT
 -- [1] → 3 rows
 SELECT
   pg_class.oid,
@@ -1983,7 +1969,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 82 · 1 RTT
+-- flush 79 · 1 RTT
 -- [1] → 20 rows
 SELECT
   attrelid,
@@ -2060,7 +2046,7 @@ SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 83 · 1 RTT
+-- flush 80 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
@@ -2089,7 +2075,7 @@ RETURNING
   duration_ms,
   error_detail
 
--- flush 84 · 1 RTT
+-- flush 81 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -2100,14 +2086,14 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 85 · 1 RTT
+-- flush 82 · 1 RTT
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
--- flush 86 · 1 RTT
+-- flush 83 · 1 RTT
 -- [1] → 4 rows
 SELECT
   migration_id,
@@ -2130,14 +2116,14 @@ FROM _pgdorm.migration
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id ASC
 
--- flush 87 · 1 RTT
+-- flush 84 · 1 RTT
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
--- flush 88 · 1 RTT
+-- flush 85 · 1 RTT
 -- [1] → 1 row
 SELECT
   migration_id,
@@ -2161,19 +2147,19 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3
 
--- flush 89 · 1 RTT
+-- flush 86 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1))
 
--- flush 90 · 1 RTT
+-- flush 87 · 1 RTT
 -- [1] → 1 row
 SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = $1
 
--- flush 91 · 1 RTT
+-- flush 88 · 1 RTT
 -- [1] → 8 rows
 SELECT
   pg_class.oid,
@@ -2188,7 +2174,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 92 · 1 RTT
+-- flush 89 · 1 RTT
 -- [1] → 46 rows
 SELECT
   attrelid,
@@ -2285,11 +2271,11 @@ SELECT lock_mode_type_id, code
 FROM _pgdorm.lock_mode_type
 ORDER BY lock_mode_type_id ASC
 
--- flush 93 · 1 RTT
+-- flush 90 · 1 RTT
 -- [1]
 COMMIT
 
--- flush 94 · 1 RTT
+-- flush 91 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration
 SET
@@ -2298,7 +2284,7 @@ SET
   error_detail = $3
 WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6
 
--- flush 95 · 1 RTT
+-- flush 92 · 1 RTT
 -- [1] → 1 row
 INSERT INTO _pgdorm.migration (
   target_schema,
@@ -2335,7 +2321,7 @@ RETURNING
   duration_ms,
   error_detail
 
--- flush 96 · 1 RTT
+-- flush 93 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -2346,7 +2332,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 97 · 1 RTT
+-- flush 94 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -2361,7 +2347,7 @@ ALTER TABLE guest
 -- [6]
 COMMIT
 
--- flush 98 · 1 RTT
+-- flush 95 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (
   migration_id,
@@ -2387,7 +2373,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 99 · 1 RTT
+-- flush 96 · 1 RTT
 -- [1] → 3 rows
 SELECT
   pg_class.oid,
@@ -2402,7 +2388,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 100 · 1 RTT
+-- flush 97 · 1 RTT
 -- [1] → 19 rows
 SELECT
   attrelid,
@@ -2487,7 +2473,7 @@ SELECT loyalty_tier_type_id, code
 FROM loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
--- flush 101 · 1 RTT
+-- flush 98 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
@@ -2516,7 +2502,7 @@ RETURNING
   duration_ms,
   error_detail
 
--- flush 102 · 1 RTT
+-- flush 99 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -2527,17 +2513,17 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 103 · 1 RTT
+-- flush 100 · 1 RTT
 -- [1] → 3 rows
 SELECT first_name, phone_e164
 FROM guest
 ORDER BY guest_id ASC
 
--- flush 104 · 1 RTT
+-- flush 101 · 1 RTT
 -- [1]
 ANALYZE guest
 
--- flush 105 · 1 RTT
+-- flush 102 · 1 RTT
 -- [1] → 3 rows
 SELECT
   pg_class.oid,
@@ -2552,7 +2538,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 106 · 1 RTT
+-- flush 103 · 1 RTT
 -- [1] → 19 rows
 SELECT
   attrelid,
@@ -2637,14 +2623,14 @@ SELECT loyalty_tier_type_id, code
 FROM loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
--- flush 107 · 1 RTT
+-- flush 104 · 1 RTT
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
--- flush 108 · 1 RTT
+-- flush 105 · 1 RTT
 -- [1] → 1 row
 SELECT
   migration_id,

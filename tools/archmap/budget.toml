@@ -61,7 +61,6 @@ function_cognitive = 15  # SonarSource default threshold
 "bench/orm_benchmarks/pgdorm_bench.py::run_pgdorm_suite" = 82
 "bench/proxy.py::PgWireProxy::_parse_frontend_frames" = 36
 "python/pgdorm/migrate/_assimilate/_external.py::render_phased_sql" = 24
-"python/pgdorm/migrate/_catalog/_canon.py::canonicalize_snapshot_with_pg" = 19
 "python/pgdorm/migrate/_plan/_diff.py::_diff_table_columns" = 42
 "python/pgdorm/migrate/_plan/_diff.py::_diff_table_constraints" = 58
 "python/pgdorm/migrate/_plan/_order.py::_defer_cross_op_fks" = 21

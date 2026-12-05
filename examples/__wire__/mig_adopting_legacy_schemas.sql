@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `mig_adopting_legacy_schemas`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 82
+-- round trips: 79
 
 -- flush 1 · 1 RTT
 -- [1] → 1 row
@@ -1543,44 +1543,30 @@ CREATE TEMP TABLE _pgdorm_canon_0 (
 ) ON COMMIT DROP
 
 -- flush 54 · 1 RTT
--- [1] → 1 row
-SELECT
-  oid,
-  relname,
-  relnamespace,
-  relkind,
-  relispartition,
-  relam,
-  relrowsecurity
-FROM pg_catalog.pg_class
-WHERE relnamespace = pg_catalog.pg_my_temp_schema() AND relname = ANY($1)
+-- [1] → 4 rows
+SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
+FROM pg_catalog.pg_attribute
+JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2
+-- [2] → 1 row
+SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
+FROM pg_catalog.pg_attrdef
+JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1)
+-- [3] → 1 row
+SELECT pg_class.relname, pg_constraint.conname, pg_catalog.pg_get_constraintdef(pg_constraint.oid)
+FROM pg_catalog.pg_constraint
+JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2
 
 -- flush 55 · 1 RTT
--- [1] → 4 rows
-SELECT attrelid, attnum, attname
-FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-
--- flush 56 · 1 RTT
--- [1] → 1 row
-SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
-FROM pg_catalog.pg_attrdef
-WHERE adrelid = ANY($1)
-
--- flush 57 · 1 RTT
--- [1] → 1 row
-SELECT conrelid, conname, pg_catalog.pg_get_constraintdef(oid)
-FROM pg_catalog.pg_constraint
-WHERE conrelid = ANY($1) AND contype = $2
-
--- flush 58 · 1 RTT
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
--- flush 59 · 1 RTT
+-- flush 56 · 1 RTT
 -- [1] → 1 row
 SELECT
   migration_id,
@@ -1604,19 +1590,19 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3
 
--- flush 60 · 1 RTT
+-- flush 57 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1))
 
--- flush 61 · 1 RTT
+-- flush 58 · 1 RTT
 -- [1] → 1 row
 SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = $1
 
--- flush 62 · 1 RTT
+-- flush 59 · 1 RTT
 -- [1] → 8 rows
 SELECT
   pg_class.oid,
@@ -1631,7 +1617,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 63 · 1 RTT
+-- flush 60 · 1 RTT
 -- [1] → 46 rows
 SELECT
   attrelid,
@@ -1728,11 +1714,11 @@ SELECT lock_mode_type_id, code
 FROM _pgdorm.lock_mode_type
 ORDER BY lock_mode_type_id ASC
 
--- flush 64 · 1 RTT
+-- flush 61 · 1 RTT
 -- [1]
 COMMIT
 
--- flush 65 · 1 RTT
+-- flush 62 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration
 SET
@@ -1741,7 +1727,7 @@ SET
   error_detail = $3
 WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6
 
--- flush 66 · 1 RTT
+-- flush 63 · 1 RTT
 -- [1] → 1 row
 INSERT INTO _pgdorm.migration (
   target_schema,
@@ -1778,7 +1764,7 @@ RETURNING
   duration_ms,
   error_detail
 
--- flush 67 · 1 RTT
+-- flush 64 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -1789,7 +1775,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 68 · 1 RTT
+-- flush 65 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -1815,7 +1801,7 @@ CREATE INDEX IF NOT EXISTS ix_qdienxtl
 -- [7]
 COMMIT
 
--- flush 69 · 1 RTT
+-- flush 66 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (
   migration_id,
@@ -1865,7 +1851,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 70 · 1 RTT
+-- flush 67 · 1 RTT
 -- [1] → 3 rows
 SELECT
   pg_class.oid,
@@ -1880,7 +1866,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 71 · 1 RTT
+-- flush 68 · 1 RTT
 -- [1] → 9 rows
 SELECT
   attrelid,
@@ -1957,7 +1943,7 @@ SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 72 · 1 RTT
+-- flush 69 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
@@ -1986,7 +1972,7 @@ RETURNING
   duration_ms,
   error_detail
 
--- flush 73 · 1 RTT
+-- flush 70 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -1997,7 +1983,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 74 · 1 RTT
+-- flush 71 · 1 RTT
 -- [1] → 3 rows
 SELECT
   pg_class.oid,
@@ -2012,7 +1998,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 75 · 1 RTT
+-- flush 72 · 1 RTT
 -- [1] → 9 rows
 SELECT
   attrelid,
@@ -2089,14 +2075,14 @@ SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 76 · 1 RTT
+-- flush 73 · 1 RTT
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
--- flush 77 · 1 RTT
+-- flush 74 · 1 RTT
 -- [1] → 1 row
 SELECT
   migration_id,
@@ -2120,11 +2106,11 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3
 
--- flush 78 · 1 RTT
+-- flush 75 · 1 RTT
 -- [1] → 1 row
 SELECT current_schema()
 
--- flush 79 · 1 RTT
+-- flush 76 · 1 RTT
 -- [1] → 3 rows
 SELECT
   pg_class.oid,
@@ -2139,7 +2125,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 80 · 1 RTT
+-- flush 77 · 1 RTT
 -- [1] → 9 rows
 SELECT
   attrelid,
@@ -2216,7 +2202,7 @@ SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 81 · 1 RTT
+-- flush 78 · 1 RTT
 -- [1] → 12 rows
 SELECT
   pg_class.oid,
@@ -2250,7 +2236,7 @@ JOIN pg_catalog.pg_namespace ON pg_extension.extnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1
 ORDER BY pg_extension.extname ASC
 
--- flush 82 · 1 RTT
+-- flush 79 · 1 RTT
 -- [1]
 SELECT pg_inherits.inhrelid, parent_cls.relname
 FROM pg_catalog.pg_inherits
