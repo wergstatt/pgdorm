@@ -1,23 +1,24 @@
+from decimal import Decimal
 from typing import assert_type
 
 import pgdorm as pg
-from tests.integration.relations.composite.schema import ShopOrder, ShopOrderItem
+from tests.test_support.dorm import RatePlan, StayQuote
 
 
 async def verify_composite_join_types(pool: pg.Pool) -> None:
-    q_entities = pg.select(ShopOrder).join(ShopOrderItem, require_using=True)
-    assert_type(q_entities, pg.Select[ShopOrder])
-    orders = await pool.all(q_entities)
-    assert_type(orders, list[ShopOrder])
+    q_entities = pg.select(RatePlan).join(StayQuote, require_using=True)
+    assert_type(q_entities, pg.Select[RatePlan])
+    plans = await pool.all(q_entities)
+    assert_type(plans, list[RatePlan])
 
-    q_cols = q_entities.columns(ShopOrder.shop_order_id, ShopOrderItem.sku)
-    assert_type(q_cols, pg.Select[tuple[int, str]])
+    q_cols = q_entities.columns(RatePlan.rate_plan_id, StayQuote.nightly_price)
+    assert_type(q_cols, pg.Select[tuple[int, Decimal]])
     rows = await pool.all(q_cols)
-    assert_type(rows, list[tuple[int, str]])
+    assert_type(rows, list[tuple[int, Decimal]])
 
-    q_comp_disambig = pg.select(ShopOrder).join(
-        ShopOrderItem,
-        via=(ShopOrderItem.tenant_id, ShopOrderItem.shop_order_id),
+    q_comp_disambig = pg.select(RatePlan).join(
+        StayQuote,
+        via=(StayQuote.dormitory_id, StayQuote.rate_plan_id),
         require_using=True,
     )
-    assert_type(q_comp_disambig, pg.Select[ShopOrder])
+    assert_type(q_comp_disambig, pg.Select[RatePlan])

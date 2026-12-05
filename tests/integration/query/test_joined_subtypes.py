@@ -3,11 +3,21 @@
 `CleaningTask` stores `extra_towels` on `cleaning_task`; `summary` and `room_id` live on `task`.
 """
 
+from datetime import date
+
 import pytest
 
 import pgdorm as pg
 from pgdorm.testing import TestDB
-from tests.test_support.dorm import CleaningTask, MaintenanceTask, Room, Task
+from tests.test_support.dorm import (
+    CleaningTask,
+    MaintenanceTask,
+    MudBath,
+    Room,
+    RoomFixture,
+    Task,
+    TrunkShower,
+)
 from tests.test_support.factories import seed_full_dorm
 
 pytestmark = pytest.mark.integration
@@ -110,3 +120,43 @@ async def test_subtype_update_and_delete_reach_inherited_columns(dorm_db: TestDB
     orphans = await dorm_db.all(pg.select(Task).where(Task.task_id == gone[0][0]))
     assert orphans == []
     assert len(await dorm_db.all(pg.select(MaintenanceTask))) == 1
+
+
+async def test_open_multi_level_fixtures_overlap_roles_and_delete_through_the_root(
+    dorm_db: TestDB,
+) -> None:
+    seed = await seed_full_dorm(dorm_db)
+    room = seed.rooms[0]
+    async with dorm_db.trace() as tr:
+        spa = await dorm_db.one(
+            pg.insert(MudBath)
+            .values(
+                MudBath(
+                    room_id=room.room_id,
+                    installed_on=date(2026, 4, 1),
+                    capacity_liters=900,
+                    mud_temp_c=41,
+                )
+            )
+            .returning(MudBath)
+        )
+    assert tr.rtts == 1  # room_fixture + bath + mud_bath in one writable-CTE INSERT
+
+    # Open CTI: the same fixture also plays the trunk-shower role.
+    await dorm_db.execute(
+        pg.insert_subtype(TrunkShower, room_fixture_id=spa.room_fixture_id, nozzle_count=6)
+    )
+    hot = MudBath.alias("hot")
+    rows = await dorm_db.all(
+        pg.select(Room)
+        .join(hot)
+        .columns(Room.room_id, hot.capacity_liters, hot.mud_temp_c)
+        .where(hot.installed_on < date(2026, 5, 1))
+    )
+    assert rows == [(room.room_id, 900, 41)]
+    assert [s.nozzle_count for s in await dorm_db.all(pg.select(TrunkShower))] == [6]
+
+    gone = await dorm_db.execute(pg.delete(MudBath).where(MudBath.mud_temp_c > 30))
+    assert gone == 1
+    assert await dorm_db.all(pg.select(RoomFixture)) == []
+    assert await dorm_db.all(pg.select(TrunkShower)) == []  # every role cascaded with the root

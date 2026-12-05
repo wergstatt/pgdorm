@@ -8,27 +8,9 @@ from datetime import UTC, datetime
 import pytest
 
 import pgdorm as pg
-from tests.test_support.dorm import CleaningTask, Room, Task
+from tests.test_support.dorm import Bath, CleaningTask, MudBath, Room, Task
 
 pytestmark = pytest.mark.unit
-
-
-class Depot(pg.Table):
-    depot_id: pg.Col[int] = pg.pk(default=pg.identity())
-
-
-class Asset(pg.Table):
-    asset_id: pg.Col[int] = pg.pk(default=pg.identity())
-    label: pg.Col[str]
-    depot_id: pg.Col[int] = pg.fk(Depot, on_delete=pg.enums.OnDelete.CASCADE)
-
-
-class Vehicle(Asset, joined=True):
-    wheels: pg.Col[int]
-
-
-class Truck(Vehicle, joined=True):
-    payload_kg: pg.Col[int]
 
 
 class Ledger(pg.Table):
@@ -162,17 +144,22 @@ def test_returning_old_new_must_name_the_written_table() -> None:
 
 
 def test_multi_level_chain_aliases_every_ancestor() -> None:
-    t = Truck.alias("t")
-    sql = pg.compile(pg.select(t).where(t.label == "x")).sql
-    assert "WHERE t__asset.label = $1" in sql
-    assert "JOIN vehicle AS t__vehicle ON t.asset_id = t__vehicle.asset_id" in sql
-    assert "JOIN asset AS t__asset ON t.asset_id = t__asset.asset_id" in sql
-    assert "t__asset.label" in sql
-    assert "t__vehicle.wheels" in sql
-    assert "t.payload_kg" in sql
-    delete = pg.compile(pg.delete(Truck).where(Truck.wheels > 4)).sql
-    assert delete.startswith("DELETE FROM asset\nUSING truck, vehicle\n")
-    assert "vehicle.asset_id = truck.asset_id AND asset.asset_id = truck.asset_id" in delete
+    spa = MudBath.alias("spa")
+    sql = pg.compile(pg.select(spa).where(spa.capacity_liters > 500)).sql
+    assert "WHERE spa__bath.capacity_liters > $1" in sql
+    assert "JOIN bath AS spa__bath ON spa.room_fixture_id = spa__bath.room_fixture_id" in sql
+    assert (
+        "JOIN room_fixture AS spa__room_fixture "
+        "ON spa.room_fixture_id = spa__room_fixture.room_fixture_id"
+    ) in sql
+    assert "spa__room_fixture.installed_on" in sql
+    assert "spa.mud_temp_c" in sql
+    delete = pg.compile(pg.delete(MudBath).where(MudBath.capacity_liters > 500)).sql
+    assert delete.startswith("DELETE FROM room_fixture\nUSING mud_bath, bath\n")
+    assert (
+        "bath.room_fixture_id = mud_bath.room_fixture_id "
+        "AND room_fixture.room_fixture_id = mud_bath.room_fixture_id"
+    ) in delete
 
 
 def test_joining_from_the_parent_reuses_it_instead_of_joining_it_twice() -> None:
@@ -184,8 +171,8 @@ def test_joining_from_the_parent_reuses_it_instead_of_joining_it_twice() -> None
 
 
 def test_outer_join_through_an_ancestor_fk_needs_a_discriminator() -> None:
-    with pytest.raises(pg.QueryBuildError, match="needs a discriminator on 'Asset'"):
-        pg.select(Depot).join(Vehicle, kind=pg.enums.JoinKind.LEFT)
+    with pytest.raises(pg.QueryBuildError, match="needs a discriminator on 'RoomFixture'"):
+        pg.select(Room).join(Bath, kind=pg.enums.JoinKind.LEFT)
 
 
 def test_join_on_expression_refuses_subtypes_with_default_filters() -> None:

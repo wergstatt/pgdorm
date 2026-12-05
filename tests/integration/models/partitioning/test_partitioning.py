@@ -7,8 +7,15 @@ import pgdorm as pg
 from pgdorm.testing import (
     TestDB,
 )
-from tests.test_support.dorm import ACT4_TABLES, DoorEvent, Species
-from tests.test_support.factories import seed_lisbon
+from tests.test_support.dorm import (
+    ACT4_TABLES,
+    DoorEvent,
+    DoorEventDefault,
+    KeycardIssue,
+    SecurityAlert,
+    Species,
+)
+from tests.test_support.factories import seed_full_dorm, seed_lisbon
 
 
 async def test_declarative_range_partitioning_and_pg18_partition_pruning(pg_db: TestDB) -> None:
@@ -65,50 +72,54 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(pg_db: 
     assert "door_event_2026_06" not in plan_may.raw_json
 
 
-async def test_list_hash_partitioning_and_temporal_unique(pg_db: TestDB) -> None:
-    class RegionEvent(pg.Table):
-        region_event_id: pg.Col[int] = pg.pk(default=pg.identity())
-        region: pg.Col[str] = pg.pk()
-        payload: pg.Col[str] = pg.col()
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.PartitionBy.list(cls.region),)
-
-    class ShardedEvent(pg.Table):
-        sharded_event_id: pg.Col[int] = pg.pk(default=pg.identity())
-        shard_key: pg.Col[int] = pg.pk()
-        label: pg.Col[str] = pg.col()
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.PartitionBy.hash(cls.shard_key),)
-
-    class SlotReservation(pg.Table):
-        slot_reservation_id: pg.Col[int] = pg.pk(default=pg.identity())
-        resource_id: pg.Col[int] = pg.col()
-        span: pg.Col[pg.Range[int]] = pg.col()
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.TemporalUnique(cls.resource_id, cls.span),)
-
-    await pg_db.create_all(RegionEvent, ShardedEvent, SlotReservation)
-    await pg_db.create_partition(RegionEvent, name="region_event_eu", for_values="IN ('eu')")
-    await pg_db.create_partition(
-        ShardedEvent, name="sharded_event_0", for_values="WITH (MODULUS 1, REMAINDER 0)"
-    )
-
-    await pg_db.execute(pg.insert(RegionEvent).values(RegionEvent(region="eu", payload="ok")))
-    await pg_db.execute(pg.insert(ShardedEvent).values(ShardedEvent(shard_key=42, label="s0")))
-    await pg_db.execute(
-        pg.insert(SlotReservation).values(
-            SlotReservation(resource_id=1, span=pg.Range(lower=10, upper=20))
-        )
-    )
-    with pytest.raises((pg.UniqueViolationError, pg.ExclusionViolationError)):
-        await pg_db.execute(
-            pg.insert(SlotReservation).values(
-                SlotReservation(resource_id=1, span=pg.Range(lower=15, upper=25))
+async def test_list_and_hash_partitions_and_the_read_only_catch_all(dorm_db: TestDB) -> None:
+    seed = await seed_full_dorm(dorm_db)
+    lisbon = seed.dormitories[0]
+    await dorm_db.execute(
+        pg.insert(SecurityAlert).values(
+            SecurityAlert(
+                wing="east",
+                dormitory_id=lisbon.dormitory_id,
+                message="Trunk stuck in the revolving door",
+                logged_by="Oskar",
+                shift_code="NIGHT",
             )
         )
+    )
+    alerts = await dorm_db.all(
+        pg.select(SecurityAlert).columns(SecurityAlert.wing, SecurityAlert.logged_by)
+    )
+    assert alerts == [("east", "Oskar")]  # routed into the LIST default partition
+
+    keycards = [
+        KeycardIssue(
+            guest_id=g.guest_id, badge_code=f"KC-{g.guest_id}", logged_by="Maya", shift_code="DAY"
+        )
+        for g in seed.guests
+    ]
+    await dorm_db.execute(pg.insert_many(KeycardIssue, keycards))
+    first = seed.guests[0].guest_id
+    mine = pg.select(KeycardIssue).where(KeycardIssue.guest_id == first)
+    assert [k.badge_code for k in await dorm_db.all(mine)] == [f"KC-{first}"]
+    plan = (await dorm_db.explain(mine)).summary()
+    assert ("keycard_issue_0" in plan) != ("keycard_issue_1" in plan)  # one hash partition
+
+    # The catch-all DoorEvent partition is readable through its read-only model, never writable.
+    await dorm_db.execute(
+        pg.insert(DoorEvent).values(
+            DoorEvent(
+                scanned_at=datetime(2026, 8, 1, 14, 0, tzinfo=UTC),
+                dormitory_id=lisbon.dormitory_id,
+                room_id=seed.rooms[0].room_id,
+                badge_code="AUG-DEF",
+                species_type_id=Species.SAVANNA,
+                granted=True,
+                weight_kg=5400.0,
+                tariff_eur=Decimal("120.00"),
+            )
+        )
+    )
+    late = await dorm_db.all(pg.select(DoorEventDefault).columns(DoorEventDefault.badge_code))
+    assert late == [("AUG-DEF",)]
+    with pytest.raises(pg.UnsafeDmlError):
+        pg.delete(DoorEventDefault)
