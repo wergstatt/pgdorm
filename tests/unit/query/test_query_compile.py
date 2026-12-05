@@ -9,7 +9,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.testing import assert_compiles
-from tests.test_support.dorm import Booking, Guest
+from tests.test_support.dorm import Booking, CardPayment, Guest, GuestReview, Room
 
 
 class IntKindType(pg.TypeTable):
@@ -518,69 +518,34 @@ def test_join_and_cte_guardrails(
         action()
 
 
-class UnitPayKindType(pg.TypeTable):
-    CARD = 1
-    WIRE = 2
-
-
-_PayKind = UnitPayKindType
-
-
-class UnitPayment(pg.Table):
-    unit_payment_id: pg.Col[int] = pg.pk(default=pg.identity())
-    unit_pay_kind_type_id: pg.Col[UnitPayKindType] = pg.discriminator(UnitPayKindType)
-    amount: pg.Col[int] = pg.col()
-
-
-class _CardPayment(UnitPayment, variant=_PayKind.CARD):
-    card_last4: pg.Col[str | None] = pg.col()
-
-
-class _WirePayment(UnitPayment, variant=_PayKind.WIRE):
-    iban: pg.Col[str | None] = pg.col()
-
-
-_CARD_SCOPE = "unit_pay_kind_type_id = $"
-
-
-class UnitOrderForPayment(pg.Table):
-    unit_order_for_payment_id: pg.Col[int] = pg.pk(default=pg.identity())
-    unit_payment_id: pg.Col[int] = pg.fk(
-        UnitPayment.unit_payment_id, on_delete=pg.enums.OnDelete.NO_ACTION
-    )
-
-
-_Payment = UnitPayment
-_OrderForPayment = UnitOrderForPayment
+_CARD_SCOPE = "payment_method_type_id = $"
 
 
 def test_sti_variant_select_is_scoped_to_its_discriminator() -> None:
-    assert _CARD_SCOPE in pg.compile(pg.select(_CardPayment).where(_CardPayment.amount > 1)).sql
+    assert _CARD_SCOPE in pg.compile(pg.select(CardPayment).where(CardPayment.amount > 1)).sql
 
 
 def test_sti_variant_delete_is_scoped_to_its_discriminator() -> None:
-    compiled = pg.compile(pg.delete(_CardPayment).where(_CardPayment.amount > 1))
+    compiled = pg.compile(pg.delete(CardPayment).where(CardPayment.amount > 1))
     assert _CARD_SCOPE in compiled.sql, compiled.sql
-    full = pg.compile(pg.delete(_CardPayment).allow_full_table(reason="wipe cards only"))
+    full = pg.compile(pg.delete(CardPayment).allow_full_table(reason="wipe cards only"))
     assert _CARD_SCOPE in full.sql, full.sql
 
 
 def test_sti_variant_update_is_scoped_to_its_discriminator() -> None:
-    compiled = pg.compile(pg.update(_CardPayment).set(amount=5).where(_CardPayment.amount > 1))
+    compiled = pg.compile(pg.update(CardPayment).set(amount=5).where(CardPayment.amount > 1))
     assert _CARD_SCOPE in compiled.sql, compiled.sql
-    full = pg.compile(
-        pg.update(_CardPayment).set(amount=5).allow_full_table(reason="reprice cards")
-    )
+    full = pg.compile(pg.update(CardPayment).set(amount=5).allow_full_table(reason="reprice cards"))
     assert _CARD_SCOPE in full.sql, full.sql
 
 
 def test_sti_variant_join_and_alias_are_scoped_to_discriminator() -> None:
-    joined = pg.compile(pg.select(_OrderForPayment).join(_CardPayment, kind=pg.enums.JoinKind.LEFT))
-    assert "LEFT JOIN unit_payment ON" in joined.sql
-    assert "unit_payment.unit_pay_kind_type_id = $1" in joined.sql
-    cp_alias = _CardPayment.alias("cp")
+    joined = pg.compile(pg.select(Booking).join(CardPayment, kind=pg.enums.JoinKind.LEFT))
+    assert "LEFT JOIN payment ON" in joined.sql
+    assert "payment.payment_method_type_id = $1" in joined.sql
+    cp_alias = CardPayment.alias("cp")
     aliased = pg.compile(pg.select(cp_alias).where(cp_alias.amount > 0))
-    assert "cp.unit_pay_kind_type_id = $1" in aliased.sql
+    assert "cp.payment_method_type_id = $1" in aliased.sql
 
 
 class UnitIdxAuthor(pg.Table):
@@ -706,16 +671,11 @@ def test_typed_window_frame_and_operator_precedence() -> None:
     assert "(parent_id = $1) = $2" in chained.sql
 
 
-class UnitInventory(pg.Table):
-    unit_inventory_id: pg.Col[int] = pg.pk(default=pg.identity())
-    qty: pg.Col[pg.Int4] = pg.col()
-
-
 def test_sum_of_int4_is_typed_as_int8() -> None:
     compiled = pg.compile(
-        pg.select(UnitInventory)
-        .columns(pg.sum(UnitInventory.qty).alias("total"))
-        .having(pg.sum(UnitInventory.qty) > 5_000_000_000)
+        pg.select(Room)
+        .columns(pg.sum(Room.max_weight_kg).alias("total"))
+        .having(pg.sum(Room.max_weight_kg) > 5_000_000_000)
     )
     assert compiled.param_types[-1] == "BIGINT"
     # sum(int8) -> numeric; sum(Expr) preserves/widens correctly; lateral_jsonb without search_path
@@ -735,13 +695,8 @@ def test_sum_of_int4_is_typed_as_int8() -> None:
     assert "FROM parent" in lat_no_schema.sql
 
 
-class UnitLedger(pg.Table):
-    unit_ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
-    amount: pg.Col[Decimal] = pg.col()
-
-
 def test_numeric_binds_values_beyond_28_significant_digits() -> None:
-    compiled = pg.compile(pg.select(UnitLedger).where(UnitLedger.amount == Decimal(10**30)))
+    compiled = pg.compile(pg.select(GuestReview).where(GuestReview.score == Decimal(10**30)))
     assert compiled.param_types == ("NUMERIC",)
 
 
@@ -774,125 +729,106 @@ def test_shape_hash_is_stable_across_processes() -> None:
 
 
 def test_on_conflict_do_update_compile_and_guardrails() -> None:
-    class UnitUpItem(pg.Table):
-        unit_up_item_id: pg.Col[int] = pg.pk(default=pg.identity())
-        sku: pg.Col[str] = pg.col(unique=True)
-        label: pg.Col[str] = pg.col()
-        qty: pg.Col[int] = pg.col()
-        doubled: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-
-        @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.doubled, cls.qty * 2),)
-
-    UpItem = UnitUpItem
 
     q1 = pg.compile(
-        pg.insert(UpItem)
-        .values(UpItem(sku="A", label="Alpha", qty=5))
+        pg.insert(Guest)
+        .values(Guest(email="a@herd.org", first_name="Alpha", last_name="Herd", peanut_points=5))
         .on_conflict_do_update(
-            UpItem.sku,
-            update_cols=(UpItem.label,),
-            qty=pg.excluded(UpItem.qty),
-            where=UpItem.qty < 100,
+            Guest.email,
+            update_cols=(Guest.first_name,),
+            peanut_points=pg.excluded(Guest.peanut_points),
+            where=Guest.peanut_points < 100,
         )
-        .returning(UpItem)
+        .returning(Guest)
     )
-    assert "ON CONFLICT (sku) DO UPDATE SET\n" in q1.sql
-    assert "label = EXCLUDED.label" in q1.sql
-    assert "qty = EXCLUDED.qty" in q1.sql
-    assert "WHERE unit_up_item.qty < $" in q1.sql
+    assert "ON CONFLICT (email) DO UPDATE SET\n" in q1.sql
+    assert "first_name = EXCLUDED.first_name" in q1.sql
+    assert "peanut_points = EXCLUDED.peanut_points" in q1.sql
+    assert "WHERE guest.peanut_points < $" in q1.sql
 
     # Single-column DO UPDATE + UNSET skip + InsertMany ON CONFLICT DO NOTHING / DO SELECT
     q_single = pg.compile(
-        pg.insert(UpItem)
-        .values(UpItem(sku="A", label="Alpha", qty=5))
-        .on_conflict_do_update(UpItem.sku, label="Fixed", qty=pg.UNSET)
+        pg.insert(Guest)
+        .values(Guest(email="a@herd.org", first_name="Alpha", last_name="Herd", peanut_points=5))
+        .on_conflict_do_update(Guest.email, first_name="Fixed", peanut_points=pg.UNSET)
     )
-    assert "ON CONFLICT (sku) DO UPDATE SET label = $4" in q_single.sql
+    assert "ON CONFLICT (email) DO UPDATE SET first_name = $12" in q_single.sql
 
     q_many_dn = pg.compile(
-        pg.insert_many(UpItem, [UpItem(sku="A", label="L", qty=1)]).on_conflict_do_nothing(
-            UpItem.sku
-        )
+        pg.insert_many(
+            Guest, [Guest(email="a@herd.org", first_name="L", last_name="Herd", peanut_points=1)]
+        ).on_conflict_do_nothing(Guest.email)
     )
-    assert "ON CONFLICT (sku) DO NOTHING" in q_many_dn.sql
+    assert "ON CONFLICT (email) DO NOTHING" in q_many_dn.sql
 
     q_many_ds = pg.compile(
-        pg.insert_many(UpItem, [UpItem(sku="A", label="L", qty=1)]).on_conflict_do_select(
-            UpItem.sku, for_lock=pg.enums.RowLockMode.UPDATE
-        )
+        pg.insert_many(
+            Guest, [Guest(email="a@herd.org", first_name="L", last_name="Herd", peanut_points=1)]
+        ).on_conflict_do_select(Guest.email, for_lock=pg.enums.RowLockMode.UPDATE)
     )
-    assert "ON CONFLICT (sku) DO SELECT FOR UPDATE" in q_many_ds.sql
+    assert "ON CONFLICT (email) DO SELECT FOR UPDATE" in q_many_ds.sql
     assert q_many_ds.requires_pg19
 
     # Guardrails
     with pytest.raises(pg.QueryBuildError, match="at least one conflict target"):
-        pg.insert(UpItem).on_conflict_do_update(label="x")
+        pg.insert(Guest).on_conflict_do_update(first_name="x")
     with pytest.raises(pg.QueryBuildError, match="Unknown column"):
-        pg.insert(UpItem).on_conflict_do_update(UpItem.sku, update_cols=(Parent.name,))
+        pg.insert(Guest).on_conflict_do_update(Guest.email, update_cols=(Parent.name,))
     with pytest.raises(pg.QueryBuildError, match="Unknown columns"):
-        pg.insert(UpItem).on_conflict_do_update(UpItem.sku, bogus=1)
+        pg.insert(Guest).on_conflict_do_update(Guest.email, bogus=1)
     with pytest.raises(pg.QueryBuildError, match="generated column"):
-        pg.insert(UpItem).on_conflict_do_update(UpItem.sku, doubled=1)
+        pg.insert(Guest).on_conflict_do_update(Guest.email, full_name=1)
     with pytest.raises(pg.QueryBuildError, match="at least one column assignment"):
-        pg.insert(UpItem).on_conflict_do_update(UpItem.sku, label=pg.UNSET)
+        pg.insert(Guest).on_conflict_do_update(Guest.email, first_name=pg.UNSET)
 
 
 def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
-    class UnitExprRow(pg.Table):
-        unit_expr_row_id: pg.Col[int] = pg.pk(default=pg.identity())
-        n: pg.Col[int] = pg.col()
-        name: pg.Col[str] = pg.col()
-        active: pg.Col[bool] = pg.col()
-        payload: pg.Col[pg.Jsonb[dict[str, Any]]] = pg.col()
-        created_at: pg.Col[datetime] = pg.col(default=pg.now())
-
-    ExprRow = UnitExprRow
 
     # Precedence: (n + 1) * 2 keeps parens; n + 2 * 3 omits them; n - (n - 1) keeps parens
     q_math = pg.compile(
-        pg.select(ExprRow).columns(
-            ((ExprRow.n + 1) * 2).alias("m1"),
-            (ExprRow.n + ExprRow.n * 3).alias("m2"),
-            (ExprRow.n / 2 % 3).alias("m3"),
-            (ExprRow.n - (ExprRow.n - 1)).alias("m4"),
-            ExprRow.name.concat("!").collate("C").alias("c_name"),
-            ExprRow.created_at.at_time_zone("UTC").alias("ts_utc"),
-            ExprRow.created_at.at_time_zone(pg.lit("Europe/Berlin")).alias("ts_ber"),
-            pg.case((ExprRow.n > 10, "hi"), (ExprRow.n > 0, "mid"), else_="low").alias("tier"),
-            pg.case((ExprRow.n > 0, 1)).alias("flag"),
+        pg.select(Guest).columns(
+            ((Guest.peanut_points + 1) * 2).alias("m1"),
+            (Guest.peanut_points + Guest.peanut_points * 3).alias("m2"),
+            (Guest.peanut_points / 2 % 3).alias("m3"),
+            (Guest.peanut_points - (Guest.peanut_points - 1)).alias("m4"),
+            Guest.first_name.concat("!").collate("C").alias("c_name"),
+            Guest.created_at.at_time_zone("UTC").alias("ts_utc"),
+            Guest.created_at.at_time_zone(pg.lit("Europe/Berlin")).alias("ts_ber"),
+            pg.case(
+                (Guest.peanut_points > 10, "hi"), (Guest.peanut_points > 0, "mid"), else_="low"
+            ).alias("tier"),
+            pg.case((Guest.peanut_points > 0, 1)).alias("flag"),
         )
     )
-    assert "(n + $1) * $2" in q_math.sql
-    assert "n + n * $3" in q_math.sql
-    assert "n / $4 % $5" in q_math.sql
-    assert "n - (n - $6)" in q_math.sql
+    assert "(peanut_points + $1) * $2" in q_math.sql
+    assert "peanut_points + peanut_points * $3" in q_math.sql
+    assert "peanut_points / $4 % $5" in q_math.sql
+    assert "peanut_points - (peanut_points - $6)" in q_math.sql
     assert 'COLLATE "C"' in q_math.sql
     assert "AT TIME ZONE" in q_math.sql
     assert "CASE WHEN" in q_math.sql
     assert "ELSE" in q_math.sql
 
     # Predicates: between, is_true/false, ne_all, JSONB ops, and subqueries
-    sub = pg.select(Parent).columns(Parent.parent_id).where(Parent.parent_id == ExprRow.n)
+    sub = pg.select(Room).columns(Room.room_id).where(Room.room_id == Guest.peanut_points)
     q_pred = pg.compile(
-        pg.select(ExprRow).where(
-            ExprRow.n.between(1, 10)
-            & ExprRow.n.not_between(20, 30)
-            & ExprRow.active.is_true()
-            & ExprRow.active.is_false()
-            & ExprRow.active.is_not_true()
-            & ExprRow.active.is_not_false()
-            & ExprRow.n.ne_all([1, 2])
-            & ExprRow.payload.json_has_key("k")
-            & ExprRow.payload.json_path_exists("$.a")
-            & (ExprRow.payload.json_get("a").json_text(0) == "x")
-            & (ExprRow.payload.json_path(["a", "b"]).json_text("c") == "y")
+        pg.select(Guest).where(
+            Guest.peanut_points.between(1, 10)
+            & Guest.peanut_points.not_between(20, 30)
+            & Guest.marketing_opt_in.is_true()
+            & Guest.marketing_opt_in.is_false()
+            & Guest.marketing_opt_in.is_not_true()
+            & Guest.marketing_opt_in.is_not_false()
+            & Guest.peanut_points.ne_all([1, 2])
+            & Guest.preferences.json_has_key("k")
+            & Guest.preferences.json_path_exists("$.a")
+            & (Guest.preferences.json_get("a").json_text(0) == "x")
+            & (Guest.preferences.json_path(["a", "b"]).json_text("c") == "y")
             & pg.exists(sub)
             & pg.not_exists(sub)
-            & pg.in_subquery(ExprRow.n, sub)
-            & pg.not_in_subquery(ExprRow.n + 1, sub)
-            & (ExprRow.n > pg.subquery(pg.select(Parent).columns(pg.max(Parent.parent_id))))
+            & pg.in_subquery(Guest.peanut_points, sub)
+            & pg.not_in_subquery(Guest.peanut_points + 1, sub)
+            & (Guest.peanut_points > pg.subquery(pg.select(Room).columns(pg.max(Room.room_id))))
         )
     )
     for frag in (
@@ -918,44 +854,38 @@ def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
     with pytest.raises(ValueError, match="at least one"):
         pg.case()
     with pytest.raises(ValueError, match="collation"):
-        ExprRow.name.collate("")
+        Guest.first_name.collate("")
 
 
 def test_merge_target_validation_and_unnest_select_sources() -> None:
-    class UnitMTarget(pg.Table):
-        unit_m_target_id: pg.Col[int] = pg.pk(default=pg.identity())
-        sku: pg.Col[str] = pg.col(unique=True)
-        qty: pg.Col[int] = pg.col()
-        doubled: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-
-        @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.doubled, cls.qty * 2),)
-
-    MTarget = UnitMTarget
 
     with pytest.raises(pg.QueryBuildError, match="at least one column mapping"):
-        pg.merge(MTarget).when_matched_update()
+        pg.merge(Guest).when_matched_update()
     with pytest.raises(pg.QueryBuildError, match="Unknown target column"):
-        pg.merge(MTarget).when_matched_update(typo=MTarget.qty)
+        pg.merge(Guest).when_matched_update(typo=Guest.peanut_points)
     with pytest.raises(pg.QueryBuildError, match="generated column"):
-        pg.merge(MTarget).when_not_matched_insert(doubled=MTarget.qty)
+        pg.merge(Guest).when_not_matched_insert(full_name=Guest.peanut_points)
     with pytest.raises(pg.QueryBuildError, match="at least 1 row"):
-        pg.merge(MTarget).using_rows([])
+        pg.merge(Guest).using_rows([])
 
     c1 = pg.compile(
-        pg.merge(MTarget)
-        .using_rows([MTarget(sku="A", qty=1)])
-        .on(MTarget.sku)
-        .when_matched_update(qty=MTarget.qty)
-        .when_not_matched_insert(sku=MTarget.sku, qty=MTarget.qty)
+        pg.merge(Guest)
+        .using_rows([Guest(email="a@herd.org", first_name="A", last_name="Herd", peanut_points=1)])
+        .on(Guest.email)
+        .when_matched_update(peanut_points=Guest.peanut_points)
+        .when_not_matched_insert(email=Guest.email, peanut_points=Guest.peanut_points)
     )
     c2 = pg.compile(
-        pg.merge(MTarget)
-        .using_rows([MTarget(sku="A", qty=1), MTarget(sku="B", qty=2)])
-        .on(MTarget.sku)
-        .when_matched_update(qty=MTarget.qty)
-        .when_not_matched_insert(sku=MTarget.sku, qty=MTarget.qty)
+        pg.merge(Guest)
+        .using_rows(
+            [
+                Guest(email="a@herd.org", first_name="A", last_name="Herd", peanut_points=1),
+                Guest(email="b@herd.org", first_name="B", last_name="Herd", peanut_points=2),
+            ]
+        )
+        .on(Guest.email)
+        .when_matched_update(peanut_points=Guest.peanut_points)
+        .when_not_matched_insert(email=Guest.email, peanut_points=Guest.peanut_points)
     )
     assert "FROM unnest(" in c1.sql
     assert c1.cacheable
