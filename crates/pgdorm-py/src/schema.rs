@@ -64,6 +64,12 @@ struct PyIndexIrSpec {
     #[pyo3(default)]
     nulls_not_distinct: bool,
     where_sql: Option<String>,
+    #[pyo3(default)]
+    using: Option<String>,
+    #[pyo3(default)]
+    opclass: Option<String>,
+    #[pyo3(default)]
+    exprs: Vec<Option<String>>,
 }
 
 #[derive(FromPyObject)]
@@ -100,6 +106,8 @@ pub struct PyTableIrSpec {
     checks: Vec<PyCheckIrSpec>,
     partition_by: Option<PyPartitionSpec>,
     temp_mode: Option<String>,
+    #[pyo3(default)]
+    unlogged: bool,
 }
 
 #[pyfunction]
@@ -228,6 +236,13 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
             unique: idx.unique,
             nulls_not_distinct: idx.nulls_not_distinct,
             where_sql: idx.where_sql,
+            method: idx
+                .using
+                .as_deref()
+                .and_then(pgdorm_ir::IndexMethod::parse)
+                .unwrap_or(pgdorm_ir::IndexMethod::Btree),
+            opclass: idx.opclass,
+            exprs: idx.exprs,
         })
         .collect();
     let temporal_constraints = spec
@@ -261,6 +276,7 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
         checks,
         partition_by: parse_partition_by(spec.partition_by)?,
         temp_mode: parse_temp_mode(spec.temp_mode.as_deref())?,
+        unlogged: spec.unlogged,
     })
 }
 
@@ -327,22 +343,4 @@ pub(crate) struct PyCreateTableSpec {
     pub(crate) fks: Vec<PyDdlFkSpec>,
     pub(crate) checks: Vec<(String, String)>,
     pub(crate) partition_by: Option<(String, Vec<String>)>,
-}
-
-#[derive(FromPyObject)]
-pub(crate) struct PyCreateIndexSpec {
-    pub(crate) schema: String,
-    pub(crate) table: String,
-    pub(crate) name: String,
-    pub(crate) columns: Vec<String>,
-    #[pyo3(default)]
-    pub(crate) unique: bool,
-    #[pyo3(default)]
-    pub(crate) nulls_not_distinct: bool,
-    #[pyo3(default)]
-    pub(crate) concurrently: bool,
-    #[pyo3(default)]
-    pub(crate) where_sql: Option<String>,
-    #[pyo3(default)]
-    pub(crate) column_orders: Option<Vec<String>>,
 }

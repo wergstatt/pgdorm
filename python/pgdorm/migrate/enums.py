@@ -4,6 +4,7 @@ from enum import StrEnum
 
 __all__ = [
     "AdoptOutputFormat",
+    "CommentPolicy",
     "Confidence",
     "ConstraintKind",
     "DependencyState",
@@ -16,6 +17,11 @@ __all__ = [
     "SupportStatus",
     "SurrogatePkType",
 ]
+
+
+class CommentPolicy(StrEnum):
+    IGNORE_UNDECLARED = "ignore_undeclared"
+    MANAGE = "manage"
 
 
 class GrantScope(StrEnum):

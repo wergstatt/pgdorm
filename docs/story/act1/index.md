@@ -76,10 +76,12 @@ class Room(HousekeepingTable):
         )
 
 
-class Guest(FrontDeskTable):
+class Guest(FrontDeskTable, comment="Registered elephant guests across all dormitories."):
     guest_id: Col[int] = pg.pk(default=pg.identity())
     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
-    email: Col[Email] = pg.col(unique=True)
+    email: Col[Email] = pg.col(
+        unique=True, comment="Primary contact email for booking confirmations."
+    )
     first_name: Col[str]
     last_name: Col[str]
     full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)

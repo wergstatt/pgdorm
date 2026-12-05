@@ -129,53 +129,7 @@ pub(crate) fn format_check_clause(name: Option<&str>, expr_sql: &str) -> String 
     format!("{}CHECK ({expr_sql})", constraint_prefix(name))
 }
 
-pub(crate) fn format_index_col_list(cols: &[String], orders: &[String]) -> String {
-    cols.iter()
-        .enumerate()
-        .map(|(i, c)| {
-            let q = quote_ident(c);
-            match orders.get(i).map(|s| s.trim()).filter(|s| !s.is_empty()) {
-                Some(ord) => format!("{q} {ord}"),
-                None => q,
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-pub struct CreateIndexSqlSpec<'a> {
-    pub unique: bool,
-    pub nulls_not_distinct: bool,
-    pub concurrently: bool,
-    pub name: &'a str,
-    pub target_table: &'a str,
-    pub cols: &'a [String],
-    pub column_orders: &'a [String],
-    pub where_sql: Option<&'a str>,
-}
-
-pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
-    let uniq = if spec.unique { "UNIQUE " } else { "" };
-    let conc = if spec.concurrently {
-        "CONCURRENTLY "
-    } else {
-        ""
-    };
-    let mut sql = format!(
-        "CREATE {uniq}INDEX {conc}IF NOT EXISTS {}\n  ON {} ({})",
-        quote_ident(spec.name),
-        spec.target_table,
-        format_index_col_list(spec.cols, spec.column_orders)
-    );
-    if spec.unique && spec.nulls_not_distinct {
-        sql.push_str(" NULLS NOT DISTINCT");
-    }
-    if let Some(w) = spec.where_sql {
-        sql.push_str("\n  WHERE ");
-        sql.push_str(w);
-    }
-    sql
-}
+pub use crate::ddl_ops::index::{format_create_index_sql, CreateIndexSqlSpec};
 
 fn collect_table_defs(
     table: &TableDef,
@@ -313,6 +267,11 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
     };
 
     let create_sql = match table.temp_mode {
+        None if table.unlogged => {
+            format!(
+                "CREATE UNLOGGED TABLE IF NOT EXISTS {qualified_table} ({body}){partition_clause}"
+            )
+        }
         None => format!("CREATE TABLE IF NOT EXISTS {qualified_table} ({body}){partition_clause}"),
         Some(TempMode::DeleteRows) => {
             format!(
@@ -341,6 +300,9 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
             cols: &idx.columns,
             column_orders: &idx.column_orders,
             where_sql: idx.where_sql.as_deref(),
+            method: idx.method,
+            opclass: idx.opclass.as_deref(),
+            exprs: &idx.exprs,
         }));
     }
     stmts

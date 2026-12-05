@@ -2,10 +2,12 @@
 
 mod alter;
 mod ast;
+mod comment;
+pub(crate) mod index;
 pub(crate) mod sequence;
 pub(crate) mod table;
 
-pub use ast::{DdlColumn, DdlFk, DdlStmt, GrantScope, IdentitySeqOptions};
+pub use ast::{CommentTarget, DdlColumn, DdlFk, DdlStmt, GrantScope, IdentitySeqOptions};
 pub use table::compile_create_extension;
 
 use std::fmt::Arguments;
@@ -68,7 +70,9 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::CreateTempScratch { .. }
         | DdlStmt::CreatePartition { .. }
         | DdlStmt::DropTable { .. }
-        | DdlStmt::RenameTable { .. } => table::compile_schema_and_table_ddl(stmt),
+        | DdlStmt::RenameTable { .. }
+        | DdlStmt::SetTablePersistence { .. } => table::compile_schema_and_table_ddl(stmt),
+        DdlStmt::SetComment { .. } => comment::compile_comment_ddl(stmt),
         DdlStmt::AddColumn { .. }
         | DdlStmt::DropColumn { .. }
         | DdlStmt::RenameColumn { .. }

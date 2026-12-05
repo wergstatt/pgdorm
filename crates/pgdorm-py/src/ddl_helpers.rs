@@ -1,14 +1,13 @@
 //! Helper builders for `PyCompiledDdl` to keep `ddl.rs` concise.
 
 use pgdorm_compiler::{
-    compile_ddl,
     ddl::{format_create_index_sql, qualify_table, CreateIndexSqlSpec},
     DdlStmt, GrantScope,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-use crate::schema::{PyCreateIndexSpec, PyCreateTableSpec};
+use crate::schema::PyCreateTableSpec;
 
 pub(crate) fn build_create_table(spec: PyCreateTableSpec) -> DdlStmt {
     DdlStmt::CreateTable {
@@ -56,32 +55,51 @@ pub(crate) fn parse_grant_scope(scope: &str) -> PyResult<GrantScope> {
     }
 }
 
+#[derive(FromPyObject)]
+pub(crate) struct PyCreateIndexSpec {
+    pub(crate) schema: String,
+    pub(crate) table: String,
+    pub(crate) name: String,
+    pub(crate) columns: Vec<String>,
+    #[pyo3(default)]
+    pub(crate) unique: bool,
+    #[pyo3(default)]
+    pub(crate) nulls_not_distinct: bool,
+    #[pyo3(default)]
+    pub(crate) concurrently: bool,
+    #[pyo3(default)]
+    pub(crate) where_sql: Option<String>,
+    #[pyo3(default)]
+    pub(crate) column_orders: Option<Vec<String>>,
+    #[pyo3(default)]
+    pub(crate) using: Option<String>,
+    #[pyo3(default)]
+    pub(crate) opclass: Option<String>,
+    #[pyo3(default)]
+    pub(crate) exprs: Vec<Option<String>>,
+}
+
 pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> String {
     let orders = spec.column_orders.unwrap_or_default();
-    if orders.iter().all(|s| s.trim().is_empty()) {
-        compile_ddl(&DdlStmt::CreateIndex {
-            schema: spec.schema,
-            table: spec.table,
-            name: spec.name,
-            columns: spec.columns,
-            unique: spec.unique,
-            nulls_not_distinct: spec.nulls_not_distinct,
-            concurrently: spec.concurrently,
-            where_sql: spec.where_sql,
-        })
-    } else {
-        let target = qualify_table(Some(&spec.schema), &spec.table);
-        format_create_index_sql(&CreateIndexSqlSpec {
-            unique: spec.unique,
-            nulls_not_distinct: spec.nulls_not_distinct,
-            concurrently: spec.concurrently,
-            name: &spec.name,
-            target_table: &target,
-            cols: &spec.columns,
-            column_orders: &orders,
-            where_sql: spec.where_sql.as_deref(),
-        })
-    }
+    let method = spec
+        .using
+        .as_deref()
+        .and_then(pgdorm_ir::IndexMethod::parse)
+        .unwrap_or(pgdorm_ir::IndexMethod::Btree);
+    let target = qualify_table(Some(&spec.schema), &spec.table);
+    format_create_index_sql(&CreateIndexSqlSpec {
+        unique: spec.unique,
+        nulls_not_distinct: spec.nulls_not_distinct,
+        concurrently: spec.concurrently,
+        name: &spec.name,
+        target_table: &target,
+        cols: &spec.columns,
+        column_orders: &orders,
+        where_sql: spec.where_sql.as_deref(),
+        method,
+        opclass: spec.opclass.as_deref(),
+        exprs: &spec.exprs,
+    })
 }
 
 pub fn build_temporal_constraint(

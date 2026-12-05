@@ -240,11 +240,23 @@ impl PgType {
                     PgType::Varchar(_) => oid::TEXT_ARRAY,
                     PgType::Numeric { .. } => oid::NUMERIC_ARRAY,
                     PgType::Range(sub) => sub.array_oid(),
-                    PgType::Array(_) | PgType::Custom(_) => oid::TEXT_ARRAY,
+                    PgType::Array(inner) => inner.array_oid(),
+                    PgType::Custom(_) => oid::TEXT_ARRAY,
                 }
             };
         }
         for_simple_pg_types!(match_arr)
+    }
+
+    /// Number of array nesting dimensions (`0` for non-arrays, `1` for `T[]`, `2` for `T[][]`, ...).
+    pub fn array_dims(&self) -> u8 {
+        let mut dims = 0u8;
+        let mut cur = self;
+        while let PgType::Array(inner) = cur {
+            dims = dims.saturating_add(1);
+            cur = inner;
+        }
+        dims
     }
 
     /// Map a built-in OID back to its `PgType`.

@@ -16,6 +16,7 @@ __all__ = [
     "FrameUnits",
     "GeneratedMode",
     "GroupByKind",
+    "IndexMethod",
     "IndexOrder",
     "IsolationLevel",
     "JoinKind",
@@ -31,6 +32,14 @@ __all__ = [
     "SetOpKind",
     "UniqueNulls",
 ]
+
+
+class IndexMethod(StrEnum):
+    BTREE = "btree"
+    GIN = "gin"
+    GIST = "gist"
+    BRIN = "brin"
+    HASH = "hash"
 
 
 class AsofDirection(StrEnum):

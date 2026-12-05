@@ -2,10 +2,9 @@
 
 use bytes::{BufMut, BytesMut};
 use pgdorm_ir::{
-    PgNumeric, PgRange, PgType, RangeSubType, Value, NUMERIC_NAN, NUMERIC_NEG, NUMERIC_NINF,
-    NUMERIC_PINF, NUMERIC_POS,
+    PgNumeric, PgRange, RangeSubType, Value, NUMERIC_NAN, NUMERIC_NEG, NUMERIC_NINF, NUMERIC_PINF,
+    NUMERIC_POS,
 };
-use postgres_protocol::IsNull;
 
 use crate::codec::{decode_value, encode_value};
 use crate::error::WireError;
@@ -145,43 +144,6 @@ pub(super) fn decode_numeric(bytes: &[u8]) -> Result<PgNumeric, WireError> {
     }
 }
 
-pub(super) fn encode_array(
-    elem_ty: &PgType,
-    items: &[Value],
-    buf: &mut BytesMut,
-) -> Result<(), WireError> {
-    let has_null = items.iter().any(|v| matches!(v, Value::Null));
-    let wire_elem_oid = match elem_ty {
-        PgType::Custom(_) => PgType::Text.pg_oid(),
-        _ => elem_ty.pg_oid(),
-    };
-    if items.is_empty() {
-        buf.put_i32(0); // ndim = 0
-        buf.put_i32(0); // has_null = 0
-        buf.put_u32(wire_elem_oid);
-        return Ok(());
-    }
-
-    buf.put_i32(1); // ndim = 1
-    buf.put_i32(i32::from(has_null));
-    buf.put_u32(wire_elem_oid);
-    buf.put_i32(items.len() as i32); // dim length
-    buf.put_i32(1); // lower bound = 1
-
-    let mut elem_buf = BytesMut::new();
-    for item in items {
-        elem_buf.clear();
-        match encode_value(item, &mut elem_buf)? {
-            IsNull::Yes => buf.put_i32(-1),
-            IsNull::No => {
-                buf.put_i32(elem_buf.len() as i32);
-                buf.put_slice(&elem_buf);
-            }
-        }
-    }
-    Ok(())
-}
-
 fn read_be_i32(bytes: &[u8], offset: usize, err: &'static str) -> Result<i32, WireError> {
     let arr: [u8; 4] = bytes
         .get(offset..offset + 4)
@@ -189,55 +151,6 @@ fn read_be_i32(bytes: &[u8], offset: usize, err: &'static str) -> Result<i32, Wi
         .try_into()
         .map_err(|_| WireError::Codec(err.into()))?;
     Ok(i32::from_be_bytes(arr))
-}
-
-fn read_be_u32(bytes: &[u8], offset: usize, err: &'static str) -> Result<u32, WireError> {
-    let arr: [u8; 4] = bytes
-        .get(offset..offset + 4)
-        .ok_or_else(|| WireError::Codec(err.into()))?
-        .try_into()
-        .map_err(|_| WireError::Codec(err.into()))?;
-    Ok(u32::from_be_bytes(arr))
-}
-
-pub(super) fn decode_array(bytes: &[u8]) -> Result<Value, WireError> {
-    if bytes.len() < 12 {
-        return Err(WireError::Codec("array header truncated".into()));
-    }
-    let ndim = read_be_i32(bytes, 0, "array header truncated")?;
-    let elem_oid = read_be_u32(bytes, 8, "array header truncated")?;
-    let elem_ty = PgType::from_oid(elem_oid)
-        .ok_or_else(|| WireError::Codec(format!("unsupported array element OID {elem_oid}")))?;
-
-    if ndim == 0 {
-        return Ok(Value::Array(elem_ty, Vec::new()));
-    }
-    if ndim != 1 {
-        return Err(WireError::Codec(format!(
-            "only 1D arrays are supported, got {ndim}D"
-        )));
-    }
-    if bytes.len() < 20 {
-        return Err(WireError::Codec("array dim header truncated".into()));
-    }
-    let len = read_be_i32(bytes, 12, "array dim header truncated")? as usize;
-    let mut pos = 20;
-    let mut items = Vec::with_capacity(len);
-    for _ in 0..len {
-        let elen = read_be_i32(bytes, pos, "array element length truncated")?;
-        pos += 4;
-        if elen < 0 {
-            items.push(Value::Null);
-        } else {
-            let elen = elen as usize;
-            if pos + elen > bytes.len() {
-                return Err(WireError::Codec("array element data truncated".into()));
-            }
-            items.push(decode_value(&bytes[pos..pos + elen], elem_oid)?);
-            pos += elen;
-        }
-    }
-    Ok(Value::Array(elem_ty, items))
 }
 
 pub(super) fn encode_range(range: &PgRange, buf: &mut BytesMut) -> Result<(), WireError> {

@@ -77,7 +77,7 @@
       ],
       [
         "pgdorm.migrate.enums",
-        25
+        28
       ]
     ],
     "fan_out": [
@@ -86,12 +86,12 @@
         23
       ],
       [
-        "pgdorm.migrate._assimilate._runner",
-        15
+        "pgdorm.model._table",
+        16
       ],
       [
-        "pgdorm.model._table",
-        14
+        "pgdorm.migrate._assimilate._runner",
+        15
       ],
       [
         "pgdorm.query",
@@ -221,7 +221,7 @@
       [
         "pgdorm.migrate._catalog",
         "pgdorm.query",
-        4
+        5
       ],
       [
         "pgdorm.migrate._catalog",
@@ -321,7 +321,7 @@
       [
         "pgdorm.migrate._plan",
         "pgdorm.migrate.enums",
-        7
+        10
       ],
       [
         "pgdorm.migrate._plan",

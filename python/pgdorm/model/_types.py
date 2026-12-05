@@ -59,8 +59,6 @@ type PgValue = PgScalar | Sequence[PgValue] | Mapping[str, PgValue]
 
 
 class UnsetType:
-    """Sentinel type distinguishing an omitted field (`UNSET`) from SQL `NULL` (`None`)."""
-
     __slots__ = ()
 
     def __repr__(self) -> str:
@@ -83,15 +81,15 @@ class TableRef(Protocol):
 
 
 class PgdormError(Exception):
-    """Base exception for all Python-side pgdorm errors."""
+    pass
 
 
 class SchemaLintError(PgdormError, ValueError):
-    """Raised when a Table or TypeTable definition violates pgdorm schema hygiene rules."""
+    pass
 
 
 class QueryBuildError(PgdormError, ValueError):
-    """Raised when a query violates pgdorm static safety or join linting rules."""
+    pass
 
 
 class NoResultError(PgdormError, LookupError):
@@ -107,7 +105,6 @@ class OptimisticLockError(PgdormError, RuntimeError):
 
 
 def is_plain_int(value: PgValue) -> bool:
-    """True for `int` values excluding `bool` (since `isinstance(True, int)` is True)."""
     return isinstance(value, int) and not isinstance(value, bool)
 
 
@@ -231,6 +228,7 @@ class ResolvedColType:
     numeric_scale: int | None = None
     type_decorator: BindParamProto | None = None
     json_adapter: JsonAdapterProto | None = None
+    array_dims: int = 0
 
 
 def _build_json_adapter(elem: TypeFormLike) -> JsonAdapterProto | None:
@@ -304,9 +302,9 @@ def _resolve_annotated(annotation: TypeFormLike, *, col_origin: TypeFormLike) ->
 
 def _resolve_range(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
     elem = get_args(annotation)[0]
-    elem_ty = resolve_pg_type(elem, col_origin=col_origin).pg_type
-    range_ty = _RANGE_PG_TYPES.get(elem_ty)
-    if range_ty is not None:
+    if (
+        range_ty := _RANGE_PG_TYPES.get(resolve_pg_type(elem, col_origin=col_origin).pg_type)
+    ) is not None:
         return ResolvedColType(pg_type=range_ty, nullable=False, py_type=annotation)
     raise TypeError(f"Unsupported PostgreSQL Range element type: {elem!r}")
 
@@ -362,8 +360,10 @@ def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> Re
     if origin is Range:
         return _resolve_range(annotation, col_origin=col_origin)
     if origin is list:
-        elem_ty = resolve_pg_type(get_args(annotation)[0], col_origin=col_origin).pg_type
-        return ResolvedColType(pg_type=f"{elem_ty}[]", nullable=False, py_type=annotation)
+        el = resolve_pg_type(get_args(annotation)[0], col_origin=col_origin)
+        return replace(
+            el, pg_type=f"{el.pg_type}[]", py_type=annotation, array_dims=el.array_dims + 1
+        )
     if isinstance(annotation, type) and issubclass(annotation, Enum):
         return _resolve_enum(annotation)
     if (scalar_pg := SCALAR_PG_TYPES.get(annotation)) is not None:

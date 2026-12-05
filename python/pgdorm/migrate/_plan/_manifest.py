@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -8,6 +9,7 @@ from pgdorm.migrate._plan._version import (
     validate_migration_title,
     validate_migration_versions,
 )
+from pgdorm.migrate.enums import CommentPolicy
 from pgdorm.model import AnyTable
 
 __all__ = [
@@ -75,6 +77,8 @@ class MigrationApp:
     statement_timeout: str = "30s"
     lock_retries: int = 3
     lock_retry_delay: float = 0.2
+    comments: Mapping[str, str] = frozendict()
+    comment_policy: CommentPolicy = CommentPolicy.IGNORE_UNDECLARED
 
     def __post_init__(self) -> None:
         validate_migration_versions([m.version for m in self.migrations])

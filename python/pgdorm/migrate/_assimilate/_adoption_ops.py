@@ -255,6 +255,7 @@ def build_adoption_ops(
     for op in raw_diff:
         if (
             isinstance(op, AlterColumnType)
+            and op.old_type is not None
             and _is_cosmetic_varchar_to_text(op.old_type, op.new_type)
             and ((op.table, op.column) in view_dep_cols or (op.table, "") in view_dep_cols)
         ):

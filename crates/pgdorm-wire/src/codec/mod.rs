@@ -304,11 +304,10 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
     }
 }
 
+mod array;
 mod composite;
-use composite::{
-    decode_array, decode_numeric, decode_range, decode_record, encode_array, encode_numeric,
-    encode_range,
-};
+use array::{decode_array, encode_array};
+use composite::{decode_numeric, decode_range, decode_record, encode_numeric, encode_range};
 
 #[cfg(test)]
 mod tests {

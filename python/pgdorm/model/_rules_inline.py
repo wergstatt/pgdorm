@@ -230,6 +230,18 @@ def collect_inline_col_constraints(
     return indexes
 
 
+def validate_unlogged_table(
+    cls_name: str, *, unlogged: bool, temp: bool, partitioned: bool
+) -> None:
+    if unlogged and temp:
+        raise SchemaLintError(f"{cls_name}: `unlogged=True` cannot be combined with `temp=True`.")
+    if unlogged and partitioned:
+        raise SchemaLintError(
+            f"{cls_name}: `unlogged=True` cannot be combined with `pg.PartitionBy(...)` "
+            "(PostgreSQL does not support UNLOGGED partitioned tables)."
+        )
+
+
 def resolve_self_fks(
     cls: FkNamingOwner,
     table_name: str,

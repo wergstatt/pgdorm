@@ -86,3 +86,4 @@ class _FieldSpec:
     discriminator: DiscriminatorSpec | None = None
     # `pg.created_at()` / `pg.updated_at()`: server clock on INSERT, compiler-touched on UPDATE.
     stamp: StampRole | None = None
+    comment: str | None = None

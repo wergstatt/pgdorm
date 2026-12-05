@@ -11,6 +11,11 @@ _SPARSE_DEFAULTS = (
     "initially_deferred",
     "server_managed",
     "nulls_not_distinct",
+    "comment",
+    "unlogged",
+    "opclass",
+    "exprs",
+    "schema_comment",
 )
 
 
@@ -36,6 +41,7 @@ def dataclass_to_json_dict(obj: _DataclassProto) -> JsonObject:
         f.name: to_json_data(getattr(obj, f.name))
         for f in fields(obj)
         if not (f.name in _SPARSE_DEFAULTS and not getattr(obj, f.name))
+        and not (f.name == "using" and getattr(obj, f.name) == "btree")
     }
 
 

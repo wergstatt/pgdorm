@@ -417,6 +417,8 @@ class MigrationApp:
     statement_timeout: str = "30s"
     lock_retries: int = 3
     lock_retry_delay: float = 0.2
+    comments: Mapping[str, str] = frozendict()
+    comment_policy: CommentPolicy = CommentPolicy.IGNORE_UNDECLARED
 ```
 <!-- /dorm:sig -->
 
@@ -434,6 +436,8 @@ type MigrationOp = (
     | CreateTable
     | DropTable
     | RenameTable
+    | SetTablePersistence
+    | SetComment
     | AddColumn
     | DropColumn
     | RenameColumn

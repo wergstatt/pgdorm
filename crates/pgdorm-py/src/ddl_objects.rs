@@ -1,7 +1,70 @@
 //! Helper constructors for `PyCompiledDdl` constraint, policy, sequence, and admin statements.
 
+use pgdorm_compiler::ddl_ops::CommentTarget;
 use pgdorm_compiler::DdlStmt;
+use pyo3::exceptions::PyValueError;
 use pyo3::PyResult;
+
+pub(crate) fn ddl_create_schema(schema: String, if_not_exists: bool) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::CreateSchema {
+        schema,
+        if_not_exists,
+    })
+}
+
+pub(crate) fn ddl_drop_table(
+    schema: Option<String>,
+    table: String,
+    cascade: bool,
+) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::DropTable {
+        schema,
+        table,
+        cascade,
+    })
+}
+
+pub(crate) fn ddl_set_table_persistence(
+    schema: String,
+    table: String,
+    unlogged: bool,
+) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::SetTablePersistence {
+        schema,
+        table,
+        unlogged,
+    })
+}
+
+pub(crate) fn ddl_set_comment(
+    kind: &str,
+    schema: String,
+    table: Option<String>,
+    column: Option<String>,
+    comment: Option<String>,
+) -> PyResult<PyCompiledDdl> {
+    let target = match kind {
+        "schema" => CommentTarget::Schema { schema },
+        "table" => CommentTarget::Table {
+            schema,
+            table: table.ok_or_else(|| PyValueError::new_err("table name required"))?,
+        },
+        "column" => CommentTarget::Column {
+            schema,
+            table: table.ok_or_else(|| PyValueError::new_err("table name required"))?,
+            column: column.ok_or_else(|| PyValueError::new_err("column name required"))?,
+        },
+        other => {
+            return Err(PyValueError::new_err(format!(
+                "unknown comment target: {other}"
+            )))
+        }
+    };
+    Ok(PyCompiledDdl::from_stmt(&DdlStmt::SetComment {
+        target,
+        comment,
+    }))
+}
 
 use crate::ddl::PyCompiledDdl;
 use crate::ddl_helpers::parse_grant_scope;

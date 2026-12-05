@@ -88,6 +88,40 @@ pub struct ForeignKeyDef {
     pub initially_deferred: bool,
 }
 
+/// PostgreSQL index access method (`USING <method>`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum IndexMethod {
+    #[default]
+    Btree,
+    Gin,
+    Gist,
+    Brin,
+    Hash,
+}
+
+impl IndexMethod {
+    pub fn as_sql(&self) -> &'static str {
+        match self {
+            IndexMethod::Btree => "btree",
+            IndexMethod::Gin => "gin",
+            IndexMethod::Gist => "gist",
+            IndexMethod::Brin => "brin",
+            IndexMethod::Hash => "hash",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.to_ascii_lowercase().as_str() {
+            "btree" => Some(IndexMethod::Btree),
+            "gin" => Some(IndexMethod::Gin),
+            "gist" => Some(IndexMethod::Gist),
+            "brin" => Some(IndexMethod::Brin),
+            "hash" => Some(IndexMethod::Hash),
+            _ => None,
+        }
+    }
+}
+
 /// Index definition (explicit or auto-generated for an FK).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexDef {
@@ -97,6 +131,9 @@ pub struct IndexDef {
     pub unique: bool,
     pub nulls_not_distinct: bool,
     pub where_sql: Option<String>,
+    pub method: IndexMethod,
+    pub opclass: Option<String>,
+    pub exprs: Vec<Option<String>>,
 }
 
 /// PostgreSQL `pg_temp` table lifecycle (`ON COMMIT DELETE ROWS` vs `ON COMMIT DROP`).
@@ -159,6 +196,7 @@ pub struct TableDef {
     pub checks: Vec<CheckConstraint>,
     pub partition_by: Option<PartitionSpec>,
     pub temp_mode: Option<TempMode>,
+    pub unlogged: bool,
 }
 
 impl TableDef {
@@ -238,6 +276,9 @@ impl TableDef {
                 unique: false,
                 nulls_not_distinct: false,
                 where_sql,
+                method: IndexMethod::Btree,
+                opclass: None,
+                exprs: Vec::new(),
             });
             added_fk_prefixes.push(fk.columns.clone());
         }

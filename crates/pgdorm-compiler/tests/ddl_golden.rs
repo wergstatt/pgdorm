@@ -471,6 +471,7 @@ fn emits_create_table_and_auto_fk_index() {
         checks: vec![],
         partition_by: None,
         temp_mode: None,
+        unlogged: false,
     };
 
     let stmts = compile_create_table(&post, Some("t_test"));

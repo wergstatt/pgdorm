@@ -79,3 +79,12 @@ class MudBath(Bath, joined=True):
 
 class TrunkShower(RoomFixture, joined=True):
     nozzle_count: Col[pg.Int2]
+
+
+class RoomAvailability(HousekeepingTable, unlogged=True):
+    """Ephemeral unlogged cache of room availability for fast desk lookups."""
+
+    room_availability_id: Col[int] = pg.pk(default=pg.identity())
+    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
+    available_on: Col[date]
+    is_available: Col[bool] = pg.col(default=True)

@@ -23,6 +23,7 @@ class PgClass(Table, schema="pg_catalog", read_only=True):
     relname: Col[str] = col()
     relnamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
     relkind: Col[str] = col()
+    relpersistence: Col[str] = col()
     relispartition: Col[bool] = col()
     relam: Col[int] = fk(PgAm.oid, on_delete=OnDelete.RESTRICT)
     relrowsecurity: Col[bool] = col()
