@@ -259,7 +259,7 @@ JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
 JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
 JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1127,7 +1127,7 @@ JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
 JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
 JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1267,7 +1267,7 @@ JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
 JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
 JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1433,7 +1433,7 @@ JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
 JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
 JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1564,7 +1564,7 @@ JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
 JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
 JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1773,7 +1773,7 @@ JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
 JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
 JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1994,7 +1994,7 @@ JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
 JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
 JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -2229,7 +2229,7 @@ JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
 JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
 JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -2514,7 +2514,7 @@ JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
 JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
 JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -2668,7 +2668,7 @@ JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
 JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
 JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -2837,7 +2837,7 @@ JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
 JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
 JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
--- [7] → 3 rows
+-- [7] → 4 rows
 SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC

@@ -26,9 +26,12 @@ pytest_plugins = ["tests.test_support.fixtures"]
 
 _PgdormSnapshotExt = make_syrupy_extension()
 
+# Extensions are database-wide: install every one any test or example may create up front, so
+# catalog transcripts (`pg_extension` row counts) never depend on test order or xdist scheduling.
 _BOOTSTRAP_SQL = """
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 CREATE EXTENSION IF NOT EXISTS btree_gist;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgdorm_rls_user') THEN
