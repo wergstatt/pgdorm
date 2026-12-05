@@ -22,6 +22,7 @@ from pgdorm.query._compile_specs import (
     UpdateParam,
 )
 from pgdorm.query._cti import compile_cti_insert
+from pgdorm.query._cti_dml import cti_delete, cti_update
 from pgdorm.query._dml import (
     Delete,
     Insert,
@@ -240,26 +241,11 @@ def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> Rus
             "predicate. Add .where(...) or call .allow_full_table(reason=...) if a "
             "full-table update is intended."
         )
-    set_cols = [k for k, _ in stmt._sets]
-    if isinstance(tbl.__pg_inheritance__, CtiSubtypeInfo):
-        parent_name = tbl.__pg_inheritance__.parent.__name__
-        own = set(tbl.__pg_own_columns__)
-        parent_cols = [k for k in set_cols if k not in own]
-        if parent_cols:
-            raise ValueError(
-                f"Columns {parent_cols!r} are owned by parent table "
-                f"{parent_name!r}; update them via pg.update({parent_name}) instead."
-            )
-        bad_ret = [r.column for r in stmt._returning if r.column not in own]
-        if bad_ret:
-            raise ValueError(
-                f"UPDATE {tbl.__name__} RETURNING cannot include parent columns {bad_ret!r}; "
-                "return subtype columns or re-select the subtype."
-            )
     set_cols, set_vals, set_types = _encode_set_pairs(tbl, stmt._sets)
     eff_filter = and_filter(
         relation_filter(tbl, include_user_filters=(stmt._unfiltered_reason is None)), stmt._filter
     )
+    stmt, eff_filter = cti_update(stmt, eff_filter)
     return RustCompiledQuery.compile_update(
         UpdateCompileSpec(
             schema=resolve_schema(tbl, search_path),
@@ -288,6 +274,7 @@ def compile_delete[T: Table](stmt: Delete[T], *, search_path: str | None) -> Rus
     eff_filter = and_filter(
         relation_filter(tbl, include_user_filters=(stmt._unfiltered_reason is None)), stmt._filter
     )
+    stmt, eff_filter, tbl = cti_delete(stmt, eff_filter)
     return RustCompiledQuery.compile_delete(
         resolve_schema(tbl, search_path),
         tbl.__pg_table__,

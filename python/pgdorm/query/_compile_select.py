@@ -14,6 +14,7 @@ from pgdorm.model import (
     Table,
 )
 from pgdorm.query._compile_specs import JoinCompileSpec, SelectCompileSpec
+from pgdorm.query._cti_scope import column_qualifier, cti_parent_joins
 from pgdorm.query._joins import (
     AsofLateralSpec,
     CrossJoin,
@@ -112,17 +113,21 @@ def _compile_nearest_arm(
     descending: bool,
     search_path: str | None,
 ) -> RustCompiledQuery:
-    tbl = sub.target.table
-    qual = sub.target.alias or tbl.__pg_table__
+    tbl, alias = sub.target.table, sub.target.alias
     exprs = (
-        *((RustExpr.column(c, qual), None) for c in tbl.__pg_column_order__),
+        *(
+            (RustExpr.column(c, column_qualifier(tbl, alias, c)), None)
+            for c in tbl.__pg_column_order__
+        ),
         (dist, "_pgdorm_dist"),
     )
+    order_qual = column_qualifier(tbl, alias, sub.order_col)
     arm: Select[object] = Select(
         _source=sub.target,
+        _joins=cti_parent_joins(tbl, alias, using=True),
         _projection=SelectedExprs(exprs=exprs),
         _filter=pred,
-        _order_by=(OrderSpec(table=qual, column=sub.order_col, descending=descending),),
+        _order_by=(OrderSpec(table=order_qual, column=sub.order_col, descending=descending),),
         _limit=sub.k,
     )
     return compile_select(arm, search_path=search_path)
@@ -149,10 +154,16 @@ def _compile_join_spec(
         case LateralSource(subquery=sub, alias=lat_alias):
             if isinstance(sub, AsofLateralSpec):
                 ob = OrderSpec(
-                    table=sub.target.alias, column=sub.order_col, descending=sub.descending
+                    table=column_qualifier(sub.target.table, sub.target.alias, sub.order_col),
+                    column=sub.order_col,
+                    descending=sub.descending,
                 )
                 asof_sel: Select[object] = Select(
-                    _source=sub.target, _filter=sub.predicate, _order_by=(ob,), _limit=1
+                    _source=sub.target,
+                    _joins=cti_parent_joins(sub.target.table, sub.target.alias, using=True),
+                    _filter=sub.predicate,
+                    _order_by=(ob,),
+                    _limit=1,
                 )
                 compiled_lat = compile_select(asof_sel, search_path=search_path)
             elif isinstance(sub, NearestLateralSpec):
@@ -207,12 +218,23 @@ def _check_join_lint(stmt: Select[object]) -> None:
                 raise JoinLintError(warn)
 
 
+def _outer_qualifiers(stmt: Select[object]) -> frozenset[str]:
+    """Outer names a correlated subquery must not shadow with its own ancestor joins."""
+    sources = (stmt._source, *(j.target for j in stmt._joins))
+    return frozenset(s.alias or s.table.__pg_table__ for s in sources if isinstance(s, TableSource))
+
+
 def _apply_semi_joins(
     stmt: Select[object], eff_filter: Expr[bool] | None, *, search_path: str | None
 ) -> Expr[bool] | None:
     for sj in stmt._semi_joins:
         sub: Select[object] = Select(
-            _source=sj.target, _filter=sj.predicate, _unfiltered_reason=stmt._unfiltered_reason
+            _source=sj.target,
+            _joins=cti_parent_joins(
+                sj.target.table, sj.target.alias, using=True, present=_outer_qualifiers(stmt)
+            ),
+            _filter=sj.predicate,
+            _unfiltered_reason=stmt._unfiltered_reason,
         )
         ex = Expr[bool](RustExpr.exists(compile_select(sub, search_path=search_path), sj.negated))
         eff_filter = and_filter(eff_filter, ex)
@@ -249,10 +271,7 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
     match stmt._projection:
         case AllTableCols():
             cols: list[tuple[str | None, str]] = (
-                [
-                    (table_alias or tbl.__pg_columns__[c].owner.__pg_table__, c)
-                    for c in tbl.__pg_column_order__
-                ]
+                [(column_qualifier(tbl, table_alias, c), c) for c in tbl.__pg_column_order__]
                 if tbl is not None
                 else []
             )

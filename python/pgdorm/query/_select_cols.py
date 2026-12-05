@@ -209,6 +209,7 @@ class _FilterableReturningMixin[T: Table](_ReturningMixin[T]):
 class ReturningRefBase:
     kind: Literal["col", "old", "new", "merge_action"]
     column: str
+    table: str | None = None
 
 
 class ReturningRef[T = PgValue](ReturningRefBase):

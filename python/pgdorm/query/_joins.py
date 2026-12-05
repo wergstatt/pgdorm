@@ -6,10 +6,12 @@ from pgdorm.enums import JoinKind
 from pgdorm.model import (
     AnyTable,
     ColBase,
+    CtiSubtypeInfo,
     Expr,
     QueryBuildError,
     ResolvedForeignKey,
     StiVariantInfo,
+    cti_qualifier,
     unwrap_table_alias,
 )
 
@@ -184,6 +186,7 @@ def _fk_candidates(existing_tables: tuple[AnyTable, ...], target: AnyTable) -> l
     target_qual = _qualifier_of(target)
     candidates: list[_FkCandidate] = []
     for left in existing_tables:
+        candidates.extend(_ancestor_fk_candidates(left, target))
         left_base = _base_table(left)
         left_qual = _qualifier_of(left)
         for fk in target_base.__pg_resolved_fks__:
@@ -227,6 +230,41 @@ def _fk_candidates(existing_tables: tuple[AnyTable, ...], target: AnyTable) -> l
                 )
 
     return candidates
+
+
+def _ancestor_fk_candidates(left: AnyTable, target: AnyTable) -> list[_FkCandidate]:
+    """Foreign keys a joined-table subtype inherits: they live on its ancestors' tables."""
+    target_base, target_alias = unwrap_table_alias(target)
+    left_base = _base_table(left)
+    left_qual = _qualifier_of(left)
+    out: list[_FkCandidate] = []
+    cur = target_base
+    while isinstance(cur.__pg_inheritance__, CtiSubtypeInfo):
+        anc = cur = cur.__pg_inheritance__.parent
+        if anc is left_base:
+            continue
+        anc_qual = cti_qualifier(target_alias, anc.__pg_table__, target_base.__pg_table__)
+        for fk in anc.__pg_resolved_fks__:
+            if (fk.ref_schema, fk.ref_table) != (left_base.__pg_schema__, left_base.__pg_table__):
+                continue
+            out.append(
+                _FkCandidate(
+                    left_table=left_qual,
+                    left_cols=fk.ref_columns,
+                    target_table=anc_qual,
+                    target_cols=fk.columns,
+                    fk_owner_qual=anc_qual,
+                    fk_local_cols=fk.columns,
+                    lint_msg=None
+                    if _is_fk_indexed(anc, fk)
+                    else (
+                        f"JoinLint: joining {left_qual!r} -> {anc_qual!r} on unindexed FK "
+                        f"({', '.join(fk.columns)}). Enable auto_index=True or call "
+                        ".allow_seq_scan(reason=...)."
+                    ),
+                )
+            )
+    return out
 
 
 def resolve_join(
@@ -283,6 +321,7 @@ def resolve_join(
         prefer_using
         and target_alias is None
         and not has_relation_filter
+        and chosen.target_table == target_qual
         and chosen.left_cols == chosen.target_cols
     ):
         return JoinSpec(

@@ -9,6 +9,8 @@ use crate::compose::QueryAst;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReturningItem {
     Column(String),
+    /// `qualifier.column`: a joined-table subtype's ancestor column next to `FROM` / `USING`.
+    Qualified(String, String),
     Old(String),
     New(String),
 }

@@ -270,6 +270,11 @@ impl SqlWriter {
         self.push_str("\nRETURNING ");
         self.write_sep(returning, ", ", |w, item| match item {
             ReturningItem::Column(c) => w.sql.push_str(&quote_ident(c)),
+            ReturningItem::Qualified(q, c) => {
+                w.sql.push_str(&quote_ident(q));
+                w.push_str(".");
+                w.sql.push_str(&quote_ident(c));
+            }
             ReturningItem::Old(c) => {
                 w.push_str("OLD.");
                 w.sql.push_str(&quote_ident(c));

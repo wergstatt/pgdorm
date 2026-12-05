@@ -7,7 +7,6 @@ from pgdorm.enums import AsofDirection, JoinKind, LateralJoinKind, _require_enum
 from pgdorm.model import (
     AnyTable,
     ColBase,
-    CtiSubtypeInfo,
     Expr,
     ExprBase,
     PgValue,
@@ -15,6 +14,7 @@ from pgdorm.model import (
     StiVariantInfo,
     unwrap_table_alias,
 )
+from pgdorm.query._cti_scope import cti_scope, lateral_cti_joins, physical_table
 from pgdorm.query._joins import (
     AsofLateralSpec,
     CrossJoin,
@@ -63,7 +63,7 @@ def is_composite_order_indexed(table: AnyTable, eq_cols: tuple[str, ...], order_
 
 
 def _normalize_by(
-    by: TemporalBy, target_qual: str
+    by: TemporalBy, target_qual: str, scope: frozenset[str]
 ) -> tuple[tuple[tuple[str, str, str, str], ...], tuple[str, ...]]:
     pairs: tuple[TemporalByPair, ...] = (
         (by,)
@@ -75,7 +75,7 @@ def _normalize_by(
     out: list[tuple[str, str, str, str]] = []
     eq_cols: list[str] = []
     for lcol, rcol in pairs:
-        if rcol.qualifier != target_qual:
+        if rcol.qualifier not in scope:
             raise QueryBuildError(
                 f"by= right column {rcol.qualifier}.{rcol.name} must belong to {target_qual!r}"
             )
@@ -135,27 +135,21 @@ def resolve_temporal_join(
         raise QueryBuildError("Cannot combine by= with via=")
 
     base, alias = unwrap_table_alias(target)
-    if isinstance(base.__pg_inheritance__, CtiSubtypeInfo):
-        parent = base.__pg_inheritance__.parent.__name__
-        raise QueryBuildError(
-            f"asof_join/knn_join cannot target joined-table subtype {base.__name__!r}: its "
-            f"inherited columns live on {parent!r}. Join {parent!r} (filtered by its "
-            "discriminator) instead."
-        )
     target_qual = alias or base.__pg_table__
+    scope = cti_scope(base, target_qual)
     if target_qual in _existing_table_qualifiers(source, joins):
         raise QueryBuildError(
             f"Self asof_join/knn_join on {target_qual!r} requires Table.alias(...)"
         )
     _, right_col = on_at
-    if right_col.qualifier != target_qual:
+    if right_col.qualifier not in scope:
         raise QueryBuildError(
             f"on_at right column {right_col.qualifier}.{right_col.name} "
             f"must belong to {target_qual!r}"
         )
 
     if by is not None:
-        eq_pairs, eq_cols = _normalize_by(by, target_qual)
+        eq_pairs, eq_cols = _normalize_by(by, target_qual, scope)
     elif isinstance(source, TableSource):
         eq_pairs, eq_cols = _resolve_fk_eq_pairs(source, joins, target, via)
     else:
@@ -166,9 +160,9 @@ def resolve_temporal_join(
     physical = (
         base.__pg_inheritance__.root
         if isinstance(base.__pg_inheritance__, StiVariantInfo)
-        else base
+        else physical_table(base, (*eq_cols, right_col.name))
     )
-    if not is_composite_order_indexed(physical, eq_cols, right_col.name):
+    if physical is None or not is_composite_order_indexed(physical, eq_cols, right_col.name):
         idx_cols = ", ".join(f"cls.{c}" for c in (*eq_cols, right_col.name))
         lint_msg = (
             f"JoinLint: asof_join/knn_join on {target_qual!r} lacks a composite B-tree index "
@@ -290,6 +284,10 @@ class JoinSugarMixin(RowLockMixin):
     _source: FromSource
     _joins: tuple[JoinSpec, ...] = ()
 
+    def _cti_rejoin(self, spec: JoinSpec, target: AnyTable) -> tuple[JoinSpec, ...]:
+        present = frozenset(_existing_table_qualifiers(self._source, self._joins))
+        return lateral_cti_joins(spec, target, present)
+
     def asof_join(
         self,
         target: AnyTable,
@@ -314,7 +312,7 @@ class JoinSugarMixin(RowLockMixin):
             where=where,
             kind=kind,
         )
-        return replace(self, _joins=(*self._joins, spec))
+        return replace(self, _joins=(*self._joins, spec, *self._cti_rejoin(spec, target)))
 
     def knn_join(
         self,
@@ -340,4 +338,4 @@ class JoinSugarMixin(RowLockMixin):
             where=where,
             kind=kind,
         )
-        return replace(self, _joins=(*self._joins, spec))
+        return replace(self, _joins=(*self._joins, spec, *self._cti_rejoin(spec, target)))

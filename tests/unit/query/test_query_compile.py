@@ -405,11 +405,11 @@ _WRONG_PATCH: Any = pg.Patch(Child, other_id=1)
                 pg.update(GoodCti)
                 .set(score=10)
                 .where(GoodCti.parent_id == 1)
-                .returning(GoodCti.name)
+                .returning(pg.new(GoodCti.name))
             ),
-            ValueError,
-            "RETURNING cannot include parent",
-            id="cti-update-returning-parent",
+            pg.QueryBuildError,
+            r"RETURNING NEW\.name must name a column of 'good_cti'",
+            id="cti-update-returning-new-parent",
         ),
     ],
 )

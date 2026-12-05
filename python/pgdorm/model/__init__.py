@@ -103,7 +103,7 @@ from pgdorm.model._meta import TableMeta
 from pgdorm.model._registry import FrozenRegistry, Registry
 from pgdorm.model._rules import validate_schema_set
 from pgdorm.model._table import AnyTable, Table, to_svg_erd
-from pgdorm.model._table_alias import unwrap_table_alias
+from pgdorm.model._table_alias import cti_qualifier, unwrap_table_alias
 from pgdorm.model._topo import order_tables_for_ddl
 from pgdorm.model._type_table import TypeTable
 from pgdorm.model._types import (
@@ -231,6 +231,7 @@ __all__ = [
     "coalesce",
     "col",
     "created_at",
+    "cti_qualifier",
     "current_date",
     "discriminator",
     "dump_json",

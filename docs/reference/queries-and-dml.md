@@ -25,6 +25,8 @@ def select(table: CteTarget) -> Select[ResultRow]: ...
 
 Starts a typed `SELECT` query targeting a `Table`, `TableAlias`, or `CteTarget`.
 
+A joined-table subtype (`joined=True`) brings its ancestors along: `select(CleaningTask)` joins `task USING (task_id)`. An aliased subtype joins each ancestor as `<alias>__<ancestor>`, so `ct = CleaningTask.alias("ct")` reads `ct.summary` from `ct__task` and two aliases of one subtype never collide. `.join(...)`, `semi_join`/`anti_join` and `asof_join`/`knn_join` accept subtypes too. When the foreign key lives on an ancestor (`Room → CleaningTask` via `task.room_id`), that ancestor is joined first. An outer join then also matches the subtype's discriminator, so rows of other variants don't match.
+
 ### `select_expr` {#select_expr}
 
 <!-- dorm:sig pgdorm:select_expr -->
@@ -150,6 +152,8 @@ def update[T: Table](table: type[T]) -> Update[T]: ...
 
 Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
 
+On a joined-table subtype, the ancestors join in as `FROM task WHERE task.task_id = cleaning_task.task_id`, so filters and `RETURNING` can use inherited columns. `SET` must still name the subtype's own columns; update inherited columns through `pg.update(Task)`.
+
 ### `Update` {#Update}
 
 <!-- dorm:sig pgdorm:Update -->
@@ -183,6 +187,8 @@ def delete[T: Table](table: type[T]) -> Delete[T]: ...
 <!-- /dorm:sig -->
 
 Starts a `DELETE FROM <table>` builder. Raises `UnsafeDmlError` if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
+
+Deleting a joined-table subtype deletes its root row (`DELETE FROM task USING cleaning_task ...`). `ON DELETE CASCADE` then removes every subtype level, so no `task` row is left claiming to be a cleaning task.
 
 ### `Delete` {#Delete}
 
