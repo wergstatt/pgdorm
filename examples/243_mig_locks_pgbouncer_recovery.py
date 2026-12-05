@@ -56,7 +56,7 @@ class AfterNotNull:
         peanut_points: pg.Col[int] = pg.col(default=0)
         preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: pg.Col[bool] = pg.col(default=False)
-        created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+        created_at: pg.Col[datetime] = pg.created_at()
 
         @classmethod
         def __generated__(cls) -> tuple[pg.Generated, ...]:
@@ -79,7 +79,8 @@ class AfterNote:
         stay: pg.Col[pg.Range[date]]
         reference_code: pg.Col[str] = pg.col(unique=True)
         confirmation_note: pg.Col[str | None] = pg.col(default=None)
-        created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+        created_at: pg.Col[datetime] = pg.created_at()
+        updated_at: pg.Col[datetime] = pg.updated_at()
 
 
 NOT_NULL_TABLES = replace_tables(BASE_TABLES, AfterNotNull.Guest)

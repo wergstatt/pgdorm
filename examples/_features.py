@@ -30,6 +30,12 @@ FEATURES: frozendict[str, FeatureOwner] = frozendict(
         "temporal_pk": FeatureOwner(table="RoomAssignment"),
         "temporal_unique": FeatureOwner(table="Rate"),
         "range_date": FeatureOwner(table="Booking", column="stay"),
+        "created_at_stamp": FeatureOwner(
+            table="Guest", column="created_at", note="server clock on INSERT, never written"
+        ),
+        "updated_at_stamp": FeatureOwner(
+            table="Booking", column="updated_at", note="re-stamped by every pgdorm UPDATE/MERGE"
+        ),
         "many_to_many": FeatureOwner(table="BookingGuest"),
         "sti_hierarchy": FeatureOwner(table="Payment"),
         "cti_hierarchy": FeatureOwner(table="Task"),

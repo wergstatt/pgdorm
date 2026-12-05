@@ -184,7 +184,7 @@ class Guest(pg.Table):
     peanut_points: Col[int] = pg.col(default=0)
     preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
     marketing_opt_in: Col[bool] = pg.col(default=False)
-    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+    created_at: Col[datetime] = pg.created_at()
 
     @classmethod
     def __generated__(cls) -> tuple[pg.Generated, ...]:
@@ -206,7 +206,8 @@ class Booking(pg.Table):
     booking_channel_type_id: Col[BookingChannel] = pg.col(default=BookingChannel.DIRECT)
     stay: Col[Range[date]]
     reference_code: Col[str] = pg.col(unique=True)
-    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+    created_at: Col[datetime] = pg.created_at()
+    updated_at: Col[datetime] = pg.updated_at()
 
 
 class BookingGuest(pg.Table):
@@ -333,7 +334,7 @@ class GuestReview(pg.Table):
     score: Col[Decimal]
     featured: Col[bool] = pg.col(default=False)
     meta: Col[pg.Jsonb[dict[str, object]]] = pg.col(default_factory=dict)
-    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+    created_at: Col[datetime] = pg.created_at()
 
 
 class GuestReviewArchive(pg.Table):

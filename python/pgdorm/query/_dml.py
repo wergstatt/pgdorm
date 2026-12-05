@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, Self, overload
 
@@ -179,6 +179,10 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
                 merged[col_name] = val
         if gen := [n for n in merged if self._table.__pg_columns__[n].generated is not None]:
             raise QueryBuildError(f"Cannot UPDATE generated column {gen[0]!r}")
+        if stamped := [n for n in merged if self._table.__pg_columns__[n].stamp is not None]:
+            raise QueryBuildError(
+                f"Cannot UPDATE {stamped[0]!r}: pgdorm maintains created_at/updated_at stamps"
+            )
         ordered = tuple(
             (name, merged[name]) for name in self._table.__pg_column_order__ if name in merged
         )
@@ -271,3 +275,20 @@ def update[T: Table](table: type[T]) -> Update[T]:
 def delete[T: Table](table: type[T]) -> Delete[T]:
     ensure_writable(table, "DELETE from")
     return Delete(_table=table)
+
+
+def touched_stamp_columns(tbl: type[Table], *, skip: Container[str] = ()) -> tuple[str, ...]:
+    """`pg.updated_at()` columns an UPDATE of `tbl` re-stamps with `now()`.
+
+    Joined subtypes only touch their own columns; `skip` holds columns a MERGE arm maps itself.
+    """
+    own = (
+        set(tbl.__pg_own_columns__)
+        if isinstance(tbl.__pg_inheritance__, CtiSubtypeInfo)
+        else set(tbl.__pg_column_order__)
+    )
+    return tuple(
+        n
+        for n in tbl.__pg_column_order__
+        if n in own and n not in skip and tbl.__pg_columns__[n].stamp == "updated"
+    )

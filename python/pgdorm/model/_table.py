@@ -9,6 +9,7 @@ from typing import (
     get_type_hints,
 )
 
+import pgdorm.model._fields as _spec
 from pgdorm._pgdorm import render_svg_erd
 from pgdorm.enums import OnCommit, _require_enum
 from pgdorm.model._columns import Col, ColBase
@@ -32,7 +33,6 @@ from pgdorm.model._constraints import (
     fixed_variant,
 )
 from pgdorm.model._expr import Expr
-from pgdorm.model._fields import col, discriminator, fk, generated, pk, self_fk
 from pgdorm.model._inheritance import build_inheritance_checks, init_cti_subclass
 from pgdorm.model._meta import TableMeta, extract_class_annotations, iter_own_field_specs
 from pgdorm.model._pydantic import (
@@ -67,9 +67,7 @@ from pgdorm.model._types import (
 
 
 @disjoint_base
-@dataclass_transform(
-    kw_only_default=True, field_specifiers=(col, pk, fk, self_fk, generated, discriminator)
-)
+@dataclass_transform(kw_only_default=True, field_specifiers=_spec.FIELD_SPECIFIERS)
 class Table(metaclass=TableMeta):
     __slots__ = ("_pg_omitted_mask", "_pg_xmin")
     _pg_omitted_mask: int

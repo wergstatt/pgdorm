@@ -53,7 +53,7 @@ class Guest(pg.Table):
     peanut_points: Col[int] = pg.col(default=0)
     preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
     marketing_opt_in: Col[bool] = pg.col(default=False)
-    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+    created_at: Col[datetime] = pg.created_at()
 
     @classmethod
     def __generated__(cls) -> tuple[pg.Generated, ...]:
@@ -83,7 +83,7 @@ class V2:
         peanut_points: Col[int] = pg.col(default=0)
         preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: Col[bool] = pg.col(default=False)
-        created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+        created_at: Col[datetime] = pg.created_at()
         badge_code: Col[str | None] = pg.col(
             default=None, unique=True, nulls=pg.enums.UniqueNulls.DISTINCT
         )

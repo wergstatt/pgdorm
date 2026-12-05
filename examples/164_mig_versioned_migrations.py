@@ -42,7 +42,7 @@ class RenamedPhone:
         peanut_points: pg.Col[int] = pg.col(default=0)
         preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: pg.Col[bool] = pg.col(default=False)
-        created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+        created_at: pg.Col[datetime] = pg.created_at()
 
         @classmethod
         def __generated__(cls) -> tuple[pg.Generated, ...]:

@@ -70,11 +70,13 @@ from pgdorm.model._expr_ops import (
 from pgdorm.model._extensions import EXTENSION_SCHEMA, required_extensions
 from pgdorm.model._fields import (
     col,
+    created_at,
     discriminator,
     fk,
     generated,
     pk,
     self_fk,
+    updated_at,
 )
 from pgdorm.model._fts_json import (
     case,
@@ -228,6 +230,7 @@ __all__ = [
     "cast",
     "coalesce",
     "col",
+    "created_at",
     "current_date",
     "discriminator",
     "dump_json",
@@ -271,6 +274,7 @@ __all__ = [
     "ts_rank_cd",
     "tuple_",
     "unwrap_table_alias",
+    "updated_at",
     "uuidv4",
     "uuidv7",
     "validate_schema_set",

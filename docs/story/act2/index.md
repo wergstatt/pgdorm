@@ -34,7 +34,8 @@ class Booking(pg.Table):
     booking_channel_type_id: Col[BookingChannel] = pg.col(default=BookingChannel.DIRECT)
     stay: Col[Range[date]]
     reference_code: Col[str] = pg.col(unique=True)
-    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+    created_at: Col[datetime] = pg.created_at()
+    updated_at: Col[datetime] = pg.updated_at()
 
 
 class BookingGuest(pg.Table):

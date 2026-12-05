@@ -10,6 +10,7 @@ omit =
     */pgdorm/migrate/_catalog/_from_pg.py
     */pgdorm/migrate/_catalog/_pooler.py
     */pgdorm/migrate/_catalog/_view_deps.py
+    */pgdorm/migrate/_exec/_batch.py
     */pgdorm/migrate/_exec/_history.py
     */pgdorm/migrate/_exec/_ledger.py
     */pgdorm/migrate/_exec/_runner.py

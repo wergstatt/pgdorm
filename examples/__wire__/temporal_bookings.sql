@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `temporal_bookings`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 12
+-- round trips: 13
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -216,6 +216,7 @@ CREATE TABLE IF NOT EXISTS booking (
   stay DATERANGE NOT NULL,
   reference_code TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
   CONSTRAINT pk_pqoixbdn PRIMARY KEY (booking_id),
   CONSTRAINT uq_jdwdrdoy UNIQUE (reference_code),
@@ -540,7 +541,8 @@ RETURNING
   booking_channel_type_id,
   stay,
   reference_code,
-  created_at
+  created_at,
+  updated_at
 
 -- flush 7 · 1 RTT
 -- [1] → 1 affected
@@ -558,6 +560,24 @@ INSERT INTO room_assignment (room_id, stay, booking_id)
 VALUES ($1, $2, $3)
 
 -- flush 10 · 1 RTT
+-- [1] → 1 row
+UPDATE booking
+SET
+  stay = $1,
+  updated_at = now()
+WHERE booking_id = $2
+RETURNING
+  booking_id,
+  dormitory_id,
+  primary_guest_id,
+  booking_status_type_id,
+  booking_channel_type_id,
+  stay,
+  reference_code,
+  created_at,
+  updated_at
+
+-- flush 11 · 1 RTT
 -- [1] → 2 rows
 SELECT booking.reference_code, room_assignment.stay
 FROM room_assignment
@@ -565,7 +585,7 @@ JOIN booking USING (booking_id)
 WHERE room_assignment.room_id = $1 AND room_assignment.stay && $2
 ORDER BY booking.reference_code ASC
 
--- flush 11 · 1 RTT
+-- flush 12 · 1 RTT
 -- [1] → 2 affected
 INSERT INTO rate (
   dormitory_id,
@@ -577,7 +597,7 @@ SELECT u.c0, u.c1, u.c2, u.c3
 FROM unnest($1, $2, $3, $4) WITH ORDINALITY AS u(c0, c1, c2, c3, ord)
 ORDER BY u.ord
 
--- flush 12 · 1 RTT · error 23P01
+-- flush 13 · 1 RTT · error 23P01
 -- [1]
 INSERT INTO rate (
   dormitory_id,

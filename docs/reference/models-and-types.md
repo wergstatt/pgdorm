@@ -256,6 +256,30 @@ def generated(
 
 Declares a generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`), paired with a `pg.Generated(cls.<col>, <expr>)` entry inside `@classmethod def __generated__(cls)`. Excluded from `__init__` and `INSERT` payloads.
 
+### `created_at` {#created_at}
+
+<!-- dorm:sig pgdorm:created_at -->
+```python title="signature"
+def created_at(
+    *, init: Literal[False] = False
+) -> Any: ...
+```
+<!-- /dorm:sig -->
+
+Opt-in creation stamp: `timestamptz NOT NULL DEFAULT now()`. PostgreSQL fills it on `INSERT`, pgdorm never writes it, and `pg.update(...).set(created_at=...)` raises `QueryBuildError`. Annotate it as `pg.Col[datetime]`; it is excluded from `__init__`. Story: [Ch. 6 · No Double Bookings](../story/06_temporal_bookings.md).
+
+### `updated_at` {#updated_at}
+
+<!-- dorm:sig pgdorm:updated_at -->
+```python title="signature"
+def updated_at(
+    *, init: Literal[False] = False
+) -> Any: ...
+```
+<!-- /dorm:sig -->
+
+Opt-in change stamp with the same DDL as `created_at`. Every pgdorm write that changes the row re-stamps it with `now()` at a fixed final position in the `SET` list: `pg.update(...)` and `.patch(...)`, upsert `ON CONFLICT DO UPDATE`, and `MERGE ... WHEN MATCHED THEN UPDATE`. Two caveats, by design: `now()` is the **transaction** start time, and writers outside pgdorm (psql, other services) do not touch it. Use change data capture when you need a complete change history. Story: [Ch. 6 · No Double Bookings](../story/06_temporal_bookings.md).
+
 ### `Generated` {#Generated}
 
 <!-- dorm:sig pgdorm:Generated -->

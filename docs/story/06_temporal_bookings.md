@@ -1,11 +1,11 @@
 # Chapter 6 — No Double Bookings
 
 <!-- dorm:hero -->
-**Act II · Chapter 6** · 🕛 Week 2 · Friday 22:10 · ⏱ 9 min read · 🥜🥜🥜◌◌
+**Act II · Chapter 6** · 🕛 Week 2 · Friday 22:10 · ⏱ 10 min read · 🥜🥜🥜◌◌
 
 `TemporalPrimaryKey` · `WITHOUT OVERLAPS` · `Range[date]` · `ExclusionViolationError`
 
-▶ Run it yourself: [`examples/173_temporal_bookings.py`](../../examples/173_temporal_bookings.py)
+▶ Run it yourself: [`examples/185_temporal_bookings.py`](../../examples/185_temporal_bookings.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=desk -->
@@ -68,7 +68,7 @@ class Rate(pg.Table):
 `pg.TemporalPrimaryKey(room_id, stay)` compiles to PostgreSQL's native `PRIMARY KEY ("room_id", "stay" WITHOUT OVERLAPS)`, backed automatically by a GiST index. `pg.TemporalUnique(...)` does the same for `UNIQUE (... WITHOUT OVERLAPS)` on `Rate`.
 
 <!-- dorm:code temporal_bookings#guard_room_assignments -->
-```python title="examples/173_temporal_bookings.py · guard_room_assignments" hl_lines="48 63 78 85"
+```python title="examples/185_temporal_bookings.py · guard_room_assignments" hl_lines="48 63 75 90 97"
 async def guard_room_assignments(
     pool: pg.Pool, dorm: Dormitory, penthouse: Room, guests: list[Guest]
 ) -> None:
@@ -133,6 +133,18 @@ async def guard_room_assignments(
         print(f"double booking blocked: sqlstate={err.sqlstate} constraint={err.constraint}")
         # => double booking blocked: sqlstate=23P01 constraint=tp_wzmntgpa
 
+    # The front desk moves Bram to [Jul 16, Jul 18): pgdorm re-stamps the opt-in `updated_at`
+    # (`SET ..., updated_at = now()`) while the server-set `created_at` never changes.
+    moved = await pool.one(
+        pg.update(Booking)
+        .set(stay=pg.Range(lower=date(2026, 7, 16), upper=date(2026, 7, 18)))
+        .where(Booking.booking_id == b3.booking_id)
+        .returning(Booking)
+    )
+    kept, restamped = moved.created_at == b3.created_at, moved.updated_at > b3.updated_at
+    print(f"amended {moved.reference_code}: created_at kept={kept}, updated_at moved={restamped}")
+    # => amended TMP-003: created_at kept=True, updated_at moved=True
+
     # Overlap search (`&&`) hits the GiST temporal PK index directly.
     conflicts_q = (
         pg.select(RoomAssignment)
@@ -162,13 +174,14 @@ async def guard_room_assignments(
 - `pg.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))` defaults to half-open `[lower, upper)` bounds, the exact mathematical match for hotel nights: Jumbo checks out on July 13 morning, Pip checks in on July 13 afternoon, and `[10, 13)` does **not** overlap `[13, 16)`.
 - When Bram tries `[Jul 12, Jul 14)`, PostgreSQL rejects the `INSERT` with SQLSTATE `23P01` on `room_assignment_pkey`, which pgdorm surfaces as `pg.ExclusionViolationError`. No Python lock, no race window.
 - Searching for conflicting stays uses `RoomAssignment.stay.overlaps(...)` (`&&`), and `pool.explain(..., disable_seqscan=True)` proves the query hits the very same GiST index backing the temporal primary key.
+- Moving Bram to `[Jul 16, Jul 18)` is an ordinary `pg.update(Booking)`. `Booking` opts into both stamps: `created_at: Col[datetime] = pg.created_at()` and `updated_at: Col[datetime] = pg.updated_at()`. PostgreSQL fills both on `INSERT`. pgdorm then appends `updated_at = now()` to every `UPDATE`, upsert and `MERGE` it compiles, and refuses any attempt to write either stamp by hand. Only `Booking` carries `updated_at`, because front-desk amendments are what the dormitory audits. `Guest` keeps just `created_at`, and rooms carry no stamps at all. `now()` is the transaction start time, and writes from outside pgdorm don't re-stamp, so reach for change data capture when you need a full history ([reference](../reference/models-and-types.md#updated_at)).
 
 ## 2. Non-overlapping seasonal rates
 
 The same temporal engine guards pricing tables so a room category can never have two active prices on the same night:
 
 <!-- dorm:code temporal_bookings#guard_seasonal_rates -->
-```python title="examples/173_temporal_bookings.py · guard_seasonal_rates" hl_lines="26 41"
+```python title="examples/185_temporal_bookings.py · guard_seasonal_rates" hl_lines="26 41"
 async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
     summer = pg.Range(lower=date(2026, 6, 1), upper=date(2026, 9, 1))
     autumn = pg.Range(lower=date(2026, 9, 1), upper=date(2026, 12, 1))
@@ -227,7 +240,7 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
 
 <!-- dorm:wire temporal_bookings -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 12 statements in 11 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 13 statements in 12 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 57 statements omitted · full transcript in examples/__wire__/temporal_bookings.sql
@@ -355,7 +368,8 @@ RETURNING
   booking_channel_type_id,
   stay,
   reference_code,
-  created_at;
+  created_at,
+  updated_at;
 -- → 3 rows
 
 -- ── round trip 6 ──
@@ -374,6 +388,24 @@ VALUES ($1, $2, $3);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 23P01
 
 -- ── round trip 9 ──
+UPDATE booking
+SET
+  stay = $1,
+  updated_at = now()
+WHERE booking_id = $2
+RETURNING
+  booking_id,
+  dormitory_id,
+  primary_guest_id,
+  booking_status_type_id,
+  booking_channel_type_id,
+  stay,
+  reference_code,
+  created_at,
+  updated_at;
+-- → 1 row
+
+-- ── round trip 10 ──
 SELECT booking.reference_code, room_assignment.stay
 FROM room_assignment
 JOIN booking USING (booking_id)
@@ -381,7 +413,7 @@ WHERE room_assignment.room_id = $1 AND room_assignment.stay && $2
 ORDER BY booking.reference_code ASC;
 -- → 2 rows
 
--- ── round trip 10 ──
+-- ── round trip 11 ──
 INSERT INTO rate (
   dormitory_id,
   room_category_type_id,
@@ -393,7 +425,7 @@ FROM unnest($1, $2, $3, $4) WITH ORDINALITY AS u(c0, c1, c2, c3, ord)
 ORDER BY u.ord;
 -- → 2 affected
 
--- ── round trip 11 ──
+-- ── round trip 12 ──
 INSERT INTO rate (
   dormitory_id,
   room_category_type_id,

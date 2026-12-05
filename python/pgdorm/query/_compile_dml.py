@@ -31,6 +31,7 @@ from pgdorm.query._dml import (
     OnConflictDoUpdate,
     OnConflictSpec,
     Update,
+    touched_stamp_columns,
 )
 from pgdorm.query._lateral import encode_from_tables
 from pgdorm.query._merge import (
@@ -72,7 +73,10 @@ def _encode_set_pairs(
             col = tbl.__pg_columns__[k]
             set_vals.append(col._bind_value(v))
             set_types.append(col.rust_pg_type)
-    return set_cols, set_vals, set_types
+    touched = touched_stamp_columns(tbl)
+    set_vals.extend(RustExpr.func("now", []) for _ in touched)
+    set_types.extend("__expr__" for _ in touched)
+    return [*set_cols, *touched], set_vals, set_types
 
 
 def _compile_on_conflict(
@@ -95,11 +99,12 @@ def _compile_on_conflict(
 
 
 def _compile_merge_clause(
-    clause: MergeClause,
+    tbl: type[Table], clause: MergeClause
 ) -> tuple[bool, str, list[tuple[str, str]]]:
     match clause:
         case MergeMatchedUpdate(sets=sets):
-            return (True, "update", list(sets))
+            touched = [(n, "now()") for n in touched_stamp_columns(tbl, skip=dict(sets))]
+            return (True, "update", [*sets, *touched])
         case MergeMatchedDelete():
             return (True, "delete", [])
         case MergeNotMatchedInsert(columns=cols):
@@ -327,7 +332,7 @@ def compile_merge[TargetT: Table, SourceT: Table](
             src_is_temp = src_tbl.__pg_temp_mode__ is not None
             src_schema = None if src_is_temp else (src_tbl.__pg_schema__ or search_path)
             source_spec = ("table", (src_schema, src_tbl.__pg_table__, src_is_temp))
-    clauses = [_compile_merge_clause(c) for c in stmt._clauses]
+    clauses = [_compile_merge_clause(stmt._table, c) for c in stmt._clauses]
     target_rel_f = relation_filter(
         tbl, qualifier="t", include_user_filters=(stmt._unfiltered_reason is None)
     )

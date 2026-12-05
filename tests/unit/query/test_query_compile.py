@@ -1,7 +1,7 @@
 import subprocess
 import sys
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any
 
@@ -9,6 +9,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.testing import assert_compiles
+from tests.test_support.dorm import Booking, Guest
 
 
 class IntKindType(pg.TypeTable):
@@ -1005,3 +1006,53 @@ def test_insert_default_values_without_values_call() -> None:
     assert c3.sql == (
         "INSERT INTO guestbook_entry (doodle)\nVALUES ($1)\nRETURNING guestbook_entry_id, doodle"
     )
+
+
+def test_updated_at_is_touched_on_every_update_and_stamps_are_never_written() -> None:
+    # UPDATE re-stamps Booking.updated_at at a fixed, final SET position (constant SQL shape).
+    upd = pg.compile(pg.update(Booking).set(reference_code="BK-2").where(Booking.booking_id == 1))
+    assert upd.sql.endswith("  reference_code = $1,\n  updated_at = now()\nWHERE booking_id = $2")
+    # Guest opts into created_at only, so its updates stay untouched.
+    guest_upd = pg.update(Guest).set(last_name="Tusk").where(Guest.guest_id == 1)
+    assert "updated_at" not in pg.compile(guest_upd).sql
+
+    for stamp in ("created_at", "updated_at"):
+        with pytest.raises(pg.QueryBuildError, match="maintains created_at/updated_at stamps"):
+            pg.update(Booking).set(**{stamp: datetime(2026, 1, 1, tzinfo=UTC)})
+
+    with pytest.raises(pg.SchemaLintError, match=r"requires `Col\[datetime\]`"):
+
+        class NaiveStamp(pg.Table):
+            naive_stamp_id: pg.Col[int] = pg.pk()
+            updated_at: pg.Col[datetime | None] = pg.updated_at()
+
+
+def test_upsert_and_merge_update_arms_touch_updated_at_unless_mapped() -> None:
+    class StageBookingNote(pg.Table, temp=True):
+        reference_code: pg.Col[str]
+        confirmation_note: pg.Col[str]
+
+    class NotedBooking(pg.Table):
+        noted_booking_id: pg.Col[int] = pg.pk(default=pg.identity())
+        reference_code: pg.Col[str] = pg.col(unique=True)
+        confirmation_note: pg.Col[str]
+        updated_at: pg.Col[datetime] = pg.updated_at()
+
+    upsert = (
+        pg.insert(NotedBooking)
+        .values(NotedBooking(reference_code="BK-1", confirmation_note="late"))
+        .on_conflict_do_update(
+            NotedBooking.reference_code,
+            confirmation_note=pg.excluded(NotedBooking.confirmation_note),
+        )
+    )
+    assert pg.compile(upsert).sql.endswith(
+        "  confirmation_note = EXCLUDED.confirmation_note,\n  updated_at = now()"
+    )
+    merge = pg.merge(NotedBooking).using(StageBookingNote).on(NotedBooking.reference_code)
+    touched = merge.when_matched_update(confirmation_note=StageBookingNote.confirmation_note)
+    assert "    confirmation_note = s.confirmation_note,\n    updated_at = now()" in (
+        pg.compile(touched).sql
+    )
+    mapped = merge.when_matched_update(updated_at=StageBookingNote.confirmation_note)
+    assert "updated_at = now()" not in pg.compile(mapped).sql

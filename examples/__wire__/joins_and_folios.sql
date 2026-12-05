@@ -216,6 +216,7 @@ CREATE TABLE IF NOT EXISTS booking (
   stay DATERANGE NOT NULL,
   reference_code TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
   CONSTRAINT pk_pqoixbdn PRIMARY KEY (booking_id),
   CONSTRAINT uq_jdwdrdoy UNIQUE (reference_code),
@@ -573,7 +574,8 @@ RETURNING
   booking_channel_type_id,
   stay,
   reference_code,
-  created_at
+  created_at,
+  updated_at
 
 -- flush 8 · 1 RTT
 -- [1] → 4 affected
@@ -622,7 +624,8 @@ SELECT
   booking_channel_type_id,
   stay,
   reference_code,
-  created_at
+  created_at,
+  updated_at
 FROM booking
 ORDER BY reference_code ASC
 

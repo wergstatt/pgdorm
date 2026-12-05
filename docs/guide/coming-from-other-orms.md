@@ -33,6 +33,7 @@ Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? R
 | `UPDATE ... FROM` / `DELETE ... USING` | `pg.update(T).from_(S)` / `pg.delete(T).using(S)` | [Field Note 6](../story/field_notes_search_json_and_dml.md), [Ch. 13](../story/13_staging_and_merge_import.md) |
 | Data-modifying CTE (`WITH x AS (UPDATE ... RETURNING ...)`) | `pg.cte("x", dml_stmt)` (`WriteCte`) | [Field Note 6](../story/field_notes_search_json_and_dml.md), [Ch. 8](../story/08_transactions_locks_queue.md) |
 | `exclude_unset=True` PATCH boilerplate | `pg.UNSET` + `pg.Patch[T]` + `.patch(body)` | [Ch. 2](../story/02_patch_and_returning.md), [Ch. 18](../story/18_web_api_and_telemetry.md) |
+| `DateTimeField(auto_now_add=True)` / `auto_now=True`, SQLAlchemy `server_default=func.now()` / `onupdate=func.now()` | Opt-in `pg.created_at()` / `pg.updated_at()` (server `DEFAULT now()`; pgdorm re-stamps `updated_at` on every UPDATE, upsert, and MERGE) | [Ch. 6](../story/06_temporal_bookings.md), [Models Reference](../reference/models-and-types.md#updated_at) |
 | String `polymorphic_identity` | `pg.discriminator(TypeTable.pk)` + `variant=Enum.X` | [Ch. 7](../story/07_inheritance_payments_tasks.md) |
 | `with_for_update(skip_locked=True)` | `.for_update(skip_locked=True)` | [Ch. 8](../story/08_transactions_locks_queue.md) |
 | Multiple sequential `await`s | `pool.pipeline()` (reads) or `tx.pipeline(commit=True)` + `pg.currval()` (1 RTT) | [Ch. 10](../story/10_pipelining_prepared_stream.md) |

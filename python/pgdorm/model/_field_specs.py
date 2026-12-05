@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
+from typing import Literal
 
 from pgdorm.enums import OnDelete, UniqueNulls, _require_opt_enum
 from pgdorm.model._types import (
@@ -53,6 +54,9 @@ class SelfForeignKeySpec:
             )
 
 
+type StampRole = Literal["created", "updated"]
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DiscriminatorSpec:
     type_table: TableRef
@@ -80,3 +84,5 @@ class _FieldSpec:
     self_fk: SelfForeignKeySpec | None = None
     generated: GeneratedSpec | None = None
     discriminator: DiscriminatorSpec | None = None
+    # `pg.created_at()` / `pg.updated_at()`: server clock on INSERT, compiler-touched on UPDATE.
+    stamp: StampRole | None = None

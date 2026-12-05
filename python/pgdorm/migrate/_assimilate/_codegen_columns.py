@@ -13,7 +13,13 @@ from pgdorm.migrate._assimilate._codegen_types import (
     map_col_type_and_mods,
     render_default_arg,
 )
-from pgdorm.migrate._catalog import ColumnSnapshot, FkSnapshot, TableSnapshot, normalize_pg_type
+from pgdorm.migrate._catalog import (
+    ColumnSnapshot,
+    FkSnapshot,
+    TableSnapshot,
+    normalize_pg_type,
+    normalize_sql_expr,
+)
 
 
 def _inline_fk_head(
@@ -71,6 +77,18 @@ def render_inline_fk_rhs(
     return f"{fn}({', '.join(fk_args)})"
 
 
+_STAMP_COLUMNS = frozendict({"created_at": "pg.created_at()", "updated_at": "pg.updated_at()"})
+
+
+def _stamp_specifier(col: ColumnSnapshot, *, unique: bool, index: bool) -> str | None:
+    # Conventional `timestamptz NOT NULL DEFAULT now()` audit columns adopt pgdorm's stamps.
+    if unique or index or col.nullable or col.name not in _STAMP_COLUMNS:
+        return None
+    if normalize_pg_type(col.pg_type) != "timestamp with time zone":
+        return None
+    return _STAMP_COLUMNS[col.name] if normalize_sql_expr(col.default_sql) == "now()" else None
+
+
 def _render_plain_col_rhs(
     col: ColumnSnapshot,
     *,
@@ -81,6 +99,8 @@ def _render_plain_col_rhs(
     index: bool,
     imports: set[str],
 ) -> str | None:
+    if stamp := _stamp_specifier(col, unique=unique, index=index):
+        return stamp
     col_args: list[str] = [*type_mods]
     if unique:
         col_args.append("unique=True")

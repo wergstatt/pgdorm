@@ -89,7 +89,7 @@ class Dormitory(pg.Table):
     dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(max_len=120, unique=True)
     is_active: pg.Col[bool] = pg.col(default=True)
-    created_at: pg.Col[datetime] = pg.col(default=pg.now())
+    created_at: pg.Col[datetime] = pg.created_at()
 ```
 
 </div>
@@ -214,7 +214,7 @@ class Dormitory(pg.Table):
     dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(max_len=120, unique=True)
     is_active: pg.Col[bool] = pg.col(default=True)
-    created_at: pg.Col[datetime] = pg.col(default=pg.now())
+    created_at: pg.Col[datetime] = pg.created_at()
 
 
 class Room(pg.Table):
