@@ -17,13 +17,13 @@ from pgdorm.query._joins import (
     AsofLateralSpec,
     CrossJoin,
     FromSource,
-    JoinLintError,
     JoinSpec,
     LateralSource,
     NearestLateralSpec,
     OnJoin,
     ScalarSource,
     TableSource,
+    has_fk_relation,
     resolve_join,
 )
 from pgdorm.query._lateral import RowLockMixin, _existing_table_qualifiers
@@ -97,19 +97,17 @@ def _resolve_fk_eq_pairs(
             if isinstance(j.target, TableSource)
         ),
     )
-    try:
-        spec = resolve_join(
-            existing,
-            target,
-            kind=JoinKind.INNER,
-            via=via,
-            require_using=False,
-            prefer_using=False,
-        )
-    except JoinLintError:
-        if via is not None:
-            raise
+    if via is None and not has_fk_relation(existing, target):
         return (), ()
+    # Ambiguous FKs must surface (`via=` disambiguates) instead of silently dropping the keys.
+    spec = resolve_join(
+        existing,
+        target,
+        kind=JoinKind.INNER,
+        via=via,
+        require_using=False,
+        prefer_using=False,
+    )
     assert isinstance(spec.predicate, OnJoin)
     return spec.predicate.pairs, tuple(rc for _, _, _, rc in spec.predicate.pairs)
 
