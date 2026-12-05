@@ -1,4 +1,5 @@
 # The Internship: grow the Elephant Dormitory schema from its first table, one migration per step.
+# ruff: noqa: E501
 
 import asyncio
 from collections import Counter
@@ -15,10 +16,11 @@ async def first_table(pool: pg.Pool) -> None:
     title, tables = INTERNSHIP_STEPS[0]
     plan = await pgm.plan_migration(pool, tables, title=title)
     print(f"plan: {[op.op_kind for op in plan.ops]}")
-    # => plan: ['create_table']
+    # => plan: ['create_schema', 'create_table']
     for step in plan.steps:
         print(f"  {(step.sql or step.description).splitlines()[0].split(' (')[0]}")
-    # =>   CREATE TABLE IF NOT EXISTS region
+    # =>   CREATE SCHEMA IF NOT EXISTS core
+    # =>   CREATE TABLE IF NOT EXISTS core.region
     # =>   CREATE INDEX IF NOT EXISTS ix_oplurktf
     rec = await pgm.sync_schema(pool, tables, title=title)
     assert rec is not None
@@ -38,16 +40,17 @@ async def grow_step_by_step(pool: pg.Pool) -> None:
         # Extensions the schema needs from here on; pgdorm installs any that are missing.
         if needs := pgm.snapshot_from_tables(*so_far, schema=SCHEMA).extensions:
             print(f"  needs extensions: {list(needs)}")
-        await pgm.sync_schema(pool, so_far, title=title)
+        await pgm.sync_schema(pool, so_far, title=title, allow_drift=True)
     # => step 2 lookups: +3 tables {'create_table': 3, 'sync_type_table': 3}
-    # => step 3 buildings: +2 tables {'create_table': 2}
-    # => step 4 guests: +1 tables {'create_table': 1}
-    # => step 5 bookings: +8 tables {'create_table': 8, 'sync_type_table': 2}
-    # =>   needs extensions: ['btree_gist']
-    # => step 6 money: +4 tables {'create_table': 4, 'sync_type_table': 2}
-    # =>   needs extensions: ['btree_gist']
-    # => step 7 operations: +14 tables {'create_table': 14, 'sync_type_table': 1}
-    # =>   needs extensions: ['btree_gist']
+    # => step 3 buildings: +2 tables {'create_schema': 1, 'create_table': 2}
+    # => step 4 guests: +1 tables {'create_schema': 1, 'create_table': 1, 'set_comment': 2}
+    # =>   needs extensions: ['pg_trgm']
+    # => step 5 bookings: +8 tables {'create_index': 1, 'create_table': 8, 'drop_index': 1, 'sync_type_table': 2}
+    # =>   needs extensions: ['pg_trgm', 'btree_gist']
+    # => step 6 money: +4 tables {'create_index': 1, 'create_table': 4, 'drop_index': 1, 'sync_type_table': 2}
+    # =>   needs extensions: ['pg_trgm', 'btree_gist']
+    # => step 7 operations: +15 tables {'create_index': 1, 'create_schema': 1, 'create_table': 15, 'drop_index': 1, 'sync_type_table': 1}
+    # =>   needs extensions: ['pg_trgm', 'btree_gist']
 
 
 async def read_the_ledger(pool: pg.Pool) -> None:

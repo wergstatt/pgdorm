@@ -1,11 +1,11 @@
 # Chapter 8 — Buying the Building Next Door
 
 <!-- dorm:hero -->
-**Act III · Chapter 8** · 🕛 Year 2 · Autumn · 17:30 · ⏱ 10 min read · 🥜🥜🥜🥜◌
+**Path 1 · Chapter 8** · 🕛 Year 2 · Autumn · 17:30 · ⏱ 10 min read · 🥜🥜🥜🥜◌
 
 `audit_schema()` · `scaffold_from_db()` · `AdoptionMap` · `plan_adoption()` · `split_plan_phases()`
 
-▶ Run it yourself: [`examples/214_mig_adopting_legacy_schemas.py`](../../examples/214_mig_adopting_legacy_schemas.py)
+▶ Run it yourself: [`examples/213_mig_adopting_legacy_schemas.py`](../../examples/213_mig_adopting_legacy_schemas.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=launch -->
@@ -35,7 +35,7 @@ Greenfield databases are easy — real teams inherit production PostgreSQL schem
 The acquired hostel has plural tables (`room_kinds`, `bunks`), bare `id` PKs, and an unindexed foreign key, whereas `Assimilated.RoomKind` and `Assimilated.Bunk` obey every `pgdorm` convention so `JOIN ... USING (room_kind_id)` works automatically:
 
 <!-- dorm:code mig_adopting_legacy_schemas#_seed_legacy_hostel -->
-```python title="examples/214_mig_adopting_legacy_schemas.py · _seed_legacy_hostel"
+```python title="examples/213_mig_adopting_legacy_schemas.py · _seed_legacy_hostel"
 async def _seed_legacy_hostel(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
@@ -77,7 +77,7 @@ async def _seed_legacy_hostel(pool: pg.Pool) -> None:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#Assimilated -->
-```python title="examples/214_mig_adopting_legacy_schemas.py · Assimilated"
+```python title="examples/213_mig_adopting_legacy_schemas.py · Assimilated"
 class Assimilated:
     class RoomKind(pg.Table, schema="public"):
         room_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -86,7 +86,7 @@ class Assimilated:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#AssimilatedBunk -->
-```python title="examples/214_mig_adopting_legacy_schemas.py · AssimilatedBunk"
+```python title="examples/213_mig_adopting_legacy_schemas.py · AssimilatedBunk"
 class AssimilatedBunk:
     class Bunk(pg.Table, schema="public"):
         bunk_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -100,7 +100,7 @@ class AssimilatedBunk:
 ## 2. Auditing & scaffolding with `scaffold_from_db()`
 
 <!-- dorm:code mig_adopting_legacy_schemas#audit_and_compare_scaffold_modes -->
-```python title="examples/214_mig_adopting_legacy_schemas.py · audit_and_compare_scaffold_modes" hl_lines="9 11 16"
+```python title="examples/213_mig_adopting_legacy_schemas.py · audit_and_compare_scaffold_modes" hl_lines="9 11 16"
 async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
     # 1. Seed the acquired hostel's legacy schema (plural names, bare `id` PKs, unindexed FK).
     await _seed_legacy_hostel(pool)
@@ -111,12 +111,12 @@ async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
     print(f"audit migratable={report.migratable} blockers={len(report.blockers)}")
     # => audit migratable=True blockers=0
     print(f"findings: {codes}")
-    # => findings: ['PK_NAME_MISMATCH', 'TABLE_NAME_PLURAL', 'TYPE_TABLE_CANDIDATE', 'UNINDEXED_FK']
+    # => findings: ['EXTENSION_PRESENT', 'PK_NAME_MISMATCH', 'TABLE_NAME_PLURAL', 'TYPE_TABLE_CANDIDATE', 'UNINDEXED_FK']
 
     # 3. Scaffold idiomatic pgdorm models + AdoptionMap for full assimilation.
     assim_scaf = await pgm.scaffold_from_db(pool, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
     print(f"assimilate suggests Bunk: {'class Bunk(pg.Table):' in assim_scaf.code}")
-    # => assimilate suggests Bunk: True
+    # => assimilate suggests Bunk: False
 ```
 <!-- /dorm:code -->
 
@@ -125,7 +125,7 @@ async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
 `pgm.plan_adoption()` compiles table/column renames into Phase 2 (atomic transactional DDL) and online `CREATE INDEX CONCURRENTLY` into Phase 4 (autocommit post-commit steps). When unmanaged SQL views or triggers reference renamed tables, `pgm.execute_plan_tx()` + `pgm.finalize_external()` let you wrap Phase 1 (`DROP VIEW`), Phase 2 (`execute_plan_tx`), and Phase 3 (`CREATE VIEW`) inside one atomic external transaction before running Phase 4 online steps and recording the `_pgdorm` snapshot:
 
 <!-- dorm:code mig_adopting_legacy_schemas#plan_and_execute_adoption -->
-```python title="examples/214_mig_adopting_legacy_schemas.py · plan_and_execute_adoption" hl_lines="25 56 58"
+```python title="examples/213_mig_adopting_legacy_schemas.py · plan_and_execute_adoption" hl_lines="25 56 58"
 async def plan_and_execute_adoption(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
@@ -150,7 +150,7 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
         f"post_commit={len(phases.post_commit_steps)} "
         f"has_phase_header={'Phase 2' in rendered_sql}"
     )
-    # => adoption phases: tx=4 post_commit=1 has_phase_header=False
+    # => adoption phases: tx=13 post_commit=1 has_phase_header=False
 
     # Execute the compiled adoption migration cleanly and prove zero rows were lost!
     mig = pgm.Migration(
@@ -194,7 +194,7 @@ Real legacy schemas often carry opaque SQL `CHECK` constraints, partial-index `W
 And when a legacy framework concatenated table names (like Peewee's `ordertag` → `order_tag`), name the target in `pgm.TableMapping` and run `pgm.detect_rename_impacts()` first to surface any unmanaged views, triggers, or routines referencing the old name (see also [Canonical Constraint Renaming & `.matches()`](../assimilation/field-patterns.md#canonical-constraint-renaming-matches)):
 
 <!-- dorm:code mig_adopting_legacy_schemas#LegacyTariff -->
-```python title="examples/214_mig_adopting_legacy_schemas.py · LegacyTariff"
+```python title="examples/213_mig_adopting_legacy_schemas.py · LegacyTariff"
 class LegacyTariff(pg.Table, schema="public"):
     """Brownfield escape hatches for legacy SQL predicates that predate typed Expr[bool]."""
 
@@ -217,7 +217,7 @@ class LegacyTariff(pg.Table, schema="public"):
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#brownfield_escape_hatches_and_rename_impacts -->
-```python title="examples/214_mig_adopting_legacy_schemas.py · brownfield_escape_hatches_and_rename_impacts" hl_lines="13 30"
+```python title="examples/213_mig_adopting_legacy_schemas.py · brownfield_escape_hatches_and_rename_impacts" hl_lines="13 30"
 async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
     # 1. Brownfield escape hatches let you adopt existing SQL checks/partials/generated cols
     #    with zero drift until you rewrite them as typed pg.Check / pg.Index(where=...) Exprs.
@@ -255,7 +255,7 @@ async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_adopting_legacy_schemas -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 189 statements in 55 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 264 statements in 55 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -263,7 +263,7 @@ SELECT current_schema();
 -- → 1 row
 
 -- ── round trip 2 ──
-CREATE TABLE IF NOT EXISTS room_kinds (
+CREATE TABLE IF NOT EXISTS public.room_kinds (
   id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   code TEXT NOT NULL,
 
@@ -272,30 +272,46 @@ CREATE TABLE IF NOT EXISTS room_kinds (
 );
 
 -- ── round trip 3 ──
-CREATE TABLE IF NOT EXISTS bunks (
+CREATE TABLE IF NOT EXISTS public.bunks (
   id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   room_kind_id BIGINT NOT NULL,
   label TEXT NOT NULL,
 
   CONSTRAINT pk_pvvcqzyd PRIMARY KEY (id),
   CONSTRAINT bunks_room_kind_id_fkey FOREIGN KEY (room_kind_id)
-    REFERENCES room_kinds (id) ON DELETE RESTRICT
+    REFERENCES public.room_kinds (id) ON DELETE RESTRICT
 );
 
--- ── round trip 4 ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
+-- ── round trip 4 · 3 statements pipelined ──
+SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC;
 -- → 2 rows
+SELECT objid, refobjid
+FROM pg_catalog.pg_depend
+WHERE deptype = $1;
+-- → 348 rows
+SELECT oid, extname
+FROM pg_catalog.pg_extension
+ORDER BY extname ASC;
+-- → 4 rows
 
--- ── round trip 5 · 7 statements pipelined ──
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated
+-- ── round trip 5 · 9 statements pipelined ──
+SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 ORDER BY attrelid ASC, attnum ASC;
 -- → 5 rows
+SELECT oid, pg_catalog.obj_description(oid, $1)
+FROM pg_catalog.pg_class
+WHERE oid = ANY($2);
+-- → 2 rows
+SELECT pg_catalog.obj_description(oid, $1)
+FROM pg_catalog.pg_namespace
+WHERE nspname = $2;
+-- → 1 row
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1);
@@ -320,34 +336,40 @@ JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
 JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
 JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4));
-SELECT oid, extname, extnamespace
-FROM pg_catalog.pg_extension
-ORDER BY extname ASC;
--- → 4 rows
+SELECT pg_type.oid, pg_namespace.nspname
+FROM pg_catalog.pg_type
+JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname <> $1;
+-- → 188 rows
 
--- ── round trip 6 · 4 statements pipelined ──
+-- ── round trip 6 · 5 statements pipelined ──
 SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1
 ORDER BY pg_class.relname ASC;
--- → 7 rows
+-- → 9 rows
 SELECT pg_type.oid, pg_type.typname, pg_type.typtype
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_type.typtype = ANY($2)
 ORDER BY pg_type.typname ASC;
--- → 2 rows
+-- → 4 rows
 SELECT pg_proc.oid, pg_proc.proname, pg_proc.prokind, pg_proc.prosrc
 FROM pg_catalog.pg_proc
 JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1
 ORDER BY pg_proc.proname ASC;
-SELECT pg_extension.extname
+-- → 246 rows
+SELECT pg_extension.oid, pg_extension.extname, pg_namespace.nspname
 FROM pg_catalog.pg_extension
 JOIN pg_catalog.pg_namespace ON pg_extension.extnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1
 ORDER BY pg_extension.extname ASC;
+-- → 4 rows
+SELECT objid, refobjid
+FROM pg_catalog.pg_depend
+WHERE deptype = $1;
+-- → 348 rows
 
 -- ── round trip 7 · 6 statements pipelined ──
 SELECT pg_inherits.inhrelid, parent_cls.relname
@@ -378,20 +400,36 @@ FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3;
 -- → 5 rows
 
--- ── round trip 8 ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
+-- ── round trip 8 · 3 statements pipelined ──
+SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC;
 -- → 2 rows
+SELECT objid, refobjid
+FROM pg_catalog.pg_depend
+WHERE deptype = $1;
+-- → 348 rows
+SELECT oid, extname
+FROM pg_catalog.pg_extension
+ORDER BY extname ASC;
+-- → 4 rows
 
--- ── round trip 9 · 7 statements pipelined ──
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated
+-- ── round trip 9 · 9 statements pipelined ──
+SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 ORDER BY attrelid ASC, attnum ASC;
 -- → 5 rows
+SELECT oid, pg_catalog.obj_description(oid, $1)
+FROM pg_catalog.pg_class
+WHERE oid = ANY($2);
+-- → 2 rows
+SELECT pg_catalog.obj_description(oid, $1)
+FROM pg_catalog.pg_namespace
+WHERE nspname = $2;
+-- → 1 row
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1);
@@ -416,69 +454,42 @@ JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
 JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
 JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
 WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4));
-SELECT oid, extname, extnamespace
-FROM pg_catalog.pg_extension
-ORDER BY extname ASC;
--- → 4 rows
+SELECT pg_type.oid, pg_namespace.nspname
+FROM pg_catalog.pg_type
+JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname <> $1;
+-- → 188 rows
 
--- ── round trip 10 · 4 statements pipelined ──
+-- ── round trip 10 · 5 statements pipelined ──
 SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1
 ORDER BY pg_class.relname ASC;
--- → 7 rows
+-- → 9 rows
 SELECT pg_type.oid, pg_type.typname, pg_type.typtype
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_type.typtype = ANY($2)
 ORDER BY pg_type.typname ASC;
--- → 2 rows
+-- → 4 rows
 SELECT pg_proc.oid, pg_proc.proname, pg_proc.prokind, pg_proc.prosrc
 FROM pg_catalog.pg_proc
 JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1
 ORDER BY pg_proc.proname ASC;
-SELECT pg_extension.extname
+-- → 246 rows
+SELECT pg_extension.oid, pg_extension.extname, pg_namespace.nspname
 FROM pg_catalog.pg_extension
 JOIN pg_catalog.pg_namespace ON pg_extension.extnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1
 ORDER BY pg_extension.extname ASC;
-
--- ── round trip 11 · 6 statements pipelined ──
-SELECT pg_inherits.inhrelid, parent_cls.relname
-FROM pg_catalog.pg_inherits
-JOIN pg_catalog.pg_class AS parent_cls ON pg_inherits.inhparent = parent_cls.oid
-WHERE pg_inherits.inhrelid = ANY($1);
-SELECT trg_cls.relname, pg_trigger.tgname, pg_proc.proname, pg_catalog.pg_get_triggerdef(pg_trigger.oid)
-FROM pg_catalog.pg_trigger
-JOIN pg_catalog.pg_class AS trg_cls ON pg_trigger.tgrelid = trg_cls.oid
-JOIN pg_catalog.pg_proc ON pg_trigger.tgfoid = pg_proc.oid
-WHERE pg_trigger.tgrelid = ANY($1) AND pg_trigger.tgisinternal = $2
-ORDER BY trg_cls.relname ASC, pg_trigger.tgname ASC;
-SELECT conrelid, conname, contype, confupdtype, condeferrable, pg_catalog.pg_get_constraintdef(oid)
-FROM pg_catalog.pg_constraint
-WHERE conrelid = ANY($1)
-ORDER BY conname ASC;
--- → 9 rows
-SELECT polrelid, polname
-FROM pg_catalog.pg_policy
-WHERE polrelid = ANY($1)
-ORDER BY polname ASC;
-SELECT refobjid, refobjsubid
+-- → 4 rows
+SELECT objid, refobjid
 FROM pg_catalog.pg_depend
-WHERE refobjid = ANY($1) AND deptype = $2 AND refobjsubid > $3;
--- → 9 rows
-SELECT attrelid, attnum, attname, attndims
-FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3;
--- → 5 rows
+WHERE deptype = $1;
+-- → 348 rows
 
--- ── round trip 12 ──
-SELECT current_schema();
--- → 1 row
-
--- … 149 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
+-- … 221 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
 ```
 
 </details>
@@ -507,5 +518,5 @@ Continue straight into the **[Assimilation Handbook](../assimilation/index.md)**
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 7 · The Foreman's Toolkit](07_cli_and_ci_gates.md) | [Assimilation →](../assimilation/index.md) |
+| [← Chapter 7 · The Foreman's Toolkit](07_cli_and_ci_gates.md) | [Chapter 19 · Renovating While Open →](../story/19_online_migrations.md) |
 <!-- /dorm:nav -->

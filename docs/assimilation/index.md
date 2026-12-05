@@ -152,5 +152,5 @@ async def apply_adoption(
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 8 · Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) | [Framework Differences →](differences.md) |
+| [← Dormitory Schema](../story/schema_reference.md) | [Framework Differences →](differences.md) |
 <!-- /dorm:nav -->

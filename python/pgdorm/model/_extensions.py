@@ -13,12 +13,16 @@ def _gist_needs_btree_gist(pg_type: str) -> bool:
 
 
 def required_extensions(tables: Iterable[AnyTable]) -> tuple[str, ...]:
-    """Extensions `tables` need: `btree_gist` when a WITHOUT OVERLAPS key has a scalar column."""
+    """Extensions `tables` need (`btree_gist` for temporal keys, `pg_trgm` for trigram ops)."""
+    exts: list[str] = []
     for tbl in tables:
         temporals = tbl.__pg_resolved_temporal__
-        if not temporals:
-            continue
-        types = {c.name: c.pg_type for c in tbl._to_ir_spec().columns}
-        if any(_gist_needs_btree_gist(types[c]) for tc in temporals for c in tc.columns):
-            return ("btree_gist",)
-    return ()
+        if temporals and "btree_gist" not in exts:
+            types = {c.name: c.pg_type for c in tbl._to_ir_spec().columns}
+            if any(_gist_needs_btree_gist(types[c]) for tc in temporals for c in tc.columns):
+                exts.append("btree_gist")
+        if "pg_trgm" not in exts and any(
+            idx.opclass in ("gin_trgm_ops", "gist_trgm_ops") for idx in tbl.__pg_resolved_indexes__
+        ):
+            exts.append("pg_trgm")
+    return tuple(exts)

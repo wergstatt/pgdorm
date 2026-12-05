@@ -24,7 +24,7 @@ BASE_TABLES: tuple[pg.AnyTable, ...] = (Region, RoomCategoryType, Dormitory, Roo
 
 
 class OnlineHardened:
-    class Room(pg.Table, schema="public"):
+    class Room(pg.Table, schema="housekeeping"):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: pg.Col[str]
@@ -55,7 +55,7 @@ class OnlineHardened:
 
 
 class RewriteBlocked:
-    class Room(pg.Table, schema="public"):
+    class Room(pg.Table, schema="housekeeping"):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: pg.Col[str]
@@ -93,13 +93,13 @@ class RewriteBlocked:
 
 
 class DropOutOfService:
-    class Room(pg.Table, schema="public"):
+    class Room(pg.Table, schema="housekeeping"):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: pg.Col[str]
         floor: pg.Col[pg.Int2]
         room_category_type_id: pg.Col[RoomCategory]
-        max_weight_kg: pg.Col[int] = pg.col(default=6_000)
+        max_weight_kg: pg.Col[pg.Int4] = pg.col(default=6_000)
         max_guests: pg.Col[pg.Int2]
         amenities: pg.Col[list[str]] = pg.col(default_factory=list)
         heavy_duty: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
@@ -199,7 +199,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     except pgm.UnsafeMigrationError as exc:
         pairs = ", ".join(sorted({f"{h.level.name}:{h.code}" for h in exc.hazards}))
         print(f"drop+rewrite: {pairs}")
-        # => drop+rewrite: DESTRUCTIVE:alter_column_type_rewrite, DESTRUCTIVE:drop_column
+        # => drop+rewrite: DESTRUCTIVE:drop_column
 
     # Once reviewed for a maintenance window, explicit opt-in flags allow execution.
     rec = await pgm.sync_schema(

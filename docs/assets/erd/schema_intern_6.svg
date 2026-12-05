@@ -2,7 +2,7 @@
   <title>PostgreSQL Schema ERD excerpt: charge, charge_kind_type, payment, payment_method_type</title>
   <desc>3 entity table(s), 2 lookup type table(s), and 4 foreign key(s). Highlighted: charge, charge_kind_type, payment, payment_method_type; neighbouring tables are shown faded with key columns only.</desc>
   <defs>
-    <filter id="erd-b200d038-shadow" x="-6%" y="-6%" width="112%" height="116%">
+    <filter id="erd-14df6b87-shadow" x="-6%" y="-6%" width="112%" height="116%">
       <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.07"/>
     </filter>
     <style>
@@ -82,25 +82,27 @@
       .pgdorm-erd .legend-bg { fill: var(--erd-footer-bg, #f3f6f9); stroke: var(--erd-stroke, #cfd7e2); stroke-width: 1; }
       .pgdorm-erd .legend-text { font: 500 11px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: var(--erd-footer-text, #334155); }
     </style>
-    <clipPath id="erd-b200d038-clip-0"><rect x="44" y="356" width="264" height="62" rx="8"/></clipPath>
-    <clipPath id="erd-b200d038-clip-3"><rect x="412" y="48" width="429" height="273" rx="8"/></clipPath>
-    <clipPath id="erd-b200d038-clip-4"><rect x="412" y="355" width="498" height="371" rx="8"/></clipPath>
-    <clipPath id="erd-b200d038-clip-1"><rect x="28" y="814" width="287" height="95" rx="8"/></clipPath>
-    <clipPath id="erd-b200d038-clip-2"><rect x="343" y="814" width="311" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-14df6b87-clip-0"><rect x="44" y="356" width="264" height="62" rx="8"/></clipPath>
+    <clipPath id="erd-14df6b87-clip-3"><rect x="412" y="48" width="429" height="273" rx="8"/></clipPath>
+    <clipPath id="erd-14df6b87-clip-4"><rect x="412" y="355" width="498" height="371" rx="8"/></clipPath>
+    <clipPath id="erd-14df6b87-clip-1"><rect x="28" y="814" width="287" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-14df6b87-clip-2"><rect x="343" y="814" width="311" height="95" rx="8"/></clipPath>
   </defs>
   <rect class="bg" x="0" y="0" width="954" height="989" rx="12"/>
   <line class="footer-line" x1="28" y1="772" x2="926" y2="772"/>
   <text class="strip-title" x="28" y="794">Lookup Type Tables (*_type) — referenced via inline column badges</text>
-  <g filter="url(#erd-b200d038-shadow)" class="ghost">
+  <g filter="url(#erd-14df6b87-shadow)" class="ghost">
     <title>booking</title>
     <rect class="card-fill" x="44" y="356" width="264" height="62" rx="8"/>
-    <g clip-path="url(#erd-b200d038-clip-0)">
+    <g clip-path="url(#erd-14df6b87-clip-0)">
       <rect class="header" x="44" y="356" width="264" height="36"/>
       <rect class="accent" x="44" y="356" width="264" height="3"/>
       <line class="footer-line" x1="44" y1="392" x2="308" y2="392"/>
       <rect class="tbl-icon" x="56" y="369" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 56 373 L 68 373 M 61 373 L 61 381"/>
       <text class="title" x="74" y="375" dominant-baseline="central">booking</text>
+      <rect class="tag-pill" x="226" y="367" width="72" height="16" rx="4"/>
+      <text class="schema-tag" x="262" y="375" text-anchor="middle" dominant-baseline="central">front_desk</text>
       <rect class="b-pk-bg" x="54" y="398" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="66" y="405" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="90" y="405" dominant-baseline="central">booking_id</text>
@@ -108,10 +110,10 @@
     </g>
     <rect class="card-stroke" x="44" y="356" width="264" height="62" rx="8"/>
   </g>
-  <g filter="url(#erd-b200d038-shadow)">
+  <g filter="url(#erd-14df6b87-shadow)">
     <title>charge</title>
     <rect class="card-fill" x="412" y="48" width="429" height="273" rx="8"/>
-    <g clip-path="url(#erd-b200d038-clip-3)">
+    <g clip-path="url(#erd-14df6b87-clip-3)">
       <rect class="header-focus" x="412" y="48" width="429" height="36"/>
       <rect class="accent-focus" x="412" y="48" width="429" height="3"/>
       <line class="footer-line" x1="412" y1="84" x2="841" y2="84"/>
@@ -155,10 +157,10 @@
     </g>
     <rect class="card-focus" x="412" y="48" width="429" height="273" rx="8"/>
   </g>
-  <g filter="url(#erd-b200d038-shadow)">
+  <g filter="url(#erd-14df6b87-shadow)">
     <title>payment</title>
     <rect class="card-fill" x="412" y="355" width="498" height="371" rx="8"/>
-    <g clip-path="url(#erd-b200d038-clip-4)">
+    <g clip-path="url(#erd-14df6b87-clip-4)">
       <rect class="header-focus" x="412" y="355" width="498" height="36"/>
       <rect class="accent-focus" x="412" y="355" width="498" height="3"/>
       <line class="footer-line" x1="412" y1="391" x2="910" y2="391"/>
@@ -209,10 +211,10 @@
     </g>
     <rect class="card-focus" x="412" y="355" width="498" height="371" rx="8"/>
   </g>
-  <g filter="url(#erd-b200d038-shadow)">
+  <g filter="url(#erd-14df6b87-shadow)">
     <title>charge_kind_type</title>
     <rect class="card-fill" x="28" y="814" width="287" height="95" rx="8"/>
-    <g clip-path="url(#erd-b200d038-clip-1)">
+    <g clip-path="url(#erd-14df6b87-clip-1)">
       <rect class="header-focus" x="28" y="814" width="287" height="36"/>
       <rect class="accent-focus" x="28" y="814" width="287" height="3"/>
       <line class="footer-line" x1="28" y1="850" x2="315" y2="850"/>
@@ -234,10 +236,10 @@
     </g>
     <rect class="card-focus" x="28" y="814" width="287" height="95" rx="8"/>
   </g>
-  <g filter="url(#erd-b200d038-shadow)">
+  <g filter="url(#erd-14df6b87-shadow)">
     <title>payment_method_type</title>
     <rect class="card-fill" x="343" y="814" width="311" height="95" rx="8"/>
-    <g clip-path="url(#erd-b200d038-clip-2)">
+    <g clip-path="url(#erd-14df6b87-clip-2)">
       <rect class="header-focus" x="343" y="814" width="311" height="36"/>
       <rect class="accent-focus" x="343" y="814" width="311" height="3"/>
       <line class="footer-line" x1="343" y1="850" x2="654" y2="850"/>

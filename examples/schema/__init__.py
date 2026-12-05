@@ -170,6 +170,7 @@ ACT4_TABLES: tuple[pg.AnyTable, ...] = (
     *ACT1_TABLES,
     FrontDeskNote,
     DoorEvent,
+    SecurityShift,
     SecurityAlert,
     KeycardIssue,
     GuestReview,

@@ -56,5 +56,35 @@ FEATURES: frozendict[str, FeatureOwner] = frozendict(
             table="DoorEventDefault", note="DoorEvent's catch-all partition"
         ),
         "composite_fk_set_null_columns": FeatureOwner(table="StayQuote", column="rate_plan_id"),
+        "sql_view": FeatureOwner(
+            table="DormitoryHeadcount", note="pg.View rollup over front_desk.booking"
+        ),
+        "materialized_view": FeatureOwner(
+            table="DormitoryRevenue",
+            note="pg.MaterializedView with unique index for CONCURRENTLY refresh",
+        ),
+        "sql_function_expression_index": FeatureOwner(
+            table="Guest",
+            column="last_name",
+            note="@pg.function immutable_unaccent + GIN gin_trgm_ops expression index",
+        ),
+        "sql_function_begin_atomic": FeatureOwner(
+            table="Rate",
+            column="nightly_price",
+            note="@pg.function nightly_price BEGIN ATOMIC scalar lookup",
+        ),
+        "trigger_presets_immutable_stamp": FeatureOwner(
+            table="Booking",
+            column="reference_code",
+            note="pg.triggers.immutable_columns + pg.triggers.stamp",
+        ),
+        "trigger_preset_forbid": FeatureOwner(
+            table="GuestReviewArchive", note="pg.triggers.forbid append-only archive"
+        ),
+        "trigger_plpgsql_custom": FeatureOwner(
+            table="SecurityShift",
+            column="closed_at",
+            note="closed_shift_guard @pg.trigger_function on SecurityDeskLog",
+        ),
     }
 )

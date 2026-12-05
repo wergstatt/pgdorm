@@ -17,6 +17,7 @@ from pgdorm.model import (
     required_extensions,
 )
 from pgdorm.query import compile_type_table_seed
+from pgdorm.routine import SqlFunction, registered_functions
 from pgdorm.runtime._executors import Transaction
 from pgdorm.trigger import Trigger
 from pgdorm.view import View, compile_create_view, compile_drop_view
@@ -86,6 +87,22 @@ def _append_table_ddls(
             executed.append(seed_sql)
 
 
+def _collect_index_functions(ordered: Sequence[AnyTable]) -> list[SqlFunction[object]]:
+    reg = registered_functions()
+    found: list[SqlFunction[object]] = []
+    seen: set[str] = set()
+    for tbl in ordered:
+        for idx in tbl.__pg_resolved_indexes__:
+            for expr in idx.exprs:
+                if not expr:
+                    continue
+                for qname, fn in reg.items():
+                    if qname not in seen and f"{qname}(" in expr:
+                        seen.add(qname)
+                        found.append(fn)
+    return found
+
+
 async def create_all_tables(
     tx: Transaction,
     tables: Sequence[AnyTable],
@@ -96,17 +113,30 @@ async def create_all_tables(
     phys_tables = [t for t in tables if not issubclass(t, View)]
     views: list[type[View]] = [t for t in tables if issubclass(t, View)]
     ordered, deferred_fks = order_tables_for_ddl(phys_tables, default_schema=search_path)
+    idx_fns = _collect_index_functions(ordered)
     queries: list[RustCompiledQuery] = []
     executed: list[str] = []
     owner_by_sql: dict[str, AnyTable] = {}
-    for name in required_extensions(ordered):
+    exts = list(required_extensions(ordered))
+    for fn in idx_fns:
+        if any("unaccent(" in d.sql for d in fn.to_ddl()) and "unaccent" not in exts:
+            exts.append("unaccent")
+    for name in exts:
         ddl = create_extension_ddl(name, EXTENSION_SCHEMA)
         queries.append(ddl_as_query(ddl))
         executed.append(ddl.sql)
-    for sch in _collect_non_public_schemas([*ordered, *views], search_path):
+    schemas = _collect_non_public_schemas([*ordered, *views], search_path)
+    for fn in idx_fns:
+        if fn.schema and fn.schema != "public" and fn.schema not in schemas:
+            schemas.append(fn.schema)
+    for sch in schemas:
         ddl = RustCompiledDdl.create_schema(sch, if_not_exists=True)
         queries.append(ddl_as_query(ddl))
         executed.append(ddl.sql)
+    for fn in idx_fns:
+        for ddl in fn.to_ddl():
+            queries.append(ddl_as_query(ddl))
+            executed.append(ddl.sql)
     deferred_by_table: dict[int, set[str | None]] = {}
     for tbl, fk in deferred_fks:
         deferred_by_table.setdefault(id(tbl), set()).add(fk.name)

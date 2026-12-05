@@ -1,11 +1,11 @@
 # Chapter 6 — Wings, Policies & Living Lookups
 
 <!-- dorm:hero -->
-**Act III · Chapter 6** · 🕛 Year 2 · Autumn · 10:00 · ⏱ 7 min read · 🥜🥜🥜🥜◌
+**Path 1 · Chapter 6** · 🕛 Year 2 · Autumn · 10:00 · ⏱ 7 min read · 🥜🥜🥜🥜◌
 
 `SyncTypeTable` · `DEFERRABLE FKs` · `enable_rls() / create_policy()` · `PartitionBy.range()` · `order_ops_by_dependencies()`
 
-▶ Run it yourself: [`examples/151_mig_advanced_pg_evolution.py`](../../examples/151_mig_advanced_pg_evolution.py)
+▶ Run it yourself: [`examples/149_mig_advanced_pg_evolution.py`](../../examples/149_mig_advanced_pg_evolution.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=arctic -->
@@ -37,10 +37,8 @@ Edit `RoomCategory` and `RoomCategoryType` in place to rename `POD` → `CAPSULE
 
 <!-- dorm:schema-diff mig_advanced_pg_evolution#EvolvedCategories.RoomCategoryType -->
 ```diff title="models.py · RoomCategoryType"
--class RoomCategoryType(pg.TypeTable, schema="core"):
-+class RoomCategoryType(pg.TypeTable, schema="public"):
-     BUNK = 1
-     POD = 2
+ class RoomCategoryType(pg.TypeTable, schema="core"):
+     ...
      PRIVATE = 3
      PENTHOUSE = 4
 +    SUITE = 5
@@ -108,7 +106,7 @@ class DoorEvent(SecurityTable):
 Because `pg.TypeTable` stores enum codes as real indexed rows (with foreign keys pointing to integer or UUID PKs), renaming a code or adding a new tier compiles to pure idempotent `INSERT ... ON CONFLICT DO UPDATE` DML — **`LockMode.NONE`**, never touching a table lock:
 
 <!-- dorm:code mig_advanced_pg_evolution#evolve_type_tables_lock_free -->
-```python title="examples/151_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="9 18"
+```python title="examples/149_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="9 18"
 async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
     # Initial sync seeds canonical RoomCategoryType + Region (self-FK), FrontDeskNote & DoorEvent.
     await pgm.sync_schema(pool, BASE_TABLES, title="init_estate")
@@ -135,7 +133,7 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
 `pgdorm.migrate` captures `condeferrable`, `condeferred`, `relrowsecurity`, and `pg_partitioned_table` directly from PostgreSQL's catalog so deferrable FKs, RLS enablement, and range partitions stay 100% in sync:
 
 <!-- dorm:code mig_advanced_pg_evolution#deferrable_fk_and_rls_migrations -->
-```python title="examples/151_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="11 29 31"
+```python title="examples/149_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="11 25 27"
 async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     # Canonical Region uses a self-FK (parent_region_id -> region_id) for nested regions.
     (eu_id,) = await pool.one(
@@ -149,19 +147,15 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     # => self-FK regions committed: 2
 
     # Apply EnableRls + CreatePolicy on canonical FrontDeskNote inside a versioned Migration!
-    applied = await pgm.upgrade_schema(pool, (M_RLS,))
-    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
-    assert isinstance(schema_name, str)
+    applied = await pgm.upgrade_schema(pool, (M_RLS,), schema="housekeeping")
     note_rel = await pool.read_only().one(
         pg.select(pgm.PgClass)
         .join(pgm.PgNamespace)
         .where(
-            (pgm.PgNamespace.nspname == schema_name) & (pgm.PgClass.relname == "front_desk_note")
+            (pgm.PgNamespace.nspname == "housekeeping") & (pgm.PgClass.relname == "front_desk_note")
         )
     )
-    live = await pgm.introspect_schema(
-        pool, schema_name, type_tables=(EvolvedCategories.RoomCategoryType,)
-    )
+    live = await pgm.introspect_schema(pool, "security")
     door_snap = live.tables["door_event"]
     print(f"rls applied={[r.slug for r in applied]} relrowsecurity={note_rel.relrowsecurity}")
     # => rls applied=['<UTC_VER>_enable_front_desk_note_rls'] relrowsecurity=True
@@ -175,7 +169,7 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
 Extensions are tracked as first-class `MigrationOp`s (`pgm.CreateExtension(name="pg_trgm")`) and are **inferred automatically** whenever a table requires one — for example, adding a `TemporalPrimaryKey` (`WITHOUT OVERLAPS` over a scalar FK + range) emits `CREATE EXTENSION IF NOT EXISTS "btree_gist"` before creating the table:
 
 <!-- dorm:code mig_advanced_pg_evolution#extensions_explicit_and_inferred -->
-```python title="examples/151_mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="10 16"
+```python title="examples/149_mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="10 16"
 async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     # 1. Explicit extension op in a versioned migration (e.g. pg_trgm, citext, ltree).
     m_ext = pgm.Migration(
@@ -183,7 +177,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
         title="install_pg_trgm",
         ops=(pgm.CreateExtension(name="pg_trgm"),),
     )
-    applied = await pgm.upgrade_schema(pool, (M_RLS, m_ext))
+    applied = await pgm.upgrade_schema(pool, (M_RLS, m_ext), schema="housekeeping")
     print(f"explicit extension applied={[r.slug for r in applied]}")
     # => explicit extension applied=['<UTC_VER>_install_pg_trgm']
 
@@ -191,9 +185,11 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     plan = await pgm.plan_migration(pool, WITH_RATE_TABLES, title="add_rates")
     op_kinds = [s.op_kind for s in plan.steps]
     print(f"temporal table plan ops={op_kinds}")
-    # => temporal table plan ops=['create_table', 'create_table', 'create_table']
+    # => temporal table plan ops=['create_schema', 'create_table', 'create_table', 'create_table']
     m_rates = pgm.Migration(version=plan.version, title=plan.title, ops=plan.ops)
-    await pgm.upgrade_schema(pool, (M_RLS, m_ext, m_rates), tables=WITH_RATE_TABLES)
+    await pgm.upgrade_schema(
+        pool, (M_RLS, m_ext, m_rates), tables=WITH_RATE_TABLES, schema="housekeeping"
+    )
 ```
 <!-- /dorm:code -->
 
@@ -201,15 +197,14 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_advanced_pg_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 271 statements in 65 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 544 statements in 119 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
 
 -- ── round trip 2 ──
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
@@ -219,11 +214,10 @@ ORDER BY migration_id DESC
 LIMIT $3;
 
 -- ── round trip 3 ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
 
 -- ── round trip 4 · 3 statements pipelined ──
 BEGIN;
@@ -297,7 +291,7 @@ INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4);
 -- → 1 affected
 
--- ── round trip 9 · 59 statements pipelined ──
+-- ── round trip 9 · 68 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
@@ -305,7 +299,10 @@ SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
-CREATE TABLE IF NOT EXISTS region (
+CREATE SCHEMA IF NOT EXISTS core;
+CREATE SCHEMA IF NOT EXISTS housekeeping;
+CREATE SCHEMA IF NOT EXISTS security;
+CREATE TABLE IF NOT EXISTS core.region (
   region_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   code CHARACTER VARYING(8) NOT NULL,
   name TEXT NOT NULL,
@@ -314,34 +311,34 @@ CREATE TABLE IF NOT EXISTS region (
   CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id),
   CONSTRAINT uq_mkyshoqo UNIQUE (code),
   CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id)
-    REFERENCES region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
+    REFERENCES core.region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX IF NOT EXISTS ix_oplurktf
-  ON region (parent_region_id)
+  ON core.region (parent_region_id)
   WHERE parent_region_id IS NOT NULL;
-CREATE TABLE IF NOT EXISTS room_category_type (
+CREATE TABLE IF NOT EXISTS core.room_category_type (
   room_category_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
   CONSTRAINT pk_isqnmxfy PRIMARY KEY (room_category_type_id),
   CONSTRAINT uq_wzwrddnw UNIQUE (code)
 );
-INSERT INTO room_category_type (room_category_type_id, code)
+INSERT INTO core.room_category_type (room_category_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
 ON CONFLICT (room_category_type_id) DO NOTHING;
 -- → 4 affected
-CREATE TABLE IF NOT EXISTS species_type (
+CREATE TABLE IF NOT EXISTS core.species_type (
   species_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
   CONSTRAINT pk_vjlybvfa PRIMARY KEY (species_type_id),
   CONSTRAINT uq_gctslywg UNIQUE (code)
 );
-INSERT INTO species_type (species_type_id, code)
+INSERT INTO core.species_type (species_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
 ON CONFLICT (species_type_id) DO NOTHING;
 -- → 4 affected
-CREATE TABLE IF NOT EXISTS dormitory (
+CREATE TABLE IF NOT EXISTS core.dormitory (
   dormitory_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   region_id BIGINT,
   code CHARACTER VARYING(8) NOT NULL,
@@ -357,12 +354,12 @@ CREATE TABLE IF NOT EXISTS dormitory (
   CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id),
   CONSTRAINT uq_ivjxbpoj UNIQUE (code),
   CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id)
-    REFERENCES region (region_id) ON DELETE SET NULL
+    REFERENCES core.region (region_id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS ix_injmsxfq
-  ON dormitory (region_id)
+  ON core.dormitory (region_id)
   WHERE region_id IS NOT NULL;
-CREATE TABLE IF NOT EXISTS room (
+CREATE TABLE IF NOT EXISTS housekeeping.room (
   room_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   dormitory_id BIGINT NOT NULL,
   number CHARACTER VARYING(8) NOT NULL,
@@ -376,18 +373,35 @@ CREATE TABLE IF NOT EXISTS room (
   CONSTRAINT pk_firfkjph PRIMARY KEY (room_id),
   CONSTRAINT uq_shlxfdur UNIQUE (dormitory_id, number),
   CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id)
-    REFERENCES room_category_type (room_category_type_id) ON DELETE RESTRICT,
+    REFERENCES core.room_category_type (room_category_type_id) ON DELETE RESTRICT,
   CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id)
-    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
+    REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
   CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8),
   CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500)
 );
 CREATE INDEX IF NOT EXISTS ix_cgjpzwul
-  ON room (dormitory_id, room_category_type_id)
+  ON housekeeping.room (dormitory_id, room_category_type_id)
   WHERE out_of_service IS FALSE;
 CREATE INDEX IF NOT EXISTS ix_hmmggazq
-  ON room (room_category_type_id);
-CREATE TABLE IF NOT EXISTS door_event (
+  ON housekeeping.room (room_category_type_id);
+CREATE TABLE IF NOT EXISTS housekeeping.front_desk_note (
+  front_desk_note_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  dormitory_id BIGINT NOT NULL,
+  room_id BIGINT,
+  message TEXT NOT NULL,
+
+  CONSTRAINT pk_tqjhzfev PRIMARY KEY (front_desk_note_id),
+  CONSTRAINT fk_nxfxutbe FOREIGN KEY (dormitory_id)
+    REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
+  CONSTRAINT fk_vaarujcd FOREIGN KEY (room_id)
+    REFERENCES housekeeping.room (room_id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS ix_bjarnyne
+  ON housekeeping.front_desk_note (dormitory_id, room_id);
+CREATE INDEX IF NOT EXISTS ix_mapetmqh
+  ON housekeeping.front_desk_note (room_id)
+  WHERE room_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS security.door_event (
   door_event_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   scanned_at TIMESTAMP WITH TIME ZONE NOT NULL,
   dormitory_id BIGINT NOT NULL,
@@ -401,35 +415,36 @@ CREATE TABLE IF NOT EXISTS door_event (
 
   CONSTRAINT pk_ptfkqscu PRIMARY KEY (door_event_id, scanned_at),
   CONSTRAINT fk_hiuktnzy FOREIGN KEY (dormitory_id)
-    REFERENCES dormitory (dormitory_id) ON DELETE RESTRICT,
+    REFERENCES core.dormitory (dormitory_id) ON DELETE RESTRICT,
   CONSTRAINT fk_orwehxtt FOREIGN KEY (species_type_id)
-    REFERENCES species_type (species_type_id) ON DELETE RESTRICT,
+    REFERENCES core.species_type (species_type_id) ON DELETE RESTRICT,
   CONSTRAINT fk_ydtfoiww FOREIGN KEY (room_id)
-    REFERENCES room (room_id) ON DELETE RESTRICT
+    REFERENCES housekeeping.room (room_id) ON DELETE RESTRICT
 ) PARTITION BY RANGE (scanned_at);
 CREATE INDEX IF NOT EXISTS ix_gqpwlohi
-  ON door_event (room_id);
+  ON security.door_event (room_id);
 CREATE INDEX IF NOT EXISTS ix_sjxhenuf
-  ON door_event (species_type_id);
+  ON security.door_event (species_type_id);
 CREATE INDEX IF NOT EXISTS ix_vvlsihzt
-  ON door_event (dormitory_id);
-CREATE TABLE IF NOT EXISTS front_desk_note (
-  front_desk_note_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  dormitory_id BIGINT NOT NULL,
-  room_id BIGINT,
-  message TEXT NOT NULL,
-
-  CONSTRAINT pk_tqjhzfev PRIMARY KEY (front_desk_note_id),
-  CONSTRAINT fk_nxfxutbe FOREIGN KEY (dormitory_id)
-    REFERENCES dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_vaarujcd FOREIGN KEY (room_id)
-    REFERENCES room (room_id) ON DELETE SET NULL
-);
-CREATE INDEX IF NOT EXISTS ix_bjarnyne
-  ON front_desk_note (dormitory_id, room_id);
-CREATE INDEX IF NOT EXISTS ix_mapetmqh
-  ON front_desk_note (room_id)
-  WHERE room_id IS NOT NULL;
+  ON security.door_event (dormitory_id);
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
 -- → 1 affected
@@ -540,7 +555,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- … 198 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
+-- … 462 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
 ```
 
 </details>
@@ -573,5 +588,5 @@ COMMIT;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Act III · The Whole Estate](act3/index.md) | [Chapter 7 · The Foreman's Toolkit →](07_cli_and_ci_gates.md) |
+| [← Chapter 5 · Hard Hats, Locks & Power Cuts](05_locks_pgbouncer_recovery.md) | [Chapter 7 · The Foreman's Toolkit →](07_cli_and_ci_gates.md) |
 <!-- /dorm:nav -->

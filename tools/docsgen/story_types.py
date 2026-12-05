@@ -11,14 +11,13 @@ type Section = Literal[
     "Home",
     "Get Started",
     "The Story",
-    "Renovations",
     "Assimilation",
     "Benchmarks",
     "Reference",
     "Backstage",
 ]
 
-ROMAN = ("", "I", "II", "III", "IV", "V")
+ROMAN = ("", "I", "II", "III", "IV", "V", "VI")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -30,10 +29,11 @@ class Act:
     scene: str
     erd: str | None = None
     tech_nav: str = ""
+    label_override: str = ""
 
     @property
     def label(self) -> str:
-        return f"Act {ROMAN[self.number]}"
+        return self.label_override or f"Act {ROMAN[self.number]}"
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

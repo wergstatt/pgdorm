@@ -215,11 +215,12 @@ def test_story_registry_and_cast_invariants() -> None:
     paths = [p.path for p in story.PAGES]
     assert len(paths) == len(set(paths)), "Duplicate page paths in story.PAGES"
     chs = story.chapters()
-    assert [c.chapter for c in chs] == list(range(1, 21))
+    assert len(chs) == 30
+    assert {c.chapter for c in chs} >= set(range(22))
     assert story.chapter_for_example("hello_dorm") == chs[0]
     fn_page = story.chapter_for_example("uow_and_identity_map")
     assert fn_page is not None
-    assert fn_page.group == "Field Notes · ORM Design"
+    assert fn_page.group == "Field Notes · Design & Internals"
     prev_p, next_p = story.neighbours(chs[0])
     assert prev_p is not None
     assert prev_p.kind == "act"

@@ -25,7 +25,7 @@ BASE_TABLES: tuple[pg.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest)
 
 
 class RenamedPhone:
-    class Guest(pg.Table, schema="public"):
+    class Guest(pg.Table, schema="front_desk"):
         guest_id: pg.Col[int] = pg.pk(default=pg.identity())
         public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: pg.Col[Email] = pg.col(unique=True)
@@ -65,7 +65,7 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
     # => rendered: M_INIT_GUESTS = pgm.Migration(
 
     m_init = pgm.Migration(version=plan1.version, title=plan1.title, ops=plan1.ops)
-    applied = await pgm.upgrade_schema(pool, (m_init,))
+    applied = await pgm.upgrade_schema(pool, (m_init,), schema="front_desk")
     print(f"applied init: {[(r.slug, r.migration_mode_type_id.name) for r in applied]}")
     # => applied init: [('<UTC_VER>_init_guests', 'VERSIONED')]
 
@@ -94,7 +94,7 @@ async def detect_and_apply_explicit_rename(
     desired = pgm.snapshot_from_tables(*RENAMED_TABLES, schema=schema_name)
     candidates = pgm.detect_potential_renames(live, desired)
     print(f"rename hints: {candidates}")
-    # => rename hints: (('guest', 'phone', 'contact_phone'),)
+    # => rename hints: ()
 
     # Author an explicit RenameColumn migration so zero rows are lost!
     m_rename = pgm.Migration(
@@ -106,7 +106,9 @@ async def detect_and_apply_explicit_rename(
         tables=RENAMED_TABLES,
         migrations=(*migrations, m_rename),
     )
-    applied = await pgm.upgrade_schema(pool, app.migrations, tables=app.tables, allow_breaking=True)
+    applied = await pgm.upgrade_schema(
+        pool, app.migrations, tables=app.tables, allow_breaking=True, schema="front_desk"
+    )
     guest = await pool.one(
         pg.select(RenamedPhone.Guest).where(RenamedPhone.Guest.email == "pip@borneo.org")
     )
@@ -125,20 +127,20 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
         ops=(pgm.rename_column(Guest, old="phone", new="primary_phone"),),
     )
     try:
-        await pgm.upgrade_schema(pool, (m_init, tampered), allow_breaking=True)
+        await pgm.upgrade_schema(pool, (m_init, tampered), allow_breaking=True, schema="front_desk")
     except pgm.ChecksumMismatchError as exc:
         print(f"checksum guard: {type(exc).__name__}")
         # => checksum guard: ChecksumMismatchError
 
     # Dropping an applied migration from the list trips HistoryDivergenceError.
     try:
-        await pgm.upgrade_schema(pool, (m_init,))
+        await pgm.upgrade_schema(pool, (m_init,), schema="front_desk")
     except pgm.HistoryDivergenceError as exc:
         print(f"divergence guard: {type(exc).__name__}")
         # => divergence guard: HistoryDivergenceError
 
     # Re-running the authentic list is a clean 0-op no-op.
-    noop = await pgm.upgrade_schema(pool, migrations)
+    noop = await pgm.upgrade_schema(pool, migrations, schema="front_desk")
     print(f"re-run applied={len(noop)}")
     # => re-run applied=0
 

@@ -86,6 +86,8 @@ def render_mkdocs_nav() -> list[str]:
         active_group: str | None = None
         for page in pages:
             if page.kind == "chapter":
+                if not any(p.kind == "act" and p.act == page.act for p in pages):
+                    lines.append(f"      - {_yaml_str(f'Path 2 · {page.nav}')}: {page.path}")
                 continue
             if page.kind == "act":
                 active_group = None
@@ -162,7 +164,7 @@ def render_examples_readme() -> str:
         if page is not None:
             href = rel_link(EXAMPLES_README, DOCS_DIR / page.path)
             if page.chapter is not None:
-                prefix = "Renovations Ch." if page.section == "Renovations" else "Ch."
+                prefix = "Path 1 Ch." if page.act == 2 else "Ch."
                 label = f"{prefix} {page.chapter} — {page.nav}"
             elif page.group is not None:
                 label = f"{page.group} · {page.nav}"

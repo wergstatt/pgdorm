@@ -2,7 +2,7 @@
   <title>PostgreSQL Schema ERD excerpt: dormitory, room</title>
   <desc>3 entity table(s), 1 lookup type table(s), and 3 foreign key(s). Highlighted: dormitory, room; neighbouring tables are shown faded with key columns only.</desc>
   <defs>
-    <filter id="erd-196c374e-shadow" x="-6%" y="-6%" width="112%" height="116%">
+    <filter id="erd-2bdc6eb8-shadow" x="-6%" y="-6%" width="112%" height="116%">
       <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.07"/>
     </filter>
     <style>
@@ -82,24 +82,26 @@
       .pgdorm-erd .legend-bg { fill: var(--erd-footer-bg, #f3f6f9); stroke: var(--erd-stroke, #cfd7e2); stroke-width: 1; }
       .pgdorm-erd .legend-text { font: 500 11px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: var(--erd-footer-text, #334155); }
     </style>
-    <clipPath id="erd-196c374e-clip-0"><rect x="44" y="206" width="264" height="62" rx="8"/></clipPath>
-    <clipPath id="erd-196c374e-clip-2"><rect x="412" y="58" width="264" height="359" rx="8"/></clipPath>
-    <clipPath id="erd-196c374e-clip-3"><rect x="780" y="48" width="459" height="379" rx="8"/></clipPath>
-    <clipPath id="erd-196c374e-clip-1"><rect x="28" y="515" width="303" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-2bdc6eb8-clip-0"><rect x="44" y="206" width="264" height="62" rx="8"/></clipPath>
+    <clipPath id="erd-2bdc6eb8-clip-2"><rect x="412" y="58" width="264" height="359" rx="8"/></clipPath>
+    <clipPath id="erd-2bdc6eb8-clip-3"><rect x="780" y="48" width="459" height="379" rx="8"/></clipPath>
+    <clipPath id="erd-2bdc6eb8-clip-1"><rect x="28" y="515" width="303" height="95" rx="8"/></clipPath>
   </defs>
   <rect class="bg" x="0" y="0" width="1283" height="690" rx="12"/>
   <line class="footer-line" x1="28" y1="473" x2="1255" y2="473"/>
   <text class="strip-title" x="28" y="495">Lookup Type Tables (*_type) — referenced via inline column badges</text>
-  <g filter="url(#erd-196c374e-shadow)" class="ghost">
+  <g filter="url(#erd-2bdc6eb8-shadow)" class="ghost">
     <title>region</title>
     <rect class="card-fill" x="44" y="206" width="264" height="62" rx="8"/>
-    <g clip-path="url(#erd-196c374e-clip-0)">
+    <g clip-path="url(#erd-2bdc6eb8-clip-0)">
       <rect class="header" x="44" y="206" width="264" height="36"/>
       <rect class="accent" x="44" y="206" width="264" height="3"/>
       <line class="footer-line" x1="44" y1="242" x2="308" y2="242"/>
       <rect class="tbl-icon" x="56" y="219" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 56 223 L 68 223 M 61 223 L 61 231"/>
       <text class="title" x="74" y="225" dominant-baseline="central">region</text>
+      <rect class="tag-pill" x="262" y="217" width="36" height="16" rx="4"/>
+      <text class="schema-tag" x="280" y="225" text-anchor="middle" dominant-baseline="central">core</text>
       <rect class="b-pk-bg" x="54" y="248" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="66" y="255" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="90" y="255" dominant-baseline="central">region_id</text>
@@ -107,10 +109,10 @@
     </g>
     <rect class="card-stroke" x="44" y="206" width="264" height="62" rx="8"/>
   </g>
-  <g filter="url(#erd-196c374e-shadow)">
+  <g filter="url(#erd-2bdc6eb8-shadow)">
     <title>dormitory</title>
     <rect class="card-fill" x="412" y="58" width="264" height="359" rx="8"/>
-    <g clip-path="url(#erd-196c374e-clip-2)">
+    <g clip-path="url(#erd-2bdc6eb8-clip-2)">
       <rect class="header-focus" x="412" y="58" width="264" height="36"/>
       <rect class="accent-focus" x="412" y="58" width="264" height="3"/>
       <line class="footer-line" x1="412" y1="94" x2="676" y2="94"/>
@@ -159,10 +161,10 @@
     </g>
     <rect class="card-focus" x="412" y="58" width="264" height="359" rx="8"/>
   </g>
-  <g filter="url(#erd-196c374e-shadow)">
+  <g filter="url(#erd-2bdc6eb8-shadow)">
     <title>room</title>
     <rect class="card-fill" x="780" y="48" width="459" height="379" rx="8"/>
-    <g clip-path="url(#erd-196c374e-clip-3)">
+    <g clip-path="url(#erd-2bdc6eb8-clip-3)">
       <rect class="header-focus" x="780" y="48" width="459" height="36"/>
       <rect class="accent-focus" x="780" y="48" width="459" height="3"/>
       <line class="footer-line" x1="780" y1="84" x2="1239" y2="84"/>
@@ -212,10 +214,10 @@
     </g>
     <rect class="card-focus" x="780" y="48" width="459" height="379" rx="8"/>
   </g>
-  <g filter="url(#erd-196c374e-shadow)" class="ghost">
+  <g filter="url(#erd-2bdc6eb8-shadow)" class="ghost">
     <title>room_category_type</title>
     <rect class="card-fill" x="28" y="515" width="303" height="95" rx="8"/>
-    <g clip-path="url(#erd-196c374e-clip-1)">
+    <g clip-path="url(#erd-2bdc6eb8-clip-1)">
       <rect class="header-lookup" x="28" y="515" width="303" height="36"/>
       <rect class="accent-lookup" x="28" y="515" width="303" height="3"/>
       <line class="footer-line" x1="28" y1="551" x2="331" y2="551"/>

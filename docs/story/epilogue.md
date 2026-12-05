@@ -32,5 +32,5 @@ Twenty chapters ago, Maya was handed a crashed spreadsheet and ninety seconds be
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 20 · Moby's Test Lab](20_testing_your_app.md) | [1 · Unit of Work & Identity Map →](field_notes_uow_and_identity_map.md) |
+| [← Chapter 20 · Moby's Test Lab](20_testing_your_app.md) | [Dormitory Schema →](schema_reference.md) |
 <!-- /dorm:nav -->

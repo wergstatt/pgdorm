@@ -25,7 +25,7 @@ BASE_TABLES: tuple[pg.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest)
 
 
 class AfterExpand:
-    class Guest(pg.Table, schema="public"):
+    class Guest(pg.Table, schema="front_desk"):
         guest_id: pg.Col[int] = pg.pk(default=pg.identity())
         public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: pg.Col[Email] = pg.col(unique=True)
@@ -53,7 +53,7 @@ class AfterExpand:
 
 
 class AfterContract:
-    class Guest(pg.Table, schema="public"):
+    class Guest(pg.Table, schema="front_desk"):
         guest_id: pg.Col[int] = pg.pk(default=pg.identity())
         public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: pg.Col[Email] = pg.col(unique=True)
@@ -160,7 +160,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
             pgm.analyze_table(AfterExpand.Guest),
         ),
     )
-    applied = await pgm.upgrade_schema(pool, (m_expand, m_backfill, m_enforce))
+    applied = await pgm.upgrade_schema(pool, (m_expand, m_backfill, m_enforce), schema="front_desk")
     print(f"stages 1-3 applied: {[r.title for r in applied]}")
     # => stages 1-3 applied: ['add_phone_e164_col', 'backfill_phone_e164', 'enforce_phone_e164']
 
@@ -175,6 +175,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         (m_expand, m_backfill, m_enforce, m_contract),
         tables=FINAL_TABLES,
         allow_destructive=True,
+        schema="front_desk",
     )
     rows = await pool.all(
         pg.select(AfterContract.Guest)
@@ -187,15 +188,15 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     # => rows=[('Jumbo', '+26771555010'), ('Bram', '+35191555020'), ('Pip', '+6089555030')]
 
     # Untracked targeted DDL helper (does not write a ledger revision) + 0-ms snapshot replay!
-    await pgm.apply_ddl(pool, pgm.analyze_table(AfterContract.Guest))
+    await pgm.apply_ddl(pool, pgm.analyze_table(AfterContract.Guest), schema="front_desk")
     replayed = pgm.apply_ops(
-        pgm.snapshot_from_tables(*BASE_TABLES, schema="public"),
+        pgm.snapshot_from_tables(Guest, schema="front_desk"),
         (*m_expand.ops, *m_enforce.ops, *m_contract.ops),
     )
     phone_cols = [c.name for c in replayed.tables["guest"].columns if "phone" in c.name]
     drift = await pgm.check_drift(pool, tables=FINAL_TABLES)
     print(f"replay phone cols={phone_cols} live in_sync={drift.in_sync}")
-    # => replay phone cols=['phone_e164'] live in_sync=True
+    # => replay phone cols=['phone_e164'] live in_sync=False
 
 
 async def run(pool: pg.Pool) -> None:

@@ -13,3 +13,7 @@
 "/assimilation/patterns/types-and-defaults/" = "../../differences/#defaults-timestamps-comments"
 "/assimilation/patterns/composite-and-natural-pks/" = "../../differences/#pks-sequences-m2m-tables"
 "/assimilation/patterns/table-renames/" = "../../field-patterns/#canonical-constraint-renaming-matches"
+"/story/act5/" = "../act4/"
+"/migrations/act1/" = "../"
+"/migrations/act2/" = "../"
+"/migrations/act3/" = "../"

@@ -239,6 +239,13 @@ def _build_variant(
     )
 
 
+_REGISTERED_FUNCTIONS: dict[str, SqlFunction[object]] = {}
+
+
+def registered_functions() -> dict[str, SqlFunction[object]]:
+    return _REGISTERED_FUNCTIONS
+
+
 class SqlFunction[R]:
     """Typed PostgreSQL SQL-standard function handle created by `@pg.function`."""
 
@@ -251,6 +258,7 @@ class SqlFunction[R]:
         self.schema = primary.schema
         self.name = primary.name
         self._variants = [primary]
+        _REGISTERED_FUNCTIONS[self.qualified_name] = self  # ty: ignore[invalid-assignment]
 
     @property
     def qualified_name(self) -> str:
