@@ -223,16 +223,18 @@ def render_type_table_block(
     rows: Sequence[tuple[str, str]],
     warnings: list[str],
     src_name: str,
+    *,
+    schema: str = "public",
 ) -> str:
-    """Render a unified `class <Name>Type(pg.TypeTable[, codes=...]):` IntEnum block."""
+    """Render a unified `class <Name>Type(pg.TypeTable, schema=...[, codes=...]):` IntEnum block."""
     member_lines, custom_codes = _render_enum_members(
         rows, cls_name=cls_name, src_name=src_name, warnings=warnings
     )
     if custom_codes:
         codes_lit = ", ".join(f"{m!r}: {c!r}" for m, c in custom_codes)
-        header = f"class {cls_name}(pg.TypeTable, codes={{{codes_lit}}}):"
+        header = f"class {cls_name}(pg.TypeTable, schema={schema!r}, codes={{{codes_lit}}}):"
     else:
-        header = f"class {cls_name}(pg.TypeTable):"
+        header = f"class {cls_name}(pg.TypeTable, schema={schema!r}):"
     return "\n".join([header, *member_lines])
 
 

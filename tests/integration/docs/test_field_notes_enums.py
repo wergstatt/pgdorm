@@ -9,21 +9,21 @@ from pgdorm.testing import TestDB
 
 
 class _V1:
-    class FnTierType(pg.TypeTable):
+    class FnTierType(pg.TypeTable, schema="public"):
         BUNK = 1
         VIP_POOL = 2
         HAMMOCK_LOFT = 3
 
 
 class _V1Tables:
-    class FnSuite(pg.Table):
+    class FnSuite(pg.Table, schema="public"):
         fn_suite_id: Col[int] = pg.pk(default=pg.identity())
         number: Col[str] = pg.col(unique=True)
         fn_tier_type_id: Col[_V1.FnTierType]
 
 
 class _V2:
-    class FnTierType(pg.TypeTable):
+    class FnTierType(pg.TypeTable, schema="public"):
         BUNK = 1
         VIP_POOL = 2
         HAMMOCK_LOFT = 3
@@ -31,21 +31,21 @@ class _V2:
 
 
 class _V2Tables:
-    class FnSuite(pg.Table):
+    class FnSuite(pg.Table, schema="public"):
         fn_suite_id: Col[int] = pg.pk(default=pg.identity())
         number: Col[str] = pg.col(unique=True)
         fn_tier_type_id: Col[_V2.FnTierType]
 
 
 class _V3:
-    class FnTierType(pg.TypeTable):
+    class FnTierType(pg.TypeTable, schema="public"):
         BUNK = 1
         HAMMOCK_LOFT = 3
         ICE_GROTTO = 4
 
 
 class _V3Tables:
-    class FnSuite(pg.Table):
+    class FnSuite(pg.Table, schema="public"):
         fn_suite_id: Col[int] = pg.pk(default=pg.identity())
         number: Col[str] = pg.col(unique=True)
         fn_tier_type_id: Col[_V3.FnTierType]

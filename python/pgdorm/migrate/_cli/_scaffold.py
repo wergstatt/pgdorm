@@ -49,11 +49,11 @@ def _starter_files(pkg: str) -> dict[str, str]:
             "from datetime import date\n"
             "import pgdorm as pg\n"
             "from pgdorm import Col\n\n\n"
-            "class Region(pg.Table):\n"
+            'class Region(pg.Table, schema="public"):\n'
             "    region_id: Col[int] = pg.pk(default=pg.identity())\n"
             "    code: Col[str] = pg.col(unique=True)\n"
             "    name: Col[str]\n\n\n"
-            "class Dormitory(pg.Table):\n"
+            'class Dormitory(pg.Table, schema="public"):\n'
             "    dormitory_id: Col[int] = pg.pk(default=pg.identity())\n"
             "    region_id: Col[int | None] = pg.fk(\n"
             "        Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None\n"

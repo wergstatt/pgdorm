@@ -38,11 +38,11 @@ Checking "is this room free?" in Python before inserting a booking is a classic 
 
 ![Half-open date ranges allowing back-to-back stays while WITHOUT OVERLAPS rejects overlapping dates](../assets/art/diagrams/overlaps.svg)
 
-Look at `RoomAssignment` and `Rate` in [`examples/schema.py`](../../examples/schema.py):
+Look at `RoomAssignment` and `Rate` in [`examples/schema/__init__.py`](../../examples/schema/__init__.py):
 
 <!-- dorm:schema RoomAssignment, Rate -->
-```python title="examples/schema.py · RoomAssignment, Rate"
-class RoomAssignment(pg.Table):
+```python title="examples/schema/ · RoomAssignment, Rate"
+class RoomAssignment(FrontDeskTable):
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     stay: Col[Range[date]]
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
@@ -52,7 +52,7 @@ class RoomAssignment(pg.Table):
         return (pg.TemporalPrimaryKey(cls.room_id, cls.stay),)
 
 
-class Rate(pg.Table):
+class Rate(FrontDeskTable):
     rate_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     room_category_type_id: Col[RoomCategory]

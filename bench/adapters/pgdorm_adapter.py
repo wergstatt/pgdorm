@@ -27,7 +27,7 @@ from bench.dataset import (
 from pgdorm import Col
 
 
-class DoorEvent(pg.Table):
+class DoorEvent(pg.Table, schema="bench_pgdorm"):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     category: Col[str]
     code: Col[pg.Int4]
@@ -36,7 +36,7 @@ class DoorEvent(pg.Table):
     recorded_at: Col[datetime]
 
 
-class CheckoutBooking(pg.Table):
+class CheckoutBooking(pg.Table, schema="bench_pgdorm"):
     checkout_booking_id: Col[int] = pg.pk(default=pg.identity())
     reference_code: Col[str]
     guest_name: Col[str]
@@ -44,7 +44,7 @@ class CheckoutBooking(pg.Table):
     total_eur: Col[Decimal] = pg.col(precision=12, scale=2)
 
 
-class CheckoutCharge(pg.Table):
+class CheckoutCharge(pg.Table, schema="bench_pgdorm"):
     checkout_charge_id: Col[int] = pg.pk(default=pg.identity())
     checkout_booking_id: Col[int] = pg.fk(CheckoutBooking, on_delete=pg.enums.OnDelete.CASCADE)
     description: Col[str]
@@ -52,7 +52,7 @@ class CheckoutCharge(pg.Table):
     unit_price: Col[Decimal] = pg.col(precision=12, scale=2)
 
 
-class RateFeed(pg.Table):
+class RateFeed(pg.Table, schema="bench_pgdorm"):
     rate_feed_id: Col[int] = pg.pk(default=pg.identity())
     sku: Col[str] = pg.col(unique=True)
     label: Col[str]
@@ -67,7 +67,7 @@ class StageRateFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     active: Col[bool]
 
 
-class FrontDeskNote(pg.Table):
+class FrontDeskNote(pg.Table, schema="bench_pgdorm"):
     front_desk_note_id: Col[int] = pg.pk(default=pg.identity())
     tenant_id: Col[str]
     code: Col[str] = pg.col(unique=True)
@@ -78,7 +78,7 @@ class FrontDeskNote(pg.Table):
         return (pg.Index(cls.tenant_id, cls.code),)
 
 
-class RevenueSummary(pg.Table):
+class RevenueSummary(pg.Table, schema="bench_pgdorm"):
     revenue_summary_id: Col[int] = pg.pk(default=pg.identity())
     bucket_key: Col[str] = pg.col(unique=True)
     event_count: Col[pg.Int4]

@@ -16,11 +16,11 @@ from pgdorm.testing import PG18_IMAGE, postgres_container
 pytestmark = pytest.mark.integration
 
 
-class ExtRoom(pg.Table):
+class ExtRoom(pg.Table, schema="public"):
     ext_room_id: pg.Col[int] = pg.pk()
 
 
-class ExtStay(pg.Table):
+class ExtStay(pg.Table, schema="public"):
     ext_room_id: pg.Col[int] = pg.fk(ExtRoom.ext_room_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     during: pg.Col[pg.Range[date]] = pg.col()
 

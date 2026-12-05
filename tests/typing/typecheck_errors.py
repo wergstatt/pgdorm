@@ -68,7 +68,7 @@ async def check_compile_fail_guardrails(
     _bad_scaf_mode = pgm.scaffold_models(_empty_snap, mode="bind")  # ty: ignore[invalid-argument-type]
 
     # 14. Typo in cls.<col> inside @classmethod __constraints__ caught statically
-    class _TypoTable(pg.Table):
+    class _TypoTable(pg.Table, schema="public"):
         _typo_table_id: pg.Col[int] = pg.pk(default=pg.identity())
         label: pg.Col[str] = pg.col()
 

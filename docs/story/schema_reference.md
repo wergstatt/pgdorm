@@ -1,6 +1,6 @@
 # Schema Reference
 
-Every chapter in **The Elephant Dormitory** builds on the canonical model in [`examples/schema.py`](../../examples/schema.py), alongside clearly labelled companion tables where a topic requires them (migration states, legacy schemas, DML archive targets, and counter-examples). Instead of inventing toy `users` and `posts` tables per page, the entire twenty-chapter story grows cleanly out of this single schema.
+Every chapter in **The Elephant Dormitory** builds on the canonical model in [`examples/schema/__init__.py`](../../examples/schema/__init__.py), alongside clearly labelled companion tables where a topic requires them (migration states, legacy schemas, DML archive targets, and counter-examples). Instead of inventing toy `users` and `posts` tables per page, the entire twenty-chapter story grows cleanly out of this single schema.
 
 ## Full Entity-Relationship Diagram
 
@@ -23,7 +23,7 @@ Generated directly from `ALL_TABLES` using `pg.to_svg_erd(*ALL_TABLES)` (pure Ru
 `Annotated` aliases pick exact PostgreSQL types (`NUMERIC(10, 2)`, `VARCHAR(2)`, `VARCHAR(8)`), while `LowerEmail` normalizes emails on both bind and hydration, and `StayPreferences` maps a frozen dataclass to typed `JSONB`:
 
 <!-- dorm:schema LowerEmail, StayPreferences -->
-```python title="examples/schema.py · LowerEmail, StayPreferences"
+```python title="examples/schema/ · LowerEmail, StayPreferences"
 class LowerEmail(pg.TypeDecorator[str, str]):
     """Normalize guest email addresses to lowercase before binding and on hydration."""
 
@@ -51,29 +51,29 @@ class StayPreferences:
 Every controlled vocabulary is backed by a Python `IntEnum` and a seeded lookup table:
 
 <!-- dorm:schema SpeciesType, RoomCategoryType, LoyaltyTierType, BookingStatusType, BookingChannelType, ChargeKindType, PaymentMethodType, TaskKindType -->
-```python title="examples/schema.py · SpeciesType, RoomCategoryType, LoyaltyTierType, BookingStatusType, BookingChannelType, ChargeKindType, PaymentMethodType, TaskKindType"
-class SpeciesType(pg.TypeTable):
+```python title="examples/schema/ · SpeciesType, RoomCategoryType, LoyaltyTierType, BookingStatusType, BookingChannelType, ChargeKindType, PaymentMethodType, TaskKindType"
+class SpeciesType(pg.TypeTable, schema="core"):
     SAVANNA = 1
     FOREST = 2
     PYGMY = 3
     MAMMOTH = 4
 
 
-class RoomCategoryType(pg.TypeTable):
+class RoomCategoryType(pg.TypeTable, schema="core"):
     BUNK = 1
     POD = 2
     PRIVATE = 3
     PENTHOUSE = 4
 
 
-class LoyaltyTierType(pg.TypeTable):
+class LoyaltyTierType(pg.TypeTable, schema="core"):
     CALF = 1
     SILVER = 2
     GOLD = 3
     MATRIARCH = 4
 
 
-class BookingStatusType(pg.TypeTable):
+class BookingStatusType(pg.TypeTable, schema="core"):
     PENDING = 1
     CONFIRMED = 2
     CHECKED_IN = 3
@@ -81,26 +81,26 @@ class BookingStatusType(pg.TypeTable):
     CANCELLED = 5
 
 
-class BookingChannelType(pg.TypeTable):
+class BookingChannelType(pg.TypeTable, schema="core"):
     DIRECT = 1
     HERD_OTA = 2
     TRAVEL_DESK = 3
 
 
-class ChargeKindType(pg.TypeTable):
+class ChargeKindType(pg.TypeTable, schema="core"):
     NIGHTLY_RATE = 1
     PEANUT_BAR = 2
     MUD_SPA = 3
     CITY_TAX = 4
 
 
-class PaymentMethodType(pg.TypeTable):
+class PaymentMethodType(pg.TypeTable, schema="core"):
     CARD = 1
     TRANSFER = 2
     VOUCHER = 3
 
 
-class TaskKindType(pg.TypeTable):
+class TaskKindType(pg.TypeTable, schema="core"):
     CLEANING = 1
     MAINTENANCE = 2
 ```
@@ -109,8 +109,8 @@ class TaskKindType(pg.TypeTable):
 ## Act I — Core building & guests
 
 <!-- dorm:schema Region, Dormitory, Room, Guest -->
-```python title="examples/schema.py · Region, Dormitory, Room, Guest"
-class Region(pg.Table):
+```python title="examples/schema/ · Region, Dormitory, Room, Guest"
+class Region(CoreTable):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
@@ -129,7 +129,7 @@ class Region(pg.Table):
         )
 
 
-class Dormitory(pg.Table):
+class Dormitory(CoreTable):
     dormitory_id: Col[int] = pg.pk(default=pg.identity())
     region_id: Col[int | None] = pg.fk(Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     code: Col[Code] = pg.col(unique=True)
@@ -143,7 +143,7 @@ class Dormitory(pg.Table):
     opened_on: Col[date]
 
 
-class Room(pg.Table):
+class Room(HousekeepingTable):
     room_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
@@ -166,7 +166,7 @@ class Room(pg.Table):
         )
 
 
-class Guest(pg.Table):
+class Guest(FrontDeskTable):
     guest_id: Col[int] = pg.pk(default=pg.identity())
     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
     email: Col[Email] = pg.col(unique=True)
@@ -196,8 +196,8 @@ class Guest(pg.Table):
 ## Act II — Bookings, temporal guards, payments (STI) & tasks (CTI)
 
 <!-- dorm:schema Booking, BookingGuest, Charge, RoomAssignment, Rate -->
-```python title="examples/schema.py · Booking, BookingGuest, Charge, RoomAssignment, Rate"
-class Booking(pg.Table):
+```python title="examples/schema/ · Booking, BookingGuest, Charge, RoomAssignment, Rate"
+class Booking(FrontDeskTable):
     booking_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     primary_guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -209,7 +209,7 @@ class Booking(pg.Table):
     updated_at: Col[datetime] = pg.updated_at()
 
 
-class BookingGuest(pg.Table):
+class BookingGuest(FrontDeskTable):
     booking_guest_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -219,7 +219,7 @@ class BookingGuest(pg.Table):
         return (pg.Unique(cls.booking_id, cls.guest_id),)
 
 
-class Charge(pg.Table):
+class Charge(FrontDeskTable):
     charge_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     charge_kind_type_id: Col[ChargeKind]
@@ -233,7 +233,7 @@ class Charge(pg.Table):
         return (pg.Generated(cls.amount, cls.quantity * cls.unit_price),)
 
 
-class RoomAssignment(pg.Table):
+class RoomAssignment(FrontDeskTable):
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     stay: Col[Range[date]]
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
@@ -243,7 +243,7 @@ class RoomAssignment(pg.Table):
         return (pg.TemporalPrimaryKey(cls.room_id, cls.stay),)
 
 
-class Rate(pg.Table):
+class Rate(FrontDeskTable):
     rate_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     room_category_type_id: Col[RoomCategory]
@@ -257,8 +257,8 @@ class Rate(pg.Table):
 <!-- /dorm:schema -->
 
 <!-- dorm:schema Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask -->
-```python title="examples/schema.py · Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask"
-class Payment(pg.Table):
+```python title="examples/schema/ · Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask"
+class Payment(FrontDeskTable):
     payment_id: Col[int] = pg.pk(default=pg.identity())
     payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
@@ -278,7 +278,7 @@ class VoucherPayment(Payment, variant=PaymentMethodType.VOUCHER):
     voucher_code: Col[str]
 
 
-class Task(pg.Table):
+class Task(HousekeepingTable):
     task_id: Col[int] = pg.pk(default=pg.identity())
     task_kind_type_id: Col[TaskKindType] = pg.discriminator(TaskKindType)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
@@ -299,8 +299,8 @@ class MaintenanceTask(Task, joined=True, variant=TaskKindType.MAINTENANCE):
 <!-- /dorm:schema -->
 
 <!-- dorm:schema FrontDeskNote -->
-```python title="examples/schema.py · FrontDeskNote"
-class FrontDeskNote(pg.Table, optimistic_lock=True):
+```python title="examples/schema/ · FrontDeskNote"
+class FrontDeskNote(HousekeepingTable, optimistic_lock=True):
     front_desk_note_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     room_id: Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
@@ -315,8 +315,8 @@ class FrontDeskNote(pg.Table, optimistic_lock=True):
 ## Act IV — Partitioned telemetry, reviews & ephemeral staging
 
 <!-- dorm:schema DoorEvent, GuestReview, StageGuestFeed -->
-```python title="examples/schema.py · DoorEvent, GuestReview, StageGuestFeed"
-class DoorEvent(pg.Table):
+```python title="examples/schema/ · DoorEvent, GuestReview, StageGuestFeed"
+class DoorEvent(SecurityTable):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -333,7 +333,7 @@ class DoorEvent(pg.Table):
         return (pg.PartitionBy.range(cls.scanned_at),)
 
 
-class GuestReview(pg.Table):
+class GuestReview(FrontDeskTable):
     guest_review_id: Col[int] = pg.pk(default=pg.identity())
     guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str]

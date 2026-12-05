@@ -12,7 +12,7 @@ SCHEMA = "ex_type_table_evolution"
 
 
 class V2:
-    class RoomCategoryType(pg.TypeTable):
+    class RoomCategoryType(pg.TypeTable, schema="public"):
         BUNK = 1
         POD = 2
         PRIVATE = 3
@@ -21,7 +21,7 @@ class V2:
 
 
 class V3:
-    class RoomCategoryType(pg.TypeTable):
+    class RoomCategoryType(pg.TypeTable, schema="public"):
         BUNK = 1
         PRIVATE = 3
         PENTHOUSE = 4
@@ -29,7 +29,7 @@ class V3:
 
 
 class V2Tables:
-    class Room(pg.Table):
+    class Room(pg.Table, schema="public"):
         room_id: Col[int] = pg.pk(default=pg.identity())
         dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: Col[Code]
@@ -53,7 +53,7 @@ class V2Tables:
 
 
 class V3Tables:
-    class Room(pg.Table):
+    class Room(pg.Table, schema="public"):
         room_id: Col[int] = pg.pk(default=pg.identity())
         dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: Col[Code]

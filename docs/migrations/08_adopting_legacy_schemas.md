@@ -79,7 +79,7 @@ async def _seed_legacy_hostel(pool: pg.Pool) -> None:
 <!-- dorm:code mig_adopting_legacy_schemas#Assimilated -->
 ```python title="examples/214_mig_adopting_legacy_schemas.py · Assimilated"
 class Assimilated:
-    class RoomKind(pg.Table):
+    class RoomKind(pg.Table, schema="public"):
         room_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
         code: pg.Col[str] = pg.col(unique=True)
 ```
@@ -88,7 +88,7 @@ class Assimilated:
 <!-- dorm:code mig_adopting_legacy_schemas#AssimilatedBunk -->
 ```python title="examples/214_mig_adopting_legacy_schemas.py · AssimilatedBunk"
 class AssimilatedBunk:
-    class Bunk(pg.Table):
+    class Bunk(pg.Table, schema="public"):
         bunk_id: pg.Col[int] = pg.pk(default=pg.identity())
         room_kind_id: pg.Col[int] = pg.fk(
             Assimilated.RoomKind.room_kind_id, on_delete=pg.enums.OnDelete.RESTRICT
@@ -195,7 +195,7 @@ And when a legacy framework concatenated table names (like Peewee's `ordertag` �
 
 <!-- dorm:code mig_adopting_legacy_schemas#LegacyTariff -->
 ```python title="examples/214_mig_adopting_legacy_schemas.py · LegacyTariff"
-class LegacyTariff(pg.Table):
+class LegacyTariff(pg.Table, schema="public"):
     """Brownfield escape hatches for legacy SQL predicates that predate typed Expr[bool]."""
 
     legacy_tariff_id: pg.Col[int] = pg.pk(default=pg.identity())

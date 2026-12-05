@@ -98,8 +98,8 @@ def test_mixed_case_and_builtin_table_names_assimilate_cleanly() -> None:
     assert ignored.table_names == ()
 
     assimilated = pgm.scaffold_models(snap, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
-    assert "class UserRecord(pg.Table):" in assimilated.code
-    assert "class ImportErrorRecord(pg.Table):" in assimilated.code
+    assert "class UserRecord(pg.Table, schema='public'):" in assimilated.code
+    assert "class ImportErrorRecord(pg.Table, schema='public'):" in assimilated.code
     assert assimilated.adoption_map.target_for("User") == "user_record"
     assert assimilated.adoption_map.target_for("import_error") == "import_error_record"
 
@@ -131,8 +131,9 @@ def test_native_pg_enum_assimilates_to_type_table() -> None:
     assimilated = pgm.scaffold_models(
         snap, enum_types=enums, mode=pgm.enums.ScaffoldMode.ASSIMILATE
     )
-    assert "class OrderStatusType(pg.TypeTable, codes={'IN_PROGRESS': 'in-progress'}):" in (
-        assimilated.code
+    assert (
+        "class OrderStatusType("
+        "pg.TypeTable, schema='public', codes={'IN_PROGRESS': 'in-progress'}):" in assimilated.code
     )
     assert "order_status_type_id: pg.Col[OrderStatusType]" in assimilated.code
     assert (

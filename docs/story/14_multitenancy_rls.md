@@ -44,8 +44,8 @@ Application-level `WHERE tenant_id = ...` filters fail open: forget it once and 
 Notice we use `pgdorm.migrate` (`pgm`) for DDL operations — zero raw SQL strings even when granting permissions or creating RLS policies:
 
 <!-- dorm:schema FrontDeskNote -->
-```python title="examples/schema.py · FrontDeskNote"
-class FrontDeskNote(pg.Table, optimistic_lock=True):
+```python title="examples/schema/ · FrontDeskNote"
+class FrontDeskNote(HousekeepingTable, optimistic_lock=True):
     front_desk_note_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     room_id: Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
@@ -194,8 +194,8 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
 Row-level security hides rows, but a foreign key could still point across tenants. A `StayQuote` therefore cites a `RatePlan` through the composite key `(dormitory_id, rate_plan_id)`, which can only match a plan of the quote's own dormitory:
 
 <!-- dorm:schema RatePlan, StayQuote -->
-```python title="examples/schema.py · RatePlan, StayQuote"
-class RatePlan(pg.Table):
+```python title="examples/schema/ · RatePlan, StayQuote"
+class RatePlan(FrontDeskTable):
     """A dormitory's own named price plan; `(dormitory_id, rate_plan_id)` keys tenant-safe refs."""
 
     rate_plan_id: Col[int] = pg.pk(default=pg.identity())
@@ -207,7 +207,7 @@ class RatePlan(pg.Table):
         return (pg.Unique(cls.dormitory_id, cls.rate_plan_id),)
 
 
-class StayQuote(pg.Table):
+class StayQuote(FrontDeskTable):
     """A price quoted to a guest; it can only cite its own dormitory's plans.
 
     Retiring a plan clears just `rate_plan_id` (`ON DELETE SET NULL (rate_plan_id)`), so the quote

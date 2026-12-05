@@ -37,7 +37,7 @@ The whole chapter is one runnable script. You'll walk through it step by step.
 
 ## 1. Open the dormitory
 
-Tables first. `pgdorm` describes tables as Python classes (`Dormitory`, `Room`, `Guest`, … in the shared [`examples/schema.py`](../../examples/schema.py)), and `create_all()` turns them into real PostgreSQL tables:
+Tables first. `pgdorm` describes tables as Python classes (`Dormitory`, `Room`, `Guest`, … in the shared [`examples/schema/__init__.py`](../../examples/schema/__init__.py)), and `create_all()` turns them into real PostgreSQL tables:
 
 <!-- dorm:code hello_dorm#open_dormitory -->
 ```python title="examples/101_hello_dorm.py · open_dormitory" hl_lines="20"
@@ -219,7 +219,7 @@ WHERE guest_id = $1;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Run the script linked at the top of this page. Then change Jumbo's `country="BW"` to `country="BWA"` and run it again. Which error do you get, and which layer raised it? (Hint: look up `Country` in `examples/schema.py`.)
+> Run the script linked at the top of this page. Then change Jumbo's `country="BW"` to `country="BWA"` and run it again. Which error do you get, and which layer raised it? (Hint: look up `Country` in `examples/schema/__init__.py`.)
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/crud/test_quickstart.py`](../../tests/integration/crud/test_quickstart.py) (live PostgreSQL test suites & snapshots)

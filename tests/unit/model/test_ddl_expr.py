@@ -20,7 +20,7 @@ from pgdorm.model import (
 )
 
 
-class DdlSample(pg.Table):
+class DdlSample(pg.Table, schema="public"):
     ddl_sample_id: pg.Col[int] = pg.pk(default=pg.identity())
     retries: pg.Col[int]
     amount: pg.Col[Decimal]

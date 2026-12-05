@@ -9,25 +9,25 @@ from pgdorm.testing import TestDB
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
-class Dag(Table):
+class Dag(Table, schema="public"):
     dag_id: Col[str] = pg.pk()
     is_paused: Col[bool]
 
 
-class TaskRun(Table):
+class TaskRun(Table, schema="public"):
     task_run_id: Col[int] = pg.pk(default=pg.identity())
     dag_id: Col[str]
     run_after: Col[datetime] = pg.col(default=pg.now())
 
 
-class ClubMember(Table):
+class ClubMember(Table, schema="public"):
     club_member_id: Col[int] = pg.pk(default=pg.identity())
     firstname: Col[str]
     surname: Col[str]
     slots: Col[int]
 
 
-class MetricSample(Table):
+class MetricSample(Table, schema="public"):
     metric_sample_id: Col[int] = pg.pk(default=pg.identity())
     kind: Col[str]
     score: Col[int]

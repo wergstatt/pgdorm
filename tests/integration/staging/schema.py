@@ -5,7 +5,7 @@ import pgdorm as pg
 from pgdorm import Col
 
 
-class Product(pg.Table):
+class Product(pg.Table, schema="public"):
     product_id: Col[int] = pg.pk(default=pg.identity())
     sku: Col[str] = pg.col(unique=True)
     name: Col[str] = pg.col()

@@ -13,7 +13,7 @@ def test_timestamp_and_declarative_defaults_in_snapshot() -> None:
     from datetime import date
     from uuid import UUID
 
-    class EventLog(pg.Table):
+    class EventLog(pg.Table, schema="public"):
         event_log_id: pg.Col[UUID] = pg.pk(default=pg.uuidv4())
         happened_at: pg.Col[pg.Timestamp] = pg.col()
         event_day: pg.Col[date] = pg.col(default=pg.current_date())
@@ -58,7 +58,7 @@ def test_timestamp_and_declarative_defaults_in_snapshot() -> None:
 def test_pk_and_scalar_default_validation() -> None:
     from uuid import UUID
 
-    class BindLegacy(pg.Table):
+    class BindLegacy(pg.Table, schema="public"):
         bind_legacy_id: pg.Col[int] = pg.pk(server_managed=True)
         token: pg.Col[UUID] = pg.col(default=pg.uuidv4(client_generated=True))
         weird: pg.Col[str] = pg.col(server_managed=True)
@@ -93,13 +93,13 @@ def test_pk_and_scalar_default_validation() -> None:
 
     with pytest.raises(ValueError, match="finite Decimal"):
 
-        class BadDec(pg.Table):
+        class BadDec(pg.Table, schema="public"):
             bad_dec_id: pg.Col[int] = pg.pk()
             x: pg.Col[Decimal] = pg.col(default=Decimal("NaN"))
 
     with pytest.raises(ValueError, match="finite float"):
 
-        class BadFlt(pg.Table):
+        class BadFlt(pg.Table, schema="public"):
             bad_flt_id: pg.Col[int] = pg.pk()
             x: pg.Col[float] = pg.col(default=float("inf"))
 
@@ -111,7 +111,7 @@ def test_pk_and_scalar_default_validation() -> None:
         pg.pk(default=bad)
 
     # Non-empty list default on PG array falls back to Python-only default (no SQL DEFAULT)
-    class ArrDef(pg.Table):
+    class ArrDef(pg.Table, schema="public"):
         arr_def_id: pg.Col[int] = pg.pk()
         tags: pg.Col[list[str]] = pg.col(default=["a"])
 
@@ -158,7 +158,7 @@ def test_pk_and_scalar_default_validation() -> None:
 
 
 def test_add_primary_key_restart_identity_unmanaged_index_and_serial_to_identity() -> None:
-    class DemoItem(pg.Table):
+    class DemoItem(pg.Table, schema="public"):
         demo_item_id: pg.Col[int] = pg.pk(default=pg.identity())
         code: pg.Col[str] = pg.col()
 

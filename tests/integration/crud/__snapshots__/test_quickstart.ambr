@@ -115,12 +115,12 @@
     Wave(sync=1, sql=[
       ---
         SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
-        FROM guest
+        FROM front_desk.guest
         WHERE guest_id = $1
         /* op:quickstart.get_guest */
       ---
         SELECT guest_review_id, guest_id, title, body, score, featured, meta, created_at
-        FROM guest_review
+        FROM front_desk.guest_review
         WHERE guest_id = $1
         ORDER BY score DESC
         /* op:quickstart.reviews_by_guest */

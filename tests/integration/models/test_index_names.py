@@ -14,7 +14,7 @@ async def test_migrate_snapshot_names_every_index_postgres_creates(
     rows = await dorm_seeded.pool.all(
         pg.select(pgm.PgIndexes)
         .columns(pgm.PgIndexes.tablename, pgm.PgIndexes.indexname)
-        .where(pgm.PgIndexes.schemaname == dorm_seeded.schema)
+        .where(pgm.PgIndexes.schemaname.in_any(["core", "front_desk", "housekeeping", "security"]))
     )
     live = {(table, index) for table, index in rows}
     snap = pgm.snapshot_from_tables(*DORM_CORE_TABLES, schema=dorm_seeded.schema)

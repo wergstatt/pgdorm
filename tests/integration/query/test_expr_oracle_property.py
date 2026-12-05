@@ -18,13 +18,13 @@ pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 _ENUM_NAME = "oracle_job_state"
 
 
-class OracleDept(Table):
+class OracleDept(Table, schema="public"):
     oracle_dept_id: Col[int] = pg.pk(default=pg.identity())
     dept_id: Col[str] = pg.col(unique=True)
     active: Col[bool]
 
 
-class OracleTask(Table):
+class OracleTask(Table, schema="public"):
     oracle_task_id: Col[int] = pg.pk(default=pg.identity())
     task_id: Col[int] = pg.col(default=0)
     dept_id: Col[str]

@@ -25,24 +25,24 @@ def test_strict_type_table_and_non_string_discriminator_lint() -> None:
     # 1. Extra columns on TypeTable are forbidden
     with pytest.raises(pg.SchemaLintError, match="cannot declare additional columns"):
 
-        class BadTypeTable(pg.TypeTable):
+        class BadTypeTable(pg.TypeTable, schema="public"):
             CARD = 1
             extra: Col[str]
 
     # 2. pg.discriminator() cannot point to a regular Table (must be a pg.TypeTable)
-    class PlainRef(pg.Table):
+    class PlainRef(pg.Table, schema="public"):
         plain_ref_id: Col[int] = pg.pk(default=pg.identity())
 
     with pytest.raises(pg.SchemaLintError, match=r"pg\.TypeTable"):
 
-        class BadDiscTarget(pg.Table):
+        class BadDiscTarget(pg.Table, schema="public"):
             bad_disc_target_id: Col[int] = pg.pk(default=pg.identity())
             ref_id: Col[int] = pg.discriminator(PlainRef.plain_ref_id)
 
     # 3. String-annotated discriminator column is forbidden even when referencing a TypeTable
     with pytest.raises(pg.SchemaLintError, match="string"):
 
-        class BadStrCol(pg.Table):
+        class BadStrCol(pg.Table, schema="public"):
             bad_str_col_id: Col[int] = pg.pk(default=pg.identity())
             payment_method_type_id: Col[str] = pg.discriminator(PaymentMethodType)
 
@@ -66,13 +66,13 @@ def test_strict_type_table_and_non_string_discriminator_lint() -> None:
     # 6. Unknown key in explicit `codes=` mapping is rejected
     with pytest.raises(pg.SchemaLintError, match="not in BadCodesType"):
 
-        class BadCodesType(pg.TypeTable, codes={"UNKNOWN": "a"}):
+        class BadCodesType(pg.TypeTable, codes={"UNKNOWN": "a"}, schema="public"):
             CARD = 1
 
 
 async def test_type_table_int4_pk_and_code_formatting_options(pg_db: TestDB) -> None:
     # Default: INTEGER (int4) PK + lowercase snake_case code (`hand_over`)
-    class DeliveryDefaultType(pg.TypeTable):
+    class DeliveryDefaultType(pg.TypeTable, schema="public"):
         DROP_OFF = 1
         HAND_OVER = 2
 
@@ -80,6 +80,7 @@ async def test_type_table_int4_pk_and_code_formatting_options(pg_db: TestDB) -> 
     class DeliveryKebabType(
         pg.TypeTable,
         code_fn=lambda m: m.name.lower().replace("_", "-"),
+        schema="public",
     ):
         DROP_OFF = 1
         HAND_OVER = 2
@@ -88,6 +89,7 @@ async def test_type_table_int4_pk_and_code_formatting_options(pg_db: TestDB) -> 
     class DeliveryCustomType(
         pg.TypeTable,
         codes={"HAND_OVER": "in_person"},
+        schema="public",
     ):
         DROP_OFF = 1
         HAND_OVER = 2
@@ -207,7 +209,7 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
 
     # Auto-generated PostgreSQL CHECK + FK constraints enforce strict variant invariants!
     class _Raw:
-        class Payment(pg.Table):
+        class Payment(pg.Table, schema="front_desk"):
             payment_id: Col[int] = pg.pk(default=pg.identity())
             payment_method_type_id: Col[pg.Int4] = pg.col()
             booking_id: Col[int] = pg.col()
@@ -269,15 +271,15 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
 
 @pytest.mark.integration
 async def test_sti_variant_type_table_fks_enforced_in_postgres(pg_db: TestDB) -> None:
-    class ElemKindType(pg.TypeTable):
+    class ElemKindType(pg.TypeTable, schema="public"):
         NODE = 1
         BRANCH = 2
 
-    class VoltKindType(pg.TypeTable):
+    class VoltKindType(pg.TypeTable, schema="public"):
         LV = 1
         MV = 2
 
-    class GridAsset(pg.Table):
+    class GridAsset(pg.Table, schema="public"):
         grid_asset_id: pg.Col[int] = pg.pk(default=pg.identity())
         elem_kind_type_id: pg.Col[ElemKindType] = pg.discriminator(ElemKindType)
         name: pg.Col[str]
@@ -301,7 +303,7 @@ async def test_sti_variant_type_table_fks_enforced_in_postgres(pg_db: TestDB) ->
 
     # Pruning a referenced VoltKindType member via migration is blocked by the Postgres FK!
     class V2:
-        class VoltKindType(pg.TypeTable):
+        class VoltKindType(pg.TypeTable, schema="public"):
             MV = 2
 
     with pytest.raises(pg.RestrictViolationError):
@@ -312,11 +314,11 @@ async def test_sti_variant_type_table_fks_enforced_in_postgres(pg_db: TestDB) ->
 
 @pytest.mark.integration
 async def test_sti_variant_uniques_and_checks_bind_only_their_own_rows(pg_db: TestDB) -> None:
-    class StayTokenKindType(pg.TypeTable):
+    class StayTokenKindType(pg.TypeTable, schema="public"):
         ROOM_KEY = 1
         PEANUT_VOUCHER = 2
 
-    class StayToken(pg.Table):
+    class StayToken(pg.Table, schema="public"):
         stay_token_id: pg.Col[int] = pg.pk(default=pg.identity())
         stay_token_kind_type_id: pg.Col[StayTokenKindType] = pg.discriminator(StayTokenKindType)
         serial: pg.Col[str]

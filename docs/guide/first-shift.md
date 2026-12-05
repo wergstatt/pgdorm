@@ -27,7 +27,7 @@ import os
 import pgdorm as pg
 
 
-class Guest(pg.Table):
+class Guest(pg.Table, schema="public"):
     guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(unique=True)
     first_name: pg.Col[str]

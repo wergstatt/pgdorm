@@ -11,7 +11,7 @@ from pgdorm.testing import TestDB
 
 
 class _TuskV1:
-    class FnTuskStay(pg.Table):
+    class FnTuskStay(pg.Table, schema="public"):
         fn_tusk_stay_id: Col[int] = pg.pk(default=pg.identity())
         guest_email: Col[str] = pg.col()
         room_code: Col[str] = pg.col()
@@ -24,7 +24,7 @@ class _TuskV1:
 
 
 class _TuskV2:
-    class FnTuskStay(pg.Table):
+    class FnTuskStay(pg.Table, schema="public"):
         fn_tusk_stay_id: Col[int] = pg.pk(default=pg.identity())
         guest_email: Col[str] = pg.col()
         room_code: Col[str] = pg.col()
@@ -52,7 +52,7 @@ async def test_field_note_legacy_assimilation_invariants(pg_db: TestDB) -> None:
     scaf = await pgm.scaffold_from_db(
         pg_db, mode=pgm.enums.ScaffoldMode.ASSIMILATE, assimilate_enums=True
     )
-    assert "class FnTuskStay(pg.Table):" in scaf.code
+    assert "class FnTuskStay(pg.Table, schema='public'):" in scaf.code
     assert "timedelta" in scaf.code
 
     # 2. Online plan emits CONCURRENTLY + NOT VALID + VALIDATE CONSTRAINT.

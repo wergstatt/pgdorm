@@ -36,11 +36,11 @@ Both use a **TypeTable integer discriminator** (`pg.discriminator(...)`) — nev
 
 ![Single-table inheritance on payment versus class-table inheritance across task, cleaning_task and maintenance_task](../assets/art/diagrams/inheritance.svg)
 
-Look at how both hierarchies are declared in [`examples/schema.py`](../../examples/schema.py):
+Look at how both hierarchies are declared in [`examples/schema/__init__.py`](../../examples/schema/__init__.py):
 
 <!-- dorm:schema Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask -->
-```python title="examples/schema.py · Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask"
-class Payment(pg.Table):
+```python title="examples/schema/ · Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask"
+class Payment(FrontDeskTable):
     payment_id: Col[int] = pg.pk(default=pg.identity())
     payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
@@ -60,7 +60,7 @@ class VoucherPayment(Payment, variant=PaymentMethodType.VOUCHER):
     voucher_code: Col[str]
 
 
-class Task(pg.Table):
+class Task(HousekeepingTable):
     task_id: Col[int] = pg.pk(default=pg.identity())
     task_kind_type_id: Col[TaskKindType] = pg.discriminator(TaskKindType)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
@@ -254,8 +254,8 @@ JOIN _pgdorm_cti_1 USING (task_id);
 Not every hierarchy is a set of mutually exclusive kinds. A mammoth-sized mud bath can also carry a trunk shower, so `RoomFixture` has **no discriminator**, and roles are added per fixture with `pg.insert_subtype(...)`:
 
 <!-- dorm:schema RoomFixture, Bath, MudBath, TrunkShower -->
-```python title="examples/schema.py · RoomFixture, Bath, MudBath, TrunkShower"
-class RoomFixture(pg.Table):
+```python title="examples/schema/ · RoomFixture, Bath, MudBath, TrunkShower"
+class RoomFixture(HousekeepingTable):
     """Open class-table inheritance: one fixture may play several roles (bath and shower)."""
 
     room_fixture_id: Col[int] = pg.pk(default=pg.identity())

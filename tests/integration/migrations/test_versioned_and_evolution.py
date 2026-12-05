@@ -32,7 +32,7 @@ async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: 
     assert isinstance(m0001, pgm.Migration)
 
     class _VRenamed:
-        class Account(pg.Table):
+        class Account(pg.Table, schema="public"):
             account_id: pg.Col[int] = pg.pk(default=pg.identity())
             email: pg.Col[str] = pg.col(unique=True)
             display_name: pg.Col[str] = pg.col()
@@ -203,7 +203,7 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
             ref_tenant_id: pg.Col[int] = pg.pk(default=pg.identity())
             slug: pg.Col[str] = pg.col(unique=True)
 
-        class TeamMember(pg.Table):
+        class TeamMember(pg.Table, schema="public"):
             team_member_id: pg.Col[int] = pg.pk(default=pg.identity())
             ref_tenant_id: pg.Col[int] = pg.fk(
                 RefTenant.ref_tenant_id, on_delete=pg.enums.OnDelete.RESTRICT
@@ -214,11 +214,11 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
                 return (pg.Unique(cls.ref_tenant_id, cls.member_code),)
 
-        class FallbackOwner(pg.Table):
+        class FallbackOwner(pg.Table, schema="public"):
             fallback_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
             label: pg.Col[str] = pg.col()
 
-        class Ticket(pg.Table):
+        class Ticket(pg.Table, schema="public"):
             ticket_id: pg.Col[int] = pg.pk(default=pg.identity())
             ref_tenant_id: pg.Col[int] = pg.fk(
                 RefTenant.ref_tenant_id, on_delete=pg.enums.OnDelete.CASCADE
@@ -274,12 +274,12 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
 
 
 async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -> None:
-    class RegionType(pg.TypeTable):
+    class RegionType(pg.TypeTable, schema="public"):
         EU = 1
         US = 2
 
     class V1:
-        class Product(pg.Table):
+        class Product(pg.Table, schema="public"):
             product_id: pg.Col[int] = pg.pk(default=pg.identity())
             sku: pg.Col[Annotated[str, pg.MaxLen(length=32)]] = pg.col()
             price: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(
@@ -316,7 +316,7 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
 
     # V2: safe varchar widening, drop default/NOT NULL/unique/check/idx/FK
     class V2:
-        class Product(pg.Table):
+        class Product(pg.Table, schema="public"):
             product_id: pg.Col[int] = pg.pk(default=pg.identity())
             sku: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
             price: pg.Col[Decimal] = pg.col()
@@ -354,7 +354,7 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
 
     # Exercise typed op helpers, DropTable(cascade=True), offline DDL, and ident hazard
     class VHelper:
-        class Product(pg.Table):
+        class Product(pg.Table, schema="public"):
             product_id: pg.Col[int] = pg.pk(default=pg.identity())
             notes: pg.Col[str | None] = pg.col(default=None)
 
@@ -517,14 +517,14 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
 async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_fk(
     pg_db: TestDB,
 ) -> None:
-    class EvShapeKindType(pg.TypeTable):
+    class EvShapeKindType(pg.TypeTable, schema="public"):
         CIRCLE = 1
         SQUARE = 2
 
     ShapeKind = EvShapeKindType
 
     class V1:
-        class EvFig(pg.Table):
+        class EvFig(pg.Table, schema="public"):
             ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
             ev_shape_kind_type_id: pg.Col[EvShapeKindType] = pg.discriminator(EvShapeKindType)
             net: pg.Col[int] = pg.col()
@@ -541,7 +541,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
         class Circle(EvFig, variant=ShapeKind.CIRCLE):
             radius: pg.Col[int] = pg.col()
 
-        class EvCountry(pg.Table):
+        class EvCountry(pg.Table, schema="public"):
             ev_country_id: pg.Col[int] = pg.pk(default=pg.identity())
             label: pg.Col[str] = pg.col()
 
@@ -552,7 +552,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
 
     # Evolve V1 -> V2: widen STI variants + change CHECK + alter generated expr + add UNIQUE+FK
     class V2:
-        class EvFig(pg.Table):
+        class EvFig(pg.Table, schema="public"):
             ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
             ev_shape_kind_type_id: pg.Col[EvShapeKindType] = pg.discriminator(EvShapeKindType)
             net: pg.Col[int] = pg.col()
@@ -572,12 +572,12 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
         class Square(EvFig, variant=ShapeKind.SQUARE):
             side: pg.Col[int] = pg.col()
 
-        class EvCountry(pg.Table):
+        class EvCountry(pg.Table, schema="public"):
             ev_country_id: pg.Col[int] = pg.pk(default=pg.identity())
             label: pg.Col[str] = pg.col()
             iso: pg.Col[str] = pg.col(unique=True)
 
-    class EvCity(pg.Table):
+    class EvCity(pg.Table, schema="public"):
         ev_city_id: pg.Col[int] = pg.pk(default=pg.identity())
         country_iso: pg.Col[str] = pg.fk(V2.EvCountry.iso, on_delete=pg.enums.OnDelete.NO_ACTION)
 

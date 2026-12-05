@@ -34,11 +34,11 @@ Trees and hierarchies (`Region.parent_region_id → Region.region_id`) show up e
 
 ![European region hierarchy from Europe through Iberia, Portugal and Spain down to Lisbon Coast and Madrid](../assets/art/diagrams/region-tree.svg)
 
-Look at the self-referencing foreign key on `Region` in [`examples/schema.py`](../../examples/schema.py):
+Look at the self-referencing foreign key on `Region` in [`examples/schema/__init__.py`](../../examples/schema/__init__.py):
 
 <!-- dorm:schema Region -->
-```python title="examples/schema.py · Region"
-class Region(pg.Table):
+```python title="examples/schema/ · Region"
+class Region(CoreTable):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]

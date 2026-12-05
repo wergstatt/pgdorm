@@ -34,11 +34,11 @@ Time-series telemetry like `DoorEvent` begs for PostgreSQL's built-in declarativ
 
 ![Range-partitioned DoorEvent routing May, June and future rows into separate monthly tables so EXPLAIN prunes May](../assets/art/diagrams/partitions.svg)
 
-Look at `DoorEvent` in [`examples/schema.py`](../../examples/schema.py): PostgreSQL requires the partition key (`scanned_at`) to be part of any primary key on a partitioned table, so pgdorm's strict PK check explicitly allows `(door_event_id, scanned_at)`:
+Look at `DoorEvent` in [`examples/schema/__init__.py`](../../examples/schema/__init__.py): PostgreSQL requires the partition key (`scanned_at`) to be part of any primary key on a partitioned table, so pgdorm's strict PK check explicitly allows `(door_event_id, scanned_at)`:
 
 <!-- dorm:schema DoorEvent -->
-```python title="examples/schema.py · DoorEvent"
-class DoorEvent(pg.Table):
+```python title="examples/schema/ · DoorEvent"
+class DoorEvent(SecurityTable):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -174,8 +174,8 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
 Scans that fall outside every planned month land in `door_event_default`. That partition is an ordinary relation, so a `read_only=True` model can map it. `create_all` never creates it, and pgdorm refuses any write to it:
 
 <!-- dorm:schema DoorEventDefault -->
-```python title="examples/schema.py · DoorEventDefault"
-class DoorEventDefault(pg.Table, read_only=True):
+```python title="examples/schema/ · DoorEventDefault"
+class DoorEventDefault(SecurityTable, read_only=True):
     """The night auditor's read-only view of DoorEvent's catch-all partition (late scans)."""
 
     door_event_id: Col[int]
@@ -205,8 +205,8 @@ async def night_auditor_reads_the_catch_all(pool: pg.Pool) -> None:
 Door scans are partitioned by time. The security desk splits its data differently: alerts by **wing** (`LIST`), so the east wing's night shift reads only its own partition, and keycards by **guest** (`HASH`), so a busy herd never piles into one partition. Both tables share the abstract `SecurityDeskLog` mixin, which is never a table of its own:
 
 <!-- dorm:schema SecurityDeskLog, SecurityAlert, KeycardIssue -->
-```python title="examples/schema.py · SecurityDeskLog, SecurityAlert, KeycardIssue"
-class SecurityDeskLog(pg.Table, abstract=True):
+```python title="examples/schema/ · SecurityDeskLog, SecurityAlert, KeycardIssue"
+class SecurityDeskLog(SecurityTable, abstract=True):
     """Columns every security-desk table shares (an abstract mixin, never a table itself)."""
 
     logged_by: Col[str]

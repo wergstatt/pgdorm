@@ -199,7 +199,7 @@ def check_positive_type_reveals(
 
 
 def check_model_sugar_typing() -> None:
-    class SugarOwner(pg.Table):
+    class SugarOwner(pg.Table, schema="public"):
         sugar_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
         handle: pg.Col[str] = pg.col(max_len=80, unique=True, index=True)
         parent_id: pg.Col[int | None] = pg.self_fk(
@@ -211,7 +211,7 @@ def check_model_sugar_typing() -> None:
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (pg.Check(cls.handle != ""),)
 
-    class SugarLedger(pg.Table):
+    class SugarLedger(pg.Table, schema="public"):
         sugar_ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
         sugar_owner_id: pg.Col[int] = pg.fk(
             SugarOwner, on_delete=pg.enums.OnDelete.CASCADE, unique=True

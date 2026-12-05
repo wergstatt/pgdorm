@@ -12,25 +12,25 @@ from pgdorm.testing import assert_compiles
 from tests.test_support.dorm import Booking, CardPayment, Guest, GuestReview, Room
 
 
-class IntKindType(pg.TypeTable):
+class IntKindType(pg.TypeTable, schema="public"):
     X = 1
 
 
 OtherKind = IntKindType
 
 
-class Parent(pg.Table):
+class Parent(pg.Table, schema="public"):
     parent_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[Annotated[str, pg.MaxLen(length=50)]] = pg.col()
 
 
-class Child(pg.Table):
+class Child(pg.Table, schema="public"):
     child_id: pg.Col[int] = pg.pk(default=pg.identity())
     parent_id: pg.Col[int] = pg.fk(Parent.parent_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     other_id: pg.Col[int] = pg.col()
 
 
-class WithGen(pg.Table):
+class WithGen(pg.Table, schema="public"):
     with_gen_id: pg.Col[int] = pg.pk(default=pg.identity())
     a: pg.Col[int] = pg.col()
     b: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
@@ -45,7 +45,7 @@ class GoodCti(Parent, joined=True):
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
 
 
-class GenCtiParent(pg.Table):
+class GenCtiParent(pg.Table, schema="public"):
     gen_cti_parent_id: pg.Col[int] = pg.pk(default=pg.identity())
     x: pg.Col[int] = pg.col()
     x2: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
@@ -64,7 +64,7 @@ class GenCtiChild(GenCtiParent, joined=True):
         return (pg.Generated(cls.y2, cls.y * 2),)
 
 
-class DiscCtiRoot(pg.Table):
+class DiscCtiRoot(pg.Table, schema="public"):
     disc_cti_root_id: pg.Col[int] = pg.pk(default=pg.identity())
     int_kind_type_id: pg.Col[OtherKind] = pg.discriminator(IntKindType)
 
@@ -73,7 +73,7 @@ class DiscCtiSub(DiscCtiRoot, joined=True, variant=OtherKind.X):
     val: pg.Col[int] = pg.col()
 
 
-class JoinTarget(pg.Table):
+class JoinTarget(pg.Table, schema="public"):
     join_target_id: pg.Col[int] = pg.pk(default=pg.identity())
 
 
@@ -87,7 +87,7 @@ class JoinPkCov(pg.Table, temp=True):
         return (pg.PrimaryKey(cls.join_target_id),)
 
 
-class JoinUqCov(pg.Table):
+class JoinUqCov(pg.Table, schema="public"):
     join_uq_cov_id: pg.Col[int] = pg.pk(default=pg.identity())
     join_target_id: pg.Col[int] = pg.fk(
         JoinTarget.join_target_id, auto_index=False, on_delete=pg.enums.OnDelete.NO_ACTION
@@ -99,7 +99,7 @@ class JoinUqCov(pg.Table):
         return (pg.Unique(cls.extra_id), pg.Unique(cls.join_target_id, cls.extra_id))
 
 
-class JoinUnidx(pg.Table):
+class JoinUnidx(pg.Table, schema="public"):
     join_unidx_id: pg.Col[int] = pg.pk(default=pg.identity())
     join_target_id: pg.Col[int] = pg.fk(
         JoinTarget.join_target_id, auto_index=False, on_delete=pg.enums.OnDelete.NO_ACTION
@@ -107,7 +107,7 @@ class JoinUnidx(pg.Table):
     other_col: pg.Col[int] = pg.col()
 
 
-class JoinDbl(pg.Table):
+class JoinDbl(pg.Table, schema="public"):
     join_dbl_id: pg.Col[int] = pg.pk(default=pg.identity())
     first_join_target_id: pg.Col[int] = pg.fk(
         JoinTarget.join_target_id, on_delete=pg.enums.OnDelete.NO_ACTION
@@ -123,7 +123,7 @@ JoinUnindexed = JoinUnidx
 JoinDoubleRev = JoinDbl
 
 
-class Unrelated(pg.Table):
+class Unrelated(pg.Table, schema="public"):
     unrelated_id: pg.Col[int] = pg.pk(default=pg.identity())
 
 
@@ -136,7 +136,7 @@ _JT_ALIAS = JoinTarget.alias("jt")
     [
         pytest.param(
             pg.select(Parent),
-            "SELECT parent_id, name\nFROM parent",
+            "SELECT parent_id, name\nFROM public.parent",
             id="simple-select",
         ),
         pytest.param(
@@ -151,17 +151,17 @@ _JT_ALIAS = JoinTarget.alias("jt")
         ),
         pytest.param(
             pg.select(Parent).columns(pg.lead(Parent.name)),
-            "SELECT lead(name)\nFROM parent",
+            "SELECT lead(name)\nFROM public.parent",
             id="lead-no-offset",
         ),
         pytest.param(
             pg.select(Parent).columns(pg.lead(Parent.name, offset=2)),
-            "SELECT lead(name, $1)\nFROM parent",
+            "SELECT lead(name, $1)\nFROM public.parent",
             id="lead-int4-offset",
         ),
         pytest.param(
             pg.insert_many(WithGen, [WithGen(a=1)]),
-            "INSERT INTO with_gen (a)\n"
+            "INSERT INTO public.with_gen (a)\n"
             "SELECT u.c0\n"
             "FROM unnest($1) WITH ORDINALITY AS u(c0, ord)\n"
             "ORDER BY u.ord",
@@ -170,11 +170,11 @@ _JT_ALIAS = JoinTarget.alias("jt")
         pytest.param(
             pg.insert(GenCtiChild).values(GenCtiChild(x=1, y=2)),
             "WITH _pgdorm_cti_0 AS (\n"
-            "  INSERT INTO gen_cti_parent (x)\n"
+            "  INSERT INTO public.gen_cti_parent (x)\n"
             "  VALUES ($1)\n"
             "  RETURNING gen_cti_parent_id, x, x2\n"
             ")\n"
-            "INSERT INTO gen_cti_child (gen_cti_parent_id, y)\n"
+            "INSERT INTO public.gen_cti_child (gen_cti_parent_id, y)\n"
             "SELECT gen_cti_parent_id, $2\n"
             "FROM _pgdorm_cti_0",
             id="cti-insert-skips-generated",
@@ -182,11 +182,11 @@ _JT_ALIAS = JoinTarget.alias("jt")
         pytest.param(
             pg.insert(GoodCti).values(GoodCti(name="x", score=9)).returning(GoodCti.name),
             "WITH _pgdorm_cti_0 AS (\n"
-            "  INSERT INTO parent (name)\n"
+            "  INSERT INTO public.parent (name)\n"
             "  VALUES ($1)\n"
             "  RETURNING parent_id, name\n"
             "), _pgdorm_cti_1 AS (\n"
-            "  INSERT INTO good_cti (parent_id, score)\n"
+            "  INSERT INTO public.good_cti (parent_id, score)\n"
             "  SELECT parent_id, $2\n"
             "  FROM _pgdorm_cti_0\n"
             "  RETURNING parent_id, score, created_at\n"
@@ -198,48 +198,48 @@ _JT_ALIAS = JoinTarget.alias("jt")
         ),
         pytest.param(
             pg.insert_subtype(GoodCti, parent_id=1, score=9),
-            "INSERT INTO good_cti (parent_id, score)\nVALUES ($1, $2)",
+            "INSERT INTO public.good_cti (parent_id, score)\nVALUES ($1, $2)",
             id="cti-insert-subtype",
         ),
         pytest.param(
             pg.insert_subtype(GenCtiChild, gen_cti_parent_id=1, y=2),
-            "INSERT INTO gen_cti_child (gen_cti_parent_id, y)\nVALUES ($1, $2)",
+            "INSERT INTO public.gen_cti_child (gen_cti_parent_id, y)\nVALUES ($1, $2)",
             id="cti-insert-subtype-skips-generated",
         ),
         pytest.param(
             pg.insert_subtype(DiscCtiSub, disc_cti_root_id=1, val=5),
-            "INSERT INTO disc_cti_sub (disc_cti_root_id, int_kind_type_id, val)\n"
+            "INSERT INTO public.disc_cti_sub (disc_cti_root_id, int_kind_type_id, val)\n"
             "VALUES ($1, $2, $3)",
             id="cti-insert-subtype-injects-discriminator",
         ),
         pytest.param(
             pg.select(JoinTarget).join(JoinPkCovered),
             "SELECT join_target.join_target_id\n"
-            "FROM join_target\n"
+            "FROM public.join_target\n"
             "JOIN pg_temp.join_pk_cov USING (join_target_id)",
             id="join-pk-covered-fk",
         ),
         pytest.param(
             pg.select(JoinTarget).join(JoinUqCovered),
             "SELECT join_target.join_target_id\n"
-            "FROM join_target\n"
-            "JOIN join_uq_cov USING (join_target_id)",
+            "FROM public.join_target\n"
+            "JOIN public.join_uq_cov USING (join_target_id)",
             id="join-unique-covered-fk",
         ),
         pytest.param(
             pg.select(JoinUqCovered).join(_JT_ALIAS, via=JoinUqCovered.join_target_id),
             "SELECT join_uq_cov.join_uq_cov_id, join_uq_cov.join_target_id, "
             "join_uq_cov.extra_id\n"
-            "FROM join_uq_cov\n"
-            "JOIN join_target AS jt "
+            "FROM public.join_uq_cov\n"
+            "JOIN public.join_target AS jt "
             "ON join_uq_cov.join_target_id = jt.join_target_id",
             id="join-aliased-via-fk",
         ),
         pytest.param(
             pg.select(Parent).join_cte(_CTE_PARENT, _CTE_PARENT.col("parent_id"), Parent.parent_id),
             "SELECT parent.parent_id, parent.name\n"
-            "FROM parent\n"
-            "JOIN c_parent ON c_parent.parent_id = parent.parent_id",
+            "FROM public.parent\n"
+            "JOIN public.c_parent ON c_parent.parent_id = parent.parent_id",
             id="join-cte-from-table",
         ),
         pytest.param(
@@ -541,18 +541,18 @@ def test_sti_variant_update_is_scoped_to_its_discriminator() -> None:
 
 def test_sti_variant_join_and_alias_are_scoped_to_discriminator() -> None:
     joined = pg.compile(pg.select(Booking).join(CardPayment, kind=pg.enums.JoinKind.LEFT))
-    assert "LEFT JOIN payment ON" in joined.sql
+    assert "LEFT JOIN front_desk.payment ON" in joined.sql
     assert "payment.payment_method_type_id = $1" in joined.sql
     cp_alias = CardPayment.alias("cp")
     aliased = pg.compile(pg.select(cp_alias).where(cp_alias.amount > 0))
     assert "cp.payment_method_type_id = $1" in aliased.sql
 
 
-class UnitIdxAuthor(pg.Table):
+class UnitIdxAuthor(pg.Table, schema="public"):
     unit_idx_author_id: pg.Col[int] = pg.pk(default=pg.identity())
 
 
-class UnitIdxBook(pg.Table):
+class UnitIdxBook(pg.Table, schema="public"):
     unit_idx_book_id: pg.Col[int] = pg.pk(default=pg.identity())
     unit_idx_author_id: pg.Col[int] = pg.fk(
         UnitIdxAuthor.unit_idx_author_id, auto_index=False, on_delete=pg.enums.OnDelete.NO_ACTION
@@ -594,7 +594,7 @@ def test_join_resolution_respects_referenced_schema() -> None:
         pg.compile(pg.select(AuthLogin).join(_BillingScope.Account))
 
 
-class UnitCtiAnimal(pg.Table):
+class UnitCtiAnimal(pg.Table, schema="public"):
     unit_cti_animal_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col()
 
@@ -607,7 +607,7 @@ class UnitCtiDog(UnitCtiAnimal, joined=True):
 
 def test_insert_subtype_allows_omitting_nullable_and_defaulted_columns() -> None:
     compiled = pg.compile(pg.insert_subtype(UnitCtiDog, unit_cti_animal_id=1))
-    assert compiled.sql.startswith("INSERT INTO unit_cti_dog")
+    assert compiled.sql.startswith("INSERT INTO public.unit_cti_dog")
     assert "good_boy" in compiled.sql
     assert "tags" in compiled.sql
     assert "nickname" not in compiled.sql
@@ -692,7 +692,7 @@ def test_sum_of_int4_is_typed_as_int8() -> None:
             alias="children",
         )
     )
-    assert "FROM parent" in lat_no_schema.sql
+    assert "FROM public.parent" in lat_no_schema.sql
 
 
 def test_numeric_binds_values_beyond_28_significant_digits() -> None:
@@ -703,7 +703,7 @@ def test_numeric_binds_values_beyond_28_significant_digits() -> None:
 _SHAPE_HASH_SNIPPET = """
 import pgdorm as pg
 
-class T(pg.Table):
+class T(pg.Table, schema="public"):
     t_id: pg.Col[int] = pg.pk()
 
 print(pg.compile(pg.select(T).where(T.t_id == 1)).shape_hash)
@@ -893,7 +893,7 @@ def test_merge_target_validation_and_unnest_select_sources() -> None:
 
 
 def test_default_filter_returning_none_emits_no_where_clause() -> None:
-    class OptFilterRow(pg.Table):
+    class OptFilterRow(pg.Table, schema="public"):
         opt_filter_row_id: pg.Col[int] = pg.pk(default=pg.identity())
         label: pg.Col[str] = pg.col()
 
@@ -906,35 +906,37 @@ def test_default_filter_returning_none_emits_no_where_clause() -> None:
 
 
 def test_insert_default_values_without_values_call() -> None:
-    class IdentityNode(pg.Table):
+    class IdentityNode(pg.Table, schema="public"):
         identity_node_id: pg.Col[int] = pg.pk(default=pg.identity())
 
-    class OptionalNode(pg.Table):
+    class OptionalNode(pg.Table, schema="public"):
         optional_node_id: pg.Col[int] = pg.pk(default=pg.identity())
         label: pg.Col[str | None] = pg.col(default=None)
 
-    class RequiredNode(pg.Table):
+    class RequiredNode(pg.Table, schema="public"):
         required_node_id: pg.Col[int] = pg.pk()
 
     c1 = pg.compile(pg.insert(IdentityNode).returning(IdentityNode))
-    assert c1.sql == "INSERT INTO identity_node\nDEFAULT VALUES\nRETURNING identity_node_id"
+    assert c1.sql == "INSERT INTO public.identity_node\nDEFAULT VALUES\nRETURNING identity_node_id"
 
     c2 = pg.compile(pg.insert(OptionalNode).returning(OptionalNode))
     assert c2.sql == (
-        "INSERT INTO optional_node (label)\nVALUES ($1)\nRETURNING optional_node_id, label"
+        "INSERT INTO public.optional_node (label)\nVALUES ($1)\nRETURNING optional_node_id, label"
     )
 
     with pytest.raises(ValueError, match="Insert statement has no \\.values"):
         pg.compile(pg.insert(RequiredNode).returning(RequiredNode))
 
-    class GuestbookEntry(pg.Table):
+    class GuestbookEntry(pg.Table, schema="public"):
         guestbook_entry_id: pg.Col[int] = pg.pk(default=pg.identity())
         doodle: pg.Col[str | None]
 
     # A nullable column without a default is a required constructor field yet still optional SQL.
     c3 = pg.compile(pg.insert(GuestbookEntry).returning(GuestbookEntry))
     assert c3.sql == (
-        "INSERT INTO guestbook_entry (doodle)\nVALUES ($1)\nRETURNING guestbook_entry_id, doodle"
+        "INSERT INTO public.guestbook_entry (doodle)\n"
+        "VALUES ($1)\n"
+        "RETURNING guestbook_entry_id, doodle"
     )
 
 
@@ -952,7 +954,7 @@ def test_updated_at_is_touched_on_every_update_and_stamps_are_never_written() ->
 
     with pytest.raises(pg.SchemaLintError, match=r"requires `Col\[datetime\]`"):
 
-        class NaiveStamp(pg.Table):
+        class NaiveStamp(pg.Table, schema="public"):
             naive_stamp_id: pg.Col[int] = pg.pk()
             updated_at: pg.Col[datetime | None] = pg.updated_at()
 
@@ -962,7 +964,7 @@ def test_upsert_and_merge_update_arms_touch_updated_at_unless_mapped() -> None:
         reference_code: pg.Col[str]
         confirmation_note: pg.Col[str]
 
-    class NotedBooking(pg.Table):
+    class NotedBooking(pg.Table, schema="public"):
         noted_booking_id: pg.Col[int] = pg.pk(default=pg.identity())
         reference_code: pg.Col[str] = pg.col(unique=True)
         confirmation_note: pg.Col[str]

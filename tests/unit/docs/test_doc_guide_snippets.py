@@ -38,7 +38,9 @@ pytestmark = pytest.mark.unit
 def test_house_rules_table_name() -> None:
     with pytest.raises(pg.SchemaLintError):
         # --- doc:bad_table_name ---
-        class _Users(pg.Table, name="users"):  # SchemaLintError: explicit name= is forbidden
+        class _Users(
+            pg.Table, name="users", schema="public"
+        ):  # SchemaLintError: explicit name= is forbidden
             id: pg.Col[int] = pg.pk()
 
         # --- /doc:bad_table_name ---
@@ -49,7 +51,7 @@ def test_house_rules_table_name() -> None:
 def test_house_rules_pk_name() -> None:
     with pytest.raises(pg.SchemaLintError):
         # --- doc:bad_pk_name ---
-        class _Guest(pg.Table):
+        class _Guest(pg.Table, schema="public"):
             id: pg.Col[int] = pg.pk()  # SchemaLintError: expected guest_id
 
         # --- /doc:bad_pk_name ---
@@ -60,7 +62,9 @@ def test_house_rules_pk_name() -> None:
 def test_house_rules_type_table_suffix() -> None:
     with pytest.raises(pg.SchemaLintError):
         # --- doc:bad_type_table_suffix ---
-        class _BadRoomStatus(pg.TypeTable):  # SchemaLintError: must end with 'Type'
+        class _BadRoomStatus(
+            pg.TypeTable, schema="public"
+        ):  # SchemaLintError: must end with 'Type'
             AVAILABLE = 1
 
         # --- /doc:bad_type_table_suffix ---
@@ -71,7 +75,7 @@ def test_house_rules_type_table_suffix() -> None:
 def test_house_rules_discriminator() -> None:
     with pytest.raises(pg.SchemaLintError):
         # --- doc:bad_discriminator ---
-        class _Payment(pg.Table):
+        class _Payment(pg.Table, schema="public"):
             payment_id: pg.Col[int] = pg.pk()
             kind: pg.Col[str] = pg.discriminator(PaymentMethodType)  # SchemaLintError
 
@@ -90,7 +94,7 @@ def test_house_rules_ambiguous_join() -> None:
     # --- doc:good_ambiguous_join ---
     party = pg.select(Booking).join(BookingGuest).join(Guest, via=BookingGuest.guest_id)
     # --- /doc:good_ambiguous_join ---
-    assert "JOIN guest" in pg.compile(party).sql
+    assert "JOIN front_desk.guest" in pg.compile(party).sql
 
 
 def test_house_rules_unindexed_fk_join() -> None:
@@ -103,7 +107,7 @@ def test_house_rules_unindexed_fk_join() -> None:
         .allow_seq_scan(reason="cleaning_task rows match their task by primary key")
     )
     # --- /doc:good_allow_seq_scan ---
-    assert "JOIN cleaning_task" in pg.compile(q).sql
+    assert "JOIN housekeeping.cleaning_task" in pg.compile(q).sql
 
 
 def test_house_rules_unsafe_dml() -> None:
@@ -557,7 +561,7 @@ type CaseInsensitiveEmail = Annotated[str, pg.CustomType(pg_type="citext")]
 type WingPath = Annotated[str, pg.CustomType(pg_type="ltree")]
 
 
-class DirectoryEntry(pg.Table):
+class DirectoryEntry(pg.Table, schema="public"):
     directory_entry_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[CaseInsensitiveEmail] = pg.col(unique=True)
     wing_path: pg.Col[WingPath] = pg.col()

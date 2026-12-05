@@ -16,14 +16,14 @@ SCHEMA = "ex_mig_blueprints_and_sync"
 BASE_TABLES: tuple[pg.AnyTable, ...] = (Region, RoomCategoryType, Dormitory, Room)
 
 
-class MaintenanceNote(pg.Table):
+class MaintenanceNote(pg.Table, schema="public"):
     maintenance_note_id: pg.Col[int] = pg.pk(default=pg.identity())
     room_id: pg.Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: pg.Col[str] = pg.col()
 
 
 class AfterAdd:
-    class Dormitory(pg.Table):
+    class Dormitory(pg.Table, schema="public"):
         dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
         region_id: pg.Col[int | None] = pg.fk(
             Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
@@ -41,7 +41,7 @@ class AfterAdd:
 
 
 class AfterUpdate:
-    class Dormitory(pg.Table):
+    class Dormitory(pg.Table, schema="public"):
         dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
         region_id: pg.Col[int | None] = pg.fk(
             Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
@@ -59,7 +59,7 @@ class AfterUpdate:
 
 
 class AfterDrop:
-    class Dormitory(pg.Table):
+    class Dormitory(pg.Table, schema="public"):
         dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
         region_id: pg.Col[int | None] = pg.fk(
             Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
@@ -75,7 +75,7 @@ class AfterDrop:
         opened_on: pg.Col[date]
 
 
-class ScratchTempLog(pg.Table):
+class ScratchTempLog(pg.Table, schema="public"):
     scratch_temp_log_id: pg.Col[int] = pg.pk(default=pg.identity())
     note: pg.Col[str] = pg.col()
 

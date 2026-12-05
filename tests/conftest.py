@@ -159,6 +159,40 @@ def _start_pg_container(
         if network is not None:
             network.remove()
         raise RuntimeError(f"Failed to bootstrap PG {pg_version}: {output.decode()}")
+    # Create an idle template database with extensions/roles so per-worker and per-test
+    # `CREATE DATABASE ... TEMPLATE pgdorm_template` is fast and 100% isolated across schemas.
+    t_code, t_out = container.exec(
+        [
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "postgres",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            "CREATE DATABASE pgdorm_template;",
+        ]
+    )
+    if t_code == 0:
+        t_code, t_out = container.exec(
+            [
+                "psql",
+                "-U",
+                "postgres",
+                "-d",
+                "pgdorm_template",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-c",
+                _BOOTSTRAP_SQL,
+            ]
+        )
+    if t_code != 0:
+        container.stop()
+        if network is not None:
+            network.remove()
+        raise RuntimeError(f"Failed to bootstrap pgdorm_template: {t_out.decode()}")
 
     pg_container_id = str(container.get_wrapped_container().id)
 
@@ -172,7 +206,7 @@ def _start_pg_container(
             .with_env("DB_PORT", "5432")
             .with_env("DB_USER", "postgres")
             .with_env("DB_PASSWORD", "pgdorm_test_password")
-            .with_env("DB_NAME", "pgdorm")
+            .with_env("DB_NAME", "*")
             .with_env("AUTH_TYPE", "scram-sha-256")
             .with_env("POOL_MODE", "transaction")
             .with_env("DEFAULT_POOL_SIZE", "4")
@@ -312,18 +346,52 @@ def pg_info(
 
 @pytest.fixture
 async def pg_db(pg_info: PgContainerInfo) -> AsyncIterator[TestDB]:
-    """Per-test `TestDB` pinned to its own isolated PostgreSQL schema (parallel-safe!)."""
-    schema_name = f"t_{uuid.uuid4().hex[:12]}"
+    """Per-test `TestDB` pinned to its own isolated PostgreSQL database (parallel-safe!)."""
+    db_name = f"t_{uuid.uuid4().hex[:12]}"
+    if pg_info.container_id is not None:
+        from tests.test_support.fixtures import (
+            psql_exec,
+            register_test_db_name,
+            unregister_test_db_name,
+            worker_db_dsn,
+        )
+
+        psql_exec(
+            pg_info.container_id,
+            "postgres",
+            f'CREATE DATABASE "{db_name}" TEMPLATE pgdorm_template',
+        )
+        db_dsn = worker_db_dsn(pg_info, db_name)
+        pool = await pg.Pool.connect(
+            db_dsn,
+            max_size=4,
+            search_path="public",
+            pool_mode=pg_info.pool_mode,
+        )
+        test_db = TestDB(pool, "public", dsn=db_dsn)
+        register_test_db_name(test_db, db_name)
+        try:
+            yield test_db
+        finally:
+            unregister_test_db_name(test_db)
+            await pool.close()
+            psql_exec(
+                pg_info.container_id,
+                "postgres",
+                f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)',
+            )
+        return
+
     admin = await pg.Pool.connect(pg_info.dsn, max_size=1, pool_mode=pg_info.pool_mode)
-    await admin.create_schema(schema_name, if_not_exists=False)
+    await admin.create_schema(db_name, if_not_exists=False)
     pool = await pg.Pool.connect(
         pg_info.dsn,
         max_size=4,
-        search_path=schema_name,
+        search_path=db_name,
         pool_mode=pg_info.pool_mode,
     )
     try:
-        yield TestDB(pool, schema_name)
+        yield TestDB(pool, db_name)
     finally:
         await pool.close()
         ledger_rows = await admin.all(
@@ -337,11 +405,9 @@ async def pg_db(pg_info: PgContainerInfo) -> AsyncIterator[TestDB]:
         )
         if ledger_rows:
             await admin.execute(
-                pg.delete(pgm.MigrationRecord).where(
-                    pgm.MigrationRecord.target_schema == schema_name
-                )
+                pg.delete(pgm.MigrationRecord).where(pgm.MigrationRecord.target_schema == db_name)
             )
-        await admin.drop_schema(schema_name, if_exists=True, cascade=True)
+        await admin.drop_schema(db_name, if_exists=True, cascade=True)
         await admin.close()
 
 

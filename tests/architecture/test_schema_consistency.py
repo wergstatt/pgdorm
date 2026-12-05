@@ -147,12 +147,33 @@ def test_renovation_steps_match_declared_deltas() -> None:
         )
 
 
+def test_multi_schema_stitches_cleanly() -> None:
+    """All four Dormitory sub-schemas stitch cleanly into one validated schema set and ERD."""
+    from examples import schema
+
+    import pgdorm as pg
+    from pgdorm.model import validate_schema_set
+
+    stitched = (
+        *schema.CORE_TABLES,
+        *schema.FRONT_DESK_TABLES,
+        *schema.HOUSEKEEPING_TABLES,
+        *schema.SECURITY_TABLES,
+    )
+    assert set(stitched) == set(schema.ALL_TABLES)
+    validate_schema_set(stitched)
+    svg = pg.to_svg_erd(*stitched)
+    assert "<svg" in svg
+    assert {t.__pg_schema__ for t in stitched} == {"core", "front_desk", "housekeeping", "security"}
+
+
 def test_feature_ledger_owners_exist_and_are_exercised() -> None:
     """Rule F: every FEATURES owner is a real Dormitory table/column, used by examples and tests."""
+    import examples.schema as schema
+
     examples_dir = REPO_ROOT / "examples"
     if str(examples_dir) not in sys.path:
         sys.path.insert(0, str(examples_dir))
-    schema = _load_example_module("_pgdorm_examples_schema", "schema.py")
     features_mod = _load_example_module("_pgdorm_examples_features", "_features.py")
     canonical = {
         t.__name__: t for t in (*schema.ALL_TABLES, *schema.TEMP_TABLES, *schema.READ_ONLY_TABLES)

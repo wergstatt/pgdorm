@@ -11,13 +11,13 @@ from pgdorm import Col
 from pgdorm.testing import TestDB
 
 
-class FnGuest(pg.Table):
+class FnGuest(pg.Table, schema="public"):
     fn_guest_id: Col[int] = pg.pk(default=pg.identity())
     first_name: Col[str] = pg.col()
     peanut_points: Col[int] = pg.col(default=0)
 
 
-class FnConciergeNote(pg.Table):
+class FnConciergeNote(pg.Table, schema="public"):
     fn_concierge_note_id: Col[int] = pg.pk(default=pg.identity())
     fn_guest_id: Col[int] = pg.fk(FnGuest.fn_guest_id, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str] = pg.col()
@@ -26,7 +26,7 @@ class FnConciergeNote(pg.Table):
     meta: Col[pg.Jsonb[pg.JsonObject]] = pg.col()
 
 
-class FnConciergeArchive(pg.Table):
+class FnConciergeArchive(pg.Table, schema="public"):
     fn_concierge_archive_id: Col[int] = pg.pk(default=pg.identity())
     fn_guest_id: Col[int] = pg.fk(FnGuest.fn_guest_id, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str] = pg.col()

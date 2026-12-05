@@ -7,6 +7,7 @@ from collections.abc import Sequence
 import docker
 
 from pgdorm.testing import PgContainerInfo, TestDB
+from tests.test_support.fixtures import get_test_db_name
 
 
 def _run_psql(
@@ -14,6 +15,7 @@ def _run_psql(
     script: str,
     *,
     single_tx: bool,
+    database: str | None = None,
 ) -> tuple[int, str, str]:
     base_flags = ["-v", "ON_ERROR_STOP=1", "-X", "-q"]
     if single_tx:
@@ -39,7 +41,7 @@ def _run_psql(
                 f'psql -U "$1" -d "$2" {flags} -f "$3"; rc=$?; rm -f "$3"; exit $rc',
                 "sh",
                 pg_info.user,
-                pg_info.database,
+                database or pg_info.database,
                 remote,
             ]
             result = container.exec_run(cmd, demux=True)
@@ -62,7 +64,9 @@ def _run_psql(
 def load_sql_schema(pg_db: TestDB, pg_info: PgContainerInfo, sql: str) -> None:
     """Seed an isolated `pg_db.schema` with arbitrary legacy PostgreSQL DDL/SQL via `psql`."""
     script = f'SET search_path TO "{pg_db.schema}", public;\n{sql}\n'
-    rc, stdout, stderr = _run_psql(pg_info, script, single_tx=False)
+    rc, stdout, stderr = _run_psql(
+        pg_info, script, single_tx=False, database=get_test_db_name(pg_db)
+    )
     if rc != 0:
         raise RuntimeError(
             f"psql failed loading schema into {pg_db.schema!r} (exit {rc}):\n"
@@ -78,7 +82,9 @@ def run_external_sql_tx(
     """Execute SQL statements inside one atomic external `psql --single-transaction` session."""
     body = ";\n".join(s.rstrip().rstrip(";") for s in statements if s.strip())
     script = f'SET search_path TO "{pg_db.schema}", public;\n{body};\n'
-    rc, stdout, stderr = _run_psql(pg_info, script, single_tx=True)
+    rc, stdout, stderr = _run_psql(
+        pg_info, script, single_tx=True, database=get_test_db_name(pg_db)
+    )
     if rc != 0:
         raise RuntimeError(
             f"External atomic SQL tx failed in {pg_db.schema!r} (exit {rc}):\n"

@@ -19,10 +19,10 @@ def test_semi_and_anti_join_compile_to_indented_exists() -> None:
     )
     assert rooms_with_open_chores.sql == (
         "SELECT room_id\n"
-        "FROM room\n"
+        "FROM housekeeping.room\n"
         "WHERE EXISTS (\n"
         "  SELECT 1\n"
-        "  FROM task\n"
+        "  FROM housekeeping.task\n"
         "  WHERE task.room_id = room.room_id AND task.done IS FALSE\n"
         ")"
     )
@@ -32,10 +32,10 @@ def test_semi_and_anti_join_compile_to_indented_exists() -> None:
     )
     assert guests_never_booked.sql == (
         "SELECT guest_id, email\n"
-        "FROM guest\n"
+        "FROM front_desk.guest\n"
         "WHERE NOT EXISTS (\n"
         "  SELECT 1\n"
-        "  FROM booking\n"
+        "  FROM front_desk.booking\n"
         "  WHERE booking.primary_guest_id = guest.guest_id\n"
         ")"
     )
@@ -61,8 +61,8 @@ def test_semi_join_reverse_direction_via_on_multihop_composite_and_alias() -> No
             ),
         )
     )
-    assert "EXISTS (\n    SELECT 1\n    FROM task" in q_cte.sql or (
-        "WHERE EXISTS (\n  SELECT 1\n  FROM task" in q_cte.sql
+    assert "EXISTS (\n    SELECT 1\n    FROM housekeeping.task" in q_cte.sql or (
+        "WHERE EXISTS (\n  SELECT 1\n  FROM housekeeping.task" in q_cte.sql
     )
 
     # Multi-hop join + join_cte + semi_join
@@ -93,7 +93,9 @@ def test_semi_join_reverse_direction_via_on_multihop_composite_and_alias() -> No
 
     child = Region.alias("child")
     q_self = pg.compile(pg.select(Region).anti_join(child, via=child.parent_region_id))
-    assert "FROM region AS child\n  WHERE child.parent_region_id = region.region_id" in q_self.sql
+    assert (
+        "FROM core.region AS child\n  WHERE child.parent_region_id = region.region_id" in q_self.sql
+    )
 
 
 @pytest.mark.unit
@@ -108,5 +110,5 @@ def test_semi_join_enforces_fk_index_lint_and_chaining() -> None:
         .anti_join(Room, where=Room.out_of_service.is_true())
         .allow_seq_scan(reason="tiny chore table")
     )
-    assert "EXISTS (\n  SELECT 1\n  FROM cleaning_task" in q_ok.sql
-    assert "NOT EXISTS (\n  SELECT 1\n  FROM room" in q_ok.sql
+    assert "EXISTS (\n  SELECT 1\n  FROM housekeeping.cleaning_task" in q_ok.sql
+    assert "NOT EXISTS (\n  SELECT 1\n  FROM housekeeping.room" in q_ok.sql

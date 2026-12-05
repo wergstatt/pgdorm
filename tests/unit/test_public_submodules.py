@@ -8,7 +8,7 @@ import pgdorm.runtime as runtime
 import pgdorm.typing as pgt
 
 
-class DemoItem(model.Table):
+class DemoItem(model.Table, schema="public"):
     demo_item_id: model.Col[int] = model.pk(default=model.identity())
     label: model.Col[str] = model.col()
 

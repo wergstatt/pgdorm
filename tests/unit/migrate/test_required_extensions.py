@@ -5,11 +5,11 @@ import pgdorm.migrate as pgm
 from pgdorm.model import required_extensions
 
 
-class ReqRoom(pg.Table):
+class ReqRoom(pg.Table, schema="public"):
     req_room_id: pg.Col[int] = pg.pk()
 
 
-class ReqStay(pg.Table):
+class ReqStay(pg.Table, schema="public"):
     req_room_id: pg.Col[int] = pg.fk(ReqRoom.req_room_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     during: pg.Col[pg.Range[date]] = pg.col()
 
@@ -18,7 +18,7 @@ class ReqStay(pg.Table):
         return (pg.TemporalPrimaryKey(cls.req_room_id, cls.during),)
 
 
-class ReqWindow(pg.Table):
+class ReqWindow(pg.Table, schema="public"):
     req_window_id: pg.Col[int] = pg.pk()
     during: pg.Col[pg.Range[date]] = pg.col()
 

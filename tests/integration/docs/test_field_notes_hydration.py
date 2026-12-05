@@ -10,12 +10,12 @@ from pgdorm import Col
 from pgdorm.testing import TestDB
 
 
-class FnRegion(pg.Table):
+class FnRegion(pg.Table, schema="public"):
     fn_region_id: Col[int] = pg.pk(default=pg.identity())
     name: Col[str] = pg.col()
 
 
-class FnDorm(pg.Table):
+class FnDorm(pg.Table, schema="public"):
     fn_dorm_id: Col[int] = pg.pk(default=pg.identity())
     fn_region_id: Col[int | None] = pg.fk(
         FnRegion.fn_region_id, default=None, on_delete=pg.enums.OnDelete.NO_ACTION
@@ -23,25 +23,25 @@ class FnDorm(pg.Table):
     code: Col[str] = pg.col(unique=True)
 
 
-class FnVisitor(pg.Table):
+class FnVisitor(pg.Table, schema="public"):
     fn_visitor_id: Col[int] = pg.pk(default=pg.identity())
     full_name: Col[str] = pg.col()
 
 
-class FnStay(pg.Table):
+class FnStay(pg.Table, schema="public"):
     fn_stay_id: Col[int] = pg.pk(default=pg.identity())
     fn_dorm_id: Col[int] = pg.fk(FnDorm.fn_dorm_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     fn_visitor_id: Col[int] = pg.fk(FnVisitor.fn_visitor_id, on_delete=pg.enums.OnDelete.NO_ACTION)
     reference_code: Col[str] = pg.col(unique=True)
 
 
-class FnFolioItem(pg.Table):
+class FnFolioItem(pg.Table, schema="public"):
     fn_folio_item_id: Col[int] = pg.pk(default=pg.identity())
     fn_stay_id: Col[int] = pg.fk(FnStay.fn_stay_id, on_delete=pg.enums.OnDelete.CASCADE)
     amount: Col[Decimal] = pg.col()
 
 
-class FnReceipt(pg.Table):
+class FnReceipt(pg.Table, schema="public"):
     fn_receipt_id: Col[int] = pg.pk(default=pg.identity())
     fn_stay_id: Col[int] = pg.fk(FnStay.fn_stay_id, on_delete=pg.enums.OnDelete.CASCADE)
     amount: Col[Decimal] = pg.col()

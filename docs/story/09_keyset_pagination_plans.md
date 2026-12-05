@@ -34,7 +34,7 @@ A growing guest directory exposes two silent performance killers: `OFFSET` pagin
 
 ![OFFSET scanning and discarding rows linearly versus keyset pagination jumping directly into the B-tree index](../assets/art/diagrams/keyset.svg)
 
-In [`examples/schema.py`](../../examples/schema.py), `Guest` declares a composite index matching the sort order: `pg.Index("last_name", "guest_id")` (named deterministically via `ix_<8-char-hash>`). Adding `guest_id` as a tie-breaker guarantees a strict total order even when two elephants share a last name (like Pip and Dumbo Kinabatangan).
+In [`examples/schema/__init__.py`](../../examples/schema/__init__.py), `Guest` declares a composite index matching the sort order: `pg.Index("last_name", "guest_id")` (named deterministically via `ix_<8-char-hash>`). Adding `guest_id` as a tie-breaker guarantees a strict total order even when two elephants share a last name (like Pip and Dumbo Kinabatangan).
 
 <!-- dorm:code keyset_pagination_plans#paginate_guest_directory -->
 ```python title="examples/121_keyset_pagination_plans.py · paginate_guest_directory" hl_lines="33 47 57 65"

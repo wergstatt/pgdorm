@@ -61,7 +61,7 @@ async def test_sync_schema_time_numeric_and_quoted_enum_idempotent(
     """V7, V9: sync_schema twice with default flags must be a 0-op noop for time/numeric(p)/Role."""
     load_sql_schema(pg_db, pg_info, """CREATE TYPE "Role" AS ENUM ('ADMIN', 'USER');""")
 
-    class ShiftSlot(pg.Table):
+    class ShiftSlot(pg.Table, schema="public"):
         shift_slot_id: pg.Col[int] = pg.pk(default=pg.identity())
         starts_at: pg.Col[time] = pg.col()
         points: pg.Col[Annotated[Decimal, pg.Numeric(precision=10)]] = pg.col()
@@ -84,13 +84,13 @@ async def test_transaction_pooled_catalog_and_ddl_resolve_like_direct_mode(
     """Poolers drop the `search_path` startup option; enums still resolve and stay unqualified."""
     load_sql_schema(pg_db, pg_info, "CREATE TYPE mood AS ENUM ('calm', 'grumpy');")
 
-    class KeeperShift(pg.Table):
+    class KeeperShift(pg.Table, schema="public"):
         keeper_shift_id: pg.Col[int] = pg.pk(default=pg.identity())
         temper: pg.Col[Annotated[str, pg.CustomType(pg_type="mood")]] = pg.col(default="calm")
 
     # A transaction-mode pool against any server reproduces the pooler's `"$user", public` path.
     pooled = await pg.Pool.connect(
-        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg.enums.PoolMode.TRANSACTION
+        pg_db.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg.enums.PoolMode.TRANSACTION
     )
     try:
         assert (
@@ -118,7 +118,7 @@ async def test_multiline_literals_survive_ddl_layout_without_drift(pg_db: TestDB
     """Line-broken DDL must keep the bytes of a multi-line CHECK literal and column default."""
     house_rule = "No peanuts\nafter midnight"
 
-    class HouseRule(pg.Table):
+    class HouseRule(pg.Table, schema="public"):
         house_rule_id: pg.Col[int] = pg.pk(default=pg.identity())
         rule: pg.Col[str] = pg.col(default=house_rule)
 
@@ -143,7 +143,7 @@ async def test_unique_nulls_and_keyword_like_columns_round_trip_without_drift(
 ) -> None:
     """Both NULLS modes and unquoted unreserved-keyword columns survive create -> introspect."""
 
-    class LockerSlot(pg.Table):
+    class LockerSlot(pg.Table, schema="public"):
         locker_slot_id: pg.Col[int] = pg.pk(default=pg.identity())
         name: pg.Col[str]
         type: pg.Col[str]

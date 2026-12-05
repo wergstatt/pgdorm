@@ -27,7 +27,7 @@ _MAX_UUID = UUID("ffffffff-ffff-ffff-ffff-ffffffffffff")
 _V7_UUID = UUID("0196a5d0-7c2a-7b8e-9f10-3a4b5c6d7e8f")
 
 
-class BoundaryRecord(pg.Table):
+class BoundaryRecord(pg.Table, schema="public"):
     boundary_record_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[str] = pg.col(unique=True)
     big_int: Col[int | None] = pg.col(default=None)
@@ -322,7 +322,7 @@ async def test_cross_output_path_equivalence_matrix(
 
     # 7. Unnamed statements & transaction-pooler mode
     async with await pg.Pool.connect(
-        pg_info.dsn,
+        pg_db.dsn,
         search_path=pg_db.schema,
         prepared_statements=False,
     ) as unnamed_pool:
@@ -332,7 +332,7 @@ async def test_cross_output_path_equivalence_matrix(
         )
 
     async with await pg.Pool.connect(
-        pg_info.dsn,
+        pg_db.dsn,
         search_path=pg_db.schema,
         pool_mode=pg.enums.PoolMode.TRANSACTION,
         prepared_statements=False,

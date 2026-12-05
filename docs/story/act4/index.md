@@ -25,11 +25,11 @@
 
 ## The Act IV schema
 
-Act IV adds the monthly range-partitioned `DoorEvent` table (and ephemeral `temp=True` staging tables) from [`examples/schema.py`](../../../examples/schema.py):
+Act IV adds the monthly range-partitioned `DoorEvent` table (and ephemeral `temp=True` staging tables) from [`examples/schema/__init__.py`](../../../examples/schema/__init__.py):
 
 <!-- dorm:schema DoorEvent -->
-```python title="examples/schema.py · DoorEvent"
-class DoorEvent(pg.Table):
+```python title="examples/schema/ · DoorEvent"
+class DoorEvent(SecurityTable):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)

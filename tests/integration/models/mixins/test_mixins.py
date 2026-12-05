@@ -71,7 +71,7 @@ def test_nested_abstract_mixins_repr_and_slot_assignment() -> None:
     class ExtendedAudit(BaseAudit, abstract=True):
         updated_by: pg.Col[str | None] = pg.col(default=None)
 
-    class Note(ExtendedAudit):
+    class Note(ExtendedAudit, schema="public"):
         note_id: pg.Col[int] = pg.pk(default=pg.identity())
         body: pg.Col[str] = pg.col()
 
@@ -98,11 +98,11 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
         def __default_filter__(cls) -> pg.Expr[bool]:
             return cls.deleted_at.is_null()
 
-    class RfWorkspace(SoftDeletable):
+    class RfWorkspace(SoftDeletable, schema="public"):
         rf_workspace_id: pg.Col[int] = pg.pk(default=pg.identity())
         name: pg.Col[str] = pg.col(unique=True)
 
-    class RfDoc(SoftDeletable):
+    class RfDoc(SoftDeletable, schema="public"):
         rf_doc_id: pg.Col[int] = pg.pk(default=pg.identity())
         rf_workspace_id: pg.Col[int] = pg.fk(
             RfWorkspace.rf_workspace_id, on_delete=pg.enums.OnDelete.NO_ACTION
@@ -276,7 +276,7 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
 
     with pytest.raises(pg.SchemaLintError, match=r"pg\.Expr"):
 
-        class BadFilterReturn(pg.Table):
+        class BadFilterReturn(pg.Table, schema="public"):
             bad_filter_return_id: pg.Col[int] = pg.pk(default=pg.identity())
 
             @classmethod

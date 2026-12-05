@@ -32,8 +32,8 @@ The steps reuse the real models from `examples/schema.py`, the same ones the Sto
 Every schema starts somewhere. The Dormitory starts with `Region`, which points at itself so regions can nest (Lisbon inside Portugal):
 
 <!-- dorm:schema Region -->
-```python title="examples/schema.py · Region"
-class Region(pg.Table):
+```python title="examples/schema/ · Region"
+class Region(CoreTable):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]

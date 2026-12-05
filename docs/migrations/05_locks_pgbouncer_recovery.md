@@ -195,7 +195,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
     await pgm.sync_schema(pg_db, (Account,), title="init_account")
 
     class _VAdd:
-        class Account(pg.Table):
+        class Account(pg.Table, schema="public"):
             account_id: pg.Col[int] = pg.pk(default=pg.identity())
             email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
             full_name: pg.Col[str] = pg.col()

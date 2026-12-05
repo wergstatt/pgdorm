@@ -21,7 +21,7 @@ async def _connect_pool(
     acquire_timeout: float | None = None,
 ) -> pg.Pool:
     return await pg.Pool.connect(
-        dsn or pg_info.dsn,
+        dsn or pg_db.dsn,
         max_size=max_size,
         search_path=pg_db.schema,
         pool_mode=pg_info.pool_mode,
@@ -156,7 +156,7 @@ async def test_typed_postgres_error_subclasses(pg_db: TestDB) -> None:
 
     # NotNullViolationError (23502) exposes table + column
     class _Raw:
-        class Account(pg.Table):
+        class Account(pg.Table, schema="public"):
             account_id: pg.Col[int] = pg.pk(default=pg.identity())
             code: pg.Col[str | None] = pg.col(default=None)
             balance: pg.Col[int] = pg.col(default=0)
@@ -368,7 +368,7 @@ async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
         async with ro.read_transaction() as _rtx:
             raise RuntimeError("boom-ro")
 
-    class NonexistentSplitTbl(pg.Table):
+    class NonexistentSplitTbl(pg.Table, schema="public"):
         nonexistent_split_tbl_id: pg.Col[int] = pg.pk(default=pg.identity())
 
     with pytest.raises(pg.PostgresError):
@@ -419,7 +419,7 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
         await conn.execute(pg.select_expr(pg.lit(1)))
 
     async with await pg.Pool.connect(
-        pg_info.dsn,
+        pg_db.dsn,
         max_size=2,
         search_path=pg_db.schema,
         pool_mode=pg_info.pool_mode,
@@ -454,23 +454,23 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
     async with await _connect_pool(pg_info, pg_db, dsn=multi_dsn) as multi_pool:
         assert await multi_pool.all(pg.select_expr(pg.lit(123))) == [(123,)]
 
-    ro_dsn = f"{pg_info.dsn}?target_session_attrs=read-only"
+    ro_dsn = f"{pg_db.dsn}?target_session_attrs=read-only"
     with pytest.raises(RuntimeError, match="read-only"):
         await pg.Pool.connect(ro_dsn, max_size=1, pool_mode=pg_info.pool_mode)
 
-    prefer_standby_dsn = f"{pg_info.dsn}?target_session_attrs=prefer-standby"
+    prefer_standby_dsn = f"{pg_db.dsn}?target_session_attrs=prefer-standby"
     async with await _connect_pool(pg_info, pg_db, dsn=prefer_standby_dsn) as ps_pool:
         assert await ps_pool.all(pg.select_expr(pg.lit(456))) == [(456,)]
 
     # 5. TLS sslmode=prefer (falls back cleanly when test container has ssl=off) & sslmode=require
-    async with await _connect_pool(pg_info, pg_db, dsn=f"{pg_info.dsn}?sslmode=prefer") as (
+    async with await _connect_pool(pg_info, pg_db, dsn=f"{pg_db.dsn}?sslmode=prefer") as (
         prefer_pool
     ):
         assert await prefer_pool.all(pg.select_expr(pg.lit(1))) == [(1,)]
 
     with pytest.raises(RuntimeError, match="SSL"):
         await pg.Pool.connect(
-            f"{pg_info.dsn}?sslmode=require", max_size=1, pool_mode=pg_info.pool_mode
+            f"{pg_db.dsn}?sslmode=require", max_size=1, pool_mode=pg_info.pool_mode
         )
 
 

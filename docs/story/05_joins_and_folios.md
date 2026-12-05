@@ -35,7 +35,7 @@ A single guest checking into a single room was Act I. Now Maya has to model real
 
 ## 1. Bookings, co-travellers and stored charges
 
-Notice `BookingGuest` in [`examples/schema.py`](../../examples/schema.py): even a link table keeps its own `<table_name>_id` primary key (`booking_guest_id`) plus `pg.Unique(booking_id, guest_id)`. And `Charge.amount` is a `stored` generated column (`quantity * unit_price`), so a line item's subtotal can never drift out of sync with its quantity or unit price.
+Notice `BookingGuest` in [`examples/schema/__init__.py`](../../examples/schema/__init__.py): even a link table keeps its own `<table_name>_id` primary key (`booking_guest_id`) plus `pg.Unique(booking_id, guest_id)`. And `Charge.amount` is a `stored` generated column (`quantity * unit_price`), so a line item's subtotal can never drift out of sync with its quantity or unit price.
 
 <!-- dorm:code joins_and_folios#create_group_bookings -->
 ```python title="examples/207_joins_and_folios.py · create_group_bookings"
@@ -229,7 +229,7 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
 > [!TIP]
 > **💡 Why `auto_index_fk` matters for joins**
 >
-> Every foreign key in `examples/schema.py` automatically gets a B-tree index unless it's already covered by the leftmost prefix of a primary key or `UNIQUE` constraint. If you ever join over an unindexed foreign key, pgdorm raises `JoinLintError` at compile time unless you explicitly opt in with `.allow_seq_scan(reason="...")`.
+> Every foreign key in `examples/schema/__init__.py` automatically gets a B-tree index unless it's already covered by the leftmost prefix of a primary key or `UNIQUE` constraint. If you ever join over an unindexed foreign key, pgdorm raises `JoinLintError` at compile time unless you explicitly opt in with `.allow_seq_scan(reason="...")`.
 
 > [!TIP]
 > **🦀 Ferris' basement: how `split_load()` fits N relations into 2 round trips**

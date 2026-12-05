@@ -39,7 +39,7 @@ Make the **schema** do the boring work, so no service, script or intern can stor
 A **TypeTable** is a small lookup table generated from a Python `IntEnum`. `create_all()` seeds it with the enum's values, and every column that uses the enum becomes a foreign key to it:
 
 <!-- dorm:schema LowerEmail, StayPreferences -->
-```python title="examples/schema.py · LowerEmail, StayPreferences"
+```python title="examples/schema/ · LowerEmail, StayPreferences"
 class LowerEmail(pg.TypeDecorator[str, str]):
     """Normalize guest email addresses to lowercase before binding and on hydration."""
 
@@ -124,8 +124,8 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
 Room 302 is closed for floor reinforcement. The `Room` table declares a **partial index**, `idx_room_available_by_category`, that only covers rooms in service, plus a `TEXT[]` column of amenities:
 
 <!-- dorm:schema Room -->
-```python title="examples/schema.py · Room"
-class Room(pg.Table):
+```python title="examples/schema/ · Room"
+class Room(HousekeepingTable):
     room_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
@@ -247,7 +247,7 @@ type CaseInsensitiveEmail = Annotated[str, pg.CustomType(pg_type="citext")]
 type WingPath = Annotated[str, pg.CustomType(pg_type="ltree")]
 
 
-class DirectoryEntry(pg.Table):
+class DirectoryEntry(pg.Table, schema="public"):
     directory_entry_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[CaseInsensitiveEmail] = pg.col(unique=True)
     wing_path: pg.Col[WingPath] = pg.col()
@@ -317,7 +317,7 @@ ORDER BY number ASC;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Add `pillow="cloud"` to Bram's `StayPreferences` and a new boolean field `snores: bool = False` to the dataclass in `examples/schema.py`. Does the stored JSON change for guests created before the field existed?
+> Add `pillow="cloud"` to Bram's `StayPreferences` and a new boolean field `snores: bool = False` to the dataclass in `examples/schema/__init__.py`. Does the stored JSON change for guests created before the field existed?
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/codecs/test_codecs.py`](../../tests/integration/codecs/test_codecs.py) · [`tests/integration/features/pg18/test_pg18.py`](../../tests/integration/features/pg18/test_pg18.py) (live PostgreSQL test suites & snapshots)

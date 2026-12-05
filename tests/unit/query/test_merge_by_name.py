@@ -9,7 +9,7 @@ import pgdorm as pg
 from pgdorm import Col
 
 
-class Item(pg.Table):
+class Item(pg.Table, schema="public"):
     item_id: Col[int] = pg.pk(default=pg.identity())
     sku: Col[str] = pg.col(unique=True)
     name: Col[str] = pg.col()
@@ -224,7 +224,7 @@ def test_by_name_select_sources_all_projections() -> None:
 
 
 def test_by_name_custom_types_and_type_compatibility_guards() -> None:
-    class CustomTarget(pg.Table):
+    class CustomTarget(pg.Table, schema="public"):
         custom_target_id: Col[int] = pg.pk(default=pg.identity())
         code: Col[str] = pg.col(unique=True)
         mood: Col[Annotated[str, pg.CustomType(pg_type="mood_enum")]] = pg.col()
@@ -353,7 +353,7 @@ def test_by_name_error_guards() -> None:
         pg.merge(Item).using(MissingPriceStage).on(Item.sku).when_not_matched_insert(by_name=True)
 
     # 5. Schema-evolution propagation proof: new optional column auto-propagates
-    class EvolvedTarget(pg.Table):
+    class EvolvedTarget(pg.Table, schema="public"):
         evolved_target_id: Col[int] = pg.pk(default=pg.identity())
         sku: Col[str] = pg.col(unique=True)
         name: Col[str] = pg.col()

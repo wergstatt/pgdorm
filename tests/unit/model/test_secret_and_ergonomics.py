@@ -4,7 +4,7 @@ import pgdorm as pg
 from pgdorm.runtime import ExecutedStmtInfo, Trace, WireFlushInfo
 
 
-class Credential(pg.Table):
+class Credential(pg.Table, schema="public"):
     credential_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(unique=True)
     api_token: pg.Col[str] = pg.col(secret=True)
@@ -60,9 +60,9 @@ def test_on_conflict_preserve_shorthand_compiles_excluded() -> None:
         )
     )
     assert p_ins.param_names == ("email", "tok")
-    assert "INSERT INTO credential" in p_ins.sql
+    assert "INSERT INTO public.credential" in p_ins.sql
     bound = p_ins.bind(email="a@b.c", tok="secret")
-    assert "INSERT INTO credential" in pg.compile(bound).sql
+    assert "INSERT INTO public.credential" in pg.compile(bound).sql
 
 
 @pytest.mark.unit
@@ -78,7 +78,7 @@ def test_trace_n_plus_1_detection_unit() -> None:
         )
 
     st_a = ExecutedStmtInfo(
-        sql="SELECT x FROM t WHERE id = $1",
+        sql="SELECT x FROM public.t WHERE id = $1",
         op_tag="orders.load_one",
         shape_hash=111,
         prepared_hit=True,

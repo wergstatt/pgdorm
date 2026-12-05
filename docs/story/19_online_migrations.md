@@ -34,11 +34,11 @@ Schema changes under live traffic are where careless DDL causes outages. `pgdorm
 
 ![Blocking ACCESS EXCLUSIVE migration versus online-safe CONCURRENTLY index and NOT VALID then VALIDATE constraint steps](../assets/art/diagrams/online-migration.svg)
 
-Here is canonical `Guest` from `examples/schema.py` alongside `V2.Guest` (adding `badge_code` with a unique index and `tusk_span_cm` with a `CHECK` constraint):
+Here is canonical `Guest` from `examples/schema/__init__.py` alongside `V2.Guest` (adding `badge_code` with a unique index and `tusk_span_cm` with a `CHECK` constraint):
 
 <!-- dorm:schema Guest -->
-```python title="examples/schema.py · Guest"
-class Guest(pg.Table):
+```python title="examples/schema/ · Guest"
+class Guest(FrontDeskTable):
     guest_id: Col[int] = pg.pk(default=pg.identity())
     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
     email: Col[Email] = pg.col(unique=True)
@@ -68,7 +68,7 @@ class Guest(pg.Table):
 <!-- dorm:code online_migrations#V2 -->
 ```python title="examples/132_online_migrations.py · V2"
 class V2:
-    class Guest(pg.Table):
+    class Guest(pg.Table, schema="public"):
         guest_id: Col[int] = pg.pk(default=pg.identity())
         public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: Col[Email] = pg.col(unique=True)

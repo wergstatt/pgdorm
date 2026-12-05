@@ -19,11 +19,11 @@ pytestmark = pytest.mark.integration
 
 
 async def test_deferrable_initially_deferred_allows_child_before_parent(pg_db: TestDB) -> None:
-    class Parent(pg.Table):
+    class Parent(pg.Table, schema="public"):
         parent_id: pg.Col[int] = pg.pk()
         label: pg.Col[str] = pg.col()
 
-    class Child(pg.Table):
+    class Child(pg.Table, schema="public"):
         child_id: pg.Col[int] = pg.pk()
         parent_id: pg.Col[int] = pg.fk(
             Parent.parent_id,
@@ -50,10 +50,10 @@ async def test_deferrable_initially_deferred_allows_child_before_parent(pg_db: T
 
 
 async def test_deferrable_initially_immediate_checks_immediately(pg_db: TestDB) -> None:
-    class Parent(pg.Table):
+    class Parent(pg.Table, schema="public"):
         parent_id: pg.Col[int] = pg.pk()
 
-    class Child(pg.Table):
+    class Child(pg.Table, schema="public"):
         child_id: pg.Col[int] = pg.pk()
         parent_id: pg.Col[int] = pg.fk(
             Parent.parent_id,
@@ -72,10 +72,10 @@ async def test_deferrable_initially_immediate_checks_immediately(pg_db: TestDB) 
 async def test_deferrable_fk_introspect_scaffold_and_upgrade_roundtrip(pg_db: TestDB) -> None:
     schema = pg_db.schema
 
-    class Parent(pg.Table):
+    class Parent(pg.Table, schema="public"):
         parent_id: pg.Col[int] = pg.pk()
 
-    class Child(pg.Table):
+    class Child(pg.Table, schema="public"):
         child_id: pg.Col[int] = pg.pk()
         parent_id: pg.Col[int] = pg.fk(Parent.parent_id, on_delete=pg.enums.OnDelete.CASCADE)
 

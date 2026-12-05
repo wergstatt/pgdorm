@@ -34,7 +34,7 @@
       ---
         ANALYZE pg_temp.stage_product
       ---
-        MERGE INTO product AS t
+        MERGE INTO public.product AS t
         USING pg_temp.stage_product AS s
         ON t.sku = s.sku
         WHEN MATCHED THEN

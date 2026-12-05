@@ -7,7 +7,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class MiniItem(pg.Table):
+class MiniItem(pg.Table, schema="public"):
     mini_item_id: pg.Col[int] = pg.pk(default=pg.identity())
 
 

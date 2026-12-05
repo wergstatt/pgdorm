@@ -6,7 +6,7 @@ import pytest
 import pgdorm as pg
 
 
-class Article(pg.Table):
+class Article(pg.Table, schema="public"):
     article_id: pg.Col[int] = pg.pk(default=pg.identity())
     title: pg.Col[str] = pg.col()
     price: pg.Col[Decimal] = pg.col()

@@ -18,7 +18,7 @@ def _asyncpg_dsn(dsn: str) -> str:
     return dsn
 
 
-class FnGuest(pg.Table):
+class FnGuest(pg.Table, schema="public"):
     fn_guest_id: Col[int] = pg.pk(default=pg.identity())
     email: Col[str] = pg.col(unique=True)
     first_name: Col[str] = pg.col()
@@ -33,14 +33,14 @@ class FnGuest(pg.Table):
         return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
 
 
-class FnBooking(pg.Table):
+class FnBooking(pg.Table, schema="public"):
     fn_booking_id: Col[int] = pg.pk(default=pg.identity())
     fn_guest_id: Col[int] = pg.fk(FnGuest.fn_guest_id, on_delete=pg.enums.OnDelete.CASCADE)
     reference_code: Col[str] = pg.col(unique=True)
     check_in_on: Col[date] = pg.col()
 
 
-class FnCharge(pg.Table):
+class FnCharge(pg.Table, schema="public"):
     fn_charge_id: Col[int] = pg.pk(default=pg.identity())
     fn_booking_id: Col[int] = pg.fk(FnBooking.fn_booking_id, on_delete=pg.enums.OnDelete.CASCADE)
     description: Col[str] = pg.col()

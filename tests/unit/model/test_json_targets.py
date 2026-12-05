@@ -15,7 +15,7 @@ class Preferences:
 
 
 def test_dataclass_json_target_validates_through_pydantic() -> None:
-    class GuestProfile(pg.Table):
+    class GuestProfile(pg.Table, schema="public"):
         guest_profile_id: pg.Col[int] = pg.pk(default=pg.identity())
         preferences: pg.Col[pg.Jsonb[Preferences]] = pg.col()
 
@@ -28,7 +28,7 @@ def test_dataclass_json_target_validates_through_pydantic() -> None:
 def test_plain_json_target_needs_no_pydantic(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "pydantic", None)
 
-    class GuestNote(pg.Table):
+    class GuestNote(pg.Table, schema="public"):
         guest_note_id: pg.Col[int] = pg.pk(default=pg.identity())
         body: pg.Col[pg.Jsonb[pg.JsonObject]] = pg.col()
 
@@ -42,6 +42,6 @@ def test_dataclass_json_target_without_pydantic_names_the_extra(
 
     with pytest.raises(pg.SchemaLintError, match=r"pgdorm\[pydantic\]"):
 
-        class GuestWish(pg.Table):
+        class GuestWish(pg.Table, schema="public"):
             guest_wish_id: pg.Col[int] = pg.pk(default=pg.identity())
             preferences: pg.Col[pg.Jsonb[Preferences]] = pg.col()

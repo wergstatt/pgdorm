@@ -16,8 +16,7 @@ __all__ = ("extract_class_source", "render_schema_diff")
 _HUNK_RE = re.compile(r"^@@ -(?P<old>\d+)(?:,\d+)? \+(?P<new>\d+)(?:,\d+)? @@")
 
 
-def extract_class_source(path: Path, dotted: str) -> str:
-    """Extract a top-level or nested class (e.g. ``AfterAdd.Dormitory``) and dedent it."""
+def _extract_class_from_file(path: Path, dotted: str) -> str:
     source = path.read_text(encoding="utf-8")
     lines = source.splitlines()
     body: list[ast.stmt] = ast.parse(source, filename=str(path)).body
@@ -36,6 +35,20 @@ def extract_class_source(path: Path, dotted: str) -> str:
         start = min(start, *(d.lineno - 1 for d in node.decorator_list))
     end = node.end_lineno or node.lineno
     return textwrap.dedent("\n".join(lines[start:end]))
+
+
+def extract_class_source(path: Path, dotted: str) -> str:
+    """Extract a top-level or nested class (e.g. ``AfterAdd.Dormitory``) and dedent it."""
+    if not path.is_dir():
+        return _extract_class_from_file(path, dotted)
+    for sub in sorted(path.glob("*.py")):
+        if sub.name == "__init__.py":
+            continue
+        try:
+            return _extract_class_from_file(sub, dotted)
+        except KeyError:
+            continue
+    raise KeyError(f"Class {dotted!r} not found in {path.name}")
 
 
 def _normalize_for_diff(src: str) -> list[str]:

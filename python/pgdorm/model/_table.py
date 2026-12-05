@@ -52,6 +52,8 @@ from pgdorm.model._table_builder import (
     collect_default_filters,
     collect_table_own_columns,
     configure_sti_or_physical_identity,
+    find_abstract_schema,
+    find_concrete_parent,
     propagate_sti_variant_constraints,
     validate_default_filters,
 )
@@ -163,7 +165,8 @@ class Table(metaclass=TableMeta):
                 f"{cls.__name__}: `enum=`, `code_fn=`, and `codes=` are only valid on "
                 "pg.TypeTable subclasses."
             )
-        if schema == "_pgdorm" and cls.__module__ != "pgdorm.migrate._exec._schema":
+        resolved_schema = schema if schema is not None else find_abstract_schema(cls.__mro__, Table)
+        if resolved_schema == "_pgdorm" and cls.__module__ != "pgdorm.migrate._exec._schema":
             raise SchemaLintError(f"{cls.__name__}: schema '_pgdorm' is reserved for pgdorm.")
         super().__init_subclass__(**kwargs)
         cls._reset_class_state(
@@ -176,14 +179,15 @@ class Table(metaclass=TableMeta):
         all_hints = get_type_hints(cls, include_extras=True)
         own_anns = extract_class_annotations(dict(cls.__dict__))
         if abstract:
+            cls.__pg_schema__ = resolved_schema
             cls._register_mixin(all_hints, own_anns)
             return
 
         if joined:
-            cls._init_joined_subtype(all_hints, own_anns, schema=schema, variant=variant)
+            cls._init_joined_subtype(all_hints, own_anns, schema=resolved_schema, variant=variant)
             return
 
-        concrete_parent = cls._find_concrete_parent()
+        concrete_parent = find_concrete_parent(cls.__mro__, Table)
         if concrete_parent is not None and variant is None:
             raise SchemaLintError(
                 f"{cls.__name__} subclasses concrete table {concrete_parent.__name__!r}; "
@@ -196,7 +200,7 @@ class Table(metaclass=TableMeta):
             cls,
             sti_found=sti_found,
             variant=variant,
-            schema=schema,
+            schema=resolved_schema,
             temp=temp,
             on_commit=on_commit,
             is_type_table=False,
@@ -227,7 +231,7 @@ class Table(metaclass=TableMeta):
         schema: str | None,
         variant: Enum | PgValue | None,
     ) -> None:
-        cti_parent = cls._find_concrete_parent()
+        cti_parent = find_concrete_parent(cls.__mro__, Table)
         if cti_parent is None:
             raise SchemaLintError(f"{cls.__name__}(joined=True) must subclass a concrete Table")
         pk_name, disjoint_spec, cti_variant = init_cti_subclass(
@@ -312,13 +316,6 @@ class Table(metaclass=TableMeta):
                     order.append(m_name)
 
     @classmethod
-    def _find_concrete_parent(cls) -> type[Table] | None:
-        for base in cls.__mro__[1:]:
-            if issubclass(base, Table) and base is not Table and not base.__pg_abstract__:
-                return base
-        return None
-
-    @classmethod
     def _register_mixin(
         cls, all_hints: dict[str, TypeFormLike], own_anns: dict[str, TypeFormLike]
     ) -> None:
@@ -388,7 +385,6 @@ class Table(metaclass=TableMeta):
 
     @property
     def xmin(self) -> int | None:
-        """PostgreSQL `xmin` system transaction ID hydrated on `optimistic_lock=True` tables."""
         return self._pg_xmin
 
     @classmethod
@@ -443,7 +439,6 @@ class Table(metaclass=TableMeta):
 
     @classmethod
     def alias(cls, name: str) -> type[Self]:
-        """Return a typed table alias handle (`mgr = Employee.alias('mgr')`) for self-joins."""
         return alias_table(cls, name)
 
     @classmethod

@@ -22,25 +22,25 @@ class _AsyncBarrier:
         await self._event.wait()
 
 
-class OnCallResident(Table):
+class OnCallResident(Table, schema="public"):
     on_call_resident_id: Col[int] = pg.pk(default=pg.identity())
     name: Col[str] = pg.col(unique=True)
     on_call: Col[bool] = pg.col(default=True)
 
 
-class VaultAccount(Table):
+class VaultAccount(Table, schema="public"):
     vault_account_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[str] = pg.col(unique=True)
     balance: Col[int]
 
 
-class WorkItem(Table):
+class WorkItem(Table, schema="public"):
     work_item_id: Col[int] = pg.pk(default=pg.identity())
     payload: Col[str]
     claimed_by: Col[str | None] = pg.col(default=None)
 
 
-class HitCounter(Table):
+class HitCounter(Table, schema="public"):
     hit_counter_id: Col[int] = pg.pk(default=pg.identity())
     bucket: Col[str] = pg.col(unique=True)
     hits: Col[int]

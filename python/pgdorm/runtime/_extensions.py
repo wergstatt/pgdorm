@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import replace
 
 from pgdorm._pgdorm import (
     PostgresError,
@@ -10,6 +11,7 @@ from pgdorm._pgdorm import (
 from pgdorm.model import (
     EXTENSION_SCHEMA,
     AnyTable,
+    ResolvedForeignKey,
     SchemaLintError,
     order_tables_for_ddl,
     required_extensions,
@@ -24,28 +26,54 @@ async def _commit_batch(tx: Transaction, queries: list[RustCompiledQuery]) -> No
     tx._committed = True
 
 
-async def create_all_tables(
-    tx: Transaction,
-    tables: Sequence[AnyTable],
-    *,
-    search_path: str | None,
-) -> list[str]:
-    """Create extensions, tables (FK/CTI order), and TypeTable seeds as one committed pipeline.
-
-    `BEGIN`, every statement, and `COMMIT` share a single Sync, so a whole schema costs 1 RTT.
-    """
-    ordered = order_tables_for_ddl(tables, default_schema=search_path)
-    queries: list[RustCompiledQuery] = []
-    executed: list[str] = []
-    owner_by_sql: dict[str, AnyTable] = {}
-    for name in required_extensions(ordered):
-        ddl = create_extension_ddl(name, EXTENSION_SCHEMA)
-        queries.append(ddl_as_query(ddl))
-        executed.append(ddl.sql)
+def _collect_non_public_schemas(ordered: Sequence[AnyTable], search_path: str | None) -> list[str]:
+    seen: list[str] = []
     for tbl in ordered:
-        for ddl in RustCompiledDdl.create_table_from_ir(
-            tbl._to_ir_spec(), default_schema=search_path
-        ):
+        if tbl.__pg_temp_mode__ is None:
+            sch = tbl.__pg_schema__ or search_path
+            if sch and sch != "public" and sch not in seen:
+                seen.append(sch)
+    return seen
+
+
+def _build_deferred_fk_ddls(
+    deferred_fks: Sequence[tuple[AnyTable, ResolvedForeignKey]],
+    search_path: str | None,
+) -> list[tuple[AnyTable, RustCompiledDdl]]:
+    out: list[tuple[AnyTable, RustCompiledDdl]] = []
+    for tbl, fk in deferred_fks:
+        schema = tbl.__pg_schema__ or search_path or "public"
+        fk_tuple = (
+            fk.name or "",
+            list(fk.columns),
+            fk.ref_schema or search_path,
+            fk.ref_table,
+            list(fk.ref_columns),
+            str(fk.on_delete) if fk.on_delete is not None else None,
+            fk.deferrable,
+            fk.initially_deferred,
+        )
+        ddl = RustCompiledDdl.add_foreign_key(schema, tbl.__pg_table__, fk_tuple, not_valid=False)
+        out.append((tbl, ddl))
+    return out
+
+
+def _append_table_ddls(
+    ordered: Sequence[AnyTable],
+    deferred_by_table: dict[int, set[str | None]],
+    search_path: str | None,
+    queries: list[RustCompiledQuery],
+    executed: list[str],
+    owner_by_sql: dict[str, AnyTable],
+) -> None:
+    for tbl in ordered:
+        spec = tbl._to_ir_spec()
+        if skip_fks := deferred_by_table.get(id(tbl)):
+            spec = replace(
+                spec,
+                foreign_keys=tuple(fk for fk in spec.foreign_keys if fk.name not in skip_fks),
+            )
+        for ddl in RustCompiledDdl.create_table_from_ir(spec, default_schema=search_path):
             queries.append(ddl_as_query(ddl))
             executed.append(ddl.sql)
             owner_by_sql[ddl.sql] = tbl
@@ -54,6 +82,35 @@ async def create_all_tables(
             seed_sql, compiled = compile_type_table_seed(tbl, search_path=schema)
             queries.append(compiled)
             executed.append(seed_sql)
+
+
+async def create_all_tables(
+    tx: Transaction,
+    tables: Sequence[AnyTable],
+    *,
+    search_path: str | None,
+) -> list[str]:
+    """Create extensions, schemas, tables (FK/CTI order), and TypeTable seeds in 1 RTT."""
+    ordered, deferred_fks = order_tables_for_ddl(tables, default_schema=search_path)
+    queries: list[RustCompiledQuery] = []
+    executed: list[str] = []
+    owner_by_sql: dict[str, AnyTable] = {}
+    for name in required_extensions(ordered):
+        ddl = create_extension_ddl(name, EXTENSION_SCHEMA)
+        queries.append(ddl_as_query(ddl))
+        executed.append(ddl.sql)
+    for sch in _collect_non_public_schemas(ordered, search_path):
+        ddl = RustCompiledDdl.create_schema(sch, if_not_exists=True)
+        queries.append(ddl_as_query(ddl))
+        executed.append(ddl.sql)
+    deferred_by_table: dict[int, set[str | None]] = {}
+    for tbl, fk in deferred_fks:
+        deferred_by_table.setdefault(id(tbl), set()).add(fk.name)
+    _append_table_ddls(ordered, deferred_by_table, search_path, queries, executed, owner_by_sql)
+    for tbl, ddl in _build_deferred_fk_ddls(deferred_fks, search_path):
+        queries.append(ddl_as_query(ddl))
+        executed.append(ddl.sql)
+        owner_by_sql[ddl.sql] = tbl
     try:
         await _commit_batch(tx, queries)
     except PostgresError as err:
@@ -75,7 +132,7 @@ async def drop_all_tables(
     cascade: bool = False,
 ) -> list[str]:
     """Drop `tables` in reverse FK/CTI order (`DROP TABLE IF EXISTS`) as one committed pipeline."""
-    ordered = order_tables_for_ddl(tables, default_schema=search_path)
+    ordered, _ = order_tables_for_ddl(tables, default_schema=search_path)
     ddls: list[RustCompiledDdl] = []
     for tbl in reversed(ordered):
         # Mirror create_all: temp tables and tables without a known schema stay unqualified so

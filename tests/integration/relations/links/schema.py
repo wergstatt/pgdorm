@@ -2,7 +2,7 @@ import pgdorm as pg
 from pgdorm import Col
 
 
-class Member(pg.Table):
+class Member(pg.Table, schema="public"):
     member_id: Col[int] = pg.pk(default=pg.identity())
     tenant_id: Col[int] = pg.col()
     email: Col[str] = pg.col()
@@ -12,7 +12,7 @@ class Member(pg.Table):
         return (pg.Unique(cls.tenant_id, cls.member_id),)
 
 
-class Project(pg.Table):
+class Project(pg.Table, schema="public"):
     project_id: Col[int] = pg.pk(default=pg.identity())
     tenant_id: Col[int] = pg.col()
     slug: Col[str] = pg.col()
@@ -22,7 +22,7 @@ class Project(pg.Table):
         return (pg.Unique(cls.tenant_id, cls.project_id),)
 
 
-class Role(pg.Table):
+class Role(pg.Table, schema="public"):
     role_id: Col[int] = pg.pk(default=pg.identity())
     tenant_id: Col[int] = pg.col()
     name: Col[str] = pg.col()
@@ -32,7 +32,7 @@ class Role(pg.Table):
         return (pg.Unique(cls.tenant_id, cls.role_id),)
 
 
-class ProjectMembership(pg.Table):
+class ProjectMembership(pg.Table, schema="public"):
     project_membership_id: Col[int] = pg.pk(default=pg.identity())
     tenant_id: Col[int] = pg.col()
     member_id: Col[int] = pg.col()

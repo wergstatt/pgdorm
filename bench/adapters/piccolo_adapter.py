@@ -56,7 +56,7 @@ class PiccoloAdapter(PiccoloStayMixin, OrmAdapter):
         await self._engine.start_connection_pool(min_size=1, max_size=4)
         engine = self._engine
 
-        class _PEvent(Table, db=engine, tablename="door_event"):
+        class _PEvent(Table, db=engine, tablename="door_event", schema="public"):
             door_event_id = BigSerial(primary_key=True)
             category = Text()
             code = Integer()
@@ -64,34 +64,34 @@ class PiccoloAdapter(PiccoloStayMixin, OrmAdapter):
             active = Boolean()
             recorded_at = Timestamptz()
 
-        class _PBooking(Table, db=engine, tablename="checkout_booking"):
+        class _PBooking(Table, db=engine, tablename="checkout_booking", schema="public"):
             checkout_booking_id = BigSerial(primary_key=True)
             reference_code = Text()
             guest_name = Text()
             nights = Integer()
             total_eur = Numeric(digits=(12, 2))
 
-        class _PCharge(Table, db=engine, tablename="checkout_charge"):
+        class _PCharge(Table, db=engine, tablename="checkout_charge", schema="public"):
             checkout_charge_id = BigSerial(primary_key=True)
             checkout_booking_id = ForeignKey(references=_PBooking, index=True)
             description = Text()
             quantity = Integer()
             unit_price = Numeric(digits=(12, 2))
 
-        class _PFeedItem(Table, db=engine, tablename="rate_feed"):
+        class _PFeedItem(Table, db=engine, tablename="rate_feed", schema="public"):
             rate_feed_id = BigSerial(primary_key=True)
             sku = Text(unique=True)
             label = Text()
             rate = Numeric(digits=(10, 2))
             active = Boolean()
 
-        class _PTenantItem(Table, db=engine, tablename="front_desk_note"):
+        class _PTenantItem(Table, db=engine, tablename="front_desk_note", schema="public"):
             front_desk_note_id = BigSerial(primary_key=True)
             tenant_id = Text(index=True)
             code = Text(unique=True)
             balance = Numeric(digits=(12, 2))
 
-        class _PSkuSummary(Table, db=engine, tablename="revenue_summary"):
+        class _PSkuSummary(Table, db=engine, tablename="revenue_summary", schema="public"):
             revenue_summary_id = BigSerial(primary_key=True)
             bucket_key = Text(unique=True)
             event_count = Integer()

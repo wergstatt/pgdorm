@@ -12,21 +12,21 @@ from tests.test_support.onboarding import load_sql_schema
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
-class Booking(Table):
+class Booking(Table, schema="public"):
     booking_id: Col[int] = pg.pk(default=pg.identity())
     guest_name: Col[str]
     start_date: Col[date]
     end_date: Col[date]
 
 
-class MetricSample(Table):
+class MetricSample(Table, schema="public"):
     metric_sample_id: Col[int] = pg.pk(default=pg.identity())
     kind: Col[str]
     score: Col[int]
     day: Col[date]
 
 
-class AccessTuple(Table):
+class AccessTuple(Table, schema="public"):
     access_tuple_id: Col[int] = pg.pk(default=pg.identity())
     subject_user: Col[str]
 
@@ -104,7 +104,7 @@ async def test_custom_pg_enum_in_any_array_cast(pg_db: TestDB, pg_info: PgContai
         "CREATE TYPE job_state AS ENUM ('queued', 'running', 'done');",
     )
 
-    class JobRun(Table):
+    class JobRun(Table, schema="public"):
         job_run_id: Col[int] = pg.pk(default=pg.identity())
         state: Col[Annotated[str, CustomType(pg_type="job_state")]]
 

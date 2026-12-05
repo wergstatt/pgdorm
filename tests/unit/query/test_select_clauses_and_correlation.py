@@ -9,24 +9,24 @@ from pgdorm.query import compile_statement as compile_stmt
 pytestmark = pytest.mark.unit
 
 
-class Metric(Table):
+class Metric(Table, schema="public"):
     metric_id: Col[int] = pg.pk()
     kind: Col[str]
     score: Col[int]
     day: Col[date]
 
 
-class Dag(Table):
+class Dag(Table, schema="public"):
     dag_id: Col[str] = pg.pk()
     is_paused: Col[bool]
 
 
-class TaskInstance(Table):
+class TaskInstance(Table, schema="public"):
     task_instance_id: Col[int] = pg.pk(default=pg.identity())
     dag_id: Col[str]
 
 
-class ClubMember(Table):
+class ClubMember(Table, schema="public"):
     club_member_id: Col[int] = pg.pk(default=pg.identity())
     firstname: Col[str]
     surname: Col[str]
@@ -35,7 +35,7 @@ class ClubMember(Table):
 
 def test_select_distinct_and_distinct_on() -> None:
     q1 = pg.compile(pg.select(Metric).columns(Metric.kind).distinct())
-    assert q1.sql == "SELECT DISTINCT kind\nFROM metric"
+    assert q1.sql == "SELECT DISTINCT kind\nFROM public.metric"
 
     q2 = pg.compile(
         pg.select(Metric)
@@ -44,7 +44,7 @@ def test_select_distinct_and_distinct_on() -> None:
         .order_by(Metric.kind.asc(), Metric.score.desc())
     )
     assert q2.sql == (
-        "SELECT DISTINCT ON (kind) kind, score\nFROM metric\nORDER BY kind ASC, score DESC"
+        "SELECT DISTINCT ON (kind) kind, score\nFROM public.metric\nORDER BY kind ASC, score DESC"
     )
 
     q3 = pg.compile(pg.select(Metric).distinct(Metric.kind, Metric.score + 1))
@@ -57,7 +57,9 @@ def test_correlated_exists_qualifies_columns_and_selects_1() -> None:
             pg.exists(pg.select(Dag).where(Dag.dag_id == TaskInstance.dag_id))
         )
     )
-    expected = "EXISTS (\n  SELECT 1\n  FROM dag\n  WHERE dag.dag_id = task_instance.dag_id\n)"
+    expected = (
+        "EXISTS (\n  SELECT 1\n  FROM public.dag\n  WHERE dag.dag_id = task_instance.dag_id\n)"
+    )
     assert expected in q.sql
 
 

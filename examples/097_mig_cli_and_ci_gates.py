@@ -13,7 +13,7 @@ from schema import ACT1_TABLES, DATABASE_URL
 SCHEMA = "ex_mig_cli_and_ci_gates"
 
 
-class UnmanagedNote(pg.Table):
+class UnmanagedNote(pg.Table, schema="public"):
     unmanaged_note_id: pg.Col[int] = pg.pk(default=pg.identity())
     body: pg.Col[str] = pg.col()
 

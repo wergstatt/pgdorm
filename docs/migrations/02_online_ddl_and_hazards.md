@@ -56,7 +56,8 @@ Edit `Room` in place to widen `number` from `Code` (`VARCHAR(8)`) to `str` (`TEX
 
 <!-- dorm:schema-diff mig_online_ddl_and_hazards#OnlineHardened.Room -->
 ```diff title="models.py · Room"
- class Room(pg.Table):
+-class Room(HousekeepingTable):
++class Room(pg.Table, schema="public"):
      room_id: Col[int] = pg.pk(default=pg.identity())
      dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
 -    number: Col[Code]
@@ -162,7 +163,7 @@ Adding a volatile default (`pg.uuidv7()`), a `STORED` generated column, widening
 
 <!-- dorm:schema-diff mig_online_ddl_and_hazards#OnlineHardened.Room mig_online_ddl_and_hazards#RewriteBlocked.Room title="models.py · Room (rewrite hazards)" -->
 ```diff title="models.py · Room (rewrite hazards)"
- class Room(pg.Table):
+ class Room(pg.Table, schema="public"):
      ...
      out_of_service: Col[bool] = pg.col(default=False)
      heavy_duty: Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
@@ -185,7 +186,7 @@ Adding a volatile default (`pg.uuidv7()`), a `STORED` generated column, widening
 
 <!-- dorm:schema-diff mig_online_ddl_and_hazards#OnlineHardened.Room mig_online_ddl_and_hazards#DropOutOfService.Room title="models.py · Room (drop + INT4 → INT8 rewrite)" -->
 ```diff title="models.py · Room (drop + INT4 → INT8 rewrite)"
- class Room(pg.Table):
+ class Room(pg.Table, schema="public"):
      ...
      floor: Col[pg.Int2]
      room_category_type_id: Col[RoomCategory]
@@ -279,7 +280,7 @@ async def test_view_and_matview_dependencies_block_drop_and_retype_preflight(
     assert ("invoice_totals_mv", True, "invoice", "amount") in dep_triples
 
     # 1. Dropping a column referenced by view & matview emits a blocking view_dependency hazard.
-    class Invoice(pg.Table):
+    class Invoice(pg.Table, schema="public"):
         invoice_id: pg.Col[int] = pg.pk()
         memo: pg.Col[str | None] = pg.col(default=None)
 
@@ -291,7 +292,7 @@ async def test_view_and_matview_dependencies_block_drop_and_retype_preflight(
 
     # 2. Retyping a dependent column also emits a blocking view_dependency hazard.
     class _Retype:
-        class Invoice(pg.Table):
+        class Invoice(pg.Table, schema="public"):
             invoice_id: pg.Col[int] = pg.pk()
             amount: pg.Col[pg.BigInt] = pg.col()
             memo: pg.Col[str | None] = pg.col(default=None)
@@ -303,7 +304,7 @@ async def test_view_and_matview_dependencies_block_drop_and_retype_preflight(
 
     # 3. Dropping an unrelated column (`memo`) is NOT blocked by view_dependency.
     class _DropMemo:
-        class Invoice(pg.Table):
+        class Invoice(pg.Table, schema="public"):
             invoice_id: pg.Col[int] = pg.pk()
             amount: pg.Col[pg.Int4] = pg.col()
 

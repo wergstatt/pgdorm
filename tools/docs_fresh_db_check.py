@@ -25,13 +25,52 @@ def discover_examples() -> list[Path]:
     return sorted(p for p in EXAMPLES_DIR.glob("*.py") if _EXAMPLE_RE.match(p.name))
 
 
-def _run_example(path: Path, env: dict[str, str]) -> str | None:
+def _run_example(path: Path, container_id: str, base_dsn: str) -> str | None:
+    db_name = f"ex_{path.stem}"
+    subprocess.run(
+        [
+            "docker",
+            "exec",
+            container_id,
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "postgres",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            f'CREATE DATABASE "{db_name}";',
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
+    env = os.environ.copy()
+    env["DATABASE_URL"] = f"{base_dsn}/{db_name}"
     res = subprocess.run(
         [sys.executable, str(path)],
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,
         text=True,
+    )
+    subprocess.run(
+        [
+            "docker",
+            "exec",
+            container_id,
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "postgres",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE);',
+        ],
+        check=False,
+        stdout=subprocess.DEVNULL,
     )
     if res.returncode == 0:
         return None
@@ -71,21 +110,19 @@ def main() -> int:
         ]
         subprocess.run(setup_cmd, check=True, stdout=subprocess.DEVNULL)
 
-        dsn = (
+        base_dsn = (
             f"postgresql://postgres:dorm@"
-            f"{pg_ctr.get_container_host_ip()}:{pg_ctr.get_exposed_port(5432)}/postgres"
+            f"{pg_ctr.get_container_host_ip()}:{pg_ctr.get_exposed_port(5432)}"
         )
-        env = os.environ.copy()
-        env["DATABASE_URL"] = dsn
 
         boot, rest = _split_bootstrap(examples)
         failures: list[str] = []
-        if err := _run_example(boot, env):
+        if err := _run_example(boot, str(container_id), base_dsn):
             failures.append(err)
 
         workers = max(1, min(8, os.cpu_count() or 4, len(rest) or 1))
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            for err in pool.map(lambda p: _run_example(p, env), rest):
+            for err in pool.map(lambda p: _run_example(p, str(container_id), base_dsn), rest):
                 if err is not None:
                     failures.append(err)
 

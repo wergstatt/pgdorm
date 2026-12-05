@@ -3,7 +3,7 @@ from uuid import UUID
 import pgdorm as pg
 
 
-class CloudTenant(pg.Table):
+class CloudTenant(pg.Table, schema="public"):
     cloud_tenant_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7())
     slug: pg.Col[str] = pg.col(unique=True)
     plan: pg.Col[str] = pg.col()

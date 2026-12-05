@@ -21,7 +21,7 @@ from pgdorm.model._constraints import (
 )
 from pgdorm.model._expr import Expr
 from pgdorm.model._meta import extract_class_annotations
-from pgdorm.model._rules import camel_to_snake, validate_table_naming
+from pgdorm.model._rules import camel_to_snake, validate_required_schema, validate_table_naming
 from pgdorm.model._table_alias import alias_table
 from pgdorm.model._types import SchemaLintError, TableRef
 
@@ -94,6 +94,7 @@ def _validate_type_table_args(
             f"TypeTable {cls_name!r}: `enum=` is no longer accepted; "
             "TypeTable subclasses IntEnum directly — declare members on the class body."
         )
+    validate_required_schema(cls_name, schema)
     if schema == "_pgdorm" and module_name != "pgdorm.migrate._exec._schema":
         raise SchemaLintError(f"{cls_name}: schema '_pgdorm' is reserved for pgdorm.")
     own_anns = extract_class_annotations(classdict)

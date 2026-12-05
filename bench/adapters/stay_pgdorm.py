@@ -10,33 +10,33 @@ from bench.stay_graph import BookingStatus, StayGraphDataset
 from pgdorm import Col
 
 
-class Region(pg.Table):
+class Region(pg.Table, schema="public"):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[str] = pg.col(unique=True)
     name: Col[str] = pg.col()
 
 
-class Dormitory(pg.Table):
+class Dormitory(pg.Table, schema="public"):
     dormitory_id: Col[int] = pg.pk(default=pg.identity())
     region_id: Col[int] = pg.fk(Region.region_id, on_delete=pg.enums.OnDelete.CASCADE)
     name: Col[str] = pg.col()
 
 
-class Room(pg.Table):
+class Room(pg.Table, schema="public"):
     room_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[str] = pg.col()
     floor: Col[pg.Int4] = pg.col()
 
 
-class Guest(pg.Table):
+class Guest(pg.Table, schema="public"):
     guest_id: Col[int] = pg.pk(default=pg.identity())
     first_name: Col[str] = pg.col()
     last_name: Col[str] = pg.col()
     loyalty_tier_id: Col[pg.Int4] = pg.col()
 
 
-class Booking(pg.Table):
+class Booking(pg.Table, schema="public"):
     booking_id: Col[int] = pg.pk(default=pg.identity())
     guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
     reference_code: Col[str] = pg.col(unique=True)
@@ -44,21 +44,21 @@ class Booking(pg.Table):
     nights: Col[pg.Int4] = pg.col()
 
 
-class RoomAssignment(pg.Table):
+class RoomAssignment(pg.Table, schema="public"):
     room_assignment_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete=pg.enums.OnDelete.CASCADE)
     room_id: Col[int] = pg.fk(Room.room_id, on_delete=pg.enums.OnDelete.CASCADE)
     assigned_label: Col[str] = pg.col()
 
 
-class Charge(pg.Table):
+class Charge(pg.Table, schema="public"):
     charge_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete=pg.enums.OnDelete.CASCADE)
     description: Col[str] = pg.col()
     amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
 
 
-class Payment(pg.Table):
+class Payment(pg.Table, schema="public"):
     payment_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete=pg.enums.OnDelete.CASCADE)
     payment_method_id: Col[pg.Int4] = pg.col()

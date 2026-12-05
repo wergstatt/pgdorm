@@ -1,6 +1,7 @@
 """Pytest plugin providing capability markers, auto-tiering, and 3-tier Dormitory DB fixtures."""
 
 import re
+import subprocess
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -90,26 +91,68 @@ def _worker_tag(request: pytest.FixtureRequest) -> str:
     return f"{worker_id}_{uuid.uuid4().hex[:6]}"
 
 
+_DB_NAME_BY_TEST_DB: dict[int, str] = {}
+
+
+def register_test_db_name(test_db: TestDB, db_name: str) -> None:
+    _DB_NAME_BY_TEST_DB[id(test_db)] = db_name
+
+
+def get_test_db_name(test_db: TestDB) -> str | None:
+    return _DB_NAME_BY_TEST_DB.get(id(test_db))
+
+
+def unregister_test_db_name(test_db: TestDB) -> None:
+    _DB_NAME_BY_TEST_DB.pop(id(test_db), None)
+
+
+def psql_exec(container_id: str, database: str, sql: str) -> None:
+    subprocess.run(
+        [
+            "docker",
+            "exec",
+            container_id,
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            database,
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            sql,
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def worker_db_dsn(pg_info: PgContainerInfo, db_name: str) -> str:
+    return f"postgresql://{pg_info.user}:{pg_info.password}@{pg_info.host}:{pg_info.port}/{db_name}"
+
+
 @pytest.fixture(scope="session")
 async def _dorm_ro_env(pg_info: PgContainerInfo, _worker_tag: str) -> AsyncIterator[DormSeededEnv]:
-    """Worker-scoped Elephant Dormitory schema created and seeded ONCE per pytest worker."""
-    schema_name = f"dorm_ro_{_worker_tag}"
-    admin = await pg.Pool.connect(pg_info.dsn, max_size=1, pool_mode=pg_info.pool_mode)
-    await admin.create_schema(schema_name, if_not_exists=False)
+    """Worker-scoped Elephant Dormitory database created and seeded ONCE per pytest worker."""
+    db_name = f"dorm_ro_{_worker_tag}"
+    assert pg_info.container_id is not None, "dorm_seeded requires a Docker PG container"
+    psql_exec(
+        pg_info.container_id, "postgres", f'CREATE DATABASE "{db_name}" TEMPLATE pgdorm_template'
+    )
     pool = await pg.Pool.connect(
-        pg_info.dsn,
+        worker_db_dsn(pg_info, db_name),
         max_size=4,
-        search_path=schema_name,
         pool_mode=pg_info.pool_mode,
     )
     try:
         await create_dorm_schema(pool)
         seed = await seed_full_dorm(pool)
-        yield DormSeededEnv(pool=pool.read_only(), schema=schema_name, seed=seed)
+        yield DormSeededEnv(pool=pool.read_only(), schema=db_name, seed=seed)
     finally:
         await pool.close()
-        await admin.drop_schema(schema_name, if_exists=True, cascade=True)
-        await admin.close()
+        psql_exec(
+            pg_info.container_id, "postgres", f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)'
+        )
 
 
 @pytest.fixture
@@ -120,23 +163,26 @@ def dorm_seeded(_dorm_ro_env: DormSeededEnv) -> DormSeededEnv:
 
 @pytest.fixture(scope="session")
 async def _dorm_rw_pool(pg_info: PgContainerInfo, _worker_tag: str) -> AsyncIterator[TestDB]:
-    """Worker-scoped read-write Elephant Dormitory schema with DDL & TypeTables built ONCE."""
-    schema_name = f"dorm_rw_{_worker_tag}"
-    admin = await pg.Pool.connect(pg_info.dsn, max_size=1, pool_mode=pg_info.pool_mode)
-    await admin.create_schema(schema_name, if_not_exists=False)
+    """Worker-scoped read-write Elephant Dormitory database with DDL & TypeTables built ONCE."""
+    db_name = f"dorm_rw_{_worker_tag}"
+    assert pg_info.container_id is not None, "dorm_db requires a Docker PG container"
+    psql_exec(
+        pg_info.container_id, "postgres", f'CREATE DATABASE "{db_name}" TEMPLATE pgdorm_template'
+    )
+    db_dsn = worker_db_dsn(pg_info, db_name)
     pool = await pg.Pool.connect(
-        pg_info.dsn,
+        db_dsn,
         max_size=4,
-        search_path=schema_name,
         pool_mode=pg_info.pool_mode,
     )
     try:
         await create_dorm_schema(pool)
-        yield TestDB(pool, schema_name)
+        yield TestDB(pool, db_name, dsn=db_dsn)
     finally:
         await pool.close()
-        await admin.drop_schema(schema_name, if_exists=True, cascade=True)
-        await admin.close()
+        psql_exec(
+            pg_info.container_id, "postgres", f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)'
+        )
 
 
 @pytest.fixture

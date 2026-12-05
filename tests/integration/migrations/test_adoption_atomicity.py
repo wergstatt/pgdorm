@@ -175,7 +175,7 @@ async def test_schema_override_partitioned_unique_and_pk_drift(
 
     # Adding pg.Unique to an existing partitioned table succeeds (no CONCURRENTLY 0A000).
     def _reading_v1() -> type[pg.Table]:
-        class Reading(pg.Table):
+        class Reading(pg.Table, schema="public"):
             reading_id: pg.Col[int] = pg.col(default=pg.identity())
             day: pg.Col[str] = pg.col()
             sensor: pg.Col[str] = pg.col()
@@ -190,7 +190,7 @@ async def test_schema_override_partitioned_unique_and_pk_drift(
         return Reading
 
     def _reading_v2() -> type[pg.Table]:
-        class Reading(pg.Table):
+        class Reading(pg.Table, schema="public"):
             reading_id: pg.Col[int] = pg.col(default=pg.identity())
             day: pg.Col[str] = pg.col()
             sensor: pg.Col[str] = pg.col()
@@ -213,7 +213,7 @@ async def test_schema_override_partitioned_unique_and_pk_drift(
     assert rec_uq is not None
 
     # Out-of-band PK change is detected by both plan_migration and check_drift.
-    class Widget(pg.Table):
+    class Widget(pg.Table, schema="public"):
         widget_id: pg.Col[int] = pg.pk(default=pg.identity())
         code: pg.Col[str] = pg.col(unique=True)
 

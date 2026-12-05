@@ -3,7 +3,7 @@ import pytest
 import pgdorm as pg
 
 
-class QueueJob(pg.Table):
+class QueueJob(pg.Table, schema="public"):
     queue_job_id: pg.Col[int] = pg.pk(default=pg.identity())
     queue: pg.Col[str] = pg.col()
     status: pg.Col[str] = pg.col()
@@ -11,13 +11,13 @@ class QueueJob(pg.Table):
     meta: pg.Col[pg.Jsonb[dict[str, object]]] = pg.col()
 
 
-class QueueArchive(pg.Table):
+class QueueArchive(pg.Table, schema="public"):
     queue_archive_id: pg.Col[int] = pg.pk(default=pg.identity())
     queue: pg.Col[str] = pg.col()
     status: pg.Col[str] = pg.col()
 
 
-class QueueWorker(pg.Table):
+class QueueWorker(pg.Table, schema="public"):
     queue_worker_id: pg.Col[int] = pg.pk(default=pg.identity())
     queue: pg.Col[str] = pg.col()
     active: pg.Col[bool] = pg.col()

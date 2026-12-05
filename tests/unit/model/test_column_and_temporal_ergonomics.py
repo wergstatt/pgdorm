@@ -10,7 +10,7 @@ from pgdorm.query import compile_statement as compile_stmt
 pytestmark = pytest.mark.unit
 
 
-class AccessTuple(Table):
+class AccessTuple(Table, schema="public"):
     access_tuple_id: Col[int] = pg.pk(default=pg.identity())
     subject_user: Col[str]
     target_object: Annotated[Col[str], "meta"]
@@ -18,7 +18,7 @@ class AccessTuple(Table):
     __dunder__: Col[str] = pg.col(default="x")
 
 
-class Booking(Table):
+class Booking(Table, schema="public"):
     booking_id: Col[int] = pg.pk(default=pg.identity())
     start_date: Col[date]
     end_date: Col[date]
@@ -36,7 +36,7 @@ def test_leading_underscore_columns_rejected_and_private_attrs_ignored() -> None
     assert row.target_object == "doc:1"
     with pytest.raises(pg.SchemaLintError, match="lowercase snake_case"):
 
-        class BadLeadingUnderscore(Table):
+        class BadLeadingUnderscore(Table, schema="public"):
             bad_leading_underscore_id: Col[int] = pg.pk()
             _user: Annotated[Col[str], "meta"]
 

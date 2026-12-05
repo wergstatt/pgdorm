@@ -48,7 +48,7 @@ async def test_onboarding_cli_end_to_end(
     capsys.readouterr()
 
     # audit-schema text & JSON (with and without live SQL definitions).
-    rc = await pgm.run_cli(["--dsn", pg_info.dsn, "--schema", pg_db.schema, "audit-schema"])
+    rc = await pgm.run_cli(["--dsn", pg_db.dsn, "--schema", pg_db.schema, "audit-schema"])
     assert rc == 0
     out_text = capsys.readouterr().out
     assert "MIGRATABLE" in out_text
@@ -56,7 +56,7 @@ async def test_onboarding_cli_end_to_end(
     rc_json = await pgm.run_cli(
         [
             "--dsn",
-            pg_info.dsn,
+            pg_db.dsn,
             "--schema",
             pg_db.schema,
             "--json",
@@ -73,7 +73,7 @@ async def test_onboarding_cli_end_to_end(
     rc_scaf_stdout = await pgm.run_cli(
         [
             "--dsn",
-            pg_info.dsn,
+            pg_db.dsn,
             "--schema",
             pg_db.schema,
             "scaffold",
@@ -87,7 +87,7 @@ async def test_onboarding_cli_end_to_end(
     rc_scaf_json = await pgm.run_cli(
         [
             "--dsn",
-            pg_info.dsn,
+            pg_db.dsn,
             "--schema",
             pg_db.schema,
             "--json",
@@ -104,7 +104,7 @@ async def test_onboarding_cli_end_to_end(
     rc_scaf_out = await pgm.run_cli(
         [
             "--dsn",
-            pg_info.dsn,
+            pg_db.dsn,
             "--schema",
             pg_db.schema,
             "scaffold",
@@ -125,7 +125,7 @@ async def test_onboarding_cli_end_to_end(
         rc_ap_text = await pgm.run_cli(
             [
                 "--dsn",
-                pg_info.dsn,
+                pg_db.dsn,
                 "--schema",
                 pg_db.schema,
                 "--app",
@@ -142,7 +142,7 @@ async def test_onboarding_cli_end_to_end(
         rc_ap_json = await pgm.run_cli(
             [
                 "--dsn",
-                pg_info.dsn,
+                pg_db.dsn,
                 "--schema",
                 pg_db.schema,
                 "--app",
@@ -161,7 +161,7 @@ async def test_onboarding_cli_end_to_end(
         rc_ap_sql = await pgm.run_cli(
             [
                 "--dsn",
-                pg_info.dsn,
+                pg_db.dsn,
                 "--schema",
                 pg_db.schema,
                 "--app",
@@ -199,7 +199,7 @@ async def test_onboarding_cli_blocker_exit_code_and_runner_edges(
         INSERT INTO plain_tt (id, label) VALUES (1, 'one');
         """,
     )
-    rc = await pgm.run_cli(["--dsn", pg_info.dsn, "--schema", pg_db.schema, "audit-schema"])
+    rc = await pgm.run_cli(["--dsn", pg_db.dsn, "--schema", pg_db.schema, "audit-schema"])
     assert rc == 3
     assert "BLOCKER" in capsys.readouterr().out
 
@@ -227,7 +227,7 @@ async def test_onboarding_cli_blocker_exit_code_and_runner_edges(
     assert scaf.warnings
 
     # Exercise finalize_external failure recording when a post-commit step fails.
-    class FailItem(pg.Table):
+    class FailItem(pg.Table, schema="public"):
         fail_item_id: pg.Col[int] = pg.pk(default=pg.identity())
 
     bad_plan = pgm.compile_plan(
@@ -315,7 +315,7 @@ async def test_onboarding_catalog_and_cli_remaining_branches(
     rc_scaf = await pgm.run_cli(
         [
             "--dsn",
-            pg_info.dsn,
+            pg_db.dsn,
             "--schema",
             pg_db.schema,
             "--ignore-table",
@@ -347,7 +347,7 @@ async def test_onboarding_catalog_and_cli_remaining_branches(
         rc_clean = await pgm.run_cli(
             [
                 "--dsn",
-                pg_info.dsn,
+                pg_db.dsn,
                 "--schema",
                 pg_db.schema,
                 "--app",
@@ -364,7 +364,7 @@ async def test_onboarding_catalog_and_cli_remaining_branches(
             await pgm.run_cli(
                 [
                     "--dsn",
-                    pg_info.dsn,
+                    pg_db.dsn,
                     "--schema",
                     pg_db.schema,
                     "--app",
@@ -378,7 +378,7 @@ async def test_onboarding_catalog_and_cli_remaining_branches(
             await pgm.run_cli(
                 [
                     "--dsn",
-                    pg_info.dsn,
+                    pg_db.dsn,
                     "--schema",
                     pg_db.schema,
                     "--app",
@@ -391,7 +391,7 @@ async def test_onboarding_catalog_and_cli_remaining_branches(
     finally:
         sys.modules.pop(mod_name, None)
 
-    class ParentRef(pg.Table):
+    class ParentRef(pg.Table, schema="public"):
         parent_ref_id: pg.Col[int] = pg.pk(default=pg.identity())
 
     post_plan = pgm.compile_plan(
@@ -457,7 +457,7 @@ async def test_onboarding_modernize_and_uuidv7_surrogate_live(
     rc = await pgm.run_cli(
         [
             "--dsn",
-            pg_info.dsn,
+            pg_db.dsn,
             "--schema",
             pg_db.schema,
             "scaffold",

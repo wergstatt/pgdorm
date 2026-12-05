@@ -6,11 +6,11 @@ from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import ALL_TABLES, Dormitory, Region, Room, RoomCategoryType
 
 
-class DropStiKindType(pg.TypeTable):
+class DropStiKindType(pg.TypeTable, schema="public"):
     PRIMARY = 1
 
 
-class DropStiRoot(pg.Table):
+class DropStiRoot(pg.Table, schema="public"):
     drop_sti_root_id: pg.Col[int] = pg.pk(default=pg.identity())
     drop_sti_kind_type_id: pg.Col[DropStiKindType] = pg.discriminator(DropStiKindType)
 
@@ -59,14 +59,14 @@ async def test_drop_all_follows_the_search_path_create_all_used(
     pg_db: TestDB, pg_info: PgContainerInfo
 ) -> None:
     # A multi-schema search_path leaves no single default schema: both calls stay unqualified.
-    pool = await pg.Pool.connect(pg_info.dsn, max_size=1, search_path=[pg_db.schema, "public"])
+    pool = await pg.Pool.connect(pg_db.dsn, max_size=1, search_path=[pg_db.schema, "public"])
     try:
         await pool.create_all(Region, RoomCategoryType)
         assert {"region", "room_category_type"} <= set(
-            (await pgm.introspect_schema(pg_db, pg_db.schema)).tables
+            (await pgm.introspect_schema(pg_db, "core")).tables
         )
         await pool.drop_all(Region, RoomCategoryType)
-        live = await pgm.introspect_schema(pg_db, pg_db.schema)
+        live = await pgm.introspect_schema(pg_db, "core")
         assert not {"region", "room_category_type"} & set(live.tables)
     finally:
         await pool.close()

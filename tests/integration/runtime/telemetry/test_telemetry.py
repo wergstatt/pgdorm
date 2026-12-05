@@ -23,7 +23,7 @@ async def test_pool_stats_and_op_tag_counters(
     await pg_db.create_all(ServiceEvent)
 
     pool = await pg.Pool.connect(
-        pg_info.dsn,
+        pg_db.dsn,
         max_size=2,
         search_path=pg_db.schema,
         pool_mode=pg_info.pool_mode,
@@ -84,7 +84,7 @@ async def test_telemetry_hook_connect_swap_and_detach(
     assert isinstance(hook1, pg.TelemetryHook)
 
     pool = await pg.Pool.connect(
-        pg_info.dsn,
+        pg_db.dsn,
         max_size=2,
         search_path=pg_db.schema,
         pool_mode=pg_info.pool_mode,

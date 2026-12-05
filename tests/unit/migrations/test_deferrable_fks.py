@@ -16,7 +16,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_initially_deferred_without_deferrable_raises_schema_lint_error() -> None:
-    class Parent(pg.Table):
+    class Parent(pg.Table, schema="public"):
         parent_id: pg.Col[int] = pg.pk()
 
     with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
@@ -30,7 +30,7 @@ def test_initially_deferred_without_deferrable_raises_schema_lint_error() -> Non
             on_delete=pg.enums.OnDelete.NO_ACTION,
         )
 
-    class Child(pg.Table):
+    class Child(pg.Table, schema="public"):
         child_id: pg.Col[int] = pg.pk()
         parent_id: pg.Col[int] = pg.col()
 
@@ -73,10 +73,10 @@ def test_snapshot_json_roundtrip_and_sparse_defaults() -> None:
 
 
 def test_snapshot_from_tables_and_create_table_ddl() -> None:
-    class Parent(pg.Table):
+    class Parent(pg.Table, schema="public"):
         parent_id: pg.Col[int] = pg.pk()
 
-    class Child(pg.Table):
+    class Child(pg.Table, schema="public"):
         child_id: pg.Col[int] = pg.pk()
         parent_id: pg.Col[int] = pg.fk(
             Parent.parent_id,
@@ -115,16 +115,16 @@ def test_snapshot_from_tables_and_create_table_ddl() -> None:
 
 
 def test_diff_and_compile_plan_deferrable_transitions() -> None:
-    class Parent(pg.Table):
+    class Parent(pg.Table, schema="public"):
         parent_id: pg.Col[int] = pg.pk()
 
     class Plain:
-        class Child(pg.Table):
+        class Child(pg.Table, schema="public"):
             child_id: pg.Col[int] = pg.pk()
             parent_id: pg.Col[int] = pg.fk(Parent.parent_id, on_delete=pg.enums.OnDelete.CASCADE)
 
     class Deferred:
-        class Child(pg.Table):
+        class Child(pg.Table, schema="public"):
             child_id: pg.Col[int] = pg.pk()
             parent_id: pg.Col[int] = pg.fk(
                 Parent.parent_id,
@@ -134,7 +134,7 @@ def test_diff_and_compile_plan_deferrable_transitions() -> None:
             )
 
     class Immediate:
-        class Child(pg.Table):
+        class Child(pg.Table, schema="public"):
             child_id: pg.Col[int] = pg.pk()
             parent_id: pg.Col[int] = pg.fk(
                 Parent.parent_id,
@@ -165,7 +165,7 @@ def test_diff_and_compile_plan_deferrable_transitions() -> None:
 
 
 def test_scaffold_models_emits_deferrable_kwargs() -> None:
-    class Parent(pg.Table):
+    class Parent(pg.Table, schema="public"):
         parent_id: pg.Col[int] = pg.pk()
         code: pg.Col[str] = pg.col()
 
@@ -173,7 +173,7 @@ def test_scaffold_models_emits_deferrable_kwargs() -> None:
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (pg.Unique(cls.parent_id, cls.code),)
 
-    class Child(pg.Table):
+    class Child(pg.Table, schema="public"):
         child_id: pg.Col[int] = pg.pk()
         parent_id: pg.Col[int] = pg.fk(
             Parent.parent_id,

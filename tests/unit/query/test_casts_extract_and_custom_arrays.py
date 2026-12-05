@@ -10,14 +10,14 @@ from pgdorm.query import compile_statement as compile_stmt
 pytestmark = pytest.mark.unit
 
 
-class Metric(Table):
+class Metric(Table, schema="public"):
     metric_id: Col[int] = pg.pk()
     kind: Col[str]
     score: Col[int]
     day: Col[date]
 
 
-class TaskRun(Table):
+class TaskRun(Table, schema="public"):
     task_run_id: Col[int] = pg.pk(default=pg.identity())
     dag_id: Col[str]
     state: Col[Annotated[str, CustomType(pg_type="task_state")]]
@@ -25,13 +25,13 @@ class TaskRun(Table):
 
 def test_reverse_arithmetic_preserves_order() -> None:
     q_sub = pg.compile(pg.select(Metric).columns(100 - Metric.score))
-    assert q_sub.sql == "SELECT $1 - score\nFROM metric"
+    assert q_sub.sql == "SELECT $1 - score\nFROM public.metric"
 
     q_add = pg.compile(pg.select(Metric).columns(10 + Metric.score))
-    assert q_add.sql == "SELECT $1 + score\nFROM metric"
+    assert q_add.sql == "SELECT $1 + score\nFROM public.metric"
 
     q_mul = pg.compile(pg.select(Metric).columns(2 * Metric.score))
-    assert q_mul.sql == "SELECT $1 * score\nFROM metric"
+    assert q_mul.sql == "SELECT $1 * score\nFROM public.metric"
 
 
 def test_expr_in_any_and_param_slot() -> None:
@@ -72,12 +72,12 @@ def test_extract_and_common_sql_cast_spellings() -> None:
     q_col = pg.compile(
         pg.select(Metric).columns(pg.extract(pg.enums.ExtractField.YEAR, Metric.day))
     )
-    assert q_col.sql == "SELECT extract(YEAR FROM day)\nFROM metric"
+    assert q_col.sql == "SELECT extract(YEAR FROM day)\nFROM public.metric"
 
     q_expr = pg.compile(
         pg.select(Metric).columns(pg.extract(pg.enums.ExtractField.MONTH, Metric.day + 1))
     )
-    assert q_expr.sql == "SELECT extract(MONTH FROM day + $1)\nFROM metric"
+    assert q_expr.sql == "SELECT extract(MONTH FROM day + $1)\nFROM public.metric"
 
     q_lit = pg.compile(pg.select_expr(pg.extract(pg.enums.ExtractField.DAY, date(2026, 4, 15))))
     assert q_lit.sql == "SELECT extract(DAY FROM $1)"

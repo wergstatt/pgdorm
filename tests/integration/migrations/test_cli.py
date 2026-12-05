@@ -32,7 +32,7 @@ async def test_cli_end_to_end(
         "--config",
         str(cfg),
         "--dsn",
-        pg_info.dsn,
+        pg_db.dsn,
         "--schema",
         pg_db.schema,
         "--pool-mode",
@@ -171,10 +171,10 @@ async def test_cli_baseline_upgrade_and_config_guards(
 
     # Invalid app targets fail loudly
     with pytest.raises(ValueError, match=r"module\.path:attr"):
-        await pgm.run_cli(["--app", "not_a_target", "--dsn", pg_info.dsn, "status"])
+        await pgm.run_cli(["--app", "not_a_target", "--dsn", pg_db.dsn, "status"])
     with pytest.raises(TypeError, match="MigrationApp"):
         await pgm.run_cli(
-            ["--app", "tests.integration.migrations.schema:Account", "--dsn", pg_info.dsn, "status"]
+            ["--app", "tests.integration.migrations.schema:Account", "--dsn", pg_db.dsn, "status"]
         )
 
     # Adopt existing schema with `baseline`, then apply code-defined migration via `upgrade`
@@ -184,7 +184,7 @@ async def test_cli_baseline_upgrade_and_config_guards(
     base_args = [
         "--app",
         "tests.integration.migrations.schema:CLI_MIGRATION_APP",
-        f"--dsn={pg_info.dsn}",
+        f"--dsn={pg_db.dsn}",
         "--schema",
         pg_db.schema,
         "--pool-mode",
@@ -242,7 +242,7 @@ async def test_cli_baseline_upgrade_and_config_guards(
             "--app",
             "tests.integration.migrations.schema:CLI_MIGRATION_APP",
             "--dsn",
-            pg_info.dsn,
+            pg_db.dsn,
             "--schema",
             base_schema,
             "--pool-mode",

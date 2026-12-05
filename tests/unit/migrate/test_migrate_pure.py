@@ -240,20 +240,20 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
     class TmpTbl(pg.Table, temp=True):
         val: pg.Col[int] = pg.col()
 
-    class RoTbl(pg.Table, read_only=True):
+    class RoTbl(pg.Table, read_only=True, schema="public"):
         val: pg.Col[int] = pg.col()
 
-    class PlainBase(pg.Table):
+    class PlainBase(pg.Table, schema="public"):
         plain_base_id: pg.Col[int] = pg.pk(default=pg.identity())
         label: pg.Col[str] = pg.col()
 
-    class NoAct(pg.Table):
+    class NoAct(pg.Table, schema="public"):
         no_act_id: pg.Col[int] = pg.pk()
         plain_base_id: pg.Col[int] = pg.fk(
             PlainBase.plain_base_id, on_delete=pg.enums.OnDelete.NO_ACTION, auto_index=False
         )
 
-    class RichNorm(pg.Table):
+    class RichNorm(pg.Table, schema="public"):
         rich_norm_id: pg.Col[int] = pg.pk()
         tags: pg.Col[list[str]] = pg.col()
         score: pg.Col[Annotated[Decimal, pg.Numeric(precision=12)]] = pg.col()
@@ -293,7 +293,7 @@ def _diff_tables(
 
 def test_changed_check_expression_with_stable_name_is_migrated() -> None:
     class V1:
-        class UnitWidget(pg.Table):
+        class UnitWidget(pg.Table, schema="public"):
             unit_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
             qty: pg.Col[int] = pg.col()
 
@@ -302,7 +302,7 @@ def test_changed_check_expression_with_stable_name_is_migrated() -> None:
                 return (pg.Check(cls.qty > 0),)
 
     class V2:
-        class UnitWidget(pg.Table):
+        class UnitWidget(pg.Table, schema="public"):
             unit_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
             qty: pg.Col[int] = pg.col()
 
@@ -335,14 +335,14 @@ def test_changed_check_expression_with_stable_name_is_migrated() -> None:
 
 
 def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
-    class UnitShapeType(pg.TypeTable):
+    class UnitShapeType(pg.TypeTable, schema="public"):
         CIRCLE = 1
         SQUARE = 2
 
     Shape = UnitShapeType
 
     class V1:
-        class UnitFigure(pg.Table):
+        class UnitFigure(pg.Table, schema="public"):
             unit_figure_id: pg.Col[int] = pg.pk(default=pg.identity())
             unit_shape_type_id: pg.Col[UnitShapeType] = pg.discriminator(UnitShapeType)
 
@@ -350,7 +350,7 @@ def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
             radius: pg.Col[int] = pg.col()
 
     class V2:
-        class UnitFigure(pg.Table):
+        class UnitFigure(pg.Table, schema="public"):
             unit_figure_id: pg.Col[int] = pg.pk(default=pg.identity())
             unit_shape_type_id: pg.Col[UnitShapeType] = pg.discriminator(UnitShapeType)
 
@@ -371,7 +371,7 @@ def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
 
 def test_changed_generated_column_expression_is_detected() -> None:
     class V1:
-        class UnitTotals(pg.Table):
+        class UnitTotals(pg.Table, schema="public"):
             unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
             net: pg.Col[int] = pg.col()
             gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
@@ -381,7 +381,7 @@ def test_changed_generated_column_expression_is_detected() -> None:
                 return (pg.Generated(cls.gross, cls.net * 2),)
 
     class V2:
-        class UnitTotals(pg.Table):
+        class UnitTotals(pg.Table, schema="public"):
             unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
             net: pg.Col[int] = pg.col()
             gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
@@ -398,7 +398,7 @@ def test_changed_generated_column_expression_is_detected() -> None:
 
     # Virtual <-> Stored flip falls back to DropColumn + AddColumn in dependency order
     class V3:
-        class UnitTotals(pg.Table):
+        class UnitTotals(pg.Table, schema="public"):
             unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
             net: pg.Col[int] = pg.col()
             gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
@@ -415,17 +415,17 @@ def test_changed_generated_column_expression_is_detected() -> None:
 
 def test_new_table_fk_is_created_after_the_referenced_column_and_unique_exist() -> None:
     class V1:
-        class UnitCountry(pg.Table):
+        class UnitCountry(pg.Table, schema="public"):
             unit_country_id: pg.Col[int] = pg.pk(default=pg.identity())
             label: pg.Col[str] = pg.col()
 
     class V2:
-        class UnitCountry(pg.Table):
+        class UnitCountry(pg.Table, schema="public"):
             unit_country_id: pg.Col[int] = pg.pk(default=pg.identity())
             label: pg.Col[str] = pg.col()
             iso: pg.Col[str] = pg.col(unique=True)
 
-    class UnitCity(pg.Table):
+    class UnitCity(pg.Table, schema="public"):
         unit_city_id: pg.Col[int] = pg.pk(default=pg.identity())
         country_iso: pg.Col[str] = pg.fk(V2.UnitCountry.iso, on_delete=pg.enums.OnDelete.NO_ACTION)
 

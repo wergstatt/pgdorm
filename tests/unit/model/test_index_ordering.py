@@ -4,7 +4,7 @@ import pgdorm as pg
 
 
 def test_index_sort_orders_from_static_helpers_and_cols() -> None:
-    class AuditEvent(pg.Table):
+    class AuditEvent(pg.Table, schema="public"):
         audit_event_id: pg.Col[int] = pg.pk(default=pg.identity())
         tenant_id: pg.Col[int] = pg.col()
         created_at: pg.Col[str] = pg.col()
@@ -31,7 +31,7 @@ def test_index_sort_orders_from_static_helpers_and_cols() -> None:
 
 
 def test_index_accepts_col_order_spec_and_rejects_conflicting_nulls() -> None:
-    class MetricView(pg.Table):
+    class MetricView(pg.Table, schema="public"):
         metric_view_id: pg.Col[int] = pg.pk(default=pg.identity())
         recorded_at: pg.Col[str] = pg.col()
 
@@ -43,7 +43,7 @@ def test_index_accepts_col_order_spec_and_rejects_conflicting_nulls() -> None:
 
     with pytest.raises(pg.SchemaLintError, match="only accepts column references"):
 
-        class BadExprIndex(pg.Table):
+        class BadExprIndex(pg.Table, schema="public"):
             bad_expr_index_id: pg.Col[int] = pg.pk(default=pg.identity())
             recorded_at: pg.Col[str] = pg.col()
 
@@ -53,7 +53,7 @@ def test_index_accepts_col_order_spec_and_rejects_conflicting_nulls() -> None:
 
     with pytest.raises(pg.SchemaLintError, match="unknown column"):
 
-        class ForeignOrderSpecIndex(pg.Table):
+        class ForeignOrderSpecIndex(pg.Table, schema="public"):
             foreign_order_spec_index_id: pg.Col[int] = pg.pk(default=pg.identity())
             other_col: pg.Col[str] = pg.col()
 
@@ -63,7 +63,7 @@ def test_index_accepts_col_order_spec_and_rejects_conflicting_nulls() -> None:
 
     with pytest.raises(ValueError, match="nulls_first=True and nulls_last=True"):
 
-        class BadMetric(pg.Table):
+        class BadMetric(pg.Table, schema="public"):
             bad_metric_id: pg.Col[int] = pg.pk(default=pg.identity())
             recorded_at: pg.Col[str] = pg.col()
 

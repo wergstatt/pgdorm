@@ -18,6 +18,7 @@ from pgdorm.model._rules import (
     resolve_discriminator_pg_type,
     validate_fk_column_name,
     validate_identifier,
+    validate_required_schema,
     validate_table_naming,
     validate_type_table_fk,
     validate_unique_nulls,
@@ -47,6 +48,26 @@ def _bind_default_filter(fn: Callable[..., object]) -> TableFilter:
         return res
 
     return _call
+
+
+def find_abstract_schema(mro: tuple[type, ...], table_base: type) -> str | None:
+    for base in mro[1:]:
+        if issubclass(base, table_base) and getattr(base, "__pg_abstract__", False):
+            schema: str | None = getattr(base, "__pg_schema__", None)
+            if schema is not None:
+                return schema
+    return None
+
+
+def find_concrete_parent[T](mro: tuple[type, ...], table_base: type[T]) -> type[T] | None:
+    for base in mro[1:]:
+        if (
+            issubclass(base, table_base)
+            and base is not table_base
+            and not getattr(base, "__pg_abstract__", False)
+        ):
+            return base
+    return None
 
 
 def collect_default_filters(
@@ -96,6 +117,8 @@ def configure_sti_or_physical_identity[TableClsT: TableRef](
         cls.__pg_temp_mode__ = sti_root.__pg_temp_mode__
         return validated_variant
 
+    if not temp:
+        validate_required_schema(cls.__name__, schema)
     cls.__pg_schema__ = schema
     cls.__pg_table__ = camel_to_snake(cls.__name__)
     cls.__pg_temp_mode__ = on_commit if temp else None

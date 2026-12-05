@@ -179,7 +179,7 @@ async def test_copy_from_arrow_into_temp_table_and_pg19_on_error(
 async def test_copy_from_arrow_temporal_and_inet_columns(pg_db: TestDB) -> None:
     """COPY BINARY from Arrow supports Date, naive Timestamp, Time, and Inet columns."""
 
-    class TemporalLog(pg.Table):
+    class TemporalLog(pg.Table, schema="public"):
         temporal_log_id: pg.Col[int] = pg.pk(default=pg.identity())
         event_day: pg.Col[date] = pg.col()
         event_time: pg.Col[time] = pg.col()

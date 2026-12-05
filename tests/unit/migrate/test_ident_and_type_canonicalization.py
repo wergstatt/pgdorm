@@ -12,7 +12,7 @@ def test_unquote_simple_idents_preserves_sql_types_and_keywords() -> None:
         "setweight(to_tsvector('english'::regconfig, COALESCE(title, ''::text)), 'A'::\"char\")"
     )
 
-    class SearchDoc(pg.Table):
+    class SearchDoc(pg.Table, schema="public"):
         search_doc_id: pg.Col[int] = pg.pk()
         title: pg.Col[str]
         search_vec: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
@@ -33,7 +33,7 @@ def test_unquote_simple_idents_preserves_sql_types_and_keywords() -> None:
 
 
 def test_expression_whitespace_collapses_outside_literals_only() -> None:
-    class HouseRule(pg.Table):
+    class HouseRule(pg.Table, schema="public"):
         house_rule_id: pg.Col[int] = pg.pk()
         rule: pg.Col[str]
 

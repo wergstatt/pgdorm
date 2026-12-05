@@ -118,11 +118,11 @@ from datetime import datetime
 from decimal import Decimal
 import pgdorm as pg
 
-class RoomCategoryType(pg.TypeTable):
+class RoomCategoryType(pg.TypeTable, schema="front_desk"):
     BUNK = 1
     SUITE = 2
 
-class TariffQuote(pg.Table):
+class TariffQuote(pg.Table, schema="front_desk"):
     tariff_quote_id: pg.Col[int] = pg.pk(default=pg.identity())
     room_category_type_id: pg.Col[RoomCategoryType]  # auto ON DELETE RESTRICT FK
     effective_at: pg.Col[datetime]
