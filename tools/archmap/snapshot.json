@@ -65,11 +65,11 @@
       ],
       [
         "pgdorm.model",
-        54
+        55
       ],
       [
         "pgdorm.enums",
-        47
+        48
       ],
       [
         "pgdorm.migrate._catalog",
@@ -276,7 +276,7 @@
       [
         "pgdorm.migrate._exec",
         "pgdorm.enums",
-        1
+        2
       ],
       [
         "pgdorm.migrate._exec",
@@ -291,7 +291,7 @@
       [
         "pgdorm.migrate._exec",
         "pgdorm.model",
-        2
+        3
       ],
       [
         "pgdorm.migrate._exec",

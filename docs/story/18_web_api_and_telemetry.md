@@ -182,7 +182,7 @@ async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
 
 <!-- dorm:wire web_api_and_telemetry -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 25 statements in 18 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 26 statements in 19 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/web_api_and_telemetry.sql
@@ -279,10 +279,7 @@ SELECT has_database_privilege(current_database(), $1);
 -- → 1 row
 
 -- ── round trip 16 ──
-SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
-FROM guest
-WHERE email = $1;
--- → 1 row
+ROLLBACK;
 
 -- ── round trip 17 ──
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
@@ -291,6 +288,12 @@ WHERE email = $1;
 -- → 1 row
 
 -- ── round trip 18 ──
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+FROM guest
+WHERE email = $1;
+-- → 1 row
+
+-- ── round trip 19 ──
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
 FROM guest
 WHERE email = $1;

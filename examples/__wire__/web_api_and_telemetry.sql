@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `web_api_and_telemetry`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 19
+-- round trips: 20
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -245,10 +245,8 @@ RETURNING OLD.val, NEW.val
 SELECT has_database_privilege(current_database(), $1)
 
 -- flush 17 · 1 RTT
--- [1] → 1 row
-SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
-FROM guest
-WHERE email = $1
+-- [1]
+ROLLBACK
 
 -- flush 18 · 1 RTT
 -- [1] → 1 row
@@ -257,6 +255,12 @@ FROM guest
 WHERE email = $1
 
 -- flush 19 · 1 RTT
+-- [1] → 1 row
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+FROM guest
+WHERE email = $1
+
+-- flush 20 · 1 RTT
 -- [1] → 1 row
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
 FROM guest

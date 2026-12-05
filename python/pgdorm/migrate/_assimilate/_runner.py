@@ -32,7 +32,6 @@ from pgdorm.migrate._exec import (
     execute_step,
     fail_migration,
     latest_applied,
-    record_event,
     record_step,
     type_tables,
 )
@@ -127,13 +126,8 @@ async def finalize_external(
         plan=plan,
         mode=MigrationModeEnum.VERSIONED,
         parent_version=parent_version,
+        start_detail=f"Finalizing external migration {plan.slug} ({plan.title})",
         lease_seconds=lease_seconds,
-    )
-    await record_event(
-        pool,
-        migration_id=migration_id,
-        event_type=MigrationEventTypeEnum.START,
-        detail=f"Finalizing external migration {plan.slug} ({plan.title})",
     )
     try:
         step_idx = 0
@@ -169,14 +163,7 @@ async def finalize_external(
                 transactional=step.transactional,
                 status=MigrationStatusEnum.APPLIED,
                 duration_ms=dur,
-            )
-            await record_event(
-                pool,
-                migration_id=migration_id,
-                event_type=MigrationEventTypeEnum.STEP_OK,
-                step_index=step_idx,
-                duration_ms=dur,
-                detail=step.description,
+                event=(MigrationEventTypeEnum.STEP_OK, step.description),
             )
             step_idx += 1
 
@@ -187,20 +174,13 @@ async def finalize_external(
             type_tables=type_tables(tables),
         )
         total_ms = int((time.monotonic() - started) * 1000)
-        rec = await complete_migration(
+        return await complete_migration(
             pool,
             migration_id=migration_id,
             snapshot=live_after,
             duration_ms=total_ms,
-        )
-        await record_event(
-            pool,
-            migration_id=migration_id,
-            event_type=MigrationEventTypeEnum.COMPLETE,
-            duration_ms=total_ms,
             detail=f"Finalized external migration ({step_idx} step(s))",
         )
-        return rec
     except BaseException as exc:
         total_ms = int((time.monotonic() - started) * 1000)
         await fail_migration(

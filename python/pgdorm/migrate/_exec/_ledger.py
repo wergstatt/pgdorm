@@ -39,7 +39,7 @@ from pgdorm.migrate._exec._schema import (
     MigrationStepRecord,
 )
 from pgdorm.migrate._plan import MigrationPlan, compile_plan, diff_snapshots, op_to_dict
-from pgdorm.query import insert, select, update
+from pgdorm.query import Insert, Returning, currval, insert, select, update
 from pgdorm.runtime import Pool
 
 _PGDORM_TYPE_TABLES = tuple(t for t in PGDORM_LEDGER_TABLES if t.__pg_is_type_table__)
@@ -103,28 +103,27 @@ async def acquire_running(
     plan: MigrationPlan,
     mode: MigrationModeEnum,
     parent_version: str | None,
+    start_detail: str,
     lease_seconds: int = 300,
     steal_expired_lease: bool = True,
 ) -> int:
+    """Reclaim an expired lease, insert the RUNNING row and its START event in one round trip."""
     await ensure_pgdorm_schema(pool)
     now_utc = datetime.now(UTC)
     expires = now_utc + timedelta(seconds=lease_seconds)
-
-    if steal_expired_lease:  # pragma: no branch - enabled by default for PgBouncer safety
-        await pool.execute(
-            update(MigrationRecord)
-            .set(
-                migration_status_type_id=MigrationStatusType.FAILED,
-                finished_at=now_utc,
-                error_detail="Migration lease expired and was reclaimed",
-            )
-            .where(
-                (MigrationRecord.target_schema == target_schema)
-                & (MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING)
-                & (MigrationRecord.lease_expires_at < now_utc)
-            )
+    steal = (
+        update(MigrationRecord)
+        .set(
+            migration_status_type_id=MigrationStatusType.FAILED,
+            finished_at=now_utc,
+            error_detail="Migration lease expired and was reclaimed",
         )
-
+        .where(
+            (MigrationRecord.target_schema == target_schema)
+            & (MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING)
+            & (MigrationRecord.lease_expires_at < now_utc)
+        )
+    )
     row = MigrationRecord(
         target_schema=target_schema,
         version=plan.version,
@@ -139,12 +138,39 @@ async def acquire_running(
         lease_expires_at=expires,
     )
     try:
-        inserted = await pool.one(insert(MigrationRecord).values(row).returning(MigrationRecord))
+        # One Sync is one implicit transaction: a live lease rolls the reclaim back with it.
+        async with pool.pipeline() as pipe:
+            if steal_expired_lease:  # pragma: no branch - enabled by default for PgBouncer safety
+                pipe.add(steal)
+            inserted = pipe.add(insert(MigrationRecord).values(row).returning(MigrationRecord))
+            pipe.add(_event_insert(MigrationEventTypeEnum.START, start_detail))
     except UniqueViolationError as exc:
         raise MigrationLockError(
             f"Another migration is currently running for schema {target_schema!r}"
         ) from exc
-    return inserted.migration_id
+    return inserted.one().migration_id
+
+
+def _event_insert(
+    event_type: MigrationEventTypeEnum,
+    detail: str | None,
+    *,
+    migration_id: int | None = None,
+    step_index: int | None = None,
+    duration_ms: int | None = None,
+) -> Insert[MigrationEventRecord]:
+    """An event row; without `migration_id` it joins the migration inserted earlier this Sync."""
+    return insert(MigrationEventRecord).values(
+        MigrationEventRecord(
+            migration_id=(
+                currval(MigrationRecord.migration_id) if migration_id is None else migration_id
+            ),
+            migration_event_type_id=MigrationEventType(event_type),
+            step_index=step_index,
+            duration_ms=duration_ms,
+            detail=detail,
+        )
+    )
 
 
 async def record_step(
@@ -161,52 +187,61 @@ async def record_step(
     status: MigrationStatusEnum,
     duration_ms: int,
     error_detail: str | None = None,
+    event: tuple[MigrationEventTypeEnum, str | None] | None = None,
 ) -> None:
-    await pool.execute(
-        insert(MigrationStepRecord).values(
-            MigrationStepRecord(
-                migration_id=migration_id,
-                step_index=step_index,
-                op_kind=op_kind,
-                target_table=target_table,
-                sql_text=sql_text,
-                lock_mode_type_id=LockModeType(lock_mode),
-                hazard_level_type_id=HazardLevelType(hazard_level),
-                transactional=transactional,
-                migration_status_type_id=MigrationStatusType(status),
-                duration_ms=duration_ms,
-                error_detail=error_detail,
+    """Record a step row, plus its `event` (STEP_OK / STEP_FAIL) in the same round trip."""
+    async with pool.pipeline() as pipe:
+        pipe.add(
+            insert(MigrationStepRecord).values(
+                MigrationStepRecord(
+                    migration_id=migration_id,
+                    step_index=step_index,
+                    op_kind=op_kind,
+                    target_table=target_table,
+                    sql_text=sql_text,
+                    lock_mode_type_id=LockModeType(lock_mode),
+                    hazard_level_type_id=HazardLevelType(hazard_level),
+                    transactional=transactional,
+                    migration_status_type_id=MigrationStatusType(status),
+                    duration_ms=duration_ms,
+                    error_detail=error_detail,
+                )
             )
         )
-    )
-
-
-async def record_event(
-    pool: Pool,
-    *,
-    migration_id: int,
-    event_type: MigrationEventTypeEnum,
-    step_index: int | None = None,
-    duration_ms: int | None = None,
-    detail: str | None = None,
-) -> None:
-    await pool.execute(
-        insert(MigrationEventRecord).values(
-            MigrationEventRecord(
-                migration_id=migration_id,
-                migration_event_type_id=MigrationEventType(event_type),
-                step_index=step_index,
-                duration_ms=duration_ms,
-                detail=detail,
+        if event is not None:
+            event_type, detail = event
+            pipe.add(
+                _event_insert(
+                    event_type,
+                    detail,
+                    migration_id=migration_id,
+                    step_index=step_index,
+                    duration_ms=duration_ms,
+                )
             )
-        )
-    )
 
 
 async def complete_migration(
-    pool: Pool, *, migration_id: int, snapshot: SchemaSnapshot, duration_ms: int
+    pool: Pool, *, migration_id: int, snapshot: SchemaSnapshot, duration_ms: int, detail: str
 ) -> MigrationRecord:
-    return await pool.one(
+    """Mark the migration APPLIED and append its COMPLETE event in one round trip."""
+    async with pool.pipeline() as pipe:
+        done = pipe.add(_completion(migration_id, snapshot, duration_ms))
+        pipe.add(
+            _event_insert(
+                MigrationEventTypeEnum.COMPLETE,
+                detail,
+                migration_id=migration_id,
+                duration_ms=duration_ms,
+            )
+        )
+    return done.one()
+
+
+def _completion(
+    migration_id: int, snapshot: SchemaSnapshot, duration_ms: int
+) -> Returning[MigrationRecord]:
+    return (
         update(MigrationRecord)
         .set(
             migration_status_type_id=MigrationStatusType.APPLIED,
@@ -261,11 +296,12 @@ async def record_baseline(
         finished_at=datetime.now(UTC),
         duration_ms=0,
     )
-    inserted = await pool.one(insert(MigrationRecord).values(row).returning(MigrationRecord))
-    await record_event(
-        pool,
-        migration_id=inserted.migration_id,
-        event_type=MigrationEventTypeEnum.BASELINE,
-        detail=f"Baselined schema {target_schema!r} at {version!r}",
-    )
-    return inserted
+    async with pool.pipeline() as pipe:
+        inserted = pipe.add(insert(MigrationRecord).values(row).returning(MigrationRecord))
+        pipe.add(
+            _event_insert(
+                MigrationEventTypeEnum.BASELINE,
+                f"Baselined schema {target_schema!r} at {version!r}",
+            )
+        )
+    return inserted.one()

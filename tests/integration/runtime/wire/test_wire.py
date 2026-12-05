@@ -589,3 +589,17 @@ async def test_incremental_streaming_and_prepared_queries(
         pg.compile(by_code.bind())
     with pytest.raises(ValueError, match="unexpected bind parameter"):
         pg.compile(by_code.bind(code="ACC-01", bogus=1))
+
+
+async def _abandoned_transaction(pg_db: TestDB) -> None:
+    async with pg_db.transaction() as tx:
+        await tx.all(pg.select_expr(pg.lit(1)))
+        raise LookupError("abandon the transaction")
+
+
+async def test_transaction_rollback_is_traced_like_commit(pg_db: TestDB) -> None:
+    async with pg_db.trace() as tr:
+        with pytest.raises(LookupError):
+            await _abandoned_transaction(pg_db)
+    assert [s.sql for s in tr.statements][-1] == "ROLLBACK"
+    assert tr.rtts == 2

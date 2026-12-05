@@ -23,14 +23,13 @@ from pgdorm.migrate._catalog import (
     pooler_search_path,
     snapshot_from_tables,
 )
-from pgdorm.migrate._exec._batch import record_group_applied, run_steps_committed
+from pgdorm.migrate._exec._batch import group_ledger_rows, run_steps_committed
 from pgdorm.migrate._exec._history import resolve_pending_migrations
 from pgdorm.migrate._exec._ledger import (
     acquire_running,
     complete_migration,
     fail_migration,
     record_baseline,
-    record_event,
     record_step,
 )
 from pgdorm.migrate._exec._ledger_reads import latest_applied, list_applied
@@ -172,14 +171,7 @@ async def _record_step_failure(
         status=MigrationStatusEnum.FAILED,
         duration_ms=duration_ms,
         error_detail=detail,
-    )
-    await record_event(
-        pool,
-        migration_id=migration_id,
-        event_type=MigrationEventTypeEnum.STEP_FAIL,
-        step_index=idx,
-        duration_ms=duration_ms,
-        detail=detail,
+        event=(MigrationEventTypeEnum.STEP_FAIL, detail),
     )
 
 
@@ -208,12 +200,11 @@ async def _run_tx_group(
                 }
             ) as tx:
                 await run_steps_committed(
-                    tx, [step for _, step in group], ddl_lock_key=f"pgdorm_ddl:{target_schema}"
+                    tx,
+                    [step for _, step in group],
+                    ddl_lock_key=f"pgdorm_ddl:{target_schema}",
+                    ledger=group_ledger_rows(migration_id, group),
                 )
-            elapsed_ms = int((time.monotonic() - t0) * 1000)
-            await record_group_applied(
-                pool, migration_id=migration_id, group=group, duration_ms=elapsed_ms
-            )
             return
         except PostgresError as exc:
             if exc.sqlstate == _LOCK_NOT_AVAILABLE_SQLSTATE:
@@ -267,14 +258,7 @@ async def _run_non_tx_step(
             transactional=False,
             status=MigrationStatusEnum.APPLIED,
             duration_ms=elapsed_ms,
-        )
-        await record_event(
-            pool,
-            migration_id=migration_id,
-            event_type=MigrationEventTypeEnum.STEP_OK,
-            step_index=idx,
-            duration_ms=elapsed_ms,
-            detail=step.description,
+            event=(MigrationEventTypeEnum.STEP_OK, step.description),
         )
     except BaseException as exc:
         elapsed_ms = int((time.monotonic() - t0) * 1000)
@@ -307,13 +291,8 @@ async def _execute_plan(
         plan=plan,
         mode=mode,
         parent_version=parent_version,
+        start_detail=f"Starting {mode.name.lower()} migration {plan.slug} ({plan.title})",
         lease_seconds=lease_seconds,
-    )
-    await record_event(
-        pool,
-        migration_id=migration_id,
-        event_type=MigrationEventTypeEnum.START,
-        detail=f"Starting {mode.name.lower()} migration {plan.slug} ({plan.title})",
     )
     try:
         for is_tx, group in _group_steps(plan.steps):
@@ -338,20 +317,13 @@ async def _execute_plan(
             type_tables=type_tables(tables),
         )
         total_ms = int((time.monotonic() - started) * 1000)
-        rec = await complete_migration(
+        return await complete_migration(
             pool,
             migration_id=migration_id,
             snapshot=live_after,
             duration_ms=total_ms,
-        )
-        await record_event(
-            pool,
-            migration_id=migration_id,
-            event_type=MigrationEventTypeEnum.COMPLETE,
-            duration_ms=total_ms,
             detail=f"Completed {len(plan.steps)} step(s)",
         )
-        return rec
     except BaseException as exc:
         total_ms = int((time.monotonic() - started) * 1000)
         await fail_migration(

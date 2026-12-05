@@ -255,7 +255,7 @@ async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_adopting_legacy_schemas -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 188 statements in 63 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 189 statements in 55 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -478,7 +478,7 @@ WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3;
 SELECT current_schema();
 -- → 1 row
 
--- … 148 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
+-- … 149 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
 ```
 
 </details>
