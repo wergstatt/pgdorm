@@ -7,16 +7,18 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import Col
 from pgdorm.testing import (
-    PgContainerInfo,
     TestDB,
 )
-from tests.integration.models.inheritance.schema import (
+from tests.test_support.dorm import (
+    DORM_CORE_TABLES,
+    BankTransfer,
     CardPayment,
     Payment,
-    PaymentKind,
-    PaymentType,
-    WirePayment,
+    PaymentMethod,
+    PaymentMethodType,
+    VoucherPayment,
 )
+from tests.test_support.factories import seed_full_dorm
 
 
 def test_strict_type_table_and_non_string_discriminator_lint() -> None:
@@ -42,15 +44,15 @@ def test_strict_type_table_and_non_string_discriminator_lint() -> None:
 
         class BadStrCol(pg.Table):
             bad_str_col_id: Col[int] = pg.pk(default=pg.identity())
-            payment_type_id: Col[str] = pg.discriminator(PaymentType)
+            payment_method_type_id: Col[str] = pg.discriminator(PaymentMethodType)
 
     # 4. Raw string / raw int / wrong enum `variant=` are all forbidden
-    with pytest.raises(pg.SchemaLintError, match="PaymentType"):
+    with pytest.raises(pg.SchemaLintError, match="PaymentMethodType"):
 
         class BadStrVariant(Payment, variant="card"):
             extra: Col[str] = pg.col()
 
-    with pytest.raises(pg.SchemaLintError, match="PaymentType"):
+    with pytest.raises(pg.SchemaLintError, match="PaymentMethodType"):
 
         class BadIntVariant(Payment, variant=1):
             extra: Col[str] = pg.col()
@@ -58,7 +60,7 @@ def test_strict_type_table_and_non_string_discriminator_lint() -> None:
     # 5. Duplicate variant registration is rejected
     with pytest.raises(pg.SchemaLintError, match="Duplicate variant"):
 
-        class DupCard(Payment, variant=PaymentKind.CARD):
+        class DupCard(Payment, variant=PaymentMethod.CARD):
             extra: Col[str] = pg.col()
 
     # 6. Unknown key in explicit `codes=` mapping is rejected
@@ -141,134 +143,128 @@ async def test_type_table_int4_pk_and_code_formatting_options(pg_db: TestDB) -> 
     ]
 
 
-async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
-    pg_db: TestDB,
-    pg_snapshot: Any,
-    pg_info: PgContainerInfo,
-    request: pytest.FixtureRequest,
-) -> None:
-    await pg_db.create_all(PaymentType, Payment)
+async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: TestDB) -> None:
+    seed = await seed_full_dorm(dorm_db)
+    booking_id = seed.bookings[0].booking_id
 
-    # `PaymentType` lookup rows are automatically seeded idempotently by `create_all`!
-    seeded = await pg_db.all(pg.select(PaymentType).order_by(PaymentType.pk.asc()))
+    # `PaymentMethodType` lookup rows are automatically seeded idempotently by `create_all`!
+    seeded = await dorm_db.all(pg.select(PaymentMethodType).order_by(PaymentMethodType.pk.asc()))
     assert [(t, t.code) for t in seeded] == [
-        (PaymentKind.CARD, "card"),
-        (PaymentKind.WIRE, "wire"),
+        (PaymentMethod.CARD, "card"),
+        (PaymentMethod.TRANSFER, "transfer"),
+        (PaymentMethod.VOUCHER, "voucher"),
     ]
 
-    card = await pg_db.one(
+    card = await dorm_db.one(
         pg.insert(CardPayment)
-        .values(CardPayment(amount=Decimal("49.99"), card_last4="4242"))
+        .values(CardPayment(booking_id=booking_id, amount=Decimal("49.99"), card_last4="1111"))
         .returning(CardPayment)
         .tag("inheritance.insert_card")
     )
-    wire = await pg_db.one(
-        pg.insert(WirePayment)
-        .values(WirePayment(amount=Decimal("1250.00"), iban="DE89370400440532013000"))
-        .returning(WirePayment)
-        .tag("inheritance.insert_wire")
+    transfer = await dorm_db.one(
+        pg.insert(BankTransfer)
+        .values(BankTransfer(booking_id=booking_id, amount=Decimal("1250.00"), iban="DE89370400"))
+        .returning(BankTransfer)
+        .tag("inheritance.insert_transfer")
     )
     assert isinstance(card, CardPayment)
-    assert card.payment_type_id is PaymentKind.CARD
-    assert isinstance(wire, WirePayment)
-    assert wire.payment_type_id is PaymentKind.WIRE
+    assert card.payment_method_type_id is PaymentMethod.CARD
+    assert isinstance(transfer, BankTransfer)
+    assert transfer.payment_method_type_id is PaymentMethod.TRANSFER
 
     # Polymorphic query on root `Payment` hydrates exact Python variant subclasses + IntEnum!
-    all_payments = await pg_db.all(
+    all_payments = await dorm_db.all(
         pg.select(Payment).order_by(Payment.payment_id.asc()).tag("inheritance.all_payments")
     )
-    assert tuple(type(p) for p in all_payments) == (CardPayment, WirePayment)
-    assert all_payments == pg_snapshot(name="polymorphic_payments")
+    assert tuple(type(p) for p in all_payments) == (
+        CardPayment,
+        BankTransfer,
+        VoucherPayment,
+        CardPayment,
+        BankTransfer,
+    )
 
-    # Variant-scoped query auto-injects `WHERE "payment_type_id" = $1` (INT4)!
-    q_cards = pg.select(CardPayment).tag("inheritance.card_payments")
-    cards = await pg_db.all(q_cards)
-    assert cards == [card]
+    # Variant-scoped query auto-injects `WHERE payment_method_type_id = $1` (INT4)!
+    cards = await dorm_db.all(
+        pg.select(CardPayment).order_by(CardPayment.payment_id.asc()).tag("inheritance.cards")
+    )
+    assert cards[-1] == card
+    assert {type(c) for c in cards} == {CardPayment}
 
-    # Symmetric `JOIN payment_type USING (payment_type_id)` projects human-readable lookup codes!
+    # Symmetric `JOIN payment_method_type USING (payment_method_type_id)` projects lookup codes!
     q_with_code = (
         pg.select(Payment)
-        .join(PaymentType, require_using=True)
-        .columns(Payment.payment_id, PaymentType.code, Payment.amount)
+        .join(PaymentMethodType, require_using=True)
+        .columns(Payment.payment_id, PaymentMethodType.code, Payment.amount)
+        .where(Payment.payment_id.in_any([card.payment_id, transfer.payment_id]))
         .order_by(Payment.payment_id.asc())
         .tag("inheritance.payments_with_type_code")
     )
-    assert await pg_db.all(q_with_code) == [
+    assert await dorm_db.all(q_with_code) == [
         (card.payment_id, "card", Decimal("49.99")),
-        (wire.payment_id, "wire", Decimal("1250.00")),
+        (transfer.payment_id, "transfer", Decimal("1250.00")),
     ]
 
     # Auto-generated PostgreSQL CHECK + FK constraints enforce strict variant invariants!
     class _Raw:
         class Payment(pg.Table):
             payment_id: Col[int] = pg.pk(default=pg.identity())
-            payment_type_id: Col[pg.Int4] = pg.col()
+            payment_method_type_id: Col[pg.Int4] = pg.col()
+            booking_id: Col[int] = pg.col()
             amount: Col[Decimal] = pg.col()
             card_last4: Col[str | None] = pg.col(default=None)
             iban: Col[str | None] = pg.col(default=None)
 
     RawPayment = _Raw.Payment
 
-    with pytest.raises(pg.CheckViolationError) as chk_card:
-        await pg_db.execute(
-            pg.insert(RawPayment).values(
-                RawPayment(payment_type_id=1, amount=Decimal("10.00"), card_last4=None)
-            )
+    def raw(type_id: int, **cols: Any) -> RawPayment:
+        return RawPayment(
+            payment_method_type_id=type_id, booking_id=booking_id, amount=Decimal("10.00"), **cols
         )
-    from pgdorm.migrate import snapshot_from_tables
 
-    pay_snap = snapshot_from_tables(PaymentType, Payment, schema=pg_db.schema).tables["payment"]
+    with pytest.raises(pg.CheckViolationError) as chk_card:
+        await dorm_db.execute(pg.insert(RawPayment).values(raw(1, card_last4=None)))
+    pay_snap = pgm.snapshot_from_tables(*DORM_CORE_TABLES, schema=dorm_db.schema).tables["payment"]
     card_chk = next(c.name for c in pay_snap.checks if "card_last4 IS NOT NULL" in c.expr_sql)
     assert chk_card.value.sqlstate == "23514"
     assert chk_card.value.constraint == card_chk
 
-    # Strict disjointness: a CARD row cannot also populate wire's exclusive `iban` column!
+    # Strict disjointness: a CARD row cannot also populate the transfer-only `iban` column!
     with pytest.raises(pg.CheckViolationError) as chk_disjoint:
-        await pg_db.execute(
-            pg.insert(RawPayment).values(
-                RawPayment(
-                    payment_type_id=1,
-                    amount=Decimal("10.00"),
-                    card_last4="4242",
-                    iban="DE89370400440532013000",
-                )
-            )
-        )
+        await dorm_db.execute(pg.insert(RawPayment).values(raw(1, card_last4="4242", iban="DE89")))
     assert chk_disjoint.value.sqlstate == "23514"
     assert chk_disjoint.value.constraint == card_chk
 
     # Unknown numeric type ID rejected by CHECK / FK before hitting the table
     with pytest.raises((pg.CheckViolationError, pg.ForeignKeyViolationError)):
-        await pg_db.execute(
-            pg.insert(RawPayment).values(RawPayment(payment_type_id=99, amount=Decimal("10.00")))
-        )
+        await dorm_db.execute(pg.insert(RawPayment).values(raw(99)))
 
     q_pk = (
         pg.select(Payment)
         .where(Payment.payment_id == card.payment_id)
         .tag("inheritance.get_payment")
     )
-    plan_pk = await pg_db.explain(q_pk, disable_seqscan=True)
+    plan_pk = await dorm_db.explain(q_pk, disable_seqscan=True)
     plan_pk.assert_no_seq_scan()
     assert pay_snap.primary_key_name is not None
     plan_pk.assert_uses_index(pay_snap.primary_key_name)
 
-    # F2 live verification: STI UPDATE & DELETE on CardPayment never touch WirePayment rows!
-    updated_cards = await pg_db.execute(
+    # STI UPDATE & DELETE on CardPayment never touch the other variants' rows!
+    updated_cards = await dorm_db.execute(
         pg.update(CardPayment)
         .set(amount=Decimal("55.00"))
         .allow_full_table(reason="reprice card payments only")
     )
-    assert updated_cards == 1
-    wire_after_update = await pg_db.one(pg.select(WirePayment))
-    assert wire_after_update.amount == Decimal("1250.00")
+    assert updated_cards == len(cards)
+    transfers = await dorm_db.all(pg.select(BankTransfer).order_by(BankTransfer.payment_id.asc()))
+    assert [t.amount for t in transfers] == [Decimal("1090.00"), Decimal("1250.00")]
 
-    deleted_cards = await pg_db.execute(
+    deleted_cards = await dorm_db.execute(
         pg.delete(CardPayment).allow_full_table(reason="remove card payments only")
     )
-    assert deleted_cards == 1
-    assert await pg_db.all(pg.select(CardPayment)) == []
-    assert len(await pg_db.all(pg.select(WirePayment))) == 1
+    assert deleted_cards == len(cards)
+    assert await dorm_db.all(pg.select(CardPayment)) == []
+    assert len(await dorm_db.all(pg.select(BankTransfer))) == 2
 
 
 @pytest.mark.integration

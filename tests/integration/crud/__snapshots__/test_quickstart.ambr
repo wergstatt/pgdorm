@@ -1,81 +1,112 @@
 # serializer version: 1
-# name: test_bulk_unnest_insert_in_any_update_and_delete[created_posts]
+# name: test_bulk_unnest_insert_in_any_update_and_delete[created_reviews]
   [
-    Post(
-      post_id: int = 1,
-      author_account_id: int = 1,
-      title: str = 'Intro',
-      published: bool = True,
-      views: int = 10,
+    GuestReview(
+      guest_review_id: int = 1,
+      guest_id: int = 1,
+      title: str = 'Mud Spa',
+      body: str = 'Mud Spa at the Elephant Dormitory',
+      score: Decimal = Decimal('91.00'),
+      featured: bool = True,
+      meta: dict = {},
+      created_at: datetime = <datetime(UTC)>,
     ),
-    Post(
-      post_id: int = 2,
-      author_account_id: int = 1,
-      title: str = 'Draft',
-      published: bool = False,
-      views: int = 0,
+    GuestReview(
+      guest_review_id: int = 2,
+      guest_id: int = 1,
+      title: str = 'Noisy Pipes',
+      body: str = 'Noisy Pipes at the Elephant Dormitory',
+      score: Decimal = Decimal('40.00'),
+      featured: bool = False,
+      meta: dict = {},
+      created_at: datetime = <datetime(UTC)>,
     ),
-    Post(
-      post_id: int = 3,
-      author_account_id: int = 1,
-      title: str = 'Pipelining',
-      published: bool = True,
-      views: int = 250,
+    GuestReview(
+      guest_review_id: int = 3,
+      guest_id: int = 1,
+      title: str = 'Peanut Buffet',
+      body: str = 'Peanut Buffet at the Elephant Dormitory',
+      score: Decimal = Decimal('97.50'),
+      featured: bool = True,
+      meta: dict = {},
+      created_at: datetime = <datetime(UTC)>,
     ),
-    Post(
-      post_id: int = 4,
-      author_account_id: int = 1,
-      title: str = 'PG18',
-      published: bool = True,
-      views: int = 95,
+    GuestReview(
+      guest_review_id: int = 4,
+      guest_id: int = 1,
+      title: str = 'Reinforced Floor',
+      body: str = 'Reinforced Floor at the Elephant Dormitory',
+      score: Decimal = Decimal('88.00'),
+      featured: bool = True,
+      meta: dict = {},
+      created_at: datetime = <datetime(UTC)>,
     ),
   ]
 # ---
-# name: test_bulk_unnest_insert_in_any_update_and_delete[deleted_post]
-  Post(
-    post_id: int = 1,
-    author_account_id: int = 1,
-    title: str = 'Intro',
-    published: bool = True,
-    views: int = 10,
+# name: test_bulk_unnest_insert_in_any_update_and_delete[deleted_review]
+  GuestReview(
+    guest_review_id: int = 1,
+    guest_id: int = 1,
+    title: str = 'Mud Spa',
+    body: str = 'Mud Spa at the Elephant Dormitory',
+    score: Decimal = Decimal('91.00'),
+    featured: bool = True,
+    meta: dict = {},
+    created_at: datetime = <datetime(UTC)>,
   )
 # ---
-# name: test_bulk_unnest_insert_in_any_update_and_delete[selected_posts]
+# name: test_bulk_unnest_insert_in_any_update_and_delete[selected_reviews]
   [
-    Post(
-      post_id: int = 3,
-      author_account_id: int = 1,
-      title: str = 'Pipelining',
-      published: bool = True,
-      views: int = 250,
+    GuestReview(
+      guest_review_id: int = 3,
+      guest_id: int = 1,
+      title: str = 'Peanut Buffet',
+      body: str = 'Peanut Buffet at the Elephant Dormitory',
+      score: Decimal = Decimal('97.50'),
+      featured: bool = True,
+      meta: dict = {},
+      created_at: datetime = <datetime(UTC)>,
     ),
-    Post(
-      post_id: int = 1,
-      author_account_id: int = 1,
-      title: str = 'Intro',
-      published: bool = True,
-      views: int = 10,
+    GuestReview(
+      guest_review_id: int = 1,
+      guest_id: int = 1,
+      title: str = 'Mud Spa',
+      body: str = 'Mud Spa at the Elephant Dormitory',
+      score: Decimal = Decimal('91.00'),
+      featured: bool = True,
+      meta: dict = {},
+      created_at: datetime = <datetime(UTC)>,
     ),
   ]
 # ---
-# name: test_bulk_unnest_insert_in_any_update_and_delete[updated_post]
-  Post(
-    post_id: int = 2,
-    author_account_id: int = 1,
-    title: str = 'Draft',
-    published: bool = True,
-    views: int = 42,
+# name: test_bulk_unnest_insert_in_any_update_and_delete[updated_review]
+  GuestReview(
+    guest_review_id: int = 2,
+    guest_id: int = 1,
+    title: str = 'Noisy Pipes',
+    body: str = 'Noisy Pipes at the Elephant Dormitory',
+    score: Decimal = Decimal('75.00'),
+    featured: bool = True,
+    meta: dict = {},
+    created_at: datetime = <datetime(UTC)>,
   )
 # ---
 # name: test_insert_and_select_binary_roundtrip
-  Account(
-    account_id: int = 1,
-    external_id: UUID = <UUID(v4)>,
-    email: str = 'alice@example.com',
-    display_name: str = 'Alice',
-    tags: list[str] = ['rust', 'postgres'],
-    balance: Decimal = Decimal('1234.56'),
-    bio: NoneType = None,
+  Guest(
+    guest_id: int = 1,
+    public_id: UUID = <UUID(v7)>,
+    email: str = 'jumbo@savanna.org',
+    first_name: str = 'Jumbo',
+    last_name: str = 'Savanna',
+    full_name: str = 'Jumbo Savanna',
+    species_type_id: SpeciesType = SpeciesType.SAVANNA,
+    phone: NoneType = None,
+    country: NoneType = None,
+    birth_date: NoneType = None,
+    loyalty_tier_type_id: LoyaltyTierType = LoyaltyTierType.CALF,
+    peanut_points: int = 1234,
+    preferences: StayPreferences = StayPreferences(reinforced_floor=False, extra_peanuts=False, mud_bath_access=False, pillow=None, dietary=()),
+    marketing_opt_in: bool = False,
     created_at: datetime = <datetime(UTC)>,
   )
 # ---
@@ -83,46 +114,59 @@
   Trace(rtts=1, statements=2, flushes=[
     Wave(sync=1, sql=[
       ---
-        SELECT account_id, external_id, email, display_name, tags, balance, bio, created_at
-        FROM account
-        WHERE account_id = $1
-        /* op:quickstart.get_user */
+        SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+        FROM guest
+        WHERE guest_id = $1
+        /* op:quickstart.get_guest */
       ---
-        SELECT post_id, author_account_id, title, published, views
-        FROM post
-        WHERE author_account_id = $1
-        ORDER BY views DESC
-        /* op:quickstart.posts_by_author */
+        SELECT guest_review_id, guest_id, title, body, score, featured, meta, created_at
+        FROM guest_review
+        WHERE guest_id = $1
+        ORDER BY score DESC
+        /* op:quickstart.reviews_by_guest */
     ]),
   ])
 # ---
-# name: test_single_rtt_pipeline_and_warm_prepared_cache[pipelined_posts]
-  [
-    Post(
-      post_id: int = 2,
-      author_account_id: int = 1,
-      title: str = 'Two',
-      published: bool = True,
-      views: int = 200,
-    ),
-    Post(
-      post_id: int = 1,
-      author_account_id: int = 1,
-      title: str = 'One',
-      published: bool = True,
-      views: int = 100,
-    ),
-  ]
-# ---
-# name: test_single_rtt_pipeline_and_warm_prepared_cache[pipelined_user]
-  Account(
-    account_id: int = 1,
-    external_id: UUID = <UUID(v4)>,
-    email: str = 'pipe@example.com',
-    display_name: str = 'Piper',
-    tags: list = [],
-    balance: Decimal = Decimal('0.00'),
-    bio: NoneType = None,
+# name: test_single_rtt_pipeline_and_warm_prepared_cache[pipelined_guest]
+  Guest(
+    guest_id: int = 1,
+    public_id: UUID = <UUID(v7)>,
+    email: str = 'pip@borneo.org',
+    first_name: str = 'Pip',
+    last_name: str = 'Borneo',
+    full_name: str = 'Pip Borneo',
+    species_type_id: SpeciesType = SpeciesType.SAVANNA,
+    phone: NoneType = None,
+    country: NoneType = None,
+    birth_date: NoneType = None,
+    loyalty_tier_type_id: LoyaltyTierType = LoyaltyTierType.CALF,
+    peanut_points: int = 0,
+    preferences: StayPreferences = StayPreferences(reinforced_floor=False, extra_peanuts=False, mud_bath_access=False, pillow=None, dietary=()),
+    marketing_opt_in: bool = False,
     created_at: datetime = <datetime(UTC)>,
   )
+# ---
+# name: test_single_rtt_pipeline_and_warm_prepared_cache[pipelined_reviews]
+  [
+    GuestReview(
+      guest_review_id: int = 2,
+      guest_id: int = 1,
+      title: str = 'Two',
+      body: str = 'Two at the Elephant Dormitory',
+      score: Decimal = Decimal('80.00'),
+      featured: bool = True,
+      meta: dict = {},
+      created_at: datetime = <datetime(UTC)>,
+    ),
+    GuestReview(
+      guest_review_id: int = 1,
+      guest_id: int = 1,
+      title: str = 'One',
+      body: str = 'One at the Elephant Dormitory',
+      score: Decimal = Decimal('60.00'),
+      featured: bool = True,
+      meta: dict = {},
+      created_at: datetime = <datetime(UTC)>,
+    ),
+  ]
 # ---
