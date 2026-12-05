@@ -13,8 +13,7 @@ This is the simplest everyday ORM query — and an **honest trade-off** where li
 <!-- dorm:bench point_lookup -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| **pgdorm (`pg.prepare()`)** | **1.2M** (400k + 804k) | 1 | 0.05 ms | 0.92 ms |
-| **pgdorm (ad-hoc)** | **1.5M** (834k + 649k) | 1 | 0.06 ms | 0.92 ms |
+| **pgdorm** | **1.2M** (400k + 804k) | 1 | 0.05 ms | 0.92 ms |
 | Peewee | **1.7M** (925k + 750k) | 1 | 0.02 ms | 0.94 ms |
 | Django ORM | **1.7M** (945k + 769k) | 1 | 0.03 ms | 0.88 ms |
 | Piccolo ORM | **2.5M** (1.1M + 1.4M) | 2 | 0.03 ms | 1.26 ms |

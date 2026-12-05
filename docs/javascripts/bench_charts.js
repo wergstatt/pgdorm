@@ -45,6 +45,24 @@
     return r >= 10 ? `${r.toFixed(0)}×` : `${r.toFixed(1)}×`;
   };
 
+  const posToLatency = (pos) => {
+    if (pos <= 0) return 0;
+    const raw = 0.25 * (Math.pow(101, pos / 100) - 1);
+    if (raw < 1) return Math.round(raw * 20) / 20;
+    if (raw < 10) return Math.round(raw * 10) / 10;
+    return Math.round(raw * 2) / 2;
+  };
+
+  const latencyToPos = (ms) => {
+    if (ms <= 0) return 0;
+    return Math.max(0, Math.min(100, Math.round((Math.log(ms / 0.25 + 1) / Math.log(101)) * 100)));
+  };
+
+  const fmtLat = (ms) => {
+    if (ms <= 0) return "0 ms";
+    return ms < 1 ? `${ms.toFixed(2)} ms` : `${ms.toFixed(1)} ms`;
+  };
+
   const loadState = () => {
     try {
       const s = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
@@ -52,7 +70,8 @@
         ? s.metric
         : "duration";
       const scale = ["normalized", "raw"].includes(s.scale) ? s.scale : "normalized";
-      const latency = [0, 1, 10].includes(Number(s.latency)) ? Number(s.latency) : 1;
+      const rawLat = Number(s.latency);
+      const latency = Number.isFinite(rawLat) && rawLat >= 0 && rawLat <= 25 ? rawLat : 1;
       return { metric, scale, latency };
     } catch {
       return { metric: "duration", scale: "normalized", latency: 1 };
@@ -73,7 +92,7 @@
     const primary = entries.find((e) => e.is_primary) || entries[0];
     if (!primary) return 1;
     if (state.metric === "duration") {
-      return Math.max(primary.cpu_ms + primary.server_ms, 1e-6);
+      return Math.max(primary.cpu_ms + primary.server_ms + primary.rtts * state.latency, 1e-6);
     }
     if (state.metric === "instructions") {
       return Math.max(primary.client_instr + primary.server_instr, 1);
@@ -90,6 +109,7 @@
       const n = e.rtts * state.latency;
       const tot = c + s + n;
       const pgPct = tot > 0 ? Math.round((s / tot) * 100) : 0;
+      const netPct = tot > 0 ? Math.round((n / tot) * 100) : 0;
       const dispTot = scaleVal(tot);
       const valText = norm ? fmtIdx(dispTot) : fmtMs(tot);
       const titleSuffix = norm ? `${fmtIdx(dispTot)} (${fmtMs(tot)})` : fmtMs(tot);
@@ -101,9 +121,10 @@
         server: scaleVal(s),
         network: scaleVal(n),
         pgPct,
+        netPct,
         valText,
         tipTitle: `${e.label} · ${titleSuffix}`,
-        tipDetail: `Client ${fmtMs(c)} · PG ${fmtMs(s)} (${pgPct}%) · Net ${fmtMs(n)} (${e.rtts} RTT)`,
+        tipDetail: `Client ${fmtMs(c)} · PG ${fmtMs(s)} (${pgPct}%) · Net ${fmtMs(n)} (${netPct}%, ${e.rtts} RTT)`,
       };
     }
     if (state.metric === "instructions") {
@@ -122,6 +143,7 @@
         server: scaleVal(s),
         network: 0,
         pgPct,
+        netPct: 0,
         valText,
         tipTitle: `${e.label} · ${titleSuffix}`,
         tipDetail: `Client ${fmtInstr(c)} · PG Server ${fmtInstr(s)} (${pgPct}%)`,
@@ -136,6 +158,7 @@
       server: 0,
       network: 0,
       pgPct: 0,
+      netPct: 0,
       valText: `${r} RTT${r === 1 ? "" : "s"}`,
       tipTitle: `${e.label} · ${r} RTT${r === 1 ? "" : "s"}`,
       tipDetail: `${r} network turnaround${r === 1 ? "" : "s"}`,
@@ -237,7 +260,7 @@
     return { cw, sw, nw };
   };
 
-  const barSegmentsSvg = (x, y, barH, segs, tone, pgPct, prefix, clipId, defs) => {
+  const barSegmentsSvg = (x, y, barH, segs, tone, pgPct, netPct, prefix, clipId, defs) => {
     const tkey = tone === "fast" || tone === "pgdorm" ? tone : "peer";
     const totalW = Math.max(5, segs.cw + segs.sw + segs.nw);
     defs.push(`<clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${totalW.toFixed(1)}" height="${barH}" rx="4"/></clipPath>`);
@@ -254,14 +277,21 @@
       if (segs.sw >= 34 && pgPct > 0) pgMidX = cur + segs.sw / 2;
       cur += segs.sw;
     }
+    let netMidX = null;
     if (segs.nw > 0.05) {
       if (cur > x + 1) parts.push(`<line x1="${cur.toFixed(1)}" y1="${y}" x2="${cur.toFixed(1)}" y2="${y + barH}" class="b-div"/>`);
       parts.push(`<rect x="${cur.toFixed(1)}" y="${y}" width="${segs.nw.toFixed(1)}" height="${barH}" fill="url(#${prefix}-dots-${tkey})"/>`);
+      if (segs.nw >= 34 && netPct > 0) netMidX = cur + segs.nw / 2;
     }
     parts.push("</g>");
     if (pgMidX !== null) {
       parts.push(
         `<text x="${pgMidX.toFixed(1)}" y="${(y + barH / 2 + 3.5).toFixed(1)}" text-anchor="middle" class="b-pgpct">${pgPct}%</text>`
+      );
+    }
+    if (netMidX !== null) {
+      parts.push(
+        `<text x="${netMidX.toFixed(1)}" y="${(y + barH / 2 + 3.5).toFixed(1)}" text-anchor="middle" class="b-pgpct">${netPct}%</text>`
       );
     }
     return parts.join("");
@@ -272,9 +302,16 @@
   const modeSubtitle = (spec, state) => {
     const norm = isNorm(state);
     if (state.metric === "duration") {
-      const latLbl = state.latency === 0 ? "Localhost · 0 ms" : state.latency === 1 ? "One-Zone · 1 ms/RTT" : "Remote · 10 ms/RTT";
+      const latLbl =
+        state.latency === 0
+          ? "Local · 0 ms"
+          : Math.abs(state.latency - 1) < 0.05
+            ? "Same-AZ · 1.0 ms/RTT"
+            : Math.abs(state.latency - 10) < 0.05
+              ? "Cross-Region · 10.0 ms/RTT"
+              : `${fmtLat(state.latency)}/RTT`;
       return norm
-        ? `${spec.subtitle} · Normalized Duration (pgdorm py+PG = 100 · ${latLbl})`
+        ? `${spec.subtitle} · Normalized Duration (pgdorm = 100 · ${latLbl})`
         : `${spec.subtitle} · Duration (${latLbl})`;
     }
     if (state.metric === "instructions") {
@@ -295,7 +332,7 @@
     rows.forEach((r, idx) => {
       const y = top + idx * rowH;
       const fillW = Math.max(5, (r.total / axisMax) * barW);
-      frame[r.label] = { y, ...segmentWidths(r, fillW), pgPct: r.pgPct };
+      frame[r.label] = { y, ...segmentWidths(r, fillW), pgPct: r.pgPct, netPct: r.netPct };
     });
     return { kind: "single", spec, state, rows, w, top, rowH, barH, barX, barW, axisMax, ticks, frame };
   };
@@ -320,13 +357,13 @@
         `<g class="b-row" role="img" tabindex="0" data-tip-title="${esc(r.tipTitle)}" data-tip-detail="${esc(r.tipDetail)}" aria-label="${esc(r.tipTitle + " — " + r.tipDetail)}">` +
           `<text x="${barX - 10}" y="${midY}" text-anchor="end" class="${lblCls(r.tone)}">${esc(r.label)}</text>` +
           `<rect x="${barX}" y="${y.toFixed(1)}" width="${barW}" height="${barH}" rx="4" class="b-track"/>` +
-          barSegmentsSvg(barX, y, barH, f, r.tone, Math.round(f.pgPct), spec.id_prefix, `${spec.id_prefix}-clip-${idx}`, defs) +
+          barSegmentsSvg(barX, y, barH, f, r.tone, Math.round(f.pgPct), Math.round(f.netPct), spec.id_prefix, `${spec.id_prefix}-clip-${idx}`, defs) +
           `</g>`
       );
     });
     const footNote = isNorm(state)
-      ? "Dashed blue line = 100 (pgdorm baseline) · % inside hatched segment = PG Server share · lower is better"
-      : "Hover or focus any bar for exact numbers · % inside hatched segment = PG Server share · lower is better";
+      ? "Dashed blue line = 100 (pgdorm baseline) · % inside hatched / dotted segments = PG Server / Network share · lower is better"
+      : "Hover or focus any bar for exact numbers · % inside hatched / dotted segments = PG Server / Network share · lower is better";
     body.push(`<text x="20" y="${h - 10}" class="b-s">${footNote}</text>`);
     return wrapSvg(w, h, spec.title, defs, body);
   };
@@ -352,8 +389,8 @@
       const rW = Math.max(5, (rr.total / gr.axisMax) * rw);
       frame[lbl] = {
         y,
-        l: { ...segmentWidths(lr, lW), pgPct: lr.pgPct },
-        r: { ...segmentWidths(rr, rW), pgPct: rr.pgPct },
+        l: { ...segmentWidths(lr, lW), pgPct: lr.pgPct, netPct: lr.netPct },
+        r: { ...segmentWidths(rr, rW), pgPct: rr.pgPct, netPct: rr.netPct },
       };
     });
     return { kind: "dual", spec, state, left: lRows, right: rRows, lMap, rMap, labels, w, top, rowH, barH, lx, lw, rx, rw, gl, gr, frame };
@@ -388,7 +425,7 @@
         body.push(
           `<g class="b-row" role="img" tabindex="0" data-tip-title="${esc(tt)}" data-tip-detail="${esc(row.tipDetail)}" aria-label="${esc(tt + " — " + row.tipDetail)}">` +
             `<rect x="${px}" y="${y.toFixed(1)}" width="${pw}" height="${barH}" rx="4" class="b-track"/>` +
-            barSegmentsSvg(px, y, barH, segs, row.tone, Math.round(segs.pgPct), spec.id_prefix, `${spec.id_prefix}-clip-${side}-${idx}`, defs) +
+            barSegmentsSvg(px, y, barH, segs, row.tone, Math.round(segs.pgPct), Math.round(segs.netPct), spec.id_prefix, `${spec.id_prefix}-clip-${side}-${idx}`, defs) +
             `</g>`
         );
       }
@@ -408,6 +445,7 @@
           sw: lerp(pf.sw, nf.sw, t),
           nw: lerp(pf.nw, nf.nw, t),
           pgPct: lerp(pf.pgPct, nf.pgPct, t),
+          netPct: lerp(pf.netPct, nf.netPct, t),
         };
       } else {
         out[k] = {
@@ -417,12 +455,14 @@
             sw: lerp(pf.l.sw, nf.l.sw, t),
             nw: lerp(pf.l.nw, nf.l.nw, t),
             pgPct: lerp(pf.l.pgPct, nf.l.pgPct, t),
+            netPct: lerp(pf.l.netPct, nf.l.netPct, t),
           },
           r: {
             cw: lerp(pf.r.cw, nf.r.cw, t),
             sw: lerp(pf.r.sw, nf.r.sw, t),
             nw: lerp(pf.r.nw, nf.r.nw, t),
             pgPct: lerp(pf.r.pgPct, nf.r.pgPct, t),
+            netPct: lerp(pf.r.netPct, nf.r.netPct, t),
           },
         };
       }
@@ -530,8 +570,17 @@
     const latSep = document.querySelector('[data-bench-sep="latency"]');
     if (latGroup) latGroup.hidden = !showLat;
     if (latSep) latSep.hidden = !showLat;
+    const pos = latencyToPos(state.latency);
+    document.querySelectorAll("[data-bench-latency-slider]").forEach((sl) => {
+      sl.value = String(pos);
+      sl.disabled = !showLat;
+    });
+    document.querySelectorAll("[data-bench-latency-readout]").forEach((el) => {
+      el.textContent = fmtLat(state.latency);
+    });
     document.querySelectorAll("[data-bench-latency]").forEach((btn) => {
-      btn.setAttribute("aria-checked", String(Number(btn.dataset.benchLatency) === state.latency));
+      const match = Math.abs(Number(btn.dataset.benchLatency) - state.latency) < 0.05;
+      btn.setAttribute("aria-checked", String(match));
       btn.disabled = !showLat;
     });
 
@@ -628,6 +677,14 @@
         state.latency = Number(btn.dataset.benchLatency);
         saveState(state);
         renderAll(true);
+      });
+    });
+    document.querySelectorAll("[data-bench-latency-slider]").forEach((sl) => {
+      sl.addEventListener("input", () => {
+        if (sl.disabled) return;
+        state.latency = posToLatency(Number(sl.value));
+        saveState(state);
+        renderAll(false);
       });
     });
     renderAll(false);

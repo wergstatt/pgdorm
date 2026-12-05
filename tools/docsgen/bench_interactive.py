@@ -83,19 +83,10 @@ def _entry(
 
 def _pgdorm_rows(key: str, sc: dict[str, Any], label: str) -> list[dict[str, Any]]:
     if key in {"pipeline_tx", "point_lookup", "workflow_checkin"}:
-        out = [_entry("pgdorm (ad-hoc)", "pgdorm", sc, is_pgdorm=True, is_primary=True)]
-        if pv := sc.get("prepared_variant"):
-            out.append(_entry("pgdorm (pg.prepare())", "fast", pv, is_pgdorm=True))
-        return out
+        best = sc.get("prepared_variant") or sc
+        return [_entry(label, "fast", best, is_pgdorm=True, is_primary=True)]
     if key == "api_json":
-        out = [_entry("pgdorm (wire json)", "fast", sc, is_pgdorm=True, is_primary=True)]
-        for vkey, vlbl in (
-            ("server_json_variant", "pgdorm (server json)"),
-            ("pydantic_variant", "pgdorm (OLTP+Pydantic)"),
-        ):
-            if v := sc.get(vkey):
-                out.append(_entry(vlbl, "pgdorm", v, is_pgdorm=True))
-        return out
+        return [_entry(label, "fast", sc, is_pgdorm=True, is_primary=True)]
     tone = "pgdorm" if key == "identity_map_read" else "fast"
     return [_entry(label, tone, sc, is_pgdorm=True, is_primary=True)]
 
@@ -190,11 +181,13 @@ def _duration_row(e: dict[str, Any], latency_ms: float = 1.0, base: float = 0.0)
     n = int(e["rtts"]) * latency_ms
     tot = c + s + n
     pg_pct = round((s / tot) * 100) if tot > 0 else 0
+    net_pct = round((n / tot) * 100) if tot > 0 else 0
     scale = (100.0 / base) if base > 0.0 else 1.0
     disp = tot * scale
     tip = (
         f"{e['label']}: {round(disp):,} ({fmt_duration_ms(tot)} — Client {fmt_duration_ms(c)} + "
-        f"PG {fmt_duration_ms(s)} ({pg_pct}%) + Net {fmt_duration_ms(n)}, {e['rtts']} RTT)"
+        f"PG {fmt_duration_ms(s)} ({pg_pct}%) + "
+        f"Net {fmt_duration_ms(n)} ({net_pct}%, {e['rtts']} RTT))"
     )
     return BarRow(
         label=str(e["label"]),
@@ -207,18 +200,21 @@ def _duration_row(e: dict[str, Any], latency_ms: float = 1.0, base: float = 0.0)
     )
 
 
-def _duration_base(entries: list[dict[str, Any]]) -> float:
+def _duration_base(entries: list[dict[str, Any]], latency_ms: float = 1.0) -> float:
     primary = next((e for e in entries if e["is_primary"]), entries[0])
-    return max(float(primary["cpu_ms"]) + float(primary["server_ms"]), 1e-6)
+    return max(
+        float(primary["cpu_ms"]) + float(primary["server_ms"]) + int(primary["rtts"]) * latency_ms,
+        1e-6,
+    )
 
 
 def render_duration_svg_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
-    """Render Normalized Duration @ 1 ms SVG fallbacks (pgdorm py+PG = 100) for all 15 charts."""
+    """Render Normalized Duration @ 1 ms SVG fallbacks (pgdorm = 100) for all 15 charts."""
     payload = build_bench_payload(data)
     out: dict[Path, str] = {}
     footer = (
-        "Dashed blue line = 100 (pgdorm py+PG baseline) · % inside hatched segment = PG Server "
-        "share · lower is better"
+        "Dashed blue line = 100 (pgdorm baseline) · % inside hatched / dotted segments = "
+        "PG Server / Network share · lower is better"
     )
     for spec in payload.values():
         prefix = spec["id_prefix"]
@@ -244,7 +240,7 @@ def render_duration_svg_files(data: dict[str, Any] | None = None) -> dict[Path, 
                 )
                 for lbl in sorted(lm, key=lambda k: lm[k].value + rm[k].value)
             ]
-            sub = f"{spec['subtitle']} · Normalized Duration (pgdorm py+PG = 100 · 1 ms/RTT)"
+            sub = f"{spec['subtitle']} · Normalized Duration (pgdorm = 100 · 1 ms/RTT)"
             out[path] = render_dual_chart(
                 aria_label=f"{spec['title']} normalized duration at 1 ms/RTT",
                 title=spec["title"],
@@ -260,7 +256,7 @@ def render_duration_svg_files(data: dict[str, Any] | None = None) -> dict[Path, 
         else:
             b = _duration_base(spec["rows"])
             rows = sorted((_duration_row(e, base=b) for e in spec["rows"]), key=lambda r: r.value)
-            sub = f"{spec['subtitle']} · Normalized Duration (pgdorm py+PG = 100 · 1 ms/RTT)"
+            sub = f"{spec['subtitle']} · Normalized Duration (pgdorm = 100 · 1 ms/RTT)"
             out[path] = render_single_chart(
                 aria_label=f"{spec['title']} normalized duration at 1 ms/RTT",
                 title=spec["title"],

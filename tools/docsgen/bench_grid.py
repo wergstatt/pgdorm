@@ -156,6 +156,15 @@ def toolbar_html() -> str:
             _radio("latency", "10", "10 ms"),
         ]
     )
+    lat_slider = (
+        '<div class="dorm-bbar__latwrap">'
+        '<input type="range" class="dorm-bbar__slider" data-bench-latency-slider '
+        'min="0" max="100" step="1" value="35" '
+        'aria-label="Network round-trip latency in milliseconds"/>'
+        '<span class="dorm-bbar__latval" data-bench-latency-readout>1.0 ms</span>'
+        f'<div class="dorm-bbar__track" role="radiogroup" aria-label="Latency presets">{lats}</div>'
+        "</div>"
+    )
     legend = "".join(
         f'<span class="dorm-bleg" data-leg="{k}">'
         f'<i class="dorm-bleg__sw dorm-bleg__sw--{k}"></i>{lbl}</span>'
@@ -170,10 +179,9 @@ def toolbar_html() -> str:
         'aria-label="Benchmark scale">'
         '<span class="dorm-bbar__label">Scale</span>'
         f'<div class="dorm-bbar__track">{scales}</div></div>{_sep("latency")}'
-        '<div class="dorm-bbar__group dorm-bbar__lat" role="radiogroup" '
-        'aria-label="Network round-trip latency">'
+        '<div class="dorm-bbar__group dorm-bbar__lat" aria-label="Network round-trip latency">'
         '<span class="dorm-bbar__label">Latency</span>'
-        f'<div class="dorm-bbar__track">{lats}</div></div>'
+        f"{lat_slider}</div>"
         f'<div class="dorm-bbar__legend" aria-label="Bar shading legend">{legend}</div>'
         "</div>"
     )

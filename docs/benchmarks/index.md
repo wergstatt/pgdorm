@@ -22,7 +22,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Multi-Statement Transaction](pipeline-tx.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="pipeline_tx">pgdorm 2.6× faster · 1.89 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="pipeline_tx">pgdorm 2.6× faster · 1.85 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Multi-Statement Transaction benchmark chart](../assets/art/diagrams/bench-pipeline-tx.svg)
@@ -222,7 +222,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Check-In & Billing Workflow](workflow-checkin.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="workflow_checkin">pgdorm 3.2× faster · 3.46 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="workflow_checkin">pgdorm 3.6× faster · 3.02 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Check-In & Billing Workflow benchmark chart](../assets/art/diagrams/bench-workflow-checkin.svg)
@@ -262,7 +262,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Single-Row Ad-Hoc Point Lookup](point-lookup.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--warn" data-bench-pill="point_lookup">Peewee 1.1× faster · pgdorm 1.44 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="point_lookup">pgdorm 1.0× faster · 1.35 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Single-Row Ad-Hoc Point Lookup benchmark chart](../assets/art/diagrams/bench-point-lookup.svg)
@@ -341,7 +341,7 @@ Independent upstream throughput (`rows/sec`, higher is better) and transitive in
 
 ### [Package & Wheel Footprint (8 ORMs)](package-footprint.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Lower MiB is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 1.97 MiB wheel · 4.09 MiB unpacked</span><span class="dorm-pill dorm-pill--muted">Smallest wheel: Tortoise ORM (1.19 MiB)</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Lower MiB is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 2.00 MiB wheel · 4.18 MiB unpacked</span><span class="dorm-pill dorm-pill--muted">Smallest wheel: Tortoise ORM (1.19 MiB)</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Package and wheel download footprint across 8 Python ORMs](../assets/art/diagrams/bench-footprint-wheel.svg)

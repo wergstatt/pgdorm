@@ -11,8 +11,7 @@ Insert **1 booking + 3 child charges + commit** atomically inside a single datab
 <!-- dorm:bench pipeline_tx -->
 | ORM / Path | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (IQR) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm (`pg.prepare()`)** | **1** | **3.1M** (996k + 2.1M) | 0.38 ms | 502 B / 495 B | 2.32 ms (IQR 1.32) |
-| **pgdorm (ad-hoc AST)** | **1** | **4.6M** (2.6M + 2.0M) | 0.15 ms | 502 B / 495 B | 1.80 ms (IQR 0.14) |
+| **pgdorm** | **1** | **3.1M** (996k + 2.1M) | 0.38 ms | 502 B / 495 B | 2.32 ms (IQR 1.32) |
 | SQLDataclass | **4** | **5.1M** (1.9M + 3.2M) | 0.14 ms | 603 B / 209 B | 2.46 ms (IQR 0.44) |
 | Peewee | **4** | **5.8M** (1.9M + 3.8M) | 0.14 ms | 766 B / 240 B | 3.16 ms (IQR 1.91) |
 | Django ORM | **4** | **6.0M** (2.4M + 3.6M) | 0.09 ms | 589 B / 220 B | 2.72 ms (IQR 0.49) |

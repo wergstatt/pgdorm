@@ -677,12 +677,7 @@ def _render_api_json_table(adapters: list[tuple[str, dict[str, Any]]]) -> str:
     entries: list[tuple[str, bool, dict[str, Any]]] = []
     for name, info in adapters:
         sc = info["scenarios"]["api_json"]
-        title = "pgdorm (`pool.json()`)" if name == "pgdorm" else info["label"]
-        entries.append((title, name == "pgdorm", sc))
-        if name == "pgdorm" and "server_json_variant" in sc:
-            entries.append(('pgdorm (`pool.json(mode="server")`)', True, sc["server_json_variant"]))
-        if name == "pgdorm" and "pydantic_variant" in sc:
-            entries.append(("pgdorm (`pool.all()` + Pydantic)", True, sc["pydantic_variant"]))
+        entries.append((info["label"], name == "pgdorm", sc))
     entries.sort(key=lambda e: instr_key(e[2]))
     lines = [
         "| ORM / Path | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |",
@@ -704,14 +699,8 @@ def _render_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any
         entries_tx: list[tuple[str, bool, dict[str, Any]]] = []
         for name, info in adapters:
             sc = info["scenarios"]["pipeline_tx"]
-            title = (
-                "pgdorm (ad-hoc AST)"
-                if name == "pgdorm" and "prepared_variant" in sc
-                else info["label"]
-            )
-            entries_tx.append((title, name == "pgdorm", sc))
-            if name == "pgdorm" and "prepared_variant" in sc:
-                entries_tx.append(("pgdorm (`pg.prepare()`)", True, sc["prepared_variant"]))
+            best = sc.get("prepared_variant", sc) if name == "pgdorm" else sc
+            entries_tx.append((info["label"], name == "pgdorm", best))
         entries_tx.sort(key=lambda e: (e[2]["wire"]["rtts"], instr_key(e[2])))
         lines = [
             "| ORM / Path | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (IQR) |",
