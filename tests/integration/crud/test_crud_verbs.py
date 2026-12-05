@@ -97,3 +97,19 @@ async def test_crud_convenience_verbs_live(pg_db: TestDB) -> None:
     # 6. Composite PK raises QueryBuildError on get()
     with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
         await pg_db.get(CompositeKeyRow, 1)
+
+
+class GuestbookEntry(pg.Table):
+    guestbook_entry_id: Col[int] = pg.pk(default=pg.identity())
+    doodle: Col[str | None]
+    stamped: Col[bool] = pg.col(default=False)
+
+
+async def test_default_only_insert_binds_nullable_columns_live(pg_db: TestDB) -> None:
+    await pg_db.create_all(GuestbookEntry)
+    async with pg_db.trace() as tr:
+        entry = await pg_db.one(pg.insert(GuestbookEntry).returning(GuestbookEntry))
+    assert tr.rtts == 1
+    assert entry.guestbook_entry_id >= 1
+    assert entry.doodle is None
+    assert entry.stamped is False

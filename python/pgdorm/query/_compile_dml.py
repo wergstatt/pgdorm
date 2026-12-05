@@ -3,7 +3,7 @@ from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType
 from pgdorm.model import ColBase, CtiSubtypeInfo, ExprBase, ParamRefBase, PgValue, Table
-from pgdorm.query._by_name import can_default_insert, is_col_omitted
+from pgdorm.query._by_name import can_default_insert, default_insert_nulls, is_col_omitted
 from pgdorm.query._by_name_plan import extract_plan_columns
 from pgdorm.query._compile_select import (
     and_filter,
@@ -118,7 +118,8 @@ def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> Rus
     if inst is None:
         if not can_default_insert(tbl):
             raise ValueError("Insert statement has no .values(...) attached")
-        inst = tbl()
+        # Nullable columns without a default are still required constructor fields.
+        inst = tbl(**dict.fromkeys(default_insert_nulls(tbl)))
     schema = resolve_schema(tbl, search_path)
     ins_cols: list[str] = []
     vals: list[_InsertParam] = []

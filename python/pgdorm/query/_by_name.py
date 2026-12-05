@@ -290,3 +290,17 @@ def can_default_insert(tbl: type[Table]) -> bool:
         or c.default_factory is not None
         for c in tbl.__pg_columns__.values()
     )
+
+
+def default_insert_nulls(tbl: type[Table]) -> tuple[str, ...]:
+    """Nullable columns without any default: a default-only insert binds them to NULL."""
+    return tuple(
+        name
+        for name, c in tbl.__pg_columns__.items()
+        if c.generated is None
+        and c.nullable
+        and not c.identity
+        and c.default_sql is None
+        and c.default is UNSET
+        and c.default_factory is None
+    )

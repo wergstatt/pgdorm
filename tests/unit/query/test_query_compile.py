@@ -995,3 +995,13 @@ def test_insert_default_values_without_values_call() -> None:
 
     with pytest.raises(ValueError, match="Insert statement has no \\.values"):
         pg.compile(pg.insert(RequiredNode).returning(RequiredNode))
+
+    class GuestbookEntry(pg.Table):
+        guestbook_entry_id: pg.Col[int] = pg.pk(default=pg.identity())
+        doodle: pg.Col[str | None]
+
+    # A nullable column without a default is a required constructor field yet still optional SQL.
+    c3 = pg.compile(pg.insert(GuestbookEntry).returning(GuestbookEntry))
+    assert c3.sql == (
+        "INSERT INTO guestbook_entry (doodle)\nVALUES ($1)\nRETURNING guestbook_entry_id, doodle"
+    )
