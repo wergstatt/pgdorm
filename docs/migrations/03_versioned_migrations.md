@@ -59,6 +59,18 @@ Rename `phone` to `contact_phone` on `Guest` in `models.py`:
 +    )
      peanut_points: Col[int] = pg.col(default=0)
      preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+     ...
+     @classmethod
+     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+-        return (
+-            pg.Index(cls.last_name, cls.guest_id),
+-            pg.Index(
+-                immutable_unaccent(cls.last_name),
+-                using=pg.enums.IndexMethod.GIN,
+-                opclass="gin_trgm_ops",
+-            ),
+-        )
++        return (pg.Index(cls.last_name, cls.guest_id),)
 ```
 <!-- /dorm:schema-diff -->
 

@@ -41,7 +41,20 @@ def _group_kind(group: str) -> str:
         return "rust"
     if group.startswith("pgdorm.migrate"):
         return "migrate"
-    return "core" if group in ("pgdorm.model", "pgdorm.query", "pgdorm.runtime") else "surface"
+    return (
+        "core"
+        if group
+        in (
+            "pgdorm.model",
+            "pgdorm.query",
+            "pgdorm.plpgsql",
+            "pgdorm.routine",
+            "pgdorm.view",
+            "pgdorm.trigger",
+            "pgdorm.runtime",
+        )
+        else "surface"
+    )
 
 
 def packages_dot(graph: PyGraph) -> str:
@@ -59,6 +72,9 @@ def packages_dot(graph: PyGraph) -> str:
                 n = len(graph.members(group))
                 text = f"{_short(group)}\n{n} module{'s' if n != 1 else ''}"
                 lines.append(f"  {_q(group)} {_attrs(label=text, **{'class': 'k-' + kind})};")
+        if kind == "core":
+            peers = ("pgdorm.view", "pgdorm.routine", "pgdorm.plpgsql", "pgdorm.trigger")
+            lines.append("  { rank=same; " + "; ".join(_q(p) for p in peers) + "; }")
         lines.append("}")
     lines.append(
         f"{_q(RUST_EXT)} {_attrs(label='_pgdorm\nRust extension', **{'class': 'k-rust'})};"

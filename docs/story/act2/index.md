@@ -37,6 +37,16 @@ class Booking(FrontDeskTable):
     created_at: Col[datetime] = pg.created_at()
     updated_at: Col[datetime] = pg.updated_at()
 
+    @classmethod
+    def __triggers__(cls) -> tuple[pg.Trigger, ...]:
+        return (
+            pg.triggers.immutable_columns(cls.reference_code, cls.created_at),
+            pg.triggers.stamp(
+                cls.updated_at,
+                on=(pg.enums.TriggerEvent.INSERT, pg.enums.TriggerEvent.UPDATE),
+            ),
+        )
+
 
 class BookingGuest(FrontDeskTable):
     booking_guest_id: Col[int] = pg.pk(default=pg.identity())

@@ -320,7 +320,7 @@ class Table(metaclass=TableMeta):
             if base is Table or base is object:
                 continue
             if "__triggers__" in base.__dict__:
-                collected.extend(base.__triggers__())
+                collected.extend(base.__triggers__())  # ty: ignore[missing-attribute]
         for tr in collected:
             tr.validate_for_table(cls)
         cls.__pg_triggers__ = tuple(collected)

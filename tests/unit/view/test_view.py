@@ -219,7 +219,7 @@ def test_view_schema_and_definition_lint_errors() -> None:
 
             @classmethod
             def __query__(cls) -> pg.Select[object]:
-                return "not a select"  # ty: ignore[invalid-return-type]
+                return "not a select"  # ty: ignore[invalid-explicit-return]
 
     with pytest.raises(SchemaLintError, match="always read-only"):
 

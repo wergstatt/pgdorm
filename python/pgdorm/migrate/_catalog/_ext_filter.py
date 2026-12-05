@@ -8,7 +8,6 @@ from pgdorm.migrate._catalog._models import (
     SchemaSnapshot,
     TableSnapshot,
     UnmanagedIndexSnapshot,
-    normalize_pg_type,
     normalize_sql_expr,
 )
 from pgdorm.migrate._catalog._pg_catalog import (
@@ -25,18 +24,13 @@ from pgdorm.migrate._catalog._pooler import (
     decode_indoptions,
     unmanaged_index_reason,
 )
+from pgdorm.migrate._catalog._pooler import (
+    format_col_type as format_col_type,
+)
 from pgdorm.query import ResultRow, select
 from pgdorm.runtime import Pool, Transaction
 
 _FALSE = False
-
-
-def format_col_type(raw_fmt: str, atttypid: int, user_type_nsp: Mapping[int, str]) -> str:
-    fmt = normalize_pg_type(raw_fmt)
-    nsp = user_type_nsp.get(atttypid)
-    if nsp is not None and "." not in fmt:
-        return f"{nsp}.{fmt}"
-    return fmt
 
 
 def build_ext_owner_map(

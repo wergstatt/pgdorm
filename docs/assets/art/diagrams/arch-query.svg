@@ -1,4 +1,4 @@
-<!-- archmap source sha256=14397b475689e8581a89eae46edc7a513ddefdb258f84a2c6e6081b986a78e09 -->
+<!-- archmap source sha256=81062d4f169cfc98d70723f0469144001de6a82a7c0f44d322fccb1954671cca -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 415.00 636.00" role="img" aria-label="Module dependencies inside pgdorm.query" style="max-width:553px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -172,7 +172,7 @@
 <path fill="none" stroke="black" stroke-width="0.9" d="M144.01,-501.29C165.78,-494.92 194,-486.66 216.97,-479.94"/>
 <polygon fill="black" stroke="black" stroke-width="0.9" points="217.26,-481.86 222,-478.47 216.18,-478.16 217.26,-481.86"/>
 </g>
-<g class="node sz&#45;ok">
+<g class="node sz&#45;big">
 <title>pgdorm.query._compile_select</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M242.07,-386.4C242.07,-386.4 140.83,-386.4 140.83,-386.4 137.22,-386.4 133.62,-382.8 133.62,-379.2 133.62,-379.2 133.62,-372 133.62,-372 133.62,-368.4 137.22,-364.8 140.83,-364.8 140.83,-364.8 242.07,-364.8 242.07,-364.8 245.67,-364.8 249.27,-368.4 249.27,-372 249.27,-372 249.27,-379.2 249.27,-379.2 249.27,-382.8 245.67,-386.4 242.07,-386.4"/>
 <text xml:space="preserve" text-anchor="middle" x="191.45" y="-371.9" font-family="Courier,monospace" font-size="11.00">_compile_select</text>

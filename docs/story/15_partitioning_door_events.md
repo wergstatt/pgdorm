@@ -212,6 +212,17 @@ class SecurityDeskLog(SecurityTable, abstract=True):
     logged_by: Col[str]
     shift_code: Col[Code]
 
+    @classmethod
+    def __triggers__(cls) -> tuple[pg.Trigger, ...]:
+        return (
+            pg.Trigger(
+                fn=closed_shift_guard,
+                timing=pg.enums.TriggerTiming.BEFORE,
+                events=(pg.enums.TriggerEvent.INSERT, pg.enums.TriggerEvent.UPDATE),
+                for_each=pg.enums.TriggerLevel.ROW,
+            ),
+        )
+
 
 class SecurityAlert(SecurityDeskLog):
     security_alert_id: Col[int] = pg.pk(default=pg.identity())

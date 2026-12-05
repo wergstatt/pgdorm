@@ -30,15 +30,15 @@ def _table_map_for_select(query: Select[object]) -> tuple[dict[str, type[Table]]
     nullable_aliases: set[str] = set()
     src = query._source
     if hasattr(src, "table"):
-        tbl = src.table
-        alias = getattr(src, "alias", None) or tbl.__pg_table__
+        tbl: type[Table] = getattr(src, "table", Table)
+        alias = str(getattr(src, "alias", None) or tbl.__pg_table__)
         tables[alias] = tbl
         tables[tbl.__pg_table__] = tbl
     for join in query._joins:
         target = join.target
         if hasattr(target, "table"):
-            jtbl = target.table
-            jalias = getattr(target, "alias", None) or jtbl.__pg_table__
+            jtbl: type[Table] = getattr(target, "table", Table)
+            jalias = str(getattr(target, "alias", None) or jtbl.__pg_table__)
             tables[jalias] = jtbl
             tables[jtbl.__pg_table__] = jtbl
             if join.kind in (JoinKind.LEFT, JoinKind.FULL):
@@ -75,7 +75,7 @@ def extract_projection(
             raise SchemaLintError(
                 f"View {cls_name!r}: __query__() must project explicit columns or a Table."
             )
-        tbl: type[Table] = src.table
+        tbl: type[Table] = getattr(src, "table", Table)
         return tuple(
             (
                 tbl.__pg_columns__[n].name,

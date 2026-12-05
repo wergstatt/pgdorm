@@ -57,7 +57,7 @@ def test_function_overloads_and_comment_merge() -> None:
         volatility_override="ASCII-only folding",
     )
     def norm_label(value: Arg[str]) -> str:
-        return pg.func("lower", value, returns=str)
+        return pg.func("lower", value, returns=str)  # ty: ignore[invalid-explicit-return]
 
     @norm_label.overload(
         volatility=pg.enums.Volatility.IMMUTABLE,
@@ -65,7 +65,7 @@ def test_function_overloads_and_comment_merge() -> None:
         strict=True,
     )
     def _(first: Arg[str], last: Arg[str]) -> str:
-        return pg.func("lower", first.concat(" ").concat(last), returns=str)
+        return pg.func("lower", first.concat(" ").concat(last), returns=str)  # ty: ignore[invalid-explicit-return]
 
     assert isinstance(norm_label, SqlFunction)
     assert len(norm_label.variants) == 2
@@ -87,7 +87,7 @@ def test_function_overloads_and_comment_merge() -> None:
 
         @norm_label.overload()
         def _dup(x: Arg[str]) -> str:
-            return x
+            return x  # ty: ignore[invalid-explicit-return]
 
 
 @pytest.mark.unit
@@ -95,24 +95,24 @@ def test_function_select_body_and_calling_other_function() -> None:
     @pg.function(schema="front_desk", volatility=pg.enums.Volatility.STABLE)
     def rate_lookup(dorm_id: pg.Arg[int]) -> Decimal | None:
         return (
-            pg.select(Rate).columns(Rate.nightly_price).where(Rate.dormitory_id == dorm_id).limit(1)
+            pg.select(Rate).columns(Rate.nightly_price).where(Rate.dormitory_id == dorm_id).limit(1)  # ty: ignore[invalid-explicit-return]
         )
 
     assert "BEGIN ATOMIC" in rate_lookup.to_ddl()[0].sql
 
     @pg.function(schema="front_desk", volatility=pg.enums.Volatility.STABLE)
     def wrapped_rate(dorm_id: pg.Arg[int], stay_date: pg.Arg[date]) -> Decimal | None:
-        return nightly_price(dorm_id, stay_date)
+        return nightly_price(dorm_id, stay_date)  # ty: ignore[invalid-explicit-return]
 
     assert "front_desk.nightly_price" in wrapped_rate.to_ddl()[0].sql
 
     @pg.function(schema="front_desk", volatility=pg.enums.Volatility.IMMUTABLE)
     def clean_upper(value: pg.Arg[str]) -> str:
-        return pg.func("upper", value, returns=str)
+        return pg.func("upper", value, returns=str)  # ty: ignore[invalid-explicit-return]
 
     @pg.function(schema="front_desk", volatility=pg.enums.Volatility.IMMUTABLE)
     def double_clean(value: pg.Arg[str]) -> str:
-        return clean_upper(value)
+        return clean_upper(value)  # ty: ignore[invalid-explicit-return]
 
     assert "front_desk.clean_upper" in double_clean.to_ddl()[0].sql
 
@@ -130,7 +130,7 @@ def test_volatility_guardrails_and_lint_errors() -> None:
             volatility_override="   ",
         )
         def _blank(v: pg.Arg[str]) -> str:
-            return v
+            return v  # ty: ignore[invalid-explicit-return]
 
     with pytest.raises(pg.SchemaLintError, match="return type annotation"):
 
@@ -142,13 +142,13 @@ def test_volatility_guardrails_and_lint_errors() -> None:
 
         @pg.function(schema="front_desk")
         def _no_param_ann(v) -> str:
-            return pg.lit("x")
+            return pg.lit("x")  # ty: ignore[invalid-explicit-return]
 
     with pytest.raises(pg.SchemaLintError, match=r"must be annotated with pg\.Arg"):
 
         @pg.function(schema="front_desk")
         def _wrong_param_ann(v: str) -> str:
-            return pg.lit("x")
+            return pg.lit("x")  # ty: ignore[invalid-explicit-return]
 
     with pytest.raises(pg.SchemaLintError, match=r"body must return a pg\.Expr"):
 
@@ -160,7 +160,7 @@ def test_volatility_guardrails_and_lint_errors() -> None:
 
         @pg.function(schema="front_desk", volatility=pg.enums.Volatility.IMMUTABLE)
         def _imm_table(dorm_id: pg.Arg[int]) -> Decimal | None:
-            return pg.scalar(
+            return pg.scalar(  # ty: ignore[invalid-explicit-return]
                 pg.select(Rate).columns(Rate.nightly_price).where(Rate.dormitory_id == dorm_id)
             )
 
@@ -168,13 +168,13 @@ def test_volatility_guardrails_and_lint_errors() -> None:
 
         @pg.function(schema="front_desk", volatility=pg.enums.Volatility.IMMUTABLE)
         def _imm_calls_stable(dorm_id: pg.Arg[int], stay_date: pg.Arg[date]) -> Decimal | None:
-            return nightly_price(dorm_id, stay_date)
+            return nightly_price(dorm_id, stay_date)  # ty: ignore[invalid-explicit-return]
 
     with pytest.raises(pg.SchemaLintError, match="invokes non-immutable SQL function"):
 
         @pg.function(schema="front_desk", volatility=pg.enums.Volatility.IMMUTABLE)
         def _imm_unaccent(value: pg.Arg[str]) -> str:
-            return pg.func("public.unaccent", value, returns=str)
+            return pg.func("public.unaccent", value, returns=str)  # ty: ignore[invalid-explicit-return]
 
 
 @pytest.mark.unit

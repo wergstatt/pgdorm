@@ -38,7 +38,7 @@ def _build_view_columns(cls: type[View]) -> tuple[dict[str, ColBase], tuple[str,
         if attr_name.startswith("_"):
             continue
         hint = all_hints.get(attr_name)
-        resolved = resolve_pg_type(hint, col_origin=Col)
+        resolved = resolve_pg_type(hint, col_origin=Col)  # ty: ignore[invalid-type-form]
         spec = col()
         descriptor: ColBase = Col(
             name=attr_name,
@@ -176,4 +176,8 @@ class MaterializedView(View, abstract=True):
                     f"MaterializedView {cls.__name__!r}: only pg.Index constraints are allowed "
                     f"in __constraints__(), got {type(item).__name__}."
                 )
-        resolve_constraints(cls, cls.__pg_columns__, list(cls.__pg_column_order__))
+        resolve_constraints(
+            cls,  # ty: ignore[invalid-argument-type]
+            cls.__pg_columns__,
+            list(cls.__pg_column_order__),
+        )

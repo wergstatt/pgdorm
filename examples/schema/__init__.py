@@ -228,6 +228,7 @@ INTERNSHIP_STEPS: tuple[tuple[str, tuple[pg.AnyTable, ...]], ...] = (
             TrunkShower,
             DoorEvent,
             SecurityAlert,
+            SecurityShift,
             KeycardIssue,
             GuestReview,
             GuestReviewArchive,

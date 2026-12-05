@@ -101,7 +101,14 @@ class Guest(FrontDeskTable, comment="Registered elephant guests across all dormi
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Index(cls.last_name, cls.guest_id),)
+        return (
+            pg.Index(cls.last_name, cls.guest_id),
+            pg.Index(
+                immutable_unaccent(cls.last_name),
+                using=pg.enums.IndexMethod.GIN,
+                opclass="gin_trgm_ops",
+            ),
+        )
 ```
 <!-- /dorm:schema -->
 

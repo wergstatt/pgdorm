@@ -205,6 +205,14 @@ def classify_table_indexes(
     )
 
 
+def format_col_type(raw_fmt: str, atttypid: int, user_type_nsp: Mapping[int, str]) -> str:
+    fmt = normalize_pg_type(raw_fmt)
+    nsp = user_type_nsp.get(atttypid)
+    if nsp is not None and "." not in fmt:
+        return f"{nsp}.{fmt}"
+    return fmt
+
+
 def build_table_columns(
     relid: int,
     attr_rows: Sequence[ResultRow],
@@ -213,7 +221,6 @@ def build_table_columns(
     nn_by_col: dict[tuple[int, int], tuple[str, bool]],
     user_type_nsp: Mapping[int, str],
 ) -> tuple[ColumnSnapshot, ...]:
-    from pgdorm.migrate._catalog._ext_filter import format_col_type
     from pgdorm.migrate._catalog._models_table import ColumnSnapshot
 
     def _fmt(norm: str, nd: int) -> str:

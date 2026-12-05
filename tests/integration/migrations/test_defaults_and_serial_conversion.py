@@ -55,7 +55,7 @@ async def test_serial_bigserial_custom_increment_deleted_top_and_explicit_high_i
         }
     )
     ap = await pgm.plan_adoption(pg_db, app.tables, adoption=adoption, schema=pg_db.schema)
-    sqls = [s.sql for s in ap.plan.steps]
+    sqls = [s.sql or "" for s in ap.plan.steps]
     assert any("START WITH 6" in s for s in sqls), sqls
     assert any("START WITH 101 INCREMENT BY 5" in s for s in sqls), sqls
     assert any("DROP SEQUENCE IF EXISTS" in s and "s_item_s_item_id_seq" in s for s in sqls), sqls
@@ -82,6 +82,8 @@ async def test_serial_bigserial_custom_increment_deleted_top_and_explicit_high_i
     # Next inserts respect seq > max_pk (6) and max_pk > seq + INCREMENT BY 5 (101, 106).
     s_tbl = next(t for t in app.tables if t.__pg_table__ == "s_item")
     b_tbl = next(t for t in app.tables if t.__pg_table__ == "b_item")
+    assert issubclass(s_tbl, pg.Table)
+    assert issubclass(b_tbl, pg.Table)
     s_row = await pg_db.one(
         pg.insert(s_tbl).values(s_tbl(label="after")).returning(s_tbl.__pg_columns__["s_item_id"])
     )
@@ -165,7 +167,7 @@ async def test_migrate_serial_to_server_default_and_unsafe_refusal(
         ),
         schema=pg_db.schema,
     )
-    sqls = [s.sql for s in ap.plan.steps]
+    sqls = [s.sql or "" for s in ap.plan.steps]
     assert any("SET DEFAULT" in s for s in sqls), sqls
     assert any("DROP SEQUENCE IF EXISTS" in s for s in sqls), sqls
     for step in ap.plan.steps:

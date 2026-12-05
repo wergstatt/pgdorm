@@ -1,0 +1,196 @@
+"""Unified topological planning for programmable objects (routines -> views -> triggers)."""
+
+from collections.abc import Mapping, Sequence
+from typing import Protocol
+
+from pgdorm._pgdorm import RustCompiledDdl
+from pgdorm.migrate._catalog import DdlAction, HazardLevel, MigrationHazard, MigrationStep
+from pgdorm.model import AnyTable
+from pgdorm.routine import SqlFunction
+from pgdorm.trigger import Trigger
+from pgdorm.view import (
+    MaterializedView,
+    View,
+    compile_create_view,
+    compile_drop_view,
+)
+
+__all__ = ["LegacyRoutineLike", "plan_programmable_objects"]
+
+
+class LegacyRoutineLike(Protocol):
+    """Structural protocol for `pgm.legacy_routines(...)` carriers in `MigrationApp.routines`."""
+
+    @property
+    def checksum(self) -> str: ...
+
+    def to_ddl(self) -> RustCompiledDdl: ...
+
+
+def _norm(sql: str | None) -> str:
+    return " ".join((sql or "").strip().split()).rstrip(";").lower()
+
+
+def _plan_routines(
+    routines: Sequence[SqlFunction[object] | LegacyRoutineLike],
+    *,
+    existing_functions: Mapping[str, str],
+    canonical_functions: Mapping[str, str],
+    steps: list[MigrationStep],
+    hazards: list[MigrationHazard],
+) -> None:
+    for routine in routines:
+        if isinstance(routine, SqlFunction):
+            for variant in routine.variants:
+                sig = f"{variant.schema}.{variant.name}({','.join(variant.arg_types)})"
+                cur = existing_functions.get(sig)
+                des = canonical_functions.get(sig)
+                if cur is not None and des is not None and _norm(cur) == _norm(des):
+                    continue
+                if cur is not None:
+                    hazards.append(
+                        MigrationHazard(
+                            level=HazardLevel.BREAKING,
+                            code="REBUILD",
+                            message=f"Function {sig!r} definition changed and will be replaced.",
+                        )
+                    )
+                for ddl in variant.to_ddl(or_replace=True):
+                    steps.append(
+                        MigrationStep(
+                            op_kind="CreateFunction",
+                            description=f"Create or replace function {sig}",
+                            action=DdlAction(ddl=ddl),
+                        )
+                    )
+        else:
+            steps.append(
+                MigrationStep(
+                    op_kind="LegacyRoutines",
+                    description=f"Apply legacy routines ({routine.checksum[:12]})",
+                    action=DdlAction(ddl=routine.to_ddl()),
+                )
+            )
+
+
+def _plan_views(
+    views: Sequence[type[View]],
+    *,
+    default_schema: str,
+    existing_views: Mapping[str, str],
+    canonical_views: Mapping[str, str],
+    steps: list[MigrationStep],
+    hazards: list[MigrationHazard],
+) -> None:
+    for view_cls in views:
+        schema = view_cls.__pg_schema__ or default_schema
+        key = f"{schema}.{view_cls.__pg_table__}"
+        cur = existing_views.get(key)
+        des = canonical_views.get(key)
+        if cur is not None and des is not None and _norm(cur) == _norm(des):
+            continue
+        is_mat = issubclass(view_cls, MaterializedView)
+        if is_mat and cur is not None:
+            hazards.append(
+                MigrationHazard(
+                    level=HazardLevel.BREAKING,
+                    code="REBUILD",
+                    message=(
+                        f"MaterializedView {key!r} definition changed and requires "
+                        "DROP + CREATE rebuild."
+                    ),
+                )
+            )
+            steps.append(
+                MigrationStep(
+                    op_kind="DropMaterializedView",
+                    description=f"Drop materialized view {key}",
+                    action=DdlAction(ddl=compile_drop_view(view_cls, if_exists=True)),
+                )
+            )
+        for ddl in compile_create_view(view_cls, or_replace=not is_mat, if_not_exists=is_mat):
+            steps.append(
+                MigrationStep(
+                    op_kind="CreateMaterializedView" if is_mat else "CreateView",
+                    description=f"Create {'materialized ' if is_mat else ''}view {key}",
+                    action=DdlAction(ddl=ddl),
+                )
+            )
+
+
+def _plan_triggers(
+    tables: Sequence[AnyTable],
+    *,
+    default_schema: str,
+    existing_triggers: Mapping[str, str],
+    canonical_triggers: Mapping[str, str],
+    steps: list[MigrationStep],
+) -> None:
+    for tbl in tables:
+        if tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None:
+            continue
+        t_schema = tbl.__pg_schema__ or default_schema
+        for tr in getattr(tbl, "__pg_triggers__", ()):
+            if not isinstance(tr, Trigger):
+                continue  # pragma: no cover - non-Trigger TriggerSpec protocol
+            key = f"{t_schema}.{tbl.__pg_table__}.{tr.name}"
+            cur = existing_triggers.get(key)
+            des = canonical_triggers.get(key)
+            if cur is not None and des is not None and _norm(cur) == _norm(des):
+                continue
+            fn_ddl, tr_ddl = tr.compile_ddl(tbl, default_schema=default_schema, or_replace=True)
+            steps.append(
+                MigrationStep(
+                    op_kind="CreateTriggerFunction",
+                    description=f"Create or replace trigger function for {key}",
+                    action=DdlAction(ddl=fn_ddl),
+                )
+            )
+            steps.append(
+                MigrationStep(
+                    op_kind="CreateTrigger",
+                    description=f"Create or replace trigger {key}",
+                    action=DdlAction(ddl=tr_ddl),
+                )
+            )
+
+
+def plan_programmable_objects(
+    *,
+    tables: Sequence[AnyTable] = (),
+    views: Sequence[type[View]] = (),
+    routines: Sequence[SqlFunction[object] | LegacyRoutineLike] = (),
+    default_schema: str = "public",
+    existing_views: Mapping[str, str] = frozendict(),
+    existing_functions: Mapping[str, str] = frozendict(),
+    existing_triggers: Mapping[str, str] = frozendict(),
+    canonical_views: Mapping[str, str] = frozendict(),
+    canonical_functions: Mapping[str, str] = frozendict(),
+    canonical_triggers: Mapping[str, str] = frozendict(),
+) -> tuple[tuple[MigrationStep, ...], tuple[MigrationHazard, ...]]:
+    """Plan programmable object DDL in unified order: routines -> views -> triggers."""
+    steps: list[MigrationStep] = []
+    hazards: list[MigrationHazard] = []
+    _plan_routines(
+        routines,
+        existing_functions=existing_functions,
+        canonical_functions=canonical_functions,
+        steps=steps,
+        hazards=hazards,
+    )
+    _plan_views(
+        views,
+        default_schema=default_schema,
+        existing_views=existing_views,
+        canonical_views=canonical_views,
+        steps=steps,
+        hazards=hazards,
+    )
+    _plan_triggers(
+        tables,
+        default_schema=default_schema,
+        existing_triggers=existing_triggers,
+        canonical_triggers=canonical_triggers,
+        steps=steps,
+    )
+    return tuple(steps), tuple(hazards)

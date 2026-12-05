@@ -73,7 +73,7 @@ def _match_fk(exc: ForeignKeyViolationError, target: object) -> bool:
     if isinstance(target, ColBase) and target.owner is not None:
         return any(
             fk.columns == (target.name,) and fk.name == cname
-            for fk in target.owner.__pg_resolved_fks__
+            for fk in getattr(target.owner, "__pg_resolved_fks__", ())
         )
     return False
 

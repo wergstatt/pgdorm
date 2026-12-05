@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.model import ColBase, Expr, PgValue, QueryBuildError
+from pgdorm.model import ColBase, Expr, ExprBase, PgValue, QueryBuildError
 from pgdorm.query import lit
 
 type Stmt = IfStmt | RaiseExceptionStmt | AssignStmt | ReturnStmt
@@ -46,13 +46,13 @@ class RaiseExceptionStmt:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AssignStmt:
-    target: Expr[object]
-    expr: Expr[object]
+    target: ExprBase
+    expr: ExprBase
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ReturnStmt:
-    expr: RecordRef[Any] | Expr[object] | None = None  # typing-boundary: generic record ref
+    expr: RecordRef[Any] | ExprBase | None = None  # typing-boundary: generic record ref
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -92,19 +92,19 @@ def raise_exception(
 
 
 def assign(
-    target: Expr[object] | ColBase,
-    expr: Expr[object] | PgValue,
+    target: ExprBase | ColBase,
+    expr: ExprBase | PgValue,
 ) -> AssignStmt:
     """Build a PL/pgSQL `<target> := <expr>;` assignment statement."""
-    target_expr = (
+    target_expr: ExprBase = (
         Expr(RustExpr.column(target.name, "NEW")) if isinstance(target, ColBase) else target
     )
-    rhs = expr if isinstance(expr, Expr) else lit(expr)
+    rhs: ExprBase = expr if isinstance(expr, ExprBase) else lit(expr)
     return AssignStmt(target=target_expr, expr=rhs)
 
 
 def return_(
-    expr: RecordRef[Any] | Expr[object] | None = None,  # typing-boundary: generic record ref
+    expr: RecordRef[Any] | ExprBase | None = None,  # typing-boundary: generic record ref
 ) -> ReturnStmt:
     """Build a PL/pgSQL `RETURN <NEW|OLD|NULL|expr>;` statement."""
     return ReturnStmt(expr=expr)
