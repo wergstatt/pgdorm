@@ -7,72 +7,31 @@ from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from enum import IntEnum
 from typing import Annotated, Protocol
 
 import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from tests.test_support.dorm import (
+    Booking,
+    BookingGuest,
+    CleaningTask,
+    Guest,
+    GuestReview,
+    GuestReviewArchive,
+    Payment,
+    PaymentMethodType,
+    Region,
+    SpeciesType,
+    Task,
+)
 
 pytestmark = pytest.mark.unit
 
 
 # ---------------------------------------------------------------------------
-# Shared domain models for house-rules-and-errors.md snippets
-# ---------------------------------------------------------------------------
-
-
-class _RoomStatus(IntEnum):
-    AVAILABLE = 1
-    OCCUPIED = 2
-
-
-class PaymentMethodType(pg.TypeTable):
-    CARD = 1
-    TRANSFER = 2
-    VOUCHER = 3
-
-
-PaymentMethod = PaymentMethodType
-
-
-class Guest(pg.Table):
-    guest_id: pg.Col[int] = pg.pk()
-    email: pg.Col[str] = pg.col()
-
-
-class GuestMessage(pg.Table):
-    guest_message_id: pg.Col[int] = pg.pk()
-    sender_guest_id: pg.Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.NO_ACTION)
-    recipient_guest_id: pg.Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.NO_ACTION)
-
-
-class ShopOrder(pg.Table):
-    shop_order_id: pg.Col[int] = pg.pk()
-
-
-class LegacyNote(pg.Table):
-    auto_index_fk = False
-    legacy_note_id: pg.Col[int] = pg.pk()
-    shop_order_id: pg.Col[int] = pg.fk(
-        ShopOrder.shop_order_id, on_delete=pg.enums.OnDelete.NO_ACTION
-    )
-
-
-class SessionToken(pg.Table):
-    session_token_id: pg.Col[int] = pg.pk()
-    expired_at: pg.Col[datetime] = pg.col()
-
-
-class CleaningJob(pg.Table):
-    cleaning_job_id: pg.Col[int] = pg.pk()
-    room_id: pg.Col[int] = pg.col()
-    status: pg.Col[int] = pg.col()
-
-
-# ---------------------------------------------------------------------------
-# docs/guide/house-rules-and-errors.md
+# docs/guide/house-rules-and-errors.md (bad = negative tests; good = Dormitory tables)
 # ---------------------------------------------------------------------------
 
 
@@ -84,12 +43,7 @@ def test_house_rules_table_name() -> None:
 
         # --- /doc:bad_table_name ---
 
-    # --- doc:good_table_name ---
-    class Account(pg.Table):
-        account_id: pg.Col[int] = pg.pk()
-
-    # --- /doc:good_table_name ---
-    assert Account.__pg_table__ == "account"
+    assert BookingGuest.__pg_table__ == "booking_guest"
 
 
 def test_house_rules_pk_name() -> None:
@@ -100,12 +54,7 @@ def test_house_rules_pk_name() -> None:
 
         # --- /doc:bad_pk_name ---
 
-    # --- doc:good_pk_name ---
-    class Guest(pg.Table):
-        guest_id: pg.Col[int] = pg.pk()
-
-    # --- /doc:good_pk_name ---
-    assert Guest.__pg_table__ == "guest"
+    assert Region.__pg_columns__["region_id"].primary_key
 
 
 def test_house_rules_type_table_suffix() -> None:
@@ -116,13 +65,7 @@ def test_house_rules_type_table_suffix() -> None:
 
         # --- /doc:bad_type_table_suffix ---
 
-    # --- doc:good_type_table_suffix ---
-    class RoomStatusType(pg.TypeTable):
-        AVAILABLE = 1
-        OCCUPIED = 2
-
-    # --- /doc:good_type_table_suffix ---
-    assert RoomStatusType.__pg_table__ == "room_status_type"
+    assert SpeciesType.__pg_table__ == "species_type"
 
 
 def test_house_rules_discriminator() -> None:
@@ -134,51 +77,49 @@ def test_house_rules_discriminator() -> None:
 
         # --- /doc:bad_discriminator ---
 
-    # --- doc:good_discriminator ---
-    class Payment(pg.Table):
-        payment_id: pg.Col[int] = pg.pk()
-        payment_method_type_id: pg.Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
-
-    # --- /doc:good_discriminator ---
-    assert Payment.__pg_table__ == "payment"
+    assert Payment.__pg_columns__["payment_method_type_id"].discriminator is not None
 
 
 def test_house_rules_ambiguous_join() -> None:
     with pytest.raises(pg.JoinLintError):
         # --- doc:bad_ambiguous_join ---
-        # GuestMessage has both sender_guest_id and recipient_guest_id -> Guest
-        pg.select(GuestMessage).join(Guest)  # JoinLintError: ambiguous FK path
+        # Both booking.primary_guest_id and booking_guest.guest_id reference guest
+        pg.select(Booking).join(BookingGuest).join(Guest)  # JoinLintError: ambiguous FK path
         # --- /doc:bad_ambiguous_join ---
 
     # --- doc:good_ambiguous_join ---
-    q = pg.select(GuestMessage).join(Guest, on=GuestMessage.sender_guest_id == Guest.guest_id)
+    party = pg.select(Booking).join(BookingGuest).join(Guest, via=BookingGuest.guest_id)
     # --- /doc:good_ambiguous_join ---
-    assert "JOIN" in pg.compile(q).sql
+    assert "JOIN guest" in pg.compile(party).sql
 
 
 def test_house_rules_unindexed_fk_join() -> None:
+    with pytest.raises(pg.JoinLintError):
+        pg.compile(pg.select(Task).join(CleaningTask))
     # --- doc:good_allow_seq_scan ---
     q = (
-        pg.select(ShopOrder)
-        .join(LegacyNote, on=LegacyNote.shop_order_id == ShopOrder.shop_order_id)
-        .allow_seq_scan(reason="legacy_note has <200 lookup rows")
+        pg.select(Task)
+        .join(CleaningTask)
+        .allow_seq_scan(reason="cleaning_task rows match their task by primary key")
     )
     # --- /doc:good_allow_seq_scan ---
-    assert "JOIN" in pg.compile(q).sql
+    assert "JOIN cleaning_task" in pg.compile(q).sql
 
 
 def test_house_rules_unsafe_dml() -> None:
     with pytest.raises(pg.UnsafeDmlError):
         # --- doc:bad_unsafe_dml ---
-        pg.compile(pg.delete(SessionToken))  # UnsafeDmlError: full-table DELETE blocked
+        pg.compile(pg.delete(GuestReviewArchive))  # UnsafeDmlError: full-table DELETE blocked
         # --- /doc:bad_unsafe_dml ---
 
     # --- doc:good_safe_dml ---
     # Scoped delete (almost always what you want):
-    scoped = pg.delete(SessionToken).where(SessionToken.expired_at < pg.func("now"))
+    scoped = pg.delete(GuestReviewArchive).where(
+        GuestReviewArchive.archived_at < pg.func("now", returns=datetime)
+    )
 
     # Intentional full-table clear:
-    full = pg.delete(SessionToken).allow_full_table(reason="nightly staging reset")
+    full = pg.delete(GuestReviewArchive).allow_full_table(reason="archive moved to cold storage")
     # --- /doc:good_safe_dml ---
     assert "WHERE" in pg.compile(scoped).sql
     assert "DELETE FROM" in pg.compile(full).sql
@@ -188,16 +129,16 @@ def test_house_rules_write_cte() -> None:
     with pytest.raises(pg.QueryBuildError):
         # --- doc:bad_write_cte ---
         # Missing .returning(...) — outer query cannot reference columns from the CTE
-        pg.cte("claimed", pg.update(CleaningJob).set(status=2).where(CleaningJob.status == 1))
+        pg.cte("claimed", pg.update(Task).set(claimed_by="night-shift").where(Task.done.is_false()))
         # --- /doc:bad_write_cte ---
 
     # --- doc:good_write_cte ---
     claimed = pg.cte(
         "claimed",
-        pg.update(CleaningJob)
-        .set(status=2)
-        .where(CleaningJob.status == 1)
-        .returning(CleaningJob.cleaning_job_id, CleaningJob.room_id),
+        pg.update(Task)
+        .set(claimed_by="night-shift")
+        .where(Task.claimed_by.is_null() & Task.done.is_false())
+        .returning(Task.task_id, Task.room_id),
     )
     # --- /doc:good_write_cte ---
     q = pg.with_(claimed, query=pg.select(claimed))
@@ -754,26 +695,26 @@ def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
 
 # --- doc:port_slotted_models ---
 @dataclass(frozen=True, kw_only=True, slots=True)
-class GuestWithMessages:
+class GuestWithReviews:
     guest: Guest
-    sent: list[GuestMessage]
+    reviews: list[GuestReview]
 
 
-async def load_guests_with_messages(pool: pg.Pool) -> list[GuestWithMessages]:
-    # Replaces `guest.messages` lazy attributes: 2 RTTs total, zero N+1, zero __dict__.
-    sent_rel = pg.SplitRelation(
-        name="sent",
-        child_table=GuestMessage,
-        child_fk=GuestMessage.sender_guest_id,
+async def load_guests_with_reviews(pool: pg.Pool) -> list[GuestWithReviews]:
+    # Replaces `guest.reviews` lazy attributes: 2 RTTs total, zero N+1, zero __dict__.
+    reviews_rel = pg.SplitRelation(
+        name="reviews",
+        child_table=GuestReview,
+        child_fk=GuestReview.guest_id,
         parent_key=Guest.guest_id,
-        order_by=(GuestMessage.guest_message_id.asc(),),
+        order_by=(GuestReview.guest_review_id.asc(),),
     )
     bundle = await pool.split_load(
         pg.select(Guest).order_by(Guest.guest_id.asc()),
-        relations=(sent_rel,),
+        relations=(reviews_rel,),
     )
     return [
-        GuestWithMessages(guest=g, sent=bundle.for_parent(sent_rel, g.guest_id))
+        GuestWithReviews(guest=g, reviews=bundle.for_parent(reviews_rel, g.guest_id))
         for g in bundle.parents
     ]
 
@@ -823,5 +764,5 @@ def test_porting_guide_snippets() -> None:
         return 1
 
     assert run_in_sync_job(_one()) == 1
-    assert callable(load_guests_with_messages)
+    assert callable(load_guests_with_reviews)
     assert callable(apply_adoption)

@@ -34,14 +34,20 @@ class _Users(pg.Table, name="users"):  # SchemaLintError: explicit name= is forb
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** Name the class in singular `PascalCase`; `pgdorm` derives singular `snake_case` (`Account` -> `account`, `OrderItem` -> `order_item`). Avoid PostgreSQL reserved/type/column keywords (`user`, `order`, `group`, `window`, etc.) — they raise `SchemaLintError` so compiled SQL stays cleanly unquoted:
+**Idiomatic `pgdorm` fix:** Name the class in singular `PascalCase`; `pgdorm` derives singular `snake_case`, as the Dormitory's `BookingGuest` -> `booking_guest` shows. Avoid PostgreSQL reserved/type/column keywords (`user`, `order`, `group`, `window`, etc.) — they raise `SchemaLintError` so compiled SQL stays cleanly unquoted:
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_table_name -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · good_table_name"
-class Account(pg.Table):
-    account_id: pg.Col[int] = pg.pk()
+<!-- dorm:schema BookingGuest -->
+```python title="examples/schema.py · BookingGuest"
+class BookingGuest(pg.Table):
+    booking_guest_id: Col[int] = pg.pk(default=pg.identity())
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
+    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.booking_id, cls.guest_id),)
 ```
-<!-- /dorm:test-code -->
+<!-- /dorm:schema -->
 
 ### 2. Generic `id` primary key instead of `<table_name>_id`
 
@@ -54,14 +60,29 @@ class _Guest(pg.Table):
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** Declare `<table_name>_id` so joins emit `JOIN ... USING (guest_id)` cleanly. For legacy tables with bare `id` primary keys, normalize them atomically with `pgdorm scaffold` + `adopt-plan` (see the [Assimilation Handbook](../assimilation/index.md)):
+**Idiomatic `pgdorm` fix:** Declare `<table_name>_id` (the Dormitory's `Region` owns `region_id`) so joins emit `JOIN ... USING (region_id)` cleanly. For legacy tables with bare `id` primary keys, normalize them atomically with `pgdorm scaffold` + `adopt-plan` (see the [Assimilation Handbook](../assimilation/index.md)):
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_pk_name -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · good_pk_name"
-class Guest(pg.Table):
-    guest_id: pg.Col[int] = pg.pk()
+<!-- dorm:schema Region -->
+```python title="examples/schema.py · Region"
+class Region(pg.Table):
+    region_id: Col[int] = pg.pk(default=pg.identity())
+    code: Col[Code] = pg.col(unique=True)
+    name: Col[str]
+    parent_region_id: Col[int | None] = pg.col(default=None)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.ForeignKey(
+                local_refs=(cls.parent_region_id,),
+                ref_cols=(cls.region_id,),
+                on_delete=pg.enums.OnDelete.SET_NULL,
+                deferrable=True,
+                initially_deferred=True,
+            ),
+        )
 ```
-<!-- /dorm:test-code -->
+<!-- /dorm:schema -->
 
 ### 3. `TypeTable` missing `*Type` suffix (or regular `Table` ending in `Type`)
 
@@ -74,15 +95,17 @@ class _BadRoomStatus(pg.TypeTable):  # SchemaLintError: must end with 'Type'
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** `pg.TypeTable` subclasses must end with `Type` (`_type`), and regular `pg.Table` subclasses cannot:
+**Idiomatic `pgdorm` fix:** `pg.TypeTable` subclasses must end with `Type` (`_type`), and regular `pg.Table` subclasses cannot. The Dormitory's species lookup:
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_type_table_suffix -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · good_type_table_suffix"
-class RoomStatusType(pg.TypeTable):
-    AVAILABLE = 1
-    OCCUPIED = 2
+<!-- dorm:schema SpeciesType -->
+```python title="examples/schema.py · SpeciesType"
+class SpeciesType(pg.TypeTable):
+    SAVANNA = 1
+    FOREST = 2
+    PYGMY = 3
+    MAMMOTH = 4
 ```
-<!-- /dorm:test-code -->
+<!-- /dorm:schema -->
 
 ### 4. String discriminators on polymorphic tables
 
@@ -98,13 +121,16 @@ class _Payment(pg.Table):
 
 **Idiomatic `pgdorm` fix:** Point `pg.discriminator(...)` at a `TypeTable` primary key backed by an `IntEnum` (see [Chapter 7](../story/07_inheritance_payments_tasks.md)):
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_discriminator -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · good_discriminator"
+<!-- dorm:schema Payment -->
+```python title="examples/schema.py · Payment"
 class Payment(pg.Table):
-    payment_id: pg.Col[int] = pg.pk()
-    payment_method_type_id: pg.Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
+    payment_id: Col[int] = pg.pk(default=pg.identity())
+    payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
+    amount: Col[Money]
+    paid_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 ```
-<!-- /dorm:test-code -->
+<!-- /dorm:schema -->
 
 ### 5. Partitioned table primary key missing the partition key
 
@@ -129,31 +155,31 @@ Raised at query-build time when a `.join(...)` is ambiguous, unindexed, or viola
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_ambiguous_join -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_ambiguous_join"
-# GuestMessage has both sender_guest_id and recipient_guest_id -> Guest
-pg.select(GuestMessage).join(Guest)  # JoinLintError: ambiguous FK path
+# Both booking.primary_guest_id and booking_guest.guest_id reference guest
+pg.select(Booking).join(BookingGuest).join(Guest)  # JoinLintError: ambiguous FK path
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** Pass an explicit `on=` condition (and alias the table with `.alias(...)` if joining twice):
+**Idiomatic `pgdorm` fix:** Name the foreign key to follow with `via=` (or pass an explicit `on=` condition, and alias the table with `.alias(...)` if joining twice):
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_ambiguous_join -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_ambiguous_join"
-q = pg.select(GuestMessage).join(Guest, on=GuestMessage.sender_guest_id == Guest.guest_id)
+party = pg.select(Booking).join(BookingGuest).join(Guest, via=BookingGuest.guest_id)
 ```
 <!-- /dorm:test-code -->
 
 ### 2. Joining on an unindexed foreign key
 
-By default `auto_index_fk = True` indexes foreign keys automatically. If you disabled it or bound a legacy table without an index on the FK column, `pgdorm` refuses to silently trigger a sequential scan.
+By default `auto_index_fk = True` indexes foreign keys automatically. If no index covers the foreign key you join on (you disabled `auto_index_fk`, bound a legacy table, or, as in the Dormitory, `CleaningTask`'s composite `(task_id, task_kind_type_id)` foreign key to `Task` is only covered by its single-column primary key), `pgdorm` refuses to silently trigger a sequential scan.
 
 **Idiomatic `pgdorm` fix:** Either add an index on the FK column, or explicitly acknowledge the sequential scan with a reason:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_allow_seq_scan -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_allow_seq_scan"
 q = (
-    pg.select(ShopOrder)
-    .join(LegacyNote, on=LegacyNote.shop_order_id == ShopOrder.shop_order_id)
-    .allow_seq_scan(reason="legacy_note has <200 lookup rows")
+    pg.select(Task)
+    .join(CleaningTask)
+    .allow_seq_scan(reason="cleaning_task rows match their task by primary key")
 )
 ```
 <!-- /dorm:test-code -->
@@ -172,7 +198,7 @@ Raised at query-build time when `pg.update(T)` or `pg.delete(T)` has no `.where(
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_unsafe_dml -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_unsafe_dml"
-pg.compile(pg.delete(SessionToken))  # UnsafeDmlError: full-table DELETE blocked
+pg.compile(pg.delete(GuestReviewArchive))  # UnsafeDmlError: full-table DELETE blocked
 ```
 <!-- /dorm:test-code -->
 
@@ -181,10 +207,12 @@ pg.compile(pg.delete(SessionToken))  # UnsafeDmlError: full-table DELETE blocked
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_safe_dml -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_safe_dml"
 # Scoped delete (almost always what you want):
-scoped = pg.delete(SessionToken).where(SessionToken.expired_at < pg.func("now"))
+scoped = pg.delete(GuestReviewArchive).where(
+    GuestReviewArchive.archived_at < pg.func("now", returns=datetime)
+)
 
 # Intentional full-table clear:
-full = pg.delete(SessionToken).allow_full_table(reason="nightly staging reset")
+full = pg.delete(GuestReviewArchive).allow_full_table(reason="archive moved to cold storage")
 ```
 <!-- /dorm:test-code -->
 
@@ -201,7 +229,7 @@ Raised at query-build time for structurally invalid SQL that would otherwise fai
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_write_cte -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_write_cte"
 # Missing .returning(...) — outer query cannot reference columns from the CTE
-pg.cte("claimed", pg.update(CleaningJob).set(status=2).where(CleaningJob.status == 1))
+pg.cte("claimed", pg.update(Task).set(claimed_by="night-shift").where(Task.done.is_false()))
 ```
 <!-- /dorm:test-code -->
 
@@ -211,10 +239,10 @@ pg.cte("claimed", pg.update(CleaningJob).set(status=2).where(CleaningJob.status 
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_write_cte"
 claimed = pg.cte(
     "claimed",
-    pg.update(CleaningJob)
-    .set(status=2)
-    .where(CleaningJob.status == 1)
-    .returning(CleaningJob.cleaning_job_id, CleaningJob.room_id),
+    pg.update(Task)
+    .set(claimed_by="night-shift")
+    .where(Task.claimed_by.is_null() & Task.done.is_false())
+    .returning(Task.task_id, Task.room_id),
 )
 ```
 <!-- /dorm:test-code -->

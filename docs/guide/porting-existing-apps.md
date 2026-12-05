@@ -49,26 +49,26 @@ def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#port_slotted_models -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · port_slotted_models"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class GuestWithMessages:
+class GuestWithReviews:
     guest: Guest
-    sent: list[GuestMessage]
+    reviews: list[GuestReview]
 
 
-async def load_guests_with_messages(pool: pg.Pool) -> list[GuestWithMessages]:
-    # Replaces `guest.messages` lazy attributes: 2 RTTs total, zero N+1, zero __dict__.
-    sent_rel = pg.SplitRelation(
-        name="sent",
-        child_table=GuestMessage,
-        child_fk=GuestMessage.sender_guest_id,
+async def load_guests_with_reviews(pool: pg.Pool) -> list[GuestWithReviews]:
+    # Replaces `guest.reviews` lazy attributes: 2 RTTs total, zero N+1, zero __dict__.
+    reviews_rel = pg.SplitRelation(
+        name="reviews",
+        child_table=GuestReview,
+        child_fk=GuestReview.guest_id,
         parent_key=Guest.guest_id,
-        order_by=(GuestMessage.guest_message_id.asc(),),
+        order_by=(GuestReview.guest_review_id.asc(),),
     )
     bundle = await pool.split_load(
         pg.select(Guest).order_by(Guest.guest_id.asc()),
-        relations=(sent_rel,),
+        relations=(reviews_rel,),
     )
     return [
-        GuestWithMessages(guest=g, sent=bundle.for_parent(sent_rel, g.guest_id))
+        GuestWithReviews(guest=g, reviews=bundle.for_parent(reviews_rel, g.guest_id))
         for g in bundle.parents
     ]
 ```
