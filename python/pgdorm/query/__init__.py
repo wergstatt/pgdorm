@@ -33,12 +33,14 @@ from pgdorm.query._compile import (
 )
 from pgdorm.query._compile_compose import compile_copy_from, compile_copy_to
 from pgdorm.query._compile_select import (
+    ScalarExpr,
     compile_create_partition,
     compile_type_table_seed,
     exists,
     in_subquery,
     not_exists,
     not_in_subquery,
+    scalar,
     subquery,
 )
 from pgdorm.query._compose import (
@@ -158,6 +160,7 @@ __all__ = [
     "ResultRow",
     "Returning",
     "ReturningRef",
+    "ScalarExpr",
     "Select",
     "SelectedCols",
     "SelectedExprs",
@@ -228,6 +231,7 @@ __all__ = [
     "recursive_cte",
     "rollup",
     "row_number",
+    "scalar",
     "select",
     "select_expr",
     "string_agg",

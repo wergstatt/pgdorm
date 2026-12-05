@@ -31,6 +31,15 @@ pub(super) fn compile_comment_ddl(stmt: &DdlStmt) -> String {
                 CommentTarget::MaterializedView { schema, view } => {
                     format!("MATERIALIZED VIEW {}", qualify_table(Some(schema), view))
                 }
+                CommentTarget::Function {
+                    schema,
+                    name,
+                    arg_types,
+                } => format!(
+                    "FUNCTION {}({})",
+                    qualify_table(Some(schema), name),
+                    crate::ddl_ops::routine::format_arg_types(arg_types),
+                ),
             };
             let val_sql = match comment {
                 Some(text) => quote_sql_literal(text),

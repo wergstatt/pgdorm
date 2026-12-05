@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal
 
 import pgdorm as pg
+from pgdorm._pgdorm import RustCompiledDdl, create_extension_ddl
 from tests.test_support.dorm import (
     DORM_CORE_TABLES,
     MUTABLE_DORM_TABLES,
@@ -33,6 +34,8 @@ from tests.test_support.dorm import (
     Species,
     StayPreferences,
     VoucherPayment,
+    immutable_unaccent,
+    nightly_price,
 )
 
 FLOOR_LAYOUT: tuple[tuple[str, RoomCategory, int, int, tuple[str, ...]], ...] = (
@@ -67,7 +70,16 @@ class DormSeededEnv:
 
 async def create_dorm_schema(pool: pg.Pool) -> None:
     """Create every Dormitory table in 1 RTT, then the partitions inserts route into."""
+    async with pool.transaction() as tx:
+        await tx._rust.execute_ddl(create_extension_ddl("unaccent", "public"))
+        await tx._rust.execute_ddl(create_extension_ddl("pg_trgm", "public"))
+        await tx._rust.execute_ddl(RustCompiledDdl.create_schema("front_desk", True))
+        for ddl in immutable_unaccent.to_ddl():
+            await tx._rust.execute_ddl(ddl)
     await pool.create_all(*DORM_CORE_TABLES)
+    async with pool.transaction() as tx:
+        for ddl in nightly_price.to_ddl():
+            await tx._rust.execute_ddl(ddl)
     await pool.create_partition(DoorEvent, name="door_event_default", default=True)
     await pool.create_partition(SecurityAlert, name="security_alert_default", default=True)
     for remainder in (0, 1):

@@ -329,6 +329,37 @@ def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> Expr[PgV
     return Expr(RustExpr.scalar_subquery(compile_select(sub, search_path=None)), pg_type=pg_type)
 
 
+class ScalarExpr[T](Expr[T]):
+    """Typed scalar subquery expression usable in queries and `@pg.function` bodies."""
+
+    __slots__ = ("_select",)
+    _select: Select[object]
+
+    def __init__(
+        self, rust: RustExpr, *, select: Select[object], pg_type: str | None = None
+    ) -> None:
+        super().__init__(rust, pg_type=pg_type)
+        self._select = select
+
+
+def scalar[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> ScalarExpr[PgValue]:
+    """Wrap a scalar `Select` for use in expressions or `BEGIN ATOMIC` SQL function bodies."""
+    if not isinstance(sub, Select):
+        raise TypeError(f"pg.scalar() requires a Select query, got {type(sub).__name__}")
+    inferred_pg_type = pg_type
+    if (
+        inferred_pg_type is None
+        and isinstance(sub._projection, SelectedCols)
+        and len(sub._projection.pg_types) == 1
+    ):
+        inferred_pg_type = sub._projection.pg_types[0]
+    return ScalarExpr(
+        RustExpr.scalar_subquery(compile_select(sub, search_path=None)),
+        select=sub,
+        pg_type=inferred_pg_type,
+    )
+
+
 def in_subquery[RetT](lhs: ColBase | ExprBase, sub: Select[RetT]) -> Expr[bool]:
     lhs_rust = lhs._rust_col() if isinstance(lhs, ColBase) else lhs._rust
     return Expr(RustExpr.in_subquery(lhs_rust, compile_select(sub, search_path=None), False))

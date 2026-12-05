@@ -198,6 +198,7 @@ from pgdorm.query import (
     recursive_cte,
     rollup,
     row_number,
+    scalar,
     select,
     select_expr,
     string_agg,
@@ -209,20 +210,30 @@ from pgdorm.query import (
     update,
     with_,
 )
+from pgdorm.routine import (
+    Arg,
+    function,
+)
 from pgdorm.runtime import (
     Connection,
+    DoctorCheck,
+    DoctorReport,
     ExecutedStmtInfo,
     ExplainPlan,
+    Listener,
+    Notification,
     NPlusOnePattern,
     PipeHandle,
     Pipeline,
     PlanNode,
     Pool,
+    PoolStats,
     ReadPool,
     ReadTransaction,
     RowStream,
     SplitRelation,
     SplitResult,
+    TelemetryHook,
     Trace,
     Transaction,
     WireFlushInfo,
@@ -230,18 +241,13 @@ from pgdorm.runtime import (
 )
 from pgdorm.view import MaterializedView, View
 lazy from pgdorm.runtime import (
-    DoctorCheck,
-    DoctorReport,
-    Listener,
-    Notification,
-    PoolStats,
-    TelemetryHook,
     doctor,
 )
 
 # fmt: off
 __all__ = [
-    "UNSET", "AdminShutdownError", "AnyTable", "ArrowStream", "Assign", "BigInt", "BoundQuery",
+    "UNSET", "AdminShutdownError", "AnyTable", "Arg", "ArrowStream", "Assign", "BigInt",
+    "BoundQuery",
     "Check", "CheckViolationError", "Col", "CompiledQuery", "Connection", "Create", "Cte",
     "CteRef", "CteTarget", "CurrvalRef", "CustomType", "Delete", "DoctorCheck", "DoctorReport",
     "ExclusionViolationError", "Executable", "ExecutedStmtInfo", "ExplainPlan", "Expr", "Float4",
@@ -268,7 +274,8 @@ __all__ = [
     "and_", "array_agg", "avg", "bool_and", "bool_or", "case", "cast", "coalesce", "col", "col_ref",
     "compile", "count", "created_at", "cte", "cube", "current_date", "currval", "delete",
     "dense_rank", "discriminator", "doctor", "engine_version", "enums", "except_", "excluded",
-    "exists", "extract", "first_value", "fk", "func", "generated", "greatest", "grouping",
+    "exists", "extract", "first_value", "fk", "func", "function", "generated", "greatest",
+    "grouping",
     "grouping_sets", "groups_between", "identity", "in_subquery", "insert", "insert_many",
     "insert_subtype", "intersect", "json_object", "jsonb_agg", "jsonb_path_exists",
     "jsonb_path_match", "jsonb_path_query_array", "jsonb_path_query_first", "lag", "last_value",
@@ -276,7 +283,7 @@ __all__ = [
     "min_postgres_version", "new", "new_uuidv7", "not_exists", "not_in_subquery", "now", "nullif",
     "old", "or_", "param", "percentile_cont", "percentile_disc", "phraseto_tsquery", "pk",
     "plainto_tsquery", "prepare", "range_between", "rank", "recursive_cte", "refresh", "rollup",
-    "row_number", "row_to_json", "rows_between", "select", "select_expr", "self_fk",
+    "row_number", "row_to_json", "rows_between", "scalar", "select", "select_expr", "self_fk",
     "server_default",
     "string_agg", "subquery", "sum", "table_row", "time_ordered_bigint", "to_jsonb", "to_svg_erd",
     "to_tsquery", "to_tsvector", "ts_rank",

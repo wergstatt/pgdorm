@@ -54,6 +54,8 @@ from examples.schema.front_desk import (
     StageGuestFeed,
     StayQuote,
     VoucherPayment,
+    immutable_unaccent,
+    nightly_price,
 )
 from examples.schema.housekeeping import (
     Bath,
@@ -302,4 +304,6 @@ __all__ = [
     "TaskKindType",
     "TrunkShower",
     "VoucherPayment",
+    "immutable_unaccent",
+    "nightly_price",
 ]

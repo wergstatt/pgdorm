@@ -1,0 +1,116 @@
+"""Migrate-only legacy PL/pgSQL routine loader with checksum tracking and `plpgsql_check`."""
+
+import hashlib
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from pgdorm._pgdorm import RustCompiledDdl
+from pgdorm.enums import RoutineCheck, _require_enum
+from pgdorm.migrate._catalog import MigrationError, PgExtension
+from pgdorm.model import Table
+from pgdorm.query import func, lit, select, select_expr
+from pgdorm.runtime import Connection, Pool, Transaction
+
+
+def _normalize_table_key(item: type[Table] | tuple[str, str]) -> tuple[str, str]:
+    if isinstance(item, tuple):
+        return item
+    return (item.__pg_schema__ or "public", item.__pg_table__)
+
+
+def _compute_checksum(sql: str) -> str:
+    return hashlib.sha256(sql.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class LegacyRoutines:
+    """Managed legacy SQL/PLpgSQL routine file tracked by SHA-256 checksum in `pgdorm.migrate`."""
+
+    path: Path
+    sql: str
+    checksum: str
+    depends_on: tuple[tuple[str, str], ...]
+    check: RoutineCheck
+
+    def to_ddl(self) -> RustCompiledDdl:
+        """Return the sealed `RustCompiledDdl` carrier for this legacy routine file."""
+        return RustCompiledDdl.legacy_routine(self.sql)
+
+    def has_changed(self, previous_checksum: str | None) -> bool:
+        """Return True if the file's SHA-256 checksum differs from `previous_checksum`."""
+        return previous_checksum != self.checksum
+
+    def needs_recheck(self, changed_tables: Iterable[type[Table] | tuple[str, str]]) -> bool:
+        """Return True if any `depends_on` table is present in `changed_tables`."""
+        changed = {_normalize_table_key(t) for t in changed_tables}
+        return any(dep in changed for dep in self.depends_on)
+
+    async def apply_and_verify(
+        self,
+        target: Pool | Connection | Transaction,
+        *,
+        changed_tables: Iterable[type[Table] | tuple[str, str]] = (),
+        routine_signatures: Sequence[str] = (),
+    ) -> list[str]:
+        """Apply the legacy routine DDL and run transactional `plpgsql_check` when configured."""
+        ddl = self.to_ddl()
+        changed_list = list(changed_tables)
+        should_check = self.check is RoutineCheck.PLPGSQL_CHECK and (
+            not changed_list or self.needs_recheck(changed_list)
+        )
+        if isinstance(target, Pool):
+            async with target.transaction() as tx:
+                return await self._exec_in_tx(tx, ddl, should_check, routine_signatures)
+        return await self._exec_in_tx(target, ddl, should_check, routine_signatures)
+
+    async def _exec_in_tx(
+        self,
+        tx: Connection | Transaction,
+        ddl: RustCompiledDdl,
+        should_check: bool,
+        routine_signatures: Sequence[str],
+    ) -> list[str]:
+        await tx._rust.execute_ddl(ddl)
+        if not should_check or not routine_signatures:
+            return []
+        ext_row = await tx.one_or_none(
+            select(PgExtension)
+            .columns(PgExtension.extname)
+            .where(PgExtension.extname == "plpgsql_check")
+        )
+        if ext_row is None:
+            return []
+        diagnostics: list[str] = []
+        for sig in routine_signatures:
+            rows = await tx.all(
+                select_expr(func("plpgsql_check_function", lit(sig), returns=str).alias("diag"))
+            )
+            diagnostics.extend(str(r[0]) for r in rows if r[0])
+        if diagnostics:
+            raise MigrationError(
+                f"plpgsql_check failed for {self.path.name}: " + "; ".join(diagnostics)
+            )
+        return diagnostics
+
+
+def legacy_routines(
+    path: str | Path,
+    *,
+    depends_on: Sequence[type[Table]] = (),
+    check: RoutineCheck = RoutineCheck.PLPGSQL_CHECK,
+) -> LegacyRoutines:
+    """Load a legacy `.sql` routine file for `pgdorm.migrate` with checksum tracking."""
+    _require_enum(check, RoutineCheck, param="check")
+    file_path = Path(path)
+    sql = file_path.read_text(encoding="utf-8").strip()
+    if not sql:
+        raise ValueError(f"pgm.legacy_routines({file_path}) requires a non-empty SQL file")
+    deps = tuple(_normalize_table_key(tbl) for tbl in depends_on)
+    return LegacyRoutines(
+        path=file_path,
+        sql=sql,
+        checksum=_compute_checksum(sql),
+        depends_on=deps,
+        check=check,
+    )

@@ -4,11 +4,15 @@ mod alter;
 mod ast;
 mod comment;
 pub(crate) mod index;
+pub(crate) mod routine;
 pub(crate) mod sequence;
 pub(crate) mod table;
 mod view;
 
-pub use ast::{CommentTarget, DdlColumn, DdlFk, DdlStmt, GrantScope, IdentitySeqOptions};
+pub use ast::{
+    CommentTarget, DdlColumn, DdlFk, DdlStmt, FunctionArg, FunctionBody, FunctionParallel,
+    FunctionVolatility, GrantScope, IdentitySeqOptions,
+};
 pub use table::compile_create_extension;
 
 use std::fmt::Arguments;
@@ -101,6 +105,9 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         DdlStmt::CreateSequence { .. }
         | DdlStmt::AlterSequenceOwnedBy { .. }
         | DdlStmt::DropSequence { .. } => sequence::compile_sequence_ddl(stmt),
+        DdlStmt::CreateFunction { .. } | DdlStmt::DropFunction { .. } => {
+            routine::compile_routine_ddl(stmt)
+        }
         DdlStmt::RenameConstraint { .. } | DdlStmt::RenameIndex { .. } => {
             table::compile_rename_ddl(stmt)
         }

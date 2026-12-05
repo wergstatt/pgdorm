@@ -2,7 +2,6 @@ from dataclasses import replace
 
 import pytest
 
-import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Guest, RoomAvailability
