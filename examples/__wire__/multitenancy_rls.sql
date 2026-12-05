@@ -169,33 +169,11 @@ COMMIT
 
 -- flush 2 · 1 RTT
 -- [1] → 2 rows
-INSERT INTO dormitory (
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on
-)
+INSERT INTO dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, ord)
 ORDER BY u.ord
-RETURNING
-  dormitory_id,
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on
+RETURNING dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
 
 -- flush 3 · 1 RTT
 -- [1] → 1 row
@@ -263,12 +241,7 @@ SELECT set_config($1, $2, true)
 -- [3] → 1 row
 SELECT set_config($1, $2, true)
 -- [4] → 1 row
-SELECT
-  front_desk_note_id,
-  dormitory_id,
-  room_id,
-  message,
-  xmin
+SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM front_desk_note
 
 -- flush 14 · 1 RTT
@@ -283,12 +256,7 @@ SELECT set_config($1, $2, true)
 -- [3] → 1 row
 SELECT set_config($1, $2, true)
 -- [4] → 1 row
-SELECT
-  front_desk_note_id,
-  dormitory_id,
-  room_id,
-  message,
-  xmin
+SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM front_desk_note
 
 -- flush 16 · 1 RTT

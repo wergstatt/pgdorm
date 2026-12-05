@@ -170,21 +170,13 @@ COMMIT
 -- [1] → 1 row
 INSERT INTO region (code, name, parent_region_id)
 VALUES ($1, $2, $3)
-RETURNING
-  region_id,
-  code,
-  name,
-  parent_region_id
+RETURNING region_id, code, name, parent_region_id
 
 -- flush 3 · 1 RTT
 -- [1] → 1 row
 INSERT INTO region (code, name, parent_region_id)
 VALUES ($1, $2, $3)
-RETURNING
-  region_id,
-  code,
-  name,
-  parent_region_id
+RETURNING region_id, code, name, parent_region_id
 
 -- flush 4 · 1 RTT
 -- [1] → 1 affected
@@ -193,99 +185,28 @@ VALUES ($1, $2, $3)
 
 -- flush 5 · 1 RTT
 -- [1] → 1 row
-INSERT INTO dormitory (
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on
-)
+INSERT INTO dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING
-  dormitory_id,
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on
+RETURNING dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
 
 -- flush 6 · 1 RTT
 -- [1] → 3 rows
-INSERT INTO guest (
-  email,
-  first_name,
-  last_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in
-)
+INSERT INTO guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
 ORDER BY u.ord
-RETURNING
-  guest_id,
-  public_id,
-  email,
-  first_name,
-  last_name,
-  full_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in,
-  created_at
+RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
 
 -- flush 7 · 1 RTT
 -- [1] → 3 affected
-INSERT INTO booking (
-  dormitory_id,
-  primary_guest_id,
-  booking_status_type_id,
-  booking_channel_type_id,
-  stay,
-  reference_code
-)
+INSERT INTO booking (dormitory_id, primary_guest_id, booking_status_type_id, booking_channel_type_id, stay, reference_code)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5
 FROM unnest($1, $2, $3, $4, $5, $6) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, ord)
 ORDER BY u.ord
 
 -- flush 8 · 1 RTT
 -- [1] → 1 row
-SELECT
-  guest_id,
-  public_id,
-  email,
-  first_name,
-  last_name,
-  full_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in,
-  created_at
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
 FROM guest
 WHERE EXISTS (
   SELECT 1
@@ -296,22 +217,7 @@ ORDER BY first_name ASC
 
 -- flush 9 · 1 RTT
 -- [1] → 1 row
-SELECT
-  guest_id,
-  public_id,
-  email,
-  first_name,
-  last_name,
-  full_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in,
-  created_at
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
 FROM guest
 WHERE NOT EXISTS (
   SELECT 1
@@ -322,11 +228,7 @@ ORDER BY first_name ASC
 
 -- flush 10 · 1 RTT
 -- [1] → 2 rows
-SELECT
-  region_id,
-  code,
-  name,
-  parent_region_id
+SELECT region_id, code, name, parent_region_id
 FROM region
 WHERE NOT EXISTS (
   SELECT 1

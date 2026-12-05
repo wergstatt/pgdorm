@@ -57,7 +57,6 @@ pub(super) fn write_select_projection<'a>(
         Some((SelectItem::Distinct(on), rest)) => (Some(on.as_slice()), rest),
         _ => (None, items),
     };
-    let multiline = proj_items.len() > 3;
     w.push_str("SELECT");
     if let Some(on) = distinct_on {
         w.push_str(" DISTINCT");
@@ -67,13 +66,10 @@ pub(super) fn write_select_projection<'a>(
             w.push_str(")");
         }
     }
-    w.push_str(if multiline { "\n" } else { " " });
+    w.push_str(" ");
     for (i, item) in proj_items.iter().enumerate() {
         if i > 0 {
-            w.push_str(if multiline { ",\n" } else { ", " });
-        }
-        if multiline {
-            w.push_str("  ");
+            w.push_str(", ");
         }
         write_select_item(w, item, qualify, &mut cache, record_exprs);
     }

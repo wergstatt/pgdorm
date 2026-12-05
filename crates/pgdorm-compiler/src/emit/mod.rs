@@ -194,12 +194,12 @@ pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
 
 fn write_insert_many_values(w: &mut SqlWriter, stmt: &InsertManyStmt) {
     let row_count = stmt.column_arrays.first().map_or(0, Vec::len);
-    w.push_str("\nVALUES\n");
+    w.push_str("\nVALUES ");
     for row_idx in 0..row_count {
         if row_idx > 0 {
-            w.push_str(",\n");
+            w.push_str(", ");
         }
-        w.push_str("  (");
+        w.push_str("(");
         for (col_idx, (ty, arr)) in stmt
             .column_types
             .iter()
@@ -516,7 +516,7 @@ mod tests {
             returning: vec![],
             tag: None,
         });
-        assert!(q.sql.contains("VALUES\n  ($1, $2),\n  ($3, $4)"));
+        assert!(q.sql.contains("VALUES ($1, $2), ($3, $4)"));
         assert!(!q.sql.contains("unnest("));
         assert!(!q.is_safe_to_cache_prepared);
     }

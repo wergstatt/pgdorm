@@ -149,108 +149,29 @@ COMMIT
 
 -- flush 2 · 1 RTT
 -- [1] → 1 row
-INSERT INTO dormitory (
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on
-)
+INSERT INTO dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING
-  dormitory_id,
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on
+RETURNING dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
 
 -- flush 3 · 1 RTT
 -- [1] → 1 row
-INSERT INTO guest (
-  email,
-  first_name,
-  last_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in
-)
+INSERT INTO guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING
-  guest_id,
-  public_id,
-  email,
-  first_name,
-  last_name,
-  full_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in,
-  created_at
+RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
 
 -- flush 4 · 1 RTT
 -- [1] → 1 row
 UPDATE guest
 SET marketing_opt_in = $1
 WHERE guest_id = $2
-RETURNING
-  guest_id,
-  public_id,
-  email,
-  first_name,
-  last_name,
-  full_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in,
-  created_at
+RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
 
 -- flush 5 · 1 RTT
 -- [1] → 1 row
 UPDATE guest
 SET phone = $1
 WHERE guest_id = $2
-RETURNING
-  guest_id,
-  public_id,
-  email,
-  first_name,
-  last_name,
-  full_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in,
-  created_at
+RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
 
 -- flush 6 · 1 RTT
 -- [1] → 1 row
@@ -261,56 +182,20 @@ RETURNING OLD.peanut_points, NEW.peanut_points
 
 -- flush 7 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO room (
-  dormitory_id,
-  number,
-  floor,
-  room_category_type_id,
-  max_weight_kg,
-  max_guests,
-  amenities,
-  out_of_service
-)
+INSERT INTO room (dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 
 -- flush 8 · 1 RTT · error 23505
 -- [1]
-INSERT INTO room (
-  dormitory_id,
-  number,
-  floor,
-  room_category_type_id,
-  max_weight_kg,
-  max_guests,
-  amenities,
-  out_of_service
-)
+INSERT INTO room (dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 
 -- flush 9 · 1 RTT · error 23514
 -- [1]
-INSERT INTO room (
-  dormitory_id,
-  number,
-  floor,
-  room_category_type_id,
-  max_weight_kg,
-  max_guests,
-  amenities,
-  out_of_service
-)
+INSERT INTO room (dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 
 -- flush 10 · 1 RTT · error 23503
 -- [1]
-INSERT INTO room (
-  dormitory_id,
-  number,
-  floor,
-  room_category_type_id,
-  max_weight_kg,
-  max_guests,
-  amenities,
-  out_of_service
-)
+INSERT INTO room (dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)

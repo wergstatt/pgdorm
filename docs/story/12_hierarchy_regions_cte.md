@@ -212,19 +212,11 @@ Look at the recursive CTE PostgreSQL actually ran:
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/hierarchy_regions_cte.sql
 WITH RECURSIVE region_tree (region_id, code, name, parent_region_id) AS (
-  SELECT
-    region_id,
-    code,
-    name,
-    parent_region_id
+  SELECT region_id, code, name, parent_region_id
   FROM region
   WHERE parent_region_id IS NULL
   UNION ALL
-  SELECT
-    region.region_id,
-    region.code,
-    region.name,
-    region.parent_region_id
+  SELECT region.region_id, region.code, region.name, region.parent_region_id
   FROM region
   JOIN region_tree ON region.parent_region_id = region_tree.region_id
 )
@@ -253,76 +245,41 @@ ORDER BY order_col ASC;
 -- ── round trip 1 ──
 INSERT INTO region (code, name, parent_region_id)
 VALUES ($1, $2, $3)
-RETURNING
-  region_id,
-  code,
-  name,
-  parent_region_id;
+RETURNING region_id, code, name, parent_region_id;
 -- → 1 row
 
 -- ── round trip 2 ──
 INSERT INTO region (code, name, parent_region_id)
 VALUES ($1, $2, $3)
-RETURNING
-  region_id,
-  code,
-  name,
-  parent_region_id;
+RETURNING region_id, code, name, parent_region_id;
 -- → 1 row
 
 -- ── round trip 3 ──
 INSERT INTO region (code, name, parent_region_id)
 VALUES ($1, $2, $3)
-RETURNING
-  region_id,
-  code,
-  name,
-  parent_region_id;
+RETURNING region_id, code, name, parent_region_id;
 -- → 1 row
 
 -- ── round trip 4 ──
 INSERT INTO region (code, name, parent_region_id)
 VALUES ($1, $2, $3)
-RETURNING
-  region_id,
-  code,
-  name,
-  parent_region_id;
+RETURNING region_id, code, name, parent_region_id;
 -- → 1 row
 
 -- ── round trip 5 ──
 INSERT INTO region (code, name, parent_region_id)
 VALUES ($1, $2, $3)
-RETURNING
-  region_id,
-  code,
-  name,
-  parent_region_id;
+RETURNING region_id, code, name, parent_region_id;
 -- → 1 row
 
 -- ── round trip 6 ──
 INSERT INTO region (code, name, parent_region_id)
 VALUES ($1, $2, $3)
-RETURNING
-  region_id,
-  code,
-  name,
-  parent_region_id;
+RETURNING region_id, code, name, parent_region_id;
 -- → 1 row
 
 -- ── round trip 7 ──
-INSERT INTO dormitory (
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on
-)
+INSERT INTO dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, ord)
 ORDER BY u.ord;
@@ -337,19 +294,11 @@ ORDER BY region.region_id ASC;
 
 -- ── round trip 9 ──
 WITH RECURSIVE region_tree (region_id, code, name, parent_region_id) AS (
-  SELECT
-    region_id,
-    code,
-    name,
-    parent_region_id
+  SELECT region_id, code, name, parent_region_id
   FROM region
   WHERE parent_region_id IS NULL
   UNION ALL
-  SELECT
-    region.region_id,
-    region.code,
-    region.name,
-    region.parent_region_id
+  SELECT region.region_id, region.code, region.name, region.parent_region_id
   FROM region
   JOIN region_tree ON region.parent_region_id = region_tree.region_id
 )

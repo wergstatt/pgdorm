@@ -182,86 +182,21 @@ COMMIT
 
 -- flush 2 · 1 RTT
 -- [1] → 1 row
-INSERT INTO dormitory (
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on
-)
+INSERT INTO dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING
-  dormitory_id,
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on
+RETURNING dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
 
 -- flush 3 · 1 RTT
 -- [1] → 1 row
-INSERT INTO guest (
-  email,
-  first_name,
-  last_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in
-)
+INSERT INTO guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING
-  guest_id,
-  public_id,
-  email,
-  first_name,
-  last_name,
-  full_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in,
-  created_at
+RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
 
 -- flush 4 · 1 RTT
 -- [1] → 1 row
-INSERT INTO booking (
-  dormitory_id,
-  primary_guest_id,
-  booking_status_type_id,
-  booking_channel_type_id,
-  stay,
-  reference_code
-)
+INSERT INTO booking (dormitory_id, primary_guest_id, booking_status_type_id, booking_channel_type_id, stay, reference_code)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING
-  booking_id,
-  dormitory_id,
-  primary_guest_id,
-  booking_status_type_id,
-  booking_channel_type_id,
-  stay,
-  reference_code,
-  created_at,
-  updated_at
+RETURNING booking_id, dormitory_id, primary_guest_id, booking_status_type_id, booking_channel_type_id, stay, reference_code, created_at, updated_at
 
 -- flush 5 · 1 RTT
 -- [1] → 4 affected
@@ -275,11 +210,7 @@ ORDER BY u.ord
 SELECT booking.reference_code, tariff_quote.nightly_rate
 FROM booking
 LEFT JOIN LATERAL (
-  SELECT
-    tariff_quote.tariff_quote_id,
-    tariff_quote.dormitory_id,
-    tariff_quote.effective_at,
-    tariff_quote.nightly_rate
+  SELECT tariff_quote.tariff_quote_id, tariff_quote.dormitory_id, tariff_quote.effective_at, tariff_quote.nightly_rate
   FROM tariff_quote AS tariff_quote
   WHERE tariff_quote.dormitory_id = booking.dormitory_id AND tariff_quote.effective_at <= booking.created_at AND tariff_quote.effective_at >= booking.created_at - $1
   ORDER BY tariff_quote.effective_at DESC
@@ -292,12 +223,7 @@ SELECT booking.reference_code, tariff_quote.nightly_rate
 FROM booking
 LEFT JOIN LATERAL (
   (
-    SELECT
-      tariff_quote.tariff_quote_id,
-      tariff_quote.dormitory_id,
-      tariff_quote.effective_at,
-      tariff_quote.nightly_rate,
-      booking.created_at - tariff_quote.effective_at AS _pgdorm_dist
+    SELECT tariff_quote.tariff_quote_id, tariff_quote.dormitory_id, tariff_quote.effective_at, tariff_quote.nightly_rate, booking.created_at - tariff_quote.effective_at AS _pgdorm_dist
     FROM tariff_quote AS tariff_quote
     WHERE tariff_quote.dormitory_id = booking.dormitory_id AND tariff_quote.effective_at <= booking.created_at AND tariff_quote.effective_at >= booking.created_at - $1
     ORDER BY tariff_quote.effective_at DESC
@@ -305,12 +231,7 @@ LEFT JOIN LATERAL (
   )
   UNION ALL
   (
-    SELECT
-      tariff_quote.tariff_quote_id,
-      tariff_quote.dormitory_id,
-      tariff_quote.effective_at,
-      tariff_quote.nightly_rate,
-      tariff_quote.effective_at - booking.created_at AS _pgdorm_dist
+    SELECT tariff_quote.tariff_quote_id, tariff_quote.dormitory_id, tariff_quote.effective_at, tariff_quote.nightly_rate, tariff_quote.effective_at - booking.created_at AS _pgdorm_dist
     FROM tariff_quote AS tariff_quote
     WHERE tariff_quote.dormitory_id = booking.dormitory_id AND tariff_quote.effective_at > booking.created_at AND tariff_quote.effective_at <= booking.created_at + $3
     ORDER BY tariff_quote.effective_at ASC

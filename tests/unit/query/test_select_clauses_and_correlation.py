@@ -48,7 +48,7 @@ def test_select_distinct_and_distinct_on() -> None:
     )
 
     q3 = pg.compile(pg.select(Metric).distinct(Metric.kind, Metric.score + 1))
-    assert q3.sql.startswith("SELECT DISTINCT ON (kind, score + $1)\n")
+    assert q3.sql.startswith("SELECT DISTINCT ON (kind, score + $1) ")
 
 
 def test_correlated_exists_qualifies_columns_and_selects_1() -> None:

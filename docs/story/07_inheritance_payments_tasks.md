@@ -236,15 +236,7 @@ WITH _pgdorm_cti_0 AS (
   FROM _pgdorm_cti_0
   RETURNING task_id, task_kind_type_id, extra_towels, peanut_refill_kg
 )
-SELECT
-  _pgdorm_cti_1.task_id,
-  _pgdorm_cti_1.task_kind_type_id,
-  _pgdorm_cti_0.room_id,
-  _pgdorm_cti_0.summary,
-  _pgdorm_cti_0.claimed_by,
-  _pgdorm_cti_0.done,
-  _pgdorm_cti_1.extra_towels,
-  _pgdorm_cti_1.peanut_refill_kg
+SELECT _pgdorm_cti_1.task_id, _pgdorm_cti_1.task_kind_type_id, _pgdorm_cti_0.room_id, _pgdorm_cti_0.summary, _pgdorm_cti_0.claimed_by, _pgdorm_cti_0.done, _pgdorm_cti_1.extra_towels, _pgdorm_cti_1.peanut_refill_kg
 FROM _pgdorm_cti_0
 JOIN _pgdorm_cti_1 USING (task_id);
 ```
@@ -266,181 +258,57 @@ JOIN _pgdorm_cti_1 USING (task_id);
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;
-INSERT INTO dormitory (
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on
-)
+INSERT INTO dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING
-  dormitory_id,
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on;
+RETURNING dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on;
 -- → 1 row
 
 -- ── round trip 2 ──
-INSERT INTO room (
-  dormitory_id,
-  number,
-  floor,
-  room_category_type_id,
-  max_weight_kg,
-  max_guests,
-  amenities,
-  out_of_service
-)
-VALUES
-  ($1, $2, $3, $4, $5, $6, $7, $8),
-  ($9, $10, $11, $12, $13, $14, $15, $16),
-  ($17, $18, $19, $20, $21, $22, $23, $24),
-  ($25, $26, $27, $28, $29, $30, $31, $32),
-  ($33, $34, $35, $36, $37, $38, $39, $40),
-  ($41, $42, $43, $44, $45, $46, $47, $48),
-  ($49, $50, $51, $52, $53, $54, $55, $56),
-  ($57, $58, $59, $60, $61, $62, $63, $64),
-  ($65, $66, $67, $68, $69, $70, $71, $72),
-  ($73, $74, $75, $76, $77, $78, $79, $80),
-  ($81, $82, $83, $84, $85, $86, $87, $88),
-  ($89, $90, $91, $92, $93, $94, $95, $96)
-RETURNING
-  room_id,
-  dormitory_id,
-  number,
-  floor,
-  room_category_type_id,
-  max_weight_kg,
-  max_guests,
-  amenities,
-  out_of_service;
+INSERT INTO room (dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8), ($9, $10, $11, $12, $13, $14, $15, $16), ($17, $18, $19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30, $31, $32), ($33, $34, $35, $36, $37, $38, $39, $40), ($41, $42, $43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54, $55, $56), ($57, $58, $59, $60, $61, $62, $63, $64), ($65, $66, $67, $68, $69, $70, $71, $72), ($73, $74, $75, $76, $77, $78, $79, $80), ($81, $82, $83, $84, $85, $86, $87, $88), ($89, $90, $91, $92, $93, $94, $95, $96)
+RETURNING room_id, dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service;
 -- → 12 rows
 
 -- ── round trip 3 ──
-INSERT INTO guest (
-  email,
-  first_name,
-  last_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in
-)
+INSERT INTO guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
 ORDER BY u.ord
-RETURNING
-  guest_id,
-  public_id,
-  email,
-  first_name,
-  last_name,
-  full_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in,
-  created_at;
+RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at;
 -- → 3 rows
 
 -- ── round trip 4 ──
 COMMIT;
 
 -- ── round trip 5 ──
-INSERT INTO booking (
-  dormitory_id,
-  primary_guest_id,
-  booking_status_type_id,
-  booking_channel_type_id,
-  stay,
-  reference_code
-)
+INSERT INTO booking (dormitory_id, primary_guest_id, booking_status_type_id, booking_channel_type_id, stay, reference_code)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING
-  booking_id,
-  dormitory_id,
-  primary_guest_id,
-  booking_status_type_id,
-  booking_channel_type_id,
-  stay,
-  reference_code,
-  created_at,
-  updated_at;
+RETURNING booking_id, dormitory_id, primary_guest_id, booking_status_type_id, booking_channel_type_id, stay, reference_code, created_at, updated_at;
 -- → 1 row
 
 -- ── round trip 6 ──
-INSERT INTO payment (
-  payment_method_type_id,
-  booking_id,
-  amount,
-  card_last4
-)
+INSERT INTO payment (payment_method_type_id, booking_id, amount, card_last4)
 VALUES ($1, $2, $3, $4);
 -- → 1 affected
 
 -- ── round trip 7 ──
-INSERT INTO payment (
-  payment_method_type_id,
-  booking_id,
-  amount,
-  iban
-)
+INSERT INTO payment (payment_method_type_id, booking_id, amount, iban)
 VALUES ($1, $2, $3, $4);
 -- → 1 affected
 
 -- ── round trip 8 ──
-INSERT INTO payment (
-  payment_method_type_id,
-  booking_id,
-  amount,
-  voucher_code
-)
+INSERT INTO payment (payment_method_type_id, booking_id, amount, voucher_code)
 VALUES ($1, $2, $3, $4);
 -- → 1 affected
 
 -- ── round trip 9 ──
-SELECT
-  payment_id,
-  payment_method_type_id,
-  booking_id,
-  amount,
-  paid_at,
-  card_last4,
-  iban,
-  voucher_code
+SELECT payment_id, payment_method_type_id, booking_id, amount, paid_at, card_last4, iban, voucher_code
 FROM payment
 ORDER BY payment_id ASC;
 -- → 3 rows
 
 -- ── round trip 10 ──
-SELECT
-  payment_id,
-  payment_method_type_id,
-  booking_id,
-  amount,
-  paid_at,
-  card_last4
+SELECT payment_id, payment_method_type_id, booking_id, amount, paid_at, card_last4
 FROM payment
 WHERE payment_method_type_id = $1;
 -- → 1 row
@@ -463,15 +331,7 @@ WITH _pgdorm_cti_0 AS (
   FROM _pgdorm_cti_0
   RETURNING task_id, task_kind_type_id, extra_towels, peanut_refill_kg
 )
-SELECT
-  _pgdorm_cti_1.task_id,
-  _pgdorm_cti_1.task_kind_type_id,
-  _pgdorm_cti_0.room_id,
-  _pgdorm_cti_0.summary,
-  _pgdorm_cti_0.claimed_by,
-  _pgdorm_cti_0.done,
-  _pgdorm_cti_1.extra_towels,
-  _pgdorm_cti_1.peanut_refill_kg
+SELECT _pgdorm_cti_1.task_id, _pgdorm_cti_1.task_kind_type_id, _pgdorm_cti_0.room_id, _pgdorm_cti_0.summary, _pgdorm_cti_0.claimed_by, _pgdorm_cti_0.done, _pgdorm_cti_1.extra_towels, _pgdorm_cti_1.peanut_refill_kg
 FROM _pgdorm_cti_0
 JOIN _pgdorm_cti_1 USING (task_id);
 -- → 1 row
@@ -487,42 +347,20 @@ WITH _pgdorm_cti_0 AS (
   FROM _pgdorm_cti_0
   RETURNING task_id, task_kind_type_id, requires_welder, parts_cost
 )
-SELECT
-  _pgdorm_cti_1.task_id,
-  _pgdorm_cti_1.task_kind_type_id,
-  _pgdorm_cti_0.room_id,
-  _pgdorm_cti_0.summary,
-  _pgdorm_cti_0.claimed_by,
-  _pgdorm_cti_0.done,
-  _pgdorm_cti_1.requires_welder,
-  _pgdorm_cti_1.parts_cost
+SELECT _pgdorm_cti_1.task_id, _pgdorm_cti_1.task_kind_type_id, _pgdorm_cti_0.room_id, _pgdorm_cti_0.summary, _pgdorm_cti_0.claimed_by, _pgdorm_cti_0.done, _pgdorm_cti_1.requires_welder, _pgdorm_cti_1.parts_cost
 FROM _pgdorm_cti_0
 JOIN _pgdorm_cti_1 USING (task_id);
 -- → 1 row
 
 -- ── round trip 14 ──
-SELECT
-  maintenance_task.task_id,
-  maintenance_task.task_kind_type_id,
-  task.room_id,
-  task.summary,
-  task.claimed_by,
-  task.done,
-  maintenance_task.requires_welder,
-  maintenance_task.parts_cost
+SELECT maintenance_task.task_id, maintenance_task.task_kind_type_id, task.room_id, task.summary, task.claimed_by, task.done, maintenance_task.requires_welder, maintenance_task.parts_cost
 FROM maintenance_task
 JOIN task USING (task_id)
 WHERE maintenance_task.requires_welder IS TRUE;
 -- → 1 row
 
 -- ── round trip 15 ──
-SELECT
-  task_id,
-  task_kind_type_id,
-  room_id,
-  summary,
-  claimed_by,
-  done
+SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
 FROM task
 ORDER BY task_id ASC;
 -- → 2 rows

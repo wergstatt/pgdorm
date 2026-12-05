@@ -65,42 +65,18 @@ RETURNING keycard_batch_id, created_at
 
 -- flush 3 · 1 RTT
 -- [1] → 1 row
-INSERT INTO keycard (
-  keycard_batch_id,
-  primary_access_zone_type_id,
-  backup_access_zone_type_id,
-  nfc_uid,
-  printed_label
-)
+INSERT INTO keycard (keycard_batch_id, primary_access_zone_type_id, backup_access_zone_type_id, nfc_uid, printed_label)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING
-  keycard_id,
-  keycard_batch_id,
-  primary_access_zone_type_id,
-  backup_access_zone_type_id,
-  nfc_uid,
-  printed_label
+RETURNING keycard_id, keycard_batch_id, primary_access_zone_type_id, backup_access_zone_type_id, nfc_uid, printed_label
 
 -- flush 4 · 1 RTT · error 23505
 -- [1]
-INSERT INTO keycard (
-  keycard_batch_id,
-  primary_access_zone_type_id,
-  backup_access_zone_type_id,
-  nfc_uid,
-  printed_label
-)
+INSERT INTO keycard (keycard_batch_id, primary_access_zone_type_id, backup_access_zone_type_id, nfc_uid, printed_label)
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 5 · 1 RTT
 -- [1] → 1 row
-INSERT INTO keycard (
-  keycard_batch_id,
-  primary_access_zone_type_id,
-  backup_access_zone_type_id,
-  nfc_uid,
-  printed_label
-)
+INSERT INTO keycard (keycard_batch_id, primary_access_zone_type_id, backup_access_zone_type_id, nfc_uid, printed_label)
 VALUES ($1, $2, $3, $4, $5)
 RETURNING keycard_id, nfc_uid
 

@@ -83,25 +83,12 @@
   Trace(rtts=1, statements=2, flushes=[
     Wave(sync=1, sql=[
       ---
-        SELECT
-          account_id,
-          external_id,
-          email,
-          display_name,
-          tags,
-          balance,
-          bio,
-          created_at
+        SELECT account_id, external_id, email, display_name, tags, balance, bio, created_at
         FROM account
         WHERE account_id = $1
         /* op:quickstart.get_user */
       ---
-        SELECT
-          post_id,
-          author_account_id,
-          title,
-          published,
-          views
+        SELECT post_id, author_account_id, title, published, views
         FROM post
         WHERE author_account_id = $1
         ORDER BY views DESC

@@ -245,102 +245,23 @@ async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Roo
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;
-INSERT INTO dormitory (
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on
-)
+INSERT INTO dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING
-  dormitory_id,
-  region_id,
-  code,
-  name,
-  city,
-  country,
-  timezone,
-  check_in,
-  check_out,
-  city_tax,
-  opened_on;
+RETURNING dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on;
 -- → 1 row
 
 -- ── round trip 2 ──
-INSERT INTO room (
-  dormitory_id,
-  number,
-  floor,
-  room_category_type_id,
-  max_weight_kg,
-  max_guests,
-  amenities,
-  out_of_service
-)
-VALUES
-  ($1, $2, $3, $4, $5, $6, $7, $8),
-  ($9, $10, $11, $12, $13, $14, $15, $16),
-  ($17, $18, $19, $20, $21, $22, $23, $24),
-  ($25, $26, $27, $28, $29, $30, $31, $32),
-  ($33, $34, $35, $36, $37, $38, $39, $40),
-  ($41, $42, $43, $44, $45, $46, $47, $48),
-  ($49, $50, $51, $52, $53, $54, $55, $56),
-  ($57, $58, $59, $60, $61, $62, $63, $64),
-  ($65, $66, $67, $68, $69, $70, $71, $72),
-  ($73, $74, $75, $76, $77, $78, $79, $80),
-  ($81, $82, $83, $84, $85, $86, $87, $88),
-  ($89, $90, $91, $92, $93, $94, $95, $96)
-RETURNING
-  room_id,
-  dormitory_id,
-  number,
-  floor,
-  room_category_type_id,
-  max_weight_kg,
-  max_guests,
-  amenities,
-  out_of_service;
+INSERT INTO room (dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8), ($9, $10, $11, $12, $13, $14, $15, $16), ($17, $18, $19, $20, $21, $22, $23, $24), ($25, $26, $27, $28, $29, $30, $31, $32), ($33, $34, $35, $36, $37, $38, $39, $40), ($41, $42, $43, $44, $45, $46, $47, $48), ($49, $50, $51, $52, $53, $54, $55, $56), ($57, $58, $59, $60, $61, $62, $63, $64), ($65, $66, $67, $68, $69, $70, $71, $72), ($73, $74, $75, $76, $77, $78, $79, $80), ($81, $82, $83, $84, $85, $86, $87, $88), ($89, $90, $91, $92, $93, $94, $95, $96)
+RETURNING room_id, dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service;
 -- → 12 rows
 
 -- ── round trip 3 ──
-INSERT INTO guest (
-  email,
-  first_name,
-  last_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in
-)
+INSERT INTO guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
 ORDER BY u.ord
-RETURNING
-  guest_id,
-  public_id,
-  email,
-  first_name,
-  last_name,
-  full_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in,
-  created_at;
+RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at;
 -- → 3 rows
 
 -- ── round trip 4 ──
@@ -374,22 +295,7 @@ RELEASE SAVEPOINT sp_1;
 COMMIT;
 
 -- ── round trip 11 ──
-SELECT
-  guest_id,
-  public_id,
-  email,
-  first_name,
-  last_name,
-  full_name,
-  species_type_id,
-  phone,
-  country,
-  birth_date,
-  loyalty_tier_type_id,
-  peanut_points,
-  preferences,
-  marketing_opt_in,
-  created_at
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
 FROM guest
 WHERE guest_id = $1;
 -- → 1 row
@@ -417,15 +323,7 @@ WITH _pgdorm_cti_0 AS (
   FROM _pgdorm_cti_0
   RETURNING task_id, task_kind_type_id, extra_towels, peanut_refill_kg
 )
-SELECT
-  _pgdorm_cti_1.task_id,
-  _pgdorm_cti_1.task_kind_type_id,
-  _pgdorm_cti_0.room_id,
-  _pgdorm_cti_0.summary,
-  _pgdorm_cti_0.claimed_by,
-  _pgdorm_cti_0.done,
-  _pgdorm_cti_1.extra_towels,
-  _pgdorm_cti_1.peanut_refill_kg
+SELECT _pgdorm_cti_1.task_id, _pgdorm_cti_1.task_kind_type_id, _pgdorm_cti_0.room_id, _pgdorm_cti_0.summary, _pgdorm_cti_0.claimed_by, _pgdorm_cti_0.done, _pgdorm_cti_1.extra_towels, _pgdorm_cti_1.peanut_refill_kg
 FROM _pgdorm_cti_0
 JOIN _pgdorm_cti_1 USING (task_id);
 -- → 1 row
@@ -441,15 +339,7 @@ WITH _pgdorm_cti_0 AS (
   FROM _pgdorm_cti_0
   RETURNING task_id, task_kind_type_id, extra_towels, peanut_refill_kg
 )
-SELECT
-  _pgdorm_cti_1.task_id,
-  _pgdorm_cti_1.task_kind_type_id,
-  _pgdorm_cti_0.room_id,
-  _pgdorm_cti_0.summary,
-  _pgdorm_cti_0.claimed_by,
-  _pgdorm_cti_0.done,
-  _pgdorm_cti_1.extra_towels,
-  _pgdorm_cti_1.peanut_refill_kg
+SELECT _pgdorm_cti_1.task_id, _pgdorm_cti_1.task_kind_type_id, _pgdorm_cti_0.room_id, _pgdorm_cti_0.summary, _pgdorm_cti_0.claimed_by, _pgdorm_cti_0.done, _pgdorm_cti_1.extra_towels, _pgdorm_cti_1.peanut_refill_kg
 FROM _pgdorm_cti_0
 JOIN _pgdorm_cti_1 USING (task_id);
 -- → 1 row
@@ -468,13 +358,7 @@ SELECT pg_notify($1, $2);
 
 -- ── round trip 19 · 2 statements pipelined ──
 BEGIN;
-SELECT
-  task_id,
-  task_kind_type_id,
-  room_id,
-  summary,
-  claimed_by,
-  done
+SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
 FROM task
 WHERE claimed_by IS NULL AND done IS FALSE
 ORDER BY task_id ASC
@@ -486,24 +370,12 @@ FOR UPDATE SKIP LOCKED;
 UPDATE task
 SET claimed_by = $1
 WHERE task_id = $2
-RETURNING
-  task_id,
-  task_kind_type_id,
-  room_id,
-  summary,
-  claimed_by,
-  done;
+RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done;
 -- → 1 row
 
 -- ── round trip 21 · 2 statements pipelined ──
 BEGIN;
-SELECT
-  task_id,
-  task_kind_type_id,
-  room_id,
-  summary,
-  claimed_by,
-  done
+SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
 FROM task
 WHERE claimed_by IS NULL AND done IS FALSE
 ORDER BY task_id ASC
@@ -515,23 +387,11 @@ FOR UPDATE SKIP LOCKED;
 UPDATE task
 SET claimed_by = $1
 WHERE task_id = $2
-RETURNING
-  task_id,
-  task_kind_type_id,
-  room_id,
-  summary,
-  claimed_by,
-  done;
+RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done;
 -- → 1 row
 
 -- ── round trip 23 ──
-SELECT
-  task_id,
-  task_kind_type_id,
-  room_id,
-  summary,
-  claimed_by,
-  done
+SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
 FROM task
 WHERE claimed_by IS NULL AND done IS FALSE
 ORDER BY task_id ASC
@@ -547,32 +407,17 @@ COMMIT;
 -- ── round trip 26 ──
 INSERT INTO front_desk_note (dormitory_id, room_id, message)
 VALUES ($1, $2, $3)
-RETURNING
-  front_desk_note_id,
-  dormitory_id,
-  room_id,
-  message,
-  xmin;
+RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
 -- → 1 row
 
 -- ── round trip 27 ──
-SELECT
-  front_desk_note_id,
-  dormitory_id,
-  room_id,
-  message,
-  xmin
+SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM front_desk_note
 WHERE front_desk_note_id = $1;
 -- → 1 row
 
 -- ── round trip 28 ──
-SELECT
-  front_desk_note_id,
-  dormitory_id,
-  room_id,
-  message,
-  xmin
+SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM front_desk_note
 WHERE front_desk_note_id = $1;
 -- → 1 row
@@ -581,32 +426,17 @@ WHERE front_desk_note_id = $1;
 UPDATE front_desk_note
 SET message = $1
 WHERE xmin = $2 AND front_desk_note_id = $3
-RETURNING
-  front_desk_note_id,
-  dormitory_id,
-  room_id,
-  message,
-  xmin;
+RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
 -- → 1 row
 
 -- ── round trip 30 ──
 UPDATE front_desk_note
 SET message = $1
 WHERE xmin = $2 AND front_desk_note_id = $3
-RETURNING
-  front_desk_note_id,
-  dormitory_id,
-  room_id,
-  message,
-  xmin;
+RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
 
 -- ── round trip 31 ──
-SELECT
-  front_desk_note_id,
-  dormitory_id,
-  room_id,
-  message,
-  xmin
+SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM front_desk_note
 WHERE front_desk_note_id = $1;
 -- → 1 row
@@ -615,12 +445,7 @@ WHERE front_desk_note_id = $1;
 UPDATE front_desk_note
 SET message = $1
 WHERE xmin = $2 AND front_desk_note_id = $3
-RETURNING
-  front_desk_note_id,
-  dormitory_id,
-  room_id,
-  message,
-  xmin;
+RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
 -- → 1 row
 ```
 
