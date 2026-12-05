@@ -555,7 +555,7 @@ async def scaffold_from_db(
 ```
 <!-- /dorm:sig -->
 
-Introspect live PostgreSQL and scaffold `pgdorm` models (`assimilate` or `bind`).
+Introspect live PostgreSQL and scaffold assimilated `pgdorm` models plus an `AdoptionMap`.
 
 ### `scaffold_models` {#scaffold_models}
 
@@ -623,7 +623,7 @@ def suggest_adoption_map(
 ```
 <!-- /dorm:sig -->
 
-Propose an `AdoptionMap` (`assimilate` normalizes names/PKs; `bind` keeps live schema).
+Propose an `AdoptionMap` that normalizes names and primary keys (`assimilate`).
 
 ### `sync_identity_from_max` {#sync_identity_from_max}
 

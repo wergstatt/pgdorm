@@ -444,7 +444,7 @@ INSERT INTO roomamenity (room_id, amenity_id) VALUES (1, 1);
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "amenity"
     },
     {
@@ -456,7 +456,7 @@ INSERT INTO roomamenity (room_id, amenity_id) VALUES (1, 1);
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "dormitory"
     },
     {
@@ -468,7 +468,7 @@ INSERT INTO roomamenity (room_id, amenity_id) VALUES (1, 1);
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "frontdesknote"
     },
     {
@@ -480,7 +480,7 @@ INSERT INTO roomamenity (room_id, amenity_id) VALUES (1, 1);
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "room"
     },
     {
@@ -492,7 +492,7 @@ INSERT INTO roomamenity (room_id, amenity_id) VALUES (1, 1);
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "roomcategory"
     },
     {

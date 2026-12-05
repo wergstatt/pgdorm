@@ -315,7 +315,7 @@ RENOVATION_PAGES: tuple[Page, ...] = (
             "split_plan_phases()",
         ),
         pitch=(
-            "Audit legacy schemas, compare Zero-DDL Bind vs Full Assimilation, "
+            "Audit legacy schemas, plan a full assimilation with an AdoptionMap, "
             "and migrate in place with zero data loss."
         ),
         scene="launch",

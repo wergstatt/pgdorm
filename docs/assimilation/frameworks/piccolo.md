@@ -526,7 +526,7 @@ Notice zero `TABLE_NAME_PLURAL` findings — only PK renames, `SERIAL` metadata,
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "amenity"
     },
     {
@@ -538,7 +538,7 @@ Notice zero `TABLE_NAME_PLURAL` findings — only PK renames, `SERIAL` metadata,
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "dormitory"
     },
     {
@@ -550,7 +550,7 @@ Notice zero `TABLE_NAME_PLURAL` findings — only PK renames, `SERIAL` metadata,
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "room"
     },
     {
@@ -562,7 +562,7 @@ Notice zero `TABLE_NAME_PLURAL` findings — only PK renames, `SERIAL` metadata,
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "room_amenity"
     },
     {
@@ -574,7 +574,7 @@ Notice zero `TABLE_NAME_PLURAL` findings — only PK renames, `SERIAL` metadata,
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY without rewriting the table.",
       "table": "room_category"
     },
     {

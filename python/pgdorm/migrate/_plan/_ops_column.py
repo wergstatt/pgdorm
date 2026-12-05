@@ -148,8 +148,8 @@ class AddColumn(_TableOp):
                     "entire table under ACCESS EXCLUSIVE lock."
                 ),
                 suggestion=(
-                    "Schedule a maintenance window, use --mode bind to keep existing keys "
-                    "untouched, or pass allow_breaking=True."
+                    "Schedule a maintenance window, keep the existing key via "
+                    "`pk_strategy=PkStrategy.RENAME`, or pass allow_breaking=True."
                 ),
             )
         if col.generated_expr is not None and col.generated_stored:

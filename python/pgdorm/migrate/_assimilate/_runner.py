@@ -278,7 +278,7 @@ async def scaffold_from_db(
     surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT,
     emit_app: bool = True,
 ) -> ScaffoldResult:
-    """Introspect live PostgreSQL and scaffold `pgdorm` models (`assimilate` or `bind`)."""
+    """Introspect live PostgreSQL and scaffold assimilated `pgdorm` models plus an `AdoptionMap`."""
     _require_enum(mode, ScaffoldMode, param="mode")
     _require_enum(surrogate_pk, SurrogatePkType, param="surrogate_pk")
     target_schema = schema or pool._search_path or "public"
