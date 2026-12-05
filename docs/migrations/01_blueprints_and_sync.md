@@ -351,7 +351,7 @@ async def detect_and_resolve_drift(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_blueprints_and_sync -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 494 statements in 233 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 494 statements in 212 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 11 statements omitted · full transcript in examples/__wire__/mig_blueprints_and_sync.sql

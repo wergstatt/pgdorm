@@ -190,7 +190,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
 
 <!-- dorm:wire type_table_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 219 statements in 107 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 220 statements in 96 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 11 statements omitted · full transcript in examples/__wire__/type_table_evolution.sql
@@ -631,7 +631,7 @@ CREATE TEMP TABLE _pgdorm_canon_0 (
   opened_on DATE NOT NULL
 ) ON COMMIT DROP;
 
--- … 179 more statements in examples/__wire__/type_table_evolution.sql
+-- … 180 more statements in examples/__wire__/type_table_evolution.sql
 ```
 
 </details>

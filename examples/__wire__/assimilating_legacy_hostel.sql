@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `assimilating_legacy_hostel`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 65
+-- round trips: 53
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -990,22 +990,71 @@ SELECT set_config($1, $2, true)
 SELECT set_config($1, $2, true)
 -- [4] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1))
-
--- flush 39 · 1 RTT
--- [1]
+-- [5]
 ALTER TABLE bunk_stay
   ADD COLUMN folio_ref TEXT
+-- [6]
+ALTER TABLE bunk_stay
+  ADD CONSTRAINT ck_leeolrcs CHECK (stay_duration > '0 mon 0 day 0 us'::interval) NOT VALID
+-- [7]
+COMMIT
+
+-- flush 39 · 1 RTT
+-- [1] → 1 affected
+INSERT INTO _pgdorm.migration_step (
+  migration_id,
+  step_index,
+  op_kind,
+  target_table,
+  sql_text,
+  lock_mode_type_id,
+  hazard_level_type_id,
+  transactional,
+  migration_status_type_id,
+  duration_ms,
+  error_detail
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+-- [2] → 1 affected
+INSERT INTO _pgdorm.migration_event (
+  migration_id,
+  migration_event_type_id,
+  step_index,
+  duration_ms,
+  detail
+)
+VALUES ($1, $2, $3, $4, $5)
+-- [3] → 1 affected
+INSERT INTO _pgdorm.migration_step (
+  migration_id,
+  step_index,
+  op_kind,
+  target_table,
+  sql_text,
+  lock_mode_type_id,
+  hazard_level_type_id,
+  transactional,
+  migration_status_type_id,
+  duration_ms,
+  error_detail
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+-- [4] → 1 affected
+INSERT INTO _pgdorm.migration_event (
+  migration_id,
+  migration_event_type_id,
+  step_index,
+  duration_ms,
+  detail
+)
+VALUES ($1, $2, $3, $4, $5)
 
 -- flush 40 · 1 RTT
 -- [1]
-ALTER TABLE bunk_stay
-  ADD CONSTRAINT ck_leeolrcs CHECK (stay_duration > '0 mon 0 day 0 us'::interval) NOT VALID
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_vonmmhfx
+  ON bunk_stay (folio_ref)
 
 -- flush 41 · 1 RTT
--- [1]
-COMMIT
-
--- flush 42 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (
   migration_id,
@@ -1022,7 +1071,7 @@ INSERT INTO _pgdorm.migration_step (
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
--- flush 43 · 1 RTT
+-- flush 42 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -1032,6 +1081,21 @@ INSERT INTO _pgdorm.migration_event (
   detail
 )
 VALUES ($1, $2, $3, $4, $5)
+
+-- flush 43 · 1 RTT
+-- [1]
+BEGIN
+-- [2] → 1 row
+SELECT set_config($1, $2, true)
+-- [3] → 1 row
+SELECT set_config($1, $2, true)
+-- [4] → 1 row
+SELECT pg_advisory_xact_lock(hashtext($1))
+-- [5]
+ALTER TABLE bunk_stay
+  ADD CONSTRAINT uq_vonmmhfx UNIQUE USING INDEX uq_vonmmhfx
+-- [6]
+COMMIT
 
 -- flush 44 · 1 RTT
 -- [1] → 1 affected
@@ -1049,52 +1113,17 @@ INSERT INTO _pgdorm.migration_step (
   error_detail
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+-- [2] → 1 affected
+INSERT INTO _pgdorm.migration_event (
+  migration_id,
+  migration_event_type_id,
+  step_index,
+  duration_ms,
+  detail
+)
+VALUES ($1, $2, $3, $4, $5)
 
 -- flush 45 · 1 RTT
--- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (
-  migration_id,
-  migration_event_type_id,
-  step_index,
-  duration_ms,
-  detail
-)
-VALUES ($1, $2, $3, $4, $5)
-
--- flush 46 · 1 RTT
--- [1]
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_vonmmhfx
-  ON bunk_stay (folio_ref)
-
--- flush 47 · 1 RTT
--- [1] → 1 affected
-INSERT INTO _pgdorm.migration_step (
-  migration_id,
-  step_index,
-  op_kind,
-  target_table,
-  sql_text,
-  lock_mode_type_id,
-  hazard_level_type_id,
-  transactional,
-  migration_status_type_id,
-  duration_ms,
-  error_detail
-)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-
--- flush 48 · 1 RTT
--- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (
-  migration_id,
-  migration_event_type_id,
-  step_index,
-  duration_ms,
-  detail
-)
-VALUES ($1, $2, $3, $4, $5)
-
--- flush 49 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -1103,64 +1132,13 @@ SELECT set_config($1, $2, true)
 SELECT set_config($1, $2, true)
 -- [4] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1))
-
--- flush 50 · 1 RTT
--- [1]
-ALTER TABLE bunk_stay
-  ADD CONSTRAINT uq_vonmmhfx UNIQUE USING INDEX uq_vonmmhfx
-
--- flush 51 · 1 RTT
--- [1]
-COMMIT
-
--- flush 52 · 1 RTT
--- [1] → 1 affected
-INSERT INTO _pgdorm.migration_step (
-  migration_id,
-  step_index,
-  op_kind,
-  target_table,
-  sql_text,
-  lock_mode_type_id,
-  hazard_level_type_id,
-  transactional,
-  migration_status_type_id,
-  duration_ms,
-  error_detail
-)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-
--- flush 53 · 1 RTT
--- [1] → 1 affected
-INSERT INTO _pgdorm.migration_event (
-  migration_id,
-  migration_event_type_id,
-  step_index,
-  duration_ms,
-  detail
-)
-VALUES ($1, $2, $3, $4, $5)
-
--- flush 54 · 1 RTT
--- [1]
-BEGIN
--- [2] → 1 row
-SELECT set_config($1, $2, true)
--- [3] → 1 row
-SELECT set_config($1, $2, true)
--- [4] → 1 row
-SELECT pg_advisory_xact_lock(hashtext($1))
-
--- flush 55 · 1 RTT
--- [1]
+-- [5]
 ALTER TABLE bunk_stay
   VALIDATE CONSTRAINT ck_leeolrcs
-
--- flush 56 · 1 RTT
--- [1]
+-- [6]
 COMMIT
 
--- flush 57 · 1 RTT
+-- flush 46 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (
   migration_id,
@@ -1176,9 +1154,7 @@ INSERT INTO _pgdorm.migration_step (
   error_detail
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-
--- flush 58 · 1 RTT
--- [1] → 1 affected
+-- [2] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
   migration_event_type_id,
@@ -1188,7 +1164,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 59 · 1 RTT
+-- flush 47 · 1 RTT
 -- [1] → 1 row
 SELECT
   pg_class.oid,
@@ -1203,7 +1179,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 60 · 1 RTT
+-- flush 48 · 1 RTT
 -- [1] → 6 rows
 SELECT
   attrelid,
@@ -1280,7 +1256,7 @@ SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 61 · 1 RTT
+-- flush 49 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
@@ -1309,7 +1285,7 @@ RETURNING
   duration_ms,
   error_detail
 
--- flush 62 · 1 RTT
+-- flush 50 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -1320,7 +1296,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 63 · 1 RTT
+-- flush 51 · 1 RTT
 -- [1] → 3 affected
 INSERT INTO bunk_stay (
   guest_email,
@@ -1333,7 +1309,7 @@ SELECT u.c0, u.c1, u.c2, u.c3, u.c4
 FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, ord)
 ORDER BY u.ord
 
--- flush 64 · 1 RTT
+-- flush 52 · 1 RTT
 -- [1] → 2 rows
 SELECT DISTINCT ON (guest_email)
   bunk_stay_id,
@@ -1345,7 +1321,7 @@ SELECT DISTINCT ON (guest_email)
 FROM bunk_stay
 ORDER BY guest_email ASC, checked_in_at DESC
 
--- flush 65 · 1 RTT · error 23514
+-- flush 53 · 1 RTT · error 23514
 -- [1]
 INSERT INTO bunk_stay (
   guest_email,
