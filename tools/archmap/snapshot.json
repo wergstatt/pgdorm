@@ -60,12 +60,12 @@
   "python": {
     "fan_in": [
       [
-        "pgdorm.model",
-        52
+        "pgdorm._pgdorm",
+        53
       ],
       [
-        "pgdorm._pgdorm",
-        51
+        "pgdorm.model",
+        52
       ],
       [
         "pgdorm.enums",
@@ -206,7 +206,7 @@
       [
         "pgdorm.migrate._catalog",
         "pgdorm._pgdorm",
-        2
+        3
       ],
       [
         "pgdorm.migrate._catalog",
@@ -336,7 +336,7 @@
       [
         "pgdorm.model",
         "pgdorm._pgdorm",
-        9
+        10
       ],
       [
         "pgdorm.model",

@@ -1,3 +1,4 @@
+from pgdorm._pgdorm import auto_fk_indexes
 from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
     ColumnSnapshot,
@@ -19,7 +20,6 @@ from pgdorm.model import (
     TableIrSpec,
     auto_ck_ident,
     auto_fk_ident,
-    auto_ix_ident,
     auto_nn_ident,
     auto_pk_ident,
     auto_temporal_ident,
@@ -31,10 +31,6 @@ from pgdorm.model import (
 _SIMPLE_ON_DELETE: frozendict[str, str] = frozendict(
     {"cascade": "CASCADE", "restrict": "RESTRICT", "set_default": "SET DEFAULT"}
 )
-
-
-def is_leftmost_prefix(needle: tuple[str, ...], haystack: tuple[str, ...]) -> bool:
-    return len(needle) <= len(haystack) and haystack[: len(needle)] == needle
 
 
 def _canonical_on_delete(action: str | None, cols: tuple[str, ...]) -> str | None:
@@ -55,10 +51,9 @@ def _build_columns_and_uniques(
     tbl: TableIrSpec,
     pk_cols: tuple[str, ...],
     server_managed_cols: frozenset[str],
-) -> tuple[tuple[ColumnSnapshot, ...], tuple[UniqueSnapshot, ...], list[tuple[str, ...]]]:
+) -> tuple[tuple[ColumnSnapshot, ...], tuple[UniqueSnapshot, ...]]:
     cols: list[ColumnSnapshot] = []
     uniques: list[UniqueSnapshot] = []
-    covered: list[tuple[str, ...]] = [pk_cols] if pk_cols else []
 
     for c in tbl.columns:
         cols.append(
@@ -84,7 +79,6 @@ def _build_columns_and_uniques(
                     nulls_not_distinct=c.nulls_not_distinct,
                 )
             )
-            covered.append((c.name,))
 
     for uq in tbl.unique_constraints:
         uq_name = uq.name or auto_uq_ident(tbl.name, uq.columns)
@@ -93,15 +87,11 @@ def _build_columns_and_uniques(
                 name=uq_name, columns=uq.columns, nulls_not_distinct=uq.nulls_not_distinct
             )
         )
-        covered.append(uq.columns)
-    return tuple(cols), tuple(sorted(uniques, key=lambda u: u.name)), covered
+    return tuple(cols), tuple(sorted(uniques, key=lambda u: u.name))
 
 
 def _build_fks_and_indexes(
-    tbl: TableIrSpec,
-    schema: str,
-    col_by_name: dict[str, ColumnSnapshot],
-    covered: list[tuple[str, ...]],
+    tbl: TableIrSpec, schema: str
 ) -> tuple[tuple[FkSnapshot, ...], tuple[IndexSnapshot, ...]]:
     indexes: list[IndexSnapshot] = []
     for idx_spec in tbl.indexes:
@@ -117,11 +107,18 @@ def _build_fks_and_indexes(
                 valid=True,
             )
         )
-        if norm_where is None and idx_spec.columns:
-            covered.append(idx_spec.columns)
+    indexes.extend(
+        IndexSnapshot(
+            name=name,
+            columns=tuple(cols),
+            unique=False,
+            where_sql=normalize_sql_expr(where_sql),
+            valid=True,
+        )
+        for name, cols, where_sql in auto_fk_indexes(tbl)
+    )
 
     fks: list[FkSnapshot] = []
-    added_fk_prefixes: list[tuple[str, ...]] = []
     for fk_spec in tbl.foreign_keys:
         fk_name = fk_spec.name or auto_fk_ident(
             tbl.name, fk_spec.columns, fk_spec.ref_table, fk_spec.ref_columns
@@ -139,39 +136,7 @@ def _build_fks_and_indexes(
                 initially_deferred=fk_spec.initially_deferred,
             )
         )
-        if fk_spec.auto_index and fk_spec.columns:
-            _maybe_add_fk_index(
-                tbl.name, fk_spec.columns, col_by_name, covered, added_fk_prefixes, indexes
-            )
     return tuple(sorted(fks, key=lambda f: f.name)), tuple(sorted(indexes, key=lambda i: i.name))
-
-
-def _maybe_add_fk_index(
-    table_name: str,
-    fk_cols: tuple[str, ...],
-    col_by_name: dict[str, ColumnSnapshot],
-    covered: list[tuple[str, ...]],
-    added_fk_prefixes: list[tuple[str, ...]],
-    indexes: list[IndexSnapshot],
-) -> None:
-    if any(is_leftmost_prefix(fk_cols, p) for p in (*covered, *added_fk_prefixes)):
-        return
-    raw_where = (
-        f"{quote_ident(fk_cols[0])} IS NOT NULL"
-        if len(fk_cols) == 1 and col_by_name[fk_cols[0]].nullable
-        else None
-    )
-    where_sql = normalize_sql_expr(raw_where) if raw_where is not None else None
-    indexes.append(
-        IndexSnapshot(
-            name=auto_ix_ident(table_name, fk_cols, where_sql=raw_where),
-            columns=fk_cols,
-            unique=False,
-            where_sql=where_sql,
-            valid=True,
-        )
-    )
-    added_fk_prefixes.append(fk_cols)
 
 
 def _snapshot_one_table(tbl: AnyTable, schema: str) -> TableSnapshot:
@@ -180,8 +145,8 @@ def _snapshot_one_table(tbl: AnyTable, schema: str) -> TableSnapshot:
     server_managed_cols = frozenset(
         name for name, col_desc in tbl.__pg_columns__.items() if col_desc.server_managed
     )
-    cols, uniques, covered = _build_columns_and_uniques(spec, pk_cols, server_managed_cols)
-    fks, indexes = _build_fks_and_indexes(spec, schema, {c.name: c for c in cols}, covered)
+    cols, uniques = _build_columns_and_uniques(spec, pk_cols, server_managed_cols)
+    fks, indexes = _build_fks_and_indexes(spec, schema)
     temporals = tuple(
         sorted(
             (
