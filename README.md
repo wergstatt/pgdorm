@@ -1,106 +1,119 @@
-# pgDormitory  / pgdorm
+# pgDormitory (`pgdorm`)
 
 *The Python ORM that loves PostgreSQL just as much as we do and never wants to connect
 to another database.*
 
+**[Docs](https://pgdorm.wergstatt.eu/)** · **[First Shift (Quickstart)](https://pgdorm.wergstatt.eu/guide/first-shift/)** · **[The Story](https://pgdorm.wergstatt.eu/story/)** · **[Assimilation](https://pgdorm.wergstatt.eu/assimilation/)** · **[Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/)**
+
+```sh
+uv add pgdorm   # requires Python 3.15+ and PostgreSQL 18+
+```
+
 ### Core Philosophy
 
-I feel like people opposing an ORM for Python projects are partially right, as the
-ergonomics are often not good enough once you've committed to a database. Using specific
-features of a database might be hard to do without using raw SQL which strips away the
-benefits of using an ORM in the first place.
+People who push back on ORMs in Python are often partially right: once you've committed to
+a database, general-purpose ORMs rarely give you good enough ergonomics for its best
+features. Reaching for PostgreSQL-specific capabilities usually means dropping down to raw
+SQL strings — which strips away the benefits of using an ORM in the first place.
 
-Thus, *pgdorm* sets out to fill this gap, with a broad set of features specifically
-tailored to PostgreSQL, while adding guardrails to your schema modeling that let you
-think in Python. As a cherry on top, it implements some syntactical sugar like *semi*,
-*anti*, *knn*, or *as-of* joins, which are helpful, but sometimes hard to write.
+`pgdorm` sets out to close that gap. It pairs a broad, 100%-PostgreSQL feature surface with
+opinionated schema guardrails that let you think in Python (with lightweight `__slots__`
+models — no hidden `Session`, no identity map, and no surprise lazy loads). As a cherry on
+top, it ships index-enforced relational join sugar like *semi*, *anti*, *k-NN*, and *as-of*
+joins — patterns that are genuinely useful in production, yet easy to get subtly wrong by
+hand.
 
-Another focus is to minimize query round-trips. The libpq package got pipelined
-execution, which feels completely underrepresented to me, but is a huge game changer for
-every application that talks to a remote server with more than a single second of
-latency. We put this at the core of our package.
+Another core focus is minimizing network round-trips. PostgreSQL's wire protocol has
+supported pipelined execution for years (and `libpq` even exposes it), yet it's still
+wildly underused — even though it's a game-changer whenever your database sits more than a
+single millisecond away. We built 1-RTT pipelining directly into our Rust PostgreSQL v3
+binary wire client (alongside first-class PgBouncer transaction-pooling support).
 
-For projects with 100% test coverage goals and good typing habits, any usage of raw SQL
-is for me basically untyped and untested code. Thus, we set out to help out on that
-completing the gap in your typing chain between your application and your database.
+If you care about strict static typing and 100% test coverage, every raw SQL string feels
+like an untyped blind spot that your type checker and refactoring tools can't see. `pgdorm`
+exists to close that gap in the typing chain between your Python application and
+PostgreSQL.
 
-### The benefit of being late
+### The Benefit of Being Late
 
-Obviously, this is not the first Python ORM. There are champions like
-[SQLAlchemy](https://github.com/sqlalchemy/sqlalchemy) or
-[Django](https://github.com/django/django) or many others that we'll pick up in the
-[benchmark](https://pgdorm.wergstatt.eu/benchmarks/) and the
-[assimilation](https://pgdorm.wergstatt.eu/assimilation/) section of our docs. However,
-I felt like the time has come to build more specialized software for the broad userbase
-that Python and PostgreSQL got. I felt like the people writing
-[gel](https://github.com/geldata/gel) had a point in their idea to focus on a single
-database and optimize the hell out of it for better ergonomics (sadly, they might have
-been a bit too early). We're borrowing this idea of relentless focus here (and also the
-idea of using a [Story](https://pgdorm.wergstatt.eu/story/) for the tutorials).
+Obviously, this is not the first Python ORM. There are battle-tested champions like
+[SQLAlchemy](https://github.com/sqlalchemy/sqlalchemy) and
+[Django](https://github.com/django/django) — along with many peers we compare against in
+the [Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/) and
+[Assimilation](https://pgdorm.wergstatt.eu/assimilation/) sections of our docs. Still, it
+felt like the right time to build something unapologetically specialized for the huge
+community that Python and PostgreSQL share. The team behind
+[Gel](https://github.com/geldata/gel) had a great instinct when they focused relentlessly
+on one database for better ergonomics (perhaps just a little early). We're borrowing that
+focus here — and also their lovely idea of teaching through a
+[Story](https://pgdorm.wergstatt.eu/story/) (*The Elephant Dormitory*).
 
-From here on, every software project will move faster, and so will PostgreSQL. With the
-coming features like the property graph queries, you'd be forced to miss out on them
-when committing to a general-purpose ORM. The goal of this project is to bake this into
-our core, such that it becomes accessible for new python projects.
+Software moves faster every year, and so does PostgreSQL. With modern SQL:2023 and
+PostgreSQL-native capabilities — from `RETURNING OLD/NEW`, `WITHOUT OVERLAPS` temporal
+keys, and virtual generated columns today to upcoming Property Graph Queries (SQL/PGQ) —
+general-purpose ORMs are forced to lag behind or punt you back to raw SQL. Our goal is to
+bake these right into the core so new Python projects can actually enjoy them.
 
-Being late also allows us to use newer capabilities like
-[PyO3/maturin](https://github.com/PyO3/maturin) to maximize performance while staying [a
-small python wheel](https://pgdorm.wergstatt.eu/benchmarks/package-footprint/) and
-opening the floodgates into efficient analytics and ETL with
-[duckdb](https://github.com/duckdb/duckdb) and
-[polars](https://github.com/pola-rs/polars) emitting
-[arrow](https://github.com/apache/arrow) tables.
+Being late also lets us stand on modern foundations:
+[PyO3](https://github.com/PyO3/pyo3) + [maturin](https://github.com/PyO3/maturin) +
+[Tokio](https://tokio.rs/) give us compiled Rust performance in a
+[tiny Python wheel](https://pgdorm.wergstatt.eu/benchmarks/package-footprint/), while
+zero-copy [Apache Arrow](https://github.com/apache/arrow) streams over `COPY BINARY` open
+the floodgates into [Polars](https://github.com/pola-rs/polars) and
+[DuckDB](https://github.com/duckdb/duckdb) for analytics and ETL.
 
-Thus, we are all-in on **Python 3.15+** with free-threaded abi3t
-([PEP803](https://peps.python.org/pep-0803/)) and **PostgreSQL 18+**. The package comes
-with two parts: (i) the **ORM**, (ii) the **migration framework**. The latter is
-optimized to help you convert an existing code base into one that is compatible with our
-opinionated approach here, which is meant to help you implement a common pattern.
+That is why we are all-in on **Python 3.15+** with free-threaded `abi3t` wheels
+([PEP 803](https://peps.python.org/pep-0803/)) and **PostgreSQL 18+**. The package comes in
+two parts: (i) the **ORM** and (ii) the **lock-safe migration & assimilation framework**,
+which helps you evolve schemas safely (`CONCURRENTLY`, `NOT VALID`, drift checks) and
+gradually adopt existing databases onto `pgdorm`'s opinionated patterns.
 
-### How to build Trust into a purely generated project?
+### How to Build Trust in a Generated Project?
 
-We're in a transition right now on how code is generated. Surely, I don't want you to
-move your production database onto a pre-v1 ORM and migration framework that is
-generated in two weekends. Basically, it's a finite product though: PostgreSQL got the
-features we mirror in python, and we've been able to learn from the myriad of existing
-frameworks (Python and non-Python) in order to cure growing pains before they emerge.
-It's the classical "on the shoulders of giants" thing from my point of view, where we
-need to pull together what is already there.
+We're in the middle of a real transition in how software gets written. Honestly, I don't
+expect you to move a mission-critical production database onto a pre-v1 ORM and migration
+framework built largely with agents over a couple of weekends. At the same time, an ORM for
+one database is a surprisingly finite problem: PostgreSQL defines a clear, well-specified
+surface that we mirror in Python, and we've been able to learn from decades of Python and
+non-Python frameworks to prevent classic growing pains up front. It's the usual *"standing
+on the shoulders of giants"* — pulling together what already works well into one cohesive
+tool.
 
-At the same time, we rely on packages like [ty](https://github.com/astral-sh/ty) to
-commit to static typing, and
-[import-linter](https://github.com/import-linter/import-linter) to reduce code
-complexity and force a structured design as presented in our [architecture
-docs](https://pgdorm.wergstatt.eu/backstage/architecture/). On top of that, we rely on a
-massive [pre-commit and
-pre-push](https://gitlab.com/wergstatt/pgdorm/-/blob/main/.pre-commit-config.yaml?ref_type=heads)
-to put the burden to our agents while the context is fresh instead of into the CI
-pipeline.
+To keep ourselves honest, we lean heavily on automated verification:
+[ty](https://github.com/astral-sh/ty) for strict static typing,
+[import-linter](https://github.com/import-linter/import-linter) and complexity budgets to
+keep the codebase layered and legible (see the
+[architecture docs](https://pgdorm.wergstatt.eu/backstage/architecture/)), and a thorough
+[pre-commit and pre-push](https://gitlab.com/wergstatt/pgdorm/-/blob/main/.pre-commit-config.yaml?ref_type=heads)
+suite (100% Python branch coverage, zero mocks, live PostgreSQL 18 & PgBouncer tests, and
+executable doc transcripts) so agents pay the verification cost while context is fresh
+rather than pushing surprises into CI.
 
-My request to you would be to give it a test ride on your project while we are still
-pre-v1 and [report back with an
-issue](https://gitlab.com/wergstatt/pgdorm/-/work_items). Obviously, I don't want to
-waste your time, but would rather ask you to let your agent work through the
-[guide](https://pgdorm.wergstatt.eu/guide/coming-from-other-orms/) and
-[assimilaion](https://pgdorm.wergstatt.eu/assimilation/) sections of our docs, such that
-we can build this together. It feel like the only empirical way to get a feel for the
-applications that are out there. I'm eagerly inviting you to propose Issues or Merge
-Request, and I'll let my tokens burn on my side to get us moving.
+My ask to you is simple: if this sounds like something you'd enjoy using, give it a test
+ride on a side project or staging branch while we're pre-v1 and
+[report back with an issue](https://gitlab.com/wergstatt/pgdorm/-/work_items). I don't want
+to waste your time — feel free to point your own agent at our
+[Coming From Other ORMs](https://pgdorm.wergstatt.eu/guide/coming-from-other-orms/) and
+[Assimilation](https://pgdorm.wergstatt.eu/assimilation/) guides and see where it stumbles.
+That feels like the only honest, empirical way to learn what real-world apps need. Open an
+issue or merge request anytime — I'm happy to burn my tokens on this side to keep things
+moving forward together.
 
-### Minimal examples of what to expect
+### Minimal Examples of What to Expect
 
-The [docs](https://pgdorm.wergstatt.eu/story/) give insights into the broad line-up of
-features we've got. Let's have the minimal teasers here.
+The [Story](https://pgdorm.wergstatt.eu/story/) walks through the full feature set against
+live PostgreSQL. Here are four quick teasers.
 
-#### Classic Python classes for table definitions
-- `pg.TypeTable` inherits from `IntEnum` to give zero-overhead and safe types.
-- A column of `pg.TypeTable` in a `pg.Table` will set up the Foreign Key automatically
-  with `ON DELETE RESTRICT` to avoid inconsistent states in your database.
-- Guardrail: A unique on a nullable column, forces you to choose behavior for `NULL`
-- Constraints expressed class attributes to minimize the usage of `str` in the
-  definitions.
+#### Classic Python Classes with Schema Guardrails
 
-```py
+- `pg.TypeTable` subclasses `IntEnum` directly — zero extra boilerplate and safe enum values.
+- Any `pg.TypeTable` column on a `pg.Table` automatically wires an `ON DELETE RESTRICT`
+  foreign key so in-use lookup values can't be wiped out by accident.
+- Guardrail: a `UNIQUE` constraint on a nullable column forces you to explicitly choose
+  `NULL` behavior (`UniqueNulls.DISTINCT` vs. `UniqueNulls.NOT_DISTINCT`).
+- Constraints use typed class attributes (`cls.col`) instead of fragile raw strings.
+
+```python
 from datetime import datetime
 from decimal import Decimal
 import pgdorm as pg
@@ -123,12 +136,17 @@ class TariffQuote(pg.Table):
         return (pg.Index(cls.room_category_type_id, cls.effective_at),)
 ```
 
-#### Syntactical Sugar (the cherry on top) 
-- Did I mention yet, that the framework takes care of the indexes and helps you write
-  queries that don't end up in bad query plans?
-- You can see the full emitted SQL in the according [Story in our
-  docs](https://pgdorm.wergstatt.eu/story/field_notes_asof_and_knn_joins)
-```py
+#### Relational Join Sugar (the Cherry on Top)
+
+- Built-in index discipline: `JoinLintError` catches unindexed foreign keys and missing
+  composite B-tree prefixes at compile time so queries don't quietly fall back to bad plans.
+- See the exact compiled, unquoted SQL and live `EXPLAIN` plans in
+  [Field Note 8 (Semi & Anti Joins)](https://pgdorm.wergstatt.eu/story/field_notes_semi_and_anti_joins/)
+  and [Field Note 9 (ASOF & k-NN Joins)](https://pgdorm.wergstatt.eu/story/field_notes_asof_and_knn_joins/).
+
+```python
+from datetime import timedelta
+
 # Point-in-time tariff at booking creation — 1 B-tree seek, zero Sort.
 # Raises JoinLintError at compile time if (room_category_type_id, effective_at) isn't indexed!
 rates = await pool.all(
@@ -158,9 +176,9 @@ nearest = await pool.all(
 unbooked_guests = await pool.all(pg.select(Guest).anti_join(Booking))
 ```
 
-#### Moder PostgreSQL 18+ Features
+#### Modern PostgreSQL 18+ Writes & 1-RTT Pipelining
 
-```py
+```python
 # Atomic delta with PostgreSQL 18 RETURNING OLD / NEW (typed tuple, zero read-before-write race)
 old_pts, new_pts = await pool.one(
     pg.update(Guest)
@@ -169,21 +187,33 @@ old_pts, new_pts = await pool.one(
     .returning(pg.old(Guest.peanut_points), pg.new(Guest.peanut_points))
 )
 
-# Parent + child INSERT + COMMIT fused into 1 network round-trip (zero Python await between them)
+# Parent + child INSERT + COMMIT fused into 1 network round-trip (zero Python await in between)
 async with pool.transaction() as tx:
     dorm, room = await tx.pipeline(
         pg.insert(Dormitory).values(new_dorm).returning(Dormitory),
-        pg.insert(Room).values(Room(dormitory_id=pg.currval(Dormitory.dormitory_id), ...)).returning(Room),
+        pg.insert(Room)
+        .values(Room(dormitory_id=pg.currval(Dormitory.dormitory_id), ...))
+        .returning(Room),
         commit=True,
     )
 ```
 
-#### Zero-Copy Arrow into Polars / DuckDB
-- Everyone can do it, but we do it fast: [Arrow
-  Benchmark](https://pgdorm.wergstatt.eu/benchmarks/arrow-polars/)
-```py
+#### Zero-Copy Arrow into Polars & DuckDB
+
+- Everyone can export to dataframes, but streaming PostgreSQL `COPY BINARY` straight into
+  Rust Arrow batches keeps Python heap allocation tiny — see the
+  [Arrow / Polars Benchmark](https://pgdorm.wergstatt.eu/benchmarks/arrow-polars/).
+
+```python
 import polars as pl
 
 # PostgreSQL COPY BINARY -> Rust Arrow RecordBatches -> Polars (zero Python row objects)
 df = pl.DataFrame(await pool.copy_to_arrow(Booking))
 ```
+
+### Where to Go Next
+
+- **New to `pgdorm`?** Start with [First Shift](https://pgdorm.wergstatt.eu/guide/first-shift/) or follow [The Elephant Dormitory](https://pgdorm.wergstatt.eu/story/).
+- **Coming from SQLAlchemy, Django, SQLModel, Tortoise, Piccolo, or Peewee?** Check [Coming From Other ORMs](https://pgdorm.wergstatt.eu/guide/coming-from-other-orms/) and [Schema Assimilation](https://pgdorm.wergstatt.eu/assimilation/).
+- **Curious about numbers?** Browse the [7-ORM Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/).
+- **License:** MIT.
