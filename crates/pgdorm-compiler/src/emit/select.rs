@@ -3,8 +3,8 @@
 use crate::ast::{
     Expr, GroupByItem, JoinClause, JoinCondition, JoinKind, SelectColumn, SelectItem,
 };
+use crate::compose_dml::write_query_ast;
 use crate::ddl::{qualify_table, quote_ident};
-use crate::emit::write_select;
 use crate::writer::SqlWriter;
 
 fn write_select_col(w: &mut SqlWriter, col: &SelectColumn, qualify: bool) {
@@ -127,7 +127,7 @@ pub(super) fn write_join_clause(w: &mut SqlWriter, j: &JoinClause) {
     w.push_str(j.kind.as_sql());
     if let Some(sub) = &j.lateral_subquery {
         w.push_str(" LATERAL ");
-        w.with_indented_parens(|w| write_select(w, sub));
+        w.with_indented_parens(|w| write_query_ast(w, sub));
         w.push_str(" AS ");
         w.push_str(&quote_ident(j.alias.as_deref().unwrap_or(&j.table)));
     } else {

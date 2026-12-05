@@ -65,11 +65,11 @@
       ],
       [
         "pgdorm._pgdorm",
-        49
+        50
       ],
       [
         "pgdorm.enums",
-        45
+        46
       ],
       [
         "pgdorm.migrate._catalog",
@@ -346,12 +346,12 @@
       [
         "pgdorm.query",
         "pgdorm._pgdorm",
-        14
+        15
       ],
       [
         "pgdorm.query",
         "pgdorm.enums",
-        12
+        13
       ],
       [
         "pgdorm.query",

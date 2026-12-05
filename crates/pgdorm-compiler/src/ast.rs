@@ -224,7 +224,7 @@ pub struct JoinClause {
     pub alias: Option<String>,
     pub condition: JoinCondition,
     pub extra_filter: Option<Expr>,
-    pub lateral_subquery: Option<Box<SelectStmt>>,
+    pub lateral_subquery: Option<Box<crate::compose_dml::QueryAst>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

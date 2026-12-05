@@ -44,7 +44,7 @@ Starts a table-less `SELECT <expr>, ...` query (e.g., `select_expr(now())` or sc
 <!-- dorm:sig pgdorm:Select -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select[RetT](RowLockMixin, ReadQuery[RetT]): ...
+class Select[RetT](JoinSugarMixin, ReadQuery[RetT]): ...
 ```
 <!-- /dorm:sig -->
 

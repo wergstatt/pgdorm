@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
+from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import JoinKind
 from pgdorm.model import (
     AnyTable,
@@ -58,8 +59,19 @@ class AsofLateralSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class NearestLateralSpec:
+    target: TableSource
+    le_predicate: Expr[bool]
+    gt_predicate: Expr[bool]
+    le_dist: RustExpr
+    gt_dist: RustExpr
+    order_col: str
+    k: int
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class LateralSource:
-    subquery: SelectSubquery | AsofLateralSpec
+    subquery: SelectSubquery | AsofLateralSpec | NearestLateralSpec
     alias: str
 
 
