@@ -88,7 +88,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate` | 2 | `migrate._cli`, `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 1 | 0.86 |
 | `migrate._cli` | 8 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums` | 1 | 0.89 |
 | `migrate._assimilate` | 20 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.82 |
-| `migrate._exec` | 6 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.70 |
+| `migrate._exec` | 8 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.70 |
 | `migrate._plan` | 21 | `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 4 | 0.60 |
 | `migrate._catalog` | 10 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.50 |
 | `migrate.enums` | 1 | — | 5 | 0.00 |
@@ -97,7 +97,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model` | 31 | `enums`, `_pgdorm` | 9 | 0.18 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (56), `pgdorm.model` (54), `pgdorm.enums` (47), `pgdorm.migrate._catalog` (45), `pgdorm.migrate.enums` (24).
+**Most imported from other packages:** `pgdorm._pgdorm` (57), `pgdorm.model` (54), `pgdorm.enums` (47), `pgdorm.migrate._catalog` (47), `pgdorm.migrate.enums` (24).
 
 **Widest importers:** `pgdorm.model` (21), `pgdorm.migrate._assimilate._runner` (14), `pgdorm.model._table` (14), `pgdorm.query` (13), `pgdorm.query._compile` (13).
 <!-- /dorm:arch -->
@@ -154,7 +154,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **File size:** 29 Python modules and 18 Rust files are over the 350-line budget.
+- **File size:** 28 Python modules and 18 Rust files are over the 350-line budget.
 - **Cognitive complexity:** 29 Python functions score over 15.
 
 <details markdown="1">
@@ -209,7 +209,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `tools/release.py` | 606 |
 | `tools/docsgen/assimilation_compare.py` | 589 |
 | `python/pgdorm/migrate/_catalog/_models.py` | 576 |
-| `python/pgdorm/migrate/_exec/_runner.py` | 572 |
+| `python/pgdorm/migrate/_exec/_runner.py` | 571 |
 | `python/pgdorm/model/_expr.py` | 565 |
 | `crates/pgdorm-compiler/src/compose.rs` | 540 |
 | `crates/pgdorm-compiler/src/emit/mod.rs` | 523 |
@@ -243,7 +243,6 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `python/pgdorm/model/_columns.py` | 367 |
 | `tools/docsgen/bench_code.py` | 366 |
 | `crates/pgdorm-ir/src/numeric.rs` | 363 |
-| `python/pgdorm/migrate/_exec/_ledger.py` | 355 |
 | `crates/pgdorm-py/src/query/mod.rs` | 352 |
 | `python/pgdorm/runtime/_doctor.py` | 351 |
 

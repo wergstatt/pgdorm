@@ -148,6 +148,13 @@ class MigrationEvent(Table, schema=PGDORM_SCHEMA):
     created_at: Col[datetime] = col(default=now(), server_managed=True)
 
 
+class LedgerLayout(Table, schema=PGDORM_SCHEMA):
+    """Single-row fingerprint of the `_pgdorm` layout, letting a pool skip re-introspecting it."""
+
+    ledger_layout_id: Col[int] = pk()
+    fingerprint: Col[UUID] = col()
+
+
 # Public aliases avoiding collision with `Migration` / `MigrationStep` operation dataclasses.
 MigrationMode = MigrationModeType
 MigrationStatus = MigrationStatusType
@@ -164,4 +171,5 @@ PGDORM_LEDGER_TABLES: tuple[AnyTable, ...] = (
     Migration,
     MigrationStep,
     MigrationEvent,
+    LedgerLayout,
 )

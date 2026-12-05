@@ -125,7 +125,7 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
 class ReadPool(_ReadExecutor):
     """Read-only pool enforcing `BEGIN READ ONLY` at runtime and rejecting writes statically."""
 
-    __slots__ = ("_owns_pool", "_pool_mode", "_rust", "_search_path")
+    __slots__ = ("__weakref__", "_owns_pool", "_pool_mode", "_rust", "_search_path")
     _read_only_wrap: ClassVar[bool] = True
 
     def __init__(

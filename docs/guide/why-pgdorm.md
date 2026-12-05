@@ -35,17 +35,17 @@ Every number below comes from the SQL transcripts the test suite captures live f
 | The Story | [The Polar Bears Arrive](../story/16_arrow_polars_analytics.md) | 38 | 8 | 1 | 4.8 |
 | The Story | [ETL, Lakehouse & Reverse ETL](../story/17_arrow_duckdb_lakehouse.md) | 37 | 7 | 1 | 5.3 |
 | The Story | [The Booking Desk API](../story/18_web_api_and_telemetry.md) | 44 | 19 | 1 | 2.3 |
-| The Story | [Renovating While Open](../story/19_online_migrations.md) | 222 | 71 | 0 | 3.1 |
+| The Story | [Renovating While Open](../story/19_online_migrations.md) | 182 | 55 | 0 | 3.3 |
 | The Story | [Moby's Test Lab](../story/20_testing_your_app.md) | 27 | 6 | 1 | 4.5 |
-| Renovations | [The Internship](../migrations/00_internship.md) | 818 | 193 | 0 | 4.2 |
-| Renovations | [Opening the Blueprints](../migrations/01_blueprints_and_sync.md) | 494 | 169 | 1 | 2.9 |
-| Renovations | [Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) | 334 | 114 | 0 | 2.9 |
-| Renovations | [Signed Work Orders](../migrations/03_versioned_migrations.md) | 132 | 52 | 0 | 2.5 |
-| Renovations | [Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) | 277 | 105 | 0 | 2.6 |
-| Renovations | [Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) | 368 | 107 | 0 | 3.4 |
-| Renovations | [Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) | 362 | 116 | 0 | 3.1 |
+| Renovations | [The Internship](../migrations/00_internship.md) | 683 | 142 | 0 | 4.8 |
+| Renovations | [Opening the Blueprints](../migrations/01_blueprints_and_sync.md) | 391 | 126 | 1 | 3.1 |
+| Renovations | [Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) | 272 | 88 | 0 | 3.1 |
+| Renovations | [Signed Work Orders](../migrations/03_versioned_migrations.md) | 90 | 34 | 0 | 2.6 |
+| Renovations | [Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) | 185 | 73 | 0 | 2.5 |
+| Renovations | [Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) | 291 | 78 | 0 | 3.7 |
+| Renovations | [Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) | 267 | 81 | 0 | 3.3 |
 | Renovations | [The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) | 4 | 2 | 0 | 2.0 |
-| Renovations | [Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) | 228 | 79 | 0 | 2.9 |
+| Renovations | [Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) | 188 | 63 | 0 | 3.0 |
 <!-- /dorm:rtt-ledger -->
 
 The renovation (migration) chapters spend most of their round trips on catalog introspection and the migration ledger. That is the current optimization frontier, and the table above will show its progress release by release.
