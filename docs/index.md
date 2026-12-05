@@ -92,6 +92,6 @@ Maya the developer, Jumbo the polite elephant, Ferris the Rust crab in the basem
 
 | Previous | Next |
 | :--- | ---: |
-|  | [Why pgdorm? (10-Minute Evaluation) →](guide/why-pgdorm.md) |
+|  | [Quickstart →](guide/first-shift.md) |
 <!-- /dorm:nav -->
 <!-- /site:skip -->

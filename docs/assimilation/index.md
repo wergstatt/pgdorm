@@ -20,99 +20,16 @@ Every assimilation walkthrough and pattern page below starts from a compact lega
 
 ---
 
-## Pathway A — Start From Your Framework
+## Pathway A — Framework Differences & Field Patterns
 
-All seven walkthroughs below assimilate the **same Elephant Dormitory slice** (`room_categories`, `dormitories`, `rooms`, `amenities`, and a many-to-many join table) expressed in each framework's authentic idioms — matching all six peer ORMs from our [Benchmarks](../benchmarks/index.md) plus Pure SQL, each opening with a **table-aligned side-by-side Before ↔ After comparison**. Every audit report, generated Python model file, and compiled SQL plan is **captured directly from live PostgreSQL integration tests**.
+Instead of repeating the same boilerplate across seven stacks, the Assimilation guides are split into four focused references:
 
-<!-- dorm:assimilation-mosaic frameworks -->
-<div class="dorm-mosaic dorm-mosaic--four" markdown="1">
-
-<article class="dorm-tile dorm-tile--ok" markdown="1">
-<div class="dorm-tile__kicker">Framework 01 · Hand-Written SQL</div>
-
-### [Pure SQL](frameworks/pure-sql.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">22 audit findings</span><span class="dorm-pill dorm-pill--ok">50 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">Atomic external TX</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">Plural tables, BIGSERIAL PKs, composite-PK join table, an unmanaged GIN index, and a live view rewritten atomically via the external transaction bridge.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Open Pure SQL walkthrough →</div>
-</article>
-
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Framework 02 · Declarative + Alembic</div>
-
-### [SQLAlchemy 2](frameworks/sqlalchemy.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">21 audit findings</span><span class="dorm-pill dorm-pill--ok">49 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">alembic_version ignored</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">Mapped classes + secondary Table('order_tags') composite PK + unindexed FKs + alembic_version preserved untouched via --ignore-table.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Open SQLAlchemy walkthrough →</div>
-</article>
-
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Framework 03 · FastAPI / Pydantic</div>
-
-### [SQLModel](frameworks/sqlmodel.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">21 audit findings</span><span class="dorm-pill dorm-pill--ok">49 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">INT4 SERIAL preserved</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">INT4 SERIAL PKs, VARCHAR lengths, OrderTagLink composite PK, and alembic_version assimilated into slotted pgdorm models with zero Pydantic import overhead.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Open SQLModel walkthrough →</div>
-</article>
-
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Framework 04 · App-Prefixed Models</div>
-
-### [Django ORM](frameworks/django.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">12 audit findings</span><span class="dorm-pill dorm-pill--ok">40 TX + 1 online steps</span><span class="dorm-pill dorm-pill--ok">django_content_type safe</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">billing_* app-prefixed tables, django_migrations + django_content_type (_type!) isolated safely, existing FK indexes kept, and M2M table normalized.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Open Django walkthrough →</div>
-</article>
-
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Framework 05 · Async + Aerich</div>
-
-### [Tortoise ORM](frameworks/tortoise.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">22 audit findings</span><span class="dorm-pill dorm-pill--ok">50 TX + 4 online steps</span><span class="dorm-pill dorm-pill--ok">Keyless M2M fixed</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">INT4 SERIAL PKs, aerich ledger ignored untouched, unindexed FKs indexed online, and keyless M2M table (orders_tags) promoted with a surrogate IDENTITY PK.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Open Tortoise walkthrough →</div>
-</article>
-
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Framework 06 · Singular Tables</div>
-
-### [Piccolo ORM](frameworks/piccolo.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">20 audit findings</span><span class="dorm-pill dorm-pill--ok">41 TX + 4 online steps</span><span class="dorm-pill dorm-pill--ok">Zero entity renames</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">Already-singular tables with zero entity renames, naive TIMESTAMP mapped cleanly to pg.Timestamp, migration ledger ignored, and missing FK indexes added online.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Open Piccolo walkthrough →</div>
-</article>
-
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Framework 07 · Sync + Auto-Indexed FKs</div>
-
-### [Peewee](frameworks/peewee.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">17 audit findings</span><span class="dorm-pill dorm-pill--ok">40 TX + 4 online steps</span><span class="dorm-pill dorm-pill--ok">FK indexes kept</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">Existing FK indexes preserved untouched, migratehistory ignored, naive DateTimeField mapped to pg.Timestamp, and CompositeKey M2M promoted online.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Open Peewee walkthrough →</div>
-</article>
-
-</div>
-<!-- /dorm:assimilation-mosaic -->
+| Guide | What You Get |
+| :--- | :--- |
+| **[Framework Differences](differences.md)** | Concept-grouped differential guide isolating where **Pure SQL**, **SQLAlchemy 2**, **SQLModel**, **Django ORM**, **Tortoise ORM**, **Piccolo ORM**, and **Peewee** genuinely differ from `pgdorm` (explicit schemas, PKs/M2M tables, Enums vs `TypeTable`, defaults/timestamps, and legacy migration ledgers). |
+| **[Field-Tested Patterns](field-patterns.md)** | Real-world PostgreSQL edge cases: `serial` → `IDENTITY` + sequence sync, non-`public` schemas & `--assimilate-enums`, PostGIS / `pg_depend` extension filtering, views/functions/triggers & `pgm.legacy_routines`, `UNLOGGED` tables, custom function defaults, canonical constraint renaming & `.matches()`, and rectangular N-D arrays. |
+| **[Porting Existing Apps](../guide/porting-existing-apps.md)** | Async-only bridging, `StrEnum` migration, slotted models, and zero-downtime cutover. |
+| **[Deal Breakers & Support Matrix](deal-breakers.md)** | Live `BLOCKER` findings (`INHERITS`, FDW, non-temporal `EXCLUDE`, multi-dim arrays, composite types) and exit-code `3` isolation strategies. |
 
 ---
 
@@ -214,101 +131,7 @@ async def apply_adoption(
 > [!TIP]
 > **Why `pgdorm` stays 100% raw-SQL-free even during complex assimilations:** `pgdorm` intentionally exposes no raw SQL execution API (`pg.Pool.connect(dsn, search_path=...)` only accepts typed queries). When unmanaged views or PL/pgSQL functions need custom SQL adjustments alongside table renames, `execute_plan_tx()` feeds `pgdorm`'s compiled transactional DDL into your external driver (`psycopg` or `psql --single-transaction`), and `finalize_external()` runs online `CONCURRENTLY` / `VALIDATE` / `SyncTypeTable` steps afterward and records the verified snapshot in `_pgdorm`. Note that `TypeTable` `code` values preserve exact enum seed casing (e.g. `'paid'`), so verify `WHERE s.code = '...'` predicates when recreating views.
 
----
 
-## Pathway B — Hard Patterns & Deal Breakers (Pure SQL)
-
-Every framework eventually meets raw PostgreSQL reality: legacy `SERIAL` sequences, tables whose names already end in `_type`, GIN and expression indexes, PL/pgSQL triggers and views, native PostgreSQL `ENUM`s, composite primary keys, and features `pgdorm` intentionally refuses to guess about. Explore each hard case directly from minimal, live-tested Pure SQL schemas:
-
-<!-- dorm:assimilation-mosaic patterns -->
-<div class="dorm-mosaic" markdown="1">
-
-<article class="dorm-tile dorm-tile--ok" markdown="1">
-<div class="dorm-tile__kicker">Pattern 01 · Naming & Serials</div>
-
-### [Serials, Plurals & Primary Keys](patterns/serial-to-identity.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">11 audit findings</span><span class="dorm-pill dorm-pill--ok">21 TX + 1 online steps</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">Rename plural tables and bare id columns to <table_name>_id, preserve BIGSERIAL or opt into IDENTITY + sync_identity_from_max(), and add missing FK indexes online.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Inspect pattern & SQL →</div>
-</article>
-
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Pattern 02 · Lookup Namespace</div>
-
-### [TypeTables & _type Clashes](patterns/type-tables.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">14 audit findings</span><span class="dorm-pill dorm-pill--ok">30 TX + 4 online steps</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">Promote room_categories into an IntEnum-backed pg.TypeTable while automatically renaming a colliding regular entity table (room_type → room_kind).</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Inspect pattern & SQL →</div>
-</article>
-
-<article class="dorm-tile dorm-tile--warn" markdown="1">
-<div class="dorm-tile__kicker">Pattern 03 · Unmanaged Objects</div>
-
-### [Views, Triggers & GIN Indexes](patterns/unmanaged-objects.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">12 audit findings</span><span class="dorm-pill dorm-pill--ok">11 TX + 1 online steps</span><span class="dorm-pill dorm-pill--warn">Atomic external TX</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">Protect GIN, expression, and INCLUDE indexes from drops; export live SQL definitions for views, matviews, functions, and triggers; rewrite views atomically.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Inspect pattern & SQL →</div>
-</article>
-
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Pattern 04 · Rich Types & Defaults</div>
-
-### [Native Enums, Timestamps & Defaults](patterns/types-and-defaults.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">8 audit findings</span><span class="dorm-pill dorm-pill--ok">9 TX + 1 online steps</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">Bind PostgreSQL ENUMs via CustomType, TIMESTAMP WITHOUT TIME ZONE via pg.Timestamp, declarative column defaults, and online VALIDATE CONSTRAINT for NOT VALID checks.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Inspect pattern & SQL →</div>
-</article>
-
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Pattern 05 · Key Hygiene</div>
-
-### [Composite PKs, Natural Keys & Self-Cycles](patterns/composite-and-natural-pks.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">16 audit findings</span><span class="dorm-pill dorm-pill--ok">32 TX + 6 online steps</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">Promote composite-PK join tables and natural-text PKs to surrogate IDENTITY keys with pg.Unique(...), and handle self-referential parent_id foreign keys.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Inspect pattern & SQL →</div>
-</article>
-
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Pattern 06 · Lost Word Boundaries</div>
-
-### [Renaming Concatenated Table Names](patterns/table-renames.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">17 audit findings</span><span class="dorm-pill dorm-pill--ok">54 TX + 4 online steps</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">Turn Peewee-style roomamenity / frontdesknote into room_amenity / front_desk_note by naming the target in the AdoptionMap; renames, PKs and FKs follow in one plan.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Inspect pattern & SQL →</div>
-</article>
-
-<article class="dorm-tile dorm-tile--danger" markdown="1">
-<div class="dorm-tile__kicker">Deal Breakers · Exit Code 3</div>
-
-### [Unsupported Features & Support Matrix](deal-breakers.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--danger">1 BLOCKER findings</span><span class="dorm-pill dorm-pill--danger">CLI exit code 3</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">INHERITS table inheritance, foreign tables (FDW), non-temporal EXCLUDE constraints, multi-dimensional arrays, and composite types — plus the full rule matrix.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Review deal breakers & matrix →</div>
-</article>
-
-</div>
-<!-- /dorm:assimilation-mosaic -->
 
 ---
 
@@ -329,5 +152,5 @@ Every framework eventually meets raw PostgreSQL reality: legacy `SERIAL` sequenc
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 8 · Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) | [Pure SQL →](frameworks/pure-sql.md) |
+| [← Chapter 8 · Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) | [Framework Differences →](differences.md) |
 <!-- /dorm:nav -->

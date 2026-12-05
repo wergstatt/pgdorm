@@ -1,6 +1,6 @@
-# Before Your First Shift
+# Quickstart
 
-Never run PostgreSQL or `pgdorm` on your machine before? Sixty seconds from now you'll have a live PostgreSQL container humming on localhost and your first typed query running — no repo clone required.
+Sixty seconds from now you'll have a live PostgreSQL 18 container running on localhost, your first explicit-schema `pg.Table` queried over the Rust binary wire protocol, and a versioned migration project initialized with `pgdorm init`.
 
 ## 60-Second Single-File Quickstart
 
@@ -67,17 +67,15 @@ Need the full column type table (`int → BIGINT`, `datetime → TIMESTAMPTZ`, `
 
 ---
 
-## The 5 House Rules
+### 3. Initialize versioned migrations (`pgdorm init`)
 
-`pgdorm` enforces strict PostgreSQL guardrails at class-definition and query-build time:
+Ready to evolve your schema with lock-safe, multi-schema migrations? Scaffold a `migrations/` directory and `pgdorm.toml` in one command:
 
-1. **Singular `snake_case` & PG 18 keyword hygiene**: `class OrderItem(pg.Table)` maps to `order_item` (unquoted). Explicit `name="..."` overrides and PostgreSQL 18 reserved/type/column keywords (`order`, `user`, `group`, `window`, etc.) raise `SchemaLintError`.
-2. **Own-PK `<table_name>_id` & strict FK naming**: Every permanent table declares `<table_name>_id` (`guest_id`, not `id`), every FK column is named `<ref_col>` or `<role>_<ref_col>` with an explicit `on_delete=...`, and nullable `UNIQUE` constraints/indexes require `nulls=pg.enums.UniqueNulls.DISTINCT | NOT_DISTINCT`.
-3. **`TypeTable` classes subclass `IntEnum` and end in `Type`**: Use `class RoomStatusType(pg.TypeTable): AVAILABLE = 1; OCCUPIED = 2` (immutable 2-column lookup table with `ON DELETE RESTRICT` auto-FKs). Declaring `Col[<StrEnum>]` or string discriminators raises `SchemaLintError`.
-4. **Zero raw SQL execution**: Never call `pool.execute("SELECT ...")` or `pg.raw(...)` — they do not exist. Compose everything with `pg.select`, `pg.insert`, `pg.update`, `pg.delete`, `pg.func`, `pg.cast`, and `pg.lit`.
-5. **Explicit, indexed joins & `= ANY($1)`**: `JoinLintError` blocks ambiguous or unindexed foreign-key joins (opt out explicitly with `.allow_seq_scan(reason="...")`), and membership filters use `Col.in_any(values)` so PostgreSQL caches one prepared statement forever.
+```bash
+uv run pgdorm init
+```
 
-Hit a linter or runtime error? Jump to **[House Rules & Error Fixes](house-rules-and-errors.md)** or look up any signature in the **[API Reference](../reference/index.md)**.
+See **[Migrations Quickstart](migrations-quickstart.md)** for the full `plan` → `upgrade` → `drift` loop, or **[House Rules & Error Fixes](house-rules-and-errors.md)** whenever a schema or join linter fires.
 
 ---
 
@@ -131,5 +129,5 @@ Ready? It's Friday, 23:45 in Lisbon, and a woolly mammoth just crashed the sprea
 
 | Previous | Next |
 | :--- | ---: |
-| [← Why pgdorm? (10-Minute Evaluation)](why-pgdorm.md) | [Migrations Quickstart →](migrations-quickstart.md) |
+| [← Welcome](../index.md) | [Why pgdorm? →](why-pgdorm.md) |
 <!-- /dorm:nav -->
