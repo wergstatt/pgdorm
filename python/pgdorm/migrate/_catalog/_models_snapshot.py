@@ -20,6 +20,7 @@ _str_tuple = _js.str_tuple
 class SchemaSnapshot:
     schema: str
     tables: Mapping[str, TableSnapshot]
+    schemas: tuple[str, ...] = ()
     view_dependencies: tuple[ViewDependencySnapshot, ...] = ()
     extensions: tuple[str, ...] = ()
 
@@ -48,9 +49,10 @@ class SchemaSnapshot:
         return tuple(found)
 
     def to_dict(self) -> JsonObject:
-        # Omit an empty `extensions` so snapshots of extension-free schemas keep their old format.
+        # Omit empty `extensions` / `schemas` so single-schema snapshots keep their old format.
         out = dataclass_to_json_dict(self)
-        return out if self.extensions else {k: v for k, v in out.items() if k != "extensions"}
+        omit = {k for k, v in (("extensions", self.extensions), ("schemas", self.schemas)) if not v}
+        return {k: v for k, v in out.items() if k not in omit} if omit else out
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> SchemaSnapshot:
@@ -62,7 +64,10 @@ class SchemaSnapshot:
         }
         vdeps = tuple(ViewDependencySnapshot.from_dict(d) for d in raw_vdeps)
         exts, schema = _str_tuple(data.get("extensions", [])), str(data.get("schema", "public"))
-        return cls(schema=schema, tables=tables, view_dependencies=vdeps, extensions=exts)
+        schemas = _str_tuple(data.get("schemas", []))
+        return cls(
+            schema=schema, schemas=schemas, tables=tables, view_dependencies=vdeps, extensions=exts
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

@@ -78,3 +78,12 @@ class MigrationApp:
 
     def __post_init__(self) -> None:
         validate_migration_versions([m.version for m in self.migrations])
+
+    @property
+    def schemas(self) -> tuple[str, ...]:
+        found = {
+            t.__pg_schema__ or self.schema
+            for t in self.tables
+            if not t.__pg_abstract__ and not t.__pg_read_only__ and t.__pg_temp_mode__ is None
+        }
+        return tuple(sorted(found)) if found else (self.schema,)

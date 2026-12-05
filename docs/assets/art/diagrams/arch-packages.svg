@@ -1,4 +1,4 @@
-<!-- archmap source sha256=2a61093bd3861c8ee80b3c4bafe78f0b8a86fbea77d9cf5f37a7c0722d899f36 -->
+<!-- archmap source sha256=76abcc52ba7c14ad7da6b0b3954be012b5174e6a635d7152a20d221532740a1a -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 386.00 706.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:515px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -103,7 +103,7 @@
 <title>pgdorm.migrate._catalog</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M337.28,-295.8C337.28,-295.8 236.72,-295.8 236.72,-295.8 231.26,-295.8 225.8,-290.34 225.8,-284.88 225.8,-284.88 225.8,-273.96 225.8,-273.96 225.8,-268.5 231.26,-263.04 236.72,-263.04 236.72,-263.04 337.28,-263.04 337.28,-263.04 342.74,-263.04 348.2,-268.5 348.2,-273.96 348.2,-273.96 348.2,-284.88 348.2,-284.88 348.2,-290.34 342.74,-295.8 337.28,-295.8"/>
 <text xml:space="preserve" text-anchor="middle" x="287" y="-282.47" font-family="Courier,monospace" font-size="11.00">migrate._catalog</text>
-<text xml:space="preserve" text-anchor="middle" x="287" y="-268.97" font-family="Courier,monospace" font-size="11.00">13 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="287" y="-268.97" font-family="Courier,monospace" font-size="11.00">14 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._catalog&#45;&gt;pgdorm.runtime</title>

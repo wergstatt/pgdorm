@@ -60,6 +60,7 @@ class AddForeignKey(_TableOp):
     op_kind: ClassVar[str] = "add_foreign_key"
     table: str
     fk: FkSnapshot
+    schema: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -338,6 +339,7 @@ DropSchema(*, schema: str, if_exists: bool = True, cascade: bool = False)
 class DropTable(_TableOp):
     op_kind: ClassVar[str] = "drop_table"
     table: str
+    schema: str | None = None
     cascade: bool = False
 ```
 <!-- /dorm:sig -->
@@ -580,6 +582,7 @@ SetNotNull(*, table: str, column: str, constraint_name: str | None = None)
 class SyncTypeTable(_TableOp):
     op_kind: ClassVar[str] = "sync_type_table"
     table: str
+    schema: str | None = None
     pk_column: str
     pk_pg_type: str
     seeds: tuple[tuple[str, str], ...]

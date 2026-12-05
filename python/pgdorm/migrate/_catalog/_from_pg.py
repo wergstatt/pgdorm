@@ -2,18 +2,23 @@ import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 
+from pgdorm.migrate._catalog._ext_filter import (
+    classify_table_indexes,
+    fetch_existing_schemas,
+    fetch_schema_rels_and_exts,
+    format_col_type,
+    index_rows_by_rel,
+    merge_schema_snapshots,
+)
 from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
     ColumnSnapshot,
     FkSnapshot,
-    IndexSnapshot,
     PartitionSnapshot,
     SchemaSnapshot,
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
-    UnmanagedIndexSnapshot,
-    normalize_pg_type,
     normalize_sql_expr,
 )
 from pgdorm.migrate._catalog._pg_catalog import (
@@ -22,18 +27,16 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgAttribute,
     PgClass,
     PgConstraint,
-    PgExtension,
     PgIndex,
     PgNamespace,
     PgPartitionedTable,
+    PgType,
 )
 from pgdorm.migrate._catalog._pooler import (
     as_int,
     as_int_list,
     catalog_pipeline,
     decode_confdeltype,
-    decode_indoptions,
-    unmanaged_index_reason,
 )
 from pgdorm.migrate._catalog._view_deps import build_view_deps_query, parse_view_deps
 from pgdorm.model import AnyTable
@@ -124,11 +127,12 @@ def _build_table_columns(
     def_map: dict[tuple[int, int], str],
     pk_nums: set[int],
     nn_by_col: dict[tuple[int, int], tuple[str, bool]],
+    user_type_nsp: Mapping[int, str],
 ) -> tuple[ColumnSnapshot, ...]:
     return tuple(
         ColumnSnapshot(
             name=str(row[2]),
-            pg_type=normalize_pg_type(str(row[3])),
+            pg_type=format_col_type(str(row[3]), as_int(row[7]), user_type_nsp),
             nullable=not bool(row[4]),
             not_null_constraint=nn_info[0] if nn_info else None,
             not_null_validated=nn_info[1] if nn_info else True,
@@ -208,40 +212,6 @@ def _build_table_constraints(
     )
 
 
-def _classify_table_indexes(
-    idx_rows: Sequence[ResultRow], col_map: dict[int, str]
-) -> tuple[tuple[IndexSnapshot, ...], tuple[UnmanagedIndexSnapshot, ...]]:
-    indexes: list[IndexSnapshot] = []
-    unmanaged: list[UnmanagedIndexSnapshot] = []
-    for row in idx_rows:
-        iname, am_str, nkey, natts = str(row[2]), str(row[10]), as_int(row[5]), as_int(row[4])
-        key_attnums = as_int_list(row[3])[:nkey]
-        if (reason := unmanaged_index_reason(am_str, key_attnums, natts, nkey)) is not None:
-            unmanaged.append(
-                UnmanagedIndexSnapshot(
-                    name=iname, access_method=am_str, indexdef=str(row[11]), reason=reason
-                )
-            )
-            continue
-        ords = decode_indoptions(as_int_list(row[12]) if len(row) > 12 else [], nkey)
-        where = normalize_sql_expr(str(row[9]) if row[9] is not None else None)
-        indexes.append(
-            IndexSnapshot(
-                name=iname,
-                columns=tuple(col_map[n] for n in key_attnums if n > 0 and n in col_map),
-                column_orders=ords,
-                unique=bool(row[6]),
-                nulls_not_distinct=bool(row[13]) if len(row) > 13 else False,
-                where_sql=where,
-                valid=bool(row[8]),
-            )
-        )
-    return (
-        tuple(sorted(indexes, key=lambda i: i.name)),
-        tuple(sorted(unmanaged, key=lambda i: i.name)),
-    )
-
-
 async def introspect_schema(
     conn: Pool | Transaction,
     schema: str,
@@ -250,17 +220,10 @@ async def introspect_schema(
     type_tables: Sequence[AnyTable] = (),
 ) -> SchemaSnapshot:
     """Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries."""
-    rel_rows = await conn.all(
-        select(PgClass)
-        .join(PgNamespace)
-        .where(
-            (PgNamespace.nspname == schema)
-            & PgClass.relkind.in_any(["r", "p"])
-            & (PgClass.relispartition == _FALSE)
-        )
-        .order_by(PgClass.relname.asc())
-    )
-    target_rels = [r for r in rel_rows if r.relname not in ignore_tables]
+    rel_rows, ext_owned_oids, exts = await fetch_schema_rels_and_exts(conn, schema)
+    target_rels = [
+        r for r in rel_rows if r.relname not in ignore_tables and r.oid not in ext_owned_oids
+    ]
     if not target_rels:
         return SchemaSnapshot(schema=schema, tables={})
 
@@ -282,6 +245,7 @@ async def introspect_schema(
                 PgAttribute.attnotnull,
                 PgAttribute.attidentity,
                 PgAttribute.attgenerated,
+                PgAttribute.atttypid,
             )
             .where(
                 PgAttribute.attrelid.in_any(table_oids)
@@ -356,7 +320,12 @@ async def introspect_schema(
             .where(PgPartitionedTable.partrelid.in_any(table_oids))
         )
         h_vdeps = pipe.add(build_view_deps_query(table_oids))
-        h_exts = pipe.add(select(PgExtension).order_by(PgExtension.extname.asc()))
+        h_user_types = pipe.add(
+            select(PgType)
+            .columns(PgType.oid, PgNamespace.nspname)
+            .join(PgNamespace)
+            .where(PgNamespace.nspname != "pg_catalog")
+        )
         for tbl in type_tables:
             if tbl.__pg_is_type_table__ and tbl.__pg_table__ in present_names:
                 pk_c, cd_c = (
@@ -381,17 +350,12 @@ async def introspect_schema(
     await _resolve_external_fk_targets(conn, con_rows, rel_name_by_oid, attname_by_rel)
 
     pk_order, pk_names, nn_by_col, cons_by_rel, con_idx_oids = _index_constraints(con_rows)
-    idxs_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
-    nnd_by_idx_oid: dict[int, bool] = {}
-    for idx_row in h_idxs.all():
-        idx_oid = as_int(idx_row[1])
-        nnd_by_idx_oid[idx_oid] = bool(idx_row[13]) if len(idx_row) > 13 else False
-        if idx_oid not in con_idx_oids:
-            idxs_by_rel[as_int(idx_row[0])].append(idx_row)
+    idxs_by_rel, nnd_by_idx_oid = index_rows_by_rel(h_idxs.all(), con_idx_oids, ext_owned_oids)
     part_by_rel = {relid: (strat, list(attrs)) for relid, strat, attrs in h_parts.all()}
     live_seeds = {
         tname: tuple(sorted((str(r[0]), str(r[1])) for r in h.all())) for tname, h in seed_handles
     }
+    user_type_nsp = {as_int(r[0]): str(r[1]) for r in h_user_types.all()}
     tables: dict[str, TableSnapshot] = {}
     for rel in target_rels:
         relid, col_map = rel.oid, attname_by_rel[rel.oid]
@@ -399,7 +363,7 @@ async def introspect_schema(
         fks, uniques, temporals, checks = _build_table_constraints(
             cons_by_rel[relid], col_map, rel_name_by_oid, attname_by_rel, nnd_by_idx_oid
         )
-        indexes, unmanaged = _classify_table_indexes(idxs_by_rel[relid], col_map)
+        indexes, unmanaged = classify_table_indexes(idxs_by_rel[relid], col_map)
         part_spec = (
             PartitionSnapshot(
                 strategy=_PART_STRATEGIES.get(part_by_rel[relid][0], part_by_rel[relid][0].upper()),
@@ -411,7 +375,7 @@ async def introspect_schema(
         tables[rel.relname] = TableSnapshot(
             name=rel.relname,
             columns=_build_table_columns(
-                relid, attrs_by_rel[relid], def_map, set(pk_nums), nn_by_col
+                relid, attrs_by_rel[relid], def_map, set(pk_nums), nn_by_col, user_type_nsp
             ),
             primary_key_columns=tuple(col_map[n] for n in pk_nums if n in col_map),
             primary_key_name=pk_names.get(relid),
@@ -425,5 +389,23 @@ async def introspect_schema(
             type_seeds=live_seeds.get(rel.relname, ()),
         )
     vdeps = parse_view_deps(h_vdeps.all(), rel_name_by_oid, attname_by_rel)
-    exts = tuple(e.extname for e in h_exts.all())
     return SchemaSnapshot(schema=schema, tables=tables, view_dependencies=vdeps, extensions=exts)
+
+
+async def introspect_schemas(
+    conn: Pool | Transaction,
+    schemas: Sequence[str],
+    *,
+    default_schema: str = "public",
+    ignore_tables: frozenset[str] = frozenset(),
+    type_tables: Sequence[AnyTable] = (),
+) -> SchemaSnapshot:
+    """Introspect multiple PostgreSQL schemas into one multi-schema `SchemaSnapshot`."""
+    existing = await fetch_existing_schemas(conn, schemas)
+    snaps: dict[str, SchemaSnapshot] = {}
+    for sch in existing:
+        sch_tts = [t for t in type_tables if (t.__pg_schema__ or default_schema) == sch]
+        snaps[sch] = await introspect_schema(
+            conn, sch, ignore_tables=ignore_tables, type_tables=sch_tts
+        )
+    return merge_schema_snapshots(default_schema, existing, snaps)

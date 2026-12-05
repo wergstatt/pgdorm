@@ -4,7 +4,14 @@ from pgdorm.migrate._catalog._canon import (
     extract_default_func_names,
     validate_pk_default_volatility,
 )
-from pgdorm.migrate._catalog._from_pg import introspect_schema
+from pgdorm.migrate._catalog._ext_filter import (
+    build_ext_owner_map,
+    classify_pg_types,
+    fetch_existing_schemas,
+    filter_extension_rels,
+    validate_external_fks,
+)
+from pgdorm.migrate._catalog._from_pg import introspect_schema, introspect_schemas
 from pgdorm.migrate._catalog._from_tables import snapshot_from_tables
 from pgdorm.migrate._catalog._json_serde import dataclass_to_json_dict
 from pgdorm.migrate._catalog._models import (
@@ -122,16 +129,22 @@ __all__ = [
     "UnsafeMigrationError",
     "ViewDependencySnapshot",
     "as_int",
+    "build_ext_owner_map",
     "canonicalize_snapshot_with_pg",
     "catalog_pipeline",
     "check_pk_func_volatility",
     "clamp_pg_ident",
+    "classify_pg_types",
     "dataclass_to_json_dict",
     "extract_default_func_names",
+    "fetch_existing_schemas",
+    "filter_extension_rels",
     "introspect_schema",
+    "introspect_schemas",
     "normalize_pg_type",
     "normalize_sql_expr",
     "pooler_search_path",
     "snapshot_from_tables",
+    "validate_external_fks",
     "validate_pk_default_volatility",
 ]

@@ -209,13 +209,31 @@ def _snapshot_one_table(tbl: AnyTable, schema: str) -> TableSnapshot:
 def snapshot_from_tables(*tables: AnyTable, schema: str) -> SchemaSnapshot:
     """Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection."""
     validate_schema_set(tables)
+    active = [
+        tbl
+        for tbl in tables
+        if not tbl.__pg_abstract__
+        and not tbl.__pg_read_only__
+        and tbl.__pg_temp_mode__ is None
+        and not isinstance(tbl.__pg_inheritance__, StiVariantInfo)
+    ]
+    app_schemas = tuple(sorted({tbl.__pg_schema__ or schema for tbl in active}))
+    multi = len(app_schemas) > 1
+    emit_schemas = (
+        app_schemas
+        if multi or (bool(app_schemas) and app_schemas[0] not in ("public", schema))
+        else ()
+    )
     table_snaps: dict[str, TableSnapshot] = {}
-    for tbl in tables:
-        if tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None:
-            continue
-        if isinstance(tbl.__pg_inheritance__, StiVariantInfo):
-            continue
-        snap = _snapshot_one_table(tbl, schema)
-        table_snaps[snap.name] = snap
+    for tbl in active:
+        eff_schema = tbl.__pg_schema__ or schema
+        snap = _snapshot_one_table(tbl, eff_schema)
+        key = f"{eff_schema}.{snap.name}" if multi else snap.name
+        table_snaps[key] = snap
     exts = required_extensions(tables)
-    return SchemaSnapshot(schema=schema, tables=table_snaps, extensions=exts)
+    return SchemaSnapshot(
+        schema=schema,
+        schemas=emit_schemas,
+        tables=table_snaps,
+        extensions=exts,
+    )

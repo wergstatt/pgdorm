@@ -1,6 +1,7 @@
 """Round-trip-lean execution: pipeline consecutive migration steps and batch ledger writes."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import assert_never
 
@@ -13,6 +14,10 @@ from pgdorm.migrate._catalog import (
     MigrationStep,
     PythonAction,
     QueryAction,
+    SchemaSnapshot,
+    fetch_existing_schemas,
+    introspect_schema,
+    introspect_schemas,
 )
 from pgdorm.migrate._exec._schema import (
     HazardLevelType,
@@ -22,7 +27,7 @@ from pgdorm.migrate._exec._schema import (
     MigrationStatusType,
     MigrationStepRecord,
 )
-from pgdorm.model import Expr
+from pgdorm.model import AnyTable, Expr
 from pgdorm.query import (
     Executable,
     InsertFromSelect,
@@ -33,7 +38,7 @@ from pgdorm.query import (
     lit,
     select_expr,
 )
-from pgdorm.runtime import Transaction
+from pgdorm.runtime import Pool, Transaction
 
 
 async def run_steps_committed(
@@ -127,3 +132,37 @@ def group_ledger_rows(
             )
         )
     return tuple(rows)
+
+
+def _app_schemas(tables: Sequence[AnyTable], default_schema: str) -> tuple[str, ...]:
+    found = {
+        t.__pg_schema__ or default_schema
+        for t in tables
+        if not t.__pg_abstract__ and not t.__pg_read_only__ and t.__pg_temp_mode__ is None
+    }
+    return tuple(sorted(found)) if found else (default_schema,)
+
+
+async def introspect_for_tables(
+    pool: Pool,
+    target_schema: str,
+    tables: Sequence[AnyTable],
+    ignore_tables: frozenset[str],
+    tts: Sequence[AnyTable],
+) -> SchemaSnapshot:
+    schemas = _app_schemas(tables, target_schema)
+    if len(schemas) > 1:
+        return await introspect_schemas(
+            pool,
+            schemas,
+            default_schema=target_schema,
+            ignore_tables=ignore_tables,
+            type_tables=tts,
+        )
+    sch = schemas[0]
+    snap = await introspect_schema(pool, sch, ignore_tables=ignore_tables, type_tables=tts)
+    if sch != target_schema and sch != "public":
+        existing = await fetch_existing_schemas(pool, (sch,))
+        if existing:
+            return replace(snap, schemas=existing)
+    return snap

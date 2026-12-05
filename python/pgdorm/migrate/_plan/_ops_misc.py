@@ -70,6 +70,7 @@ def build_sync_type_table_diff(
 class SyncTypeTable(_TableOp):
     op_kind: ClassVar[str] = "sync_type_table"
     table: str
+    schema: str | None = None
     pk_column: str
     pk_pg_type: str
     seeds: tuple[tuple[str, str], ...]
@@ -83,10 +84,11 @@ class SyncTypeTable(_TableOp):
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         if not self.seeds:
             return ()
+        eff_schema = self.schema or ctx.schema
         wire_ty = NORM_TO_WIRE_TYPE.get(self.pk_pg_type, self.pk_pg_type)
         typed_seeds = [(parse_seed_pk(k, self.pk_pg_type), v) for k, v in self.seeds]
         seed_q = RustCompiledQuery.compile_type_table_seed(
-            ctx.schema, self.table, self.pk_column, wire_ty, typed_seeds
+            eff_schema, self.table, self.pk_column, wire_ty, typed_seeds
         )
         steps: list[MigrationStep] = [
             MigrationStep(
@@ -99,7 +101,7 @@ class SyncTypeTable(_TableOp):
         ]
         if self.prune:
             prune_q = RustCompiledQuery.compile_type_table_prune(
-                ctx.schema,
+                eff_schema,
                 self.table,
                 self.pk_column,
                 wire_ty,

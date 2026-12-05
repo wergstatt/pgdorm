@@ -22,7 +22,7 @@ from pgdorm.migrate._assimilate._audit_table_checks import (
 )
 from pgdorm.migrate._assimilate._rules import AuditSeverity
 from pgdorm.migrate._catalog import PGDORM_SCHEMA, SchemaSnapshot
-from pgdorm.migrate.enums import OnboardingPhase
+from pgdorm.migrate.enums import OnboardingPhase, RuleCategory
 
 __all__ = [
     "CatalogExtras",
@@ -46,66 +46,45 @@ def _build_workflow_steps(
     extras: CatalogExtras,
 ) -> tuple[OnboardingWorkflowStep, ...]:
     steps: list[OnboardingWorkflowStep] = []
-    order = 1
+
+    def _add(phase: OnboardingPhase, summary: str, detail: str) -> None:
+        steps.append(
+            OnboardingWorkflowStep(
+                phase=phase, order=len(steps) + 1, summary=summary, detail=detail
+            )
+        )
+
     if any(f.severity is AuditSeverity.BLOCKER for f in findings):
-        steps.append(
-            OnboardingWorkflowStep(
-                phase=OnboardingPhase.PRE_DDL,
-                order=order,
-                summary="Resolve unsupported schema blockers",
-                detail=(
-                    "Address every [BLOCKER] finding (or exclude foreign/unsupported "
-                    "tables via --ignore-table)."
-                ),
-            )
+        _add(
+            OnboardingPhase.PRE_DDL,
+            "Resolve unsupported schema blockers",
+            "Address every [BLOCKER] finding (or exclude unsupported tables via --ignore-table).",
         )
-        order += 1
     if extras.views or extras.triggers or extras.routines:
-        steps.append(
-            OnboardingWorkflowStep(
-                phase=OnboardingPhase.PRE_DDL,
-                order=order,
-                summary="Inspect unmanaged views, triggers, and routines",
-                detail=(
-                    f"Review {len(extras.views)} view(s), {len(extras.triggers)} trigger(s), "
-                    f"and {len(extras.routines)} routine(s); drop blocking views inside an "
-                    "external TX if altering columns."
-                ),
-            )
+        _add(
+            OnboardingPhase.PRE_DDL,
+            "Inspect unmanaged views, triggers, and routines",
+            f"Review {len(extras.views)} view(s), {len(extras.triggers)} trigger(s), "
+            f"and {len(extras.routines)} routine(s); drop blocking views inside an "
+            "external TX if altering columns.",
         )
-        order += 1
-    steps.append(
-        OnboardingWorkflowStep(
-            phase=OnboardingPhase.DDL,
-            order=order,
-            summary="Scaffold models, review AdoptionMap, and execute transactional DDL",
-            detail=(
-                "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a "
-                "psycopg3 transaction when recreating views/functions atomically)."
-            ),
-        )
+    _add(
+        OnboardingPhase.DDL,
+        "Scaffold models, review AdoptionMap, and execute transactional DDL",
+        "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a "
+        "psycopg3 transaction when recreating views/functions atomically).",
     )
-    order += 1
     if extras.views or extras.routines:
-        steps.append(
-            OnboardingWorkflowStep(
-                phase=OnboardingPhase.POST_DDL,
-                order=order,
-                summary="Recreate adjusted views, materialized views, and routines",
-                detail=(
-                    "Update SQL bodies to target assimilated table/column names before "
-                    "committing the external TX."
-                ),
-            )
+        _add(
+            OnboardingPhase.POST_DDL,
+            "Recreate adjusted views, materialized views, and routines",
+            "Update SQL bodies to target assimilated table/column names before "
+            "committing the external TX.",
         )
-        order += 1
-    steps.append(
-        OnboardingWorkflowStep(
-            phase=OnboardingPhase.POST_COMMIT,
-            order=order,
-            summary="Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger",
-            detail=("Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`."),
-        )
+    _add(
+        OnboardingPhase.POST_COMMIT,
+        "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger",
+        "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
     )
     return tuple(steps)
 
@@ -120,7 +99,6 @@ LEGACY_MIGRATION_TABLES: frozenset[str] = frozenset(
         "knex_migrations_lock",
         "_prisma_migrations",
         "schema_migrations",
-        "spatial_ref_sys",
     }
 )
 
@@ -297,6 +275,25 @@ def _check_unmanaged_objects(
         )
 
 
+def _check_ext_tables(ext: CatalogExtras, findings: list[OnboardingFinding]) -> None:
+    act = "Excluded automatically from introspection, diffing, and scaffolding."
+    findings.extend(
+        OnboardingFinding(
+            code="EXTENSION_OWNED_TABLE",
+            severity=AuditSeverity.INFO,
+            category=RuleCategory.UNMANAGED,
+            object_kind="table",
+            object_name=t,
+            table=t,
+            message=f"Table {t!r} is owned by extension {e}.",
+            suggestion=act,
+            auto_fixable=False,
+            doc_anchor="unmanaged-objects",
+        )
+        for t, e in ext.extension_owned_tables
+    )
+
+
 def analyze_onboarding(
     snapshot: SchemaSnapshot,
     extras: CatalogExtras | None = None,
@@ -322,6 +319,7 @@ def analyze_onboarding(
 
     _check_fk_metas(ext, auto_ignored, findings)
     _check_unmanaged_objects(snapshot.schema, ext, auto_ignored, findings)
+    _check_ext_tables(ext, findings)
 
     candidates = detect_type_table_candidates(snapshot, auto_ignored)
     for cand in candidates:

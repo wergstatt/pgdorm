@@ -27,7 +27,10 @@ from pgdorm.migrate._catalog import (
     PgTrigger,
     PgType,
     as_int,
+    build_ext_owner_map,
     catalog_pipeline,
+    classify_pg_types,
+    filter_extension_rels,
     introspect_schema,
 )
 from pgdorm.migrate.enums import RoutineKind as _RK
@@ -80,25 +83,6 @@ def _classify_relations(rel_rows: Sequence[ResultRow]) -> _RelInventory:
         foreign_tables=tuple(sorted(foreign_tables)),
         non_part_table_oids=sorted(non_part_oids),
     )
-
-
-def _classify_types(
-    type_rows: Sequence[ResultRow], table_names: set[str]
-) -> tuple[list[int], dict[int, str], frozenset[str], frozenset[str]]:
-    enum_oids: list[int] = []
-    enum_names: dict[int, str] = {}
-    domains: set[str] = set()
-    composites: set[str] = set()
-    for toid_raw, tname_raw, tty_raw in type_rows:
-        toid_i, tname_s, tty_s = as_int(toid_raw), str(tname_raw), str(tty_raw)
-        if tty_s == "e":
-            enum_oids.append(toid_i)
-            enum_names[toid_i] = tname_s
-        elif tty_s == "d":
-            domains.add(tname_s)
-        elif tty_s == "c" and tname_s not in table_names and not tname_s.startswith("_"):
-            composites.add(tname_s)
-    return enum_oids, enum_names, frozenset(domains), frozenset(composites)
 
 
 def _parse_constraints(
@@ -271,6 +255,7 @@ def _build_extras(
     rels: _RelInventory,
     proc_rows: Sequence[ResultRow],
     ext_names: tuple[str, ...],
+    ext_owned_tables: tuple[tuple[str, str], ...],
     enum_names: dict[int, str],
     domains: frozenset[str],
     composites: frozenset[str],
@@ -323,6 +308,7 @@ def _build_extras(
         exclusion_constraints=exclusions,
         rls_policies=tuple(sorted((tmap[as_int(r[0])], str(r[1])) for r in _rows(w2, "pols"))),
         extensions=ext_names,
+        extension_owned_tables=ext_owned_tables,
         fk_metas=fk_metas,
         serial_owned_columns=serial_owned,
         multidim_array_columns=multidim_cols,
@@ -357,29 +343,37 @@ async def introspect_catalog_extras(
         )
         h_exts = pipe.add(
             select(PgExtension)
-            .columns(PgExtension.extname)
+            .columns(PgExtension.oid, PgExtension.extname, PgNamespace.nspname)
             .join(PgNamespace)
-            .where(PgNamespace.nspname == schema)
             .order_by(PgExtension.extname.asc())
         )
+        h_ext_deps = pipe.add(
+            select(PgDepend)
+            .columns(PgDepend.objid, PgDepend.refobjid)
+            .where(PgDepend.deptype == "e")
+        )
 
-    rels = _classify_relations(h_rels.all())
-    enum_oids, enum_names, domains, composites = _classify_types(
-        h_types.all(), set(rels.table_name_by_oid.values())
+    ext_rows = h_exts.all()
+    ext_owner_by_oid = build_ext_owner_map(ext_rows, h_ext_deps.all())
+    user_rels, ext_owned_tables = filter_extension_rels(h_rels.all(), ext_owner_by_oid)
+    user_types = [r for r in h_types.all() if as_int(r[0]) not in ext_owner_by_oid]
+    proc_rows = [r for r in h_procs.all() if as_int(r[0]) not in ext_owner_by_oid]
+    rels = _classify_relations(user_rels)
+    enum_oids, enum_names, domains, composites = classify_pg_types(
+        user_types, set(rels.table_name_by_oid.values()), schema=schema
     )
-    proc_rows = h_procs.all()
-    ext_names = tuple(str(r[0]) for r in h_exts.all())
+    ext_names = tuple(str(r[1]) for r in ext_rows if str(r[2]) == schema)
     # `pg_get_functiondef` raises SQLSTATE 42809 on aggregates (`prokind = 'a'`).
     def_proc_oids = (
         [as_int(r[0]) for r in proc_rows if str(r[2]) != "a"] if include_definitions else []
     )
     async with catalog_pipeline(conn) as pipe2:
         w2 = _enqueue_wave2(pipe2, rels, def_proc_oids, enum_oids)
-
     return _build_extras(
         rels,
         proc_rows,
         ext_names,
+        ext_owned_tables,
         enum_names,
         domains,
         composites,

@@ -162,6 +162,7 @@ class CatalogExtras:
     exclusion_constraints: tuple[ExclusionConstraintInfo, ...] = ()
     rls_policies: tuple[tuple[str, str], ...] = ()
     extensions: tuple[str, ...] = ()
+    extension_owned_tables: tuple[tuple[str, str], ...] = ()
     fk_metas: tuple[FkMetaInfo, ...] = ()
     serial_owned_columns: frozenset[tuple[str, str]] = frozenset()
     multidim_array_columns: frozenset[tuple[str, str]] = frozenset()

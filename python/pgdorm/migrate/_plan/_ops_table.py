@@ -49,6 +49,11 @@ class CreateSchema(_BaseOp):
     schema: str
     if_not_exists: bool = True
 
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        return frozenset({dep("schema", self.schema, "")})
+
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         ddl = RustCompiledDdl.create_schema(self.schema, if_not_exists=self.if_not_exists)
         return (self._step(ddl, f"Create schema {self.schema}", lock=LockMode.NONE),)
@@ -114,13 +119,14 @@ class CreateTable(_BaseOp):
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
         tbl = self.table
-        out: set[OperationDependency] = {dep("table", schema, tbl.name)}
-        out.update(dep("col", schema, tbl.name, c.name) for c in tbl.columns)
+        eff = tbl.schema or schema
+        out: set[OperationDependency] = {dep("table", eff, tbl.name)}
+        out.update(dep("col", eff, tbl.name, c.name) for c in tbl.columns)
         pk_cols = tuple(c.name for c in tbl.columns if c.primary_key)
         if pk_cols:
-            out.add(dep("unique", schema, tbl.name, cols_key(pk_cols)))
+            out.add(dep("unique", eff, tbl.name, cols_key(pk_cols)))
         out.update(
-            dep("unique", schema, tbl.name, cols_key(u.columns)) for u in tbl.unique_constraints
+            dep("unique", eff, tbl.name, cols_key(u.columns)) for u in tbl.unique_constraints
         )
         return frozenset(out)
 
@@ -128,10 +134,14 @@ class CreateTable(_BaseOp):
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         tbl, defer_set = self.table, set(self.defer_fks)
-        req: set[OperationDependency] = {dep_absent("table", schema, tbl.name)}
+        eff = tbl.schema or schema
+        req: set[OperationDependency] = {
+            dep("schema", eff, ""),
+            dep_absent("table", eff, tbl.name),
+        }
         for fk in tbl.foreign_keys:
-            rs = fk.ref_schema or schema
-            if fk.name in defer_set or (rs == schema and fk.ref_table == tbl.name):
+            rs = fk.ref_schema or eff
+            if fk.name in defer_set or (rs == eff and fk.ref_table == tbl.name):
                 continue
             req.add(dep("table", rs, fk.ref_table))
             req.update(dep("col", rs, fk.ref_table, rc) for rc in fk.ref_columns)
@@ -194,6 +204,7 @@ class CreateTable(_BaseOp):
 class DropTable(_TableOp):
     op_kind: ClassVar[str] = "drop_table"
     table: str
+    schema: str | None = None
     cascade: bool = False
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
@@ -224,7 +235,9 @@ class DropTable(_TableOp):
         return frozenset({dep_absent("incoming_fk", schema, self.table)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        ddl = RustCompiledDdl.drop_table(ctx.schema, self.table, cascade=self.cascade)
+        ddl = RustCompiledDdl.drop_table(
+            self.schema or ctx.schema, self.table, cascade=self.cascade
+        )
         return (
             self._step(ddl, f"Drop table {self.table}", hazard=HazardLevel.DESTRUCTIVE, retry=True),
         )

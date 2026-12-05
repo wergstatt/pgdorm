@@ -91,6 +91,7 @@ async def _run_scaffold(common: CommonOptions, cmd: ScaffoldCmd, dsn: str) -> in
             type_tables=frozenset(cmd.type_tables),
             ignore_tables=frozenset(common.ignore_tables),
             mode=cmd.mode,
+            assimilate_enums=cmd.assimilate_enums,
             modernize=cmd.modernize,
             surrogate_pk=cmd.surrogate_pk,
         )
