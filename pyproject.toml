@@ -51,7 +51,7 @@ Issues = "https://gitlab.com/wergstatt/pgdorm/-/issues"
 Changelog = "https://gitlab.com/wergstatt/pgdorm/-/releases"
 
 [project.scripts]
-pgdorm = "pgdorm.migrate:cli_main"
+pgdorm = "pgdorm.migrate._cli:main"
 
 [dependency-groups]
 dev = [

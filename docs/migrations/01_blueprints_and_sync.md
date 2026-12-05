@@ -352,7 +352,7 @@ async def detect_and_resolve_drift(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_blueprints_and_sync -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 856 statements in 215 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 876 statements in 235 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 13 statements pipelined ──
@@ -438,7 +438,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
 -- → 1 affected
 
 -- ── round trip 3 ──
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id ASC;
@@ -576,7 +576,7 @@ JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
 -- → 192 rows
 
--- … 815 more statements in examples/__wire__/mig_blueprints_and_sync.sql
+-- … 835 more statements in examples/__wire__/mig_blueprints_and_sync.sql
 ```
 
 </details>

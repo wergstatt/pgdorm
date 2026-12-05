@@ -1,10 +1,11 @@
 import pgdorm.migrate as pgm
+import pgdorm.migrate._assimilate as pgm_assimilate
 
 
 def test_onboarding_rule_catalog_integrity() -> None:
     codes = [r.code for r in pgm.ONBOARDING_RULES]
     assert len(codes) == len(set(codes))
-    assert len(pgm.RULE_BY_CODE) == len(pgm.ONBOARDING_RULES)
+    assert len(pgm_assimilate.RULE_BY_CODE) == len(pgm.ONBOARDING_RULES)
     for sev in pgm.AuditSeverity:
         assert sev.label == sev.name.lower()
 
@@ -230,16 +231,16 @@ def test_analyze_onboarding_covers_all_finding_categories_and_blockers() -> None
     )
     extras = pgm.CatalogExtras(
         views=(
-            pgm.ViewInfo(
+            pgm_assimilate.ViewInfo(
                 name="v_active_users",
                 materialized=False,
                 depends_on_tables=("users",),
                 definition="SELECT id FROM users",
             ),
-            pgm.ViewInfo(name="mv_empty", materialized=True, definition="SELECT 1"),
+            pgm_assimilate.ViewInfo(name="mv_empty", materialized=True, definition="SELECT 1"),
         ),
         routines=(
-            pgm.RoutineInfo(
+            pgm_assimilate.RoutineInfo(
                 name="recompute",
                 kind=pgm.enums.RoutineKind.FUNCTION,
                 source="SELECT * FROM users;",
@@ -247,32 +248,34 @@ def test_analyze_onboarding_covers_all_finding_categories_and_blockers() -> None
             ),
         ),
         triggers=(
-            pgm.TriggerInfo(
+            pgm_assimilate.TriggerInfo(
                 name="trg_u",
                 table="users",
                 function_name="recompute",
                 definition="CREATE TRIGGER trg_u ...",
             ),
-            pgm.TriggerInfo(name="trg_ign", table="alembic_version", function_name="recompute"),
+            pgm_assimilate.TriggerInfo(
+                name="trg_ign", table="alembic_version", function_name="recompute"
+            ),
         ),
         pg_enums={"user_role": ("admin", "guest")},
         pg_composites=frozenset({"full_address"}),
         inherited_tables=(("users", "base_users"), ("alembic_version", "base")),
         foreign_tables=("fdw_remote", "alembic_version"),
         exclusion_constraints=(
-            pgm.ExclusionConstraintInfo(
+            pgm_assimilate.ExclusionConstraintInfo(
                 table="users", name="excl_u", definition="EXCLUDE USING gist (id WITH =)"
             ),
-            pgm.ExclusionConstraintInfo(
+            pgm_assimilate.ExclusionConstraintInfo(
                 table="alembic_version", name="excl_ign", definition="EXCLUDE"
             ),
         ),
         rls_policies=(("users", "pol_tenant"), ("alembic_version", "pol_ign")),
         extensions=("btree_gist",),
         fk_metas=(
-            pgm.FkMetaInfo(table="users", name="users_status_fk", on_update="CASCADE"),
-            pgm.FkMetaInfo(table="users", name="users_def_fk", deferrable=True),
-            pgm.FkMetaInfo(table="alembic_version", name="ign_fk", on_update="CASCADE"),
+            pgm_assimilate.FkMetaInfo(table="users", name="users_status_fk", on_update="CASCADE"),
+            pgm_assimilate.FkMetaInfo(table="users", name="users_def_fk", deferrable=True),
+            pgm_assimilate.FkMetaInfo(table="alembic_version", name="ign_fk", on_update="CASCADE"),
         ),
         serial_owned_columns=frozenset({("users", "id")}),
         multidim_array_columns=frozenset({("users", "matrix")}),

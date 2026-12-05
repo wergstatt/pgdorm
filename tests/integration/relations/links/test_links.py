@@ -4,6 +4,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -26,13 +27,13 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
     # covers `(tenant_id, member_id)` so NO redundant index is created, while
     # `(tenant_id, project_id)` and `(tenant_id, role_id)` ARE auto-indexed!
     idx_rows = await pg_db.all(
-        pg.select(pgm.PgIndexes)
-        .columns(pgm.PgIndexes.indexname)
+        pg.select(pgm_catalog.PgIndexes)
+        .columns(pgm_catalog.PgIndexes.indexname)
         .where(
-            (pgm.PgIndexes.schemaname == pg_db.schema)
-            & (pgm.PgIndexes.tablename == "project_membership")
+            (pgm_catalog.PgIndexes.schemaname == pg_db.schema)
+            & (pgm_catalog.PgIndexes.tablename == "project_membership")
         )
-        .order_by(pgm.PgIndexes.indexname.asc())
+        .order_by(pgm_catalog.PgIndexes.indexname.asc())
     )
     idx_names = [r[0] for r in idx_rows]
     pm_snap = pgm.snapshot_from_tables(

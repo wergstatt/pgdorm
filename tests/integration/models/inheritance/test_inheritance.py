@@ -5,6 +5,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm import Col
 from pgdorm.testing import (
     TestDB,
@@ -98,19 +99,23 @@ async def test_type_table_int4_pk_and_code_formatting_options(pg_db: TestDB) -> 
 
     # Verify physical PostgreSQL PK data types are always integer (int4)
     col_types = await pg_db.all(
-        pg.select(pgm.PgAttribute)
+        pg.select(pgm_catalog.PgAttribute)
         .columns(
             pgm.PgClass.relname,
-            pg.func("pg_catalog.format_type", pgm.PgAttribute.atttypid, pgm.PgAttribute.atttypmod),
+            pg.func(
+                "pg_catalog.format_type",
+                pgm_catalog.PgAttribute.atttypid,
+                pgm_catalog.PgAttribute.atttypmod,
+            ),
         )
         .join(pgm.PgClass)
         .join(pgm.PgNamespace)
         .where(
             (pgm.PgNamespace.nspname == pg_db.schema)
             & (pgm.PgClass.relkind == "r")
-            & pgm.PgAttribute.attname.like("%_id")
-            & (pgm.PgAttribute.attnum > 0)
-            & (pgm.PgAttribute.attisdropped == False)  # noqa: E712
+            & pgm_catalog.PgAttribute.attname.like("%_id")
+            & (pgm_catalog.PgAttribute.attnum > 0)
+            & (pgm_catalog.PgAttribute.attisdropped == False)  # noqa: E712
         )
         .order_by(pgm.PgClass.relname.asc())
     )

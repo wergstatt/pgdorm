@@ -2,6 +2,7 @@ import ast
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._assimilate as pgm_assimilate
 
 
 def _exec_scaffold(code: str) -> dict[str, object]:
@@ -362,7 +363,7 @@ def test_scaffold_uuid_typetable_self_fk_cycles_partition_temporal_and_custom() 
 
 def test_scaffold_defaults_and_single_table_options() -> None:
     """Cover default adoption suggestion, single-table tuple formatting, emit_app=False."""
-    assert pgm.snake_to_pascal("order_status_type") == "OrderStatusType"
+    assert pgm_assimilate.snake_to_pascal("order_status_type") == "OrderStatusType"
     single = pgm.SchemaSnapshot(
         schema="app",
         tables={

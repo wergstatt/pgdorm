@@ -198,6 +198,8 @@ class CreateExtension(_BaseOp):
     name: str
     schema: str = EXTENSION_SCHEMA
 ```
+
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 Installs a database-wide extension the schema needs, with `CREATE EXTENSION IF NOT EXISTS ... WITH SCHEMA "public"`. You rarely write it yourself: `snapshot_from_tables()` records the extensions your models need (today `btree_gist`, for `WITHOUT OVERLAPS` keys that include a scalar column), and `diff_snapshots()` plans this op ahead of the tables that depend on it. `pool.create_all()` installs the same extensions. pgdorm never drops an extension, because other schemas in the database may rely on it; `check_drift()` reports a required extension that has gone missing.
@@ -226,6 +228,8 @@ class CreateTable(_BaseOp):
     table: TableSnapshot
     defer_fks: tuple[str, ...] = ()
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 CreateTable(*, table: pgdorm.migrate._catalog._models.TableSnapshot, defer_fks: tuple[str, ...] = ())
@@ -384,6 +388,8 @@ class GrantScope(StrEnum):
     ALL_TABLES = "all_tables"
     ALL_SEQUENCES = "all_sequences"
 ```
+
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
 <!-- /dorm:sig -->
 
 Schema grant scope accepted by `grant_schema(...)` (`pgm.enums.GrantScope`).
@@ -400,6 +406,8 @@ class Migration:
     before_snapshot_hash: str | None = None
     after_snapshot_hash: str | None = None
 ```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Pure immutable migration value (no subclassing ceremony required).
@@ -427,6 +435,8 @@ class MigrationApp:
     comments: Mapping[str, str] = frozendict()
     comment_policy: CommentPolicy = CommentPolicy.IGNORE_UNDECLARED
 ```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
 <!-- /dorm:sig -->
 
 Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`.
@@ -563,6 +573,8 @@ class RunPython(_BaseOp):
     fn: Callable[[Transaction], Awaitable[None]]
     target_table: str | None = None
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 RunPython(*, name: str, fn: collections.abc.Callable[[pgdorm.runtime._executors.Transaction], collections.abc.Awaitable[None]], target_table: str | None = None)
@@ -637,6 +649,8 @@ def add_check(
     table: type[Table] | str, predicate: Expr[bool], *, name: str | None = None
 ) -> AddCheck: ...
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 Public `add_check` export from `pgdorm.migrate`.
@@ -647,6 +661,8 @@ Public `add_check` export from `pgdorm.migrate`.
 ```python title="signature"
 def add_column(col: ColBase) -> AddColumn: ...
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 Build an `AddColumn` op directly from a typed `Table.col` descriptor.
@@ -681,6 +697,8 @@ Public `add_unique` export from `pgdorm.migrate`.
 ```python title="signature"
 def analyze_table(table: type[Table] | str) -> AnalyzeTable: ...
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 Public `analyze_table` export from `pgdorm.migrate`.
@@ -697,6 +715,8 @@ def create_index(
     where: Expr[bool] | None = None,
 ) -> CreateIndex: ...
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 Public `create_index` export from `pgdorm.migrate`.
@@ -713,6 +733,8 @@ def create_policy(
     with_check: Expr[bool] | None = None,
 ) -> CreatePolicy: ...
 ```
+
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 Public `create_policy` export from `pgdorm.migrate`.
@@ -733,6 +755,8 @@ Public `create_schema` export from `pgdorm.migrate`.
 ```python title="signature"
 def drop_column(table: type[Table] | str, column: ColBase | str) -> DropColumn: ...
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 Public `drop_column` export from `pgdorm.migrate`.
@@ -763,6 +787,8 @@ Public `drop_schema` export from `pgdorm.migrate`.
 ```python title="signature"
 def enable_rls(table: type[Table] | str, *, force: bool = True) -> EnableRls: ...
 ```
+
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 Public `enable_rls` export from `pgdorm.migrate`.
@@ -775,6 +801,8 @@ def grant_schema(
     schema: str, *, role: str, scope: GrantScope = GrantScope.SCHEMA_USAGE
 ) -> GrantSchema: ...
 ```
+
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
 <!-- /dorm:sig -->
 
 Public `grant_schema` export from `pgdorm.migrate`.
@@ -787,6 +815,8 @@ def rename_column(
     table: type[Table] | str, *, old: ColBase | str, new: ColBase | str
 ) -> RenameColumn: ...
 ```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
 <!-- /dorm:sig -->
 
 Public `rename_column` export from `pgdorm.migrate`.
@@ -819,6 +849,8 @@ Public `restart_identity` export from `pgdorm.migrate`.
 ```python title="signature"
 def set_not_null(col: ColBase, *, constraint_name: str | None = None) -> SetNotNull: ...
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 Public `set_not_null` export from `pgdorm.migrate`.
@@ -845,6 +877,8 @@ Emitted by `scaffold_models()` only when an existing database `CHECK`, partial i
 ```python title="signature"
 def legacy_check(expr_sql: str) -> Check: ...
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Wraps a pre-existing brownfield PostgreSQL `CHECK` expression inside `@classmethod def __constraints__(cls)`.
@@ -855,6 +889,8 @@ Wraps a pre-existing brownfield PostgreSQL `CHECK` expression inside `@classmeth
 ```python title="signature"
 def legacy_where(expr_sql: str) -> LegacyWhere: ...
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Wraps a pre-existing brownfield PostgreSQL partial-index `WHERE` predicate for `pg.Index(..., where=pgm.legacy_where(...))`.
@@ -865,6 +901,8 @@ Wraps a pre-existing brownfield PostgreSQL partial-index `WHERE` predicate for `
 ```python title="signature"
 def legacy_generated[T: PgValue](col: Col[T], expr_sql: str) -> Generated: ...
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Wraps a pre-existing brownfield PostgreSQL `GENERATED ALWAYS AS (...)` expression inside `@classmethod def __generated__(cls)`.

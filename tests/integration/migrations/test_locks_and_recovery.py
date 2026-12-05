@@ -8,6 +8,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._exec as pgm_exec
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -229,7 +230,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
     assert steps[0].migration_status_type_id is pgm.MigrationStatus.APPLIED
     assert steps[1].migration_status_type_id is pgm.MigrationStatus.FAILED
     events = await pgm.migration_events(pg_db, migration_id=failed.migration_id)
-    assert any(e.migration_event_type_id is pgm.MigrationEventType.STEP_FAIL for e in events)
+    assert any(e.migration_event_type_id is pgm_exec.MigrationEventType.STEP_FAIL for e in events)
 
     m_fixed = pgm.Migration(
         version=fail_ver,
@@ -300,4 +301,4 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
     steps = await pgm.migration_steps(pg_db)
     assert any(s.migration_status_type_id is pgm.MigrationStatus.FAILED for s in steps)
     events = await pgm.migration_events(pg_db)
-    assert any(e.migration_event_type_id is pgm.MigrationEventType.STEP_FAIL for e in events)
+    assert any(e.migration_event_type_id is pgm_exec.MigrationEventType.STEP_FAIL for e in events)

@@ -10,6 +10,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._plan as pgm_plan
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.onboarding import load_sql_schema, run_external_sql_tx
 
@@ -214,7 +215,7 @@ async def test_onboarding_sql_case(
 
     phased_sql = pgm.render_phased_sql(ap)
     assert "PHASE 2 (TRANSACTIONAL DDL)" in phased_sql
-    assert pgm.parse_migration_version(cast(str, ap.to_dict()["version"])) is not None
+    assert pgm_plan.parse_migration_version(cast(str, ap.to_dict()["version"])) is not None
     _assert_or_update_capture(
         captured_dir / "plan.sql",
         _normalize_schema(phased_sql, pg_db.schema),

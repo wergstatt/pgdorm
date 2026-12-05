@@ -25,7 +25,6 @@ from pgdorm.migrate import (
     ValidateConstraint,
     analyze_onboarding,
     apply_ops,
-    assimilate_table_name,
     build_adoption_ops,
     compile_plan,
     detect_rename_impacts,
@@ -33,6 +32,7 @@ from pgdorm.migrate import (
     scaffold_models,
     suggest_adoption_map,
 )
+from pgdorm.migrate._assimilate import assimilate_table_name
 from tests.test_support.dorm import Dormitory, Guest, Region
 
 pytestmark = pytest.mark.unit

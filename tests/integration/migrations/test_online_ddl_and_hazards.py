@@ -8,6 +8,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.testing import (
     TestDB,
     normalize_sql_for_docs,
@@ -53,13 +54,13 @@ async def test_pg18_online_not_null_and_separate_tx_boundary(
     # Verify PG 18 catalog via our read-only `PgConstraint` ORM model!
     ns = await pg_db.one(pg.select(pgm.PgNamespace).where(pgm.PgNamespace.nspname == pg_db.schema))
     nn = await pg_db.one(
-        pg.select(pgm.PgConstraint)
+        pg.select(pgm_catalog.PgConstraint)
         .join(pgm.PgClass)
         .where(
             (pgm.PgClass.relnamespace == ns.oid)
             & (pgm.PgClass.relname == "profile")
-            & (pgm.PgConstraint.contype == "n")
-            & pgm.PgConstraint.conname.like("nn_%")
+            & (pgm_catalog.PgConstraint.contype == "n")
+            & pgm_catalog.PgConstraint.conname.like("nn_%")
         )
     )
     assert nn.convalidated is True

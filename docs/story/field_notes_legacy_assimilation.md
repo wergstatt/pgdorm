@@ -144,7 +144,7 @@ async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
 
 <!-- dorm:wire assimilating_legacy_hostel -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 146 statements in 34 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 164 statements in 44 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/assimilating_legacy_hostel.sql
@@ -222,7 +222,7 @@ JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_type.typtype = ANY($2)
 ORDER BY pg_type.typname ASC;
 -- → 3 rows
-SELECT pg_proc.oid, pg_proc.proname, pg_proc.prokind, pg_proc.prosrc
+SELECT pg_proc.oid, pg_proc.proname, pg_proc.prokind, pg_proc.prosrc, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid)
 FROM pg_catalog.pg_proc
 JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1
@@ -267,7 +267,51 @@ FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3;
 -- → 5 rows
 
--- ── round trip 5 · 3 statements pipelined ──
+-- ── round trip 5 ──
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2);
+-- → 1 row
+
+-- ── round trip 6 ──
+SELECT conname, conrelid, confrelid
+FROM pg_catalog.pg_constraint
+WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
+ORDER BY conname ASC;
+
+-- ── round trip 7 · 5 statements pipelined ──
+SELECT pg_class.oid
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1);
+-- → 6 rows
+SELECT pg_proc.oid
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1);
+-- → 246 rows
+SELECT pg_type.oid
+FROM pg_catalog.pg_type
+JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1);
+-- → 20 rows
+SELECT oid, extname
+FROM pg_catalog.pg_extension
+ORDER BY extname ASC;
+-- → 4 rows
+SELECT objid, refobjid
+FROM pg_catalog.pg_depend
+WHERE deptype = $1;
+-- → 348 rows
+
+-- ── round trip 8 ──
+SELECT refobjid
+FROM pg_catalog.pg_depend
+WHERE objid = ANY($1) AND deptype = ANY($2);
+-- → 4 rows
+
+-- ── round trip 9 · 3 statements pipelined ──
 SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
@@ -283,7 +327,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 6 · 9 statements pipelined ──
+-- ── round trip 10 · 9 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -327,36 +371,7 @@ JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
 -- → 186 rows
 
--- ── round trip 7 · 5 statements pipelined ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1
-ORDER BY pg_class.relname ASC;
--- → 6 rows
-SELECT pg_type.oid, pg_type.typname, pg_type.typtype
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_type.typtype = ANY($2)
-ORDER BY pg_type.typname ASC;
--- → 3 rows
-SELECT pg_proc.oid, pg_proc.proname, pg_proc.prokind, pg_proc.prosrc
-FROM pg_catalog.pg_proc
-JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1
-ORDER BY pg_proc.proname ASC;
--- → 246 rows
-SELECT pg_extension.oid, pg_extension.extname, pg_namespace.nspname
-FROM pg_catalog.pg_extension
-JOIN pg_catalog.pg_namespace ON pg_extension.extnamespace = pg_namespace.oid
-ORDER BY pg_extension.extname ASC;
--- → 4 rows
-SELECT objid, refobjid
-FROM pg_catalog.pg_depend
-WHERE deptype = $1;
--- → 348 rows
-
--- … 106 more statements in examples/__wire__/assimilating_legacy_hostel.sql
+-- … 121 more statements in examples/__wire__/assimilating_legacy_hostel.sql
 ```
 
 </details>

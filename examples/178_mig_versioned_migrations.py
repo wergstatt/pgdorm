@@ -65,7 +65,7 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
     # => rendered: M_INIT_GUESTS = pgm.Migration(
 
     m_init = pgm.Migration(version=plan1.version, title=plan1.title, ops=plan1.ops)
-    applied = await pgm.upgrade_schema(pool, (m_init,), schema="desk")
+    applied = await pgm.upgrade_schema(pool, (m_init,), schema="desk", schemas=("core", "desk"))
     print(f"applied init: {[(r.slug, r.migration_mode_type_id.name) for r in applied]}")
     # => applied init: [('<UTC_VER>_init_guests', 'VERSIONED')]
 
@@ -103,12 +103,17 @@ async def detect_and_apply_explicit_rename(
         ops=(pgm.rename_column(Guest, old="phone", new="contact_phone"),),
     )
     app = pgm.MigrationApp(
-        schemas=("core", "ops", "desk"),
+        schemas=("core", "desk"),
         tables=RENAMED_TABLES,
         migrations=(*migrations, m_rename),
     )
     applied = await pgm.upgrade_schema(
-        pool, app.migrations, tables=app.tables, allow_breaking=True, schema="desk"
+        pool,
+        app.migrations,
+        tables=app.tables,
+        allow_breaking=True,
+        schema="desk",
+        schemas=app.schemas,
     )
     guest = await pool.one(
         pg.select(RenamedPhone.Guest).where(RenamedPhone.Guest.email == "pip@borneo.org")
@@ -128,20 +133,26 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
         ops=(pgm.rename_column(Guest, old="phone", new="primary_phone"),),
     )
     try:
-        await pgm.upgrade_schema(pool, (m_init, tampered), allow_breaking=True, schema="desk")
+        await pgm.upgrade_schema(
+            pool,
+            (m_init, tampered),
+            allow_breaking=True,
+            schema="desk",
+            schemas=("core", "desk"),
+        )
     except pgm.ChecksumMismatchError as exc:
         print(f"checksum guard: {type(exc).__name__}")
         # => checksum guard: ChecksumMismatchError
 
     # Dropping an applied migration from the list trips HistoryDivergenceError.
     try:
-        await pgm.upgrade_schema(pool, (m_init,), schema="desk")
+        await pgm.upgrade_schema(pool, (m_init,), schema="desk", schemas=("core", "desk"))
     except pgm.HistoryDivergenceError as exc:
         print(f"divergence guard: {type(exc).__name__}")
         # => divergence guard: HistoryDivergenceError
 
     # Re-running the authentic list is a clean 0-op no-op.
-    noop = await pgm.upgrade_schema(pool, migrations, schema="desk")
+    noop = await pgm.upgrade_schema(pool, migrations, schema="desk", schemas=("core", "desk"))
     print(f"re-run applied={len(noop)}")
     # => re-run applied=0
 

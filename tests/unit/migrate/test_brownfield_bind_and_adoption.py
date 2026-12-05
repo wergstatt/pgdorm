@@ -2,6 +2,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._assimilate as pgm_assimilate
 
 pytestmark = pytest.mark.unit
 
@@ -20,7 +21,7 @@ def test_exclusion_constraint_is_unmanaged_warning_not_blocker() -> None:
     )
     extras = pgm.CatalogExtras(
         exclusion_constraints=(
-            pgm.ExclusionConstraintInfo(
+            pgm_assimilate.ExclusionConstraintInfo(
                 table="booking",
                 name="booking_no_overlap",
                 definition="EXCLUDE USING gist (room_id WITH =, during WITH &&)",

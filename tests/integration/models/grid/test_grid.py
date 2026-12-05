@@ -5,6 +5,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm import Col
 from pgdorm.testing import (
     PgContainerInfo,
@@ -70,17 +71,17 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     # Verify physical DDL normalization via read-only pg_catalog ORM:
     # `substation` stores ONLY (vertex_id, bay_count)
     sub_cols = await pg_db.all(
-        pg.select(pgm.PgAttribute)
-        .columns(pgm.PgAttribute.attname)
+        pg.select(pgm_catalog.PgAttribute)
+        .columns(pgm_catalog.PgAttribute.attname)
         .join(pgm.PgClass)
         .join(pgm.PgNamespace)
         .where(
             (pgm.PgNamespace.nspname == pg_db.schema)
             & (pgm.PgClass.relname == "substation")
-            & (pgm.PgAttribute.attnum > 0)
-            & (pgm.PgAttribute.attisdropped == False)  # noqa: E712
+            & (pgm_catalog.PgAttribute.attnum > 0)
+            & (pgm_catalog.PgAttribute.attisdropped == False)  # noqa: E712
         )
-        .order_by(pgm.PgAttribute.attnum.asc())
+        .order_by(pgm_catalog.PgAttribute.attnum.asc())
     )
     assert [r[0] for r in sub_cols] == ["vertex_id", "bay_count"]
 

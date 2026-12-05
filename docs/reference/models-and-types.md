@@ -43,6 +43,8 @@ Every `pg.Col[T]` annotation resolves statically to a deterministic PostgreSQL c
 ```python title="signature"
 type AnyTable = type[Table] | type[TypeTable]
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · +5 more
 <!-- /dorm:sig -->
 
 Union alias (`type[Table] | type[TypeTable]`) accepted by schema, DDL, and read-query APIs (`create_all`, `drop_all`, `to_svg_erd`, `Registry`, `select`, `join`, `plan_migration`).
@@ -57,6 +59,8 @@ class Table(metaclass=TableMeta):
     @classmethod
     def alias(cls, name: str) -> type[Self]: ...
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +8 more
 <!-- /dorm:sig -->
 
 Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name strictly in singular `snake_case` from the class name (explicit `name="..."` overrides raise `SchemaLintError`). Enforces own-PK hygiene (`<table_name>_id`), disjoint `TypeTable` naming, and `__slots__` layout. Supports class keyword options such as `schema=`, `temp=`, `on_commit=`, `partition_by=`, and `inherits=` / `discriminator_value=` for class-table inheritance.
@@ -67,6 +71,8 @@ Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name str
 ```python title="signature"
 class TypeTable(_TypeTableBase, IntEnum, metaclass=TypeTableMeta): ...
 ```
+
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [7 · Schema Guardrails & UniqueNulls](../story/field_notes_schema_guardrails.md) · [2 · TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
 <!-- /dorm:sig -->
 
 Base class for lookup / enum-backed reference tables. Subclass names must end with `Type` (`_type`), use an `int4` primary key, and declare a unique `code` column. Raises `SchemaLintError` on naming or `IntEnum` mapping collisions. See [Type Tables & Enums](../story/field_notes_type_tables_and_enums.md).
@@ -132,6 +138,8 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     def collate(self, collation: str) -> Expr[T]: ...
     def at_time_zone(self, tz: str | Expr[str]) -> Expr[datetime]: ...
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +8 more
 <!-- /dorm:sig -->
 
 Typed column descriptor bound to a `Table` class attribute. Accessing `MyTable.column_name` returns a `Col[T]` that supports typed comparison, arithmetic, ordering (`.asc()`, `.desc()`), JSONB, and full-text operators; accessing the same attribute on an instance returns the hydrated Python value `T`.
@@ -155,6 +163,8 @@ def col(
     comment: str | None = None,
 ) -> Any: ...
 ```
+
+Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 16 — The Polar Bears Arrive](../story/16_arrow_polars_analytics.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · +10 more
 <!-- /dorm:sig -->
 
 Declares column metadata on a `Table` field: uniqueness (`unique`), server-populated values (`server_managed`), redaction in `repr`/logs (`secret`), and literal, server-side, or client-side defaults.
@@ -169,6 +179,8 @@ def pk(
     server_managed: bool = False,
 ) -> Any: ...
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +8 more
 <!-- /dorm:sig -->
 
 Marks a field as the table's primary key (`<table_name>_id`). Entity `int` PKs default to `BIGINT` (`int8`); `TypeTable` PKs default to `INTEGER` (`int4`). Pair with `identity()` or `uuidv7()`.
@@ -189,6 +201,8 @@ def fk(
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> Any: ...
 ```
+
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +4 more
 <!-- /dorm:sig -->
 
 Declares a single-column foreign key referencing `target` (either a `Table` class or an explicit `Table.column`). Automatically generates a supporting B-tree index (`auto_index=True`, deduplicated against leftmost-prefix indexes) and supports `unique=True` and `DEFERRABLE` / `INITIALLY DEFERRED` constraints.
@@ -219,6 +233,8 @@ Declares an inline self-referential foreign key pointing to the table's own prim
 ```python title="signature"
 def identity() -> ServerDefault: ...
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +8 more
 <!-- /dorm:sig -->
 
 Returns a PostgreSQL `GENERATED BY DEFAULT AS IDENTITY` server default for `pk(default=identity())`.
@@ -229,6 +245,8 @@ Returns a PostgreSQL `GENERATED BY DEFAULT AS IDENTITY` server default for `pk(d
 ```python title="signature"
 def uuidv7(*, client_generated: bool = False) -> ServerDefault: ...
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +1 more
 <!-- /dorm:sig -->
 
 Returns a native `DEFAULT uuidv7()` server default (or a client-generated UUIDv7 default when `client_generated=True`). See [Column Types & DDL](../story/04_column_types_and_ddl.md).
@@ -253,6 +271,8 @@ def generated(
     init: Literal[False] = False,
 ) -> Any: ...
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +2 more
 <!-- /dorm:sig -->
 
 Declares a generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`), paired with a `pg.Generated(cls.<col>, <expr>)` entry inside `@classmethod def __generated__(cls)`. Excluded from `__init__` and `INSERT` payloads.
@@ -265,6 +285,8 @@ def created_at(
     *, init: Literal[False] = False
 ) -> Any: ...
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +1 more
 <!-- /dorm:sig -->
 
 Opt-in creation stamp: `timestamptz NOT NULL DEFAULT now()`. PostgreSQL fills it on `INSERT`, pgdorm never writes it, and `pg.update(...).set(created_at=...)` raises `QueryBuildError`. Annotate it as `pg.Col[datetime]`; it is excluded from `__init__`. Story: [Ch. 6 · No Double Bookings](../story/06_temporal_bookings.md).
@@ -277,6 +299,8 @@ def updated_at(
     *, init: Literal[False] = False
 ) -> Any: ...
 ```
+
+Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 Opt-in change stamp with the same DDL as `created_at`. Every pgdorm write that changes the row re-stamps it with `now()` at a fixed final position in the `SET` list: `pg.update(...)` and `.patch(...)`, upsert `ON CONFLICT DO UPDATE`, and `MERGE ... WHEN MATCHED THEN UPDATE`. Two caveats, by design: `now()` is the **transaction** start time, and writers outside pgdorm (psql, other services) do not touch it. Use change data capture when you need a complete change history. Story: [Ch. 6 · No Double Bookings](../story/06_temporal_bookings.md).
@@ -290,6 +314,8 @@ class Generated:
     col: ColBase
     expr_sql: str
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +2 more
 <!-- /dorm:sig -->
 
 Typed binding between a `pg.generated()` column descriptor and its typed `pg.Expr[T]` expression, returned from `@classmethod def __generated__(cls) -> tuple[pg.Generated, ...]`.
@@ -309,6 +335,8 @@ type TableConstraint = (
     | PartitionBy
 )
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +5 more
 <!-- /dorm:sig -->
 
 Union of all table-level constraint and partitioning descriptors returned from `@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]`.
@@ -401,6 +429,8 @@ class Unique:
     col_refs: tuple[ColRefArg, ...]
     nulls: UniqueNulls | None = None
 ```
+
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [2 · TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
 <!-- /dorm:sig -->
 
 Declares a `UNIQUE` constraint across one or more columns.
@@ -413,6 +443,8 @@ Declares a `UNIQUE` constraint across one or more columns.
 class Check:
     expr_sql: str
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md) · +1 more
 <!-- /dorm:sig -->
 
 Declares a `CHECK (<expr_sql>)` constraint on a `Table`.
@@ -430,6 +462,8 @@ class Index:
     using: IndexMethod = IndexMethod.BTREE
     opclass: str | None = None
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +5 more
 <!-- /dorm:sig -->
 
 Declares a B-tree, unique, or partial (`where_sql=...`) index inside `__indexes__`.
@@ -522,6 +556,8 @@ class Create[T: Table = Table](_DtoBase[T]):
     @property
     def target(self) -> type[T]: ...
 ```
+
+Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md)
 <!-- /dorm:sig -->
 
 Typed creation DTO for `Pool.insert(...)` and `insert(...)`, omitting server-managed and generated columns. See [Patch & Returning](../story/02_patch_and_returning.md).
@@ -543,6 +579,8 @@ class Patch[T: Table = Table](_DtoBase[T]):
     @property
     def target(self) -> type[T]: ...
 ```
+
+Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
 <!-- /dorm:sig -->
 
 Typed partial-update DTO distinguishing omitted fields (`UNSET`) from explicit `None` (`NULL`) values. Used with `Update.patch(...)` and `Pool.update_versioned(...)`.
@@ -553,6 +591,8 @@ Typed partial-update DTO distinguishing omitted fields (`UNSET`) from explicit `
 ```python title="signature"
 UNSET = UnsetType()
 ```
+
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md)
 <!-- /dorm:sig -->
 
 Singleton sentinel indicating an omitted field in a `Patch` or column default.
@@ -563,6 +603,8 @@ Singleton sentinel indicating an omitted field in a `Patch` or column default.
 ```python title="signature"
 class UnsetType: ...
 ```
+
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md)
 <!-- /dorm:sig -->
 
 Type of the `UNSET` sentinel.
@@ -603,6 +645,8 @@ class CustomType:
 ```python title="signature"
 type Int2 = Annotated[int, _PgTypeHint(pg_type="int2", explicit_int_width=True)]
 ```
+
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [2 · TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
 <!-- /dorm:sig -->
 
 Maps a Python `int` field to PostgreSQL `SMALLINT` (`int2`).
@@ -613,6 +657,8 @@ Maps a Python `int` field to PostgreSQL `SMALLINT` (`int2`).
 ```python title="signature"
 type Int4 = Annotated[int, _PgTypeHint(pg_type="int4", explicit_int_width=True)]
 ```
+
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [2 · TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
 <!-- /dorm:sig -->
 
 Maps a Python `int` field to PostgreSQL `INTEGER` (`int4`).
@@ -646,6 +692,8 @@ class Numeric:
     precision: int
     scale: int | None = None
 ```
+
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md)
 <!-- /dorm:sig -->
 
 `Annotated` metadata marker for `Decimal` fields, emitting `NUMERIC(precision)` or `NUMERIC(precision, scale)`.
@@ -684,6 +732,8 @@ class Range[T]:
     upper_inc: bool = False
     empty: bool = False
 ```
+
+Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · +8 more
 <!-- /dorm:sig -->
 
 Immutable representation of PostgreSQL range types (`int4range`, `int8range`, `numrange`, `daterange`, `tsrange`, `tstzrange`). See [Temporal Bookings](../story/06_temporal_bookings.md).
@@ -704,6 +754,8 @@ Maps a field (dict, list, dataclass, or Pydantic model) to PostgreSQL `JSON`. A 
 ```python title="signature"
 type Jsonb[T] = Annotated[T, _PgTypeHint(pg_type="jsonb")]
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 Maps a field (dict, list, dataclass, or Pydantic model) to PostgreSQL `JSONB`. A dataclass target is validated through pydantic, so it needs the optional extra: `uv add 'pgdorm[pydantic]'`.
@@ -790,6 +842,8 @@ Union of all Python values accepted as bind parameters by the Rust wire encoder.
 ```python title="signature"
 def to_svg_erd(*tables: AnyTable, focus: Sequence[AnyTable] = ()) -> str: ...
 ```
+
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Validates the schema set (`SchemaLintError` on collisions) and renders a deterministic SVG Entity-Relationship Diagram in Rust.

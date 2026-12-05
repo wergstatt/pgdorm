@@ -17,6 +17,8 @@ async def apply_ddl(
     online: bool = True,
 ) -> MigrationPlan: ...
 ```
+
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Compile and execute typed `MigrationOp`s directly without writing to the ledger.
@@ -36,6 +38,8 @@ async def baseline_schema(
     ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationRecord: ...
 ```
+
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
 Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration`.
@@ -53,19 +57,11 @@ async def check_drift(
     ignore_tables: frozenset[str] = frozenset(),
 ) -> DriftReport: ...
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +3 more
 <!-- /dorm:sig -->
 
 Compare last `_pgdorm.migration` snapshot against live `pg_catalog` state.
-
-### `cli_main` {#cli_main}
-
-<!-- dorm:sig pgdorm.migrate:cli_main -->
-```python title="signature"
-def main(argv: Sequence[str] | None = None) -> int: ...
-```
-<!-- /dorm:sig -->
-
-Public `cli_main` export from `pgdorm.migrate`.
 
 ### `ensure_pgdorm_schema` {#ensure_pgdorm_schema}
 
@@ -73,6 +69,8 @@ Public `cli_main` export from `pgdorm.migrate`.
 ```python title="signature"
 async def ensure_pgdorm_schema(pool: Pool) -> None: ...
 ```
+
+Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +5 more
 <!-- /dorm:sig -->
 
 Self-hosted bootstrap & self-migration of the internal `_pgdorm` schema.
@@ -85,6 +83,8 @@ The bootstrap stamps a fingerprint of the ledger layout into `_pgdorm.ledger_lay
 ```python title="signature"
 async def execute_step(conn: Pool | Transaction, step: MigrationStep) -> None: ...
 ```
+
+Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 Execute one compiler-produced `MigrationStep` (sealed Rust DDL, binary query, or Python).
@@ -97,6 +97,8 @@ async def migration_events(
     pool: Pool, *, schema: str | None = None, migration_id: int | None = None
 ) -> list[MigrationEventRecord]: ...
 ```
+
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
 Return `_pgdorm.migration_event` rows as hydrated `MigrationEventRecord`s.
@@ -107,6 +109,8 @@ Return `_pgdorm.migration_event` rows as hydrated `MigrationEventRecord`s.
 ```python title="signature"
 async def migration_history(pool: Pool, *, schema: str | None = None) -> list[MigrationRecord]: ...
 ```
+
+Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
 Return all `_pgdorm.migration` rows for `schema` as hydrated `MigrationRecord`s.
@@ -119,6 +123,8 @@ async def migration_steps(
     pool: Pool, *, schema: str | None = None, migration_id: int | None = None
 ) -> list[MigrationStepRecord]: ...
 ```
+
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
 Return `_pgdorm.migration_step` rows as hydrated `MigrationStepRecord`s.
@@ -138,19 +144,11 @@ async def plan_migration(
     ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationPlan: ...
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +5 more
 <!-- /dorm:sig -->
 
 Dry-run diff of `tables` against live `pg_catalog` and compile online steps.
-
-### `format_migration_slug` {#format_migration_slug}
-
-<!-- dorm:sig pgdorm.migrate:format_migration_slug -->
-```python title="signature"
-def format_migration_slug(version: str, title: str) -> str: ...
-```
-<!-- /dorm:sig -->
-
-Combine a canonical UTC migration version and normalized title slug (`YYYYMMDD_<6-char a-z>_<slug>`, with slug truncated cleanly to `<= 40` chars).
 
 ### `new_migration_version` {#new_migration_version}
 
@@ -158,19 +156,11 @@ Combine a canonical UTC migration version and normalized title slug (`YYYYMMDD_<
 ```python title="signature"
 def new_migration_version(*, now: datetime | None = None) -> str: ...
 ```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 Generate a strictly monotonic UTC migration version (`YYYYMMDD_<6-char base-26 ms-of-day>`).
-
-### `parse_migration_version` {#parse_migration_version}
-
-<!-- dorm:sig pgdorm.migrate:parse_migration_version -->
-```python title="signature"
-def parse_migration_version(version: str) -> datetime: ...
-```
-<!-- /dorm:sig -->
-
-Decode a canonical `YYYYMMDD_<6-char base-26 ms-of-day>` migration version back to its exact timezone-aware UTC `datetime`.
 
 ### `run_cli` {#run_cli}
 
@@ -178,6 +168,8 @@ Decode a canonical `YYYYMMDD_<6-char base-26 ms-of-day>` migration version back 
 ```python title="signature"
 async def run_cli(argv: Sequence[str]) -> int: ...
 ```
+
+Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
 <!-- /dorm:sig -->
 
 Public `run_cli` export from `pgdorm.migrate`.
@@ -205,6 +197,8 @@ async def sync_schema(
     ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationRecord | None: ...
 ```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +6 more
 <!-- /dorm:sig -->
 
 Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration` record.
@@ -233,6 +227,8 @@ async def upgrade_schema(
     ignore_tables: frozenset[str] = frozenset(),
 ) -> list[MigrationRecord]: ...
 ```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Mode B: apply ordered `pgm.Migration` values with checksum & baseline verification.
@@ -251,52 +247,14 @@ def discover_migrations(package: str) -> tuple[Migration, ...]: ...
 
 Import every non-private module in `package`, collect `Migration` values sorted by UTC version, and validate strictly increasing versions.
 
-### `HazardLevelType` {#HazardLevelType}
-
-<!-- dorm:sig pgdorm.migrate:HazardLevelType -->
-```python title="signature"
-class HazardLevelType(TypeTable, schema=PGDORM_SCHEMA): ...
-```
-<!-- /dorm:sig -->
-
-Lookup table base class backed by a Python Enum (enforces unique `code` column).
-
-### `LockModeType` {#LockModeType}
-
-<!-- dorm:sig pgdorm.migrate:LockModeType -->
-```python title="signature"
-class LockModeType(TypeTable, schema=PGDORM_SCHEMA): ...
-```
-<!-- /dorm:sig -->
-
-Lookup table base class backed by a Python Enum (enforces unique `code` column).
-
-### `MigrationEventRecord` {#MigrationEventRecord}
-
-<!-- dorm:sig pgdorm.migrate:MigrationEventRecord -->
-```python title="signature"
-MigrationEventRecord = MigrationEvent
-```
-<!-- /dorm:sig -->
-
-Immutable append-only migration audit event in `_pgdorm.migration_event`.
-
-### `MigrationEventType` {#MigrationEventType}
-
-<!-- dorm:sig pgdorm.migrate:MigrationEventType -->
-```python title="signature"
-class MigrationEventType(TypeTable, schema=PGDORM_SCHEMA): ...
-```
-<!-- /dorm:sig -->
-
-Lookup table base class backed by a Python Enum (enforces unique `code` column).
-
 ### `MigrationMode` {#MigrationMode}
 
 <!-- dorm:sig pgdorm.migrate:MigrationMode -->
 ```python title="signature"
 MigrationMode = MigrationModeType
 ```
+
+Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 Lookup table base class backed by a Python Enum (enforces unique `code` column).
@@ -307,6 +265,8 @@ Lookup table base class backed by a Python Enum (enforces unique `code` column).
 ```python title="signature"
 MigrationRecord = Migration
 ```
+
+Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 Persisted migration execution record in `_pgdorm.migration`.
@@ -317,19 +277,11 @@ Persisted migration execution record in `_pgdorm.migration`.
 ```python title="signature"
 MigrationStatus = MigrationStatusType
 ```
+
+Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 Lookup table base class backed by a Python Enum (enforces unique `code` column).
-
-### `MigrationStepRecord` {#MigrationStepRecord}
-
-<!-- dorm:sig pgdorm.migrate:MigrationStepRecord -->
-```python title="signature"
-MigrationStepRecord = MigrationStep
-```
-<!-- /dorm:sig -->
-
-Persisted per-step DDL/Python execution row in `_pgdorm.migration_step`.
 
 ---
 
@@ -351,6 +303,8 @@ Base exception for all Python-side pgdorm errors.
 ```python title="signature"
 class ChecksumMismatchError(MigrationError): ...
 ```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
 <!-- /dorm:sig -->
 
 Base exception for all Python-side pgdorm errors.
@@ -361,6 +315,8 @@ Base exception for all Python-side pgdorm errors.
 ```python title="signature"
 class DriftError(MigrationError): ...
 ```
+
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
 Base exception for all Python-side pgdorm errors.
@@ -371,6 +327,8 @@ Base exception for all Python-side pgdorm errors.
 ```python title="signature"
 class HistoryDivergenceError(MigrationError): ...
 ```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
 <!-- /dorm:sig -->
 
 Base exception for all Python-side pgdorm errors.
@@ -391,6 +349,8 @@ Base exception for all Python-side pgdorm errors.
 ```python title="signature"
 class MigrationLockError(MigrationError): ...
 ```
+
+Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 Base exception for all Python-side pgdorm errors.
@@ -401,6 +361,8 @@ Base exception for all Python-side pgdorm errors.
 ```python title="signature"
 class UnsafeMigrationError(MigrationError): ...
 ```
+
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md)
 <!-- /dorm:sig -->
 
 Base exception for all Python-side pgdorm errors.
@@ -419,6 +381,8 @@ Strict `StrEnum` option namespaces exposed as `pgm.enums.*` and re-exported as t
 ```python title="signature"
 import pgdorm.migrate.enums as enums
 ```
+
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
 <!-- /dorm:sig -->
 
 Submodule namespace holding all migration `StrEnum` option types (`pgm.enums.*`).

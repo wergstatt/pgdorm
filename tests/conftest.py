@@ -14,6 +14,7 @@ from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.testing import (
     PG18_IMAGE,
     PgContainerInfo,
@@ -399,7 +400,7 @@ async def pg_db(pg_info: PgContainerInfo) -> AsyncIterator[TestDB]:
             .columns(pgm.PgClass.relname)
             .join(pgm.PgNamespace)
             .where(
-                (pgm.PgNamespace.nspname == pgm.PGDORM_SCHEMA)
+                (pgm.PgNamespace.nspname == pgm_catalog.PGDORM_SCHEMA)
                 & (pgm.PgClass.relname == "migration")
             )
         )

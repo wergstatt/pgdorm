@@ -51,6 +51,10 @@ ignore_tables = ["legacy_audit"]
 
 ### `doctor`
 
+<!-- dorm:cli-usage doctor -->
+Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Cloud & Managed Postgres](../guide/cloud-postgres.md) · [Quickstart](../guide/first-shift.md) · [Path 1 · Schema Evolution & Migrations](../migrations/index.md) · +2 more
+<!-- /dorm:cli-usage -->
+
 Probe live PostgreSQL compatibility without requiring `--app`. Checks server version (`>= 180000`), wire protocol capabilities, and optional write-path features.
 
 - `--write-probe`: Also exercise `pg_temp`, `UNNEST`, and `RETURNING OLD/NEW` inside a rolled-back transaction.
@@ -58,9 +62,17 @@ Probe live PostgreSQL compatibility without requiring `--app`. Checks server ver
 
 ### `status`
 
+<!-- dorm:cli-usage status -->
+Used in: [Porting Existing Apps](../guide/porting-existing-apps.md)
+<!-- /dorm:cli-usage -->
+
 Show the latest applied migration in `_pgdorm`, whether live `pg_catalog` has drifted, and the count of pending schema operations.
 
 ### `plan`
+
+<!-- dorm:cli-usage plan -->
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md)
+<!-- /dorm:cli-usage -->
 
 Dry-run the schema diff between live `pg_catalog` (or in-memory replayed `app.migrations` with `--offline`) and the `MigrationApp` target tables, printing the compiled PostgreSQL DDL steps, lock levels, and potential rename hints.
 
@@ -68,6 +80,10 @@ Dry-run the schema diff between live `pg_catalog` (or in-memory replayed `app.mi
 - `--offline`: Replay `app.migrations` in memory from empty instead of connecting to PostgreSQL.
 
 ### `sync`
+
+<!-- dorm:cli-usage sync -->
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Path 1 · Schema Evolution & Migrations](../migrations/index.md)
+<!-- /dorm:cli-usage -->
 
 Zero-file declarative sync: compute the diff, execute online DDL with lock-timeout guards, and record the new UTC-indexed snapshot directly in `_pgdorm`.
 
@@ -78,6 +94,10 @@ Zero-file declarative sync: compute the diff, execute online DDL with lock-timeo
 
 ### `upgrade`
 
+<!-- dorm:cli-usage upgrade -->
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Deal Breakers & Matrix](../assimilation/deal-breakers.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md) · +1 more
+<!-- /dorm:cli-usage -->
+
 Apply code-defined `pgm.Migration` values registered on the `MigrationApp` in strictly increasing UTC version order, verifying MD5 `UUID` checksums against `_pgdorm`.
 
 - `--allow-destructive`: Permit destructive operations in pending migrations.
@@ -86,6 +106,10 @@ Apply code-defined `pgm.Migration` values registered on the `MigrationApp` in st
 
 ### `baseline`
 
+<!-- dorm:cli-usage baseline -->
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:cli-usage -->
+
 Adopt an existing live schema into the `_pgdorm` ledger without executing DDL, recording the current catalog snapshot with an automatic UTC version (or matching an existing revision via `--as-of`).
 
 - `--title` (default `"baseline"`): Baseline migration title.
@@ -93,13 +117,25 @@ Adopt an existing live schema into the `_pgdorm` ledger without executing DDL, r
 
 ### `drift`
 
+<!-- dorm:cli-usage drift -->
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Deal Breakers & Matrix](../assimilation/deal-breakers.md) · [Porting Existing Apps](../guide/porting-existing-apps.md) · +3 more
+<!-- /dorm:cli-usage -->
+
 Compare live `pg_catalog` against the last recorded `_pgdorm` snapshot. Exits with code `0` when clean or `2` when drift is detected.
 
 ### `history`
 
+<!-- dorm:cli-usage history -->
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
+<!-- /dorm:cli-usage -->
+
 Print the migration history stored in the `_pgdorm` ledger table, including UTC version, mode, status, short MD5 `UUID` checksum, title, and duration.
 
 ### `render`
+
+<!-- dorm:cli-usage render -->
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md) · [Path 1 · Schema Evolution & Migrations](../migrations/index.md)
+<!-- /dorm:cli-usage -->
 
 Render a code-defined `pgm.Migration` Python value from the current schema diff with an automatically generated UTC version (`YYYYMMDD_<6-char base-26 ms>`).
 
@@ -112,12 +148,20 @@ Render a code-defined `pgm.Migration` Python value from the current schema diff 
 
 ### `new`
 
+<!-- dorm:cli-usage new -->
+Used in: [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md)
+<!-- /dorm:cli-usage -->
+
 Create an empty or data-backfill `pgm.Migration` skeleton (no DB connection required).
 
 - `--title` (required): Human title for the new migration.
 - `--out-dir` (`PATH`, default stdout): Write `<version>_<slug>.py` into this directory instead of stdout.
 
 ### `init`
+
+<!-- dorm:cli-usage init -->
+Used in: [Quickstart](../guide/first-shift.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md)
+<!-- /dorm:cli-usage -->
 
 Scaffold a starter `pgdorm` project layout (`pyproject.toml`, `<pkg>/models.py`, `<pkg>/db.py`, `<pkg>/migrations/__init__.py`, `tests/test_migrations.py`) with no DB connection required.
 
@@ -126,11 +170,19 @@ Scaffold a starter `pgdorm` project layout (`pyproject.toml`, `<pkg>/models.py`,
 
 ### `audit-schema`
 
+<!-- dorm:cli-usage audit-schema -->
+Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [House Rules & Error Fixes](../guide/house-rules-and-errors.md) · [Deal Breakers & Matrix](../assimilation/deal-breakers.md) · +2 more
+<!-- /dorm:cli-usage -->
+
 Audit a live PostgreSQL schema for assimilation readiness (works without `--app`). Reports unmanaged views, triggers, routines, enum types, and `TypeTable` candidates. Exits `0` if migratable or `3` if blockers exist.
 
 - `--no-definitions`: Omit live SQL definitions for unmanaged views, triggers, and routines from JSON output.
 
 ### `scaffold`
+
+<!-- dorm:cli-usage scaffold -->
+Used in: [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [House Rules & Error Fixes](../guide/house-rules-and-errors.md) · [Deal Breakers & Matrix](../assimilation/deal-breakers.md) · [Framework Differences](../assimilation/differences.md) · +3 more
+<!-- /dorm:cli-usage -->
 
 Introspect a live PostgreSQL schema and generate `pgdorm` `Table` models plus an `AdoptionMap` (works without `--app`).
 
@@ -142,6 +194,10 @@ Introspect a live PostgreSQL schema and generate `pgdorm` `Table` models plus an
 - `--out` (`PATH`, default stdout): Write generated Python module to a file instead of stdout.
 
 ### `adopt-plan`
+
+<!-- dorm:cli-usage adopt-plan -->
+Used in: [Deal Breakers & Matrix](../assimilation/deal-breakers.md)
+<!-- /dorm:cli-usage -->
 
 Validate an `AdoptionMap` against live `pg_catalog` and dry-run the phased assimilation plan with downstream object impact warnings.
 

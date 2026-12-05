@@ -2,6 +2,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._assimilate as pgm_assimilate
 
 pytestmark = pytest.mark.unit
 
@@ -82,11 +83,11 @@ def test_normalize_pg_type_quotes_char_time_and_numeric() -> None:
 
 
 def test_singularize_edge_cases() -> None:
-    assert pgm.singularize_ident("movies") == "movie"
-    assert pgm.singularize_ident("analyses") == "analysis"
-    assert pgm.singularize_ident("aliases") == "alias"
-    assert pgm.singularize_ident("atlas") == "atlas"
-    assert pgm.singularize_ident("physics") == "physics"
+    assert pgm_assimilate.singularize_ident("movies") == "movie"
+    assert pgm_assimilate.singularize_ident("analyses") == "analysis"
+    assert pgm_assimilate.singularize_ident("aliases") == "alias"
+    assert pgm_assimilate.singularize_ident("atlas") == "atlas"
+    assert pgm_assimilate.singularize_ident("physics") == "physics"
 
 
 def test_diff_check_matches_raw_desired_when_reparse_diverges() -> None:

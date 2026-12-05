@@ -5,6 +5,8 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._assimilate as pgm_assimilate
+import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Dormitory, Region, Room, RoomCategoryType
 from tests.test_support.onboarding import load_sql_schema
@@ -60,6 +62,10 @@ async def test_closed_world_fk_closure_rejects_outward_and_inward_fks(
         title="both",
         allow_drift=True,
     )
+    # Both desired and live DB report the same outward FK; deduplication keeps a single entry.
+    with pytest.raises(pgm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
+        await pgm.plan_migration(pg_db, (Room,), schemas=("ops",), title="dup_outward")
+
     # Managing only `core` now sees an INWARD FK from unmanaged `ops.room` -> `core.dormitory`.
     with pytest.raises(pgm.MigrationError, match=r"INWARD.*ops\.room.*core\.dormitory"):
         await pgm.plan_migration(
@@ -226,3 +232,33 @@ async def test_snapshot_hash_verification_and_blue_green_rolling_deploy(pg_db: T
         )
         == []
     )
+
+
+async def test_empty_schemas_external_fk_validation_and_op_fk_closure(pg_db: TestDB) -> None:
+    assert await pgm_assimilate.discover_required_extensions(pg_db, ()) == ()
+    assert await pgm_catalog.find_live_cross_boundary_fks(pg_db, ()) == ()
+
+    # Snapshot with only internal/self FKs has zero external FKs to verify.
+    await pgm_catalog.validate_external_fks(pg_db, pgm.snapshot_from_tables(Region, schema="core"))
+
+    # External FK targeting a missing table fails cleanly; once created, validation succeeds.
+    await pg_db.drop_schema("ops", cascade=True)
+    await pg_db.drop_schema("core", cascade=True)
+    room_snap = pgm.snapshot_from_tables(Room, schema="ops")
+    with pytest.raises(pgm.MigrationError, match=r"references missing table core\."):
+        await pgm_catalog.validate_external_fks(pg_db, room_snap)
+
+    await pgm.sync_schema(
+        pg_db, (Region, RoomCategoryType, Dormitory), schemas=("core",), title="setup_core_ext_fk"
+    )
+    await pgm_catalog.validate_external_fks(pg_db, room_snap)
+
+    # Op-level FK closure rejects AddForeignKey pointing outside managed schemas.
+    fk_out = next(fk for fk in room_snap.tables["room"].foreign_keys if fk.ref_table == "dormitory")
+    m_outward_fk = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="add_outward_fk",
+        ops=(pgm.AddForeignKey(table="room", fk=fk_out),),
+    )
+    with pytest.raises(pgm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
+        await pgm.upgrade_schema(pg_db, [m_outward_fk], schema="ops", schemas=("ops",))

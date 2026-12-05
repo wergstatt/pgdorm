@@ -1,5 +1,7 @@
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._catalog as pgm_catalog
+import pgdorm.migrate._exec as pgm_exec
 from tests.integration.migrations.schema import Account, AccountV2, Order, OrderStatusType
 
 
@@ -38,16 +40,18 @@ async def check_functional_dop_types(pool: pg.Pool, ro: pg.ReadPool) -> None:
     synced: pgm.MigrationRecord | None = await pgm.sync_schema(pool, app.tables, title="sync")
     applied: list[pgm.MigrationRecord] = await pgm.upgrade_schema(pool, app.migrations)
     hist: list[pgm.MigrationRecord] = await pgm.migration_history(pool)
-    steps: list[pgm.MigrationStepRecord] = await pgm.migration_steps(pool)
-    events: list[pgm.MigrationEventRecord] = await pgm.migration_events(pool)
+    steps: list[pgm_exec.MigrationStepRecord] = await pgm.migration_steps(pool)
+    events: list[pgm_exec.MigrationEventRecord] = await pgm.migration_events(pool)
 
     # Read-only pg_catalog ORM queries & typed pg.func() work cleanly on ReadPool too!
     namespaces: list[pgm.PgNamespace] = await ro.all(pg.select(pgm.PgNamespace))
     classes: list[pgm.PgClass] = await ro.all(pg.select(pgm.PgClass).join(pgm.PgNamespace))
     defs = await ro.all(
-        pg.select(pgm.PgAttrdef).columns(
-            pgm.PgAttrdef.adrelid,
-            pg.func("pg_catalog.pg_get_expr", pgm.PgAttrdef.adbin, pgm.PgAttrdef.adrelid),
+        pg.select(pgm_catalog.PgAttrdef).columns(
+            pgm_catalog.PgAttrdef.adrelid,
+            pg.func(
+                "pg_catalog.pg_get_expr", pgm_catalog.PgAttrdef.adbin, pgm_catalog.PgAttrdef.adrelid
+            ),
         )
     )
     async with pool.transaction() as tx:

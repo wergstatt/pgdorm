@@ -1,8 +1,5 @@
 # Deliberate behaviour changes since the latest release tag, checked by `tools/compat.py`.
-# [api]
-# v0.68.0 requires explicit `schemas=(...)` on MigrationApp and defaults `schema` to `schemas[0]`.
-"MigrationApp.__init__(schemas)" = "v0.68.0 mandatory explicit closed-world `schemas=(...)` on MigrationApp"
-"MigrationApp.__init__(schema)" = "v0.68.0 `MigrationApp.schema` defaults to `schemas[0]` instead of `'public'`"      griffe finding substring = "reason"
+# [api]      griffe finding substring = "reason"
 # [examples] example file name        = "reason"
 # Announce each one with a `BREAKING CHANGE:` footer in the commit that introduces it.
 
@@ -10,6 +7,44 @@
 # v0.68.0 requires explicit `schemas=(...)` on MigrationApp and defaults `schema` to `schemas[0]`.
 "MigrationApp.__init__(schemas)" = "v0.68.0 mandatory explicit closed-world `schemas=(...)` on MigrationApp"
 "MigrationApp.__init__(schema)" = "v0.68.0 `MigrationApp.schema` defaults to `schemas[0]` instead of `'public'`"
+# v0.69.0 pruned internal catalog, ledger, DTO, and assimilation helper symbols from pgdorm.migrate.__all__.
+"RULE_BY_CODE: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"AdoptionImpactWarning: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"ExclusionConstraintInfo: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"FkMetaInfo: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"OnboardingFinding: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"OnboardingRule: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"OnboardingWorkflowStep: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"RoutineInfo: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"TriggerInfo: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"TypeTableCandidate: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"ViewInfo: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"assimilate_column_name: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"assimilate_table_name: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"singularize_ident: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"snake_to_pascal: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"PGDORM_SCHEMA: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"MigrationEventTypeEnum: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"MigrationModeEnum: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"MigrationStatusEnum: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"PgAttrdef: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"PgAttribute: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"PgConstraint: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"PgExtension: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"PgIndex: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"PgIndexes: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"PgTables: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"PgType: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"cli_main: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__; pyproject.toml points to pgdorm.migrate._cli:main"
+"PGDORM_LEDGER_TABLES: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"HazardLevelType: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"LockModeType: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"MigrationEventRecord: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"MigrationEventType: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"MigrationStepRecord: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"OperationDependency: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"format_migration_slug: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
+"parse_migration_version: Public object was removed" = "v0.69.0 pruned internal migrate symbol from pgdorm.migrate.__all__"
 
 [examples]
 # v0.10.0 removed custom constraint/index name= kwargs, bare-string enums, and class-attribute
@@ -115,5 +150,4 @@
 "410_hall_of_shame.py" = "v0.52.0 mandatory explicit schema= on concrete Table/TypeTable (v0.41.0 schema.py)"
 
 # v0.68.0 requires explicit `schemas=(...)` on MigrationApp.
-"097_mig_cli_and_ci_gates.py" = "v0.68.0 mandatory explicit `schemas=(...)` on MigrationApp"
 "166_mig_versioned_migrations.py" = "v0.68.0 mandatory explicit `schemas=(...)` on MigrationApp"
