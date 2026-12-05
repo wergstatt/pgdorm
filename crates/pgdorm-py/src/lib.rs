@@ -13,6 +13,7 @@ mod convert;
 mod ddl;
 mod ddl_ext;
 mod ddl_helpers;
+mod ddl_objects;
 mod decode_py;
 mod errors;
 mod expr;
