@@ -401,7 +401,8 @@ RETURNING
   booking_channel_type_id,
   stay,
   reference_code,
-  created_at;
+  created_at,
+  updated_at;
 -- → 2 rows
 
 -- ── round trip 7 ──
@@ -449,7 +450,8 @@ SELECT
   booking_channel_type_id,
   stay,
   reference_code,
-  created_at
+  created_at,
+  updated_at
 FROM booking
 ORDER BY reference_code ASC;
 -- → 2 rows

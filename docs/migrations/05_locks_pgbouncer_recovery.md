@@ -5,7 +5,7 @@
 
 `lock_timeout / lock_retries` · `MigrationLockError` · `PgBouncer leases` · `invalid_indexes` · `unvalidated_constraints`
 
-▶ Run it yourself: [`examples/242_mig_locks_pgbouncer_recovery.py`](../../examples/242_mig_locks_pgbouncer_recovery.py)
+▶ Run it yourself: [`examples/243_mig_locks_pgbouncer_recovery.py`](../../examples/243_mig_locks_pgbouncer_recovery.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -38,7 +38,7 @@ When `CREATE UNIQUE INDEX CONCURRENTLY` fails on duplicate data, PostgreSQL leav
 `pgm.check_drift()` surfaces both, and `pgm.plan_migration()` automatically schedules `drop_index` + `validate_constraint`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#recover_invalid_index_and_constraint -->
-```python title="examples/242_mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="63 78 80 85 90"
+```python title="examples/243_mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="63 78 80 85 90"
 async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     await pgm.sync_schema(pool, BASE_TABLES, title="init_bookings")
     (dorm_id,) = await pool.one(
@@ -137,7 +137,7 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
 Behind Rocco's PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`), session-scoped advisory locks (`pg_advisory_lock`) are forbidden because backend connections rotate after every transaction. `pgdorm.migrate` combines short transaction-scoped `pg_advisory_xact_lock` checks with a durable **lease row** (`status=RUNNING`, `locked_by`, `lease_expires_at`) inside `_pgdorm.migration`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#pgbouncer_lease_lock_and_reclaim -->
-```python title="examples/242_mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="28 42"
+```python title="examples/243_mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="28 42"
 async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
@@ -413,7 +413,8 @@ CREATE TEMP TABLE _pgdorm_canon_2 (
   booking_channel_type_id INTEGER NOT NULL DEFAULT 1,
   stay DATERANGE NOT NULL,
   reference_code TEXT NOT NULL,
-  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 ) ON COMMIT DROP;
 
 -- ── round trip 6 · 3 statements pipelined ──
@@ -421,12 +422,12 @@ SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2;
--- → 34 rows
+-- → 35 rows
 SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
 FROM pg_catalog.pg_attrdef
 JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1);
--- → 11 rows
+-- → 12 rows
 SELECT pg_class.relname, pg_constraint.conname, pg_catalog.pg_get_constraintdef(pg_constraint.oid)
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
@@ -769,6 +770,7 @@ CREATE TABLE IF NOT EXISTS booking (
   stay DATERANGE NOT NULL,
   reference_code TEXT NOT NULL,
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
 
   CONSTRAINT pk_pqoixbdn PRIMARY KEY (booking_id),
   CONSTRAINT uq_jdwdrdoy UNIQUE (reference_code),

@@ -257,6 +257,11 @@ def _resolve_and_validate_col[TableClsT: TableRef](
         )
     elif spec.fk is not None and not cls.__pg_read_only__ and cls.__pg_temp_mode__ is None:
         validate_fk_column_name(cls.__name__, field_name, spec.fk.ref_table, spec.fk.ref_column)
+    if spec.stamp is not None and (pg_ty != "timestamptz" or resolved.nullable):
+        raise SchemaLintError(
+            f"{cls.__name__}.{field_name}: pg.{spec.stamp}_at() requires `Col[datetime]` "
+            f"(timestamptz NOT NULL), got {pg_ty!r}{' NULL' if resolved.nullable else ''}."
+        )
     if not cls.__pg_read_only__:
         validate_identifier("Column", f"{cls.__name__}.{field_name}", field_name)
         validate_unique_nulls(

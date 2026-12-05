@@ -754,6 +754,8 @@
 /reference/models-and-types/#uuidv7-uuidv7
 /reference/models-and-types/#new_uuidv7-new_uuidv7
 /reference/models-and-types/#generated-generated
+/reference/models-and-types/#created_at-created_at
+/reference/models-and-types/#updated_at-updated_at
 /reference/models-and-types/#generated-generated_1
 /reference/models-and-types/#tableconstraint-tableconstraint
 /reference/models-and-types/#uuidv4-uuidv4

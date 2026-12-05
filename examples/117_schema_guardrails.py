@@ -18,7 +18,7 @@ class AccessZoneType(pg.TypeTable):
 
 class KeycardBatch(pg.Table):
     keycard_batch_id: Col[int] = pg.pk(default=pg.identity())
-    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+    created_at: Col[datetime] = pg.created_at()
 
 
 class Keycard(pg.Table):

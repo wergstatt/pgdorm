@@ -119,7 +119,7 @@ class Step3:
         peanut_points: Col[int] = pg.col(default=0)
         preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: Col[bool] = pg.col(default=False)
-        created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+        created_at: Col[datetime] = pg.created_at()
 
         @classmethod
         def __generated__(cls) -> tuple[pg.Generated, ...]:
@@ -146,7 +146,7 @@ class Step4:
         peanut_points: Col[int] = pg.col(default=0)
         preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: Col[bool] = pg.col(default=False)
-        created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+        created_at: Col[datetime] = pg.created_at()
 
         @classmethod
         def __generated__(cls) -> tuple[pg.Generated, ...]:
@@ -173,7 +173,7 @@ class Step5:
         peanut_points: Col[int] = pg.col(default=0)
         preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: Col[bool] = pg.col(default=False)
-        created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+        created_at: Col[datetime] = pg.created_at()
 
         @classmethod
         def __generated__(cls) -> tuple[pg.Generated, ...]:
@@ -195,7 +195,8 @@ class Step5:
         stay: Col[Range[date]]
         reference_code: Col[str] = pg.col(unique=True)
         confirmation_note: Col[str | None] = pg.col(default=None)
-        created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+        created_at: Col[datetime] = pg.created_at()
+        updated_at: Col[datetime] = pg.updated_at()
 
 
 class Step6:

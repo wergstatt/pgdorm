@@ -85,6 +85,18 @@ async def guard_room_assignments(
         print(f"double booking blocked: sqlstate={err.sqlstate} constraint={err.constraint}")
         # => double booking blocked: sqlstate=23P01 constraint=tp_wzmntgpa
 
+    # The front desk moves Bram to [Jul 16, Jul 18): pgdorm re-stamps the opt-in `updated_at`
+    # (`SET ..., updated_at = now()`) while the server-set `created_at` never changes.
+    moved = await pool.one(
+        pg.update(Booking)
+        .set(stay=pg.Range(lower=date(2026, 7, 16), upper=date(2026, 7, 18)))
+        .where(Booking.booking_id == b3.booking_id)
+        .returning(Booking)
+    )
+    kept, restamped = moved.created_at == b3.created_at, moved.updated_at > b3.updated_at
+    print(f"amended {moved.reference_code}: created_at kept={kept}, updated_at moved={restamped}")
+    # => amended TMP-003: created_at kept=True, updated_at moved=True
+
     # Overlap search (`&&`) hits the GiST temporal PK index directly.
     conflicts_q = (
         pg.select(RoomAssignment)

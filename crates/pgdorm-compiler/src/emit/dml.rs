@@ -124,8 +124,13 @@ fn write_merge_clause(w: &mut SqlWriter, clause: &MergeClause) {
         MergeAction::Update { sets } => {
             w.write_assignments_with("  UPDATE SET", "    ", sets, |w, (tc, sc)| {
                 w.push_str(&quote_ident(tc));
-                w.push_str(" = s.");
-                w.push_str(&quote_ident(sc));
+                // `now()` can never be a column name: it re-stamps a `pg.updated_at()` column.
+                if sc == "now()" {
+                    w.push_str(" = now()");
+                } else {
+                    w.push_str(" = s.");
+                    w.push_str(&quote_ident(sc));
+                }
             });
         }
         MergeAction::Insert { columns } => {

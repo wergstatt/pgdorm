@@ -1,7 +1,7 @@
 # Field Note 9: Point-in-time asof_join() & 2-way B-tree knn_join(k=...) with index lint.
 
 import asyncio
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import pgdorm as pg
@@ -75,7 +75,21 @@ async def seed_quotes_and_bookings(pool: pg.Pool) -> None:
         .returning(Guest)
     )
 
-    t0 = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    # Booking.created_at is the server clock (pg.created_at()): quotes are placed around it.
+    booking = await pool.one(
+        pg.insert(Booking)
+        .values(
+            Booking(
+                dormitory_id=lisbon.dormitory_id,
+                primary_guest_id=dumbo.guest_id,
+                booking_status_type_id=BookingStatus.CONFIRMED,
+                stay=pg.Range(lower=date(2026, 7, 2), upper=date(2026, 7, 5)),
+                reference_code="LIS-701",
+            )
+        )
+        .returning(Booking)
+    )
+    t0 = booking.created_at
     await pool.execute(
         pg.insert_many(
             TariffQuote,
@@ -101,18 +115,6 @@ async def seed_quotes_and_bookings(pool: pg.Pool) -> None:
                     nightly_rate=Decimal("150.00"),
                 ),
             ],
-        )
-    )
-    await pool.execute(
-        pg.insert(Booking).values(
-            Booking(
-                dormitory_id=lisbon.dormitory_id,
-                primary_guest_id=dumbo.guest_id,
-                booking_status_type_id=BookingStatus.CONFIRMED,
-                stay=pg.Range(lower=date(2026, 7, 2), upper=date(2026, 7, 5)),
-                reference_code="LIS-701",
-                created_at=t0,
-            )
         )
     )
 

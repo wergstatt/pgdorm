@@ -152,6 +152,7 @@ CREATE TABLE IF NOT EXISTS booking (
   stay DATERANGE NOT NULL,
   reference_code TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
   CONSTRAINT pk_pqoixbdn PRIMARY KEY (booking_id),
   CONSTRAINT uq_jdwdrdoy UNIQUE (reference_code),
@@ -241,24 +242,33 @@ RETURNING
   created_at
 
 -- flush 4 · 1 RTT
--- [1] → 4 affected
-INSERT INTO tariff_quote (dormitory_id, effective_at, nightly_rate)
-SELECT u.c0, u.c1, u.c2
-FROM unnest($1, $2, $3) WITH ORDINALITY AS u(c0, c1, c2, ord)
-ORDER BY u.ord
-
--- flush 5 · 1 RTT
--- [1] → 1 affected
+-- [1] → 1 row
 INSERT INTO booking (
   dormitory_id,
   primary_guest_id,
   booking_status_type_id,
   booking_channel_type_id,
   stay,
-  reference_code,
-  created_at
+  reference_code
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING
+  booking_id,
+  dormitory_id,
+  primary_guest_id,
+  booking_status_type_id,
+  booking_channel_type_id,
+  stay,
+  reference_code,
+  created_at,
+  updated_at
+
+-- flush 5 · 1 RTT
+-- [1] → 4 affected
+INSERT INTO tariff_quote (dormitory_id, effective_at, nightly_rate)
+SELECT u.c0, u.c1, u.c2
+FROM unnest($1, $2, $3) WITH ORDINALITY AS u(c0, c1, c2, ord)
+ORDER BY u.ord
 
 -- flush 6 · 1 RTT
 -- [1] → 1 row

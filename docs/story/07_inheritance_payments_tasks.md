@@ -385,7 +385,8 @@ RETURNING
   booking_channel_type_id,
   stay,
   reference_code,
-  created_at;
+  created_at,
+  updated_at;
 -- → 1 row
 
 -- ── round trip 6 ──

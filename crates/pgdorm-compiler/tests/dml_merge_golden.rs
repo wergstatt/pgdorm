@@ -182,7 +182,10 @@ fn golden_update_delete_merge_and_cti_dml() {
             MergeClause {
                 matched: true,
                 action: MergeAction::Update {
-                    sets: vec![("first_name".into(), "first_name".into())],
+                    sets: vec![
+                        ("first_name".into(), "first_name".into()),
+                        ("updated_at".into(), "now()".into()),
+                    ],
                 },
             },
             MergeClause {
@@ -215,6 +218,9 @@ fn golden_update_delete_merge_and_cti_dml() {
     assert!(c_merge
         .sql
         .starts_with("MERGE INTO dorm.guest AS t\nUSING pg_temp.stage_guest_feed AS s"));
+    assert!(c_merge
+        .sql
+        .contains("  UPDATE SET\n    first_name = s.first_name,\n    updated_at = now()"));
     assert!(c_merge.sql.contains("WHEN MATCHED THEN\n  DELETE"));
     assert!(c_merge.sql.contains("WHEN NOT MATCHED THEN\n  DO NOTHING"));
     assert!(c_merge

@@ -60,6 +60,7 @@ class ColBase:
         "self_fk",
         "server_managed",
         "slot_name",
+        "stamp",
         "table_alias",
         "type_decorator",
         "unique",
@@ -93,15 +94,11 @@ class ColBase:
         )
         self.type_decorator, self.json_adapter = type_decorator, json_adapter
         self.primary_key, self.identity = spec.primary_key, spec.identity
-        self.unique = spec.unique
+        self.unique, self.indexed = spec.unique, spec.index
         self.nulls_not_distinct = spec.nulls is UniqueNulls.NOT_DISTINCT
-        self.indexed = spec.index
-        self.server_managed, self.secret = spec.server_managed, spec.secret
-        self.default, self.default_factory, self.default_sql = (
-            spec.default,
-            spec.default_factory,
-            spec.default_sql,
-        )
+        self.server_managed, self.secret, self.stamp = spec.server_managed, spec.secret, spec.stamp
+        self.default, self.default_factory = spec.default, spec.default_factory
+        self.default_sql = spec.default_sql
         self.fk, self.self_fk = spec.fk, spec.self_fk
         self.generated, self.discriminator = spec.generated, spec.discriminator
 
@@ -152,6 +149,7 @@ class ColBase:
             fk=self.fk,
             generated=self.generated,
             discriminator=self.discriminator,
+            stamp=self.stamp,
         )
         return self._clone(owner=self.owner, spec=spec, table_alias=alias)
 

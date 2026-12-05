@@ -3593,16 +3593,17 @@ CREATE TEMP TABLE _pgdorm_canon_3 (
   booking_channel_type_id INTEGER NOT NULL DEFAULT 1,
   stay DATERANGE NOT NULL,
   reference_code TEXT NOT NULL,
-  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 ) ON COMMIT DROP
 
 -- flush 107 · 1 RTT
--- [1] → 43 rows
+-- [1] → 44 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2
--- [2] → 13 rows
+-- [2] → 14 rows
 SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
 FROM pg_catalog.pg_attrdef
 JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
@@ -3911,16 +3912,17 @@ CREATE TEMP TABLE _pgdorm_canon_3 (
   booking_channel_type_id INTEGER NOT NULL DEFAULT 1,
   stay DATERANGE NOT NULL,
   reference_code TEXT NOT NULL,
-  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 ) ON COMMIT DROP
 
 -- flush 115 · 1 RTT
--- [1] → 43 rows
+-- [1] → 44 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2
--- [2] → 13 rows
+-- [2] → 14 rows
 SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
 FROM pg_catalog.pg_attrdef
 JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
@@ -4211,6 +4213,7 @@ CREATE TABLE IF NOT EXISTS booking (
   stay DATERANGE NOT NULL,
   reference_code TEXT NOT NULL,
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
 
   CONSTRAINT pk_pqoixbdn PRIMARY KEY (booking_id),
   CONSTRAINT uq_jdwdrdoy UNIQUE (reference_code),
@@ -4698,7 +4701,7 @@ WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.reli
 ORDER BY pg_class.relname ASC
 
 -- flush 129 · 1 RTT
--- [1] → 68 rows
+-- [1] → 69 rows
 SELECT
   attrelid,
   attnum,
@@ -4710,11 +4713,11 @@ SELECT
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 ORDER BY attrelid ASC, attnum ASC
--- [2] → 13 rows
+-- [2] → 14 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
--- [3] → 107 rows
+-- [3] → 108 rows
 SELECT
   conrelid,
   conname,
@@ -4850,7 +4853,7 @@ WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.reli
 ORDER BY pg_class.relname ASC
 
 -- flush 133 · 1 RTT
--- [1] → 68 rows
+-- [1] → 69 rows
 SELECT
   attrelid,
   attnum,
@@ -4862,11 +4865,11 @@ SELECT
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 ORDER BY attrelid ASC, attnum ASC
--- [2] → 13 rows
+-- [2] → 14 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
--- [3] → 107 rows
+-- [3] → 108 rows
 SELECT
   conrelid,
   conname,
@@ -5005,7 +5008,8 @@ CREATE TEMP TABLE _pgdorm_canon_3 (
   booking_channel_type_id INTEGER NOT NULL DEFAULT 1,
   stay DATERANGE NOT NULL,
   reference_code TEXT NOT NULL,
-  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 ) ON COMMIT DROP
 -- [6]
 CREATE TEMP TABLE _pgdorm_canon_4 (
@@ -5035,12 +5039,12 @@ CREATE TEMP TABLE _pgdorm_canon_5 (
 ) ON COMMIT DROP
 
 -- flush 135 · 1 RTT
--- [1] → 58 rows
+-- [1] → 59 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2
--- [2] → 16 rows
+-- [2] → 17 rows
 SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
 FROM pg_catalog.pg_attrdef
 JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
@@ -5067,7 +5071,7 @@ WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.reli
 ORDER BY pg_class.relname ASC
 
 -- flush 137 · 1 RTT
--- [1] → 68 rows
+-- [1] → 69 rows
 SELECT
   attrelid,
   attnum,
@@ -5079,11 +5083,11 @@ SELECT
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 ORDER BY attrelid ASC, attnum ASC
--- [2] → 13 rows
+-- [2] → 14 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
--- [3] → 107 rows
+-- [3] → 108 rows
 SELECT
   conrelid,
   conname,
@@ -5210,7 +5214,7 @@ WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.reli
 ORDER BY pg_class.relname ASC
 
 -- flush 141 · 1 RTT
--- [1] → 68 rows
+-- [1] → 69 rows
 SELECT
   attrelid,
   attnum,
@@ -5222,11 +5226,11 @@ SELECT
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 ORDER BY attrelid ASC, attnum ASC
--- [2] → 13 rows
+-- [2] → 14 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
--- [3] → 107 rows
+-- [3] → 108 rows
 SELECT
   conrelid,
   conname,
@@ -5365,7 +5369,8 @@ CREATE TEMP TABLE _pgdorm_canon_3 (
   booking_channel_type_id INTEGER NOT NULL DEFAULT 1,
   stay DATERANGE NOT NULL,
   reference_code TEXT NOT NULL,
-  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 ) ON COMMIT DROP
 -- [6]
 CREATE TEMP TABLE _pgdorm_canon_4 (
@@ -5395,12 +5400,12 @@ CREATE TEMP TABLE _pgdorm_canon_5 (
 ) ON COMMIT DROP
 
 -- flush 143 · 1 RTT
--- [1] → 58 rows
+-- [1] → 59 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2
--- [2] → 16 rows
+-- [2] → 17 rows
 SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
 FROM pg_catalog.pg_attrdef
 JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
@@ -5970,7 +5975,7 @@ WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.reli
 ORDER BY pg_class.relname ASC
 
 -- flush 157 · 1 RTT
--- [1] → 87 rows
+-- [1] → 88 rows
 SELECT
   attrelid,
   attnum,
@@ -5982,11 +5987,11 @@ SELECT
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 ORDER BY attrelid ASC, attnum ASC
--- [2] → 16 rows
+-- [2] → 17 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
--- [3] → 137 rows
+-- [3] → 138 rows
 SELECT
   conrelid,
   conname,
@@ -6130,7 +6135,7 @@ WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.reli
 ORDER BY pg_class.relname ASC
 
 -- flush 161 · 1 RTT
--- [1] → 87 rows
+-- [1] → 88 rows
 SELECT
   attrelid,
   attnum,
@@ -6142,11 +6147,11 @@ SELECT
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 ORDER BY attrelid ASC, attnum ASC
--- [2] → 16 rows
+-- [2] → 17 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
--- [3] → 137 rows
+-- [3] → 138 rows
 SELECT
   conrelid,
   conname,
@@ -6293,7 +6298,8 @@ CREATE TEMP TABLE _pgdorm_canon_3 (
   booking_channel_type_id INTEGER NOT NULL DEFAULT 1,
   stay DATERANGE NOT NULL,
   reference_code TEXT NOT NULL,
-  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 ) ON COMMIT DROP
 -- [6]
 CREATE TEMP TABLE _pgdorm_canon_4 (
@@ -6371,12 +6377,12 @@ CREATE TEMP TABLE _pgdorm_canon_10 (
 ) ON COMMIT DROP
 
 -- flush 163 · 1 RTT
--- [1] → 85 rows
+-- [1] → 86 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2
--- [2] → 26 rows
+-- [2] → 27 rows
 SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
 FROM pg_catalog.pg_attrdef
 JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
@@ -6403,7 +6409,7 @@ WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.reli
 ORDER BY pg_class.relname ASC
 
 -- flush 165 · 1 RTT
--- [1] → 87 rows
+-- [1] → 88 rows
 SELECT
   attrelid,
   attnum,
@@ -6415,11 +6421,11 @@ SELECT
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 ORDER BY attrelid ASC, attnum ASC
--- [2] → 16 rows
+-- [2] → 17 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
--- [3] → 137 rows
+-- [3] → 138 rows
 SELECT
   conrelid,
   conname,
@@ -6554,7 +6560,7 @@ WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.reli
 ORDER BY pg_class.relname ASC
 
 -- flush 169 · 1 RTT
--- [1] → 87 rows
+-- [1] → 88 rows
 SELECT
   attrelid,
   attnum,
@@ -6566,11 +6572,11 @@ SELECT
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 ORDER BY attrelid ASC, attnum ASC
--- [2] → 16 rows
+-- [2] → 17 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
--- [3] → 137 rows
+-- [3] → 138 rows
 SELECT
   conrelid,
   conname,
@@ -6717,7 +6723,8 @@ CREATE TEMP TABLE _pgdorm_canon_3 (
   booking_channel_type_id INTEGER NOT NULL DEFAULT 1,
   stay DATERANGE NOT NULL,
   reference_code TEXT NOT NULL,
-  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 ) ON COMMIT DROP
 -- [6]
 CREATE TEMP TABLE _pgdorm_canon_4 (
@@ -6795,12 +6802,12 @@ CREATE TEMP TABLE _pgdorm_canon_10 (
 ) ON COMMIT DROP
 
 -- flush 171 · 1 RTT
--- [1] → 85 rows
+-- [1] → 86 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2
--- [2] → 26 rows
+-- [2] → 27 rows
 SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
 FROM pg_catalog.pg_attrdef
 JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
@@ -7631,7 +7638,7 @@ WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.reli
 ORDER BY pg_class.relname ASC
 
 -- flush 185 · 1 RTT
--- [1] → 130 rows
+-- [1] → 131 rows
 SELECT
   attrelid,
   attnum,
@@ -7643,11 +7650,11 @@ SELECT
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 ORDER BY attrelid ASC, attnum ASC
--- [2] → 26 rows
+-- [2] → 27 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
--- [3] → 202 rows
+-- [3] → 203 rows
 SELECT
   conrelid,
   conname,
@@ -7825,7 +7832,7 @@ WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.reli
 ORDER BY pg_class.relname ASC
 
 -- flush 191 · 1 RTT
--- [1] → 130 rows
+-- [1] → 131 rows
 SELECT
   attrelid,
   attnum,
@@ -7837,11 +7844,11 @@ SELECT
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 ORDER BY attrelid ASC, attnum ASC
--- [2] → 26 rows
+-- [2] → 27 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
--- [3] → 202 rows
+-- [3] → 203 rows
 SELECT
   conrelid,
   conname,

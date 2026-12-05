@@ -829,3 +829,47 @@ def test_scaffold_nullable_unique_emits_unique_nulls() -> None:
     assert "pg.Unique(cls.ext_code, cls.tag, nulls=pg.enums.UniqueNulls.NOT_DISTINCT)" in res.code
     assert "pg.Index(cls.tag, unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT)" in res.code
     _exec_scaffold(res.code)
+
+
+def test_scaffold_adopts_conventional_audit_columns_as_stamps() -> None:
+    def stamp(name: str, *, nullable: bool = False) -> pgm.ColumnSnapshot:
+        return pgm.ColumnSnapshot(
+            name=name,
+            pg_type="timestamp with time zone",
+            nullable=nullable,
+            default_sql=None if nullable else "now()",
+        )
+
+    snap = pgm.SchemaSnapshot(
+        schema="app",
+        tables={
+            "stays": pgm.TableSnapshot(
+                name="stays",
+                columns=(
+                    pgm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),
+                    stamp("created_at"),
+                    stamp("updated_at"),
+                    stamp("checked_out_at"),
+                    stamp("archived_at", nullable=True),
+                ),
+            ),
+            "ledgers": pgm.TableSnapshot(
+                name="ledgers",
+                columns=(
+                    pgm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),
+                    pgm.ColumnSnapshot(
+                        name="created_at",
+                        pg_type="timestamp without time zone",
+                        default_sql="now()",
+                    ),
+                ),
+            ),
+        },
+    )
+    code = pgm.scaffold_models(snap).code
+    assert "created_at: pg.Col[datetime] = pg.created_at()" in code
+    assert "updated_at: pg.Col[datetime] = pg.updated_at()" in code
+    assert "checked_out_at: pg.Col[datetime] = pg.col(default=pg.now())" in code
+    # A naive `timestamp` created_at is not a stamp: it keeps its own type and default.
+    assert code.count("pg.created_at()") == 1
+    _exec_scaffold(code)

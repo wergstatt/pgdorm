@@ -33,6 +33,23 @@ def generated(
     )
 
 
+def created_at(
+    *, init: Literal[False] = False
+) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
+    """Opt-in `timestamptz NOT NULL DEFAULT now()`, set by the server once and never written."""
+    _ = init
+    return _FieldSpec(server_managed=True, default_sql="now()", stamp="created")
+
+
+def updated_at(
+    *, init: Literal[False] = False
+) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
+    """Opt-in `timestamptz NOT NULL DEFAULT now()` that every pgdorm UPDATE, upsert, and MERGE
+    update arm re-stamps with `now()` (transaction time). Writers outside pgdorm do not touch it."""
+    _ = init
+    return _FieldSpec(server_managed=True, default_sql="now()", stamp="updated")
+
+
 def _validate_col_modifiers(
     *,
     max_len: int | None,
@@ -239,3 +256,7 @@ def discriminator(
             pg_type=col_desc.pg_type,
         ),
     )
+
+
+# PEP 681 field specifiers for `pg.Table` (`dataclass_transform`), in one place.
+FIELD_SPECIFIERS = (col, pk, fk, self_fk, generated, discriminator, created_at, updated_at)
