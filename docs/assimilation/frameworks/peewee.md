@@ -82,7 +82,7 @@ class RoomCategory(BaseModel):
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class RoomcategoryType(pg.TypeTable):
+class RoomcategoryType(pg.TypeTable, schema='public'):
     BUNK = 1
     POD = 2
     PRIVATE = 3
@@ -109,7 +109,7 @@ class Amenity(BaseModel):
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Amenity(pg.Table):
+class Amenity(pg.Table, schema='public'):
     amenity_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col(max_len=64, unique=True)
 ```
@@ -137,7 +137,7 @@ class Dormitory(BaseModel):
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Dormitory(pg.Table):
+class Dormitory(pg.Table, schema='public'):
     dormitory_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(max_len=120, unique=True)
     is_active: pg.Col[bool] = pg.col(default=True)
@@ -171,7 +171,7 @@ CREATE INDEX room_category_id ON room (category_id);
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Room(pg.Table):
+class Room(pg.Table, schema='public'):
     room_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     dormitory_id: pg.Col[pg.Int4] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     roomcategory_type_id: pg.Col[RoomcategoryType] = pg.fk(RoomcategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
@@ -202,7 +202,7 @@ class RoomAmenity(BaseModel):
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Roomamenity(pg.Table):
+class Roomamenity(pg.Table, schema='public'):
     roomamenity_id: pg.Col[int] = pg.pk(default=pg.identity())
     room_id: pg.Col[pg.Int4] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     amenity_id: pg.Col[pg.Int4] = pg.fk(Amenity, on_delete=pg.enums.OnDelete.CASCADE)
@@ -251,25 +251,25 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class RoomcategoryType(pg.TypeTable):
+class RoomcategoryType(pg.TypeTable, schema='public'):
     BUNK = 1
     POD = 2
     PRIVATE = 3
 
 
-class Amenity(pg.Table):
+class Amenity(pg.Table, schema='public'):
     amenity_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col(max_len=64, unique=True)
 
 
-class Dormitory(pg.Table):
+class Dormitory(pg.Table, schema='public'):
     dormitory_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(max_len=120, unique=True)
     is_active: pg.Col[bool] = pg.col(default=True)
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
 
 
-class Room(pg.Table):
+class Room(pg.Table, schema='public'):
     room_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     dormitory_id: pg.Col[pg.Int4] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     roomcategory_type_id: pg.Col[RoomcategoryType] = pg.fk(RoomcategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
@@ -277,7 +277,7 @@ class Room(pg.Table):
     placed_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
 
 
-class Roomamenity(pg.Table):
+class Roomamenity(pg.Table, schema='public'):
     roomamenity_id: pg.Col[int] = pg.pk(default=pg.identity())
     room_id: pg.Col[pg.Int4] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     amenity_id: pg.Col[pg.Int4] = pg.fk(Amenity, on_delete=pg.enums.OnDelete.CASCADE)
@@ -435,7 +435,7 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
 <div class="dorm-audit">
 <div class="dorm-audit__head">
 <div><span class="dorm-pill dorm-pill--ok">migratable · exit 0</span></div>
-<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">5 migration</span><span class="dorm-pill dorm-pill--muted">9 info</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">5 migration</span><span class="dorm-pill dorm-pill--warn">3 unmanaged</span><span class="dorm-pill dorm-pill--muted">9 info</span></div>
 </div>
 <ul class="dorm-audit__list">
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">amenity · id</span></div><div class="dorm-audit__detail">Table &#x27;amenity&#x27; PK is &#x27;id&#x27; instead of &#x27;amenity_id&#x27;.</div></li>
@@ -443,6 +443,9 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">room · id</span></div><div class="dorm-audit__detail">Table &#x27;room&#x27; PK is &#x27;id&#x27; instead of &#x27;room_id&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_COMPOSITE</span></div><span class="dorm-audit__target">roomamenity · room_id,amenity_id</span></div><div class="dorm-audit__detail">Table &#x27;roomamenity&#x27; uses composite PK (room_id, amenity_id).</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">roomcategory · id</span></div><div class="dorm-audit__detail">Table &#x27;roomcategory&#x27; PK is &#x27;id&#x27; instead of &#x27;roomcategory_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">btree_gist</span></div><div class="dorm-audit__detail">Extension &#x27;btree_gist&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">pg_stat_statements</span></div><div class="dorm-audit__detail">Extension &#x27;pg_stat_statements&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">pg_trgm</span></div><div class="dorm-audit__detail">Extension &#x27;pg_trgm&#x27; is installed in schema &#x27;public&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">amenity · id</span></div><div class="dorm-audit__detail">Column amenity.id uses owned SERIAL sequence default (nextval(&#x27;amenity_id_seq&#x27;::regclass)).</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">dormitory · id</span></div><div class="dorm-audit__detail">Column dormitory.id uses owned SERIAL sequence default (nextval(&#x27;dormitory_id_seq&#x27;::regclass)).</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">room · id</span></div><div class="dorm-audit__detail">Column room.id uses owned SERIAL sequence default (nextval(&#x27;room_id_seq&#x27;::regclass)).</div></li>
@@ -464,7 +467,7 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
     "blocker": 0,
     "info": 9,
     "migration_required": 5,
-    "unmanaged": 0
+    "unmanaged": 3
   },
   "findings": [
     {
@@ -526,6 +529,42 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "roomcategory"
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'btree_gist' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "btree_gist",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_stat_statements' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_stat_statements",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_trgm' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_trgm",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
     },
     {
       "auto_fixable": true,
@@ -681,7 +720,11 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
     }
   ],
   "unmanaged_objects": {
-    "extensions": [],
+    "extensions": [
+      "btree_gist",
+      "pg_stat_statements",
+      "pg_trgm"
+    ],
     "indexes": [],
     "rls_policies": [],
     "routines": [],
@@ -717,7 +760,7 @@ Because all FK indexes already exist, Phase 4 only syncs `roomcategory_type` see
 -- pgdorm Assimilation Plan: <UTC_VER>_07_peewee (07_peewee)
 -- Checksum: <CHECKSUM>
 -- Ignored tables: migratehistory
--- Preserved unmanaged objects: 0
+-- Preserved unmanaged objects: 3
 
 -- ===========================================================================
 -- PHASE 2 (TRANSACTIONAL DDL): Atomic pgdorm compiled schema assimilation
@@ -749,34 +792,82 @@ ALTER TABLE public.amenity
   ALTER COLUMN amenity_id DROP DEFAULT;
 -- [8] (ACCESS EXCLUSIVE) Add identity on amenity.amenity_id
 ALTER TABLE public.amenity
-  ALTER COLUMN amenity_id ADD GENERATED BY DEFAULT AS IDENTITY;
--- [9] (ACCESS EXCLUSIVE) Drop default on dormitory.dormitory_id
+  ALTER COLUMN amenity_id ADD GENERATED BY DEFAULT AS IDENTITY (START WITH 2 INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 CACHE 1 NO CYCLE);
+-- [9] (ACCESS EXCLUSIVE) Drop sequence public.amenity_id_seq
+DROP SEQUENCE IF EXISTS public.amenity_id_seq;
+-- [10] (ACCESS EXCLUSIVE) Rename constraint amenity_pkey to pk_aqquxojc on amenity
+ALTER TABLE public.amenity
+  RENAME CONSTRAINT amenity_pkey TO pk_aqquxojc;
+-- [11] (ACCESS EXCLUSIVE) Rename constraint amenity_name_key to uq_fpcztxdw on amenity
+ALTER TABLE public.amenity
+  RENAME CONSTRAINT amenity_name_key TO uq_fpcztxdw;
+-- [12] (ACCESS EXCLUSIVE) Drop default on dormitory.dormitory_id
 ALTER TABLE public.dormitory
   ALTER COLUMN dormitory_id DROP DEFAULT;
--- [10] (ACCESS EXCLUSIVE) Add identity on dormitory.dormitory_id
+-- [13] (ACCESS EXCLUSIVE) Add identity on dormitory.dormitory_id
 ALTER TABLE public.dormitory
-  ALTER COLUMN dormitory_id ADD GENERATED BY DEFAULT AS IDENTITY;
--- [11] (ACCESS EXCLUSIVE) Drop default on room.room_id
+  ALTER COLUMN dormitory_id ADD GENERATED BY DEFAULT AS IDENTITY (START WITH 2 INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 CACHE 1 NO CYCLE);
+-- [14] (ACCESS EXCLUSIVE) Drop sequence public.dormitory_id_seq
+DROP SEQUENCE IF EXISTS public.dormitory_id_seq;
+-- [15] (ACCESS EXCLUSIVE) Rename constraint dormitory_pkey to pk_urpuwojh on dormitory
+ALTER TABLE public.dormitory
+  RENAME CONSTRAINT dormitory_pkey TO pk_urpuwojh;
+-- [16] (ACCESS EXCLUSIVE) Rename constraint dormitory_email_key to uq_vramphnt on dormitory
+ALTER TABLE public.dormitory
+  RENAME CONSTRAINT dormitory_email_key TO uq_vramphnt;
+-- [17] (ACCESS EXCLUSIVE) Drop default on room.room_id
 ALTER TABLE public.room
   ALTER COLUMN room_id DROP DEFAULT;
--- [12] (ACCESS EXCLUSIVE) Add identity on room.room_id
+-- [18] (ACCESS EXCLUSIVE) Add identity on room.room_id
 ALTER TABLE public.room
-  ALTER COLUMN room_id ADD GENERATED BY DEFAULT AS IDENTITY;
--- [13] (ACCESS EXCLUSIVE) Add column roomamenity.roomamenity_id
+  ALTER COLUMN room_id ADD GENERATED BY DEFAULT AS IDENTITY (START WITH 2 INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 CACHE 1 NO CYCLE);
+-- [19] (ACCESS EXCLUSIVE) Drop sequence public.room_id_seq
+DROP SEQUENCE IF EXISTS public.room_id_seq;
+-- [20] (ACCESS EXCLUSIVE) Rename constraint room_pkey to pk_firfkjph on room
+ALTER TABLE public.room
+  RENAME CONSTRAINT room_pkey TO pk_firfkjph;
+-- [21] (ACCESS EXCLUSIVE) Rename constraint room_category_id_fkey to fk_ewizwnpt on room
+ALTER TABLE public.room
+  RENAME CONSTRAINT room_category_id_fkey TO fk_ewizwnpt;
+-- [22] (ACCESS EXCLUSIVE) Rename constraint room_dormitory_id_fkey to fk_jwckuaya on room
+ALTER TABLE public.room
+  RENAME CONSTRAINT room_dormitory_id_fkey TO fk_jwckuaya;
+-- [23] (ACCESS EXCLUSIVE) Rename index order_dormitory_id to ix_ahydnlmb on room
+ALTER INDEX public.order_dormitory_id
+  RENAME TO ix_ahydnlmb;
+-- [24] (ACCESS EXCLUSIVE) Rename index room_category_id to ix_krbazvwu on room
+ALTER INDEX public.room_category_id
+  RENAME TO ix_krbazvwu;
+-- [25] (ACCESS EXCLUSIVE) Add column roomamenity.roomamenity_id
 ALTER TABLE public.roomamenity
   ADD COLUMN roomamenity_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL;
--- [14] (ACCESS EXCLUSIVE) Drop constraint roomamenity_pkey on roomamenity
+-- [26] (ACCESS EXCLUSIVE) Drop constraint roomamenity_pkey on roomamenity
 ALTER TABLE public.roomamenity
   DROP CONSTRAINT IF EXISTS roomamenity_pkey;
--- [15] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_xuwmpiaq on roomamenity
+-- [27] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_xuwmpiaq on roomamenity
 ALTER TABLE public.roomamenity
   ADD CONSTRAINT pk_xuwmpiaq PRIMARY KEY (roomamenity_id);
--- [16] (ACCESS EXCLUSIVE) Drop default on roomcategory_type.roomcategory_type_id
+-- [28] (ACCESS EXCLUSIVE) Rename constraint roomamenity_amenity_id_fkey to fk_yynzqdfh on roomamenity
+ALTER TABLE public.roomamenity
+  RENAME CONSTRAINT roomamenity_amenity_id_fkey TO fk_yynzqdfh;
+-- [29] (ACCESS EXCLUSIVE) Rename constraint roomamenity_room_id_fkey to fk_kmkhrzgx on roomamenity
+ALTER TABLE public.roomamenity
+  RENAME CONSTRAINT roomamenity_room_id_fkey TO fk_kmkhrzgx;
+-- [30] (ACCESS EXCLUSIVE) Rename index roomamenity_amenity_id to ix_mbbcnnte on roomamenity
+ALTER INDEX public.roomamenity_amenity_id
+  RENAME TO ix_mbbcnnte;
+-- [31] (ACCESS EXCLUSIVE) Drop default on roomcategory_type.roomcategory_type_id
 ALTER TABLE public.roomcategory_type
   ALTER COLUMN roomcategory_type_id DROP DEFAULT;
--- [17] (ACCESS EXCLUSIVE) Alter column type roomcategory_type.code -> text
+-- [32] (ACCESS EXCLUSIVE) Alter column type roomcategory_type.code -> text
 ALTER TABLE public.roomcategory_type
   ALTER COLUMN code TYPE TEXT;
+-- [33] (ACCESS EXCLUSIVE) Rename constraint roomcategory_pkey to pk_oqaxmrpc on roomcategory_type
+ALTER TABLE public.roomcategory_type
+  RENAME CONSTRAINT roomcategory_pkey TO pk_oqaxmrpc;
+-- [34] (ACCESS EXCLUSIVE) Rename constraint roomcategory_code_key to uq_tykcbier on roomcategory_type
+ALTER TABLE public.roomcategory_type
+  RENAME CONSTRAINT roomcategory_code_key TO uq_tykcbier;
 
 COMMIT;
 

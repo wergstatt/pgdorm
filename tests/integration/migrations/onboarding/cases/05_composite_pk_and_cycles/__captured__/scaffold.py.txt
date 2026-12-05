@@ -2,23 +2,23 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class Amenity(pg.Table):
+class Amenity(pg.Table, schema='public'):
     amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
     label: pg.Col[str] = pg.col(unique=True)
 
 
-class Country(pg.Table):
+class Country(pg.Table, schema='public'):
     country_id: pg.Col[int] = pg.pk(default=pg.identity())
     iso_code: pg.Col[str] = pg.col(unique=True)
     title: pg.Col[str]
 
 
-class Guest(pg.Table):
+class Guest(pg.Table, schema='public'):
     guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str]
 
 
-class GuestAmenity(pg.Table):
+class GuestAmenity(pg.Table, schema='public'):
     guest_amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
     guest_id: pg.Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
     amenity_id: pg.Col[int] = pg.fk(Amenity, on_delete=pg.enums.OnDelete.CASCADE)
@@ -30,7 +30,7 @@ class GuestAmenity(pg.Table):
         )
 
 
-class Region(pg.Table):
+class Region(pg.Table, schema='public'):
     region_id: pg.Col[int] = pg.pk(default=pg.identity())
     parent_region_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     title: pg.Col[str]

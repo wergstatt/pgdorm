@@ -39,7 +39,7 @@ CREATE TABLE amenities (
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Amenity(pg.Table):
+class Amenity(pg.Table, schema='public'):
     amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
     label: pg.Col[str] = pg.col(unique=True)
 ```
@@ -64,7 +64,7 @@ CREATE TABLE countries (
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Country(pg.Table):
+class Country(pg.Table, schema='public'):
     country_id: pg.Col[int] = pg.pk(default=pg.identity())
     iso_code: pg.Col[str] = pg.col(unique=True)
     title: pg.Col[str]
@@ -90,7 +90,7 @@ CREATE TABLE guests (
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Guest(pg.Table):
+class Guest(pg.Table, schema='public'):
     guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str]
 ```
@@ -116,7 +116,7 @@ CREATE TABLE guest_amenities (
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class GuestAmenity(pg.Table):
+class GuestAmenity(pg.Table, schema='public'):
     guest_amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
     guest_id: pg.Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
     amenity_id: pg.Col[int] = pg.fk(Amenity, on_delete=pg.enums.OnDelete.CASCADE)
@@ -149,7 +149,7 @@ CREATE TABLE regions (
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Region(pg.Table):
+class Region(pg.Table, schema='public'):
     region_id: pg.Col[int] = pg.pk(default=pg.identity())
     parent_region_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     title: pg.Col[str]
@@ -168,23 +168,23 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class Amenity(pg.Table):
+class Amenity(pg.Table, schema='public'):
     amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
     label: pg.Col[str] = pg.col(unique=True)
 
 
-class Country(pg.Table):
+class Country(pg.Table, schema='public'):
     country_id: pg.Col[int] = pg.pk(default=pg.identity())
     iso_code: pg.Col[str] = pg.col(unique=True)
     title: pg.Col[str]
 
 
-class Guest(pg.Table):
+class Guest(pg.Table, schema='public'):
     guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str]
 
 
-class GuestAmenity(pg.Table):
+class GuestAmenity(pg.Table, schema='public'):
     guest_amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
     guest_id: pg.Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
     amenity_id: pg.Col[int] = pg.fk(Amenity, on_delete=pg.enums.OnDelete.CASCADE)
@@ -196,7 +196,7 @@ class GuestAmenity(pg.Table):
         )
 
 
-class Region(pg.Table):
+class Region(pg.Table, schema='public'):
     region_id: pg.Col[int] = pg.pk(default=pg.identity())
     parent_region_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     title: pg.Col[str]
@@ -272,11 +272,9 @@ INSERT INTO regions (id, parent_id, title) VALUES (1, NULL, 'Root'), (2, 1, 'Chi
 <div class="dorm-audit">
 <div class="dorm-audit__head">
 <div><span class="dorm-pill dorm-pill--ok">migratable · exit 0</span></div>
-<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">12 migration</span><span class="dorm-pill dorm-pill--muted">1 info</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">10 migration</span><span class="dorm-pill dorm-pill--warn">3 unmanaged</span><span class="dorm-pill dorm-pill--muted">3 info</span></div>
 </div>
 <ul class="dorm-audit__list">
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">guest_amenities · guest_amenities_amenity_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;guest_amenities_amenity_id_fkey&#x27; on guest_amenities(amenity_id) has no covering B-tree index.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">regions · regions_parent_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;regions_parent_id_fkey&#x27; on regions(parent_id) has no covering B-tree index.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">amenities</span></div><div class="dorm-audit__detail">Table &#x27;amenities&#x27; appears plural; assimilate to singular snake_case.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">countries</span></div><div class="dorm-audit__detail">Table &#x27;countries&#x27; appears plural; assimilate to singular snake_case.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">guest_amenities</span></div><div class="dorm-audit__detail">Table &#x27;guest_amenities&#x27; appears plural; assimilate to singular snake_case.</div></li>
@@ -287,6 +285,11 @@ INSERT INTO regions (id, parent_id, title) VALUES (1, NULL, 'Root'), (2, 1, 'Chi
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_COMPOSITE</span></div><span class="dorm-audit__target">guest_amenities · guest_id,amenity_id</span></div><div class="dorm-audit__detail">Table &#x27;guest_amenities&#x27; uses composite PK (guest_id, amenity_id).</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">guests · id</span></div><div class="dorm-audit__detail">Table &#x27;guests&#x27; PK is &#x27;id&#x27; instead of &#x27;guests_id&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">regions · id</span></div><div class="dorm-audit__detail">Table &#x27;regions&#x27; PK is &#x27;id&#x27; instead of &#x27;regions_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">btree_gist</span></div><div class="dorm-audit__detail">Extension &#x27;btree_gist&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">pg_stat_statements</span></div><div class="dorm-audit__detail">Extension &#x27;pg_stat_statements&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">pg_trgm</span></div><div class="dorm-audit__detail">Extension &#x27;pg_trgm&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">guest_amenities · guest_amenities_amenity_id_fkey</span></div><div class="dorm-audit__detail">1 FK(s) on guest_amenities ((amenity_id)) lack a covering B-tree index; adoption adds FK indexes automatically.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">regions · regions_parent_id_fkey</span></div><div class="dorm-audit__detail">1 FK(s) on regions ((parent_id)) lack a covering B-tree index; adoption adds FK indexes automatically.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">amenities</span></div><div class="dorm-audit__detail">Table &#x27;amenities&#x27; looks like a lookup table (Single bigint PK + unique text <code>label</code>, referenced by guest_amenities.)</div></li>
 </ul>
 </div>
@@ -298,35 +301,11 @@ INSERT INTO regions (id, parent_id, title) VALUES (1, NULL, 'Root'), (2, 1, 'Chi
 {
   "counts": {
     "blocker": 0,
-    "info": 1,
-    "migration_required": 12,
-    "unmanaged": 0
+    "info": 3,
+    "migration_required": 10,
+    "unmanaged": 3
   },
   "findings": [
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'guest_amenities_amenity_id_fkey' on guest_amenities(amenity_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "guest_amenities_amenity_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "guest_amenities"
-    },
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'regions_parent_id_fkey' on regions(parent_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "regions_parent_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "regions"
-    },
     {
       "auto_fixable": true,
       "category": "naming",
@@ -448,6 +427,66 @@ INSERT INTO regions (id, parent_id, title) VALUES (1, NULL, 'Root'), (2, 1, 'Chi
       "table": "regions"
     },
     {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'btree_gist' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "btree_gist",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_stat_statements' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_stat_statements",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_trgm' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_trgm",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": true,
+      "category": "indexes",
+      "code": "UNINDEXED_FK",
+      "doc_anchor": "constraints-and-indexes",
+      "message": "1 FK(s) on guest_amenities ((amenity_id)) lack a covering B-tree index; adoption adds FK indexes automatically.",
+      "object_kind": "foreign_key",
+      "object_name": "guest_amenities_amenity_id_fkey",
+      "severity": "info",
+      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
+      "table": "guest_amenities"
+    },
+    {
+      "auto_fixable": true,
+      "category": "indexes",
+      "code": "UNINDEXED_FK",
+      "doc_anchor": "constraints-and-indexes",
+      "message": "1 FK(s) on regions ((parent_id)) lack a covering B-tree index; adoption adds FK indexes automatically.",
+      "object_kind": "foreign_key",
+      "object_name": "regions_parent_id_fkey",
+      "severity": "info",
+      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
+      "table": "regions"
+    },
+    {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
@@ -479,7 +518,11 @@ INSERT INTO regions (id, parent_id, title) VALUES (1, NULL, 'Root'), (2, 1, 'Chi
     }
   ],
   "unmanaged_objects": {
-    "extensions": [],
+    "extensions": [
+      "btree_gist",
+      "pg_stat_statements",
+      "pg_trgm"
+    ],
     "indexes": [],
     "rls_policies": [],
     "routines": [],
@@ -513,7 +556,7 @@ INSERT INTO regions (id, parent_id, title) VALUES (1, NULL, 'Root'), (2, 1, 'Chi
 -- pgdorm Assimilation Plan: <UTC_VER>_05_composite_pk_and_cycles (05_composite_pk_and_cycles)
 -- Checksum: <CHECKSUM>
 -- Ignored tables: (none)
--- Preserved unmanaged objects: 0
+-- Preserved unmanaged objects: 3
 
 -- ===========================================================================
 -- PHASE 2 (TRANSACTIONAL DDL): Atomic pgdorm compiled schema assimilation
@@ -549,24 +592,45 @@ ALTER TABLE public.region
 -- [9] (ACCESS EXCLUSIVE) Rename column region.parent_id -> parent_region_id
 ALTER TABLE public.region
   RENAME COLUMN parent_id TO parent_region_id;
--- [10] (ACCESS EXCLUSIVE) Add column country.country_id
+-- [10] (ACCESS EXCLUSIVE) Rename constraint amenities_pkey to pk_aqquxojc on amenity
+ALTER TABLE public.amenity
+  RENAME CONSTRAINT amenities_pkey TO pk_aqquxojc;
+-- [11] (ACCESS EXCLUSIVE) Rename constraint amenities_label_key to uq_vhgqlyyx on amenity
+ALTER TABLE public.amenity
+  RENAME CONSTRAINT amenities_label_key TO uq_vhgqlyyx;
+-- [12] (ACCESS EXCLUSIVE) Add column country.country_id
 ALTER TABLE public.country
   ADD COLUMN country_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL;
--- [11] (ACCESS EXCLUSIVE) Drop constraint countries_pkey on country
+-- [13] (ACCESS EXCLUSIVE) Drop constraint countries_pkey on country
 ALTER TABLE public.country
   DROP CONSTRAINT IF EXISTS countries_pkey;
--- [12] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_bwnktuqj on country
+-- [14] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_bwnktuqj on country
 ALTER TABLE public.country
   ADD CONSTRAINT pk_bwnktuqj PRIMARY KEY (country_id);
--- [13] (ACCESS EXCLUSIVE) Add column guest_amenity.guest_amenity_id
+-- [15] (ACCESS EXCLUSIVE) Rename constraint guests_pkey to pk_wseermiz on guest
+ALTER TABLE public.guest
+  RENAME CONSTRAINT guests_pkey TO pk_wseermiz;
+-- [16] (ACCESS EXCLUSIVE) Add column guest_amenity.guest_amenity_id
 ALTER TABLE public.guest_amenity
   ADD COLUMN guest_amenity_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL;
--- [14] (ACCESS EXCLUSIVE) Drop constraint guest_amenities_pkey on guest_amenity
+-- [17] (ACCESS EXCLUSIVE) Drop constraint guest_amenities_pkey on guest_amenity
 ALTER TABLE public.guest_amenity
   DROP CONSTRAINT IF EXISTS guest_amenities_pkey;
--- [15] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_ttbvulkr on guest_amenity
+-- [18] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_ttbvulkr on guest_amenity
 ALTER TABLE public.guest_amenity
   ADD CONSTRAINT pk_ttbvulkr PRIMARY KEY (guest_amenity_id);
+-- [19] (ACCESS EXCLUSIVE) Rename constraint guest_amenities_amenity_id_fkey to fk_wnwlpqeg on guest_amenity
+ALTER TABLE public.guest_amenity
+  RENAME CONSTRAINT guest_amenities_amenity_id_fkey TO fk_wnwlpqeg;
+-- [20] (ACCESS EXCLUSIVE) Rename constraint guest_amenities_guest_id_fkey to fk_xixlpehe on guest_amenity
+ALTER TABLE public.guest_amenity
+  RENAME CONSTRAINT guest_amenities_guest_id_fkey TO fk_xixlpehe;
+-- [21] (ACCESS EXCLUSIVE) Rename constraint regions_pkey to pk_rjsydubt on region
+ALTER TABLE public.region
+  RENAME CONSTRAINT regions_pkey TO pk_rjsydubt;
+-- [22] (ACCESS EXCLUSIVE) Rename constraint regions_parent_id_fkey to fk_czwvplpn on region
+ALTER TABLE public.region
+  RENAME CONSTRAINT regions_parent_id_fkey TO fk_czwvplpn;
 
 COMMIT;
 

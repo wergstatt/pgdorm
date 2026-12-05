@@ -1,47 +1,11 @@
 {
   "counts": {
     "blocker": 0,
-    "info": 10,
-    "migration_required": 8,
-    "unmanaged": 0
+    "info": 12,
+    "migration_required": 5,
+    "unmanaged": 3
   },
   "findings": [
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'room_category_id_fkey' on room(category_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "room_category_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "room"
-    },
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'room_dormitory_id_fkey' on room(dormitory_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "room_dormitory_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "room"
-    },
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'room_amenity_amenity_id_fkey' on room_amenity(amenity_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "room_amenity_amenity_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "room_amenity"
-    },
     {
       "auto_fixable": true,
       "category": "primary_key",
@@ -101,6 +65,66 @@
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "room_category"
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'btree_gist' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "btree_gist",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_stat_statements' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_stat_statements",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_trgm' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_trgm",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": true,
+      "category": "indexes",
+      "code": "UNINDEXED_FK",
+      "doc_anchor": "constraints-and-indexes",
+      "message": "2 FK(s) on room ((category_id), (dormitory_id)) lack a covering B-tree index; adoption adds FK indexes automatically.",
+      "object_kind": "foreign_key",
+      "object_name": "room_category_id_fkey, room_dormitory_id_fkey",
+      "severity": "info",
+      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
+      "table": "room"
+    },
+    {
+      "auto_fixable": true,
+      "category": "indexes",
+      "code": "UNINDEXED_FK",
+      "doc_anchor": "constraints-and-indexes",
+      "message": "1 FK(s) on room_amenity ((amenity_id)) lack a covering B-tree index; adoption adds FK indexes automatically.",
+      "object_kind": "foreign_key",
+      "object_name": "room_amenity_amenity_id_fkey",
+      "severity": "info",
+      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
+      "table": "room_amenity"
     },
     {
       "auto_fixable": true,
@@ -268,7 +292,11 @@
     }
   ],
   "unmanaged_objects": {
-    "extensions": [],
+    "extensions": [
+      "btree_gist",
+      "pg_stat_statements",
+      "pg_trgm"
+    ],
     "indexes": [],
     "rls_policies": [],
     "routines": [],

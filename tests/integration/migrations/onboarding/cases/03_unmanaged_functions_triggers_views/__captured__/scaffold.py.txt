@@ -2,10 +2,10 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class Guest(pg.Table):
+class Guest(pg.Table, schema='public'):
     guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str]
-    tags: pg.Col[list[str]] = pg.col(default=[])
+    tags: pg.Col[list[str]] = pg.col(index=True, default=[])
     active: pg.Col[bool] = pg.col(default=True)
 
 

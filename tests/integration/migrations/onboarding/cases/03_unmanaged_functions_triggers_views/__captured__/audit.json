@@ -3,7 +3,7 @@
     "blocker": 0,
     "info": 1,
     "migration_required": 2,
-    "unmanaged": 8
+    "unmanaged": 9
   },
   "findings": [
     {
@@ -33,6 +33,18 @@
     {
       "auto_fixable": false,
       "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'btree_gist' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "btree_gist",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
       "code": "VIEW_PRESENT",
       "doc_anchor": "unmanaged-objects",
       "message": "Materialized view 'mv_guest_counts' (depends on: guests) is unmanaged by pgdorm.migrate.",
@@ -52,6 +64,30 @@
       "object_name": "noop_guest_proc",
       "severity": "unmanaged",
       "suggestion": "Preserved untouched; review any routine referencing renamed tables or columns.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_stat_statements' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_stat_statements",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_trgm' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_trgm",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
       "table": null
     },
     {
@@ -93,30 +129,6 @@
     {
       "auto_fixable": false,
       "category": "unmanaged",
-      "code": "UNMANAGED_INDEX_PRESENT",
-      "doc_anchor": "unmanaged-objects",
-      "message": "Index 'idx_guests_lower_email' on 'guests' (btree, expression_index) will be preserved untouched.",
-      "object_kind": "index",
-      "object_name": "idx_guests_lower_email",
-      "severity": "unmanaged",
-      "suggestion": "Preserved automatically; verify expression predicates if columns are renamed.",
-      "table": "guests"
-    },
-    {
-      "auto_fixable": false,
-      "category": "unmanaged",
-      "code": "UNMANAGED_INDEX_PRESENT",
-      "doc_anchor": "unmanaged-objects",
-      "message": "Index 'idx_guests_tags_gin' on 'guests' (gin, non_btree:gin) will be preserved untouched.",
-      "object_kind": "index",
-      "object_name": "idx_guests_tags_gin",
-      "severity": "unmanaged",
-      "suggestion": "Preserved automatically; verify expression predicates if columns are renamed.",
-      "table": "guests"
-    },
-    {
-      "auto_fixable": false,
-      "category": "unmanaged",
       "code": "TRIGGER_PRESENT",
       "doc_anchor": "unmanaged-objects",
       "message": "Trigger 'trg_guests_touch' on 'guests' -> touch_guest_fn() is unmanaged by pgdorm.migrate.",
@@ -145,27 +157,17 @@
   "table_count": 1,
   "type_table_candidates": [],
   "unmanaged_objects": {
-    "extensions": [],
+    "extensions": [
+      "btree_gist",
+      "pg_stat_statements",
+      "pg_trgm"
+    ],
     "indexes": [
       {
         "access_method": "btree",
         "indexdef": "CREATE INDEX idx_guests_active_inc ON public.guests USING btree (active) INCLUDE (email)",
         "name": "idx_guests_active_inc",
         "reason": "include_columns",
-        "table": "guests"
-      },
-      {
-        "access_method": "btree",
-        "indexdef": "CREATE INDEX idx_guests_lower_email ON public.guests USING btree (lower(email))",
-        "name": "idx_guests_lower_email",
-        "reason": "expression_index",
-        "table": "guests"
-      },
-      {
-        "access_method": "gin",
-        "indexdef": "CREATE INDEX idx_guests_tags_gin ON public.guests USING gin (tags)",
-        "name": "idx_guests_tags_gin",
-        "reason": "non_btree:gin",
         "table": "guests"
       }
     ],

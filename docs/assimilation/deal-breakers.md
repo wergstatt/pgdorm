@@ -44,7 +44,7 @@ CREATE TABLE bookings (
 <div class="dorm-audit">
 <div class="dorm-audit__head">
 <div><span class="dorm-pill dorm-pill--danger">blocked · exit 3</span></div>
-<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--danger">1 blocker</span><span class="dorm-pill dorm-pill--primary">4 migration</span><span class="dorm-pill dorm-pill--warn">2 unmanaged</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--danger">1 blocker</span><span class="dorm-pill dorm-pill--primary">4 migration</span><span class="dorm-pill dorm-pill--warn">4 unmanaged</span></div>
 </div>
 <ul class="dorm-audit__list">
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--danger">BLOCKER</span><span class="dorm-audit__code">PG_TABLE_INHERITANCE</span></div><span class="dorm-audit__target">child_item</span></div><div class="dorm-audit__detail">Table &#x27;child_item&#x27; uses classical PostgreSQL INHERITS (&#x27;base_item&#x27;).</div></li>
@@ -52,8 +52,10 @@ CREATE TABLE bookings (
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">base_item · id</span></div><div class="dorm-audit__detail">Table &#x27;base_item&#x27; PK is &#x27;id&#x27; instead of &#x27;base_item_id&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">bookings · id</span></div><div class="dorm-audit__detail">Table &#x27;bookings&#x27; PK is &#x27;id&#x27; instead of &#x27;bookings_id&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_MISSING</span></div><span class="dorm-audit__target">child_item</span></div><div class="dorm-audit__detail">Table &#x27;child_item&#x27; has no primary key.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">btree_gist</span></div><div class="dorm-audit__detail">Extension &#x27;btree_gist&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">pg_stat_statements</span></div><div class="dorm-audit__detail">Extension &#x27;pg_stat_statements&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">pg_trgm</span></div><div class="dorm-audit__detail">Extension &#x27;pg_trgm&#x27; is installed in schema &#x27;public&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXCLUSION_CONSTRAINT</span></div><span class="dorm-audit__target">bookings · bookings_room_no_span_excl</span></div><div class="dorm-audit__detail">Exclusion constraint &#x27;bookings_room_no_span_excl&#x27; on &#x27;bookings&#x27;: EXCLUDE USING gist (room_no WITH =, span WITH &amp;&amp;)</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">bookings · bookings_room_no_span_excl</span></div><div class="dorm-audit__detail">Index &#x27;bookings_room_no_span_excl&#x27; on &#x27;bookings&#x27; (gist, non_btree:gist) will be preserved untouched.</div></li>
 </ul>
 </div>
 
@@ -66,7 +68,7 @@ CREATE TABLE bookings (
     "blocker": 1,
     "info": 0,
     "migration_required": 4,
-    "unmanaged": 2
+    "unmanaged": 4
   },
   "findings": [
     {
@@ -132,6 +134,42 @@ CREATE TABLE bookings (
     {
       "auto_fixable": false,
       "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'btree_gist' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "btree_gist",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_stat_statements' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_stat_statements",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_trgm' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_trgm",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
       "code": "EXCLUSION_CONSTRAINT",
       "doc_anchor": "unmanaged-objects",
       "message": "Exclusion constraint 'bookings_room_no_span_excl' on 'bookings': EXCLUDE USING gist (room_no WITH =, span WITH &&)",
@@ -139,18 +177,6 @@ CREATE TABLE bookings (
       "object_name": "bookings_room_no_span_excl",
       "severity": "unmanaged",
       "suggestion": "Preserved automatically; replace overlaps with `WITHOUT OVERLAPS` if desired.",
-      "table": "bookings"
-    },
-    {
-      "auto_fixable": false,
-      "category": "unmanaged",
-      "code": "UNMANAGED_INDEX_PRESENT",
-      "doc_anchor": "unmanaged-objects",
-      "message": "Index 'bookings_room_no_span_excl' on 'bookings' (gist, non_btree:gist) will be preserved untouched.",
-      "object_kind": "index",
-      "object_name": "bookings_room_no_span_excl",
-      "severity": "unmanaged",
-      "suggestion": "Preserved automatically; verify expression predicates if columns are renamed.",
       "table": "bookings"
     }
   ],
@@ -160,16 +186,12 @@ CREATE TABLE bookings (
   "table_count": 3,
   "type_table_candidates": [],
   "unmanaged_objects": {
-    "extensions": [],
-    "indexes": [
-      {
-        "access_method": "gist",
-        "indexdef": "CREATE INDEX bookings_room_no_span_excl ON public.bookings USING gist (room_no, span)",
-        "name": "bookings_room_no_span_excl",
-        "reason": "non_btree:gist",
-        "table": "bookings"
-      }
+    "extensions": [
+      "btree_gist",
+      "pg_stat_statements",
+      "pg_trgm"
     ],
+    "indexes": [],
     "rls_policies": [],
     "routines": [],
     "triggers": [],
@@ -177,7 +199,7 @@ CREATE TABLE bookings (
   },
   "workflow_steps": [
     {
-      "detail": "Address every [BLOCKER] finding (or exclude foreign/unsupported tables via --ignore-table).",
+      "detail": "Address every [BLOCKER] finding (or exclude unsupported tables via --ignore-table).",
       "order": 1,
       "phase": "pre_ddl",
       "summary": "Resolve unsupported schema blockers"

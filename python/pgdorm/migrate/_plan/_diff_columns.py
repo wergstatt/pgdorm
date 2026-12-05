@@ -92,10 +92,14 @@ def _diff_column_nullability(
     ops: list[MigrationOp] = []
     if not old.nullable and not col.nullable and old.not_null_constraint is not None:
         bare_tname = tname.rsplit(".", 1)[-1]
-        pg_default_nn = clamp_pg_ident(f"{bare_tname}_{col.name}_not_null")
+        raw_nn = f"{bare_tname}_{col.name}_not_null"
+        pg_default_nn = clamp_pg_ident(raw_nn)
         des_nn = col.not_null_constraint or pg_default_nn
         eff_name = old.not_null_constraint
-        if old.not_null_constraint != des_nn and old.not_null_constraint != pg_default_nn:
+        is_pg_default = eff_name == pg_default_nn or (
+            len(raw_nn) > 63 and eff_name.endswith("_not_null")
+        )
+        if eff_name != des_nn and not is_pg_default:
             ops.append(
                 RenameConstraint(table=tname, old_name=old.not_null_constraint, new_name=des_nn)
             )

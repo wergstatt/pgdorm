@@ -3,7 +3,7 @@
     "blocker": 1,
     "info": 0,
     "migration_required": 4,
-    "unmanaged": 2
+    "unmanaged": 4
   },
   "findings": [
     {
@@ -69,6 +69,42 @@
     {
       "auto_fixable": false,
       "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'btree_gist' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "btree_gist",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_stat_statements' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_stat_statements",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_trgm' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_trgm",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
       "code": "EXCLUSION_CONSTRAINT",
       "doc_anchor": "unmanaged-objects",
       "message": "Exclusion constraint 'bookings_room_no_span_excl' on 'bookings': EXCLUDE USING gist (room_no WITH =, span WITH &&)",
@@ -76,18 +112,6 @@
       "object_name": "bookings_room_no_span_excl",
       "severity": "unmanaged",
       "suggestion": "Preserved automatically; replace overlaps with `WITHOUT OVERLAPS` if desired.",
-      "table": "bookings"
-    },
-    {
-      "auto_fixable": false,
-      "category": "unmanaged",
-      "code": "UNMANAGED_INDEX_PRESENT",
-      "doc_anchor": "unmanaged-objects",
-      "message": "Index 'bookings_room_no_span_excl' on 'bookings' (gist, non_btree:gist) will be preserved untouched.",
-      "object_kind": "index",
-      "object_name": "bookings_room_no_span_excl",
-      "severity": "unmanaged",
-      "suggestion": "Preserved automatically; verify expression predicates if columns are renamed.",
       "table": "bookings"
     }
   ],
@@ -97,16 +121,12 @@
   "table_count": 3,
   "type_table_candidates": [],
   "unmanaged_objects": {
-    "extensions": [],
-    "indexes": [
-      {
-        "access_method": "gist",
-        "indexdef": "CREATE INDEX bookings_room_no_span_excl ON public.bookings USING gist (room_no, span)",
-        "name": "bookings_room_no_span_excl",
-        "reason": "non_btree:gist",
-        "table": "bookings"
-      }
+    "extensions": [
+      "btree_gist",
+      "pg_stat_statements",
+      "pg_trgm"
     ],
+    "indexes": [],
     "rls_policies": [],
     "routines": [],
     "triggers": [],
@@ -114,7 +134,7 @@
   },
   "workflow_steps": [
     {
-      "detail": "Address every [BLOCKER] finding (or exclude foreign/unsupported tables via --ignore-table).",
+      "detail": "Address every [BLOCKER] finding (or exclude unsupported tables via --ignore-table).",
       "order": 1,
       "phase": "pre_ddl",
       "summary": "Resolve unsupported schema blockers"

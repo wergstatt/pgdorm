@@ -201,12 +201,10 @@ async def test_onboarding_sql_case(
         title=case_dir.name,
         online=True,
     )
-    # Never drop unmanaged indexes (GIN, expression, INCLUDE).
+    # Never drop unmanaged indexes (INCLUDE columns).
     protected_indexes = {
         idx_name for names in cfg.get("expect_unmanaged_indexes", {}).values() for idx_name in names
     } | {
-        "idx_guests_tags_gin",
-        "idx_guests_lower_email",
         "idx_guests_active_inc",
     }
     for step in ap.plan.steps:
@@ -271,11 +269,7 @@ async def test_onboarding_sql_case(
                 assert actual_unmanaged == set(idx_names)
         elif case_dir.name == "03_unmanaged_functions_triggers_views":
             unmanaged_names = {u.name for u in live_after.tables["guest"].unmanaged_indexes}
-            assert unmanaged_names == {
-                "idx_guests_tags_gin",
-                "idx_guests_lower_email",
-                "idx_guests_active_inc",
-            }
+            assert unmanaged_names == {"idx_guests_active_inc"}
     else:
         mig = pgm.Migration(
             version=ap.plan.version,

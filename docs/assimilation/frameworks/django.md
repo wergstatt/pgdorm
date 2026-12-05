@@ -70,7 +70,7 @@ class RoomCategory(models.Model):
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class DormRoomcategoryType(pg.TypeTable):
+class DormRoomcategoryType(pg.TypeTable, schema='public'):
     BUNK = 1
     POD = 2
     PRIVATE = 3
@@ -97,7 +97,7 @@ class Amenity(models.Model):
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class DormAmenity(pg.Table):
+class DormAmenity(pg.Table, schema='public'):
     dorm_amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col(max_len=64, unique=True)
 ```
@@ -125,7 +125,7 @@ class Dormitory(models.Model):
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class DormDormitory(pg.Table):
+class DormDormitory(pg.Table, schema='public'):
     dorm_dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(max_len=254, unique=True)
     is_active: pg.Col[bool] = pg.col(default=True)
@@ -157,7 +157,7 @@ class Room(models.Model):
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class DormRoom(pg.Table):
+class DormRoom(pg.Table, schema='public'):
     dorm_room_id: pg.Col[int] = pg.pk(default=pg.identity())
     dormitory_dorm_dormitory_id: pg.Col[int] = pg.fk(DormDormitory, on_delete=pg.enums.OnDelete.CASCADE)
     dorm_roomcategory_type_id: pg.Col[DormRoomcategoryType] = pg.fk(DormRoomcategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
@@ -191,7 +191,7 @@ CREATE INDEX dorm_room_amenitys_amenity_id_idx ON dorm_room_amenitys (amenity_id
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class DormRoomAmenity(pg.Table):
+class DormRoomAmenity(pg.Table, schema='public'):
     dorm_room_amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
     room_dorm_room_id: pg.Col[int] = pg.fk(DormRoom, on_delete=pg.enums.OnDelete.CASCADE)
     amenity_dorm_amenity_id: pg.Col[int] = pg.fk(DormAmenity, on_delete=pg.enums.OnDelete.CASCADE)
@@ -250,25 +250,25 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class DormRoomcategoryType(pg.TypeTable):
+class DormRoomcategoryType(pg.TypeTable, schema='public'):
     BUNK = 1
     POD = 2
     PRIVATE = 3
 
 
-class DormAmenity(pg.Table):
+class DormAmenity(pg.Table, schema='public'):
     dorm_amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col(max_len=64, unique=True)
 
 
-class DormDormitory(pg.Table):
+class DormDormitory(pg.Table, schema='public'):
     dorm_dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(max_len=254, unique=True)
     is_active: pg.Col[bool] = pg.col(default=True)
     created_at: pg.Col[datetime] = pg.created_at()
 
 
-class DormRoom(pg.Table):
+class DormRoom(pg.Table, schema='public'):
     dorm_room_id: pg.Col[int] = pg.pk(default=pg.identity())
     dormitory_dorm_dormitory_id: pg.Col[int] = pg.fk(DormDormitory, on_delete=pg.enums.OnDelete.CASCADE)
     dorm_roomcategory_type_id: pg.Col[DormRoomcategoryType] = pg.fk(DormRoomcategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
@@ -276,7 +276,7 @@ class DormRoom(pg.Table):
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 
 
-class DormRoomAmenity(pg.Table):
+class DormRoomAmenity(pg.Table, schema='public'):
     dorm_room_amenity_id: pg.Col[int] = pg.pk(default=pg.identity())
     room_dorm_room_id: pg.Col[int] = pg.fk(DormRoom, on_delete=pg.enums.OnDelete.CASCADE)
     amenity_dorm_amenity_id: pg.Col[int] = pg.fk(DormAmenity, on_delete=pg.enums.OnDelete.CASCADE)
@@ -430,7 +430,7 @@ With `--ignore-table django_migrations --ignore-table django_content_type`, noti
 <div class="dorm-audit">
 <div class="dorm-audit__head">
 <div><span class="dorm-pill dorm-pill--ok">migratable · exit 0</span></div>
-<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">6 migration</span><span class="dorm-pill dorm-pill--muted">3 info</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">6 migration</span><span class="dorm-pill dorm-pill--warn">3 unmanaged</span><span class="dorm-pill dorm-pill--muted">3 info</span></div>
 </div>
 <ul class="dorm-audit__list">
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">dorm_room_amenitys</span></div><div class="dorm-audit__detail">Table &#x27;dorm_room_amenitys&#x27; appears plural; assimilate to singular snake_case.</div></li>
@@ -439,6 +439,9 @@ With `--ignore-table django_migrations --ignore-table django_content_type`, noti
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">dorm_room · id</span></div><div class="dorm-audit__detail">Table &#x27;dorm_room&#x27; PK is &#x27;id&#x27; instead of &#x27;dorm_room_id&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">dorm_room_amenitys · id</span></div><div class="dorm-audit__detail">Table &#x27;dorm_room_amenitys&#x27; PK is &#x27;id&#x27; instead of &#x27;dorm_room_amenitys_id&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">dorm_roomcategory · id</span></div><div class="dorm-audit__detail">Table &#x27;dorm_roomcategory&#x27; PK is &#x27;id&#x27; instead of &#x27;dorm_roomcategory_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">btree_gist</span></div><div class="dorm-audit__detail">Extension &#x27;btree_gist&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">pg_stat_statements</span></div><div class="dorm-audit__detail">Extension &#x27;pg_stat_statements&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">pg_trgm</span></div><div class="dorm-audit__detail">Extension &#x27;pg_trgm&#x27; is installed in schema &#x27;public&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">dorm_amenity</span></div><div class="dorm-audit__detail">Table &#x27;dorm_amenity&#x27; looks like a lookup table (Single bigint PK + unique character varying(64) <code>name</code>, referenced by dorm_room_amenitys.)</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">dorm_dormitory</span></div><div class="dorm-audit__detail">Table &#x27;dorm_dormitory&#x27; looks like a lookup table (Single bigint PK + unique character varying(254) <code>email</code>, referenced by dorm_room.)</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">dorm_roomcategory</span></div><div class="dorm-audit__detail">Table &#x27;dorm_roomcategory&#x27; looks like a lookup table (Single integer PK + unique character varying(32) <code>code</code>, referenced by dorm_room.)</div></li>
@@ -454,7 +457,7 @@ With `--ignore-table django_migrations --ignore-table django_content_type`, noti
     "blocker": 0,
     "info": 3,
     "migration_required": 6,
-    "unmanaged": 0
+    "unmanaged": 3
   },
   "findings": [
     {
@@ -528,6 +531,42 @@ With `--ignore-table django_migrations --ignore-table django_content_type`, noti
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "dorm_roomcategory"
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'btree_gist' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "btree_gist",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_stat_statements' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_stat_statements",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_trgm' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_trgm",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
     },
     {
       "auto_fixable": true,
@@ -612,7 +651,11 @@ With `--ignore-table django_migrations --ignore-table django_content_type`, noti
     }
   ],
   "unmanaged_objects": {
-    "extensions": [],
+    "extensions": [
+      "btree_gist",
+      "pg_stat_statements",
+      "pg_trgm"
+    ],
     "indexes": [],
     "rls_policies": [],
     "routines": [],
@@ -648,7 +691,7 @@ Look how clean the resulting assimilation plan is: zero table rewrites, zero red
 -- pgdorm Assimilation Plan: <UTC_VER>_04_django (04_django)
 -- Checksum: <CHECKSUM>
 -- Ignored tables: django_content_type, django_migrations
--- Preserved unmanaged objects: 0
+-- Preserved unmanaged objects: 3
 
 -- ===========================================================================
 -- PHASE 2 (TRANSACTIONAL DDL): Atomic pgdorm compiled schema assimilation
@@ -690,12 +733,63 @@ ALTER TABLE public.dorm_room_amenity
 -- [11] (ACCESS EXCLUSIVE) Rename column dorm_roomcategory_type.id -> dorm_roomcategory_type_id
 ALTER TABLE public.dorm_roomcategory_type
   RENAME COLUMN id TO dorm_roomcategory_type_id;
--- [12] (ACCESS EXCLUSIVE) Drop identity on dorm_roomcategory_type.dorm_roomcategory_type_id
+-- [12] (ACCESS EXCLUSIVE) Rename constraint dorm_amenity_pkey to pk_gzynboyw on dorm_amenity
+ALTER TABLE public.dorm_amenity
+  RENAME CONSTRAINT dorm_amenity_pkey TO pk_gzynboyw;
+-- [13] (ACCESS EXCLUSIVE) Rename constraint dorm_amenity_name_key to uq_mcukolnj on dorm_amenity
+ALTER TABLE public.dorm_amenity
+  RENAME CONSTRAINT dorm_amenity_name_key TO uq_mcukolnj;
+-- [14] (ACCESS EXCLUSIVE) Rename constraint dorm_dormitory_pkey to pk_ljlthkyp on dorm_dormitory
+ALTER TABLE public.dorm_dormitory
+  RENAME CONSTRAINT dorm_dormitory_pkey TO pk_ljlthkyp;
+-- [15] (ACCESS EXCLUSIVE) Rename constraint dorm_dormitory_email_key to uq_tqeaxypx on dorm_dormitory
+ALTER TABLE public.dorm_dormitory
+  RENAME CONSTRAINT dorm_dormitory_email_key TO uq_tqeaxypx;
+-- [16] (ACCESS EXCLUSIVE) Rename constraint dorm_room_pkey to pk_ehbtddrl on dorm_room
+ALTER TABLE public.dorm_room
+  RENAME CONSTRAINT dorm_room_pkey TO pk_ehbtddrl;
+-- [17] (ACCESS EXCLUSIVE) Rename constraint dorm_room_category_id_fkey to fk_aocuxpyh on dorm_room
+ALTER TABLE public.dorm_room
+  RENAME CONSTRAINT dorm_room_category_id_fkey TO fk_aocuxpyh;
+-- [18] (ACCESS EXCLUSIVE) Rename constraint dorm_room_dormitory_id_fkey to fk_skaqaxvp on dorm_room
+ALTER TABLE public.dorm_room
+  RENAME CONSTRAINT dorm_room_dormitory_id_fkey TO fk_skaqaxvp;
+-- [19] (ACCESS EXCLUSIVE) Rename index dorm_room_category_id_idx to ix_tybfsnep on dorm_room
+ALTER INDEX public.dorm_room_category_id_idx
+  RENAME TO ix_tybfsnep;
+-- [20] (ACCESS EXCLUSIVE) Rename index dorm_room_dormitory_id_idx to ix_wujjqwip on dorm_room
+ALTER INDEX public.dorm_room_dormitory_id_idx
+  RENAME TO ix_wujjqwip;
+-- [21] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_pkey to pk_wuswyqmv on dorm_room_amenity
+ALTER TABLE public.dorm_room_amenity
+  RENAME CONSTRAINT dorm_room_amenitys_pkey TO pk_wuswyqmv;
+-- [22] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_amenity_id_fkey to fk_mhwfquvm on dorm_room_amenity
+ALTER TABLE public.dorm_room_amenity
+  RENAME CONSTRAINT dorm_room_amenitys_amenity_id_fkey TO fk_mhwfquvm;
+-- [23] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_room_id_fkey to fk_taraalhy on dorm_room_amenity
+ALTER TABLE public.dorm_room_amenity
+  RENAME CONSTRAINT dorm_room_amenitys_room_id_fkey TO fk_taraalhy;
+-- [24] (ACCESS EXCLUSIVE) Rename constraint dorm_room_amenitys_room_id_amenity_id_key to uq_svznoxkp on dorm_room_amenity
+ALTER TABLE public.dorm_room_amenity
+  RENAME CONSTRAINT dorm_room_amenitys_room_id_amenity_id_key TO uq_svznoxkp;
+-- [25] (ACCESS EXCLUSIVE) Rename index dorm_room_amenitys_amenity_id_idx to ix_yyvuqtym on dorm_room_amenity
+ALTER INDEX public.dorm_room_amenitys_amenity_id_idx
+  RENAME TO ix_yyvuqtym;
+-- [26] (ACCESS EXCLUSIVE) Rename index dorm_room_amenitys_room_id_idx to ix_npyxhnok on dorm_room_amenity
+ALTER INDEX public.dorm_room_amenitys_room_id_idx
+  RENAME TO ix_npyxhnok;
+-- [27] (ACCESS EXCLUSIVE) Drop identity on dorm_roomcategory_type.dorm_roomcategory_type_id
 ALTER TABLE public.dorm_roomcategory_type
   ALTER COLUMN dorm_roomcategory_type_id DROP IDENTITY IF EXISTS;
--- [13] (ACCESS EXCLUSIVE) Alter column type dorm_roomcategory_type.code -> text
+-- [28] (ACCESS EXCLUSIVE) Alter column type dorm_roomcategory_type.code -> text
 ALTER TABLE public.dorm_roomcategory_type
   ALTER COLUMN code TYPE TEXT;
+-- [29] (ACCESS EXCLUSIVE) Rename constraint dorm_roomcategory_pkey to pk_kshtsblc on dorm_roomcategory_type
+ALTER TABLE public.dorm_roomcategory_type
+  RENAME CONSTRAINT dorm_roomcategory_pkey TO pk_kshtsblc;
+-- [30] (ACCESS EXCLUSIVE) Rename constraint dorm_roomcategory_code_key to uq_ojaiwwhx on dorm_roomcategory_type
+ALTER TABLE public.dorm_roomcategory_type
+  RENAME CONSTRAINT dorm_roomcategory_code_key TO uq_ojaiwwhx;
 
 COMMIT;
 

@@ -46,10 +46,10 @@ ALTER TABLE bookings
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Booking(pg.Table):
+class Booking(pg.Table, schema='public'):
     booking_id: pg.Col[int] = pg.pk(default=pg.identity())
     reference: pg.Col[str] = pg.col(max_len=120)
-    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='booking_priority')]]
+    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='public.booking_priority')]]
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
     retries: pg.Col[pg.Int4] = pg.col(default=0)
     note: pg.Col[str | None] = pg.col(default='none')
@@ -76,10 +76,10 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class Booking(pg.Table):
+class Booking(pg.Table, schema='public'):
     booking_id: pg.Col[int] = pg.pk(default=pg.identity())
     reference: pg.Col[str] = pg.col(max_len=120)
-    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='booking_priority')]]
+    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='public.booking_priority')]]
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
     retries: pg.Col[pg.Int4] = pg.col(default=0)
     note: pg.Col[str | None] = pg.col(default='none')
@@ -140,14 +140,17 @@ INSERT INTO bookings (reference, priority, retries) VALUES ('ORD-1001', 'rush', 
 <div class="dorm-audit">
 <div class="dorm-audit__head">
 <div><span class="dorm-pill dorm-pill--ok">migratable · exit 0</span></div>
-<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">3 migration</span><span class="dorm-pill dorm-pill--muted">2 info</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">3 migration</span><span class="dorm-pill dorm-pill--warn">3 unmanaged</span><span class="dorm-pill dorm-pill--muted">2 info</span></div>
 </div>
 <ul class="dorm-audit__list">
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNVALIDATED_CONSTRAINT</span></div><span class="dorm-audit__target">bookings · chk_retries</span></div><div class="dorm-audit__detail">CHECK &#x27;chk_retries&#x27; on &#x27;bookings&#x27; is NOT VALID.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">bookings</span></div><div class="dorm-audit__detail">Table &#x27;bookings&#x27; appears plural; assimilate to singular snake_case.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">bookings · id</span></div><div class="dorm-audit__detail">Table &#x27;bookings&#x27; PK is &#x27;id&#x27; instead of &#x27;bookings_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">btree_gist</span></div><div class="dorm-audit__detail">Extension &#x27;btree_gist&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">pg_stat_statements</span></div><div class="dorm-audit__detail">Extension &#x27;pg_stat_statements&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">pg_trgm</span></div><div class="dorm-audit__detail">Extension &#x27;pg_trgm&#x27; is installed in schema &#x27;public&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TIMESTAMP_WITHOUT_TZ</span></div><span class="dorm-audit__target">bookings · created_at</span></div><div class="dorm-audit__detail">Column bookings.created_at uses TIMESTAMP WITHOUT TIME ZONE.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">PG_NATIVE_ENUM</span></div><span class="dorm-audit__target">bookings · priority</span></div><div class="dorm-audit__detail">Column bookings.priority uses native PG enum &#x27;booking_priority&#x27; (standard, rush).</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">PG_NATIVE_ENUM</span></div><span class="dorm-audit__target">bookings · priority</span></div><div class="dorm-audit__detail">Column bookings.priority uses native PG enum &#x27;public.booking_priority&#x27; (standard, rush).</div></li>
 </ul>
 </div>
 
@@ -160,7 +163,7 @@ INSERT INTO bookings (reference, priority, retries) VALUES ('ORD-1001', 'rush', 
     "blocker": 0,
     "info": 2,
     "migration_required": 3,
-    "unmanaged": 0
+    "unmanaged": 3
   },
   "findings": [
     {
@@ -201,6 +204,42 @@ INSERT INTO bookings (reference, priority, retries) VALUES ('ORD-1001', 'rush', 
     },
     {
       "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'btree_gist' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "btree_gist",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_stat_statements' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_stat_statements",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_trgm' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_trgm",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
       "category": "types",
       "code": "TIMESTAMP_WITHOUT_TZ",
       "doc_anchor": "column-types",
@@ -216,7 +255,7 @@ INSERT INTO bookings (reference, priority, retries) VALUES ('ORD-1001', 'rush', 
       "category": "types",
       "code": "PG_NATIVE_ENUM",
       "doc_anchor": "column-types",
-      "message": "Column bookings.priority uses native PG enum 'booking_priority' (standard, rush).",
+      "message": "Column bookings.priority uses native PG enum 'public.booking_priority' (standard, rush).",
       "object_kind": "column",
       "object_name": "priority",
       "severity": "info",
@@ -230,7 +269,11 @@ INSERT INTO bookings (reference, priority, retries) VALUES ('ORD-1001', 'rush', 
   "table_count": 1,
   "type_table_candidates": [],
   "unmanaged_objects": {
-    "extensions": [],
+    "extensions": [
+      "btree_gist",
+      "pg_stat_statements",
+      "pg_trgm"
+    ],
     "indexes": [],
     "rls_policies": [],
     "routines": [],
@@ -264,7 +307,7 @@ INSERT INTO bookings (reference, priority, retries) VALUES ('ORD-1001', 'rush', 
 -- pgdorm Assimilation Plan: <UTC_VER>_04_types_defaults_and_constraints (04_types_defaults_and_constraints)
 -- Checksum: <CHECKSUM>
 -- Ignored tables: (none)
--- Preserved unmanaged objects: 0
+-- Preserved unmanaged objects: 3
 
 -- ===========================================================================
 -- PHASE 2 (TRANSACTIONAL DDL): Atomic pgdorm compiled schema assimilation
@@ -279,6 +322,12 @@ ALTER TABLE public.bookings
 -- [2] (ACCESS EXCLUSIVE) Rename column booking.id -> booking_id
 ALTER TABLE public.booking
   RENAME COLUMN id TO booking_id;
+-- [3] (ACCESS EXCLUSIVE) Rename constraint bookings_pkey to pk_pqoixbdn on booking
+ALTER TABLE public.booking
+  RENAME CONSTRAINT bookings_pkey TO pk_pqoixbdn;
+-- [4] (ACCESS EXCLUSIVE) Rename constraint chk_retries to ck_brccicqr on booking
+ALTER TABLE public.booking
+  RENAME CONSTRAINT chk_retries TO ck_brccicqr;
 
 COMMIT;
 
@@ -286,9 +335,9 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Validate constraint chk_retries on booking
+-- [post-1] (SHARE UPDATE EXCLUSIVE) Validate constraint ck_brccicqr on booking
 ALTER TABLE public.booking
-  VALIDATE CONSTRAINT chk_retries;
+  VALIDATE CONSTRAINT ck_brccicqr;
 ```
 <!-- /dorm:assimilation-case -->
 

@@ -332,7 +332,7 @@ async def test_onboarding_catalog_and_cli_remaining_branches(
     mod_file.write_text(
         "import pgdorm as pg\n"
         "import pgdorm.migrate as pgm\n\n"
-        "class ParentRef(pg.Table):\n"
+        "class ParentRef(pg.Table, schema='public'):\n"
         "    parent_ref_id: pg.Col[int] = pg.pk(default=pg.identity())\n\n"
         "ADOPTION_MAP = pgm.AdoptionMap(\n"
         "    tables={'parent_ref': pgm.TableMapping(target='parent_ref')},\n"
