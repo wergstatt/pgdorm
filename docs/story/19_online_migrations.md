@@ -423,7 +423,7 @@ WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relki
 SELECT oid, extname, extnamespace
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
--- → 3 rows
+-- → 4 rows
 SELECT migration_mode_type_id, code
 FROM _pgdorm.migration_mode_type
 ORDER BY migration_mode_type_id ASC;
