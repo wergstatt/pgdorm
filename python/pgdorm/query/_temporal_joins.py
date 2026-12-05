@@ -12,6 +12,7 @@ from pgdorm.model import (
     ExprBase,
     PgValue,
     QueryBuildError,
+    StiVariantInfo,
     unwrap_table_alias,
 )
 from pgdorm.query._joins import (
@@ -161,7 +162,13 @@ def resolve_temporal_join(
         eq_pairs, eq_cols = (), ()
 
     lint_msg: str | None = None
-    if not is_composite_order_indexed(base, eq_cols, right_col.name):
+    # Single-table variants share their root's physical indexes.
+    physical = (
+        base.__pg_inheritance__.root
+        if isinstance(base.__pg_inheritance__, StiVariantInfo)
+        else base
+    )
+    if not is_composite_order_indexed(physical, eq_cols, right_col.name):
         idx_cols = ", ".join(f"cls.{c}" for c in (*eq_cols, right_col.name))
         lint_msg = (
             f"JoinLint: asof_join/knn_join on {target_qual!r} lacks a composite B-tree index "
