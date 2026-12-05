@@ -16,7 +16,5 @@ CREATE TABLE IF NOT EXISTS unmanaged_note (
 
   CONSTRAINT pk_nkyqdvrr PRIMARY KEY (unmanaged_note_id)
 )
-
--- flush 3 · 1 RTT
--- [1]
+-- [3]
 COMMIT

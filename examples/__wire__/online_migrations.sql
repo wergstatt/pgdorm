@@ -1861,6 +1861,11 @@ INSERT INTO _pgdorm.migration_event (
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 101 · 1 RTT
+-- [1]
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_ojsnmigq
+  ON guest (badge_code)
+
+-- flush 102 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (
   migration_id,
@@ -1877,7 +1882,7 @@ INSERT INTO _pgdorm.migration_step (
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
--- flush 102 · 1 RTT
+-- flush 103 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -1888,7 +1893,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 103 · 1 RTT
+-- flush 104 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -1898,16 +1903,16 @@ SELECT set_config($1, $2, true)
 -- [4] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1))
 
--- flush 104 · 1 RTT
+-- flush 105 · 1 RTT
 -- [1]
 ALTER TABLE guest
   ADD CONSTRAINT uq_ojsnmigq UNIQUE USING INDEX uq_ojsnmigq
 
--- flush 105 · 1 RTT
+-- flush 106 · 1 RTT
 -- [1]
 COMMIT
 
--- flush 106 · 1 RTT
+-- flush 107 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (
   migration_id,
@@ -1924,7 +1929,7 @@ INSERT INTO _pgdorm.migration_step (
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
--- flush 107 · 1 RTT
+-- flush 108 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -1935,7 +1940,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 108 · 1 RTT
+-- flush 109 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -1945,16 +1950,16 @@ SELECT set_config($1, $2, true)
 -- [4] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1))
 
--- flush 109 · 1 RTT
+-- flush 110 · 1 RTT
 -- [1]
 ALTER TABLE guest
   VALIDATE CONSTRAINT ck_hyvgxeva
 
--- flush 110 · 1 RTT
+-- flush 111 · 1 RTT
 -- [1]
 COMMIT
 
--- flush 111 · 1 RTT
+-- flush 112 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (
   migration_id,
@@ -1971,7 +1976,7 @@ INSERT INTO _pgdorm.migration_step (
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
--- flush 112 · 1 RTT
+-- flush 113 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -1982,7 +1987,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 113 · 1 RTT
+-- flush 114 · 1 RTT
 -- [1] → 3 rows
 SELECT
   pg_class.oid,
@@ -1997,7 +2002,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 114 · 1 RTT
+-- flush 115 · 1 RTT
 -- [1] → 21 rows
 SELECT
   attrelid,
@@ -2082,7 +2087,7 @@ SELECT loyalty_tier_type_id, code
 FROM loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
--- flush 115 · 1 RTT
+-- flush 116 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
@@ -2111,7 +2116,7 @@ RETURNING
   duration_ms,
   error_detail
 
--- flush 116 · 1 RTT
+-- flush 117 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_event (
   migration_id,
@@ -2122,7 +2127,7 @@ INSERT INTO _pgdorm.migration_event (
 )
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 117 · 1 RTT
+-- flush 118 · 1 RTT
 -- [1] → 3 rows
 SELECT
   pg_class.oid,
@@ -2137,7 +2142,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_class.relname ASC
 
--- flush 118 · 1 RTT
+-- flush 119 · 1 RTT
 -- [1] → 21 rows
 SELECT
   attrelid,
@@ -2222,14 +2227,14 @@ SELECT loyalty_tier_type_id, code
 FROM loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
--- flush 119 · 1 RTT
+-- flush 120 · 1 RTT
 -- [1] → 1 row
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
--- flush 120 · 1 RTT
+-- flush 121 · 1 RTT
 -- [1] → 1 row
 SELECT
   migration_id,
@@ -2253,7 +2258,7 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3
 
--- flush 121 · 1 RTT
+-- flush 122 · 1 RTT
 -- [1] → 1 row
 UPDATE guest
 SET

@@ -183,7 +183,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
 <!-- dorm:wire online_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 225 statements in 121 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 226 statements in 122 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -543,7 +543,7 @@ VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
 ON CONFLICT (species_type_id) DO NOTHING;
 -- → 4 affected
 
--- … 185 more statements in examples/__wire__/online_migrations.sql
+-- … 186 more statements in examples/__wire__/online_migrations.sql
 ```
 
 </details>

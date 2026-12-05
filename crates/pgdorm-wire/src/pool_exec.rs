@@ -1,6 +1,7 @@
 //! Pool-level execution methods with 1-RTT transaction-pooler `search_path` scoping.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
@@ -14,6 +15,7 @@ use crate::conn::search_path::{
 };
 use crate::error::WireError;
 use crate::listen::PgListener;
+use crate::observer::{ExecutedStmt, FlushHooks, FlushSummary};
 use crate::pool::{PgPool, PooledConn};
 use crate::row::QueryResult;
 use crate::tx::{control_query, set_local_statement_timeout_query, PgTx, TxOptions};
@@ -28,26 +30,28 @@ impl PgPool {
         self.with_reused_retry(|mut guard| {
             let sp = sp.clone();
             async move {
+                let hooks = self.flush_hooks(guard.take_wait_us());
+                let sent = match sp {
+                    Some(sp) => {
+                        let escaped = sp.replace('\'', "''");
+                        format!(
+                            "BEGIN; SELECT set_config('search_path', '{escaped}', true); {sql}; COMMIT;"
+                        )
+                    }
+                    None => sql.to_string(),
+                };
+                let started = Instant::now();
                 let res = match guard.conn_or_err() {
                     Ok(conn) => {
-                        if let Some(sp) = sp {
-                            let escaped = sp.replace('\'', "''");
-                            let wrapped = format!(
-                                "BEGIN; SELECT set_config('search_path', '{escaped}', true); {sql}; COMMIT;"
-                            );
-                            let res = conn.execute_simple(&wrapped).await;
-                            if res.is_err()
-                                && (conn.tx_status() == b'E' || conn.tx_status() == b'T')
-                            {
-                                let _ = conn.execute_simple("ROLLBACK").await;
-                            }
-                            res
-                        } else {
-                            conn.execute_simple(sql).await
+                        let res = conn.execute_simple(&sent).await;
+                        if res.is_err() && (conn.tx_status() == b'E' || conn.tx_status() == b'T') {
+                            let _ = conn.execute_simple("ROLLBACK").await;
                         }
+                        res
                     }
                     Err(e) => Err(e),
                 };
+                emit_simple_flush(&hooks, &sent, started, res.as_ref().err());
                 (guard, res)
             }
         })
@@ -278,4 +282,30 @@ impl PgPool {
         let hooks = self.flush_hooks(guard.take_wait_us());
         Ok(PgTx::new(guard, hooks, options))
     }
+}
+
+/// Report a simple-protocol statement (`CREATE INDEX CONCURRENTLY`, schema DDL) as one flush, so
+/// traces and RTT counters see every round trip, not only extended-protocol pipelines.
+fn emit_simple_flush(hooks: &FlushHooks, sql: &str, started: Instant, err: Option<&WireError>) {
+    let wall_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+    hooks.emit_result(
+        FlushSummary {
+            stmt_count: 1,
+            hits: 0,
+            bytes_sent: sql.len(),
+            bytes_recv: 0,
+            wall_us,
+            err,
+        },
+        || {
+            vec![ExecutedStmt {
+                sql: sql.to_string(),
+                op_tag: None,
+                shape_hash: 0,
+                prepared_hit: false,
+                rows: 0,
+                rows_affected: 0,
+            }]
+        },
+    );
 }
