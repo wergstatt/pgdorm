@@ -324,5 +324,5 @@ Every case automatically seeds an isolated PostgreSQL schema via `psql`, runs `a
 
 | Previous | Next |
 | :--- | ---: |
-| [← Renaming Table Names](patterns/table-renames.md) | [Benchmarks →](../benchmarks/index.md) |
+| [← Porting Existing Apps](../guide/porting-existing-apps.md) | [Benchmarks →](../benchmarks/index.md) |
 <!-- /dorm:nav -->

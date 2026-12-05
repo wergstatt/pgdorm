@@ -89,12 +89,13 @@ Most ORMs stop at `INNER` / `LEFT` joins and force you into `DISTINCT` band-aids
 | **Point-in-time ASOF lookup** | Hand-rolled `LATERAL (SELECT ... ORDER BY ... LIMIT 1)` or `$queryRaw` | `pg.select(Booking).asof_join(TariffQuote, by=..., on_at=..., tolerance=...)` | **1 B-tree seek** (`Index Scan Backward` + `LIMIT 1`, zero `Sort`), composite-index `JoinLintError` ([Field Note 9](../story/field_notes_asof_and_knn_joins.md)) |
 | **Bidirectional closest-K (k-NN)** | `ORDER BY ABS(a - b)` (full scan + breaks on `interval`) or raw SQL | `pg.select(Booking).knn_join(TariffQuote, by=..., on_at=..., k=2, max_distance=...)` | **2 B-tree seeks** (`UNION ALL` lateral, $O(k \log N)$, zero extensions), composite-index `JoinLintError` ([Field Note 9](../story/field_notes_asof_and_knn_joins.md)) |
 
-### Schema Assimilation Walkthroughs (All 7 Frameworks)
+### Schema Assimilation Guides
 
-- [Django](../assimilation/frameworks/django.md) · [SQLAlchemy 2](../assimilation/frameworks/sqlalchemy.md) · [SQLModel](../assimilation/frameworks/sqlmodel.md) · [Tortoise ORM](../assimilation/frameworks/tortoise.md) · [Piccolo ORM](../assimilation/frameworks/piccolo.md) · [Peewee](../assimilation/frameworks/peewee.md) · [Pure SQL](../assimilation/frameworks/pure-sql.md)
+- [Assimilation Hub](../assimilation/index.md) · [Framework Differences (All 7 Stacks)](../assimilation/differences.md) · [Field-Tested Patterns](../assimilation/field-patterns.md) · [Deal Breakers](../assimilation/deal-breakers.md)
 
 ## House rules that will surprise you (in a good way)
 
+- **Explicit `schema="..."` & multi-schema migrations:** Every `pg.Table` and `pg.TypeTable` declares its PostgreSQL schema explicitly (directly or via an abstract base class), and `pgdorm.migrate` plans multi-schema DDL, views, functions, and triggers cleanly without leaking objects into `public`.
 - **Strict `<table_name>_id` PKs:** Permanent tables declare `<table_name>_id` (for instance `guest_id`, `booking_id`). That lets `.join(Booking)` emit `JOIN booking USING (booking_id)` automatically — and fail loudly with `JoinLintError` on ambiguous or unindexed joins.
 - **No accidental full-table wipes:** `pg.delete(Room)` or `pg.update(Room).set(...)` without a `.where(...)` raises `UnsafeDmlError` at query-build time (before anything hits the wire) unless you explicitly pass `.allow_full_table(reason="...")`.
 - **Constant SQL shapes (one prepared statement forever):** `in_any(...)` always compiles to `= ANY($1)` and `insert_many(...)` always compiles to `UNNEST(...)`. Whether you send 3 items or 3,000, PostgreSQL sees **one** SQL text, **one** prepared statement, and **one** cached plan. (Modern PostgreSQL also squashes variable `IN` lists inside `pg_stat_statements`; pgdorm gives you the same stability at the wire protocol level and for bulk inserts too.)
@@ -107,5 +108,5 @@ Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/
 
 | Previous | Next |
 | :--- | ---: |
-| [← House Rules & Error Fixes](house-rules-and-errors.md) | [Building Libraries on pgdorm →](library-authors.md) |
+| [← Why pgdorm?](why-pgdorm.md) | [House Rules & Error Fixes →](house-rules-and-errors.md) |
 <!-- /dorm:nav -->

@@ -154,5 +154,5 @@ For a copy-paste per-test `t_<hex>` schema isolation `conftest.py` (zero mocks, 
 
 | Previous | Next |
 | :--- | ---: |
-| [← Prepared Queries](prepared-queries.md) | [Porting Existing Apps →](porting-existing-apps.md) |
+| [← House Rules & Error Fixes](house-rules-and-errors.md) | [Cloud & Managed Postgres →](cloud-postgres.md) |
 <!-- /dorm:nav -->

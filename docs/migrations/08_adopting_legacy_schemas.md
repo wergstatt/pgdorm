@@ -191,7 +191,7 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
 
 Real legacy schemas often carry opaque SQL `CHECK` constraints, partial-index `WHERE` predicates, or `GENERATED` expressions that cannot be rewritten to typed `Expr[bool]` on day one. `pgdorm.migrate` isolates those behind explicit, migration-only escape hatches — `pgm.legacy_check(...)`, `pgm.legacy_where(...)`, and `pgm.legacy_generated(...)` — so you can keep zero drift while migrating incrementally.
 
-And when a legacy framework concatenated table names (like Peewee's `ordertag` → `order_tag`), name the target in `pgm.TableMapping` and run `pgm.detect_rename_impacts()` first to surface any unmanaged views, triggers, or routines referencing the old name (see also [Pattern 6 — Renaming Concatenated Table Names](../assimilation/patterns/table-renames.md)):
+And when a legacy framework concatenated table names (like Peewee's `ordertag` → `order_tag`), name the target in `pgm.TableMapping` and run `pgm.detect_rename_impacts()` first to surface any unmanaged views, triggers, or routines referencing the old name (see also [Canonical Constraint Renaming & `.matches()`](../assimilation/field-patterns.md#canonical-constraint-renaming-matches)):
 
 <!-- dorm:code mig_adopting_legacy_schemas#LegacyTariff -->
 ```python title="examples/214_mig_adopting_legacy_schemas.py · LegacyTariff"

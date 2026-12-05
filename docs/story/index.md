@@ -79,5 +79,5 @@ And when the last shift ends, read the **[Epilogue — Sunrise Over the Tagus](e
 
 | Previous | Next |
 | :--- | ---: |
-| [← Porting Existing Apps](../guide/porting-existing-apps.md) | [Cast →](cast.md) |
+| [← Migration Cookbook](../migrations/cookbook.md) | [Cast →](cast.md) |
 <!-- /dorm:nav -->

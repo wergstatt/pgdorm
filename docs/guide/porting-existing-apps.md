@@ -94,5 +94,5 @@ Phase 2 assimilation renames (`accounts` → `account`, `id` → `account_id`) i
 
 | Previous | Next |
 | :--- | ---: |
-| [← Production Apps & Wiring](production-apps.md) | [Story Map →](../story/index.md) |
+| [← Field-Tested Patterns](../assimilation/field-patterns.md) | [Deal Breakers & Matrix →](../assimilation/deal-breakers.md) |
 <!-- /dorm:nav -->

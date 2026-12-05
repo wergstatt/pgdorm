@@ -8,7 +8,7 @@
 
 | Exception | Raised When | Typical Cause | Jump To |
 | :--- | :--- | :--- | :--- |
-| `SchemaLintError` | Class definition / `Registry.freeze()` | `name="..."`, `id` PK, missing `*Type` suffix, string discriminator, partition PK | [SchemaLintError](#schemalinterror) |
+| `SchemaLintError` | Class definition / `Registry.freeze()` | Missing `schema=`, `name="..."`, `id` PK, missing `*Type` suffix, non-`IMMUTABLE` expression | [SchemaLintError](#schemalinterror) |
 | `JoinLintError` | Query build (`select().join(...)`) | Multiple FKs between two tables, unindexed FK, violated `require_using=True` | [JoinLintError](#joinlinterror) |
 | `UnsafeDmlError` | Query build (`update()` / `delete()`) | `UPDATE` or `DELETE` without `.where(...)` | [UnsafeDmlError](#unsafedmlerror) |
 | `QueryBuildError` | Query build | Writable CTE missing `.returning(...)`, invalid `GROUP BY` / window / expression | [QueryBuildError](#querybuilderror) |
@@ -140,8 +140,10 @@ class Payment(FrontDeskTable):
 
 PostgreSQL requires every `PRIMARY KEY` / `UNIQUE` constraint on a partitioned table to include all partition-key columns. Declare a composite primary key (e.g., `(door_event_id, scanned_at)`) when `pg.PartitionBy` is returned from `@classmethod def __constraints__(cls)` (see [Chapter 15](../story/15_partitioning_door_events.md)).
 
-### 6. Missing `on_delete`, mismatched FK column names, `UniqueNulls`, or SQL keywords
+### 6. Explicit `schema=`, `IMMUTABLE` volatility, `on_delete`, `UniqueNulls`, & SQL keywords
 
+- **Mandatory `schema="..."`**: Every concrete `pg.Table` and `pg.TypeTable` must declare an explicit `schema="..."` (directly on the class or inherited from an abstract base such as `class CoreTable(pg.Table, schema="core", abstract=True):`). Omitting `schema=` or targeting `_pgdorm` raises `SchemaLintError`.
+- **`IMMUTABLE` volatility on generated & index expressions**: PostgreSQL requires expressions inside `pg.Generated(...)`, expression `pg.Index(...)`, and `pg.PartitionBy(...)` to be `IMMUTABLE` (not `STABLE` or `VOLATILE`, e.g. `pg.now()` or timezone-dependent casts). `pgdorm` rejects non-`IMMUTABLE` expressions with `SchemaLintError` at model definition time.
 - **Explicit `on_delete`**: Every `pg.fk(...)`, `pg.self_fk(...)`, and `pg.ForeignKey(...)` must declare `on_delete=pg.enums.OnDelete.<ACTION>` (or `pg.SetNull(...)`). Implicit `TypeTable` auto-FKs (`room_category_type_id: Col[RoomCategoryType]`) and `pg.discriminator(...)` default to `OnDelete.RESTRICT` (raising `pg.RestrictViolationError` / SQLSTATE `23001` when deleting an in-use lookup value).
 - **Unified FK column naming**: Every FK column must be named `<ref_col>` (e.g. `guest_id`) or `<role>_<ref_col>` (e.g. `primary_guest_id`, `primary_voltage_level_type_id`).
 - **Explicit `nulls=` on nullable `UNIQUE`**: Any nullable `pg.col(unique=True)`, `pg.Unique(...)`, or unguarded `pg.Index(..., unique=True)` must specify `nulls=pg.enums.UniqueNulls.DISTINCT` or `pg.enums.UniqueNulls.NOT_DISTINCT`.
