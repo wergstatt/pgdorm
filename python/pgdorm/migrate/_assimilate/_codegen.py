@@ -1,5 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 from pgdorm.enums import _require_enum
 from pgdorm.migrate._assimilate._adoption import (
@@ -45,6 +46,8 @@ class ScaffoldResult:
     adoption_map: AdoptionMap
     table_names: tuple[str, ...]
     warnings: tuple[str, ...] = ()
+    extensions: tuple[str, ...] = ()
+    recovered_objects: tuple[Path, ...] = ()
 
 
 def _build_class_header(
@@ -179,9 +182,11 @@ def _assemble_scaffold_code(
     eff_adoption: AdoptionMap,
     proj: ScaffoldProjection,
     *,
+    schemas: tuple[str, ...],
     emit_app: bool,
     needs_pgm: bool = False,
     enum_cls_names: tuple[str, ...] = (),
+    required_extensions: tuple[str, ...] = (),
 ) -> str:
     header_lines: list[str] = []
     if imports:
@@ -196,7 +201,11 @@ def _assemble_scaffold_code(
         sections.append(render_adoption_map(eff_adoption))
         all_cls = [*enum_cls_names, *(proj.cls_by_target[t] for t in proj.ordered_targets)]
         tbl_tuple = format_tuple_literal(all_cls)
-        app_parts = [f"tables={tbl_tuple}"]
+        sch_tuple = format_tuple_literal([repr(s) for s in schemas])
+        app_parts = [f"schemas={sch_tuple}", f"tables={tbl_tuple}"]
+        if required_extensions:
+            ext_tuple = format_tuple_literal([repr(e) for e in required_extensions])
+            app_parts.append(f"extensions={ext_tuple}")
         if eff_adoption.ignore_tables:
             ign = ", ".join(repr(t) for t in sorted(eff_adoption.ignore_tables))
             app_parts.append(f"ignore_tables=frozenset({{{ign}}})")
@@ -212,6 +221,7 @@ def scaffold_models(
     enum_types: Mapping[str, Sequence[str]] = frozendict(),
     mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
     emit_app: bool = True,
+    required_extensions: Sequence[str] = (),
 ) -> ScaffoldResult:
     """Generate `pg.Table` / `pg.TypeTable` code from a schema snapshot."""
     _require_enum(mode, ScaffoldMode, param="mode")
@@ -251,14 +261,21 @@ def scaffold_models(
         )
         emitted_so_far.add(target)
 
+    norm_exts = tuple(sorted(set(required_extensions)))
+    enum_schemas = {t.split(".", 1)[0] for t in ref_enums if "." in t} | (
+        {"public"} if any("." not in t for t in ref_enums) else set()
+    )
+    app_schemas = (snapshot.schema, *sorted(enum_schemas - {snapshot.schema}))
     code = _assemble_scaffold_code(
         imports,
         blocks,
         eff_adoption,
         proj,
+        schemas=app_schemas,
         emit_app=emit_app,
         needs_pgm=bool(legacy_flag),
         enum_cls_names=enum_cls_names,
+        required_extensions=norm_exts,
     )
     enum_table_names = tuple(info.table_name for info in enum_info_by_type.values())
     return ScaffoldResult(
@@ -266,4 +283,5 @@ def scaffold_models(
         adoption_map=eff_adoption,
         table_names=(*enum_table_names, *proj.ordered_targets),
         warnings=tuple(warnings),
+        extensions=norm_exts,
     )

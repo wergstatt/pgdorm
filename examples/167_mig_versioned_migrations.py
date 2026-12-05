@@ -103,6 +103,7 @@ async def detect_and_apply_explicit_rename(
         ops=(pgm.rename_column(Guest, old="phone", new="contact_phone"),),
     )
     app = pgm.MigrationApp(
+        schemas=("core", "ops", "desk"),
         tables=RENAMED_TABLES,
         migrations=(*migrations, m_rename),
     )

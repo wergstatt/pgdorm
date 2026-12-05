@@ -4,6 +4,7 @@ from typing import assert_never
 from pgdorm.migrate._assimilate import plan_adoption, render_phased_sql
 from pgdorm.migrate._catalog import PGDORM_SCHEMA, HistoryDivergenceError
 from pgdorm.migrate._cli._format import format_drift, format_history, format_plan
+from pgdorm.migrate._cli._objects import cmd_objects_check, cmd_objects_sync
 from pgdorm.migrate._cli._offline import apply_rename_overrides, format_rename_hints
 from pgdorm.migrate._cli._parser import import_adoption_map
 from pgdorm.migrate._cli._types import (
@@ -14,6 +15,8 @@ from pgdorm.migrate._cli._types import (
     CmdResult,
     DriftCmd,
     HistoryCmd,
+    ObjectsCheckCmd,
+    ObjectsSyncCmd,
     PlanCmd,
     RenderCmd,
     StatusCmd,
@@ -36,12 +39,17 @@ from pgdorm.model import JsonObject, JsonValue
 async def _cmd_status(ctx: AppContext) -> CmdResult:
     hist = await migration_history(ctx.pool, schema=ctx.schema)
     drift = await check_drift(
-        ctx.pool, schema=ctx.schema, tables=ctx.app.tables, ignore_tables=ctx.ignore_tables
+        ctx.pool,
+        schema=ctx.schema,
+        schemas=ctx.app.schemas,
+        tables=ctx.app.tables,
+        ignore_tables=ctx.ignore_tables,
     )
     plan = await plan_migration(
         ctx.pool,
         ctx.app.tables,
         schema=ctx.schema,
+        schemas=ctx.app.schemas,
         online=ctx.app.online,
         ignore_tables=ctx.ignore_tables,
     )
@@ -76,6 +84,7 @@ async def _cmd_plan(ctx: AppContext, cmd: PlanCmd) -> CmdResult:
         ctx.pool,
         ctx.app.tables,
         schema=ctx.schema,
+        schemas=ctx.app.schemas,
         title=cmd.title,
         online=ctx.app.online,
         ignore_tables=ctx.ignore_tables,
@@ -92,6 +101,7 @@ async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
         ctx.app.tables,
         title=cmd.title,
         schema=ctx.schema,
+        schemas=ctx.app.schemas,
         online=ctx.app.online,
         lock_timeout=ctx.app.lock_timeout,
         statement_timeout=ctx.app.statement_timeout,
@@ -126,6 +136,7 @@ async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
         ctx.pool,
         ctx.app.migrations,
         schema=ctx.schema,
+        schemas=ctx.app.schemas,
         tables=ctx.app.tables,
         online=ctx.app.online,
         lock_timeout=ctx.app.lock_timeout,
@@ -134,6 +145,7 @@ async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
         lock_retry_delay=ctx.app.lock_retry_delay,
         allow_destructive=cmd.allow_destructive,
         allow_breaking=cmd.allow_breaking,
+        allow_newer_migrations=cmd.allow_newer_migrations,
         ignore_tables=ctx.ignore_tables,
     )
     rows_payload: list[JsonValue] = [
@@ -155,7 +167,11 @@ async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
 
 async def _cmd_drift(ctx: AppContext) -> CmdResult:
     report = await check_drift(
-        ctx.pool, schema=ctx.schema, tables=ctx.app.tables, ignore_tables=ctx.ignore_tables
+        ctx.pool,
+        schema=ctx.schema,
+        schemas=ctx.app.schemas,
+        tables=ctx.app.tables,
+        ignore_tables=ctx.ignore_tables,
     )
     exit_code = 3 if not report.has_baseline else (0 if report.in_sync else 2)
     return CmdResult(
@@ -176,6 +192,7 @@ async def _cmd_baseline(ctx: AppContext, cmd: BaselineCmd) -> CmdResult:
         ctx.pool,
         ctx.app.tables,
         schema=ctx.schema,
+        schemas=ctx.app.schemas,
         title=cmd.title,
         as_of=target_mig,
         ignore_tables=ctx.ignore_tables,
@@ -197,6 +214,7 @@ async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
         ctx.pool,
         ctx.app.tables,
         schema=ctx.schema,
+        schemas=ctx.app.schemas,
         title=cmd.title,
         online=ctx.app.online,
         ignore_tables=ctx.ignore_tables,
@@ -270,5 +288,9 @@ async def run_app_command(ctx: AppContext, cmd: AppCmd) -> CmdResult:
             return await _cmd_render(ctx, cmd)
         case AdoptPlanCmd():
             return await _cmd_adopt_plan(ctx, cmd)
+        case ObjectsSyncCmd():
+            return await cmd_objects_sync(ctx, cmd)
+        case ObjectsCheckCmd():
+            return await cmd_objects_check(ctx)
         case _:
             assert_never(cmd)

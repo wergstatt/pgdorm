@@ -948,6 +948,11 @@ class SchemaSnapshot:
     view_dependencies: tuple[ViewDependencySnapshot, ...] = ()
     extensions: tuple[str, ...] = ()
     schema_comment: str | None = None
+    functions: tuple[FunctionSnapshot, ...] = ()
+    views: tuple[ViewSnapshot, ...] = ()
+    triggers: tuple[TriggerSnapshot, ...] = ()
+    sequences: tuple[SequenceSnapshot, ...] = ()
+    enums: tuple[EnumSnapshot, ...] = ()
 ```
 <!-- /dorm:sig -->
 
@@ -1061,6 +1066,188 @@ def snapshot_from_tables(
 <!-- /dorm:sig -->
 
 Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection.
+
+## Programmable Object Snapshots, Boundary & SQL Mirror
+
+### `CrossBoundaryFk` {#CrossBoundaryFk}
+
+<!-- dorm:sig pgdorm.migrate:CrossBoundaryFk -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CrossBoundaryFk:
+    constraint_name: str
+    source_schema: str
+    source_table: str
+    target_schema: str
+    target_table: str
+    direction: Literal["outward", "inward"]
+```
+<!-- /dorm:sig -->
+
+Foreign key crossing the closed-world managed-schema boundary (`outward` or `inward`).
+
+### `FunctionSnapshot` {#FunctionSnapshot}
+
+<!-- dorm:sig pgdorm.migrate:FunctionSnapshot -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class FunctionSnapshot(_ToDictMixin):
+    schema: str
+    name: str
+    identity_args: str = ""
+    definition: str = ""
+    body_sha256: str = ""
+```
+<!-- /dorm:sig -->
+
+Immutable snapshot of a PostgreSQL function, including `identity_args` and `body_sha256`.
+
+### `ViewSnapshot` {#ViewSnapshot}
+
+<!-- dorm:sig pgdorm.migrate:ViewSnapshot -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ViewSnapshot(_ToDictMixin):
+    schema: str
+    name: str
+    definition: str = ""
+    materialized: bool = False
+    body_sha256: str = ""
+```
+<!-- /dorm:sig -->
+
+Immutable snapshot of a PostgreSQL view or materialized view.
+
+### `TriggerSnapshot` {#TriggerSnapshot}
+
+<!-- dorm:sig pgdorm.migrate:TriggerSnapshot -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TriggerSnapshot(_ToDictMixin):
+    schema: str
+    table: str
+    name: str
+    definition: str = ""
+    body_sha256: str = ""
+```
+<!-- /dorm:sig -->
+
+Immutable snapshot of a PostgreSQL trigger definition.
+
+### `SequenceSnapshot` {#SequenceSnapshot}
+
+<!-- dorm:sig pgdorm.migrate:SequenceSnapshot -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SequenceSnapshot(_ToDictMixin):
+    schema: str
+    name: str
+    data_type: str = "bigint"
+    start_value: int = 1
+    increment_by: int = 1
+    cycle: bool = False
+```
+<!-- /dorm:sig -->
+
+Immutable snapshot of a PostgreSQL sequence.
+
+### `EnumSnapshot` {#EnumSnapshot}
+
+<!-- dorm:sig pgdorm.migrate:EnumSnapshot -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class EnumSnapshot(_ToDictMixin):
+    schema: str
+    name: str
+    labels: tuple[str, ...] = ()
+```
+<!-- /dorm:sig -->
+
+Immutable snapshot of a PostgreSQL enum type and its ordered labels.
+
+### `ObjectMirrorSyncResult` {#ObjectMirrorSyncResult}
+
+<!-- dorm:sig pgdorm.migrate:ObjectMirrorSyncResult -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ObjectMirrorSyncResult:
+    written: tuple[Path, ...]
+    removed: tuple[Path, ...]
+    unchanged: tuple[Path, ...]
+```
+<!-- /dorm:sig -->
+
+Result of syncing the canonical on-disk SQL object mirror.
+
+### `ObjectMirrorDrift` {#ObjectMirrorDrift}
+
+<!-- dorm:sig pgdorm.migrate:ObjectMirrorDrift -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ObjectMirrorDrift:
+    path: Path
+    kind: Literal["missing", "modified", "extra"]
+```
+<!-- /dorm:sig -->
+
+A single drift entry (`missing`, `modified`, or `extra`) found in the on-disk SQL object mirror.
+
+### `ObjectMirrorCheckResult` {#ObjectMirrorCheckResult}
+
+<!-- dorm:sig pgdorm.migrate:ObjectMirrorCheckResult -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ObjectMirrorCheckResult:
+    drifts: tuple[ObjectMirrorDrift, ...]
+```
+<!-- /dorm:sig -->
+
+Result of checking the canonical on-disk SQL object mirror against a snapshot.
+
+### `object_mirror_path` {#object_mirror_path}
+
+<!-- dorm:sig pgdorm.migrate:object_mirror_path -->
+```python title="signature"
+def object_mirror_path(
+    migrations_dir: Path | str,
+    *,
+    schema: str,
+    kind: ObjectMirrorKind,
+    name: str,
+    identity: str = "",
+) -> Path: ...
+```
+<!-- /dorm:sig -->
+
+Compute `<migrations_dir>/objects/<schema>/{functions,triggers,views}/<name>__<sig8>.sql`.
+
+### `sync_object_mirror` {#sync_object_mirror}
+
+<!-- dorm:sig pgdorm.migrate:sync_object_mirror -->
+```python title="signature"
+def sync_object_mirror(
+    snapshot: SchemaSnapshot,
+    migrations_dir: Path | str,
+    *,
+    prune: bool = True,
+) -> ObjectMirrorSyncResult: ...
+```
+<!-- /dorm:sig -->
+
+Write canonical SQL object mirror files to disk and optionally prune stale files.
+
+### `check_object_mirror` {#check_object_mirror}
+
+<!-- dorm:sig pgdorm.migrate:check_object_mirror -->
+```python title="signature"
+def check_object_mirror(
+    snapshot: SchemaSnapshot,
+    migrations_dir: Path | str,
+) -> ObjectMirrorCheckResult: ...
+```
+<!-- /dorm:sig -->
+
+Verify that the on-disk SQL object mirror matches a `SchemaSnapshot`.
 
 ---
 

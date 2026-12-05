@@ -4,7 +4,13 @@ from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from pgdorm._pgdorm import RustCompiledDdl
-from pgdorm.migrate._catalog import DdlAction, HazardLevel, MigrationHazard, MigrationStep
+from pgdorm.migrate._catalog import (
+    DdlAction,
+    HazardLevel,
+    MigrationHazard,
+    MigrationStep,
+    sql_body_sha256,
+)
 from pgdorm.model import AnyTable
 from pgdorm.routine import SqlFunction
 from pgdorm.trigger import Trigger
@@ -31,6 +37,50 @@ def _norm(sql: str | None) -> str:
     return " ".join((sql or "").strip().split()).rstrip(";").lower()
 
 
+def _is_legacy_routine_unchanged(
+    routine: LegacyRoutineLike,
+    ddl_sql: str,
+    existing_functions: Mapping[str, str],
+) -> bool:
+    body_hash = sql_body_sha256(ddl_sql)
+    existing_hash = existing_functions.get(f"legacy:{routine.checksum}") or existing_functions.get(
+        body_hash
+    )
+    return existing_hash is not None and existing_hash in (routine.checksum, body_hash)
+
+
+def _plan_sql_function(
+    routine: SqlFunction[object],
+    *,
+    existing_functions: Mapping[str, str],
+    canonical_functions: Mapping[str, str],
+    steps: list[MigrationStep],
+    hazards: list[MigrationHazard],
+) -> None:
+    for variant in routine.variants:
+        sig = f"{variant.schema}.{variant.name}({','.join(variant.arg_types)})"
+        cur = existing_functions.get(sig)
+        des = canonical_functions.get(sig)
+        if cur is not None and des is not None and _norm(cur) == _norm(des):
+            continue
+        if cur is not None:
+            hazards.append(
+                MigrationHazard(
+                    level=HazardLevel.BREAKING,
+                    code="REBUILD",
+                    message=f"Function {sig!r} definition changed and will be replaced.",
+                )
+            )
+        for ddl in variant.to_ddl(or_replace=True):
+            steps.append(
+                MigrationStep(
+                    op_kind="CreateFunction",
+                    description=f"Create or replace function {sig}",
+                    action=DdlAction(ddl=ddl),
+                )
+            )
+
+
 def _plan_routines(
     routines: Sequence[SqlFunction[object] | LegacyRoutineLike],
     *,
@@ -41,36 +91,24 @@ def _plan_routines(
 ) -> None:
     for routine in routines:
         if isinstance(routine, SqlFunction):
-            for variant in routine.variants:
-                sig = f"{variant.schema}.{variant.name}({','.join(variant.arg_types)})"
-                cur = existing_functions.get(sig)
-                des = canonical_functions.get(sig)
-                if cur is not None and des is not None and _norm(cur) == _norm(des):
-                    continue
-                if cur is not None:
-                    hazards.append(
-                        MigrationHazard(
-                            level=HazardLevel.BREAKING,
-                            code="REBUILD",
-                            message=f"Function {sig!r} definition changed and will be replaced.",
-                        )
-                    )
-                for ddl in variant.to_ddl(or_replace=True):
-                    steps.append(
-                        MigrationStep(
-                            op_kind="CreateFunction",
-                            description=f"Create or replace function {sig}",
-                            action=DdlAction(ddl=ddl),
-                        )
-                    )
-        else:
-            steps.append(
-                MigrationStep(
-                    op_kind="LegacyRoutines",
-                    description=f"Apply legacy routines ({routine.checksum[:12]})",
-                    action=DdlAction(ddl=routine.to_ddl()),
-                )
+            _plan_sql_function(
+                routine,
+                existing_functions=existing_functions,
+                canonical_functions=canonical_functions,
+                steps=steps,
+                hazards=hazards,
             )
+            continue
+        ddl = routine.to_ddl()
+        if _is_legacy_routine_unchanged(routine, ddl.sql, existing_functions):
+            continue
+        steps.append(
+            MigrationStep(
+                op_kind="LegacyRoutines",
+                description=f"Apply legacy routines ({routine.checksum[:12]})",
+                action=DdlAction(ddl=ddl),
+            )
+        )
 
 
 def _plan_views(

@@ -26,4 +26,4 @@ ADOPTION_MAP = pgm.AdoptionMap(
 )
 
 
-APP = pgm.MigrationApp(tables=(Booking,))
+APP = pgm.MigrationApp(schemas=('public',), tables=(Booking,))

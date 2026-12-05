@@ -103,6 +103,7 @@ async def enqueue_job(tx: Transaction, queue: str, payload: dict[str, object]) -
 
 # --- doc:lib_migrations ---
 APP = MigrationApp(
+    schemas=("my_lib", "public"),
     tables=LIB_REGISTRY.tables,
     schema="my_lib",
 )

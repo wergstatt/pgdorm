@@ -117,9 +117,9 @@ def _append_preamble_ddls(
 ) -> None:
     exts = list(required_extensions(ordered))
     for fn in idx_fns:
-        has_unaccent = any("unaccent(" in d.sql for d in fn.to_ddl())
-        if has_unaccent and "unaccent" not in exts:  # pragma: no branch
-            exts.append("unaccent")
+        for ext in fn.extensions:
+            if ext not in exts:  # pragma: no branch
+                exts.append(ext)
     for name in exts:
         ddl = create_extension_ddl(name, EXTENSION_SCHEMA)
         queries.append(ddl_as_query(ddl))

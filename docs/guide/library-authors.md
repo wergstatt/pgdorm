@@ -72,6 +72,7 @@ Isolate your library's tables into a dedicated PostgreSQL schema (`schema="my_li
 <!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_migrations -->
 ```python title="tests/integration/docs/test_doc_quickstart_and_library.py · lib_migrations"
 APP = MigrationApp(
+    schemas=("my_lib", "public"),
     tables=LIB_REGISTRY.tables,
     schema="my_lib",
 )

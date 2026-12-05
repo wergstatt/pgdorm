@@ -1,0 +1,126 @@
+"""Schema-boundary and multi-cluster snapshot hash verification helpers for `_exec`."""
+
+from collections.abc import Sequence
+from typing import Literal
+
+from pgdorm.migrate._catalog import (
+    CrossBoundaryFk,
+    DriftError,
+    DriftItem,
+    DriftReport,
+    MigrationError,
+    SchemaSnapshot,
+    format_fk_closure_error,
+)
+from pgdorm.migrate._plan import AddForeignKey, CreateTable, MigrationOp
+from pgdorm.model import AnyTable
+
+
+def resolve_managed_schemas(
+    target_schema: str,
+    tables: Sequence[AnyTable],
+    schemas: Sequence[str] | None = None,
+    *,
+    pending_ops: Sequence[MigrationOp] = (),
+) -> tuple[str, ...]:
+    """Resolve explicit managed schemas, or infer them from `tables` / `pending_ops`."""
+    if schemas is not None:
+        return tuple(dict.fromkeys(schemas))
+    found = {
+        t.__pg_schema__ or target_schema
+        for t in tables
+        if not t.__pg_abstract__ and not t.__pg_read_only__ and t.__pg_temp_mode__ is None
+    }
+    if not found:
+        found = {
+            op.table.schema for op in pending_ops if isinstance(op, CreateTable) and op.table.schema
+        }
+    return tuple(sorted(found)) if found else (target_schema,)
+
+
+def verify_snapshot_hash(
+    actual_hash: str,
+    expected_hash: str,
+    *,
+    schema: str,
+    phase: Literal["before", "after"],
+    slug: str,
+) -> None:
+    """Raise `DriftError` when live catalog canonical hash differs from expected hash."""
+    if actual_hash == expected_hash:
+        return
+    detail = (
+        f"Migration {slug!r} expected {phase}_snapshot_hash={expected_hash[:12]}..., "
+        f"live DB has {actual_hash[:12]}..."
+    )
+    report = DriftReport(
+        schema=schema,
+        items=(DriftItem(kind=f"{phase}_snapshot_hash_mismatch", table="", detail=detail),),
+    )
+    raise DriftError(
+        f"Snapshot hash mismatch ({phase}) for migration {slug!r}: "
+        f"expected {expected_hash[:12]}..., got {actual_hash[:12]}...",
+        report=report,
+    )
+
+
+def _op_fk_violations(
+    op: MigrationOp,
+    managed_schemas: frozenset[str],
+    default_schema: str,
+) -> list[CrossBoundaryFk]:
+    if isinstance(op, CreateTable):
+        src_schema = op.table.schema or default_schema
+        return [
+            CrossBoundaryFk(
+                constraint_name=fk.name,
+                source_schema=src_schema,
+                source_table=op.table.name,
+                target_schema=fk.ref_schema or src_schema,
+                target_table=fk.ref_table,
+                direction="outward",
+            )
+            for fk in op.table.foreign_keys
+            if (fk.ref_schema or src_schema) not in managed_schemas
+        ]
+    if isinstance(op, AddForeignKey):
+        ref_schema = op.fk.ref_schema or default_schema
+        if ref_schema not in managed_schemas:
+            return [
+                CrossBoundaryFk(
+                    constraint_name=op.fk.name,
+                    source_schema=default_schema,
+                    source_table=op.table,
+                    target_schema=ref_schema,
+                    target_table=op.fk.ref_table,
+                    direction="outward",
+                )
+            ]
+    return []
+
+
+def check_migration_ops_fk_closure(
+    ops: Sequence[MigrationOp],
+    managed_schemas: frozenset[str],
+    default_schema: str,
+) -> None:
+    """Reject `CreateTable` or `AddForeignKey` ops targeting schemas outside `managed_schemas`."""
+    violations = [v for op in ops for v in _op_fk_violations(op, managed_schemas, default_schema)]
+    if violations:
+        raise MigrationError(format_fk_closure_error(violations, sorted(managed_schemas)))
+
+
+def verify_live_snapshot_hash(
+    live: SchemaSnapshot,
+    expected_hash: str,
+    *,
+    phase: Literal["before", "after"],
+    slug: str,
+) -> None:
+    verify_snapshot_hash(
+        live.canonical_hash(),
+        expected_hash,
+        schema=live.schema,
+        phase=phase,
+        slug=slug,
+    )

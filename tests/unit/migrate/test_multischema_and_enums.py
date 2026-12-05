@@ -7,10 +7,13 @@ pytestmark = pytest.mark.unit
 
 
 def test_migration_app_schemas_single_and_multi() -> None:
-    empty_app = pgm.MigrationApp(tables=(), schema="app")
+    empty_app = pgm.MigrationApp(schemas=("app",), tables=())
     assert empty_app.schemas == ("app",)
+    assert empty_app.schema == "app"
 
-    multi_app = pgm.MigrationApp(tables=(Region, Dormitory, Room, Guest, Booking))
+    multi_app = pgm.MigrationApp(
+        schemas=("core", "desk", "ops"), tables=(Region, Dormitory, Room, Guest, Booking)
+    )
     assert multi_app.schemas == ("core", "desk", "ops")
 
 

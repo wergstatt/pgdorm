@@ -55,4 +55,4 @@ ADOPTION_MAP = pgm.AdoptionMap(
 )
 
 
-APP = pgm.MigrationApp(tables=(RoomCategoryType, Amenity, Dormitory, Room, RoomsAmenity), ignore_tables=frozenset({'aerich'}))
+APP = pgm.MigrationApp(schemas=('public',), tables=(RoomCategoryType, Amenity, Dormitory, Room, RoomsAmenity), ignore_tables=frozenset({'aerich'}))

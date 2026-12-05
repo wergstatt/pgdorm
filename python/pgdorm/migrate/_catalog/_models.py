@@ -42,6 +42,30 @@ from pgdorm.migrate._catalog._models_objects import (
 from pgdorm.migrate._catalog._models_objects import (
     normalize_sql_expr as normalize_sql_expr,
 )
+from pgdorm.migrate._catalog._models_programmable import (
+    EnumSnapshot as EnumSnapshot,
+)
+from pgdorm.migrate._catalog._models_programmable import (
+    FunctionSnapshot as FunctionSnapshot,
+)
+from pgdorm.migrate._catalog._models_programmable import (
+    SequenceSnapshot as SequenceSnapshot,
+)
+from pgdorm.migrate._catalog._models_programmable import (
+    TriggerSnapshot as TriggerSnapshot,
+)
+from pgdorm.migrate._catalog._models_programmable import (
+    ViewSnapshot as ViewSnapshot,
+)
+from pgdorm.migrate._catalog._models_programmable import (
+    identity_args_sig8 as identity_args_sig8,
+)
+from pgdorm.migrate._catalog._models_programmable import (
+    normalize_sql_body as normalize_sql_body,
+)
+from pgdorm.migrate._catalog._models_programmable import (
+    sql_body_sha256 as sql_body_sha256,
+)
 from pgdorm.migrate._catalog._models_snapshot import (
     DdlAction as DdlAction,
 )

@@ -3,7 +3,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from pgdorm.migrate._assimilate._rules import AuditSeverity
-from pgdorm.migrate._catalog import SchemaSnapshot, TableSnapshot, dataclass_to_json_dict
+from pgdorm.migrate._catalog import (
+    CrossBoundaryFk,
+    SchemaSnapshot,
+    TableSnapshot,
+    dataclass_to_json_dict,
+)
 from pgdorm.migrate.enums import Confidence, OnboardingPhase, RoutineKind, RuleCategory
 from pgdorm.model import JsonObject, JsonValue
 
@@ -42,36 +47,14 @@ _BUILTIN_PG_TYPES: frozenset[str] = frozenset(
         "tstzrange",
     )
 )
-_PLURAL_EXCEPTIONS: frozenset[str] = frozenset(
-    (
-        "status",
-        "address",
-        "business",
-        "class",
-        "process",
-        "access",
-        "series",
-        "species",
-        "news",
-        "analysis",
-        "basis",
-        "alias",
-        "canvas",
-        "campus",
-        "bonus",
-        "focus",
-        "radius",
-        "census",
-        "atlas",
-        "physics",
-        "mathematics",
-        "statistics",
-        "economics",
-        "optics",
-        "ethics",
-        "bias",
-    )
-)
+# fmt: off
+_PLURAL_EXCEPTIONS: frozenset[str] = frozenset((
+    "status", "address", "business", "class", "process", "access", "series", "species",
+    "news", "analysis", "basis", "alias", "canvas", "campus", "bonus", "focus", "radius",
+    "census", "atlas", "physics", "mathematics", "statistics", "economics", "optics",
+    "ethics", "bias",
+))
+# fmt: on
 
 
 def is_likely_plural(word: str) -> bool:
@@ -112,6 +95,7 @@ def _is_fk_covered_in_snapshot(tbl: TableSnapshot, fk_cols: tuple[str, ...]) -> 
 class RoutineInfo:
     name: str
     kind: RoutineKind
+    identity_args: str = ""
     source: str = ""
     definition: str | None = None
 
@@ -162,7 +146,9 @@ class CatalogExtras:
     exclusion_constraints: tuple[ExclusionConstraintInfo, ...] = ()
     rls_policies: tuple[tuple[str, str], ...] = ()
     extensions: tuple[str, ...] = ()
+    required_extensions: tuple[str, ...] = ()
     extension_owned_tables: tuple[tuple[str, str], ...] = ()
+    cross_boundary_fks: tuple[CrossBoundaryFk, ...] = ()
     fk_metas: tuple[FkMetaInfo, ...] = ()
     serial_owned_columns: frozenset[tuple[str, str]] = frozenset()
     multidim_array_columns: frozenset[tuple[str, str]] = frozenset()

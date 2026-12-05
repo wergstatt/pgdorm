@@ -38,7 +38,12 @@ def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None)
     ]
     for op in plan.ops:
         lines.append(f"        {_render_op_expr(op)},")
-    lines.extend(["    ),", ")", ""])
+    lines.append("    ),")
+    if plan.before_snapshot_hash is not None:
+        lines.append(f"    before_snapshot_hash={plan.before_snapshot_hash!r},")
+    if plan.after_snapshot_hash is not None:
+        lines.append(f"    after_snapshot_hash={plan.after_snapshot_hash!r},")
+    lines.extend([")", ""])
     return "\n".join(lines)
 
 

@@ -134,6 +134,7 @@ async def acquire_running(
         checksum=plan.checksum,
         ops_json=[op_to_dict(op) for op in plan.ops],
         schema_snapshot={},
+        before_snapshot_hash=plan.before_snapshot_hash,
         locked_by=_runner_id(),
         lease_expires_at=expires,
     )
@@ -246,6 +247,7 @@ def _completion(
         .set(
             migration_status_type_id=MigrationStatusType.APPLIED,
             schema_snapshot=snapshot.to_dict(),
+            after_snapshot_hash=snapshot.canonical_hash(),
             finished_at=datetime.now(UTC),
             duration_ms=duration_ms,
             locked_by=None,
@@ -293,6 +295,7 @@ async def record_baseline(
         checksum=checksum,
         ops_json=[],
         schema_snapshot=snapshot.to_dict(),
+        after_snapshot_hash=snapshot.canonical_hash(),
         finished_at=datetime.now(UTC),
         duration_ms=0,
     )

@@ -99,8 +99,8 @@ def test_model_comments_and_policy_diff() -> None:
     assert "COMMENT ON COLUMN dorm.guest.first_name IS NULL" in sqls
 
     app = pgm.MigrationApp(
+        schemas=("desk",),
         tables=(Guest,),
-        schema="dorm",
         comments={"schema": "Main dormitory schema."},
         comment_policy=CommentPolicy.MANAGE,
     )

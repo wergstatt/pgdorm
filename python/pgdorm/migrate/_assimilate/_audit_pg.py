@@ -6,11 +6,9 @@ from pgdorm.migrate._assimilate._audit import (
     CatalogExtras,
     ExclusionConstraintInfo,
     FkMetaInfo,
-    OnboardingReport,
     RoutineInfo,
     TriggerInfo,
     ViewInfo,
-    analyze_onboarding,
 )
 from pgdorm.migrate._catalog import (
     PgAttribute,
@@ -31,7 +29,6 @@ from pgdorm.migrate._catalog import (
     catalog_pipeline,
     classify_pg_types,
     filter_extension_rels,
-    introspect_schema,
 )
 from pgdorm.migrate.enums import RoutineKind as _RK
 from pgdorm.query import ResultRow, func, lit, select
@@ -268,6 +265,7 @@ def _build_extras(
         RoutineInfo(
             name=str(r[1]),
             kind=_PROKIND_MAP.get(str(r[2]), _RK.FUNCTION),
+            identity_args=str(r[4] or ""),
             source=str(r[3] or ""),
             definition=proc_def_by_oid.get(as_int(r[0])) if include_definitions else None,
         )
@@ -336,7 +334,13 @@ async def introspect_catalog_extras(
         )
         h_procs = pipe.add(
             select(PgProc)
-            .columns(PgProc.oid, PgProc.proname, PgProc.prokind, PgProc.prosrc)
+            .columns(
+                PgProc.oid,
+                PgProc.proname,
+                PgProc.prokind,
+                PgProc.prosrc,
+                func("pg_catalog.pg_get_function_identity_arguments", PgProc.oid),
+            )
             .join(PgNamespace)
             .where(PgNamespace.nspname == schema)
             .order_by(PgProc.proname.asc())
@@ -380,19 +384,3 @@ async def introspect_catalog_extras(
         w2,
         include_definitions=include_definitions,
     )
-
-
-async def audit_schema(
-    conn: Pool | Transaction,
-    *,
-    schema: str | None = None,
-    ignore_tables: frozenset[str] = frozenset(),
-    include_definitions: bool = True,
-) -> OnboardingReport:
-    """Inspect a live PostgreSQL schema and return a full assimilation readiness report."""
-    target_schema = schema or (conn._search_path if isinstance(conn, Pool) else None) or "public"
-    snap = await introspect_schema(conn, target_schema, ignore_tables=ignore_tables)
-    extras = await introspect_catalog_extras(
-        conn, target_schema, include_definitions=include_definitions
-    )
-    return analyze_onboarding(snap, extras, ignore_tables=ignore_tables)

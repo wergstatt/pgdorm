@@ -196,7 +196,7 @@ async def introspect_schema(
         r for r in rel_rows if r.relname not in ignore_tables and r.oid not in ext_owned_oids
     ]
     if not target_rels:
-        return SchemaSnapshot(schema=schema, tables={})
+        return SchemaSnapshot(schema=schema, tables={}, extensions=exts)
 
     table_oids = [r.oid for r in target_rels]
     rel_name_by_oid: dict[int, tuple[str, str]] = {r.oid: (schema, r.relname) for r in target_rels}

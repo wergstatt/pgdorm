@@ -67,6 +67,7 @@ def _starter_files(pkg: str) -> dict[str, str]:
             "import pgdorm.migrate as pgm\n"
             f"from {pkg}.models import TABLES\n\n"
             "APP = pgm.MigrationApp(\n"
+            '    schemas=("public",),\n'
             "    tables=TABLES,\n"
             f'    migrations=pgm.discover_migrations("{pkg}.migrations"),\n'
             ")\n"

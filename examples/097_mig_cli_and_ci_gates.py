@@ -19,7 +19,7 @@ class UnmanagedNote(pg.Table, schema="public"):
 
 
 def build_app() -> pgm.MigrationApp:
-    return pgm.MigrationApp(tables=ACT1_TABLES)
+    return pgm.MigrationApp(schemas=("core", "ops"), tables=ACT1_TABLES)
 
 
 APP = build_app()

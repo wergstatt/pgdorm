@@ -133,8 +133,10 @@ async def test_messy_pg18_schema_bind_and_sync_roundtrip(
         # Invariant B: sync_schema onto a fresh schema succeeds and is idempotent.
         fresh_code = (
             res.code.replace(f"schema={src_schema!r}", f"schema={fresh_schema!r}")
+            .replace(f"schemas=({src_schema!r},)", f"schemas=({fresh_schema!r},)")
             .replace("schema='public'", f"schema={fresh_schema!r}")
             .replace('schema="public"', f"schema={fresh_schema!r}")
+            .replace("schemas=('public',)", f"schemas=({fresh_schema!r},)")
         )
         fresh_app = _exec_migration_app(fresh_code, f"<fresh_{suffix}>")
         async with await pg.Pool.connect(

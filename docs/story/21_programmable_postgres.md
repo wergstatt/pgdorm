@@ -114,6 +114,7 @@ async def query_views(pool: pg.Pool, dorm: Dormitory) -> None:
     parallel=pg.enums.Parallel.SAFE,
     strict=True,
     volatility_override="unaccent dictionary is pinned to public.unaccent",
+    extensions=("unaccent",),
 )
 def immutable_unaccent(value: pg.Arg[str]) -> str:
     return pg.func("public.unaccent", pg.lit("public.unaccent"), value, returns=str)  # ty: ignore[invalid-explicit-return]

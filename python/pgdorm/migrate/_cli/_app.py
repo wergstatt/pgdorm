@@ -94,6 +94,7 @@ async def _run_scaffold(common: CommonOptions, cmd: ScaffoldCmd, dsn: str) -> in
             assimilate_enums=cmd.assimilate_enums,
             modernize=cmd.modernize,
             surrogate_pk=cmd.surrogate_pk,
+            migrations_dir=common.migrations_dir,
         )
     if cmd.out is not None:
         cmd.out.write_text(scaf.code, encoding="utf-8")
@@ -200,6 +201,7 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
             schema=target_schema,
             ignore_tables=_effective_ignore_tables(app, common, cfg),
             as_json=common.as_json,
+            migrations_dir=common.migrations_dir or app.migrations_path,
         )
         try:
             return _emit_result(await run_app_command(ctx, cmd))
