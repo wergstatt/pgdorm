@@ -8,12 +8,7 @@ use crate::ddl_helpers::{
     build_temp_scratch, build_temporal_constraint, compile_create_index_sql,
     PyIdentitySeqOptionsTuple,
 };
-use crate::ddl_objects::{
-    ddl_add_check, ddl_add_fk, ddl_add_primary_key, ddl_add_unique, ddl_add_unique_using_index,
-    ddl_alter_sequence_owned_by, ddl_create_policy, ddl_create_sequence, ddl_drop_constraint,
-    ddl_drop_index, ddl_drop_schema, ddl_drop_sequence, ddl_enable_rls, ddl_grant_schema,
-    ddl_restart_identity, ddl_validate_constraint,
-};
+use crate::ddl_objects::*;
 use crate::schema::{
     parse_table_def, PyCreateIndexSpec, PyCreateTableSpec, PyDdlColSpec, PyDdlFkSpec, PyTableIrSpec,
 };
@@ -305,6 +300,16 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
+    fn rename_constraint(s: String, t: String, old_name: String, new_name: String) -> Self {
+        crate::ddl_objects::ddl_rename_constraint(s, t, old_name, new_name)
+    }
+
+    #[staticmethod]
+    fn rename_index(s: String, old_name: String, new_name: String) -> Self {
+        crate::ddl_objects::ddl_rename_index(s, old_name, new_name)
+    }
+
+    #[staticmethod]
     fn validate_constraint(schema: String, table: String, name: String) -> Self {
         ddl_validate_constraint(schema, table, name)
     }
@@ -357,14 +362,8 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    fn alter_sequence_owned_by(
-        schema: String,
-        name: String,
-        table_schema: String,
-        table: String,
-        column: String,
-    ) -> Self {
-        ddl_alter_sequence_owned_by(schema, name, table_schema, table, column)
+    fn alter_sequence_owned_by(s: String, n: String, ts: String, t: String, c: String) -> Self {
+        ddl_alter_sequence_owned_by(s, n, ts, t, c)
     }
 
     #[staticmethod]

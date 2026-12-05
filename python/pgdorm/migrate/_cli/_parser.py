@@ -123,7 +123,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_up.add_argument("--allow-destructive", action="store_true")
     p_up.add_argument("--allow-breaking", action="store_true")
 
-    sub.add_parser("drift", help="Check live pg_catalog against last snapshot (exit 2 on drift).")
+    sub.add_parser(
+        "drift",
+        help=(
+            "Compare last recorded _pgdorm snapshot against live pg_catalog "
+            "(exit 2 on drift, 3 if no baseline; use 'plan' to compare against models)."
+        ),
+    )
 
     p_base = sub.add_parser("baseline", help="Adopt an existing schema into _pgdorm.")
     p_base.add_argument("--title", default="baseline")

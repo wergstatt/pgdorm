@@ -91,6 +91,9 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         DdlStmt::CreateSequence { .. }
         | DdlStmt::AlterSequenceOwnedBy { .. }
         | DdlStmt::DropSequence { .. } => sequence::compile_sequence_ddl(stmt),
+        DdlStmt::RenameConstraint { .. } | DdlStmt::RenameIndex { .. } => {
+            table::compile_rename_ddl(stmt)
+        }
         DdlStmt::DropConstraint { .. }
         | DdlStmt::ValidateConstraint { .. }
         | DdlStmt::CreateIndex { .. }

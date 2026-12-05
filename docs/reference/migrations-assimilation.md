@@ -462,6 +462,8 @@ def detect_rename_impacts(
     adoption: AdoptionMap,
     live: SchemaSnapshot,
     extras: CatalogExtras,
+    *,
+    desired: SchemaSnapshot | None = None,
 ) -> tuple[AdoptionImpactWarning, ...]: ...
 ```
 <!-- /dorm:sig -->
@@ -616,6 +618,7 @@ def suggest_adoption_map(
     *,
     candidates: Sequence[TypeTableCandidate] = (),
     type_tables: frozenset[str] = frozenset(),
+    promote_type_tables: bool = False,
     ignore_tables: frozenset[str] = frozenset(),
     enum_types: Mapping[str, Sequence[str]] = frozendict(),
     modernize: bool = False,

@@ -188,6 +188,35 @@ pub(super) fn compile_schema_and_table_ddl(stmt: &DdlStmt) -> String {
     }
 }
 
+pub(super) fn compile_rename_ddl(stmt: &DdlStmt) -> String {
+    match stmt {
+        DdlStmt::RenameConstraint {
+            schema,
+            table,
+            old_name,
+            new_name,
+        } => alter_table(
+            schema,
+            table,
+            format_args!(
+                "RENAME CONSTRAINT {} TO {}",
+                quote_ident(old_name),
+                quote_ident(new_name)
+            ),
+        ),
+        DdlStmt::RenameIndex {
+            schema,
+            old_name,
+            new_name,
+        } => format!(
+            "ALTER INDEX {}\n  RENAME TO {}",
+            qualify_table(Some(schema), old_name),
+            quote_ident(new_name)
+        ),
+        _ => unreachable!("non-rename variant routed to compile_rename_ddl"),
+    }
+}
+
 pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
     match stmt {
         DdlStmt::DropConstraint {

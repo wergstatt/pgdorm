@@ -1,6 +1,6 @@
 from pgdorm.migrate._assimilate._adoption_models import AdoptionImpactWarning, AdoptionMap
 from pgdorm.migrate._assimilate._audit import CatalogExtras
-from pgdorm.migrate._catalog import SchemaSnapshot
+from pgdorm.migrate._catalog import SchemaSnapshot, normalize_pg_type
 from pgdorm.migrate._plan import expr_referenced_columns
 from pgdorm.migrate.enums import PkStrategy
 
@@ -119,10 +119,74 @@ def _detect_demoted_pk_fk_impacts(
                 )
 
 
+def _is_varchar_type(pg_type: str) -> bool:
+    norm = normalize_pg_type(pg_type)
+    return norm == "character varying" or norm.startswith("character varying(")
+
+
+def _check_table_view_widenings(
+    src: str,
+    live: SchemaSnapshot,
+    desired: SchemaSnapshot,
+    adoption: AdoptionMap,
+    views_by_col: dict[tuple[str, str | None], list[str]],
+    warnings: list[AdoptionImpactWarning],
+) -> None:
+    tm = adoption.tables.get(src)
+    target_tbl = tm.target if tm is not None else src
+    des_tbl = desired.tables.get(target_tbl)
+    if des_tbl is None:
+        return
+    des_cols = des_tbl.column_map()
+    for col in live.tables[src].columns:
+        target_col = tm.columns.get(col.name, col.name) if tm is not None else col.name
+        des_col = des_cols.get(target_col)
+        if not _is_varchar_type(col.pg_type) or des_col is None:
+            continue
+        if normalize_pg_type(des_col.pg_type) != "text":
+            continue
+        hit_views = sorted(
+            set(views_by_col.get((src, col.name), ())) | set(views_by_col.get((src, None), ()))
+        )
+        if hit_views:
+            warnings.append(
+                AdoptionImpactWarning(
+                    object_kind="view",
+                    object_name=", ".join(hit_views),
+                    table=src,
+                    referenced_old=f"{src}.{col.name}",
+                    detail=(
+                        f"Skipped cosmetic {col.pg_type} -> text widening on "
+                        f"{target_tbl}.{target_col} because dependent view(s) "
+                        f"{', '.join(hit_views)} reference it; recreate views to widen."
+                    ),
+                )
+            )
+
+
+def _detect_view_blocked_type_widenings(
+    live: SchemaSnapshot,
+    desired: SchemaSnapshot | None,
+    adoption: AdoptionMap,
+    warnings: list[AdoptionImpactWarning],
+) -> None:
+    if desired is None or not live.view_dependencies:
+        return
+    views_by_col: dict[tuple[str, str | None], list[str]] = {}
+    for vd in live.view_dependencies:
+        views_by_col.setdefault((vd.table_name, vd.column_name), []).append(vd.view_name)
+    skip = adoption.ignore_tables | adoption.drop_tables
+    for src in sorted(live.tables):
+        if src not in skip:
+            _check_table_view_widenings(src, live, desired, adoption, views_by_col, warnings)
+
+
 def detect_rename_impacts(
     adoption: AdoptionMap,
     live: SchemaSnapshot,
     extras: CatalogExtras,
+    *,
+    desired: SchemaSnapshot | None = None,
 ) -> tuple[AdoptionImpactWarning, ...]:
     """Identify views, triggers, routines, CHECKs, and FKs affected by planned renames."""
     renamed_tables = {src: tm.target for src, tm in adoption.tables.items() if tm.target != src}
@@ -144,4 +208,5 @@ def detect_rename_impacts(
     )
     _detect_routine_and_check_impacts(live, extras, renamed_tables, renamed_cols_by_table, warnings)
     _detect_demoted_pk_fk_impacts(live, demoted_pk_tables, warnings)
+    _detect_view_blocked_type_widenings(live, desired, adoption, warnings)
     return tuple(warnings)

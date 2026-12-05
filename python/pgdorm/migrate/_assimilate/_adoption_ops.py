@@ -6,10 +6,12 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     TableSnapshot,
     clamp_pg_ident,
+    normalize_pg_type,
 )
 from pgdorm.migrate._plan import (
     AddForeignKey,
     AddUnique,
+    AlterColumnType,
     DropConstraint,
     MigrationOp,
     RenameColumn,
@@ -197,6 +199,31 @@ def _rebind_demoted_pk_fks(
     return drops, adds, tx_uq_targets
 
 
+def _is_cosmetic_varchar_to_text(old_type: str, new_type: str) -> bool:
+    old_norm = normalize_pg_type(old_type)
+    new_norm = normalize_pg_type(new_type)
+    return new_norm == "text" and (
+        old_norm == "character varying" or old_norm.startswith("character varying(")
+    )
+
+
+def _view_dependent_target_cols(
+    live: SchemaSnapshot, adoption: AdoptionMap
+) -> frozenset[tuple[str, str]]:
+    deps: set[tuple[str, str]] = set()
+    for vd in live.view_dependencies:
+        tm = adoption.tables.get(vd.table_name)
+        target_tbl = tm.target if tm is not None else vd.table_name
+        if vd.column_name is None:
+            deps.add((target_tbl, ""))
+        else:
+            target_col = (
+                tm.columns.get(vd.column_name, vd.column_name) if tm is not None else vd.column_name
+            )
+            deps.add((target_tbl, target_col))
+    return frozenset(deps)
+
+
 def build_adoption_ops(
     live: SchemaSnapshot,
     desired: SchemaSnapshot,
@@ -223,12 +250,19 @@ def build_adoption_ops(
         desired,
         canonical_desired=canonical_desired,
     )
-    diff_ops: list[MigrationOp] = [
-        replace(op, transactional_only=True)
-        if isinstance(op, AddUnique) and (op.table, op.unique.columns) in tx_uq_targets
-        else op
-        for op in raw_diff
-    ]
+    view_dep_cols = _view_dependent_target_cols(live, adoption)
+    diff_ops: list[MigrationOp] = []
+    for op in raw_diff:
+        if (
+            isinstance(op, AlterColumnType)
+            and _is_cosmetic_varchar_to_text(op.old_type, op.new_type)
+            and ((op.table, op.column) in view_dep_cols or (op.table, "") in view_dep_cols)
+        ):
+            continue
+        if isinstance(op, AddUnique) and (op.table, op.unique.columns) in tx_uq_targets:
+            diff_ops.append(replace(op, transactional_only=True))
+        else:
+            diff_ops.append(op)
     diff_add_fk_keys = {
         (op.table, op.fk.columns, op.fk.ref_table, op.fk.ref_columns)
         for op in diff_ops

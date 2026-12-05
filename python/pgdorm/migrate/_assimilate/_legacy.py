@@ -6,7 +6,9 @@ from pgdorm.model import (
     Generated,
     LegacyWhere,
     PgValue,
+    ServerDefault,
     make_legacy_check,
+    make_legacy_default,
     make_legacy_generated,
 )
 
@@ -14,6 +16,11 @@ from pgdorm.model import (
 def legacy_check(expr_sql: str) -> Check:
     """Wrap a legacy PostgreSQL CHECK predicate kept verbatim during assimilation."""
     return make_legacy_check(expr_sql)
+
+
+def legacy_default(expr_sql: str) -> ServerDefault:
+    """Wrap a legacy PostgreSQL column DEFAULT expression kept verbatim during assimilation."""
+    return make_legacy_default(expr_sql)
 
 
 def legacy_where(expr_sql: str) -> LegacyWhere:

@@ -347,8 +347,8 @@ def test_facade_dunder_all_hygiene_and_pure_typing_facade() -> None:
             violations.append(f"{mod_name}: __all__ names missing from module: {missing}")
 
     migrate_mod = importlib.import_module("pgdorm.migrate")
-    assert len(migrate_mod.__all__) <= 175, (
-        f"pgdorm.migrate.__all__ grew to {len(migrate_mod.__all__)} (cap: <= 175)"
+    assert len(migrate_mod.__all__) <= 178, (
+        f"pgdorm.migrate.__all__ grew to {len(migrate_mod.__all__)} (cap: <= 178)"
     )
 
     typing_mod = importlib.import_module("pgdorm.typing")

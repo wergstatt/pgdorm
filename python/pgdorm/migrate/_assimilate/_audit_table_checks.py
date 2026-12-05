@@ -214,20 +214,25 @@ def check_table_columns(
 def check_table_constraints(
     tname: str, tbl: TableSnapshot, findings: list[OnboardingFinding]
 ) -> None:
-    for fk in tbl.foreign_keys:
-        if not _is_fk_covered_in_snapshot(tbl, fk.columns):
-            findings.append(
-                make_finding(
-                    "UNINDEXED_FK",
-                    object_kind="foreign_key",
-                    object_name=fk.name,
-                    table=tname,
-                    message=(
-                        f"FK {fk.name!r} on {tname}({', '.join(fk.columns)}) "
-                        "has no covering B-tree index."
-                    ),
-                )
+    uncovered_fks = [
+        fk for fk in tbl.foreign_keys if not _is_fk_covered_in_snapshot(tbl, fk.columns)
+    ]
+    if uncovered_fks:
+        fk_names = ", ".join(fk.name for fk in uncovered_fks)
+        fk_cols = ", ".join(f"({', '.join(fk.columns)})" for fk in uncovered_fks)
+        findings.append(
+            make_finding(
+                "UNINDEXED_FK",
+                object_kind="foreign_key",
+                object_name=fk_names,
+                table=tname,
+                message=(
+                    f"{len(uncovered_fks)} FK(s) on {tname} ({fk_cols}) lack a covering "
+                    "B-tree index; adoption adds FK indexes automatically."
+                ),
             )
+        )
+    for fk in tbl.foreign_keys:
         if not fk.validated:
             findings.append(
                 make_finding(
@@ -309,7 +314,7 @@ def _candidate_for_table(
         ),
         None,
     )
-    if code_col is None or (not refs and not tname.endswith("_type")):
+    if code_col is None or (not refs and not tname.endswith(("_type", "_types"))):
         return None
     is_small_shape = len(tbl.columns) <= 4 and code_col.name.lower() in _LOOKUP_CODE_NAMES
     confidence = Confidence.HIGH if (refs and is_small_shape) else Confidence.MEDIUM

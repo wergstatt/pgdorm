@@ -142,6 +142,7 @@ class DriftReport:
     items: tuple[DriftItem, ...]
     invalid_indexes: tuple[tuple[str, str], ...] = ()
     unvalidated_constraints: tuple[tuple[str, str], ...] = ()
+    has_baseline: bool = True
 
     @property
     def in_sync(self) -> bool:
