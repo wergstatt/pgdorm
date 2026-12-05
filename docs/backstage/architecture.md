@@ -88,7 +88,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate` | 2 | `migrate._cli`, `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 1 | 0.86 |
 | `migrate._cli` | 8 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums` | 1 | 0.89 |
 | `migrate._assimilate` | 20 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.82 |
-| `migrate._exec` | 5 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.70 |
+| `migrate._exec` | 6 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.70 |
 | `migrate._plan` | 21 | `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 4 | 0.60 |
 | `migrate._catalog` | 10 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.50 |
 | `migrate.enums` | 1 | — | 5 | 0.00 |
@@ -97,7 +97,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model` | 31 | `enums`, `_pgdorm` | 9 | 0.18 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (52), `pgdorm._pgdorm` (50), `pgdorm.enums` (46), `pgdorm.migrate._catalog` (44), `pgdorm.migrate.enums` (24).
+**Most imported from other packages:** `pgdorm.model` (52), `pgdorm._pgdorm` (51), `pgdorm.enums` (46), `pgdorm.migrate._catalog` (45), `pgdorm.migrate.enums` (24).
 
 **Widest importers:** `pgdorm.model` (21), `pgdorm.migrate._assimilate._runner` (14), `pgdorm.model._table` (14), `pgdorm.query` (13), `pgdorm.query._compile` (13).
 <!-- /dorm:arch -->
@@ -155,7 +155,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 <!-- dorm:arch budget -->
 - **File size:** 29 Python modules and 18 Rust files are over the 350-line budget.
-- **Cognitive complexity:** 32 Python functions score over 15.
+- **Cognitive complexity:** 31 Python functions score over 15.
 
 <details markdown="1">
 <summary>Grandfathered functions (cognitive-complexity caps)</summary>
@@ -189,7 +189,6 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `tools/docsgen/lint.py::check_markdown` | 18 |
 | `tools/docsgen/sync.py::render_mkdocs_nav` | 18 |
 | `tools/docsgen/wire.py::render_book_sql` | 18 |
-| `pgdorm/migrate/_exec/_runner.py::_run_tx_group` | 17 |
 | `pgdorm/query/_joins.py::resolve_join` | 17 |
 | `tools/docsgen/art.py::_eyes` | 17 |
 | `pgdorm/query/_compile_select.py::compile_select` | 16 |
@@ -210,9 +209,9 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `tools/docsgen/story.py` | 624 |
 | `crates/pgdorm-wire/src/transport.rs` | 615 |
 | `tools/release.py` | 606 |
-| `python/pgdorm/migrate/_exec/_runner.py` | 590 |
 | `tools/docsgen/assimilation_compare.py` | 589 |
 | `python/pgdorm/migrate/_catalog/_models.py` | 576 |
+| `python/pgdorm/migrate/_exec/_runner.py` | 572 |
 | `python/pgdorm/model/_expr.py` | 565 |
 | `crates/pgdorm-compiler/src/compose.rs` | 546 |
 | `crates/pgdorm-compiler/src/emit/mod.rs` | 523 |

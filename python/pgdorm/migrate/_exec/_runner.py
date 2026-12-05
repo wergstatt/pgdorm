@@ -23,6 +23,7 @@ from pgdorm.migrate._catalog import (
     pooler_search_path,
     snapshot_from_tables,
 )
+from pgdorm.migrate._exec._batch import record_group_applied, run_steps_committed
 from pgdorm.migrate._exec._history import resolve_pending_migrations
 from pgdorm.migrate._exec._ledger import (
     acquire_running,
@@ -207,32 +208,13 @@ async def _run_tx_group(
                     **pooler_search_path(pool),
                 }
             ) as tx:
-                await tx.advisory_xact_lock(f"pgdorm_ddl:{target_schema}")
-                for _, step in group:
-                    await execute_step(tx, step)
+                await run_steps_committed(
+                    tx, [step for _, step in group], ddl_lock_key=f"pgdorm_ddl:{target_schema}"
+                )
             elapsed_ms = int((time.monotonic() - t0) * 1000)
-            for idx, step in group:
-                await record_step(
-                    pool,
-                    migration_id=migration_id,
-                    step_index=idx,
-                    op_kind=step.op_kind,
-                    target_table=step.target_table,
-                    sql_text=step.sql,
-                    lock_mode=step.lock_mode,
-                    hazard_level=step.hazard_level,
-                    transactional=True,
-                    status=MigrationStatusEnum.APPLIED,
-                    duration_ms=elapsed_ms,
-                )
-                await record_event(
-                    pool,
-                    migration_id=migration_id,
-                    event_type=MigrationEventTypeEnum.STEP_OK,
-                    step_index=idx,
-                    duration_ms=elapsed_ms,
-                    detail=step.description,
-                )
+            await record_group_applied(
+                pool, migration_id=migration_id, group=group, duration_ms=elapsed_ms
+            )
             return
         except PostgresError as exc:
             if exc.sqlstate == _LOCK_NOT_AVAILABLE_SQLSTATE:

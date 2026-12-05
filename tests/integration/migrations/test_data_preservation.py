@@ -218,3 +218,29 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
     assert ddl_drift == ()
     noop_plan = await pgm.plan_migration(pg_db, v2_tables, title="noop")
     assert noop_plan.ops == ()
+
+
+@pytest.mark.integration
+async def test_apply_ddl_runs_python_steps_inside_the_callers_transaction(pg_db: TestDB) -> None:
+    """A RunPython step reuses an open transaction, so it rolls back together with the caller."""
+    seen: list[bool] = []
+
+    async def _probe(tx: pg.Transaction) -> None:
+        seen.append(isinstance(tx, pg.Transaction))
+        await tx.execute(pg.insert(PreservedNote).values(PreservedNote(body="in-tx")))
+
+    async def _apply_then_abort() -> None:
+        async with pg_db.transaction() as tx:
+            await pgm.apply_ddl(tx, pgm.RunPython(name="probe", fn=_probe), schema=pg_db.schema)
+            raise RuntimeError("abort")
+
+    await pg_db.create_all(PreservedNote)
+    with pytest.raises(RuntimeError, match="abort"):
+        await _apply_then_abort()
+    assert seen == [True]
+    assert await pg_db.all(pg.select(PreservedNote)) == []
+
+
+class PreservedNote(Table):
+    preserved_note_id: Col[int] = pg.pk(default=pg.identity())
+    body: Col[str]
