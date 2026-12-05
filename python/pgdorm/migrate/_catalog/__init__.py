@@ -1,6 +1,6 @@
 from pgdorm.migrate._catalog._canon import canonicalize_snapshot_with_pg
 from pgdorm.migrate._catalog._from_pg import introspect_schema
-from pgdorm.migrate._catalog._from_tables import is_leftmost_prefix, snapshot_from_tables
+from pgdorm.migrate._catalog._from_tables import snapshot_from_tables
 from pgdorm.migrate._catalog._json_serde import dataclass_to_json_dict
 from pgdorm.migrate._catalog._models import (
     PG_MAX_IDENT_BYTES,
@@ -120,7 +120,6 @@ __all__ = [
     "clamp_pg_ident",
     "dataclass_to_json_dict",
     "introspect_schema",
-    "is_leftmost_prefix",
     "normalize_pg_type",
     "normalize_sql_expr",
     "pooler_search_path",

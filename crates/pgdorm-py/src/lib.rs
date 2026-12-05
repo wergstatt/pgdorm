@@ -40,7 +40,7 @@ use crate::expr::PyExpr;
 use crate::listen::PyListener;
 use crate::pool::{PyPool, PyRowStream, PySession, PyTx};
 use crate::query::PyCompiledQuery;
-use crate::schema::render_svg_erd;
+use crate::schema::{auto_fk_indexes, render_svg_erd};
 use crate::telemetry::{PyExecutedStmt, PyPoolStats, PyTraceRecorder, PyWireFlush};
 
 /// Single non-generic Tokio→Python future bridge.
@@ -137,6 +137,7 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_pg_keyword, m)?)?;
     m.add_function(wrap_pyfunction!(is_valid_pgdorm_ident, m)?)?;
     m.add_function(wrap_pyfunction!(render_svg_erd, m)?)?;
+    m.add_function(wrap_pyfunction!(auto_fk_indexes, m)?)?;
     m.add_function(wrap_pyfunction!(create_extension_ddl, m)?)?;
     m.add_function(wrap_pyfunction!(ddl_as_query, m)?)?;
     m.add_function(wrap_pyfunction!(new_uuidv7, m)?)?;

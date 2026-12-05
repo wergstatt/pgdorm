@@ -1,3 +1,4 @@
+import dataclasses
 from collections.abc import Callable
 from datetime import datetime
 from enum import Enum, IntEnum
@@ -9,6 +10,7 @@ from pydantic import TypeAdapter
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from tests.test_support.dorm import Region
 
 
 class EmptyEnum(Enum):
@@ -1509,3 +1511,22 @@ def test_pg18_keywords_and_non_snake_identifiers_rejected() -> None:
         class BadUpperCol(pg.Table):
             bad_upper_col_id: pg.Col[int] = pg.pk()
             CamelCol: pg.Col[str]
+
+
+def test_schema_set_collision_check_sees_partial_auto_fk_index_names() -> None:
+    region_snap = pgm.snapshot_from_tables(Region, schema="public").tables["region"]
+    partial_name = next(i.name for i in region_snap.indexes if i.where_sql is not None)
+
+    class RegionShadow(pg.Table):
+        region_shadow_id: pg.Col[int] = pg.pk()
+        code: pg.Col[str] = pg.col()
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Index(cls.code),)
+
+    RegionShadow.__pg_resolved_indexes__ = (
+        dataclasses.replace(RegionShadow.__pg_resolved_indexes__[0], name=partial_name),
+    )
+    with pytest.raises(pg.SchemaLintError, match=f"Duplicate index name '{partial_name}'"):
+        pg.model.validate_schema_set([Region, RegionShadow])

@@ -112,6 +112,24 @@ pub fn render_svg_erd(table_specs: Vec<PyTableIrSpec>, focus: Vec<String>) -> Py
     Ok(to_svg_erd_focus(&defs, &focus))
 }
 
+/// `(name, columns, where_sql)` of one auto-generated FK index.
+type AutoFkIndex = (String, Vec<String>, Option<String>);
+
+/// `(name, columns, where_sql)` of every auto-FK index `create_table` emits, in DDL order.
+///
+/// The single source of auto-FK index naming for Python's schema-set and migrate snapshots.
+#[pyfunction]
+pub fn auto_fk_indexes(table_spec: PyTableIrSpec) -> PyResult<Vec<AutoFkIndex>> {
+    let def = parse_table_def(table_spec)?;
+    let explicit = def.indexes.len();
+    Ok(def
+        .resolved_indexes()
+        .split_off(explicit)
+        .into_iter()
+        .map(|idx| (idx.name, idx.columns, idx.where_sql))
+        .collect())
+}
+
 fn parse_foreign_key(fk: PyForeignKeyIrSpec) -> PyResult<ForeignKeyDef> {
     let on_delete = match fk.on_delete.as_deref() {
         None => None,

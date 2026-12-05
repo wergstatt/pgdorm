@@ -2,6 +2,7 @@ from collections.abc import Callable, Sequence
 from enum import Enum
 from typing import Protocol
 
+from pgdorm._pgdorm import auto_fk_indexes
 from pgdorm.enums import IndexOrder, OnCommit, OnDelete
 from pgdorm.model._auto_ident import (
     auto_ck_ident,
@@ -35,6 +36,7 @@ from pgdorm.model._constraints import (
     canonical_index_order,
 )
 from pgdorm.model._expr_ops import OrderSpec
+from pgdorm.model._ir_specs import TableIrSpec
 from pgdorm.model._rules_inline import (
     collect_inline_col_constraints,
     collect_inline_fks,
@@ -77,6 +79,9 @@ class SchemaTableCls(Protocol):
 
     @classmethod
     def __generated__(cls) -> Sequence[Generated]: ...
+
+    @classmethod
+    def _to_ir_spec(cls) -> TableIrSpec: ...
 
 
 class InheritanceTableCls[TableClsT: TableRef](SchemaTableCls, Protocol):
@@ -316,33 +321,7 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
     cls.__pg_resolved_temporal__ = tuple(resolved_temporal)
 
 
-def _is_leftmost_prefix(needle: tuple[str, ...], haystack: tuple[str, ...]) -> bool:
-    return len(needle) <= len(haystack) and haystack[: len(needle)] == needle
-
-
 def resolve_table_index_names(cls: SchemaTableCls) -> tuple[str, ...]:
-    """Return explicit + uncovered auto-FK index names for schema-wide collision detection."""
-    names: list[str] = [idx.name for idx in cls.__pg_resolved_indexes__]
-    covered: list[tuple[str, ...]] = []
-    pk_cols = tuple(n for n in cls.__pg_own_columns__ if cls.__pg_columns__[n].primary_key)
-    if pk_cols:
-        covered.append(pk_cols)
-    covered.extend((n,) for n in cls.__pg_own_columns__ if cls.__pg_columns__[n].unique)
-    covered.extend(uq.columns for uq in cls.__pg_resolved_uniques__)
-    covered.extend(idx.columns for idx in cls.__pg_resolved_indexes__ if idx.where_sql is None)
-
-    added_fk_prefixes: list[tuple[str, ...]] = []
-    for fk in cls.__pg_resolved_fks__:
-        if not fk.auto_index or not fk.columns:
-            continue
-        if any(_is_leftmost_prefix(fk.columns, c) for c in (*covered, *added_fk_prefixes)):
-            continue
-        col0 = fk.columns[0]
-        where_sql = (
-            f'"{col0.replace('"', '""')}" IS NOT NULL'
-            if len(fk.columns) == 1 and cls.__pg_columns__[col0].nullable
-            else None
-        )
-        names.append(auto_ix_ident(cls.__pg_table__, fk.columns, where_sql=where_sql))
-        added_fk_prefixes.append(fk.columns)
-    return tuple(names)
+    """Return explicit + auto-FK index names (as Rust's DDL names them) for collision detection."""
+    auto = auto_fk_indexes(cls._to_ir_spec())
+    return (*(idx.name for idx in cls.__pg_resolved_indexes__), *(name for name, _, _ in auto))

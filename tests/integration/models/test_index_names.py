@@ -1,0 +1,25 @@
+import pytest
+
+import pgdorm as pg
+import pgdorm.migrate as pgm
+from tests.test_support import DormSeededEnv
+from tests.test_support.dorm import DORM_CORE_TABLES
+
+pytestmark = pytest.mark.integration
+
+
+async def test_migrate_snapshot_names_every_index_postgres_creates(
+    dorm_seeded: DormSeededEnv,
+) -> None:
+    rows = await dorm_seeded.pool.all(
+        pg.select(pgm.PgIndexes)
+        .columns(pgm.PgIndexes.tablename, pgm.PgIndexes.indexname)
+        .where(pgm.PgIndexes.schemaname == dorm_seeded.schema)
+    )
+    live = {(table, index) for table, index in rows}
+    snap = pgm.snapshot_from_tables(*DORM_CORE_TABLES, schema=dorm_seeded.schema)
+    indexes = [(t.name, i) for t in snap.tables.values() for i in t.indexes]
+    assert {(table, i.name) for table, i in indexes} <= live
+    # Nullable single-column FKs get partial `WHERE fk IS NOT NULL` indexes (Rust names them).
+    partial = {table for table, i in indexes if i.where_sql is not None}
+    assert {"region", "dormitory", "front_desk_note"} <= partial
