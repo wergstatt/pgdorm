@@ -270,9 +270,9 @@ def _render_index_constraint(
     imports: set[str],
     legacy_flag: list[bool],
 ) -> str:
-    orders = idx.column_orders
     col_args = ", ".join(
-        render_index_col(c, orders[i] if i < len(orders) else "") for i, c in enumerate(idx.columns)
+        render_index_col(c, idx.column_orders[i] if i < len(idx.column_orders) else "")
+        for i, c in enumerate(idx.columns)
     )
     i_parts = [col_args]
     if idx.unique:
@@ -333,10 +333,11 @@ def render_table_constraints(
         else:
             legacy_flag.append(True)
             constraints.append(f"pgm.legacy_check({ck.expr_sql!r})")
-    col_map = tbl.column_map()
     for idx in tbl.indexes:
-        if _is_plain_fk_index(idx, classified, col_map) or (
-            _is_inlinable_plain_index(idx) and idx.columns[0] in hints.index_cols
+        if (
+            not idx.columns
+            or _is_plain_fk_index(idx, classified, tbl.column_map())
+            or (_is_inlinable_plain_index(idx) and idx.columns[0] in hints.index_cols)
         ):
             continue
         constraints.append(
@@ -344,7 +345,6 @@ def render_table_constraints(
         )
     if tbl.partition_by is not None:
         strat = tbl.partition_by.strategy.lower()
-        constraints.append(
-            f"pg.PartitionBy.{strat}({', '.join(f'cls.{c}' for c in tbl.partition_by.columns)})"
-        )
+        pcols = ", ".join(f"cls.{c}" for c in tbl.partition_by.columns)
+        constraints.append(f"pg.PartitionBy.{strat}({pcols})")
     return constraints

@@ -4,25 +4,25 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class RoomcategoryType(pg.TypeTable):
+class RoomcategoryType(pg.TypeTable, schema='public'):
     BUNK = 1
     POD = 2
     PRIVATE = 3
 
 
-class Amenity(pg.Table):
+class Amenity(pg.Table, schema='public'):
     amenity_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col(max_len=64, unique=True)
 
 
-class Dormitory(pg.Table):
+class Dormitory(pg.Table, schema='public'):
     dormitory_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(max_len=120, unique=True)
     is_active: pg.Col[bool] = pg.col(default=True)
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
 
 
-class Room(pg.Table):
+class Room(pg.Table, schema='public'):
     room_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     dormitory_id: pg.Col[pg.Int4] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     roomcategory_type_id: pg.Col[RoomcategoryType] = pg.fk(RoomcategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
@@ -30,7 +30,7 @@ class Room(pg.Table):
     placed_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
 
 
-class Roomamenity(pg.Table):
+class Roomamenity(pg.Table, schema='public'):
     roomamenity_id: pg.Col[int] = pg.pk(default=pg.identity())
     room_id: pg.Col[pg.Int4] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     amenity_id: pg.Col[pg.Int4] = pg.fk(Amenity, on_delete=pg.enums.OnDelete.CASCADE)

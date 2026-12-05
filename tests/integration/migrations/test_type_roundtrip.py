@@ -105,7 +105,10 @@ async def test_transaction_pooled_catalog_and_ddl_resolve_like_direct_mode(
         async with pooled.trace() as tr:
             live = await pgm.introspect_schema(pooled, pg_db.schema)
         assert tr.rtts == 2
-        assert {c.name: c.pg_type for c in live.tables["keeper_shift"].columns}["temper"] == "mood"
+        assert {c.name: c.pg_type for c in live.tables["keeper_shift"].columns}["temper"] in (
+            "mood",
+            "public.mood",
+        )
 
         report = await pgm.audit_schema(pooled, schema=pg_db.schema)
         assert "PG_NATIVE_ENUM" in {f.code for f in report.findings}

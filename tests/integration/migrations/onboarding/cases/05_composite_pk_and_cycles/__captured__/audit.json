@@ -1,35 +1,11 @@
 {
   "counts": {
     "blocker": 0,
-    "info": 1,
-    "migration_required": 12,
-    "unmanaged": 0
+    "info": 3,
+    "migration_required": 10,
+    "unmanaged": 3
   },
   "findings": [
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'guest_amenities_amenity_id_fkey' on guest_amenities(amenity_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "guest_amenities_amenity_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "guest_amenities"
-    },
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'regions_parent_id_fkey' on regions(parent_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "regions_parent_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "regions"
-    },
     {
       "auto_fixable": true,
       "category": "naming",
@@ -151,6 +127,66 @@
       "table": "regions"
     },
     {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'btree_gist' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "btree_gist",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_stat_statements' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_stat_statements",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_trgm' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_trgm",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": true,
+      "category": "indexes",
+      "code": "UNINDEXED_FK",
+      "doc_anchor": "constraints-and-indexes",
+      "message": "1 FK(s) on guest_amenities ((amenity_id)) lack a covering B-tree index; adoption adds FK indexes automatically.",
+      "object_kind": "foreign_key",
+      "object_name": "guest_amenities_amenity_id_fkey",
+      "severity": "info",
+      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
+      "table": "guest_amenities"
+    },
+    {
+      "auto_fixable": true,
+      "category": "indexes",
+      "code": "UNINDEXED_FK",
+      "doc_anchor": "constraints-and-indexes",
+      "message": "1 FK(s) on regions ((parent_id)) lack a covering B-tree index; adoption adds FK indexes automatically.",
+      "object_kind": "foreign_key",
+      "object_name": "regions_parent_id_fkey",
+      "severity": "info",
+      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
+      "table": "regions"
+    },
+    {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
@@ -182,7 +218,11 @@
     }
   ],
   "unmanaged_objects": {
-    "extensions": [],
+    "extensions": [
+      "btree_gist",
+      "pg_stat_statements",
+      "pg_trgm"
+    ],
     "indexes": [],
     "rls_policies": [],
     "routines": [],

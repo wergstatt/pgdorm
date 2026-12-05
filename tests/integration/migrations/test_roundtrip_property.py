@@ -7,9 +7,9 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB
-from tests.test_support.ladder import schema_pool
 from tests.test_support.onboarding import run_external_sql_tx
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
@@ -120,7 +120,7 @@ async def test_messy_pg18_schema_bind_and_sync_roundtrip(
         ],
     )
     try:
-        async with schema_pool(pg_info, src_schema) as src_pool:
+        async with await pg.Pool.connect(pg_db.dsn, search_path=src_schema, max_size=2) as src_pool:
             res = await pgm.scaffold_from_db(src_pool, schema=src_schema)
             app = _exec_migration_app(res.code, f"<assimilate_{suffix}>")
 
@@ -131,13 +131,21 @@ async def test_messy_pg18_schema_bind_and_sync_roundtrip(
             assert adopted.plan.steps is not None
 
         # Invariant B: sync_schema onto a fresh schema succeeds and is idempotent.
-        async with schema_pool(pg_info, fresh_schema) as fresh_pool:
+        fresh_code = (
+            res.code.replace(f"schema={src_schema!r}", f"schema={fresh_schema!r}")
+            .replace("schema='public'", f"schema={fresh_schema!r}")
+            .replace('schema="public"', f"schema={fresh_schema!r}")
+        )
+        fresh_app = _exec_migration_app(fresh_code, f"<fresh_{suffix}>")
+        async with await pg.Pool.connect(
+            pg_db.dsn, search_path=fresh_schema, max_size=2
+        ) as fresh_pool:
             first = await pgm.sync_schema(
-                fresh_pool, app.tables, title="init_roundtrip", schema=fresh_schema
+                fresh_pool, fresh_app.tables, title="init_roundtrip", schema=fresh_schema
             )
             assert first is not None
             second = await pgm.sync_schema(
-                fresh_pool, app.tables, title="noop_roundtrip", schema=fresh_schema
+                fresh_pool, fresh_app.tables, title="noop_roundtrip", schema=fresh_schema
             )
             assert second is None
     finally:

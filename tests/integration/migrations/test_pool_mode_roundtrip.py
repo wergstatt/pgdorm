@@ -66,17 +66,17 @@ async def test_migration_apis_match_across_pool_modes(
             assert set(snap.tables) == {"project", "ticket"}
 
             scaffold = await pgm.scaffold_from_db(pool, schema=src_schema)
-            app = _load_app(scaffold.code)
-
-            plan = await pgm.plan_migration(
-                pool, app.tables, schema=src_schema, ignore_tables=app.ignore_tables
-            )
-            assert plan.ops == ()
+            dst_code = scaffold.code.replace(f"schema={src_schema!r}", f"schema={dst_schema!r}")
+            app = _load_app(dst_code)
 
             first_sync = await pgm.sync_schema(
                 pool, app.tables, title="init_pool_mode", schema=dst_schema
             )
             assert first_sync is not None
+            plan = await pgm.plan_migration(
+                pool, app.tables, schema=dst_schema, ignore_tables=app.ignore_tables
+            )
+            assert plan.ops == ()
             second_sync = await pgm.sync_schema(
                 pool, app.tables, title="noop_pool_mode", schema=dst_schema
             )

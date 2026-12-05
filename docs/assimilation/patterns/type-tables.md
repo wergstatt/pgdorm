@@ -39,7 +39,7 @@ CREATE TABLE room_categories (
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class RoomCategoryType(pg.TypeTable):
+class RoomCategoryType(pg.TypeTable, schema='public'):
     BUNK = 1
     POD = 2
     CANCELLED = 3
@@ -65,7 +65,7 @@ CREATE TABLE dormitories (
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Dormitory(pg.Table):
+class Dormitory(pg.Table, schema='public'):
     dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(unique=True)
 ```
@@ -90,7 +90,7 @@ CREATE TABLE room_type (
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class RoomKind(pg.Table):
+class RoomKind(pg.Table, schema='public'):
     room_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
     title: pg.Col[str]
 ```
@@ -117,7 +117,7 @@ CREATE TABLE rooms (
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Room(pg.Table):
+class Room(pg.Table, schema='public'):
     room_id: pg.Col[int] = pg.pk(default=pg.identity())
     dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.NO_ACTION)
     room_category_type_id: pg.Col[RoomCategoryType] = pg.fk(RoomCategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
@@ -137,23 +137,23 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class RoomCategoryType(pg.TypeTable):
+class RoomCategoryType(pg.TypeTable, schema='public'):
     BUNK = 1
     POD = 2
     CANCELLED = 3
 
 
-class Dormitory(pg.Table):
+class Dormitory(pg.Table, schema='public'):
     dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(unique=True)
 
 
-class RoomKind(pg.Table):
+class RoomKind(pg.Table, schema='public'):
     room_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
     title: pg.Col[str]
 
 
-class Room(pg.Table):
+class Room(pg.Table, schema='public'):
     room_id: pg.Col[int] = pg.pk(default=pg.identity())
     dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.NO_ACTION)
     room_category_type_id: pg.Col[RoomCategoryType] = pg.fk(RoomCategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
@@ -223,12 +223,9 @@ INSERT INTO rooms (dormitory_id, category_id, room_type_id) VALUES (1, 1, 1), (2
 <div class="dorm-audit">
 <div class="dorm-audit__head">
 <div><span class="dorm-pill dorm-pill--ok">migratable · exit 0</span></div>
-<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">11 migration</span><span class="dorm-pill dorm-pill--muted">2 info</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">8 migration</span><span class="dorm-pill dorm-pill--warn">3 unmanaged</span><span class="dorm-pill dorm-pill--muted">3 info</span></div>
 </div>
 <ul class="dorm-audit__list">
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">rooms · rooms_category_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;rooms_category_id_fkey&#x27; on rooms(category_id) has no covering B-tree index.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">rooms · rooms_dormitory_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;rooms_dormitory_id_fkey&#x27; on rooms(dormitory_id) has no covering B-tree index.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">rooms · rooms_room_type_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;rooms_room_type_id_fkey&#x27; on rooms(room_type_id) has no covering B-tree index.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">dormitories</span></div><div class="dorm-audit__detail">Table &#x27;dormitories&#x27; appears plural; assimilate to singular snake_case.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">room_categories</span></div><div class="dorm-audit__detail">Table &#x27;room_categories&#x27; appears plural; assimilate to singular snake_case.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">NON_TYPE_TABLE_ENDS_WITH_TYPE</span></div><span class="dorm-audit__target">room_type</span></div><div class="dorm-audit__detail">Table &#x27;room_type&#x27; ends with <code>_type</code> (reserved for pg.TypeTable).</div></li>
@@ -237,6 +234,10 @@ INSERT INTO rooms (dormitory_id, category_id, room_type_id) VALUES (1, 1, 1), (2
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">room_categories · id</span></div><div class="dorm-audit__detail">Table &#x27;room_categories&#x27; PK is &#x27;id&#x27; instead of &#x27;room_categories_id&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">room_type · id</span></div><div class="dorm-audit__detail">Table &#x27;room_type&#x27; PK is &#x27;id&#x27; instead of &#x27;room_type_id&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">rooms · id</span></div><div class="dorm-audit__detail">Table &#x27;rooms&#x27; PK is &#x27;id&#x27; instead of &#x27;rooms_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">btree_gist</span></div><div class="dorm-audit__detail">Extension &#x27;btree_gist&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">pg_stat_statements</span></div><div class="dorm-audit__detail">Extension &#x27;pg_stat_statements&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">pg_trgm</span></div><div class="dorm-audit__detail">Extension &#x27;pg_trgm&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">rooms · rooms_category_id_fkey, rooms_dormitory_id_fkey, rooms_room_type_id_fkey</span></div><div class="dorm-audit__detail">3 FK(s) on rooms ((category_id), (dormitory_id), (room_type_id)) lack a covering B-tree index; adoption adds FK indexes automatically.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">dormitories</span></div><div class="dorm-audit__detail">Table &#x27;dormitories&#x27; looks like a lookup table (Single bigint PK + unique text <code>email</code>, referenced by rooms.)</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">room_categories</span></div><div class="dorm-audit__detail">Table &#x27;room_categories&#x27; looks like a lookup table (Single integer PK + unique character varying(32) <code>slug</code>, referenced by rooms.)</div></li>
 </ul>
@@ -249,47 +250,11 @@ INSERT INTO rooms (dormitory_id, category_id, room_type_id) VALUES (1, 1, 1), (2
 {
   "counts": {
     "blocker": 0,
-    "info": 2,
-    "migration_required": 11,
-    "unmanaged": 0
+    "info": 3,
+    "migration_required": 8,
+    "unmanaged": 3
   },
   "findings": [
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'rooms_category_id_fkey' on rooms(category_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "rooms_category_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "rooms"
-    },
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'rooms_dormitory_id_fkey' on rooms(dormitory_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "rooms_dormitory_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "rooms"
-    },
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'rooms_room_type_id_fkey' on rooms(room_type_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "rooms_room_type_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "rooms"
-    },
     {
       "auto_fixable": true,
       "category": "naming",
@@ -387,6 +352,54 @@ INSERT INTO rooms (dormitory_id, category_id, room_type_id) VALUES (1, 1, 1), (2
       "table": "rooms"
     },
     {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'btree_gist' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "btree_gist",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_stat_statements' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_stat_statements",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_trgm' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_trgm",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": true,
+      "category": "indexes",
+      "code": "UNINDEXED_FK",
+      "doc_anchor": "constraints-and-indexes",
+      "message": "3 FK(s) on rooms ((category_id), (dormitory_id), (room_type_id)) lack a covering B-tree index; adoption adds FK indexes automatically.",
+      "object_kind": "foreign_key",
+      "object_name": "rooms_category_id_fkey, rooms_dormitory_id_fkey, rooms_room_type_id_fkey",
+      "severity": "info",
+      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
+      "table": "rooms"
+    },
+    {
       "auto_fixable": true,
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
@@ -442,7 +455,11 @@ INSERT INTO rooms (dormitory_id, category_id, room_type_id) VALUES (1, 1, 1), (2
     }
   ],
   "unmanaged_objects": {
-    "extensions": [],
+    "extensions": [
+      "btree_gist",
+      "pg_stat_statements",
+      "pg_trgm"
+    ],
     "indexes": [],
     "rls_policies": [],
     "routines": [],
@@ -476,7 +493,7 @@ INSERT INTO rooms (dormitory_id, category_id, room_type_id) VALUES (1, 1, 1), (2
 -- pgdorm Assimilation Plan: <UTC_VER>_02_type_tables_and_naming_clash (02_type_tables_and_naming_clash)
 -- Checksum: <CHECKSUM>
 -- Ignored tables: (none)
--- Preserved unmanaged objects: 0
+-- Preserved unmanaged objects: 3
 
 -- ===========================================================================
 -- PHASE 2 (TRANSACTIONAL DDL): Atomic pgdorm compiled schema assimilation
@@ -518,9 +535,36 @@ ALTER TABLE public.room
 -- [11] (ACCESS EXCLUSIVE) Rename column room.room_type_id -> room_kind_id
 ALTER TABLE public.room
   RENAME COLUMN room_type_id TO room_kind_id;
--- [12] (ACCESS EXCLUSIVE) Alter column type room_category_type.code -> text
+-- [12] (ACCESS EXCLUSIVE) Rename constraint dormitories_pkey to pk_urpuwojh on dormitory
+ALTER TABLE public.dormitory
+  RENAME CONSTRAINT dormitories_pkey TO pk_urpuwojh;
+-- [13] (ACCESS EXCLUSIVE) Rename constraint dormitories_email_key to uq_vramphnt on dormitory
+ALTER TABLE public.dormitory
+  RENAME CONSTRAINT dormitories_email_key TO uq_vramphnt;
+-- [14] (ACCESS EXCLUSIVE) Rename constraint rooms_pkey to pk_firfkjph on room
+ALTER TABLE public.room
+  RENAME CONSTRAINT rooms_pkey TO pk_firfkjph;
+-- [15] (ACCESS EXCLUSIVE) Rename constraint rooms_category_id_fkey to fk_bychcyoy on room
+ALTER TABLE public.room
+  RENAME CONSTRAINT rooms_category_id_fkey TO fk_bychcyoy;
+-- [16] (ACCESS EXCLUSIVE) Rename constraint rooms_dormitory_id_fkey to fk_jwckuaya on room
+ALTER TABLE public.room
+  RENAME CONSTRAINT rooms_dormitory_id_fkey TO fk_jwckuaya;
+-- [17] (ACCESS EXCLUSIVE) Rename constraint rooms_room_type_id_fkey to fk_uwarmhuk on room
+ALTER TABLE public.room
+  RENAME CONSTRAINT rooms_room_type_id_fkey TO fk_uwarmhuk;
+-- [18] (ACCESS EXCLUSIVE) Alter column type room_category_type.code -> text
 ALTER TABLE public.room_category_type
   ALTER COLUMN code TYPE TEXT;
+-- [19] (ACCESS EXCLUSIVE) Rename constraint room_categories_pkey to pk_isqnmxfy on room_category_type
+ALTER TABLE public.room_category_type
+  RENAME CONSTRAINT room_categories_pkey TO pk_isqnmxfy;
+-- [20] (ACCESS EXCLUSIVE) Rename constraint room_categories_slug_key to uq_wzwrddnw on room_category_type
+ALTER TABLE public.room_category_type
+  RENAME CONSTRAINT room_categories_slug_key TO uq_wzwrddnw;
+-- [21] (ACCESS EXCLUSIVE) Rename constraint room_type_pkey to pk_qawcnklx on room_kind
+ALTER TABLE public.room_kind
+  RENAME CONSTRAINT room_type_pkey TO pk_qawcnklx;
 
 COMMIT;
 

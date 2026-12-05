@@ -3,12 +3,8 @@ from uuid import UUID
 
 import pytest
 
-import pgdorm as pg
 import pgdorm.migrate as pgm
-
-
-class MiniItem(pg.Table, schema="public"):
-    mini_item_id: pg.Col[int] = pg.pk(default=pg.identity())
+from tests.test_support.dorm import Region
 
 
 def test_new_and_parse_migration_version_roundtrip_and_sorting() -> None:
@@ -102,14 +98,14 @@ def test_migration_manifest_order_slug_and_md5_uuid_checksum_ignores_title() -> 
     with pytest.raises(ValueError, match="at least one letter or digit"):
         pgm.Migration(version="20261203_aaaaaa", title="   ", ops=())
 
-    app = pgm.MigrationApp(tables=(MiniItem,), migrations=(m1, m2))
+    app = pgm.MigrationApp(tables=(Region,), migrations=(m1, m2))
     assert len(app.migrations) == 2
 
     with pytest.raises(pgm.HistoryDivergenceError, match="Duplicate migration version"):
-        pgm.MigrationApp(tables=(MiniItem,), migrations=(m1, m1))
+        pgm.MigrationApp(tables=(Region,), migrations=(m1, m1))
 
     with pytest.raises(pgm.HistoryDivergenceError, match="out of order"):
-        pgm.MigrationApp(tables=(MiniItem,), migrations=(m2, m1))
+        pgm.MigrationApp(tables=(Region,), migrations=(m2, m1))
 
     # Rendered Python variable name & kwargs
     rendered = pgm.render_python_migration(plan1)

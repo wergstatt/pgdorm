@@ -1,7 +1,7 @@
 -- pgdorm Assimilation Plan: <UTC_VER>_02_type_tables_and_naming_clash (02_type_tables_and_naming_clash)
 -- Checksum: <CHECKSUM>
 -- Ignored tables: (none)
--- Preserved unmanaged objects: 0
+-- Preserved unmanaged objects: 3
 
 -- ===========================================================================
 -- PHASE 2 (TRANSACTIONAL DDL): Atomic pgdorm compiled schema assimilation
@@ -43,9 +43,63 @@ ALTER TABLE public.room
 -- [11] (ACCESS EXCLUSIVE) Rename column room.room_type_id -> room_kind_id
 ALTER TABLE public.room
   RENAME COLUMN room_type_id TO room_kind_id;
--- [12] (ACCESS EXCLUSIVE) Alter column type room_category_type.code -> text
+-- [12] (ACCESS EXCLUSIVE) Rename constraint dormitories_id_not_null to nn_awafyvcn on dormitory
+ALTER TABLE public.dormitory
+  RENAME CONSTRAINT dormitories_id_not_null TO nn_awafyvcn;
+-- [13] (ACCESS EXCLUSIVE) Rename constraint dormitories_email_not_null to nn_mmwvqtul on dormitory
+ALTER TABLE public.dormitory
+  RENAME CONSTRAINT dormitories_email_not_null TO nn_mmwvqtul;
+-- [14] (ACCESS EXCLUSIVE) Rename constraint dormitories_pkey to pk_urpuwojh on dormitory
+ALTER TABLE public.dormitory
+  RENAME CONSTRAINT dormitories_pkey TO pk_urpuwojh;
+-- [15] (ACCESS EXCLUSIVE) Rename constraint dormitories_email_key to uq_vramphnt on dormitory
+ALTER TABLE public.dormitory
+  RENAME CONSTRAINT dormitories_email_key TO uq_vramphnt;
+-- [16] (ACCESS EXCLUSIVE) Rename constraint rooms_id_not_null to nn_apdrykpj on room
+ALTER TABLE public.room
+  RENAME CONSTRAINT rooms_id_not_null TO nn_apdrykpj;
+-- [17] (ACCESS EXCLUSIVE) Rename constraint rooms_dormitory_id_not_null to nn_xyyuotaf on room
+ALTER TABLE public.room
+  RENAME CONSTRAINT rooms_dormitory_id_not_null TO nn_xyyuotaf;
+-- [18] (ACCESS EXCLUSIVE) Rename constraint rooms_category_id_not_null to nn_fdvlgmpk on room
+ALTER TABLE public.room
+  RENAME CONSTRAINT rooms_category_id_not_null TO nn_fdvlgmpk;
+-- [19] (ACCESS EXCLUSIVE) Rename constraint rooms_pkey to pk_firfkjph on room
+ALTER TABLE public.room
+  RENAME CONSTRAINT rooms_pkey TO pk_firfkjph;
+-- [20] (ACCESS EXCLUSIVE) Rename constraint rooms_category_id_fkey to fk_bychcyoy on room
+ALTER TABLE public.room
+  RENAME CONSTRAINT rooms_category_id_fkey TO fk_bychcyoy;
+-- [21] (ACCESS EXCLUSIVE) Rename constraint rooms_dormitory_id_fkey to fk_jwckuaya on room
+ALTER TABLE public.room
+  RENAME CONSTRAINT rooms_dormitory_id_fkey TO fk_jwckuaya;
+-- [22] (ACCESS EXCLUSIVE) Rename constraint rooms_room_type_id_fkey to fk_uwarmhuk on room
+ALTER TABLE public.room
+  RENAME CONSTRAINT rooms_room_type_id_fkey TO fk_uwarmhuk;
+-- [23] (ACCESS EXCLUSIVE) Rename constraint room_categories_id_not_null to nn_wadehbrx on room_category_type
+ALTER TABLE public.room_category_type
+  RENAME CONSTRAINT room_categories_id_not_null TO nn_wadehbrx;
+-- [24] (ACCESS EXCLUSIVE) Alter column type room_category_type.code -> text
 ALTER TABLE public.room_category_type
   ALTER COLUMN code TYPE TEXT;
+-- [25] (ACCESS EXCLUSIVE) Rename constraint room_categories_slug_not_null to nn_tcluijbm on room_category_type
+ALTER TABLE public.room_category_type
+  RENAME CONSTRAINT room_categories_slug_not_null TO nn_tcluijbm;
+-- [26] (ACCESS EXCLUSIVE) Rename constraint room_categories_pkey to pk_isqnmxfy on room_category_type
+ALTER TABLE public.room_category_type
+  RENAME CONSTRAINT room_categories_pkey TO pk_isqnmxfy;
+-- [27] (ACCESS EXCLUSIVE) Rename constraint room_categories_slug_key to uq_wzwrddnw on room_category_type
+ALTER TABLE public.room_category_type
+  RENAME CONSTRAINT room_categories_slug_key TO uq_wzwrddnw;
+-- [28] (ACCESS EXCLUSIVE) Rename constraint room_type_id_not_null to nn_kkbaiovq on room_kind
+ALTER TABLE public.room_kind
+  RENAME CONSTRAINT room_type_id_not_null TO nn_kkbaiovq;
+-- [29] (ACCESS EXCLUSIVE) Rename constraint room_type_title_not_null to nn_mwwmnmki on room_kind
+ALTER TABLE public.room_kind
+  RENAME CONSTRAINT room_type_title_not_null TO nn_mwwmnmki;
+-- [30] (ACCESS EXCLUSIVE) Rename constraint room_type_pkey to pk_qawcnklx on room_kind
+ALTER TABLE public.room_kind
+  RENAME CONSTRAINT room_type_pkey TO pk_qawcnklx;
 
 COMMIT;
 

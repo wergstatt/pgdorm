@@ -3,7 +3,7 @@
     "blocker": 0,
     "info": 2,
     "migration_required": 3,
-    "unmanaged": 0
+    "unmanaged": 3
   },
   "findings": [
     {
@@ -44,6 +44,42 @@
     },
     {
       "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'btree_gist' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "btree_gist",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_stat_statements' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_stat_statements",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_trgm' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_trgm",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
       "category": "types",
       "code": "TIMESTAMP_WITHOUT_TZ",
       "doc_anchor": "column-types",
@@ -59,7 +95,7 @@
       "category": "types",
       "code": "PG_NATIVE_ENUM",
       "doc_anchor": "column-types",
-      "message": "Column bookings.priority uses native PG enum 'booking_priority' (standard, rush).",
+      "message": "Column bookings.priority uses native PG enum 'public.booking_priority' (standard, rush).",
       "object_kind": "column",
       "object_name": "priority",
       "severity": "info",
@@ -73,7 +109,11 @@
   "table_count": 1,
   "type_table_candidates": [],
   "unmanaged_objects": {
-    "extensions": [],
+    "extensions": [
+      "btree_gist",
+      "pg_stat_statements",
+      "pg_trgm"
+    ],
     "indexes": [],
     "rls_policies": [],
     "routines": [],

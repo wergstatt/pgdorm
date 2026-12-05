@@ -44,10 +44,10 @@ CREATE INDEX idx_guests_active_inc ON guests (active) INCLUDE (email);
 <div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
 
 ```python
-class Guest(pg.Table):
+class Guest(pg.Table, schema='public'):
     guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str]
-    tags: pg.Col[list[str]] = pg.col(default=[])
+    tags: pg.Col[list[str]] = pg.col(index=True, default=[])
     active: pg.Col[bool] = pg.col(default=True)
 ```
 
@@ -103,10 +103,10 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class Guest(pg.Table):
+class Guest(pg.Table, schema='public'):
     guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str]
-    tags: pg.Col[list[str]] = pg.col(default=[])
+    tags: pg.Col[list[str]] = pg.col(index=True, default=[])
     active: pg.Col[bool] = pg.col(default=True)
 
 
@@ -182,18 +182,19 @@ REFRESH MATERIALIZED VIEW mv_guest_counts;
 <div class="dorm-audit">
 <div class="dorm-audit__head">
 <div><span class="dorm-pill dorm-pill--ok">migratable · exit 0</span></div>
-<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">2 migration</span><span class="dorm-pill dorm-pill--warn">8 unmanaged</span><span class="dorm-pill dorm-pill--muted">1 info</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">2 migration</span><span class="dorm-pill dorm-pill--warn">9 unmanaged</span><span class="dorm-pill dorm-pill--muted">1 info</span></div>
 </div>
 <ul class="dorm-audit__list">
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">guests</span></div><div class="dorm-audit__detail">Table &#x27;guests&#x27; appears plural; assimilate to singular snake_case.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">guests · id</span></div><div class="dorm-audit__detail">Table &#x27;guests&#x27; PK is &#x27;id&#x27; instead of &#x27;guests_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">btree_gist</span></div><div class="dorm-audit__detail">Extension &#x27;btree_gist&#x27; is installed in schema &#x27;public&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">VIEW_PRESENT</span></div><span class="dorm-audit__target">mv_guest_counts</span></div><div class="dorm-audit__detail">Materialized view &#x27;mv_guest_counts&#x27; (depends on: guests) is unmanaged by pgdorm.migrate.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">FUNCTION_OR_PROC_PRESENT</span></div><span class="dorm-audit__target">noop_guest_proc</span></div><div class="dorm-audit__detail">Procedure &#x27;noop_guest_proc&#x27; is unmanaged by pgdorm.migrate.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">pg_stat_statements</span></div><div class="dorm-audit__detail">Extension &#x27;pg_stat_statements&#x27; is installed in schema &#x27;public&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXTENSION_PRESENT</span></div><span class="dorm-audit__target">pg_trgm</span></div><div class="dorm-audit__detail">Extension &#x27;pg_trgm&#x27; is installed in schema &#x27;public&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">FUNCTION_OR_PROC_PRESENT</span></div><span class="dorm-audit__target">touch_guest_fn</span></div><div class="dorm-audit__detail">Function &#x27;touch_guest_fn&#x27; is unmanaged by pgdorm.migrate.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">VIEW_PRESENT</span></div><span class="dorm-audit__target">v_active_guests</span></div><div class="dorm-audit__detail">View &#x27;v_active_guests&#x27; (depends on: guests) is unmanaged by pgdorm.migrate.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">guests · idx_guests_active_inc</span></div><div class="dorm-audit__detail">Index &#x27;idx_guests_active_inc&#x27; on &#x27;guests&#x27; (btree, include_columns) will be preserved untouched.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">guests · idx_guests_lower_email</span></div><div class="dorm-audit__detail">Index &#x27;idx_guests_lower_email&#x27; on &#x27;guests&#x27; (btree, expression_index) will be preserved untouched.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">guests · idx_guests_tags_gin</span></div><div class="dorm-audit__detail">Index &#x27;idx_guests_tags_gin&#x27; on &#x27;guests&#x27; (gin, non_btree:gin) will be preserved untouched.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">TRIGGER_PRESENT</span></div><span class="dorm-audit__target">guests · trg_guests_touch</span></div><div class="dorm-audit__detail">Trigger &#x27;trg_guests_touch&#x27; on &#x27;guests&#x27; -&gt; touch_guest_fn() is unmanaged by pgdorm.migrate.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">guests · id</span></div><div class="dorm-audit__detail">Column guests.id uses owned SERIAL sequence default (nextval(&#x27;guests_id_seq&#x27;::regclass)).</div></li>
 </ul>
@@ -208,7 +209,7 @@ REFRESH MATERIALIZED VIEW mv_guest_counts;
     "blocker": 0,
     "info": 1,
     "migration_required": 2,
-    "unmanaged": 8
+    "unmanaged": 9
   },
   "findings": [
     {
@@ -238,6 +239,18 @@ REFRESH MATERIALIZED VIEW mv_guest_counts;
     {
       "auto_fixable": false,
       "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'btree_gist' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "btree_gist",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
       "code": "VIEW_PRESENT",
       "doc_anchor": "unmanaged-objects",
       "message": "Materialized view 'mv_guest_counts' (depends on: guests) is unmanaged by pgdorm.migrate.",
@@ -257,6 +270,30 @@ REFRESH MATERIALIZED VIEW mv_guest_counts;
       "object_name": "noop_guest_proc",
       "severity": "unmanaged",
       "suggestion": "Preserved untouched; review any routine referencing renamed tables or columns.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_stat_statements' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_stat_statements",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
+      "table": null
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXTENSION_PRESENT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Extension 'pg_trgm' is installed in schema 'public'.",
+      "object_kind": "extension",
+      "object_name": "pg_trgm",
+      "severity": "unmanaged",
+      "suggestion": "pgdorm creates the extensions its models need (btree_gist) in `public`.",
       "table": null
     },
     {
@@ -298,30 +335,6 @@ REFRESH MATERIALIZED VIEW mv_guest_counts;
     {
       "auto_fixable": false,
       "category": "unmanaged",
-      "code": "UNMANAGED_INDEX_PRESENT",
-      "doc_anchor": "unmanaged-objects",
-      "message": "Index 'idx_guests_lower_email' on 'guests' (btree, expression_index) will be preserved untouched.",
-      "object_kind": "index",
-      "object_name": "idx_guests_lower_email",
-      "severity": "unmanaged",
-      "suggestion": "Preserved automatically; verify expression predicates if columns are renamed.",
-      "table": "guests"
-    },
-    {
-      "auto_fixable": false,
-      "category": "unmanaged",
-      "code": "UNMANAGED_INDEX_PRESENT",
-      "doc_anchor": "unmanaged-objects",
-      "message": "Index 'idx_guests_tags_gin' on 'guests' (gin, non_btree:gin) will be preserved untouched.",
-      "object_kind": "index",
-      "object_name": "idx_guests_tags_gin",
-      "severity": "unmanaged",
-      "suggestion": "Preserved automatically; verify expression predicates if columns are renamed.",
-      "table": "guests"
-    },
-    {
-      "auto_fixable": false,
-      "category": "unmanaged",
       "code": "TRIGGER_PRESENT",
       "doc_anchor": "unmanaged-objects",
       "message": "Trigger 'trg_guests_touch' on 'guests' -> touch_guest_fn() is unmanaged by pgdorm.migrate.",
@@ -350,27 +363,17 @@ REFRESH MATERIALIZED VIEW mv_guest_counts;
   "table_count": 1,
   "type_table_candidates": [],
   "unmanaged_objects": {
-    "extensions": [],
+    "extensions": [
+      "btree_gist",
+      "pg_stat_statements",
+      "pg_trgm"
+    ],
     "indexes": [
       {
         "access_method": "btree",
         "indexdef": "CREATE INDEX idx_guests_active_inc ON public.guests USING btree (active) INCLUDE (email)",
         "name": "idx_guests_active_inc",
         "reason": "include_columns",
-        "table": "guests"
-      },
-      {
-        "access_method": "btree",
-        "indexdef": "CREATE INDEX idx_guests_lower_email ON public.guests USING btree (lower(email))",
-        "name": "idx_guests_lower_email",
-        "reason": "expression_index",
-        "table": "guests"
-      },
-      {
-        "access_method": "gin",
-        "indexdef": "CREATE INDEX idx_guests_tags_gin ON public.guests USING gin (tags)",
-        "name": "idx_guests_tags_gin",
-        "reason": "non_btree:gin",
         "table": "guests"
       }
     ],
@@ -455,7 +458,7 @@ Notice that `idx_dormitories_amenities_gin`, `idx_dormitories_lower_email`, and 
 -- pgdorm Assimilation Plan: <UTC_VER>_03_unmanaged_functions_triggers_views (03_unmanaged_functions_triggers_views)
 -- Checksum: <CHECKSUM>
 -- Ignored tables: (none)
--- Preserved unmanaged objects: 8
+-- Preserved unmanaged objects: 9
 
 -- ===========================================================================
 -- PHASE 1 (PRE-DDL): Review impacted unmanaged views, triggers, and routines
@@ -490,7 +493,15 @@ ALTER TABLE public.guest
   ALTER COLUMN guest_id DROP DEFAULT;
 -- [4] (ACCESS EXCLUSIVE) Add identity on guest.guest_id
 ALTER TABLE public.guest
-  ALTER COLUMN guest_id ADD GENERATED BY DEFAULT AS IDENTITY;
+  ALTER COLUMN guest_id ADD GENERATED BY DEFAULT AS IDENTITY (START WITH 3 INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 CACHE 1 NO CYCLE);
+-- [5] (ACCESS EXCLUSIVE) Drop sequence public.guests_id_seq
+DROP SEQUENCE IF EXISTS public.guests_id_seq;
+-- [6] (ACCESS EXCLUSIVE) Rename constraint guests_pkey to pk_wseermiz on guest
+ALTER TABLE public.guest
+  RENAME CONSTRAINT guests_pkey TO pk_wseermiz;
+-- [7] (ACCESS EXCLUSIVE) Rename index idx_guests_tags_gin to ix_mjeoened on guest
+ALTER INDEX public.idx_guests_tags_gin
+  RENAME TO ix_mjeoened;
 
 -- ===========================================================================
 -- PHASE 3 (POST-DDL): Recreate adjusted views, matviews, and routines here
@@ -505,7 +516,8 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- (No post-commit online steps required)
+-- [post-1] (SHARE UPDATE EXCLUSIVE) Drop index idx_guests_lower_email
+DROP INDEX CONCURRENTLY IF EXISTS public.idx_guests_lower_email;
 ```
 <!-- /dorm:assimilation-case -->
 

@@ -4,10 +4,10 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class Booking(pg.Table):
+class Booking(pg.Table, schema='public'):
     booking_id: pg.Col[int] = pg.pk(default=pg.identity())
     reference: pg.Col[str] = pg.col(max_len=120)
-    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='booking_priority')]]
+    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='public.booking_priority')]]
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
     retries: pg.Col[pg.Int4] = pg.col(default=0)
     note: pg.Col[str | None] = pg.col(default='none')

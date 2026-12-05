@@ -2,11 +2,11 @@
 # name: test_pg18_online_not_null_and_separate_tx_boundary[pg18_online_not_null]
   list([
     '''
-      ALTER TABLE profile
+      ALTER TABLE public.profile
         ADD CONSTRAINT nn_mxgghnvi NOT NULL bio NOT VALID
     ''',
     '''
-      ALTER TABLE profile
+      ALTER TABLE public.profile
         VALIDATE CONSTRAINT nn_mxgghnvi
     ''',
   ])

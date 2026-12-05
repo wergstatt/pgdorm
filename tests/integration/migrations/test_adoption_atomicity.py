@@ -3,6 +3,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB
+from tests.test_support.dorm import Dormitory, Region
 from tests.test_support.onboarding import load_sql_schema
 
 
@@ -165,13 +166,9 @@ async def test_schema_override_partitioned_unique_and_pk_drift(
 ) -> None:
     """Verify explicit `schema=`, partitioned `AddUnique`, and out-of-band PK drift detection."""
 
-    # Explicit schema="sales" is honored when compiling CreateTable.
-    class Ledger(pg.Table, schema="sales"):
-        ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
-        amount: pg.Col[int] = pg.col()
-
-    plan_sales = await pgm.plan_migration(pg_db, (Ledger,), schema=pg_db.schema)
-    assert any(s.sql and "sales.ledger" in s.sql for s in plan_sales.steps)
+    # Explicit schema="core" is honored when compiling CreateTable.
+    plan_core = await pgm.plan_migration(pg_db, (Region, Dormitory), schema=pg_db.schema)
+    assert any(s.sql and "core.dormitory" in s.sql for s in plan_core.steps)
 
     # Adding pg.Unique to an existing partitioned table succeeds (no CONCURRENTLY 0A000).
     def _reading_v1() -> type[pg.Table]:
@@ -213,27 +210,25 @@ async def test_schema_override_partitioned_unique_and_pk_drift(
     assert rec_uq is not None
 
     # Out-of-band PK change is detected by both plan_migration and check_drift.
-    class Widget(pg.Table, schema="public"):
-        widget_id: pg.Col[int] = pg.pk(default=pg.identity())
-        code: pg.Col[str] = pg.col(unique=True)
-
-    await pgm.sync_schema(pg_db, (reading_v2, Widget), title="add_widget", schema=pg_db.schema)
-    widget_pk = (
-        pgm.snapshot_from_tables(Widget, schema=pg_db.schema).tables["widget"].primary_key_name
+    await pgm.sync_schema(
+        pg_db, (reading_v2, Region), title="add_region", schema=pg_db.schema, allow_drift=True
     )
-    assert widget_pk is not None
+    region_pk = (
+        pgm.snapshot_from_tables(Region, schema=pg_db.schema).tables["region"].primary_key_name
+    )
+    assert region_pk is not None
     load_sql_schema(
         pg_db,
         pg_info,
         f"""
-        ALTER TABLE widget DROP CONSTRAINT {widget_pk};
-        ALTER TABLE widget ADD CONSTRAINT {widget_pk} PRIMARY KEY (code);
+        ALTER TABLE core.region DROP CONSTRAINT {region_pk} CASCADE;
+        ALTER TABLE core.region ADD CONSTRAINT {region_pk} PRIMARY KEY (code);
         """,
     )
-    drift = await pgm.check_drift(pg_db, schema=pg_db.schema, tables=(reading_v2, Widget))
+    drift = await pgm.check_drift(pg_db, schema=pg_db.schema, tables=(reading_v2, Region))
     assert not drift.in_sync
-    assert any(item.table == "widget" for item in drift.items)
-    pk_plan = await pgm.plan_migration(pg_db, (reading_v2, Widget), schema=pg_db.schema)
+    assert any(item.table == "region" for item in drift.items)
+    pk_plan = await pgm.plan_migration(pg_db, (reading_v2, Region), schema=pg_db.schema)
     assert any(
-        isinstance(op, pgm.AddPrimaryKey) and op.columns == ("widget_id",) for op in pk_plan.ops
+        isinstance(op, pgm.AddPrimaryKey) and op.columns == ("region_id",) for op in pk_plan.ops
     )

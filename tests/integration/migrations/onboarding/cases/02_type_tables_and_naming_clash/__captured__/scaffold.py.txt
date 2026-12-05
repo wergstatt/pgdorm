@@ -2,23 +2,23 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
-class RoomCategoryType(pg.TypeTable):
+class RoomCategoryType(pg.TypeTable, schema='public'):
     BUNK = 1
     POD = 2
     CANCELLED = 3
 
 
-class Dormitory(pg.Table):
+class Dormitory(pg.Table, schema='public'):
     dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(unique=True)
 
 
-class RoomKind(pg.Table):
+class RoomKind(pg.Table, schema='public'):
     room_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
     title: pg.Col[str]
 
 
-class Room(pg.Table):
+class Room(pg.Table, schema='public'):
     room_id: pg.Col[int] = pg.pk(default=pg.identity())
     dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.NO_ACTION)
     room_category_type_id: pg.Col[RoomCategoryType] = pg.fk(RoomCategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)

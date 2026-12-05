@@ -5,28 +5,27 @@ PostgreSQL container: only there does a missing extension surface.
 """
 
 from collections.abc import AsyncIterator, Iterator
-from datetime import date
 
 import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import PG18_IMAGE, postgres_container
+from tests.test_support.dorm import (
+    Dormitory,
+    Rate,
+    Region,
+    RoomCategoryType,
+)
 
 pytestmark = pytest.mark.integration
 
-
-class ExtRoom(pg.Table, schema="public"):
-    ext_room_id: pg.Col[int] = pg.pk()
-
-
-class ExtStay(pg.Table, schema="public"):
-    ext_room_id: pg.Col[int] = pg.fk(ExtRoom.ext_room_id, on_delete=pg.enums.OnDelete.NO_ACTION)
-    during: pg.Col[pg.Range[date]] = pg.col()
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.TemporalPrimaryKey(cls.ext_room_id, cls.during),)
+_EXT_TABLES: tuple[pg.AnyTable, ...] = (
+    Region,
+    Dormitory,
+    RoomCategoryType,
+    Rate,
+)
 
 
 @pytest.fixture(scope="module")
@@ -50,11 +49,13 @@ async def _installed(pool: pg.Pool) -> set[str]:
 
 
 async def test_sync_plans_extension_first_and_drift_tracks_it(fresh_pool: pg.Pool) -> None:
-    tables = (ExtRoom, ExtStay)
+    tables = _EXT_TABLES
     await pgm.ensure_pgdorm_schema(fresh_pool)
     assert "btree_gist" not in await _installed(fresh_pool)
     plan = await pgm.plan_migration(fresh_pool, tables)
-    assert plan.ops[0].op_kind == "create_extension"
+    ext_idx = next(i for i, op in enumerate(plan.ops) if op.op_kind == "create_extension")
+    tbl_idx = next(i for i, op in enumerate(plan.ops) if op.op_kind == "create_table")
+    assert ext_idx < tbl_idx
     rec = await pgm.sync_schema(fresh_pool, tables, title="init")
     assert rec is not None
     assert (await pgm.plan_migration(fresh_pool, tables)).is_empty
@@ -65,8 +66,8 @@ async def test_sync_plans_extension_first_and_drift_tracks_it(fresh_pool: pg.Poo
 async def test_create_all_installs_btree_gist_before_the_temporal_table(
     fresh_pool: pg.Pool,
 ) -> None:
-    executed = await fresh_pool.create_all(ExtRoom, ExtStay)
+    executed = await fresh_pool.create_all(*_EXT_TABLES)
     assert executed[0] == "CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public"
     assert "btree_gist" in await _installed(fresh_pool)
     # Idempotent: a second schema in the same database reuses the installed extension.
-    assert (await fresh_pool.create_all(ExtRoom, ExtStay))[0].startswith("CREATE EXTENSION")
+    assert (await fresh_pool.create_all(*_EXT_TABLES))[0].startswith("CREATE EXTENSION")
