@@ -49,6 +49,7 @@ def _run_subprocess(task: TaskSpec) -> TaskResult:
         task.cmd,
         cwd=REPO_ROOT,
         env=env,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,

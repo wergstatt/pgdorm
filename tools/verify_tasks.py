@@ -101,6 +101,26 @@ def _cargo_tasks(deps: tuple[str, ...]) -> list[TaskSpec]:
     ]
 
 
+def _pytest_unit_task(uv: tuple[str, ...], cov_dir: Path, deps: tuple[str, ...]) -> TaskSpec:
+    return TaskSpec(
+        name="pytest-unit",
+        cmd=(
+            *uv,
+            "pytest",
+            "-m",
+            "unit or architecture or typing",
+            "--check-readmes",
+            "--cov",
+            "--cov-config=.coveragerc.unit",
+            "--cov-branch",
+            "--cov-fail-under=100",
+        ),
+        deps=deps,
+        weight=2,
+        env_overrides=(("COVERAGE_FILE", str(cov_dir / "unit.cov")),),
+    )
+
+
 def build_tasks(*, stage: Stage, cpus: int, cov_dir: Path) -> tuple[TaskSpec, ...]:
     uv = ("uv", "run", "--no-sync")
     n_xdist = str(xdist_workers(cpus))
@@ -108,24 +128,7 @@ def build_tasks(*, stage: Stage, cpus: int, cov_dir: Path) -> tuple[TaskSpec, ..
 
     if stage == "pre-commit":
         tasks.extend(_cargo_tasks(()))
-        tasks.append(
-            TaskSpec(
-                name="pytest-unit",
-                cmd=(
-                    *uv,
-                    "pytest",
-                    "-m",
-                    "unit or architecture or typing",
-                    "--check-readmes",
-                    "--cov",
-                    "--cov-config=.coveragerc.unit",
-                    "--cov-branch",
-                    "--cov-fail-under=100",
-                ),
-                weight=2,
-                env_overrides=(("COVERAGE_FILE", str(cov_dir / "unit.cov")),),
-            )
-        )
+        tasks.append(_pytest_unit_task(uv, cov_dir, ()))
         return tuple(tasks)
 
     # In `pre-push`, build the editable extension first in the cargo lane so all 6 PG-backed
@@ -149,6 +152,7 @@ def build_tasks(*, stage: Stage, cpus: int, cov_dir: Path) -> tuple[TaskSpec, ..
                 rust_path=True,
             ),
             *_cargo_tasks(maturin_dep),
+            _pytest_unit_task(uv, cov_dir, maturin_dep),
             TaskSpec(
                 name="docs-a11y",
                 cmd=(
