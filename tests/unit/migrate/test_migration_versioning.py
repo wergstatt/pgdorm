@@ -4,25 +4,26 @@ from uuid import UUID
 import pytest
 
 import pgdorm.migrate as pgm
+import pgdorm.migrate._plan as pgm_plan
 from tests.test_support.dorm import Region
 
 
 def test_new_and_parse_migration_version_roundtrip_and_sorting() -> None:
     midnight = datetime(2026, 12, 3, 0, 0, 0, 0, tzinfo=UTC)
     assert pgm.new_migration_version(now=midnight) == "20261203_aaaaaa"
-    assert pgm.parse_migration_version("20261203_aaaaaa") == midnight
+    assert pgm_plan.parse_migration_version("20261203_aaaaaa") == midnight
 
     end_of_day = datetime(2026, 12, 3, 23, 59, 59, 999_000, tzinfo=UTC)
     v_end = pgm.new_migration_version(now=end_of_day)
     assert v_end.startswith("20261203_")
     assert len(v_end) == 15
-    assert pgm.parse_migration_version(v_end) == end_of_day
+    assert pgm_plan.parse_migration_version(v_end) == end_of_day
 
     # Non-UTC tzinfo converts to UTC before encoding
     berlin = timezone(timedelta(hours=1))
     local_dt = datetime(2026, 12, 3, 1, 0, 0, 500_000, tzinfo=berlin)
     v_berlin = pgm.new_migration_version(now=local_dt)
-    assert pgm.parse_migration_version(v_berlin) == datetime(
+    assert pgm_plan.parse_migration_version(v_berlin) == datetime(
         2026, 12, 3, 0, 0, 0, 500_000, tzinfo=UTC
     )
     assert "20261203_aaaaaa" < v_berlin < v_end
@@ -33,7 +34,7 @@ def test_new_migration_version_is_strictly_monotonic() -> None:
     assert versions == sorted(versions)
     assert len(set(versions)) == 25
     for v in versions:
-        assert pgm.new_migration_version(now=pgm.parse_migration_version(v)) == v
+        assert pgm.new_migration_version(now=pgm_plan.parse_migration_version(v)) == v
 
 
 def test_version_validation_rejects_naive_and_malformed_inputs() -> None:
@@ -41,23 +42,23 @@ def test_version_validation_rejects_naive_and_malformed_inputs() -> None:
         pgm.new_migration_version(now=datetime(2026, 12, 3, 12, 0, 0))
 
     with pytest.raises(ValueError, match="Invalid UTC migration version"):
-        pgm.parse_migration_version("0001_first_table")
+        pgm_plan.parse_migration_version("0001_first_table")
 
     with pytest.raises(ValueError, match="out of range"):
-        pgm.parse_migration_version("20261203_zzzzzz")
+        pgm_plan.parse_migration_version("20261203_zzzzzz")
 
     with pytest.raises(ValueError, match=r"day 30 must be in range|out of range"):
-        pgm.parse_migration_version("20260230_aaaaaa")
+        pgm_plan.parse_migration_version("20260230_aaaaaa")
 
 
 def test_format_migration_slug_truncation_and_validation() -> None:
-    assert pgm.format_migration_slug("20261203_aaaaaa", "Add Guest Review & Rating!") == (
+    assert pgm_plan.format_migration_slug("20261203_aaaaaa", "Add Guest Review & Rating!") == (
         "20261203_aaaaaa_add_guest_review_rating"
     )
 
     # Boundary truncation at <= 40 chars on word boundary
     long_title = "add guest review rating and loyalty points breakdown for suites"
-    slug_part = pgm.format_migration_slug("20261203_aaaaaa", long_title).removeprefix(
+    slug_part = pgm_plan.format_migration_slug("20261203_aaaaaa", long_title).removeprefix(
         "20261203_aaaaaa_"
     )
     assert len(slug_part) <= 40
@@ -65,14 +66,16 @@ def test_format_migration_slug_truncation_and_validation() -> None:
 
     # Exact underscore right at index 40 keeps the full 40-char prefix cleanly
     exact_boundary = "a" * 40 + "_suffix"
-    assert pgm.format_migration_slug("20261203_aaaaaa", exact_boundary).endswith("_" + "a" * 40)
+    assert pgm_plan.format_migration_slug("20261203_aaaaaa", exact_boundary).endswith(
+        "_" + "a" * 40
+    )
 
     # Single huge token with no underscores falls back to hard 40-char cut
-    assert pgm.format_migration_slug("20261203_aaaaaa", "x" * 60).endswith("_" + "x" * 40)
+    assert pgm_plan.format_migration_slug("20261203_aaaaaa", "x" * 60).endswith("_" + "x" * 40)
 
     for bad in ("", "   ", "!!!---"):
         with pytest.raises(ValueError, match="at least one letter or digit"):
-            pgm.format_migration_slug("20261203_aaaaaa", bad)
+            pgm_plan.format_migration_slug("20261203_aaaaaa", bad)
 
 
 def test_migration_manifest_order_slug_and_md5_uuid_checksum_ignores_title() -> None:

@@ -7,23 +7,25 @@ from pathlib import Path
 from typing import Any
 
 from docsgen.paths import REPO_ROOT
+from docsgen.reference_check import BUILTIN_DOC_PREFIXES
 from docsgen.regions import Region
+from docsgen.usage_index import render_symbol_used_in
 
 PYTHON_ROOT = REPO_ROOT / "python"
 VALID_PACKAGES = frozenset({"pgdorm", "pgdorm.migrate", "pgdorm.typing", "pgdorm.testing"})
 _KEEP_METHOD_DECORATORS = frozenset({"overload", "classmethod", "staticmethod", "property"})
 _ENUM_BASES = frozenset({"Enum", "IntEnum", "StrEnum"})
+_MAX_CONSTANT_LINES = 3
 
 
 @cache
 def _module_file(mod_name: str) -> Path | None:
     rel = Path(*mod_name.split("."))
-    candidates = (
+    for path in (
         PYTHON_ROOT / rel / "__init__.py",
         (PYTHON_ROOT / rel).with_suffix(".py"),
         (PYTHON_ROOT / rel).with_suffix(".pyi"),
-    )
-    for path in candidates:
+    ):
         if path.is_file():
             return path
     return None
@@ -87,11 +89,11 @@ def resolve_symbol(
 
 def _decorator_name(dec: ast.expr) -> str | None:
     target = dec.func if isinstance(dec, ast.Call) else dec
-    if isinstance(target, ast.Name):
-        return target.id
-    if isinstance(target, ast.Attribute):
-        return target.attr
-    return None
+    return (
+        target.id
+        if isinstance(target, ast.Name)
+        else (target.attr if isinstance(target, ast.Attribute) else None)
+    )
 
 
 def _slice_lines(lines: tuple[str, ...], start: int, end: int) -> str:
@@ -141,14 +143,12 @@ def _render_func(
 
 
 def _render_functions(
-    nodes: list[ast.FunctionDef | ast.AsyncFunctionDef],
-    lines: tuple[str, ...],
+    nodes: list[ast.FunctionDef | ast.AsyncFunctionDef], lines: tuple[str, ...]
 ) -> str:
     overloads = [
         n for n in nodes if any(_decorator_name(d) == "overload" for d in n.decorator_list)
     ]
-    selected = overloads or [nodes[-1]]
-    return "\n\n".join(_render_func(n, lines) for n in selected)
+    return "\n\n".join(_render_func(n, lines) for n in (overloads or [nodes[-1]]))
 
 
 def _base_names(node: ast.ClassDef) -> set[str]:
@@ -163,27 +163,22 @@ def _base_names(node: ast.ClassDef) -> set[str]:
 
 
 def _public_ann_fields(node: ast.ClassDef, lines: tuple[str, ...]) -> list[str]:
-    out: list[str] = []
-    for stmt in node.body:
-        if (
-            isinstance(stmt, ast.AnnAssign)
-            and isinstance(stmt.target, ast.Name)
-            and not stmt.target.id.startswith("_")
-        ):
-            src = _slice_lines(lines, stmt.lineno, stmt.end_lineno or stmt.lineno)
-            out.append(textwrap.indent(src, "    "))
-    return out
+    return [
+        textwrap.indent(_slice_lines(lines, s.lineno, s.end_lineno or s.lineno), "    ")
+        for s in node.body
+        if isinstance(s, ast.AnnAssign)
+        and isinstance(s.target, ast.Name)
+        and not s.target.id.startswith("_")
+    ]
 
 
 def _enum_members(node: ast.ClassDef, lines: tuple[str, ...]) -> list[str]:
-    out: list[str] = []
-    for stmt in node.body:
-        if isinstance(stmt, ast.Assign) and all(
-            isinstance(t, ast.Name) and not t.id.startswith("_") for t in stmt.targets
-        ):
-            src = _slice_lines(lines, stmt.lineno, stmt.end_lineno or stmt.lineno)
-            out.append(textwrap.indent(src, "    "))
-    return out
+    return [
+        textwrap.indent(_slice_lines(lines, s.lineno, s.end_lineno or s.lineno), "    ")
+        for s in node.body
+        if isinstance(s, ast.Assign)
+        and all(isinstance(t, ast.Name) and not t.id.startswith("_") for t in s.targets)
+    ]
 
 
 def _collect_method_groups(
@@ -258,21 +253,16 @@ def _inherited_private_mixin_methods(
 
 
 def _class_methods(
-    node: ast.ClassDef,
-    lines: tuple[str, ...],
-    *,
-    is_protocol: bool,
-    def_mod: str,
+    node: ast.ClassDef, lines: tuple[str, ...], *, is_protocol: bool, def_mod: str
 ) -> list[str]:
     groups = _collect_method_groups(node, is_protocol=is_protocol)
-    out = _render_method_groups(groups, lines)
-    out.extend(_inherited_private_mixin_methods(node, def_mod, set(groups), {node.name}))
-    return out
+    return _render_method_groups(groups, lines) + _inherited_private_mixin_methods(
+        node, def_mod, set(groups), {node.name}
+    )
 
 
 def _render_class(node: ast.ClassDef, lines: tuple[str, ...], *, def_mod: str) -> str:
-    bases = _base_names(node)
-    header = _extract_header(node, lines)
+    bases, header = _base_names(node), _extract_header(node, lines)
     dc_decs = [
         _slice_lines(lines, d.lineno, d.end_lineno or d.lineno)
         for d in node.decorator_list
@@ -295,6 +285,41 @@ def _render_class(node: ast.ClassDef, lines: tuple[str, ...], *, def_mod: str) -
     return f"{header}\n" + "\n".join(body_parts) if body_parts else f"{header} ..."
 
 
+def _collection_len(expr: ast.expr | None) -> int | None:
+    if isinstance(expr, ast.Tuple | ast.List | ast.Set):
+        return len(expr.elts)
+    if isinstance(expr, ast.Dict):
+        return len(expr.keys)
+    if isinstance(expr, ast.Call) and len(expr.args) == 1 and not expr.keywords:
+        return _collection_len(expr.args[0])
+    return None
+
+
+def _render_constant(node: ast.Assign | ast.AnnAssign, lines: tuple[str, ...]) -> str:
+    end = node.end_lineno or node.lineno
+    if end - node.lineno + 1 <= _MAX_CONSTANT_LINES:
+        return _slice_lines(lines, node.lineno, end)
+    n = _collection_len(node.value)
+    suffix = f"  # {n} {'entry' if n == 1 else 'entries'}" if n is not None else ""
+    if isinstance(node, ast.AnnAssign):
+        lhs = f"{ast.unparse(node.target)}: {ast.unparse(node.annotation)}"
+        return lhs if node.value is None else f"{lhs} = ...{suffix}"
+    return f"{' = '.join(ast.unparse(t) for t in node.targets)} = ...{suffix}"
+
+
+def extract_symbol_doc(pkg: str, symbol: str) -> str | None:
+    """Return AST docstring for `pkg:symbol`, never falling back to builtin `type(obj).__doc__`."""
+    _, _, nodes = resolve_symbol(pkg, symbol)
+    first = nodes[0]
+    if not isinstance(first, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        return None
+    doc = ast.get_docstring(first)
+    first_line = doc.strip().splitlines()[0].strip() if doc else ""
+    if not first_line or any(first_line.startswith(p) for p in BUILTIN_DOC_PREFIXES):
+        return None
+    return first_line
+
+
 def render_symbol_code(pkg: str, symbol: str) -> str:
     """Return `ast.parse`-valid Python 3.15 signature source for `pkg:symbol`."""
     if pkg not in VALID_PACKAGES:
@@ -308,15 +333,18 @@ def render_symbol_code(pkg: str, symbol: str) -> str:
         return _render_functions(funcs, lines)
     if isinstance(first, ast.ClassDef):
         return _render_class(first, lines, def_mod=_module_name_from_path(path))
+    if isinstance(first, ast.Assign | ast.AnnAssign):
+        return _render_constant(first, lines)
     return _slice_lines(lines, first.lineno, first.end_lineno or first.lineno)
 
 
-def render_sig(_ctx: Any, region: Region) -> str:
+def render_sig(ctx: Any, region: Region) -> str:
     """Render a `<!-- dorm:sig <pkg>:<Symbol> -->` region."""
     if not region.positional:
         raise ValueError("dorm:sig requires `<pkg>:<Symbol>` argument")
     pkg, sep, symbol = region.positional[0].partition(":")
     if not sep or not pkg or not symbol:
         raise ValueError(f"dorm:sig: invalid target `{region.positional[0]}`")
-    code = render_symbol_code(pkg, symbol)
-    return f'```python title="signature"\n{code}\n```'
+    block = f'```python title="signature"\n{render_symbol_code(pkg, symbol)}\n```'
+    used_in = render_symbol_used_in(pkg, symbol, src=ctx.src) if hasattr(ctx, "src") else ""
+    return f"{block}\n\n{used_in}" if used_in else block

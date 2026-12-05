@@ -133,6 +133,8 @@ class Pool(_WriteExecutor, ReadPool):
         batch_size: int = 65_536,
     ) -> ArrowStream: ...
 ```
+
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +36 more
 <!-- /dorm:sig -->
 
 Async PostgreSQL connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
@@ -340,6 +342,8 @@ class Transaction(_WriteExecutor, ReadTransaction):
         batch_size: int = 65_536,
     ) -> ArrowStream: ...
 ```
+
+Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 Active read-write transaction context returned by `async with pool.transaction() as tx:`. Fuses lazy `BEGIN`, `local_settings` (`set_config(..., true)`), and `COMMIT` into minimal round-trips. Enforces `max_savepoints` (`SubtransactionLimitError`).
@@ -489,6 +493,8 @@ class SplitRelation[ChildT: Table = Table]:
     order_by: tuple[OrderSpec, ...] = ()
     unfiltered_reason: str | None = None
 ```
+
+Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [3 · Nested Hydration & Graphs](../story/field_notes_nested_hydration.md)
 <!-- /dorm:sig -->
 
 Descriptor defining a child relation for `Pool.split_load(...)`.
@@ -668,6 +674,8 @@ Zero-dependency observability protocol passed to `Pool.connect(..., telemetry=..
 ```python title="signature"
 async def doctor(pool: ReadPool, *, write_probe: bool = False) -> DoctorReport: ...
 ```
+
+Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md)
 <!-- /dorm:sig -->
 
 Runs non-destructive PostgreSQL readiness checks against `pool` (server version, TLS, SCRAM channel binding, pooler compatibility, `search_path`, and an optional `write_probe=True` round-trip). Returns a `DoctorReport`.
@@ -731,6 +739,8 @@ async def refresh(
     with_data: bool = True,
 ) -> None: ...
 ```
+
+Used in: [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md)
 <!-- /dorm:sig -->
 
 Refresh a `MaterializedView` (`REFRESH MATERIALIZED VIEW [CONCURRENTLY] ...`).

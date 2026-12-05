@@ -2,6 +2,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._assimilate as pgm_assimilate
 
 
 async def _noop_py(_tx: pg.Transaction) -> None:
@@ -9,23 +10,26 @@ async def _noop_py(_tx: pg.Transaction) -> None:
 
 
 def test_assimilate_names_and_singularization() -> None:
-    assert pgm.singularize_ident("categories") == "category"
-    assert pgm.singularize_ident("boxes") == "box"
-    assert pgm.singularize_ident("order_statuses") == "order_status"
-    assert pgm.singularize_ident("users") == "user"
-    assert pgm.singularize_ident("status") == "status"
+    assert pgm_assimilate.singularize_ident("categories") == "category"
+    assert pgm_assimilate.singularize_ident("boxes") == "box"
+    assert pgm_assimilate.singularize_ident("order_statuses") == "order_status"
+    assert pgm_assimilate.singularize_ident("users") == "user"
+    assert pgm_assimilate.singularize_ident("status") == "status"
 
-    assert pgm.assimilate_table_name("OrderItems") == "order_item"
-    assert pgm.assimilate_table_name("order_statuses", as_type_table=True) == "order_status_type"
-    assert pgm.assimilate_table_name("class", as_type_table=True) == "class_val_type"
-    assert pgm.assimilate_table_name("type") == "kind_record"
-    assert pgm.assimilate_table_name("content_type") == "content_kind"
-    assert pgm.assimilate_table_name("class") == "class_record"
-    assert pgm.assimilate_table_name("123-orders") == "t_123_order"
-    assert pgm.assimilate_table_name("!!!") == "item"
+    assert pgm_assimilate.assimilate_table_name("OrderItems") == "order_item"
+    assert (
+        pgm_assimilate.assimilate_table_name("order_statuses", as_type_table=True)
+        == "order_status_type"
+    )
+    assert pgm_assimilate.assimilate_table_name("class", as_type_table=True) == "class_val_type"
+    assert pgm_assimilate.assimilate_table_name("type") == "kind_record"
+    assert pgm_assimilate.assimilate_table_name("content_type") == "content_kind"
+    assert pgm_assimilate.assimilate_table_name("class") == "class_record"
+    assert pgm_assimilate.assimilate_table_name("123-orders") == "t_123_order"
+    assert pgm_assimilate.assimilate_table_name("!!!") == "item"
 
-    assert pgm.assimilate_column_name("from") == "from_val"
-    assert pgm.assimilate_column_name("FirstName") == "first_name"
+    assert pgm_assimilate.assimilate_column_name("from") == "from_val"
+    assert pgm_assimilate.assimilate_column_name("FirstName") == "first_name"
 
 
 def test_suggest_validate_and_build_adoption_ops_with_pk_surrogate_and_cycles() -> None:
@@ -423,31 +427,33 @@ def test_detect_rename_impacts_and_external_phased_sql() -> None:
     )
     extras = pgm.CatalogExtras(
         views=(
-            pgm.ViewInfo(
+            pgm_assimilate.ViewInfo(
                 name="v_users",
                 materialized=False,
                 depends_on_tables=("users",),
                 definition="SELECT id FROM users",
             ),
-            pgm.ViewInfo(name="v_other", materialized=False, depends_on_tables=("child",)),
+            pgm_assimilate.ViewInfo(
+                name="v_other", materialized=False, depends_on_tables=("child",)
+            ),
         ),
         triggers=(
-            pgm.TriggerInfo(
+            pgm_assimilate.TriggerInfo(
                 name="trg_u",
                 table="users",
                 function_name="fn_u",
                 definition="CREATE TRIGGER trg_u ...",
             ),
-            pgm.TriggerInfo(name="trg_other", table="child", function_name="fn_other"),
+            pgm_assimilate.TriggerInfo(name="trg_other", table="child", function_name="fn_other"),
         ),
         routines=(
-            pgm.RoutineInfo(
+            pgm_assimilate.RoutineInfo(
                 name="fn_u",
                 kind=pgm.enums.RoutineKind.FUNCTION,
                 source="BEGIN SELECT id FROM users; END;",
                 definition="CREATE FUNCTION fn_u() ...",
             ),
-            pgm.RoutineInfo(
+            pgm_assimilate.RoutineInfo(
                 name="fn_clean", kind=pgm.enums.RoutineKind.FUNCTION, source="SELECT 1;"
             ),
         ),

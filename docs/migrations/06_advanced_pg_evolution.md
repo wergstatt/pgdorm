@@ -5,7 +5,7 @@
 
 `SyncTypeTable` · `DEFERRABLE FKs` · `enable_rls() / create_policy()` · `PartitionBy.range()` · `order_ops_by_dependencies()`
 
-▶ Run it yourself: [`examples/145_mig_advanced_pg_evolution.py`](../../examples/145_mig_advanced_pg_evolution.py)
+▶ Run it yourself: [`examples/155_mig_advanced_pg_evolution.py`](../../examples/155_mig_advanced_pg_evolution.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=arctic -->
@@ -106,7 +106,7 @@ class DoorEvent(SecurityTable):
 Because `pg.TypeTable` stores enum codes as real indexed rows (with foreign keys pointing to integer or UUID PKs), renaming a code or adding a new tier compiles to pure idempotent `INSERT ... ON CONFLICT DO UPDATE` DML — **`LockMode.NONE`**, never touching a table lock:
 
 <!-- dorm:code mig_advanced_pg_evolution#evolve_type_tables_lock_free -->
-```python title="examples/145_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="9 18"
+```python title="examples/155_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="9 18"
 async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
     # Initial sync seeds canonical RoomCategoryType + Region (self-FK), FrontDeskNote & DoorEvent.
     await pgm.sync_schema(pool, BASE_TABLES, title="init_estate")
@@ -133,7 +133,7 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
 `pgdorm.migrate` captures `condeferrable`, `condeferred`, `relrowsecurity`, and `pg_partitioned_table` directly from PostgreSQL's catalog so deferrable FKs, RLS enablement, and range partitions stay 100% in sync:
 
 <!-- dorm:code mig_advanced_pg_evolution#deferrable_fk_and_rls_migrations -->
-```python title="examples/145_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="11 23 25"
+```python title="examples/155_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="11 25 27"
 async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     # Canonical Region uses a self-FK (parent_region_id -> region_id) for nested regions.
     (eu_id,) = await pool.one(
@@ -147,7 +147,9 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     # => self-FK regions committed: 2
 
     # Apply EnableRls + CreatePolicy on canonical FrontDeskNote inside a versioned Migration!
-    applied = await pgm.upgrade_schema(pool, (M_RLS,), schema="ops")
+    applied = await pgm.upgrade_schema(
+        pool, (M_RLS,), schema="ops", schemas=("core", "desk", "ops", "security")
+    )
     note_rel = await pool.read_only().one(
         pg.select(pgm.PgClass)
         .join(pgm.PgNamespace)
@@ -167,7 +169,7 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
 Extensions are tracked as first-class `MigrationOp`s (`pgm.CreateExtension(name="pg_trgm")`) and are **inferred automatically** whenever a table requires one — for example, adding a `TemporalPrimaryKey` (`WITHOUT OVERLAPS` over a scalar FK + range) emits `CREATE EXTENSION IF NOT EXISTS "btree_gist"` before creating the table:
 
 <!-- dorm:code mig_advanced_pg_evolution#extensions_explicit_and_inferred -->
-```python title="examples/145_mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="10 16"
+```python title="examples/155_mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="12 18"
 async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     # 1. Explicit extension op in a versioned migration (e.g. pg_trgm, citext, ltree).
     m_ext = pgm.Migration(
@@ -175,7 +177,9 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
         title="install_pg_trgm",
         ops=(pgm.CreateExtension(name="pg_trgm"),),
     )
-    applied = await pgm.upgrade_schema(pool, (M_RLS, m_ext), schema="ops")
+    applied = await pgm.upgrade_schema(
+        pool, (M_RLS, m_ext), schema="ops", schemas=("core", "desk", "ops", "security")
+    )
     print(f"explicit extension applied={[r.slug for r in applied]}")
     # => explicit extension applied=['<UTC_VER>_install_pg_trgm']
 
@@ -185,7 +189,13 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     print(f"temporal table plan ops={op_kinds}")
     # => temporal table plan ops=['create_schema', 'create_table', 'create_table', 'create_table']
     m_rates = pgm.Migration(version=plan.version, title=plan.title, ops=plan.ops)
-    await pgm.upgrade_schema(pool, (M_RLS, m_ext, m_rates), tables=WITH_RATE_TABLES, schema="ops")
+    await pgm.upgrade_schema(
+        pool,
+        (M_RLS, m_ext, m_rates),
+        tables=WITH_RATE_TABLES,
+        schema="ops",
+        schemas=("core", "desk", "ops", "security"),
+    )
 ```
 <!-- /dorm:code -->
 
@@ -193,7 +203,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_advanced_pg_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 544 statements in 119 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 610 statements in 143 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -203,7 +213,7 @@ WHERE nspname = ANY($1)
 ORDER BY nspname ASC;
 
 -- ── round trip 2 ──
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
@@ -266,7 +276,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 ROLLBACK;
 
 -- ── round trip 7 ──
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
@@ -279,9 +289,9 @@ SET
   finished_at = $2,
   error_detail = $3
 WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6;
-INSERT INTO _pgdorm.migration (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
+INSERT INTO _pgdorm.migration (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
 -- → 1 row
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4);
@@ -551,7 +561,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- … 462 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
+-- … 528 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
 ```
 
 </details>

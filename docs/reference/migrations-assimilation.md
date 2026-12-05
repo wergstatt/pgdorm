@@ -6,23 +6,6 @@ Brownfield schema auditing (`audit_schema`), scaffolding (`scaffold_from_db`), `
 
 ## Schema Onboarding & Assimilation
 
-### `AdoptionImpactWarning` {#AdoptionImpactWarning}
-
-<!-- dorm:sig pgdorm.migrate:AdoptionImpactWarning -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AdoptionImpactWarning:
-    object_kind: str
-    object_name: str
-    table: str | None
-    referenced_old: str
-    detail: str
-    definition: str | None = None
-```
-<!-- /dorm:sig -->
-
-Warning when a planned rename/PK change impacts an unmanaged or dependent DB object.
-
 ### `AdoptionMap` {#AdoptionMap}
 
 <!-- dorm:sig pgdorm.migrate:AdoptionMap -->
@@ -34,6 +17,8 @@ class AdoptionMap:
     drop_tables: frozenset[str] = frozenset()
     enum_types: Mapping[str, tuple[str, ...]] = frozendict()
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Bijective source->target mapping guaranteeing exact table/column targeting.
@@ -66,7 +51,7 @@ class AuditSeverity(IntEnum):
 ```
 <!-- /dorm:sig -->
 
-Enum where members are also (and must be) ints
+Severity levels for schema-assimilation audit findings.
 
 ### `CatalogExtras` {#CatalogExtras}
 
@@ -96,20 +81,6 @@ class CatalogExtras:
 
 Read-only inventory of PG objects outside `SchemaSnapshot` tables.
 
-### `ExclusionConstraintInfo` {#ExclusionConstraintInfo}
-
-<!-- dorm:sig pgdorm.migrate:ExclusionConstraintInfo -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ExclusionConstraintInfo:
-    table: str
-    name: str
-    definition: str
-```
-<!-- /dorm:sig -->
-
-ExclusionConstraintInfo(*, table: str, name: str, definition: str)
-
 ### `ExternalPlanPhases` {#ExternalPlanPhases}
 
 <!-- dorm:sig pgdorm.migrate:ExternalPlanPhases -->
@@ -133,42 +104,6 @@ type ExternalSqlExecutor = Callable[[str], Awaitable[object]]
 
 Type alias.
 
-### `FkMetaInfo` {#FkMetaInfo}
-
-<!-- dorm:sig pgdorm.migrate:FkMetaInfo -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class FkMetaInfo:
-    table: str
-    name: str
-    on_update: str | None = None
-    deferrable: bool = False
-```
-<!-- /dorm:sig -->
-
-FkMetaInfo(*, table: str, name: str, on_update: str | None = None, deferrable: bool = False)
-
-### `OnboardingFinding` {#OnboardingFinding}
-
-<!-- dorm:sig pgdorm.migrate:OnboardingFinding -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class OnboardingFinding:
-    code: str
-    severity: AuditSeverity
-    category: RuleCategory
-    object_kind: str
-    object_name: str
-    table: str | None
-    message: str
-    suggestion: str
-    auto_fixable: bool
-    doc_anchor: str
-```
-<!-- /dorm:sig -->
-
-OnboardingFinding(*, code: str, severity: pgdorm.migrate._assimilate._rules.AuditSeverity, category: RuleCategory, object_kind: str, object_name: str, table: str | None, message: str, suggestion: str, auto_fixable: bool, doc_anchor: str)
-
 ### `OnboardingReport` {#OnboardingReport}
 
 <!-- dorm:sig pgdorm.migrate:OnboardingReport -->
@@ -187,41 +122,6 @@ class OnboardingReport:
 
 Structured readiness checklist and agentic gap report for an existing PG schema.
 
-### `OnboardingRule` {#OnboardingRule}
-
-<!-- dorm:sig pgdorm.migrate:OnboardingRule -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class OnboardingRule:
-    code: str
-    category: RuleCategory
-    severity: AuditSeverity
-    support_status: SupportStatus
-    title: str
-    summary: str
-    action: str
-    auto_fixable: bool
-    doc_anchor: str
-```
-<!-- /dorm:sig -->
-
-Single-source-of-truth compatibility rule shared by `audit_schema()` and docsgen.
-
-### `OnboardingWorkflowStep` {#OnboardingWorkflowStep}
-
-<!-- dorm:sig pgdorm.migrate:OnboardingWorkflowStep -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class OnboardingWorkflowStep:
-    phase: OnboardingPhase
-    order: int
-    summary: str
-    detail: str
-```
-<!-- /dorm:sig -->
-
-OnboardingWorkflowStep(*, phase: Literal['pre_ddl', 'ddl', 'post_ddl', 'post_commit'], order: int, summary: str, detail: str)
-
 ### `PkStrategy` {#PkStrategy}
 
 <!-- dorm:sig pgdorm.typing:PkStrategy -->
@@ -234,22 +134,6 @@ class PkStrategy(StrEnum):
 <!-- /dorm:sig -->
 
 Primary-key assimilation strategy (`pgm.enums.PkStrategy`).
-
-### `RoutineInfo` {#RoutineInfo}
-
-<!-- dorm:sig pgdorm.migrate:RoutineInfo -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class RoutineInfo:
-    name: str
-    kind: RoutineKind
-    identity_args: str = ""
-    source: str = ""
-    definition: str | None = None
-```
-<!-- /dorm:sig -->
-
-Stored function, procedure, aggregate, or window routine discovered during schema auditing.
 
 ### `RuleCategory` {#RuleCategory}
 
@@ -276,6 +160,8 @@ Onboarding audit rule category (`pgm.enums.RuleCategory`).
 class ScaffoldMode(StrEnum):
     ASSIMILATE = "assimilate"
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
 <!-- /dorm:sig -->
 
 Model scaffolding mode (`pgm.enums.ScaffoldMode`).
@@ -338,58 +224,11 @@ class TableMapping:
     migrate_uuid_to_uuidv7: bool = False
     surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Explicit assimilation rule mapping one existing table to its `pgdorm` target shape.
-
-### `TriggerInfo` {#TriggerInfo}
-
-<!-- dorm:sig pgdorm.migrate:TriggerInfo -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TriggerInfo:
-    name: str
-    table: str
-    function_name: str
-    definition: str | None = None
-```
-<!-- /dorm:sig -->
-
-TriggerInfo(*, name: str, table: str, function_name: str, definition: str | None = None)
-
-### `TypeTableCandidate` {#TypeTableCandidate}
-
-<!-- dorm:sig pgdorm.migrate:TypeTableCandidate -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TypeTableCandidate:
-    table: str
-    pk_column: str
-    pk_pg_type: str
-    code_column: str
-    code_pg_type: str
-    referencing_tables: tuple[str, ...]
-    confidence: Confidence
-    reason: str
-```
-<!-- /dorm:sig -->
-
-TypeTableCandidate(*, table: str, pk_column: str, pk_pg_type: str, code_column: str, code_pg_type: str, referencing_tables: tuple[str, ...], confidence: Literal['high', 'medium'], reason: str)
-
-### `ViewInfo` {#ViewInfo}
-
-<!-- dorm:sig pgdorm.migrate:ViewInfo -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ViewInfo:
-    name: str
-    materialized: bool = False
-    depends_on_tables: tuple[str, ...] = ()
-    definition: str | None = None
-```
-<!-- /dorm:sig -->
-
-ViewInfo(*, name: str, materialized: bool = False, depends_on_tables: tuple[str, ...] = (), definition: str | None = None)
 
 ### `analyze_onboarding` {#analyze_onboarding}
 
@@ -406,26 +245,6 @@ def analyze_onboarding(
 
 Pure analyzer producing a deterministic readiness checklist & agentic gap report.
 
-### `assimilate_column_name` {#assimilate_column_name}
-
-<!-- dorm:sig pgdorm.migrate:assimilate_column_name -->
-```python title="signature"
-def assimilate_column_name(raw: str) -> str: ...
-```
-<!-- /dorm:sig -->
-
-Compute a compliant `snake_case` Python identifier for a column.
-
-### `assimilate_table_name` {#assimilate_table_name}
-
-<!-- dorm:sig pgdorm.migrate:assimilate_table_name -->
-```python title="signature"
-def assimilate_table_name(raw: str, *, as_type_table: bool = False) -> str: ...
-```
-<!-- /dorm:sig -->
-
-Compute a compliant singular `snake_case` target table name for full assimilation.
-
 ### `audit_schema` {#audit_schema}
 
 <!-- dorm:sig pgdorm.migrate:audit_schema -->
@@ -439,6 +258,8 @@ async def audit_schema(
     include_definitions: bool = True,
 ) -> OnboardingReport: ...
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
 <!-- /dorm:sig -->
 
 Inspect a live PostgreSQL schema and return a full assimilation readiness report.
@@ -472,6 +293,8 @@ def detect_rename_impacts(
     desired: SchemaSnapshot | None = None,
 ) -> tuple[AdoptionImpactWarning, ...]: ...
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Identify views, triggers, routines, CHECKs, and FKs affected by planned renames.
@@ -512,6 +335,8 @@ async def introspect_catalog_extras(
     conn: Pool | Transaction, schema: str, *, include_definitions: bool = True
 ) -> CatalogExtras: ...
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Read-only pipelined inspection of views, routines, triggers, enums, and blockers.
@@ -531,6 +356,8 @@ async def plan_adoption(
     allow_unmapped_drops: bool = False,
 ) -> AdoptionPlan: ...
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Introspect live catalog, validate `adoption`, and compile an assimilation plan.
@@ -541,6 +368,8 @@ Introspect live catalog, validate `adoption`, and compile an assimilation plan.
 ```python title="signature"
 def render_phased_sql(adoption_plan: AdoptionPlan) -> str: ...
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Render a reviewable 4-phase SQL blueprint for DBAs and AI agents.
@@ -564,6 +393,8 @@ async def scaffold_from_db(
     migrations_dir: Path | str | None = None,
 ) -> ScaffoldResult: ...
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
 <!-- /dorm:sig -->
 
 Introspect live PostgreSQL and scaffold assimilated `pgdorm` models plus an `AdoptionMap`.
@@ -587,32 +418,14 @@ def scaffold_models(
 
 Generate `pg.Table` / `pg.TypeTable` code from a schema snapshot.
 
-### `singularize_ident` {#singularize_ident}
-
-<!-- dorm:sig pgdorm.migrate:singularize_ident -->
-```python title="signature"
-def singularize_ident(snake: str) -> str: ...
-```
-<!-- /dorm:sig -->
-
-Deterministically singularize the trailing token of a snake_case identifier.
-
-### `snake_to_pascal` {#snake_to_pascal}
-
-<!-- dorm:sig pgdorm.migrate:snake_to_pascal -->
-```python title="signature"
-def snake_to_pascal(name: str) -> str: ...
-```
-<!-- /dorm:sig -->
-
-Convert a `snake_case` table identifier to a PascalCase Python class name.
-
 ### `split_plan_phases` {#split_plan_phases}
 
 <!-- dorm:sig pgdorm.migrate:split_plan_phases -->
 ```python title="signature"
 def split_plan_phases(plan: MigrationPlan) -> ExternalPlanPhases: ...
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Partition `plan.steps` into atomic TX DDL and autocommit/online post-commit steps.
@@ -634,6 +447,8 @@ def suggest_adoption_map(
     mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
 ) -> AdoptionMap: ...
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Propose an `AdoptionMap` that normalizes names and primary keys (`assimilate`).
@@ -666,6 +481,8 @@ def validate_adoption_map(
     allow_unmapped_drops: bool = False,
 ) -> None: ...
 ```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Strictly verify bijection, live existence, and zero-implicit-drop invariants.

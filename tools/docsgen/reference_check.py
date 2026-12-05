@@ -29,6 +29,15 @@ _SIG_BLOCK_RE = re.compile(
 _SIG_REGION_RE = re.compile(
     r"<!-- dorm:sig (?P<pkg>[A-Za-z0-9_.]+):(?P<sym>[A-Za-z_][A-Za-z0-9_]*) -->"
 )
+BUILTIN_DOC_PREFIXES: tuple[str, ...] = (
+    "tuple() ->",
+    "dict() ->",
+    "frozendict() ->",
+    "Built-in immutable sequence.",
+    "Build an immutable unordered collection",
+    "str(object='') -> str",
+    "Enum where members are also",
+)
 
 
 def _module_source_path(mod_name: str) -> Path:
@@ -196,6 +205,18 @@ def check_sig_region_coverage(
     return errors
 
 
+def check_no_builtin_docstrings(ref_dir: Path) -> list[str]:
+    errors: list[str] = []
+    for md in sorted(ref_dir.glob("*.md")):
+        for lineno, line in enumerate(md.read_text(encoding="utf-8").splitlines(), start=1):
+            stripped = line.strip()
+            if any(stripped.startswith(prefix) for prefix in BUILTIN_DOC_PREFIXES):
+                errors.append(
+                    f"reference/{md.name}:{lineno}: built-in type docstring leaked into reference"
+                )
+    return errors
+
+
 def check_reference(
     ref_dir: Path = REFERENCE_DIR,
     *,
@@ -213,4 +234,5 @@ def check_reference(
     errors += check_cli_coverage(subs, flags, ref_dir)
     errors += check_backlinks(ref_dir)
     errors += check_signature_blocks(ref_dir)
+    errors += check_no_builtin_docstrings(ref_dir)
     return errors

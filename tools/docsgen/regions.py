@@ -44,6 +44,7 @@ REGION_KINDS = frozenset(
         "assimilation-mosaic",
         "assimilation-case",
         "sig",
+        "cli-usage",
         "test-code",
         "foreign",
     }

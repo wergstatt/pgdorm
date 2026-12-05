@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `assimilating_legacy_hostel`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 35
+-- round trips: 45
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -99,7 +99,7 @@ JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_type.typtype = ANY($2)
 ORDER BY pg_type.typname ASC
 -- [3] → 246 rows
-SELECT pg_proc.oid, pg_proc.proname, pg_proc.prokind, pg_proc.prosrc
+SELECT pg_proc.oid, pg_proc.proname, pg_proc.prokind, pg_proc.prosrc, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid)
 FROM pg_catalog.pg_proc
 JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1
@@ -148,127 +148,48 @@ WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 
 -- flush 6 · 1 RTT
 -- [1] → 1 row
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC
--- [2] → 348 rows
-SELECT objid, refobjid
-FROM pg_catalog.pg_depend
-WHERE deptype = $1
--- [3] → 4 rows
-SELECT oid, extname
-FROM pg_catalog.pg_extension
-ORDER BY extname ASC
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 
 -- flush 7 · 1 RTT
--- [1] → 5 rows
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
-FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-ORDER BY attrelid ASC, attnum ASC
--- [2] → 1 row
-SELECT oid, pg_catalog.obj_description(oid, $1)
-FROM pg_catalog.pg_class
-WHERE oid = ANY($2)
--- [3] → 1 row
-SELECT pg_catalog.obj_description(oid, $1)
-FROM pg_catalog.pg_namespace
-WHERE nspname = $2
--- [4]
-SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
-FROM pg_catalog.pg_attrdef
-WHERE adrelid = ANY($1)
--- [5] → 6 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+-- [1]
+SELECT conname, conrelid, confrelid
 FROM pg_catalog.pg_constraint
-WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
+WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
 ORDER BY conname ASC
--- [6] → 1 row
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
-FROM pg_catalog.pg_index
-JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
-WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
-ORDER BY idx_cls.relname ASC
--- [7]
-SELECT partrelid, partstrat, partattrs
-FROM pg_catalog.pg_partitioned_table
-WHERE partrelid = ANY($1)
--- [8]
-SELECT view_nsp.nspname, view_cls.relname, view_cls.relkind, pg_depend.refobjid, pg_depend.refobjsubid
-FROM pg_catalog.pg_depend
-JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
-JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
-JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
-WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
--- [9] → 186 rows
-SELECT pg_type.oid, pg_namespace.nspname
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname <> $1
 
 -- flush 8 · 1 RTT
 -- [1] → 6 rows
-SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition
+SELECT pg_class.oid
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1
-ORDER BY pg_class.relname ASC
--- [2] → 3 rows
-SELECT pg_type.oid, pg_type.typname, pg_type.typtype
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_type.typtype = ANY($2)
-ORDER BY pg_type.typname ASC
--- [3] → 246 rows
-SELECT pg_proc.oid, pg_proc.proname, pg_proc.prokind, pg_proc.prosrc
+WHERE pg_namespace.nspname = ANY($1)
+-- [2] → 246 rows
+SELECT pg_proc.oid
 FROM pg_catalog.pg_proc
 JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1
-ORDER BY pg_proc.proname ASC
+WHERE pg_namespace.nspname = ANY($1)
+-- [3] → 20 rows
+SELECT pg_type.oid
+FROM pg_catalog.pg_type
+JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1)
 -- [4] → 4 rows
-SELECT pg_extension.oid, pg_extension.extname, pg_namespace.nspname
+SELECT oid, extname
 FROM pg_catalog.pg_extension
-JOIN pg_catalog.pg_namespace ON pg_extension.extnamespace = pg_namespace.oid
-ORDER BY pg_extension.extname ASC
+ORDER BY extname ASC
 -- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
 
 -- flush 9 · 1 RTT
--- [1]
-SELECT pg_inherits.inhrelid, parent_cls.relname
-FROM pg_catalog.pg_inherits
-JOIN pg_catalog.pg_class AS parent_cls ON pg_inherits.inhparent = parent_cls.oid
-WHERE pg_inherits.inhrelid = ANY($1)
--- [2]
-SELECT trg_cls.relname, pg_trigger.tgname, pg_proc.proname, pg_catalog.pg_get_triggerdef(pg_trigger.oid)
-FROM pg_catalog.pg_trigger
-JOIN pg_catalog.pg_class AS trg_cls ON pg_trigger.tgrelid = trg_cls.oid
-JOIN pg_catalog.pg_proc ON pg_trigger.tgfoid = pg_proc.oid
-WHERE pg_trigger.tgrelid = ANY($1) AND pg_trigger.tgisinternal = $2
-ORDER BY trg_cls.relname ASC, pg_trigger.tgname ASC
--- [3] → 6 rows
-SELECT conrelid, conname, contype, confupdtype, condeferrable, pg_catalog.pg_get_constraintdef(oid)
-FROM pg_catalog.pg_constraint
-WHERE conrelid = ANY($1)
-ORDER BY conname ASC
--- [4]
-SELECT polrelid, polname
-FROM pg_catalog.pg_policy
-WHERE polrelid = ANY($1)
-ORDER BY polname ASC
--- [5] → 8 rows
-SELECT refobjid, refobjsubid
+-- [1] → 4 rows
+SELECT refobjid
 FROM pg_catalog.pg_depend
-WHERE refobjid = ANY($1) AND deptype = $2 AND refobjsubid > $3
--- [6] → 5 rows
-SELECT attrelid, attnum, attname, attndims
-FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
+WHERE objid = ANY($1) AND deptype = ANY($2)
 
 -- flush 10 · 1 RTT
 -- [1] → 1 row
@@ -334,42 +255,98 @@ JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 
 -- flush 12 · 1 RTT
--- [1]
-BEGIN
--- [2]
-CREATE TEMP TABLE _pgdorm_canon_0 (
-  bunk_stay_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  guest_email TEXT NOT NULL,
-  bunk_code TEXT NOT NULL,
-  stay_duration INTERVAL NOT NULL,
-  checked_in_at TIMESTAMP WITH TIME ZONE NOT NULL,
-  folio_ref TEXT,
-
-  CONSTRAINT ck_leeolrcs CHECK (stay_duration > '0 mon 0 day 0 us'::interval)
-) ON COMMIT DROP
+-- [1] → 6 rows
+SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1
+ORDER BY pg_class.relname ASC
+-- [2] → 3 rows
+SELECT pg_type.oid, pg_type.typname, pg_type.typtype
+FROM pg_catalog.pg_type
+JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1 AND pg_type.typtype = ANY($2)
+ORDER BY pg_type.typname ASC
+-- [3] → 246 rows
+SELECT pg_proc.oid, pg_proc.proname, pg_proc.prokind, pg_proc.prosrc, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1
+ORDER BY pg_proc.proname ASC
+-- [4] → 4 rows
+SELECT pg_extension.oid, pg_extension.extname, pg_namespace.nspname
+FROM pg_catalog.pg_extension
+JOIN pg_catalog.pg_namespace ON pg_extension.extnamespace = pg_namespace.oid
+ORDER BY pg_extension.extname ASC
+-- [5] → 348 rows
+SELECT objid, refobjid
+FROM pg_catalog.pg_depend
+WHERE deptype = $1
 
 -- flush 13 · 1 RTT
--- [1] → 6 rows
-SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
-FROM pg_catalog.pg_attribute
-JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2
+-- [1]
+SELECT pg_inherits.inhrelid, parent_cls.relname
+FROM pg_catalog.pg_inherits
+JOIN pg_catalog.pg_class AS parent_cls ON pg_inherits.inhparent = parent_cls.oid
+WHERE pg_inherits.inhrelid = ANY($1)
 -- [2]
-SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
-FROM pg_catalog.pg_attrdef
-JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1)
--- [3] → 1 row
-SELECT pg_class.relname, pg_constraint.conname, pg_catalog.pg_get_constraintdef(pg_constraint.oid)
+SELECT trg_cls.relname, pg_trigger.tgname, pg_proc.proname, pg_catalog.pg_get_triggerdef(pg_trigger.oid)
+FROM pg_catalog.pg_trigger
+JOIN pg_catalog.pg_class AS trg_cls ON pg_trigger.tgrelid = trg_cls.oid
+JOIN pg_catalog.pg_proc ON pg_trigger.tgfoid = pg_proc.oid
+WHERE pg_trigger.tgrelid = ANY($1) AND pg_trigger.tgisinternal = $2
+ORDER BY trg_cls.relname ASC, pg_trigger.tgname ASC
+-- [3] → 6 rows
+SELECT conrelid, conname, contype, confupdtype, condeferrable, pg_catalog.pg_get_constraintdef(oid)
 FROM pg_catalog.pg_constraint
-JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2
+WHERE conrelid = ANY($1)
+ORDER BY conname ASC
+-- [4]
+SELECT polrelid, polname
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC
+-- [5] → 8 rows
+SELECT refobjid, refobjsubid
+FROM pg_catalog.pg_depend
+WHERE refobjid = ANY($1) AND deptype = $2 AND refobjsubid > $3
+-- [6] → 5 rows
+SELECT attrelid, attnum, attname, attndims
+FROM pg_catalog.pg_attribute
+WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 
 -- flush 14 · 1 RTT
--- [1]
-ROLLBACK
+-- [1] → 6 rows
+SELECT pg_class.oid
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1)
+-- [2] → 246 rows
+SELECT pg_proc.oid
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1)
+-- [3] → 20 rows
+SELECT pg_type.oid
+FROM pg_catalog.pg_type
+JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1)
+-- [4] → 4 rows
+SELECT oid, extname
+FROM pg_catalog.pg_extension
+ORDER BY extname ASC
+-- [5] → 348 rows
+SELECT objid, refobjid
+FROM pg_catalog.pg_depend
+WHERE deptype = $1
 
 -- flush 15 · 1 RTT
+-- [1] → 4 rows
+SELECT refobjid
+FROM pg_catalog.pg_depend
+WHERE objid = ANY($1) AND deptype = ANY($2)
+
+-- flush 16 · 1 RTT
 -- [1] → 1 row
 SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
 FROM pg_catalog.pg_class
@@ -385,7 +362,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 16 · 1 RTT
+-- flush 17 · 1 RTT
 -- [1] → 5 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
@@ -431,77 +408,20 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
-
--- flush 17 · 1 RTT
--- [1]
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_id DESC
-LIMIT $3
 
 -- flush 18 · 1 RTT
 -- [1] → 1 row
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC
--- [2] → 348 rows
-SELECT objid, refobjid
-FROM pg_catalog.pg_depend
-WHERE deptype = $1
--- [3] → 4 rows
-SELECT oid, extname
-FROM pg_catalog.pg_extension
-ORDER BY extname ASC
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 
 -- flush 19 · 1 RTT
--- [1] → 5 rows
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
-FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-ORDER BY attrelid ASC, attnum ASC
--- [2] → 1 row
-SELECT oid, pg_catalog.obj_description(oid, $1)
-FROM pg_catalog.pg_class
-WHERE oid = ANY($2)
--- [3] → 1 row
-SELECT pg_catalog.obj_description(oid, $1)
-FROM pg_catalog.pg_namespace
-WHERE nspname = $2
--- [4]
-SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
-FROM pg_catalog.pg_attrdef
-WHERE adrelid = ANY($1)
--- [5] → 6 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+-- [1]
+SELECT conname, conrelid, confrelid
 FROM pg_catalog.pg_constraint
-WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
+WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
 ORDER BY conname ASC
--- [6] → 1 row
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
-FROM pg_catalog.pg_index
-JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
-WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
-ORDER BY idx_cls.relname ASC
--- [7]
-SELECT partrelid, partstrat, partattrs
-FROM pg_catalog.pg_partitioned_table
-WHERE partrelid = ANY($1)
--- [8]
-SELECT view_nsp.nspname, view_cls.relname, view_cls.relkind, pg_depend.refobjid, pg_depend.refobjsubid
-FROM pg_catalog.pg_depend
-JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
-JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
-JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
-WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
--- [9] → 186 rows
-SELECT pg_type.oid, pg_namespace.nspname
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname <> $1
 
 -- flush 20 · 1 RTT
 -- [1]
@@ -540,14 +460,198 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 ROLLBACK
 
 -- flush 23 · 1 RTT
+-- [1] → 1 row
+SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_class.relname ASC
+-- [2] → 348 rows
+SELECT objid, refobjid
+FROM pg_catalog.pg_depend
+WHERE deptype = $1
+-- [3] → 4 rows
+SELECT oid, extname
+FROM pg_catalog.pg_extension
+ORDER BY extname ASC
+
+-- flush 24 · 1 RTT
+-- [1] → 5 rows
+SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
+FROM pg_catalog.pg_attribute
+WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
+ORDER BY attrelid ASC, attnum ASC
+-- [2] → 1 row
+SELECT oid, pg_catalog.obj_description(oid, $1)
+FROM pg_catalog.pg_class
+WHERE oid = ANY($2)
+-- [3] → 1 row
+SELECT pg_catalog.obj_description(oid, $1)
+FROM pg_catalog.pg_namespace
+WHERE nspname = $2
+-- [4]
+SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
+FROM pg_catalog.pg_attrdef
+WHERE adrelid = ANY($1)
+-- [5] → 6 rows
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+FROM pg_catalog.pg_constraint
+WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
+ORDER BY conname ASC
+-- [6] → 1 row
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
+ORDER BY idx_cls.relname ASC
+-- [7]
+SELECT partrelid, partstrat, partattrs
+FROM pg_catalog.pg_partitioned_table
+WHERE partrelid = ANY($1)
+-- [8]
+SELECT view_nsp.nspname, view_cls.relname, view_cls.relkind, pg_depend.refobjid, pg_depend.refobjsubid
+FROM pg_catalog.pg_depend
+JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
+JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
+JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
+WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
+-- [9] → 186 rows
+SELECT pg_type.oid, pg_namespace.nspname
+FROM pg_catalog.pg_type
+JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname <> $1
+
+-- flush 25 · 1 RTT
 -- [1]
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3
 
--- flush 24 · 1 RTT
+-- flush 26 · 1 RTT
+-- [1] → 1 row
+SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_class.relname ASC
+-- [2] → 348 rows
+SELECT objid, refobjid
+FROM pg_catalog.pg_depend
+WHERE deptype = $1
+-- [3] → 4 rows
+SELECT oid, extname
+FROM pg_catalog.pg_extension
+ORDER BY extname ASC
+
+-- flush 27 · 1 RTT
+-- [1] → 5 rows
+SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
+FROM pg_catalog.pg_attribute
+WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
+ORDER BY attrelid ASC, attnum ASC
+-- [2] → 1 row
+SELECT oid, pg_catalog.obj_description(oid, $1)
+FROM pg_catalog.pg_class
+WHERE oid = ANY($2)
+-- [3] → 1 row
+SELECT pg_catalog.obj_description(oid, $1)
+FROM pg_catalog.pg_namespace
+WHERE nspname = $2
+-- [4]
+SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
+FROM pg_catalog.pg_attrdef
+WHERE adrelid = ANY($1)
+-- [5] → 6 rows
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+FROM pg_catalog.pg_constraint
+WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
+ORDER BY conname ASC
+-- [6] → 1 row
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
+ORDER BY idx_cls.relname ASC
+-- [7]
+SELECT partrelid, partstrat, partattrs
+FROM pg_catalog.pg_partitioned_table
+WHERE partrelid = ANY($1)
+-- [8]
+SELECT view_nsp.nspname, view_cls.relname, view_cls.relkind, pg_depend.refobjid, pg_depend.refobjsubid
+FROM pg_catalog.pg_depend
+JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
+JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
+JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
+WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3) AND NOT (view_nsp.nspname = ANY($4))
+-- [9] → 186 rows
+SELECT pg_type.oid, pg_namespace.nspname
+FROM pg_catalog.pg_type
+JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname <> $1
+
+-- flush 28 · 1 RTT
+-- [1] → 1 row
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+
+-- flush 29 · 1 RTT
+-- [1]
+SELECT conname, conrelid, confrelid
+FROM pg_catalog.pg_constraint
+WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
+ORDER BY conname ASC
+
+-- flush 30 · 1 RTT
+-- [1]
+BEGIN
+-- [2]
+CREATE TEMP TABLE _pgdorm_canon_0 (
+  bunk_stay_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  guest_email TEXT NOT NULL,
+  bunk_code TEXT NOT NULL,
+  stay_duration INTERVAL NOT NULL,
+  checked_in_at TIMESTAMP WITH TIME ZONE NOT NULL,
+  folio_ref TEXT,
+
+  CONSTRAINT ck_leeolrcs CHECK (stay_duration > '0 mon 0 day 0 us'::interval)
+) ON COMMIT DROP
+
+-- flush 31 · 1 RTT
+-- [1] → 6 rows
+SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
+FROM pg_catalog.pg_attribute
+JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2
+-- [2]
+SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
+FROM pg_catalog.pg_attrdef
+JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1)
+-- [3] → 1 row
+SELECT pg_class.relname, pg_constraint.conname, pg_catalog.pg_get_constraintdef(pg_constraint.oid)
+FROM pg_catalog.pg_constraint
+JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2
+
+-- flush 32 · 1 RTT
+-- [1]
+ROLLBACK
+
+-- flush 33 · 1 RTT
+-- [1]
+SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_id DESC
+LIMIT $3
+
+-- flush 34 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration
 SET
@@ -556,14 +660,14 @@ SET
   error_detail = $3
 WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6
 -- [2] → 1 row
-INSERT INTO _pgdorm.migration (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+INSERT INTO _pgdorm.migration (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 -- [3] → 1 affected
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4)
 
--- flush 25 · 1 RTT
+-- flush 35 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -593,12 +697,12 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- [11]
 COMMIT
 
--- flush 26 · 1 RTT
+-- flush 36 · 1 RTT
 -- [1]
 CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_vonmmhfx
   ON public.bunk_stay (folio_ref)
 
--- flush 27 · 1 RTT
+-- flush 37 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -606,7 +710,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 28 · 1 RTT
+-- flush 38 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -627,7 +731,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- [8]
 COMMIT
 
--- flush 29 · 1 RTT
+-- flush 39 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -648,7 +752,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- [8]
 COMMIT
 
--- flush 30 · 1 RTT
+-- flush 40 · 1 RTT
 -- [1] → 1 row
 SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
 FROM pg_catalog.pg_class
@@ -664,7 +768,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 31 · 1 RTT
+-- flush 41 · 1 RTT
 -- [1] → 6 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
@@ -711,36 +815,37 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 
--- flush 32 · 1 RTT
+-- flush 42 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
   migration_status_type_id = $1,
   schema_snapshot = $2,
-  locked_by = $3,
-  lease_expires_at = $4,
-  finished_at = $5,
-  duration_ms = $6
-WHERE migration_id = $7
-RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+  after_snapshot_hash = $3,
+  locked_by = $4,
+  lease_expires_at = $5,
+  finished_at = $6,
+  duration_ms = $7
+WHERE migration_id = $8
+RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 -- [2] → 1 affected
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 33 · 1 RTT
+-- flush 43 · 1 RTT
 -- [1] → 3 affected
 INSERT INTO public.bunk_stay (guest_email, bunk_code, stay_duration, checked_in_at, folio_ref)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4
 FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, ord)
 ORDER BY u.ord
 
--- flush 34 · 1 RTT
+-- flush 44 · 1 RTT
 -- [1] → 2 rows
 SELECT DISTINCT ON (guest_email) bunk_stay_id, guest_email, bunk_code, stay_duration, checked_in_at, folio_ref
 FROM public.bunk_stay
 ORDER BY guest_email ASC, checked_in_at DESC
 
--- flush 35 · 1 RTT · error 23514
+-- flush 45 · 1 RTT · error 23514
 -- [1]
 INSERT INTO public.bunk_stay (guest_email, bunk_code, stay_duration, checked_in_at, folio_ref)
 VALUES ($1, $2, $3, $4, $5)

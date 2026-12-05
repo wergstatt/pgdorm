@@ -2,8 +2,9 @@ import sys
 
 from docsgen.lint import check_all
 from docsgen.sync import sync
+from docsgen.usage_index import format_coverage_report
 
-USAGE = "usage: python tools/docsgen [sync | check]"
+USAGE = "usage: python tools/docsgen [sync | check | coverage-report]"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -22,6 +23,9 @@ def main(argv: list[str] | None = None) -> int:
         if errors:
             return 1
         print("OK: book regions, registry, comics and art are in sync")
+        return 0
+    if cmd == "coverage-report":
+        print(format_coverage_report())
         return 0
     print(USAGE, file=sys.stderr)
     return 2

@@ -21,6 +21,8 @@ def select[TT: TypeTable](table: type[TT]) -> Select[TT]: ...
 @overload
 def select(table: CteTarget) -> Select[ResultRow]: ...
 ```
+
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +29 more
 <!-- /dorm:sig -->
 
 Starts a typed `SELECT` query targeting a `Table`, `TableAlias`, or `CteTarget`.
@@ -37,6 +39,8 @@ def select_expr[T1: PgValue](first: ProjectableExpr[T1], /) -> Select[tuple[T1]]
 @overload
 def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[ResultRow]: ...
 ```
+
+Used in: [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +2 more
 <!-- /dorm:sig -->
 
 Starts a table-less `SELECT <expr>, ...` query (e.g., `select_expr(now())` or scalar function calls), returning `ResultRow` instances.
@@ -48,6 +52,8 @@ Starts a table-less `SELECT <expr>, ...` query (e.g., `select_expr(now())` or sc
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Select[RetT](JoinSugarMixin, ReadQuery[RetT]): ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Immutable `SELECT` query builder. Every fluent method returns a new `Select` instance. Enforces FK join hygiene (`JoinLintError` on ambiguous or unindexed FKs unless `.allow_seq_scan(reason=...)` is declared).
@@ -64,6 +70,8 @@ Use `.select_except(*cols)` on a `Table` or `TypeTable` query to project every c
 ```python title="signature"
 def insert[T: Table](table: type[T]) -> Insert[T]: ...
 ```
+
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +27 more
 <!-- /dorm:sig -->
 
 Starts a single-row `INSERT INTO <table>` builder.
@@ -108,6 +116,8 @@ def insert_many[T: Table](
     exclude: Sequence[ColBase | str] = (),
 ) -> InsertMany[T]: ...
 ```
+
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +15 more
 <!-- /dorm:sig -->
 
 Starts a constant-shape bulk `INSERT` using PostgreSQL `UNNEST(...) WITH ORDINALITY ORDER BY u.ord` so any batch size shares one prepared statement. See [Bulk Insert & Upsert](../story/03_bulk_insert_and_upsert.md).
@@ -129,6 +139,8 @@ Bulk `UNNEST`-backed `INSERT` builder.
 ```python title="signature"
 def insert_subtype[T: Table](table: type[T], **values: PgValue | UnsetType) -> InsertSubtype[T]: ...
 ```
+
+Used in: [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md)
 <!-- /dorm:sig -->
 
 Atomically inserts a Class-Table Inheritance (CTI) base row and subtype row in a single 1-RTT writable CTE. See [Inheritance, Payments & Tasks](../story/07_inheritance_payments_tasks.md).
@@ -150,6 +162,8 @@ Executable 1-RTT CTI subtype insert statement returned by `insert_subtype(...)`.
 ```python title="signature"
 def update[T: Table](table: type[T]) -> Update[T]: ...
 ```
+
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · +10 more
 <!-- /dorm:sig -->
 
 Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
@@ -186,6 +200,8 @@ Column assignment pair produced by `Col.set(value)` and passed to `Update.set(..
 ```python title="signature"
 def delete[T: Table](table: type[T]) -> Delete[T]: ...
 ```
+
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · +3 more
 <!-- /dorm:sig -->
 
 Starts a `DELETE FROM <table>` builder. Raises `UnsafeDmlError` if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
@@ -209,6 +225,8 @@ Immutable `DELETE` builder supporting `USING` and `RETURNING`.
 ```python title="signature"
 def merge[T: Table](target: type[T]) -> Merge[T, Table]: ...
 ```
+
+Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md)
 <!-- /dorm:sig -->
 
 Starts a `MERGE INTO <target>` builder. See [Staging & Merge Import](../story/13_staging_and_merge_import.md).
@@ -232,6 +250,8 @@ Immutable `MERGE` builder supporting table, `SELECT`, or `UNNEST` sources and `R
 ```python title="signature"
 def merge_action() -> ReturningRef[str]: ...
 ```
+
+Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md)
 <!-- /dorm:sig -->
 
 Emits PostgreSQL's `merge_action()` expression inside `Merge.returning(...)` (`'INSERT'`, `'UPDATE'`, or `'DELETE'`).
@@ -260,6 +280,8 @@ References `EXCLUDED.<column>` inside `Insert.on_conflict_do_update(...)` and `I
 ```python title="signature"
 def old[T: PgValue](col: Col[T]) -> ReturningRef[T]: ...
 ```
+
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
 <!-- /dorm:sig -->
 
 References `OLD.<column>` inside `Update.returning(...)`, `Delete.returning(...)`, or `Merge.returning(...)`. See [Patch & Returning](../story/02_patch_and_returning.md).
@@ -270,6 +292,8 @@ References `OLD.<column>` inside `Update.returning(...)`, `Delete.returning(...)
 ```python title="signature"
 def new[T: PgValue](col: Col[T]) -> ReturningRef[T]: ...
 ```
+
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
 <!-- /dorm:sig -->
 
 References `NEW.<column>` inside `Insert.returning(...)`, `Update.returning(...)`, or `Merge.returning(...)`.
@@ -321,6 +345,8 @@ def cte(
     columns: Sequence[str] = (),
 ) -> WriteCte: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Defines a named Common Table Expression (`WITH <name> AS [NOT] MATERIALIZED (...)`). Returns `WriteCte` when wrapping a DML statement (`Insert`/`Update`/`Delete`/`Merge`), or `Cte` for read queries.
@@ -340,6 +366,8 @@ def recursive_cte(
     cycle: tuple[Sequence[str], str, str] | None = None,
 ) -> Cte: ...
 ```
+
+Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md)
 <!-- /dorm:sig -->
 
 Defines a `WITH RECURSIVE` CTE with optional SQL-standard `SEARCH DEPTH/BREADTH FIRST` and `CYCLE` detection clauses. See [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md).
@@ -417,6 +445,8 @@ def with_[RetT](
     first: Cte | WriteCte, *rest: Cte | WriteCte, query: Executable[RetT]
 ) -> WriteWithQuery[RetT]: ...
 ```
+
+Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Attaches one or more CTEs to a main query. Returns `WithQuery[RetT]` (a `ReadQuery`) when all CTEs and `query` are read-only, or `WriteWithQuery[RetT]` (an `Executable`) when any CTE or `query` writes.
@@ -449,6 +479,8 @@ Data-modifying `WITH ...` query accepted by `Pool` and `Transaction` (statically
 ```python title="signature"
 def lateral(subquery: SelectSubquery, *, alias: str) -> LateralSubquery: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Wraps a correlated `Select` as a `LATERAL (...) AS <alias>` join source.
@@ -494,6 +526,8 @@ def lateral_jsonb(
     child_order_by: Sequence[OrderSpec] = (),
 ) -> LateralJsonb: ...
 ```
+
+Used in: [Ch. 9 — The Endless Guest List](../story/09_keyset_pagination_plans.md)
 <!-- /dorm:sig -->
 
 Builds a `LATERAL jsonb_to_recordset(...) AS <alias>(...)` set-returning join source.
@@ -555,6 +589,8 @@ def union_all[RetT](
     left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
 ) -> SetOp[RetT]: ...
 ```
+
+Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md)
 <!-- /dorm:sig -->
 
 Combines two compatible queries with `UNION ALL`.
@@ -579,6 +615,8 @@ def except_[RetT](
     left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
 ) -> SetOp[RetT]: ...
 ```
+
+Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md)
 <!-- /dorm:sig -->
 
 Combines two compatible queries with `EXCEPT`.
@@ -658,6 +696,8 @@ def compile(
     search_path: str | None = None,
 ) -> CompiledQuery: ...
 ```
+
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md) · +1 more
 <!-- /dorm:sig -->
 
 Compiles any `Executable` query or DML builder in Rust without a database connection and returns its canonical `CompiledQuery`.
@@ -693,6 +733,8 @@ def prepare[RetT](
     stmt_or_fn: Executable[RetT] | Callable[..., Executable[RetT]],
 ) -> PreparedQuery[RetT]: ...
 ```
+
+Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Prepared Queries](../guide/prepared-queries.md)
 <!-- /dorm:sig -->
 
 Pre-compiles a parameterized statement (using `param(...)` placeholders) once into a reusable `PreparedQuery[RetT]` (or `ReadPreparedQuery[RetT]`). See the [Prepared Queries Guide](../guide/prepared-queries.md) and [Chapter 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md).
@@ -772,6 +814,8 @@ Base type for read-only queries (`Select`, `SetOp`, `WithQuery`, `ReadBoundQuery
 ```python title="signature"
 type ResultRow = tuple[PgValue, ...]
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Lightweight projected row returned by `.columns(...)`, `select_expr(...)`, and custom `RETURNING` projections. Supports both positional indexing and attribute/key access.
@@ -782,6 +826,8 @@ Lightweight projected row returned by `.columns(...)`, `select_expr(...)`, and c
 ```python title="signature"
 def currval(col: Col[int]) -> int: ...
 ```
+
+Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Prepared Queries](../guide/prepared-queries.md) · [1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
 <!-- /dorm:sig -->
 
 References PostgreSQL `currval(pg_get_serial_sequence(...))` for an identity/serial column within a pipelined transaction.

@@ -10,6 +10,8 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._catalog as pgm_catalog
+import pgdorm.migrate._exec as pgm_exec
 from pgdorm.testing import PG18_IMAGE, postgres_container
 from tests.integration.migrations.schema import Account
 
@@ -18,7 +20,7 @@ pytestmark = pytest.mark.integration
 
 def _stamp_table() -> type[pg.Table]:
     """`_pgdorm.ledger_layout`, the single-row ledger layout stamp (internal, so found by name)."""
-    for tbl in pgm.PGDORM_LEDGER_TABLES:
+    for tbl in pgm_exec.PGDORM_LEDGER_TABLES:
         if issubclass(tbl, pg.Table) and tbl.__pg_table__ == "ledger_layout":
             return tbl
     raise LookupError("ledger_layout")
@@ -43,7 +45,7 @@ async def _fresh_pool(dsn: str) -> pg.Pool:
 async def test_a_pool_bootstraps_once_then_reads_the_ledger_without_probes(
     pool: pg.Pool, private_dsn: str
 ) -> None:
-    await pool.drop_schema(pgm.PGDORM_SCHEMA, if_exists=True, cascade=True)
+    await pool.drop_schema(pgm_catalog.PGDORM_SCHEMA, if_exists=True, cascade=True)
     await pgm.ensure_pgdorm_schema(pool)
     async with pool.trace() as warm:
         await pgm.ensure_pgdorm_schema(pool)
@@ -61,12 +63,12 @@ async def test_a_dropped_ledger_reads_as_empty_and_is_rebuilt_on_the_next_write(
     pool: pg.Pool,
 ) -> None:
     await pgm.ensure_pgdorm_schema(pool)
-    await pool.drop_schema(pgm.PGDORM_SCHEMA, cascade=True)
+    await pool.drop_schema(pgm_catalog.PGDORM_SCHEMA, cascade=True)
     assert await pgm.migration_history(pool, schema="public") == []
 
     await pool.create_schema("ledger_drop", if_not_exists=True)
     await pgm.ensure_pgdorm_schema(pool)
-    await pool.drop_schema(pgm.PGDORM_SCHEMA, cascade=True)
+    await pool.drop_schema(pgm_catalog.PGDORM_SCHEMA, cascade=True)
     # The cached layout is stale: the first ledger read forgets it, the lease re-bootstraps.
     rec = await pgm.sync_schema(pool, (Account,), title="init", schema="ledger_drop")
     assert rec is not None

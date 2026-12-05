@@ -54,6 +54,8 @@ Raised when a `Table` or `TypeTable` definition violates `pgdorm` schema invaria
 ```python title="signature"
 class JoinLintError(QueryBuildError): ...
 ```
+
+Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [9 · ASOF & k-NN Joins](../story/field_notes_asof_and_knn_joins.md)
 <!-- /dorm:sig -->
 
 Raised during `Select.join(...)` when a join is ambiguous (multiple FKs between tables without an explicit `on=`), violates `require_using=True`, or traverses an unindexed FK without `.allow_seq_scan(reason=...)`. See [Joins & Folios](../story/05_joins_and_folios.md).
@@ -74,6 +76,8 @@ Raised when a query or DML builder is misconfigured (e.g., invalid projection, m
 ```python title="signature"
 class UnsafeDmlError(QueryBuildError): ...
 ```
+
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [7 · Schema Guardrails & UniqueNulls](../story/field_notes_schema_guardrails.md)
 <!-- /dorm:sig -->
 
 Raised when compiling or executing an `update(...)` or `delete(...)` without a `.where(...)` clause unless `.allow_full_table(reason=...)` was explicitly declared. See [Patch & Returning](../story/02_patch_and_returning.md).
@@ -104,6 +108,8 @@ Raised by `.one(...)`, `.one_or_none(...)`, and `.json_one(...)` when the query 
 ```python title="signature"
 class OptimisticLockError(PgdormError, RuntimeError): ...
 ```
+
+Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md)
 <!-- /dorm:sig -->
 
 Raised by `Pool.update_versioned(...)` (or `Transaction.update_versioned(...)`) when the row's `xmin` or version column no longer matches, indicating a concurrent modification. See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md).
@@ -118,6 +124,8 @@ Raised by `Pool.update_versioned(...)` (or `Transaction.update_versioned(...)`) 
 ```python title="signature"
 class PostgresError(RuntimeError): ...
 ```
+
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md)
 <!-- /dorm:sig -->
 
 Base exception for all errors returned by PostgreSQL over the v3 wire protocol. Exposes structured diagnostic fields (`sqlstate`, `message`, `detail`, `hint`, `constraint`, `table`, `column`) parsed from the `ErrorResponse` message.
@@ -138,6 +146,8 @@ Base class for PostgreSQL class `23` integrity constraint violations.
 ```python title="signature"
 class UniqueViolationError(IntegrityError): ...
 ```
+
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [7 · Schema Guardrails & UniqueNulls](../story/field_notes_schema_guardrails.md)
 <!-- /dorm:sig -->
 
 PostgreSQL SQLSTATE `23505` (`unique_violation`). Raised when an `INSERT`, `UPDATE`, or `MERGE` violates a unique index or primary key constraint.
@@ -148,6 +158,8 @@ PostgreSQL SQLSTATE `23505` (`unique_violation`). Raised when an `INSERT`, `UPDA
 ```python title="signature"
 class ForeignKeyViolationError(IntegrityError): ...
 ```
+
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
 <!-- /dorm:sig -->
 
 PostgreSQL SQLSTATE `23503` (`foreign_key_violation`). Raised when a referenced parent key does not exist or a referenced row cannot be deleted/updated.
@@ -168,6 +180,8 @@ PostgreSQL SQLSTATE `23502` (`not_null_violation`). Raised when a `NOT NULL` col
 ```python title="signature"
 class CheckViolationError(IntegrityError): ...
 ```
+
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
 <!-- /dorm:sig -->
 
 PostgreSQL SQLSTATE `23514` (`check_violation`). Raised when a row fails a `CHECK` constraint.
@@ -178,6 +192,8 @@ PostgreSQL SQLSTATE `23514` (`check_violation`). Raised when a row fails a `CHEC
 ```python title="signature"
 class ExclusionViolationError(IntegrityError): ...
 ```
+
+Used in: [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md)
 <!-- /dorm:sig -->
 
 PostgreSQL SQLSTATE `23P01` (`exclusion_violation`). Raised when a row conflicts with an `EXCLUDE` constraint (such as `TemporalPrimaryKey` or `TemporalUnique` overlapping ranges). See [Temporal Bookings](../story/06_temporal_bookings.md).
@@ -188,6 +204,8 @@ PostgreSQL SQLSTATE `23P01` (`exclusion_violation`). Raised when a row conflicts
 ```python title="signature"
 class RestrictViolationError(IntegrityError): ...
 ```
+
+Used in: [2 · TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
 <!-- /dorm:sig -->
 
 PostgreSQL SQLSTATE `23001` (`restrict_violation`). Raised when a `RESTRICT` referential action prevents a delete or update.

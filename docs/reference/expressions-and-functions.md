@@ -102,6 +102,8 @@ def param[T](name: str, py_type: TypeForm[T], *, pg_type: str | None = None) -> 
 @overload
 def param(name: str, py_type: None = None, *, pg_type: str | None = None) -> UntypedParamRef: ...
 ```
+
+Used in: [Prepared Queries](../guide/prepared-queries.md)
 <!-- /dorm:sig -->
 
 Declares a named bind parameter placeholder for `prepare(...)`.
@@ -112,6 +114,8 @@ Declares a named bind parameter placeholder for `prepare(...)`.
 ```python title="signature"
 def lit[T: PgValue](value: T, pg_type: str | None = None) -> Expr[T]: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Wraps a Python value as a bound SQL expression parameter.
@@ -126,6 +130,8 @@ def col_ref[R: PgValue](name: str, *, table: str | None = None, returns: type[R]
 @overload
 def col_ref(name: str, *, table: str | None = None, returns: None = None) -> Expr[PgValue]: ...
 ```
+
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md)
 <!-- /dorm:sig -->
 
 Constructs an explicit column reference expression (e.g., referencing a CTE or lateral alias column by name).
@@ -152,6 +158,8 @@ def func(
     returns: None = None,
 ) -> Expr[PgValue]: ...
 ```
+
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +4 more
 <!-- /dorm:sig -->
 
 Dynamic namespace for calling arbitrary PostgreSQL SQL functions (e.g., `func.lower(Guest.email)`, `func.date_trunc("day", Booking.created_at)`).
@@ -170,6 +178,8 @@ def cast(
     value: ColBase | ExprBase | PgValue, pg_type: str, *, returns: None = None
 ) -> Expr[PgValue]: ...
 ```
+
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 Emits `cast(<expr> AS <pg_type>)`.
@@ -188,6 +198,8 @@ def case[R: PgValue](
     *whens: tuple[Expr[bool], TypedOperand[R]], else_: UnsetType = UNSET, pg_type: str | None = None
 ) -> Expr[R | None]: ...
 ```
+
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
 <!-- /dorm:sig -->
 
 Emits a SQL `CASE WHEN ... THEN ... ELSE ... END` expression.
@@ -208,6 +220,8 @@ Emits `extract(<field> FROM <source>)`.
 ```python title="signature"
 def now() -> ServerDefaultExpr[datetime]: ...
 ```
+
+Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 Emits PostgreSQL `now()` returning `TIMESTAMPTZ`.
@@ -240,6 +254,8 @@ def tuple_(
     first: ColBase | ExprBase, second: ColBase | ExprBase, *rest: ColBase | ExprBase
 ) -> Expr[tuple[PgValue, ...]]: ...
 ```
+
+Used in: [Ch. 9 — The Endless Guest List](../story/09_keyset_pagination_plans.md) · [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Builds a SQL row-value tuple `(a, b, ...)` for keyset pagination comparisons (`tuple_(Booking.created_at, Booking.booking_id) > (last_ts, last_id)`). See [Keyset Pagination & Plans](../story/09_keyset_pagination_plans.md).
@@ -254,6 +270,8 @@ def and_(first: Expr[bool], /, *rest: Expr[bool] | None) -> Expr[bool]: ...
 @overload
 def and_(*exprs: Expr[bool] | None) -> Expr[bool] | None: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Combines boolean expressions with SQL `AND`.
@@ -268,6 +286,8 @@ def or_(first: Expr[bool], /, *rest: Expr[bool] | None) -> Expr[bool]: ...
 @overload
 def or_(*exprs: Expr[bool] | None) -> Expr[bool] | None: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Combines boolean expressions with SQL `OR`.
@@ -324,6 +344,8 @@ Emits `least(arg1, arg2, ...)`.
 ```python title="signature"
 def count(col: ColBase | ExprBase | None = None, *, distinct: bool = False) -> Expr[int]: ...
 ```
+
+Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Ch. 15 — A Million Door Scans](../story/15_partitioning_door_events.md) · [Ch. 17 — ETL, Lakehouse & Reverse ETL](../story/17_arrow_duckdb_lakehouse.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 Emits `count(*)` (when `col is None`) or `count([DISTINCT] <col>) [FILTER (WHERE <filter>)]`.
@@ -344,6 +366,8 @@ def sum(col: Col[float] | Expr[float], *, distinct: bool = False) -> Expr[float 
 @overload
 def sum(col: ColBase | ExprBase, *, distinct: bool = False) -> Expr[PgValue]: ...
 ```
+
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
 <!-- /dorm:sig -->
 
 Emits `sum([DISTINCT] <col>)`.
@@ -407,6 +431,8 @@ def string_agg(
     filter: Expr[bool] | None = None,
 ) -> Expr[str | None]: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `string_agg([DISTINCT] <expr>, <sep> [ORDER BY ...]) [FILTER (WHERE ...)]`.
@@ -461,6 +487,8 @@ def percentile_cont(
     order_by: OrderSpec | ColBase | Sequence[OrderSpec | ColBase],
 ) -> Expr[float | None]: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits the ordered-set aggregate `percentile_cont(<fraction>) WITHIN GROUP (ORDER BY ...)`.
@@ -485,6 +513,8 @@ Emits the ordered-set aggregate `percentile_disc(<fraction>) WITHIN GROUP (ORDER
 ```python title="signature"
 def rollup(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec: ...
 ```
+
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
 <!-- /dorm:sig -->
 
 Produces a `ROLLUP(...)` grouping specification for `Select.group_by(...)`. See [Analytics Revenue Report](../story/11_analytics_revenue_report.md).
@@ -515,6 +545,8 @@ Produces a `GROUPING SETS ((...), ...)` specification for `Select.group_by(...)`
 ```python title="signature"
 def grouping(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> Expr[int]: ...
 ```
+
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
 <!-- /dorm:sig -->
 
 Emits PostgreSQL `grouping(...)` bitmask expression for distinguishing subtotal rows.
@@ -542,6 +574,8 @@ Structured grouping-set specification returned by `rollup(...)`, `cube(...)`, an
 ```python title="signature"
 def row_number() -> Expr[int]: ...
 ```
+
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `row_number()`. Chain with `.over(...)`.
@@ -657,6 +691,8 @@ Start or end boundary of a `WindowFrame`.
 ```python title="signature"
 def rows_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame: ...
 ```
+
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
 <!-- /dorm:sig -->
 
 Constructs a `ROWS BETWEEN <start> AND <end>` window frame.
@@ -691,6 +727,8 @@ Constructs a `GROUPS BETWEEN <start> AND <end>` window frame.
 ```python title="signature"
 def to_tsvector(document: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [5 · Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
 <!-- /dorm:sig -->
 
 Emits `to_tsvector([<config>, ]<document>)`.
@@ -711,6 +749,8 @@ Emits `to_tsquery([<config>, ]<query>)`.
 ```python title="signature"
 def plainto_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `plainto_tsquery([<config>, ]<query>)`.
@@ -721,6 +761,8 @@ Emits `plainto_tsquery([<config>, ]<query>)`.
 ```python title="signature"
 def phraseto_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `phraseto_tsquery([<config>, ]<query>)`.
@@ -731,6 +773,8 @@ Emits `phraseto_tsquery([<config>, ]<query>)`.
 ```python title="signature"
 def websearch_to_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [5 · Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
 <!-- /dorm:sig -->
 
 Emits `websearch_to_tsquery([<config>, ]<query>)`.
@@ -741,6 +785,8 @@ Emits `websearch_to_tsquery([<config>, ]<query>)`.
 ```python title="signature"
 def ts_rank(vector: ExprArg, query: ExprArg) -> Expr[float]: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [5 · Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
 <!-- /dorm:sig -->
 
 Emits `ts_rank(<vector>, <query>)`.
@@ -751,6 +797,8 @@ Emits `ts_rank(<vector>, <query>)`.
 ```python title="signature"
 def ts_rank_cd(vector: ExprArg, query: ExprArg) -> Expr[float]: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `ts_rank_cd(<vector>, <query>)` (cover-density ranking).
@@ -771,6 +819,8 @@ def jsonb_path_exists(
     silent: bool | Expr[bool] | None = None,
 ) -> Expr[bool]: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [5 · Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
 <!-- /dorm:sig -->
 
 Emits `jsonb_path_exists(<target>, <path>[, <vars>[, <silent>]])`.
@@ -787,6 +837,8 @@ def jsonb_path_match(
     silent: bool | Expr[bool] | None = None,
 ) -> Expr[bool]: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `jsonb_path_match(<target>, <path>[, <vars>[, <silent>]])`.
@@ -803,6 +855,8 @@ def jsonb_path_query_array(
     silent: bool | Expr[bool] | None = None,
 ) -> Expr[list[JsonValue]]: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `jsonb_path_query_array(<target>, <path>[, <vars>[, <silent>]])`.
@@ -819,6 +873,8 @@ def jsonb_path_query_first(
     silent: bool | Expr[bool] | None = None,
 ) -> Expr[JsonValue | None]: ...
 ```
+
+Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `jsonb_path_query_first(<target>, <path>[, <vars>[, <silent>]])`.

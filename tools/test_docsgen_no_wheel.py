@@ -58,3 +58,54 @@ def test_docsgen_and_examples_check_run_without_pgdorm_wheel() -> None:
         check=False,
     )
     assert proc.returncode == 0, f"Wheel-free check failed:\n{proc.stdout}\n{proc.stderr}"
+
+
+def test_sig_sync_collapses_multiline_constants_and_suppresses_builtin_docs() -> None:
+    sys.path.insert(0, str(REPO_ROOT / "tools"))
+    from docsgen import sig_sync
+
+    rules_sig = sig_sync.render_symbol_code("pgdorm.migrate", "ONBOARDING_RULES")
+    assert rules_sig.startswith("ONBOARDING_RULES: tuple[OnboardingRule, ...] = ...  # ")
+    assert rules_sig.endswith(" entries")
+    assert "\n" not in rules_sig
+
+    legacy_sig = sig_sync.render_symbol_code("pgdorm.migrate", "LEGACY_MIGRATION_TABLES")
+    assert legacy_sig == "LEGACY_MIGRATION_TABLES: frozenset[str] = ...  # 8 entries"
+
+    assert sig_sync.extract_symbol_doc("pgdorm.migrate", "ONBOARDING_RULES") is None
+    assert sig_sync.extract_symbol_doc("pgdorm.migrate", "LEGACY_MIGRATION_TABLES") is None
+    assert sig_sync.extract_symbol_doc("pgdorm.migrate", "AuditSeverity") is None
+
+
+def test_usage_index_and_coverage_report() -> None:
+    sys.path.insert(0, str(REPO_ROOT / "tools"))
+    from docsgen import usage_index
+    from docsgen.paths import DOCS_DIR
+
+    sym_idx = usage_index.build_symbol_usage_index()
+    assert ("pgdorm", "select") in sym_idx
+    assert ("pgdorm.migrate", "sync_schema") in sym_idx
+    assert len(sym_idx[("pgdorm", "select")]) > usage_index.MAX_USED_IN_LINKS
+
+    used_line = usage_index.render_symbol_used_in(
+        "pgdorm", "select", src=DOCS_DIR / "reference" / "queries-and-dml.md"
+    )
+    assert used_line.startswith("Used in: [")
+    assert "+ " not in used_line
+    assert " more" in used_line
+
+    cli_idx = usage_index.build_cli_usage_index()
+    assert "sync" in cli_idx
+    assert "audit-schema" in cli_idx
+
+    proc = subprocess.run(
+        [sys.executable, "tools/docsgen", "coverage-report"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "Reference & Tutorial Coverage Report" in proc.stdout
+    assert "pgdorm.migrate:" in proc.stdout
+    assert "CLI subcommands:" in proc.stdout

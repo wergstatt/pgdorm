@@ -6,6 +6,9 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._catalog as pgm_catalog
+import pgdorm.migrate._exec as pgm_exec
+import pgdorm.migrate._plan as pgm_plan
 from pgdorm.testing import (
     TestDB,
     normalize_sql_for_docs,
@@ -35,7 +38,7 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     plan_v1 = await pgm.plan_migration(pg_db, v1_tables, title="initial")
     assert not plan_v1.is_empty
     assert not plan_v1.hazards
-    assert pgm.parse_migration_version(plan_v1.version) is not None
+    assert pgm_plan.parse_migration_version(plan_v1.version) is not None
 
     rec1 = await pgm.sync_schema(pg_db, v1_tables, title="initial")
     assert isinstance(rec1, pgm.MigrationRecord)
@@ -54,19 +57,23 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     steps_v1 = await pgm.migration_steps(pg_db, migration_id=rec1.migration_id)
     events_v1 = await pgm.migration_events(pg_db, migration_id=rec1.migration_id)
     assert len(steps_v1) == len(plan_v1.steps)
-    assert all(isinstance(s, pgm.MigrationStepRecord) for s in steps_v1)
+    assert all(isinstance(s, pgm_exec.MigrationStepRecord) for s in steps_v1)
     assert all(s.migration_status_type_id is pgm.MigrationStatus.APPLIED for s in steps_v1)
-    assert all(isinstance(e, pgm.MigrationEventRecord) for e in events_v1)
-    assert events_v1[0].migration_event_type_id is pgm.MigrationEventType.START
-    assert events_v1[-1].migration_event_type_id is pgm.MigrationEventType.COMPLETE
+    assert all(isinstance(e, pgm_exec.MigrationEventRecord) for e in events_v1)
+    assert events_v1[0].migration_event_type_id is pgm_exec.MigrationEventType.START
+    assert events_v1[-1].migration_event_type_id is pgm_exec.MigrationEventType.COMPLETE
 
     # Direct ORM JOIN across `_pgdorm` tables works out of the box!
     joined = await pg_db.all(
-        pg.select(pgm.MigrationStepRecord)
-        .columns(pgm.MigrationStepRecord.op_kind, pgm.LockModeType.code, pgm.HazardLevelType.code)
-        .join(pgm.LockModeType)
-        .join(pgm.HazardLevelType)
-        .where(pgm.MigrationStepRecord.migration_id == rec1.migration_id)
+        pg.select(pgm_exec.MigrationStepRecord)
+        .columns(
+            pgm_exec.MigrationStepRecord.op_kind,
+            pgm_exec.LockModeType.code,
+            pgm_exec.HazardLevelType.code,
+        )
+        .join(pgm_exec.LockModeType)
+        .join(pgm_exec.HazardLevelType)
+        .where(pgm_exec.MigrationStepRecord.migration_id == rec1.migration_id)
     )
     assert len(joined) == len(plan_v1.steps)
 
@@ -75,11 +82,13 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     async with pg_db.trace() as tr_introspect:
         pgdorm_live = await pgm.introspect_schema(
             pg_db,
-            pgm.PGDORM_SCHEMA,
-            type_tables=tuple(t for t in pgm.PGDORM_LEDGER_TABLES if t.__pg_is_type_table__),
+            pgm_catalog.PGDORM_SCHEMA,
+            type_tables=tuple(t for t in pgm_exec.PGDORM_LEDGER_TABLES if t.__pg_is_type_table__),
         )
     assert tr_introspect.rtts == 2
-    pgdorm_desired = pgm.snapshot_from_tables(*pgm.PGDORM_LEDGER_TABLES, schema=pgm.PGDORM_SCHEMA)
+    pgdorm_desired = pgm.snapshot_from_tables(
+        *pgm_exec.PGDORM_LEDGER_TABLES, schema=pgm_catalog.PGDORM_SCHEMA
+    )
     assert pgm.diff_snapshots(pgdorm_live, pgdorm_desired) == ()
 
     # Seed v1 rows to prove additive online evolution preserves data.
@@ -177,12 +186,12 @@ async def test_readonly_pg_catalog_system_tables_as_orm_models(pg_db: TestDB) ->
 
     # Query PG 18 `pg_constraint` (`contype = 'n'` NOT NULL) & `pg_index` directly!
     nn_rows = await ro.all(
-        pg.select(pgm.PgConstraint)
+        pg.select(pgm_catalog.PgConstraint)
         .join(pgm.PgClass)
         .where(
             (pgm.PgClass.relnamespace == ns.oid)
             & (pgm.PgClass.relname == "account")
-            & (pgm.PgConstraint.contype == "n")
+            & (pgm_catalog.PgConstraint.contype == "n")
         )
     )
     assert len(nn_rows) >= 4
@@ -194,7 +203,7 @@ async def test_readonly_pg_catalog_system_tables_as_orm_models(pg_db: TestDB) ->
     with pytest.raises(pg.UnsafeDmlError):
         pg.update(pgm.PgNamespace)
     with pytest.raises(pg.UnsafeDmlError):
-        pg.delete(pgm.PgConstraint)
+        pg.delete(pgm_catalog.PgConstraint)
     with pytest.raises(pg.SchemaLintError):
         await pg_db.create_all(pgm.PgNamespace)
 
@@ -322,8 +331,8 @@ async def test_a_failing_group_commits_none_of_its_ledger_rows(pg_db: TestDB) ->
     assert [s.migration_status_type_id for s in steps] == [pgm.MigrationStatus.FAILED]
     events = await pgm.migration_events(pg_db, migration_id=failed.migration_id)
     assert [e.migration_event_type_id for e in events] == [
-        pgm.MigrationEventType.START,
-        pgm.MigrationEventType.STEP_FAIL,
+        pgm_exec.MigrationEventType.START,
+        pgm_exec.MigrationEventType.STEP_FAIL,
     ]
     assert "nickname" not in {
         c.name for c in (await pgm.introspect_schema(pg_db, pg_db.schema)).tables["account"].columns

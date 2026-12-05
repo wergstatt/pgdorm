@@ -7,6 +7,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -227,9 +228,12 @@ async def test_auto_fk_index_created_and_container_ready(
 
     await pg_db.create_all(*GUEST_TABLES)
     idx_rows = await pg_db.all(
-        pg.select(pgm.PgIndexes)
-        .columns(pgm.PgIndexes.indexname)
-        .where((pgm.PgIndexes.schemaname == "desk") & (pgm.PgIndexes.tablename == "guest_review"))
+        pg.select(pgm_catalog.PgIndexes)
+        .columns(pgm_catalog.PgIndexes.indexname)
+        .where(
+            (pgm_catalog.PgIndexes.schemaname == "desk")
+            & (pgm_catalog.PgIndexes.tablename == "guest_review")
+        )
     )
     review_snap = pgm.snapshot_from_tables(*GUEST_TABLES, schema=pg_db.schema).tables[
         "desk.guest_review"

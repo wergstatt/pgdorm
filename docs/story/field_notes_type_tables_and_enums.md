@@ -190,7 +190,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
 
 <!-- dorm:wire type_table_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 390 statements in 125 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 398 statements in 133 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 13 statements pipelined ──
@@ -414,7 +414,7 @@ JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
 -- → 174 rows
 
--- … 349 more statements in examples/__wire__/type_table_evolution.sql
+-- … 357 more statements in examples/__wire__/type_table_evolution.sql
 ```
 
 </details>

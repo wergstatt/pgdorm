@@ -10,6 +10,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.testing import PG18_IMAGE, postgres_container
 from tests.test_support.dorm import (
     Dormitory,
@@ -44,7 +45,7 @@ async def fresh_pool(fresh_dsn: str, request: pytest.FixtureRequest) -> AsyncIte
 
 
 async def _installed(pool: pg.Pool) -> set[str]:
-    rows = await pool.all(pg.select(pgm.PgExtension))
+    rows = await pool.all(pg.select(pgm_catalog.PgExtension))
     return {r.extname for r in rows}
 
 

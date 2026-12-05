@@ -5,7 +5,7 @@
 
 `RunPython` · `add_column() / set_not_null()` · `Expand-Contract` · `apply_ddl()` · `apply_ops()`
 
-▶ Run it yourself: [`examples/218_mig_backfills_expand_contract.py`](../../examples/218_mig_backfills_expand_contract.py)
+▶ Run it yourself: [`examples/221_mig_backfills_expand_contract.py`](../../examples/221_mig_backfills_expand_contract.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=closet -->
@@ -98,7 +98,7 @@ Once backfilled and enforced, contract `Guest` by dropping `phone` and locking d
 A `pgm.RunPython` step receives a live `pg.Transaction` (`tx`), so your backfill uses the exact same typed `pg.select`, `pg.update`, `pg.insert_many`, and `pg.merge` builders as the rest of your app:
 
 <!-- dorm:code mig_backfills_expand_contract#backfill_phone_e164 -->
-```python title="examples/218_mig_backfills_expand_contract.py · backfill_phone_e164"
+```python title="examples/221_mig_backfills_expand_contract.py · backfill_phone_e164"
 async def backfill_phone_e164(tx: pg.Transaction) -> None:
     # 100% typed pgdorm queries inside RunPython — zero raw SQL strings, idempotent on re-run!
     pending = await tx.all(
@@ -122,7 +122,7 @@ async def backfill_phone_e164(tx: pg.Transaction) -> None:
 Notice how Stages 1–3 require **neither** `allow_breaking` nor `allow_destructive` — every DDL step expands cleanly into online-safe PostgreSQL statements. Only Stage 4 (`drop_column`) requires `allow_destructive=True`:
 
 <!-- dorm:code mig_backfills_expand_contract#expand_backfill_enforce_contract -->
-```python title="examples/218_mig_backfills_expand_contract.py · expand_backfill_enforce_contract" hl_lines="61 82 84 95"
+```python title="examples/221_mig_backfills_expand_contract.py · expand_backfill_enforce_contract" hl_lines="63 85 87 98"
 async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     # Seed canonical Guest rows before starting the 4-stage rollout.
     await pgm.sync_schema(pool, BASE_TABLES, title="init_guests")
@@ -181,7 +181,9 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
             pgm.analyze_table(AfterExpand.Guest),
         ),
     )
-    applied = await pgm.upgrade_schema(pool, (m_expand, m_backfill, m_enforce), schema="desk")
+    applied = await pgm.upgrade_schema(
+        pool, (m_expand, m_backfill, m_enforce), schema="desk", schemas=("core", "desk")
+    )
     print(f"stages 1-3 applied: {[r.title for r in applied]}")
     # => stages 1-3 applied: ['add_phone_e164_col', 'backfill_phone_e164', 'enforce_phone_e164']
 
@@ -197,6 +199,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         tables=FINAL_TABLES,
         allow_destructive=True,
         schema="desk",
+        schemas=("core", "desk"),
     )
     rows = await pool.all(
         pg.select(AfterContract.Guest)
@@ -230,7 +233,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_backfills_expand_contract -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 288 statements in 66 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 331 statements in 79 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -240,7 +243,7 @@ WHERE nspname = ANY($1)
 ORDER BY nspname ASC;
 
 -- ── round trip 2 ──
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
@@ -292,7 +295,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 ROLLBACK;
 
 -- ── round trip 7 ──
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
@@ -305,9 +308,9 @@ SET
   finished_at = $2,
   error_detail = $3
 WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6;
-INSERT INTO _pgdorm.migration (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
+INSERT INTO _pgdorm.migration (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
 -- → 1 row
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4);
@@ -494,7 +497,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- … 219 more statements in examples/__wire__/mig_backfills_expand_contract.sql
+-- … 262 more statements in examples/__wire__/mig_backfills_expand_contract.sql
 ```
 
 </details>
