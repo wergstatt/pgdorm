@@ -126,3 +126,23 @@ def unquote_simple_idents(expr: str) -> str:
     PostgreSQL reserved keywords where unquoting would alter semantics or syntax.
     """
     return _SIMPLE_QUOTED_IDENT_RE.sub(_replace_ident, expr)
+
+
+def collapse_ws_outside_quotes(raw: str) -> str:
+    # String literals and quoted identifiers keep their exact bytes (e.g. a newline in a CHECK).
+    out: list[str] = []
+    quote: str | None = None
+    pending_space = False
+    for ch in raw.strip():
+        if quote is None and ch.isspace():
+            pending_space = True
+            continue
+        if pending_space:
+            out.append(" ")
+            pending_space = False
+        out.append(ch)
+        if quote is None and ch in "'\"":
+            quote = ch
+        elif ch == quote:
+            quote = None
+    return "".join(out)

@@ -8,7 +8,7 @@ import pgdorm.migrate._catalog._json_serde as _js
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
 from pgdorm._pgdorm import clamp_pg_ident as clamp_pg_ident
 from pgdorm._pgdorm import quote_ident as quote_ident
-from pgdorm.migrate._catalog._ident_norm import unquote_simple_idents
+from pgdorm.migrate._catalog._ident_norm import collapse_ws_outside_quotes, unquote_simple_idents
 from pgdorm.migrate._catalog._json_serde import _DataclassProto, dataclass_to_json_dict
 from pgdorm.migrate._catalog._view_deps import ViewDependencySnapshot
 from pgdorm.model import JsonObject, JsonValue, PgdormError
@@ -183,7 +183,7 @@ def normalize_sql_expr(expr: str | None) -> str | None:
     """Canonicalize PG default/check/index expressions so live introspection matches IR."""
     if expr is None:
         return None
-    s = " ".join(expr.strip().split())
+    s = collapse_ws_outside_quotes(expr)
     while s.startswith("(") and s.endswith(")") and _balanced_outer_parens(s):
         s = s[1:-1].strip()
     s = _CAST_SUFFIX_RE.sub("", s).strip()

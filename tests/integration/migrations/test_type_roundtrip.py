@@ -111,3 +111,27 @@ async def test_transaction_pooled_catalog_and_ddl_resolve_like_direct_mode(
         assert "PG_NATIVE_ENUM" in {f.code for f in report.findings}
     finally:
         await pooled.close()
+
+
+@pytest.mark.integration
+async def test_multiline_literals_survive_ddl_layout_without_drift(pg_db: TestDB) -> None:
+    """Line-broken DDL must keep the bytes of a multi-line CHECK literal and column default."""
+    house_rule = "No peanuts\nafter midnight"
+
+    class HouseRule(pg.Table):
+        house_rule_id: pg.Col[int] = pg.pk(default=pg.identity())
+        rule: pg.Col[str] = pg.col(default=house_rule)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.Check, ...]:
+            return (pg.Check(cls.rule != f"{house_rule}!"),)
+
+    assert await pgm.sync_schema(pg_db, (HouseRule,), title="init_rule", schema=pg_db.schema)
+    assert (
+        await pgm.sync_schema(pg_db, (HouseRule,), title="noop_rule", schema=pg_db.schema) is None
+    )
+
+    row = await pg_db.one(pg.insert(HouseRule).returning(HouseRule))
+    assert row.rule == house_rule
+    with pytest.raises(pg.CheckViolationError):
+        await pg_db.execute(pg.insert(HouseRule).values(HouseRule(rule=f"{house_rule}!")))

@@ -32,6 +32,23 @@ def test_unquote_simple_idents_preserves_sql_types_and_keywords() -> None:
     assert tbl.checks[0].expr_sql == '"user" = current_user AND "order" > 0'
 
 
+def test_expression_whitespace_collapses_outside_literals_only() -> None:
+    class HouseRule(pg.Table):
+        house_rule_id: pg.Col[int] = pg.pk()
+        rule: pg.Col[str]
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pgm.legacy_check(
+                    "rule   <>\n  'No peanuts\nafter  midnight' AND \"odd\n col\" > 0"
+                ),
+            )
+
+    (check,) = pgm.snapshot_from_tables(HouseRule, schema="public").tables["house_rule"].checks
+    assert check.expr_sql == "rule <> 'No peanuts\nafter  midnight' AND \"odd\n col\" > 0"
+
+
 def test_normalize_pg_type_quotes_char_time_and_numeric() -> None:
     snap = pgm.TableSnapshot(
         name="t",
