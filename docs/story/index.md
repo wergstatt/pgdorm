@@ -3,7 +3,7 @@
 Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL script in [`examples/`](../../examples/README.md). Read straight through from Friday night to sunrise, or jump straight to the superpower your app needs today.
 
 <!-- dorm:stats -->
-**38** runnable programs · **240** outputs verified on every test run · **4,863** SQL statements captured live from PostgreSQL
+**39** runnable programs · **244** outputs verified on every test run · **4,895** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 <div class="dorm-progress" data-chapters="20"></div>

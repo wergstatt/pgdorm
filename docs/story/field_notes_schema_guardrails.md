@@ -138,5 +138,5 @@ async def enforce_null_safe_uniqueness_and_drop(pool: pg.Pool) -> None:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 6 · Search, JSONPath & DML](field_notes_search_json_and_dml.md) | [Dormitory Schema →](schema_reference.md) |
+| [← 6 · Search, JSONPath & DML](field_notes_search_json_and_dml.md) | [8 · Semi-Joins & Anti-Joins →](field_notes_semi_and_anti_joins.md) |
 <!-- /dorm:nav -->

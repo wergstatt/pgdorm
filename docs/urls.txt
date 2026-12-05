@@ -328,6 +328,11 @@
 /story/field_notes_schema_guardrails/#1-unified-typetable-multi-role-fks-uniquenulls
 /story/field_notes_schema_guardrails/#2-clean-deterministic-multi-line-ddl-on-the-wire
 /story/field_notes_schema_guardrails/#3-live-postgresql-enforcement-reverse-topological-drop_all
+/story/field_notes_semi_and_anti_joins/
+/story/field_notes_semi_and_anti_joins/#field-note-8-whos-actually-checked-in-semi-joins-anti-joins
+/story/field_notes_semi_and_anti_joins/#1-why-semi_join-beats-join-distinct
+/story/field_notes_semi_and_anti_joins/#2-indented-exists-not-exists-on-the-wire
+/story/field_notes_semi_and_anti_joins/#3-rules-of-thumb
 /story/schema_reference/
 /story/schema_reference/#schema-reference
 /story/schema_reference/#full-entity-relationship-diagram

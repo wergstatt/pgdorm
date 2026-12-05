@@ -165,6 +165,30 @@ FIELD_NOTE_PAGES: tuple[Page, ...] = (
         scene="basement",
         deep_dives=("tests/integration/features/pg18/test_pg18.py",),
     ),
+    Page(
+        path="story/field_notes_semi_and_anti_joins.md",
+        title="Field Note 8 — Who's Actually Checked In? (Semi-Joins & Anti-Joins)",
+        nav="8 · Semi-Joins & Anti-Joins",
+        kind="guide",
+        section="The Story",
+        group="Field Notes · ORM Design",
+        clock="Post-Launch · 18:45",
+        example="semi_and_anti_joins",
+        difficulty=3,
+        features=(
+            "Select.semi_join()",
+            "Select.anti_join()",
+            "NULL-safe NOT EXISTS",
+            "Self-join Table.alias()",
+            "EXPLAIN Anti Join",
+        ),
+        pitch=(
+            "Zero-duplication existence checks and NULL-safe exclusions via Select.semi_join() "
+            "and Select.anti_join(), backed by live PostgreSQL EXPLAIN proofs."
+        ),
+        scene="basement",
+        deep_dives=("tests/integration/query/test_semi_anti_joins.py",),
+    ),
 )
 
 HALL_OF_SHAME_PAGE = Page(

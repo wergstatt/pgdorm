@@ -1,0 +1,155 @@
+# Field Note 8: Semi-joins & anti-joins — zero row duplication and NULL-safe exclusion.
+
+import asyncio
+from datetime import date
+
+import pgdorm as pg
+from schema import (
+    DATABASE_URL,
+    Booking,
+    BookingChannelType,
+    BookingStatus,
+    BookingStatusType,
+    Dormitory,
+    Guest,
+    LoyaltyTierType,
+    Region,
+    SpeciesType,
+)
+
+SCHEMA = "ex_semi_and_anti_joins"
+
+
+async def seed_shift(pool: pg.Pool) -> None:
+    await pool.create_all(
+        Region,
+        Dormitory,
+        Guest,
+        Booking,
+        SpeciesType,
+        LoyaltyTierType,
+        BookingStatusType,
+        BookingChannelType,
+    )
+
+    iberia = await pool.one(
+        pg.insert(Region).values(Region(code="EU-IB", name="Iberia")).returning(Region)
+    )
+    lisbon_r = await pool.one(
+        pg.insert(Region)
+        .values(Region(code="PT-LIS", name="Lisbon", parent_region_id=iberia.region_id))
+        .returning(Region)
+    )
+    await pool.execute(
+        pg.insert(Region).values(
+            Region(code="PT-OPO", name="Porto", parent_region_id=iberia.region_id)
+        )
+    )
+
+    dorm = await pool.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                region_id=lisbon_r.region_id,
+                code="LIS-01",
+                name="Lisbon Harbour",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2025, 1, 1),
+            )
+        )
+        .returning(Dormitory)
+    )
+    guests = await pool.all(
+        pg.insert_many(
+            Guest,
+            [
+                Guest(email="dumbo@herd.example", first_name="Dumbo", last_name="Circus"),
+                Guest(email="babar@herd.example", first_name="Babar", last_name="Celesteville"),
+                Guest(email="horton@herd.example", first_name="Horton", last_name="Who"),
+            ],
+        ).returning(Guest)
+    )
+
+    # Dumbo holds TWO checked-in bookings; Babar has one confirmed booking; Horton has none.
+    await pool.execute(
+        pg.insert_many(
+            Booking,
+            [
+                Booking(
+                    dormitory_id=dorm.dormitory_id,
+                    primary_guest_id=guests[0].guest_id,
+                    booking_status_type_id=BookingStatus.CHECKED_IN,
+                    stay=pg.Range(lower=date(2026, 6, 1), upper=date(2026, 6, 4)),
+                    reference_code="LIS-101",
+                ),
+                Booking(
+                    dormitory_id=dorm.dormitory_id,
+                    primary_guest_id=guests[0].guest_id,
+                    booking_status_type_id=BookingStatus.CHECKED_IN,
+                    stay=pg.Range(lower=date(2026, 6, 5), upper=date(2026, 6, 8)),
+                    reference_code="LIS-102",
+                ),
+                Booking(
+                    dormitory_id=dorm.dormitory_id,
+                    primary_guest_id=guests[1].guest_id,
+                    booking_status_type_id=BookingStatus.CONFIRMED,
+                    stay=pg.Range(lower=date(2026, 6, 10), upper=date(2026, 6, 12)),
+                    reference_code="LIS-103",
+                ),
+            ],
+        )
+    )
+
+
+async def query_semi_and_anti_joins(pool: pg.Pool) -> None:
+    # 1. semi_join: Dumbo appears once even with two checked-in bookings (no DISTINCT hack).
+    checked_in_guests = await pool.all(
+        pg.select(Guest)
+        .semi_join(Booking, where=Booking.booking_status_type_id == BookingStatus.CHECKED_IN)
+        .order_by(Guest.first_name.asc())
+    )
+    print(f"checked_in_guests={[g.first_name for g in checked_in_guests]}")
+    # => checked_in_guests=['Dumbo']
+
+    # 2. anti_join: guests who have zero bookings at all.
+    unbooked_guests = await pool.all(
+        pg.select(Guest).anti_join(Booking).order_by(Guest.first_name.asc())
+    )
+    print(f"unbooked_guests={[g.first_name for g in unbooked_guests]}")
+    # => unbooked_guests=['Horton']
+
+    # 3. Self anti_join with Table.alias(): leaf regions with no children.
+    #    Completely NULL-safe even though Region.parent_region_id contains NULL (Iberia).
+    child_region = Region.alias("child_region")
+    leaf_regions = await pool.all(
+        pg.select(Region)
+        .anti_join(child_region, via=child_region.parent_region_id)
+        .order_by(Region.code.asc())
+    )
+    print(f"leaf_regions={[r.code for r in leaf_regions]}")
+    # => leaf_regions=['PT-LIS', 'PT-OPO']
+
+    # 4. Planner proof: PostgreSQL flattens both into native joins (zero correlated SubPlan).
+    anti_plan = await pool.explain(pg.select(Guest).anti_join(Booking))
+    has_native_anti = "Anti" in anti_plan.raw_json and "SubPlan" not in anti_plan.raw_json
+    print(f"anti_has_native_join={has_native_anti}")
+    # => anti_has_native_join=True
+
+
+async def run(pool: pg.Pool) -> None:
+    await seed_shift(pool)
+    await query_semi_and_anti_joins(pool)
+
+
+async def main() -> None:
+    async with await pg.Pool.connect(DATABASE_URL) as pool:
+        await pool.drop_schema(SCHEMA, if_exists=True, cascade=True)
+        await pool.create_schema(SCHEMA)
+        async with await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA) as scoped:
+            await run(scoped)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
