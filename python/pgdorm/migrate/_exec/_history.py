@@ -13,10 +13,16 @@ def _verify_applied_versioned(
     local_by_version: dict[str, Migration],
     *,
     verify_checksums: bool,
+    allow_newer_migrations: bool,
+    max_local_version: str | None,
 ) -> None:
     for rec in applied_versioned:
         local = local_by_version.get(rec.version)
         if local is None:
+            if allow_newer_migrations and (
+                max_local_version is None or rec.version > max_local_version
+            ):
+                continue
             raise HistoryDivergenceError(
                 f"Applied migration {rec.version!r} ({rec.title}) is missing from local "
                 "migrations list."
@@ -36,6 +42,7 @@ def resolve_pending_migrations(
     applied: Sequence[MigrationRecord],
     *,
     verify_checksums: bool,
+    allow_newer_migrations: bool = False,
 ) -> list[Migration]:
     """Validate linear history + checksums and return ordered unapplied migrations."""
     validate_migration_versions([m.version for m in migrations])
@@ -47,8 +54,13 @@ def resolve_pending_migrations(
         None,
     )
     local_by_version = {m.version: m for m in migrations}
+    max_local = max(local_by_version) if local_by_version else None
     _verify_applied_versioned(
-        applied_versioned, local_by_version, verify_checksums=verify_checksums
+        applied_versioned,
+        local_by_version,
+        verify_checksums=verify_checksums,
+        allow_newer_migrations=allow_newer_migrations,
+        max_local_version=max_local,
     )
 
     applied_versions = {r.version for r in applied}

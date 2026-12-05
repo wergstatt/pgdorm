@@ -1,3 +1,4 @@
+from pgdorm.migrate._assimilate._audit_boundary import check_cross_boundary_fks
 from pgdorm.migrate._assimilate._audit_models import (
     CatalogExtras,
     ExclusionConstraintInfo,
@@ -318,6 +319,7 @@ def analyze_onboarding(
         check_table_constraints(tname, tbl, findings)
 
     _check_fk_metas(ext, auto_ignored, findings)
+    check_cross_boundary_fks(ext, findings)
     _check_unmanaged_objects(snapshot.schema, ext, auto_ignored, findings)
     _check_ext_tables(ext, findings)
 

@@ -1,43 +1,35 @@
-import asyncio
-import time
 from collections.abc import Sequence
-from typing import assert_never
+from dataclasses import replace
 
-from pgdorm._pgdorm import PostgresError
 from pgdorm.migrate._catalog import (
-    DdlAction,
     DriftError,
     DriftReport,
-    HazardLevel,
     HistoryDivergenceError,
-    MigrationEventTypeEnum,
-    MigrationLockError,
+    MigrationError,
     MigrationModeEnum,
-    MigrationStatusEnum,
-    MigrationStep,
-    PythonAction,
-    QueryAction,
-    UnsafeMigrationError,
     canonicalize_snapshot_with_pg,
-    pooler_search_path,
+    check_desired_fk_closure,
+    enforce_closed_world_fks,
+    format_fk_closure_error,
     snapshot_from_tables,
-    validate_external_fks,
 )
-from pgdorm.migrate._exec._batch import (
-    group_ledger_rows,
-    introspect_for_tables,
-    run_steps_committed,
-)
+from pgdorm.migrate._exec._batch import introspect_for_tables
 from pgdorm.migrate._exec._history import resolve_pending_migrations
-from pgdorm.migrate._exec._ledger import (
-    acquire_running,
-    complete_migration,
-    fail_migration,
-    record_baseline,
-    record_step,
-)
+from pgdorm.migrate._exec._ledger import record_baseline
 from pgdorm.migrate._exec._ledger_reads import latest_applied, list_applied
 from pgdorm.migrate._exec._schema import MigrationRecord
+from pgdorm.migrate._exec._step_exec import (
+    enforce_hazards,
+    execute_plan,
+    execute_step,
+    type_tables,
+)
+from pgdorm.migrate._exec._verify import (
+    check_migration_ops_fk_closure,
+    resolve_managed_schemas,
+    verify_live_snapshot_hash,
+    verify_snapshot_hash,
+)
 from pgdorm.migrate._plan import (
     Migration,
     MigrationOp,
@@ -52,24 +44,16 @@ from pgdorm.migrate._plan import (
 from pgdorm.model import AnyTable
 from pgdorm.runtime import Pool, Transaction
 
-_LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
-
-
-async def execute_step(conn: Pool | Transaction, step: MigrationStep) -> None:
-    """Execute one compiler-produced `MigrationStep` (sealed Rust DDL, binary query, or Python)."""
-    match step.action:
-        case DdlAction(ddl=d):
-            await conn._execute_ddl(d)
-        case QueryAction(query=q):
-            await conn._execute_compiled(q)
-        case PythonAction(fn=fn):
-            if isinstance(conn, Transaction):
-                await fn(conn)
-            else:
-                async with conn.transaction() as tx:
-                    await fn(tx)
-        case _:
-            assert_never(step.action)
+__all__ = [
+    "apply_ddl",
+    "baseline_schema",
+    "check_drift",
+    "execute_step",
+    "plan_migration",
+    "sync_schema",
+    "type_tables",
+    "upgrade_schema",
+]
 
 
 async def apply_ddl(
@@ -95,251 +79,11 @@ def _resolve_schema(pool: Pool, schema: str | None) -> str:
     return schema or pool._search_path or "public"
 
 
-def type_tables(tables: Sequence[AnyTable]) -> tuple[AnyTable, ...]:
-    return tuple(
-        t
-        for t in tables
-        if t.__pg_is_type_table__ and not t.__pg_abstract__ and not t.__pg_read_only__
-    )
-
-
-def _group_steps(
-    steps: tuple[MigrationStep, ...],
-) -> list[tuple[bool, list[tuple[int, MigrationStep]]]]:
-    """Run all transactional DDL in one atomic tx per RunPython segment; defer CIC/VALIDATE."""
-    groups: list[tuple[bool, list[tuple[int, MigrationStep]]]] = []
-    seg_tx: list[tuple[int, MigrationStep]] = []
-    seg_post: list[tuple[bool, list[tuple[int, MigrationStep]]]] = []
-
-    def _flush_segment() -> None:
-        nonlocal seg_tx, seg_post
-        if seg_tx:
-            groups.append((True, seg_tx))
-            seg_tx = []
-        if seg_post:
-            groups.extend(seg_post)
-            seg_post = []
-
-    for idx, step in enumerate(steps):
-        if isinstance(step.action, PythonAction):
-            _flush_segment()
-            groups.append((True, [(idx, step)]))
-        elif not step.transactional:
-            seg_post.append((False, [(idx, step)]))
-        elif step.separate_tx:
-            seg_post.append((True, [(idx, step)]))
-        else:
-            seg_tx.append((idx, step))
-    _flush_segment()
-    return groups
-
-
-def _enforce_hazards(
-    plan: MigrationPlan,
-    *,
-    allow_destructive: bool,
-    allow_breaking: bool,
-) -> None:
-    blocked = tuple(
-        h
-        for h in plan.hazards
-        if (h.level is HazardLevel.DESTRUCTIVE and not allow_destructive)
-        or (h.level is HazardLevel.BREAKING and not allow_breaking)
-    )
-    if blocked:
-        lines = [f"Migration {plan.slug!r} ({plan.title}) blocked by safety hazards:"]
-        for h in blocked:
-            hint = f" ({h.suggestion})" if h.suggestion else ""
-            lines.append(f"  - [{h.level.label.upper()}] {h.code}: {h.message}{hint}")
-        raise UnsafeMigrationError("\n".join(lines), hazards=blocked)
-
-
-async def _record_step_failure(
-    pool: Pool,
-    migration_id: int,
-    idx: int,
-    step: MigrationStep,
-    duration_ms: int,
-    detail: str,
-) -> None:
-    await record_step(
-        pool,
-        migration_id=migration_id,
-        step_index=idx,
-        op_kind=step.op_kind,
-        target_table=step.target_table,
-        sql_text=step.sql,
-        lock_mode=step.lock_mode,
-        hazard_level=step.hazard_level,
-        transactional=step.transactional,
-        status=MigrationStatusEnum.FAILED,
-        duration_ms=duration_ms,
-        error_detail=detail,
-        event=(MigrationEventTypeEnum.STEP_FAIL, detail),
-    )
-
-
-async def _run_tx_group(
-    pool: Pool,
-    *,
-    target_schema: str,
-    migration_id: int,
-    group: list[tuple[int, MigrationStep]],
-    lock_timeout: str,
-    statement_timeout: str,
-    lock_retries: int,
-    lock_retry_delay: float,
-) -> None:
-    needs_retry = any(step.retry_on_lock_timeout for _, step in group)
-    attempts = max(1, lock_retries) if needs_retry else 1
-
-    for attempt in range(1, attempts + 1):  # pragma: no branch - returns or raises in loop
-        t0 = time.monotonic()
-        try:
-            async with pool.transaction(
-                local_settings={
-                    "lock_timeout": lock_timeout,
-                    "statement_timeout": statement_timeout,
-                    **pooler_search_path(pool),
-                }
-            ) as tx:
-                await run_steps_committed(
-                    tx,
-                    [step for _, step in group],
-                    ddl_lock_key=f"pgdorm_ddl:{target_schema}",
-                    ledger=group_ledger_rows(migration_id, group),
-                )
-            return
-        except PostgresError as exc:
-            if exc.sqlstate == _LOCK_NOT_AVAILABLE_SQLSTATE:
-                if attempt < attempts:
-                    await asyncio.sleep(lock_retry_delay * attempt)
-                    continue
-                failed_idx, failed_step = group[0]
-                elapsed_ms = int((time.monotonic() - t0) * 1000)
-                await _record_step_failure(
-                    pool, migration_id, failed_idx, failed_step, elapsed_ms, str(exc)
-                )
-                raise MigrationLockError(
-                    f"Lock timeout ({lock_timeout}) exceeded after {attempts} attempt(s) "
-                    f"running {failed_step.description!r}: {exc}"
-                ) from exc
-            failed_idx, failed_step = group[0]
-            elapsed_ms = int((time.monotonic() - t0) * 1000)
-            await _record_step_failure(
-                pool, migration_id, failed_idx, failed_step, elapsed_ms, str(exc)
-            )
-            raise
-        except BaseException as exc:  # pragma: no cover - defensive failure audit on cancellation
-            failed_idx, failed_step = group[0]
-            elapsed_ms = int((time.monotonic() - t0) * 1000)
-            await _record_step_failure(
-                pool, migration_id, failed_idx, failed_step, elapsed_ms, str(exc)
-            )
-            raise
-
-
-async def _run_non_tx_step(
-    pool: Pool,
-    *,
-    migration_id: int,
-    idx: int,
-    step: MigrationStep,
-) -> None:
-    t0 = time.monotonic()
-    try:
-        await execute_step(pool, step)
-        elapsed_ms = int((time.monotonic() - t0) * 1000)
-        await record_step(
-            pool,
-            migration_id=migration_id,
-            step_index=idx,
-            op_kind=step.op_kind,
-            target_table=step.target_table,
-            sql_text=step.sql,
-            lock_mode=step.lock_mode,
-            hazard_level=step.hazard_level,
-            transactional=False,
-            status=MigrationStatusEnum.APPLIED,
-            duration_ms=elapsed_ms,
-            event=(MigrationEventTypeEnum.STEP_OK, step.description),
-        )
-    except BaseException as exc:
-        elapsed_ms = int((time.monotonic() - t0) * 1000)
-        await _record_step_failure(pool, migration_id, idx, step, elapsed_ms, str(exc))
-        raise
-
-
-async def _execute_plan(
-    pool: Pool,
-    plan: MigrationPlan,
-    *,
-    target_schema: str,
-    tables: Sequence[AnyTable],
-    mode: MigrationModeEnum,
-    parent_version: str | None,
-    allow_destructive: bool,
-    allow_breaking: bool,
-    lock_timeout: str,
-    statement_timeout: str,
-    lock_retries: int,
-    lock_retry_delay: float,
-    lease_seconds: int,
-    ignore_tables: frozenset[str] = frozenset(),
-) -> MigrationRecord:
-    _enforce_hazards(plan, allow_destructive=allow_destructive, allow_breaking=allow_breaking)
-    started = time.monotonic()
-    migration_id = await acquire_running(
-        pool,
-        target_schema=target_schema,
-        plan=plan,
-        mode=mode,
-        parent_version=parent_version,
-        start_detail=f"Starting {mode.name.lower()} migration {plan.slug} ({plan.title})",
-        lease_seconds=lease_seconds,
-    )
-    try:
-        for is_tx, group in _group_steps(plan.steps):
-            if is_tx:
-                await _run_tx_group(
-                    pool,
-                    target_schema=target_schema,
-                    migration_id=migration_id,
-                    group=group,
-                    lock_timeout=lock_timeout,
-                    statement_timeout=statement_timeout,
-                    lock_retries=lock_retries,
-                    lock_retry_delay=lock_retry_delay,
-                )
-            else:
-                idx, step = group[0]
-                await _run_non_tx_step(pool, migration_id=migration_id, idx=idx, step=step)
-        live_after = await introspect_for_tables(
-            pool, target_schema, tables, ignore_tables, type_tables(tables)
-        )
-        total_ms = int((time.monotonic() - started) * 1000)
-        return await complete_migration(
-            pool,
-            migration_id=migration_id,
-            snapshot=live_after,
-            duration_ms=total_ms,
-            detail=f"Completed {len(plan.steps)} step(s)",
-        )
-    except BaseException as exc:
-        total_ms = int((time.monotonic() - started) * 1000)
-        await fail_migration(
-            pool,
-            migration_id=migration_id,
-            duration_ms=total_ms,
-            error_detail=str(exc),
-        )
-        raise
-
-
 async def check_drift(
     pool: Pool,
     *,
     schema: str | None = None,
+    schemas: Sequence[str] | None = None,
     tables: Sequence[AnyTable] = (),
     ignore_tables: frozenset[str] = frozenset(),
 ) -> DriftReport:
@@ -347,7 +91,7 @@ async def check_drift(
     _require_write_pool(pool)
     target_schema = _resolve_schema(pool, schema)
     live = await introspect_for_tables(
-        pool, target_schema, tables, ignore_tables, type_tables(tables)
+        pool, target_schema, tables, ignore_tables, type_tables(tables), schemas=schemas
     )
     latest = await latest_applied(pool, target_schema=target_schema)
     if latest is None:
@@ -366,6 +110,7 @@ async def plan_migration(
     tables: Sequence[AnyTable],
     *,
     schema: str | None = None,
+    schemas: Sequence[str] | None = None,
     title: str = "plan",
     online: bool = True,
     ignore_tables: frozenset[str] = frozenset(),
@@ -373,19 +118,29 @@ async def plan_migration(
     """Dry-run diff of `tables` against live `pg_catalog` and compile online steps."""
     _require_write_pool(pool)
     target_schema = _resolve_schema(pool, schema)
+    managed = resolve_managed_schemas(target_schema, tables, schemas)
     live = await introspect_for_tables(
-        pool, target_schema, tables, ignore_tables, type_tables(tables)
+        pool, target_schema, tables, ignore_tables, type_tables(tables), schemas=managed
     )
     raw_desired = snapshot_from_tables(*tables, schema=target_schema)
-    await validate_external_fks(pool, raw_desired)
+    await enforce_closed_world_fks(
+        pool,
+        managed,
+        desired=raw_desired,
+        skip_live_check=(not live.tables and not ignore_tables),
+    )
     canon_desired = await canonicalize_snapshot_with_pg(pool, raw_desired)
     ops = diff_snapshots(live, raw_desired, canonical_desired=canon_desired)
+    after_snap = replace(
+        canon_desired,
+        extensions=tuple(sorted(set(live.extensions) | set(canon_desired.extensions))),
+    )
     return compile_plan(
         ops,
         schema=target_schema,
         title=title,
         online=online,
-        target_snapshot=canon_desired,
+        target_snapshot=after_snap,
         current_snapshot=live,
     )
 
@@ -396,6 +151,7 @@ async def sync_schema(
     *,
     title: str,
     schema: str | None = None,
+    schemas: Sequence[str] | None = None,
     online: bool = True,
     lock_timeout: str = "2s",
     statement_timeout: str = "30s",
@@ -411,9 +167,15 @@ async def sync_schema(
     _require_write_pool(pool)
     clean_title = validate_migration_title(title)
     target_schema = _resolve_schema(pool, schema)
+    managed = resolve_managed_schemas(target_schema, tables, schemas)
+    if tables:
+        raw_check = snapshot_from_tables(*tables, schema=target_schema)
+        outward = check_desired_fk_closure(raw_check, frozenset(managed))
+        if outward:
+            raise MigrationError(format_fk_closure_error(outward, managed))
     if not allow_drift:
         report = await check_drift(
-            pool, schema=target_schema, tables=tables, ignore_tables=ignore_tables
+            pool, schema=target_schema, schemas=schemas, tables=tables, ignore_tables=ignore_tables
         )
         if report.items:
             raise DriftError(
@@ -426,6 +188,7 @@ async def sync_schema(
         pool,
         tables,
         schema=target_schema,
+        schemas=schemas,
         title=clean_title,
         online=online,
         ignore_tables=ignore_tables,
@@ -433,7 +196,7 @@ async def sync_schema(
     if plan.is_empty:
         return None
     latest = await latest_applied(pool, target_schema=target_schema)
-    return await _execute_plan(
+    return await execute_plan(
         pool,
         plan,
         target_schema=target_schema,
@@ -448,6 +211,7 @@ async def sync_schema(
         lock_retry_delay=lock_retry_delay,
         lease_seconds=lease_seconds,
         ignore_tables=ignore_tables,
+        schemas=schemas,
     )
 
 
@@ -456,6 +220,7 @@ async def upgrade_schema(
     migrations: Sequence[Migration],
     *,
     schema: str | None = None,
+    schemas: Sequence[str] | None = None,
     tables: Sequence[AnyTable] = (),
     online: bool = True,
     lock_timeout: str = "2s",
@@ -465,27 +230,48 @@ async def upgrade_schema(
     allow_destructive: bool = False,
     allow_breaking: bool = False,
     verify_checksums: bool = True,
+    allow_newer_migrations: bool = False,
     lease_seconds: int = 300,
     ignore_tables: frozenset[str] = frozenset(),
 ) -> list[MigrationRecord]:
-    """Mode B: apply ordered `pgm.Migration` values with checksum & baseline verification."""
+    """Mode B: apply ordered `pgm.Migration` values with checksum & snapshot hash verification."""
     _require_write_pool(pool)
     target_schema = _resolve_schema(pool, schema)
     applied = await list_applied(pool, target_schema=target_schema)
-    pending = resolve_pending_migrations(migrations, applied, verify_checksums=verify_checksums)
+    pending = resolve_pending_migrations(
+        migrations,
+        applied,
+        verify_checksums=verify_checksums,
+        allow_newer_migrations=allow_newer_migrations,
+    )
+    managed = resolve_managed_schemas(
+        target_schema, tables, schemas, pending_ops=[op for m in pending for op in m.ops]
+    )
+    await enforce_closed_world_fks(pool, managed)
     results: list[MigrationRecord] = []
     latest = await latest_applied(pool, target_schema=target_schema)
     parent_version = latest[0].version if latest is not None else None
-
     compiled = [
-        compile_plan(m.ops, schema=target_schema, version=m.version, title=m.title, online=online)
+        (
+            m,
+            compile_plan(
+                m.ops, schema=target_schema, version=m.version, title=m.title, online=online
+            ),
+        )
         for m in pending
     ]
-    for plan in compiled:
-        _enforce_hazards(plan, allow_destructive=allow_destructive, allow_breaking=allow_breaking)
-
-    for plan in compiled:
-        rec = await _execute_plan(
+    for mig, plan in compiled:
+        check_migration_ops_fk_closure(mig.ops, frozenset(managed), target_schema)
+        enforce_hazards(plan, allow_destructive=allow_destructive, allow_breaking=allow_breaking)
+    for mig, plan in compiled:
+        if mig.before_snapshot_hash is not None:
+            live_before = await introspect_for_tables(
+                pool, target_schema, tables, ignore_tables, type_tables(tables), schemas=managed
+            )
+            verify_live_snapshot_hash(
+                live_before, mig.before_snapshot_hash, phase="before", slug=plan.slug
+            )
+        rec = await execute_plan(
             pool,
             plan,
             target_schema=target_schema,
@@ -500,7 +286,16 @@ async def upgrade_schema(
             lock_retry_delay=lock_retry_delay,
             lease_seconds=lease_seconds,
             ignore_tables=ignore_tables,
+            schemas=managed,
         )
+        if mig.after_snapshot_hash is not None:
+            verify_snapshot_hash(
+                rec.after_snapshot_hash or "",
+                mig.after_snapshot_hash,
+                schema=target_schema,
+                phase="after",
+                slug=plan.slug,
+            )
         results.append(rec)
         parent_version = rec.version
     return results
@@ -511,6 +306,7 @@ async def baseline_schema(
     tables: Sequence[AnyTable] = (),
     *,
     schema: str | None = None,
+    schemas: Sequence[str] | None = None,
     title: str = "baseline",
     as_of: Migration | None = None,
     ignore_tables: frozenset[str] = frozenset(),
@@ -526,7 +322,7 @@ async def baseline_schema(
             "migration(s)."
         )
     live = await introspect_for_tables(
-        pool, target_schema, tables, ignore_tables, type_tables(tables)
+        pool, target_schema, tables, ignore_tables, type_tables(tables), schemas=schemas
     )
     ver = as_of.version if as_of is not None else new_migration_version()
     checksum = compute_checksum(ver, ())

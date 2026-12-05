@@ -1,9 +1,15 @@
 # Deliberate behaviour changes since the latest release tag, checked by `tools/compat.py`.
-# [api]      griffe finding substring = "reason"
+# [api]
+# v0.68.0 requires explicit `schemas=(...)` on MigrationApp and defaults `schema` to `schemas[0]`.
+"MigrationApp.__init__(schemas)" = "v0.68.0 mandatory explicit closed-world `schemas=(...)` on MigrationApp"
+"MigrationApp.__init__(schema)" = "v0.68.0 `MigrationApp.schema` defaults to `schemas[0]` instead of `'public'`"      griffe finding substring = "reason"
 # [examples] example file name        = "reason"
 # Announce each one with a `BREAKING CHANGE:` footer in the commit that introduces it.
 
 [api]
+# v0.68.0 requires explicit `schemas=(...)` on MigrationApp and defaults `schema` to `schemas[0]`.
+"MigrationApp.__init__(schemas)" = "v0.68.0 mandatory explicit closed-world `schemas=(...)` on MigrationApp"
+"MigrationApp.__init__(schema)" = "v0.68.0 `MigrationApp.schema` defaults to `schemas[0]` instead of `'public'`"
 
 [examples]
 # v0.10.0 removed custom constraint/index name= kwargs, bare-string enums, and class-attribute
@@ -107,3 +113,7 @@
 "243_mig_locks_pgbouncer_recovery.py" = "v0.52.0 mandatory explicit schema= on concrete Table/TypeTable (v0.41.0 schema.py)"
 "245_mig_blueprints_and_sync.py" = "v0.52.0 mandatory explicit schema= on concrete Table/TypeTable (v0.41.0 schema.py)"
 "410_hall_of_shame.py" = "v0.52.0 mandatory explicit schema= on concrete Table/TypeTable (v0.41.0 schema.py)"
+
+# v0.68.0 requires explicit `schemas=(...)` on MigrationApp.
+"097_mig_cli_and_ci_gates.py" = "v0.68.0 mandatory explicit `schemas=(...)` on MigrationApp"
+"166_mig_versioned_migrations.py" = "v0.68.0 mandatory explicit `schemas=(...)` on MigrationApp"

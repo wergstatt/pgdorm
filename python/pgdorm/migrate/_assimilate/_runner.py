@@ -1,5 +1,7 @@
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import replace
+from pathlib import Path
 from uuid import UUID
 
 from pgdorm._pgdorm import RustCompiledDdl
@@ -11,8 +13,12 @@ from pgdorm.migrate._assimilate._adoption import (
     detect_rename_impacts,
     suggest_adoption_map,
 )
-from pgdorm.migrate._assimilate._audit import analyze_onboarding
+from pgdorm.migrate._assimilate._audit import TypeTableCandidate, analyze_onboarding
 from pgdorm.migrate._assimilate._audit_pg import introspect_catalog_extras
+from pgdorm.migrate._assimilate._audit_run import (
+    discover_required_extensions,
+    recover_catalog_objects,
+)
 from pgdorm.migrate._assimilate._codegen import ScaffoldResult, scaffold_models
 from pgdorm.migrate._assimilate._external import split_plan_phases
 from pgdorm.migrate._assimilate._sequences import (
@@ -23,6 +29,7 @@ from pgdorm.migrate._catalog import (
     MigrationEventTypeEnum,
     MigrationModeEnum,
     MigrationStatusEnum,
+    SchemaSnapshot,
     as_int,
     canonicalize_snapshot_with_pg,
     introspect_schema,
@@ -251,41 +258,13 @@ async def _fetch_type_table_rows(
     return tuple((str(r[0]), str(r[1])) for r in rows)
 
 
-async def scaffold_from_db(
+async def _collect_type_table_rows(
     pool: Pool,
-    *,
-    schema: str | None = None,
-    adoption: AdoptionMap | None = None,
-    type_tables: frozenset[str] = frozenset(),
-    ignore_tables: frozenset[str] = frozenset(),
-    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
-    assimilate_enums: bool = False,
-    modernize: bool = False,
-    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT,
-    emit_app: bool = True,
-) -> ScaffoldResult:
-    """Introspect live PostgreSQL and scaffold assimilated `pgdorm` models plus an `AdoptionMap`."""
-    _require_enum(mode, ScaffoldMode, param="mode")
-    _require_enum(surrogate_pk, SurrogatePkType, param="surrogate_pk")
-    target_schema = schema or pool._search_path or "public"
-    live = await introspect_schema(pool, target_schema)
-    extras = await introspect_catalog_extras(pool, target_schema, include_definitions=False)
-    report = analyze_onboarding(live, extras, ignore_tables=ignore_tables)
-    eff_adoption = (
-        adoption
-        if adoption is not None
-        else suggest_adoption_map(
-            live,
-            candidates=report.type_table_candidates,
-            type_tables=type_tables,
-            ignore_tables=ignore_tables,
-            enum_types=extras.pg_enums if assimilate_enums else frozendict(),
-            mode=mode,
-            modernize=modernize,
-            surrogate_pk=surrogate_pk,
-        )
-    )
-    cand_by_table = {c.table: c for c in report.type_table_candidates}
+    target_schema: str,
+    live: SchemaSnapshot,
+    eff_adoption: AdoptionMap,
+    cand_by_table: Mapping[str, TypeTableCandidate],
+) -> dict[str, tuple[tuple[str, str], ...]]:
     tt_rows: dict[str, tuple[tuple[str, str], ...]] = {}
     for src, mapping in eff_adoption.tables.items():
         if not mapping.as_type_table or src not in live.tables:
@@ -307,16 +286,58 @@ async def scaffold_from_db(
                 None,
             )
         )
-        if code_col is None:
-            continue
-        tt_rows[src] = await _fetch_type_table_rows(
-            pool, target_schema, src, pk_cols[0].name, pk_cols[0].pg_type, code_col
-        )
+        if code_col is not None:
+            tt_rows[src] = await _fetch_type_table_rows(
+                pool, target_schema, src, pk_cols[0].name, pk_cols[0].pg_type, code_col
+            )
+    return tt_rows
 
-    return scaffold_models(
+
+async def scaffold_from_db(
+    pool: Pool,
+    *,
+    schema: str | None = None,
+    adoption: AdoptionMap | None = None,
+    type_tables: frozenset[str] = frozenset(),
+    ignore_tables: frozenset[str] = frozenset(),
+    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
+    assimilate_enums: bool = False,
+    modernize: bool = False,
+    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT,
+    emit_app: bool = True,
+    migrations_dir: Path | str | None = None,
+) -> ScaffoldResult:
+    """Introspect live PostgreSQL and scaffold assimilated `pgdorm` models plus an `AdoptionMap`."""
+    _require_enum(mode, ScaffoldMode, param="mode")
+    _require_enum(surrogate_pk, SurrogatePkType, param="surrogate_pk")
+    target_schema = schema or pool._search_path or "public"
+    live = await introspect_schema(pool, target_schema)
+    extras = await introspect_catalog_extras(pool, target_schema, include_definitions=True)
+    req_exts = await discover_required_extensions(pool, (target_schema,))
+    report = analyze_onboarding(live, extras, ignore_tables=ignore_tables)
+    eff_adoption = (
+        adoption
+        if adoption is not None
+        else suggest_adoption_map(
+            live,
+            candidates=report.type_table_candidates,
+            type_tables=type_tables,
+            ignore_tables=ignore_tables,
+            enum_types=extras.pg_enums if assimilate_enums else frozendict(),
+            mode=mode,
+            modernize=modernize,
+            surrogate_pk=surrogate_pk,
+        )
+    )
+    cand_by_table = {c.table: c for c in report.type_table_candidates}
+    tt_rows = await _collect_type_table_rows(pool, target_schema, live, eff_adoption, cand_by_table)
+    res = scaffold_models(
         live,
         adoption=eff_adoption,
         type_table_rows=tt_rows,
         mode=mode,
         emit_app=emit_app,
+        required_extensions=req_exts,
     )
+    recovered = recover_catalog_objects(target_schema, extras, migrations_dir)
+    return replace(res, recovered_objects=recovered) if recovered else res

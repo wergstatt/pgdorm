@@ -149,17 +149,19 @@ async def introspect_for_tables(
     tables: Sequence[AnyTable],
     ignore_tables: frozenset[str],
     tts: Sequence[AnyTable],
+    *,
+    schemas: Sequence[str] | None = None,
 ) -> SchemaSnapshot:
-    schemas = _app_schemas(tables, target_schema)
-    if len(schemas) > 1:
+    eff_schemas = tuple(dict.fromkeys(schemas)) if schemas else _app_schemas(tables, target_schema)
+    if len(eff_schemas) > 1:
         return await introspect_schemas(
             pool,
-            schemas,
+            eff_schemas,
             default_schema=target_schema,
             ignore_tables=ignore_tables,
             type_tables=tts,
         )
-    sch = schemas[0]
+    sch = eff_schemas[0]
     snap = await introspect_schema(pool, sch, ignore_tables=ignore_tables, type_tables=tts)
     if sch != target_schema and sch != "public":
         existing = await fetch_existing_schemas(pool, (sch,))

@@ -82,6 +82,7 @@ Apply code-defined `pgm.Migration` values registered on the `MigrationApp` in st
 
 - `--allow-destructive`: Permit destructive operations in pending migrations.
 - `--allow-breaking`: Permit breaking operations in pending migrations.
+- `--allow-newer-migrations`: Tolerate strictly newer applied ledger entries during blue/green rolling deploys.
 
 ### `baseline`
 
@@ -147,3 +148,13 @@ Validate an `AdoptionMap` against live `pg_catalog` and dry-run the phased assim
 - `--adoption` (required): Dotted Python target `module.path:attr` pointing to a `pgm.AdoptionMap`.
 - `--title` (default `"assimilate"`): Title for the planned adoption migration.
 - `--format` (`text` | `json` | `sql`, default `text`): Output format for the plan and impact report.
+
+### `objects-sync`
+
+Sync live programmable objects (functions, views, materialized views, triggers) into the canonical `<migrations_dir>/objects/<schema>/{functions,views,triggers}/<name>__<sig8>.sql` mirror.
+
+- `--no-prune`: Keep stale `.sql` files in the mirror instead of removing them.
+
+### `objects-check`
+
+Verify that the on-disk canonical SQL object mirror matches live programmable objects in managed schemas (exits `0` when in sync, `2` on drift).

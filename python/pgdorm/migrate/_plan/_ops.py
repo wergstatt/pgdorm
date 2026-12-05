@@ -32,6 +32,12 @@ from pgdorm.migrate._plan._ops_constraint import (
     AddUnique,
 )
 from pgdorm.migrate._plan._ops_extension import CreateExtension
+from pgdorm.migrate._plan._ops_function import (
+    CreateOrReplaceFunction,
+    CreateOrReplaceTrigger,
+    DropFunction,
+    DropTrigger,
+)
 from pgdorm.migrate._plan._ops_index import (
     CreateIndex,
     DropConstraint,
@@ -57,6 +63,12 @@ from pgdorm.migrate._plan._ops_table import (
     DropTable,
     RenameTable,
 )
+from pgdorm.migrate._plan._ops_view import (
+    CreateMaterializedView,
+    CreateOrReplaceView,
+    DropMaterializedView,
+    DropView,
+)
 from pgdorm.migrate.enums import GrantScope
 from pgdorm.model import (
     AnyTable,
@@ -76,9 +88,11 @@ from pgdorm.model import (
 __all__ = [
     "AddCheck", "AddColumn", "AddColumnIdentity", "AddForeignKey", "AddPrimaryKey",
     "AddTemporalConstraint", "AddUnique", "AlterColumnExpression", "AlterColumnType",
-    "AnalyzeTable", "CreateExtension", "CreateIndex", "CreatePolicy", "CreateSchema",
-    "CreateTable", "DropColumn", "DropColumnDefault", "DropColumnIdentity", "DropConstraint",
-    "DropIndex", "DropNotNull", "DropSchema", "DropSequence", "DropTable", "EnableRls",
+    "AnalyzeTable", "CreateExtension", "CreateIndex", "CreateMaterializedView",
+    "CreateOrReplaceFunction", "CreateOrReplaceTrigger", "CreateOrReplaceView", "CreatePolicy",
+    "CreateSchema", "CreateTable", "DropColumn", "DropColumnDefault", "DropColumnIdentity",
+    "DropConstraint", "DropFunction", "DropIndex", "DropMaterializedView", "DropNotNull",
+    "DropSchema", "DropSequence", "DropTable", "DropTrigger", "DropView", "EnableRls",
     "GrantSchema",
     "MigrationOp", "RenameColumn", "RenameConstraint", "RenameIndex", "RenameTable",
     "RestartIdentity", "RunPython", "SetColumnDefault", "SetComment", "SetNotNull",
@@ -129,6 +143,14 @@ type MigrationOp = (
     | EnableRls
     | CreatePolicy
     | GrantSchema
+    | CreateOrReplaceFunction
+    | DropFunction
+    | CreateOrReplaceView
+    | DropView
+    | CreateMaterializedView
+    | DropMaterializedView
+    | CreateOrReplaceTrigger
+    | DropTrigger
     | RunPython
 )
 

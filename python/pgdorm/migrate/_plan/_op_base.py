@@ -324,8 +324,7 @@ def index_function_ddls(tbl: TableSnapshot) -> list[RustCompiledDdl]:
         for qname, fn in reg.items():
             if qname not in seen_fns and f"{qname}(" in expr:
                 seen_fns.add(qname)
-                stmts = fn.to_ddl()
-                if any("unaccent(" in s.sql for s in stmts):  # pragma: no branch
-                    fn_ddls.append(create_extension_ddl("unaccent", EXTENSION_SCHEMA))
-                fn_ddls.extend(stmts)
+                for ext in fn.extensions:
+                    fn_ddls.append(create_extension_ddl(ext, EXTENSION_SCHEMA))
+                fn_ddls.extend(fn.to_ddl())
     return fn_ddls

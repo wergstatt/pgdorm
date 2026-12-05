@@ -27,6 +27,7 @@ SAMPLE_MIGRATION = pgm.Migration(
 
 async def check_functional_dop_types(pool: pg.Pool, ro: pg.ReadPool) -> None:
     app = pgm.MigrationApp(
+        schemas=("public",),
         tables=(OrderStatusType, Account, Order),
         migrations=(SAMPLE_MIGRATION,),
     )

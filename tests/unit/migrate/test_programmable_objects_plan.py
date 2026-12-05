@@ -25,10 +25,10 @@ def test_migration_app_plans_programmable_objects_in_order(tmp_path: Path) -> No
 
     assert Guest.__triggers__() == ()
     app = pgm.MigrationApp(
+        schemas=("desk", "security"),
         tables=(SecurityDeskLog, Guest, Rate, Booking, SecurityShift),
         views=(DormitoryHeadcount, DormitoryRevenue),
         routines=(immutable_unaccent, nightly_price, legacy),
-        schema="public",
     )
     assert app.schemas == ("desk", "security")
 
@@ -46,10 +46,10 @@ def test_migration_app_plans_programmable_objects_in_order(tmp_path: Path) -> No
 @pytest.mark.unit
 def test_migration_app_skips_canonical_matches_and_flags_rebuild_hazards() -> None:
     app = pgm.MigrationApp(
+        schemas=("desk",),
         tables=(Booking,),
         views=(DormitoryHeadcount, DormitoryRevenue),
         routines=(immutable_unaccent,),
-        schema="public",
     )
     fn_sig = "desk.immutable_unaccent(text)"
     view_key = "desk.dormitory_headcount"

@@ -633,6 +633,7 @@ class FunctionVariant:
     body_kind: str
     body_sql: str
     comment: str | None = None
+    extensions: tuple[str, ...] = ()
 ```
 <!-- /dorm:sig -->
 
@@ -704,6 +705,8 @@ class SqlFunction[R]:
     def variants(self) -> tuple[FunctionVariant, ...]: ...
     @property
     def volatility(self) -> Volatility: ...
+    @property
+    def extensions(self) -> tuple[str, ...]: ...
     def overload(
         self,
         *,

@@ -72,6 +72,8 @@ class Migration(Table, schema=PGDORM_SCHEMA):
     checksum: Col[UUID] = col()
     ops_json: Col[Jsonb[list[JsonObject]]] = col()
     schema_snapshot: Col[Jsonb[JsonObject]] = col()
+    before_snapshot_hash: Col[str | None] = col(default=None)
+    after_snapshot_hash: Col[str | None] = col(default=None)
     locked_by: Col[str | None] = col(default=None)
     lease_expires_at: Col[datetime | None] = col(default=None)
     started_at: Col[datetime] = col(default=now(), server_managed=True)

@@ -1,8 +1,16 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from uuid import UUID
 
-from pgdorm.migrate._catalog import HazardLevel, MigrationHazard, MigrationStep, SchemaSnapshot
+from pgdorm.migrate._catalog import (
+    HazardLevel,
+    MigrationError,
+    MigrationHazard,
+    MigrationStep,
+    SchemaSnapshot,
+    normalize_managed_schemas,
+)
 from pgdorm.migrate._plan._objects import LegacyRoutineLike, plan_programmable_objects
 from pgdorm.migrate._plan._ops import MigrationOp
 from pgdorm.migrate._plan._version import (
@@ -32,6 +40,8 @@ class MigrationPlan:
     hazards: tuple[MigrationHazard, ...]
     checksum: UUID
     target_snapshot: SchemaSnapshot | None = None
+    before_snapshot_hash: str | None = None
+    after_snapshot_hash: str | None = None
 
     @property
     def slug(self) -> str:
@@ -57,6 +67,8 @@ class Migration:
     version: str
     title: str
     ops: tuple[MigrationOp, ...]
+    before_snapshot_hash: str | None = None
+    after_snapshot_hash: str | None = None
 
     def __post_init__(self) -> None:
         if not self.version:
@@ -68,15 +80,70 @@ class Migration:
         return format_migration_slug(self.version, self.title)
 
 
+def _validate_table_schemas(
+    managed: frozenset[str], default_schema: str, tables: Sequence[AnyTable]
+) -> None:
+    for tbl in tables:
+        if tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None:
+            continue
+        sch = tbl.__pg_schema__ or default_schema
+        if sch not in managed:
+            raise MigrationError(
+                f"Table {sch}.{tbl.__pg_table__!r} is outside MigrationApp.schemas "
+                f"{sorted(managed)!r}."
+            )
+
+
+def _validate_view_schemas(
+    managed: frozenset[str], default_schema: str, views: Sequence[type[View]]
+) -> None:
+    for view in views:
+        sch = view.__pg_schema__ or default_schema
+        if sch not in managed:
+            raise MigrationError(
+                f"View {sch}.{view.__pg_table__!r} is outside MigrationApp.schemas "
+                f"{sorted(managed)!r}."
+            )
+
+
+def _validate_routine_schemas(
+    managed: frozenset[str], routines: Sequence[SqlFunction[object] | LegacyRoutineLike]
+) -> None:
+    for routine in routines:
+        if not isinstance(routine, SqlFunction):
+            continue
+        for var in routine.variants:
+            if var.schema not in managed:
+                raise MigrationError(
+                    f"Function {var.schema}.{var.name!r} is outside MigrationApp.schemas "
+                    f"{sorted(managed)!r}."
+                )
+
+
+def _validate_app_schema_membership(
+    managed: frozenset[str],
+    default_schema: str,
+    tables: Sequence[AnyTable],
+    views: Sequence[type[View]],
+    routines: Sequence[SqlFunction[object] | LegacyRoutineLike],
+) -> None:
+    _validate_table_schemas(managed, default_schema, tables)
+    _validate_view_schemas(managed, default_schema, views)
+    _validate_routine_schemas(managed, routines)
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationApp:
     """Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`."""
 
     tables: tuple[AnyTable, ...]
+    schemas: Sequence[str]
     views: tuple[type[View], ...] = ()
     routines: tuple[SqlFunction[object] | LegacyRoutineLike, ...] = ()
     migrations: tuple[Migration, ...] = ()
-    schema: str = "public"
+    extensions: tuple[str, ...] = ()
+    migrations_dir: str | Path = "migrations"
+    schema: str = ""
     ignore_tables: frozenset[str] = frozenset()
     online: bool = True
     lock_timeout: str = "2s"
@@ -87,20 +154,24 @@ class MigrationApp:
     comment_policy: CommentPolicy = CommentPolicy.IGNORE_UNDECLARED
 
     def __post_init__(self) -> None:
+        norm_schemas = normalize_managed_schemas(self.schemas)
+        object.__setattr__(self, "schemas", norm_schemas)
+        eff_schema = self.schema or norm_schemas[0]
+        if eff_schema not in norm_schemas:
+            raise ValueError(
+                f"Default schema {eff_schema!r} must be listed in MigrationApp.schemas "
+                f"{norm_schemas!r}."
+            )
+        object.__setattr__(self, "schema", eff_schema)
+        object.__setattr__(self, "extensions", tuple(sorted(set(self.extensions))))
+        _validate_app_schema_membership(
+            frozenset(norm_schemas), eff_schema, self.tables, self.views, self.routines
+        )
         validate_migration_versions([m.version for m in self.migrations])
 
     @property
-    def schemas(self) -> tuple[str, ...]:
-        found = {
-            t.__pg_schema__ or self.schema
-            for t in self.tables
-            if not t.__pg_abstract__ and not t.__pg_read_only__ and t.__pg_temp_mode__ is None
-        }
-        found.update(v.__pg_schema__ or self.schema for v in self.views)
-        for r in self.routines:
-            if isinstance(r, SqlFunction):
-                found.update(var.schema for var in r.variants)
-        return tuple(sorted(found)) if found else (self.schema,)
+    def migrations_path(self) -> Path:
+        return Path(self.migrations_dir)
 
     def plan_objects(
         self,

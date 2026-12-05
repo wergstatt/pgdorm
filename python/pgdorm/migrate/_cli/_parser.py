@@ -17,6 +17,8 @@ from pgdorm.migrate._cli._types import (
     HistoryCmd,
     InitCmd,
     NewCmd,
+    ObjectsCheckCmd,
+    ObjectsSyncCmd,
     PlanCmd,
     PyprojectConfig,
     RenderCmd,
@@ -88,6 +90,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--schema", help="Override target PostgreSQL schema.")
     parser.add_argument(
+        "--dir",
+        dest="migrations_dir",
+        type=Path,
+        default=None,
+        help="Override migrations directory.",
+    )
+    parser.add_argument(
         "--ignore-table",
         dest="ignore_tables",
         action="append",
@@ -122,6 +131,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_up = sub.add_parser("upgrade", help="Apply code-defined `pgm.Migration` values.")
     p_up.add_argument("--allow-destructive", action="store_true")
     p_up.add_argument("--allow-breaking", action="store_true")
+    p_up.add_argument("--allow-newer-migrations", action="store_true")
+
+    p_osync = sub.add_parser("objects-sync", help="Sync canonical SQL object mirror to disk.")
+    p_osync.add_argument("--no-prune", dest="prune", action="store_false", default=True)
+    sub.add_parser("objects-check", help="Check canonical SQL object mirror against live catalog.")
 
     sub.add_parser(
         "drift",
@@ -268,7 +282,10 @@ _CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendi
         "upgrade": lambda ns: UpgradeCmd(
             allow_destructive=bool(ns.allow_destructive),
             allow_breaking=bool(ns.allow_breaking),
+            allow_newer_migrations=bool(ns.allow_newer_migrations),
         ),
+        "objects-sync": lambda ns: ObjectsSyncCmd(prune=bool(ns.prune)),
+        "objects-check": lambda _ns: ObjectsCheckCmd(),
         "drift": lambda _ns: DriftCmd(),
         "baseline": lambda ns: BaselineCmd(
             title=str(ns.title),
@@ -323,5 +340,6 @@ def parse_cli_args(raw_argv: Sequence[str]) -> tuple[CommonOptions, CliCmd]:
         ignore_tables=tuple(str(x) for x in ns.ignore_tables),
         pool_mode=_parse_pool_mode(str(ns.pool_mode)),
         as_json=bool(ns.as_json),
+        migrations_dir=ns.migrations_dir if isinstance(ns.migrations_dir, Path) else None,
     )
     return common, _CMD_PARSERS[str(ns.command)](ns)

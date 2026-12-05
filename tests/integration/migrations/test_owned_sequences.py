@@ -48,9 +48,10 @@ async def test_bigserial_scaffold_and_sync_to_fresh_schema(
     fresh_ns: dict[str, object] = {}
     exec(
         compile(
-            code.replace(f"schema={orig_schema!r}", f"schema={fresh_schema!r}").replace(
-                "schema='public'", f"schema={fresh_schema!r}"
-            ),
+            code.replace(f"schema={orig_schema!r}", f"schema={fresh_schema!r}")
+            .replace(f"schemas=({orig_schema!r},)", f"schemas=({fresh_schema!r},)")
+            .replace("schema='public'", f"schema={fresh_schema!r}")
+            .replace("schemas=('public',)", f"schemas=({fresh_schema!r},)"),
             "<fresh_owned_seq>",
             "exec",
         ),

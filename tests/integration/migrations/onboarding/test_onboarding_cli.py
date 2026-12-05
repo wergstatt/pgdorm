@@ -338,7 +338,9 @@ async def test_onboarding_catalog_and_cli_remaining_branches(
         "    tables={'parent_ref': pgm.TableMapping(target='parent_ref')},\n"
         "    ignore_tables=frozenset({'child_meta', 'log_part', 'ext_ft'}),\n"
         ")\n"
-        "APP = pgm.MigrationApp(tables=(ParentRef,), ignore_tables=ADOPTION_MAP.ignore_tables)\n",
+        "APP = pgm.MigrationApp(\n"
+        "    schemas=('public',), tables=(ParentRef,), ignore_tables=ADOPTION_MAP.ignore_tables\n"
+        ")\n",
         encoding="utf-8",
     )
     monkeypatch.syspath_prepend(str(tmp_path))

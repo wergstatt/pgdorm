@@ -109,11 +109,13 @@ class AuditLog(pg.Table, schema="public"):
 
 
 CLI_APP = pgm.MigrationApp(
+    schemas=("public",),
     tables=(OrderStatusType, Account, Order),
     schema="public",
 )
 
 CLI_MIGRATION_APP = pgm.MigrationApp(
+    schemas=("public",),
     tables=(OrderStatusType, Account, Order),
     migrations=(
         pgm.Migration(

@@ -86,4 +86,10 @@ def compile_plan(
         hazards=tuple(hazards),
         checksum=compute_checksum(ver, ops),
         target_snapshot=target_snapshot,
+        before_snapshot_hash=(
+            current_snapshot.canonical_hash() if current_snapshot is not None else None
+        ),
+        after_snapshot_hash=(
+            target_snapshot.canonical_hash() if target_snapshot is not None else None
+        ),
     )

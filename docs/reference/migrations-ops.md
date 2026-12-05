@@ -397,6 +397,8 @@ class Migration:
     version: str
     title: str
     ops: tuple[MigrationOp, ...]
+    before_snapshot_hash: str | None = None
+    after_snapshot_hash: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -409,10 +411,13 @@ Pure immutable migration value (no subclassing ceremony required).
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationApp:
     tables: tuple[AnyTable, ...]
+    schemas: Sequence[str]
     views: tuple[type[View], ...] = ()
     routines: tuple[SqlFunction[object] | LegacyRoutineLike, ...] = ()
     migrations: tuple[Migration, ...] = ()
-    schema: str = "public"
+    extensions: tuple[str, ...] = ()
+    migrations_dir: str | Path = "migrations"
+    schema: str = ""
     ignore_tables: frozenset[str] = frozenset()
     online: bool = True
     lock_timeout: str = "2s"
@@ -468,6 +473,14 @@ type MigrationOp = (
     | EnableRls
     | CreatePolicy
     | GrantSchema
+    | CreateOrReplaceFunction
+    | DropFunction
+    | CreateOrReplaceView
+    | DropView
+    | CreateMaterializedView
+    | DropMaterializedView
+    | CreateOrReplaceTrigger
+    | DropTrigger
     | RunPython
 )
 ```
@@ -488,6 +501,8 @@ class MigrationPlan:
     hazards: tuple[MigrationHazard, ...]
     checksum: UUID
     target_snapshot: SchemaSnapshot | None = None
+    before_snapshot_hash: str | None = None
+    after_snapshot_hash: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -937,3 +952,156 @@ def legacy_routines(
 <!-- /dorm:sig -->
 
 Load a legacy SQL/PLpgSQL routine file into a `LegacyRoutines` carrier for `MigrationApp.routines`.
+
+## Programmable Object & Sequence Operations
+
+### `CreateOrReplaceFunction` {#CreateOrReplaceFunction}
+
+<!-- dorm:sig pgdorm.migrate:CreateOrReplaceFunction -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreateOrReplaceFunction(_BaseOp):
+    op_kind: ClassVar[str] = "create_or_replace_function"
+    schema: str
+    name: str
+    identity_args: str = ""
+    definition: str
+    body_sha256: str = ""
+```
+<!-- /dorm:sig -->
+
+Create or replace a PostgreSQL function with SHA-256 body diffing.
+
+### `DropFunction` {#DropFunction}
+
+<!-- dorm:sig pgdorm.migrate:DropFunction -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropFunction(_BaseOp):
+    op_kind: ClassVar[str] = "drop_function"
+    schema: str
+    name: str
+    identity_args: str = ""
+    if_exists: bool = True
+    cascade: bool = False
+```
+<!-- /dorm:sig -->
+
+Drop a PostgreSQL function by schema, name, and identity argument signature.
+
+### `CreateOrReplaceView` {#CreateOrReplaceView}
+
+<!-- dorm:sig pgdorm.migrate:CreateOrReplaceView -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreateOrReplaceView(_BaseOp):
+    op_kind: ClassVar[str] = "create_or_replace_view"
+    schema: str
+    name: str
+    definition: str
+    body_sha256: str = ""
+```
+<!-- /dorm:sig -->
+
+Create or replace a PostgreSQL view with SHA-256 body diffing.
+
+### `DropView` {#DropView}
+
+<!-- dorm:sig pgdorm.migrate:DropView -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropView(_BaseOp):
+    op_kind: ClassVar[str] = "drop_view"
+    schema: str
+    name: str
+    if_exists: bool = True
+    cascade: bool = False
+```
+<!-- /dorm:sig -->
+
+Drop a PostgreSQL view.
+
+### `CreateMaterializedView` {#CreateMaterializedView}
+
+<!-- dorm:sig pgdorm.migrate:CreateMaterializedView -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreateMaterializedView(_BaseOp):
+    op_kind: ClassVar[str] = "create_materialized_view"
+    schema: str
+    name: str
+    definition: str
+    with_data: bool = True
+    if_not_exists: bool = False
+    body_sha256: str = ""
+```
+<!-- /dorm:sig -->
+
+Create a PostgreSQL materialized view with SHA-256 body diffing.
+
+### `DropMaterializedView` {#DropMaterializedView}
+
+<!-- dorm:sig pgdorm.migrate:DropMaterializedView -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropMaterializedView(_BaseOp):
+    op_kind: ClassVar[str] = "drop_materialized_view"
+    schema: str
+    name: str
+    if_exists: bool = True
+    cascade: bool = False
+```
+<!-- /dorm:sig -->
+
+Drop a PostgreSQL materialized view.
+
+### `CreateOrReplaceTrigger` {#CreateOrReplaceTrigger}
+
+<!-- dorm:sig pgdorm.migrate:CreateOrReplaceTrigger -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreateOrReplaceTrigger(_BaseOp):
+    op_kind: ClassVar[str] = "create_or_replace_trigger"
+    schema: str
+    table: str
+    name: str
+    definition: str
+    body_sha256: str = ""
+```
+<!-- /dorm:sig -->
+
+Create or replace a PostgreSQL trigger on a table with SHA-256 body diffing.
+
+### `DropTrigger` {#DropTrigger}
+
+<!-- dorm:sig pgdorm.migrate:DropTrigger -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropTrigger(_BaseOp):
+    op_kind: ClassVar[str] = "drop_trigger"
+    schema: str
+    table: str
+    name: str
+    if_exists: bool = True
+    cascade: bool = False
+```
+<!-- /dorm:sig -->
+
+Drop a PostgreSQL trigger from a table.
+
+### `DropSequence` {#DropSequence}
+
+<!-- dorm:sig pgdorm.migrate:DropSequence -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropSequence(_BaseOp):
+    op_kind: ClassVar[str] = "drop_sequence"
+    name: str
+    seq_schema: str | None = None
+    table: str | None = None
+    column: str | None = None
+    if_exists: bool = True
+```
+<!-- /dorm:sig -->
+
+Drop an orphaned PostgreSQL sequence.

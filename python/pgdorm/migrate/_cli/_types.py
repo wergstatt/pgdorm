@@ -23,6 +23,7 @@ class CommonOptions:
     ignore_tables: tuple[str, ...]
     pool_mode: PoolMode
     as_json: bool
+    migrations_dir: Path | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -39,6 +40,7 @@ class AppContext:
     schema: str
     ignore_tables: frozenset[str]
     as_json: bool
+    migrations_dir: Path = Path("migrations")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -64,6 +66,17 @@ class SyncCmd:
 class UpgradeCmd:
     allow_destructive: bool
     allow_breaking: bool
+    allow_newer_migrations: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ObjectsSyncCmd:
+    prune: bool = True
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ObjectsCheckCmd:
+    pass
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -144,5 +157,7 @@ type AppCmd = (
     | HistoryCmd
     | RenderCmd
     | AdoptPlanCmd
+    | ObjectsSyncCmd
+    | ObjectsCheckCmd
 )
 type CliCmd = LocalCmd | StandaloneCmd | AppCmd

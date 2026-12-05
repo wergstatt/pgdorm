@@ -66,7 +66,9 @@ async def test_migration_apis_match_across_pool_modes(
             assert set(snap.tables) == {"project", "ticket"}
 
             scaffold = await pgm.scaffold_from_db(pool, schema=src_schema)
-            dst_code = scaffold.code.replace(f"schema={src_schema!r}", f"schema={dst_schema!r}")
+            dst_code = scaffold.code.replace(
+                f"schema={src_schema!r}", f"schema={dst_schema!r}"
+            ).replace(f"schemas=({src_schema!r},)", f"schemas=({dst_schema!r},)")
             app = _load_app(dst_code)
 
             first_sync = await pgm.sync_schema(

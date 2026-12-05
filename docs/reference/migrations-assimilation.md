@@ -85,7 +85,9 @@ class CatalogExtras:
     exclusion_constraints: tuple[ExclusionConstraintInfo, ...] = ()
     rls_policies: tuple[tuple[str, str], ...] = ()
     extensions: tuple[str, ...] = ()
+    required_extensions: tuple[str, ...] = ()
     extension_owned_tables: tuple[tuple[str, str], ...] = ()
+    cross_boundary_fks: tuple[CrossBoundaryFk, ...] = ()
     fk_metas: tuple[FkMetaInfo, ...] = ()
     serial_owned_columns: frozenset[tuple[str, str]] = frozenset()
     multidim_array_columns: frozenset[tuple[str, str]] = frozenset()
@@ -241,6 +243,7 @@ Primary-key assimilation strategy (`pgm.enums.PkStrategy`).
 class RoutineInfo:
     name: str
     kind: RoutineKind
+    identity_args: str = ""
     source: str = ""
     definition: str | None = None
 ```
@@ -287,6 +290,8 @@ class ScaffoldResult:
     adoption_map: AdoptionMap
     table_names: tuple[str, ...]
     warnings: tuple[str, ...] = ()
+    extensions: tuple[str, ...] = ()
+    recovered_objects: tuple[Path, ...] = ()
 ```
 <!-- /dorm:sig -->
 
@@ -429,6 +434,7 @@ async def audit_schema(
     conn: Pool | Transaction,
     *,
     schema: str | None = None,
+    schemas: Sequence[str] | None = None,
     ignore_tables: frozenset[str] = frozenset(),
     include_definitions: bool = True,
 ) -> OnboardingReport: ...
@@ -555,6 +561,7 @@ async def scaffold_from_db(
     modernize: bool = False,
     surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT,
     emit_app: bool = True,
+    migrations_dir: Path | str | None = None,
 ) -> ScaffoldResult: ...
 ```
 <!-- /dorm:sig -->
@@ -573,6 +580,7 @@ def scaffold_models(
     enum_types: Mapping[str, Sequence[str]] = frozendict(),
     mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
     emit_app: bool = True,
+    required_extensions: Sequence[str] = (),
 ) -> ScaffoldResult: ...
 ```
 <!-- /dorm:sig -->

@@ -905,6 +905,7 @@ def function(
     strict: bool = False,
     comment: str | None = None,
     volatility_override: str | None = None,
+    extensions: Sequence[str] = (),
 ) -> Callable[[Callable[..., object]], SqlFunction[object]]: ...
 ```
 <!-- /dorm:sig -->

@@ -1,5 +1,5 @@
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import get_args, get_origin
 
@@ -60,6 +60,7 @@ class FunctionVariant:
     body_kind: str
     body_sql: str
     comment: str | None = None
+    extensions: tuple[str, ...] = ()
 
     @property
     def arg_types(self) -> tuple[str, ...]:
@@ -134,6 +135,7 @@ def _build_variant(
     strict: bool,
     comment: str | None,
     volatility_override: str | None,
+    extensions: Sequence[str] = (),
 ) -> FunctionVariant:
     _require_enum(volatility, Volatility, param="volatility")
     _require_enum(parallel, Parallel, param="parallel")
@@ -185,6 +187,7 @@ def _build_variant(
         body_kind=body_kind,
         body_sql=body_sql,
         comment=effective_comment,
+        extensions=tuple(dict.fromkeys(extensions)),
     )
 
 
@@ -220,6 +223,10 @@ class SqlFunction[R]:
     @property
     def volatility(self) -> Volatility:
         return self._variants[0].volatility
+
+    @property
+    def extensions(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(ext for var in self._variants for ext in var.extensions))
 
     def overload(
         self,
@@ -287,6 +294,7 @@ def function(
     strict: bool = False,
     comment: str | None = None,
     volatility_override: str | None = None,
+    extensions: Sequence[str] = (),
 ) -> Callable[[Callable[..., object]], SqlFunction[object]]:
     """Declare a typed PostgreSQL 18+ SQL-standard function (`RETURN` / `BEGIN ATOMIC`)."""
     if not schema.strip():
@@ -302,6 +310,7 @@ def function(
             strict=strict,
             comment=comment,
             volatility_override=volatility_override,
+            extensions=extensions,
         )
         return SqlFunction(variant)
 

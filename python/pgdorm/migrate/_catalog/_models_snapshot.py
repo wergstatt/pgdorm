@@ -4,8 +4,16 @@ from typing import assert_never
 
 import pgdorm.migrate._catalog._json_serde as _js
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
+from pgdorm.migrate._catalog._hash import compute_canonical_snapshot_hash
 from pgdorm.migrate._catalog._json_serde import dataclass_to_json_dict
 from pgdorm.migrate._catalog._models_objects import HazardLevel, LockMode, MigrationError
+from pgdorm.migrate._catalog._models_programmable import (
+    EnumSnapshot,
+    FunctionSnapshot,
+    SequenceSnapshot,
+    TriggerSnapshot,
+    ViewSnapshot,
+)
 from pgdorm.migrate._catalog._models_table import TableSnapshot
 from pgdorm.migrate._catalog._view_deps import ViewDependencySnapshot
 from pgdorm.model import JsonObject, JsonValue
@@ -24,10 +32,29 @@ class SchemaSnapshot:
     view_dependencies: tuple[ViewDependencySnapshot, ...] = ()
     extensions: tuple[str, ...] = ()
     schema_comment: str | None = None
+    functions: tuple[FunctionSnapshot, ...] = ()
+    views: tuple[ViewSnapshot, ...] = ()
+    triggers: tuple[TriggerSnapshot, ...] = ()
+    sequences: tuple[SequenceSnapshot, ...] = ()
+    enums: tuple[EnumSnapshot, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.tables, frozendict):
             object.__setattr__(self, "tables", frozendict(self.tables))
+
+    def canonical_hash(self) -> str:
+        """Return a deterministic SHA-256 hex digest over normalized catalog state."""
+        return compute_canonical_snapshot_hash(
+            schema=self.schema,
+            schemas=self.schemas,
+            tables=self.tables,
+            extensions=self.extensions,
+            sequences=self.sequences,
+            enums=self.enums,
+            views=self.views,
+            functions=self.functions,
+            triggers=self.triggers,
+        )
 
     @property
     def invalid_indexes(self) -> tuple[tuple[str, str], ...]:
@@ -58,6 +85,11 @@ class SchemaSnapshot:
                 ("extensions", self.extensions),
                 ("schemas", self.schemas),
                 ("schema_comment", self.schema_comment),
+                ("functions", self.functions),
+                ("views", self.views),
+                ("triggers", self.triggers),
+                ("sequences", self.sequences),
+                ("enums", self.enums),
             )
             if not v
         }
@@ -76,6 +108,24 @@ class SchemaSnapshot:
         schemas = _str_tuple(data.get("schemas", []))
         raw_sc = data.get("schema_comment")
         schema_comment = str(raw_sc) if raw_sc is not None else None
+        funcs = tuple(
+            FunctionSnapshot.from_dict(d)
+            for d in _as_mapping_seq(data.get("functions", ()), "functions")
+        )
+        views = tuple(
+            ViewSnapshot.from_dict(d) for d in _as_mapping_seq(data.get("views", ()), "views")
+        )
+        trgs = tuple(
+            TriggerSnapshot.from_dict(d)
+            for d in _as_mapping_seq(data.get("triggers", ()), "triggers")
+        )
+        seqs = tuple(
+            SequenceSnapshot.from_dict(d)
+            for d in _as_mapping_seq(data.get("sequences", ()), "sequences")
+        )
+        enums = tuple(
+            EnumSnapshot.from_dict(d) for d in _as_mapping_seq(data.get("enums", ()), "enums")
+        )
         return cls(
             schema=schema,
             schemas=schemas,
@@ -83,6 +133,11 @@ class SchemaSnapshot:
             view_dependencies=vdeps,
             extensions=exts,
             schema_comment=schema_comment,
+            functions=funcs,
+            views=views,
+            triggers=trgs,
+            sequences=seqs,
+            enums=enums,
         )
 
 

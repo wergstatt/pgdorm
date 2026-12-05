@@ -16,6 +16,7 @@ from pgdorm.migrate._plan._diff_objects import (
     diff_table_seeds,
     topo_sort_tables,
 )
+from pgdorm.migrate._plan._diff_programmable import diff_programmable_objects
 from pgdorm.migrate._plan._diff_renames import (
     detect_potential_renames as detect_potential_renames,
 )
@@ -137,6 +138,7 @@ def diff_snapshots(
             dtbl = current.tables[tname]
             ops.append(DropTable(table=dtbl.name, schema=dtbl.schema))
 
+    ops.extend(diff_programmable_objects(current, desired))
     return tuple(order_ops_by_dependencies(ops, schema=schema, current=current))
 
 

@@ -26,9 +26,9 @@ from pgdorm.migrate._assimilate._audit import (
     analyze_onboarding,
 )
 from pgdorm.migrate._assimilate._audit_pg import (
-    audit_schema,
     introspect_catalog_extras,
 )
+from pgdorm.migrate._assimilate._audit_run import audit_schema, discover_required_extensions
 from pgdorm.migrate._assimilate._codegen import (
     ScaffoldResult,
     scaffold_models,
@@ -105,6 +105,7 @@ __all__ = [
     "build_adoption_ops",
     "check_unshared_sequence",
     "detect_rename_impacts",
+    "discover_required_extensions",
     "execute_plan_tx",
     "finalize_external",
     "introspect_catalog_extras",

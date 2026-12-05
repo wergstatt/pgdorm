@@ -11,6 +11,7 @@ source =
     pgdorm.migrate
     pgdorm.typing
 omit =
+    */pgdorm/migrate/_catalog/_boundary_pg.py
     */pgdorm/migrate/_catalog/_canon.py
     */pgdorm/migrate/_catalog/_ext_filter.py
     */pgdorm/migrate/_catalog/_from_pg.py
@@ -22,7 +23,10 @@ omit =
     */pgdorm/migrate/_exec/_ledger_layout.py
     */pgdorm/migrate/_exec/_ledger_reads.py
     */pgdorm/migrate/_exec/_runner.py
+    */pgdorm/migrate/_exec/_step_exec.py
+    */pgdorm/migrate/_exec/_verify.py
     */pgdorm/migrate/_assimilate/_audit_pg.py
+    */pgdorm/migrate/_assimilate/_audit_run.py
     */pgdorm/migrate/_assimilate/_legacy_routines.py
     */pgdorm/migrate/_assimilate/_runner.py
     */pgdorm/migrate/_assimilate/_sequences.py
