@@ -6,6 +6,8 @@ use crate::ddl::{
     FkClauseSpec,
 };
 
+use crate::layout::push_indented;
+
 use super::{alter_table, format_column_ddl, DdlStmt, GrantScope};
 
 /// Format multi-line `CREATE TABLE` body with 2-space indent and a blank line separating
@@ -31,11 +33,7 @@ pub(crate) fn format_table_body(cols: &[String], constraints: &[String]) -> Stri
     for con in constraints {
         emitted += 1;
         out.push_str("\n  ");
-        if con.contains('\n') {
-            out.push_str(&con.replace('\n', "\n  "));
-        } else {
-            out.push_str(con);
-        }
+        push_indented(&mut out, con, "  ");
         if emitted < total {
             out.push(',');
         }

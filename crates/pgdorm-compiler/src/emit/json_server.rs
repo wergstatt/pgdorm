@@ -33,7 +33,7 @@ pub fn wrap_server_json(
     } else {
         "SELECT COALESCE(json_agg(row_to_json(_pgdorm_j)), '[]'::json)"
     };
-    let indented = inner.replace('\n', "\n  ");
+    let indented = crate::layout::indent_continuations(inner, "  ");
     let mut wrapped = if is_top_level_dml(inner) {
         if !inner.contains("\nRETURNING") {
             return Err(
