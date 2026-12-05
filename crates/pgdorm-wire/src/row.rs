@@ -63,48 +63,49 @@ impl PgRow {
     ) -> Result<Self, WireError> {
         let ncols = columns.len();
         let mut iter = body.ranges();
-        let ranges = if ncols <= INLINE_COLS {
+        let (ranges, actual) = if ncols <= INLINE_COLS {
             let mut spans = [NULL_SPAN; INLINE_COLS];
             let mut count = 0usize;
             while let Some(range) = iter
                 .next()
                 .map_err(|e| WireError::Protocol(format!("invalid DataRow range: {e}")))?
             {
-                let span = range.map_or(NULL_SPAN, |r| (r.start as u32, r.end as u32));
-                if count < INLINE_COLS {
-                    spans[count] = span;
-                    count += 1;
-                } else {
-                    let mut heap = Vec::with_capacity(count + 4);
-                    heap.extend_from_slice(&spans[..count]);
-                    heap.push(span);
-                    while let Some(extra) = iter
-                        .next()
-                        .map_err(|e| WireError::Protocol(format!("invalid DataRow range: {e}")))?
-                    {
-                        heap.push(extra.map_or(NULL_SPAN, |r| (r.start as u32, r.end as u32)));
-                    }
-                    return Ok(Self {
-                        columns,
-                        storage: body.buffer_bytes().clone(),
-                        ranges: CellRanges::Heap(heap),
-                    });
+                if count >= ncols {
+                    return Err(WireError::Protocol(format!(
+                        "DataRow has more columns than RowDescription ({ncols})"
+                    )));
                 }
+                spans[count] = range.map_or(NULL_SPAN, |r| (r.start as u32, r.end as u32));
+                count += 1;
             }
-            CellRanges::Inline {
-                len: count as u8,
-                spans,
-            }
+            (
+                CellRanges::Inline {
+                    len: count as u8,
+                    spans,
+                },
+                count,
+            )
         } else {
             let mut heap = Vec::with_capacity(ncols);
             while let Some(range) = iter
                 .next()
                 .map_err(|e| WireError::Protocol(format!("invalid DataRow range: {e}")))?
             {
+                if heap.len() >= ncols {
+                    return Err(WireError::Protocol(format!(
+                        "DataRow has more columns than RowDescription ({ncols})"
+                    )));
+                }
                 heap.push(range.map_or(NULL_SPAN, |r| (r.start as u32, r.end as u32)));
             }
-            CellRanges::Heap(heap)
+            let count = heap.len();
+            (CellRanges::Heap(heap), count)
         };
+        if actual != ncols {
+            return Err(WireError::Protocol(format!(
+                "DataRow column count ({actual}) does not match RowDescription ({ncols})"
+            )));
+        }
         Ok(Self {
             columns,
             storage: body.buffer_bytes().clone(),
@@ -176,7 +177,7 @@ mod tests {
     use pgdorm_ir::types::oid;
     use postgres_protocol::message::backend::Message;
 
-    fn build_data_row(cells: &[Option<&[u8]>]) -> PgRow {
+    fn parse_data_row(cells: &[Option<&[u8]>], desc_cols: usize) -> Result<PgRow, WireError> {
         let mut frame = BytesMut::new();
         frame.put_u8(b'D');
         let len_pos = frame.len();
@@ -193,7 +194,7 @@ mod tests {
         }
         let body_len = (frame.len() - len_pos) as i32;
         frame[len_pos..len_pos + 4].copy_from_slice(&body_len.to_be_bytes());
-        let cols: Vec<ColumnMeta> = (0..cells.len())
+        let cols: Vec<ColumnMeta> = (0..desc_cols)
             .map(|i| ColumnMeta {
                 name: format!("c{i}"),
                 pg_oid: oid::TEXT,
@@ -203,7 +204,28 @@ mod tests {
         let Some(Message::DataRow(body)) = Message::parse(&mut frame).unwrap() else {
             panic!("expected DataRow");
         };
-        PgRow::from_body(Arc::new(cols), &body).unwrap()
+        PgRow::from_body(Arc::new(cols), &body)
+    }
+
+    fn build_data_row(cells: &[Option<&[u8]>]) -> PgRow {
+        parse_data_row(cells, cells.len()).unwrap()
+    }
+
+    #[test]
+    fn rejects_mismatched_data_row_column_counts() {
+        let fewer = parse_data_row(&[Some(b"a")], 2).unwrap_err();
+        assert!(matches!(fewer, WireError::Protocol(_)));
+
+        let more = parse_data_row(&[Some(b"a"), Some(b"b"), Some(b"c")], 2).unwrap_err();
+        assert!(matches!(more, WireError::Protocol(_)));
+
+        let wide_fewer: Vec<Option<&[u8]>> = vec![Some(b"x"); 18];
+        let err_wide_fewer = parse_data_row(&wide_fewer, 20).unwrap_err();
+        assert!(matches!(err_wide_fewer, WireError::Protocol(_)));
+
+        let wide_more: Vec<Option<&[u8]>> = vec![Some(b"x"); 21];
+        let err_wide_more = parse_data_row(&wide_more, 20).unwrap_err();
+        assert!(matches!(err_wide_more, WireError::Protocol(_)));
     }
 
     #[test]

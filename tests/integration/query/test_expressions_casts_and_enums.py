@@ -132,3 +132,18 @@ async def test_custom_pg_enum_in_any_array_cast(pg_db: TestDB, pg_info: PgContai
         .order_by(JobRun.job_run_id.asc())
     )
     assert [r.state for r in active] == ["queued", "running"]
+
+
+async def test_select_except_live_execution(dorm_db: TestDB) -> None:
+    await dorm_db.insert_many(
+        [
+            Region(code="N1", name="North Wing"),
+            Region(code="S1", name="South Wing"),
+        ]
+    )
+    rows = await dorm_db.all(
+        pg.select(Region)
+        .select_except(Region.region_id, Region.parent_region_id)
+        .order_by(Region.code.asc())
+    )
+    assert rows == [("N1", "North Wing"), ("S1", "South Wing")]

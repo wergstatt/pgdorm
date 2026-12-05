@@ -52,6 +52,8 @@ class Select[RetT](JoinSugarMixin, ReadQuery[RetT]): ...
 
 Immutable `SELECT` query builder. Every fluent method returns a new `Select` instance. Enforces FK join hygiene (`JoinLintError` on ambiguous or unindexed FKs unless `.allow_seq_scan(reason=...)` is declared).
 
+Use `.select_except(*cols)` on a `Table` or `TypeTable` query to project every column except the excluded ones in declaration order (returns `Select[ResultRow]`; raises `QueryBuildError` on non-column arguments, columns not belonging to the target table, non-table sources, or excluding every column).
+
 ---
 
 ## INSERT, UPDATE, DELETE & MERGE

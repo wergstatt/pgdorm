@@ -204,4 +204,36 @@ mod tests {
         assert!(sql.contains("SECURITY DEFINER\nAS $pgdorm$"));
         assert!(sql.ends_with("$pgdorm$"));
     }
+
+    #[test]
+    fn emits_else_assign_args_return_null_and_drop_variants() {
+        let stmts = vec![
+            PlpgsqlStmt::If {
+                cond_sql: "NEW.amount < 0".into(),
+                then_stmts: vec![PlpgsqlStmt::RaiseException {
+                    message: "negative amount %".into(),
+                    args_sql: vec!["NEW.amount".into()],
+                    errcode: None,
+                }],
+                else_stmts: vec![PlpgsqlStmt::Assign {
+                    target: "NEW.updated_at".into(),
+                    expr_sql: "now()".into(),
+                }],
+            },
+            PlpgsqlStmt::Return { expr_sql: None },
+        ];
+        let sql = compile_create_trigger_function("billing", "stamp_charge", &stmts, true, false);
+        assert!(sql.contains("RAISE EXCEPTION 'negative amount %', NEW.amount;"));
+        assert!(sql.contains("  ELSE\n    NEW.updated_at := now();\n  END IF;"));
+        assert!(sql.contains("  RETURN NULL;\nEND;"));
+
+        assert_eq!(
+            compile_drop_trigger_function("billing", "stamp_charge", true, true),
+            "DROP FUNCTION IF EXISTS billing.stamp_charge() CASCADE"
+        );
+        assert_eq!(
+            compile_drop_trigger_function("billing", "stamp_charge", false, false),
+            "DROP FUNCTION billing.stamp_charge()"
+        );
+    }
 }

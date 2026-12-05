@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from pgdorm.enums import JoinKind
-from pgdorm.model import AnyTable, QueryBuildError, Table
+from pgdorm.model import AnyTable, ColBase, QueryBuildError, Table
 from pgdorm.query._cti_scope import column_qualifier
 from pgdorm.query._joins import JoinSpec, TableSource
 
@@ -238,3 +238,27 @@ def resolve_nested_into(
         {"__pg_nested_plan__": plan},
     )
     return tuple(leaf_cols), tuple(leaf_pg_types), carrier
+
+
+def resolve_select_except(
+    source: object,
+    cols: tuple[ColBase, ...],
+) -> tuple[tuple[tuple[str | None, str], ...], tuple[str | None, ...]]:
+    if not isinstance(source, TableSource):
+        raise QueryBuildError("select_except(...) requires a Table or TypeTable source")
+    tbl = source.table
+    excluded: set[str] = set()
+    for col in cols:
+        if not isinstance(col, ColBase):
+            raise QueryBuildError(f"select_except(...) expects column references, got {col!r}")
+        if col.name not in tbl.__pg_columns__ or col.owner not in tbl.__mro__:
+            raise QueryBuildError(
+                f"select_except(...) column {col.name!r} does not belong to {tbl.__name__}"
+            )
+        excluded.add(col.name)
+    remaining = [name for name in tbl.__pg_column_order__ if name not in excluded]
+    if not remaining:
+        raise QueryBuildError(f"select_except(...) excluded all columns of {tbl.__name__}")
+    projected = tuple((column_qualifier(tbl, source.alias, name), name) for name in remaining)
+    pg_types = tuple(tbl.__pg_columns__[name].pg_type for name in remaining)
+    return projected, pg_types

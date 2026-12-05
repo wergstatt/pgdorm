@@ -164,4 +164,49 @@ mod tests {
             "DROP TRIGGER IF EXISTS tr_booking_stamp ON front_desk.booking"
         );
     }
+
+    #[test]
+    fn emits_all_timings_events_levels_and_drop_cascade() {
+        let after_stmt = compile_create_trigger(&CreateTriggerSpec {
+            schema: "audit".into(),
+            table: "event".into(),
+            name: "tr_event_audit".into(),
+            timing: TriggerTiming::After,
+            events: vec![
+                TriggerEvent::Update,
+                TriggerEvent::Delete,
+                TriggerEvent::Truncate,
+            ],
+            update_of: vec!["status".into(), "payload".into()],
+            for_each: TriggerLevel::Statement,
+            when_sql: None,
+            function_schema: "audit".into(),
+            function_name: "log_event".into(),
+            or_replace: false,
+        });
+        assert_eq!(
+            after_stmt,
+            "CREATE TRIGGER tr_event_audit\n  AFTER UPDATE OF status, payload OR DELETE OR TRUNCATE ON audit.event\n  FOR EACH STATEMENT\n  EXECUTE FUNCTION audit.log_event()"
+        );
+
+        let instead_of = compile_create_trigger(&CreateTriggerSpec {
+            schema: "public".into(),
+            table: "guest_view".into(),
+            name: "tr_guest_view_ins".into(),
+            timing: TriggerTiming::InsteadOf,
+            events: vec![TriggerEvent::Insert],
+            update_of: vec![],
+            for_each: TriggerLevel::Row,
+            when_sql: None,
+            function_schema: "public".into(),
+            function_name: "handle_guest_view".into(),
+            or_replace: true,
+        });
+        assert!(instead_of.contains("INSTEAD OF INSERT ON public.guest_view"));
+
+        assert_eq!(
+            compile_drop_trigger("audit", "event", "tr_event_audit", false, true),
+            "DROP TRIGGER tr_event_audit ON audit.event CASCADE"
+        );
+    }
 }

@@ -3,11 +3,7 @@ from dataclasses import dataclass, replace
 from typing import Self, assert_never, cast, overload
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.enums import (
-    GroupByKind,
-    JoinKind,
-    LateralJoinKind,
-)
+from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind
 from pgdorm.model import (
     UNSET,
     AnyTable,
@@ -21,13 +17,8 @@ from pgdorm.model import (
     unwrap_table_alias,
 )
 from pgdorm.query._agg import GroupBySpec
-from pgdorm.query._into import resolve_into
-from pgdorm.query._joins import (
-    CteSource,
-    CteTarget,
-    ScalarSource,
-    SemiJoinSpec,
-)
+from pgdorm.query._into import resolve_into, resolve_select_except
+from pgdorm.query._joins import CteSource, CteTarget, ScalarSource, SemiJoinSpec
 from pgdorm.query._joins import TableSource as TableSource
 from pgdorm.query._lateral import (
     LateralSubquery,
@@ -336,6 +327,10 @@ class Select[RetT](JoinSugarMixin, ReadQuery[RetT]):
             pg_types = tuple(c.pg_type for c in col_items)
             return self._retype(projection=SelectedCols(cols=projected, pg_types=pg_types))
         return self._retype(projection=build_selected_exprs(items))
+
+    def select_except(self, *cols: ColBase) -> Select[ResultRow]:
+        projected, pg_types = resolve_select_except(self._source, cols)
+        return self._retype(projection=SelectedCols(cols=projected, pg_types=pg_types))
 
     def distinct(self, *on: ColBase | ExprBase) -> Self:
         exprs = tuple(it._rust_col() if isinstance(it, ColBase) else it._rust for it in on)
