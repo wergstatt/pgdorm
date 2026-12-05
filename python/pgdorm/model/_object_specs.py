@@ -25,6 +25,8 @@ class TriggerSpec(Protocol):
     @property
     def when_sql(self) -> str | None: ...
 
+    def validate_for_table(self, table_cls: object) -> None: ...
+
 
 class RelationProtocol(Protocol):
     """Lightweight protocol for selectable relations (`Table`, `View`, `MaterializedView`)."""

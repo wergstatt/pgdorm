@@ -1,4 +1,5 @@
 import pgdorm.enums as enums
+import pgdorm.plpgsql as plpgsql
 from pgdorm._pgdorm import (
     AdminShutdownError,
     ArrowStream,
@@ -239,6 +240,13 @@ from pgdorm.runtime import (
     WireFlushInfo,
     refresh,
 )
+from pgdorm.trigger import (
+    Trigger,
+    TriggerContext,
+    TriggerFunction,
+    trigger_function,
+    triggers,
+)
 from pgdorm.view import MaterializedView, View
 lazy from pgdorm.runtime import (
     doctor,
@@ -268,7 +276,8 @@ __all__ = [
     "SplitResult",
     "SubtransactionLimitError", "Table", "TableConstraint", "TelemetryHook", "TemporalPrimaryKey",
     "TemporalUnique",
-    "Timestamp", "TooManyRequestsError", "Trace", "Transaction", "TsQuery", "TsVector",
+    "Timestamp", "TooManyRequestsError", "Trace", "Transaction", "Trigger", "TriggerContext",
+    "TriggerFunction", "TsQuery", "TsVector",
     "TypeDecorator", "TypeTable", "Unique", "UniqueViolationError", "UnsafeDmlError", "UnsetType",
     "Update", "View", "WindowFrame", "WireFlushInfo", "WithQuery", "WriteCte", "WriteWithQuery",
     "and_", "array_agg", "avg", "bool_and", "bool_or", "case", "cast", "coalesce", "col", "col_ref",
@@ -282,11 +291,11 @@ __all__ = [
     "lateral", "lateral_jsonb", "lead", "least", "lit", "max", "merge", "merge_action", "min",
     "min_postgres_version", "new", "new_uuidv7", "not_exists", "not_in_subquery", "now", "nullif",
     "old", "or_", "param", "percentile_cont", "percentile_disc", "phraseto_tsquery", "pk",
-    "plainto_tsquery", "prepare", "range_between", "rank", "recursive_cte", "refresh", "rollup",
-    "row_number", "row_to_json", "rows_between", "scalar", "select", "select_expr", "self_fk",
-    "server_default",
+    "plainto_tsquery", "plpgsql", "prepare", "range_between", "rank", "recursive_cte", "refresh",
+    "rollup", "row_number", "row_to_json", "rows_between", "scalar", "select", "select_expr",
+    "self_fk", "server_default",
     "string_agg", "subquery", "sum", "table_row", "time_ordered_bigint", "to_jsonb", "to_svg_erd",
-    "to_tsquery", "to_tsvector", "ts_rank",
+    "to_tsquery", "to_tsvector", "trigger_function", "triggers", "ts_rank",
     "ts_rank_cd", "tuple_", "union", "union_all", "update", "updated_at", "uuidv4", "uuidv7",
     "websearch_to_tsquery", "with_", "xmin",
 ]

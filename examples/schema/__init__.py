@@ -75,6 +75,8 @@ from examples.schema.security import (
     KeycardIssue,
     SecurityAlert,
     SecurityDeskLog,
+    SecurityShift,
+    closed_shift_guard,
 )
 
 import pgdorm as pg
@@ -122,6 +124,7 @@ HOUSEKEEPING_TABLES: tuple[pg.AnyTable, ...] = (
 
 SECURITY_TABLES: tuple[pg.AnyTable, ...] = (
     DoorEvent,
+    SecurityShift,
     SecurityAlert,
     KeycardIssue,
 )
@@ -176,6 +179,7 @@ ACT4_TABLES: tuple[pg.AnyTable, ...] = (
 ALL_TABLES: tuple[pg.AnyTable, ...] = (
     *ACT2_TABLES,
     DoorEvent,
+    SecurityShift,
     SecurityAlert,
     KeycardIssue,
     GuestReview,
@@ -293,6 +297,7 @@ __all__ = [
     "RoomFixture",
     "SecurityAlert",
     "SecurityDeskLog",
+    "SecurityShift",
     "SecurityTable",
     "Species",
     "SpeciesType",
@@ -304,6 +309,7 @@ __all__ = [
     "TaskKindType",
     "TrunkShower",
     "VoucherPayment",
+    "closed_shift_guard",
     "immutable_unaccent",
     "nightly_price",
 ]

@@ -4,16 +4,20 @@ mod alter;
 mod ast;
 mod comment;
 pub(crate) mod index;
+pub mod plpgsql;
 pub(crate) mod routine;
 pub(crate) mod sequence;
 pub(crate) mod table;
+pub mod trigger;
 mod view;
 
 pub use ast::{
     CommentTarget, DdlColumn, DdlFk, DdlStmt, FunctionArg, FunctionBody, FunctionParallel,
     FunctionVolatility, GrantScope, IdentitySeqOptions,
 };
+pub use plpgsql::PlpgsqlStmt;
 pub use table::compile_create_extension;
+pub use trigger::{CreateTriggerSpec, TriggerEvent, TriggerLevel, TriggerTiming};
 
 use std::fmt::Arguments;
 
@@ -120,5 +124,32 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::CreatePolicy { .. }
         | DdlStmt::GrantSchema { .. }
         | DdlStmt::DeallocateAll => table::compile_index_and_admin_ddl(stmt),
+        DdlStmt::CreateTriggerFunction {
+            schema,
+            name,
+            stmts,
+            or_replace,
+            security_definer,
+        } => plpgsql::compile_create_trigger_function(
+            schema,
+            name,
+            stmts,
+            *or_replace,
+            *security_definer,
+        ),
+        DdlStmt::DropTriggerFunction {
+            schema,
+            name,
+            if_exists,
+            cascade,
+        } => plpgsql::compile_drop_trigger_function(schema, name, *if_exists, *cascade),
+        DdlStmt::CreateTrigger { spec } => trigger::compile_create_trigger(spec),
+        DdlStmt::DropTrigger {
+            schema,
+            table,
+            name,
+            if_exists,
+            cascade,
+        } => trigger::compile_drop_trigger(schema, table, name, *if_exists, *cascade),
     }
 }

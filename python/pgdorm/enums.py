@@ -32,6 +32,9 @@ __all__ = [
     "RowLockWait",
     "SearchOrder",
     "SetOpKind",
+    "TriggerEvent",
+    "TriggerLevel",
+    "TriggerTiming",
     "UniqueNulls",
     "Volatility",
 ]
@@ -222,6 +225,24 @@ class Parallel(StrEnum):
 class RoutineCheck(StrEnum):
     NONE = "none"
     PLPGSQL_CHECK = "plpgsql_check"
+
+
+class TriggerTiming(StrEnum):
+    BEFORE = "before"
+    AFTER = "after"
+    INSTEAD_OF = "instead_of"
+
+
+class TriggerEvent(StrEnum):
+    INSERT = "insert"
+    UPDATE = "update"
+    DELETE = "delete"
+    TRUNCATE = "truncate"
+
+
+class TriggerLevel(StrEnum):
+    ROW = "row"
+    STATEMENT = "statement"
 
 
 def _require_enum[E: StrEnum](value: E, enum_cls: type[E], *, param: str) -> E:

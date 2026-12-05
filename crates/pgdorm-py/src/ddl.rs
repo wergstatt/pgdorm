@@ -453,4 +453,34 @@ impl PyCompiledDdl {
     fn deallocate_all() -> Self {
         Self::from_stmt(&DdlStmt::DeallocateAll)
     }
+
+    #[staticmethod]
+    fn create_trigger_function(
+        spec: crate::ddl_trigger::PyCreateTriggerFunctionSpec,
+    ) -> PyResult<Self> {
+        crate::ddl_trigger::ddl_create_trigger_function(spec)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, name, if_exists=true, cascade=false))]
+    fn drop_trigger_function(schema: String, name: String, if_exists: bool, cascade: bool) -> Self {
+        crate::ddl_trigger::ddl_drop_trigger_function(schema, name, if_exists, cascade)
+    }
+
+    #[staticmethod]
+    fn create_trigger(spec: crate::ddl_trigger::PyCreateTriggerSpec) -> PyResult<Self> {
+        crate::ddl_trigger::ddl_create_trigger(spec)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, table, name, if_exists=true, cascade=false))]
+    fn drop_trigger(
+        schema: String,
+        table: String,
+        name: String,
+        if_exists: bool,
+        cascade: bool,
+    ) -> Self {
+        crate::ddl_trigger::ddl_drop_trigger(schema, table, name, if_exists, cascade)
+    }
 }

@@ -35,6 +35,7 @@ from pgdorm.model._expr import Expr
 from pgdorm.model._inheritance import build_inheritance_checks, init_cti_subclass
 from pgdorm.model._ir_specs import build_table_ir_spec
 from pgdorm.model._meta import TableMeta, extract_class_annotations, iter_own_field_specs
+from pgdorm.model._object_specs import TriggerSpec
 from pgdorm.model._pydantic import (
     PydanticCoreSchema,
     PydanticSchemaHandler,
@@ -108,6 +109,7 @@ class Table(metaclass=TableMeta):
     __pg_partition_by__: ClassVar[PartitionBy | None] = None
     __pg_unlogged__: ClassVar[bool] = False
     __pg_comment__: ClassVar[str | None] = None
+    __pg_triggers__: ClassVar[tuple[TriggerSpec, ...]] = ()
 
     @classmethod
     def __constraints__(cls) -> tuple[TableConstraint, ...]:
@@ -115,6 +117,10 @@ class Table(metaclass=TableMeta):
 
     @classmethod
     def __generated__(cls) -> tuple[Generated, ...]:
+        return ()
+
+    @classmethod
+    def __triggers__(cls) -> tuple[TriggerSpec, ...]:
         return ()
 
     @classmethod
@@ -141,6 +147,7 @@ class Table(metaclass=TableMeta):
         cls.__pg_variants__, cls.__pg_cti_variants__ = {}, {}
         cls.__pg_variant_own_cols__, cls.__pg_variant_required_cols__ = {}, {}
         cls.__pg_resolved_checks__ = []
+        cls.__pg_triggers__ = ()
         cls.__pg_filters__ = collect_default_filters(cls.__name__, cls.__mro__, Table)
 
     def __init_subclass__(
@@ -308,6 +315,15 @@ class Table(metaclass=TableMeta):
         elif not read_only and cls.__pg_temp_mode__ is None:
             validate_primary_key(cls, columns, order)
         validate_default_filters(cls, cls.__pg_filters__)
+        collected: list[TriggerSpec] = []
+        for base in reversed(cls.__mro__):
+            if base is Table or base is object:
+                continue
+            if "__triggers__" in base.__dict__:
+                collected.extend(base.__triggers__())
+        for tr in collected:
+            tr.validate_for_table(cls)
+        cls.__pg_triggers__ = tuple(collected)
 
     @classmethod
     def _apply_abstract_mixins(

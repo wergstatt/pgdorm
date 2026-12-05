@@ -36,7 +36,7 @@ pub use compose::{
     SetOpKind, SetOpStmt, WithStmt, MAX_JSONB_OBJECT_FIELDS,
 };
 pub use ddl::compile_create_table;
-pub use ddl_expr::compile_ddl_expr;
+pub use ddl_expr::{compile_ddl_expr, compile_plpgsql_expr};
 pub use ddl_ops::{
     compile_create_extension, compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope,
     IdentitySeqOptions,

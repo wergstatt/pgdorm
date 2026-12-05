@@ -26,11 +26,47 @@ class DoorEvent(SecurityTable):
         return (pg.PartitionBy.range(cls.scanned_at),)
 
 
+class SecurityShift(SecurityTable):
+    """A security-desk shift; once `closed_at` is set, desk logs cannot cite its `shift_code`."""
+
+    security_shift_id: Col[int] = pg.pk(default=pg.identity())
+    shift_code: Col[Code] = pg.col(unique=True)
+    closed_at: Col[datetime | None] = pg.col(default=None)
+
+
+@pg.trigger_function(schema="security")
+def closed_shift_guard(tg: pg.TriggerContext[SecurityDeskLog]) -> pg.plpgsql.Body:
+    closed_shift = pg.select(SecurityShift).where(
+        (SecurityShift.shift_code == tg.new.shift_code) & SecurityShift.closed_at.is_not_null()
+    )
+    return pg.plpgsql.block(
+        pg.plpgsql.if_(
+            pg.exists(closed_shift),
+            pg.plpgsql.raise_exception(
+                "cannot log against a closed security shift",
+                errcode="restrict_violation",
+            ),
+        ),
+        pg.plpgsql.return_(tg.new),
+    )
+
+
 class SecurityDeskLog(SecurityTable, abstract=True):
     """Columns every security-desk table shares (an abstract mixin, never a table itself)."""
 
     logged_by: Col[str]
     shift_code: Col[Code]
+
+    @classmethod
+    def __triggers__(cls) -> tuple[pg.Trigger, ...]:
+        return (
+            pg.Trigger(
+                fn=closed_shift_guard,
+                timing=pg.enums.TriggerTiming.BEFORE,
+                events=(pg.enums.TriggerEvent.INSERT, pg.enums.TriggerEvent.UPDATE),
+                for_each=pg.enums.TriggerLevel.ROW,
+            ),
+        )
 
 
 class SecurityAlert(SecurityDeskLog):
