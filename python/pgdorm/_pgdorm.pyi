@@ -516,7 +516,13 @@ class RustCompiledDdl:
         schema: str, table: str, column: str, expr_sql: str
     ) -> RustCompiledDdl: ...
     @staticmethod
-    def add_column_identity(schema: str, table: str, column: str) -> RustCompiledDdl: ...
+    def add_column_identity(
+        schema: str,
+        table: str,
+        column: str,
+        seq_options: tuple[int | None, int | None, int | None, int | None, int | None, bool | None]
+        | None = None,
+    ) -> RustCompiledDdl: ...
     @staticmethod
     def drop_column_identity(schema: str, table: str, column: str) -> RustCompiledDdl: ...
     @staticmethod
@@ -607,6 +613,8 @@ class RustCompiledDdl:
     def alter_sequence_owned_by(
         schema: str, name: str, table_schema: str, table: str, column: str
     ) -> RustCompiledDdl: ...
+    @staticmethod
+    def drop_sequence(schema: str, name: str, if_exists: bool = True) -> RustCompiledDdl: ...
     @staticmethod
     def deallocate_all() -> RustCompiledDdl: ...
 

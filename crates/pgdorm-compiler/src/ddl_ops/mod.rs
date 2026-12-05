@@ -5,7 +5,7 @@ mod ast;
 pub(crate) mod sequence;
 pub(crate) mod table;
 
-pub use ast::{DdlColumn, DdlFk, DdlStmt, GrantScope};
+pub use ast::{DdlColumn, DdlFk, DdlStmt, GrantScope, IdentitySeqOptions};
 pub use table::compile_create_extension;
 
 use std::fmt::Arguments;
@@ -88,9 +88,9 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::AddUnique { .. }
         | DdlStmt::AddUniqueUsingIndex { .. }
         | DdlStmt::AddPrimaryKey { .. } => alter::compile_constraint_ddl(stmt),
-        DdlStmt::CreateSequence { .. } | DdlStmt::AlterSequenceOwnedBy { .. } => {
-            sequence::compile_sequence_ddl(stmt)
-        }
+        DdlStmt::CreateSequence { .. }
+        | DdlStmt::AlterSequenceOwnedBy { .. }
+        | DdlStmt::DropSequence { .. } => sequence::compile_sequence_ddl(stmt),
         DdlStmt::DropConstraint { .. }
         | DdlStmt::ValidateConstraint { .. }
         | DdlStmt::CreateIndex { .. }

@@ -328,6 +328,7 @@ class TableMapping:
     as_type_table: bool = False
     pk_strategy: PkStrategy = PkStrategy.RENAME
     migrate_serial_to_identity: bool = False
+    migrate_serial_to: ServerDefault | None = None
     migrate_uuid_to_uuidv7: bool = False
     surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT
 ```

@@ -163,6 +163,15 @@ pub(super) fn compile_sequence_ddl(stmt: &DdlStmt) -> String {
             let col = quote_ident(column);
             format!("ALTER SEQUENCE {seq} OWNED BY {tbl}.{col}")
         }
+        DdlStmt::DropSequence {
+            schema,
+            name,
+            if_exists,
+        } => {
+            let ie = if *if_exists { "IF EXISTS " } else { "" };
+            let seq = qualify_table(Some(schema), name);
+            format!("DROP SEQUENCE {ie}{seq}")
+        }
         _ => unreachable!("non-sequence DDL routed to compile_sequence_ddl"),
     }
 }
@@ -204,5 +213,19 @@ mod tests {
             owned,
             "ALTER SEQUENCE public.item_item_id_seq OWNED BY public.item.item_id"
         );
+
+        let drop_ie = compile_sequence_ddl(&DdlStmt::DropSequence {
+            schema: "public".into(),
+            name: "item_item_id_seq".into(),
+            if_exists: true,
+        });
+        assert_eq!(drop_ie, "DROP SEQUENCE IF EXISTS public.item_item_id_seq");
+
+        let drop_strict = compile_sequence_ddl(&DdlStmt::DropSequence {
+            schema: "s".into(),
+            name: "seq".into(),
+            if_exists: false,
+        });
+        assert_eq!(drop_strict, "DROP SEQUENCE s.seq");
     }
 }

@@ -6,11 +6,13 @@ use pyo3::prelude::*;
 use crate::ddl_helpers::{
     build_alter_column_type, build_col_identity, build_create_partition, build_create_table,
     build_temp_scratch, build_temporal_constraint, compile_create_index_sql,
+    PyIdentitySeqOptionsTuple,
 };
 use crate::ddl_objects::{
     ddl_add_check, ddl_add_fk, ddl_add_primary_key, ddl_add_unique, ddl_add_unique_using_index,
-    ddl_alter_sequence_owned_by, ddl_create_policy, ddl_create_sequence, ddl_grant_schema,
-    ddl_restart_identity,
+    ddl_alter_sequence_owned_by, ddl_create_policy, ddl_create_sequence, ddl_drop_constraint,
+    ddl_drop_index, ddl_drop_schema, ddl_drop_sequence, ddl_enable_rls, ddl_grant_schema,
+    ddl_restart_identity, ddl_validate_constraint,
 };
 use crate::schema::{
     parse_table_def, PyCreateIndexSpec, PyCreateTableSpec, PyDdlColSpec, PyDdlFkSpec, PyTableIrSpec,
@@ -70,13 +72,25 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    fn add_column_identity(schema: String, table: String, column: String) -> Self {
-        Self::from_stmt(&build_col_identity(schema, table, column, true))
+    #[pyo3(signature = (schema, table, column, seq_options=None))]
+    fn add_column_identity(
+        schema: String,
+        table: String,
+        column: String,
+        seq_options: Option<PyIdentitySeqOptionsTuple>,
+    ) -> Self {
+        Self::from_stmt(&build_col_identity(
+            schema,
+            table,
+            column,
+            true,
+            seq_options,
+        ))
     }
 
     #[staticmethod]
     fn drop_column_identity(schema: String, table: String, column: String) -> Self {
-        Self::from_stmt(&build_col_identity(schema, table, column, false))
+        Self::from_stmt(&build_col_identity(schema, table, column, false, None))
     }
 
     #[staticmethod]
@@ -110,11 +124,7 @@ impl PyCompiledDdl {
     #[staticmethod]
     #[pyo3(signature = (schema, if_exists=true, cascade=false))]
     fn drop_schema(schema: String, if_exists: bool, cascade: bool) -> Self {
-        Self::from_stmt(&DdlStmt::DropSchema {
-            schema,
-            if_exists,
-            cascade,
-        })
+        ddl_drop_schema(schema, if_exists, cascade)
     }
 
     #[staticmethod]
@@ -291,20 +301,12 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     fn drop_constraint(schema: String, table: String, name: String) -> Self {
-        Self::from_stmt(&DdlStmt::DropConstraint {
-            schema,
-            table,
-            name,
-        })
+        ddl_drop_constraint(schema, table, name)
     }
 
     #[staticmethod]
     fn validate_constraint(schema: String, table: String, name: String) -> Self {
-        Self::from_stmt(&DdlStmt::ValidateConstraint {
-            schema,
-            table,
-            name,
-        })
+        ddl_validate_constraint(schema, table, name)
     }
 
     #[staticmethod]
@@ -317,11 +319,7 @@ impl PyCompiledDdl {
     #[staticmethod]
     #[pyo3(signature = (schema, name, concurrently=false))]
     fn drop_index(schema: String, name: String, concurrently: bool) -> Self {
-        Self::from_stmt(&DdlStmt::DropIndex {
-            schema,
-            name,
-            concurrently,
-        })
+        ddl_drop_index(schema, name, concurrently)
     }
 
     #[staticmethod]
@@ -332,11 +330,7 @@ impl PyCompiledDdl {
     #[staticmethod]
     #[pyo3(signature = (schema, table, force=false))]
     fn enable_rls(schema: String, table: String, force: bool) -> Self {
-        Self::from_stmt(&DdlStmt::EnableRls {
-            schema,
-            table,
-            force,
-        })
+        ddl_enable_rls(schema, table, force)
     }
 
     #[staticmethod]
@@ -371,6 +365,12 @@ impl PyCompiledDdl {
         column: String,
     ) -> Self {
         ddl_alter_sequence_owned_by(schema, name, table_schema, table, column)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, name, if_exists=true))]
+    fn drop_sequence(schema: String, name: String, if_exists: bool) -> Self {
+        ddl_drop_sequence(schema, name, if_exists)
     }
 
     #[staticmethod]

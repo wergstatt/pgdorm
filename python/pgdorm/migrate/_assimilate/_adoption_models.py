@@ -10,7 +10,7 @@ from pgdorm.migrate._assimilate._audit import is_likely_plural
 from pgdorm.migrate._catalog import TableSnapshot, dataclass_to_json_dict
 from pgdorm.migrate._plan import MigrationPlan
 from pgdorm.migrate.enums import PkStrategy, SurrogatePkType
-from pgdorm.model import JsonObject
+from pgdorm.model import JsonObject, ServerDefault
 
 _SURROGATE_PK_TYPES: frozenset[str] = frozenset({"smallint", "integer", "bigint", "uuid"})
 _LEGACY_UUID_FN_PREFIXES: tuple[str, ...] = (
@@ -150,12 +150,23 @@ class TableMapping:
     as_type_table: bool = False
     pk_strategy: PkStrategy = PkStrategy.RENAME
     migrate_serial_to_identity: bool = False
+    migrate_serial_to: ServerDefault | None = None
     migrate_uuid_to_uuidv7: bool = False
     surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT
 
     def __post_init__(self) -> None:
         _require_enum(self.pk_strategy, PkStrategy, param="pk_strategy")
         _require_enum(self.surrogate_pk, SurrogatePkType, param="surrogate_pk")
+        if self.migrate_serial_to_identity and self.migrate_serial_to is not None:
+            raise ValueError(
+                "TableMapping cannot set both migrate_serial_to_identity and migrate_serial_to."
+            )
+        if self.migrate_serial_to is not None and (
+            self.migrate_serial_to.is_identity or not self.migrate_serial_to.sql
+        ):
+            raise ValueError(
+                "TableMapping.migrate_serial_to requires a non-identity ServerDefault with SQL."
+            )
         if not isinstance(self.columns, frozendict):
             object.__setattr__(self, "columns", frozendict(self.columns))
 

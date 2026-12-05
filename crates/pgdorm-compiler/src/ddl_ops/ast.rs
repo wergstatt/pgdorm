@@ -30,6 +30,16 @@ pub enum GrantScope {
     AllSequences,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IdentitySeqOptions {
+    pub start_with: Option<i64>,
+    pub increment_by: Option<i64>,
+    pub min_value: Option<i64>,
+    pub max_value: Option<i64>,
+    pub cache: Option<i64>,
+    pub cycle: Option<bool>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DdlStmt {
     CreateSchema {
@@ -107,6 +117,7 @@ pub enum DdlStmt {
         schema: String,
         table: String,
         column: String,
+        options: Option<IdentitySeqOptions>,
     },
     DropColumnIdentity {
         schema: String,
@@ -244,6 +255,11 @@ pub enum DdlStmt {
         table_schema: String,
         table: String,
         column: String,
+    },
+    DropSequence {
+        schema: String,
+        name: String,
+        if_exists: bool,
     },
     DeallocateAll,
 }

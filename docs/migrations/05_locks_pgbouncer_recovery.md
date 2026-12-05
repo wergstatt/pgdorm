@@ -206,7 +206,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
     AccountAdd = _VAdd.Account
 
     blocker_pool = await pg.Pool.connect(
-        pg_info.dsn, max_size=2, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
+        pg_db.dsn, max_size=2, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
     )
     try:
         async with blocker_pool.transaction() as btx:

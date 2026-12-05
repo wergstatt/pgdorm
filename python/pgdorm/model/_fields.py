@@ -118,7 +118,7 @@ def pk(
         if not default.is_pk_mode:
             raise SchemaLintError(
                 "pg.pk(default=...) only accepts pg.identity(), pg.uuidv4(), pg.uuidv7(), "
-                "or no default."
+                "pg.time_ordered_bigint(), pg.server_default(...), or no default."
             )
         return _FieldSpec(
             primary_key=True,
@@ -130,7 +130,7 @@ def pk(
     if default is not UNSET:
         raise SchemaLintError(
             "pg.pk(default=...) only accepts pg.identity(), pg.uuidv4(), pg.uuidv7(), "
-            "or no default."
+            "pg.time_ordered_bigint(), pg.server_default(...), or no default."
         )
     return _FieldSpec(primary_key=True, server_managed=server_managed)
 

@@ -139,6 +139,7 @@ class PgProc(Table, schema="pg_catalog", read_only=True):
     proname: Col[str] = col()
     pronamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
     prokind: Col[str] = col()
+    provolatile: Col[str] = col()
     prosrc: Col[str] = col()
 
 
@@ -192,3 +193,18 @@ class PgDepend(Table, schema="pg_catalog", read_only=True):
     refobjid: Col[int] = col()
     refobjsubid: Col[Int4] = col()
     deptype: Col[str] = col()
+
+
+class PgSequences(Table, schema="pg_catalog", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_sequences`."""
+
+    schemaname: Col[str] = col()
+    sequencename: Col[str] = col()
+    data_type: Col[str] = col()
+    start_value: Col[int] = col()
+    min_value: Col[int] = col()
+    max_value: Col[int] = col()
+    increment_by: Col[int] = col()
+    cycle: Col[bool] = col()
+    cache_size: Col[int] = col()
+    last_value: Col[int | None] = col()
