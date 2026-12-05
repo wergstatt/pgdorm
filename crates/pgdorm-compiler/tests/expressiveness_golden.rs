@@ -228,7 +228,7 @@ fn golden_lateral_and_general_joins() {
         alias: Some("top_orders".into()),
         condition: JoinCondition::None,
         extra_filter: None,
-        lateral_subquery: Some(Box::new(lat)),
+        lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(lat)))),
     });
     stmt.joins.push(JoinClause {
         kind: JoinKind::Cross,

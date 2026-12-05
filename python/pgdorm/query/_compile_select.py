@@ -2,6 +2,7 @@ from dataclasses import replace
 from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr
+from pgdorm.enums import SetOpKind
 from pgdorm.model import (
     AnyTable,
     ColBase,
@@ -20,6 +21,7 @@ from pgdorm.query._joins import (
     JoinLintError,
     JoinSpec,
     LateralSource,
+    NearestLateralSpec,
     OnExprJoin,
     OnJoin,
     ScalarSource,
@@ -102,6 +104,30 @@ def relation_filter(
     return combined
 
 
+def _compile_nearest_arm(
+    sub: NearestLateralSpec,
+    pred: Expr[bool],
+    dist: RustExpr,
+    *,
+    descending: bool,
+    search_path: str | None,
+) -> RustCompiledQuery:
+    tbl = sub.target.table
+    qual = sub.target.alias or tbl.__pg_table__
+    exprs = (
+        *((RustExpr.column(c, qual), None) for c in tbl.__pg_column_order__),
+        (dist, "_pgdorm_dist"),
+    )
+    arm: Select[object] = Select(
+        _source=sub.target,
+        _projection=SelectedExprs(exprs=exprs),
+        _filter=pred,
+        _order_by=(OrderSpec(table=qual, column=sub.order_col, descending=descending),),
+        _limit=sub.k,
+    )
+    return compile_select(arm, search_path=search_path)
+
+
 def _compile_join_spec(
     j: JoinSpec, *, search_path: str | None, include_user_filters: bool = True
 ) -> JoinCompileSpec:
@@ -129,6 +155,24 @@ def _compile_join_spec(
                     _source=sub.target, _filter=sub.predicate, _order_by=(ob,), _limit=1
                 )
                 compiled_lat = compile_select(asof_sel, search_path=search_path)
+            elif isinstance(sub, NearestLateralSpec):
+                le_arm = _compile_nearest_arm(
+                    sub, sub.le_predicate, sub.le_dist, descending=True, search_path=search_path
+                )
+                gt_arm = _compile_nearest_arm(
+                    sub, sub.gt_predicate, sub.gt_dist, descending=False, search_path=search_path
+                )
+                compiled_lat = RustCompiledQuery.compile_set_op(
+                    SetOpKind.UNION_ALL,
+                    le_arm,
+                    gt_arm,
+                    [
+                        OrderSpec(table=None, column="_pgdorm_dist", descending=False),
+                        OrderSpec(table=None, column=sub.order_col, descending=False),
+                    ],
+                    sub.k,
+                    None,
+                )
             elif isinstance(sub, Select):
                 compiled_lat = compile_select(sub, search_path=search_path)
             else:

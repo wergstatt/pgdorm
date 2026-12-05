@@ -4,7 +4,6 @@ from typing import Self, assert_never, cast, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import (
-    AsofDirection,
     GroupByKind,
     JoinKind,
     LateralJoinKind,
@@ -26,15 +25,12 @@ from pgdorm.query._into import resolve_into
 from pgdorm.query._joins import (
     CteSource,
     CteTarget,
-    FromSource,
-    JoinSpec,
     ScalarSource,
     SemiJoinSpec,
 )
 from pgdorm.query._joins import TableSource as TableSource
 from pgdorm.query._lateral import (
     LateralSubquery,
-    RowLockMixin,
     build_cte_join,
     build_cti_joins,
     build_lateral_join,
@@ -78,7 +74,7 @@ from pgdorm.query._select_cols import (
     quote_ident,
     row_model_fields,
 )
-from pgdorm.query._temporal_joins import TemporalBy, build_asof_join
+from pgdorm.query._temporal_joins import JoinSugarMixin
 
 __all__ = [
     "AllTableCols",
@@ -126,10 +122,8 @@ _SCALAR_SOURCE = ScalarSource()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select[RetT](RowLockMixin, ReadQuery[RetT]):
-    _source: FromSource
+class Select[RetT](JoinSugarMixin, ReadQuery[RetT]):
     _projection: Projection = _ALL_TABLE_COLS
-    _joins: tuple[JoinSpec, ...] = ()
     _semi_joins: tuple[SemiJoinSpec, ...] = ()
     _group_by: tuple[GroupBySpec, ...] = ()
     _having: Expr[bool] | None = None
@@ -183,32 +177,6 @@ class Select[RetT](RowLockMixin, ReadQuery[RetT]):
             self._source, self._joins, target, negated=True, via=via, on=on, where=where
         )
         return replace(self, _semi_joins=(*self._semi_joins, spec))
-
-    def asof_join(
-        self,
-        target: AnyTable,
-        *,
-        on_at: tuple[ColBase | ExprBase, ColBase],
-        by: TemporalBy | None = None,
-        via: ColBase | tuple[ColBase, ...] | None = None,
-        direction: AsofDirection = AsofDirection.BACKWARD,
-        tolerance: PgValue | None = None,
-        where: Expr[bool] | None = None,
-        kind: LateralJoinKind = LateralJoinKind.LEFT,
-    ) -> Select[RetT]:
-        spec = build_asof_join(
-            self._source,
-            self._joins,
-            target,
-            on_at=on_at,
-            by=by,
-            via=via,
-            direction=direction,
-            tolerance=tolerance,
-            where=where,
-            kind=kind,
-        )
-        return replace(self, _joins=(*self._joins, spec))
 
     def join_lateral(
         self,

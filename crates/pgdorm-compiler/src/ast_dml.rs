@@ -84,7 +84,7 @@ pub struct InsertManyStmt {
     pub tag: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct InsertFromSelectStmt {
     pub schema: Option<String>,
     pub table: String,

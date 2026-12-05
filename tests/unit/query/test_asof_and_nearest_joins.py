@@ -192,3 +192,49 @@ def test_asof_join_auto_fk_cte_and_validation_guards() -> None:
         )
     )
     assert "ORDER BY asof_fx_rate.asof_fx_rate_id DESC" in q_pk.sql
+
+
+@pytest.mark.unit
+def test_knn_join_compiles_two_way_union_all_and_validates_k() -> None:
+    q = pg.compile(
+        pg.select(AsofBooking)
+        .knn_join(
+            AsofTariff,
+            by=(AsofBooking.asof_dorm_id, AsofTariff.asof_dorm_id),
+            on_at=(AsofBooking.booked_at, AsofTariff.effective_at),
+            k=2,
+            max_distance=timedelta(hours=6),
+            where=AsofTariff.rate > Decimal(0),
+        )
+        .columns(AsofBooking.asof_booking_id, AsofTariff.rate)
+    )
+    assert "LEFT JOIN LATERAL (" in q.sql
+    assert "UNION ALL" in q.sql
+    assert "asof_booking.booked_at - asof_tariff.effective_at AS _pgdorm_dist" in q.sql
+    assert "asof_tariff.effective_at - asof_booking.booked_at AS _pgdorm_dist" in q.sql
+    assert "asof_tariff.effective_at <= asof_booking.booked_at" in q.sql
+    assert "asof_tariff.effective_at > asof_booking.booked_at" in q.sql
+    assert "asof_tariff.effective_at >= asof_booking.booked_at - $1" in q.sql
+    assert "asof_tariff.effective_at <= asof_booking.booked_at + $4" in q.sql
+    assert "ORDER BY _pgdorm_dist ASC, effective_at ASC" in q.sql
+    assert ") AS asof_tariff ON TRUE" in q.sql
+
+    # Unpartitioned global knn_join (no max_distance, no where)
+    q_glob = pg.compile(
+        pg.select(AsofBooking).knn_join(
+            AsofFxRate,
+            on_at=(AsofBooking.booked_at, AsofFxRate.quoted_at),
+            k=3,
+        )
+    )
+    assert "UNION ALL" in q_glob.sql
+
+    # Invalid k values rejected
+    with pytest.raises(pg.QueryBuildError, match="integer >= 1"):
+        pg.select(AsofBooking).knn_join(
+            AsofFxRate, on_at=(AsofBooking.booked_at, AsofFxRate.quoted_at), k=0
+        )
+    with pytest.raises(pg.QueryBuildError, match="integer >= 1"):
+        pg.select(AsofBooking).knn_join(
+            AsofFxRate, on_at=(AsofBooking.booked_at, AsofFxRate.quoted_at), k=True
+        )

@@ -9,7 +9,7 @@ use crate::emit::{
 use crate::writer::SqlWriter;
 
 /// Composable query AST emitted into a single `SqlWriter` with structural `$1..$N` numbering.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum QueryAst {
     Select(Box<SelectStmt>),
     SetOp(Box<SetOpStmt>),

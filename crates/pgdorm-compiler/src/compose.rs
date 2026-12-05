@@ -36,21 +36,21 @@ pub enum SearchOrder {
     Breadth,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CteSearch {
     pub order: SearchOrder,
     pub by_columns: Vec<String>,
     pub set_column: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CteCycle {
     pub columns: Vec<String>,
     pub set_column: String,
     pub using_column: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CteDef {
     pub name: String,
     pub columns: Vec<String>,
@@ -62,7 +62,7 @@ pub struct CteDef {
     pub cycle: Option<CteCycle>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SetOpStmt {
     pub op: SetOpKind,
     pub left: QueryAst,
@@ -72,7 +72,7 @@ pub struct SetOpStmt {
     pub tag: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WithStmt {
     pub ctes: Vec<CteDef>,
     pub main: QueryAst,

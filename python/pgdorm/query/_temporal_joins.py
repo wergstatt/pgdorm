@@ -1,4 +1,6 @@
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from typing import Self
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import AsofDirection, JoinKind, LateralJoinKind, _require_enum
@@ -18,12 +20,13 @@ from pgdorm.query._joins import (
     JoinLintError,
     JoinSpec,
     LateralSource,
+    NearestLateralSpec,
     OnJoin,
     ScalarSource,
     TableSource,
     resolve_join,
 )
-from pgdorm.query._lateral import _existing_table_qualifiers
+from pgdorm.query._lateral import RowLockMixin, _existing_table_qualifiers
 
 type TemporalByPair = tuple[ColBase, ColBase]
 type TemporalBy = TemporalByPair | Sequence[TemporalByPair]
@@ -66,7 +69,7 @@ def _normalize_by(
         else tuple(by)
     )
     if not pairs:
-        raise QueryBuildError("asof_join/nearest_join(by=...) must not be empty")
+        raise QueryBuildError("asof_join/knn_join(by=...) must not be empty")
     out: list[tuple[str, str, str, str]] = []
     eq_cols: list[str] = []
     for lcol, rcol in pairs:
@@ -122,12 +125,12 @@ def resolve_temporal_join(
     kind: LateralJoinKind,
 ) -> tuple[TableSource, str, tuple[tuple[str, str, str, str], ...], tuple[str, ...], str | None]:
     if getattr(target, "__pg_is_cte__", False):
-        raise TypeError("asof_join/nearest_join only joins schema Tables")
+        raise TypeError("asof_join/knn_join only joins schema Tables")
     if isinstance(source, ScalarSource):
         raise TypeError("Cannot temporal-join a Table onto a table-less Select")
     _require_enum(kind, LateralJoinKind, param="kind")
     if kind is LateralJoinKind.CROSS:
-        raise QueryBuildError("asof_join/nearest_join requires LateralJoinKind.LEFT or INNER")
+        raise QueryBuildError("asof_join/knn_join requires LateralJoinKind.LEFT or INNER")
     if by is not None and via is not None:
         raise QueryBuildError("Cannot combine by= with via=")
 
@@ -135,7 +138,7 @@ def resolve_temporal_join(
     target_qual = alias or base.__pg_table__
     if target_qual in _existing_table_qualifiers(source, joins):
         raise QueryBuildError(
-            f"Self asof_join/nearest_join on {target_qual!r} requires Table.alias(...)"
+            f"Self asof_join/knn_join on {target_qual!r} requires Table.alias(...)"
         )
     _, right_col = on_at
     if right_col.qualifier != target_qual:
@@ -155,7 +158,7 @@ def resolve_temporal_join(
     if not is_composite_order_indexed(base, eq_cols, right_col.name):
         idx_cols = ", ".join(f"cls.{c}" for c in (*eq_cols, right_col.name))
         lint_msg = (
-            f"JoinLint: asof_join/nearest_join on {target_qual!r} lacks a composite B-tree index "
+            f"JoinLint: asof_join/knn_join on {target_qual!r} lacks a composite B-tree index "
             f"covering ({', '.join((*eq_cols, right_col.name))}). Add pg.Index({idx_cols}) "
             "or call .allow_seq_scan(reason=...)."
         )
@@ -211,3 +214,117 @@ def build_asof_join(
         predicate=CrossJoin(),
         lint_warning=lint_msg,
     )
+
+
+def build_knn_join(
+    source: FromSource,
+    joins: tuple[JoinSpec, ...],
+    target: AnyTable,
+    *,
+    on_at: tuple[ColBase | ExprBase, ColBase],
+    k: int,
+    by: TemporalBy | None,
+    via: ColBase | tuple[ColBase, ...] | None,
+    max_distance: PgValue | None,
+    where: Expr[bool] | None,
+    kind: LateralJoinKind,
+) -> JoinSpec:
+    if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+        raise QueryBuildError(f"knn_join(k=...) requires an integer >= 1, got {k!r}")
+    tbl_src, target_qual, eq_pairs, _, lint_msg = resolve_temporal_join(
+        source, joins, target, on_at=on_at, by=by, via=via, kind=kind
+    )
+    left_at, right_at = on_at
+    left_rust = left_at._rust_col() if isinstance(left_at, ColBase) else left_at._rust
+    right_rust = right_at._rust_col()
+    eq_expr = _eq_pairs_expr(eq_pairs)
+
+    le_pred = Expr[bool](RustExpr.binary(right_rust, "<=", left_rust))
+    gt_pred = Expr[bool](RustExpr.binary(right_rust, ">", left_rust))
+    if eq_expr is not None:
+        le_pred = eq_expr & le_pred
+        gt_pred = eq_expr & gt_pred
+    if max_distance is not None:
+        left_pg_type = left_at.pg_type if isinstance(left_at, ColBase) else left_at._pg_type
+        left_expr = Expr(left_rust, pg_type=left_pg_type)
+        lo = left_expr._arith_expr("-", max_distance)._rust
+        hi = left_expr._arith_expr("+", max_distance)._rust
+        le_pred = le_pred & Expr[bool](RustExpr.binary(right_rust, ">=", lo))
+        gt_pred = gt_pred & Expr[bool](RustExpr.binary(right_rust, "<=", hi))
+    if where is not None:
+        le_pred = le_pred & where
+        gt_pred = gt_pred & where
+
+    spec = NearestLateralSpec(
+        target=tbl_src,
+        le_predicate=le_pred,
+        gt_predicate=gt_pred,
+        le_dist=RustExpr.binary(left_rust, "-", right_rust),
+        gt_dist=RustExpr.binary(right_rust, "-", left_rust),
+        order_col=right_at.name,
+        k=k,
+    )
+    return JoinSpec(
+        kind=JoinKind(kind.value),
+        target=LateralSource(subquery=spec, alias=target_qual),
+        predicate=CrossJoin(),
+        lint_warning=lint_msg,
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class JoinSugarMixin(RowLockMixin):
+    _source: FromSource
+    _joins: tuple[JoinSpec, ...] = ()
+
+    def asof_join(
+        self,
+        target: AnyTable,
+        *,
+        on_at: tuple[ColBase | ExprBase, ColBase],
+        by: TemporalBy | None = None,
+        via: ColBase | tuple[ColBase, ...] | None = None,
+        direction: AsofDirection = AsofDirection.BACKWARD,
+        tolerance: PgValue | None = None,
+        where: Expr[bool] | None = None,
+        kind: LateralJoinKind = LateralJoinKind.LEFT,
+    ) -> Self:
+        spec = build_asof_join(
+            self._source,
+            self._joins,
+            target,
+            on_at=on_at,
+            by=by,
+            via=via,
+            direction=direction,
+            tolerance=tolerance,
+            where=where,
+            kind=kind,
+        )
+        return replace(self, _joins=(*self._joins, spec))
+
+    def knn_join(
+        self,
+        target: AnyTable,
+        *,
+        on_at: tuple[ColBase | ExprBase, ColBase],
+        k: int = 1,
+        by: TemporalBy | None = None,
+        via: ColBase | tuple[ColBase, ...] | None = None,
+        max_distance: PgValue | None = None,
+        where: Expr[bool] | None = None,
+        kind: LateralJoinKind = LateralJoinKind.LEFT,
+    ) -> Self:
+        spec = build_knn_join(
+            self._source,
+            self._joins,
+            target,
+            on_at=on_at,
+            k=k,
+            by=by,
+            via=via,
+            max_distance=max_distance,
+            where=where,
+            kind=kind,
+        )
+        return replace(self, _joins=(*self._joins, spec))

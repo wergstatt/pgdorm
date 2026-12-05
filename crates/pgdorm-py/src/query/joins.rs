@@ -57,10 +57,10 @@ pub(super) fn parse_join_clauses(joins: Option<Vec<PyJoinSpec>>) -> PyResult<Vec
         let kind = parse_join_kind(&j.kind)?;
         let lateral_subquery = match j.lateral_subquery {
             Some(q) => match q.ast {
-                Some(QueryAst::Select(sel)) => Some(sel),
+                Some(ast @ (QueryAst::Select(_) | QueryAst::SetOp(_))) => Some(Box::new(ast)),
                 _ => {
                     return Err(PyValueError::new_err(
-                        "LATERAL join requires a SELECT subquery",
+                        "LATERAL join requires a SELECT or set-op subquery",
                     ))
                 }
             },
