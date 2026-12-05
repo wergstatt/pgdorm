@@ -65,7 +65,6 @@ function_cognitive = 15  # SonarSource default threshold
 "python/pgdorm/migrate/_plan/_diff.py::_diff_table_constraints" = 58
 "python/pgdorm/migrate/_plan/_order.py::_defer_cross_op_fks" = 21
 "python/pgdorm/query/_compile.py::_result_formats_for_stmt" = 23
-"python/pgdorm/query/_compile_select.py::compile_select" = 16
 "python/pgdorm/query/_cti.py::compile_cti_insert" = 31
 "python/pgdorm/query/_cti.py::compile_insert_subtype" = 21
 "python/pgdorm/query/_joins.py::resolve_join" = 17

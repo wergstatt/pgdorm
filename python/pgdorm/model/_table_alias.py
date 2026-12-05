@@ -1,11 +1,26 @@
 from typing import Any, Protocol, cast
 
+from pgdorm._pgdorm import clamp_pg_ident
 from pgdorm.model._columns import ColBase
 
 
 class _AliasableTable(Protocol):
     __name__: str
+    __pg_table__: str
     __pg_columns__: dict[str, ColBase]
+
+
+def cti_qualifier(alias: str | None, owner_table: str, own_table: str) -> str:
+    """Qualifier of a column owned by `owner_table` when `own_table` is referenced as `alias`.
+
+    A joined-table (CTI) subtype keeps its inherited columns on its ancestors' tables, which an
+    aliased subtype joins as `<alias>__<ancestor>` so two aliases of one subtype never collide.
+    """
+    if alias is None or alias == own_table:
+        return owner_table
+    if owner_table == own_table:
+        return alias
+    return clamp_pg_ident(f"{alias}__{owner_table}")
 
 
 class TableAlias:
@@ -16,8 +31,10 @@ class TableAlias:
     def __init__(self, target: _AliasableTable, alias_name: str) -> None:
         self.__pg_alias__ = alias_name
         self.__pg_alias_target__ = target
+        own = target.__pg_table__
         self._aliased_cols: dict[str, ColBase] = {
-            col_name: col._with_alias(alias_name) for col_name, col in target.__pg_columns__.items()
+            col_name: col._with_alias(cti_qualifier(alias_name, col.owner.__pg_table__, own))
+            for col_name, col in target.__pg_columns__.items()
         }
 
     @property

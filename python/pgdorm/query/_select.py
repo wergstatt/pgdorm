@@ -36,7 +36,7 @@ from pgdorm.query._lateral import (
     build_lateral_join,
     build_selected_exprs,
     build_semi_join,
-    build_table_join,
+    build_table_joins,
 )
 from pgdorm.query._select_cols import (
     AllTableCols,
@@ -141,7 +141,7 @@ class Select[RetT](JoinSugarMixin, ReadQuery[RetT]):
         on: Expr[bool] | None = None,
         require_using: bool = False,
     ) -> Select[RetT]:
-        spec = build_table_join(
+        specs = build_table_joins(
             self._source,
             self._joins,
             target,
@@ -150,7 +150,7 @@ class Select[RetT](JoinSugarMixin, ReadQuery[RetT]):
             on=on,
             require_using=require_using,
         )
-        return replace(self, _joins=(*self._joins, spec))
+        return replace(self, _joins=(*self._joins, *specs))
 
     def semi_join(
         self,
@@ -394,7 +394,7 @@ def select(table: AnyTable | CteTarget) -> Select[QueryRow]:
     return Select(
         _source=TableSource(table=base_table, alias=table_alias),
         _projection=_ALL_TABLE_COLS,
-        _joins=build_cti_joins(base_table),
+        _joins=build_cti_joins(base_table, table_alias),
     )
 
 

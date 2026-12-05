@@ -62,7 +62,7 @@ pub(super) fn parse_returning_items(items: Vec<PyReturningSpec>) -> PyResult<Vec
     items
         .into_iter()
         .map(|r| match r.kind.as_str() {
-            "col" => Ok(ReturningItem::Column(r.column)),
+            "col" => Ok(r.into_column_item()),
             "old" => Ok(ReturningItem::Old(r.column)),
             "new" => Ok(ReturningItem::New(r.column)),
             other => Err(PyValueError::new_err(format!(

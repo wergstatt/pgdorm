@@ -7,7 +7,6 @@ from pgdorm.enums import JoinKind, LateralJoinKind, RowLockMode, RowLockWait, _r
 from pgdorm.model import (
     AnyTable,
     ColBase,
-    CtiSubtypeInfo,
     Expr,
     ExprBase,
     PgValue,
@@ -15,6 +14,7 @@ from pgdorm.model import (
     Table,
     unwrap_table_alias,
 )
+from pgdorm.query._cti_scope import cti_parent_joins, expand_cti_join
 from pgdorm.query._joins import (
     CrossJoin,
     CteSource,
@@ -29,7 +29,6 @@ from pgdorm.query._joins import (
     SelectSubquery,
     SemiJoinSpec,
     TableSource,
-    UsingJoin,
     resolve_join,
 )
 from pgdorm.query._select_cols import (
@@ -185,6 +184,23 @@ def build_table_join(
     )
 
 
+def build_table_joins(
+    source: FromSource,
+    joins: tuple[JoinSpec, ...],
+    target: AnyTable,
+    *,
+    kind: JoinKind,
+    via: ColBase | tuple[ColBase, ...] | None,
+    on: Expr[bool] | None,
+    require_using: bool,
+) -> tuple[JoinSpec, ...]:
+    """`build_table_join` plus the ancestor joins a joined-table subtype target needs."""
+    spec = build_table_join(
+        source, joins, target, kind=kind, via=via, on=on, require_using=require_using
+    )
+    return expand_cti_join(spec, frozenset(_existing_table_qualifiers(source, joins)))
+
+
 def _existing_table_qualifiers(source: FromSource, joins: tuple[JoinSpec, ...]) -> set[str]:
     quals: set[str] = set()
     if isinstance(source, TableSource):
@@ -274,21 +290,8 @@ def build_selected_exprs(items: Sequence[ColBase | ExprBase]) -> SelectedExprs:
     return SelectedExprs(exprs=tuple(exprs), meta=tuple(meta))
 
 
-def build_cti_joins(base_table: AnyTable) -> tuple[JoinSpec, ...]:
-    joins: list[JoinSpec] = []
-    if issubclass(base_table, Table):
-        cur: type[Table] = base_table
-        while isinstance(cur.__pg_inheritance__, CtiSubtypeInfo):
-            cti = cur.__pg_inheritance__
-            joins.append(
-                JoinSpec(
-                    kind=JoinKind.INNER,
-                    target=TableSource(table=cti.parent),
-                    predicate=UsingJoin(cols=(cti.pk_name,)),
-                )
-            )
-            cur = cti.parent
-    return tuple(joins)
+def build_cti_joins(base_table: AnyTable, alias: str | None = None) -> tuple[JoinSpec, ...]:
+    return cti_parent_joins(base_table, alias, using=True)
 
 
 def build_lateral_join(

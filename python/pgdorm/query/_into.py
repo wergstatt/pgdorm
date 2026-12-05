@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from pgdorm.enums import JoinKind
 from pgdorm.model import AnyTable, QueryBuildError, Table
+from pgdorm.query._cti_scope import column_qualifier
 from pgdorm.query._joins import JoinSpec, TableSource
 
 type _PlanField = tuple[str, int] | tuple[str, _PlanNode]
@@ -99,7 +100,8 @@ def _resolve_scalar(
 ) -> tuple[tuple[str, str], str]:
     if field_name in current.table.__pg_columns__:
         col = current.table.__pg_columns__[field_name]
-        return (current.qualifier, field_name), col.pg_type
+        qual = column_qualifier(current.table, current.alias, field_name)
+        return (qual, field_name), col.pg_type
     if is_root and joined:
         hits = [s for s in joined if field_name in s.table.__pg_columns__]
         if len(hits) == 1:
@@ -187,7 +189,7 @@ def resolve_into(
                 f"{tbl.__name__}; call .columns(...) with explicit aliases before .into(...)"
             )
         qual = source.alias
-        projected = tuple((qual or tbl.__pg_columns__[f].owner.__pg_table__, f) for f in fields)
+        projected = tuple((column_qualifier(tbl, qual, f), f) for f in fields)
         pg_types = tuple(tbl.__pg_columns__[f].pg_type for f in fields)
         return projected, pg_types, model
     return resolve_nested_into(model, fields, source, joins, field_getter)

@@ -1,6 +1,6 @@
 //! `#[derive(FromPyObject)]` FFI specification structs for `RustCompiledQuery`.
 
-use pgdorm_compiler::{LockMode, OrderBy, RowLock, RowLockWait};
+use pgdorm_compiler::{LockMode, OrderBy, ReturningItem, RowLock, RowLockWait};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
@@ -68,6 +68,18 @@ pub(super) struct PyRowLockSpec {
 pub(super) struct PyReturningSpec {
     pub(super) kind: String,
     pub(super) column: String,
+    #[pyo3(default)]
+    pub(super) table: Option<String>,
+}
+
+impl PyReturningSpec {
+    /// `RETURNING col`, or `qualifier.col` once FROM / USING tables share the statement.
+    pub(super) fn into_column_item(self) -> ReturningItem {
+        match self.table {
+            Some(q) => ReturningItem::Qualified(q, self.column),
+            None => ReturningItem::Column(self.column),
+        }
+    }
 }
 
 #[derive(FromPyObject)]
