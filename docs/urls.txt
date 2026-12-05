@@ -4,6 +4,15 @@
 /#a-tutorial-that-cant-lie-to-you
 /#twenty-chapters-twenty-superpowers
 /#meet-the-night-shift
+/guide/why-pgdorm/
+/guide/why-pgdorm/#why-pgdorm-a-10-minute-evaluation
+/guide/why-pgdorm/#1-one-database-on-purpose
+/guide/why-pgdorm/#2-round-trips-you-can-count
+/guide/why-pgdorm/#3-no-raw-sql-and-sql-you-can-read
+/guide/why-pgdorm/#4-mistakes-fail-at-import-time
+/guide/why-pgdorm/#5-migrations-and-existing-databases
+/guide/why-pgdorm/#6-benchmarks-with-the-method-shown
+/guide/why-pgdorm/#where-to-go-next
 /guide/first-shift/
 /guide/first-shift/#before-your-first-shift
 /guide/first-shift/#60-second-single-file-quickstart

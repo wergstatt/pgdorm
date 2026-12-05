@@ -7,7 +7,7 @@
 
 This book teaches it over one very long night shift at a hostel for elephants.
 
-**[Start your first shift →](story/00_prologue.md)** · [60-Second Quickstart](guide/first-shift.md) · [Renovations (Migrations)](migrations/index.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [Hall of Shame](story/hall_of_shame.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md) · [Story map](story/index.md)
+**[Start your first shift →](story/00_prologue.md)** · [Why pgdorm? (10-minute evaluation)](guide/why-pgdorm.md) · [60-Second Quickstart](guide/first-shift.md) · [Renovations (Migrations)](migrations/index.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [Hall of Shame](story/hall_of_shame.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md) · [Story map](story/index.md)
 
 !!! tip "Evaluating `pgdorm` for production?"
     Jump straight to **[The Zero-SQL Hall of Shame](story/hall_of_shame.md)**, the **[House Rules & Error Fixes](guide/house-rules-and-errors.md)**, and the **[API Reference](reference/index.md)** — or append `.md` to any page URL for clean Markdown.
@@ -92,6 +92,6 @@ Maya the developer, Jumbo the polite elephant, Ferris the Rust crab in the basem
 
 | Previous | Next |
 | :--- | ---: |
-|  | [Before Your First Shift →](guide/first-shift.md) |
+|  | [Why pgdorm? (10-Minute Evaluation) →](guide/why-pgdorm.md) |
 <!-- /dorm:nav -->
 <!-- /site:skip -->

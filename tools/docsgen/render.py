@@ -7,7 +7,15 @@ from pathlib import Path
 from typing import Protocol
 
 from archmap import page as archmap_page
-from docsgen import assimilation, bench, bench_code, bench_footprint, bench_orm, wire
+from docsgen import (
+    assimilation,
+    bench,
+    bench_code,
+    bench_footprint,
+    bench_orm,
+    rtt_ledger,
+    wire,
+)
 from docsgen.cast import CAST
 from docsgen.chapters_render import (
     peanuts,
@@ -26,7 +34,7 @@ from docsgen.examples import (
 )
 from docsgen.paths import ASSETS_DIR, DOCS_DIR, REPO_ROOT, SCHEMA_PATH, rel_link
 from docsgen.regions import Region
-from docsgen.story import Page
+from docsgen.story import PAGES, Page
 
 __all__ = ("RENDERERS", "Ctx", "peanuts", "reading_minutes", "stats")
 
@@ -166,6 +174,11 @@ def render_stats(ctx: Ctx, region: Region) -> str:
         f"**{n_ex}** runnable programs · **{n_out}** outputs verified on every test run · "
         f"**{n_sql:,}** SQL statements captured live from PostgreSQL"
     )
+
+
+def render_rtt_ledger(ctx: Ctx, region: Region) -> str:
+    _ = region
+    return rtt_ledger.render_ledger(PAGES, ctx.link_page)
 
 
 def render_bench(ctx: Ctx, region: Region) -> str:
@@ -315,6 +328,7 @@ RENDERERS: dict[str, Callable[[Ctx, Region], str]] = {
     "features": render_features,
     "cast": render_cast,
     "stats": render_stats,
+    "rtt-ledger": render_rtt_ledger,
     "dives": render_dives,
     "bench": render_bench,
     "bench-mosaic": render_bench_mosaic,
