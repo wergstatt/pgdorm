@@ -2,7 +2,7 @@
   <title>PostgreSQL Schema ERD excerpt: guest</title>
   <desc>1 entity table(s), 2 lookup type table(s), and 2 foreign key(s). Highlighted: guest; neighbouring tables are shown faded with key columns only.</desc>
   <defs>
-    <filter id="erd-a7afb94e-shadow" x="-6%" y="-6%" width="112%" height="116%">
+    <filter id="erd-ce3518fa-shadow" x="-6%" y="-6%" width="112%" height="116%">
       <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.07"/>
     </filter>
     <style>
@@ -82,17 +82,17 @@
       .pgdorm-erd .legend-bg { fill: var(--erd-footer-bg, #f3f6f9); stroke: var(--erd-stroke, #cfd7e2); stroke-width: 1; }
       .pgdorm-erd .legend-text { font: 500 11px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: var(--erd-footer-text, #334155); }
     </style>
-    <clipPath id="erd-a7afb94e-clip-2"><rect x="44" y="48" width="444" height="517" rx="8"/></clipPath>
-    <clipPath id="erd-a7afb94e-clip-0"><rect x="28" y="653" width="264" height="95" rx="8"/></clipPath>
-    <clipPath id="erd-a7afb94e-clip-1"><rect x="320" y="653" width="295" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-ce3518fa-clip-2"><rect x="44" y="48" width="444" height="517" rx="8"/></clipPath>
+    <clipPath id="erd-ce3518fa-clip-0"><rect x="28" y="653" width="264" height="95" rx="8"/></clipPath>
+    <clipPath id="erd-ce3518fa-clip-1"><rect x="320" y="653" width="295" height="95" rx="8"/></clipPath>
   </defs>
   <rect class="bg" x="0" y="0" width="676" height="828" rx="12"/>
   <line class="footer-line" x1="28" y1="611" x2="648" y2="611"/>
   <text class="strip-title" x="28" y="633">Lookup Type Tables (*_type) — referenced via inline column badges</text>
-  <g filter="url(#erd-a7afb94e-shadow)">
+  <g filter="url(#erd-ce3518fa-shadow)">
     <title>guest</title>
     <rect class="card-fill" x="44" y="48" width="444" height="517" rx="8"/>
-    <g clip-path="url(#erd-a7afb94e-clip-2)">
+    <g clip-path="url(#erd-ce3518fa-clip-2)">
       <rect class="header-focus" x="44" y="48" width="444" height="36"/>
       <rect class="accent-focus" x="44" y="48" width="444" height="3"/>
       <line class="footer-line" x1="44" y1="84" x2="488" y2="84"/>
@@ -158,16 +158,16 @@
       <rect class="footer-bg" x="44" y="481" width="444" height="84"/>
       <line class="footer-line" x1="44" y1="481" x2="488" y2="481"/>
       <text class="footer-text" x="56" y="496" dominant-baseline="central"><title>IDX ix_hlopfaiy (last_name, guest_id)</title>IDX ix_hlopfaiy (last_name, guest_id)</text>
-      <text class="footer-text" x="56" y="514" dominant-baseline="central"><title>IDX ix_guelbjgz (expr_368480c3)</title>IDX ix_guelbjgz (expr_368480c3)</text>
+      <text class="footer-text" x="56" y="514" dominant-baseline="central"><title>IDX ix_rgcvnxex (expr_b76470d5)</title>IDX ix_rgcvnxex (expr_b76470d5)</text>
       <text class="footer-text" x="56" y="532" dominant-baseline="central"><title>IDX ix_ebqgezgc (species_type_id)</title>IDX ix_ebqgezgc (species_type_id)</text>
       <text class="footer-text" x="56" y="550" dominant-baseline="central"><title>IDX ix_zklspgrt (loyalty_tier_type_id)</title>IDX ix_zklspgrt (loyalty_tier_type_id)</text>
     </g>
     <rect class="card-focus" x="44" y="48" width="444" height="517" rx="8"/>
   </g>
-  <g filter="url(#erd-a7afb94e-shadow)" class="ghost">
+  <g filter="url(#erd-ce3518fa-shadow)" class="ghost">
     <title>species_type</title>
     <rect class="card-fill" x="28" y="653" width="264" height="95" rx="8"/>
-    <g clip-path="url(#erd-a7afb94e-clip-0)">
+    <g clip-path="url(#erd-ce3518fa-clip-0)">
       <rect class="header-lookup" x="28" y="653" width="264" height="36"/>
       <rect class="accent-lookup" x="28" y="653" width="264" height="3"/>
       <line class="footer-line" x1="28" y1="689" x2="292" y2="689"/>
@@ -189,10 +189,10 @@
     </g>
     <rect class="card-stroke" x="28" y="653" width="264" height="95" rx="8"/>
   </g>
-  <g filter="url(#erd-a7afb94e-shadow)" class="ghost">
+  <g filter="url(#erd-ce3518fa-shadow)" class="ghost">
     <title>loyalty_tier_type</title>
     <rect class="card-fill" x="320" y="653" width="295" height="95" rx="8"/>
-    <g clip-path="url(#erd-a7afb94e-clip-1)">
+    <g clip-path="url(#erd-ce3518fa-clip-1)">
       <rect class="header-lookup" x="320" y="653" width="295" height="36"/>
       <rect class="accent-lookup" x="320" y="653" width="295" height="3"/>
       <line class="footer-line" x1="320" y1="689" x2="615" y2="689"/>

@@ -23,7 +23,7 @@ from schema import (
 SCHEMA = "ex_asof_and_knn_joins"
 
 
-class TariffQuote(pg.Table, schema="public"):
+class TariffQuote(pg.Table, schema="desk"):
     tariff_quote_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     effective_at: Col[datetime]
@@ -35,7 +35,7 @@ class TariffQuote(pg.Table, schema="public"):
         return (pg.Index(cls.dormitory_id, cls.effective_at),)
 
 
-class UnindexedQuote(pg.Table, schema="public"):
+class UnindexedQuote(pg.Table, schema="desk"):
     unindexed_quote_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     effective_at: Col[datetime]

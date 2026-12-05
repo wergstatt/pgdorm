@@ -1,14 +1,14 @@
 from datetime import date
 from decimal import Decimal
 
-from examples.schema._types import Code, HousekeepingTable, Money, RoomCategory, TaskKindType
+from examples.schema._types import Code, Money, OpsTable, RoomCategory, TaskKindType
 from examples.schema.core import Dormitory
 
 import pgdorm as pg
 from pgdorm import Col
 
 
-class Room(HousekeepingTable):
+class Room(OpsTable):
     room_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
@@ -31,7 +31,7 @@ class Room(HousekeepingTable):
         )
 
 
-class Task(HousekeepingTable):
+class Task(OpsTable):
     task_id: Col[int] = pg.pk(default=pg.identity())
     task_kind_type_id: Col[TaskKindType] = pg.discriminator(TaskKindType)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
@@ -50,7 +50,7 @@ class MaintenanceTask(Task, joined=True, variant=TaskKindType.MAINTENANCE):
     parts_cost: Col[Money] = pg.col(default=Decimal("0.00"))
 
 
-class FrontDeskNote(HousekeepingTable, optimistic_lock=True):
+class FrontDeskNote(OpsTable, optimistic_lock=True):
     front_desk_note_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     room_id: Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
@@ -61,7 +61,7 @@ class FrontDeskNote(HousekeepingTable, optimistic_lock=True):
         return (pg.Index(cls.dormitory_id, cls.room_id),)
 
 
-class RoomFixture(HousekeepingTable):
+class RoomFixture(OpsTable):
     """Open class-table inheritance: one fixture may play several roles (bath and shower)."""
 
     room_fixture_id: Col[int] = pg.pk(default=pg.identity())
@@ -81,7 +81,7 @@ class TrunkShower(RoomFixture, joined=True):
     nozzle_count: Col[pg.Int2]
 
 
-class RoomAvailability(HousekeepingTable, unlogged=True):
+class RoomAvailability(OpsTable, unlogged=True):
     """Ephemeral unlogged cache of room availability for fast desk lookups."""
 
     room_availability_id: Col[int] = pg.pk(default=pg.identity())

@@ -73,7 +73,7 @@ class Step1:
 
 
 class Step2:
-    class Room(pg.Table, schema="housekeeping"):
+    class Room(pg.Table, schema="ops"):
         room_id: Col[int] = pg.pk(default=pg.identity())
         dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: Col[Code]
@@ -104,7 +104,7 @@ class Step2:
 
 
 class Step3:
-    class Guest(pg.Table, schema="front_desk"):
+    class Guest(pg.Table, schema="desk"):
         guest_id: Col[int] = pg.pk(default=pg.identity())
         public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: Col[Email] = pg.col(unique=True)
@@ -131,7 +131,7 @@ class Step3:
 
 
 class Step4:
-    class Guest(pg.Table, schema="front_desk"):
+    class Guest(pg.Table, schema="desk"):
         guest_id: Col[int] = pg.pk(default=pg.identity())
         public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: Col[Email] = pg.col(unique=True)
@@ -158,7 +158,7 @@ class Step4:
 
 
 class Step5:
-    class Guest(pg.Table, schema="front_desk"):
+    class Guest(pg.Table, schema="desk"):
         guest_id: Col[int] = pg.pk(default=pg.identity())
         public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: Col[Email] = pg.col(unique=True)
@@ -186,7 +186,7 @@ class Step5:
                 pg.Check(pg.func("length", cls.phone_e164, returns=int) > 0),
             )
 
-    class Booking(pg.Table, schema="front_desk"):
+    class Booking(pg.Table, schema="desk"):
         booking_id: Col[int] = pg.pk(default=pg.identity())
         dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         primary_guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)

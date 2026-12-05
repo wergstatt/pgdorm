@@ -12,14 +12,14 @@ pytestmark = [pytest.mark.integration, pytest.mark.pg("==18")]
 
 
 async def test_multischema_sync_creates_schemas_and_stays_in_sync(pg_db: pg.Pool) -> None:
-    # Dormitory tables span `core` (Region, RoomCategoryType, Dormitory) and `housekeeping` (Room).
+    # Dormitory tables span `core` (Region, RoomCategoryType, Dormitory) and `ops` (Room).
     tables: tuple[pg.AnyTable, ...] = (Region, RoomCategoryType, Dormitory, Room)
-    await pg_db.drop_schema("housekeeping", cascade=True)
+    await pg_db.drop_schema("ops", cascade=True)
     await pg_db.drop_schema("core", cascade=True)
 
     plan = await pgm.plan_migration(pg_db, tables, title="init_multischema")
     create_schemas = [op for op in plan.ops if isinstance(op, pgm.CreateSchema)]
-    assert {op.schema for op in create_schemas} == {"core", "housekeeping"}
+    assert {op.schema for op in create_schemas} == {"core", "ops"}
 
     rec = await pgm.sync_schema(pg_db, tables, title="init_multischema")
     assert rec is not None
@@ -31,9 +31,9 @@ async def test_multischema_sync_creates_schemas_and_stays_in_sync(pg_db: pg.Pool
 
 
 async def test_external_fk_validation_succeeds_and_fails_cleanly(pg_db: pg.Pool) -> None:
-    # `Room` (housekeeping) has an FK to `Dormitory` (core).
+    # `Room` (ops) has an FK to `Dormitory` (core).
     # Planning `Room` alone treats `core.dormitory` as an external FK target.
-    await pg_db.drop_schema("housekeeping", cascade=True)
+    await pg_db.drop_schema("ops", cascade=True)
     await pg_db.drop_schema("core", cascade=True)
 
     with pytest.raises(pgm.MigrationError, match=r"External FK.*missing table"):

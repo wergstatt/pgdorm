@@ -48,13 +48,13 @@ def test_plpgsql_ast_and_compile_all_branches() -> None:
         ),
     )
     ddl = compile_trigger_function(
-        schema="front_desk",
+        schema="desk",
         name="sample_fn",
         body=body,
         or_replace=False,
         security_definer=True,
     )
-    assert "CREATE FUNCTION front_desk.sample_fn()" in ddl.sql
+    assert "CREATE FUNCTION desk.sample_fn()" in ddl.sql
     assert "SECURITY DEFINER" in ddl.sql
     assert "NEW.reference_code := 'Y';" in ddl.sql
     assert (
@@ -73,12 +73,9 @@ def test_trigger_context_and_function_decorators() -> None:
 
     assert bare_fn.resolve_schema() == "public"
     assert bare_fn.resolve_schema(default_schema="app") == "app"
-    assert bare_fn.resolve_schema(table_cls=Booking) == "front_desk"
-    assert (
-        "CREATE OR REPLACE FUNCTION front_desk.bare_fn()"
-        in bare_fn.compile_ddl(table_cls=Booking).sql
-    )
-    assert "DROP FUNCTION IF EXISTS front_desk.bare_fn()" in bare_fn.drop_ddl(table_cls=Booking).sql
+    assert bare_fn.resolve_schema(table_cls=Booking) == "desk"
+    assert "CREATE OR REPLACE FUNCTION desk.bare_fn()" in bare_fn.compile_ddl(table_cls=Booking).sql
+    assert "DROP FUNCTION IF EXISTS desk.bare_fn()" in bare_fn.drop_ddl(table_cls=Booking).sql
 
     @pg.trigger_function(schema="security")
     def bad_fn(tg: TriggerContext[Booking]) -> pg.plpgsql.Body:
@@ -106,10 +103,10 @@ def test_trigger_validation_and_ddl() -> None:
     )
     assert tr.function_name == "noop"
     fn_ddl, tr_ddl = tr.compile_ddl(Booking)
-    assert "CREATE OR REPLACE FUNCTION front_desk.noop()" in fn_ddl.sql
-    assert "AFTER UPDATE OF reference_code, stay ON front_desk.booking" in tr_ddl.sql
+    assert "CREATE OR REPLACE FUNCTION desk.noop()" in fn_ddl.sql
+    assert "AFTER UPDATE OF reference_code, stay ON desk.booking" in tr_ddl.sql
     assert "WHEN (TRUE)" in tr_ddl.sql
-    assert "DROP TRIGGER IF EXISTS tr_noop ON front_desk.booking" in tr.drop_ddl(Booking).sql
+    assert "DROP TRIGGER IF EXISTS tr_noop ON desk.booking" in tr.drop_ddl(Booking).sql
 
 
 def test_mixin_trigger_missing_column_lints_at_subclass_creation() -> None:
@@ -154,7 +151,7 @@ def test_presets_and_dormitory_triggers() -> None:
     mut_fn_ddl, mut_tr_ddl = mut.compile_ddl(Booking)
     assert "NEW.reference_code IS DISTINCT FROM OLD.reference_code" in mut_fn_ddl.sql
     assert "NEW.booking_status_type_id" not in mut_fn_ddl.sql
-    assert "BEFORE UPDATE ON front_desk.booking" in mut_tr_ddl.sql
+    assert "BEFORE UPDATE ON desk.booking" in mut_tr_ddl.sql
 
     custom_stamp = pg.triggers.stamp("updated_at", value=pg.now())
     stamp_fn_ddl, _ = custom_stamp.compile_ddl(Booking)

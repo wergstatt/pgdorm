@@ -48,11 +48,11 @@ class CoreTable(pg.Table, abstract=True, schema="core"):
     pass
 
 
-class FrontDeskTable(pg.Table, abstract=True, schema="front_desk"):
+class DeskTable(pg.Table, abstract=True, schema="desk"):
     pass
 
 
-class HousekeepingTable(pg.Table, abstract=True, schema="housekeeping"):
+class OpsTable(pg.Table, abstract=True, schema="ops"):
     pass
 
 

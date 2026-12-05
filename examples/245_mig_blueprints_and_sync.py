@@ -16,7 +16,7 @@ SCHEMA = "ex_mig_blueprints_and_sync"
 BASE_TABLES: tuple[pg.AnyTable, ...] = (Region, RoomCategoryType, Dormitory, Room)
 
 
-class MaintenanceNote(pg.Table, schema="housekeeping"):
+class MaintenanceNote(pg.Table, schema="ops"):
     maintenance_note_id: pg.Col[int] = pg.pk(default=pg.identity())
     room_id: pg.Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: pg.Col[str] = pg.col()
@@ -75,7 +75,7 @@ class AfterDrop:
         opened_on: pg.Col[date]
 
 
-class ScratchTempLog(pg.Table, schema="housekeeping"):
+class ScratchTempLog(pg.Table, schema="ops"):
     scratch_temp_log_id: pg.Col[int] = pg.pk(default=pg.identity())
     note: pg.Col[str] = pg.col()
 

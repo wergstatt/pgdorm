@@ -90,13 +90,11 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     # => self-FK regions committed: 2
 
     # Apply EnableRls + CreatePolicy on canonical FrontDeskNote inside a versioned Migration!
-    applied = await pgm.upgrade_schema(pool, (M_RLS,), schema="housekeeping")
+    applied = await pgm.upgrade_schema(pool, (M_RLS,), schema="ops")
     note_rel = await pool.read_only().one(
         pg.select(pgm.PgClass)
         .join(pgm.PgNamespace)
-        .where(
-            (pgm.PgNamespace.nspname == "housekeeping") & (pgm.PgClass.relname == "front_desk_note")
-        )
+        .where((pgm.PgNamespace.nspname == "ops") & (pgm.PgClass.relname == "front_desk_note"))
     )
     live = await pgm.introspect_schema(pool, "security")
     door_snap = live.tables["door_event"]
@@ -113,7 +111,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
         title="install_pg_trgm",
         ops=(pgm.CreateExtension(name="pg_trgm"),),
     )
-    applied = await pgm.upgrade_schema(pool, (M_RLS, m_ext), schema="housekeeping")
+    applied = await pgm.upgrade_schema(pool, (M_RLS, m_ext), schema="ops")
     print(f"explicit extension applied={[r.slug for r in applied]}")
     # => explicit extension applied=['<UTC_VER>_install_pg_trgm']
 
@@ -123,9 +121,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     print(f"temporal table plan ops={op_kinds}")
     # => temporal table plan ops=['create_schema', 'create_table', 'create_table', 'create_table']
     m_rates = pgm.Migration(version=plan.version, title=plan.title, ops=plan.ops)
-    await pgm.upgrade_schema(
-        pool, (M_RLS, m_ext, m_rates), tables=WITH_RATE_TABLES, schema="housekeeping"
-    )
+    await pgm.upgrade_schema(pool, (M_RLS, m_ext, m_rates), tables=WITH_RATE_TABLES, schema="ops")
 
 
 async def run(pool: pg.Pool) -> None:

@@ -21,7 +21,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_dormitory_view_and_matview_metadata_and_ddl() -> None:
-    assert DormitoryHeadcount.__pg_schema__ == "front_desk"
+    assert DormitoryHeadcount.__pg_schema__ == "desk"
     assert DormitoryHeadcount.__pg_table__ == "dormitory_headcount"
     assert DormitoryHeadcount.__pg_is_view__ is True
     assert DormitoryHeadcount.__pg_is_materialized_view__ is False
@@ -30,16 +30,13 @@ def test_dormitory_view_and_matview_metadata_and_ddl() -> None:
 
     view_ddls = compile_create_view(DormitoryHeadcount)
     assert len(view_ddls) == 2
-    assert view_ddls[0].sql.startswith(
-        "CREATE OR REPLACE VIEW front_desk.dormitory_headcount AS\nSELECT"
-    )
+    assert view_ddls[0].sql.startswith("CREATE OR REPLACE VIEW desk.dormitory_headcount AS\nSELECT")
     assert view_ddls[1].sql == (
-        "COMMENT ON VIEW front_desk.dormitory_headcount "
-        "IS 'Active booking headcount per dormitory.'"
+        "COMMENT ON VIEW desk.dormitory_headcount IS 'Active booking headcount per dormitory.'"
     )
     assert (
         compile_drop_view(DormitoryHeadcount, cascade=True).sql
-        == "DROP VIEW IF EXISTS front_desk.dormitory_headcount CASCADE"
+        == "DROP VIEW IF EXISTS desk.dormitory_headcount CASCADE"
     )
 
     assert DormitoryRevenue.__pg_is_materialized_view__ is True
@@ -48,25 +45,25 @@ def test_dormitory_view_and_matview_metadata_and_ddl() -> None:
     mat_ddls = compile_create_view(DormitoryRevenue, if_not_exists=True)
     assert len(mat_ddls) == 3
     assert mat_ddls[0].sql.startswith(
-        "CREATE MATERIALIZED VIEW IF NOT EXISTS front_desk.dormitory_revenue AS\nSELECT"
+        "CREATE MATERIALIZED VIEW IF NOT EXISTS desk.dormitory_revenue AS\nSELECT"
     )
     assert mat_ddls[0].sql.endswith("\nWITH DATA")
     assert "CREATE UNIQUE INDEX" in mat_ddls[1].sql
     assert mat_ddls[2].sql == (
-        "COMMENT ON MATERIALIZED VIEW front_desk.dormitory_revenue "
+        "COMMENT ON MATERIALIZED VIEW desk.dormitory_revenue "
         "IS 'Materialized payment revenue rollup per dormitory.'"
     )
     assert (
         compile_drop_view(DormitoryRevenue).sql
-        == "DROP MATERIALIZED VIEW IF EXISTS front_desk.dormitory_revenue"
+        == "DROP MATERIALIZED VIEW IF EXISTS desk.dormitory_revenue"
     )
     assert (
         compile_refresh_materialized_view(DormitoryRevenue, concurrently=True).sql
-        == "REFRESH MATERIALIZED VIEW CONCURRENTLY front_desk.dormitory_revenue"
+        == "REFRESH MATERIALIZED VIEW CONCURRENTLY desk.dormitory_revenue"
     )
     assert (
         compile_refresh_materialized_view(DormitoryRevenue, concurrently=False, with_data=False).sql
-        == "REFRESH MATERIALIZED VIEW front_desk.dormitory_revenue WITH NO DATA"
+        == "REFRESH MATERIALIZED VIEW desk.dormitory_revenue WITH NO DATA"
     )
 
 
@@ -98,13 +95,13 @@ def test_abstract_view_schema_inheritance_and_all_table_cols_and_left_join() -> 
     class BaseNoSchemaView(View, abstract=True):
         pass
 
-    class AbstractFrontDeskView(BaseNoSchemaView, schema="front_desk", abstract=True):
+    class AbstractFrontDeskView(BaseNoSchemaView, schema="desk", abstract=True):
         pass
 
     class NestedAbstractView(AbstractFrontDeskView, abstract=True):
         pass
 
-    class AbstractMatView(MaterializedView, schema="front_desk", abstract=True):
+    class AbstractMatView(MaterializedView, schema="desk", abstract=True):
         pass
 
     class RegionMirror(NestedAbstractView):
@@ -117,7 +114,7 @@ def test_abstract_view_schema_inheritance_and_all_table_cols_and_left_join() -> 
         def __query__(cls) -> pg.Select[object]:
             return pg.select(Region)
 
-    assert RegionMirror.__pg_schema__ == "front_desk"
+    assert RegionMirror.__pg_schema__ == "desk"
     assert AbstractMatView.__pg_is_materialized_view__ is True
 
     class GuestBookingSummary(NestedAbstractView):
@@ -133,7 +130,7 @@ def test_abstract_view_schema_inheritance_and_all_table_cols_and_left_join() -> 
                 .columns(Guest.guest_id, Booking.booking_id)
             )
 
-    assert GuestBookingSummary.__pg_schema__ == "front_desk"
+    assert GuestBookingSummary.__pg_schema__ == "desk"
     assert GuestBookingSummary.__pg_columns__["booking_id"].nullable is True
 
     class GuestLateralView(NestedAbstractView):
@@ -154,7 +151,7 @@ def test_abstract_view_schema_inheritance_and_all_table_cols_and_left_join() -> 
 
 
 def test_materialized_view_with_no_data_and_concurrent_refresh_lint() -> None:
-    class UnindexedMatView(MaterializedView, schema="front_desk", with_data=False):
+    class UnindexedMatView(MaterializedView, schema="desk", with_data=False):
         dormitory_id: Col[int]
 
         @classmethod
@@ -175,7 +172,7 @@ def test_materialized_view_with_no_data_and_concurrent_refresh_lint() -> None:
 def test_view_schema_and_definition_lint_errors() -> None:
     with pytest.raises(SchemaLintError, match="explicit `name=` overrides are forbidden"):
 
-        class BadNamedView(View, schema="front_desk", name="custom"):
+        class BadNamedView(View, schema="desk", name="custom"):
             dormitory_id: Col[int]
 
             @classmethod
@@ -202,19 +199,19 @@ def test_view_schema_and_definition_lint_errors() -> None:
 
     with pytest.raises(SchemaLintError, match="at least one Col"):
 
-        class EmptyView(View, schema="front_desk"):
+        class EmptyView(View, schema="desk"):
             @classmethod
             def __query__(cls) -> pg.Select[object]:
                 return pg.select(Dormitory).columns(Dormitory.dormitory_id)
 
     with pytest.raises(NotImplementedError, match="__query__"):
 
-        class NoQueryView(View, schema="front_desk"):
+        class NoQueryView(View, schema="desk"):
             dormitory_id: Col[int]
 
     with pytest.raises(SchemaLintError, match=r"must return a pg\.Select"):
 
-        class BadQueryTypeView(View, schema="front_desk"):
+        class BadQueryTypeView(View, schema="desk"):
             dormitory_id: Col[int]
 
             @classmethod
@@ -223,7 +220,7 @@ def test_view_schema_and_definition_lint_errors() -> None:
 
     with pytest.raises(SchemaLintError, match="always read-only"):
 
-        class UpdatableMatView(MaterializedView, schema="front_desk", updatable=True):
+        class UpdatableMatView(MaterializedView, schema="desk", updatable=True):
             dormitory_id: Col[int]
 
             @classmethod
@@ -232,7 +229,7 @@ def test_view_schema_and_definition_lint_errors() -> None:
 
     with pytest.raises(SchemaLintError, match=r"only pg\.Index constraints"):
 
-        class BadConstraintMatView(MaterializedView, schema="front_desk"):
+        class BadConstraintMatView(MaterializedView, schema="desk"):
             dormitory_id: Col[int]
 
             @classmethod
@@ -247,7 +244,7 @@ def test_view_schema_and_definition_lint_errors() -> None:
 def test_view_projection_lint_errors() -> None:
     with pytest.raises(SchemaLintError, match="do not match __query__"):
 
-        class WrongNameView(View, schema="front_desk"):
+        class WrongNameView(View, schema="desk"):
             wrong_col: Col[int]
 
             @classmethod
@@ -256,7 +253,7 @@ def test_view_projection_lint_errors() -> None:
 
     with pytest.raises(SchemaLintError, match="declared type"):
 
-        class WrongTypeView(View, schema="front_desk"):
+        class WrongTypeView(View, schema="desk"):
             dormitory_id: Col[str]
 
             @classmethod
@@ -265,7 +262,7 @@ def test_view_projection_lint_errors() -> None:
 
     with pytest.raises(SchemaLintError, match="declared nullable"):
 
-        class WrongNullabilityView(View, schema="front_desk"):
+        class WrongNullabilityView(View, schema="desk"):
             dormitory_id: Col[int | None]
 
             @classmethod
@@ -274,7 +271,7 @@ def test_view_projection_lint_errors() -> None:
 
     with pytest.raises(SchemaLintError, match="has no column name"):
 
-        class UnlabeledExprView(View, schema="front_desk"):
+        class UnlabeledExprView(View, schema="desk"):
             total: Col[int]
 
             @classmethod
@@ -283,7 +280,7 @@ def test_view_projection_lint_errors() -> None:
 
     with pytest.raises(SchemaLintError, match="must project explicit columns"):
 
-        class ScalarAllColsView(View, schema="front_desk"):
+        class ScalarAllColsView(View, schema="desk"):
             val: Col[int]
 
             @classmethod

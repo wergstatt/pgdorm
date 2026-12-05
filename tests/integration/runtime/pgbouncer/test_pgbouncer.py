@@ -121,9 +121,7 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
         plan_select = await pool.explain(q_select, disable_seqscan=True)
         email_uq = next(
             uq.name
-            for uq in snapshot_from_tables(Guest, schema="front_desk")
-            .tables["guest"]
-            .unique_constraints
+            for uq in snapshot_from_tables(Guest, schema="desk").tables["guest"].unique_constraints
             if uq.columns == ("email",)
         )
         plan_select.assert_uses_index(email_uq)

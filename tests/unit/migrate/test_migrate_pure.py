@@ -636,9 +636,9 @@ def test_identity_temporal_check_sig_and_rename_hints() -> None:
 def test_create_table_with_registered_expression_index_emits_function_ddl() -> None:
     from tests.test_support.dorm import Guest
 
-    snap = pgm.snapshot_from_tables(Guest, schema="front_desk")
+    snap = pgm.snapshot_from_tables(Guest, schema="desk")
     guest_tbl = snap.tables["guest"]
-    plan = pgm.compile_plan([pgm.CreateTable(table=guest_tbl)], schema="front_desk")
+    plan = pgm.compile_plan([pgm.CreateTable(table=guest_tbl)], schema="desk")
     sql = "\n".join(s.sql for s in plan.steps if s.sql)
     assert "CREATE EXTENSION IF NOT EXISTS" in sql
     assert "unaccent" in sql
@@ -649,7 +649,7 @@ def test_create_table_with_registered_expression_index_emits_function_ddl() -> N
 def test_compile_plan_collects_explicit_and_default_table_schemas() -> None:
     explicit_tbl = pgm.TableSnapshot(
         name="guest",
-        schema="front_desk",
+        schema="desk",
         columns=(pgm.ColumnSnapshot(name="guest_id", pg_type="bigint", primary_key=True),),
     )
     default_tbl = pgm.TableSnapshot(
@@ -678,5 +678,5 @@ def test_compile_plan_collects_explicit_and_default_table_schemas() -> None:
         target_snapshot=target,
     )
     sql = "\n".join(s.sql for s in plan.steps if s.sql)
-    assert "ALTER TABLE front_desk.guest" in sql
+    assert "ALTER TABLE desk.guest" in sql
     assert "ALTER TABLE public.note" in sql

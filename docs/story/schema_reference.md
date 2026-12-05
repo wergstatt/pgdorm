@@ -143,7 +143,7 @@ class Dormitory(CoreTable):
     opened_on: Col[date]
 
 
-class Room(HousekeepingTable):
+class Room(OpsTable):
     room_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
@@ -166,7 +166,7 @@ class Room(HousekeepingTable):
         )
 
 
-class Guest(FrontDeskTable, comment="Registered elephant guests across all dormitories."):
+class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
     guest_id: Col[int] = pg.pk(default=pg.identity())
     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
     email: Col[Email] = pg.col(
@@ -206,7 +206,7 @@ class Guest(FrontDeskTable, comment="Registered elephant guests across all dormi
 
 <!-- dorm:schema Booking, BookingGuest, Charge, RoomAssignment, Rate -->
 ```python title="examples/schema/ · Booking, BookingGuest, Charge, RoomAssignment, Rate"
-class Booking(FrontDeskTable):
+class Booking(DeskTable):
     booking_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     primary_guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -228,7 +228,7 @@ class Booking(FrontDeskTable):
         )
 
 
-class BookingGuest(FrontDeskTable):
+class BookingGuest(DeskTable):
     booking_guest_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -238,7 +238,7 @@ class BookingGuest(FrontDeskTable):
         return (pg.Unique(cls.booking_id, cls.guest_id),)
 
 
-class Charge(FrontDeskTable):
+class Charge(DeskTable):
     charge_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     charge_kind_type_id: Col[ChargeKind]
@@ -252,7 +252,7 @@ class Charge(FrontDeskTable):
         return (pg.Generated(cls.amount, cls.quantity * cls.unit_price),)
 
 
-class RoomAssignment(FrontDeskTable):
+class RoomAssignment(DeskTable):
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     stay: Col[Range[date]]
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
@@ -262,7 +262,7 @@ class RoomAssignment(FrontDeskTable):
         return (pg.TemporalPrimaryKey(cls.room_id, cls.stay),)
 
 
-class Rate(FrontDeskTable):
+class Rate(DeskTable):
     rate_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     room_category_type_id: Col[RoomCategory]
@@ -277,7 +277,7 @@ class Rate(FrontDeskTable):
 
 <!-- dorm:schema Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask -->
 ```python title="examples/schema/ · Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask"
-class Payment(FrontDeskTable):
+class Payment(DeskTable):
     payment_id: Col[int] = pg.pk(default=pg.identity())
     payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
@@ -297,7 +297,7 @@ class VoucherPayment(Payment, variant=PaymentMethodType.VOUCHER):
     voucher_code: Col[str]
 
 
-class Task(HousekeepingTable):
+class Task(OpsTable):
     task_id: Col[int] = pg.pk(default=pg.identity())
     task_kind_type_id: Col[TaskKindType] = pg.discriminator(TaskKindType)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
@@ -319,7 +319,7 @@ class MaintenanceTask(Task, joined=True, variant=TaskKindType.MAINTENANCE):
 
 <!-- dorm:schema FrontDeskNote -->
 ```python title="examples/schema/ · FrontDeskNote"
-class FrontDeskNote(HousekeepingTable, optimistic_lock=True):
+class FrontDeskNote(OpsTable, optimistic_lock=True):
     front_desk_note_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     room_id: Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
@@ -352,7 +352,7 @@ class DoorEvent(SecurityTable):
         return (pg.PartitionBy.range(cls.scanned_at),)
 
 
-class GuestReview(FrontDeskTable):
+class GuestReview(DeskTable):
     guest_review_id: Col[int] = pg.pk(default=pg.identity())
     guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str]

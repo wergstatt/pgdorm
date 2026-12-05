@@ -53,7 +53,7 @@ class Dormitory(CoreTable):
     opened_on: Col[date]
 
 
-class Room(HousekeepingTable):
+class Room(OpsTable):
     room_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
@@ -76,7 +76,7 @@ class Room(HousekeepingTable):
         )
 
 
-class Guest(FrontDeskTable, comment="Registered elephant guests across all dormitories."):
+class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
     guest_id: Col[int] = pg.pk(default=pg.identity())
     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
     email: Col[Email] = pg.col(

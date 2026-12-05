@@ -156,15 +156,15 @@ def test_multi_schema_stitches_cleanly() -> None:
 
     stitched = (
         *schema.CORE_TABLES,
-        *schema.FRONT_DESK_TABLES,
-        *schema.HOUSEKEEPING_TABLES,
+        *schema.DESK_TABLES,
+        *schema.OPS_TABLES,
         *schema.SECURITY_TABLES,
     )
     assert set(stitched) == set(schema.ALL_TABLES)
     validate_schema_set(stitched)
     svg = pg.to_svg_erd(*stitched)
     assert "<svg" in svg
-    assert {t.__pg_schema__ for t in stitched} == {"core", "front_desk", "housekeeping", "security"}
+    assert {t.__pg_schema__ for t in stitched} == {"core", "desk", "ops", "security"}
 
 
 def test_feature_ledger_owners_exist_and_are_exercised() -> None:

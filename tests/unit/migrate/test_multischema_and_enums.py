@@ -11,7 +11,7 @@ def test_migration_app_schemas_single_and_multi() -> None:
     assert empty_app.schemas == ("app",)
 
     multi_app = pgm.MigrationApp(tables=(Region, Dormitory, Room, Guest, Booking))
-    assert multi_app.schemas == ("core", "front_desk", "housekeeping")
+    assert multi_app.schemas == ("core", "desk", "ops")
 
 
 def test_multischema_diff_emits_create_schema_and_breaks_cross_schema_fk_cycle() -> None:
@@ -29,7 +29,7 @@ def test_multischema_diff_emits_create_schema_and_breaks_cross_schema_fk_cycle()
             pgm.FkSnapshot(
                 name="fk_alpha_beta",
                 columns=("b_id",),
-                ref_schema="front_desk",
+                ref_schema="desk",
                 ref_table="beta",
                 ref_columns=("b_id",),
             ),
@@ -37,7 +37,7 @@ def test_multischema_diff_emits_create_schema_and_breaks_cross_schema_fk_cycle()
     )
     tbl_b = pgm.TableSnapshot(
         name="beta",
-        schema="front_desk",
+        schema="desk",
         columns=(col_b, col_a_fk),
         primary_key_columns=("b_id",),
         foreign_keys=(
@@ -53,68 +53,68 @@ def test_multischema_diff_emits_create_schema_and_breaks_cross_schema_fk_cycle()
     empty = pgm.SchemaSnapshot(schema="public", schemas=(), tables={})
     desired = pgm.SchemaSnapshot(
         schema="public",
-        schemas=("core", "front_desk"),
-        tables={"core.alpha": tbl_a, "front_desk.beta": tbl_b},
+        schemas=("core", "desk"),
+        tables={"core.alpha": tbl_a, "desk.beta": tbl_b},
     )
     ops = pgm.diff_snapshots(empty, desired)
     assert isinstance(ops[0], pgm.CreateSchema)
     assert isinstance(ops[1], pgm.CreateSchema)
-    assert {ops[0].schema, ops[1].schema} == {"core", "front_desk"}
+    assert {ops[0].schema, ops[1].schema} == {"core", "desk"}
     fk_ops = [op for op in ops if isinstance(op, pgm.AddForeignKey)]
     assert len(fk_ops) == 1
-    assert fk_ops[0].schema in ("core", "front_desk")
+    assert fk_ops[0].schema in ("core", "desk")
 
 
 def test_qualified_enum_diff_no_op_and_array_mismatch() -> None:
     cur_tbl = pgm.TableSnapshot(
         name="booking",
-        schema="front_desk",
+        schema="desk",
         columns=(
             pgm.ColumnSnapshot(name="booking_id", pg_type="bigint", primary_key=True),
-            pgm.ColumnSnapshot(name="status", pg_type="front_desk.booking_status"),
-            pgm.ColumnSnapshot(name="tags", pg_type="front_desk.booking_status[]"),
+            pgm.ColumnSnapshot(name="status", pg_type="desk.booking_status"),
+            pgm.ColumnSnapshot(name="tags", pg_type="desk.booking_status[]"),
         ),
     )
     des_same = pgm.TableSnapshot(
         name="booking",
-        schema="front_desk",
+        schema="desk",
         columns=(
             pgm.ColumnSnapshot(name="booking_id", pg_type="bigint", primary_key=True),
             pgm.ColumnSnapshot(name="status", pg_type="booking_status"),
             pgm.ColumnSnapshot(name="tags", pg_type="booking_status[]"),
         ),
     )
-    cur = pgm.SchemaSnapshot(schema="front_desk", tables={"booking": cur_tbl})
-    des = pgm.SchemaSnapshot(schema="front_desk", tables={"booking": des_same})
+    cur = pgm.SchemaSnapshot(schema="desk", tables={"booking": cur_tbl})
+    des = pgm.SchemaSnapshot(schema="desk", tables={"booking": des_same})
     assert pgm.diff_snapshots(cur, des) == ()
 
     des_arr_mismatch = pgm.TableSnapshot(
         name="booking",
-        schema="front_desk",
+        schema="desk",
         columns=(
             pgm.ColumnSnapshot(name="booking_id", pg_type="bigint", primary_key=True),
             pgm.ColumnSnapshot(name="status", pg_type="booking_status"),
-            pgm.ColumnSnapshot(name="tags", pg_type="front_desk.booking_status"),
+            pgm.ColumnSnapshot(name="tags", pg_type="desk.booking_status"),
         ),
     )
     ops = pgm.diff_snapshots(
-        cur, pgm.SchemaSnapshot(schema="front_desk", tables={"booking": des_arr_mismatch})
+        cur, pgm.SchemaSnapshot(schema="desk", tables={"booking": des_arr_mismatch})
     )
     assert any(isinstance(op, pgm.AlterColumnType) and op.column == "tags" for op in ops)
 
 
 def test_scaffold_models_assimilates_qualified_enums() -> None:
     snap = pgm.SchemaSnapshot(
-        schema="front_desk",
+        schema="desk",
         tables={
             "booking": pgm.TableSnapshot(
                 name="booking",
-                schema="front_desk",
+                schema="desk",
                 columns=(
                     pgm.ColumnSnapshot(
                         name="booking_id", pg_type="bigint", primary_key=True, identity=True
                     ),
-                    pgm.ColumnSnapshot(name="status", pg_type="front_desk.booking_status"),
+                    pgm.ColumnSnapshot(name="status", pg_type="desk.booking_status"),
                     pgm.ColumnSnapshot(name="priority", pg_type="priority_level"),
                 ),
                 primary_key_columns=("booking_id",),
@@ -125,8 +125,8 @@ def test_scaffold_models_assimilates_qualified_enums() -> None:
         snap,
         enum_types={
             "booking_status": ("pending", "confirmed"),
-            "front_desk.priority_level": ("low", "high"),
-            "front_desk.unused_enum": ("x",),
+            "desk.priority_level": ("low", "high"),
+            "desk.unused_enum": ("x",),
         },
     )
     scaf = pgm.scaffold_models(snap, adoption=adoption)

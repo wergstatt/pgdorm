@@ -10,18 +10,18 @@ from schema import DATABASE_URL
 SCHEMA = "ex_schema_guardrails"
 
 
-class AccessZoneType(pg.TypeTable, schema="public"):
+class AccessZoneType(pg.TypeTable, schema="core"):
     LOBBY = 1
     SPA = 2
     ROOFTOP = 3
 
 
-class KeycardBatch(pg.Table, schema="public"):
+class KeycardBatch(pg.Table, schema="ops"):
     keycard_batch_id: Col[int] = pg.pk(default=pg.identity())
     created_at: Col[datetime] = pg.created_at()
 
 
-class Keycard(pg.Table, schema="public"):
+class Keycard(pg.Table, schema="ops"):
     keycard_id: Col[int] = pg.pk(default=pg.identity())
     keycard_batch_id: Col[int] = pg.fk(KeycardBatch, on_delete=pg.enums.OnDelete.CASCADE)
     primary_access_zone_type_id: Col[AccessZoneType] = pg.col(default=AccessZoneType.LOBBY)

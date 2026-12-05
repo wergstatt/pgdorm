@@ -32,7 +32,7 @@ Six core tables join the building from [`examples/schema/__init__.py`](../../../
 
 <!-- dorm:schema Booking, BookingGuest, Charge, RoomAssignment -->
 ```python title="examples/schema/ · Booking, BookingGuest, Charge, RoomAssignment"
-class Booking(FrontDeskTable):
+class Booking(DeskTable):
     booking_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     primary_guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -54,7 +54,7 @@ class Booking(FrontDeskTable):
         )
 
 
-class BookingGuest(FrontDeskTable):
+class BookingGuest(DeskTable):
     booking_guest_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -64,7 +64,7 @@ class BookingGuest(FrontDeskTable):
         return (pg.Unique(cls.booking_id, cls.guest_id),)
 
 
-class Charge(FrontDeskTable):
+class Charge(DeskTable):
     charge_id: Col[int] = pg.pk(default=pg.identity())
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     charge_kind_type_id: Col[ChargeKind]
@@ -78,7 +78,7 @@ class Charge(FrontDeskTable):
         return (pg.Generated(cls.amount, cls.quantity * cls.unit_price),)
 
 
-class RoomAssignment(FrontDeskTable):
+class RoomAssignment(DeskTable):
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     stay: Col[Range[date]]
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)

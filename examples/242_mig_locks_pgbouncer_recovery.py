@@ -41,7 +41,7 @@ BASE_TABLES: tuple[pg.AnyTable, ...] = (
 
 
 class AfterNotNull:
-    class Guest(pg.Table, schema="front_desk"):
+    class Guest(pg.Table, schema="desk"):
         guest_id: pg.Col[int] = pg.pk(default=pg.identity())
         public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: pg.Col[Email] = pg.col(unique=True)
@@ -68,7 +68,7 @@ class AfterNotNull:
 
 
 class AfterNote:
-    class Booking(pg.Table, schema="front_desk"):
+    class Booking(pg.Table, schema="desk"):
         booking_id: pg.Col[int] = pg.pk(default=pg.identity())
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         primary_guest_id: pg.Col[int] = pg.fk(
@@ -146,7 +146,7 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
                 unique=True,
             ),
             online=True,
-            schema="front_desk",
+            schema="desk",
         )
     except pg.UniqueViolationError:
         print("concurrent index failed on duplicate rows (left INVALID)")
@@ -155,7 +155,7 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     # Simulate a crash right after step 0 of NOT NULL NOT VALID (leaves convalidated = false).
     nn_plan = pgm.compile_plan(
         [pgm.set_not_null(Guest.phone, constraint_name="guest_phone_not_null")],
-        schema="front_desk",
+        schema="desk",
         online=True,
     )
     await pgm.execute_step(pool, nn_plan.steps[0])
@@ -163,9 +163,9 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     # check_drift() detects BOTH broken catalog artifacts immediately!
     drift = await pgm.check_drift(pool, tables=BASE_TABLES)
     print(f"invalid_indexes={drift.invalid_indexes}")
-    # => invalid_indexes=(('front_desk.booking', 'idx_booking_guest_bad'),)
+    # => invalid_indexes=(('desk.booking', 'idx_booking_guest_bad'),)
     print(f"unvalidated_constraints={drift.unvalidated_constraints}")
-    # => unvalidated_constraints=(('front_desk.guest', 'guest_phone_not_null'),)
+    # => unvalidated_constraints=(('desk.guest', 'guest_phone_not_null'),)
 
     # Plan + sync: pgdorm drops the invalid index and validates NOT NULL automatically!
     plan = await pgm.plan_migration(pool, NOT_NULL_TABLES, title="recover")

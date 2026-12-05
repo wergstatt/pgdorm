@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from examples.schema.front_desk import (
+from examples.schema.desk import (
     Booking,
     DormitoryHeadcount,
     DormitoryRevenue,
@@ -30,7 +30,7 @@ def test_migration_app_plans_programmable_objects_in_order(tmp_path: Path) -> No
         routines=(immutable_unaccent, nightly_price, legacy),
         schema="public",
     )
-    assert app.schemas == ("front_desk", "security")
+    assert app.schemas == ("desk", "security")
 
     steps, hazards = app.plan_objects()
     assert hazards == ()
@@ -51,10 +51,10 @@ def test_migration_app_skips_canonical_matches_and_flags_rebuild_hazards() -> No
         routines=(immutable_unaccent,),
         schema="public",
     )
-    fn_sig = "front_desk.immutable_unaccent(text)"
-    view_key = "front_desk.dormitory_headcount"
-    mat_key = "front_desk.dormitory_revenue"
-    tr_key = f"front_desk.booking.{Booking.__pg_triggers__[0].name}"
+    fn_sig = "desk.immutable_unaccent(text)"
+    view_key = "desk.dormitory_headcount"
+    mat_key = "desk.dormitory_revenue"
+    tr_key = f"desk.booking.{Booking.__pg_triggers__[0].name}"
 
     # Identical canonical definitions -> no-op for matched objects
     steps_noop, hazards_noop = app.plan_objects(

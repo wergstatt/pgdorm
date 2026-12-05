@@ -41,8 +41,8 @@ _TABLE_BASE_NAMES = frozenset(
         "Table",
         "TypeTable",
         "CoreTable",
-        "FrontDeskTable",
-        "HousekeepingTable",
+        "DeskTable",
+        "OpsTable",
         "SecurityTable",
         "SecurityDeskLog",
     }
