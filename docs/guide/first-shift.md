@@ -131,5 +131,5 @@ Ready? It's Friday, 23:45 in Lisbon, and a woolly mammoth just crashed the sprea
 
 | Previous | Next |
 | :--- | ---: |
-| [← Welcome](../index.md) | [Migrations Quickstart →](migrations-quickstart.md) |
+| [← Why pgdorm? (10-Minute Evaluation)](why-pgdorm.md) | [Migrations Quickstart →](migrations-quickstart.md) |
 <!-- /dorm:nav -->

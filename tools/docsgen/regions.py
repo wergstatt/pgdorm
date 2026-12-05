@@ -28,6 +28,7 @@ REGION_KINDS = frozenset(
         "chapters",
         "cast",
         "stats",
+        "rtt-ledger",
         "features",
         "dives",
         "bench",

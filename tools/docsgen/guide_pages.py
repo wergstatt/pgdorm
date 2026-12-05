@@ -2,6 +2,14 @@ from docsgen.story_types import Page
 
 GUIDE_PAGES: tuple[Page, ...] = (
     Page(
+        path="guide/why-pgdorm.md",
+        title="Why pgdorm? A 10-Minute Evaluation",
+        nav="Why pgdorm? (10-Minute Evaluation)",
+        kind="guide",
+        section="Get Started",
+        tech_nav="Evidence-First Tour: Round Trips, Rules, Migrations",
+    ),
+    Page(
         path="guide/first-shift.md",
         title="Before Your First Shift",
         nav="Before Your First Shift",
