@@ -38,6 +38,7 @@ TOOL_TESTS: tuple[str, ...] = (
     "tools/test_docsgen_no_wheel.py",
     "tools/test_docsgen_timeless.py",
     "tools/test_verify.py",
+    "tools/test_archmap_local_tables.py",
 )
 
 type Stage = Literal["pre-commit", "pre-push"]
