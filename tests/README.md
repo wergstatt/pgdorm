@@ -57,7 +57,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
 | [`tests/unit/`](./unit/) | `test_public_submodules`, `test_py315_features`, `test_testing_helpers` | — |
-| [`docs/`](./unit/docs/) | `test_doc_guide_snippets` | — |
+| [`docs/`](./unit/docs/) | `test_doc_guide_snippets` | `test_support.dorm` |
 | [`migrate/`](./unit/migrate/) | `test_adoption_and_external`, `test_audit_pure`, `test_brownfield_bind_and_adoption`, `test_codegen_pure`, `test_ergonomics`, `test_ident_and_type_canonicalization`, `test_migrate_pure`, `test_migrate_surface`, `test_migration_versioning`, `test_onboarding_assimilate_rules`, `test_owned_sequences`, `test_prerequisites`, `test_replay_and_order`, `test_required_extensions` | — |
 | [`migrations/`](./unit/migrations/) | `test_adoption_expression_rewrite`, `test_deferrable_fks`, `test_view_dependency_hazards` | — |
 | [`model/`](./unit/model/) | `test_column_and_temporal_ergonomics`, `test_ddl_expr`, `test_enums`, `test_fts_json_arith`, `test_index_ordering`, `test_json_targets`, `test_model_sugar`, `test_model_surface`, `test_schema_rules`, `test_secret_and_ergonomics` | `test_support.dorm` |
@@ -76,7 +76,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | [`codecs/`](./integration/codecs/) | `schema`, `test_codecs` | — |
 | [`crud/`](./integration/crud/) | `schema`, `test_crud_verbs`, `test_into_projections`, `test_quickstart`, `test_readonly` | `test_support.dorm`, `test_support.factories` |
 | [`docs/`](./integration/docs/) | `test_doc_quickstart_and_library`, `test_field_notes_assimilation`, `test_field_notes_enums`, `test_field_notes_hydration`, `test_field_notes_uow`, `test_field_notes_wire_json` | — |
-| [`features/pg18/`](./integration/features/pg18/) | `schema`, `test_pg18` | — |
+| [`features/pg18/`](./integration/features/pg18/) | `schema`, `test_pg18` | `test_support.dorm`, `test_support.factories` |
 | [`features/pg19/`](./integration/features/pg19/) | `schema`, `test_pg19` | — |
 | [`graph/`](./integration/graph/) | `test_lateral_and_split`, `test_recursive_cte`, `test_set_ops` | `test_support.dorm`, `test_support.factories` |
 | [`migrations/`](./integration/migrations/) | `schema`, `test_adoption_atomicity`, `test_adoption_expression_rewrite`, `test_brownfield_bind_roundtrip`, `test_cli`, `test_data_preservation`, `test_deferrable_fks`, `test_ledger_layout`, `test_locks_and_recovery`, `test_online_ddl_and_hazards`, `test_owned_sequences`, `test_pool_mode_roundtrip`, `test_required_extensions`, `test_roundtrip_property`, `test_starter_e2e`, `test_sync_lifecycle`, `test_type_roundtrip`, `test_versioned_and_evolution`, `test_view_dependency_hazards`, `typecheck` | `test_support.ladder`, `test_support.onboarding` |
@@ -89,7 +89,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | [`plans/`](./integration/plans/) | `test_plans` | `test_support.dorm`, `test_support.factories` |
 | [`query/`](./integration/query/) | `test_asof_and_nearest_joins`, `test_correlated_subqueries_and_distinct`, `test_expr_oracle_property`, `test_expressions_and_json_mode`, `test_expressions_casts_and_enums`, `test_joined_subtypes`, `test_multi_table_dml_and_lateral`, `test_output_equivalence`, `test_relational_oracle`, `test_semi_anti_joins` | `test_support.dorm`, `test_support.factories`, `test_support.onboarding` |
 | [`relations/composite/`](./integration/relations/composite/) | `schema`, `test_composite`, `typecheck` | — |
-| [`relations/links/`](./integration/relations/links/) | `schema`, `test_links` | — |
+| [`relations/links/`](./integration/relations/links/) | `schema`, `test_links` | `test_support.dorm`, `test_support.factories` |
 | [`runtime/`](./integration/runtime/) | `test_concurrency_anomalies`, `test_pool_drop_all` | `test_support.dorm` |
 | [`runtime/cloud/`](./integration/runtime/cloud/) | `schema`, `test_cloud`, `test_doctor` | — |
 | [`runtime/listen/`](./integration/runtime/listen/) | `schema`, `test_listen` | — |
@@ -98,7 +98,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | [`runtime/telemetry/`](./integration/runtime/telemetry/) | `schema`, `test_telemetry`, `typecheck` | — |
 | [`runtime/web/`](./integration/runtime/web/) | `schema`, `test_web`, `typecheck` | — |
 | [`runtime/wire/`](./integration/runtime/wire/) | `schema`, `test_resilience_and_ergonomics`, `test_wire`, `typecheck` | — |
-| [`staging/`](./integration/staging/) | `schema`, `test_staging`, `typecheck` | — |
+| [`staging/`](./integration/staging/) | `schema`, `test_staging`, `typecheck` | `test_support.dorm`, `test_support.factories` |
 
 </details>
 

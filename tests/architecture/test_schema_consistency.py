@@ -1,4 +1,5 @@
 import importlib.util
+import re
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -147,7 +148,7 @@ def test_renovation_steps_match_declared_deltas() -> None:
 
 
 def test_feature_ledger_owners_exist_and_are_exercised() -> None:
-    """Rule F: every entry in examples/_features.py owns a real canonical table/column."""
+    """Rule F: every FEATURES owner is a real Dormitory table/column, used by examples and tests."""
     examples_dir = REPO_ROOT / "examples"
     if str(examples_dir) not in sys.path:
         sys.path.insert(0, str(examples_dir))
@@ -158,6 +159,10 @@ def test_feature_ledger_owners_exist_and_are_exercised() -> None:
         p.name: p.read_text(encoding="utf-8")
         for p in sorted(examples_dir.glob("[0-9][0-9][0-9]_*.py"))
     }
+    integration_sources = [
+        p.read_text(encoding="utf-8")
+        for p in sorted((REPO_ROOT / "tests" / "integration").rglob("test_*.py"))
+    ]
     for feat, owner in features_mod.FEATURES.items():
         assert owner.table in canonical, f"Feature {feat!r} references unknown table {owner.table}"
         tbl = canonical[owner.table]
@@ -167,4 +172,8 @@ def test_feature_ledger_owners_exist_and_are_exercised() -> None:
             )
         assert any(owner.table in src for src in example_sources.values()), (
             f"Feature {feat!r} owner {owner.table} is not referenced by any numbered example"
+        )
+        # Dormitory first: the owner is also exercised against PostgreSQL by an integration test.
+        assert any(re.search(rf"\b{owner.table}\b", src) for src in integration_sources), (
+            f"Feature {feat!r} owner {owner.table} is not used by any tests/integration test"
         )

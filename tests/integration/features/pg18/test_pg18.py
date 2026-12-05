@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -12,6 +12,8 @@ from pgdorm.testing import (
     TestDB,
 )
 from tests.integration.features.pg18.schema import Reservation, ShopOrder
+from tests.test_support.dorm import Rate, RoomCategory
+from tests.test_support.factories import seed_full_dorm
 
 
 async def test_uuidv7_virtual_generated_and_returning_old_new(
@@ -218,3 +220,34 @@ async def test_unique_nulls_distinct_and_not_distinct_roundtrip(pg_db: TestDB) -
     assert uq_by_cols[("multi_null_code",)] is False
     idx_by_cols = {i.columns: i.nulls_not_distinct for i in tbl.indexes}
     assert idx_by_cols[("idx_null_tag",)] is True
+
+
+async def test_rate_temporal_unique_rejects_overlapping_prices(dorm_db: TestDB) -> None:
+    seed = await seed_full_dorm(dorm_db)
+    lisbon = seed.dormitories[0]
+    overlapping = Rate(
+        dormitory_id=lisbon.dormitory_id,
+        room_category_type_id=RoomCategory.PENTHOUSE,
+        valid_during=Range(lower=date(2026, 5, 20), upper=date(2026, 6, 10)),
+        nightly_price=Decimal("299.00"),
+    )
+    with pytest.raises(pg.ExclusionViolationError):
+        await dorm_db.execute(pg.insert(Rate).values(overlapping))
+
+    june = Rate(
+        dormitory_id=lisbon.dormitory_id,
+        room_category_type_id=RoomCategory.PENTHOUSE,
+        valid_during=Range(lower=date(2026, 6, 1), upper=date(2026, 7, 1)),
+        nightly_price=Decimal("260.00"),
+    )
+    await dorm_db.execute(pg.insert(Rate).values(june))
+    prices = await dorm_db.all(
+        pg.select(Rate)
+        .columns(Rate.nightly_price)
+        .where(
+            (Rate.dormitory_id == lisbon.dormitory_id)
+            & (Rate.room_category_type_id == RoomCategory.PENTHOUSE)
+        )
+        .order_by(Rate.valid_during.asc())
+    )
+    assert prices == [(Decimal("240.00"),), (Decimal("260.00"),)]

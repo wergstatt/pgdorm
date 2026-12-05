@@ -9,8 +9,12 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.testing import PgContainerInfo, TestDB
-from tests.test_support.dorm import DORM_CORE_TABLES
-from tests.test_support.factories import DormSeededEnv, reset_dorm_tables, seed_full_dorm
+from tests.test_support.factories import (
+    DormSeededEnv,
+    create_dorm_schema,
+    reset_dorm_tables,
+    seed_full_dorm,
+)
 
 _TESTS_ROOT = Path(__file__).resolve().parent.parent
 _VERSION_REQ_RE = re.compile(r"^(>=|==|>|<=|<)\s*(\d+)$")
@@ -99,7 +103,7 @@ async def _dorm_ro_env(pg_info: PgContainerInfo, _worker_tag: str) -> AsyncItera
         pool_mode=pg_info.pool_mode,
     )
     try:
-        await pool.create_all(*DORM_CORE_TABLES)
+        await create_dorm_schema(pool)
         seed = await seed_full_dorm(pool)
         yield DormSeededEnv(pool=pool.read_only(), schema=schema_name, seed=seed)
     finally:
@@ -127,7 +131,7 @@ async def _dorm_rw_pool(pg_info: PgContainerInfo, _worker_tag: str) -> AsyncIter
         pool_mode=pg_info.pool_mode,
     )
     try:
-        await pool.create_all(*DORM_CORE_TABLES)
+        await create_dorm_schema(pool)
         yield TestDB(pool, schema_name)
     finally:
         await pool.close()

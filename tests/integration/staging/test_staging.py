@@ -10,6 +10,8 @@ from pgdorm.testing import (
     TestDB,
 )
 from tests.integration.staging.schema import Product, ProductDropStage, ProductStage
+from tests.test_support.dorm import Guest, Species, StageGuestFeed
+from tests.test_support.factories import seed_full_dorm
 
 
 async def test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge(
@@ -291,4 +293,43 @@ async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(pg_db
         ("C1", "Updated", Decimal("12.00"), "beta"),
         ("C2", "Added v2", Decimal("30.00"), "delta"),
         ("C3", "Third", Decimal("6.00"), None),
+    ]
+
+
+async def test_nightly_guest_feed_merges_through_a_dropped_temp_stage(dorm_db: TestDB) -> None:
+    await seed_full_dorm(dorm_db)
+    feed = [
+        StageGuestFeed(
+            email="jumbo@savanna.org",
+            first_name="Jumbo",
+            last_name="Kalahari",
+            species_type_id=Species.SAVANNA,
+            country="BW",
+        ),
+        StageGuestFeed(
+            email="zuri@serengeti.org",
+            first_name="Zuri",
+            last_name="Serengeti",
+            species_type_id=Species.SAVANNA,
+        ),
+    ]
+    merge = (
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(last_name=StageGuestFeed.last_name)
+        .when_not_matched_insert(by_name=True)
+        .returning(pg.merge_action(), Guest.email)
+    )
+    async with (
+        dorm_db.trace() as tr,
+        dorm_db.transaction() as tx,
+        tx.pipeline(commit=True) as pipe,
+    ):
+        pipe.stage(StageGuestFeed, feed, index_on=(StageGuestFeed.email,))
+        actions = pipe.add(merge)
+    assert tr.rtts == 1
+    assert sorted(actions.all()) == [
+        ("INSERT", "zuri@serengeti.org"),
+        ("UPDATE", "jumbo@savanna.org"),
     ]

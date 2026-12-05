@@ -1,7 +1,8 @@
-"""Canonical re-export of The Elephant Dormitory schema for shared integration tests.
+"""The Elephant Dormitory schema: the one schema every unit and integration test uses.
 
-Never add test-only hacks to `examples/schema.py`; specialized edge-case tests should
-define small local micro-schemas next to their test module.
+A test that needs something the Dormitory lacks grows the Dormitory through the story, never
+through test-only hacks in `examples/schema.py` or a local micro-schema; see AGENTS.md,
+"Dormitory first". Local tables are allowed only inside `with pytest.raises(...)`.
 """
 
 import pgdorm as pg
@@ -31,6 +32,7 @@ from schema import (
     FrontDeskNote,
     Guest,
     GuestReview,
+    GuestReviewArchive,
     LowerEmail,
     LoyaltyTier,
     LoyaltyTierType,
@@ -55,8 +57,8 @@ from schema import (
     VoucherPayment,
 )
 
-# Tables without DoorEvent (partitioned parent requires child partitions before inserts).
-DORM_CORE_TABLES: tuple[pg.AnyTable, ...] = ACT2_TABLES
+# Every Dormitory table; `create_dorm_schema` also adds DoorEvent's catch-all partition.
+DORM_CORE_TABLES: tuple[pg.AnyTable, ...] = ALL_TABLES
 
 TYPE_DORM_TABLES: tuple[pg.AnyTable, ...] = tuple(
     t for t in DORM_CORE_TABLES if t.__pg_is_type_table__
@@ -65,6 +67,9 @@ TYPE_DORM_TABLES: tuple[pg.AnyTable, ...] = tuple(
 # Child-before-parent deletion order so `reset_dorm_tables` clears all rows in 1 RTT
 # without touching static `TypeTable` seeds.
 MUTABLE_DORM_TABLES: tuple[type[pg.Table], ...] = (
+    DoorEvent,
+    GuestReviewArchive,
+    GuestReview,
     FrontDeskNote,
     CleaningTask,
     MaintenanceTask,
@@ -110,6 +115,7 @@ __all__ = [
     "FrontDeskNote",
     "Guest",
     "GuestReview",
+    "GuestReviewArchive",
     "LowerEmail",
     "LoyaltyTier",
     "LoyaltyTierType",
