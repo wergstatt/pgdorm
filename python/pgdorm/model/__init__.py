@@ -40,9 +40,12 @@ from pgdorm.model._constraints import (
     make_legacy_generated,
 )
 from pgdorm.model._defaults import (
+    ServerDefault,
     current_date,
     identity,
     now,
+    server_default,
+    time_ordered_bigint,
     uuidv4,
     uuidv7,
 )
@@ -200,6 +203,7 @@ __all__ = [
     "RelationProtocol",
     "ResolvedForeignKey",
     "SchemaLintError",
+    "ServerDefault",
     "SetNull",
     "StiVariantInfo",
     "Table",
@@ -269,7 +273,9 @@ __all__ = [
     "row_to_json",
     "rows_between",
     "self_fk",
+    "server_default",
     "table_row",
+    "time_ordered_bigint",
     "to_jsonb",
     "to_svg_erd",
     "to_tsquery",

@@ -152,3 +152,55 @@ pub(crate) fn ddl_alter_sequence_owned_by(
         column,
     })
 }
+
+pub(crate) fn ddl_drop_sequence(schema: String, name: String, if_exists: bool) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::DropSequence {
+        schema,
+        name,
+        if_exists,
+    })
+}
+
+pub(crate) fn ddl_drop_constraint(schema: String, table: String, name: String) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::DropConstraint {
+        schema,
+        table,
+        name,
+    })
+}
+
+pub(crate) fn ddl_validate_constraint(
+    schema: String,
+    table: String,
+    name: String,
+) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::ValidateConstraint {
+        schema,
+        table,
+        name,
+    })
+}
+
+pub(crate) fn ddl_drop_index(schema: String, name: String, concurrently: bool) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::DropIndex {
+        schema,
+        name,
+        concurrently,
+    })
+}
+
+pub(crate) fn ddl_enable_rls(schema: String, table: String, force: bool) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::EnableRls {
+        schema,
+        table,
+        force,
+    })
+}
+
+pub(crate) fn ddl_drop_schema(schema: String, if_exists: bool, cascade: bool) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::DropSchema {
+        schema,
+        if_exists,
+        cascade,
+    })
+}

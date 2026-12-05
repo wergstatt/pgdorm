@@ -39,7 +39,7 @@ function_cognitive = 15  # SonarSource default threshold
 "python/pgdorm/migrate/_exec/_runner.py" = 543
 "python/pgdorm/model/_columns.py" = 367
 "python/pgdorm/model/_expr.py" = 565
-"python/pgdorm/model/_table.py" = 482
+"python/pgdorm/model/_table.py" = 477
 "python/pgdorm/model/_types.py" = 371
 "python/pgdorm/query/_select.py" = 407
 "python/pgdorm/runtime/_doctor.py" = 351
@@ -49,7 +49,7 @@ function_cognitive = 15  # SonarSource default threshold
 "tools/docsgen/bench.py" = 982
 "tools/docsgen/bench_code.py" = 366
 "tools/docsgen/bench_orm.py" = 374
-"tools/docsgen/story.py" = 624
+"tools/docsgen/story.py" = 621
 "tools/release.py" = 606
 
 # Grandfathered functions over `function_cognitive`: path::function = cap.

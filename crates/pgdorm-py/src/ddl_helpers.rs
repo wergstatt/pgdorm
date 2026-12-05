@@ -130,12 +130,40 @@ pub fn build_temp_scratch(
     }
 }
 
-pub fn build_col_identity(schema: String, table: String, column: String, add: bool) -> DdlStmt {
+pub type PyIdentitySeqOptionsTuple = (
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    Option<bool>,
+);
+
+pub fn build_col_identity(
+    schema: String,
+    table: String,
+    column: String,
+    add: bool,
+    seq_options: Option<PyIdentitySeqOptionsTuple>,
+) -> DdlStmt {
     if add {
+        let options = seq_options.map(
+            |(start_with, increment_by, min_value, max_value, cache, cycle)| {
+                pgdorm_compiler::IdentitySeqOptions {
+                    start_with,
+                    increment_by,
+                    min_value,
+                    max_value,
+                    cache,
+                    cycle,
+                }
+            },
+        );
         DdlStmt::AddColumnIdentity {
             schema,
             table,
             column,
+            options,
         }
     } else {
         DdlStmt::DropColumnIdentity {

@@ -41,6 +41,7 @@ from pgdorm.migrate._plan._ops_index import (
 from pgdorm.migrate._plan._ops_misc import (
     AnalyzeTable,
     CreatePolicy,
+    DropSequence,
     EnableRls,
     GrantSchema,
     RunPython,
@@ -74,7 +75,8 @@ __all__ = [
     "AddTemporalConstraint", "AddUnique", "AlterColumnExpression", "AlterColumnType",
     "AnalyzeTable", "CreateExtension", "CreateIndex", "CreatePolicy", "CreateSchema",
     "CreateTable", "DropColumn", "DropColumnDefault", "DropColumnIdentity", "DropConstraint",
-    "DropIndex", "DropNotNull", "DropSchema", "DropTable", "EnableRls", "GrantSchema",
+    "DropIndex", "DropNotNull", "DropSchema", "DropSequence", "DropTable", "EnableRls",
+    "GrantSchema",
     "MigrationOp", "RenameColumn", "RenameTable",
     "RestartIdentity", "RunPython", "SetColumnDefault", "SetNotNull", "SyncTypeTable",
     "ValidateConstraint", "add_check", "add_column", "add_primary_key", "add_unique",
@@ -89,6 +91,7 @@ type MigrationOp = (
     CreateExtension
     | CreateSchema
     | DropSchema
+    | DropSequence
     | CreateTable
     | DropTable
     | RenameTable

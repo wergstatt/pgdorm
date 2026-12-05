@@ -58,6 +58,13 @@ from pgdorm.migrate._assimilate._runner import (
     scaffold_from_db,
     sync_identity_from_max,
 )
+from pgdorm.migrate._assimilate._sequences import (
+    SequenceState,
+    SerialConversionSpec,
+    apply_serial_conversions,
+    check_unshared_sequence,
+    parse_nextval_ref,
+)
 
 __all__ = [
     "LEGACY_MIGRATION_TABLES",
@@ -78,15 +85,19 @@ __all__ = [
     "OnboardingWorkflowStep",
     "RoutineInfo",
     "ScaffoldResult",
+    "SequenceState",
+    "SerialConversionSpec",
     "TableMapping",
     "TriggerInfo",
     "TypeTableCandidate",
     "ViewInfo",
     "analyze_onboarding",
+    "apply_serial_conversions",
     "assimilate_column_name",
     "assimilate_table_name",
     "audit_schema",
     "build_adoption_ops",
+    "check_unshared_sequence",
     "detect_rename_impacts",
     "execute_plan_tx",
     "finalize_external",
@@ -94,6 +105,7 @@ __all__ = [
     "legacy_check",
     "legacy_generated",
     "legacy_where",
+    "parse_nextval_ref",
     "plan_adoption",
     "render_phased_sql",
     "scaffold_from_db",

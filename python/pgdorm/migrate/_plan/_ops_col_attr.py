@@ -150,6 +150,9 @@ class AddColumnIdentity(_TableOp):
     op_kind: ClassVar[str] = "add_column_identity"
     table: str
     column: str
+    seq_options: (
+        tuple[int | None, int | None, int | None, int | None, int | None, bool | None] | None
+    ) = None
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         def _set_identity(col: ColumnSnapshot) -> ColumnSnapshot:
@@ -173,7 +176,9 @@ class AddColumnIdentity(_TableOp):
         return frozenset({dep_absent("default", schema, self.table, self.column)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        ddl = RustCompiledDdl.add_column_identity(ctx.schema, self.table, self.column)
+        ddl = RustCompiledDdl.add_column_identity(
+            ctx.schema, self.table, self.column, self.seq_options
+        )
         return (self._step(ddl, f"Add identity on {self.table}.{self.column}", retry=True),)
 
 

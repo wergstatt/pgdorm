@@ -1,4 +1,4 @@
-<!-- archmap source sha256=c262aec8f37e49722b68ab791d3d490d37e64a83f15b12748e80cb619f5bfb92 -->
+<!-- archmap source sha256=2a61093bd3861c8ee80b3c4bafe78f0b8a86fbea77d9cf5f37a7c0722d899f36 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 386.00 706.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:515px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -141,7 +141,7 @@
 <title>pgdorm.migrate._assimilate</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M239.41,-466.08C239.41,-466.08 118.6,-466.08 118.6,-466.08 113.14,-466.08 107.67,-460.62 107.67,-455.16 107.67,-455.16 107.67,-444.24 107.67,-444.24 107.67,-438.78 113.13,-433.32 118.59,-433.32 118.59,-433.32 239.4,-433.32 239.4,-433.32 244.86,-433.32 250.32,-438.78 250.32,-444.24 250.32,-444.24 250.32,-455.16 250.32,-455.16 250.32,-460.62 244.86,-466.08 239.41,-466.08"/>
 <text xml:space="preserve" text-anchor="middle" x="179" y="-452.75" font-family="Courier,monospace" font-size="11.00">migrate._assimilate</text>
-<text xml:space="preserve" text-anchor="middle" x="179" y="-439.25" font-family="Courier,monospace" font-size="11.00">20 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="179" y="-439.25" font-family="Courier,monospace" font-size="11.00">21 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._assimilate&#45;&gt;pgdorm.migrate._exec</title>

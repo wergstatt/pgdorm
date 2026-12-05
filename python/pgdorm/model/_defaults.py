@@ -1,9 +1,11 @@
 import copy
 import json
 import math
+import secrets
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import Enum
 from uuid import uuid4
@@ -85,6 +87,52 @@ def uuidv7(*, client_generated: bool = False) -> ServerDefault:
         is_pk_mode=True,
         client_factory=new_uuidv7 if client_generated else None,
     )
+
+
+def server_default(
+    expr: str,
+    *,
+    client_factory: Callable[[], PgValue] | None = None,
+) -> ServerDefault:
+    """Declare a server-side PostgreSQL `DEFAULT` expression with an optional client factory."""
+    cleaned = expr.strip()
+    if not cleaned:
+        raise ValueError("server_default() requires a non-empty SQL expression.")
+    return ServerDefault(sql=cleaned, is_pk_mode=True, client_factory=client_factory)
+
+
+_DEFAULT_TIME_ORDERED_EPOCH = datetime(2025, 1, 1, tzinfo=UTC)
+
+
+def _make_time_ordered_bigint_factory(epoch_ms: int, random_bits: int) -> Callable[[], int]:
+    def _gen() -> int:
+        ms = (time.time_ns() // 1_000_000) - epoch_ms
+        return (ms << random_bits) | secrets.randbits(random_bits)
+
+    return _gen
+
+
+def time_ordered_bigint(
+    *,
+    epoch: datetime = _DEFAULT_TIME_ORDERED_EPOCH,
+    random_bits: int = 13,
+    client_generated: bool = False,
+) -> ServerDefault:
+    """Time-ordered 63-bit `BIGINT` generator (`(ms_since_epoch << random_bits) | rand`)."""
+    if epoch.tzinfo is None:
+        raise ValueError("time_ordered_bigint() requires a timezone-aware epoch datetime.")
+    if not (1 <= random_bits <= 22):
+        raise ValueError(
+            f"time_ordered_bigint() random_bits must be between 1 and 22, got {random_bits}."
+        )
+    epoch_ms = int(epoch.timestamp() * 1000)
+    rand_scale = 1 << random_bits
+    sql = (
+        f"(((cast(extract(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT) - {epoch_ms}) "
+        f"<< {random_bits}) | cast(floor(random() * {rand_scale}) AS BIGINT))"
+    )
+    factory = _make_time_ordered_bigint_factory(epoch_ms, random_bits) if client_generated else None
+    return ServerDefault(sql=sql, is_pk_mode=True, client_factory=factory)
 
 
 def _quote_sql_str(value: str) -> str:

@@ -16,8 +16,10 @@ from pgdorm.migrate._catalog import (
 from pgdorm.migrate._plan._op_base import (
     NORM_TO_WIRE_TYPE,
     CompileContext,
+    OperationDependency,
     _BaseOp,
     _TableOp,
+    dep_absent,
     ident_len_hazards,
     parse_seed_pk,
     require_table,
@@ -189,6 +191,30 @@ class GrantSchema(_BaseOp):
         ddl = RustCompiledDdl.grant_schema(self.schema, self.role, self.scope)
         desc = f"Grant {self.scope} on {self.schema} to {self.role}"
         return (self._step(ddl, desc, lock=LockMode.NONE),)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropSequence(_BaseOp):
+    op_kind: ClassVar[str] = "drop_sequence"
+    name: str
+    seq_schema: str | None = None
+    table: str | None = None
+    column: str | None = None
+    if_exists: bool = True
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:  # pragma: no cover - exercised by live PG serial tests
+        if self.table is not None and self.column is not None:
+            return frozenset({dep_absent("default", schema, self.table, self.column)})
+        return frozenset()
+
+    def compile_steps(
+        self, ctx: CompileContext
+    ) -> tuple[MigrationStep, ...]:  # pragma: no cover - exercised by live PG serial tests
+        target_schema = self.seq_schema or ctx.schema
+        ddl = RustCompiledDdl.drop_sequence(target_schema, self.name, self.if_exists)
+        return (self._step(ddl, f"Drop sequence {target_schema}.{self.name}", retry=True),)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

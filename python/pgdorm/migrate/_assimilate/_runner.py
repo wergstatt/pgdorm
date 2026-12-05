@@ -15,6 +15,10 @@ from pgdorm.migrate._assimilate._audit import analyze_onboarding
 from pgdorm.migrate._assimilate._audit_pg import introspect_catalog_extras
 from pgdorm.migrate._assimilate._codegen import ScaffoldResult, scaffold_models
 from pgdorm.migrate._assimilate._external import split_plan_phases
+from pgdorm.migrate._assimilate._sequences import (
+    apply_serial_conversions,
+    introspect_serial_conversions,
+)
 from pgdorm.migrate._catalog import (
     MigrationEventTypeEnum,
     MigrationModeEnum,
@@ -68,6 +72,8 @@ async def plan_adoption(
         canonical_desired=canon_desired,
         allow_unmapped_drops=allow_unmapped_drops,
     )
+    conversions = await introspect_serial_conversions(pool, live, adoption)
+    ops = apply_serial_conversions(ops, conversions)
     impacts = detect_rename_impacts(adoption, live, extras)
     plan = compile_plan(
         ops,
