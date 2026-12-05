@@ -64,6 +64,7 @@
 /guide/coming-from-other-orms/#application-code-translation-django-sqlalchemy-2
 /guide/coming-from-other-orms/#django-orm-pgdorm
 /guide/coming-from-other-orms/#sqlalchemy-2-tortoise-piccolo-peewee-pgdorm
+/guide/coming-from-other-orms/#relational-join-sugar-you-dont-have-to-hand-roll
 /guide/coming-from-other-orms/#schema-assimilation-walkthroughs-all-7-frameworks
 /guide/coming-from-other-orms/#house-rules-that-will-surprise-you-in-a-good-way
 /guide/library-authors/
