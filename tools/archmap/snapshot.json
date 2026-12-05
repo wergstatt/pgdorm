@@ -61,19 +61,19 @@
     "fan_in": [
       [
         "pgdorm._pgdorm",
-        57
+        58
       ],
       [
         "pgdorm.model",
-        55
-      ],
-      [
-        "pgdorm.enums",
-        48
+        57
       ],
       [
         "pgdorm.migrate._catalog",
-        47
+        51
+      ],
+      [
+        "pgdorm.enums",
+        49
       ],
       [
         "pgdorm.migrate.enums",
@@ -83,7 +83,7 @@
     "fan_out": [
       [
         "pgdorm.model",
-        21
+        22
       ],
       [
         "pgdorm.migrate._assimilate._runner",
@@ -206,7 +206,7 @@
       [
         "pgdorm.migrate._catalog",
         "pgdorm._pgdorm",
-        3
+        4
       ],
       [
         "pgdorm.migrate._catalog",
@@ -216,7 +216,7 @@
       [
         "pgdorm.migrate._catalog",
         "pgdorm.model",
-        7
+        9
       ],
       [
         "pgdorm.migrate._catalog",
@@ -316,7 +316,7 @@
       [
         "pgdorm.migrate._plan",
         "pgdorm.migrate._catalog",
-        18
+        22
       ],
       [
         "pgdorm.migrate._plan",
@@ -341,7 +341,7 @@
       [
         "pgdorm.model",
         "pgdorm.enums",
-        14
+        15
       ],
       [
         "pgdorm.query",
@@ -425,12 +425,12 @@
       "pgdorm.enums": 1,
       "pgdorm.migrate": 2,
       "pgdorm.migrate._assimilate": 20,
-      "pgdorm.migrate._catalog": 10,
+      "pgdorm.migrate._catalog": 13,
       "pgdorm.migrate._cli": 8,
       "pgdorm.migrate._exec": 8,
-      "pgdorm.migrate._plan": 21,
+      "pgdorm.migrate._plan": 25,
       "pgdorm.migrate.enums": 1,
-      "pgdorm.model": 31,
+      "pgdorm.model": 33,
       "pgdorm.query": 24,
       "pgdorm.runtime": 12,
       "pgdorm.testing": 1,

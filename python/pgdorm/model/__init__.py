@@ -100,6 +100,7 @@ from pgdorm.model._fts_json import (
     websearch_to_tsquery,
 )
 from pgdorm.model._meta import TableMeta
+from pgdorm.model._object_specs import RelationProtocol, TriggerSpec
 from pgdorm.model._registry import FrozenRegistry, Registry
 from pgdorm.model._rules import validate_schema_set
 from pgdorm.model._table import AnyTable, Table, to_svg_erd
@@ -196,6 +197,7 @@ __all__ = [
     "QueryBuildError",
     "Range",
     "Registry",
+    "RelationProtocol",
     "ResolvedForeignKey",
     "SchemaLintError",
     "SetNull",
@@ -208,6 +210,7 @@ __all__ = [
     "TemporalPrimaryKey",
     "TemporalUnique",
     "Timestamp",
+    "TriggerSpec",
     "TsQuery",
     "TsVector",
     "TypeDecorator",
