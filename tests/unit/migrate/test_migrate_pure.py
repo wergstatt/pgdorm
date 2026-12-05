@@ -631,3 +631,16 @@ def test_identity_temporal_check_sig_and_rename_hints() -> None:
     )
     assert drop_ev < create_ev
     assert pgm.detect_potential_renames(s_cur, s_des) == ()
+
+
+def test_create_table_with_registered_expression_index_emits_function_ddl() -> None:
+    from tests.test_support.dorm import Guest
+
+    snap = pgm.snapshot_from_tables(Guest, schema="front_desk")
+    guest_tbl = snap.tables["guest"]
+    plan = pgm.compile_plan([pgm.CreateTable(table=guest_tbl)], schema="front_desk")
+    sql = "\n".join(s.sql for s in plan.steps if s.sql)
+    assert "CREATE EXTENSION IF NOT EXISTS" in sql
+    assert "unaccent" in sql
+    assert "CREATE OR REPLACE FUNCTION" in sql
+    assert "immutable_unaccent" in sql

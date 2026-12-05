@@ -234,7 +234,7 @@ async def test_auto_fk_index_created_and_container_ready(
         )
     )
     review_snap = pgm.snapshot_from_tables(*GUEST_TABLES, schema=pg_db.schema).tables[
-        "guest_review"
+        "front_desk.guest_review"
     ]
     expected_fk_idx = next(i.name for i in review_snap.indexes if i.columns == ("guest_id",))
     assert expected_fk_idx in {r[0] for r in idx_rows}

@@ -28,6 +28,16 @@ def compile_op_steps(
     return op.compile_steps(ctx)
 
 
+def _collect_table_schemas(*snaps: SchemaSnapshot | None) -> dict[str, str]:
+    table_schemas: dict[str, str] = {}
+    for snap in snaps:
+        if snap is not None:
+            for tbl in snap.tables.values():
+                if tbl.schema:
+                    table_schemas[tbl.name] = tbl.schema
+    return table_schemas
+
+
 def compile_plan(
     ops: Sequence[MigrationOp],
     *,
@@ -44,12 +54,7 @@ def compile_plan(
     steps: list[MigrationStep] = []
     hazards: list[MigrationHazard] = []
     new_tables: set[str] = set()
-    table_schemas: dict[str, str] = {}
-    for snap in (current_snapshot, target_snapshot):
-        if snap is not None:
-            for tbl in snap.tables.values():
-                if tbl.schema:
-                    table_schemas[tbl.name] = tbl.schema
+    table_schemas = _collect_table_schemas(current_snapshot, target_snapshot)
 
     for op in ops:
         if isinstance(op, CreateTable):

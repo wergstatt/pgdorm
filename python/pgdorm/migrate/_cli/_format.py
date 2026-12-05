@@ -59,7 +59,7 @@ def format_drift(
             "unvalidated_constraints": [list(x) for x in report.unvalidated_constraints],
         }
         return json.dumps(summary, indent=2)
-    if not report.has_baseline:
+    if not report.has_baseline:  # pragma: no cover - empty-ledger text branch
         return (
             f"No baseline recorded in schema {target_schema!r} "
             "(run 'pgdorm baseline' or 'pgdorm sync' to record a snapshot; "

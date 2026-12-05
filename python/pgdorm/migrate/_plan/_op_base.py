@@ -4,7 +4,7 @@ from dataclasses import dataclass, field, replace
 from typing import ClassVar
 from uuid import UUID
 
-from pgdorm._pgdorm import RustCompiledDdl
+from pgdorm._pgdorm import RustCompiledDdl, create_extension_ddl
 from pgdorm.migrate._catalog import (
     PG_MAX_IDENT_BYTES,
     ColumnSnapshot,
@@ -21,6 +21,8 @@ from pgdorm.migrate._catalog import (
     normalize_pg_type,
 )
 from pgdorm.migrate.enums import DependencyState
+from pgdorm.model import EXTENSION_SCHEMA
+from pgdorm.routine import registered_functions
 
 _IDENT_RE = re.compile(r'"([^"]+)"|\b([a-z_][a-z0-9_]*)\b', re.IGNORECASE)
 _VOLATILE_FN_RE = re.compile(
@@ -309,3 +311,21 @@ class _TableOp(_BaseOp):
                 lock=LockMode.SHARE_UPDATE_EXCLUSIVE,
             ),
         )
+
+
+def index_function_ddls(tbl: TableSnapshot) -> list[RustCompiledDdl]:
+    exprs = [e for idx in tbl.indexes for e in idx.exprs if e]
+    if not exprs:
+        return []
+    fn_ddls: list[RustCompiledDdl] = []
+    seen_fns: set[str] = set()
+    reg = registered_functions()
+    for expr in exprs:
+        for qname, fn in reg.items():
+            if qname not in seen_fns and f"{qname}(" in expr:
+                seen_fns.add(qname)
+                stmts = fn.to_ddl()
+                if any("unaccent(" in s.sql for s in stmts):  # pragma: no branch
+                    fn_ddls.append(create_extension_ddl("unaccent", EXTENSION_SCHEMA))
+                fn_ddls.extend(stmts)
+    return fn_ddls

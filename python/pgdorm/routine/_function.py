@@ -16,16 +16,7 @@ from pgdorm.model import (
 )
 from pgdorm.query import ScalarExpr, Select
 from pgdorm.query import compile as compile_query
-
-_NON_IMMUTABLE_SQL_MARKERS: tuple[str, ...] = (
-    "unaccent(",
-    "now(",
-    "clock_timestamp(",
-    "statement_timestamp(",
-    "transaction_timestamp(",
-    "random(",
-    "gen_random_uuid(",
-)
+from pgdorm.routine._volatility import check_volatility_guardrail, resolve_effective_comment
 
 _ACTIVE_CALL_TRACKERS: list[list[tuple[str, Volatility]]] = []
 
@@ -111,48 +102,6 @@ def _resolve_arg_annotation(param_name: str, ann: object) -> str:
     return resolve_pg_type(type_args[0], col_origin=Col).pg_type
 
 
-def _resolve_effective_comment(comment: str | None, volatility_override: str | None) -> str | None:
-    if volatility_override is None:
-        return comment
-    reason = volatility_override.strip()
-    if not reason:
-        raise SchemaLintError("volatility_override must be a non-empty reason string")
-    if comment is None:
-        return reason
-    return f"{comment} (volatility override: {reason})"
-
-
-def _check_volatility_guardrail(
-    *,
-    qualified_name: str,
-    volatility: Volatility,
-    volatility_override: str | None,
-    reads_table: bool,
-    body_sql: str,
-    called_fns: list[tuple[str, Volatility]],
-) -> None:
-    if volatility is not Volatility.IMMUTABLE or volatility_override is not None:
-        return
-    if reads_table:
-        raise SchemaLintError(
-            f"IMMUTABLE function {qualified_name!r} reads a table; "
-            "use Volatility.STABLE or pass volatility_override='<reason>'"
-        )
-    for callee, callee_vol in called_fns:
-        if callee_vol is not Volatility.IMMUTABLE:
-            raise SchemaLintError(
-                f"IMMUTABLE function {qualified_name!r} calls non-immutable function "
-                f"{callee!r} ({callee_vol.value}); pass volatility_override='<reason>'"
-            )
-    lowered = body_sql.lower()
-    for marker in _NON_IMMUTABLE_SQL_MARKERS:
-        if marker in lowered:
-            raise SchemaLintError(
-                f"IMMUTABLE function {qualified_name!r} invokes non-immutable SQL function "
-                f"{marker[:-1]!r}; pass volatility_override='<reason>'"
-            )
-
-
 def _compile_atomic_select(select_stmt: Select[object]) -> str:
     limit = select_stmt._limit
     sql = (
@@ -188,7 +137,7 @@ def _build_variant(
 ) -> FunctionVariant:
     _require_enum(volatility, Volatility, param="volatility")
     _require_enum(parallel, Parallel, param="parallel")
-    effective_comment = _resolve_effective_comment(comment, volatility_override)
+    effective_comment = resolve_effective_comment(comment, volatility_override)
     annotations = inspect.get_annotations(fn, eval_str=True)
     if "return" not in annotations:
         raise SchemaLintError(f"@pg.function {name!r} must declare a return type annotation")
@@ -217,7 +166,7 @@ def _build_variant(
 
     qualified_name = f"{schema}.{name}"
     body_kind, body_sql, reads_table = _compile_body(body_result, qualified_name=qualified_name)
-    _check_volatility_guardrail(
+    check_volatility_guardrail(
         qualified_name=qualified_name,
         volatility=volatility,
         volatility_override=volatility_override,
@@ -320,10 +269,7 @@ class SqlFunction[R]:
         return make_func_expr(self.qualified_name, args, pg_type=variant.returns_pg_type)
 
     def to_ddl(self, *, or_replace: bool = True) -> tuple[RustCompiledDdl, ...]:
-        stmts: list[RustCompiledDdl] = []
-        for variant in self._variants:
-            stmts.extend(variant.to_ddl(or_replace=or_replace))
-        return tuple(stmts)
+        return tuple(d for v in self._variants for d in v.to_ddl(or_replace=or_replace))
 
     def to_drop_ddl(
         self, *, if_exists: bool = True, cascade: bool = False

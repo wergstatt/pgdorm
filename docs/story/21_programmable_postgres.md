@@ -5,7 +5,7 @@
 
 `pg.View / MaterializedView` · `@pg.function BEGIN ATOMIC` · `pg.plpgsql & pg.triggers.*` · `pool.refresh(concurrently=True)`
 
-▶ Run it yourself: [`examples/246_programmable_postgres.py`](../../examples/246_programmable_postgres.py)
+▶ Run it yourself: [`examples/244_programmable_postgres.py`](../../examples/244_programmable_postgres.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=office -->
@@ -79,7 +79,7 @@ class DormitoryRevenue(
 <!-- /dorm:schema -->
 
 <!-- dorm:code programmable_postgres#query_views -->
-```python title="examples/246_programmable_postgres.py · query_views" hl_lines="7 15"
+```python title="examples/244_programmable_postgres.py · query_views" hl_lines="7 15"
 async def query_views(pool: pg.Pool, dorm: Dormitory) -> None:
     # 1. Standard pg.View — always live, typed just like a table.
     headcount = await pool.one(
@@ -135,7 +135,7 @@ def nightly_price(dorm_id: pg.Arg[int], stay_date: pg.Arg[date]) -> Decimal | No
 <!-- /dorm:schema -->
 
 <!-- dorm:code programmable_postgres#call_sql_functions -->
-```python title="examples/246_programmable_postgres.py · call_sql_functions" hl_lines="7 12"
+```python title="examples/244_programmable_postgres.py · call_sql_functions" hl_lines="7 12"
 async def call_sql_functions(pool: pg.Pool, dorm: Dormitory) -> None:
     # 3. @pg.function immutable_unaccent (backed by GIN gin_trgm_ops expression index).
     matched = await pool.one(
@@ -184,7 +184,7 @@ def closed_shift_guard(tg: pg.TriggerContext[SecurityDeskLog]) -> pg.plpgsql.Bod
 <!-- /dorm:schema -->
 
 <!-- dorm:code programmable_postgres#exercise_triggers -->
-```python title="examples/246_programmable_postgres.py · exercise_triggers" hl_lines="11 33 71"
+```python title="examples/244_programmable_postgres.py · exercise_triggers" hl_lines="11 33 71"
 async def exercise_triggers(pool: pg.Pool, dorm: Dormitory, guest: Guest, booking: Booking) -> None:
     # 5. pg.triggers.immutable_columns blocks mutating Booking.reference_code.
     try:

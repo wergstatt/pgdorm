@@ -132,11 +132,11 @@ def test_multi_column_join_cte_and_validation() -> None:
     # Error cases
     q_src = pg.select(DoorEvent)
     with pytest.raises(pg.QueryBuildError, match="not both"):
-        q_src.join_cte(
+        q_src.join_cte(  # ty: ignore[no-matching-overload]
             counts,
             DoorEvent.badge_code,
             "badge_code",
-            on=[(DoorEvent.badge_code, "badge_code")],  # ty: ignore[no-matching-overload]
+            on=[(DoorEvent.badge_code, "badge_code")],
         )
     with pytest.raises(pg.QueryBuildError, match="at least one column pair"):
         pg.select(DoorEvent).join_cte(counts, on=[])

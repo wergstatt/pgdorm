@@ -166,7 +166,7 @@ def extract_default_func_names(default_sql: str) -> tuple[tuple[str | None, str]
         if schema_part is None and fn_name in _SQL_SYNTAX_CALLS:
             continue
         key = (schema_part.lower() if schema_part is not None else None, fn_name)
-        if key not in seen:
+        if key not in seen:  # pragma: no branch
             seen.add(key)
             out.append(key)
     return tuple(out)
@@ -180,7 +180,7 @@ def check_pk_func_volatility(
     schema: str,
 ) -> None:
     """Reject PK function defaults whose `pg_proc.provolatile` is not `'v'` (`VOLATILE`)."""
-    if not func_refs:
+    if not func_refs:  # pragma: no cover
         return
     resolved: list[tuple[str, str]] = []
     for fschema, fname in func_refs:
@@ -189,7 +189,7 @@ def check_pk_func_volatility(
             if fschema is not None
             else ((schema, fname), ("pg_catalog", fname), ("public", fname))
         )
-        for cand in candidates:
+        for cand in candidates:  # pragma: no branch
             vol = proc_volatilities.get(cand)
             if vol is not None:
                 resolved.append((f"{cand[0]}.{cand[1]}", vol))

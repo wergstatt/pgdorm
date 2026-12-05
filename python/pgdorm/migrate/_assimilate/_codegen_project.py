@@ -179,6 +179,9 @@ def project_table(
             nulls_not_distinct=idx.nulls_not_distinct,
             where_sql=_rewrite_expr(idx.where_sql, tbl.name, mapping),
             valid=idx.valid,
+            using=idx.using,
+            opclass=idx.opclass,
+            exprs=idx.exprs,
         )
         for idx in tbl.indexes
     )

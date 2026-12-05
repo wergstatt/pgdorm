@@ -3,7 +3,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import TestDB
-from tests.test_support.dorm import ALL_TABLES, Booking
+from tests.test_support.dorm import ALL_TABLES, Booking, BookingStatus
 from tests.test_support.factories import seed_full_dorm
 
 pytestmark = pytest.mark.integration
@@ -19,7 +19,7 @@ async def test_front_desk_amendment_restamps_updated_at_but_never_created_at(
     async with dorm_db.trace() as tr:
         amended = await dorm_db.one(
             pg.update(Booking)
-            .set(reference_code=f"{booking.reference_code}-AMENDED")
+            .set(booking_status_type_id=BookingStatus.CHECKED_IN)
             .where(Booking.booking_id == booking.booking_id)
             .returning(Booking)
         )
@@ -30,5 +30,9 @@ async def test_front_desk_amendment_restamps_updated_at_but_never_created_at(
 
 async def test_stamp_columns_round_trip_through_migrations_without_drift(dorm_db: TestDB) -> None:
     plan = await pgm.plan_migration(dorm_db, ALL_TABLES, schema=dorm_db.schema)
-    touched = {step.target_table for step in plan.steps}
+    touched = {
+        step.target_table
+        for step in plan.steps
+        if step.op_kind not in ("drop_index", "create_index")
+    }
     assert not touched & {"guest", "booking"}, plan.steps

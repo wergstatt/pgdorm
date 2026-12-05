@@ -46,7 +46,7 @@ def _mact(n: int) -> Page:
         title=f"{a.label} — {a.title}",
         nav=f"{a.label} · {a.title}",
         kind="act",
-        section="Renovations",
+        section="The Story",
         act=n,
         clock=a.period,
         scene=a.scene,

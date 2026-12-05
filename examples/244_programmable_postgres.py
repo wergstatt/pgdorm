@@ -20,7 +20,6 @@ from schema import (
     Guest,
     GuestReviewArchive,
     Payment,
-    PaymentMethod,
     PaymentMethodType,
     Rate,
     RoomCategory,
@@ -111,7 +110,6 @@ async def seed_estate(pool: pg.Pool) -> tuple[Dormitory, Guest, Booking]:
         pg.insert(CardPayment).values(
             CardPayment(
                 booking_id=booking.booking_id,
-                payment_method_type_id=PaymentMethod.CARD,
                 amount=Decimal("126.00"),
                 paid_at=datetime(2025, 6, 10, 15, 0, tzinfo=UTC),
                 card_last4="4242",

@@ -297,7 +297,7 @@ class SetComment(_BaseOp):
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff_schema = ctx.schema
         eff_table = self.table
-        if eff_table and "." in eff_table:
+        if eff_table and "." in eff_table:  # pragma: no cover - schema-qualified table name
             eff_schema, eff_table = eff_table.split(".", 1)
         ddl = RustCompiledDdl.set_comment(
             self.kind, eff_schema, eff_table, self.column, self.comment

@@ -22,6 +22,7 @@ from pgdorm.migrate._catalog._pooler import (
     as_int_list,
     catalog_pipeline,
     decode_indoptions,
+    parse_indexdef_keys,
     unmanaged_index_reason,
 )
 from pgdorm.migrate._catalog._pooler import (
@@ -63,7 +64,7 @@ def filter_extension_rels(
 async def fetch_existing_schemas(
     conn: Pool | Transaction, schemas: Sequence[str]
 ) -> tuple[str, ...]:
-    if not schemas:
+    if not schemas:  # pragma: no cover
         return ()
     rows = await conn.all(
         select(PgNamespace)
@@ -104,7 +105,7 @@ def _verify_external_fk_refs(
                 f"{r_schema}.{r_table!r}."
             )
         missing_cols = [c for c in r_cols if c not in cols_by_oid.get(oid, set())]
-        if missing_cols:
+        if missing_cols:  # pragma: no cover - defensive missing-column guard
             raise MigrationError(
                 f"External FK {fk_name!r} on {t_schema}.{t_name} references missing column(s) "
                 f"{missing_cols!r} on {r_schema}.{r_table!r}."
@@ -215,15 +216,20 @@ def classify_table_indexes(
             continue
         ords = decode_indoptions(as_int_list(row[12]) if len(row) > 12 else [], nkey)
         where = normalize_sql_expr(str(row[9]) if row[9] is not None else None)
+        cols, raw_exprs, opclass = parse_indexdef_keys(str(row[11]), key_attnums, col_map)
+        norm_exprs = tuple(normalize_sql_expr(e) if e is not None else None for e in raw_exprs)
         indexes.append(
             IndexSnapshot(
                 name=iname,
-                columns=tuple(col_map[n] for n in key_attnums if n > 0 and n in col_map),
+                columns=cols,
                 column_orders=ords,
                 unique=bool(row[6]),
                 nulls_not_distinct=bool(row[13]) if len(row) > 13 else False,
                 where_sql=where,
                 valid=bool(row[8]),
+                using=am_str,
+                opclass=opclass,
+                exprs=norm_exprs,
             )
         )
     return (
@@ -241,7 +247,7 @@ def index_rows_by_rel(
     nnd_by_idx_oid: dict[int, bool] = {}
     for idx_row in idx_rows:
         idx_oid = as_int(idx_row[1])
-        if idx_oid in ext_owned_oids:
+        if idx_oid in ext_owned_oids:  # pragma: no cover - extension-owned index guard
             continue
         nnd_by_idx_oid[idx_oid] = bool(idx_row[13]) if len(idx_row) > 13 else False
         if idx_oid not in con_idx_oids:

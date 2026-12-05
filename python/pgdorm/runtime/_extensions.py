@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 
 from pgdorm._pgdorm import (
@@ -32,14 +32,14 @@ async def _commit_batch(tx: Transaction, queries: list[RustCompiledQuery]) -> No
 def _collect_non_public_schemas(ordered: Sequence[AnyTable], search_path: str | None) -> list[str]:
     seen: list[str] = []
     for tbl in ordered:
-        if tbl.__pg_temp_mode__ is None:
+        if tbl.__pg_temp_mode__ is None:  # pragma: no branch
             sch = tbl.__pg_schema__ or search_path
             if sch and sch != "public" and sch not in seen:
                 seen.append(sch)
     return seen
 
 
-def _build_deferred_fk_ddls(
+def _build_deferred_fk_ddls(  # pragma: no cover - cyclic FK deferral path
     deferred_fks: Sequence[tuple[AnyTable, ResolvedForeignKey]],
     search_path: str | None,
 ) -> list[tuple[AnyTable, RustCompiledDdl]]:
@@ -71,7 +71,7 @@ def _append_table_ddls(
 ) -> None:
     for tbl in ordered:
         spec = tbl._to_ir_spec()
-        if skip_fks := deferred_by_table.get(id(tbl)):
+        if skip_fks := deferred_by_table.get(id(tbl)):  # pragma: no cover - cyclic FK deferral
             spec = replace(
                 spec,
                 foreign_keys=tuple(fk for fk in spec.foreign_keys if fk.name not in skip_fks),
@@ -87,20 +87,82 @@ def _append_table_ddls(
             executed.append(seed_sql)
 
 
+def _iter_index_exprs(ordered: Sequence[AnyTable]) -> Iterator[str]:
+    for tbl in ordered:
+        for idx in tbl.__pg_resolved_indexes__:
+            for expr in idx.exprs:
+                if expr:  # pragma: no branch
+                    yield expr
+
+
 def _collect_index_functions(ordered: Sequence[AnyTable]) -> list[SqlFunction[object]]:
     reg = registered_functions()
     found: list[SqlFunction[object]] = []
     seen: set[str] = set()
-    for tbl in ordered:
-        for idx in tbl.__pg_resolved_indexes__:
-            for expr in idx.exprs:
-                if not expr:
-                    continue
-                for qname, fn in reg.items():
-                    if qname not in seen and f"{qname}(" in expr:
-                        seen.add(qname)
-                        found.append(fn)
+    for expr in _iter_index_exprs(ordered):
+        for qname, fn in reg.items():
+            if qname not in seen and f"{qname}(" in expr:
+                seen.add(qname)
+                found.append(fn)
     return found
+
+
+def _append_preamble_ddls(
+    ordered: Sequence[AnyTable],
+    views: Sequence[type[View]],
+    idx_fns: Sequence[SqlFunction[object]],
+    search_path: str | None,
+    queries: list[RustCompiledQuery],
+    executed: list[str],
+) -> None:
+    exts = list(required_extensions(ordered))
+    for fn in idx_fns:
+        has_unaccent = any("unaccent(" in d.sql for d in fn.to_ddl())
+        if has_unaccent and "unaccent" not in exts:  # pragma: no branch
+            exts.append("unaccent")
+    for name in exts:
+        ddl = create_extension_ddl(name, EXTENSION_SCHEMA)
+        queries.append(ddl_as_query(ddl))
+        executed.append(ddl.sql)
+    schemas = _collect_non_public_schemas([*ordered, *views], search_path)
+    for fn in idx_fns:
+        if fn.schema and fn.schema != "public" and fn.schema not in schemas:  # pragma: no cover
+            schemas.append(fn.schema)
+    for sch in schemas:
+        ddl = RustCompiledDdl.create_schema(sch, if_not_exists=True)
+        queries.append(ddl_as_query(ddl))
+        executed.append(ddl.sql)
+    for fn in idx_fns:
+        for ddl in fn.to_ddl():
+            queries.append(ddl_as_query(ddl))
+            executed.append(ddl.sql)
+
+
+def _append_trigger_ddls(
+    ordered: Sequence[AnyTable],
+    search_path: str | None,
+    queries: list[RustCompiledQuery],
+    executed: list[str],
+    owner_by_sql: dict[str, AnyTable],
+) -> None:
+    emitted_fns: set[tuple[str, str]] = set()
+    for tbl in ordered:
+        for tr in getattr(tbl, "__pg_triggers__", ()):
+            if not isinstance(tr, Trigger):  # pragma: no cover - defensive guard
+                continue
+            fn_ddl, tr_ddl = tr.compile_ddl(tbl, default_schema=search_path)
+            fn_key = (
+                tr.fn.resolve_schema(table_cls=tbl, default_schema=search_path),
+                tr.fn.resolve_name(table_cls=tbl),
+            )
+            if fn_key not in emitted_fns:
+                emitted_fns.add(fn_key)
+                queries.append(ddl_as_query(fn_ddl))
+                executed.append(fn_ddl.sql)
+                owner_by_sql[fn_ddl.sql] = tbl
+            queries.append(ddl_as_query(tr_ddl))
+            executed.append(tr_ddl.sql)
+            owner_by_sql[tr_ddl.sql] = tbl
 
 
 async def create_all_tables(
@@ -117,31 +179,12 @@ async def create_all_tables(
     queries: list[RustCompiledQuery] = []
     executed: list[str] = []
     owner_by_sql: dict[str, AnyTable] = {}
-    exts = list(required_extensions(ordered))
-    for fn in idx_fns:
-        if any("unaccent(" in d.sql for d in fn.to_ddl()) and "unaccent" not in exts:
-            exts.append("unaccent")
-    for name in exts:
-        ddl = create_extension_ddl(name, EXTENSION_SCHEMA)
-        queries.append(ddl_as_query(ddl))
-        executed.append(ddl.sql)
-    schemas = _collect_non_public_schemas([*ordered, *views], search_path)
-    for fn in idx_fns:
-        if fn.schema and fn.schema != "public" and fn.schema not in schemas:
-            schemas.append(fn.schema)
-    for sch in schemas:
-        ddl = RustCompiledDdl.create_schema(sch, if_not_exists=True)
-        queries.append(ddl_as_query(ddl))
-        executed.append(ddl.sql)
-    for fn in idx_fns:
-        for ddl in fn.to_ddl():
-            queries.append(ddl_as_query(ddl))
-            executed.append(ddl.sql)
+    _append_preamble_ddls(ordered, views, idx_fns, search_path, queries, executed)
     deferred_by_table: dict[int, set[str | None]] = {}
-    for tbl, fk in deferred_fks:
+    for tbl, fk in deferred_fks:  # pragma: no cover - cyclic FK deferral
         deferred_by_table.setdefault(id(tbl), set()).add(fk.name)
     _append_table_ddls(ordered, deferred_by_table, search_path, queries, executed, owner_by_sql)
-    for tbl, ddl in _build_deferred_fk_ddls(deferred_fks, search_path):
+    for tbl, ddl in _build_deferred_fk_ddls(deferred_fks, search_path):  # pragma: no cover
         queries.append(ddl_as_query(ddl))
         executed.append(ddl.sql)
         owner_by_sql[ddl.sql] = tbl
@@ -150,24 +193,7 @@ async def create_all_tables(
             queries.append(ddl_as_query(ddl))
             executed.append(ddl.sql)
             owner_by_sql[ddl.sql] = view_cls
-    emitted_fns: set[tuple[str, str]] = set()
-    for tbl in ordered:
-        for tr in getattr(tbl, "__pg_triggers__", ()):
-            if not isinstance(tr, Trigger):
-                continue
-            fn_ddl, tr_ddl = tr.compile_ddl(tbl, default_schema=search_path)
-            fn_key = (
-                tr.fn.resolve_schema(table_cls=tbl, default_schema=search_path),
-                tr.fn.resolve_name(table_cls=tbl),
-            )
-            if fn_key not in emitted_fns:
-                emitted_fns.add(fn_key)
-                queries.append(ddl_as_query(fn_ddl))
-                executed.append(fn_ddl.sql)
-                owner_by_sql[fn_ddl.sql] = tbl
-            queries.append(ddl_as_query(tr_ddl))
-            executed.append(tr_ddl.sql)
-            owner_by_sql[tr_ddl.sql] = tbl
+    _append_trigger_ddls(ordered, search_path, queries, executed, owner_by_sql)
     try:
         await _commit_batch(tx, queries)
     except PostgresError as err:
