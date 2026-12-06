@@ -89,7 +89,7 @@ class PgWireProxy:
                 try:
                     self._server = await asyncio.start_server(self._handle_client, "127.0.0.1", 0)
                     self.port = int(self._server.sockets[0].getsockname()[1])
-                except BaseException as exc:
+                except BaseException as exc:  # noqa: BLE001 — forwarded to caller thread
                     err.append(exc)
                 finally:
                     ready.set()
