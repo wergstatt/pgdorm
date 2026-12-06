@@ -13,6 +13,7 @@ from pathlib import Path
 from packaging.version import InvalidVersion
 from packaging.version import Version as PackagingVersion
 
+from ci_dedup import write_verify_suite_file
 from release_notes import (
     BREAKING_FOOTER_RE,
     CONVENTIONAL_RE,
@@ -185,25 +186,18 @@ def has_active_allowed_signers(root: Path = REPO_ROOT) -> bool:
     path = root / ".gitlab" / "allowed_signers"
     if not path.is_file():
         return False
-    for line in path.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if stripped and not stripped.startswith("#"):
-            return True
-    return False
+    return any(
+        (s := line.strip()) and not s.startswith("#")
+        for line in path.read_text(encoding="utf-8").splitlines()
+    )
 
 
 def verify_tag_signature(tag: str, *, root: Path = REPO_ROOT) -> None:
     if not has_active_allowed_signers(root):
-        print(
-            "Note: .gitlab/allowed_signers has no active keys yet; "
-            f"skipping signature check for {tag}."
-        )
+        print(f"Note: .gitlab/allowed_signers has no active keys; skipping signature for {tag}.")
         return
     allowed = root / ".gitlab" / "allowed_signers"
-    res = _run_git(
-        ["-c", f"gpg.ssh.allowedSignersFile={allowed}", "tag", "-v", tag],
-        root=root,
-    )
+    res = _run_git(["-c", f"gpg.ssh.allowedSignersFile={allowed}", "tag", "-v", tag], root=root)
     if res.returncode != 0:
         raise ValueError(f"SSH tag signature verification failed for {tag}:\n{res.stderr.strip()}")
     print(f"Verified SSH signature on tag {tag} against {allowed.relative_to(root)}.")
@@ -328,6 +322,22 @@ def _validate_release_commits(tag_version: Version, prev_tag: str, messages: Seq
         _check_semver_bump(tag_version, prev_ver, req_bump, context=f"since {prev_tag}")
 
 
+def _write_verify_artifacts(
+    tag_version: Version,
+    tag: str,
+    messages: Sequence[str],
+    *,
+    prev_tag: str | None,
+    write_notes: Path | None,
+    write_dotenv: Path | None,
+) -> None:
+    if write_notes is not None:
+        notes = generate_release_notes(tag_version, messages, prev_tag=prev_tag)
+        write_notes.write_text(notes + "\n", encoding="utf-8")
+    if write_dotenv is not None:
+        write_dotenv.write_text(f"RELEASE_VERSION={tag_version}\nRELEASE_TAG={tag}\n", "utf-8")
+
+
 def verify_release(
     *,
     tag: str,
@@ -373,14 +383,14 @@ def verify_release(
         _validate_release_commits(tag_version, prev_tag, messages)
     if check_signature:
         verify_tag_signature(tag, root=root)
-    if write_notes is not None:
-        notes = generate_release_notes(tag_version, messages, prev_tag=prev_tag)
-        write_notes.write_text(notes + "\n", encoding="utf-8")
-    if write_dotenv is not None:
-        write_dotenv.write_text(
-            f"RELEASE_VERSION={tag_version}\nRELEASE_TAG={tag}\n",
-            encoding="utf-8",
-        )
+    _write_verify_artifacts(
+        tag_version,
+        tag,
+        messages,
+        prev_tag=prev_tag,
+        write_notes=write_notes,
+        write_dotenv=write_dotenv,
+    )
     return tag_version
 
 
@@ -445,16 +455,12 @@ def _cmd_check_mr(args: argparse.Namespace) -> int:
     except (ValueError, RuntimeError) as exc:
         print(f"MR SemVer check failed: {exc}", file=sys.stderr)
         return 1
-    print(
-        f"OK: MR version {ver} passes SemVer & Conventional Commits check (bump: {bump.label()})."
-    )
+    print(f"OK: MR version {ver} passes SemVer & Conventional Commits (bump: {bump.label()}).")
     return 0
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
     tag = args.tag or f"v{read_cargo_version()}"
-    notes_path = Path(args.write_notes) if args.write_notes else None
-    dotenv_path = Path(args.write_dotenv) if args.write_dotenv else None
     try:
         ver = verify_release(
             tag=tag,
@@ -462,9 +468,13 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             check_commits=not args.skip_commits,
             check_unique=args.check_unique,
             check_pypi=args.check_pypi,
-            write_notes=notes_path,
-            write_dotenv=dotenv_path,
+            write_notes=Path(args.write_notes) if args.write_notes else None,
+            write_dotenv=Path(args.write_dotenv) if args.write_dotenv else None,
         )
+        if args.write_verify_suite:
+            write_verify_suite_file(
+                Path(args.write_verify_suite), ci_path=REPO_ROOT / ".gitlab-ci.yml"
+            )
     except ValueError as exc:
         print(f"Release verification failed: {exc}", file=sys.stderr)
         return 1
@@ -548,29 +558,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_check = sub.add_parser("check-commits", help="Validate Conventional Commits in a git range.")
-    p_check.add_argument(
-        "--range", default=None, help="Git revision range (default: last v* tag..HEAD)."
-    )
+    p_check.add_argument("--range", default=None, help="Git range (default: last v* tag..HEAD).")
     p_check.set_defaults(func=_cmd_check_commits)
 
-    p_mr = sub.add_parser(
-        "check-mr",
-        help="Enforce Conventional Commits, SemVer increment, and non-duplicate version on an MR.",
-    )
+    p_mr = sub.add_parser("check-mr", help="Enforce Conventional Commits and SemVer bump on MRs.")
     p_mr.add_argument("--base-ref", required=True, help="Target branch ref (e.g. origin/main).")
     p_mr.set_defaults(func=_cmd_check_mr)
 
-    p_next = sub.add_parser(
-        "next-version", help="Compute minimum SemVer bump since last reachable v* tag."
-    )
-    p_next.add_argument(
-        "--since", default=None, help="Explicit base tag (default: latest reachable v* tag)."
-    )
-    p_next.add_argument(
-        "--promote-stable",
-        action="store_true",
-        help="Promote 0.x breaking changes to 1.0.0 instead of 0.(x+1).0.",
-    )
+    p_next = sub.add_parser("next-version", help="Compute minimum SemVer bump since last v* tag.")
+    p_next.add_argument("--since", default=None, help="Base tag (default: latest reachable v*).")
+    p_next.add_argument("--promote-stable", action="store_true", help="Promote 0.x breaking -> 1.0")
     p_next.set_defaults(func=_cmd_next_version)
 
     p_verify = sub.add_parser("verify", help="Verify tag/Cargo/SemVer/signature parity.")
@@ -581,6 +578,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_verify.add_argument("--skip-commits", action="store_true", help="Skip commit SemVer check.")
     p_verify.add_argument("--write-notes", default=None, help="Write generated notes to path.")
     p_verify.add_argument("--write-dotenv", default=None, help="Write RELEASE_* dotenv file.")
+    p_verify.add_argument("--write-verify-suite", default=None, help="Write child CI YAML path.")
     p_verify.set_defaults(func=_cmd_verify)
 
     p_notes = sub.add_parser("notes", help="Render release notes from Conventional Commits.")
@@ -593,9 +591,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_bump.add_argument("--promote-stable", action="store_true")
     p_bump.set_defaults(func=_cmd_bump)
 
-    p_prepush = sub.add_parser(
-        "pre-push", help="Git pre-push hook validator for commits and v* tags."
-    )
+    p_prepush = sub.add_parser("pre-push", help="Git pre-push validator for commits and v* tags.")
     p_prepush.set_defaults(func=_cmd_pre_push)
 
     args = parser.parse_args(argv)

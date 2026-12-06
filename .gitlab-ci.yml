@@ -9,15 +9,16 @@
 #                    dev wheel + unit 100% cov, PG 18 core 100% cov, live docs, PG 19, PgBouncer,
 #                    and 3.15 / 3.15t wheel smoke test.
 #
-# `main` & `release/*` (Automatic Fail-Stop Release):
-#   - Automatic: Fast lint/typecheck/docs verification (~35s), followed automatically by
-#     `verify-release` (blocks duplicate versions against BOTH Git tags and PyPI before building
-#     anything), then the FULL test suite (Rust, unit, smoke, PG 18 integration + docs + unit
-#     combined 100% coverage, PgBouncer, bench-regression, security-audit). Iff EVERY verification
-#     job succeeds, release artifacts (`package` stage: sdist + Linux x86_64/aarch64 abi3t-py315
-#     wheels) are built and smoke-tested (`verify` stage), then GitLab Pages (`docs`),
-#     `publish-pypi` (OIDC Trusted Publishing + PEP 740), and `gitlab-release` (auto-creates the
-#     protected `vX.Y.Z` Git tag + GitLab Release via CI_JOB_TOKEN) execute automatically.
+# `main` & `release/*` (Automatic Fail-Stop Release with SHA Deduplication):
+#   - `verify-release` runs immediately (blocks duplicate versions against BOTH Git tags and PyPI
+#     before building anything) and emits `verify-suite.yml` containing only verification jobs that
+#     have not yet succeeded on the exact `$CI_COMMIT_SHA` (or a 3s `already-verified` stub when an
+#     MR pipeline already verified the same commit).
+#   - `run-verify-suite` executes `verify-suite.yml` as a blocking child pipeline (`strategy: depend`)
+#     in parallel with `security-audit`. Iff BOTH pass, release artifacts (`package` stage: sdist +
+#     Linux x86_64/aarch64 abi3t-py315 wheels) are built and smoke-tested (`verify` stage), then
+#     GitLab Pages (`docs`), `publish-pypi` (OIDC Trusted Publishing + PEP 740), and `gitlab-release`
+#     (auto-creates the protected `vX.Y.Z` Git tag + GitLab Release via CI_JOB_TOKEN) execute.
 
 workflow:
   auto_cancel:
@@ -131,7 +132,6 @@ variables:
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
   rules:
     - *is-mr
-    - *is-default-or-release-branch
     - *is-web-or-schedule
 
 .pg18-service-base:
@@ -171,7 +171,6 @@ variables:
       policy: pull
   rules:
     - *is-mr
-    - *is-default-or-release-branch
     - *is-web-or-schedule
 
 # ---------------------------------------------------------------------------
@@ -199,7 +198,7 @@ python-lint:
     - uv run --no-sync python examples/_tools.py check
     - uv run --no-sync python tools/repo_hygiene.py
     - uv run --no-sync python tools/repo_lint.py
-    - uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_local_tables.py -q
+    - uv run --no-sync pytest tools/test_ci_dedup.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_local_tables.py -q
     - git fetch origin --tags --quiet || true
     - uv run --no-sync python tools/compat.py api
     - |
@@ -211,7 +210,6 @@ python-lint:
     - uv cache prune --ci
   rules:
     - *is-mr
-    - *is-default-or-release-branch
     - *is-web-or-schedule
 
 python-typecheck:
@@ -222,7 +220,6 @@ python-typecheck:
     - uv run --no-sync ty check --error unused-ignore-comment python tests examples tools bench/check.py bench/footprint.py bench/footprint_contenders.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py bench/orm_benchmarks/pgdorm_bench.py
   rules:
     - *is-mr
-    - *is-default-or-release-branch
     - *is-web-or-schedule
 
 docs-check:
@@ -247,7 +244,6 @@ docs-check:
         - bench/results.json
         - bench/orm_benchmarks_results.json
         - bench/footprint_results.json
-    - *is-default-or-release-branch
     - *is-web-or-schedule
 
 # ---------------------------------------------------------------------------
@@ -273,10 +269,7 @@ verify-release:
   image: "${UV_IMAGE}"
   stage: gate
   interruptible: false
-  needs:
-    - job: python-lint
-    - job: python-typecheck
-    - job: docs-check
+  needs: []
   variables:
     GIT_DEPTH: 0
   before_script:
@@ -284,15 +277,29 @@ verify-release:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
   script:
     - git fetch --tags || true
-    - uv run --no-project --with packaging python3 tools/release.py verify --check-unique --check-pypi --write-notes release_notes.md --write-dotenv release.env
+    - uv run --no-project --with packaging python3 tools/release.py verify --check-unique --check-pypi --write-notes release_notes.md --write-dotenv release.env --write-verify-suite verify-suite.yml
     - cat release.env
     - cat release_notes.md
   artifacts:
     paths:
       - release_notes.md
+      - verify-suite.yml
     reports:
       dotenv: release.env
     expire_in: 1 month
+  rules:
+    - *is-default-or-release-branch
+
+run-verify-suite:
+  stage: test
+  needs:
+    - job: verify-release
+      artifacts: true
+  trigger:
+    include:
+      - artifact: verify-suite.yml
+        job: verify-release
+    strategy: depend
   rules:
     - *is-default-or-release-branch
 
@@ -342,10 +349,9 @@ rust-checks:
 rust-checks-release:
   extends: .rust-checks-base
   stage: build
-  needs:
-    - job: verify-release
+  needs: []
   rules:
-    - *is-default-or-release-branch
+    - when: never
 
 build-dev-wheel:
   image: "${RUST_IMAGE}"
@@ -353,8 +359,6 @@ build-dev-wheel:
   extends: .rust-cache
   needs:
     - job: approve-and-run-integration
-      optional: true
-    - job: verify-release
       optional: true
   before_script:
     - !reference [.rust-toolchain, before_script]
@@ -375,7 +379,6 @@ build-dev-wheel:
     expire_in: 2 hours
   rules:
     - *is-mr
-    - *is-default-or-release-branch
     - *is-web-or-schedule
 
 # --- Multi-Platform abi3t-py315 Release Builds (ONLY after EVERY verification job passes) ---
@@ -386,22 +389,7 @@ build-dev-wheel:
   needs:
     - job: verify-release
       artifacts: true
-    - job: rust-checks-release
-      artifacts: false
-    - job: unit-and-architecture
-      artifacts: false
-    - job: wheel-smoke-test
-      artifacts: false
-    - job: integration-pg18
-      artifacts: false
-    - job: docs-examples
-      artifacts: false
-    - job: coverage-combine
-      artifacts: false
-    - job: integration-pgbouncer
-      artifacts: false
-    - job: bench-regression
-      artifacts: false
+    - job: run-verify-suite
     - job: security-audit
       artifacts: false
 
@@ -523,7 +511,6 @@ unit-and-architecture:
       junit: junit-unit.xml
   rules:
     - *is-mr
-    - *is-default-or-release-branch
     - *is-web-or-schedule
 
 wheel-smoke-test:
@@ -543,7 +530,6 @@ wheel-smoke-test:
     - /tmp/smoke-ft/bin/python -c "import sys, pgdorm; assert sys._is_gil_enabled() is False; print('pgdorm 3.15t free-threaded OK:', pgdorm.__version__)"
   rules:
     - *is-mr
-    - *is-default-or-release-branch
     - *is-web-or-schedule
 
 release-smoke-test:
@@ -646,7 +632,6 @@ coverage-combine:
         path: coverage.xml
   rules:
     - *is-mr
-    - *is-default-or-release-branch
     - *is-web-or-schedule
 
 integration-pgbouncer:
@@ -672,7 +657,6 @@ bench-regression:
     - <<: *is-mr
       when: manual
       allow_failure: true
-    - *is-default-or-release-branch
     - *is-web-or-schedule
 
 security-audit:
@@ -707,8 +691,7 @@ pages:
   needs:
     - job: verify-release
       artifacts: false
-    - job: docs-check
-      artifacts: false
+    - job: run-verify-suite
     - job: release-smoke-test
       artifacts: false
   script:
@@ -733,14 +716,7 @@ publish-pypi:
   needs:
     - job: verify-release
       artifacts: true
-    - job: rust-checks-release
-    - job: unit-and-architecture
-    - job: wheel-smoke-test
-    - job: integration-pg18
-    - job: docs-examples
-    - job: coverage-combine
-    - job: integration-pgbouncer
-    - job: bench-regression
+    - job: run-verify-suite
     - job: security-audit
     - job: build-sdist
       artifacts: true
