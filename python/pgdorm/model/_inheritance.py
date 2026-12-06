@@ -254,7 +254,7 @@ def _sti_variant_checks[TableClsT: TableRef](
         clauses = [f'"{c}" IS NOT NULL' for c in req_cols] + [
             f'"{c}" IS NULL' for c in all_variant_cols if c not in own_set
         ]
-        if clauses:
+        if clauses:  # pragma: no branch
             lit = format_sql_literal(v_member, disc_ty)
             expr_sql = f'"{disc}" <> {lit} OR ({" AND ".join(clauses)})'
             out.append(

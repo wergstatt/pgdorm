@@ -183,7 +183,13 @@ async def test_messy_pg18_schema_bind_and_sync_roundtrip(
             adopted = await pgm.plan_adoption(
                 src_pool, app.tables, adoption=res.adoption_map, schema=src_schema
             )
-            assert adopted.plan.steps is not None
+            assert adopted.adoption == res.adoption_map
+            assert adopted.plan.steps
+            assert all(step.sql and step.sql.strip() for step in adopted.plan.steps)
+            expected_unmanaged = (
+                int(spec.has_view) + int(spec.has_sql_function) + 2 * int(spec.has_trigger)
+            )
+            assert adopted.preserved_unmanaged_count >= expected_unmanaged
 
         # Invariant B: sync_schema onto a fresh schema succeeds and is idempotent.
         fresh_code = (

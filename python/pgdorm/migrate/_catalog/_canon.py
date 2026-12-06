@@ -322,18 +322,3 @@ def check_pk_func_volatility(
         f"Primary key {table}.{column} default uses non-VOLATILE function(s) ({details}); "
         "PK generators must be VOLATILE (pg_proc.provolatile = 'v')."
     )
-
-
-async def validate_pk_default_volatility(pool: Pool, desired: SchemaSnapshot) -> None:
-    """Verify every PK function default in `desired` invokes a `VOLATILE` PostgreSQL function."""
-    pk_checks, all_names = _collect_pk_func_checks(desired.tables.values())
-    if not pk_checks:
-        return
-    rows = await pool.all(
-        select(PgProc)
-        .join(PgNamespace)
-        .columns(PgNamespace.nspname, PgProc.proname, PgProc.provolatile)
-        .where(PgProc.proname.in_any(sorted(all_names)))
-        .allow_seq_scan(reason="catalog lookup of PK default function volatility")
-    )
-    _verify_proc_volatilities(rows, pk_checks, desired.schema)

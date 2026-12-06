@@ -4,7 +4,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
-from pgdorm.testing import PgContainerInfo, TestDB, postgres_container
+from pgdorm.testing import PgContainerInfo, TestDB, make_syrupy_extension, postgres_container
 
 
 async def test_doctor_api_modes_and_formatting(
@@ -13,6 +13,10 @@ async def test_doctor_api_modes_and_formatting(
 ) -> None:
     # 1. Default read-only doctor on direct/pooler Pool
     report = await pg.doctor(pg_db)
+    from tests.test_support.dorm import Region, SpeciesType
+
+    await pg_db.create_all(Region, SpeciesType)
+    await pgm.introspect_schema(pg_db, schema="core", type_tables=(Region, SpeciesType))
     assert report.ok is True
     assert report.server_version_num >= 180_000
     assert report.server_version != ""
@@ -120,6 +124,12 @@ def test_pg_container_info_external_dsn_and_doctor_report_dataclasses() -> None:
 
     custom_cmd = postgres_container(command="postgres -c fsync=off")
     assert custom_cmd._command == "postgres -c fsync=off"
+    assert custom_cmd.get_docker_client() is custom_cmd.get_docker_client()
+
+    ext_cls = make_syrupy_extension()
+    ext_inst = ext_cls()
+    assert "Range(" in ext_inst.serialize(pg.Range(lower=1, upper=5))
+    assert "Range(empty)" in ext_inst.serialize(pg.Range(empty=True))
 
     failing = pg.DoctorReport(
         server_version="18.3",

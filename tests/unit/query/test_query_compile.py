@@ -432,7 +432,7 @@ _BAD_TBL_AS_CTE: Any = Region
         pytest.param(
             lambda: pg.select(Room).join(Dormitory).join(DoorEvent),
             pg.JoinLintError,
-            "ambiguous join",
+            r"ambiguous join.*door_event\(room_id\) -> room\(room_id\)",
             id="ambiguous-reverse-fk",
         ),
         pytest.param(
@@ -891,3 +891,60 @@ def test_upsert_and_merge_update_arms_touch_updated_at_unless_mapped() -> None:
     mapped = merge.when_matched_update(updated_at=Booking.created_at)
     assert "updated_at = now()" not in pg.compile(mapped).sql
     _ = BookingStatusType
+
+
+def test_fk_index_lint_checks_pk_unique_partial_and_column_unique(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pgdorm.model import ResolvedForeignKey
+
+    # 1. Single-column unindexed FK on a table with a PK, Unique, and partial Index must fail lint:
+    fk_unindexed_1col = ResolvedForeignKey(
+        name="fk_room_number_guest",
+        columns=("number",),
+        ref_schema=Guest.__pg_schema__,
+        ref_table=Guest.__pg_table__,
+        ref_columns=("guest_id",),
+        auto_index=False,
+    )
+    monkeypatch.setattr(Room, "__pg_resolved_fks__", (fk_unindexed_1col,))
+    with pytest.raises(pg.JoinLintError, match="unindexed FK"):
+        pg.compile(pg.select(Guest).join(Room))
+
+    # 2. Exact-length Unique(dormitory_id, number) satisfies auto_index=False composite FK:
+    fk_exact_unique = ResolvedForeignKey(
+        name="fk_room_uq_guest",
+        columns=("dormitory_id", "number"),
+        ref_schema=Guest.__pg_schema__,
+        ref_table=Guest.__pg_table__,
+        ref_columns=("guest_id", "email"),
+        auto_index=False,
+    )
+    monkeypatch.setattr(Room, "__pg_resolved_fks__", (fk_exact_unique,))
+    assert "JOIN ops.room" in pg.compile(pg.select(Guest).join(Room)).sql
+
+    # 3. Partial index (where_sql is not None) must NOT satisfy an unindexed FK:
+    fk_partial_only = ResolvedForeignKey(
+        name="fk_room_partial_guest",
+        columns=("dormitory_id", "room_category_type_id"),
+        ref_schema=Guest.__pg_schema__,
+        ref_table=Guest.__pg_table__,
+        ref_columns=("guest_id", "species_type_id"),
+        auto_index=False,
+    )
+    monkeypatch.setattr(Room, "__pg_resolved_fks__", (fk_partial_only,))
+    with pytest.raises(pg.JoinLintError, match="unindexed FK"):
+        pg.compile(pg.select(Guest).join(Room))
+
+    # 4. Composite FK starting with a 1-col unique=True column (Guest.email) is NOT fully indexed:
+    fk_comp_with_unique_lead = ResolvedForeignKey(
+        name="fk_guest_email_first_region",
+        columns=("email", "first_name"),
+        ref_schema=Region.__pg_schema__,
+        ref_table=Region.__pg_table__,
+        ref_columns=("code", "name"),
+        auto_index=False,
+    )
+    monkeypatch.setattr(Guest, "__pg_resolved_fks__", (fk_comp_with_unique_lead,))
+    with pytest.raises(pg.JoinLintError, match="unindexed FK"):
+        pg.compile(pg.select(Region).join(Guest))

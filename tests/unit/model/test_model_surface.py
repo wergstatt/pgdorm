@@ -400,7 +400,10 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
         class WrongPk(pg.Table, schema="public"):
             id: pg.Col[int] = pg.pk()
 
-    with pytest.raises(pg.SchemaLintError, match=r"Partitioned table .* must declare"):
+    with pytest.raises(
+        pg.SchemaLintError,
+        match=r"Partitioned table .* must declare primary key \(bad_part_id, ts\)",
+    ):
 
         class BadPart(pg.Table, schema="public"):
             bad_part_id: pg.Col[int] = pg.pk()
