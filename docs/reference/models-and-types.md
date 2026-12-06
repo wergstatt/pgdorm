@@ -44,7 +44,7 @@ Every `pg.Col[T]` annotation resolves statically to a deterministic PostgreSQL c
 type AnyTable = type[Table] | type[TypeTable]
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · +5 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · +7 more
 <!-- /dorm:sig -->
 
 Union alias (`type[Table] | type[TypeTable]`) accepted by schema, DDL, and read-query APIs (`create_all`, `drop_all`, `to_svg_erd`, `Registry`, `select`, `join`, `plan_migration`).
@@ -733,7 +733,7 @@ class Range[T]:
     empty: bool = False
 ```
 
-Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · +8 more
+Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · +10 more
 <!-- /dorm:sig -->
 
 Immutable representation of PostgreSQL range types (`int4range`, `int8range`, `numrange`, `daterange`, `tsrange`, `tstzrange`). See [Temporal Bookings](../story/06_temporal_bookings.md).
@@ -922,6 +922,8 @@ Server-side time-ordered `BIGINT` primary-key generator default.
 ```python title="signature"
 class View(Table, abstract=True): ...
 ```
+
+Used in: [Cookbook · Disputed Folio Archival](../cookbook/disputed_folio_archival.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md)
 <!-- /dorm:sig -->
 
 Declarative base class for typed PostgreSQL views (`CREATE OR REPLACE VIEW`).
@@ -932,6 +934,8 @@ Declarative base class for typed PostgreSQL views (`CREATE OR REPLACE VIEW`).
 ```python title="signature"
 class MaterializedView(View, abstract=True): ...
 ```
+
+Used in: [Cookbook · Disputed Folio Archival](../cookbook/disputed_folio_archival.md)
 <!-- /dorm:sig -->
 
 Declarative base class for typed PostgreSQL materialized views (`CREATE MATERIALIZED VIEW`).
@@ -980,6 +984,8 @@ class Trigger:
     update_of: tuple[str, ...] = ()
     when: Expr[bool] | None = None
 ```
+
+Used in: [Cookbook · Disputed Folio Archival](../cookbook/disputed_folio_archival.md)
 <!-- /dorm:sig -->
 
 Declarative trigger descriptor attached to a `pg.Table` via `__triggers__()`.

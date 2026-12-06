@@ -148,9 +148,11 @@ async def test_example_sqllogictest(
     slug_name = slug_match.group(1)
     # Pre-initialize the shared `_pgdorm` ledger outside the wire trace so migration wire
     # transcripts are deterministic regardless of whether `tests/migrations/` ran earlier.
-    if slug_name in {"online_migrations", "assimilating_legacy_hostel"} or slug_name.startswith(
-        "mig_"
-    ):
+    if slug_name in {
+        "online_migrations",
+        "assimilating_legacy_hostel",
+        "cookbook_rolling_blue_green_deploy",
+    } or slug_name.startswith("mig_"):
         await pgm.ensure_pgdorm_schema(pg_db)
 
     recorder = _WireRecorder()

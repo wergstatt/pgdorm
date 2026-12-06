@@ -152,5 +152,5 @@ async def apply_adoption(
 
 | Previous | Next |
 | :--- | ---: |
-| [← Dormitory Schema](../story/schema_reference.md) | [Framework Differences →](differences.md) |
+| [← Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) | [Framework Differences →](differences.md) |
 <!-- /dorm:nav -->

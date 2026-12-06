@@ -34,6 +34,8 @@ _CLI_INVOCATION_RE = re.compile(
 
 def _page_label(page: Page) -> str:
     if page.chapter is None:
+        if page.section == "Cookbook" and not page.path.endswith("index.md"):
+            return f"Cookbook · {page.nav}"
         return page.nav
     prefix = "Renovations Ch." if page.path.startswith("migrations/") else "Ch."
     return f"{prefix} {page.chapter} — {page.nav}"
@@ -44,7 +46,9 @@ def _page_sort_key(page: Page) -> tuple[int, int, str]:
         return (0, page.chapter, page.path)
     if page.path.startswith("migrations/") and page.chapter is not None:
         return (1, page.chapter, page.path)
-    return (2 if page.section == "Get Started" else 3, 0, page.path)
+    if page.section == "Cookbook":
+        return (2, 0, page.path)
+    return (3 if page.section == "Get Started" else 4, 0, page.path)
 
 
 def _sort_pages[K](mapping: dict[K, list[Page]]) -> frozendict[K, tuple[Page, ...]]:

@@ -207,10 +207,18 @@ Validate an `AdoptionMap` against live `pg_catalog` and dry-run the phased assim
 
 ### `objects-sync`
 
+<!-- dorm:cli-usage objects-sync -->
+Used in: [Cookbook](../cookbook/index.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md)
+<!-- /dorm:cli-usage -->
+
 Sync live programmable objects (functions, views, materialized views, triggers) into the canonical `<migrations_dir>/objects/<schema>/{functions,views,triggers}/<name>__<sig8>.sql` mirror.
 
 - `--no-prune`: Keep stale `.sql` files in the mirror instead of removing them.
 
 ### `objects-check`
+
+<!-- dorm:cli-usage objects-check -->
+Used in: [Cookbook](../cookbook/index.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md)
+<!-- /dorm:cli-usage -->
 
 Verify that the on-disk canonical SQL object mirror matches live programmable objects in managed schemas (exits `0` when in sync, `2` on drift).

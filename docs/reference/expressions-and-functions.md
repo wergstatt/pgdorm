@@ -114,7 +114,7 @@ Declares a named bind parameter placeholder for `prepare(...)`.
 def lit[T: PgValue](value: T, pg_type: str | None = None) -> Expr[T]: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) · [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Wraps a Python value as a bound SQL expression parameter.
@@ -158,7 +158,7 @@ def func(
 ) -> Expr[PgValue]: ...
 ```
 
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +2 more
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +4 more
 <!-- /dorm:sig -->
 
 Dynamic namespace for calling arbitrary PostgreSQL SQL functions (e.g., `func.lower(Guest.email)`, `func.date_trunc("day", Booking.created_at)`).
@@ -177,6 +177,8 @@ def cast(
     value: ColBase | ExprBase | PgValue, pg_type: str, *, returns: None = None
 ) -> Expr[PgValue]: ...
 ```
+
+Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
 Emits `cast(<expr> AS <pg_type>)`.
@@ -297,6 +299,8 @@ def coalesce[T: PgValue](
     first: ValueExpr[T | None] | ValueExpr[T], *rest: TypedOperand[T]
 ) -> Expr[T]: ...
 ```
+
+Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
 Emits `coalesce(arg1, arg2, ...)`.
@@ -307,6 +311,8 @@ Emits `coalesce(arg1, arg2, ...)`.
 ```python title="signature"
 def nullif[T: PgValue](a: ValueExpr[T] | ValueExpr[T | None], b: TypedOperand[T]) -> Expr[T | None]: ...
 ```
+
+Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
 Emits `nullif(a, b)`.
@@ -364,7 +370,7 @@ def sum(col: Col[float] | Expr[float], *, distinct: bool = False) -> Expr[float 
 def sum(col: ColBase | ExprBase, *, distinct: bool = False) -> Expr[PgValue]: ...
 ```
 
-Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
 Emits `sum([DISTINCT] <col>)`.
@@ -500,6 +506,8 @@ def percentile_disc[T: PgValue](
     order_by: OrderSpec | ColBase | Sequence[OrderSpec | ColBase],
 ) -> Expr[T | None]: ...
 ```
+
+Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
 Emits the ordered-set aggregate `percentile_disc(<fraction>) WITHIN GROUP (ORDER BY ...)`.
@@ -593,6 +601,8 @@ Emits `rank()`. Chain with `.over(...)`.
 ```python title="signature"
 def dense_rank() -> Expr[int]: ...
 ```
+
+Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
 Emits `dense_rank()`. Chain with `.over(...)`.
@@ -607,6 +617,8 @@ def lag[T: PgValue](
     default: TypedOperand[T] | None = None,
 ) -> Expr[T | None]: ...
 ```
+
+Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
 Emits `lag(<expr>, <offset>, <default>)`. Chain with `.over(...)`.
@@ -621,6 +633,8 @@ def lead[T: PgValue](
     default: TypedOperand[T] | None = None,
 ) -> Expr[T | None]: ...
 ```
+
+Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
 Emits `lead(<expr>, <offset>, <default>)`. Chain with `.over(...)`.
@@ -700,6 +714,8 @@ Constructs a `ROWS BETWEEN <start> AND <end>` window frame.
 ```python title="signature"
 def range_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame: ...
 ```
+
+Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
 Constructs a `RANGE BETWEEN <start> AND <end>` window frame.

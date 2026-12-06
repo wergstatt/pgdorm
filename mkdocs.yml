@@ -178,6 +178,11 @@ nav:
           - "20 · Moby's Test Lab": story/20_testing_your_app.md
       - "Epilogue": story/epilogue.md
       - "Dormitory Schema": story/schema_reference.md
+  - "Cookbook":
+      - cookbook/index.md
+      - "Disputed Folio Archival": cookbook/disputed_folio_archival.md
+      - "Rolling Blue/Green Deploy": cookbook/rolling_blue_green_deploy.md
+      - "Occupancy Gaps & Percentiles": cookbook/occupancy_gaps_and_windows.md
   - "Assimilation":
       - assimilation/index.md
       - "Framework Differences": assimilation/differences.md
