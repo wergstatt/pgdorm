@@ -8,23 +8,20 @@ use crate::writer::{compute_shape_hash, CompiledQuery, OrderQualify, SqlWriter};
 
 mod dml;
 mod insert;
-mod insert_select;
 mod json_server;
-mod qualify;
 mod select;
-mod type_seed;
 pub use dml::{compile_delete, compile_explain, compile_merge, compile_update};
 pub(crate) use dml::{write_delete, write_update};
+pub use insert::compile_insert_from_select;
+pub(crate) use insert::write_insert_from_select;
 pub use insert::{compile_insert, compile_insert_many};
-pub(crate) use insert::{write_insert, write_insert_value, write_on_conflict};
-pub use insert_select::compile_insert_from_select;
-pub(crate) use insert_select::write_insert_from_select;
+pub use insert::{compile_type_table_prune, compile_type_table_seed};
+pub(crate) use insert::{write_insert, write_insert_value};
 pub use json_server::wrap_server_json;
-use qualify::write_select_with_qualify;
+use select::write_select_with_qualify;
 use select::{
     write_group_by_clause, write_join_clause, write_select_projection, write_unnest_table,
 };
-pub use type_seed::{compile_type_table_prune, compile_type_table_seed};
 
 pub(super) fn write_select_body(
     w: &mut SqlWriter,

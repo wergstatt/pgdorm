@@ -54,8 +54,7 @@ _TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore\b")
 # Explicit JSON / metaclass / dunder boundary files permitted to subscript dicts by string literal.
 _STR_SUBSCRIPT_ALLOWLIST: frozenset[str] = frozenset(
     {
-        "_models_table.py",
-        "_models_programmable.py",
+        "_models.py",
         "_view_deps.py",
         "_trace.py",
         "_meta.py",

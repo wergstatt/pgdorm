@@ -5,9 +5,7 @@ from pgdorm.enums import TriggerEvent, TriggerLevel, TriggerTiming, _require_enu
 from pgdorm.model import ColBase, Expr, ExprBase, QueryBuildError, now
 from pgdorm.plpgsql import Body, Stmt, assign, block, if_, raise_exception, return_
 from pgdorm.query import Select, exists
-from pgdorm.trigger._context import TriggerContext
-from pgdorm.trigger._function import TriggerFunction
-from pgdorm.trigger._trigger import Trigger
+from pgdorm.trigger._trigger import Trigger, TriggerContext, TriggerFunction
 
 
 def _col_name(col: ColBase | str) -> str:

@@ -1,16 +1,10 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import Literal, Protocol, overload, runtime_checkable
+from typing import Literal, Protocol, assert_never, overload, runtime_checkable
 
-from pgdorm._pgdorm import RustCompiledQuery
-from pgdorm.enums import OnCommit, PoolMode, _require_enum
+from pgdorm._pgdorm import RustCompiledQuery, RustPgType, qualify_table, quote_ident
+from pgdorm.enums import CopyOnError, OnCommit, PoolMode, _require_enum
 from pgdorm.model import AnyTable, ColBase, QueryBuildError, Table
-from pgdorm.query._compile_compose import (
-    compile_insert_source,
-    compile_lateral_jsonb,
-    compile_set_op,
-    compile_with_query,
-)
 from pgdorm.query._compile_dml import (
     _compile_on_conflict,
     compile_delete,
@@ -20,32 +14,348 @@ from pgdorm.query._compile_dml import (
     compile_update,
 )
 from pgdorm.query._compile_select import (
+    and_filter,
     compile_select,
+    relation_filter,
     resolve_schema,
 )
-from pgdorm.query._compose import LateralJsonb, SetOp, SetOpBase, WithQuery, WriteWithQuery
-from pgdorm.query._cte_hoist import collect_unbound_ctes
+from pgdorm.query._compile_specs import (
+    CteCompileSpec,
+    CteCycleSpec,
+    CteSearchSpec,
+    LateralJsonbCompileSpec,
+)
+from pgdorm.query._compose import (
+    Cte,
+    LateralJsonb,
+    SetOp,
+    SetOpBase,
+    WithQuery,
+    WriteCte,
+    WriteWithQuery,
+)
 from pgdorm.query._cti import compile_insert_subtype
 from pgdorm.query._dml import (
     Delete,
     Insert,
-    InsertFromSelect,
     InsertMany,
     InsertSubtype,
+    Merge,
     Update,
     _build_insert_many,
 )
-from pgdorm.query._insert_select import compile_insert_from_select
-from pgdorm.query._joins import TableSource
-from pgdorm.query._merge import Merge
-from pgdorm.query._select import (
-    AllTableCols,
-    Executable,
-    Returning,
-    Select,
-    SelectedCols,
-    _TaggableMixin,
+from pgdorm.query._insert_select import (
+    InsertFromSelect,
+    InsertSourceQuery,
+    compile_insert_from_select,
 )
+from pgdorm.query._joins import CteSource, LateralSource, TableSource
+from pgdorm.query._select import AllTableCols, QueryRow, Select, SelectedCols
+from pgdorm.query._select_cols import Executable, Returning, SelectedExprs, _TaggableMixin
+
+
+def _visit_target(
+    target: object,
+    bound: frozenset[str],
+    seen: dict[str, Cte],
+    order: list[Cte],
+) -> None:
+    if isinstance(target, WriteCte):
+        if target.name not in bound:
+            raise QueryBuildError(
+                f"Writable CTE {target.name!r} is referenced without being attached; "
+                f"wrap the statement in pg.with_({target.name}, query=...)"
+            )
+        return
+    if not isinstance(target, Cte) or target.name in bound:
+        return
+    existing = seen.get(target.name)
+    if existing is not None:
+        if existing is not target:
+            raise QueryBuildError(f"Duplicate CTE name {target.name!r} referenced in query")
+        return
+    inner_bound = bound | {target.name}
+    _visit_node(target.base, inner_bound, seen, order)
+    if target.recursive_step is not None:
+        _visit_node(target.recursive_step[1], inner_bound, seen, order)
+    seen[target.name] = target
+    order.append(target)
+
+
+def _visit_select(
+    node: Select[object],
+    bound: frozenset[str],
+    seen: dict[str, Cte],
+    order: list[Cte],
+) -> None:
+    if isinstance(node._source, CteSource) and node._source.target is not None:
+        _visit_target(node._source.target, bound, seen, order)
+    for j in node._joins:
+        if isinstance(j.target, CteSource) and j.target.target is not None:
+            _visit_target(j.target.target, bound, seen, order)
+        elif isinstance(j.target, LateralSource) and isinstance(j.target.subquery, Select):
+            _visit_select(j.target.subquery, bound, seen, order)
+
+
+def _visit_node(
+    node: object,
+    bound: frozenset[str],
+    seen: dict[str, Cte],
+    order: list[Cte],
+) -> None:
+    match node:
+        case Returning():
+            _visit_node(node._stmt, bound, seen, order)
+        case Select():
+            _visit_select(node, bound, seen, order)
+        case SetOpBase():
+            _visit_node(node._left, bound, seen, order)
+            _visit_node(node._right, bound, seen, order)
+        case Update():
+            for src in node._from_tables:
+                _visit_target(src, bound, seen, order)
+        case Delete():
+            for src in node._using_tables:
+                _visit_target(src, bound, seen, order)
+        case InsertFromSelect():
+            _visit_node(node._source, bound, seen, order)
+        case _:
+            return
+
+
+def collect_unbound_ctes(node: object, *, bound: frozenset[str] = frozenset()) -> tuple[Cte, ...]:
+    """Collect referenced read `Cte`s in topological order; reject unbound `WriteCte`s."""
+    seen: dict[str, Cte] = {}
+    order: list[Cte] = []
+    _visit_node(node, bound, seen, order)
+    return tuple(order)
+
+
+def compile_copy_to(
+    source: type[Table] | Select[QueryRow],
+    *,
+    search_path: str | None = None,
+) -> tuple[str, list[tuple[str, RustPgType]]]:
+    match source:
+        case Select():
+            compiled = compile_select(source, search_path=search_path)
+            if compiled.param_types:
+                raise ValueError(
+                    "copy_to_arrow requires a Table or parameter-free Select; "
+                    "use db.arrow(stmt) for parameterized queries."
+                )
+            if not isinstance(source._source, TableSource):
+                raise ValueError("copy_to_arrow requires a Table-backed Select")
+            tbl = source._source.table
+            match source._projection:
+                case SelectedCols(cols=cols):
+                    col_specs = [
+                        (col_name, tbl.__pg_columns__[col_name].rust_pg_type)
+                        for _, col_name in cols
+                    ]
+                case AllTableCols():
+                    col_specs = [
+                        (name, tbl.__pg_columns__[name].rust_pg_type)
+                        for name in tbl.__pg_column_order__
+                    ]
+                case SelectedExprs():
+                    raise ValueError(
+                        "copy_to_arrow requires column projections; "
+                        "use db.arrow(stmt) for expressions."
+                    )
+                case _:
+                    assert_never(source._projection)
+            sql_body = compiled.sql
+            return f"COPY ({sql_body}) TO STDOUT (FORMAT binary)", col_specs
+        case _:
+            tbl = source
+            schema = resolve_schema(tbl, search_path)
+            q_table = qualify_table(schema, tbl.__pg_table__)
+            col_specs = [
+                (name, tbl.__pg_columns__[name].rust_pg_type) for name in tbl.__pg_column_order__
+            ]
+            cols_sql = ", ".join(quote_ident(n) for n, _ in col_specs)
+            return f"COPY {q_table} ({cols_sql}) TO STDOUT (FORMAT binary)", col_specs
+
+
+def compile_copy_from(
+    table: type[Table],
+    *,
+    columns: Sequence[ColBase] | None = None,
+    on_error: CopyOnError = CopyOnError.STOP,
+    search_path: str | None = None,
+) -> tuple[str, list[RustPgType], bool, bool]:
+    _require_enum(on_error, CopyOnError, param="on_error")
+    schema = resolve_schema(table, search_path)
+    q_table = qualify_table(schema, table.__pg_table__)
+    if columns is not None:
+        col_objs = list(columns)
+    else:
+        col_objs = [
+            table.__pg_columns__[name]
+            for name in table.__pg_column_order__
+            if table.__pg_columns__[name].generated is None
+            and not table.__pg_columns__[name].identity
+            and not table.__pg_columns__[name].server_managed
+        ]
+    if not col_objs:
+        raise ValueError(f"No writable columns selected for COPY INTO {table.__name__}")
+    cols_sql = ", ".join(quote_ident(c.name) for c in col_objs)
+    col_types = [c.rust_pg_type for c in col_objs]
+    match on_error:
+        case CopyOnError.STOP:
+            opts, is_text, is_sn = "FORMAT binary", False, False
+        case CopyOnError.IGNORE:
+            opts, is_text, is_sn = "FORMAT text, ON_ERROR ignore", True, False
+        case CopyOnError.SET_NULL:
+            opts, is_text, is_sn = "FORMAT text, ON_ERROR set_null", True, True
+        case _:
+            assert_never(on_error)
+    return f"COPY {q_table} ({cols_sql}) FROM STDIN ({opts})", col_types, is_text, is_sn
+
+
+def compile_set_op(stmt: SetOpBase, *, search_path: str | None) -> RustCompiledQuery:
+    left_q = compile_subquery(stmt._left, search_path=search_path)
+    right_q = compile_subquery(stmt._right, search_path=search_path)
+    return RustCompiledQuery.compile_set_op(
+        stmt._op,
+        left_q,
+        right_q,
+        order_by=stmt._order_by or None,
+        limit=stmt._limit,
+        tag=stmt._tag,
+    )
+
+
+def compile_subquery(
+    q: Select[object] | SetOpBase, *, search_path: str | None
+) -> RustCompiledQuery:
+    match q:
+        case Select():
+            return compile_select(q, search_path=search_path)
+        case SetOpBase():
+            return compile_set_op(q, search_path=search_path)
+        case _:
+            assert_never(q)
+
+
+def _compile_cte_spec(
+    c: Cte | WriteCte,
+    *,
+    search_path: str | None,
+    compile_body: Callable[[Executable[object] | SetOpBase], RustCompiledQuery],
+) -> CteCompileSpec:
+    if isinstance(c, WriteCte):
+        return CteCompileSpec(
+            name=c.name,
+            columns=list(c.columns),
+            materialized=c.materialized,
+            base=compile_body(c.base),
+        )
+    return CteCompileSpec(
+        name=c.name,
+        columns=list(c.columns),
+        recursive=c.recursive,
+        materialized=c.materialized,
+        base=compile_subquery(c.base, search_path=search_path),
+        recursive_step=(
+            (c.recursive_step[0], compile_subquery(c.recursive_step[1], search_path=search_path))
+            if c.recursive_step is not None
+            else None
+        ),
+        search=(
+            CteSearchSpec(order=c.search[0], by_columns=list(c.search[1]), set_column=c.search[2])
+            if c.search is not None
+            else None
+        ),
+        cycle=(
+            CteCycleSpec(columns=list(c.cycle[0]), set_column=c.cycle[1], using_column=c.cycle[2])
+            if c.cycle is not None
+            else None
+        ),
+    )
+
+
+def _collect_extra_ctes(
+    stmt: WithQuery[object] | WriteWithQuery[object],
+) -> tuple[Cte, ...]:
+    explicit = frozenset(c.name for c in stmt._ctes)
+    extra: list[Cte] = []
+    seen_extra: set[str] = set()
+    roots: list[object] = []
+    for c in stmt._ctes:
+        roots.append(c.base)
+        if isinstance(c, Cte) and c.recursive_step is not None:
+            roots.append(c.recursive_step[1])
+    roots.append(stmt._main)
+    for root in roots:
+        for h in collect_unbound_ctes(root, bound=explicit):
+            if h.name not in seen_extra:
+                seen_extra.add(h.name)
+                extra.append(h)
+    return tuple(extra)
+
+
+def compile_with_query[RetT](
+    stmt: WithQuery[RetT] | WriteWithQuery[RetT],
+    *,
+    search_path: str | None,
+    compile_body: Callable[[Executable[object] | SetOpBase], RustCompiledQuery] | None = None,
+) -> RustCompiledQuery:
+    extra = _collect_extra_ctes(stmt)
+    body_fn = compile_body or (
+        lambda q: (
+            compile_subquery(q, search_path=search_path)
+            if isinstance(q, (Select, SetOpBase))
+            else (_ for _ in ()).throw(TypeError(f"Unsupported CTE body: {type(q).__name__}"))
+        )
+    )
+    all_ctes: tuple[Cte | WriteCte, ...] = (*extra, *stmt._ctes)
+    cte_specs = [
+        _compile_cte_spec(c, search_path=search_path, compile_body=body_fn) for c in all_ctes
+    ]
+    return RustCompiledQuery.compile_with_ctes(cte_specs, body_fn(stmt._main), tag=stmt._tag)
+
+
+def compile_insert_source(
+    q: InsertSourceQuery, *, search_path: str | None, hoist: bool = True
+) -> RustCompiledQuery:
+    if isinstance(q, WithQuery):
+        return compile_with_query(q, search_path=search_path)
+    if hoist and (hoisted := collect_unbound_ctes(q)):
+        return compile_with_query(WithQuery(_ctes=hoisted, _main=q), search_path=search_path)
+    return compile_subquery(q, search_path=search_path)
+
+
+def compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> RustCompiledQuery:
+    use_user_filters = stmt._unfiltered_reason is None
+    eff_parent_filter = and_filter(
+        relation_filter(stmt._parent, include_user_filters=use_user_filters),
+        stmt._filter,
+    )
+    eff_child_filter = relation_filter(
+        stmt._child, qualifier="_c", include_user_filters=use_user_filters
+    )
+    return RustCompiledQuery.compile_lateral_jsonb(
+        LateralJsonbCompileSpec(
+            parent_schema=resolve_schema(stmt._parent, search_path),
+            parent_table=stmt._parent.__pg_table__,
+            parent_cols=[c.name for c in stmt._parent_cols],
+            parent_key=stmt._parent_key.name,
+            child_schema=resolve_schema(stmt._child, search_path),
+            child_table=stmt._child.__pg_table__,
+            child_fk=stmt._child_fk.name,
+            json_fields=list(stmt._json_fields),
+            alias=stmt._alias,
+            child_order_by=stmt._child_order_by or None,
+            parent_filter=eff_parent_filter._rust if eff_parent_filter is not None else None,
+            child_filter=eff_child_filter._rust if eff_child_filter is not None else None,
+            order_by=stmt._order_by or None,
+            limit=stmt._limit,
+            tag=stmt._tag,
+        )
+    )
+
 
 type HydrationTarget = type[object] | None
 

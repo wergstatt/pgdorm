@@ -4,13 +4,11 @@ from pgdorm.migrate._exec._ledger import (
     complete_migration,
     ensure_pgdorm_schema,
     fail_migration,
-    record_step,
-)
-from pgdorm.migrate._exec._ledger_reads import (
     latest_applied,
     migration_events,
     migration_history,
     migration_steps,
+    record_step,
 )
 from pgdorm.migrate._exec._runner import (
     apply_ddl,

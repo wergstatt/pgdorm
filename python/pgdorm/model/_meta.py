@@ -3,7 +3,7 @@ from collections.abc import Iterator, Mapping
 from typing import Annotated, Any, ClassVar, cast, get_args
 
 from pgdorm.model._columns import Col
-from pgdorm.model._field_specs import _FieldSpec
+from pgdorm.model._defaults import _FieldSpec
 from pgdorm.model._types import UNSET, TypeFormLike, get_type_origin
 
 

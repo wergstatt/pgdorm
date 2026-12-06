@@ -19,7 +19,6 @@ pub mod json;
 pub mod listen;
 pub mod observer;
 pub mod pool;
-mod pool_exec;
 pub mod row;
 pub mod stream;
 pub mod transport;

@@ -6,7 +6,8 @@ from typing import overload
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.model import PgValue, UntypedParamRef
 from pgdorm.query._compile import HydrationTarget, compile_statement, hydration_target
-from pgdorm.query._select import Executable, ReadQuery
+from pgdorm.query._select import ReadQuery
+from pgdorm.query._select_cols import Executable
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

@@ -5,14 +5,19 @@ from pgdorm.migrate._assimilate._adoption import (
     TableMapping,
     assimilate_column_name,
     assimilate_table_name,
-    build_adoption_ops,
-    detect_rename_impacts,
     singularize_ident,
     suggest_adoption_map,
+)
+from pgdorm.migrate._assimilate._adoption_ops import (
+    build_adoption_ops,
+    detect_rename_impacts,
     validate_adoption_map,
 )
 from pgdorm.migrate._assimilate._audit import (
     LEGACY_MIGRATION_TABLES,
+    analyze_onboarding,
+)
+from pgdorm.migrate._assimilate._audit_models import (
     CatalogExtras,
     ExclusionConstraintInfo,
     FkMetaInfo,
@@ -23,12 +28,12 @@ from pgdorm.migrate._assimilate._audit import (
     TriggerInfo,
     TypeTableCandidate,
     ViewInfo,
-    analyze_onboarding,
 )
 from pgdorm.migrate._assimilate._audit_pg import (
+    audit_schema,
+    discover_required_extensions,
     introspect_catalog_extras,
 )
-from pgdorm.migrate._assimilate._audit_run import audit_schema, discover_required_extensions
 from pgdorm.migrate._assimilate._codegen import (
     ScaffoldResult,
     scaffold_models,

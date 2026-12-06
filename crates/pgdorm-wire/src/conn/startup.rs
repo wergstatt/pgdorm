@@ -244,7 +244,7 @@ pub(super) fn parse_server_version_num(raw: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::parse_server_version_num;
-    use crate::conn::search_path::format_search_path_option;
+    use crate::conn::format_search_path_option;
 
     #[test]
     fn parses_release_versions() {

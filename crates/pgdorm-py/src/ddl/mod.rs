@@ -1,14 +1,18 @@
 //! Sealed PyO3 DDL handle (`RustCompiledDdl`) — Python cannot pass raw SQL strings to `execute_ddl`.
 
-use pgdorm_compiler::{compile_ddl, DdlStmt};
+mod objects;
+mod specs;
+
+use pgdorm_compiler::{
+    compile_create_extension, compile_ddl, ddl_ops::SequenceDataType, CompileError, DdlStmt,
+};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-use crate::ddl_ext::*;
-use crate::ddl_helpers::*;
-use crate::ddl_objects::*;
-use crate::ddl_routine::*;
-use crate::ddl_trigger::*;
+use crate::query::PyCompiledQuery;
 use crate::schema::PyTableIrSpec;
+use objects::*;
+use specs::*;
 
 #[pyclass(name = "RustCompiledDdl", frozen, from_py_object)]
 #[derive(Clone)]
@@ -367,13 +371,13 @@ impl PyCompiledDdl {
     #[staticmethod]
     #[pyo3(signature = (schema, name, query_sql, or_replace=true))]
     fn create_view(schema: String, name: String, query_sql: String, or_replace: bool) -> Self {
-        crate::ddl_view::ddl_create_view(schema, name, query_sql, or_replace)
+        ddl_create_view(schema, name, query_sql, or_replace)
     }
 
     #[staticmethod]
     #[pyo3(signature = (schema, name, if_exists=true, cascade=false))]
     fn drop_view(schema: String, name: String, if_exists: bool, cascade: bool) -> Self {
-        crate::ddl_view::ddl_drop_view(schema, name, if_exists, cascade)
+        ddl_drop_view(schema, name, if_exists, cascade)
     }
 
     #[staticmethod]
@@ -385,7 +389,7 @@ impl PyCompiledDdl {
         with_data: bool,
         if_not_exists: bool,
     ) -> Self {
-        crate::ddl_view::ddl_create_matview(schema, name, query_sql, with_data, if_not_exists)
+        ddl_create_matview(schema, name, query_sql, with_data, if_not_exists)
     }
 
     #[staticmethod]
@@ -396,7 +400,7 @@ impl PyCompiledDdl {
         concurrently: bool,
         with_data: bool,
     ) -> Self {
-        crate::ddl_view::ddl_refresh_matview(schema, name, concurrently, with_data)
+        ddl_refresh_matview(schema, name, concurrently, with_data)
     }
 
     #[staticmethod]
@@ -407,7 +411,7 @@ impl PyCompiledDdl {
         if_exists: bool,
         cascade: bool,
     ) -> Self {
-        crate::ddl_view::ddl_drop_matview(schema, name, if_exists, cascade)
+        ddl_drop_matview(schema, name, if_exists, cascade)
     }
 
     #[staticmethod]
@@ -475,4 +479,71 @@ impl PyCompiledDdl {
     ) -> Self {
         ddl_drop_trigger(schema, table, name, if_exists, cascade)
     }
+}
+
+#[pyfunction]
+pub fn create_extension_ddl(name: &str, schema: &str) -> PyCompiledDdl {
+    PyCompiledDdl {
+        sql: compile_create_extension(name, schema),
+    }
+}
+
+/// Wrap DDL as an unprepared control query so a whole schema can share one pipeline (one RTT).
+#[pyfunction]
+pub fn ddl_as_query(ddl: PyCompiledDdl) -> PyCompiledQuery {
+    PyCompiledQuery::from_compiled(pgdorm_wire::tx::control_query(ddl.sql))
+}
+
+pub(crate) fn ddl_create_table_from_ir(
+    table_spec: crate::schema::PyTableIrSpec,
+    default_schema: Option<String>,
+) -> PyResult<Vec<PyCompiledDdl>> {
+    let table = crate::schema::parse_table_def(table_spec)?;
+    Ok(
+        pgdorm_compiler::compile_create_table(&table, default_schema.as_deref())
+            .into_iter()
+            .map(|sql| PyCompiledDdl { sql })
+            .collect(),
+    )
+}
+
+pub(crate) fn ddl_create_sequence(
+    schema: String,
+    name: String,
+    data_type: &str,
+    if_not_exists: bool,
+) -> PyResult<PyCompiledDdl> {
+    let data_type: SequenceDataType = data_type
+        .parse()
+        .map_err(|e: CompileError| PyValueError::new_err(e.to_string()))?;
+    Ok(PyCompiledDdl::from_stmt(&DdlStmt::CreateSequence {
+        schema,
+        name,
+        data_type,
+        if_not_exists,
+    }))
+}
+
+pub(crate) fn ddl_alter_sequence_owned_by(
+    schema: String,
+    name: String,
+    table_schema: String,
+    table: String,
+    column: String,
+) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::AlterSequenceOwnedBy {
+        schema,
+        name,
+        table_schema,
+        table,
+        column,
+    })
+}
+
+pub(crate) fn ddl_drop_sequence(schema: String, name: String, if_exists: bool) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::DropSequence {
+        schema,
+        name,
+        if_exists,
+    })
 }

@@ -2,6 +2,9 @@
 
 use pgdorm_ir::{PgType, Value};
 
+use crate::compose::QueryAst;
+use crate::error::CompileError;
+
 macro_rules! sql_enum {
     (
         $(#[$meta:meta])*
@@ -25,8 +28,6 @@ macro_rules! sql_enum {
     };
 }
 pub(crate) use sql_enum;
-
-pub use crate::ast_ops::{validate_func_name, BinOp, ExtractField, FuncName};
 
 sql_enum! {
     /// Window frame unit (`ROWS` | `RANGE` | `GROUPS`).
@@ -164,12 +165,6 @@ pub enum Expr {
     Func(Box<FuncExpr>),
 }
 
-pub use crate::ast_dml::{
-    DeleteStmt, FromTable, InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue, LockMode,
-    MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt, OnConflict,
-    OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
-};
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct OrderBy {
     pub table: Option<String>,
@@ -236,7 +231,7 @@ pub struct JoinClause {
     pub alias: Option<String>,
     pub condition: JoinCondition,
     pub extra_filter: Option<Expr>,
-    pub lateral_subquery: Option<Box<crate::compose_dml::QueryAst>>,
+    pub lateral_subquery: Option<Box<QueryAst>>,
     pub unnest: Option<UnnestTable>,
 }
 
@@ -269,5 +264,414 @@ pub struct SelectStmt {
     pub limit: Option<i64>,
     pub offset: Option<i64>,
     pub for_lock: Option<RowLock>,
+    pub tag: Option<String>,
+}
+
+sql_enum! {
+    /// Closed set of PostgreSQL `EXTRACT(<field> FROM ...)` keywords.
+    pub enum ExtractField {
+        Century => "CENTURY",
+        Day => "DAY",
+        Decade => "DECADE",
+        Dow => "DOW",
+        Doy => "DOY",
+        Epoch => "EPOCH",
+        Hour => "HOUR",
+        Isodow => "ISODOW",
+        Isoyear => "ISOYEAR",
+        Julian => "JULIAN",
+        Microseconds => "MICROSECONDS",
+        Millennium => "MILLENNIUM",
+        Milliseconds => "MILLISECONDS",
+        Minute => "MINUTE",
+        Month => "MONTH",
+        Quarter => "QUARTER",
+        Second => "SECOND",
+        Timezone => "TIMEZONE",
+        TimezoneHour => "TIMEZONE_HOUR",
+        TimezoneMinute => "TIMEZONE_MINUTE",
+        Week => "WEEK",
+        Year => "YEAR",
+    }
+}
+
+impl std::str::FromStr for ExtractField {
+    type Err = CompileError;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        match raw.trim().to_ascii_uppercase().as_str() {
+            "CENTURY" => Ok(Self::Century),
+            "DAY" => Ok(Self::Day),
+            "DECADE" => Ok(Self::Decade),
+            "DOW" => Ok(Self::Dow),
+            "DOY" => Ok(Self::Doy),
+            "EPOCH" => Ok(Self::Epoch),
+            "HOUR" => Ok(Self::Hour),
+            "ISODOW" => Ok(Self::Isodow),
+            "ISOYEAR" => Ok(Self::Isoyear),
+            "JULIAN" => Ok(Self::Julian),
+            "MICROSECONDS" => Ok(Self::Microseconds),
+            "MILLENNIUM" => Ok(Self::Millennium),
+            "MILLISECONDS" => Ok(Self::Milliseconds),
+            "MINUTE" => Ok(Self::Minute),
+            "MONTH" => Ok(Self::Month),
+            "QUARTER" => Ok(Self::Quarter),
+            "SECOND" => Ok(Self::Second),
+            "TIMEZONE" => Ok(Self::Timezone),
+            "TIMEZONE_HOUR" => Ok(Self::TimezoneHour),
+            "TIMEZONE_MINUTE" => Ok(Self::TimezoneMinute),
+            "WEEK" => Ok(Self::Week),
+            "YEAR" => Ok(Self::Year),
+            _ => Err(CompileError::InvalidExtractField {
+                raw: raw.to_owned(),
+            }),
+        }
+    }
+}
+
+/// Validated PostgreSQL function name (`func` or `schema.func`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FuncName(String);
+
+impl FuncName {
+    pub fn parse(name: impl Into<String>) -> Result<Self, CompileError> {
+        let name = name.into();
+        validate_func_name(&name)?;
+        Ok(Self(name))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::str::FromStr for FuncName {
+    type Err = CompileError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+    }
+}
+
+impl std::fmt::Display for FuncName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+sql_enum! {
+    pub enum BinOp {
+        Eq => "=",
+        Ne => "<>",
+        IsDistinctFrom => "IS DISTINCT FROM",
+        IsNotDistinctFrom => "IS NOT DISTINCT FROM",
+        Lt => "<",
+        Le => "<=",
+        Gt => ">",
+        Ge => ">=",
+        Like => "LIKE",
+        NotLike => "NOT LIKE",
+        ILike => "ILIKE",
+        NotILike => "NOT ILIKE",
+        Regex => "~",
+        IRegex => "~*",
+        NotRegex => "!~",
+        NotIRegex => "!~*",
+        And => "AND",
+        Or => "OR",
+        Overlaps => "&&",
+        Contains => "@>",
+        ContainedBy => "<@",
+        Concat => "||",
+        JsonGet => "->",
+        JsonText => "->>",
+        JsonPath => "#>",
+        JsonPathText => "#>>",
+        JsonHasKey => "?",
+        JsonHasAny => "?|",
+        JsonHasAll => "?&",
+        JsonMinus => "-",
+        JsonMinusPath => "#-",
+        JsonPathExists => "@?",
+        TsMatch => "@@",
+        Add => "+",
+        Sub => "-",
+        Mul => "*",
+        Div => "/",
+        Mod => "%",
+    }
+}
+
+impl BinOp {
+    pub const fn precedence(self) -> u8 {
+        match self {
+            BinOp::Or => 1,
+            BinOp::And => 2,
+            BinOp::IsDistinctFrom | BinOp::IsNotDistinctFrom => 3,
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => 4,
+            BinOp::Like | BinOp::NotLike | BinOp::ILike | BinOp::NotILike => 5,
+            BinOp::Overlaps
+            | BinOp::Contains
+            | BinOp::ContainedBy
+            | BinOp::Concat
+            | BinOp::Regex
+            | BinOp::IRegex
+            | BinOp::NotRegex
+            | BinOp::NotIRegex
+            | BinOp::JsonGet
+            | BinOp::JsonText
+            | BinOp::JsonPath
+            | BinOp::JsonPathText
+            | BinOp::JsonHasKey
+            | BinOp::JsonHasAny
+            | BinOp::JsonHasAll
+            | BinOp::JsonMinus
+            | BinOp::JsonMinusPath
+            | BinOp::JsonPathExists
+            | BinOp::TsMatch => 6,
+            BinOp::Add | BinOp::Sub => 7,
+            BinOp::Mul | BinOp::Div | BinOp::Mod => 8,
+        }
+    }
+
+    /// Comparison operators in PostgreSQL are non-associative (`(a = b) = c` requires parens).
+    pub const fn is_non_associative(self) -> bool {
+        matches!(
+            self,
+            BinOp::Eq
+                | BinOp::Ne
+                | BinOp::Lt
+                | BinOp::Le
+                | BinOp::Gt
+                | BinOp::Ge
+                | BinOp::IsDistinctFrom
+                | BinOp::IsNotDistinctFrom
+        )
+    }
+}
+
+/// Validate a PostgreSQL function name as 1 or 2 dot-separated ASCII SQL identifiers.
+pub fn validate_func_name(name: &str) -> Result<(), CompileError> {
+    if name.is_empty() {
+        return Err(CompileError::EmptyFuncName);
+    }
+    let parts: Vec<&str> = name.split('.').collect();
+    if parts.len() > 2 {
+        return Err(CompileError::InvalidFuncName {
+            name: name.to_owned(),
+            reason: "expected `func` or `schema.func`",
+        });
+    }
+    for part in parts {
+        let mut chars = part.chars();
+        let Some(first) = chars.next() else {
+            return Err(CompileError::InvalidFuncName {
+                name: name.to_owned(),
+                reason: "empty segment",
+            });
+        };
+        if !(first.is_ascii_alphabetic() || first == '_') {
+            return Err(CompileError::InvalidFuncName {
+                name: name.to_owned(),
+                reason: "must start with ASCII letter or `_`",
+            });
+        }
+        if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$') {
+            return Err(CompileError::InvalidFuncName {
+                name: name.to_owned(),
+                reason: "contains forbidden characters",
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Projection item inside a `RETURNING` clause (including PG 18 `OLD` / `NEW`!).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ReturningItem {
+    Column(String),
+    /// `qualifier.column`: a joined-table subtype's ancestor column next to `FROM` / `USING`.
+    Qualified(String, String),
+    Old(String),
+    New(String),
+    Expr {
+        expr: Expr,
+        alias: Option<String>,
+    },
+}
+
+sql_enum! {
+    /// Row locking clause for PG 19 `ON CONFLICT DO SELECT FOR ...`.
+    pub enum LockMode {
+        ForUpdate => "FOR UPDATE",
+        ForNoKeyUpdate => "FOR NO KEY UPDATE",
+        ForShare => "FOR SHARE",
+        ForKeyShare => "FOR KEY SHARE",
+    }
+}
+
+/// PostgreSQL `ON CONFLICT` action (`DO NOTHING`, `DO UPDATE`, and PG 19 `DO SELECT`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum OnConflictAction {
+    DoNothing,
+    DoUpdate {
+        sets: Vec<(String, UpdateValue)>,
+        where_clause: Option<Box<Expr>>,
+    },
+    /// PostgreSQL 19+: `DO SELECT [FOR UPDATE|...]` atomic get-or-create!
+    DoSelect {
+        lock: Option<LockMode>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OnConflict {
+    pub target_columns: Vec<String>,
+    pub action: OnConflictAction,
+}
+
+/// Value bound in an `INSERT` column: either a binary bind parameter or a typed `currval(...)`
+/// reference for 1-RTT pipelined parent->child inserts.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InsertValue {
+    Param(Value, PgType),
+    ParamSlot(String, PgType),
+    Currval {
+        schema: Option<String>,
+        table: String,
+        column: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct InsertStmt {
+    pub schema: Option<String>,
+    pub table: String,
+    pub columns: Vec<String>,
+    pub values: Vec<InsertValue>,
+    pub on_conflict: Option<OnConflict>,
+    pub returning: Vec<ReturningItem>,
+    pub tag: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct InsertManyStmt {
+    pub schema: Option<String>,
+    pub table: String,
+    pub columns: Vec<String>,
+    pub column_types: Vec<PgType>,
+    /// Columnar arrays: `column_arrays[col_idx][row_idx]`.
+    pub column_arrays: Vec<Vec<Value>>,
+    /// Optional per-column mixed-default info: `Some((provided_per_row, default_sql_expr))`.
+    /// When empty, every cell is explicitly provided.
+    pub column_defaults: Vec<Option<(Vec<bool>, Option<String>)>>,
+    pub on_conflict: Option<OnConflict>,
+    pub returning: Vec<ReturningItem>,
+    pub tag: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct InsertFromSelectStmt {
+    pub schema: Option<String>,
+    pub table: String,
+    pub columns: Vec<String>,
+    pub source: QueryAst,
+    pub on_conflict: Option<OnConflict>,
+    pub returning: Vec<ReturningItem>,
+    pub tag: Option<String>,
+}
+
+/// Table or CTE relation referenced in `UPDATE ... FROM` or `DELETE ... USING`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FromTable {
+    pub schema: Option<String>,
+    pub table: String,
+    pub alias: Option<String>,
+    pub is_cte_ref: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum UpdateValue {
+    Param(Value, PgType),
+    Expr(Expr),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct UpdateStmt {
+    pub schema: Option<String>,
+    pub table: String,
+    pub sets: Vec<(String, UpdateValue)>,
+    pub from: Vec<FromTable>,
+    pub filter: Option<Expr>,
+    pub returning: Vec<ReturningItem>,
+    pub tag: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeleteStmt {
+    pub schema: Option<String>,
+    pub table: String,
+    pub using: Vec<FromTable>,
+    pub filter: Option<Expr>,
+    pub returning: Vec<ReturningItem>,
+    pub tag: Option<String>,
+}
+
+/// Action inside a PostgreSQL `MERGE ... WHEN [NOT] MATCHED THEN ...` clause.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MergeAction {
+    /// `UPDATE SET "tcol" = s."scol", ...`
+    Update {
+        sets: Vec<(String, String)>,
+    },
+    /// `INSERT ("tcol", ...) VALUES (s."scol", ...)`
+    Insert {
+        columns: Vec<(String, String)>,
+    },
+    Delete,
+    DoNothing,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MergeClause {
+    pub matched: bool,
+    pub action: MergeAction,
+}
+
+/// Projection item inside PG 17/18 `MERGE ... RETURNING` (incl. `merge_action()`, `OLD`, `NEW`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum MergeReturningItem {
+    MergeAction,
+    TargetCol(String),
+    Old(String),
+    New(String),
+    Expr { expr: Expr, alias: Option<String> },
+}
+
+/// Source relation for PostgreSQL `MERGE ... USING <source> AS s` (O5).
+#[derive(Debug, Clone, PartialEq)]
+pub enum MergeSource {
+    Table {
+        schema: Option<String>,
+        table: String,
+        is_temp: bool,
+    },
+    Unnest {
+        columns: Vec<String>,
+        column_types: Vec<PgType>,
+        column_arrays: Vec<Vec<Value>>,
+    },
+    Select(Box<SelectStmt>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MergeStmt {
+    pub target_schema: Option<String>,
+    pub target_table: String,
+    pub source: MergeSource,
+    pub on: Vec<(String, String)>,
+    pub target_filter: Option<Expr>,
+    pub clauses: Vec<MergeClause>,
+    pub returning: Vec<MergeReturningItem>,
     pub tag: Option<String>,
 }

@@ -9,8 +9,8 @@ use pyo3::prelude::*;
 use pyo3::types::PyList;
 
 use crate::convert::extract_pg_type;
+use crate::convert::py_to_value_ctx;
 use crate::expr::PyExpr;
-use crate::pg_type::py_to_value_ctx;
 use crate::query::compose::{parse_returning_items, parse_update_sets};
 use crate::query::specs::{PyGroupBySpec, PyReturningSpec, PyUnnestSpec, PyUpdateSpec};
 use crate::query::PyCompiledQuery;

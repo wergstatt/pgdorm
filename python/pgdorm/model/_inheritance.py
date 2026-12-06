@@ -8,12 +8,10 @@ from pgdorm.model._constraints import (
     CtiSubtypeInfo,
     DiscriminatedRootInfo,
     DiscriminatorSpec,
-    ResolvedCheck,
-    ResolvedForeignKey,
-    ResolvedUnique,
     StiVariantInfo,
-    _FieldSpec,
 )
+from pgdorm.model._defaults import _FieldSpec
+from pgdorm.model._ir_specs import ResolvedCheck, ResolvedForeignKey, ResolvedUnique
 from pgdorm.model._meta import iter_own_field_specs
 from pgdorm.model._rules import (
     InheritanceTableCls,

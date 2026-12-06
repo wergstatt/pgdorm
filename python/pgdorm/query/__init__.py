@@ -1,37 +1,15 @@
-from pgdorm.model import Table
-from pgdorm.query._agg import (
-    GroupBySpec,
-    avg,
-    cast,
-    col_ref,
-    count,
-    dense_rank,
-    excluded,
-    extract,
-    first_value,
-    func,
-    grouping,
-    lag,
-    last_value,
-    lead,
-    lit,
-    max,
-    min,
-    rank,
-    rollup,
-    row_number,
-    sum,
-    tuple_,
-)
+from pgdorm._pgdorm import quote_ident
+from pgdorm.model import Table, cast, coalesce, extract, func, greatest, least, lit, nullif, tuple_
 from pgdorm.query._compile import (
     CompiledQuery,
     HydrationTarget,
     compile,
+    compile_copy_from,
+    compile_copy_to,
     compile_stage_batch,
     compile_statement,
     hydration_target,
 )
-from pgdorm.query._compile_compose import compile_copy_from, compile_copy_to
 from pgdorm.query._compile_select import (
     ScalarExpr,
     compile_create_partition,
@@ -66,32 +44,46 @@ from pgdorm.query._dml import (
     InsertFromSelect,
     InsertMany,
     InsertSubtype,
+    Merge,
     Update,
     delete,
     insert,
     insert_many,
     insert_subtype,
+    merge,
     update,
 )
 from pgdorm.query._funcs import (
+    GroupBySpec,
     array_agg,
+    avg,
     bool_and,
     bool_or,
-    coalesce,
+    col_ref,
+    count,
     cube,
-    greatest,
+    dense_rank,
+    excluded,
+    first_value,
+    grouping,
     grouping_sets,
     jsonb_agg,
-    least,
-    nullif,
+    lag,
+    last_value,
+    lead,
+    max,
+    min,
     percentile_cont,
     percentile_disc,
+    rank,
+    rollup,
+    row_number,
     string_agg,
+    sum,
 )
-from pgdorm.query._into_pydantic import compile_pydantic_tuple_validator
-from pgdorm.query._joins import CteTarget, JoinLintError
+from pgdorm.query._into import compile_pydantic_tuple_validator
+from pgdorm.query._joins import CteTarget, JoinLintError, UnnestSource, unnest
 from pgdorm.query._lateral import LateralSubquery, lateral
-from pgdorm.query._merge import Merge, merge
 from pgdorm.query._prepare import (
     BoundQuery,
     PreparedQuery,
@@ -101,26 +93,26 @@ from pgdorm.query._prepare import (
 )
 from pgdorm.query._select import (
     AllTableCols,
-    CurrvalRef,
-    Executable,
     QueryRow,
     ReadQuery,
     ResultRow,
-    Returning,
-    ReturningRef,
     Select,
     SelectedCols,
+    select,
+    select_expr,
+)
+from pgdorm.query._select_cols import (
+    CurrvalRef,
+    Executable,
+    Returning,
+    ReturningRef,
     SelectedExprs,
     UnsafeDmlError,
     currval,
     merge_action,
     new,
     old,
-    quote_ident,
-    select,
-    select_expr,
 )
-from pgdorm.query._unnest import UnnestSource, unnest
 
 type DmlStatement[T: Table = Table, S: Table = Table] = (
     Insert[T]

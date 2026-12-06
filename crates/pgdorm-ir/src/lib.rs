@@ -6,7 +6,6 @@ pub mod ident;
 pub mod keywords;
 pub mod numeric;
 pub mod schema;
-mod schema_enums;
 pub mod types;
 pub mod value;
 

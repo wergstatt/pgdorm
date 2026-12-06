@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 from typing import Self
 
-from pgdorm.model._constraints import StiVariantInfo, TableIrSpec
+from pgdorm.model._constraints import StiVariantInfo
+from pgdorm.model._ir_specs import TableIrSpec
 from pgdorm.model._rules import validate_schema_set
 from pgdorm.model._table import AnyTable, Table, to_svg_erd
 from pgdorm.model._type_table import TypeTable

@@ -2,7 +2,7 @@ use std::fmt::Write;
 
 use crate::schema::ColumnDef;
 
-use super::focus::CardRole;
+use super::graph::CardRole;
 use super::layout::{CardLayout, ErdLayout};
 use super::style::{
     card_col_x_offset, column_badges, xml_escape, FOOTER_LINE_H, HEADER_H, LEGEND_H, PAD, ROW_H,

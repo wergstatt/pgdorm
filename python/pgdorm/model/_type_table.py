@@ -3,26 +3,27 @@ from enum import Enum, EnumType, IntEnum
 from typing import Any, ClassVar, Self, overload
 
 from pgdorm.enums import OnCommit
-from pgdorm.model._columns import Col, ColBase
+from pgdorm.model._columns import Col, ColBase, alias_table
 from pgdorm.model._constraints import (
     PLAIN_INHERITANCE,
-    ColumnIrSpec,
     Generated,
     PartitionBy,
     PlainInheritance,
+    TableConstraint,
+)
+from pgdorm.model._defaults import _FieldSpec
+from pgdorm.model._expr import Expr
+from pgdorm.model._ir_specs import (
+    ColumnIrSpec,
     ResolvedCheck,
     ResolvedForeignKey,
     ResolvedIndex,
     ResolvedTemporal,
     ResolvedUnique,
-    TableConstraint,
     TableIrSpec,
-    _FieldSpec,
 )
-from pgdorm.model._expr import Expr
 from pgdorm.model._meta import extract_class_annotations
 from pgdorm.model._rules import camel_to_snake, validate_required_schema, validate_table_naming
-from pgdorm.model._table_alias import alias_table
 from pgdorm.model._types import ResolvedColType, SchemaLintError, TableRef
 
 

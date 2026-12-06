@@ -5,17 +5,14 @@ from typing import ClassVar, cast, overload
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import SearchOrder, SetOpKind, _require_enum
 from pgdorm.model import ColBase, Expr, OrderSpec, PgValue, QueryBuildError, Table
-from pgdorm.query._select import (
+from pgdorm.query._select import ReadQuery, ResultRow, Select, row_model_fields
+from pgdorm.query._select_cols import (
     Executable,
-    ReadQuery,
-    ResultRow,
     Returning,
-    Select,
     _OrderLimitMixin,
     _ReturningMixin,
     _TaggableMixin,
     _WhereOrderLimitMixin,
-    row_model_fields,
 )
 
 

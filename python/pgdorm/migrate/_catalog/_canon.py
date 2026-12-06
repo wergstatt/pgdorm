@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 
 from pgdorm._pgdorm import RustCompiledDdl, ddl_as_query
 from pgdorm.migrate._catalog._from_pg import strip_check_wrapper
-from pgdorm.migrate._catalog._models import SchemaSnapshot, TableSnapshot, normalize_sql_expr
+from pgdorm.migrate._catalog._models import TableSnapshot, normalize_sql_expr
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAttrdef,
     PgAttribute,
@@ -14,6 +14,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgProc,
 )
 from pgdorm.migrate._catalog._pooler import as_int, pooler_search_path
+from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
 from pgdorm.model import SchemaLintError
 from pgdorm.query import ResultRow, func, select
 from pgdorm.runtime import Pool

@@ -4,7 +4,6 @@
 //! contiguous UTF-8 JSON buffer (`Vec<u8>`) without allocating Python row objects, dicts, or
 //! intermediate `serde_json::Value` trees.
 
-pub mod numeric;
 pub mod scalars;
 
 use std::fmt::Write as _;
@@ -17,12 +16,12 @@ use crate::codec::decode_value;
 use crate::error::WireError;
 use crate::row::{PgRow, QueryResult};
 
-pub use numeric::{write_pg_numeric_ascii, write_pg_numeric_buf};
 pub use scalars::civil_from_pg_micros;
 use scalars::{
     write_json_base64, write_json_date, write_json_f64, write_json_str, write_json_time,
     write_json_timestamptz,
 };
+pub use scalars::{write_pg_numeric_ascii, write_pg_numeric_buf};
 
 /// Encode every row of `res` directly into a JSON array `[{...}, ...]`.
 pub fn query_result_to_json_array(res: &QueryResult) -> Result<Vec<u8>, WireError> {

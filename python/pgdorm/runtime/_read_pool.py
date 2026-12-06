@@ -1,5 +1,6 @@
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass
 from types import TracebackType
 from typing import ClassVar, Self
 
@@ -16,7 +17,6 @@ from pgdorm._pgdorm import (
 from pgdorm.enums import IsolationLevel, PoolMode, _require_enum
 from pgdorm.model import Table
 from pgdorm.query import Executable, HydrationTarget, Select
-from pgdorm.runtime._connect_spec import ConnectSpec
 from pgdorm.runtime._executors import RowStream, _ReadExecutor
 from pgdorm.runtime._pipeline import PipeHandle, Pipeline
 from pgdorm.runtime._split import (
@@ -26,9 +26,27 @@ from pgdorm.runtime._split import (
     group_split_children,
 )
 from pgdorm.runtime._trace import ExplainPlan, Trace, wire_flush_from_raw
-from pgdorm.runtime._tx import Connection, ReadTransaction, _PipelineContext
-from pgdorm.runtime._tx_context import _TxContext
-lazy from pgdorm.runtime._telemetry import PoolStats, TelemetryHook
+from pgdorm.runtime._tx import Connection, ReadTransaction, _PipelineContext, _TxContext
+lazy from pgdorm.runtime._trace import PoolStats, TelemetryHook
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ConnectSpec:
+    dsn: str
+    max_size: int = 8
+    search_path: str | Sequence[str] | None = None
+    pool_mode: PoolMode = PoolMode.DIRECT
+    prepared_statements: bool = True
+    prepare_threshold: int = 1
+    acquire_timeout: float | None = 30.0
+    max_waiting: int | None = None
+    max_queries: int | None = None
+    max_lifetime: float | None = None
+    idle_timeout: float | None = None
+    test_before_acquire: bool = False
+    application_name: str | None = None
+    after_connect: Callable[[RustSession], Awaitable[None]] | None = None
+    password: str | Callable[[], str | Awaitable[str]] | None = None
 
 
 class ReadPool(_ReadExecutor):

@@ -8,7 +8,7 @@ from typing import assert_never
 
 from pgdorm.migrate._assimilate import audit_schema, scaffold_from_db
 from pgdorm.migrate._catalog import MigrationError
-from pgdorm.migrate._cli._commands import run_app_command
+from pgdorm.migrate._cli._commands import run_app_command, run_init_command, run_new_command
 from pgdorm.migrate._cli._format import format_plan
 from pgdorm.migrate._cli._offline import format_rename_hints, plan_offline
 from pgdorm.migrate._cli._parser import (
@@ -16,7 +16,6 @@ from pgdorm.migrate._cli._parser import (
     load_pyproject_config,
     parse_cli_args,
 )
-from pgdorm.migrate._cli._scaffold import run_init_command, run_new_command
 from pgdorm.migrate._cli._types import (
     AppCmd,
     AppContext,

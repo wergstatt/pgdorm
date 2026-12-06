@@ -10,12 +10,12 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
+use crate::convert::py_to_value_ctx;
 use crate::convert::{extract_pg_type, py_to_value};
-use crate::pg_type::py_to_value_ctx;
 
 use crate::query::compose::{parse_on_conflict, parse_returning_items};
-use crate::query::dml_specs::{PyInsertValueSpec, PyOnConflictSpec};
 use crate::query::specs::{PyInsertManySpec, PyReturningSpec};
+use crate::query::specs::{PyInsertValueSpec, PyOnConflictSpec};
 use crate::query::PyCompiledQuery;
 use crate::schema::{parse_table_def, PyTableIrSpec};
 

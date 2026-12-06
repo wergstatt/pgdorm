@@ -1,7 +1,8 @@
 import heapq
 from collections.abc import Sequence
 
-from pgdorm.model._constraints import CtiSubtypeInfo, ResolvedForeignKey, StiVariantInfo
+from pgdorm.model._constraints import CtiSubtypeInfo, StiVariantInfo
+from pgdorm.model._ir_specs import ResolvedForeignKey
 from pgdorm.model._table import AnyTable
 from pgdorm.model._types import TableRef
 

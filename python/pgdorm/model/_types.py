@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, is_dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -10,6 +10,7 @@ from typing import (
     Any,
     Protocol,
     TypeAliasType,
+    TypeForm,
     Union,
     get_args,
     get_origin,
@@ -17,70 +18,105 @@ from typing import (
 )
 from uuid import UUID
 
-from pgdorm.model._type_defs import (
-    UNSET,
-    JsonObject,
-    JsonScalar,
-    JsonValue,
-    MultipleResultsError,
-    NoResultError,
-    OptimisticLockError,
-    PgdormError,
-    PgScalar,
-    PgValue,
-    QueryBuildError,
-    SchemaLintError,
-    TableRef,
-    TypeFormLike,
-    UnsetType,
-    _DataclassLike,
-    _ModelDumpable,
-    _RangeLike,
-    is_plain_int,
+from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits, _require_enum
+
+type JsonScalar = bool | int | float | str | None
+
+type JsonValue = JsonScalar | Sequence[JsonValue] | Mapping[str, JsonValue]
+
+type JsonObject = dict[str, JsonValue]
+
+
+type TypeFormLike = TypeForm[Any]  # typing-boundary: PEP 747 TypeForm accepts any annotation
+
+
+class _RangeLike(Protocol):
+    @property
+    def lower(self) -> int | date | datetime | None: ...
+    @property
+    def upper(self) -> int | date | datetime | None: ...
+    @property
+    def lower_inc(self) -> bool: ...
+    @property
+    def upper_inc(self) -> bool: ...
+    @property
+    def empty(self) -> bool: ...
+
+
+@runtime_checkable
+class _ModelDumpable(Protocol):
+    def model_dump(self, *, mode: str = ...) -> JsonValue: ...
+
+
+class _DataclassFieldProto(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
+class _DataclassLike(Protocol):
+    @property
+    def __dataclass_fields__(self) -> Mapping[str, _DataclassFieldProto]: ...
+
+
+# fmt: off
+type PgScalar = (
+    bool | int | float | str | bytes | bytearray | UUID | date | time | datetime | timedelta
+    | Decimal | IPv4Address | IPv6Address | IPv4Interface | IPv6Interface | Enum
+    | _RangeLike | _ModelDumpable | _DataclassLike | None
 )
 
-__all__ = [
-    "SCALAR_PG_TYPES",
-    "UNSET",
-    "BigInt",
-    "BindParamProto",
-    "CustomType",
-    "Float4",
-    "Int2",
-    "Int4",
-    "Json",
-    "JsonAdapterProto",
-    "JsonObject",
-    "JsonPath",
-    "JsonScalar",
-    "JsonValue",
-    "Jsonb",
-    "MaxLen",
-    "MultipleResultsError",
-    "NoResultError",
-    "Numeric",
-    "OptimisticLockError",
-    "PgScalar",
-    "PgValue",
-    "PgdormError",
-    "QueryBuildError",
-    "Range",
-    "ResolvedColType",
-    "SchemaLintError",
-    "TableRef",
-    "Timestamp",
-    "TsQuery",
-    "TsVector",
-    "TypeDecorator",
-    "TypeFormLike",
-    "UnsetType",
-    "_DataclassLike",
-    "_ModelDumpable",
-    "_RangeLike",
-    "get_type_origin",
-    "is_plain_int",
-    "resolve_pg_type",
-]
+# fmt: on
+type PgValue = PgScalar | Sequence[PgValue] | Mapping[str, PgValue]
+
+
+class UnsetType:
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "UNSET"
+
+    def __bool__(self) -> bool:
+        return False
+
+
+UNSET = UnsetType()
+
+
+class TableRef(Protocol):
+    @property
+    def __name__(self) -> str: ...
+    @property
+    def __pg_table__(self) -> str: ...
+    @property
+    def __pg_schema__(self) -> str | None: ...
+
+
+class PgdormError(Exception):
+    pass
+
+
+class SchemaLintError(PgdormError, ValueError):
+    pass
+
+
+class QueryBuildError(PgdormError, ValueError):
+    pass
+
+
+class NoResultError(PgdormError, LookupError):
+    """Raised by `.one()` when a query returns zero rows."""
+
+
+class MultipleResultsError(PgdormError, LookupError):
+    """Raised by `.one()` or `.one_or_none()` when a query returns more than one row."""
+
+
+class OptimisticLockError(PgdormError, RuntimeError):
+    """Raised when an `xmin`-versioned update detects a concurrent modification (E9)."""
+
+
+def is_plain_int(value: PgValue) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 @runtime_checkable
@@ -102,15 +138,24 @@ class _PgTypeHint:
 
 
 type Int2 = Annotated[int, _PgTypeHint(pg_type="int2", explicit_int_width=True)]
+
 type Int4 = Annotated[int, _PgTypeHint(pg_type="int4", explicit_int_width=True)]
+
 type BigInt = Annotated[int, _PgTypeHint(pg_type="int8", explicit_int_width=True)]
+
 type Float4 = Annotated[float, _PgTypeHint(pg_type="float4")]
+
 type Timestamp = Annotated[datetime, _PgTypeHint(pg_type="timestamp")]
+
 type TsVector = Annotated[str, _PgTypeHint(pg_type="tsvector")]
+
 type TsQuery = Annotated[str, _PgTypeHint(pg_type="tsquery")]
+
 type JsonPath = Annotated[str, _PgTypeHint(pg_type="jsonpath")]
 
+
 type Json[T] = Annotated[T, _PgTypeHint(pg_type="json")]
+
 type Jsonb[T] = Annotated[T, _PgTypeHint(pg_type="jsonb")]
 
 
@@ -237,6 +282,7 @@ SCALAR_PG_TYPES: frozendict[object, str] = frozendict(
     }
 )
 
+
 _RANGE_PG_TYPES: frozendict[str, str] = frozendict(
     {"int4": "int4range", "int8": "int8range", "timestamptz": "tstzrange", "date": "daterange"}
 )
@@ -346,3 +392,43 @@ def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> Re
     else:
         raise TypeError(f"Unsupported Python type for PostgreSQL column: {annotation!r}")
     return out
+
+
+type FrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
+
+
+def _validate_frame_bound(bound: FrameBound) -> None:
+    if isinstance(bound, tuple):
+        offset, direction = bound
+        if not is_plain_int(offset) or offset < 0:
+            raise ValueError(f"Window frame offset must be a non-negative integer, got {offset!r}")
+        _require_enum(direction, FrameOffsetDir, param="direction")
+        return
+    _require_enum(bound, FrameBoundKind, param="bound")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class WindowFrame:
+    """Typed PostgreSQL window frame specification (forbids raw SQL frame strings)."""
+
+    units: FrameUnits = FrameUnits.ROWS
+    start: FrameBound = FrameBoundKind.UNBOUNDED_PRECEDING
+    end: FrameBound | None = FrameBoundKind.CURRENT_ROW
+
+    def __post_init__(self) -> None:
+        _require_enum(self.units, FrameUnits, param="units")
+        _validate_frame_bound(self.start)
+        if self.end is not None:
+            _validate_frame_bound(self.end)
+
+
+def rows_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
+    return WindowFrame(units=FrameUnits.ROWS, start=start, end=end)
+
+
+def range_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
+    return WindowFrame(units=FrameUnits.RANGE, start=start, end=end)
+
+
+def groups_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
+    return WindowFrame(units=FrameUnits.GROUPS, start=start, end=end)

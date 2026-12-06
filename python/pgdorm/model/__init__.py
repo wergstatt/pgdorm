@@ -11,10 +11,11 @@ from pgdorm.model._columns import (
     Assign,
     Col,
     ColBase,
+    cti_qualifier,
     param,
+    unwrap_table_alias,
     xmin,
 )
-from pgdorm.model._combinators import and_, or_
 from pgdorm.model._constraints import (
     Check,
     CtiDisjointSpec,
@@ -28,11 +29,9 @@ from pgdorm.model._constraints import (
     PartitionBy,
     PlainInheritance,
     PrimaryKey,
-    ResolvedForeignKey,
     SetNull,
     StiVariantInfo,
     TableConstraint,
-    TableIrSpec,
     TemporalPrimaryKey,
     TemporalUnique,
     Unique,
@@ -52,17 +51,36 @@ from pgdorm.model._defaults import (
 )
 from pgdorm.model._dto import Create, Patch
 from pgdorm.model._error_match import install_violation_matchers
-from pgdorm.model._expr import Expr, ExprArg, ExprBase
+from pgdorm.model._expr import Expr, ExprArg, ExprBase, and_, or_
 from pgdorm.model._expr_builders import (
+    case,
     cast,
     coalesce,
+    dump_json,
     extract,
     func,
     greatest,
+    json_object,
+    jsonb_path_exists,
+    jsonb_path_match,
+    jsonb_path_query_array,
+    jsonb_path_query_first,
     least,
     lit,
+    make_func_expr,
+    make_lit_expr,
     nullif,
+    phraseto_tsquery,
+    plainto_tsquery,
+    row_to_json,
+    table_row,
+    to_jsonb,
+    to_tsquery,
+    to_tsvector,
+    ts_rank,
+    ts_rank_cd,
     tuple_,
+    websearch_to_tsquery,
 )
 from pgdorm.model._expr_ops import (
     OrderSpec,
@@ -72,7 +90,6 @@ from pgdorm.model._expr_ops import (
     UntypedParamRef,
     ValueExpr,
 )
-from pgdorm.model._extensions import EXTENSION_SCHEMA, required_extensions
 from pgdorm.model._fields import (
     col,
     created_at,
@@ -83,34 +100,17 @@ from pgdorm.model._fields import (
     self_fk,
     updated_at,
 )
-from pgdorm.model._fts_json import (
-    case,
-    dump_json,
-    json_object,
-    jsonb_path_exists,
-    jsonb_path_match,
-    jsonb_path_query_array,
-    jsonb_path_query_first,
-    make_func_expr,
-    make_lit_expr,
-    phraseto_tsquery,
-    plainto_tsquery,
-    row_to_json,
-    table_row,
-    to_jsonb,
-    to_tsquery,
-    to_tsvector,
-    ts_rank,
-    ts_rank_cd,
-    websearch_to_tsquery,
+from pgdorm.model._ir_specs import (
+    DdlFkSpec,
+    RelationProtocol,
+    ResolvedForeignKey,
+    TableIrSpec,
+    TriggerSpec,
 )
-from pgdorm.model._ir_specs import DdlFkSpec
 from pgdorm.model._meta import TableMeta, extract_class_annotations
-from pgdorm.model._object_specs import RelationProtocol, TriggerSpec
 from pgdorm.model._registry import FrozenRegistry, Registry
 from pgdorm.model._rules import camel_to_snake, resolve_constraints, validate_schema_set
-from pgdorm.model._table import AnyTable, Table, to_svg_erd
-from pgdorm.model._table_alias import cti_qualifier, unwrap_table_alias
+from pgdorm.model._table import EXTENSION_SCHEMA, AnyTable, Table, required_extensions, to_svg_erd
 from pgdorm.model._topo import order_tables_for_ddl
 from pgdorm.model._type_table import TypeTable
 from pgdorm.model._types import (
@@ -118,6 +118,7 @@ from pgdorm.model._types import (
     BigInt,
     CustomType,
     Float4,
+    FrameBound,
     Int2,
     Int4,
     Json,
@@ -143,13 +144,10 @@ from pgdorm.model._types import (
     TsVector,
     TypeDecorator,
     UnsetType,
-    resolve_pg_type,
-)
-from pgdorm.model._window import (
-    FrameBound,
     WindowFrame,
     groups_between,
     range_between,
+    resolve_pg_type,
     rows_between,
 )
 

@@ -3,11 +3,13 @@ import json
 from collections.abc import Sequence
 from uuid import UUID
 
-from pgdorm.migrate._catalog import dataclass_to_json_dict
-from pgdorm.migrate._plan._ops_col_attr import (
+from pgdorm.migrate._catalog import SchemaSnapshot, dataclass_to_json_dict
+from pgdorm.migrate._plan._ops_column import (
+    AddColumn,
     AddColumnIdentity,
     AlterColumnExpression,
     AlterColumnType,
+    DropColumn,
     DropColumnDefault,
     DropColumnIdentity,
     DropNotNull,
@@ -15,22 +17,12 @@ from pgdorm.migrate._plan._ops_col_attr import (
     SetColumnDefault,
     SetNotNull,
 )
-from pgdorm.migrate._plan._ops_column import AddColumn, DropColumn
 from pgdorm.migrate._plan._ops_constraint import (
     AddCheck,
     AddForeignKey,
     AddPrimaryKey,
     AddTemporalConstraint,
     AddUnique,
-)
-from pgdorm.migrate._plan._ops_extension import CreateExtension
-from pgdorm.migrate._plan._ops_function import (
-    CreateOrReplaceFunction,
-    CreateOrReplaceTrigger,
-    DropFunction,
-    DropTrigger,
-)
-from pgdorm.migrate._plan._ops_index import (
     AlterConstraintEnforced,
     CreateIndex,
     DropConstraint,
@@ -39,6 +31,7 @@ from pgdorm.migrate._plan._ops_index import (
 )
 from pgdorm.migrate._plan._ops_misc import (
     AnalyzeTable,
+    CreateExtension,
     CreatePolicy,
     DropSequence,
     EnableRls,
@@ -48,38 +41,28 @@ from pgdorm.migrate._plan._ops_misc import (
     SetTablePersistence,
     SyncTypeTable,
 )
-from pgdorm.migrate._plan._ops_rename import RenameColumn, RenameConstraint, RenameIndex
+from pgdorm.migrate._plan._ops_programmable import (
+    CreateMaterializedView,
+    CreateOrReplaceFunction,
+    CreateOrReplaceTrigger,
+    CreateOrReplaceView,
+    DropFunction,
+    DropMaterializedView,
+    DropTrigger,
+    DropView,
+)
 from pgdorm.migrate._plan._ops_table import (
     CreateSchema,
     CreateTable,
     DropSchema,
     DropTable,
+    RenameColumn,
+    RenameConstraint,
+    RenameIndex,
     RenameTable,
-)
-from pgdorm.migrate._plan._ops_view import (
-    CreateMaterializedView,
-    CreateOrReplaceView,
-    DropMaterializedView,
-    DropView,
 )
 from pgdorm.model import JsonObject
 
-# fmt: off
-__all__ = [
-    "AddCheck", "AddColumn", "AddColumnIdentity", "AddForeignKey", "AddPrimaryKey",
-    "AddTemporalConstraint", "AddUnique", "AlterColumnExpression", "AlterColumnType",
-    "AlterConstraintEnforced", "AnalyzeTable", "CreateExtension", "CreateIndex",
-    "CreateMaterializedView",
-    "CreateOrReplaceFunction", "CreateOrReplaceTrigger", "CreateOrReplaceView", "CreatePolicy",
-    "CreateSchema", "CreateTable", "DropColumn", "DropColumnDefault", "DropColumnIdentity",
-    "DropConstraint", "DropFunction", "DropIndex", "DropMaterializedView", "DropNotNull",
-    "DropSchema", "DropSequence", "DropTable", "DropTrigger", "DropView", "EnableRls",
-    "GrantSchema",
-    "MigrationOp", "RenameColumn", "RenameConstraint", "RenameIndex", "RenameTable",
-    "RestartIdentity", "RunPython", "SetColumnDefault", "SetComment", "SetNotNull",
-    "SetTablePersistence", "SyncTypeTable",
-    "ValidateConstraint", "compute_checksum", "op_target_table", "op_to_dict",
-]
 # fmt: on
 
 type MigrationOp = (
@@ -150,3 +133,16 @@ def compute_checksum(version: str, ops: Sequence[MigrationOp]) -> UUID:
     payload = {"version": version, "ops": [op_to_dict(o) for o in ops]}
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return UUID(bytes=hashlib.md5(raw, usedforsecurity=False).digest())
+
+
+def apply_op(snapshot: SchemaSnapshot, op: MigrationOp) -> SchemaSnapshot:
+    """Pure in-memory schema replay applying one `MigrationOp` with strict preconditions (`JQ2`)."""
+    return op.apply(snapshot)
+
+
+def apply_ops(snapshot: SchemaSnapshot, ops: Sequence[MigrationOp]) -> SchemaSnapshot:
+    """Apply an ordered sequence of `MigrationOp`s to `snapshot` in memory."""
+    cur = snapshot
+    for op in ops:
+        cur = op.apply(cur)
+    return cur

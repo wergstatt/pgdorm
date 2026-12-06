@@ -1,21 +1,23 @@
+"""Live PostgreSQL onboarding audit & `pg_depend` extension auto-discovery."""
+
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Protocol
 
-from pgdorm.migrate._assimilate._audit import (
+from pgdorm.migrate._assimilate._audit import analyze_onboarding
+from pgdorm.migrate._assimilate._audit_models import (
     CatalogExtras,
+    ExclusionConstraintInfo,
+    FkMetaInfo,
+    OnboardingReport,
     RoutineInfo,
     TriggerInfo,
-)
-from pgdorm.migrate._assimilate._audit_pg_parse import (
-    RelInventory,
-    classify_relations,
-    parse_attrs_and_serials,
-    parse_constraints,
-    parse_views,
+    ViewInfo,
 )
 from pgdorm.migrate._catalog import (
+    FunctionSnapshot,
     PgAttribute,
     PgClass,
     PgConstraint,
@@ -29,17 +31,137 @@ from pgdorm.migrate._catalog import (
     PgRewrite,
     PgTrigger,
     PgType,
+    SchemaSnapshot,
+    TriggerSnapshot,
+    ViewSnapshot,
     as_int,
     build_ext_owner_map,
     catalog_pipeline,
     classify_pg_types,
     filter_extension_rels,
+    find_live_cross_boundary_fks,
+    introspect_schema,
+    introspect_schemas,
 )
+from pgdorm.migrate._plan import sync_object_mirror
 from pgdorm.migrate.enums import RoutineKind as _RK
 from pgdorm.query import ResultRow, func, lit, select
 from pgdorm.runtime import Pipeline, Pool, Transaction
 
+_CONFUPD_MAP: frozendict[str, str] = frozendict(
+    {"r": "RESTRICT", "c": "CASCADE", "n": "SET NULL", "d": "SET DEFAULT"}
+)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RelInventory:
+    table_oids: list[int]
+    view_oids: list[int]
+    table_name_by_oid: dict[int, str]
+    view_seed: tuple[tuple[int, str, bool], ...]
+    foreign_tables: tuple[str, ...]
+    non_part_table_oids: list[int]
+    table_row_estimates: dict[str, int]
+
+
+def classify_relations(rel_rows: Sequence[ResultRow]) -> RelInventory:
+    table_oids: list[int] = []
+    view_oids: list[int] = []
+    table_name_by_oid: dict[int, str] = {}
+    view_seed: list[tuple[int, str, bool]] = []
+    foreign_tables: list[str] = []
+    non_part_oids: list[int] = []
+    row_estimates: dict[str, int] = {}
+    for row in rel_rows:
+        oid_raw, name_raw, kind_raw, is_part_raw = row[0], row[1], row[2], row[3]
+        oid_i, name_s, kind_s = as_int(oid_raw), str(name_raw), str(kind_raw)
+        if kind_s in ("r", "p") and not bool(is_part_raw):
+            table_oids.append(oid_i)
+            table_name_by_oid[oid_i] = name_s
+            if len(row) > 4 and isinstance(row[4], (int, float)) and row[4] >= 0:
+                row_estimates[name_s] = int(row[4])
+            if kind_s == "r":
+                non_part_oids.append(oid_i)
+        elif kind_s in ("v", "m"):
+            view_oids.append(oid_i)
+            view_seed.append((oid_i, name_s, kind_s == "m"))
+        elif kind_s == "f":
+            foreign_tables.append(name_s)
+    return RelInventory(
+        table_oids=table_oids,
+        view_oids=view_oids,
+        table_name_by_oid=table_name_by_oid,
+        view_seed=tuple(view_seed),
+        foreign_tables=tuple(sorted(foreign_tables)),
+        non_part_table_oids=sorted(non_part_oids),
+        table_row_estimates=row_estimates,
+    )
+
+
+def parse_constraints(
+    rows: Sequence[ResultRow], table_name_by_oid: dict[int, str]
+) -> tuple[tuple[ExclusionConstraintInfo, ...], tuple[FkMetaInfo, ...]]:
+    exclusions: list[ExclusionConstraintInfo] = []
+    fk_metas: list[FkMetaInfo] = []
+    for con_rel_r, cname_r, ctype_r, upd_r, defer_r, cdef_r in rows:
+        tname_s, cname_s, ctype_s = table_name_by_oid[as_int(con_rel_r)], str(cname_r), str(ctype_r)
+        if ctype_s == "x":
+            exclusions.append(
+                ExclusionConstraintInfo(table=tname_s, name=cname_s, definition=str(cdef_r))
+            )
+            continue
+        on_upd = _CONFUPD_MAP.get(str(upd_r)) if ctype_s == "f" else None
+        if on_upd is not None or bool(defer_r):
+            fk_metas.append(
+                FkMetaInfo(table=tname_s, name=cname_s, on_update=on_upd, deferrable=bool(defer_r))
+            )
+    return tuple(exclusions), tuple(fk_metas)
+
+
+def parse_views(
+    view_seed: tuple[tuple[int, str, bool], ...],
+    view_def_rows: Sequence[ResultRow],
+    view_dep_rows: Sequence[ResultRow],
+    table_name_by_oid: dict[int, str],
+    *,
+    include_definitions: bool,
+) -> tuple[ViewInfo, ...]:
+    view_def_by_oid = {as_int(void_r): str(vdef_r) for void_r, vdef_r in view_def_rows}
+    view_dep_tables: dict[int, set[str]] = defaultdict(set)
+    for void_r, ref_oid_r in view_dep_rows:
+        view_dep_tables[as_int(void_r)].add(table_name_by_oid[as_int(ref_oid_r)])
+    return tuple(
+        ViewInfo(
+            name=vname_s,
+            materialized=is_mat,
+            depends_on_tables=tuple(sorted(view_dep_tables.get(void_i, set()))),
+            definition=view_def_by_oid.get(void_i) if include_definitions else None,
+        )
+        for void_i, vname_s, is_mat in view_seed
+    )
+
+
+def parse_attrs_and_serials(
+    attr_rows: Sequence[ResultRow],
+    serial_rows: Sequence[ResultRow],
+    table_name_by_oid: dict[int, str],
+) -> tuple[frozenset[tuple[str, str]], frozenset[tuple[str, str]]]:
+    attname_map: dict[tuple[int, int], str] = {}
+    multidim: set[tuple[str, str]] = set()
+    for rel_r, attnum_r, attname_r, ndims_r in attr_rows:
+        rel_i, cname_s = as_int(rel_r), str(attname_r)
+        attname_map[(rel_i, as_int(attnum_r))] = cname_s
+        if as_int(ndims_r) > 1 and rel_i in table_name_by_oid:
+            multidim.add((table_name_by_oid[rel_i], cname_s))
+    serial_owned = {
+        (table_name_by_oid[as_int(rel_r)], attname_map[(as_int(rel_r), as_int(sub_r))])
+        for rel_r, sub_r in serial_rows
+    }
+    return frozenset(serial_owned), frozenset(multidim)
+
+
 _FALSE = False
+
 _PROKIND_MAP: frozendict[str, _RK] = frozendict(
     {"f": _RK.FUNCTION, "p": _RK.PROCEDURE, "a": _RK.AGGREGATE, "w": _RK.WINDOW}
 )
@@ -344,3 +466,130 @@ async def introspect_catalog_extras(
         composites=composites,
     )
     return _build_extras(wave1, handles, include_definitions=include_definitions)
+
+
+async def discover_required_extensions(
+    conn: Pool | Transaction, schemas: Sequence[str]
+) -> tuple[str, ...]:
+    """Discover required extensions via `pg_depend` (`deptype IN ('n','a')` -> `deptype = 'e'`)."""
+    managed = tuple(dict.fromkeys(schemas))
+    if not managed:
+        return ()
+    async with catalog_pipeline(conn) as pipe:
+        h_rels = pipe.add(
+            select(PgClass)
+            .columns(PgClass.oid)
+            .join(PgNamespace)
+            .where(PgNamespace.nspname.in_any(list(managed)))
+        )
+        h_procs = pipe.add(
+            select(PgProc)
+            .columns(PgProc.oid)
+            .join(PgNamespace)
+            .where(PgNamespace.nspname.in_any(list(managed)))
+        )
+        h_types = pipe.add(
+            select(PgType)
+            .columns(PgType.oid)
+            .join(PgNamespace)
+            .where(PgNamespace.nspname.in_any(list(managed)))
+        )
+        h_exts = pipe.add(
+            select(PgExtension)
+            .columns(PgExtension.oid, PgExtension.extname)
+            .order_by(PgExtension.extname.asc())
+        )
+        h_ext_deps = pipe.add(
+            select(PgDepend)
+            .columns(PgDepend.objid, PgDepend.refobjid)
+            .where(PgDepend.deptype == "e")
+        )
+    ext_owner_by_oid = build_ext_owner_map(h_exts.all(), h_ext_deps.all())
+    user_oids = sorted(
+        oid
+        for oid in (
+            *(as_int(r[0]) for r in h_rels.all()),
+            *(as_int(r[0]) for r in h_procs.all()),
+            *(as_int(r[0]) for r in h_types.all()),
+        )
+        if oid not in ext_owner_by_oid
+    )
+    if not user_oids or not ext_owner_by_oid:
+        return ()
+    dep_rows = await conn.all(
+        select(PgDepend)
+        .columns(PgDepend.refobjid)
+        .where(PgDepend.objid.in_any(user_oids) & PgDepend.deptype.in_any(["n", "a"]))
+    )
+    required = {
+        ext_owner_by_oid[as_int(r[0])]
+        for r in dep_rows
+        if as_int(r[0]) in ext_owner_by_oid and ext_owner_by_oid[as_int(r[0])] != "plpgsql"
+    }
+    return tuple(sorted(required))
+
+
+async def audit_schema(
+    conn: Pool | Transaction,
+    *,
+    schema: str | None = None,
+    schemas: Sequence[str] | None = None,
+    ignore_tables: frozenset[str] = frozenset(),
+    include_definitions: bool = True,
+) -> OnboardingReport:
+    """Inspect a live PostgreSQL schema and return a full assimilation readiness report."""
+    target_schema = schema or (conn._search_path if isinstance(conn, Pool) else None) or "public"
+    managed = tuple(dict.fromkeys(schemas)) if schemas else (target_schema,)
+    snap = (
+        await introspect_schemas(
+            conn, managed, default_schema=target_schema, ignore_tables=ignore_tables
+        )
+        if len(managed) > 1
+        else await introspect_schema(conn, managed[0], ignore_tables=ignore_tables)
+    )
+    extras = await introspect_catalog_extras(
+        conn, target_schema, include_definitions=include_definitions
+    )
+    cross_fks = await find_live_cross_boundary_fks(conn, managed)
+    req_exts = await discover_required_extensions(conn, managed)
+    extras = replace(extras, cross_boundary_fks=cross_fks, required_extensions=req_exts)
+    return analyze_onboarding(snap, extras, ignore_tables=ignore_tables)
+
+
+def recover_catalog_objects(
+    schema: str, extras: CatalogExtras, migrations_dir: Path | str | None
+) -> tuple[Path, ...]:
+    """Write non-extension functions, views, matviews, and triggers to the canonical SQL mirror."""
+    if migrations_dir is None:
+        return ()
+    obj_snap = SchemaSnapshot(
+        schema=schema,
+        tables={},
+        functions=tuple(
+            FunctionSnapshot(
+                schema=schema,
+                name=r.name,
+                identity_args=r.identity_args,
+                definition=r.definition,
+            )
+            for r in extras.routines
+            if r.definition
+        ),
+        views=tuple(
+            ViewSnapshot(
+                schema=schema,
+                name=v.name,
+                materialized=v.materialized,
+                definition=v.definition,
+            )
+            for v in extras.views
+            if v.definition
+        ),
+        triggers=tuple(
+            TriggerSnapshot(schema=schema, table=t.table, name=t.name, definition=t.definition)
+            for t in extras.triggers
+            if t.definition
+        ),
+    )
+    res = sync_object_mirror(obj_snap, migrations_dir, prune=False)
+    return tuple(sorted((*res.written, *res.unchanged)))

@@ -18,12 +18,8 @@ from pgdorm.query._by_name import (
 )
 from pgdorm.query._compile_specs import InsertFromSelectCompileSpec, OnConflictCompileSpec
 from pgdorm.query._compose import SetOpBase, WithQuery
-from pgdorm.query._select import (
-    Executable,
-    Select,
-    UpdateValue,
-    _ReturningMixin,
-)
+from pgdorm.query._select import Select
+from pgdorm.query._select_cols import Executable, UpdateValue, _ReturningMixin
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
