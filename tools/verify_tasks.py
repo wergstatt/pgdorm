@@ -94,6 +94,7 @@ def _fast_tasks() -> list[TaskSpec]:
         TaskSpec(name="lockfiles-sync", cmd=("sh", "-c", lock_cmd), rust_path=True),
         TaskSpec(name="release-tool-tests", cmd=(*uv, "pytest", *TOOL_TESTS)),
         TaskSpec(name="examples-check", cmd=(*uv, "python", "examples/_tools.py", "check")),
+        TaskSpec(name="docsgen-check", cmd=(*uv, "python", "tools/docsgen", "check")),
         TaskSpec(name="mkdocs-build", cmd=(*uv, "--group", "docs", "mkdocs", "build", "--strict")),
         TaskSpec(name="cargo-fmt", cmd=("cargo", "fmt", "--all", "--", "--check"), rust_path=True),
     ]
@@ -131,17 +132,19 @@ def _pytest_unit_task(
 
 def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
     smoke_cmd = (
-        "tmp=$(mktemp -d)"
-        ' && trap "rm -rf \\"$tmp\\"" EXIT'
+        'tmp=$(mktemp -d) && trap "rm -rf \\"$tmp\\"" EXIT'
+        ' && uv run --no-sync maturin sdist --out "$tmp/dist"'
         ' && uv run --no-sync maturin build --locked --out "$tmp/dist"'
+        ' && uv run --no-sync python tools/dist_smoke_check.py --dist-dir "$tmp/dist" --mode dev'
         ' && uv venv "$tmp/venv" --python 3.15'
         ' && uv pip install --python "$tmp/venv/bin/python" "$tmp"/dist/pgdorm-*.whl'
-        ' && "$tmp/venv/bin/python" -c "'
-        "import pathlib, sys, pgdorm; "
+        ' && "$tmp/venv/bin/python" -c "import pathlib, sys, pgdorm; '
         "assert 'pydantic' not in sys.modules; "
-        "assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
-        '"'
+        "assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()\""
         ' && "$tmp/venv/bin/pgdorm" --help > /dev/null'
+        ' && if uv python find 3.15t >/dev/null 2>&1; then uv venv "$tmp/ft" --python 3.15t'
+        ' && uv pip install --python "$tmp/ft/bin/python" "$tmp"/dist/pgdorm-*.whl'
+        ' && "$tmp/ft/bin/python" -c "import sys, pgdorm; assert not sys._is_gil_enabled()"; fi'
     )
     return TaskSpec(
         name="wheel-smoke",

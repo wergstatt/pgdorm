@@ -1,0 +1,95 @@
+"""Shared sdist and wheel smoke validator used by local `verify.py` and GitLab CI."""
+
+import argparse
+import sys
+import tarfile
+import zipfile
+from pathlib import Path
+
+MAX_SDIST_KIB = 650.0
+MAX_DEV_WHEEL_MIB = 40.0
+MAX_RELEASE_WHEEL_MIB = 5.0
+
+FORBIDDEN_SDIST_PARTS: tuple[str, ...] = (
+    ".research/",
+    ".DS_Store",
+    "site/",
+    "public/",
+    ".gitlab/",
+    "/docs/",
+    "/examples/",
+    "/bench/",
+    "/tools/",
+    "/tests/",
+)
+
+
+def check_sdist(dist_dir: Path) -> Path:
+    sdists = sorted(dist_dir.glob("pgdorm-*.tar.gz"))
+    if len(sdists) != 1:
+        raise AssertionError(f"Expected 1 sdist in {dist_dir}, found {sdists}")
+    sdist = sdists[0]
+    sdist_kb = sdist.stat().st_size / 1024
+    print(f"sdist size: {sdist_kb:.1f} KiB ({sdist.name})")
+    if sdist_kb > MAX_SDIST_KIB:
+        raise AssertionError(f"sdist exceeds {MAX_SDIST_KIB:.0f} KiB budget: {sdist_kb:.1f} KiB")
+
+    with tarfile.open(sdist) as tf:
+        names = tf.getnames()
+        forbidden = [n for n in names if any(p in n for p in FORBIDDEN_SDIST_PARTS)]
+        if forbidden:
+            raise AssertionError(f"Forbidden files leaked into sdist: {forbidden[:10]}")
+        pkg_infos = [n for n in names if n.endswith("/PKG-INFO") and n.count("/") == 1]
+        if len(pkg_infos) != 1:
+            raise AssertionError(f"Expected 1 top-level PKG-INFO in sdist, found {pkg_infos}")
+        raw_member = tf.extractfile(pkg_infos[0])
+        assert raw_member is not None
+        pkg_info = raw_member.read().decode("utf-8")
+        for needle in (
+            "Metadata-Version:",
+            "Name: pgdorm",
+            "Description-Content-Type: text/markdown",
+        ):
+            if needle not in pkg_info:
+                raise AssertionError(f"sdist PKG-INFO missing {needle!r}")
+    print(f"sdist clean ({len(names)} entries): {sdist.name}")
+    return sdist
+
+
+def check_wheels(dist_dir: Path, *, mode: str) -> list[Path]:
+    wheels = sorted(dist_dir.glob("pgdorm-*.whl"))
+    if mode == "dev":
+        if len(wheels) != 1:
+            raise AssertionError(f"Expected 1 dev wheel in {dist_dir}, found {wheels}")
+        limit_mb = MAX_DEV_WHEEL_MIB
+    else:
+        if len(wheels) < 2:
+            raise AssertionError(f"Expected >= 2 release wheels in {dist_dir}, found {wheels}")
+        limit_mb = MAX_RELEASE_WHEEL_MIB
+
+    for whl in wheels:
+        mb = whl.stat().st_size / (1024 * 1024)
+        print(f"{mode} wheel size: {mb:.2f} MiB ({whl.name})")
+        if mb > limit_mb:
+            raise AssertionError(f"{whl.name} exceeds {limit_mb:.1f} MiB budget ({mb:.2f} MiB)")
+        with zipfile.ZipFile(whl) as zf:
+            znames = set(zf.namelist())
+            if "pgdorm/py.typed" not in znames:
+                raise AssertionError(f"{whl.name} missing pgdorm/py.typed")
+            if not any(n.endswith(".dist-info/METADATA") for n in znames):
+                raise AssertionError(f"{whl.name} missing .dist-info/METADATA")
+    return wheels
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dist-dir", type=Path, required=True)
+    parser.add_argument("--mode", choices=("dev", "release"), required=True)
+    args = parser.parse_args(argv)
+    check_sdist(args.dist_dir)
+    check_wheels(args.dist_dir, mode=args.mode)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

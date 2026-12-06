@@ -107,6 +107,8 @@ exclude = [
     ".research/**",
     "bench/**",
     "benchmarks/**",
+    "clippy.toml",
+    "crates/*/tests/**",
     "docs/**",
     "examples/**",
     "mkdocs.yml",
