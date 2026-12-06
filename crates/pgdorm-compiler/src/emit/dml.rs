@@ -4,7 +4,7 @@ use pgdorm_ir::Value;
 
 use crate::ast::{
     DeleteStmt, FromTable, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt,
-    UpdateStmt,
+    MergeValue, UpdateStmt,
 };
 use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::write_select;
@@ -87,6 +87,7 @@ fn write_merge_source(w: &mut SqlWriter, source: &MergeSource) -> bool {
             columns,
             column_types,
             column_arrays,
+            ..
         } => {
             w.push_str("(\n  SELECT ");
             w.write_sep(columns, ", ", |w, col| {
@@ -114,6 +115,16 @@ fn write_merge_source(w: &mut SqlWriter, source: &MergeSource) -> bool {
     }
 }
 
+fn write_merge_value(w: &mut SqlWriter, val: &MergeValue) {
+    match val {
+        MergeValue::SourceCol(sc) => {
+            w.push_str("s.");
+            w.push_str(&quote_ident(sc));
+        }
+        MergeValue::Expr(expr) => w.write_expr(expr, 0, true),
+    }
+}
+
 fn write_merge_clause(w: &mut SqlWriter, clause: &MergeClause) {
     w.push_str(if clause.matched {
         "\nWHEN MATCHED THEN\n"
@@ -122,25 +133,17 @@ fn write_merge_clause(w: &mut SqlWriter, clause: &MergeClause) {
     });
     match &clause.action {
         MergeAction::Update { sets } => {
-            w.write_assignments_with("  UPDATE SET", "    ", sets, |w, (tc, sc)| {
+            w.write_assignments_with("  UPDATE SET", "    ", sets, |w, (tc, val)| {
                 w.push_str(&quote_ident(tc));
-                // `now()` can never be a column name: it re-stamps a `pg.updated_at()` column.
-                if sc == "now()" {
-                    w.push_str(" = now()");
-                } else {
-                    w.push_str(" = s.");
-                    w.push_str(&quote_ident(sc));
-                }
+                w.push_str(" = ");
+                write_merge_value(w, val);
             });
         }
         MergeAction::Insert { columns } => {
             w.push_str("  INSERT (");
             w.write_sep(columns, ", ", |w, (tc, _)| w.push_str(&quote_ident(tc)));
             w.push_str(")\n  VALUES (");
-            w.write_sep(columns, ", ", |w, (_, sc)| {
-                w.push_str("s.");
-                w.push_str(&quote_ident(sc));
-            });
+            w.write_sep(columns, ", ", |w, (_, val)| write_merge_value(w, val));
             w.push_str(")");
         }
         MergeAction::Delete => w.push_str("  DELETE"),
@@ -204,6 +207,17 @@ pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
         w.push_str(" AND (");
         w.write_expr(tf, 0, true);
         w.push_str(")");
+    }
+    let source_table: Option<&str> = match &stmt.source {
+        MergeSource::Table { table, .. } => Some(table.as_str()),
+        MergeSource::Unnest { table, .. } => table.as_deref(),
+        MergeSource::Select(sub) => sub.table_alias.as_deref().or(Some(sub.table.as_str())),
+    };
+    if let Some(src_tbl) = source_table {
+        w.table_aliases.push((src_tbl.to_owned(), "s"));
+    }
+    if source_table != Some(stmt.target_table.as_str()) {
+        w.table_aliases.push((stmt.target_table.clone(), "t"));
     }
     for clause in &stmt.clauses {
         write_merge_clause(&mut w, clause);

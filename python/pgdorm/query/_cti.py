@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 
 from pgdorm._pgdorm import RustCompiledQuery, RustPgType
-from pgdorm.model import CtiSubtypeInfo, PgValue, Table, UnsetType
+from pgdorm.model import CtiSubtypeInfo, ExprBase, PgValue, Table, UnsetType
 from pgdorm.query._compile_specs import (
     CtiColBindSpec,
     CtiInsertCompileSpec,
@@ -50,7 +50,7 @@ def _collect_root_insert_cols(
         c = root.__pg_columns__[name]
         if c.generated is not None:
             continue
-        val: PgValue | CurrvalRef = getattr(inst, c.slot_name)
+        val: PgValue | ExprBase | CurrvalRef = getattr(inst, c.slot_name)
         if isinstance(val, CurrvalRef):
             ref_schema = val.table.__pg_schema__ or search_path
             cols.append(c.name)
@@ -62,6 +62,10 @@ def _collect_root_insert_cols(
                     currval_column=val.column,
                 )
             )
+            continue
+        if isinstance(val, ExprBase):
+            cols.append(c.name)
+            vals.append(InsertValueSpec(kind="expr", expr=val._rust))
             continue
         if val is None and (c.identity or c.default_sql is not None or c.server_managed):
             continue

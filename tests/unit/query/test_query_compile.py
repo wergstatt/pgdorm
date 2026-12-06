@@ -24,6 +24,7 @@ from tests.test_support.dorm import (
     GuestReview,
     Region,
     Room,
+    RoomAssignment,
     SecurityShift,
     Task,
     TaskKindType,
@@ -967,3 +968,30 @@ def test_fk_index_lint_checks_pk_unique_partial_and_column_unique(
     monkeypatch.setattr(Guest, "__pg_resolved_fks__", (fk_comp_with_unique_lead,))
     with pytest.raises(pg.JoinLintError, match="unindexed FK"):
         pg.compile(pg.select(Region).join(Guest))
+
+
+def test_multi_hop_using_collision_falls_back_to_on() -> None:
+    # Room -> RoomAssignment uses USING (room_id); joining Task next sees room_id on both
+    # Room and RoomAssignment in existing_tables, so USING would trigger PG 42702.
+    q = pg.select(Room).join(RoomAssignment).join(Task)
+    sql = pg.compile(q).sql
+    assert "JOIN desk.room_assignment USING (room_id)" in sql
+    assert "JOIN ops.task ON room.room_id = task.room_id" in sql
+
+    with pytest.raises(pg.JoinLintError, match=r"JoinLint\(require_using=True\)"):
+        pg.select(Room).join(RoomAssignment).join(Task, require_using=True)
+
+
+def test_multi_arg_select_raises_guided_query_build_error() -> None:
+    multi_select: Any = pg.select
+    with pytest.raises(
+        pg.QueryBuildError,
+        match=r"pg\.select\(Guest\)\.columns\(Guest\.email, Guest\.first_name\)",
+    ):
+        multi_select(Guest.email, Guest.first_name)
+
+    with pytest.raises(pg.QueryBuildError, match=r"pg\.select_expr"):
+        multi_select(Guest.email, pg.func("upper", Guest.first_name))
+
+    with pytest.raises(pg.QueryBuildError, match=r"pg\.select_expr"):
+        multi_select(Guest, Booking)

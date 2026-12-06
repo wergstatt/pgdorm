@@ -99,7 +99,7 @@ type _SeqDataType = Literal["smallint", "integer", "bigint"]
 type _FunctionBodyKind = Literal["return", "atomic"]
 type _PlpgsqlStmtKind = Literal["if", "raise_exception", "assign", "return"]
 type _ReturningKind = Literal["col", "old", "new", "merge_action", "expr"]
-type _InsertValueKind = Literal["param", "currval", "param_slot"]
+type _InsertValueKind = Literal["param", "currval", "param_slot", "expr"]
 type _OnConflictAction = Literal["do_nothing", "do_update", "do_select"]
 type _MergeSourceKind = Literal["table", "select", "unnest"]
 type _MergeClauseAction = Literal["update", "insert", "delete", "do_nothing"]
@@ -1116,6 +1116,8 @@ class _InsertValueSpecProto(Protocol):
     def currval_column(self) -> _PgIdent | None: ...
     @property
     def slot_name(self) -> _PgIdent | None: ...
+    @property
+    def expr(self) -> RustExpr | None: ...
 
 class _UpdateSetSpecProto(Protocol):
     @property
@@ -1157,13 +1159,21 @@ class _MergeSourceCompileSpecProto(Protocol):
     @property
     def column_arrays(self) -> Sequence[Sequence[_PgValue]]: ...
 
+class _MergeAssignSpecProto(Protocol):
+    @property
+    def target(self) -> _PgIdent: ...
+    @property
+    def source_col(self) -> _PgIdent | None: ...
+    @property
+    def expr(self) -> RustExpr | None: ...
+
 class _MergeClauseCompileSpecProto(Protocol):
     @property
     def matched(self) -> bool: ...
     @property
     def action(self) -> _MergeClauseAction: ...
     @property
-    def pairs(self) -> list[tuple[_PgIdent, _PgIdent]]: ...
+    def assignments(self) -> Sequence[_MergeAssignSpecProto]: ...
     @property
     def stamp_now_columns(self) -> list[_PgIdent]: ...
 

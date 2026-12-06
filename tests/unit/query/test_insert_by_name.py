@@ -512,15 +512,25 @@ def test_insert_and_conflict_by_name_error_guards() -> None:
     bad_exclude: Any = "peanut_points"
 
     # Insert.values guards
-    with pytest.raises(pg.QueryBuildError, match="require by_name=True"):
+    with pytest.raises(pg.QueryBuildError, match="requires by_name=True"):
         pg.insert(Guest).values(
             Guest(email="a@herd.org", first_name="Alpha", last_name="Herd"),
             exclude=("peanut_points",),
         )  # ty: ignore[no-matching-overload]
-    with pytest.raises(pg.QueryBuildError, match="require by_name=True"):
+    # Keyword overrides work with by_name=False without mutating the source row
+    base_guest = Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")
+    c_typed_ovr = pg.compile(pg.insert(Guest).values(base_guest, peanut_points=2, phone=pg.UNSET))
+    assert "peanut_points" in c_typed_ovr.sql
+    assert base_guest.peanut_points == 0
+    c_unset_only = pg.compile(pg.insert(Guest).values(base_guest, phone=pg.UNSET))
+    assert "email" in c_unset_only.sql
+    c_create_ovr = pg.compile(
         pg.insert(Guest).values(
-            Guest(email="a@herd.org", first_name="Alpha", last_name="Herd"), peanut_points=2
-        )  # ty: ignore[no-matching-overload]
+            pg.Create(Guest, email="a@herd.org", first_name="Alpha", last_name="Herd"),
+            peanut_points=pg.lit(1) + pg.lit(2),
+        )
+    )
+    assert "$9 + $10" in c_create_ovr.sql
     with pytest.raises(TypeError, match="pass by_name=True"):
         pg.insert(Guest).values(wrong_dto)
     with pytest.raises(TypeError, match=r"got Create\[StageGuestFeed\]"):
@@ -647,3 +657,53 @@ def test_insert_and_conflict_by_name_error_guards() -> None:
     with pytest.raises(pg.QueryBuildError, match="Unknown exclude column"):
         pg.insert(Guest).on_conflict_do_update(Guest.email, by_name=True, exclude=("bogus",))
     _ = Room
+
+
+def test_insert_expr_values_and_insert_many_expr_rejection() -> None:
+    # 1. SQL Expr via keyword override (by_name=False and by_name=True)
+    row = Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")
+    c_ovr = pg.compile(
+        pg.insert(Guest).values(
+            row,
+            first_name=pg.func("upper", pg.lit("alpha")),
+            peanut_points=pg.lit(10) + pg.lit(5),
+        )
+    )
+    assert "upper(" in c_ovr.sql
+    assert " + " in c_ovr.sql
+
+    c_bn_ovr = pg.compile(
+        pg.insert(Guest).values(
+            GuestDto(email="a@herd.org", first_name="Alpha", last_name="Herd"),
+            by_name=True,
+            first_name=pg.func("lower", pg.lit("ALPHA")),
+        )
+    )
+    assert "lower(" in c_bn_ovr.sql
+
+    # 2. SQL Expr directly on Table(...) attribute (regular table + CTI root column)
+    expr_first: Any = pg.func("trim", pg.lit("  Alpha  "))
+    c_attr = pg.compile(
+        pg.insert(Guest).values(Guest(email="a@herd.org", first_name=expr_first, last_name="Herd"))
+    )
+    assert "trim(" in c_attr.sql
+
+    expr_summary: Any = pg.func("upper", pg.lit("towels"))
+    c_cti = pg.compile(
+        pg.insert(CleaningTask).values(CleaningTask(room_id=1, summary=expr_summary))
+    )
+    assert "upper(" in c_cti.sql
+
+    # 3. insert_many rejects SQL Expr values on both by_name=False and by_name=True paths
+    bad_row = Guest(email="a@herd.org", first_name=expr_first, last_name="Herd")
+    with pytest.raises(pg.QueryBuildError, match=r"pg\.insert\(\.\.\.\)\.values"):
+        pg.compile(pg.insert_many(Guest, [bad_row]))
+
+    with pytest.raises(pg.QueryBuildError, match=r"pipe\.stage\(\.\.\.\) \+ pg\.merge"):
+        pg.compile(
+            pg.insert_many(
+                Guest,
+                [{"email": "a@herd.org", "first_name": expr_first, "last_name": "Herd"}],
+                by_name=True,
+            )
+        )

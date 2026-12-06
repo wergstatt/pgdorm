@@ -5,7 +5,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm import Col
-from tests.test_support.dorm import Guest, Room, StageGuestFeed
+from tests.test_support.dorm import Guest, Room, Species, StageGuestFeed
 
 
 def test_by_name_matches_explicit_sql_and_shape_hash() -> None:
@@ -336,3 +336,80 @@ def test_by_name_error_guards() -> None:
     ).sql
     assert "country = s.country" in evolved_sql
     assert "INSERT (email, first_name, last_name, country)" in evolved_sql
+
+
+def test_merge_expr_values_and_on_validation() -> None:
+    # 1. SQL Expr in when_matched_update and when_not_matched_insert (kwargs + Assign + by_name)
+    stmt = (
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(
+            Guest.first_name.to(pg.func("upper", StageGuestFeed.first_name)),
+            last_name=StageGuestFeed.last_name,
+            country=pg.func("coalesce", StageGuestFeed.country, Guest.country),
+        )
+        .when_not_matched_insert(
+            email=StageGuestFeed.email,
+            first_name=pg.func("upper", StageGuestFeed.first_name),
+            last_name=StageGuestFeed.last_name,
+        )
+    )
+    sql = pg.compile(stmt).sql
+    assert "first_name = upper(s.first_name)" in sql
+    assert "last_name = s.last_name" in sql
+    assert "country = coalesce(s.country, t.country)" in sql
+    assert "VALUES (s.email, upper(s.first_name), s.last_name)" in sql
+
+    # 2. by_name=True with SQL Expr override
+    bn_sql = pg.compile(
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(by_name=True, first_name=pg.func("lower", StageGuestFeed.first_name))
+        .when_not_matched_insert(
+            by_name=True, first_name=pg.func("lower", StageGuestFeed.first_name)
+        )
+    ).sql
+    assert "first_name = lower(s.first_name)" in bn_sql
+
+    # 3. using_rows with SQL Expr referencing source table column
+    unnest_sql = pg.compile(
+        pg.merge(Guest)
+        .using_rows(
+            [
+                StageGuestFeed(
+                    email="a@herd.org",
+                    first_name="Alpha",
+                    last_name="Herd",
+                    species_type_id=Species.SAVANNA,
+                )
+            ]
+        )
+        .on(Guest.email)
+        .when_matched_update(first_name=pg.func("upper", StageGuestFeed.first_name))
+    ).sql
+    assert "first_name = upper(s.first_name)" in unnest_sql
+
+    # 4. Non-Col/Expr kwarg rejected in Merge.when_*
+    bad_val: object = "literal"
+    with pytest.raises(pg.QueryBuildError, match="requires a source column or SQL Expr"):
+        pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
+            first_name=bad_val  # ty: ignore[invalid-argument-type]
+        )
+
+    # 5. Merge.on(...) validates Col or (TargetCol, SourceCol) pairs up front
+    bad_on_expr: object = Guest.email == StageGuestFeed.email
+    with pytest.raises(
+        pg.QueryBuildError,
+        match=r"use \.on\(Target\.col\) or \.on\(\(Target\.col, Source\.col\)\)",
+    ):
+        pg.merge(Guest).using(StageGuestFeed).on(bad_on_expr)  # ty: ignore[invalid-argument-type]
+
+    bad_on_tuple: object = (Guest.email, "email")
+    with pytest.raises(pg.QueryBuildError, match=r"Merge\.on"):
+        pg.merge(Guest).using(StageGuestFeed).on(bad_on_tuple)  # ty: ignore[invalid-argument-type]
+
+    bad_on_str: object = "email"
+    with pytest.raises(pg.QueryBuildError, match=r"Merge\.on"):
+        pg.merge(Guest).using(StageGuestFeed).on(bad_on_str)  # ty: ignore[invalid-argument-type]

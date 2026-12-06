@@ -26,6 +26,7 @@ pub(crate) fn write_insert_value(w: &mut SqlWriter, item: &InsertValue) {
             w.push_str(&col);
             w.push_str("'))");
         }
+        InsertValue::Expr(expr) => w.write_expr(expr, 0, false),
     }
 }
 

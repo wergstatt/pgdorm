@@ -2,6 +2,7 @@ from collections.abc import Container, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, Self, assert_never, cast, overload
 
+from pgdorm._pgdorm import RustExpr
 from pgdorm.model import (
     AnyTable,
     Assign,
@@ -9,6 +10,7 @@ from pgdorm.model import (
     Create,
     CtiSubtypeInfo,
     Expr,
+    ExprBase,
     Patch,
     PgValue,
     QueryBuildError,
@@ -48,10 +50,14 @@ from pgdorm.query._select_cols import (
     ensure_writable,
 )
 
+type MergeAssignValue = ColBase | ExprBase
+
+type MergeCompiledValue = str | RustExpr
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MergeMatchedUpdate:
-    sets: tuple[tuple[str, str], ...]
+    sets: tuple[tuple[str, MergeCompiledValue], ...]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -61,7 +67,7 @@ class MergeMatchedDelete:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MergeNotMatchedInsert:
-    columns: tuple[tuple[str, str], ...]
+    columns: tuple[tuple[str, MergeCompiledValue], ...]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -96,24 +102,30 @@ type MergeSourceSpec = type[Table] | MergeUnnestSource | MergeSelectSource
 def _collect_merge_col_map(
     table: type[Table],
     assignments: Sequence[Assign],
-    kwargs: dict[str, ColBase],
+    kwargs: dict[str, MergeAssignValue],
     clause: str,
     *,
     require_non_empty: bool = True,
-) -> dict[str, ColBase]:
-    merged: dict[str, ColBase] = {}
+) -> dict[str, MergeAssignValue]:
+    merged: dict[str, MergeAssignValue] = {}
     for item in assignments:
         col = item.column
         if table.__pg_columns__.get(col.name) is not col:
             msg = f"Column {col.owner.__name__}.{col.name} does not belong to {table.__name__}"
             raise QueryBuildError(f"{msg} in Merge.{clause}")
-        if not isinstance(item.value, ColBase):
+        if not isinstance(item.value, (ColBase, ExprBase)):
             raise QueryBuildError(
-                f"Merge.{clause} requires a source column on the right-hand side of "
+                f"Merge.{clause} requires a source column or SQL Expr on the right-hand side of "
                 f"{col.owner.__name__}.{col.name}.to(...)"
             )
         merged[col.name] = item.value
-    merged.update(kwargs)
+    for k, v in kwargs.items():
+        if not isinstance(v, (ColBase, ExprBase)):
+            raise QueryBuildError(
+                f"Merge.{clause} requires a source column or SQL Expr for {k!r}, "
+                f"got {type(v).__name__}"
+            )
+        merged[k] = v
     if require_non_empty and not merged:
         raise QueryBuildError(f"Merge.{clause} requires at least one column mapping")
     if unknown := sorted(set(merged) - set(table.__pg_columns__)):
@@ -204,7 +216,9 @@ def _check_auto_target(
     return True
 
 
-def _validate_resolved_pairs(target: type[Table], pairs: dict[str, str], clause: str) -> None:
+def _validate_resolved_pairs(
+    target: type[Table], pairs: dict[str, MergeCompiledValue], clause: str
+) -> None:
     if not pairs:
         raise QueryBuildError(
             f"Merge.{clause}(by_name=True) matched 0 columns on {target.__name__}"
@@ -215,10 +229,10 @@ def _validate_resolved_pairs(target: type[Table], pairs: dict[str, str], clause:
 
 def _resolve_by_name[TargetT: Table, SourceT: Table](
     stmt: Merge[TargetT, SourceT],
-    explicit: dict[str, ColBase],
+    explicit: dict[str, MergeAssignValue],
     exclude: Sequence[ColBase | str],
     clause: str,
-) -> tuple[tuple[str, str], ...]:
+) -> tuple[tuple[str, MergeCompiledValue], ...]:
     is_update = clause == "when_matched_update"
     if stmt._source is None:
         raise QueryBuildError(f"Merge.{clause}(by_name=True) requires .using(...) first")
@@ -226,19 +240,22 @@ def _resolve_by_name[TargetT: Table, SourceT: Table](
         raise QueryBuildError(f"Merge.{clause}(by_name=True) requires .on(...) first")
     src_cols = _resolve_source_cols(stmt._source, stmt._table, clause)
     skip_src = extract_excluded(exclude, src_cols, f"Merge.{clause}") | {
-        s.name for s in explicit.values()
+        s.name for s in explicit.values() if isinstance(s, ColBase)
     }
     if is_update:
         skip_src |= {right for _, right in stmt._on}
     on_target = {left for left, _ in stmt._on} if is_update else set[str]()
-    pairs = {
+    pairs: dict[str, MergeCompiledValue] = {
         n: n
         for n, ty in src_cols.items()
         if n not in skip_src
         and n not in explicit
         and _check_auto_target(stmt._table, n, ty, on_target, clause)
     }
-    pairs.update((tname, scol.name) for tname, scol in explicit.items())
+    pairs.update(
+        (tname, val.name if isinstance(val, ColBase) else val._rust)
+        for tname, val in explicit.items()
+    )
     _validate_resolved_pairs(stmt._table, pairs, clause)
     return tuple(pairs.items())
 
@@ -274,22 +291,40 @@ class Merge[TargetT: Table, SourceT: Table](
         return self._with_source(MergeUnnestSource(table=type(row_tuple[0]), rows=row_tuple))
 
     def on(self, *keys: ColBase | tuple[ColBase, ColBase]) -> Merge[TargetT, SourceT]:
-        pairs = [(k[0].name, k[1].name) if isinstance(k, tuple) else (k.name, k.name) for k in keys]
+        pairs: list[tuple[str, str]] = []
+        for k in keys:
+            if isinstance(k, ColBase):
+                pairs.append((k.name, k.name))
+            elif (
+                isinstance(k, tuple)
+                and len(k) == 2
+                and isinstance(k[0], ColBase)
+                and isinstance(k[1], ColBase)
+            ):
+                pairs.append((k[0].name, k[1].name))
+            else:
+                raise QueryBuildError(
+                    f"Merge.on(...) expects Col or (TargetCol, SourceCol) pairs, got "
+                    f"{type(k).__name__}; use .on(Target.col) or .on((Target.col, Source.col))"
+                )
         return replace(self, _on=(*self._on, *pairs))
 
     def _resolve_pairs(
         self,
         assignments: Sequence[Assign],
-        kwargs: dict[str, ColBase],
+        kwargs: dict[str, MergeAssignValue],
         by_name: bool,
         exclude: Sequence[ColBase | str],
         clause: str,
-    ) -> tuple[tuple[str, str], ...]:
+    ) -> tuple[tuple[str, MergeCompiledValue], ...]:
         if not by_name:
             if exclude:
                 raise QueryBuildError(f"Merge.{clause}(exclude=...) requires by_name=True")
             col_map = _collect_merge_col_map(self._table, assignments, kwargs, clause)
-            return tuple((tcol, scol.name) for tcol, scol in col_map.items())
+            return tuple(
+                (tcol, val.name if isinstance(val, ColBase) else val._rust)
+                for tcol, val in col_map.items()
+            )
         explicit = _collect_merge_col_map(
             self._table, assignments, kwargs, clause, require_non_empty=False
         )
@@ -300,7 +335,7 @@ class Merge[TargetT: Table, SourceT: Table](
         *assignments: Assign,
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
-        **sets: ColBase,
+        **sets: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]:
         pairs = self._resolve_pairs(assignments, sets, by_name, exclude, "when_matched_update")
         return replace(self, _clauses=(*self._clauses, MergeMatchedUpdate(sets=pairs)))
@@ -313,7 +348,7 @@ class Merge[TargetT: Table, SourceT: Table](
         *assignments: Assign,
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
-        **cols: ColBase,
+        **cols: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]:
         pairs = self._resolve_pairs(assignments, cols, by_name, exclude, "when_not_matched_insert")
         return replace(self, _clauses=(*self._clauses, MergeNotMatchedInsert(columns=pairs)))
@@ -340,7 +375,13 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
         return table_present_cols(self._table, (self._instance,))
 
     @overload
-    def values(self, instance: T | Create[T], *, by_name: Literal[False] = False) -> Insert[T]: ...
+    def values(
+        self,
+        instance: T | Create[T],
+        *,
+        by_name: Literal[False] = False,
+        **overrides: InsertOverrideValue,
+    ) -> Insert[T]: ...
 
     @overload
     def values(
@@ -366,11 +407,9 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
                 self._table, instance, exclude=exclude, overrides=overrides
             )
         else:
-            if exclude or overrides:
-                raise QueryBuildError(
-                    "Insert.values(exclude=...) and **overrides require by_name=True"
-                )
-            resolved, supplied = resolve_typed_insert(self._table, instance)
+            if exclude:
+                raise QueryBuildError("Insert.values(exclude=...) requires by_name=True")
+            resolved, supplied = resolve_typed_insert(self._table, instance, overrides=overrides)
         present = supplied if supplied is not None else table_present_cols(self._table, (resolved,))
         refined = _refine_on_conflict(self._table, self._on_conflict, present)
         return replace(self, _instance=resolved, _supplied_cols=supplied, _on_conflict=refined)

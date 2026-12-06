@@ -264,6 +264,7 @@ pub(super) struct PyInsertValueSpec<'py> {
     pub(super) currval_table: Option<String>,
     pub(super) currval_column: Option<String>,
     pub(super) slot_name: Option<String>,
+    pub(super) expr: Option<PyExpr>,
 }
 
 #[derive(FromPyObject)]
@@ -296,10 +297,17 @@ pub(super) struct PyMergeSourceSpec<'py> {
 }
 
 #[derive(FromPyObject)]
+pub(super) struct PyMergeAssignSpec {
+    pub(super) target: String,
+    pub(super) source_col: Option<String>,
+    pub(super) expr: Option<PyExpr>,
+}
+
+#[derive(FromPyObject)]
 pub(super) struct PyMergeClauseSpec {
     pub(super) matched: bool,
     pub(super) action: String,
-    pub(super) pairs: Vec<(String, String)>,
+    pub(super) assignments: Vec<PyMergeAssignSpec>,
     pub(super) stamp_now_columns: Vec<String>,
 }
 

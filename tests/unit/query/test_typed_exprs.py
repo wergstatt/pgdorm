@@ -205,9 +205,16 @@ def test_typed_col_to_assignments_for_dml_and_merge() -> None:
         pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
             Region.name.to(StageGuestFeed.first_name)
         )
+    mrg_expr = (
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(Guest.first_name.to("renamed"))
+    )
+    assert "first_name = $1" in pg.compile(mrg_expr).sql
     with pytest.raises(pg.QueryBuildError, match="requires a source column"):
         pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
-            Guest.first_name.to("nope")
+            Guest.first_name.to(pg.UNSET)
         )
 
 

@@ -60,6 +60,7 @@ pub(crate) struct SqlWriter {
     cacheable: bool,
     pub(crate) requires_pg19: bool,
     pub(crate) default_schema: Option<String>,
+    pub(crate) table_aliases: Vec<(String, &'static str)>,
 }
 
 impl SqlWriter {
@@ -75,6 +76,7 @@ impl SqlWriter {
             cacheable: true,
             requires_pg19: false,
             default_schema: None,
+            table_aliases: Vec::new(),
         }
     }
 

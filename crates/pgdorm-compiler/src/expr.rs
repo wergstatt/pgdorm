@@ -10,7 +10,12 @@ impl SqlWriter {
         match expr {
             Expr::Column { table, name } => {
                 if let (true, Some(t)) = (qualify_tables, table) {
-                    self.sql.push_str(&quote_ident(t));
+                    let eff = self
+                        .table_aliases
+                        .iter()
+                        .find_map(|(orig, alias)| (orig == t).then_some(*alias))
+                        .unwrap_or(t.as_str());
+                    self.sql.push_str(&quote_ident(eff));
                     self.sql.push('.');
                 }
                 self.sql.push_str(&quote_ident(name));
