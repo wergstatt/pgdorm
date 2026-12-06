@@ -430,7 +430,7 @@ def postgres_container(
     *,
     image: str = PG18_IMAGE,
     username: str = "postgres",
-    password: str = "pgdorm_test_password",
+    password: str = "pgdorm_test_password",  # noqa: S107 — local testcontainer default
     dbname: str = "pgdorm",
     command: str | None = None,
 ) -> PostgresContainer: ...
