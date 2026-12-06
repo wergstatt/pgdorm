@@ -135,6 +135,93 @@ fn compiles_rich_pg_literals() {
 }
 
 #[test]
+fn compiles_pg_infinity_and_cidr_ddl_literals() {
+    let cases: &[(Value, PgType, &str)] = &[
+        (Value::DateDays(i32::MAX), PgType::Date, "'infinity'::date"),
+        (Value::DateDays(i32::MIN), PgType::Date, "'-infinity'::date"),
+        (
+            Value::TimestampMicros(i64::MAX),
+            PgType::Timestamp,
+            "'infinity'::timestamp",
+        ),
+        (
+            Value::TimestampMicros(i64::MIN),
+            PgType::Timestamp,
+            "'-infinity'::timestamp",
+        ),
+        (
+            Value::TimestampMicros(0),
+            PgType::Timestamp,
+            "'2000-01-01 00:00:00'::timestamp",
+        ),
+        (
+            Value::TimestamptzMicros(i64::MAX),
+            PgType::Timestamptz,
+            "'infinity'::timestamptz",
+        ),
+        (
+            Value::TimestamptzMicros(i64::MIN),
+            PgType::Timestamptz,
+            "'-infinity'::timestamptz",
+        ),
+        (
+            Value::TimestamptzMicros(0),
+            PgType::Timestamptz,
+            "'2000-01-01 00:00:00+00'::timestamptz",
+        ),
+        (
+            Value::Cidr {
+                family: 2,
+                bits: 8,
+                addr: vec![10, 0, 0, 0],
+            },
+            PgType::Cidr,
+            "'10.0.0.0/8'::cidr",
+        ),
+        (
+            Value::Cidr {
+                family: 3,
+                bits: 32,
+                addr: std::net::Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0)
+                    .octets()
+                    .to_vec(),
+            },
+            PgType::Cidr,
+            "'2001:db8::/32'::cidr",
+        ),
+        (
+            Value::Inet {
+                family: 3,
+                bits: 128,
+                addr: std::net::Ipv6Addr::LOCALHOST.octets().to_vec(),
+            },
+            PgType::Inet,
+            "'::1/128'::inet",
+        ),
+    ];
+    for (value, pg_type, expected) in cases {
+        let expr = Expr::Param {
+            value: value.clone(),
+            pg_type: pg_type.clone(),
+        };
+        assert_eq!(compile_ddl_expr(&expr).unwrap(), *expected);
+    }
+
+    let bad_cidr = Expr::Param {
+        value: Value::Cidr {
+            family: 9,
+            bits: 8,
+            addr: vec![1, 2, 3],
+        },
+        pg_type: PgType::Cidr,
+    };
+    assert!(matches!(
+        compile_ddl_expr(&bad_cidr),
+        Err(IrError::InvalidDdlExpression { .. })
+    ));
+}
+
+#[test]
 fn rejects_non_ddl_expressions() {
     let slot = Expr::ParamSlot {
         name: "x".to_string(),

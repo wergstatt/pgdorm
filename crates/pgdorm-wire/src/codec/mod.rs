@@ -394,4 +394,43 @@ mod tests {
         let decoded = decode_value(&buf, oid::TEXT_ARRAY).unwrap();
         assert_eq!(decoded, orig);
     }
+
+    #[test]
+    fn cidr_and_infinity_binary_roundtrip_and_errors() {
+        for cidr in [
+            Value::Cidr {
+                family: 2,
+                bits: 24,
+                addr: vec![10, 20, 30, 0],
+            },
+            Value::Cidr {
+                family: 3,
+                bits: 48,
+                addr: std::net::Ipv6Addr::new(0x2001, 0x0db8, 0xabcd, 0, 0, 0, 0, 0)
+                    .octets()
+                    .to_vec(),
+            },
+        ] {
+            let mut buf = BytesMut::new();
+            encode_value(&cidr, &mut buf).unwrap();
+            assert_eq!(buf[2], 1, "CIDR wire flag must be 1");
+            assert_eq!(decode_value(&buf, oid::CIDR).unwrap(), cidr);
+        }
+
+        for (val, pg_oid) in [
+            (Value::DateDays(i32::MAX), oid::DATE),
+            (Value::DateDays(i32::MIN), oid::DATE),
+            (Value::TimestampMicros(i64::MAX), oid::TIMESTAMP),
+            (Value::TimestampMicros(i64::MIN), oid::TIMESTAMP),
+            (Value::TimestamptzMicros(i64::MAX), oid::TIMESTAMPTZ),
+            (Value::TimestamptzMicros(i64::MIN), oid::TIMESTAMPTZ),
+        ] {
+            let mut buf = BytesMut::new();
+            encode_value(&val, &mut buf).unwrap();
+            assert_eq!(decode_value(&buf, pg_oid).unwrap(), val);
+        }
+
+        assert!(decode_value(&[2, 24], oid::CIDR).is_err());
+        assert!(decode_value(&[2, 24, 1, 3, 1, 2, 3], oid::CIDR).is_err());
+    }
 }

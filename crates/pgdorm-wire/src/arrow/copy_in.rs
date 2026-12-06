@@ -476,3 +476,188 @@ fn write_copy_text_escaped(s: &str, out: &mut BytesMut) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arrow_schema::{Field, Schema, TimeUnit};
+    use std::sync::Arc;
+
+    #[test]
+    fn encodes_arrow_copy_binary_for_scalars_cidr_numeric_and_lists() {
+        let u = Uuid::from_u128(0x0195_1234_5678_7abc_8def_0123_4567_89ab);
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("b", DataType::Boolean, true),
+            Field::new("i2", DataType::Int16, true),
+            Field::new("i4", DataType::Int32, true),
+            Field::new("i8", DataType::Int64, true),
+            Field::new("f4", DataType::Float32, true),
+            Field::new("f8", DataType::Float64, true),
+            Field::new("txt", DataType::Utf8View, true),
+            Field::new("bin", DataType::BinaryView, true),
+            Field::new("uid", DataType::FixedSizeBinary(16), true),
+            Field::new("dt", DataType::Date32, true),
+            Field::new("tm", DataType::Time64(TimeUnit::Microsecond), true),
+            Field::new("ts", DataType::Timestamp(TimeUnit::Microsecond, None), true),
+            Field::new("ip", DataType::Utf8, true),
+            Field::new("net", DataType::Utf8, true),
+            Field::new("dec", DataType::Decimal128(10, 2), true),
+        ]));
+        let dec = Decimal128Array::from(vec![Some(1250), None])
+            .with_precision_and_scale(10, 2)
+            .unwrap();
+        let batch = RecordBatch::try_new(
+            schema,
+            vec![
+                Arc::new(BooleanArray::from(vec![Some(true), None])),
+                Arc::new(Int16Array::from(vec![Some(7), None])),
+                Arc::new(Int32Array::from(vec![Some(42), None])),
+                Arc::new(Int64Array::from(vec![Some(99), None])),
+                Arc::new(Float32Array::from(vec![Some(1.5), None])),
+                Arc::new(Float64Array::from(vec![Some(2.25), None])),
+                Arc::new(StringViewArray::from(vec![Some("hello"), None])),
+                Arc::new(BinaryViewArray::from(vec![Some(&b"\xde\xad"[..]), None])),
+                Arc::new(
+                    FixedSizeBinaryArray::try_from_sparse_iter_with_size(
+                        vec![Some(u.as_bytes().as_slice()), None].into_iter(),
+                        16,
+                    )
+                    .unwrap(),
+                ),
+                Arc::new(Date32Array::from(vec![Some(PG_EPOCH_UNIX_DAYS), None])),
+                Arc::new(Time64MicrosecondArray::from(vec![
+                    Some(3_600_000_000),
+                    None,
+                ])),
+                Arc::new(TimestampMicrosecondArray::from(vec![
+                    Some(PG_EPOCH_UNIX_US),
+                    None,
+                ])),
+                Arc::new(StringArray::from(vec![Some("10.0.0.1/24"), None])),
+                Arc::new(StringArray::from(vec![Some("2001:db8::/32"), None])),
+                Arc::new(dec),
+            ],
+        )
+        .unwrap();
+        let types = vec![
+            PgType::Bool,
+            PgType::Int2,
+            PgType::Int4,
+            PgType::Int8,
+            PgType::Float4,
+            PgType::Float8,
+            PgType::Text,
+            PgType::Bytea,
+            PgType::Uuid,
+            PgType::Date,
+            PgType::Time,
+            PgType::Timestamp,
+            PgType::Inet,
+            PgType::Cidr,
+            PgType::Numeric {
+                precision: Some(10),
+                scale: Some(2),
+            },
+        ];
+        let mut out = BytesMut::new();
+        encode_batch_copy_binary(&batch, &types, &mut out).unwrap();
+        assert_eq!(i16::from_be_bytes([out[0], out[1]]), types.len() as i16);
+        assert!(out.len() > 80);
+
+        let mut bad = BytesMut::new();
+        assert!(encode_batch_copy_binary(&batch, &types[..1], &mut bad).is_err());
+    }
+
+    #[test]
+    fn encodes_copy_text_with_escaping_nulls_cidr_and_infinities() {
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("id", DataType::Int64, true),
+            Field::new("note", DataType::Utf8, true),
+            Field::new("flag", DataType::Boolean, true),
+        ]));
+        let batch = RecordBatch::try_new(
+            schema,
+            vec![
+                Arc::new(Int64Array::from(vec![Some(1), None])),
+                Arc::new(StringArray::from(vec![Some("a\\b\tc\nd\re"), None])),
+                Arc::new(BooleanArray::from(vec![Some(false), Some(true)])),
+            ],
+        )
+        .unwrap();
+        let types = vec![PgType::Int8, PgType::Text, PgType::Bool];
+        let mut out = BytesMut::new();
+        encode_batch_copy_text(&batch, &types, &mut out).unwrap();
+        assert_eq!(
+            std::str::from_utf8(&out).unwrap(),
+            "1\ta\\\\b\\tc\\nd\\re\tf\n\\N\t\\N\tt\n"
+        );
+
+        assert_eq!(
+            value_to_pg_text(&Value::DateDays(i32::MAX)).unwrap(),
+            "infinity"
+        );
+        assert_eq!(
+            value_to_pg_text(&Value::DateDays(i32::MIN)).unwrap(),
+            "-infinity"
+        );
+        assert_eq!(value_to_pg_text(&Value::DateDays(0)).unwrap(), "2000-01-01");
+        assert_eq!(
+            value_to_pg_text(&Value::TimestampMicros(i64::MAX)).unwrap(),
+            "infinity"
+        );
+        assert_eq!(
+            value_to_pg_text(&Value::TimestampMicros(i64::MIN)).unwrap(),
+            "-infinity"
+        );
+        assert_eq!(
+            value_to_pg_text(&Value::TimestampMicros(0)).unwrap(),
+            "2000-01-01 00:00:00.000000"
+        );
+    }
+
+    #[test]
+    fn formats_inet_cidr_bytea_array_and_rejects_invalid_values() {
+        let v4_inet = Value::Inet {
+            family: 2,
+            bits: 32,
+            addr: vec![192, 0, 2, 1],
+        };
+        let v4_cidr = Value::Cidr {
+            family: 2,
+            bits: 32,
+            addr: vec![192, 0, 2, 1],
+        };
+        let v6_inet = Value::Inet {
+            family: 3,
+            bits: 128,
+            addr: std::net::Ipv6Addr::LOCALHOST.octets().to_vec(),
+        };
+        let v6_cidr = Value::Cidr {
+            family: 3,
+            bits: 128,
+            addr: std::net::Ipv6Addr::LOCALHOST.octets().to_vec(),
+        };
+        assert_eq!(value_to_pg_text(&v4_inet).unwrap(), "192.0.2.1");
+        assert_eq!(value_to_pg_text(&v4_cidr).unwrap(), "192.0.2.1/32");
+        assert_eq!(value_to_pg_text(&v6_inet).unwrap(), "::1");
+        assert_eq!(value_to_pg_text(&v6_cidr).unwrap(), "::1/128");
+        assert!(format_inet_text(9, 24, &[1, 2, 3, 4], true).is_err());
+
+        assert_eq!(
+            value_to_pg_text(&Value::Bytea(vec![0xde, 0xad])).unwrap(),
+            "\\xdead"
+        );
+        assert_eq!(
+            value_to_pg_text(&Value::Array(
+                PgType::Text,
+                vec![Value::Text("a\"\\b".into()), Value::Null]
+            ))
+            .unwrap(),
+            "{\"a\\\"\\\\b\",NULL}"
+        );
+        assert!(parse_inet_value("10.0.0.0/8", true).is_ok());
+        assert!(parse_inet_value("10.0.0.1", false).is_ok());
+        assert!(parse_inet_value("not-an-ip", true).is_err());
+        assert!(parse_inet_value("10.0.0.1/bad", false).is_err());
+    }
+}

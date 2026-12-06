@@ -141,6 +141,21 @@ fn inet_arrays_and_custom_type_roundtrip_300_cases() {
         };
         assert_eq!(roundtrip(&inet, oid::INET), inet);
 
+        let cidr = if is_v6 {
+            Value::Cidr {
+                family: 3,
+                bits: (rng.range(129)) as u8,
+                addr: (0..16).map(|_| rng.next_u64() as u8).collect(),
+            }
+        } else {
+            Value::Cidr {
+                family: 2,
+                bits: (rng.range(33)) as u8,
+                addr: (0..4).map(|_| rng.next_u64() as u8).collect(),
+            }
+        };
+        assert_eq!(roundtrip(&cidr, oid::CIDR), cidr);
+
         // 1D Int4 array (with occasional NULLs)
         let len = rng.range(8);
         let elems: Vec<Value> = (0..len)

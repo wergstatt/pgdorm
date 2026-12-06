@@ -110,3 +110,110 @@ fn json_escapes_strings_and_formats_values() {
         assert_eq!(std::str::from_utf8(&out).unwrap(), expected);
     }
 }
+
+#[test]
+fn json_formats_cidr_inet_and_pg_infinity_sentinels() {
+    let mut out = Vec::new();
+    write_json_timestamptz(i64::MAX, &mut out).unwrap();
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "\"infinity\"");
+    out.clear();
+    write_json_timestamptz(i64::MIN, &mut out).unwrap();
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "\"-infinity\"");
+
+    out.clear();
+    write_json_date(i32::MAX, &mut out);
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "\"infinity\"");
+    out.clear();
+    write_json_date(i32::MIN, &mut out);
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "\"-infinity\"");
+    out.clear();
+    write_json_date(0, &mut out);
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "\"2000-01-01\"");
+
+    let cases: &[(Value, &str)] = &[
+        (
+            Value::Inet {
+                family: 2,
+                bits: 32,
+                addr: vec![192, 0, 2, 10],
+            },
+            "\"192.0.2.10\"",
+        ),
+        (
+            Value::Inet {
+                family: 2,
+                bits: 24,
+                addr: vec![192, 0, 2, 10],
+            },
+            "\"192.0.2.10/24\"",
+        ),
+        (
+            Value::Cidr {
+                family: 2,
+                bits: 32,
+                addr: vec![192, 0, 2, 10],
+            },
+            "\"192.0.2.10/32\"",
+        ),
+        (
+            Value::Inet {
+                family: 3,
+                bits: 128,
+                addr: std::net::Ipv6Addr::LOCALHOST.octets().to_vec(),
+            },
+            "\"::1\"",
+        ),
+        (
+            Value::Cidr {
+                family: 3,
+                bits: 128,
+                addr: std::net::Ipv6Addr::LOCALHOST.octets().to_vec(),
+            },
+            "\"::1/128\"",
+        ),
+        (
+            Value::Cidr {
+                family: 3,
+                bits: 64,
+                addr: std::net::Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0)
+                    .octets()
+                    .to_vec(),
+            },
+            "\"2001:db8::/64\"",
+        ),
+        (Value::DateDays(i32::MAX), "\"infinity\""),
+        (Value::TimestamptzMicros(i64::MIN), "\"-infinity\""),
+    ];
+    for (val, expected) in cases {
+        out.clear();
+        write_json_value(val, &mut out).unwrap();
+        assert_eq!(std::str::from_utf8(&out).unwrap(), *expected);
+    }
+
+    // Raw PG binary wire values for CIDR, DATE +/-infinity, and TIMESTAMPTZ +/-infinity.
+    let mut wire = BytesMut::new();
+    encode_value(
+        &Value::Cidr {
+            family: 2,
+            bits: 8,
+            addr: vec![10, 0, 0, 0],
+        },
+        &mut wire,
+    )
+    .unwrap();
+    out.clear();
+    write_raw_pg_value(&wire, oid::CIDR, &mut out).unwrap();
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "\"10.0.0.0/8\"");
+
+    wire.clear();
+    encode_value(&Value::DateDays(i32::MAX), &mut wire).unwrap();
+    out.clear();
+    write_raw_pg_value(&wire, oid::DATE, &mut out).unwrap();
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "\"infinity\"");
+
+    wire.clear();
+    encode_value(&Value::TimestamptzMicros(i64::MIN), &mut wire).unwrap();
+    out.clear();
+    write_raw_pg_value(&wire, oid::TIMESTAMPTZ, &mut out).unwrap();
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "\"-infinity\"");
+}
