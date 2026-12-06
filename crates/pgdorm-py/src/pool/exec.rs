@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use pgdorm_compiler::CompiledQuery;
 use pgdorm_wire::{
-    query_result_to_json_array, query_result_to_json_object, query_result_to_record_batch, PgPool,
-    PgTx, QueryResult,
+    nested_query_results_to_json_array, query_result_to_json_array, query_result_to_json_object,
+    query_result_to_record_batch, PgPool, PgTx, QueryResult,
 };
 use pyo3::exceptions::{PyLookupError, PyValueError};
 use pyo3::prelude::*;
@@ -62,6 +62,50 @@ impl ExecTarget {
             } else {
                 encode_json_bytes(res, single_object)
             }
+        })
+    }
+
+    pub(super) fn execute_nested_json<'py>(
+        self,
+        py: Python<'py>,
+        parent: PyCompiledQuery,
+        child: PyCompiledQuery,
+        on: (String, String),
+        alias: String,
+        omit_child_fk: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let (parent_key, child_fk) = on;
+        crate::spawn_py_future(py, async move {
+            let compiled = vec![parent.inner, child.inner];
+            let mut results = match self {
+                Self::Pool(pool) => pool
+                    .query_pipeline(&compiled)
+                    .await
+                    .map_err(wire_err_to_py)?,
+                Self::Tx(tx) => {
+                    let mut guard = tx.lock().await;
+                    guard
+                        .query_pipeline(&compiled, false)
+                        .await
+                        .map_err(wire_err_to_py)?
+                }
+            };
+            let child_res = results.pop().ok_or_else(|| {
+                PyLookupError::new_err("nested_json: missing child pipeline result")
+            })?;
+            let parent_res = results.pop().ok_or_else(|| {
+                PyLookupError::new_err("nested_json: missing parent pipeline result")
+            })?;
+            let bytes = nested_query_results_to_json_array(
+                &parent_res,
+                &child_res,
+                &parent_key,
+                &child_fk,
+                &alias,
+                omit_child_fk,
+            )
+            .map_err(wire_err_to_py)?;
+            Python::attach(|py| Ok(PyBytes::new(py, &bytes).into_any().unbind()))
         })
     }
 

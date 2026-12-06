@@ -265,6 +265,25 @@ class _ReadExecutor:
         """Encode a single-row query result to UTF-8 JSON bytes."""
         return await self._exec_json(stmt, single_object=True, mode=mode)
 
+    async def nested_json(
+        self,
+        parent: ReadQuery[object],
+        child: ReadQuery[object],
+        *,
+        on: tuple[ColBase, ColBase],
+        alias: str,
+        omit_child_fk: bool = True,
+    ) -> bytes:
+        """Pipeline parent & child queries in 1 RTT and assemble nested UTF-8 JSON in Rust."""
+        parent_key, child_fk = on
+        return await self._rust.execute_nested_json(
+            self._compile(parent),
+            self._compile(child),
+            (parent_key.name, child_fk.name),
+            alias,
+            omit_child_fk,
+        )
+
     async def arrow(self, stmt: ReadQuery[object]) -> ArrowStream:
         return await self._exec_arrow(stmt)
 

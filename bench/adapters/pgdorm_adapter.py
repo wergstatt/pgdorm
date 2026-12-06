@@ -127,7 +127,30 @@ _PREP_CHARGE = pg.prepare(
         .returning(CheckoutCharge)
     )
 )
-_NESTED_BOOKINGS_STMT = pg.lateral_jsonb(
+_NESTED_PARENTS_STMT = (
+    pg.select(CheckoutBooking)
+    .columns(
+        CheckoutBooking.checkout_booking_id,
+        CheckoutBooking.reference_code,
+        CheckoutBooking.guest_name,
+        CheckoutBooking.nights,
+        CheckoutBooking.total_eur,
+    )
+    .order_by(CheckoutBooking.checkout_booking_id.asc())
+)
+_NESTED_CHILDREN_STMT = (
+    pg.select(CheckoutCharge)
+    .columns(
+        CheckoutCharge.checkout_charge_id,
+        CheckoutCharge.checkout_booking_id,
+        CheckoutCharge.description,
+        CheckoutCharge.quantity,
+        CheckoutCharge.unit_price,
+    )
+    .order_by(CheckoutCharge.checkout_charge_id.asc())
+)
+
+_NESTED_BOOKINGS_STMT = pg.lateral_json(
     CheckoutBooking,
     CheckoutCharge,
     on=(CheckoutBooking.checkout_booking_id, CheckoutCharge.checkout_booking_id),
@@ -399,7 +422,12 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
 
     async def nested_json_bookings(self) -> bytes:
         assert self._pool is not None
-        return await self._pool.json(_NESTED_BOOKINGS_STMT)
+        return await self._pool.nested_json(
+            _NESTED_PARENTS_STMT,
+            _NESTED_CHILDREN_STMT,
+            on=(CheckoutBooking.checkout_booking_id, CheckoutCharge.checkout_booking_id),
+            alias="charges",
+        )
 
     async def clear_summaries(self) -> None:
         assert self._pool is not None

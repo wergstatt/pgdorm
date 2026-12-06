@@ -82,6 +82,20 @@ impl PyTx {
             .copy_from_arrow(py, copy_sql, col_types, source, text_format, requires_pg19)
     }
 
+    #[pyo3(signature = (parent, child, on, alias, omit_child_fk=true))]
+    fn execute_nested_json<'py>(
+        &self,
+        py: Python<'py>,
+        parent: PyCompiledQuery,
+        child: PyCompiledQuery,
+        on: (String, String),
+        alias: String,
+        omit_child_fk: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.target()
+            .execute_nested_json(py, parent, child, on, alias, omit_child_fk)
+    }
+
     #[pyo3(signature = (queries, commit=false, hydrate_classes=None))]
     fn execute_pipeline<'py>(
         &self,

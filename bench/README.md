@@ -21,8 +21,8 @@ For the full illustrated write-up (including day/night interactive charts and **
 - **Machine:** Apple M1 Pro (8 cores · 32 GiB RAM) · Darwin 25.6.0 (arm64)
 - **Runtime:** Python `3.15.2` · PostgreSQL `18.7` · Hardware counters: macOS `proc_pid_rusage` (`ri_instructions` / `ri_cycles` / `ri_phys_footprint`) (client + PostgreSQL server)
 - **Scale (`full`):** 5,000 OLTP/bulk · 2,000 JSON · 200×10 split/nested · 20,000 Polars · 1,000u+1,000i merge · 20×25 RLS · 10,000 DuckDB Reverse ETL · warmup=2, repeats=7 (medians)
-- **Libraries:** **pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **SQLAlchemy 2** `2.1.9` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **SQLDataclass** `0.4.3` (psycopg3 (sync)) · **Django ORM** `6.1.3` (psycopg3) · **Tortoise ORM** `1.1.9` (asyncpg) · **Piccolo ORM** `1.39.0` (asyncpg) · **Peewee** `4.5.3` (psycopg3)
-- **Snapshot:** `2026-12-06T14:42:14+00:00` · rev `pylynzoozsvs/b90d919601ad`
+- **Libraries:** **pgdorm** `0.96.0` (pgdorm-wire (Rust)) · **SQLAlchemy 2** `2.1.9` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **SQLDataclass** `0.4.3` (psycopg3 (sync)) · **Django ORM** `6.1.3` (psycopg3) · **Tortoise ORM** `1.1.9` (asyncpg) · **Piccolo ORM** `1.39.0` (asyncpg) · **Peewee** `4.5.3` (psycopg3)
+- **Snapshot:** `2026-12-06T15:49:31+00:00` · rev `pylynzoozsvs/b90d919601ad`
 <!-- /dorm:bench -->
 
 ## Executive Summary
@@ -39,7 +39,7 @@ For the full illustrated write-up (including day/night interactive charts and **
 | [6b. Polars → PG (50k)](../docs/benchmarks/arrow-polars.md) | **2** vs 3 | **396.1M** (103.3M + 292.7M) | 3.04B (SQLModel) | 7.7× |
 | [7. Nightly Merge (2k)](../docs/benchmarks/staging-merge.md) | **1** vs 4 | **217.2M** (49.9M + 167.3M) | 532.6M (SQLAlchemy 2) | 2.5× |
 | [8. Multi-Tenant RLS](../docs/benchmarks/rls-tenant-query.md) | **1** vs 5 | **5.7M** (3.8M + 1.9M) | 6.7M (SQLDataclass) | 1.2× |
-| [9. Nested JSON API (200+2k)](../docs/benchmarks/nested-json-api.md) | **1** vs 2 | **89.5M** (3.6M + 85.9M) | 79.9M (Piccolo ORM) | 0.9× |
+| [9. Nested JSON API (200+2k)](../docs/benchmarks/nested-json-api.md) | **1** vs 2 | **19.9M** (8.2M + 11.6M) | 79.9M (Piccolo ORM) | 4.0× |
 | [10. Reverse ETL DuckDB (20k)](../docs/benchmarks/reverse-etl-duckdb.md) | **5** vs 4 | **266.6M** (185.9M + 80.7M) | 578.2M (Django ORM) | 2.2× |
 | [11. Deep 7-Table Stay Graph](../docs/benchmarks/deep-join-graph.md) | **2** vs 3 | **50.7M** (31.1M + 19.6M) | 146.1M (Django ORM) | 2.9× |
 <!-- /dorm:bench -->
@@ -191,8 +191,8 @@ For the full illustrated write-up (including day/night interactive charts and **
 <!-- dorm:bench nested_json_api -->
 | ORM | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
+| **pgdorm** | **19.9M** (8.2M + 11.6M) | 768.8 KiB | **1** | 0.73 ms | 2.13 ms |
 | Piccolo ORM | **79.9M** (63.9M + 16.0M) | 1.54 MiB | **4** | 1.37 ms | 6.91 ms |
-| **pgdorm** | **89.5M** (3.6M + 85.9M) | 781.8 KiB | **1** | 6.29 ms | 7.37 ms |
 | SQLDataclass | **97.1M** (79.8M + 17.3M) | 983.4 KiB | **4** | 0.78 ms | 8.64 ms |
 | SQLAlchemy 2 | **150.1M** (135.6M + 14.4M) | 4.42 MiB | **4** | 1.67 ms | 15.51 ms |
 | Tortoise ORM | **168.9M** (154.5M + 14.4M) | 2.07 MiB | **4** | 0.81 ms | 12.80 ms |

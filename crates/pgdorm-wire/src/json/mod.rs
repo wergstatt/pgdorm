@@ -6,6 +6,7 @@
 
 pub mod scalars;
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use pgdorm_ir::types::oid;
@@ -37,6 +38,128 @@ pub fn query_result_to_json_array(res: &QueryResult) -> Result<Vec<u8>, WireErro
     }
     out.push(b']');
     Ok(out)
+}
+
+/// Encode `parents` + `children` (grouped by raw binary key bytes) directly into a nested JSON
+/// array `[{<parent_cols>..., "<child_alias>": [{<child_cols>...}, ...]}, ...]`.
+pub fn nested_query_results_to_json_array(
+    parents: &QueryResult,
+    children: &QueryResult,
+    parent_key_col: &str,
+    child_fk_col: &str,
+    child_alias: &str,
+    omit_child_fk: bool,
+) -> Result<Vec<u8>, WireError> {
+    let parent_key_idx = parents
+        .columns
+        .iter()
+        .position(|c| c.name == parent_key_col)
+        .ok_or_else(|| {
+            WireError::Protocol(format!(
+                "nested_json: parent key column '{parent_key_col}' not found"
+            ))
+        })?;
+    let child_fk_idx = children
+        .columns
+        .iter()
+        .position(|c| c.name == child_fk_col)
+        .ok_or_else(|| {
+            WireError::Protocol(format!(
+                "nested_json: child FK column '{child_fk_col}' not found"
+            ))
+        })?;
+
+    // Group child row indices by raw wire key bytes (zero decoding, zero key allocations).
+    let mut grouped: HashMap<&[u8], Vec<usize>> = HashMap::with_capacity(parents.rows.len());
+    for (ci, crow) in children.rows.iter().enumerate() {
+        if let Some(col) = crow.raw_col_with_format(child_fk_idx)? {
+            grouped.entry(col.bytes).or_default().push(ci);
+        }
+    }
+
+    let parent_prefixes = precompute_key_prefixes(parents);
+    let child_indices: Vec<usize> = (0..children.columns.len())
+        .filter(|&i| !omit_child_fk || i != child_fk_idx)
+        .collect();
+    let child_prefixes: Vec<(usize, Vec<u8>)> = child_indices
+        .iter()
+        .enumerate()
+        .map(|(pos, &col_idx)| {
+            let col = &children.columns[col_idx];
+            let mut key = Vec::with_capacity(col.name.len() + 4);
+            if pos > 0 {
+                key.push(b',');
+            }
+            write_json_str(&col.name, &mut key);
+            key.push(b':');
+            (col_idx, key)
+        })
+        .collect();
+
+    let mut alias_prefix = Vec::with_capacity(child_alias.len() + 5);
+    if !parent_prefixes.is_empty() {
+        alias_prefix.push(b',');
+    }
+    write_json_str(child_alias, &mut alias_prefix);
+    alias_prefix.extend_from_slice(b":[");
+
+    let est_bytes = parents
+        .rows
+        .len()
+        .saturating_mul(parents.columns.len() * 24 + 16)
+        + children
+            .rows
+            .len()
+            .saturating_mul(child_indices.len() * 24 + 4)
+        + 2;
+    let mut out = Vec::with_capacity(est_bytes);
+    out.push(b'[');
+    for (pidx, prow) in parents.rows.iter().enumerate() {
+        if pidx > 0 {
+            out.push(b',');
+        }
+        out.push(b'{');
+        for (i, prefix) in parent_prefixes.iter().enumerate() {
+            out.extend_from_slice(prefix);
+            write_cell_json(prow, i, &mut out)?;
+        }
+        out.extend_from_slice(&alias_prefix);
+        if let Some(col) = prow.raw_col_with_format(parent_key_idx)? {
+            if let Some(cidxs) = grouped.get(col.bytes) {
+                for (pos, &ci) in cidxs.iter().enumerate() {
+                    if pos > 0 {
+                        out.push(b',');
+                    }
+                    let crow = &children.rows[ci];
+                    out.push(b'{');
+                    for (col_idx, prefix) in &child_prefixes {
+                        out.extend_from_slice(prefix);
+                        write_cell_json(crow, *col_idx, &mut out)?;
+                    }
+                    out.push(b'}');
+                }
+            }
+        }
+        out.extend_from_slice(b"]}");
+    }
+    out.push(b']');
+    Ok(out)
+}
+
+fn write_cell_json(row: &PgRow, col_idx: usize, out: &mut Vec<u8>) -> Result<(), WireError> {
+    match row.raw_col_with_format(col_idx)? {
+        None => out.extend_from_slice(b"null"),
+        Some(col) => {
+            if col.format == 0 {
+                let s = std::str::from_utf8(col.bytes)
+                    .map_err(|e| WireError::Codec(format!("invalid UTF-8 text: {e}")))?;
+                write_json_str(s, out);
+            } else {
+                write_raw_pg_value(col.bytes, col.pg_oid, out)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Encode a single-row `QueryResult` directly into a JSON object `{...}`.

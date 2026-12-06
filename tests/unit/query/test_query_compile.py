@@ -628,6 +628,17 @@ def test_sum_of_int4_is_typed_as_int8() -> None:
         )
     )
     assert "FROM core.region" in lat_no_schema.sql
+    lat_json = pg.compile(
+        pg.lateral_json(
+            Region,
+            Dormitory,
+            on=(Dormitory.region_id, Region.region_id),
+            fields=(Dormitory.dormitory_id,),
+            alias="dorms",
+        )
+    )
+    assert "json_agg(json_build_object(" in lat_json.sql
+    assert "'[]'::json" in lat_json.sql
 
 
 def test_numeric_binds_values_beyond_28_significant_digits() -> None:

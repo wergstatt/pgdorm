@@ -1385,6 +1385,8 @@ class _LateralJsonbCompileSpecProto(Protocol):
     def limit(self) -> int | None: ...
     @property
     def tag(self) -> _OpTag | None: ...
+    @property
+    def use_json(self) -> bool: ...
 
 class _CtiInsertCompileSpecProto(Protocol):
     @property
@@ -1641,6 +1643,14 @@ class RustPool:
         text_format: bool = False,
         requires_pg19: bool = False,
     ) -> Awaitable[int]: ...
+    def execute_nested_json(
+        self,
+        parent: RustCompiledQuery,
+        child: RustCompiledQuery,
+        on: tuple[_PgIdent, _PgIdent],
+        alias: _PgIdent,
+        omit_child_fk: bool = True,
+    ) -> Awaitable[bytes]: ...
     def execute_pipeline(
         self,
         queries: list[RustCompiledQuery],
@@ -1691,6 +1701,14 @@ class RustTx:
         text_format: bool = False,
         requires_pg19: bool = False,
     ) -> Awaitable[int]: ...
+    def execute_nested_json(
+        self,
+        parent: RustCompiledQuery,
+        child: RustCompiledQuery,
+        on: tuple[_PgIdent, _PgIdent],
+        alias: _PgIdent,
+        omit_child_fk: bool = True,
+    ) -> Awaitable[bytes]: ...
     def execute_pipeline(
         self,
         queries: list[RustCompiledQuery],

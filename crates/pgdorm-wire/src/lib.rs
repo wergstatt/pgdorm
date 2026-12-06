@@ -32,8 +32,8 @@ pub use config::{
 pub use conn::PgConn;
 pub use error::WireError;
 pub use json::{
-    civil_from_pg_micros, query_result_to_json_array, query_result_to_json_object,
-    write_pg_numeric_ascii, write_pg_numeric_buf,
+    civil_from_pg_micros, nested_query_results_to_json_array, query_result_to_json_array,
+    query_result_to_json_object, write_pg_numeric_ascii, write_pg_numeric_buf,
 };
 pub use listen::{PgListener, PgNotification};
 pub use observer::{

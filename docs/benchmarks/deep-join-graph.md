@@ -41,7 +41,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **2 RTTs** · **31.1M** instr · 5.88 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.96.0` (pgdorm-wire (Rust)) · **2 RTTs** · **31.1M** instr · 5.88 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:

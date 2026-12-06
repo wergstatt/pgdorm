@@ -350,6 +350,7 @@ pub(super) fn build_lateral_jsonb(spec: PyLateralJsonbSpec) -> PyCompiledQuery {
         order_by: map_order_by(spec.order_by),
         limit: spec.limit,
         tag: spec.tag,
+        use_json: spec.use_json,
     }))
 }
 

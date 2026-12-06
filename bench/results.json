@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-06T14:42:14+00:00",
+  "generated_at": "2026-12-06T15:49:31+00:00",
   "environment": {
     "os": "Darwin 25.6.0",
     "arch": "arm64",
@@ -84,7 +84,7 @@
       "label": "pgdorm",
       "driver": "pgdorm-wire (Rust)",
       "sync_orm": false,
-      "version": "0.95.0",
+      "version": "0.96.0",
       "scenarios": {
         "pipeline_tx": {
           "work": {
@@ -422,28 +422,28 @@
         },
         "nested_json_api": {
           "work": {
-            "instructions_median": 3622975,
-            "instructions_iqr": 110209,
-            "server_instructions_median": 85921215,
-            "server_instructions_iqr": 971021,
-            "total_instructions_median": 89544190,
-            "cycles_median": 3813126,
-            "cpu_ms_median": 1.248,
-            "wall_ms_median": 7.371,
-            "wall_ms_iqr": 0.26,
-            "server_ms_median": 6.292,
+            "instructions_median": 8222579,
+            "instructions_iqr": 114992,
+            "server_instructions_median": 11633204,
+            "server_instructions_iqr": 995978,
+            "total_instructions_median": 19855783,
+            "cycles_median": 4106442,
+            "cpu_ms_median": 1.318,
+            "wall_ms_median": 2.135,
+            "wall_ms_iqr": 0.304,
+            "server_ms_median": 0.729,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 253248,
-            "retained_bytes_per_row": 115.1,
-            "peak_py_bytes": 800520,
-            "phys_delta_bytes": 0
+            "retained_py_bytes": 240361,
+            "retained_bytes_per_row": 109.3,
+            "peak_py_bytes": 787249,
+            "phys_delta_bytes": 81920
           },
           "wire": {
             "rtts": 1,
-            "bytes_tx": 49,
-            "bytes_rx": 241022
+            "bytes_tx": 89,
+            "bytes_rx": 188049
           }
         },
         "reverse_etl_duckdb": {

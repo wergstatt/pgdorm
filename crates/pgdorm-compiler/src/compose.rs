@@ -425,6 +425,8 @@ pub struct LateralJsonbStmt {
     pub order_by: Vec<OrderBy>,
     pub limit: Option<i64>,
     pub tag: Option<String>,
+    /// Emit `json_agg(json_build_object(...))` (plain `JSON`) instead of `JSONB`.
+    pub use_json: bool,
 }
 
 fn write_filtered_parent_cte(
@@ -497,13 +499,55 @@ fn write_parent_order_limit(w: &mut SqlWriter, order_by: &[OrderBy], limit: Opti
     }
 }
 
-/// Compile a typed `LEFT JOIN LATERAL (... jsonb_agg(...))` query directly via `SqlWriter` (M1).
+/// Emit a `json_build_object(...)` expression for plain `JSON` streaming output.
+/// Falls back to chunked `jsonb_build_object(...) || ...` cast to `json` if >50 fields.
+fn format_json_object(table_alias: &str, fields: &[(String, String)]) -> String {
+    if fields.is_empty() {
+        return "'{}'::json".to_string();
+    }
+    if fields.len() > MAX_JSONB_OBJECT_FIELDS {
+        return format!(
+            "({})::json",
+            format_chunked_jsonb_object(table_alias, fields)
+        );
+    }
+    let q_alias = quote_ident(table_alias);
+    let mut s = String::from("json_build_object(");
+    for (i, (key, col)) in fields.iter().enumerate() {
+        if i > 0 {
+            s.push_str(", ");
+        }
+        let escaped_key = key.replace('\'', "''");
+        s.push('\'');
+        s.push_str(&escaped_key);
+        s.push_str("', ");
+        s.push_str(&q_alias);
+        s.push('.');
+        s.push_str(&quote_ident(col));
+    }
+    s.push(')');
+    s
+}
+
+/// Compile a typed `LEFT JOIN LATERAL (... jsonb_agg/json_agg(...))` query directly via `SqlWriter`.
 pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
     let p_rel = qualify_table(stmt.parent_schema.as_deref(), &stmt.parent_table);
     let c_rel = qualify_table(stmt.child_schema.as_deref(), &stmt.child_table);
     let lat_alias = quote_ident(&stmt.alias);
-    let obj_sql = format_chunked_jsonb_object("_c", &stmt.json_fields);
+    let (obj_sql, agg_fn, empty_lit) = if stmt.use_json {
+        (
+            format_json_object("_c", &stmt.json_fields),
+            "json_agg(",
+            "), '[]'::json) AS ",
+        )
+    } else {
+        (
+            format_chunked_jsonb_object("_c", &stmt.json_fields),
+            "jsonb_agg(",
+            "), '[]'::jsonb) AS ",
+        )
+    };
 
     if let Some(filter) = &stmt.parent_filter {
         write_filtered_parent_cte(
@@ -525,13 +569,14 @@ pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
     w.push_str(&lat_alias);
 
     write_parent_from(&mut w, stmt.parent_filter.is_some(), &p_rel);
-    w.push_str("\nLEFT JOIN LATERAL (\n  SELECT coalesce(jsonb_agg(");
+    w.push_str("\nLEFT JOIN LATERAL (\n  SELECT coalesce(");
+    w.push_str(agg_fn);
     w.push_str(&obj_sql);
     if !stmt.child_order_by.is_empty() {
         w.push_str(" ORDER BY ");
         w.write_order_by(&stmt.child_order_by, OrderQualify::Fixed("_c"));
     }
-    w.push_str("), '[]'::jsonb) AS ");
+    w.push_str(empty_lit);
     w.push_str(&lat_alias);
     w.push_str("\n  FROM ");
     w.push_str(&c_rel);

@@ -353,6 +353,7 @@ def compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> Rus
             order_by=stmt._order_by or None,
             limit=stmt._limit,
             tag=stmt._tag,
+            use_json=stmt._use_json,
         )
     )
 

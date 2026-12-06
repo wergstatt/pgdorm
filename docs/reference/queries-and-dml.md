@@ -525,6 +525,27 @@ class LateralJoinKind(StrEnum):
 
 Join kind for `Select.join_lateral(...)` (`JOIN LATERAL` or `LEFT JOIN LATERAL ... ON TRUE`).
 
+### `lateral_json` {#lateral_json}
+
+<!-- dorm:sig pgdorm:lateral_json -->
+```python title="signature"
+def lateral_json(
+    parent: type[Table],
+    child: type[Table],
+    *,
+    on: tuple[ColBase, ColBase],
+    fields: Sequence[ColBase | tuple[str, str]],
+    alias: str,
+    parent_cols: Sequence[ColBase] | None = None,
+    child_order_by: Sequence[OrderSpec] = (),
+) -> LateralJsonb: ...
+```
+
+Used in: [Ch. 9 — The Endless Guest List](../story/09_keyset_pagination_plans.md)
+<!-- /dorm:sig -->
+
+Builds a 1-query `LEFT JOIN LATERAL` plain JSON array load (`coalesce(json_agg(json_build_object(...)), '[]'::json)`), avoiding PostgreSQL binary `JSONB` tree construction and key sorting when streaming API responses.
+
 ### `lateral_jsonb` {#lateral_jsonb}
 
 <!-- dorm:sig pgdorm:lateral_jsonb -->
@@ -723,7 +744,7 @@ def compile(
 ) -> CompiledQuery: ...
 ```
 
-Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md) · +1 more
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 9 — The Endless Guest List](../story/09_keyset_pagination_plans.md) · +2 more
 <!-- /dorm:sig -->
 
 Compiles any `Executable` query or DML builder in Rust without a database connection and returns its canonical `CompiledQuery`.

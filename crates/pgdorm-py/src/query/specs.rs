@@ -169,6 +169,7 @@ pub(super) struct PyLateralJsonbSpec {
     pub(super) order_by: Option<Vec<PyOrderBySpec>>,
     pub(super) limit: Option<i64>,
     pub(super) tag: Option<String>,
+    pub(super) use_json: bool,
 }
 
 #[derive(FromPyObject)]

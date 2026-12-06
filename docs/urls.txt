@@ -722,6 +722,7 @@
 /reference/queries-and-dml/#lateral-lateral
 /reference/queries-and-dml/#lateralsubquery-lateralsubquery
 /reference/queries-and-dml/#lateraljoinkind-lateraljoinkind
+/reference/queries-and-dml/#lateral_json-lateral_json
 /reference/queries-and-dml/#lateral_jsonb-lateral_jsonb
 /reference/queries-and-dml/#lateraljsonb-lateraljsonb
 /reference/queries-and-dml/#joinkind-joinkind
