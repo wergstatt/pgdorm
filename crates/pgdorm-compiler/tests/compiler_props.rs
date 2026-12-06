@@ -148,6 +148,7 @@ fn gen_select(seed: u64, value_salt: i64) -> SelectStmt {
         table: "items".into(),
         table_alias: None,
         is_cte_ref: false,
+        unnest_from: None,
         items: vec![
             SelectItem::Column(SelectColumn {
                 table: Some("items".into()),
@@ -172,6 +173,7 @@ fn gen_select(seed: u64, value_salt: i64) -> SelectStmt {
             expr: None,
         }],
         limit,
+        offset: None,
         for_lock: None,
         tag: Some("prop.select".into()),
     }

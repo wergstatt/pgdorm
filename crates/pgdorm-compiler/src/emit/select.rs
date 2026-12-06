@@ -1,7 +1,9 @@
 //! Helpers for SELECT projection lists and GROUP BY expression parameter deduplication.
 
+use pgdorm_ir::Value;
+
 use crate::ast::{
-    Expr, GroupByItem, JoinClause, JoinCondition, JoinKind, SelectColumn, SelectItem,
+    Expr, GroupByItem, JoinClause, JoinCondition, JoinKind, SelectColumn, SelectItem, UnnestTable,
 };
 use crate::compose_dml::write_query_ast;
 use crate::ddl::{qualify_table, quote_ident};
@@ -118,6 +120,26 @@ pub(super) fn write_group_by_clause(
     });
 }
 
+pub(super) fn write_unnest_table(w: &mut SqlWriter, u: &UnnestTable) {
+    w.push_str("unnest(");
+    for (i, (ty, arr)) in u
+        .column_types
+        .iter()
+        .zip(u.column_arrays.iter())
+        .enumerate()
+    {
+        if i > 0 {
+            w.push_str(", ");
+        }
+        w.push_array_bind(Value::Array(ty.clone(), arr.clone()), ty, None);
+    }
+    w.push_str(") WITH ORDINALITY AS ");
+    w.push_str(&quote_ident(&u.alias));
+    w.push_str("(");
+    w.write_idents(&u.columns);
+    w.push_str(", ord)");
+}
+
 pub(super) fn write_join_clause(w: &mut SqlWriter, j: &JoinClause) {
     w.push_str("\n");
     w.push_str(j.kind.as_sql());
@@ -126,6 +148,9 @@ pub(super) fn write_join_clause(w: &mut SqlWriter, j: &JoinClause) {
         w.with_indented_parens(|w| write_query_ast(w, sub));
         w.push_str(" AS ");
         w.push_str(&quote_ident(j.alias.as_deref().unwrap_or(&j.table)));
+    } else if let Some(unnest) = &j.unnest {
+        w.push_str(" ");
+        write_unnest_table(w, unnest);
     } else {
         let q = qualify_table(
             j.schema.as_deref().or(w.default_schema.as_deref()),

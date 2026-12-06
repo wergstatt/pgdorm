@@ -6,13 +6,17 @@ use crate::ast::{sql_enum, Expr, SelectStmt};
 use crate::compose::QueryAst;
 
 /// Projection item inside a `RETURNING` clause (including PG 18 `OLD` / `NEW`!).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ReturningItem {
     Column(String),
     /// `qualifier.column`: a joined-table subtype's ancestor column next to `FROM` / `USING`.
     Qualified(String, String),
     Old(String),
     New(String),
+    Expr {
+        expr: Expr,
+        alias: Option<String>,
+    },
 }
 
 sql_enum! {
@@ -155,12 +159,16 @@ pub struct MergeClause {
 }
 
 /// Projection item inside PG 17/18 `MERGE ... RETURNING` (incl. `merge_action()`, `OLD`, `NEW`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum MergeReturningItem {
     MergeAction,
     TargetCol(String),
     Old(String),
     New(String),
+    Expr {
+        expr: Expr,
+        alias: Option<String>,
+    },
 }
 
 /// Source relation for PostgreSQL `MERGE ... USING <source> AS s` (O5).

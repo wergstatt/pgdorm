@@ -198,16 +198,26 @@ _REG_ALIAS = Region.alias("rg")
             id="join-aliased-via-fk",
         ),
         pytest.param(
-            pg.select(Region).join_cte(_CTE_REGION, _CTE_REGION.col("region_id"), Region.region_id),
+            pg.select(Region).join_cte(
+                _CTE_REGION, _CTE_REGION.col("region_id"), Region.region_id
+            ),
+            "WITH c_region AS (\n"
+            "  SELECT region_id, code, name, parent_region_id\n"
+            "  FROM core.region\n"
+            ")\n"
             "SELECT region.region_id, region.code, region.name, region.parent_region_id\n"
             "FROM core.region\n"
-            "JOIN core.c_region ON c_region.region_id = region.region_id",
+            "JOIN c_region ON c_region.region_id = region.region_id",
             id="join-cte-from-table",
         ),
         pytest.param(
             pg.select(_CTE_REGION)
             .columns(_CTE_REGION.col("region_id"))
             .join_cte(_CTE_REGION, _CTE_REGION.col("region_id"), _CTE_REGION.col("region_id")),
+            "WITH c_region AS (\n"
+            "  SELECT region_id, code, name, parent_region_id\n"
+            "  FROM core.region\n"
+            ")\n"
             "SELECT c_region.region_id\n"
             "FROM c_region\n"
             "JOIN c_region ON c_region.region_id = c_region.region_id",

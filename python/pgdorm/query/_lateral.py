@@ -273,7 +273,9 @@ def build_cte_join(
             "use .join(Table) for foreign-key table joins."
         )
     pairs = normalize_cte_join_pairs(target, left, right, on)
-    return JoinSpec(kind=kind, target=CteSource(name=target.name), predicate=OnJoin(pairs=pairs))
+    return JoinSpec(
+        kind=kind, target=CteSource(name=target.name, target=target), predicate=OnJoin(pairs=pairs)
+    )
 
 
 def build_selected_exprs(items: Sequence[ColBase | ExprBase]) -> SelectedExprs:

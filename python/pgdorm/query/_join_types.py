@@ -4,6 +4,7 @@ from typing import Protocol, runtime_checkable
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import JoinKind
 from pgdorm.model import AnyTable, Expr, QueryBuildError
+from pgdorm.query._unnest import UnnestSource
 
 
 @runtime_checkable
@@ -32,6 +33,7 @@ class TableSource:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CteSource:
     name: str
+    target: CteTarget | None = None
 
 
 @runtime_checkable
@@ -72,8 +74,8 @@ class ScalarSource:
     pass
 
 
-type FromSource = TableSource | CteSource | ScalarSource
-type JoinTarget = TableSource | CteSource | LateralSource
+type FromSource = TableSource | CteSource | ScalarSource | UnnestSource
+type JoinTarget = TableSource | CteSource | LateralSource | UnnestSource
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

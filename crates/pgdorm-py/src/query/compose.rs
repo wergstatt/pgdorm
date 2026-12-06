@@ -4,7 +4,7 @@ use pgdorm_compiler::{
     compile_cti_insert, compile_insert_subtype, compile_lateral_jsonb, compile_merge,
     compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch, CtiInsertStep,
     CtiInsertStmt, InsertSubtypeStmt, LateralJsonbStmt, LockMode, MergeAction,
-    MergeClause, MergeReturningItem, MergeSource, MergeStmt, OnConflict, OnConflictAction, OrderBy,
+    MergeClause, MergeSource, MergeStmt, OnConflict, OnConflictAction, OrderBy,
     QueryAst, ReturningItem, SearchOrder, SetOpKind, SetOpStmt, UpdateValue, WithStmt,
 };
 use pyo3::exceptions::PyValueError;
@@ -16,8 +16,8 @@ use crate::expr::PyExpr;
 use crate::pg_type::py_to_value_ctx;
 use crate::query::insert_select::parse_insert_values;
 use crate::query::specs::{
-    PyCteDefSpec, PyCtiInsertSpec, PyInsertSubtypeSpec, PyLateralJsonbSpec, PyMergeSpec,
-    PyOrderBySpec, PyReturningSpec,
+    parse_merge_returning, PyCteDefSpec, PyCtiInsertSpec, PyInsertSubtypeSpec, PyLateralJsonbSpec,
+    PyMergeSpec, PyOrderBySpec, PyReturningSpec,
 };
 use crate::query::PyCompiledQuery;
 
@@ -32,6 +32,15 @@ pub(super) fn parse_returning_items(items: Vec<PyReturningSpec>) -> PyResult<Vec
             "col" => Ok(r.into_column_item()),
             "old" => Ok(ReturningItem::Old(r.column)),
             "new" => Ok(ReturningItem::New(r.column)),
+            "expr" => {
+                let expr = r
+                    .expr
+                    .ok_or_else(|| PyValueError::new_err("returning expr missing inner expr"))?;
+                Ok(ReturningItem::Expr {
+                    expr: expr.inner,
+                    alias: r.alias,
+                })
+            }
             other => Err(PyValueError::new_err(format!(
                 "unknown returning kind: {other}"
             ))),
@@ -195,20 +204,7 @@ pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
         parsed_clauses.push(MergeClause { matched, action });
     }
 
-    let mut parsed_ret = Vec::with_capacity(spec.returning.len());
-    for r in spec.returning {
-        match r.kind.as_str() {
-            "merge_action" => parsed_ret.push(MergeReturningItem::MergeAction),
-            "col" => parsed_ret.push(MergeReturningItem::TargetCol(r.column)),
-            "old" => parsed_ret.push(MergeReturningItem::Old(r.column)),
-            "new" => parsed_ret.push(MergeReturningItem::New(r.column)),
-            other => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown merge returning kind: {other}"
-                )))
-            }
-        }
-    }
+    let parsed_ret = parse_merge_returning(spec.returning)?;
 
     Ok(PyCompiledQuery::from_compiled(compile_merge(&MergeStmt {
         target_schema: spec.target_schema,

@@ -65,11 +65,21 @@ def _build_on_conflict_do_update(
 ) -> OnConflictDoUpdate:
     if not target:
         raise QueryBuildError("on_conflict_do_update requires at least one conflict target column")
+    seen_targets: set[str] = set()
     for c in target:
+        if not isinstance(c, ColBase):
+            raise QueryBuildError(
+                f"on_conflict_do_update target must be a Table column, got {type(c).__name__}"
+            )
         if table.__pg_columns__.get(c.name) is not c:
             raise QueryBuildError(
                 f"Conflict target {c.owner.__name__}.{c.name} does not belong to {table.__name__}"
             )
+        if c.name in seen_targets:
+            raise QueryBuildError(
+                f"Duplicate conflict target column {c.name!r} in on_conflict_do_update"
+            )
+        seen_targets.add(c.name)
     if not by_name and exclude:
         raise QueryBuildError("on_conflict_do_update(exclude=...) requires by_name=True")
     target_names = tuple(c.name for c in target)

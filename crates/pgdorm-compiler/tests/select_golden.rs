@@ -20,6 +20,7 @@ fn base_select(table: &str) -> SelectStmt {
         table: table.into(),
         table_alias: None,
         is_cte_ref: false,
+        unnest_from: None,
         items: vec![
             SelectItem::Column(SelectColumn {
                 table: Some(table.into()),
@@ -37,6 +38,7 @@ fn base_select(table: &str) -> SelectStmt {
         qualify: None,
         order_by: vec![],
         limit: None,
+        offset: None,
         for_lock: None,
         tag: None,
     }
@@ -54,6 +56,7 @@ fn golden_select_joins_predicates_and_row_locks() {
         condition: JoinCondition::Using(vec!["room_id".into()]),
         extra_filter: None,
         lateral_subquery: None,
+        unnest: None,
     });
     stmt.joins.push(JoinClause {
         kind: JoinKind::Left,
@@ -68,6 +71,7 @@ fn golden_select_joins_predicates_and_row_locks() {
         )]),
         extra_filter: Some(Expr::IsNotNull(Box::new(col(Some("parent"), "code")))),
         lateral_subquery: None,
+        unnest: None,
     });
     stmt.filter = Some(Expr::Binary {
         left: Box::new(Expr::EqAny {
@@ -188,6 +192,7 @@ fn golden_select_rollup_windows_and_qualify() {
         table: "charge".into(),
         table_alias: None,
         is_cte_ref: false,
+        unnest_from: None,
         items: vec![
             SelectItem::Column(SelectColumn {
                 table: Some("charge".into()),
@@ -231,6 +236,7 @@ fn golden_select_rollup_windows_and_qualify() {
         }),
         order_by: vec![],
         limit: None,
+        offset: None,
         for_lock: None,
         tag: None,
     };
@@ -291,6 +297,7 @@ fn golden_set_op_recursive_cte_lateral_nested_and_explain() {
         }],
         main: QueryAst::Select(Box::new(SelectStmt {
             is_cte_ref: true,
+        unnest_from: None,
             table: "tree".into(),
             schema: None,
             ..s1
