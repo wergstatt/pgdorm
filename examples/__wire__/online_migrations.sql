@@ -132,7 +132,7 @@ CREATE INDEX IF NOT EXISTS ix_ebqgezgc
 CREATE INDEX IF NOT EXISTS ix_hlopfaiy
   ON desk.guest (last_name, guest_id)
 -- [18]
-CREATE INDEX IF NOT EXISTS ix_rgcvnxex
+CREATE INDEX IF NOT EXISTS ix_otcfelss
   ON desk.guest USING gin ((desk.immutable_unaccent(last_name)) gin_trgm_ops)
 -- [19]
 CREATE INDEX IF NOT EXISTS ix_zklspgrt
@@ -841,7 +841,7 @@ COMMIT
 
 -- flush 32 · 1 RTT
 -- [1]
-DROP INDEX CONCURRENTLY IF EXISTS desk.ix_rgcvnxex
+DROP INDEX CONCURRENTLY IF EXISTS desk.ix_otcfelss
 
 -- flush 33 · 1 RTT
 -- [1] → 1 affected

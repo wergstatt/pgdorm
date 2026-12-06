@@ -306,22 +306,32 @@ CREATE TEMP TABLE _pgdorm_canon_0 (
   opened_on DATE NOT NULL,
   quiet_hours BOOLEAN NOT NULL DEFAULT true
 ) ON COMMIT DROP
--- [3] → 12 rows
+-- [3]
+CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_0
+  ON pg_temp._pgdorm_canon_0 (region_id)
+  WHERE region_id IS NOT NULL
+-- [4] → 12 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2
--- [4] → 2 rows
+-- [5] → 2 rows
 SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
 FROM pg_catalog.pg_attrdef
 JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1)
--- [5]
+-- [6]
 SELECT pg_class.relname, pg_constraint.conname, pg_catalog.pg_get_constraintdef(pg_constraint.oid)
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2
--- [6]
+-- [7] → 1 row
+SELECT pg_class.relname, idx_cls.relname, pg_index.indkey, pg_index.indnkeyatts, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_catalog.pg_get_indexdef(pg_index.indexrelid)
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class ON pg_index.indrelid = pg_class.oid
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND idx_cls.relname = ANY($2)
+-- [8]
 COMMIT
 
 -- flush 14 · 1 RTT
@@ -833,22 +843,32 @@ CREATE TEMP TABLE _pgdorm_canon_0 (
   opened_on DATE NOT NULL,
   quiet_hours BOOLEAN NOT NULL DEFAULT true
 ) ON COMMIT DROP
--- [3] → 12 rows
+-- [3]
+CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_0
+  ON pg_temp._pgdorm_canon_0 (region_id)
+  WHERE region_id IS NOT NULL
+-- [4] → 12 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2
--- [4] → 2 rows
+-- [5] → 2 rows
 SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
 FROM pg_catalog.pg_attrdef
 JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1)
--- [5]
+-- [6]
 SELECT pg_class.relname, pg_constraint.conname, pg_catalog.pg_get_constraintdef(pg_constraint.oid)
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2
--- [6]
+-- [7] → 1 row
+SELECT pg_class.relname, idx_cls.relname, pg_index.indkey, pg_index.indnkeyatts, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_catalog.pg_get_indexdef(pg_index.indexrelid)
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class ON pg_index.indrelid = pg_class.oid
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND idx_cls.relname = ANY($2)
+-- [8]
 COMMIT
 
 -- flush 38 · 1 RTT
@@ -1171,22 +1191,32 @@ CREATE TEMP TABLE _pgdorm_canon_0 (
   city_tax NUMERIC(10,2) NOT NULL DEFAULT 3.00,
   opened_on DATE NOT NULL
 ) ON COMMIT DROP
--- [3] → 11 rows
+-- [3]
+CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_0
+  ON pg_temp._pgdorm_canon_0 (region_id)
+  WHERE region_id IS NOT NULL
+-- [4] → 11 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2
--- [4] → 1 row
+-- [5] → 1 row
 SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
 FROM pg_catalog.pg_attrdef
 JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1)
--- [5]
+-- [6]
 SELECT pg_class.relname, pg_constraint.conname, pg_catalog.pg_get_constraintdef(pg_constraint.oid)
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2
--- [6]
+-- [7] → 1 row
+SELECT pg_class.relname, idx_cls.relname, pg_index.indkey, pg_index.indnkeyatts, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_catalog.pg_get_indexdef(pg_index.indexrelid)
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class ON pg_index.indrelid = pg_class.oid
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND idx_cls.relname = ANY($2)
+-- [8]
 COMMIT
 
 -- flush 53 · 1 RTT

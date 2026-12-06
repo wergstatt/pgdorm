@@ -512,6 +512,7 @@ type MigrationOp = (
     | DropIndex
     | RenameIndex
     | SyncTypeTable
+    | BackfillEnumFk
     | AnalyzeTable
     | EnableRls
     | CreatePolicy
@@ -709,6 +710,18 @@ Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_
 <!-- /dorm:sig -->
 
 Wraps a pre-existing brownfield PostgreSQL partial-index `WHERE` predicate for `pg.Index(..., where=pgm.legacy_where(...))`.
+
+### `legacy_index_expr` {#legacy_index_expr}
+
+<!-- dorm:sig pgdorm.migrate:legacy_index_expr -->
+```python title="signature"
+def legacy_index_expr(expr_sql: str) -> LegacyIndexExpr: ...
+```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
+<!-- /dorm:sig -->
+
+Wraps a pre-existing brownfield PostgreSQL functional/expression index key (e.g., `pgm.legacy_index_expr("lower(code)")`) for `pg.Index(...)`.
 
 ### `legacy_generated` {#legacy_generated}
 

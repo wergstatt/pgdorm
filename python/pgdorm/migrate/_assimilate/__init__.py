@@ -43,6 +43,8 @@ from pgdorm.migrate._assimilate._codegen import (
 )
 from pgdorm.migrate._assimilate._external import (
     ExternalPlanPhases,
+    format_pg_error,
+    parse_pipeline_step_index,
     render_phased_sql,
     split_plan_phases,
 )
@@ -119,6 +121,7 @@ __all__ = [
     "discover_required_extensions",
     "execute_plan_tx",
     "finalize_external",
+    "format_pg_error",
     "introspect_catalog_extras",
     "legacy_check",
     "legacy_default",
@@ -127,6 +130,7 @@ __all__ = [
     "legacy_routines",
     "legacy_where",
     "parse_nextval_ref",
+    "parse_pipeline_step_index",
     "plan_adoption",
     "render_phased_sql",
     "scaffold_from_db",

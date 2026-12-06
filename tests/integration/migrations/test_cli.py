@@ -354,3 +354,120 @@ async def test_cli_objects_sync_and_check(
     rc, out, err = await _invoke(capsys, *common, "objects-check")
     assert rc == 2, err
     assert "[MODIFIED]" in out
+
+
+async def test_cli_scaffold_strip_prefix_and_pg_error_diagnostics(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    schema = pg_db.schema
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        f'CREATE TABLE "{schema}".legacy_tag (\n'
+        "  id SERIAL PRIMARY KEY,\n"
+        "  code TEXT NOT NULL UNIQUE,\n"
+        "  label TEXT NOT NULL\n"
+        ");\n"
+        f'CREATE VIEW "{schema}".v_legacy_tag AS '
+        f'SELECT id, code, label FROM "{schema}".legacy_tag;',
+    )
+    out_no_ext = tmp_path / "scaf_mod"
+    rc, _, err = await _invoke(
+        capsys,
+        "scaffold",
+        "--dsn",
+        pg_db.dsn,
+        "--schema",
+        schema,
+        "--pool-mode",
+        pg_info.pool_mode,
+        "--strip-prefix",
+        "legacy_",
+        "--out",
+        str(out_no_ext),
+    )
+    assert rc == 0, err
+    assert "has no '.py' suffix" in err
+    scaf_code = await asyncio.to_thread(out_no_ext.read_text, encoding="utf-8")
+    assert "class Tag(" in scaf_code
+
+    # Exercise --strip-prefix with no --schema (defaults to public) and with 2 schemas.
+    rc_def, _, err_def = await _invoke(
+        capsys,
+        "scaffold",
+        "--dsn",
+        pg_db.dsn,
+        "--pool-mode",
+        pg_info.pool_mode,
+        "--strip-prefix",
+        "legacy_",
+    )
+    assert rc_def == 0, err_def
+    rc_multi, _, err_multi = await _invoke(
+        capsys,
+        "scaffold",
+        "--dsn",
+        pg_db.dsn,
+        "--schema",
+        schema,
+        "--schema",
+        "public",
+        "--pool-mode",
+        pg_info.pool_mode,
+        "--strip-prefix",
+        "legacy_",
+    )
+    assert rc_multi == 0, err_multi
+
+    # Drop-blocked 2BP01 error formatting in both `adopt-apply` and `sync`.
+    app_file = tmp_path / "scaf_err_app.py"
+    await asyncio.to_thread(app_file.write_text, scaf_code, encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    common = [
+        "--app",
+        "scaf_err_app:APP",
+        "--dsn",
+        pg_db.dsn,
+        "--schema",
+        schema,
+        "--pool-mode",
+        pg_info.pool_mode,
+    ]
+    # Add a column drop via sync (legacy_tag is unmapped -> DROP TABLE blocked by v_legacy_tag).
+    rc_sync, _, err_sync = await _invoke(
+        capsys,
+        *common,
+        "sync",
+        "--title",
+        "sync_blocked",
+        "--allow-breaking",
+        "--allow-destructive",
+    )
+    assert rc_sync == 1
+    assert "2BP01" in err_sync
+
+    # Force a 2BP01 inside adopt-apply by dropping a view-referenced column (`label`).
+    narrowed = scaf_code.replace("    label: pg.Col[str]\n", "")
+    narrowed_file = tmp_path / "scaf_err_narrow_app.py"
+    await asyncio.to_thread(narrowed_file.write_text, narrowed, encoding="utf-8")
+    rc_adopt, _, err_adopt = await _invoke(
+        capsys,
+        "--app",
+        "scaf_err_narrow_app:APP",
+        "--dsn",
+        pg_db.dsn,
+        "--schema",
+        schema,
+        "--pool-mode",
+        pg_info.pool_mode,
+        "adopt-apply",
+        "--allow-breaking",
+        "--allow-destructive",
+    )
+    assert rc_adopt == 1
+    assert "2BP01" in err_adopt
+    assert "v_legacy_tag" in err_adopt

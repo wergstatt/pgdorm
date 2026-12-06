@@ -516,7 +516,7 @@ def test_insert_and_conflict_by_name_error_guards() -> None:
         pg.insert(Guest).values(
             Guest(email="a@herd.org", first_name="Alpha", last_name="Herd"),
             exclude=("peanut_points",),
-        )  # ty: ignore[no-matching-overload]
+        )
     # Keyword overrides work with by_name=False without mutating the source row
     base_guest = Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")
     c_typed_ovr = pg.compile(pg.insert(Guest).values(base_guest, peanut_points=2, phone=pg.UNSET))

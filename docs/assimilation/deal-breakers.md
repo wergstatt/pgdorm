@@ -179,6 +179,11 @@ CREATE TABLE bookings (
   "migratable": false,
   "schema": "public",
   "table_count": 3,
+  "tables": [
+    "base_item",
+    "bookings",
+    "child_item"
+  ],
   "type_table_candidates": [],
   "unmanaged_objects": {
     "extensions": [

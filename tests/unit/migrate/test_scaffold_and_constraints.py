@@ -86,28 +86,28 @@ def test_assimilate_table_name_singularizes_before_type_suffix() -> None:
 
 
 def test_type_table_promotion_heuristic_for_plural_types() -> None:
-    room_types = TableSnapshot(
-        name="room_types",
+    tier_types = TableSnapshot(
+        name="tier_types",
         columns=(
             _col("id", "integer", primary_key=True),
             _col("code", "text"),
         ),
         primary_key_columns=("id",),
-        unique_constraints=(UniqueSnapshot(name="room_types_code_key", columns=("code",)),),
+        unique_constraints=(UniqueSnapshot(name="tier_types_code_key", columns=("code",)),),
     )
-    snap = SchemaSnapshot(schema="public", tables={"room_types": room_types})
+    snap = SchemaSnapshot(schema="public", tables={"tier_types": tier_types})
     report = analyze_onboarding(snap)
-    assert [c.table for c in report.type_table_candidates] == ["room_types"]
+    assert [c.table for c in report.type_table_candidates] == ["tier_types"]
 
     default_map = suggest_adoption_map(snap, candidates=report.type_table_candidates)
-    assert default_map.tables["room_types"].target == "room_kind"
-    assert not default_map.tables["room_types"].as_type_table
+    assert default_map.tables["tier_types"].target == "tier_kind"
+    assert not default_map.tables["tier_types"].as_type_table
 
     promoted_map = suggest_adoption_map(
         snap, candidates=report.type_table_candidates, promote_type_tables=True
     )
-    assert promoted_map.tables["room_types"].target == "room_type"
-    assert promoted_map.tables["room_types"].as_type_table
+    assert promoted_map.tables["tier_types"].target == "tier_type"
+    assert promoted_map.tables["tier_types"].as_type_table
 
 
 def test_skip_cosmetic_varchar_to_text_when_view_depends_on_column() -> None:

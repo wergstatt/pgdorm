@@ -229,7 +229,7 @@ def _inherited_private_mixin_methods(
 ) -> list[str]:
     out: list[str] = []
     for base in _base_names(node):
-        if not base.startswith("_") or base in seen_classes:
+        if not (base.startswith("_") or base.endswith("Mixin")) or base in seen_classes:
             continue
         seen_classes.add(base)
         try:
@@ -272,8 +272,9 @@ def _render_class(node: ast.ClassDef, lines: tuple[str, ...], *, def_mod: str) -
     ]
     if dc_decs:
         fields = _public_ann_fields(node, lines)
+        body = fields or _class_methods(node, lines, is_protocol=False, def_mod=def_mod)
         prefix = "\n".join([*dc_decs, header])
-        return f"{prefix}\n" + "\n".join(fields) if fields else f"{prefix} ..."
+        return f"{prefix}\n" + "\n".join(body) if body else f"{prefix} ..."
     if node.name.endswith(("Error", "Exception")) or any(
         b.endswith(("Error", "Exception")) for b in bases
     ):

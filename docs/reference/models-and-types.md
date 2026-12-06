@@ -129,6 +129,10 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     def not_regex(self, p: str | ValueExpr[str]) -> Expr[bool]: ...
     def not_iregex(self, p: str | ValueExpr[str]) -> Expr[bool]: ...
     def contained_by(self, other: ExprArg) -> Expr[bool]: ...
+    def inet_contained_by(self, other: ExprArg) -> Expr[bool]: ...
+    def inet_contained_by_or_eq(self, other: ExprArg) -> Expr[bool]: ...
+    def inet_contains(self, other: ExprArg) -> Expr[bool]: ...
+    def inet_contains_or_eq(self, other: ExprArg) -> Expr[bool]: ...
     def json_path_text(self, *p: str) -> Expr[str | None]: ...
     def json_has_any_key(self, ks: _Strs) -> Expr[bool]: ...
     def json_has_all_keys(self, ks: _Strs) -> Expr[bool]: ...
@@ -732,6 +736,44 @@ type Timestamp = Annotated[datetime, _PgTypeHint(pg_type="timestamp")]
 
 Maps a `datetime` field to `TIMESTAMP WITHOUT TIME ZONE` (bare `datetime` defaults to `TIMESTAMPTZ`).
 
+### `Inet` {#Inet}
+
+<!-- dorm:sig pgdorm:Inet -->
+```python title="signature"
+type Inet = IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
+```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
+<!-- /dorm:sig -->
+
+Type alias for PostgreSQL `INET` host/interface values (`IPv4Address | IPv6Address | IPv4Interface | IPv6Interface`). Also exported from `pgdorm.typing`.
+
+### `Cidr` {#Cidr}
+
+<!-- dorm:sig pgdorm:Cidr -->
+```python title="signature"
+type Cidr = IPv4Network | IPv6Network
+```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
+<!-- /dorm:sig -->
+
+Type alias for PostgreSQL `CIDR` network blocks (`IPv4Network | IPv6Network`). Also exported from `pgdorm.typing`.
+
+### `PgInfinity` {#PgInfinity}
+
+<!-- dorm:sig pgdorm:PgInfinity -->
+```python title="signature"
+class PgInfinity(StrEnum):
+    POSITIVE = "infinity"
+    NEGATIVE = "-infinity"
+```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
+<!-- /dorm:sig -->
+
+Lossless PostgreSQL `'infinity'` / `'-infinity'` sentinel (`POSITIVE` / `NEGATIVE`) for `DATE`, `TIMESTAMP`, `TIMESTAMPTZ`, and unbounded `Range` endpoints. Also exported from `pgdorm.enums` and `pgdorm.typing`.
+
 ### `Range` {#Range}
 
 <!-- dorm:sig pgdorm:Range -->
@@ -745,7 +787,7 @@ class Range[T]:
     empty: bool = False
 ```
 
-Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · +11 more
+Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · +12 more
 <!-- /dorm:sig -->
 
 Immutable representation of PostgreSQL range types (`int4range`, `int8range`, `numrange`, `daterange`, `tsrange`, `tstzrange`). See [Temporal Bookings](../story/06_temporal_bookings.md).

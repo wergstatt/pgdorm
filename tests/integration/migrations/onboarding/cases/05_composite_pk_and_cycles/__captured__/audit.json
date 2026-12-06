@@ -203,6 +203,13 @@
   "migratable": true,
   "schema": "public",
   "table_count": 5,
+  "tables": [
+    "amenities",
+    "countries",
+    "guest_amenities",
+    "guests",
+    "regions"
+  ],
   "type_table_candidates": [
     {
       "code_column": "label",

@@ -971,15 +971,26 @@ def test_fk_index_lint_checks_pk_unique_partial_and_column_unique(
 
 
 def test_multi_hop_using_collision_falls_back_to_on() -> None:
-    # Room -> RoomAssignment uses USING (room_id); joining Task next sees room_id on both
-    # Room and RoomAssignment in existing_tables, so USING would trigger PG 42702.
-    q = pg.select(Room).join(RoomAssignment).join(Task)
-    sql = pg.compile(q).sql
-    assert "JOIN desk.room_assignment USING (room_id)" in sql
-    assert "JOIN ops.task ON room.room_id = task.room_id" in sql
+    # Room -> RoomAssignment via USING (room_id) coalesces room_id, so Task may also use USING.
+    q_coalesced = pg.select(Room).join(RoomAssignment).join(Task)
+    sql_coalesced = pg.compile(q_coalesced).sql
+    assert "JOIN desk.room_assignment USING (room_id)" in sql_coalesced
+    assert "JOIN ops.task USING (room_id)" in sql_coalesced
+
+    # When Room -> RoomAssignment uses ON (not USING), room_id exists on both tables without
+    # coalescing, so joining Task via USING would trigger PG 42702 and must fall back to ON.
+    q_on = (
+        pg.select(Room).join(RoomAssignment, on=Room.room_id == RoomAssignment.room_id).join(Task)
+    )
+    sql_on = pg.compile(q_on).sql
+    assert "JOIN ops.task ON room.room_id = task.room_id" in sql_on
 
     with pytest.raises(pg.JoinLintError, match=r"JoinLint\(require_using=True\)"):
-        pg.select(Room).join(RoomAssignment).join(Task, require_using=True)
+        (
+            pg.select(Room)
+            .join(RoomAssignment, on=Room.room_id == RoomAssignment.room_id)
+            .join(Task, require_using=True)
+        )
 
 
 def test_multi_arg_select_raises_guided_query_build_error() -> None:

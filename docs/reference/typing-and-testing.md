@@ -206,7 +206,8 @@ Base dataclass for named query parameters (`ParamRef[T]` and `UntypedParamRef`).
 ```python title="signature"
 type PgScalar = (
     bool | int | float | str | bytes | bytearray | UUID | date | time | datetime | timedelta
-    | Decimal | IPv4Address | IPv6Address | IPv4Interface | IPv6Interface | Enum
+    | Decimal | IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
+    | IPv4Network | IPv6Network | PgInfinity | Enum
     | _RangeLike | _ModelDumpable | _DataclassLike | None
 )
 ```

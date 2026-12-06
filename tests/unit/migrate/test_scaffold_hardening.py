@@ -649,7 +649,9 @@ def test_functional_expression_indexes_preserved_and_rewritten() -> None:
     ip_prefix_cls = ns["IpPrefix"]
     prefix_status_cls = ns["PrefixStatusType"]
     assert isinstance(ip_prefix_cls, type)
+    assert issubclass(ip_prefix_cls, pg.Table)
     assert isinstance(prefix_status_cls, type)
+    assert issubclass(prefix_status_cls, pg.TypeTable)
     pg.Registry(prefix_status_cls, ip_prefix_cls).freeze()
     rebuilt = pgm.snapshot_from_tables(prefix_status_cls, ip_prefix_cls, schema="public")
     expr_lists = [idx.exprs for idx in rebuilt.tables["ip_prefix"].indexes if idx.exprs]

@@ -145,6 +145,10 @@
   "migratable": true,
   "schema": "public",
   "table_count": 2,
+  "tables": [
+    "dormitories",
+    "rooms"
+  ],
   "type_table_candidates": [
     {
       "code_column": "email",

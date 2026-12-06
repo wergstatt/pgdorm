@@ -72,10 +72,15 @@ _LOOKUP_CODE_NAMES: frozenset[str] = frozenset({"code", "slug", "name", "key", "
 _NON_LOOKUP_NAME_TOKENS: frozenset[str] = frozenset((
     "credential", "credentials", "secret", "secrets", "token", "tokens",
     "log", "logs", "audit", "audits", "event", "events",
+    "user", "users", "account", "accounts", "tenant", "tenants", "org", "orgs",
+    "document", "documents", "workflow", "workflows", "project", "projects",
+    "issue", "issues", "topic", "topics", "post", "posts", "room", "rooms",
 ))
 
 # fmt: on
 _MAX_LOOKUP_ROWS = 50
+_MAX_LOOKUP_COLUMNS = 6
+_MAX_LOOKUP_CODE_VARCHAR = 128
 
 
 def make_finding(
@@ -336,11 +341,22 @@ def _incoming_fk_tables(snapshot: SchemaSnapshot, ignored: set[str]) -> dict[str
     return incoming
 
 
+def _is_lookup_code_type(pg_type: str) -> bool:
+    if pg_type == "text":
+        return True
+    if not pg_type.startswith("character varying(") or not pg_type.endswith(")"):
+        return False
+    width = pg_type[len("character varying(") : -1]
+    return width.isdigit() and int(width) <= _MAX_LOOKUP_CODE_VARCHAR
+
+
 def _candidate_for_table(
     tname: str, tbl: TableSnapshot, refs: tuple[str, ...], row_count: int | None = None
 ) -> TypeTableCandidate | None:
-    if (row_count is not None and row_count > _MAX_LOOKUP_ROWS) or any(
-        tok in _NON_LOOKUP_NAME_TOKENS for tok in tname.lower().split("_")
+    if (
+        len(tbl.columns) > _MAX_LOOKUP_COLUMNS
+        or (row_count is not None and row_count > _MAX_LOOKUP_ROWS)
+        or tname.lower().split("_")[-1] in _NON_LOOKUP_NAME_TOKENS
     ):
         return None
     pk_cols = [c for c in tbl.columns if c.primary_key]
@@ -357,9 +373,7 @@ def _candidate_for_table(
         (
             c
             for c in tbl.columns
-            if c.name != pk_col.name
-            and c.name in unique_single
-            and (c.pg_type == "text" or c.pg_type.startswith("character varying("))
+            if c.name != pk_col.name and c.name in unique_single and _is_lookup_code_type(c.pg_type)
         ),
         None,
     )

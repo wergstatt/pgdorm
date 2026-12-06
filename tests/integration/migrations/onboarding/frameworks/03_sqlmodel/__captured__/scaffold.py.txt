@@ -1,5 +1,5 @@
-from datetime import datetime
-from decimal import Decimal
+import datetime as _dt
+import decimal as _decimal
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -20,15 +20,15 @@ class Dormitory(pg.Table, schema='public'):
     dormitory_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(max_len=120, unique=True)
     is_active: pg.Col[bool] = pg.col(default=True)
-    created_at: pg.Col[datetime] = pg.created_at()
+    created_at: pg.Col[_dt.datetime] = pg.created_at()
 
 
 class Room(pg.Table, schema='public'):
     room_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     dormitory_id: pg.Col[pg.Int4] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.NO_ACTION)
     room_category_type_id: pg.Col[RoomCategoryType] = pg.fk(RoomCategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
-    nightly_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
-    placed_at: pg.Col[datetime] = pg.col(default=pg.now())
+    nightly_eur: pg.Col[_decimal.Decimal] = pg.col(precision=10, scale=2, default=_decimal.Decimal('0.00'))
+    placed_at: pg.Col[_dt.datetime] = pg.col(default=pg.now())
 
 
 class RoomAmenityLink(pg.Table, schema='public'):

@@ -1,4 +1,4 @@
-from decimal import Decimal
+import decimal as _decimal
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -26,7 +26,7 @@ class Room(pg.Table, schema='public'):
     room_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
     dormitory_id: pg.Col[pg.Int4] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     roomcategory_type_id: pg.Col[RoomcategoryType] = pg.fk(RoomcategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
-    nightly_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
+    nightly_eur: pg.Col[_decimal.Decimal] = pg.col(precision=10, scale=2, default=_decimal.Decimal('0.00'))
     placed_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
 
 

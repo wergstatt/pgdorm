@@ -54,9 +54,12 @@ ALTER TABLE public.guest
 -- [10] (ACCESS EXCLUSIVE) Rename constraint guests_pkey to pk_wseermiz on guest
 ALTER TABLE public.guest
   RENAME CONSTRAINT guests_pkey TO pk_wseermiz;
--- [11] (ACCESS EXCLUSIVE) Rename index idx_guests_tags_gin to ix_iohqdccu on guest
+-- [11] (ACCESS EXCLUSIVE) Rename index idx_guests_lower_email to ix_sctaaelt on guest
+ALTER INDEX public.idx_guests_lower_email
+  RENAME TO ix_sctaaelt;
+-- [12] (ACCESS EXCLUSIVE) Rename index idx_guests_tags_gin to ix_xsxscfgn on guest
 ALTER INDEX public.idx_guests_tags_gin
-  RENAME TO ix_iohqdccu;
+  RENAME TO ix_xsxscfgn;
 
 -- ===========================================================================
 -- PHASE 3 (POST-DDL): Recreate adjusted views, matviews, and routines here
@@ -71,5 +74,4 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Drop index idx_guests_lower_email
-DROP INDEX CONCURRENTLY IF EXISTS public.idx_guests_lower_email;
+-- (No post-commit online steps required)

@@ -88,9 +88,75 @@ def import_adoption_map(target: str) -> AdoptionMap:
     return _import_attr(target, AdoptionMap, kind="adoption", label="pgm.AdoptionMap")
 
 
-def _add_assimilation_subcommands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+def _add_global_options(
+    parser: argparse.ArgumentParser,
+    *,
+    suppress: bool = False,
+    include_dir: bool = True,
+) -> None:
+    sup = argparse.SUPPRESS
+    parser.add_argument(
+        "--app",
+        default=sup if suppress else None,
+        help="Dotted Python target 'module:attr' pointing to a `pgm.MigrationApp` "
+        "(default: [tool.pgdorm].app in pyproject.toml).",
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=sup if suppress else None,
+        help="Path to pyproject.toml containing [tool.pgdorm].",
+    )
+    parser.add_argument(
+        "--dsn",
+        default=sup if suppress else None,
+        help="PostgreSQL DSN (default: $DATABASE_URL or [tool.pgdorm].dsn).",
+    )
+    parser.add_argument(
+        "--schema",
+        dest="_sub_schemas" if suppress else "schemas",
+        action="append",
+        default=[],
+        help="Target PostgreSQL schema (repeatable or comma-separated).",
+    )
+    if include_dir:
+        parser.add_argument(
+            "--dir",
+            dest="migrations_dir",
+            type=Path,
+            default=sup if suppress else None,
+            help="Override migrations directory.",
+        )
+    parser.add_argument(
+        "--ignore-table",
+        dest="_sub_ignore_tables" if suppress else "ignore_tables",
+        action="append",
+        default=[],
+        help="Table name to leave untouched during introspection/diffing (repeatable).",
+    )
+    parser.add_argument(
+        "--pool-mode",
+        choices=("direct", "transaction"),
+        default=sup if suppress else "direct",
+        help="Connection pool mode (use 'transaction' for PgBouncer).",
+    )
+    parser.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        default=sup if suppress else False,
+        help="Emit JSON output.",
+    )
+
+
+def _add_assimilation_subcommands(
+    sub: argparse._SubParsersAction[argparse.ArgumentParser],
+    parents: list[argparse.ArgumentParser],
+) -> None:
     p_as = sub.add_parser(
-        "audit-schema", help="Audit a PostgreSQL schema for assimilation readiness."
+        "audit-schema",
+        parents=parents,
+        help="Audit a PostgreSQL schema for assimilation readiness.",
     )
     p_as.add_argument(
         "--no-definitions",
@@ -100,9 +166,31 @@ def _add_assimilation_subcommands(sub: argparse._SubParsersAction[argparse.Argum
         help="Omit live SQL definitions for unmanaged views, triggers, and routines in JSON.",
     )
 
-    p_scaf = sub.add_parser("scaffold", help="Generate pgdorm models + AdoptionMap.")
-    p_scaf.add_argument("--mode", choices=("assimilate",), default="assimilate")
-    p_scaf.add_argument("--type-table", dest="type_tables", action="append", default=[])
+    p_scaf = sub.add_parser(
+        "scaffold",
+        parents=parents,
+        help="Generate pgdorm models + AdoptionMap.",
+    )
+    p_scaf.add_argument(
+        "--mode",
+        choices=("assimilate",),
+        default="assimilate",
+        help="Scaffolding mode (default: assimilate).",
+    )
+    p_scaf.add_argument(
+        "--type-table",
+        dest="type_tables",
+        action="append",
+        default=[],
+        help="Legacy lookup table to scaffold as a pg.TypeTable subclass (repeatable).",
+    )
+    p_scaf.add_argument(
+        "--strip-prefix",
+        dest="strip_prefixes",
+        action="append",
+        default=[],
+        help="Strip a legacy table-name prefix before singularizing (repeatable, e.g. auth_).",
+    )
     p_scaf.add_argument(
         "--assimilate-enums",
         dest="assimilate_enums",
@@ -110,25 +198,90 @@ def _add_assimilation_subcommands(sub: argparse._SubParsersAction[argparse.Argum
         default=False,
         help="Promote native PostgreSQL ENUM types into pg.TypeTable lookup tables.",
     )
-    p_scaf.add_argument("--modernize", action="store_true")
-    p_scaf.add_argument("--surrogate-pk", choices=("bigint", "uuidv7"), default="bigint")
-    p_scaf.add_argument("--out", default=None)
+    p_scaf.add_argument(
+        "--modernize",
+        action="store_true",
+        help="Upgrade legacy UUID PK defaults (gen_random_uuid/uuid_generate_v4) to pg.uuidv7().",
+    )
+    p_scaf.add_argument(
+        "--surrogate-pk",
+        choices=("bigint", "uuidv7"),
+        default="bigint",
+        help=(
+            "Surrogate PK type for tables lacking a compliant <table_name>_id key "
+            "(default: bigint)."
+        ),
+    )
+    p_scaf.add_argument(
+        "--out",
+        metavar="FILE.py",
+        default=None,
+        help="Output Python file path (or directory, writing <dir>/models.py); default: stdout.",
+    )
 
-    p_adopt = sub.add_parser("adopt-plan", help="Validate AdoptionMap and dry-run plan + impacts.")
-    p_adopt.add_argument("--adoption", required=True)
-    p_adopt.add_argument("--title", default="assimilate")
+    p_adopt = sub.add_parser(
+        "adopt-plan",
+        parents=parents,
+        help="Validate AdoptionMap and dry-run plan + impacts.",
+    )
     p_adopt.add_argument(
-        "--format", dest="output_format", choices=("text", "json", "sql"), default="text"
+        "--adoption",
+        default=None,
+        help=(
+            "Dotted Python target 'module:attr' for AdoptionMap "
+            "(default: <app_module>:ADOPTION_MAP)."
+        ),
+    )
+    p_adopt.add_argument(
+        "--title",
+        default="assimilate",
+        help="Human title for the planned adoption migration (default: assimilate).",
+    )
+    p_adopt.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("text", "json", "sql"),
+        default="text",
+        help="Output format for the plan and impact report (default: text).",
     )
     p_apply = sub.add_parser(
-        "adopt-apply", help="Validate AdoptionMap, plan assimilation, and apply to PostgreSQL."
+        "adopt-apply",
+        parents=parents,
+        help="Validate AdoptionMap, plan assimilation, and apply to PostgreSQL.",
     )
-    p_apply.add_argument("--adoption", required=True)
-    p_apply.add_argument("--title", default="assimilate")
-    p_apply.add_argument("--dry-run", action="store_true")
-    p_apply.add_argument("--allow-destructive", action="store_true")
-    p_apply.add_argument("--allow-breaking", action="store_true")
-    p_apply.add_argument("--allow-unmapped-drops", action="store_true")
+    p_apply.add_argument(
+        "--adoption",
+        default=None,
+        help=(
+            "Dotted Python target 'module:attr' for AdoptionMap "
+            "(default: <app_module>:ADOPTION_MAP)."
+        ),
+    )
+    p_apply.add_argument(
+        "--title",
+        default="assimilate",
+        help="Human title for the applied adoption migration (default: assimilate).",
+    )
+    p_apply.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print the planned SQL statements without executing them.",
+    )
+    p_apply.add_argument(
+        "--allow-destructive",
+        action="store_true",
+        help="Permit DESTRUCTIVE operations (DROP TABLE, DROP COLUMN, etc.).",
+    )
+    p_apply.add_argument(
+        "--allow-breaking",
+        action="store_true",
+        help="Permit BREAKING operations (type narrowing, unsafe rewrites).",
+    )
+    p_apply.add_argument(
+        "--allow-unmapped-drops",
+        action="store_true",
+        help="Permit dropping unmapped tables or columns during adoption.",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -136,50 +289,26 @@ def build_parser() -> argparse.ArgumentParser:
         prog="pgdorm",
         description="PostgreSQL self-hosted (_pgdorm) migration CLI for pgdorm.",
     )
-    parser.add_argument(
-        "--app",
-        help="Dotted Python target 'module:attr' pointing to a `pgm.MigrationApp` "
-        "(default: [tool.pgdorm].app in pyproject.toml).",
-    )
-    parser.add_argument(
-        "--config", type=Path, help="Path to pyproject.toml containing [tool.pgdorm]."
-    )
-    parser.add_argument(
-        "--dsn", help="PostgreSQL DSN (default: $DATABASE_URL or [tool.pgdorm].dsn)."
-    )
-    parser.add_argument(
-        "--schema",
-        dest="schemas",
-        action="append",
-        default=[],
-        help="Target PostgreSQL schema (repeatable or comma-separated).",
-    )
-    parser.add_argument(
-        "--dir",
-        dest="migrations_dir",
-        type=Path,
-        default=None,
-        help="Override migrations directory.",
-    )
-    parser.add_argument(
-        "--ignore-table",
-        dest="ignore_tables",
-        action="append",
-        default=[],
-        help="Table name to leave untouched during introspection/diffing (repeatable).",
-    )
-    parser.add_argument(
-        "--pool-mode",
-        choices=("direct", "transaction"),
-        default="direct",
-        help="Connection pool mode (use 'transaction' for PgBouncer).",
-    )
-    parser.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output.")
+    _add_global_options(parser, suppress=False, include_dir=True)
+
+    sub_globals = argparse.ArgumentParser(add_help=False)
+    _add_global_options(sub_globals, suppress=True, include_dir=True)
+    init_globals = argparse.ArgumentParser(add_help=False)
+    _add_global_options(init_globals, suppress=True, include_dir=False)
+    parents = [sub_globals]
 
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("status", help="Show latest applied migration, drift, and pending op count.")
+    sub.add_parser(
+        "status",
+        parents=parents,
+        help="Show latest applied migration, drift, and pending op count.",
+    )
 
-    p_plan = sub.add_parser("plan", help="Dry-run schema diff and print PostgreSQL compiled steps.")
+    p_plan = sub.add_parser(
+        "plan",
+        parents=parents,
+        help="Dry-run schema diff and print PostgreSQL compiled steps.",
+    )
     p_plan.add_argument("--title", default="plan")
     p_plan.add_argument(
         "--offline",
@@ -187,30 +316,51 @@ def build_parser() -> argparse.ArgumentParser:
         help="Replay app.migrations in memory instead of connecting to PostgreSQL.",
     )
 
-    p_sync = sub.add_parser("sync", help="Zero-file declarative sync encoded directly in _pgdorm.")
+    p_sync = sub.add_parser(
+        "sync",
+        parents=parents,
+        help="Zero-file declarative sync encoded directly in _pgdorm.",
+    )
     p_sync.add_argument("--title", required=True, help="Human title for the migration.")
     p_sync.add_argument("--allow-destructive", action="store_true")
     p_sync.add_argument("--allow-breaking", action="store_true")
     p_sync.add_argument("--allow-drift", action="store_true")
 
-    p_up = sub.add_parser("upgrade", help="Apply code-defined `pgm.Migration` values.")
+    p_up = sub.add_parser(
+        "upgrade",
+        parents=parents,
+        help="Apply code-defined `pgm.Migration` values.",
+    )
     p_up.add_argument("--allow-destructive", action="store_true")
     p_up.add_argument("--allow-breaking", action="store_true")
     p_up.add_argument("--allow-newer-migrations", action="store_true")
 
-    p_osync = sub.add_parser("objects-sync", help="Sync canonical SQL object mirror to disk.")
+    p_osync = sub.add_parser(
+        "objects-sync",
+        parents=parents,
+        help="Sync canonical SQL object mirror to disk.",
+    )
     p_osync.add_argument("--no-prune", dest="prune", action="store_false", default=True)
-    sub.add_parser("objects-check", help="Check canonical SQL object mirror against live catalog.")
+    sub.add_parser(
+        "objects-check",
+        parents=parents,
+        help="Check canonical SQL object mirror against live catalog.",
+    )
 
     sub.add_parser(
         "drift",
+        parents=parents,
         help=(
             "Compare last recorded _pgdorm snapshot against live pg_catalog "
             "(exit 2 on drift, 3 if no baseline; use 'plan' to compare against models)."
         ),
     )
 
-    p_base = sub.add_parser("baseline", help="Adopt an existing schema into _pgdorm.")
+    p_base = sub.add_parser(
+        "baseline",
+        parents=parents,
+        help="Adopt an existing schema into _pgdorm.",
+    )
     p_base.add_argument("--title", default="baseline")
     p_base.add_argument(
         "--as-of",
@@ -218,10 +368,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional existing Migration version in app.migrations to mark as the baseline point.",
     )
 
-    sub.add_parser("history", help="Print DB-stored migration history.")
+    sub.add_parser("history", parents=parents, help="Print DB-stored migration history.")
 
     p_ren = sub.add_parser(
-        "render", help="Render a `pgm.Migration` Python value from current diff."
+        "render",
+        parents=parents,
+        help="Render a `pgm.Migration` Python value from current diff.",
     )
     p_ren.add_argument("--title", required=True, help="Human title for the rendered migration.")
     p_ren.add_argument(
@@ -252,19 +404,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p_new = sub.add_parser(
-        "new", help="Create an empty/data migration skeleton (no DB connection required)."
+        "new",
+        parents=parents,
+        help="Create an empty/data migration skeleton (no DB connection required).",
     )
     p_new.add_argument("--title", required=True, help="Human title for the new migration.")
     p_new.add_argument("--out-dir", type=Path, default=None)
 
     p_init = sub.add_parser(
-        "init", help="Scaffold a starter pgdorm project layout (no DB connection required)."
+        "init",
+        parents=[init_globals],
+        help="Scaffold a starter pgdorm project layout (no DB connection required).",
     )
     p_init.add_argument("--package", default="dorm", help="Python package name (default: dorm).")
     p_init.add_argument("--dir", dest="directory", type=Path, default=Path())
 
     p_doc = sub.add_parser(
-        "doctor", help="Probe live PostgreSQL compatibility (works without --app)."
+        "doctor",
+        parents=parents,
+        help="Probe live PostgreSQL compatibility (works without --app).",
     )
     p_doc.add_argument(
         "--write-probe",
@@ -278,7 +436,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=True,
         help="Run probes with unnamed statements (for max_prepared_statements=0 proxies).",
     )
-    _add_assimilation_subcommands(sub)
+    _add_assimilation_subcommands(sub, parents)
     return parser
 
 
@@ -350,6 +508,7 @@ _CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendi
         "scaffold": lambda ns: ScaffoldCmd(
             mode=_parse_scaffold_mode(str(ns.mode)),
             type_tables=tuple(str(x) for x in ns.type_tables),
+            strip_prefixes=tuple(str(x) for x in ns.strip_prefixes),
             assimilate_enums=bool(ns.assimilate_enums),
             modernize=bool(ns.modernize),
             surrogate_pk=_parse_surrogate_pk(str(ns.surrogate_pk)),
@@ -357,12 +516,12 @@ _CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendi
             out_is_dir=isinstance(ns.out, str) and ns.out.endswith(("/", os.sep)),
         ),
         "adopt-plan": lambda ns: AdoptPlanCmd(
-            adoption=str(ns.adoption),
+            adoption=str(ns.adoption) if ns.adoption is not None else None,
             title=str(ns.title),
             output_format=_parse_adopt_format(str(ns.output_format)),
         ),
         "adopt-apply": lambda ns: AdoptApplyCmd(
-            adoption=str(ns.adoption),
+            adoption=str(ns.adoption) if ns.adoption is not None else None,
             title=str(ns.title),
             dry_run=bool(ns.dry_run),
             allow_destructive=bool(ns.allow_destructive),
@@ -375,14 +534,14 @@ _CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendi
 
 def parse_cli_args(raw_argv: Sequence[str]) -> tuple[CommonOptions, CliCmd]:
     ns = build_parser().parse_args(list(raw_argv))
-    schemas = normalize_schemas(tuple(str(x) for x in ns.schemas))
+    schemas = normalize_schemas(tuple(str(x) for x in (*ns.schemas, *ns._sub_schemas)))
     common = CommonOptions(
         app=str(ns.app) if ns.app is not None else None,
         config=ns.config if isinstance(ns.config, Path) else None,
         dsn=str(ns.dsn) if ns.dsn is not None else None,
         schema=schemas[0] if schemas else None,
         schemas=schemas,
-        ignore_tables=tuple(str(x) for x in ns.ignore_tables),
+        ignore_tables=tuple(str(x) for x in (*ns.ignore_tables, *ns._sub_ignore_tables)),
         pool_mode=_parse_pool_mode(str(ns.pool_mode)),
         as_json=bool(ns.as_json),
         migrations_dir=ns.migrations_dir if isinstance(ns.migrations_dir, Path) else None,

@@ -217,7 +217,7 @@ class LegacyTariff(pg.Table, schema="public"):
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#brownfield_escape_hatches_and_rename_impacts -->
-```python title="examples/mig_adopting_legacy_schemas.py · brownfield_escape_hatches_and_rename_impacts" hl_lines="13 30"
+```python title="examples/mig_adopting_legacy_schemas.py · brownfield_escape_hatches_and_rename_impacts" hl_lines="13 33"
 async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
     # 1. Brownfield escape hatches let you adopt existing SQL checks/partials/generated cols
     #    with zero drift until you rewrite them as typed pg.Check / pg.Index(where=...) Exprs.
@@ -232,7 +232,10 @@ async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
     print(f"legacy_* escape hatches in_sync={drift.in_sync}")
     # => legacy_* escape hatches in_sync=True
 
-    # 2. Before renaming a table in AdoptionMap, check downstream views/triggers/routines.
+    # 2. Before renaming a table in AdoptionMap, check downstream views/triggers/routines,
+    #    and wrap pre-existing expression indexes via pgm.legacy_index_expr(...).
+    legacy_expr_idx = pg.Index(pgm.legacy_index_expr("lower(code)"))
+    assert len(legacy_expr_idx.col_refs) == 1
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
     live = await pgm.introspect_schema(pool, schema_name)
@@ -255,7 +258,7 @@ async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_adopting_legacy_schemas -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 278 statements in 59 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 280 statements in 59 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -515,7 +518,7 @@ JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
 -- → 188 rows
 
--- … 230 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
+-- … 232 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
 ```
 
 </details>

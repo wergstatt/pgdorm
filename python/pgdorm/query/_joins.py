@@ -403,9 +403,16 @@ def _physical_columns(table: AnyTable) -> Collection[str]:
     return table.__pg_columns__
 
 
-def _using_cols_unambiguous(existing_tables: tuple[AnyTable, ...], cols: tuple[str, ...]) -> bool:
+def _using_cols_unambiguous(
+    existing_tables: tuple[AnyTable, ...],
+    cols: tuple[str, ...],
+    coalesced_using_cols: tuple[str, ...] = (),
+) -> bool:
     return all(
-        sum(1 for t in existing_tables if c in _physical_columns(_base_table(t))) == 1 for c in cols
+        sum(1 for t in existing_tables if c in _physical_columns(_base_table(t)))
+        - coalesced_using_cols.count(c)
+        == 1
+        for c in cols
     )
 
 
@@ -417,6 +424,7 @@ def resolve_join(
     via: ColBase | tuple[ColBase, ...] | None = None,
     require_using: bool,
     prefer_using: bool = True,
+    coalesced_using_cols: tuple[str, ...] = (),
 ) -> JoinSpec:
     target_alias: str | None = getattr(target, "__pg_alias__", None)
     target_base = _base_table(target)
@@ -447,7 +455,7 @@ def resolve_join(
         and not has_relation_filter
         and chosen.target_table == target_qual
         and chosen.left_cols == chosen.target_cols
-        and _using_cols_unambiguous(existing_tables, chosen.left_cols)
+        and _using_cols_unambiguous(existing_tables, chosen.left_cols, coalesced_using_cols)
     ):
         return JoinSpec(
             kind=kind,

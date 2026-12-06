@@ -1,7 +1,7 @@
 {
   "counts": {
     "blocker": 0,
-    "info": 3,
+    "info": 2,
     "migration_required": 6,
     "unmanaged": 3
   },
@@ -131,18 +131,6 @@
       "category": "type_table",
       "code": "TYPE_TABLE_CANDIDATE",
       "doc_anchor": "type-table-namespace",
-      "message": "Table 'dorm_dormitory' looks like a lookup table (Single bigint PK + unique character varying(254) `email`, referenced by dorm_room.)",
-      "object_kind": "table",
-      "object_name": "dorm_dormitory",
-      "severity": "info",
-      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "dorm_dormitory"
-    },
-    {
-      "auto_fixable": true,
-      "category": "type_table",
-      "code": "TYPE_TABLE_CANDIDATE",
-      "doc_anchor": "type-table-namespace",
       "message": "Table 'dorm_roomcategory' looks like a lookup table (Single integer PK + unique character varying(32) `code`, referenced by dorm_room.)",
       "object_kind": "table",
       "object_name": "dorm_roomcategory",
@@ -158,6 +146,13 @@
   "migratable": true,
   "schema": "public",
   "table_count": 5,
+  "tables": [
+    "dorm_amenity",
+    "dorm_dormitory",
+    "dorm_room",
+    "dorm_room_amenitys",
+    "dorm_roomcategory"
+  ],
   "type_table_candidates": [
     {
       "code_column": "name",
@@ -170,18 +165,6 @@
         "dorm_room_amenitys"
       ],
       "table": "dorm_amenity"
-    },
-    {
-      "code_column": "email",
-      "code_pg_type": "character varying(254)",
-      "confidence": "medium",
-      "pk_column": "id",
-      "pk_pg_type": "bigint",
-      "reason": "Single bigint PK + unique character varying(254) `email`, referenced by dorm_room.",
-      "referencing_tables": [
-        "dorm_room"
-      ],
-      "table": "dorm_dormitory"
     },
     {
       "code_column": "code",

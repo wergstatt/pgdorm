@@ -56,6 +56,15 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         ),
     ),
     CompanionEntry(
+        example_slug="cookbook_operational_doctor_and_types",
+        class_name="GatewaySubnet",
+        category=CompanionCategory.TYPE_DEMO,
+        reason=(
+            "Network subnet table showcasing pg.Inet, pg.Cidr, inet_contained_by, "
+            "and pg.PgInfinity range bounds."
+        ),
+    ),
+    CompanionEntry(
         example_slug="mig_adopting_legacy_schemas",
         class_name="Bunk",
         category=CompanionCategory.LEGACY,

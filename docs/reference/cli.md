@@ -6,11 +6,11 @@ For guided workflows, see **[The Foreman's Toolkit (CLI & CI)](../migrations/07_
 
 ## Global Options & Configuration
 
-Global options precede the subcommand:
+Global options may be passed either before or after the subcommand:
 
 ```bash
 pgdorm [--app MODULE:ATTR] [--config PATH] [--dsn DSN] [--schema SCHEMA]
-       [--ignore-table TABLE ...] [--pool-mode {direct,transaction}] [--json]
+       [--dir PATH] [--ignore-table TABLE ...] [--pool-mode {direct,transaction}] [--json]
        <subcommand> [subcommand-options]
 ```
 
@@ -188,10 +188,11 @@ Introspect a live PostgreSQL schema and generate `pgdorm` `Table` models plus an
 
 - `--mode` (`assimilate`, the only mode): Generate idiomatic `pgdorm` models plus rename/modernize mappings in an `AdoptionMap`.
 - `--type-table` (repeatable): Mark specific lookup tables to scaffold as `pg.TypeTable` subclasses.
+- `--strip-prefix` (repeatable): Strip a legacy table-name prefix before singularizing (e.g. `--strip-prefix auth_`).
 - `--assimilate-enums`: Convert PostgreSQL `ENUM` columns into normalized `pg.TypeTable` lookup tables in the scaffolded models.
 - `--modernize`: Upgrade legacy UUID primary-key defaults (`gen_random_uuid()` / `uuid_generate_v4()`) to `pg.uuidv7()` in the generated models (renamed `SERIAL` PKs always auto-upgrade to `IDENTITY`).
 - `--surrogate-pk` (`bigint` | `uuidv7`, default `bigint`): Surrogate primary key type for tables lacking a compliant `<table_name>_id` key.
-- `--out` (`PATH`, default stdout): Write generated Python module to a file instead of stdout.
+- `--out` (`FILE.py`, default stdout): Write generated Python module to a file (or `<dir>/models.py` when given a directory) instead of stdout.
 
 ### `adopt-plan`
 
@@ -201,7 +202,7 @@ Used in: [Deal Breakers & Matrix](../assimilation/deal-breakers.md)
 
 Validate an `AdoptionMap` against live `pg_catalog` and dry-run the phased assimilation plan with downstream object impact warnings.
 
-- `--adoption` (required): Dotted Python target `module.path:attr` pointing to a `pgm.AdoptionMap`.
+- `--adoption` (optional, default `<app_module>:ADOPTION_MAP`): Dotted Python target `module.path:attr` pointing to a `pgm.AdoptionMap`.
 - `--title` (default `"assimilate"`): Title for the planned adoption migration.
 - `--format` (`text` | `json` | `sql`, default `text`): Output format for the plan and impact report.
 
@@ -213,7 +214,7 @@ Used in: [Assimilation](../assimilation/index.md)
 
 Plan and execute an `AdoptionMap` against the live database in one command (or preview with `--dry-run`).
 
-- `--adoption` (required): Dotted Python target `module.path:attr` pointing to a `pgm.AdoptionMap`.
+- `--adoption` (optional, default `<app_module>:ADOPTION_MAP`): Dotted Python target `module.path:attr` pointing to a `pgm.AdoptionMap`.
 - `--title` (default `"assimilate"`): Title for the applied adoption migration.
 - `--dry-run`: Print the planned SQL statements without executing them.
 - `--allow-destructive`: Permit `DESTRUCTIVE` operations.

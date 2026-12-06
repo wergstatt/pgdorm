@@ -343,3 +343,113 @@ def test_analyze_onboarding_covers_all_finding_categories_and_blockers() -> None
     pgdorm_rep = pgm.analyze_onboarding(pgm.SchemaSnapshot(schema="_pgdorm", tables={}))
     assert not pgdorm_rep.migratable
     assert any(f.code == "RESERVED_SCHEMA_PGDORM" for f in pgdorm_rep.blockers)
+
+
+def test_onboarding_report_to_dict_exposes_audited_tables_and_tighter_type_table_filter() -> None:
+    def _col(name: str, pg_type: str = "text", *, primary_key: bool = False) -> pgm.ColumnSnapshot:
+        return pgm.ColumnSnapshot(name=name, pg_type=pg_type, primary_key=primary_key)
+
+    wide_tbl = pgm.TableSnapshot(
+        name="wide_lookup",
+        columns=(
+            _col("id", "integer", primary_key=True),
+            _col("code", "character varying(32)"),
+            _col("c3"),
+            _col("c4"),
+            _col("c5"),
+            _col("c6"),
+            _col("c7"),
+        ),
+        unique_constraints=(pgm.UniqueSnapshot(name="uq_wide_code", columns=("code",)),),
+    )
+    long_code_tbl = pgm.TableSnapshot(
+        name="long_lookup",
+        columns=(
+            _col("id", "integer", primary_key=True),
+            _col("ext_id", "uuid"),
+            _col("code", "character varying(255)"),
+        ),
+        unique_constraints=(
+            pgm.UniqueSnapshot(name="uq_long_ext", columns=("ext_id",)),
+            pgm.UniqueSnapshot(name="uq_long_code", columns=("code",)),
+        ),
+    )
+    ok_code_tbl = pgm.TableSnapshot(
+        name="short_lookup",
+        columns=(
+            _col("id", "integer", primary_key=True),
+            _col("code", "character varying(64)"),
+        ),
+        unique_constraints=(pgm.UniqueSnapshot(name="uq_short_code", columns=("code",)),),
+    )
+    entity_noun_tbl = pgm.TableSnapshot(
+        name="documents_workflow",
+        columns=(
+            _col("id", "integer", primary_key=True),
+            _col("code", "text"),
+        ),
+        unique_constraints=(pgm.UniqueSnapshot(name="uq_wf_code", columns=("code",)),),
+    )
+    child_tbl = pgm.TableSnapshot(
+        name="item",
+        columns=(
+            _col("item_id", "bigint", primary_key=True),
+            _col("wide_id", "integer"),
+            _col("long_id", "integer"),
+            _col("short_id", "integer"),
+            _col("wf_id", "integer"),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="fk_wide",
+                columns=("wide_id",),
+                ref_table="wide_lookup",
+                ref_columns=("id",),
+            ),
+            pgm.FkSnapshot(
+                name="fk_long",
+                columns=("long_id",),
+                ref_table="long_lookup",
+                ref_columns=("id",),
+            ),
+            pgm.FkSnapshot(
+                name="fk_short",
+                columns=("short_id",),
+                ref_table="short_lookup",
+                ref_columns=("id",),
+            ),
+            pgm.FkSnapshot(
+                name="fk_wf",
+                columns=("wf_id",),
+                ref_table="documents_workflow",
+                ref_columns=("id",),
+            ),
+        ),
+    )
+    snap = pgm.SchemaSnapshot(
+        schema="public",
+        tables={
+            "wide_lookup": wide_tbl,
+            "long_lookup": long_code_tbl,
+            "short_lookup": ok_code_tbl,
+            "documents_workflow": entity_noun_tbl,
+            "item": child_tbl,
+            "alembic_version": pgm.TableSnapshot(
+                name="alembic_version",
+                columns=(_col("version_num", "character varying(32)", primary_key=True),),
+            ),
+        },
+    )
+    rep = pgm.analyze_onboarding(snap)
+    assert [c.table for c in rep.type_table_candidates] == ["short_lookup"]
+
+    as_dict = rep.to_dict()
+    assert as_dict["table_count"] == 6
+    assert as_dict["tables"] == [
+        "documents_workflow",
+        "item",
+        "long_lookup",
+        "short_lookup",
+        "wide_lookup",
+    ]
+    assert as_dict["ignored_tables"] == ["alembic_version"]

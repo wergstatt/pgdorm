@@ -1,6 +1,8 @@
 # Cookbook: Production readiness checks with pg.doctor, custom types, Registry, and typed errors.
 
 import asyncio
+from datetime import date
+from ipaddress import IPv4Network
 from typing import Annotated
 
 import pgdorm as pg
@@ -31,6 +33,13 @@ class DoorGateway(pg.Table, schema="ops"):
     dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     badge_code: pg.Col[BadgeCode] = pg.col(unique=True)
     mac_address: pg.Col[MacAddr]
+
+
+class GatewaySubnet(pg.Table, schema="ops"):
+    gateway_subnet_id: pg.Col[int] = pg.pk(default=pg.identity())
+    host_ip: pg.Col[pg.Inet]
+    subnet: pg.Col[pg.Cidr]
+    active_window: pg.Col[pg.Range[date]]
 
 
 async def run_production_doctor(pool: pg.Pool) -> None:
@@ -105,6 +114,14 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
     except pg.SchemaLintError:
         print("schema lint caught: SchemaLintError")
         # => schema lint caught: SchemaLintError
+
+    # 5. Compile INET/CIDR containment (`<<`) and verify PgInfinity ordering cleanly.
+    assert date(2026, 1, 1) < pg.PgInfinity.POSITIVE
+    subnet_q = pg.select(GatewaySubnet).where(
+        GatewaySubnet.host_ip.inet_contained_by(IPv4Network("10.0.0.0/8"))
+        & GatewaySubnet.active_window.overlaps(pg.Range(lower=date(2026, 1, 1), upper=None))
+    )
+    assert "<<" in pg.compile(subnet_q).sql
 
 
 async def setup(pool: pg.Pool) -> Dormitory:

@@ -11,6 +11,7 @@ class Guest(pg.Table, schema='public'):
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
+            pg.Index(pgm.legacy_index_expr('lower(email)')),
             pg.Index(cls.tags, using=pg.enums.IndexMethod.GIN),
         )
 

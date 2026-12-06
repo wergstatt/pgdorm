@@ -32,6 +32,7 @@ class CmdResult:
     output: str
     exit_code: int = 0
     trailing_newline: bool = True
+    stderr: str = ""
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -43,6 +44,7 @@ class AppContext:
     ignore_tables: frozenset[str]
     as_json: bool
     migrations_dir: Path = Path("migrations")
+    app_target: str
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -121,14 +123,14 @@ class InitCmd:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AdoptPlanCmd:
-    adoption: str
+    adoption: str | None = None
     title: str
     output_format: AdoptOutputFormat
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AdoptApplyCmd:
-    adoption: str
+    adoption: str | None = None
     title: str
     dry_run: bool = False
     allow_destructive: bool = False
@@ -151,6 +153,7 @@ class AuditSchemaCmd:
 class ScaffoldCmd:
     mode: ScaffoldMode
     type_tables: tuple[str, ...]
+    strip_prefixes: tuple[str, ...] = ()
     assimilate_enums: bool = False
     modernize: bool
     surrogate_pk: SurrogatePkType

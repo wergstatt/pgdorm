@@ -10,6 +10,7 @@ from pgdorm.migrate._catalog._boundary_pg import (
     format_fk_closure_error,
 )
 from pgdorm.migrate._catalog._canon import (
+    can_canon_index_exprs,
     canonicalize_snapshot_with_pg,
     check_pk_func_volatility,
     clear_canon_cache,
@@ -162,6 +163,7 @@ __all__ = [
     "ViewSnapshot",
     "as_int",
     "build_ext_owner_map",
+    "can_canon_index_exprs",
     "canonicalize_snapshot_with_pg",
     "catalog_pipeline",
     "check_desired_fk_closure",

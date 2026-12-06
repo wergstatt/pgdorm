@@ -205,7 +205,7 @@
       <rect class="footer-bg" x="44" y="692" width="444" height="84"/>
       <line class="footer-line" x1="44" y1="692" x2="488" y2="692"/>
       <text class="footer-text" x="56" y="707" dominant-baseline="central"><title>IDX ix_hlopfaiy (last_name, guest_id)</title>IDX ix_hlopfaiy (last_name, guest_id)</text>
-      <text class="footer-text" x="56" y="725" dominant-baseline="central"><title>IDX ix_rgcvnxex (expr_b76470d5)</title>IDX ix_rgcvnxex (expr_b76470d5)</text>
+      <text class="footer-text" x="56" y="725" dominant-baseline="central"><title>IDX ix_otcfelss (expr_b76470d5)</title>IDX ix_otcfelss (expr_b76470d5)</text>
       <text class="footer-text" x="56" y="743" dominant-baseline="central"><title>IDX ix_ebqgezgc (species_type_id)</title>IDX ix_ebqgezgc (species_type_id)</text>
       <text class="footer-text" x="56" y="761" dominant-baseline="central"><title>IDX ix_zklspgrt (loyalty_tier_type_id)</title>IDX ix_zklspgrt (loyalty_tier_type_id)</text>
     </g>
