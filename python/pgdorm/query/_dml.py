@@ -444,9 +444,9 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
             raise QueryBuildError(f"Unknown columns on {self._table.__name__}: {unknown}")
         merged = dict(self._sets)
         merge_assignments(self._table, assignments, merged)
-        for col_name, val in values.items():
-            if not isinstance(val, UnsetType):
-                merged[col_name] = val
+        merged.update(
+            {col_name: val for col_name, val in values.items() if not isinstance(val, UnsetType)}
+        )
         if gen := [n for n in merged if self._table.__pg_columns__[n].generated is not None]:
             raise QueryBuildError(f"Cannot UPDATE generated column {gen[0]!r}")
         if stamped := [n for n in merged if self._table.__pg_columns__[n].stamp is not None]:
