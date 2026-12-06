@@ -21,6 +21,7 @@ ALLOWED_EXTENSIONS: frozenset[str] = frozenset(
         ".py",
         ".pyi",
         ".rs",
+        ".snap",
         ".sql",
         ".svg",
         ".toml",

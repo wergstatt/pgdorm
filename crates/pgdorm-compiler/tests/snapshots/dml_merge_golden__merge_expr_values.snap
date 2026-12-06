@@ -1,0 +1,15 @@
+---
+source: crates/pgdorm-compiler/tests/dml_merge_golden.rs
+expression: c_merge.sql
+---
+MERGE INTO dorm.dormitory AS t
+USING pg_temp.stage_dorm AS s
+ON t.code = s.code
+WHEN MATCHED THEN
+  UPDATE SET
+    location = ST_GeomFromText(s.wkt, $1),
+    note = coalesce(s.note, t.note)
+WHEN NOT MATCHED THEN
+  INSERT (code, location)
+  VALUES (s.code, ST_GeomFromText(s.wkt, $2))
+RETURNING t.code

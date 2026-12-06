@@ -1,0 +1,10 @@
+---
+source: crates/pgdorm-compiler/tests/dml_merge_golden.rs
+expression: c_im.sql
+---
+INSERT INTO dorm.guest (email, created_at)
+SELECT u.c0, CASE WHEN u.p1 THEN u.c1 ELSE now() END
+FROM unnest($1, $2, $3) WITH ORDINALITY AS u(c0, c1, p1, ord)
+ORDER BY u.ord
+ON CONFLICT (email) DO NOTHING
+RETURNING guest_id

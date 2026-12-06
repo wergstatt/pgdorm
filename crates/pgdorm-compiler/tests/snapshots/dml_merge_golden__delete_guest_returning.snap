@@ -1,0 +1,8 @@
+---
+source: crates/pgdorm-compiler/tests/dml_merge_golden.rs
+expression: c_del.sql
+---
+DELETE FROM dorm.guest
+WHERE guest_id = $1
+RETURNING guest_id
+/* op:dorm.delete_guest */

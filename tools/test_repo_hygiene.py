@@ -12,6 +12,7 @@ def test_allowlist_accepts_known_and_rejects_binaries() -> None:
     assert is_allowed_path(Path("docs/assets/fonts/Geist-Variable.woff2"))
     assert is_allowed_path(Path(".coveragerc.unit"))
     assert is_allowed_path(Path("tests/quickstart/__snapshots__/test_a.ambr"))
+    assert is_allowed_path(Path("crates/pgdorm-compiler/tests/snapshots/select_golden__a.snap"))
 
     assert not is_allowed_path(Path("scripts/deploy.sh"))
     assert not is_allowed_path(Path("tools/helper.cjs"))

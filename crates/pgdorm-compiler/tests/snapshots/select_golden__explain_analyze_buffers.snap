@@ -1,0 +1,17 @@
+---
+source: crates/pgdorm-compiler/tests/select_golden.rs
+expression: explained.sql
+---
+EXPLAIN (FORMAT JSON, ANALYZE, BUFFERS)
+(
+  SELECT region_id, name
+  FROM dorm.region
+)
+UNION ALL
+(
+  SELECT region_id, name
+  FROM dorm.region
+)
+ORDER BY name ASC
+LIMIT $1
+/* op:graph.union */

@@ -1,0 +1,16 @@
+---
+source: crates/pgdorm-compiler/tests/select_golden.rs
+expression: compiled.sql
+---
+SELECT guest.guest_id, guest.name
+FROM dorm.guest
+JOIN dorm.room USING (room_id)
+LEFT JOIN dorm.region AS parent ON guest.region_id = parent.region_id AND parent.code IS NOT NULL
+WHERE guest.guest_id = ANY($1) AND (guest.country <> ALL($2) AND (guest.peanut_points BETWEEN $3 AND $4 AND EXISTS (
+  SELECT 1
+  FROM dorm.booking
+)))
+ORDER BY guest.guest_id DESC NULLS LAST
+LIMIT $5
+FOR UPDATE OF guest SKIP LOCKED
+/* op:dorm.list_guests */
