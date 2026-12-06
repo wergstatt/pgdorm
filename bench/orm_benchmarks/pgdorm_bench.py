@@ -36,17 +36,17 @@ def _make_tables(
 
         class Journal(pg.Table, schema="public"):
             journal_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-            timestamp: pg.Col[datetime] = pg.col(default_factory=_now)
+            recorded_at: pg.Col[datetime] = pg.col(default_factory=_now)
             level: pg.Col[pg.Int2] = pg.col(index=True)
             text: pg.Col[str] = pg.col(index=True)
 
-        return Journal, (Journal,), ("journal_id", "timestamp", "level", "text")
+        return Journal, (Journal,), ("journal_id", "recorded_at", "level", "text")
 
     if test_num == 2:
 
         class Journal(pg.Table, schema="public"):
             journal_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-            timestamp: pg.Col[datetime] = pg.col(default_factory=_now)
+            recorded_at: pg.Col[datetime] = pg.col(default_factory=_now)
             level: pg.Col[pg.Int2] = pg.col(index=True)
             text: pg.Col[str] = pg.col(index=True)
             parent_id: pg.Col[pg.Int4 | None] = pg.col(default=None, index=True)
@@ -54,18 +54,18 @@ def _make_tables(
         class JournalRelated(pg.Table, schema="public"):
             journal_related_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
             journal_id: pg.Col[pg.Int4] = pg.fk(Journal, on_delete=pg.enums.OnDelete.CASCADE)
-            journal_from_id: pg.Col[pg.Int4] = pg.fk(Journal, on_delete=pg.enums.OnDelete.CASCADE)
+            from_journal_id: pg.Col[pg.Int4] = pg.fk(Journal, on_delete=pg.enums.OnDelete.CASCADE)
 
         return (
             Journal,
             (Journal, JournalRelated),
-            ("journal_id", "timestamp", "level", "text", "parent_id"),
+            ("journal_id", "recorded_at", "level", "text", "parent_id"),
         )
 
     # Test 3: Wide (35 columns matching upstream tortoise/orm-benchmarks TEST=3)
     class Journal(pg.Table, schema="public"):
         journal_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-        timestamp: pg.Col[datetime] = pg.col(default_factory=_now)
+        recorded_at: pg.Col[datetime] = pg.col(default_factory=_now)
         level: pg.Col[pg.Int2] = pg.col(index=True)
         text: pg.Col[str] = pg.col(index=True)
 
@@ -133,12 +133,12 @@ async def run_pgdorm_suite() -> None:
     p_ins = pg.prepare(
         lambda ts, lvl, txt: (
             pg.insert(Journal)
-            .values(j_any(timestamp=ts, level=lvl, text=txt))
+            .values(j_any(recorded_at=ts, level=lvl, text=txt))
             .returning(j_any.journal_id)
         )
     )
     p_ins_no_ret = pg.prepare(
-        lambda ts, lvl, txt: pg.insert(Journal).values(j_any(timestamp=ts, level=lvl, text=txt))
+        lambda ts, lvl, txt: pg.insert(Journal).values(j_any(recorded_at=ts, level=lvl, text=txt))
     )
     p_filter_all = pg.prepare(lambda lvl: pg.select(Journal).where(j_any.level == lvl))
     p_filter_small = pg.prepare(

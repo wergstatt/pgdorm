@@ -11,20 +11,20 @@ Query **2,000 rows** and return a verified UTF-8 JSON byte payload ready for an 
 <!-- dorm:bench api_json -->
 | ORM / Path | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **20.1M** (7.2M + 12.9M) | 258.4 KiB | 1 | 2.40 ms | 3.89 ms |
-| SQLDataclass | **90.8M** (74.0M + 16.8M) | 939.8 KiB | 3 | 1.68 ms | 7.90 ms |
-| Django ORM | **97.0M** (81.2M + 15.8M) | 1.77 MiB | 1 | 1.22 ms | 6.80 ms |
-| Peewee | **104.1M** (89.6M + 14.5M) | 1.55 MiB | 1 | 1.31 ms | 7.92 ms |
-| Piccolo ORM | **107.9M** (94.3M + 13.6M) | 1.73 MiB | 2 | 1.06 ms | 7.77 ms |
-| Tortoise ORM | **124.7M** (110.4M + 14.3M) | 1.72 MiB | 2 | 1.04 ms | 8.71 ms |
-| SQLAlchemy 2 | **140.9M** (126.9M + 14.0M) | 3.96 MiB | 3 | 2.33 ms | 13.38 ms |
-| SQLModel | **162.5M** (147.6M + 14.9M) | 4.43 MiB | 3 | 1.48 ms | 14.22 ms |
+| **pgdorm** | **20.0M** (7.2M + 12.8M) | 258.8 KiB | 1 | 2.21 ms | 3.65 ms |
+| SQLDataclass | **90.9M** (73.8M + 17.1M) | 939.8 KiB | 3 | 1.23 ms | 7.50 ms |
+| Django ORM | **97.3M** (81.7M + 15.7M) | 1.77 MiB | 1 | 1.80 ms | 7.48 ms |
+| Peewee | **104.9M** (89.8M + 15.0M) | 1.55 MiB | 1 | 1.22 ms | 7.30 ms |
+| Piccolo ORM | **108.4M** (94.1M + 14.3M) | 1.71 MiB | 2 | 1.52 ms | 7.77 ms |
+| Tortoise ORM | **124.6M** (110.3M + 14.2M) | 1.69 MiB | 2 | 1.04 ms | 8.82 ms |
+| SQLAlchemy 2 | **135.6M** (121.3M + 14.3M) | 3.96 MiB | 3 | 2.37 ms | 12.66 ms |
+| SQLModel | **160.3M** (146.0M + 14.3M) | 4.42 MiB | 3 | 0.99 ms | 13.85 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
 > **🦀 Ferris' basement: Skipping Python object allocation for read-only HTTP responses**
 >
-> Read-only REST endpoints spend most of their CPU hydrating ORM objects only to serialize them to JSON and immediately throw every Python object away. `pool.json()` keeps the exact same typed `pg.select(...)` query AST and binary wire decode, but writes UTF-8 JSON directly inside Rust (`<!-- dorm:benchval api_json.pgdorm.peak_py -->258.4 KiB<!-- /dorm:benchval -->` peak Python heap).
+> Read-only REST endpoints spend most of their CPU hydrating ORM objects only to serialize them to JSON and immediately throw every Python object away. `pool.json()` keeps the exact same typed `pg.select(...)` query AST and binary wire decode, but writes UTF-8 JSON directly inside Rust (`<!-- dorm:benchval api_json.pgdorm.peak_py -->258.8 KiB<!-- /dorm:benchval -->` peak Python heap).
 >
 > **Install footprint:** both `pool.json()` and `pool.json(mode="server")` are built into the `1.95 MiB` base `pgdorm` wheel with zero third-party dependencies. The `pool.all() + Pydantic` comparison path requires the optional `pgdorm[pydantic]` extra (`+2.56 MiB` wheel / `+6.83 MiB` unpacked across `pydantic` and `pydantic-core` — zero extra cost if your application already depends on Pydantic or FastAPI). See [Package & Wheel Footprint](package-footprint.md).
 
@@ -36,7 +36,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.14.0` (pgdorm-wire (Rust)) · **1 RTT** · **7.2M** instr (`pool.json()`) / **61.8M** instr (OLTP+Pydantic) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **1 RTT** · **7.2M** instr (`pool.json()`) / **61.3M** instr (OLTP+Pydantic) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _TA_EVENTS = TypeAdapter(list[DoorEvent])
@@ -70,7 +70,7 @@ async def api_json_events_pydantic(self, limit: int) -> bytes:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **126.9M** instr · 13.38 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **121.3M** instr · 12.66 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def api_json_events(self, limit: int) -> bytes:
@@ -87,7 +87,7 @@ async def api_json_events(self, limit: int) -> bytes:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **147.6M** instr · 14.22 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **146.0M** instr · 13.85 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def api_json_events(self, limit: int) -> bytes:
@@ -104,7 +104,7 @@ async def api_json_events(self, limit: int) -> bytes:
 <details class="contender" data-label="SQLDataclass" markdown="1">
 <summary>SQLDataclass</summary>
 
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **3 RTTs** · **74.0M** instr · 7.90 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
+**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **3 RTTs** · **73.8M** instr · 7.50 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
 
 ```python title="bench/adapters/sqldataclass_adapter.py"
 async def api_json_events(self, limit: int) -> bytes:
@@ -123,7 +123,7 @@ async def api_json_events(self, limit: int) -> bytes:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **1 RTT** · **81.2M** instr · 6.80 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.3` (psycopg3) · **1 RTT** · **81.7M** instr · 7.48 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def api_json_events(self, limit: int) -> bytes:
@@ -141,7 +141,7 @@ async def api_json_events(self, limit: int) -> bytes:
 <details class="contender" data-label="Tortoise ORM" markdown="1">
 <summary>Tortoise ORM</summary>
 
-**Tortoise ORM** `1.1.9` (asyncpg) · **2 RTTs** · **110.4M** instr · 8.71 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
+**Tortoise ORM** `1.1.9` (asyncpg) · **2 RTTs** · **110.3M** instr · 8.82 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
 
 ```python title="bench/adapters/tortoise_adapter.py"
 async def api_json_events(self, limit: int) -> bytes:
@@ -159,7 +159,7 @@ async def api_json_events(self, limit: int) -> bytes:
 <details class="contender" data-label="Piccolo ORM" markdown="1">
 <summary>Piccolo ORM</summary>
 
-**Piccolo ORM** `1.39.0` (asyncpg) · **2 RTTs** · **94.3M** instr · 7.77 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
+**Piccolo ORM** `1.39.0` (asyncpg) · **2 RTTs** · **94.1M** instr · 7.77 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
 
 ```python title="bench/adapters/piccolo_adapter.py"
 async def api_json_events(self, limit: int) -> bytes:
@@ -183,7 +183,7 @@ async def api_json_events(self, limit: int) -> bytes:
 <details class="contender" data-label="Peewee" markdown="1">
 <summary>Peewee</summary>
 
-**Peewee** `4.5.3` (psycopg3) · **1 RTT** · **89.6M** instr · 7.92 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
+**Peewee** `4.5.3` (psycopg3) · **1 RTT** · **89.8M** instr · 7.30 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
 
 ```python title="bench/adapters/peewee_adapter.py"
 async def api_json_events(self, limit: int) -> bytes:

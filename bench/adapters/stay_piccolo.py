@@ -12,48 +12,48 @@ from bench.stay_graph import BookingStatus, StayGraphDataset
 
 
 def build_piccolo_stay_tables(engine: PostgresEngine) -> tuple[Any, ...]:
-    class Region(Table, db=engine, tablename="region", schema="public"):
+    class Region(Table, db=engine, tablename="region"):
         region_id = Serial(primary_key=True)
         code = Text(unique=True)
         name = Text()
 
-    class Dormitory(Table, db=engine, tablename="dormitory", schema="public"):
+    class Dormitory(Table, db=engine, tablename="dormitory"):
         dormitory_id = Serial(primary_key=True)
         region = ForeignKey(references=Region, db_column_name="region_id", index=True)
         name = Text()
 
-    class Room(Table, db=engine, tablename="room", schema="public"):
+    class Room(Table, db=engine, tablename="room"):
         room_id = Serial(primary_key=True)
         dormitory = ForeignKey(references=Dormitory, db_column_name="dormitory_id", index=True)
         number = Text()
         floor = Integer()
 
-    class Guest(Table, db=engine, tablename="guest", schema="public"):
+    class Guest(Table, db=engine, tablename="guest"):
         guest_id = Serial(primary_key=True)
         first_name = Text()
         last_name = Text()
         loyalty_tier_id = Integer()
 
-    class Booking(Table, db=engine, tablename="booking", schema="public"):
+    class Booking(Table, db=engine, tablename="booking"):
         booking_id = Serial(primary_key=True)
         guest = ForeignKey(references=Guest, db_column_name="guest_id", index=True)
         reference_code = Text(unique=True)
         status_id = Integer()
         nights = Integer()
 
-    class RoomAssignment(Table, db=engine, tablename="room_assignment", schema="public"):
+    class RoomAssignment(Table, db=engine, tablename="room_assignment"):
         room_assignment_id = Serial(primary_key=True)
         booking = ForeignKey(references=Booking, db_column_name="booking_id", index=True)
         room = ForeignKey(references=Room, db_column_name="room_id", index=True)
         assigned_label = Text()
 
-    class Charge(Table, db=engine, tablename="charge", schema="public"):
+    class Charge(Table, db=engine, tablename="charge"):
         charge_id = Serial(primary_key=True)
         booking = ForeignKey(references=Booking, db_column_name="booking_id", index=True)
         description = Text()
         amount = Numeric(digits=(12, 2))
 
-    class Payment(Table, db=engine, tablename="payment", schema="public"):
+    class Payment(Table, db=engine, tablename="payment"):
         payment_id = Serial(primary_key=True)
         booking = ForeignKey(references=Booking, db_column_name="booking_id", index=True)
         payment_method_id = Integer()

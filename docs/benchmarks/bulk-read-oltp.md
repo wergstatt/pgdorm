@@ -11,14 +11,14 @@ Hydrate **5,000 typed ORM model instances** in deterministic order. No pipelinin
 <!-- dorm:bench bulk_read_oltp -->
 | ORM | Instr (Client + PG) | Heap/row | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **82.2M** (53.4M + 28.8M) | 380 B | 1.82 MiB | 1 | 1.92 ms | 6.13 ms |
-| SQLDataclass | **166.7M** (129.9M + 36.8M) | 361 B | 1.73 MiB | 3 | 3.89 ms | 13.58 ms |
-| Django ORM | **249.6M** (213.9M + 35.7M) | 549 B | 2.94 MiB | 1 | 2.63 ms | 15.87 ms |
-| Peewee | **303.5M** (269.9M + 33.6M) | 921 B | 4.43 MiB | 1 | 3.61 ms | 21.56 ms |
-| SQLAlchemy 2 | **303.7M** (274.3M + 29.4M) | 1907 B | 9.84 MiB | 3 | 2.10 ms | 22.81 ms |
-| SQLModel | **339.4M** (309.4M + 30.1M) | 2149 B | 10.99 MiB | 3 | 1.93 ms | 26.39 ms |
-| Tortoise ORM | **398.5M** (366.8M + 31.7M) | 566 B | 3.08 MiB | 2 | 2.08 ms | 25.02 ms |
-| Piccolo ORM | **421.1M** (390.2M + 30.9M) | 548 B | 4.09 MiB | 2 | 2.08 ms | 24.51 ms |
+| **pgdorm** | **83.6M** (54.2M + 29.4M) | 380 B | 1.82 MiB | 1 | 2.15 ms | 6.62 ms |
+| SQLDataclass | **165.9M** (130.1M + 35.9M) | 361 B | 1.73 MiB | 3 | 2.53 ms | 12.15 ms |
+| Django ORM | **249.8M** (214.4M + 35.4M) | 549 B | 2.94 MiB | 1 | 3.74 ms | 17.51 ms |
+| SQLAlchemy 2 | **291.0M** (260.9M + 30.1M) | 1914 B | 9.84 MiB | 3 | 3.28 ms | 22.73 ms |
+| Peewee | **303.0M** (269.9M + 33.1M) | 921 B | 4.43 MiB | 1 | 2.49 ms | 20.59 ms |
+| SQLModel | **337.9M** (307.4M + 30.5M) | 2113 B | 10.94 MiB | 3 | 1.93 ms | 25.88 ms |
+| Tortoise ORM | **396.3M** (364.5M + 31.8M) | 570 B | 3.09 MiB | 2 | 2.19 ms | 25.88 ms |
+| Piccolo ORM | **421.8M** (391.2M + 30.6M) | 558 B | 4.14 MiB | 2 | 2.17 ms | 24.80 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -38,7 +38,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.14.0` (pgdorm-wire (Rust)) · **1 RTT** · **53.4M** instr · 6.13 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **1 RTT** · **54.2M** instr · 6.62 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -51,7 +51,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **274.3M** instr · 22.81 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **260.9M** instr · 22.73 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -65,7 +65,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **309.4M** instr · 26.39 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **307.4M** instr · 25.88 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -79,7 +79,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLDataclass" markdown="1">
 <summary>SQLDataclass</summary>
 
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **3 RTTs** · **129.9M** instr · 13.58 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
+**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **3 RTTs** · **130.1M** instr · 12.15 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
 
 ```python title="bench/adapters/sqldataclass_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -97,7 +97,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **1 RTT** · **213.9M** instr · 15.87 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.3` (psycopg3) · **1 RTT** · **214.4M** instr · 17.51 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -110,7 +110,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="Tortoise ORM" markdown="1">
 <summary>Tortoise ORM</summary>
 
-**Tortoise ORM** `1.1.9` (asyncpg) · **2 RTTs** · **366.8M** instr · 25.02 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
+**Tortoise ORM** `1.1.9` (asyncpg) · **2 RTTs** · **364.5M** instr · 25.88 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
 
 ```python title="bench/adapters/tortoise_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -122,7 +122,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="Piccolo ORM" markdown="1">
 <summary>Piccolo ORM</summary>
 
-**Piccolo ORM** `1.39.0` (asyncpg) · **2 RTTs** · **390.2M** instr · 24.51 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
+**Piccolo ORM** `1.39.0` (asyncpg) · **2 RTTs** · **391.2M** instr · 24.80 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
 
 ```python title="bench/adapters/piccolo_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -134,7 +134,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="Peewee" markdown="1">
 <summary>Peewee</summary>
 
-**Peewee** `4.5.3` (psycopg3) · **1 RTT** · **269.9M** instr · 21.56 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
+**Peewee** `4.5.3` (psycopg3) · **1 RTT** · **269.9M** instr · 20.59 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
 
 ```python title="bench/adapters/peewee_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:

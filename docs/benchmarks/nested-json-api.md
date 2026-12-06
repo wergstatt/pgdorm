@@ -11,20 +11,20 @@ Fetch **200 bookings + 2,000 nested charges** and return a verified UTF-8 JSON A
 <!-- dorm:bench nested_json_api -->
 | ORM | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| Piccolo ORM | **79.3M** (63.8M + 15.5M) | 1.57 MiB | **4** | 0.87 ms | 7.00 ms |
-| **pgdorm** | **86.0M** (2.4M + 83.6M) | 253.2 KiB | **1** | 6.69 ms | 7.46 ms |
-| SQLDataclass | **97.3M** (79.6M + 17.7M) | 983.4 KiB | **4** | 0.90 ms | 8.47 ms |
-| SQLAlchemy 2 | **156.1M** (142.0M + 14.0M) | 4.41 MiB | **4** | 0.79 ms | 14.19 ms |
-| Tortoise ORM | **168.9M** (153.4M + 15.5M) | 2.07 MiB | **4** | 0.83 ms | 12.23 ms |
-| SQLModel | **171.4M** (156.7M + 14.7M) | 4.95 MiB | **4** | 0.76 ms | 14.79 ms |
-| Peewee | **178.7M** (162.2M + 16.5M) | 2.85 MiB | **2** | 1.07 ms | 13.67 ms |
-| Django ORM | **211.4M** (192.4M + 19.0M) | 3.12 MiB | **2** | 0.78 ms | 14.66 ms |
+| Piccolo ORM | **79.9M** (63.9M + 16.0M) | 1.54 MiB | **4** | 1.37 ms | 6.91 ms |
+| **pgdorm** | **87.8M** (2.5M + 85.3M) | 253.2 KiB | **1** | 6.76 ms | 7.50 ms |
+| SQLDataclass | **97.1M** (79.8M + 17.3M) | 983.4 KiB | **4** | 0.78 ms | 8.64 ms |
+| SQLAlchemy 2 | **150.1M** (135.6M + 14.4M) | 4.42 MiB | **4** | 1.67 ms | 15.51 ms |
+| Tortoise ORM | **168.9M** (154.5M + 14.4M) | 2.07 MiB | **4** | 0.81 ms | 12.80 ms |
+| SQLModel | **170.7M** (156.5M + 14.2M) | 4.95 MiB | **4** | 0.77 ms | 15.05 ms |
+| Peewee | **178.3M** (161.9M + 16.4M) | 2.85 MiB | **2** | 1.12 ms | 12.84 ms |
+| Django ORM | **211.9M** (193.0M + 18.9M) | 3.12 MiB | **2** | 0.83 ms | 14.87 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
 > **🦀 Ferris' basement: Trading client CPU for database JSONB assembly**
 >
-> Look at the `Server ms` column alongside `Instr`: PostgreSQL spends ~6.6 ms assembling the nested JSONB arrays, while Python spends almost zero CPU (`<!-- dorm:benchval nested_json_api.pgdorm.instr -->2.4M<!-- /dorm:benchval -->` instructions, `<!-- dorm:benchval nested_json_api.pgdorm.peak_py -->253.2 KiB<!-- /dorm:benchval -->` peak heap) and finishes in **1 RTT**. That is an explicit CPU trade-off: you save 64M–194M instructions of Python hydration and JSON encoding per request at the cost of extra PostgreSQL JSONB assembly time, so choose it when Python workers or network RTTs — not database CPU — are the bottleneck.
+> Look at the `Server ms` column alongside `Instr`: PostgreSQL spends ~6.6 ms assembling the nested JSONB arrays, while Python spends almost zero CPU (`<!-- dorm:benchval nested_json_api.pgdorm.instr -->2.5M<!-- /dorm:benchval -->` instructions, `<!-- dorm:benchval nested_json_api.pgdorm.peak_py -->253.2 KiB<!-- /dorm:benchval -->` peak heap) and finishes in **1 RTT**. That is an explicit CPU trade-off: you save 64M–194M instructions of Python hydration and JSON encoding per request at the cost of extra PostgreSQL JSONB assembly time, so choose it when Python workers or network RTTs — not database CPU — are the bottleneck.
 
 ## Contender implementations
 
@@ -34,7 +34,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.14.0` (pgdorm-wire (Rust)) · **1 RTT** · **2.4M** instr · 7.46 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **1 RTT** · **2.5M** instr · 7.50 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _NESTED_BOOKINGS_STMT = pg.lateral_jsonb(
@@ -69,7 +69,7 @@ async def nested_json_bookings(self) -> bytes:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **4 RTTs** · **142.0M** instr · 14.19 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **4 RTTs** · **135.6M** instr · 15.51 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def nested_json_bookings(self) -> bytes:
@@ -90,7 +90,7 @@ async def nested_json_bookings(self) -> bytes:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **156.7M** instr · 14.79 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **156.5M** instr · 15.05 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def nested_json_bookings(self) -> bytes:
@@ -111,7 +111,7 @@ async def nested_json_bookings(self) -> bytes:
 <details class="contender" data-label="SQLDataclass" markdown="1">
 <summary>SQLDataclass</summary>
 
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **4 RTTs** · **79.6M** instr · 8.47 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
+**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **4 RTTs** · **79.8M** instr · 8.64 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
 
 ```python title="bench/adapters/sqldataclass_adapter.py"
 async def nested_json_bookings(self) -> bytes:
@@ -126,7 +126,7 @@ async def nested_json_bookings(self) -> bytes:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **2 RTTs** · **192.4M** instr · 14.66 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.3` (psycopg3) · **2 RTTs** · **193.0M** instr · 14.87 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def nested_json_bookings(self) -> bytes:
@@ -161,7 +161,7 @@ async def nested_json_bookings(self) -> bytes:
 <details class="contender" data-label="Tortoise ORM" markdown="1">
 <summary>Tortoise ORM</summary>
 
-**Tortoise ORM** `1.1.9` (asyncpg) · **4 RTTs** · **153.4M** instr · 12.23 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
+**Tortoise ORM** `1.1.9` (asyncpg) · **4 RTTs** · **154.5M** instr · 12.80 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
 
 ```python title="bench/adapters/tortoise_adapter.py"
 async def nested_json_bookings(self) -> bytes:
@@ -193,7 +193,7 @@ async def nested_json_bookings(self) -> bytes:
 <details class="contender" data-label="Piccolo ORM" markdown="1">
 <summary>Piccolo ORM</summary>
 
-**Piccolo ORM** `1.39.0` (asyncpg) · **4 RTTs** · **63.8M** instr · 7.00 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
+**Piccolo ORM** `1.39.0` (asyncpg) · **4 RTTs** · **63.9M** instr · 6.91 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
 
 ```python title="bench/adapters/piccolo_adapter.py"
 async def nested_json_bookings(self) -> bytes:
@@ -230,7 +230,7 @@ async def nested_json_bookings(self) -> bytes:
 <details class="contender" data-label="Peewee" markdown="1">
 <summary>Peewee</summary>
 
-**Peewee** `4.5.3` (psycopg3) · **2 RTTs** · **162.2M** instr · 13.67 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
+**Peewee** `4.5.3` (psycopg3) · **2 RTTs** · **161.9M** instr · 12.84 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
 
 ```python title="bench/adapters/peewee_adapter.py"
 async def nested_json_bookings(self) -> bytes:

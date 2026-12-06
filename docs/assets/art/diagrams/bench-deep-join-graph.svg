@@ -12,13 +12,13 @@
 <pattern id="bench-deep-join-graph-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#5d6579)" stroke-width="2" stroke-opacity="0.65"/></pattern>
 <pattern id="bench-deep-join-graph-dots-peer" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/></pattern>
 <clipPath id="bench-deep-join-graph-clip-0"><rect x="166" y="72" width="141.5" height="18" rx="4"/></clipPath>
-<clipPath id="bench-deep-join-graph-clip-1"><rect x="166" y="102" width="281.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-deep-join-graph-clip-2"><rect x="166" y="132" width="310.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-deep-join-graph-clip-3"><rect x="166" y="162" width="391.9" height="18" rx="4"/></clipPath>
-<clipPath id="bench-deep-join-graph-clip-4"><rect x="166" y="192" width="398.2" height="18" rx="4"/></clipPath>
-<clipPath id="bench-deep-join-graph-clip-5"><rect x="166" y="222" width="414.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-deep-join-graph-clip-6"><rect x="166" y="252" width="416.2" height="18" rx="4"/></clipPath>
-<clipPath id="bench-deep-join-graph-clip-7"><rect x="166" y="282" width="535.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-deep-join-graph-clip-1"><rect x="166" y="102" width="282.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-deep-join-graph-clip-2"><rect x="166" y="132" width="303.4" height="18" rx="4"/></clipPath>
+<clipPath id="bench-deep-join-graph-clip-3"><rect x="166" y="162" width="390.6" height="18" rx="4"/></clipPath>
+<clipPath id="bench-deep-join-graph-clip-4"><rect x="166" y="192" width="401.2" height="18" rx="4"/></clipPath>
+<clipPath id="bench-deep-join-graph-clip-5"><rect x="166" y="222" width="411.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-deep-join-graph-clip-6"><rect x="166" y="252" width="426.2" height="18" rx="4"/></clipPath>
+<clipPath id="bench-deep-join-graph-clip-7"><rect x="166" y="282" width="534.5" height="18" rx="4"/></clipPath>
 </defs>
 <rect width="760" height="364" class="b-bg"/>
 <text x="20" y="28" class="b-h">11. Deep 7-Table Stay Graph</text>
@@ -40,113 +40,112 @@
 <line x1="732.0" y1="68.0" x2="732.0" y2="306.0" class="b-grid"/>
 <text x="732.0" y="320.0" text-anchor="end" class="b-axis">400</text>
 <g class="b-row">
-<title>pgdorm: 100 (6.74 ms — Client 3.43 ms + PG 1.30 ms (19%) + Net 2.00 ms (30%, 2 RTT))</title>
+<title>pgdorm: 100 (6.81 ms — Client 3.51 ms + PG 1.29 ms (19%) + Net 2.00 ms (29%, 2 RTT))</title>
 <text x="156" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
 <rect x="166" y="72" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-deep-join-graph-clip-0)">
-<rect x="166.0" y="72" width="72.1" height="18" class="b-fast"/>
-<line x1="238.1" y1="72" x2="238.1" y2="90" class="b-div"/>
-<rect x="238.1" y="72" width="27.4" height="18" fill="url(#bench-deep-join-graph-hatch-fast)"/>
-<line x1="265.5" y1="72" x2="265.5" y2="90" class="b-div"/>
-<rect x="265.5" y="72" width="42.0" height="18" fill="url(#bench-deep-join-graph-dots-fast)"/>
+<rect x="166.0" y="72" width="73.0" height="18" class="b-fast"/>
+<line x1="239.0" y1="72" x2="239.0" y2="90" class="b-div"/>
+<rect x="239.0" y="72" width="26.9" height="18" fill="url(#bench-deep-join-graph-hatch-fast)"/>
+<line x1="265.9" y1="72" x2="265.9" y2="90" class="b-div"/>
+<rect x="265.9" y="72" width="41.6" height="18" fill="url(#bench-deep-join-graph-dots-fast)"/>
 </g>
-<text x="286.5" y="84.5" text-anchor="middle" class="b-pgpct">30%</text>
+<text x="286.7" y="84.5" text-anchor="middle" class="b-pgpct">29%</text>
 </g>
 <g class="b-row">
-<title>Django ORM: 199 (13.4 ms — Client 9.20 ms + PG 1.20 ms (9%) + Net 3.00 ms (22%, 3 RTT))</title>
+<title>Django ORM: 200 (13.6 ms — Client 9.48 ms + PG 1.12 ms (8%) + Net 3.00 ms (22%, 3 RTT))</title>
 <text x="156" y="115.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="166" y="102" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-deep-join-graph-clip-1)">
-<rect x="166.0" y="102" width="193.3" height="18" class="b-peer"/>
-<line x1="359.3" y1="102" x2="359.3" y2="120" class="b-div"/>
-<rect x="359.3" y="102" width="25.2" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
-<line x1="384.5" y1="102" x2="384.5" y2="120" class="b-div"/>
-<rect x="384.5" y="102" width="63.0" height="18" fill="url(#bench-deep-join-graph-dots-peer)"/>
+<rect x="166.0" y="102" width="197.2" height="18" class="b-peer"/>
+<line x1="363.2" y1="102" x2="363.2" y2="120" class="b-div"/>
+<rect x="363.2" y="102" width="23.4" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
+<line x1="386.5" y1="102" x2="386.5" y2="120" class="b-div"/>
+<rect x="386.5" y="102" width="62.4" height="18" fill="url(#bench-deep-join-graph-dots-peer)"/>
 </g>
-<text x="416.0" y="114.5" text-anchor="middle" class="b-pgpct">22%</text>
+<text x="417.7" y="114.5" text-anchor="middle" class="b-pgpct">22%</text>
 </g>
 <g class="b-row">
-<title>Peewee: 220 (14.8 ms — Client 9.39 ms + PG 2.40 ms (16%) + Net 3.00 ms (20%, 3 RTT))</title>
+<title>Peewee: 214 (14.6 ms — Client 9.24 ms + PG 2.35 ms (16%) + Net 3.00 ms (21%, 3 RTT))</title>
 <text x="156" y="145.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="166" y="132" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-deep-join-graph-clip-2)">
-<rect x="166.0" y="132" width="197.2" height="18" class="b-peer"/>
-<line x1="363.2" y1="132" x2="363.2" y2="150" class="b-div"/>
-<rect x="363.2" y="132" width="50.4" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
-<line x1="413.6" y1="132" x2="413.6" y2="150" class="b-div"/>
-<rect x="413.6" y="132" width="63.0" height="18" fill="url(#bench-deep-join-graph-dots-peer)"/>
+<rect x="166.0" y="132" width="192.1" height="18" class="b-peer"/>
+<line x1="358.1" y1="132" x2="358.1" y2="150" class="b-div"/>
+<rect x="358.1" y="132" width="48.9" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
+<line x1="407.0" y1="132" x2="407.0" y2="150" class="b-div"/>
+<rect x="407.0" y="132" width="62.4" height="18" fill="url(#bench-deep-join-graph-dots-peer)"/>
 </g>
-<text x="388.4" y="144.5" text-anchor="middle" class="b-pgpct">16%</text>
-<text x="445.1" y="144.5" text-anchor="middle" class="b-pgpct">20%</text>
+<text x="382.6" y="144.5" text-anchor="middle" class="b-pgpct">16%</text>
+<text x="438.2" y="144.5" text-anchor="middle" class="b-pgpct">21%</text>
 </g>
 <g class="b-row">
-<title>Tortoise ORM: 277 (18.7 ms — Client 10.7 ms + PG 2.01 ms (11%) + Net 6.00 ms (32%, 6 RTT))</title>
+<title>Tortoise ORM: 276 (18.8 ms — Client 11.2 ms + PG 1.62 ms (9%) + Net 6.00 ms (32%, 6 RTT))</title>
 <text x="156" y="175.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="166" y="162" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-deep-join-graph-clip-3)">
-<rect x="166.0" y="162" width="223.7" height="18" class="b-peer"/>
-<line x1="389.7" y1="162" x2="389.7" y2="180" class="b-div"/>
-<rect x="389.7" y="162" width="42.2" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
+<rect x="166.0" y="162" width="232.2" height="18" class="b-peer"/>
+<line x1="398.2" y1="162" x2="398.2" y2="180" class="b-div"/>
+<rect x="398.2" y="162" width="33.7" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
 <line x1="431.9" y1="162" x2="431.9" y2="180" class="b-div"/>
-<rect x="431.9" y="162" width="126.0" height="18" fill="url(#bench-deep-join-graph-dots-peer)"/>
+<rect x="431.9" y="162" width="124.7" height="18" fill="url(#bench-deep-join-graph-dots-peer)"/>
 </g>
-<text x="410.8" y="174.5" text-anchor="middle" class="b-pgpct">11%</text>
-<text x="494.9" y="174.5" text-anchor="middle" class="b-pgpct">32%</text>
+<text x="494.2" y="174.5" text-anchor="middle" class="b-pgpct">32%</text>
 </g>
 <g class="b-row">
-<title>SQLDataclass: 281 (19.0 ms — Client 9.14 ms + PG 1.82 ms (10%) + Net 8.00 ms (42%, 8 RTT))</title>
-<text x="156" y="205.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
+<title>SQLAlchemy 2: 284 (19.3 ms — Client 12.2 ms + PG 2.09 ms (11%) + Net 5.00 ms (26%, 5 RTT))</title>
+<text x="156" y="205.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="166" y="192" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-deep-join-graph-clip-4)">
-<rect x="166.0" y="192" width="192.0" height="18" class="b-peer"/>
-<line x1="358.0" y1="192" x2="358.0" y2="210" class="b-div"/>
-<rect x="358.0" y="192" width="38.2" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
-<line x1="396.2" y1="192" x2="396.2" y2="210" class="b-div"/>
-<rect x="396.2" y="192" width="168.0" height="18" fill="url(#bench-deep-join-graph-dots-peer)"/>
+<rect x="166.0" y="192" width="253.9" height="18" class="b-peer"/>
+<line x1="419.9" y1="192" x2="419.9" y2="210" class="b-div"/>
+<rect x="419.9" y="192" width="43.4" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
+<line x1="463.3" y1="192" x2="463.3" y2="210" class="b-div"/>
+<rect x="463.3" y="192" width="104.0" height="18" fill="url(#bench-deep-join-graph-dots-peer)"/>
 </g>
-<text x="377.1" y="204.5" text-anchor="middle" class="b-pgpct">10%</text>
-<text x="480.2" y="204.5" text-anchor="middle" class="b-pgpct">42%</text>
+<text x="441.6" y="204.5" text-anchor="middle" class="b-pgpct">11%</text>
+<text x="515.2" y="204.5" text-anchor="middle" class="b-pgpct">26%</text>
 </g>
 <g class="b-row">
-<title>SQLAlchemy 2: 293 (19.7 ms — Client 12.9 ms + PG 1.80 ms (9%) + Net 5.00 ms (25%, 5 RTT))</title>
-<text x="156" y="235.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<title>SQLDataclass: 291 (19.8 ms — Client 9.80 ms + PG 2.00 ms (10%) + Net 8.00 ms (40%, 8 RTT))</title>
+<text x="156" y="235.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
 <rect x="166" y="222" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-deep-join-graph-clip-5)">
-<rect x="166.0" y="222" width="271.7" height="18" class="b-peer"/>
-<line x1="437.7" y1="222" x2="437.7" y2="240" class="b-div"/>
-<rect x="437.7" y="222" width="37.8" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
-<line x1="475.6" y1="222" x2="475.6" y2="240" class="b-div"/>
-<rect x="475.6" y="222" width="105.0" height="18" fill="url(#bench-deep-join-graph-dots-peer)"/>
+<rect x="166.0" y="222" width="203.9" height="18" class="b-peer"/>
+<line x1="369.9" y1="222" x2="369.9" y2="240" class="b-div"/>
+<rect x="369.9" y="222" width="41.6" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
+<line x1="411.5" y1="222" x2="411.5" y2="240" class="b-div"/>
+<rect x="411.5" y="222" width="166.3" height="18" fill="url(#bench-deep-join-graph-dots-peer)"/>
 </g>
-<text x="456.6" y="234.5" text-anchor="middle" class="b-pgpct">9%</text>
-<text x="528.1" y="234.5" text-anchor="middle" class="b-pgpct">25%</text>
+<text x="390.7" y="234.5" text-anchor="middle" class="b-pgpct">10%</text>
+<text x="494.6" y="234.5" text-anchor="middle" class="b-pgpct">40%</text>
 </g>
 <g class="b-row">
-<title>SQLModel: 294 (19.8 ms — Client 13.1 ms + PG 1.73 ms (9%) + Net 5.00 ms (25%, 5 RTT))</title>
+<title>SQLModel: 301 (20.5 ms — Client 13.6 ms + PG 1.87 ms (9%) + Net 5.00 ms (24%, 5 RTT))</title>
 <text x="156" y="265.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="166" y="252" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-deep-join-graph-clip-6)">
-<rect x="166.0" y="252" width="274.8" height="18" class="b-peer"/>
-<line x1="440.8" y1="252" x2="440.8" y2="270" class="b-div"/>
-<rect x="440.8" y="252" width="36.4" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
-<line x1="477.2" y1="252" x2="477.2" y2="270" class="b-div"/>
-<rect x="477.2" y="252" width="105.0" height="18" fill="url(#bench-deep-join-graph-dots-peer)"/>
+<rect x="166.0" y="252" width="283.4" height="18" class="b-peer"/>
+<line x1="449.4" y1="252" x2="449.4" y2="270" class="b-div"/>
+<rect x="449.4" y="252" width="38.8" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
+<line x1="488.3" y1="252" x2="488.3" y2="270" class="b-div"/>
+<rect x="488.3" y="252" width="104.0" height="18" fill="url(#bench-deep-join-graph-dots-peer)"/>
 </g>
-<text x="459.0" y="264.5" text-anchor="middle" class="b-pgpct">9%</text>
-<text x="529.7" y="264.5" text-anchor="middle" class="b-pgpct">25%</text>
+<text x="468.8" y="264.5" text-anchor="middle" class="b-pgpct">9%</text>
+<text x="540.2" y="264.5" text-anchor="middle" class="b-pgpct">24%</text>
 </g>
 <g class="b-row">
-<title>Piccolo ORM: 379 (25.5 ms — Client 16.1 ms + PG 1.46 ms (6%) + Net 8.00 ms (31%, 8 RTT))</title>
+<title>Piccolo ORM: 378 (25.7 ms — Client 16.2 ms + PG 1.49 ms (6%) + Net 8.00 ms (31%, 8 RTT))</title>
 <text x="156" y="295.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="166" y="282" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-deep-join-graph-clip-7)">
 <rect x="166.0" y="282" width="337.2" height="18" class="b-peer"/>
 <line x1="503.2" y1="282" x2="503.2" y2="300" class="b-div"/>
-<rect x="503.2" y="282" width="30.6" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
-<line x1="533.9" y1="282" x2="533.9" y2="300" class="b-div"/>
-<rect x="533.9" y="282" width="168.0" height="18" fill="url(#bench-deep-join-graph-dots-peer)"/>
+<rect x="503.2" y="282" width="31.0" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
+<line x1="534.2" y1="282" x2="534.2" y2="300" class="b-div"/>
+<rect x="534.2" y="282" width="166.3" height="18" fill="url(#bench-deep-join-graph-dots-peer)"/>
 </g>
-<text x="617.9" y="294.5" text-anchor="middle" class="b-pgpct">31%</text>
+<text x="617.4" y="294.5" text-anchor="middle" class="b-pgpct">31%</text>
 </g>
 <text x="20" y="354" class="b-s">Dashed blue line = 100 (pgdorm baseline) · % inside hatched / dotted segments = PG Server / Network share · lower is better</text>
 </svg>
