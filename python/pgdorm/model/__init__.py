@@ -104,6 +104,7 @@ from pgdorm.model._fts_json import (
     ts_rank_cd,
     websearch_to_tsquery,
 )
+from pgdorm.model._ir_specs import DdlFkSpec
 from pgdorm.model._meta import TableMeta, extract_class_annotations
 from pgdorm.model._object_specs import RelationProtocol, TriggerSpec
 from pgdorm.model._registry import FrozenRegistry, Registry
@@ -165,6 +166,7 @@ __all__ = [
     "CtiDisjointSpec",
     "CtiSubtypeInfo",
     "CustomType",
+    "DdlFkSpec",
     "DiscriminatedRootInfo",
     "Expr",
     "ExprArg",

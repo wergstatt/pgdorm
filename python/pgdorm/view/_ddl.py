@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from pgdorm._pgdorm import RustCompiledDdl
+from pgdorm.enums import IndexMethod, IndexOrder
 from pgdorm.model import SchemaLintError
 from pgdorm.query import compile as compile_query
 from pgdorm.view._view import MaterializedView, View
@@ -24,12 +25,12 @@ class _CreateIndexSpec:
     table: str
     name: str
     columns: list[str]
-    column_orders: list[str]
+    column_orders: list[IndexOrder]
     unique: bool
     nulls_not_distinct: bool
     concurrently: bool
     where_sql: str | None
-    using: str
+    using: IndexMethod
     opclass: str | None
     exprs: list[str | None]
 
@@ -66,7 +67,7 @@ def compile_create_view(
                 nulls_not_distinct=idx.nulls_not_distinct,
                 concurrently=False,
                 where_sql=idx.where_sql,
-                using=str(idx.using),
+                using=idx.using,
                 opclass=idx.opclass,
                 exprs=list(idx.exprs),
             )

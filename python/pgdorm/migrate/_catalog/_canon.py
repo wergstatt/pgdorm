@@ -80,20 +80,8 @@ def _table_ddl_key(tbl: TableSnapshot) -> _TableDdlKey:
 
 
 def _scratch_ddl(scratch_name: str, tbl: TableSnapshot) -> RustCompiledDdl:
-    col_specs = [
-        (
-            c.name,
-            c.pg_type,
-            c.nullable,
-            c.identity,
-            c.default_sql,
-            c.generated_expr,
-            c.generated_stored,
-        )
-        for c in tbl.columns
-    ]
     chk_specs = [(chk.name, chk.expr_sql) for chk in tbl.checks]
-    return RustCompiledDdl.create_temp_scratch(scratch_name, col_specs, chk_specs)
+    return RustCompiledDdl.create_temp_scratch(scratch_name, list(tbl.columns), chk_specs)
 
 
 def _collect_pk_func_checks(tables: Iterable[TableSnapshot]) -> tuple[list[_PkFuncCheck], set[str]]:

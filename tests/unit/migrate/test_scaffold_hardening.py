@@ -15,11 +15,11 @@ def test_sequence_maxvalue_clamped_for_int2_and_int4() -> None:
         last_value=5,
         max_value=9223372036854775807,
     )
-    assert seq.to_identity_options(5, pg_type="smallint")[3] == 32767
-    assert seq.to_identity_options(5, pg_type="int2")[3] == 32767
-    assert seq.to_identity_options(5, pg_type="integer")[3] == 2147483647
-    assert seq.to_identity_options(5, pg_type="int4")[3] == 2147483647
-    assert seq.to_identity_options(5, pg_type="bigint")[3] == 9223372036854775807
+    assert seq.to_identity_options(5, pg_type="smallint").max_value == 32767
+    assert seq.to_identity_options(5, pg_type="int2").max_value == 32767
+    assert seq.to_identity_options(5, pg_type="integer").max_value == 2147483647
+    assert seq.to_identity_options(5, pg_type="int4").max_value == 2147483647
+    assert seq.to_identity_options(5, pg_type="bigint").max_value == 9223372036854775807
 
     spec = pgm_assimilate.SerialConversionSpec(
         source_table="items",
@@ -37,7 +37,7 @@ def test_sequence_maxvalue_clamped_for_int2_and_int4() -> None:
     add_id = ops[0]
     assert isinstance(add_id, pgm.AddColumnIdentity)
     assert add_id.seq_options is not None
-    assert add_id.seq_options[3] == 2147483647
+    assert add_id.seq_options.max_value == 2147483647
 
 
 def test_assimilate_enums_rewrites_constraints_and_avoids_type_collision() -> None:

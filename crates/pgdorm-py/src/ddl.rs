@@ -60,7 +60,7 @@ impl PyCompiledDdl {
         schema: String,
         table: String,
         column: String,
-        seq_options: Option<PyIdentitySeqOptionsTuple>,
+        seq_options: Option<PyIdentitySeqOptions>,
     ) -> Self {
         Self::from_stmt(&build_col_identity(
             schema,

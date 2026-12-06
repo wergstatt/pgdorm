@@ -347,7 +347,7 @@ def test_error_matches_on_violation_errors() -> None:
     assert uq_err.matches(pg.Unique(Dormitory.code))
     assert uq_err.matches(uq_err.constraint_name)
     assert not uq_err.matches(Guest.full_name)
-    assert not uq_err.matches(123)
+    assert not uq_err.matches(123)  # ty: ignore[invalid-argument-type]
 
     pk_err = pg.UniqueViolationError("pk dup")
     pk_err.table_name = "dormitory"
@@ -361,7 +361,7 @@ def test_error_matches_on_violation_errors() -> None:
     assert ck_err.matches(pgm.legacy_check("length(code) > 0"))
     assert ck_err.matches(ck_err.constraint_name)
     assert not ck_err.matches(pg.Check(Dormitory.code != ""))
-    assert not ck_err.matches(123)
+    assert not ck_err.matches(123)  # ty: ignore[invalid-argument-type]
 
     fk_err = pg.ForeignKeyViolationError("fk")
     assert not fk_err.matches(Dormitory.region_id)
@@ -376,5 +376,6 @@ def test_error_matches_on_violation_errors() -> None:
             (Dormitory.region_id,), (Region.region_id,), on_delete=pg.enums.OnDelete.RESTRICT
         )
     )
+    assert dorm_region_fk.name is not None
     assert fk_err.matches(dorm_region_fk.name)
-    assert not fk_err.matches(123)
+    assert not fk_err.matches(123)  # ty: ignore[invalid-argument-type]

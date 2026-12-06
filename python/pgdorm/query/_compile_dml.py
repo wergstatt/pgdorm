@@ -14,12 +14,13 @@ from pgdorm.query._compile_select import (
 from pgdorm.query._compile_specs import (
     InsertCompileSpec,
     InsertManyCompileSpec,
-    InsertParam,
+    InsertValueSpec,
+    MergeClauseCompileSpec,
     MergeCompileSpec,
-    MergeSourceSpec,
-    OnConflictWireSpec,
+    MergeSourceCompileSpec,
+    OnConflictCompileSpec,
     UpdateCompileSpec,
-    UpdateParam,
+    UpdateSetSpec,
 )
 from pgdorm.query._cti import compile_cti_insert
 from pgdorm.query._cti_dml import cti_delete, cti_update
@@ -47,71 +48,67 @@ from pgdorm.query._merge import (
 )
 from pgdorm.query._select import CurrvalRef, UnsafeDmlError, UpdateValue
 
-type _InsertParam = InsertParam
-type _UpdateParam = UpdateParam
-type _OnConflictWire = OnConflictWireSpec
-type _MergeSourceWire = MergeSourceSpec
-
 
 def _encode_set_pairs(
     tbl: type[Table], pairs: Sequence[tuple[str, UpdateValue]]
-) -> tuple[list[str], list[_UpdateParam], list[RustPgType | str]]:
-    set_cols = [k for k, _ in pairs]
-    set_vals: list[_UpdateParam] = []
-    set_types: list[RustPgType | str] = []
+) -> list[UpdateSetSpec]:
+    sets: list[UpdateSetSpec] = []
     for k, v in pairs:
         if isinstance(v, ParamRefBase):
             col = tbl.__pg_columns__[k]
-            set_vals.append(RustExpr.param_slot(v.name, v.pg_type or col.rust_pg_type))
-            set_types.append("__expr__")
+            sets.append(
+                UpdateSetSpec(
+                    column=k, expr=RustExpr.param_slot(v.name, v.pg_type or col.rust_pg_type)
+                )
+            )
         elif isinstance(v, ExprBase):
-            set_vals.append(v._rust)
-            set_types.append("__expr__")
+            sets.append(UpdateSetSpec(column=k, expr=v._rust))
         elif isinstance(v, ColBase):
-            set_vals.append(v._rust_col())
-            set_types.append("__expr__")
+            sets.append(UpdateSetSpec(column=k, expr=v._rust_col()))
         else:
             col = tbl.__pg_columns__[k]
-            set_vals.append(col._bind_value(v))
-            set_types.append(col.rust_pg_type)
-    touched = touched_stamp_columns(tbl)
-    set_vals.extend(RustExpr.func("now", []) for _ in touched)
-    set_types.extend("__expr__" for _ in touched)
-    return [*set_cols, *touched], set_vals, set_types
+            sets.append(UpdateSetSpec(column=k, value=col._bind_value(v), pg_type=col.rust_pg_type))
+    sets.extend(
+        UpdateSetSpec(column=n, expr=RustExpr.func("now", [])) for n in touched_stamp_columns(tbl)
+    )
+    return sets
 
 
 def _compile_on_conflict(
     tbl: type[Table],
     spec: OnConflictSpec | None,
-) -> _OnConflictWire | None:
+) -> OnConflictCompileSpec | None:
     match spec:
         case None:
             return None
         case OnConflictDoNothing(target=cols):
-            return ("do_nothing", list(cols), None)
+            return OnConflictCompileSpec(action="do_nothing", target_columns=list(cols))
         case OnConflictDoUpdate(target=cols, sets=sets, where=where):
-            set_cols, set_vals, set_types = _encode_set_pairs(tbl, sets)
-            where_rust = where._rust if where is not None else None
-            return ("do_update", list(cols), (set_cols, set_vals, set_types, where_rust))
+            return OnConflictCompileSpec(
+                action="do_update",
+                target_columns=list(cols),
+                sets=_encode_set_pairs(tbl, sets),
+                where_expr=where._rust if where is not None else None,
+            )
         case OnConflictDoSelect(target=cols, lock=lock):
-            return ("do_select", list(cols), lock)
+            return OnConflictCompileSpec(action="do_select", target_columns=list(cols), lock=lock)
         case _:
             assert_never(spec)
 
 
-def _compile_merge_clause(
-    tbl: type[Table], clause: MergeClause
-) -> tuple[bool, str, list[tuple[str, str]]]:
+def _compile_merge_clause(tbl: type[Table], clause: MergeClause) -> MergeClauseCompileSpec:
     match clause:
         case MergeMatchedUpdate(sets=sets):
-            touched = [(n, "now()") for n in touched_stamp_columns(tbl, skip=dict(sets))]
-            return (True, "update", [*sets, *touched])
+            touched = list(touched_stamp_columns(tbl, skip=dict(sets)))
+            return MergeClauseCompileSpec(
+                matched=True, action="update", pairs=list(sets), stamp_now_columns=touched
+            )
         case MergeMatchedDelete():
-            return (True, "delete", [])
+            return MergeClauseCompileSpec(matched=True, action="delete")
         case MergeNotMatchedInsert(columns=cols):
-            return (False, "insert", list(cols))
+            return MergeClauseCompileSpec(matched=False, action="insert", pairs=list(cols))
         case MergeNotMatchedDoNothing():
-            return (False, "do_nothing", [])
+            return MergeClauseCompileSpec(matched=False, action="do_nothing")
         case _:
             assert_never(clause)
 
@@ -128,8 +125,7 @@ def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> Rus
         inst = tbl(**dict.fromkeys(default_insert_nulls(tbl)))
     schema = resolve_schema(tbl, search_path)
     ins_cols: list[str] = []
-    vals: list[_InsertParam] = []
-    types: list[RustPgType | str] = []
+    vals: list[InsertValueSpec] = []
     for col_idx, name in enumerate(tbl.__pg_column_order__):
         c = tbl.__pg_columns__[name]
         if c.generated is not None:
@@ -138,19 +134,25 @@ def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> Rus
         if isinstance(val, CurrvalRef):
             ref_schema = val.table.__pg_schema__ or search_path
             ins_cols.append(c.name)
-            vals.append((ref_schema, val.table.__pg_table__, val.column))
-            types.append("__currval__")
+            vals.append(
+                InsertValueSpec(
+                    kind="currval",
+                    currval_schema=ref_schema,
+                    currval_table=val.table.__pg_table__,
+                    currval_column=val.column,
+                )
+            )
             continue
         if isinstance(val, ParamRefBase):
             ins_cols.append(c.name)
-            vals.append((val.name, c.rust_pg_type))
-            types.append("__param_slot__")
+            vals.append(
+                InsertValueSpec(kind="param_slot", slot_name=val.name, pg_type=c.rust_pg_type)
+            )
             continue
         if is_col_omitted(inst, col_idx, c, val):
             continue
         ins_cols.append(c.name)
-        vals.append(c._bind_value(val))
-        types.append(c.rust_pg_type)
+        vals.append(InsertValueSpec(kind="param", value=c._bind_value(val), pg_type=c.rust_pg_type))
     on_conflict = _compile_on_conflict(tbl, stmt._on_conflict)
     return RustCompiledQuery.compile_insert(
         InsertCompileSpec(
@@ -158,7 +160,6 @@ def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> Rus
             table=tbl.__pg_table__,
             columns=ins_cols,
             values=vals,
-            value_types=types,
             returning=stmt._returning,
             on_conflict=on_conflict,
             tag=stmt._tag,
@@ -170,12 +171,12 @@ def _compile_insert_many_columns(
     tbl: type[Table], instances: tuple[Table, ...]
 ) -> tuple[
     list[str],
-    list[RustPgType | str],
+    list[RustPgType],
     list[list[PgValue]],
     list[tuple[list[bool], str | None] | None] | None,
 ]:
     im_cols: list[str] = []
-    col_types: list[RustPgType | str] = []
+    col_types: list[RustPgType] = []
     col_arrays: list[list[PgValue]] = []
     col_defaults: list[tuple[list[bool], str | None] | None] = []
     has_mixed_default = False
@@ -208,7 +209,7 @@ def compile_insert_many[T: Table](
     tbl = stmt._table
     if stmt._by_name_plan is not None:
         im_cols, col_arrays, col_defaults = extract_plan_columns(tbl, stmt._by_name_plan)
-        col_types: list[RustPgType | str] = [tbl.__pg_columns__[n].rust_pg_type for n in im_cols]
+        col_types: list[RustPgType] = [tbl.__pg_columns__[n].rust_pg_type for n in im_cols]
     elif stmt._instances:
         im_cols, col_types, col_arrays, col_defaults = _compile_insert_many_columns(
             tbl, stmt._instances
@@ -241,7 +242,7 @@ def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> Rus
             "predicate. Add .where(...) or call .allow_full_table(reason=...) if a "
             "full-table update is intended."
         )
-    set_cols, set_vals, set_types = _encode_set_pairs(tbl, stmt._sets)
+    sets = _encode_set_pairs(tbl, stmt._sets)
     eff_filter = and_filter(
         relation_filter(tbl, include_user_filters=(stmt._unfiltered_reason is None)), stmt._filter
     )
@@ -250,9 +251,7 @@ def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> Rus
         UpdateCompileSpec(
             schema=resolve_schema(tbl, search_path),
             table=tbl.__pg_table__,
-            set_columns=set_cols,
-            set_values=set_vals,
-            set_types=set_types,
+            sets=sets,
             from_tables=encode_from_tables(
                 stmt._from_tables, resolve_schema_fn=lambda s: resolve_schema(s, search_path)
             ),
@@ -298,7 +297,7 @@ def compile_merge[TargetT: Table, SourceT: Table](
     match stmt._source:
         case MergeUnnestSource(table=src_tbl, rows=rows):
             src_cols: list[str] = []
-            src_types: list[RustPgType | str] = []
+            src_types: list[RustPgType] = []
             src_arrays: list[list[PgValue]] = []
             for col_idx, name in enumerate(src_tbl.__pg_column_order__):
                 c = src_tbl.__pg_columns__[name]
@@ -312,13 +311,22 @@ def compile_merge[TargetT: Table, SourceT: Table](
                 src_cols.append(c.name)
                 src_types.append(c.rust_pg_type)
                 src_arrays.append([c._bind_value(v) for v in col_vals])
-            source_spec: _MergeSourceWire = ("unnest", (src_cols, src_types, src_arrays))
+            source_spec = MergeSourceCompileSpec(
+                kind="unnest",
+                columns=src_cols,
+                column_types=src_types,
+                column_arrays=src_arrays,
+            )
         case MergeSelectSource(stmt=sub_sel):
-            source_spec = ("select", compile_select(sub_sel, search_path=search_path))
+            source_spec = MergeSourceCompileSpec(
+                kind="select", select_query=compile_select(sub_sel, search_path=search_path)
+            )
         case src_tbl:
             src_is_temp = src_tbl.__pg_temp_mode__ is not None
             src_schema = None if src_is_temp else (src_tbl.__pg_schema__ or search_path)
-            source_spec = ("table", (src_schema, src_tbl.__pg_table__, src_is_temp))
+            source_spec = MergeSourceCompileSpec(
+                kind="table", schema=src_schema, table=src_tbl.__pg_table__, is_temp=src_is_temp
+            )
     clauses = [_compile_merge_clause(stmt._table, c) for c in stmt._clauses]
     target_rel_f = relation_filter(
         tbl, qualifier="t", include_user_filters=(stmt._unfiltered_reason is None)

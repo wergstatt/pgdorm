@@ -1,14 +1,13 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import Literal, Self
+from typing import Self
 
-from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType
+from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.enums import RowLockMode, _require_opt_enum
 from pgdorm.model import (
     Assign,
     ColBase,
     Expr,
-    PgValue,
     QueryBuildError,
     Table,
     UnsetType,
@@ -17,7 +16,7 @@ from pgdorm.query._by_name import (
     apply_explicit_conflict_sets,
     auto_conflict_sets,
 )
-from pgdorm.query._compile_specs import InsertFromSelectCompileSpec
+from pgdorm.query._compile_specs import InsertFromSelectCompileSpec, OnConflictCompileSpec
 from pgdorm.query._compose import SetOpBase, WithQuery
 from pgdorm.query._select import (
     Executable,
@@ -200,24 +199,14 @@ def resolve_insert_select_columns(
     return tuple(names)
 
 
-type _UpdateWireParam = PgValue | RustExpr
-type _OnConflictWire = (
-    tuple[Literal["do_nothing"], list[str], None]
-    | tuple[
-        Literal["do_update"],
-        list[str],
-        tuple[list[str], list[_UpdateWireParam], list[RustPgType | str], RustExpr | None],
-    ]
-    | tuple[Literal["do_select"], list[str], str | None]
-)
-
-
 def compile_insert_from_select[T: Table](
     stmt: InsertFromSelect[T],
     *,
     schema: str | None,
     compile_source: Callable[[InsertSourceQuery], RustCompiledQuery],
-    compile_on_conflict: Callable[[type[Table], OnConflictSpec | None], _OnConflictWire | None],
+    compile_on_conflict: Callable[
+        [type[Table], OnConflictSpec | None], OnConflictCompileSpec | None
+    ],
 ) -> RustCompiledQuery:
     compiled_source = compile_source(stmt._source)
     return RustCompiledQuery.compile_insert_from_select(

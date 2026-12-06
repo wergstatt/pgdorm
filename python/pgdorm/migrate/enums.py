@@ -2,6 +2,8 @@
 
 from enum import StrEnum
 
+from pgdorm.enums import GrantScope as GrantScope
+
 __all__ = [
     "AdoptOutputFormat",
     "CommentPolicy",
@@ -22,12 +24,6 @@ __all__ = [
 class CommentPolicy(StrEnum):
     IGNORE_UNDECLARED = "ignore_undeclared"
     MANAGE = "manage"
-
-
-class GrantScope(StrEnum):
-    SCHEMA_USAGE = "schema_usage"
-    ALL_TABLES = "all_tables"
-    ALL_SEQUENCES = "all_sequences"
 
 
 class ConstraintKind(StrEnum):

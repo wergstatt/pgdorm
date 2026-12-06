@@ -14,6 +14,24 @@ _str_tuple = _js.str_tuple
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class DdlColSpec:
+    name: str
+    pg_type: str
+    nullable: bool = False
+    identity: bool = False
+    default_sql: str | None = None
+    generated_expr: str | None = None
+    generated_stored: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DdlCheckSpec:
+    name: str
+    expr_sql: str
+    enforced: bool = True
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ColumnSnapshot:
     name: str
     pg_type: str

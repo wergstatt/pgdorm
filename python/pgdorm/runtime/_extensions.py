@@ -7,11 +7,11 @@ from pgdorm._pgdorm import (
     RustCompiledQuery,
     create_extension_ddl,
     ddl_as_query,
-    quote_ident,
 )
 from pgdorm.model import (
     EXTENSION_SCHEMA,
     AnyTable,
+    DdlFkSpec,
     ResolvedForeignKey,
     SchemaLintError,
     order_tables_for_ddl,
@@ -47,26 +47,20 @@ def _build_deferred_fk_ddls(  # pragma: no cover - cyclic FK deferral path
     out: list[tuple[AnyTable, RustCompiledDdl]] = []
     for tbl, fk in deferred_fks:
         schema = tbl.__pg_schema__ or search_path or "public"
-        on_delete: str | None = None
-        if fk.on_delete is not None:
-            if fk.on_delete_columns:
-                cols = ", ".join(quote_ident(c) for c in fk.on_delete_columns)
-                on_delete = f"SET NULL ({cols})"
-            else:
-                on_delete = fk.on_delete.value
-        fk_tuple = (
-            fk.name or "",
-            list(fk.columns),
-            fk.ref_schema or search_path,
-            fk.ref_table,
-            list(fk.ref_columns),
-            on_delete,
-            fk.deferrable,
-            fk.initially_deferred,
-            fk.enforced,
+        fk_spec = DdlFkSpec(
+            name=fk.name or "",
+            columns=list(fk.columns),
+            ref_schema=fk.ref_schema or search_path,
+            ref_table=fk.ref_table,
+            ref_columns=list(fk.ref_columns),
+            on_delete=fk.on_delete,
+            on_delete_columns=fk.on_delete_columns,
+            deferrable=fk.deferrable,
+            initially_deferred=fk.initially_deferred,
+            enforced=fk.enforced,
         )
         ddl = RustCompiledDdl.add_foreign_key(
-            schema, tbl.__pg_table__, fk_tuple, not_valid=False, enforced=fk.enforced
+            schema, tbl.__pg_table__, fk_spec, not_valid=False, enforced=fk.enforced
         )
         out.append((tbl, ddl))
     return out

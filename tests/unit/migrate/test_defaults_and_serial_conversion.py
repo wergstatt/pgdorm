@@ -73,12 +73,21 @@ def test_table_mapping_migrate_serial_validation_and_identity_options() -> None:
     with pytest.raises(ValueError, match="non-identity ServerDefault"):
         TableMapping(target="item", migrate_serial_to=pg.identity())
 
+    from pgdorm.migrate._plan import IdentitySeqOptions
+
     ops = (
         DropColumnDefault(table="a", column="a_id"),
         AddColumnIdentity(
             table="a",
             column="a_id",
-            seq_options=(11, 5, 1, 9223372036854775807, 1, False),
+            seq_options=IdentitySeqOptions(
+                start_with=11,
+                increment_by=5,
+                min_value=1,
+                max_value=9223372036854775807,
+                cache=1,
+                cycle=False,
+            ),
         ),
     )
     plan = compile_plan(ops, schema="public", title="serial_to_id")

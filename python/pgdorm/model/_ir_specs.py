@@ -1,9 +1,17 @@
 """Resolved table-constraint and Rust FFI IR specification dataclasses."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from pgdorm.enums import IndexOrder, OnCommit, OnDelete, PartitionStrategy, _require_enum
+from pgdorm.enums import (
+    IndexMethod,
+    IndexOrder,
+    OnCommit,
+    OnDelete,
+    PartitionStrategy,
+    _require_enum,
+)
 from pgdorm.model._columns import ColBase
 from pgdorm.model._field_specs import GeneratedSpec
 
@@ -39,6 +47,20 @@ class PartitionBy:
     @classmethod
     def hash(cls, *columns: ColBase) -> PartitionBy:
         return cls(strategy=PartitionStrategy.HASH, columns=cls._extract_col_names(columns))
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DdlFkSpec:
+    name: str
+    columns: Sequence[str]
+    ref_schema: str | None = None
+    ref_table: str
+    ref_columns: Sequence[str]
+    on_delete: OnDelete | None = None
+    on_delete_columns: Sequence[str] = ()
+    deferrable: bool = False
+    initially_deferred: bool = False
+    enforced: bool = True
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -86,7 +108,7 @@ class ResolvedIndex:
     unique: bool = False
     nulls_not_distinct: bool = False
     where_sql: str | None = None
-    using: str = "btree"
+    using: IndexMethod = IndexMethod.BTREE
     opclass: str | None = None
     exprs: tuple[str | None, ...] = ()
 

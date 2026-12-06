@@ -10,7 +10,12 @@ from pgdorm.query._compile_select import (
     relation_filter,
     resolve_schema,
 )
-from pgdorm.query._compile_specs import LateralJsonbCompileSpec
+from pgdorm.query._compile_specs import (
+    CteCompileSpec,
+    CteCycleSpec,
+    CteSearchSpec,
+    LateralJsonbCompileSpec,
+)
 from pgdorm.query._compose import Cte, LateralJsonb, SetOpBase, WithQuery, WriteCte, WriteWithQuery
 from pgdorm.query._cte_hoist import collect_unbound_ctes
 from pgdorm.query._insert_select import InsertSourceQuery
@@ -24,17 +29,6 @@ from pgdorm.query._select import (
     TableSource,
     quote_ident,
 )
-
-type _CteWireSpec = tuple[
-    str,
-    list[str],
-    bool,
-    bool | None,
-    RustCompiledQuery,
-    tuple[bool, RustCompiledQuery] | None,
-    tuple[str, list[str], str] | None,
-    tuple[list[str], str, str] | None,
-]
 
 
 def compile_copy_to(
@@ -150,29 +144,35 @@ def _compile_cte_spec(
     *,
     search_path: str | None,
     compile_body: Callable[[Executable[object] | SetOpBase], RustCompiledQuery],
-) -> _CteWireSpec:
+) -> CteCompileSpec:
     if isinstance(c, WriteCte):
-        return (
-            c.name,
-            list(c.columns),
-            False,
-            c.materialized,
-            compile_body(c.base),
-            None,
-            None,
-            None,
+        return CteCompileSpec(
+            name=c.name,
+            columns=list(c.columns),
+            materialized=c.materialized,
+            base=compile_body(c.base),
         )
-    return (
-        c.name,
-        list(c.columns),
-        c.recursive,
-        c.materialized,
-        compile_subquery(c.base, search_path=search_path),
-        (c.recursive_step[0], compile_subquery(c.recursive_step[1], search_path=search_path))
-        if c.recursive_step is not None
-        else None,
-        (c.search[0], list(c.search[1]), c.search[2]) if c.search is not None else None,
-        (list(c.cycle[0]), c.cycle[1], c.cycle[2]) if c.cycle is not None else None,
+    return CteCompileSpec(
+        name=c.name,
+        columns=list(c.columns),
+        recursive=c.recursive,
+        materialized=c.materialized,
+        base=compile_subquery(c.base, search_path=search_path),
+        recursive_step=(
+            (c.recursive_step[0], compile_subquery(c.recursive_step[1], search_path=search_path))
+            if c.recursive_step is not None
+            else None
+        ),
+        search=(
+            CteSearchSpec(order=c.search[0], by_columns=list(c.search[1]), set_column=c.search[2])
+            if c.search is not None
+            else None
+        ),
+        cycle=(
+            CteCycleSpec(columns=list(c.cycle[0]), set_column=c.cycle[1], using_column=c.cycle[2])
+            if c.cycle is not None
+            else None
+        ),
     )
 
 
@@ -211,7 +211,7 @@ def compile_with_query[RetT](
         )
     )
     all_ctes: tuple[Cte | WriteCte, ...] = (*extra, *stmt._ctes)
-    cte_specs: list[_CteWireSpec] = [
+    cte_specs = [
         _compile_cte_spec(c, search_path=search_path, compile_body=body_fn) for c in all_ctes
     ]
     return RustCompiledQuery.compile_with_ctes(cte_specs, body_fn(stmt._main), tag=stmt._tag)

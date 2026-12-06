@@ -14,6 +14,7 @@ use crate::convert::{extract_pg_type, py_to_value};
 use crate::pg_type::py_to_value_ctx;
 
 use crate::query::compose::{parse_on_conflict, parse_returning_items};
+use crate::query::dml_specs::{PyInsertValueSpec, PyOnConflictSpec};
 use crate::query::specs::{PyInsertManySpec, PyReturningSpec};
 use crate::query::PyCompiledQuery;
 use crate::schema::{parse_table_def, PyTableIrSpec};
@@ -21,37 +22,54 @@ use crate::schema::{parse_table_def, PyTableIrSpec};
 pub(super) fn parse_insert_values(
     table: &str,
     columns: &[String],
-    values: &Bound<'_, PyList>,
-    value_types: &Bound<'_, PyList>,
+    values: Vec<PyInsertValueSpec<'_>>,
 ) -> PyResult<Vec<InsertValue>> {
-    if values.len() != value_types.len() {
-        return Err(PyValueError::new_err(
-            "values and value_types length mismatch",
-        ));
+    if values.len() != columns.len() {
+        return Err(PyValueError::new_err("values and columns length mismatch"));
     }
     let mut typed_vals = Vec::with_capacity(values.len());
-    for (idx, (py_val, ty_obj)) in values.iter().zip(value_types.iter()).enumerate() {
-        if let Ok(s) = ty_obj.extract::<String>() {
-            if s == "__currval__" {
-                let (schema, table, column): (Option<String>, String, String) = py_val.extract()?;
+    for (idx, item) in values.into_iter().enumerate() {
+        match item.kind.as_str() {
+            "currval" => {
+                let ref_table = item
+                    .currval_table
+                    .ok_or_else(|| PyValueError::new_err("currval value missing currval_table"))?;
+                let ref_col = item
+                    .currval_column
+                    .ok_or_else(|| PyValueError::new_err("currval value missing currval_column"))?;
                 typed_vals.push(InsertValue::Currval {
-                    schema,
-                    table,
-                    column,
+                    schema: item.currval_schema,
+                    table: ref_table,
+                    column: ref_col,
                 });
-                continue;
             }
-            if s == "__param_slot__" {
-                let (name, slot_ty): (String, Bound<'_, PyAny>) = py_val.extract()?;
-                let ty = extract_pg_type(&slot_ty)?;
+            "param_slot" => {
+                let name = item
+                    .slot_name
+                    .ok_or_else(|| PyValueError::new_err("param_slot value missing slot_name"))?;
+                let ty_obj = item
+                    .pg_type
+                    .as_ref()
+                    .ok_or_else(|| PyValueError::new_err("param_slot value missing pg_type"))?;
+                let ty = extract_pg_type(ty_obj)?;
                 typed_vals.push(InsertValue::ParamSlot(name, ty));
-                continue;
+            }
+            "param" => {
+                let ty_obj = item
+                    .pg_type
+                    .as_ref()
+                    .ok_or_else(|| PyValueError::new_err("param value missing pg_type"))?;
+                let ty = extract_pg_type(ty_obj)?;
+                let col = columns.get(idx).map(String::as_str).unwrap_or("?");
+                let v = py_to_value_ctx(&item.value, &ty, table, col, None)?;
+                typed_vals.push(InsertValue::Param(v, ty));
+            }
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown insert value kind: {other}"
+                )))
             }
         }
-        let ty = extract_pg_type(&ty_obj)?;
-        let col = columns.get(idx).map(String::as_str).unwrap_or("?");
-        let v = py_to_value_ctx(&py_val, &ty, table, col, None)?;
-        typed_vals.push(InsertValue::Param(v, ty));
     }
     Ok(typed_vals)
 }
@@ -86,7 +104,7 @@ pub(super) fn build_insert_many(spec: PyInsertManySpec<'_>) -> PyResult<PyCompil
         parsed_types.push(ty);
         parsed_arrays.push(vals);
     }
-    let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict.as_ref())?;
+    let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict)?;
     Ok(PyCompiledQuery::from_compiled(compile_insert_many(
         &InsertManyStmt {
             schema: spec.schema,
@@ -109,7 +127,7 @@ pub(super) struct PyInsertFromSelectSpec<'py> {
     pub(super) columns: Vec<String>,
     pub(super) source: PyCompiledQuery,
     pub(super) returning: Vec<PyReturningSpec>,
-    pub(super) on_conflict: Option<Bound<'py, PyAny>>,
+    pub(super) on_conflict: Option<PyOnConflictSpec<'py>>,
     pub(super) tag: Option<String>,
 }
 
@@ -119,7 +137,7 @@ pub(super) fn build_insert_from_select(
     let source = spec.source.ast.ok_or_else(|| {
         PyValueError::new_err("INSERT ... SELECT source must be a Select, SetOp, or WithQuery")
     })?;
-    let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict.as_ref())?;
+    let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict)?;
     let stmt = InsertFromSelectStmt {
         schema: spec.schema,
         table: spec.table,

@@ -3,21 +3,20 @@
 use pgdorm_compiler::{
     compile_cti_insert, compile_insert_subtype, compile_lateral_jsonb, compile_merge,
     compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch, CtiInsertStep,
-    CtiInsertStmt, InsertSubtypeStmt, LateralJsonbStmt, LockMode, MergeAction, MergeClause,
-    MergeSource, MergeStmt, OnConflict, OnConflictAction, OrderBy, QueryAst, ReturningItem,
-    SearchOrder, SetOpKind, SetOpStmt, UpdateValue, WithStmt,
+    CtiInsertStmt, InsertSubtypeStmt, InsertValue, LateralJsonbStmt, LockMode, MergeAction,
+    MergeClause, MergeSource, MergeStmt, OnConflict, OnConflictAction, OrderBy, QueryAst,
+    ReturningItem, SearchOrder, SetOpKind, SetOpStmt, UpdateValue, WithStmt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyList;
 
 use crate::convert::extract_pg_type;
-use crate::expr::PyExpr;
 use crate::pg_type::py_to_value_ctx;
+use crate::query::dml_specs::{PyCteDefSpec, PyOnConflictSpec, PyUpdateSetSpec};
 use crate::query::insert_select::parse_insert_values;
 use crate::query::specs::{
-    parse_merge_returning, PyCteDefSpec, PyCtiInsertSpec, PyInsertSubtypeSpec, PyLateralJsonbSpec,
-    PyMergeSpec, PyOrderBySpec, PyReturningSpec,
+    parse_merge_returning, PyCtiInsertSpec, PyInsertSubtypeSpec, PyLateralJsonbSpec, PyMergeSpec,
+    PyOrderBySpec, PyReturningSpec,
 };
 use crate::query::PyCompiledQuery;
 
@@ -50,60 +49,43 @@ pub(super) fn parse_returning_items(items: Vec<PyReturningSpec>) -> PyResult<Vec
 
 pub(super) fn parse_update_sets(
     table: &str,
-    set_columns: Vec<String>,
-    set_values: &Bound<'_, PyList>,
-    set_types: &Bound<'_, PyList>,
+    items: Vec<PyUpdateSetSpec<'_>>,
 ) -> PyResult<Vec<(String, UpdateValue)>> {
-    if set_columns.len() != set_values.len() || set_columns.len() != set_types.len() {
-        return Err(PyValueError::new_err("SET columns/values/types mismatch"));
-    }
-    let mut sets = Vec::with_capacity(set_columns.len());
-    for ((col, py_val), ty_obj) in set_columns
-        .into_iter()
-        .zip(set_values.iter())
-        .zip(set_types.iter())
-    {
-        if let Ok(s) = ty_obj.extract::<String>() {
-            if s == "__expr__" {
-                let expr: PyExpr = py_val.extract()?;
-                sets.push((col, UpdateValue::Expr(expr.inner)));
-                continue;
-            }
+    let mut sets = Vec::with_capacity(items.len());
+    for item in items {
+        if let Some(expr) = item.expr {
+            sets.push((item.column, UpdateValue::Expr(expr.inner)));
+            continue;
         }
-        let ty = extract_pg_type(&ty_obj)?;
-        let v = py_to_value_ctx(&py_val, &ty, table, &col, None)?;
-        sets.push((col, UpdateValue::Param(v, ty)));
+        let ty_obj = item
+            .pg_type
+            .as_ref()
+            .ok_or_else(|| PyValueError::new_err("update set param missing pg_type"))?;
+        let ty = extract_pg_type(ty_obj)?;
+        let v = py_to_value_ctx(&item.value, &ty, table, &item.column, None)?;
+        sets.push((item.column, UpdateValue::Param(v, ty)));
     }
     Ok(sets)
 }
 
 pub(super) fn parse_on_conflict(
     table: &str,
-    oc: Option<&Bound<'_, PyAny>>,
+    oc: Option<PyOnConflictSpec<'_>>,
 ) -> PyResult<Option<OnConflict>> {
-    let Some(oc_obj) = oc else {
+    let Some(oc_spec) = oc else {
         return Ok(None);
     };
-    let (action_str, target_columns, payload): (String, Vec<String>, Bound<'_, PyAny>) =
-        oc_obj.extract()?;
-    let action = match action_str.as_str() {
+    let action = match oc_spec.action.as_str() {
         "do_nothing" => OnConflictAction::DoNothing,
         "do_update" => {
-            let (set_cols, set_vals, set_types, where_expr): (
-                Vec<String>,
-                Bound<'_, PyList>,
-                Bound<'_, PyList>,
-                Option<PyExpr>,
-            ) = payload.extract()?;
-            let sets = parse_update_sets(table, set_cols, &set_vals, &set_types)?;
+            let sets = parse_update_sets(table, oc_spec.sets)?;
             OnConflictAction::DoUpdate {
                 sets,
-                where_clause: where_expr.map(|e| Box::new(e.inner)),
+                where_clause: oc_spec.where_expr.map(|e| Box::new(e.inner)),
             }
         }
         "do_select" => {
-            let lock_str: Option<String> = payload.extract()?;
-            let lock = match lock_str.as_deref() {
+            let lock = match oc_spec.lock.as_deref() {
                 None => None,
                 Some("update") => Some(LockMode::ForUpdate),
                 Some("no_key_update") => Some(LockMode::ForNoKeyUpdate),
@@ -124,34 +106,35 @@ pub(super) fn parse_on_conflict(
         }
     };
     Ok(Some(OnConflict {
-        target_columns,
+        target_columns: oc_spec.target_columns,
         action,
     }))
 }
 
 pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
-    let (src_kind, src_payload): (String, Bound<'_, PyAny>) = spec.source.extract()?;
-    let parsed_source = match src_kind.as_str() {
+    let src = spec.source;
+    let parsed_source = match src.kind.as_str() {
         "table" => {
-            let (schema, table, is_temp): (Option<String>, String, bool) = src_payload.extract()?;
+            let table = src
+                .table
+                .ok_or_else(|| PyValueError::new_err("MERGE USING table requires table name"))?;
             MergeSource::Table {
-                schema,
+                schema: src.schema,
                 table,
-                is_temp,
+                is_temp: src.is_temp,
             }
         }
         "unnest" => {
-            let (columns, col_types, col_arrays): (
-                Vec<String>,
-                Bound<'_, PyList>,
-                Bound<'_, PyList>,
-            ) = src_payload.extract()?;
-            let mut parsed_types = Vec::with_capacity(col_types.len());
-            let mut parsed_arrays = Vec::with_capacity(col_arrays.len());
-            for (col_idx, (ty_obj, py_col)) in col_types.iter().zip(col_arrays.iter()).enumerate() {
-                let ty = extract_pg_type(&ty_obj)?;
-                let py_list = py_col.cast::<PyList>()?;
-                let col_name = columns.get(col_idx).map(String::as_str).unwrap_or("?");
+            let mut parsed_types = Vec::with_capacity(src.column_types.len());
+            let mut parsed_arrays = Vec::with_capacity(src.column_arrays.len());
+            for (col_idx, (ty_obj, py_list)) in src
+                .column_types
+                .iter()
+                .zip(src.column_arrays.iter())
+                .enumerate()
+            {
+                let ty = extract_pg_type(ty_obj)?;
+                let col_name = src.columns.get(col_idx).map(String::as_str).unwrap_or("?");
                 let mut vals = Vec::with_capacity(py_list.len());
                 for (row_idx, item) in py_list.iter().enumerate() {
                     vals.push(py_to_value_ctx(
@@ -166,19 +149,21 @@ pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
                 parsed_arrays.push(vals);
             }
             MergeSource::Unnest {
-                columns,
+                columns: src.columns,
                 column_types: parsed_types,
                 column_arrays: parsed_arrays,
             }
         }
         "select" => {
-            let sub: PyRef<'_, PyCompiledQuery> = src_payload.extract()?;
-            let Some(QueryAst::Select(sel)) = &sub.ast else {
+            let sub = src
+                .select_query
+                .ok_or_else(|| PyValueError::new_err("MERGE USING select requires select_query"))?;
+            let Some(QueryAst::Select(sel)) = sub.ast else {
                 return Err(PyValueError::new_err(
                     "MERGE USING select requires a SELECT query",
                 ));
             };
-            MergeSource::Select(sel.clone())
+            MergeSource::Select(sel)
         }
         other => {
             return Err(PyValueError::new_err(format!(
@@ -187,10 +172,21 @@ pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
         }
     };
     let mut parsed_clauses = Vec::with_capacity(spec.clauses.len());
-    for (matched, kind, pairs) in spec.clauses {
-        let action = match kind.as_str() {
-            "update" => MergeAction::Update { sets: pairs },
-            "insert" => MergeAction::Insert { columns: pairs },
+    for clause in spec.clauses {
+        let action = match clause.action.as_str() {
+            "update" => {
+                let mut sets = clause.pairs;
+                sets.extend(
+                    clause
+                        .stamp_now_columns
+                        .into_iter()
+                        .map(|col| (col, "now()".to_owned())),
+                );
+                MergeAction::Update { sets }
+            }
+            "insert" => MergeAction::Insert {
+                columns: clause.pairs,
+            },
             "delete" => MergeAction::Delete,
             "do_nothing" => MergeAction::DoNothing,
             other => {
@@ -199,7 +195,10 @@ pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
                 )))
             }
         };
-        parsed_clauses.push(MergeClause { matched, action });
+        parsed_clauses.push(MergeClause {
+            matched: clause.matched,
+            action,
+        });
     }
 
     let parsed_ret = parse_merge_returning(spec.returning)?;
@@ -262,18 +261,18 @@ pub(super) fn build_with_ctes(
     tag: Option<String>,
 ) -> PyResult<PyCompiledQuery> {
     let mut parsed = Vec::with_capacity(ctes.len());
-    for (name, columns, recursive, mat, base, rec_step, search, cycle) in ctes {
-        let materialized = mat.map(|m| {
+    for cte in ctes {
+        let materialized = cte.materialized.map(|m| {
             if m {
                 CteMaterialized::Materialized
             } else {
                 CteMaterialized::NotMaterialized
             }
         });
-        let parsed_search = match search {
+        let parsed_search = match cte.search {
             None => None,
-            Some((order_str, by_columns, set_column)) => {
-                let order = match order_str.as_str() {
+            Some(s) => {
+                let order = match s.order.as_str() {
                     "depth" => SearchOrder::Depth,
                     "breadth" => SearchOrder::Breadth,
                     other => {
@@ -284,20 +283,21 @@ pub(super) fn build_with_ctes(
                 };
                 Some(CteSearch {
                     order,
-                    by_columns,
-                    set_column,
+                    by_columns: s.by_columns,
+                    set_column: s.set_column,
                 })
             }
         };
-        let parsed_cycle = cycle.map(|(columns, set_column, using_column)| CteCycle {
-            columns,
-            set_column,
-            using_column,
+        let parsed_cycle = cte.cycle.map(|c| CteCycle {
+            columns: c.columns,
+            set_column: c.set_column,
+            using_column: c.using_column,
         });
-        let base_ast = base
+        let base_ast = cte
+            .base
             .ast
             .ok_or_else(|| PyValueError::new_err("CTE base must be a SELECT/SetOp/With"))?;
-        let step_ast = match rec_step {
+        let step_ast = match cte.recursive_step {
             None => None,
             Some((ua, q)) => Some((
                 ua,
@@ -307,9 +307,9 @@ pub(super) fn build_with_ctes(
             )),
         };
         parsed.push(CteDef {
-            name,
-            columns,
-            recursive,
+            name: cte.name,
+            columns: cte.columns,
+            recursive: cte.recursive,
             materialized,
             base: base_ast,
             recursive_step: step_ast,
@@ -354,37 +354,22 @@ pub(super) fn build_lateral_jsonb(spec: PyLateralJsonbSpec) -> PyCompiledQuery {
 }
 
 pub(super) fn build_cti_insert(spec: PyCtiInsertSpec<'_>) -> PyResult<PyCompiledQuery> {
-    let typed_root = parse_insert_values(
-        &spec.root_table,
-        &spec.root_cols,
-        &spec.root_values,
-        &spec.root_types,
-    )?;
+    let typed_root = parse_insert_values(&spec.root_table, &spec.root_cols, spec.root_values)?;
     let mut parsed_steps = Vec::with_capacity(spec.steps.len());
-    for item in spec.steps.iter() {
-        let (schema, table, pk_name, disc_name, extra_cols, ret_cols): (
-            Option<String>,
-            String,
-            String,
-            Option<String>,
-            Bound<'_, PyList>,
-            Vec<String>,
-        ) = item.extract()?;
-        let mut parsed_extra = Vec::with_capacity(extra_cols.len());
-        for ec in extra_cols.iter() {
-            let (cname, py_val, ty_obj): (String, Bound<'_, PyAny>, Bound<'_, PyAny>) =
-                ec.extract()?;
-            let ty = extract_pg_type(&ty_obj)?;
-            let v = py_to_value_ctx(&py_val, &ty, &table, &cname, None)?;
-            parsed_extra.push((cname, v, ty));
+    for step in spec.steps {
+        let mut parsed_extra = Vec::with_capacity(step.extra_cols.len());
+        for ec in step.extra_cols {
+            let ty = extract_pg_type(&ec.pg_type)?;
+            let v = py_to_value_ctx(&ec.value, &ty, &step.table, &ec.name, None)?;
+            parsed_extra.push((ec.name, v, ty));
         }
         parsed_steps.push(CtiInsertStep {
-            schema,
-            table,
-            pk_name,
-            disc_name,
+            schema: step.schema,
+            table: step.table,
+            pk_name: step.pk_name,
+            disc_name: step.disc_name,
             extra_cols: parsed_extra,
-            returning_cols: ret_cols,
+            returning_cols: step.returning_cols,
         });
     }
     Ok(PyCompiledQuery::from_compiled(compile_cti_insert(
@@ -402,8 +387,18 @@ pub(super) fn build_cti_insert(spec: PyCtiInsertSpec<'_>) -> PyResult<PyCompiled
 }
 
 pub(super) fn build_insert_subtype(spec: PyInsertSubtypeSpec<'_>) -> PyResult<PyCompiledQuery> {
-    let typed_vals =
-        parse_insert_values(&spec.table, &spec.columns, &spec.values, &spec.value_types)?;
+    if spec.values.len() != spec.value_types.len() {
+        return Err(PyValueError::new_err(
+            "values and value_types length mismatch",
+        ));
+    }
+    let mut typed_vals = Vec::with_capacity(spec.values.len());
+    for (idx, (py_val, ty_obj)) in spec.values.iter().zip(spec.value_types.iter()).enumerate() {
+        let ty = extract_pg_type(&ty_obj)?;
+        let col = spec.columns.get(idx).map(String::as_str).unwrap_or("?");
+        let v = py_to_value_ctx(&py_val, &ty, &spec.table, col, None)?;
+        typed_vals.push(InsertValue::Param(v, ty));
+    }
     Ok(PyCompiledQuery::from_compiled(compile_insert_subtype(
         &InsertSubtypeStmt {
             schema: spec.schema,

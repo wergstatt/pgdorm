@@ -58,6 +58,8 @@ def test_add_foreign_key_ddl_canonicalizes_on_delete_actions() -> None:
     assert len(plan.steps) == 2
     plain_sql = plan.steps[0].sql
     cols_sql = plan.steps[1].sql
+    assert plain_sql is not None
+    assert cols_sql is not None
     assert "ON DELETE SET NULL" in plain_sql
     assert "ON DELETE set_null" not in plain_sql
     assert "ON DELETE SET NULL (dormitory_id)" in cols_sql

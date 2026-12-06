@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Self
+from typing import Literal, Self
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import AsofDirection, JoinKind, LateralJoinKind, _require_enum
@@ -33,7 +33,9 @@ from pgdorm.query._lateral import RowLockMixin, _existing_table_qualifiers
 type TemporalByPair = tuple[ColBase, ColBase]
 type TemporalBy = TemporalByPair | Sequence[TemporalByPair]
 
-_ASOF_OPS: frozendict[AsofDirection, tuple[str, bool, str]] = frozendict(
+_ASOF_OPS: frozendict[
+    AsofDirection, tuple[Literal["<=", "<", ">=", ">"], bool, Literal["+", "-"]]
+] = frozendict(
     {
         AsofDirection.BACKWARD: ("<=", True, "-"),
         AsofDirection.BACKWARD_STRICT: ("<", True, "-"),

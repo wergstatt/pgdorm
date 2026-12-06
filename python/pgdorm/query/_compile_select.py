@@ -18,7 +18,12 @@ from pgdorm.query._compile_helpers import (
     relation_filter,
     resolve_schema,
 )
-from pgdorm.query._compile_specs import JoinCompileSpec, SelectCompileSpec, UnnestCompileSpec
+from pgdorm.query._compile_specs import (
+    JoinCompileSpec,
+    JoinOnPairSpec,
+    SelectCompileSpec,
+    UnnestCompileSpec,
+)
 from pgdorm.query._cti_scope import column_qualifier, cti_parent_joins
 from pgdorm.query._joins import (
     AsofLateralSpec,
@@ -151,17 +156,13 @@ def _compile_join_spec(
         case UsingJoin(cols=ucols):
             return replace(spec, using_cols=list(ucols))
         case OnJoin(pairs=opairs):
-            return replace(spec, on_pairs=list(opairs))
+            return replace(spec, on_pairs=[JoinOnPairSpec.from_tuple(p) for p in opairs])
         case OnExprJoin(expr=oexpr):
             return replace(spec, on_expr=oexpr._rust)
         case CrossJoin():
             return spec
         case _:
             assert_never(j.predicate)
-
-
-def _distinct_spec(distinct: tuple[RustExpr, ...] | None) -> list[RustExpr] | None:
-    return list(distinct) if distinct is not None else None
 
 
 def _check_join_lint(stmt: Select[object]) -> None:
@@ -295,7 +296,7 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
             for_lock=stmt._for_lock,
             is_cte_ref=isinstance(stmt._source, CteSource),
             unnest_from=unnest_from,
-            distinct=_distinct_spec(stmt._distinct),
+            distinct=list(stmt._distinct) if stmt._distinct is not None else None,
         )
     )
 

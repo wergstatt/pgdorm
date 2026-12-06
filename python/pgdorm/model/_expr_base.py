@@ -1,6 +1,6 @@
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from typing import disjoint_base
+from typing import Literal, disjoint_base
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model._arith import resolve_arith_pg_types, resolve_cmp_param_pg_type
@@ -108,10 +108,35 @@ def _resolve_cmp_rhs_override(expr_pg_type: str | None, other: object) -> RustEx
     return None
 
 
+type _ArithOp = Literal["+", "-", "*", "/", "%"]
+type _CmpOp = Literal[
+    "=",
+    "<>",
+    "IS DISTINCT FROM",
+    "IS NOT DISTINCT FROM",
+    "<",
+    "<=",
+    ">",
+    ">=",
+    "LIKE",
+    "NOT LIKE",
+    "ILIKE",
+    "NOT ILIKE",
+    "~",
+    "~*",
+    "!~",
+    "!~*",
+    "<@",
+]
+type _JsonOp = Literal[
+    "->", "->>", "#>", "#>>", "?", "?|", "?&", "json_minus", "#-", "@?", "LIKE", "NOT LIKE", "ILIKE"
+]
+
+
 def _build_arith_rust(
     lhs_rust: RustExpr,
     expr_pg_type: str | None,
-    op: str,
+    op: _ArithOp,
     other: object,
     fallback_rhs: Callable[[], RustExpr],
     *,

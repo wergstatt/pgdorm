@@ -15,6 +15,9 @@ from pgdorm.migrate._plan._ops_col_attr import (
     SetColumnDefault,
     SetNotNull,
 )
+from pgdorm.migrate._plan._ops_col_attr import (
+    IdentitySeqOptions as IdentitySeqOptions,
+)
 from pgdorm.migrate._plan._ops_column import AddColumn, DropColumn
 from pgdorm.migrate._plan._ops_constraint import (
     AddCheck,

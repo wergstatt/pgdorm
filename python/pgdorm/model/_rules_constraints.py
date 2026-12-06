@@ -221,7 +221,7 @@ def _resolve_index_constraint(
         unique=constraint.unique,
         nulls_not_distinct=nnd,
         where_sql=constraint.where_sql,
-        using=str(constraint.using),
+        using=constraint.using,
         opclass=constraint.opclass,
         exprs=exprs,
     )

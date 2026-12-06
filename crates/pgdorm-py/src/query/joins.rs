@@ -15,7 +15,21 @@ use crate::query::compose::{parse_returning_items, parse_update_sets};
 use crate::query::specs::{PyGroupBySpec, PyReturningSpec, PyUnnestSpec, PyUpdateSpec};
 use crate::query::PyCompiledQuery;
 
-pub(super) type PyFromTableSpec = (Option<String>, String, Option<String>, bool);
+#[derive(FromPyObject)]
+pub(super) struct PyFromTableSpec {
+    pub(super) schema: Option<String>,
+    pub(super) table: String,
+    pub(super) alias: Option<String>,
+    pub(super) is_cte_ref: bool,
+}
+
+#[derive(FromPyObject)]
+pub(super) struct PyJoinOnPairSpec {
+    pub(super) left_table: String,
+    pub(super) left_col: String,
+    pub(super) right_table: String,
+    pub(super) right_col: String,
+}
 
 #[derive(FromPyObject)]
 pub(super) struct PyJoinSpec<'py> {
@@ -24,7 +38,7 @@ pub(super) struct PyJoinSpec<'py> {
     pub(super) table: String,
     pub(super) alias: Option<String>,
     pub(super) using_cols: Option<Vec<String>>,
-    pub(super) on_pairs: Option<Vec<(String, String, String, String)>>,
+    pub(super) on_pairs: Option<Vec<PyJoinOnPairSpec>>,
     pub(super) on_expr: Option<PyExpr>,
     pub(super) extra_filter: Option<PyExpr>,
     pub(super) lateral_subquery: Option<PyCompiledQuery>,
@@ -86,11 +100,11 @@ pub(super) fn parse_from_tables(tables: Option<Vec<PyFromTableSpec>>) -> Vec<Fro
     tables
         .unwrap_or_default()
         .into_iter()
-        .map(|(schema, table, alias, is_cte_ref)| FromTable {
-            schema,
-            table,
-            alias,
-            is_cte_ref,
+        .map(|t| FromTable {
+            schema: t.schema,
+            table: t.table,
+            alias: t.alias,
+            is_cte_ref: t.is_cte_ref,
         })
         .collect()
 }
@@ -113,7 +127,11 @@ pub(super) fn parse_join_clauses(joins: Option<Vec<PyJoinSpec<'_>>>) -> PyResult
         let condition = if let Some(u) = j.using_cols {
             JoinCondition::Using(u)
         } else if let Some(on) = j.on_pairs {
-            JoinCondition::On(on)
+            JoinCondition::On(
+                on.into_iter()
+                    .map(|p| (p.left_table, p.left_col, p.right_table, p.right_col))
+                    .collect(),
+            )
         } else if let Some(expr) = j.on_expr {
             JoinCondition::OnExpr(expr.inner)
         } else if matches!(kind, JoinKind::Cross) || lateral_subquery.is_some() {
@@ -171,12 +189,7 @@ pub(super) fn parse_group_by(groups: Option<Vec<PyGroupBySpec>>) -> PyResult<Vec
 }
 
 pub(super) fn build_update(spec: PyUpdateSpec<'_>) -> PyResult<PyCompiledQuery> {
-    let sets = parse_update_sets(
-        &spec.table,
-        spec.set_columns,
-        &spec.set_values,
-        &spec.set_types,
-    )?;
+    let sets = parse_update_sets(&spec.table, spec.sets)?;
     let stmt = UpdateStmt {
         schema: spec.schema,
         table: spec.table,

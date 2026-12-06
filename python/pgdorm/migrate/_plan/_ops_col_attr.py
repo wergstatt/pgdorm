@@ -146,13 +146,21 @@ class AlterColumnExpression(_TableOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class IdentitySeqOptions:
+    start_with: int | None = None
+    increment_by: int | None = None
+    min_value: int | None = None
+    max_value: int | None = None
+    cache: int | None = None
+    cycle: bool | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class AddColumnIdentity(_TableOp):
     op_kind: ClassVar[str] = "add_column_identity"
     table: str
     column: str
-    seq_options: (
-        tuple[int | None, int | None, int | None, int | None, int | None, bool | None] | None
-    ) = None
+    seq_options: IdentitySeqOptions | None = None
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         def _set_identity(col: ColumnSnapshot) -> ColumnSnapshot:

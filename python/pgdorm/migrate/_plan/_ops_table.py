@@ -1,8 +1,12 @@
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl
+from pgdorm.enums import IndexMethod, IndexOrder, PartitionStrategy
 from pgdorm.migrate._catalog import (
+    CheckSnapshot,
+    DdlColSpec,
     HazardLevel,
     LockMode,
     MigrationError,
@@ -10,6 +14,8 @@ from pgdorm.migrate._catalog import (
     MigrationStep,
     SchemaSnapshot,
     TableSnapshot,
+    TemporalSnapshot,
+    UniqueSnapshot,
 )
 from pgdorm.migrate._plan._expr_rewrite import rewrite_table_column_refs
 from pgdorm.migrate._plan._op_base import (
@@ -29,19 +35,20 @@ from pgdorm.migrate._plan._op_base import (
     with_table,
 )
 from pgdorm.migrate._plan._seq_helpers import sequence_ddls_for_columns
+from pgdorm.model import DdlFkSpec, PartitionBy
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreateTableDdlSpec:
     schema: str
     name: str
-    columns: list[tuple[str, str, bool, bool, str | None, str | None, bool]]
+    columns: Sequence[DdlColSpec]
     pk_columns: list[str]
-    uniques: list[tuple[str, list[str], bool]]
-    temporals: list[tuple[str, list[str], str, bool]]
-    fks: list[tuple[str, list[str], str | None, str, list[str], str | None, bool, bool, bool]]
-    checks: list[tuple[str, str, bool]]
-    partition_by: tuple[str, list[str]] | None = None
+    uniques: Sequence[UniqueSnapshot]
+    temporals: Sequence[TemporalSnapshot]
+    fks: Sequence[DdlFkSpec]
+    checks: Sequence[CheckSnapshot]
+    partition_by: PartitionBy | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -153,7 +160,10 @@ class CreateTable(_BaseOp):
         tbl = self.table
         eff_schema, defer = tbl.schema or ctx.schema, frozenset(self.defer_fks)
         part = (
-            (tbl.partition_by.strategy, list(tbl.partition_by.columns))
+            PartitionBy(
+                strategy=PartitionStrategy(tbl.partition_by.strategy.lower()),
+                columns=tbl.partition_by.columns,
+            )
             if tbl.partition_by is not None
             else None
         )
@@ -170,16 +180,10 @@ class CreateTable(_BaseOp):
                     name=tbl.name,
                     columns=[col_spec(c) for c in tbl.columns],
                     pk_columns=list(tbl.pk_columns()),
-                    uniques=[
-                        (u.name, list(u.columns), u.nulls_not_distinct)
-                        for u in tbl.unique_constraints
-                    ],
-                    temporals=[
-                        (t.name, list(t.columns), t.range_column, t.is_primary_key)
-                        for t in tbl.temporal_constraints
-                    ],
+                    uniques=tbl.unique_constraints,
+                    temporals=tbl.temporal_constraints,
                     fks=[fk_spec(fk) for fk in tbl.foreign_keys if fk.name not in defer],
-                    checks=[(c.name, c.expr_sql, c.enforced) for c in tbl.checks],
+                    checks=tbl.checks,
                     partition_by=part,
                 )
             ),
@@ -195,8 +199,8 @@ class CreateTable(_BaseOp):
                         nulls_not_distinct=i.nulls_not_distinct,
                         concurrently=False,
                         where_sql=i.where_sql,
-                        column_orders=list(i.column_orders) or None,
-                        using=i.using,
+                        column_orders=[IndexOrder(o) for o in i.column_orders] or None,
+                        using=IndexMethod(i.using.lower()),
                         opclass=i.opclass,
                         exprs=list(i.exprs),
                     )

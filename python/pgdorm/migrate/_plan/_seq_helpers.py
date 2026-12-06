@@ -1,15 +1,18 @@
 import re
 from collections.abc import Sequence
+from typing import Literal
 
 from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.migrate._catalog import ColumnSnapshot
+
+type _SeqDataType = Literal["smallint", "integer", "bigint"]
 
 _NEXTVAL_RE = re.compile(
     r"^\s*nextval\(\s*'((?:[^']|'')+)'(?:::regclass)?\s*\)\s*$",
     re.IGNORECASE,
 )
 _IDENT_PART_RE = re.compile(r'"((?:[^"]|"")+)"|([^".\s]+)')
-_SEQ_DATA_TYPES: frozendict[str, str] = frozendict(
+_SEQ_DATA_TYPES: frozendict[str, _SeqDataType] = frozendict(
     {
         "smallint": "smallint",
         "int2": "smallint",
@@ -51,7 +54,7 @@ def parse_nextval_sequence(default_sql: str | None) -> tuple[str | None, str] | 
     return _split_regclass_ident(inner)
 
 
-def sequence_data_type(pg_type: str) -> str:
+def sequence_data_type(pg_type: str) -> _SeqDataType:
     return _SEQ_DATA_TYPES.get(pg_type.strip().lower(), "bigint")
 
 
