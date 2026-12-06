@@ -10,7 +10,7 @@ from pgdorm.query._compile_specs import (
     InsertValueSpec,
 )
 from pgdorm.query._dml import Insert, InsertSubtype
-from pgdorm.query._select import CurrvalRef, ReturningRefBase
+from pgdorm.query._select_cols import CurrvalRef, ReturningRefBase
 
 
 def cti_chain(

@@ -3,14 +3,15 @@ from typing import Any, Literal
 
 from pgdorm.enums import GeneratedMode, OnDelete, UniqueNulls, _require_enum, _require_opt_enum
 from pgdorm.model._columns import ColBase
-from pgdorm.model._constraints import (
-    DiscriminatorSpec,
+from pgdorm.model._constraints import DiscriminatorSpec
+from pgdorm.model._defaults import (
     ForeignKeySpec,
     GeneratedSpec,
     SelfForeignKeySpec,
+    ServerDefault,
+    ServerDefaultExprBase,
     _FieldSpec,
 )
-from pgdorm.model._defaults import ServerDefault, ServerDefaultExprBase
 from pgdorm.model._types import (
     UNSET,
     PgValue,

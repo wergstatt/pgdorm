@@ -7,28 +7,26 @@ from pgdorm.migrate._assimilate._adoption import (
     AdoptionMap,
     suggest_adoption_map,
 )
-from pgdorm.migrate._assimilate._codegen_columns import render_table_columns
-from pgdorm.migrate._assimilate._codegen_constraints import (
+from pgdorm.migrate._assimilate._codegen_columns import (
     _TableRenderCtx,
     classify_table_fks,
     collect_inline_column_hints,
     format_tuple_literal,
+    render_table_columns,
     render_table_constraints,
 )
-from pgdorm.migrate._assimilate._codegen_enums import (
-    AssimilatedEnumInfo,
-    collect_referenced_enums,
-    render_assimilated_enums,
-)
-from pgdorm.migrate._assimilate._codegen_expr import render_table_generated
 from pgdorm.migrate._assimilate._codegen_project import (
+    AssimilatedEnumInfo,
     ScaffoldProjection,
     build_scaffold_projection,
+    collect_referenced_enums,
+    render_assimilated_enums,
     rewrite_table_enum_cols,
     snake_to_pascal,
 )
 from pgdorm.migrate._assimilate._codegen_types import (
     render_adoption_map,
+    render_table_generated,
     render_type_table_block,
 )
 from pgdorm.migrate._catalog import (

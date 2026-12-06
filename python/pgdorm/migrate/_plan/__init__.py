@@ -1,13 +1,18 @@
 from pgdorm.migrate._plan._ddl import compile_plan
 from pgdorm.migrate._plan._diff import (
     detect_drift,
+    detect_potential_renames,
     diff_snapshots,
 )
-from pgdorm.migrate._plan._diff_renames import detect_potential_renames
-from pgdorm.migrate._plan._discover import discover_migrations
 from pgdorm.migrate._plan._expr_rewrite import rewrite_table_column_refs
-from pgdorm.migrate._plan._manifest import Migration, MigrationApp, MigrationPlan
-from pgdorm.migrate._plan._object_mirror import (
+from pgdorm.migrate._plan._manifest import (
+    Migration,
+    MigrationApp,
+    MigrationPlan,
+    discover_migrations,
+    render_python_migration,
+)
+from pgdorm.migrate._plan._objects import (
     ObjectMirrorCheckResult,
     ObjectMirrorDrift,
     ObjectMirrorSyncResult,
@@ -63,19 +68,16 @@ from pgdorm.migrate._plan._ops import (
     SetNotNull,
     SyncTypeTable,
     ValidateConstraint,
+    apply_op,
+    apply_ops,
     compute_checksum,
     op_to_dict,
 )
-from pgdorm.migrate._plan._ops_col_attr import IdentitySeqOptions
+from pgdorm.migrate._plan._ops_column import IdentitySeqOptions
 from pgdorm.migrate._plan._order import (
     OperationDependency,
     expr_referenced_columns,
     order_ops_by_dependencies,
-)
-from pgdorm.migrate._plan._render import render_python_migration
-from pgdorm.migrate._plan._replay import (
-    apply_op,
-    apply_ops,
 )
 from pgdorm.migrate._plan._version import (
     format_migration_slug,

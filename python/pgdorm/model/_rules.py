@@ -12,8 +12,6 @@ from pgdorm.model._rules_constraints import (
     resolve_constraints,
     resolve_generated,
     resolve_table_index_names,
-)
-from pgdorm.model._rules_inline import (
     validate_fk_column_name,
     validate_identifier,
     validate_unique_nulls,

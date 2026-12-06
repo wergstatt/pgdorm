@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from enum import Enum
 from typing import (
     Any,
@@ -12,25 +12,27 @@ from typing import (
 import pgdorm.model._fields as _spec
 from pgdorm._pgdorm import render_svg_erd
 from pgdorm.enums import OnCommit, _require_enum
-from pgdorm.model._columns import ColBase
+from pgdorm.model._columns import ColBase, alias_table
 from pgdorm.model._constraints import (
     PLAIN_INHERITANCE,
     Generated,
     InheritanceInfo,
     PartitionBy,
+    StiVariantInfo,
+    TableConstraint,
+)
+from pgdorm.model._defaults import _FieldSpec
+from pgdorm.model._expr import Expr
+from pgdorm.model._ir_specs import (
     ResolvedCheck,
     ResolvedForeignKey,
     ResolvedIndex,
     ResolvedTemporal,
     ResolvedUnique,
-    StiVariantInfo,
-    TableConstraint,
     TableIrSpec,
-    _FieldSpec,
+    TriggerSpec,
 )
-from pgdorm.model._expr import Expr
 from pgdorm.model._meta import TableMeta, extract_class_annotations
-from pgdorm.model._object_specs import TriggerSpec
 from pgdorm.model._pydantic import (
     PydanticCoreSchema,
     PydanticSchemaHandler,
@@ -42,28 +44,25 @@ from pgdorm.model._rules import (
     validate_primary_key,
     validate_schema_set,
 )
-from pgdorm.model._rules_inline import validate_unlogged_table
-from pgdorm.model._table_alias import alias_table
+from pgdorm.model._rules_constraints import validate_unlogged_table
 from pgdorm.model._table_builder import (
     TableFilter,
-    collect_default_filters,
-    collect_table_own_columns,
-    configure_sti_or_physical_identity,
-    find_abstract_schema,
-    find_concrete_parent,
-    propagate_sti_variant_constraints,
-    validate_default_filters,
-)
-from pgdorm.model._table_lifecycle import (
     build_joined_subtype_info,
     build_table_ir_spec_checked,
+    collect_default_filters,
+    collect_table_own_columns,
     collect_table_triggers,
+    configure_sti_or_physical_identity,
     equal_table_instances,
+    find_abstract_schema,
+    find_concrete_parent,
     find_sti_root_in_mro,
     format_table_repr,
     init_table_instance,
+    propagate_sti_variant_constraints,
     register_mixin_specs,
     seed_inherited_columns,
+    validate_default_filters,
     validate_table_subclass_kwargs,
 )
 from pgdorm.model._type_table import TypeTable
@@ -343,3 +342,29 @@ type AnyTable = type[Table | TypeTable]
 def to_svg_erd(*tables: AnyTable, focus: Sequence[AnyTable] = ()) -> str:
     validate_schema_set(tables)
     return render_svg_erd([t._to_ir_spec() for t in tables], [t.__pg_table__ for t in focus])
+
+
+# Extensions live once per database; pgdorm installs them here so dropping an app schema
+# never takes an extension away from other schemas.
+EXTENSION_SCHEMA = "public"
+
+
+def _gist_needs_btree_gist(pg_type: str) -> bool:
+    # Ranges and multiranges have native GiST operator classes; scalars need `btree_gist`.
+    return not pg_type.lower().endswith("range")
+
+
+def required_extensions(tables: Iterable[AnyTable]) -> tuple[str, ...]:
+    """Extensions `tables` need (`btree_gist` for temporal keys, `pg_trgm` for trigram ops)."""
+    exts: list[str] = []
+    for tbl in tables:
+        temporals = tbl.__pg_resolved_temporal__
+        if temporals and "btree_gist" not in exts:
+            types = {c.name: c.pg_type for c in tbl._to_ir_spec().columns}
+            if any(_gist_needs_btree_gist(types[c]) for tc in temporals for c in tc.columns):
+                exts.append("btree_gist")
+        if "pg_trgm" not in exts and any(
+            idx.opclass in ("gin_trgm_ops", "gist_trgm_ops") for idx in tbl.__pg_resolved_indexes__
+        ):
+            exts.append("pg_trgm")
+    return tuple(exts)

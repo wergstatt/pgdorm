@@ -1,26 +1,28 @@
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
+from uuid import UUID
 
 from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.enums import _require_enum
 from pgdorm.migrate._assimilate._adoption import (
     AdoptionMap,
     AdoptionPlan,
-    build_adoption_ops,
-    detect_rename_impacts,
     suggest_adoption_map,
 )
-from pgdorm.migrate._assimilate._audit import analyze_onboarding
-from pgdorm.migrate._assimilate._audit_pg import introspect_catalog_extras
-from pgdorm.migrate._assimilate._audit_run import (
+from pgdorm.migrate._assimilate._adoption_ops import (
+    build_adoption_ops,
+    detect_rename_impacts,
+)
+from pgdorm.migrate._assimilate._audit import TypeTableCandidate, analyze_onboarding
+from pgdorm.migrate._assimilate._audit_pg import (
     discover_required_extensions,
+    introspect_catalog_extras,
     recover_catalog_objects,
 )
 from pgdorm.migrate._assimilate._codegen import ScaffoldResult, scaffold_models
 from pgdorm.migrate._assimilate._external import split_plan_phases
-from pgdorm.migrate._assimilate._runner_lookup import collect_type_table_rows
 from pgdorm.migrate._assimilate._sequences import (
     apply_serial_conversions,
     introspect_serial_conversions,
@@ -34,6 +36,7 @@ from pgdorm.migrate._catalog import (
     canonicalize_snapshot_with_pg,
     introspect_schema,
     introspect_schemas,
+    normalize_pg_type,
     snapshot_from_tables,
 )
 from pgdorm.migrate._exec import (
@@ -48,9 +51,81 @@ from pgdorm.migrate._exec import (
 )
 from pgdorm.migrate._plan import MigrationPlan, compile_plan
 from pgdorm.migrate.enums import ScaffoldMode, SurrogatePkType
-from pgdorm.model import AnyTable
+from pgdorm.model import AnyTable, BigInt, Col, Int2, Int4, Table, col
 from pgdorm.query import func, lit, select
 from pgdorm.runtime import Pool, Transaction
+
+
+async def fetch_type_table_rows(
+    pool: Pool,
+    schema: str,
+    table_name: str,
+    pk_col_name: str,
+    pk_pg_type: str,
+    code_col_name: str,
+) -> tuple[tuple[str, str], ...]:
+    """Read `(pk, code)` rows from a legacy lookup table via a dynamic read-only `Table`."""
+    norm_pk = normalize_pg_type(pk_pg_type)
+    pk_ann: object = {
+        "smallint": Col[Int2],
+        "integer": Col[Int4],
+        "bigint": Col[BigInt],
+        "uuid": Col[UUID],
+    }.get(norm_pk, Col[str])
+
+    ns: dict[str, object] = {
+        "__annotations__": {pk_col_name: pk_ann, code_col_name: Col[str]},
+        pk_col_name: col(),
+        code_col_name: col(),
+    }
+    dyn_cls: type[Table] = type(
+        "_LegacyLookupProbe",
+        (Table,),
+        ns,
+        read_only=True,
+        schema=schema,
+    )
+    dyn_cls.__pg_table__ = table_name
+    pk_desc = dyn_cls.__pg_columns__[pk_col_name]
+    code_desc = dyn_cls.__pg_columns__[code_col_name]
+    rows = await pool.all(select(dyn_cls).columns(pk_desc, code_desc).order_by(pk_desc.asc()))
+    return tuple((str(r[0]), str(r[1])) for r in rows)
+
+
+async def collect_type_table_rows(
+    pool: Pool,
+    target_schema: str,
+    live: SchemaSnapshot,
+    eff_adoption: AdoptionMap,
+    cand_by_table: Mapping[str, TypeTableCandidate],
+) -> dict[str, tuple[tuple[str, str], ...]]:
+    tt_rows: dict[str, tuple[tuple[str, str], ...]] = {}
+    for src, mapping in eff_adoption.tables.items():
+        if not mapping.as_type_table or src not in live.tables:
+            continue
+        tbl = live.tables[src]
+        pk_cols = [c for c in tbl.columns if c.primary_key]
+        if len(pk_cols) != 1:
+            continue
+        code_col = (
+            cand_by_table[src].code_column
+            if src in cand_by_table
+            else next(
+                (
+                    c.name
+                    for c in tbl.columns
+                    if not c.primary_key
+                    and normalize_pg_type(c.pg_type).startswith(("text", "character varying"))
+                ),
+                None,
+            )
+        )
+        if code_col is not None:
+            tt_rows[src] = await fetch_type_table_rows(
+                pool, target_schema, src, pk_cols[0].name, pk_cols[0].pg_type, code_col
+            )
+    return tt_rows
+
 
 type ExternalSqlExecutor = Callable[[str], Awaitable[object]]
 

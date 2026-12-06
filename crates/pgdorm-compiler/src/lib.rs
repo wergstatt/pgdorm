@@ -9,15 +9,9 @@
 )]
 
 pub mod ast;
-mod ast_dml;
-mod ast_ops;
 pub mod compose;
-mod compose_cti;
-mod compose_dml;
-mod compose_lateral;
 pub mod ddl;
 pub mod ddl_expr;
-mod ddl_literal;
 pub mod ddl_ops;
 pub mod emit;
 pub mod error;

@@ -1,21 +1,19 @@
 from collections.abc import Mapping
 
-from pgdorm._pgdorm import auto_fk_indexes
+from pgdorm._pgdorm import auto_fk_indexes, clamp_pg_ident, quote_ident
 from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
     ColumnSnapshot,
     FkSnapshot,
     IndexSnapshot,
     PartitionSnapshot,
-    SchemaSnapshot,
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
-    clamp_pg_ident,
     normalize_pg_type,
     normalize_sql_expr,
-    quote_ident,
 )
+from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
 from pgdorm.model import (
     AnyTable,
     StiVariantInfo,

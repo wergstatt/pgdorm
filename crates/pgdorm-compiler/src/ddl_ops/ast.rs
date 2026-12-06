@@ -1,9 +1,9 @@
 //! Pure algebraic PostgreSQL 18+ DDL statement AST types.
 
-use crate::ddl_ops::comment::CommentTarget;
+use crate::ddl_ops::alter::CommentTarget;
+use crate::ddl_ops::objects::CreateTriggerSpec;
+use crate::ddl_ops::objects::{FunctionArg, FunctionBody, FunctionParallel, FunctionVolatility};
 use crate::ddl_ops::plpgsql::PlpgsqlStmt;
-use crate::ddl_ops::routine::{FunctionArg, FunctionBody, FunctionParallel, FunctionVolatility};
-use crate::ddl_ops::trigger::CreateTriggerSpec;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DdlColumn {

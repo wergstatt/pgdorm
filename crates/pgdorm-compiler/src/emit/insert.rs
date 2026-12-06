@@ -1,8 +1,11 @@
 //! `INSERT`, `INSERT ... UNNEST` / `VALUES`, and `ON CONFLICT` emitters.
 
-use pgdorm_ir::{PgType, Value};
+use pgdorm_ir::{quote_ident, PgType, Value};
 
-use crate::ast::{InsertManyStmt, InsertStmt, InsertValue, OnConflict, OnConflictAction};
+use crate::ast::{
+    InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue, OnConflict, OnConflictAction,
+};
+use crate::compose::write_query_ast;
 use crate::ddl::qualify_table;
 use crate::writer::{CompiledQuery, SqlWriter};
 
@@ -186,4 +189,197 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
     }
     w.write_returning(&stmt.returning);
     w.finish()
+}
+
+pub(crate) fn write_insert_from_select(w: &mut SqlWriter, stmt: &InsertFromSelectStmt) {
+    w.push_str("INSERT INTO ");
+    w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
+    if !stmt.columns.is_empty() {
+        w.write_ident_parens(&stmt.columns);
+    }
+    w.push_str("\n");
+    write_query_ast(w, &stmt.source);
+    if let Some(oc) = &stmt.on_conflict {
+        write_on_conflict(w, oc);
+    }
+    w.write_returning(&stmt.returning);
+}
+
+pub fn compile_insert_from_select(stmt: &InsertFromSelectStmt) -> CompiledQuery {
+    let mut w = SqlWriter::new(stmt.tag.as_deref());
+    write_insert_from_select(&mut w, stmt);
+    w.finish()
+}
+
+#[cfg(test)]
+mod insert_tests {
+    use super::*;
+    use crate::ast::{
+        BinOp, Expr, OnConflict, OnConflictAction, ReturningItem, SelectColumn, SelectItem,
+        SelectStmt, UpdateValue,
+    };
+    use crate::compose::QueryAst;
+    use pgdorm_ir::{PgType, Value};
+
+    #[test]
+    fn emits_insert_from_select_with_unified_param_numbering() {
+        let sel = SelectStmt {
+            schema: None,
+            table: "src".into(),
+            table_alias: None,
+            is_cte_ref: false,
+            unnest_from: None,
+            items: vec![
+                SelectItem::Column(SelectColumn {
+                    table: None,
+                    name: "id".into(),
+                }),
+                SelectItem::Column(SelectColumn {
+                    table: None,
+                    name: "name".into(),
+                }),
+            ],
+            joins: vec![],
+            filter: Some(Expr::Binary {
+                left: Box::new(Expr::Column {
+                    table: None,
+                    name: "active".into(),
+                }),
+                op: BinOp::Eq,
+                right: Box::new(Expr::Param {
+                    value: Value::Bool(true),
+                    pg_type: PgType::Bool,
+                }),
+            }),
+            group_by: vec![],
+            having: None,
+            qualify: None,
+            order_by: vec![],
+            limit: None,
+            offset: None,
+            for_lock: None,
+            tag: None,
+        };
+        let q = compile_insert_from_select(&InsertFromSelectStmt {
+            schema: Some("public".into()),
+            table: "dst".into(),
+            columns: vec!["dst_id".into(), "label".into()],
+            source: QueryAst::Select(Box::new(sel)),
+            on_conflict: Some(OnConflict {
+                target_columns: vec!["dst_id".into()],
+                action: OnConflictAction::DoUpdate {
+                    sets: vec![(
+                        "label".into(),
+                        UpdateValue::Expr(Expr::Excluded("label".into())),
+                    )],
+                    where_clause: Some(Box::new(Expr::Binary {
+                        left: Box::new(Expr::Column {
+                            table: Some("dst".into()),
+                            name: "label".into(),
+                        }),
+                        op: BinOp::Ne,
+                        right: Box::new(Expr::Param {
+                            value: Value::Text("locked".into()),
+                            pg_type: PgType::Text,
+                        }),
+                    })),
+                },
+            }),
+            returning: vec![ReturningItem::Column("dst_id".into())],
+            tag: Some("dst.sync".into()),
+        });
+        assert!(q.sql.starts_with(
+            "INSERT INTO public.dst (dst_id, label)\nSELECT id, name\nFROM src\nWHERE active = $1"
+        ));
+        assert!(q.sql.contains("WHERE dst.label <> $2"));
+        assert!(q.sql.ends_with("\nRETURNING dst_id\n/* op:dst.sync */"));
+        assert_eq!(q.params.len(), 2);
+    }
+}
+
+pub fn compile_type_table_seed(
+    schema: Option<&str>,
+    table: &str,
+    pk_column: &str,
+    pk_type: &PgType,
+    seeds: &[(Value, String)],
+) -> CompiledQuery {
+    let mut w = SqlWriter::new(None);
+    w.mark_uncacheable();
+    let q_pk = quote_ident(pk_column);
+    w.push_str("INSERT INTO ");
+    w.push_str(&qualify_table(schema, table));
+    w.push_str(" (");
+    w.push_str(&q_pk);
+    w.push_str(", code)\nVALUES ");
+    w.write_sep(seeds, ", ", |w, (pk_val, code)| {
+        w.push_str("(");
+        w.push_param(pk_val.clone(), pk_type.clone());
+        w.push_str(", ");
+        w.push_param(Value::Text(code.clone()), PgType::Text);
+        w.push_str(")");
+    });
+    w.push_str("\nON CONFLICT (");
+    w.push_str(&q_pk);
+    w.push_str(") DO NOTHING");
+    w.finish()
+}
+
+pub fn compile_type_table_prune(
+    schema: Option<&str>,
+    table: &str,
+    pk_column: &str,
+    pk_type: &PgType,
+    keep_pks: &[Value],
+) -> CompiledQuery {
+    let mut w = SqlWriter::new(None);
+    w.mark_uncacheable();
+    let q_pk = quote_ident(pk_column);
+    w.push_str("DELETE FROM ");
+    w.push_str(&qualify_table(schema, table));
+    w.push_str("\nWHERE ");
+    w.push_str(&q_pk);
+    w.push_str(" <> ALL(");
+    w.push_param(
+        Value::Array(pk_type.clone(), keep_pks.to_vec()),
+        PgType::Array(Box::new(pk_type.clone())),
+    );
+    w.push_str(")");
+    w.finish()
+}
+
+#[cfg(test)]
+mod type_seed_tests {
+    use super::*;
+
+    #[test]
+    fn emits_type_table_seed_and_prune() {
+        let q = compile_type_table_seed(
+            Some("dorm"),
+            "room_type",
+            "room_type_id",
+            &PgType::Int4,
+            &[
+                (Value::Int4(1), "suite".into()),
+                (Value::Int4(2), "loft".into()),
+            ],
+        );
+        assert!(!q.is_safe_to_cache_prepared);
+        assert_eq!(
+            q.sql,
+            "INSERT INTO dorm.room_type (room_type_id, code)\nVALUES ($1, $2), ($3, $4)\nON CONFLICT (room_type_id) DO NOTHING"
+        );
+        let p = compile_type_table_prune(
+            Some("dorm"),
+            "room_type",
+            "room_type_id",
+            &PgType::Int4,
+            &[Value::Int4(1), Value::Int4(2)],
+        );
+        assert!(!p.is_safe_to_cache_prepared);
+        assert_eq!(
+            p.sql,
+            "DELETE FROM dorm.room_type\nWHERE room_type_id <> ALL($1)"
+        );
+    }
 }

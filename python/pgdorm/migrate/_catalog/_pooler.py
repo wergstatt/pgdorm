@@ -3,11 +3,12 @@ from collections import defaultdict
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
 
+from pgdorm._pgdorm import quote_ident
 from pgdorm.enums import PoolMode
-from pgdorm.migrate._catalog._models import quote_ident
-from pgdorm.migrate._catalog._models_objects import normalize_pg_type, normalize_sql_expr
-from pgdorm.migrate._catalog._models_table import (
+from pgdorm.migrate._catalog._models import (
     ColumnSnapshot,
+    normalize_pg_type,
+    normalize_sql_expr,
 )
 from pgdorm.model import PgValue
 from pgdorm.query import ResultRow

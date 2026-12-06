@@ -1,8 +1,6 @@
 //! Single PostgreSQL v3 binary connection with SCRAM-SHA-256, LRU cache, pipelining, and WireObserver.
 
 pub(crate) mod pipeline;
-mod protocol;
-pub(crate) mod search_path;
 mod startup;
 
 use std::collections::{HashMap, HashSet};
@@ -13,20 +11,17 @@ use std::time::Instant;
 use bytes::BytesMut;
 use fallible_iterator::FallibleIterator;
 use lru::LruCache;
-use pgdorm_ir::PgCapabilities;
-use postgres_protocol::message::backend::Message;
+use pgdorm_compiler::CompiledQuery;
+use pgdorm_ir::{PgCapabilities, PgType, Value};
+use postgres_protocol::message::backend::{ErrorResponseBody, Message, RowDescriptionBody};
 use postgres_protocol::message::frontend;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::config::{PgConfig, PgHost, PoolMode, SslMode, TargetSessionAttrs};
-use crate::error::WireError;
+use crate::error::{PgError, WireError};
 use crate::row::ColumnMeta;
-use crate::transport::{connect_stream, PgStream};
-
-pub(crate) use protocol::{
-    parse_command_tag_rows, parse_pg_error, parse_row_description, spawn_cancel_request,
-};
-pub(crate) use search_path::format_config_search_path_option;
+use crate::transport::{connect_stream, send_cancel_request_to_host, PgStream};
+use crate::tx::TxOptions;
 
 const STMT_CACHE_CAPACITY: usize = 256;
 
@@ -340,5 +335,165 @@ impl PgConn {
             }
             self.bytes_read_counter += n;
         }
+    }
+}
+
+pub(crate) fn parse_row_description(
+    desc: &RowDescriptionBody,
+) -> Result<Vec<ColumnMeta>, WireError> {
+    let mut cols = Vec::new();
+    let mut fields = desc.fields();
+    while let Some(field) = fields
+        .next()
+        .map_err(|e| WireError::Protocol(format!("RowDescription error: {e}")))?
+    {
+        cols.push(ColumnMeta {
+            name: field.name().to_owned(),
+            pg_oid: field.type_oid(),
+            format: field.format(),
+        });
+    }
+    Ok(cols)
+}
+
+pub(crate) fn parse_pg_error(err: &ErrorResponseBody) -> WireError {
+    let mut pg = PgError {
+        sqlstate: String::from("XX000"),
+        message: String::from("unknown PostgreSQL error"),
+        detail: None,
+        hint: None,
+        schema: None,
+        table: None,
+        column: None,
+        constraint: None,
+        position: None,
+        context: None,
+        stmt_index: None,
+        op_tag: None,
+        sql: None,
+    };
+    let mut fields = err.fields();
+    while let Ok(Some(field)) = fields.next() {
+        let val = || String::from_utf8_lossy(field.value_bytes()).into_owned();
+        match field.type_() {
+            b'C' => pg.sqlstate = val(),
+            b'M' => pg.message = val(),
+            b'D' => pg.detail = Some(val()),
+            b'H' => pg.hint = Some(val()),
+            b's' => pg.schema = Some(val()),
+            b't' => pg.table = Some(val()),
+            b'c' => pg.column = Some(val()),
+            b'n' => pg.constraint = Some(val()),
+            b'P' => pg.position = val().parse::<u32>().ok(),
+            b'W' => pg.context = Some(val()),
+            _ => {}
+        }
+    }
+    WireError::Postgres(Box::new(pg))
+}
+
+pub(crate) fn parse_command_tag_rows(tag: &str) -> u64 {
+    tag.rsplit(' ')
+        .next()
+        .and_then(|n| n.parse::<u64>().ok())
+        .unwrap_or(0)
+}
+
+/// Fire a best-effort out-of-band PostgreSQL `CancelRequest` on a short-lived socket so a
+/// cancelled query does not keep consuming server resources after the client drops its future.
+pub(crate) fn spawn_cancel_request(host: PgHost, process_id: i32, secret_key: i32) {
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn(async move {
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                send_cancel_request_to_host(&host, process_id, secret_key),
+            )
+            .await;
+        });
+    }
+}
+
+pub(crate) fn format_config_search_path_option(config: &PgConfig) -> Option<String> {
+    if !config.search_path_schemas.is_empty() {
+        let joined = config
+            .search_path_schemas
+            .iter()
+            .map(|s| pgdorm_ir::quote_ident(s))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let escaped = joined.replace('\\', "\\\\").replace(' ', "\\ ");
+        return Some(format!("-c search_path={escaped}"));
+    }
+    config.search_path.as_deref().map(format_search_path_option)
+}
+
+pub(crate) fn format_search_path_option(search_path: &str) -> String {
+    let escaped = search_path.replace('\\', "\\\\").replace('"', "\"\"");
+    format!("-c search_path=\"{escaped}\",public")
+}
+
+pub(crate) fn pooler_search_path_guc(config: &PgConfig) -> Option<String> {
+    if config.pool_mode != PoolMode::Transaction {
+        return None;
+    }
+    if !config.search_path_schemas.is_empty() {
+        Some(
+            config
+                .search_path_schemas
+                .iter()
+                .map(|s| pgdorm_ir::quote_ident(s))
+                .collect::<Vec<_>>()
+                .join(", "),
+        )
+    } else {
+        config.search_path.as_deref().map(pgdorm_ir::quote_ident)
+    }
+}
+
+pub(crate) fn set_local_search_path_query(guc: String) -> CompiledQuery {
+    CompiledQuery {
+        sql: "SELECT set_config($1, $2, true)".to_string(),
+        shape_hash: 0x5E7_C0AF_1600_0001,
+        param_types: vec![PgType::Text, PgType::Text],
+        params: vec![Value::Text("search_path".to_owned()), Value::Text(guc)],
+        param_slots: Vec::new(),
+        is_safe_to_cache_prepared: true,
+        requires_pg19: false,
+        temp_init_key: None,
+        op_tag: None,
+        result_formats: Vec::new(),
+        statement_timeout_ms: None,
+    }
+}
+
+pub(crate) fn needs_bare_simple_exec(sql: &str) -> bool {
+    let trimmed = sql.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let upper = trimmed.to_ascii_uppercase();
+    if matches!(upper.as_str(), "BEGIN" | "COMMIT" | "ROLLBACK")
+        || upper.starts_with("BEGIN ")
+        || upper.starts_with("BEGIN;")
+        || upper.starts_with("COMMIT;")
+        || upper.starts_with("ROLLBACK;")
+    {
+        return true;
+    }
+    upper.contains("CONCURRENTLY") || upper.contains("VACUUM")
+}
+
+pub(crate) fn apply_pooler_search_path(config: &PgConfig, options: &mut TxOptions) {
+    if options
+        .local_settings
+        .iter()
+        .any(|(k, _)| k == "search_path")
+    {
+        return;
+    }
+    if let Some(val) = pooler_search_path_guc(config) {
+        options
+            .local_settings
+            .insert(0, ("search_path".to_owned(), val));
     }
 }

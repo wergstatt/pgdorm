@@ -1,32 +1,242 @@
+from collections.abc import Callable, Sequence
+from dataclasses import replace
+
 # Stdlib `datetime` subclasses `date` (overlap) and SQL `__eq__`/`__ne__` return `Expr[bool]`.
-from collections.abc import Sequence
 from datetime import date, datetime
 from datetime import timedelta as _Td
 from decimal import Decimal as _D
-from typing import Literal, Self, cast, overload
+from typing import Literal, Self, cast, disjoint_base, overload
 
-import pgdorm.model._expr_base as _eb
 import pgdorm.model._expr_ops as _eo
 from pgdorm._pgdorm import RustExpr
-from pgdorm.model._expr_base import ExprArg, ExprBase
 from pgdorm.model._expr_ops import (
     VE as _VE,
 )
 from pgdorm.model._expr_ops import (
+    Orderable,
     OrderSpec,
     ParamRef,
+    ParamRefBase,
     TypedOperand,
     UntypedParamRef,
     ValueExpr,
+    _FuncCallSpec,
+    _infer_scalar_pg_type,
+    _to_rust_arg,
+    _ToRustValue,
+    resolve_arith_pg_types,
+    resolve_cmp_param_pg_type,
 )
-from pgdorm.model._types import JsonValue, PgValue
-from pgdorm.model._window import WindowFrame
+from pgdorm.model._types import JsonValue, PgValue, WindowFrame
+
+type ExprArg = ExprBase | _ToRustValue | ParamRefBase | PgValue
+
+
+@disjoint_base
+class ExprBase:
+    __slots__ = ("_alias", "_col_ref", "_func", "_pg_type", "_rust", "_tuple_types")
+
+    def __init__(
+        self,
+        rust_expr: RustExpr,
+        *,
+        pg_type: str | None = None,
+        alias: str | None = None,
+        col_ref: tuple[str | None, str] | None = None,
+        tuple_types: tuple[str, ...] | None = None,
+        func: _FuncCallSpec | None = None,
+    ) -> None:
+        self._rust = rust_expr
+        self._pg_type = pg_type
+        self._alias = alias
+        self._col_ref = col_ref
+        self._tuple_types = tuple_types
+        self._func = func
+
+    def _cmp_lhs(self) -> RustExpr:
+        return RustExpr.column(self._alias, None) if self._alias is not None else self._rust
+
+    def _to_rust_value(self) -> RustExpr:
+        return self._rust
+
+    def _lhs_rust(self) -> RustExpr:
+        return self._cmp_lhs()
+
+    def _expr_pg_type(self) -> str | None:
+        return self._pg_type
+
+    def _null_cmp_error(self, op: str) -> TypeError:
+        alt = (
+            "`.is_null()` or `.is_not_distinct_from(val)`"
+            if op == "=="
+            else "`.is_not_null()` or `.is_distinct_from(val)`"
+        )
+        return TypeError(f"Comparing Expr {op} None is forbidden; use {alt}.")
+
+    def _coerce_rhs(self, other: ExprArg) -> RustExpr:
+        if isinstance(other, ParamRefBase):
+            pg_ty = other.pg_type or self._pg_type
+            if pg_ty is None:
+                raise TypeError(f"pg.param({other.name!r}) requires an explicit Python or PG type")
+            return RustExpr.param_slot(other.name, pg_ty)
+        if isinstance(other, ExprBase):
+            return other._cmp_lhs()
+        if isinstance(other, _ToRustValue):
+            return other._to_rust_value()
+        if self._tuple_types is not None and isinstance(other, tuple):
+            if len(other) != len(self._tuple_types):
+                raise ValueError(
+                    f"Tuple comparison arity mismatch: expected {len(self._tuple_types)} "
+                    f"values, got {len(other)}"
+                )
+            items = [
+                RustExpr.param(val, ty) for val, ty in zip(other, self._tuple_types, strict=True)
+            ]
+            return RustExpr.tuple_(items)
+        return RustExpr.param(other, self._pg_type or _infer_scalar_pg_type(other))
+
+    def _order_spec(self, *, descending: bool, nulls_first: bool, nulls_last: bool) -> OrderSpec:
+        col = self._alias or (self._col_ref[1] if self._col_ref is not None else "")
+        return OrderSpec(
+            column=col,
+            descending=descending,
+            nulls_first=nulls_first,
+            nulls_last=nulls_last,
+            expr=self._rust,
+        )
+
+    def asc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec:
+        return self._order_spec(descending=False, nulls_first=nulls_first, nulls_last=nulls_last)
+
+    def desc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec:
+        return self._order_spec(descending=True, nulls_first=nulls_first, nulls_last=nulls_last)
+
+
+def _resolve_cmp_rhs_override(expr_pg_type: str | None, other: object) -> RustExpr | None:
+    if not isinstance(other, _ToRustValue):
+        override = resolve_cmp_param_pg_type(expr_pg_type, other)
+        if override is not None:
+            # typing-boundary: mixed numeric scalar override verified by _arith
+            return RustExpr.param(other, override)  # ty: ignore[invalid-argument-type]
+    return None
+
+
+type _ArithOp = Literal["+", "-", "*", "/", "%"]
+
+type CmpOp = Literal[
+    "=",
+    "<>",
+    "IS DISTINCT FROM",
+    "IS NOT DISTINCT FROM",
+    "<",
+    "<=",
+    ">",
+    ">=",
+    "LIKE",
+    "NOT LIKE",
+    "ILIKE",
+    "NOT ILIKE",
+    "~",
+    "~*",
+    "!~",
+    "!~*",
+    "<@",
+]
+
+type JsonOp = Literal[
+    "->", "->>", "#>", "#>>", "?", "?|", "?&", "json_minus", "#-", "@?", "LIKE", "NOT LIKE", "ILIKE"
+]
+
+
+def _build_arith_rust(
+    lhs_rust: RustExpr,
+    expr_pg_type: str | None,
+    op: _ArithOp,
+    other: object,
+    fallback_rhs: Callable[[], RustExpr],
+    *,
+    rev: bool,
+) -> tuple[RustExpr, str | None]:
+    res_pg, other_pg = resolve_arith_pg_types(expr_pg_type, op, other, rev=rev)
+    if isinstance(other, _ToRustValue):
+        other_rust = other._to_rust_value()
+    elif other_pg is not None and not isinstance(other, (str, bytes)):
+        # typing-boundary: numeric/temporal scalar bound with promoted PG type
+        other_rust = RustExpr.param(other, other_pg)  # ty: ignore[invalid-argument-type]
+    else:
+        other_rust = fallback_rhs()
+    lhs, rhs = (other_rust, lhs_rust) if rev else (lhs_rust, other_rust)
+    return RustExpr.binary(lhs, op, rhs), res_pg
+
+
+def _apply_filter_spec(func: _FuncCallSpec | None, predicate: ExprBase) -> _FuncCallSpec:
+    if func is None:
+        raise TypeError("`.filter(...)` can only be applied to aggregate expressions")
+    return replace(func, filter_expr=predicate._rust)
+
+
+def _apply_within_group_spec(
+    func: _FuncCallSpec | None, order_by: tuple[OrderSpec | Orderable, ...]
+) -> _FuncCallSpec:
+    if func is None:
+        raise TypeError("`.within_group(...)` can only be applied to aggregate expressions")
+    if not order_by:
+        raise ValueError("`.within_group(...)` requires at least one OrderSpec")
+    specs = tuple(o if isinstance(o, OrderSpec) else o.asc() for o in order_by)
+    return replace(func, within_group=specs)
+
+
+def _apply_over_spec(
+    func: _FuncCallSpec | None,
+    partition_by: Sequence[ExprArg],
+    order_by: Sequence[OrderSpec],
+    frame: WindowFrame | None,
+) -> _FuncCallSpec:
+    if func is None:
+        raise TypeError("`.over(...)` can only be applied to aggregate or window functions")
+    if frame is not None and not isinstance(frame, WindowFrame):
+        raise TypeError(
+            "`.over(frame=...)` requires a typed pg.WindowFrame "
+            "(raw SQL frame strings are forbidden)"
+        )
+    return replace(
+        func,
+        partition_by=tuple(_to_rust_arg(p) for p in partition_by),
+        order_by=tuple(order_by),
+        frame=frame,
+    )
+
+
+def _build_in_any_rust(
+    lhs: RustExpr, pg_type: str | None, values: Sequence[object] | ParamRefBase
+) -> RustExpr:
+    if isinstance(values, ParamRefBase):
+        pg_ty = values.pg_type or pg_type
+        if pg_ty is None:
+            raise TypeError(f"pg.param({values.name!r}) requires an explicit Python or PG type")
+        return RustExpr.eq_any_slot(lhs, values.name, pg_ty)
+    vals: list[PgValue] = list(values)  # ty: ignore[invalid-assignment]
+    elem_ty = pg_type or (_infer_scalar_pg_type(vals[0]) if vals else "text")
+    return RustExpr.eq_any(lhs, vals, elem_ty)
+
+
+def _ts_match_rhs(query: object) -> RustExpr:
+    if isinstance(query, _ToRustValue):
+        return query._to_rust_value()
+    # typing-boundary: non-_ToRustValue query is str tsquery literal
+    return RustExpr.param(query, "tsquery")  # ty: ignore[invalid-argument-type]
+
 
 type _M[X] = _ExprOpsMixin[X]
+
 type _MOpt[X] = _ExprOpsMixin[X] | _ExprOpsMixin[X | None]
+
 type _NumMixin = _MOpt[_D] | _MOpt[float] | _MOpt[int]
+
 type _TOp[X] = TypedOperand[X]
+
 type _Strs = Sequence[str]
+
 type _JV = JsonValue
 
 
@@ -43,13 +253,13 @@ class _ExprOpsMixin[T]:
     # fmt: on
 
     def _cmp_rhs(self, other: object) -> RustExpr:
-        override = _eb._resolve_cmp_rhs_override(self._expr_pg_type(), other)
+        override = _resolve_cmp_rhs_override(self._expr_pg_type(), other)
         if override is not None:
             return override
         # typing-boundary: overloaded operand delegated to subclass _rhs_rust
         return self._rhs_rust(other)  # ty: ignore[invalid-argument-type]
 
-    def _cmp(self, op: _eb.CmpOp, other: object) -> Expr[bool]:
+    def _cmp(self, op: CmpOp, other: object) -> Expr[bool]:
         return Expr(RustExpr.binary(self._lhs_rust(), op, self._cmp_rhs(other)))
 
     # fmt: off
@@ -99,10 +309,10 @@ class _ExprOpsMixin[T]:
     def ilike(self, p: str) -> Expr[bool]: return self._jbin("ILIKE", p, "text")
     # fmt: on
 
-    def _arith_expr(self, op: _eb._ArithOp, other: object, *, rev: bool = False) -> ExprBase:
+    def _arith_expr(self, op: _ArithOp, other: object, *, rev: bool = False) -> ExprBase:
         # typing-boundary: fallback scalar/UntypedParamRef delegated to subclass _rhs_rust
         fb = lambda: self._rhs_rust(other)  # noqa: E731  # ty: ignore[invalid-argument-type]
-        rust_expr, res_pg = _eb._build_arith_rust(
+        rust_expr, res_pg = _build_arith_rust(
             self._lhs_rust(), self._expr_pg_type(), op, other, fb, rev=rev
         )
         return Expr(rust_expr, pg_type=res_pg)
@@ -273,7 +483,7 @@ class _ExprOpsMixin[T]:
         return self._between(lo, hi, False)
     def not_between(self, lo: TypedOperand[T], hi: TypedOperand[T]) -> Expr[bool]:
         return self._between(lo, hi, True)
-    def _jbin[R](self, op: _eb.JsonOp, val: object, ty: str, out: str | None = None) -> Expr[R]:
+    def _jbin[R](self, op: JsonOp, val: object, ty: str, out: str | None = None) -> Expr[R]:
         # typing-boundary: JSON/text[] operator rhs is a PgValue scalar or list[str]
         rhs = RustExpr.param(val, ty)  # ty: ignore[invalid-argument-type]
         return Expr(RustExpr.binary(self._lhs_rust(), op, rhs), pg_type=out)
@@ -283,9 +493,9 @@ class _ExprOpsMixin[T]:
     def is_false(self) -> Expr[bool]: return self._isb(False, False)
     def is_not_true(self) -> Expr[bool]: return self._isb(True, True)
     def is_not_false(self) -> Expr[bool]: return self._isb(False, True)
-    def _jkey[R](self, op: _eb.JsonOp, k: str | int, out: str) -> Expr[R]:
+    def _jkey[R](self, op: JsonOp, k: str | int, out: str) -> Expr[R]:
         return self._jbin(op, k, "int4" if isinstance(k, int) else "text", out)
-    def _jarr[R](self, op: _eb.JsonOp, xs: _Strs, out: str | None = None) -> Expr[R]:
+    def _jarr[R](self, op: JsonOp, xs: _Strs, out: str | None = None) -> Expr[R]:
         return self._jbin(op, list(xs), "text[]", out)
     def json_get(self, k: str | int) -> Expr[_JV]: return self._jkey("->", k, "jsonb")
     def json_text(self, k: str | int) -> Expr[str | None]: return self._jkey("->>", k, "text")
@@ -304,12 +514,13 @@ class _ExprOpsMixin[T]:
     def json_delete(self, k: str | int) -> Expr[_JV]: return self._jkey("json_minus", k, "jsonb")
     def json_delete_path(self, p: _Strs) -> Expr[_JV]: return self._jarr("#-", p, "jsonb")
     def ts_match(self, q: str | ValueExpr[str] | ValueExpr[str | None]) -> Expr[bool]:
-        return Expr(RustExpr.binary(self._lhs_rust(), "@@", _eb._ts_match_rhs(q)), pg_type="bool")
+        return Expr(RustExpr.binary(self._lhs_rust(), "@@", _ts_match_rhs(q)), pg_type="bool")
     def collate(self, collation: str) -> Expr[T]:
         return Expr(RustExpr.collate(self._lhs_rust(), collation), pg_type=self._expr_pg_type())
     def at_time_zone(self, tz: str | Expr[str]) -> Expr[datetime]:
         rhs = tz._rust if isinstance(tz, ExprBase) else RustExpr.param(tz, "text")
         return Expr(RustExpr.at_time_zone(self._lhs_rust(), rhs))
+
     # fmt: on
 
 
@@ -334,19 +545,58 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
     def _with_func(self, spec: _eo._FuncCallSpec) -> Self:
         return type(self)(spec.to_rust(), pg_type=self._pg_type, alias=self._alias, func=spec)
     def filter(self, predicate: Expr[bool]) -> Self:
-        return self._with_func(_eb._apply_filter_spec(self._func, predicate))
+        return self._with_func(_apply_filter_spec(self._func, predicate))
     def within_group(self, *order_by: OrderSpec | _eo.Orderable) -> Self:
-        return self._with_func(_eb._apply_within_group_spec(self._func, order_by))
+        return self._with_func(_apply_within_group_spec(self._func, order_by))
     def over(self, *, partition_by: Sequence[ExprArg] = (), order_by: Sequence[OrderSpec] = (),
         frame: WindowFrame | None = None) -> Self:
-        return self._with_func(_eb._apply_over_spec(self._func, partition_by, order_by, frame))
+        return self._with_func(_apply_over_spec(self._func, partition_by, order_by, frame))
     def in_any(
         self, values: Sequence[T] | ParamRef[Sequence[T]] | ParamRef[list[T]] | UntypedParamRef
     ) -> Expr[bool]:
-        return Expr(_eb._build_in_any_rust(self._cmp_lhs(), self._pg_type, values))
+        return Expr(_build_in_any_rust(self._cmp_lhs(), self._pg_type, values))
     def __and__(self: Expr[bool], o: Expr[bool]) -> Expr[bool]:
         return Expr(RustExpr.binary(self._rust, "AND", o._rust))
     def __or__(self: Expr[bool], o: Expr[bool]) -> Expr[bool]:
         return Expr(RustExpr.binary(self._rust, "OR", o._rust))
     def __invert__(self: Expr[bool]) -> Expr[bool]: return Expr(RustExpr.not_(self._rust))
+
     # fmt: on
+
+
+@overload
+def and_(first: Expr[bool], /, *rest: Expr[bool] | None) -> Expr[bool]: ...
+
+
+@overload
+def and_(*exprs: Expr[bool] | None) -> Expr[bool] | None: ...
+
+
+def and_(*exprs: Expr[bool] | None) -> Expr[bool] | None:
+    """Combine non-`None` boolean predicates with SQL `AND`, returning `None` if all are `None`."""
+    present = [e for e in exprs if e is not None]
+    if not present:
+        return None
+    acc = present[0]
+    for e in present[1:]:
+        acc = acc & e
+    return acc
+
+
+@overload
+def or_(first: Expr[bool], /, *rest: Expr[bool] | None) -> Expr[bool]: ...
+
+
+@overload
+def or_(*exprs: Expr[bool] | None) -> Expr[bool] | None: ...
+
+
+def or_(*exprs: Expr[bool] | None) -> Expr[bool] | None:
+    """Combine non-`None` boolean predicates with SQL `OR`, returning `None` if all are `None`."""
+    present = [e for e in exprs if e is not None]
+    if not present:
+        return None
+    acc = present[0]
+    for e in present[1:]:
+        acc = acc | e
+    return acc

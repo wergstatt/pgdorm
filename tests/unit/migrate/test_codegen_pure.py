@@ -902,3 +902,29 @@ def test_render_str_literal_default_numeric_and_float() -> None:
     assert "from decimal import Decimal" in code
     assert "Decimal('12.34')" in code
     assert "1.5" in code
+
+
+def test_codegen_index_opclass_and_enum_assimilate_without_enum_cols() -> None:
+    live = pgm.SchemaSnapshot(
+        schema="public",
+        enums=(pgm.EnumSnapshot(schema="public", name="mood", labels=("happy", "sleepy")),),
+        tables={
+            "note": pgm.TableSnapshot(
+                name="note",
+                columns=(
+                    pgm.ColumnSnapshot(name="note_id", pg_type="bigint", primary_key=True),
+                    pgm.ColumnSnapshot(name="title", pg_type="text"),
+                ),
+                indexes=(
+                    pgm.IndexSnapshot(
+                        name="note_title_trgm_idx",
+                        columns=("title",),
+                        using="gin",
+                        opclass="gin_trgm_ops",
+                    ),
+                ),
+            ),
+        },
+    )
+    code = pgm.scaffold_models(live, enum_types={"mood": ("happy", "sleepy")}).code
+    assert "opclass='gin_trgm_ops'" in code

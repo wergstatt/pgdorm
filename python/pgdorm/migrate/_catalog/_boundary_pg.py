@@ -4,9 +4,10 @@ from collections.abc import Sequence
 from typing import Literal
 
 from pgdorm.migrate._catalog._boundary import CrossBoundaryFk
-from pgdorm.migrate._catalog._models import MigrationError, SchemaSnapshot
+from pgdorm.migrate._catalog._models import MigrationError
 from pgdorm.migrate._catalog._pg_catalog import PgClass, PgConstraint, PgNamespace
 from pgdorm.migrate._catalog._pooler import as_int, catalog_pipeline
+from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
 from pgdorm.query import select
 from pgdorm.runtime import Pool, Transaction
 

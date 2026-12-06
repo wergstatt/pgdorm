@@ -2,21 +2,17 @@
 
 mod alter;
 mod ast;
-mod comment;
-pub(crate) mod index;
+pub(crate) mod objects;
 pub mod plpgsql;
-pub(crate) mod routine;
 pub(crate) mod sequence;
 pub(crate) mod table;
-pub mod trigger;
-mod view;
 
+pub use alter::CommentTarget;
 pub use ast::{DdlColumn, DdlFk, DdlStmt, GrantScope, IdentitySeqOptions};
-pub use comment::CommentTarget;
+pub use objects::{CreateTriggerSpec, TriggerEvent, TriggerLevel, TriggerTiming};
+pub use objects::{FunctionArg, FunctionBody, FunctionParallel, FunctionVolatility};
 pub use plpgsql::PlpgsqlStmt;
-pub use routine::{FunctionArg, FunctionBody, FunctionParallel, FunctionVolatility};
 pub use table::compile_create_extension;
-pub use trigger::{CreateTriggerSpec, TriggerEvent, TriggerLevel, TriggerTiming};
 
 /// Closed set of PostgreSQL `CREATE SEQUENCE ... AS <data_type>` integer types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -143,12 +139,12 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::DropTable { .. }
         | DdlStmt::RenameTable { .. }
         | DdlStmt::SetTablePersistence { .. } => table::compile_schema_and_table_ddl(stmt),
-        DdlStmt::SetComment { .. } => comment::compile_comment_ddl(stmt),
+        DdlStmt::SetComment { .. } => alter::compile_comment_ddl(stmt),
         DdlStmt::CreateView { .. }
         | DdlStmt::DropView { .. }
         | DdlStmt::CreateMaterializedView { .. }
         | DdlStmt::RefreshMaterializedView { .. }
-        | DdlStmt::DropMaterializedView { .. } => view::compile_view_ddl(stmt),
+        | DdlStmt::DropMaterializedView { .. } => objects::compile_view_ddl(stmt),
         DdlStmt::AddColumn { .. }
         | DdlStmt::DropColumn { .. }
         | DdlStmt::RenameColumn { .. }
@@ -173,7 +169,7 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::AlterSequenceOwnedBy { .. }
         | DdlStmt::DropSequence { .. } => sequence::compile_sequence_ddl(stmt),
         DdlStmt::CreateFunction { .. } | DdlStmt::DropFunction { .. } => {
-            routine::compile_routine_ddl(stmt)
+            objects::compile_routine_ddl(stmt)
         }
         DdlStmt::RenameConstraint { .. } | DdlStmt::RenameIndex { .. } => {
             table::compile_rename_ddl(stmt)
@@ -206,14 +202,14 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
             if_exists,
             cascade,
         } => plpgsql::compile_drop_trigger_function(schema, name, *if_exists, *cascade),
-        DdlStmt::CreateTrigger { spec } => trigger::compile_create_trigger(spec),
+        DdlStmt::CreateTrigger { spec } => objects::compile_create_trigger(spec),
         DdlStmt::DropTrigger {
             schema,
             table,
             name,
             if_exists,
             cascade,
-        } => trigger::compile_drop_trigger(schema, table, name, *if_exists, *cascade),
+        } => objects::compile_drop_trigger(schema, table, name, *if_exists, *cascade),
     }
 }
 

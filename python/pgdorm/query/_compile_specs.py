@@ -5,9 +5,9 @@ from typing import Literal
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType
 from pgdorm.enums import JoinKind, LateralJoinKind, RowLockMode, SearchOrder
 from pgdorm.model import OrderSpec, PgValue
-from pgdorm.query._agg import GroupBySpec
+from pgdorm.query._funcs import GroupBySpec
+from pgdorm.query._joins import UnnestCompileSpec
 from pgdorm.query._select_cols import ReturningRefBase, RowLockSpec
-from pgdorm.query._unnest import UnnestCompileSpec
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

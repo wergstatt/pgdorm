@@ -1,3 +1,4 @@
+from pgdorm._pgdorm import clamp_pg_ident
 from pgdorm.migrate._catalog._boundary import (
     CrossBoundaryFk,
     normalize_managed_schemas,
@@ -23,7 +24,6 @@ from pgdorm.migrate._catalog._ext_filter import (
 )
 from pgdorm.migrate._catalog._from_pg import introspect_schema, introspect_schemas
 from pgdorm.migrate._catalog._from_tables import snapshot_from_tables
-from pgdorm.migrate._catalog._json_serde import dataclass_to_json_dict
 from pgdorm.migrate._catalog._models import (
     PG_MAX_IDENT_BYTES,
     PGDORM_SCHEMA,
@@ -31,12 +31,8 @@ from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
     ChecksumMismatchError,
     ColumnSnapshot,
-    DdlAction,
     DdlCheckSpec,
     DdlColSpec,
-    DriftError,
-    DriftItem,
-    DriftReport,
     EnumSnapshot,
     FkSnapshot,
     FunctionSnapshot,
@@ -47,24 +43,18 @@ from pgdorm.migrate._catalog._models import (
     LockPolicy,
     MigrationError,
     MigrationEventTypeEnum,
-    MigrationHazard,
     MigrationLockError,
     MigrationModeEnum,
     MigrationStatusEnum,
-    MigrationStep,
     PartitionSnapshot,
-    PythonAction,
-    QueryAction,
-    SchemaSnapshot,
     SequenceSnapshot,
     TableSnapshot,
     TemporalSnapshot,
     TriggerSnapshot,
     UniqueSnapshot,
     UnmanagedIndexSnapshot,
-    UnsafeMigrationError,
     ViewSnapshot,
-    clamp_pg_ident,
+    dataclass_to_json_dict,
     identity_args_sig8,
     normalize_pg_type,
     normalize_sql_body,
@@ -94,6 +84,18 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgType,
 )
 from pgdorm.migrate._catalog._pooler import as_int, catalog_pipeline, pooler_search_path
+from pgdorm.migrate._catalog._snapshot import (
+    DdlAction,
+    DriftError,
+    DriftItem,
+    DriftReport,
+    MigrationHazard,
+    MigrationStep,
+    PythonAction,
+    QueryAction,
+    SchemaSnapshot,
+    UnsafeMigrationError,
+)
 from pgdorm.migrate._catalog._view_deps import ViewDependencySnapshot
 
 __all__ = [

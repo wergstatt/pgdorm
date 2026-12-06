@@ -9,7 +9,7 @@ use pyo3::types::{PyDict, PyString};
 
 use crate::convert::{py_types, PyTypeCache};
 use crate::decode_py::decode_row_col_to_py;
-use crate::hydrate::slots::{ClassSlotPlan, ColPostProcess, SlotTarget};
+use crate::hydrate::{ClassSlotPlan, ColPostProcess, SlotTarget};
 
 static OBJECT_NEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static HYDRATION_PLAN_ATTR: PyOnceLock<Py<PyString>> = PyOnceLock::new();

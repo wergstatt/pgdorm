@@ -11,13 +11,13 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::convert::extract_pg_type;
-use crate::pg_type::py_to_value_ctx;
-use crate::query::dml_specs::{PyCteDefSpec, PyOnConflictSpec, PyUpdateSetSpec};
+use crate::convert::py_to_value_ctx;
 use crate::query::insert_select::parse_insert_values;
 use crate::query::specs::{
     parse_merge_returning, PyCtiInsertSpec, PyInsertSubtypeSpec, PyLateralJsonbSpec, PyMergeSpec,
     PyOrderBySpec, PyReturningSpec,
 };
+use crate::query::specs::{PyCteDefSpec, PyOnConflictSpec, PyUpdateSetSpec};
 use crate::query::PyCompiledQuery;
 
 pub(super) fn map_order_by(v: Option<Vec<PyOrderBySpec>>) -> Vec<OrderBy> {

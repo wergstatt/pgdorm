@@ -1,8 +1,8 @@
 """Resolved table-constraint and Rust FFI IR specification dataclasses."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from pgdorm.enums import (
     IndexMethod,
@@ -13,7 +13,7 @@ from pgdorm.enums import (
     _require_enum,
 )
 from pgdorm.model._columns import ColBase
-from pgdorm.model._field_specs import GeneratedSpec
+from pgdorm.model._defaults import GeneratedSpec
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -190,3 +190,35 @@ def build_table_ir_spec(
         temp_mode=cls.__pg_temp_mode__,
         unlogged=cls.__pg_unlogged__,
     )
+
+
+class TriggerSpec(Protocol):
+    """Lightweight protocol for declarative trigger descriptors attached to a `Table`."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def timing(self) -> str: ...
+
+    @property
+    def events(self) -> tuple[str, ...]: ...
+
+    @property
+    def for_each(self) -> str: ...
+
+    @property
+    def function_name(self) -> str: ...
+
+    @property
+    def when_sql(self) -> str | None: ...
+
+    def validate_for_table(self, table_cls: object) -> None: ...
+
+
+class RelationProtocol(Protocol):
+    """Lightweight protocol for selectable relations (`Table`, `View`, `MaterializedView`)."""
+
+    __pg_name__: str
+    __pg_schema__: str | None
+    __pg_columns__: Mapping[str, ColBase]

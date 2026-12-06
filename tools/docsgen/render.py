@@ -241,7 +241,6 @@ def _load_onboarding_rules() -> tuple[_OnboardingRule, ...]:
     for mod_name, rel_path in (
         ("pgdorm.enums", "python/pgdorm/enums.py"),
         ("pgdorm.migrate.enums", f"{base}/enums.py"),
-        ("pgdorm.migrate._assimilate._rules_types", f"{base}/_assimilate/_rules_types.py"),
     ):
         if mod_name not in sys.modules:
             spec = importlib.util.spec_from_file_location(mod_name, REPO_ROOT / rel_path)

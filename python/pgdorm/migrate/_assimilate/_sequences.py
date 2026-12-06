@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from pgdorm._pgdorm import RustCompiledDdl, ddl_as_query
-from pgdorm.migrate._assimilate._adoption_models import AdoptionMap, TableMapping
+from pgdorm.migrate._assimilate._adoption import AdoptionMap, TableMapping
 from pgdorm.migrate._catalog import (
     AdoptionTargetError,
     DdlColSpec,

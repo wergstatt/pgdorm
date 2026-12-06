@@ -1,15 +1,26 @@
+import importlib
+import pkgutil
+import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from enum import StrEnum
 from pathlib import Path
 from uuid import UUID
 
 from pgdorm.migrate._catalog import (
+    CheckSnapshot,
+    ColumnSnapshot,
+    FkSnapshot,
     HazardLevel,
+    IndexSnapshot,
     LockPolicy,
     MigrationError,
     MigrationHazard,
     MigrationStep,
     SchemaSnapshot,
+    TableSnapshot,
+    TemporalSnapshot,
+    UniqueSnapshot,
     normalize_managed_schemas,
 )
 from pgdorm.migrate._plan._objects import (
@@ -17,7 +28,7 @@ from pgdorm.migrate._plan._objects import (
     ProgrammableDefs,
     plan_programmable_objects,
 )
-from pgdorm.migrate._plan._ops import MigrationOp
+from pgdorm.migrate._plan._ops import MigrationOp, RunPython
 from pgdorm.migrate._plan._version import (
     format_migration_slug,
     validate_migration_title,
@@ -27,13 +38,6 @@ from pgdorm.migrate.enums import CommentPolicy
 from pgdorm.model import AnyTable
 from pgdorm.routine import SqlFunction
 from pgdorm.view import View
-
-__all__ = [
-    "LegacyRoutineLike",
-    "Migration",
-    "MigrationApp",
-    "MigrationPlan",
-]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -214,3 +218,78 @@ class MigrationApp:
                 triggers=canonical_triggers,
             ),
         )
+
+
+def discover_migrations(package: str) -> tuple[Migration, ...]:
+    """Import every non-private module in ``package`` and return sorted ``Migration`` values.
+
+    Rejects duplicate versions and invalid version strings via ``validate_migration_versions``.
+    """
+    pkg = importlib.import_module(package)
+    pkg_path = getattr(pkg, "__path__", None)
+    if pkg_path is None:
+        raise ValueError(f"{package!r} is not a package (missing __path__).")
+
+    seen_ids: set[int] = set()
+    found: list[Migration] = []
+    for mod_info in sorted(pkgutil.iter_modules(pkg_path), key=lambda m: m.name):
+        if mod_info.name.startswith("_"):
+            continue
+        mod = importlib.import_module(f"{pkg.__name__}.{mod_info.name}")
+        for value in vars(mod).values():
+            if isinstance(value, Migration) and id(value) not in seen_ids:
+                seen_ids.add(id(value))
+                found.append(value)
+
+    found.sort(key=lambda m: m.version)
+    validate_migration_versions([m.version for m in found])
+    return tuple(found)
+
+
+_SNAPSHOT_TYPES = (
+    TableSnapshot,
+    ColumnSnapshot,
+    TemporalSnapshot,
+    FkSnapshot,
+    CheckSnapshot,
+    UniqueSnapshot,
+    IndexSnapshot,
+)
+
+
+def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None) -> str:
+    """Render a self-contained, type-check-clean `pgm.Migration` data value from `plan`."""
+    ident = var_name or f"M_{re.sub(r'[^0-9A-Za-z]+', '_', plan.slug).strip('_').upper()}"
+    lines = [
+        "import pgdorm.migrate as pgm",
+        "",
+        f"{ident} = pgm.Migration(",
+        f"    version={plan.version!r},",
+        f"    title={plan.title!r},",
+        "    ops=(",
+    ]
+    for op in plan.ops:
+        lines.append(f"        {_render_op_expr(op)},")
+    lines.append("    ),")
+    if plan.before_snapshot_hash is not None:
+        lines.append(f"    before_snapshot_hash={plan.before_snapshot_hash!r},")
+    if plan.after_snapshot_hash is not None:
+        lines.append(f"    after_snapshot_hash={plan.after_snapshot_hash!r},")
+    lines.extend([")", ""])
+    return "\n".join(lines)
+
+
+def _render_value(val: object) -> str:
+    if isinstance(val, _SNAPSHOT_TYPES):
+        return f"pgm.{type(val).__name__}.from_dict({val.to_dict()!r})"
+    if isinstance(val, StrEnum):
+        return f"pgm.enums.{type(val).__name__}.{val.name}"
+    return repr(val)
+
+
+def _render_op_expr(op: MigrationOp) -> str:
+    if isinstance(op, RunPython):
+        fn_name = getattr(op.fn, "__name__", op.name)
+        return f"pgm.RunPython(name={op.name!r}, fn={fn_name})"
+    args = ", ".join(f"{f.name}={_render_value(getattr(op, f.name))}" for f in fields(op))
+    return f"pgm.{type(op).__name__}({args})"

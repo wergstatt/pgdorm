@@ -7,11 +7,8 @@
 
 mod cards;
 mod connectors;
-mod focus;
 mod graph;
 mod layout;
-mod metrics;
-mod ports;
 mod routing;
 mod style;
 #[cfg(test)]
@@ -24,7 +21,7 @@ use crate::schema::TableDef;
 
 use cards::{render_card, render_defs, render_legend};
 use connectors::{render_fk_connectors, render_fk_labels};
-use focus::{excerpt, Emphasis};
+use graph::{excerpt, Emphasis};
 use layout::{build_layout, ErdLayout};
 use style::{schema_hash_hex, EMPTY_ERD_SVG, PAD};
 

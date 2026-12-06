@@ -1,10 +1,31 @@
+"""Joined-table (CTI) subtype writes: ancestors join by primary key, and DELETE removes the root.
+
+`UPDATE cleaning_task ... FROM task WHERE task.task_id = cleaning_task.task_id` lets filters and
+RETURNING reach inherited columns. Deleting a subtype deletes its root row (`USING` the subtype),
+so `ON DELETE CASCADE` removes every level and no orphaned ancestor row keeps a stale variant.
+"""
+
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType
-from pgdorm.model import ColBase, CtiSubtypeInfo, ExprBase, ParamRefBase, PgValue, Table
-from pgdorm.query._by_name import can_default_insert, default_insert_nulls, is_col_omitted
-from pgdorm.query._by_name_plan import extract_plan_columns
+from pgdorm.model import (
+    ColBase,
+    CtiSubtypeInfo,
+    Expr,
+    ExprBase,
+    ParamRefBase,
+    PgValue,
+    QueryBuildError,
+    Table,
+)
+from pgdorm.query._by_name import (
+    can_default_insert,
+    default_insert_nulls,
+    extract_plan_columns,
+    is_col_omitted,
+)
 from pgdorm.query._compile_select import (
     and_filter,
     compile_select,
@@ -23,11 +44,19 @@ from pgdorm.query._compile_specs import (
     UpdateSetSpec,
 )
 from pgdorm.query._cti import compile_cti_insert
-from pgdorm.query._cti_dml import cti_delete, cti_update
+from pgdorm.query._cti_scope import column_qualifier
 from pgdorm.query._dml import (
     Delete,
     Insert,
     InsertMany,
+    Merge,
+    MergeClause,
+    MergeMatchedDelete,
+    MergeMatchedUpdate,
+    MergeNotMatchedDoNothing,
+    MergeNotMatchedInsert,
+    MergeSelectSource,
+    MergeUnnestSource,
     Update,
     touched_stamp_columns,
 )
@@ -38,17 +67,101 @@ from pgdorm.query._insert_select import (
     OnConflictSpec,
 )
 from pgdorm.query._lateral import encode_from_tables
-from pgdorm.query._merge import (
-    Merge,
-    MergeClause,
-    MergeMatchedDelete,
-    MergeMatchedUpdate,
-    MergeNotMatchedDoNothing,
-    MergeNotMatchedInsert,
-    MergeSelectSource,
-    MergeUnnestSource,
-)
-from pgdorm.query._select import CurrvalRef, UnsafeDmlError, UpdateValue
+from pgdorm.query._select_cols import CurrvalRef, ReturningRefBase, UnsafeDmlError, UpdateValue
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CtiDmlScope:
+    target: type[Table]
+    joined: tuple[type[Table], ...]
+    links: Expr[bool]
+    returning: tuple[ReturningRefBase, ...]
+
+
+def _qualify_returning(
+    tbl: type[Table], target: type[Table], refs: tuple[ReturningRefBase, ...]
+) -> tuple[ReturningRefBase, ...]:
+    out: list[ReturningRefBase] = []
+    for ref in refs:
+        owner = (
+            column_qualifier(tbl, None, ref.column)
+            if ref.column in tbl.__pg_columns__
+            else tbl.__pg_table__
+        )
+        if ref.kind == "col":
+            out.append(replace(ref, table=owner))
+        elif owner != target.__pg_table__:
+            raise QueryBuildError(
+                f"RETURNING {ref.kind.upper()}.{ref.column} must name a column of "
+                f"{target.__pg_table__!r}, the table this statement writes"
+            )
+        else:
+            out.append(ref)
+    return tuple(out)
+
+
+def cti_dml_scope(
+    tbl: type[Table], returning: tuple[ReturningRefBase, ...], *, delete: bool
+) -> CtiDmlScope | None:
+    """FROM/USING tables, primary-key links and qualified RETURNING for a subtype write."""
+    levels: list[tuple[type[Table], str]] = []
+    cur = tbl
+    while isinstance(cur.__pg_inheritance__, CtiSubtypeInfo):
+        info = cur.__pg_inheritance__
+        levels.append((info.parent, info.pk_name))
+        cur = info.parent
+    if not levels:
+        return None
+    sub_table = tbl.__pg_table__
+    links = [
+        Expr[bool](
+            RustExpr.binary(
+                RustExpr.column(pk, anc.__pg_table__), "=", RustExpr.column(pk, sub_table)
+            )
+        )
+        for anc, pk in levels
+    ]
+    acc = links[0]
+    for link in links[1:]:
+        acc = acc & link
+    ancestors = tuple(anc for anc, _ in levels)
+    target = ancestors[-1] if delete else tbl
+    return CtiDmlScope(
+        target=target,
+        joined=(tbl, *ancestors[:-1]) if delete else ancestors,
+        links=acc,
+        returning=_qualify_returning(tbl, target, returning),
+    )
+
+
+def cti_update[T: Table](
+    stmt: Update[T], where: Expr[bool] | None
+) -> tuple[Update[T], Expr[bool] | None]:
+    tbl = stmt._table
+    if isinstance(tbl.__pg_inheritance__, CtiSubtypeInfo):
+        parent_name = tbl.__pg_inheritance__.parent.__name__
+        own = set(tbl.__pg_own_columns__)
+        parent_cols = [k for k, _ in stmt._sets if k not in own]
+        if parent_cols:
+            raise ValueError(
+                f"Columns {parent_cols!r} are owned by parent table "
+                f"{parent_name!r}; update them via pg.update({parent_name}) instead."
+            )
+    cti = cti_dml_scope(tbl, stmt._returning, delete=False)
+    if cti is None:
+        return stmt, where
+    stmt = replace(stmt, _from_tables=(*cti.joined, *stmt._from_tables), _returning=cti.returning)
+    return stmt, and_filter(cti.links, where)
+
+
+def cti_delete[T: Table](
+    stmt: Delete[T], where: Expr[bool] | None
+) -> tuple[Delete[T], Expr[bool] | None, type[Table]]:
+    cti = cti_dml_scope(stmt._table, stmt._returning, delete=True)
+    if cti is None:
+        return stmt, where, stmt._table
+    stmt = replace(stmt, _using_tables=(*cti.joined, *stmt._using_tables), _returning=cti.returning)
+    return stmt, and_filter(cti.links, where), cti.target
 
 
 def _encode_set_pairs(

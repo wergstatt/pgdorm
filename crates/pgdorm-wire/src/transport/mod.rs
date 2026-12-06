@@ -1,6 +1,5 @@
 //! TCP, TLS (PG SSLRequest + PG 17/18 direct ALPN + mTLS + RFC 5929 channel binding), and Unix sockets.
 
-mod channel_binding;
 mod tls;
 
 use std::future::Future;
@@ -18,9 +17,9 @@ use tokio_rustls::TlsConnector;
 use crate::config::{PgConfig, PgHost, SslMode, SslNegotiation};
 use crate::error::WireError;
 
-pub(crate) use channel_binding::tls_server_end_point_digest;
 pub(crate) use tls::build_tls_config;
 use tls::server_name_for_host;
+pub(crate) use tls::tls_server_end_point_digest;
 
 /// Unified async stream over plain TCP, rustls TLS-over-TCP, or Unix domain socket.
 pub enum PgStream {
