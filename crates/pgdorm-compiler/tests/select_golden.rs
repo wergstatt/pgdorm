@@ -125,23 +125,7 @@ fn golden_select_joins_predicates_and_row_locks() {
     stmt.tag = Some("dorm.list_guests".into());
 
     let compiled = compile_select(&stmt);
-    assert_eq!(
-        compiled.sql,
-        concat!(
-            "SELECT guest.guest_id, guest.name\n",
-            "FROM dorm.guest\n",
-            "JOIN dorm.room USING (room_id)\n",
-            "LEFT JOIN dorm.region AS parent ON guest.region_id = parent.region_id AND parent.code IS NOT NULL\n",
-            "WHERE guest.guest_id = ANY($1) AND (guest.country <> ALL($2) AND (guest.peanut_points BETWEEN $3 AND $4 AND EXISTS (\n",
-            "  SELECT 1\n",
-            "  FROM dorm.booking\n",
-            ")))\n",
-            "ORDER BY guest.guest_id DESC NULLS LAST\n",
-            "LIMIT $5\n",
-            "FOR UPDATE OF guest SKIP LOCKED\n",
-            "/* op:dorm.list_guests */"
-        )
-    );
+    insta::assert_snapshot!("select_joins_predicates_and_row_locks", compiled.sql);
     assert!(compiled.is_safe_to_cache_prepared);
     assert!(!compiled.requires_pg19);
     assert_eq!(compiled.param_types.len(), 5);
@@ -250,14 +234,7 @@ fn golden_select_rollup_windows_and_qualify() {
 
     let compiled = compile_select(&stmt);
     assert!(!compiled.requires_pg19);
-    assert!(compiled.sql.starts_with("SELECT *\nFROM (\n  SELECT "));
-    assert!(compiled.sql.contains("FILTER (WHERE paid IS TRUE)"));
-    assert!(compiled.sql.contains("OVER (PARTITION BY"));
-    assert!(compiled
-        .sql
-        .contains("ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW"));
-    assert!(compiled.sql.contains("GROUP BY ROLLUP (booking_id)"));
-    assert!(compiled.sql.ends_with("\nWHERE prev_amt > $2"));
+    insta::assert_snapshot!("select_rollup_windows_and_qualify", compiled.sql);
 }
 
 #[test]
@@ -280,8 +257,7 @@ fn golden_set_op_recursive_cte_lateral_nested_and_explain() {
         tag: Some("graph.union".into()),
     };
     let c_set = compile_set_op(&set_op);
-    assert!(c_set.sql.contains("\nUNION ALL\n"));
-    assert!(c_set.sql.contains("LIMIT $1\n/* op:graph.union */"));
+    insta::assert_snapshot!("set_op_union_all", c_set.sql);
 
     let with_stmt = WithStmt {
         ctes: vec![CteDef {
@@ -312,15 +288,7 @@ fn golden_set_op_recursive_cte_lateral_nested_and_explain() {
         tag: None,
     };
     let c_with = compile_with_ctes(&with_stmt);
-    assert!(c_with
-        .sql
-        .starts_with("WITH RECURSIVE tree (region_id, name) AS NOT MATERIALIZED ("));
-    assert!(c_with
-        .sql
-        .contains("SEARCH DEPTH FIRST BY region_id SET ord_col"));
-    assert!(c_with
-        .sql
-        .contains("CYCLE region_id SET is_cycle USING path"));
+    insta::assert_snapshot!("recursive_cte_search_and_cycle", c_with.sql);
 
     let lat = LateralJsonbStmt {
         parent_schema: Some("dorm".into()),
@@ -341,19 +309,15 @@ fn golden_set_op_recursive_cte_lateral_nested_and_explain() {
         use_json: false,
     };
     let c_lat = compile_lateral_jsonb(&lat);
-    assert!(c_lat.sql.contains("LEFT JOIN LATERAL"));
-    assert!(c_lat.sql.contains("jsonb_agg("));
+    insta::assert_snapshot!("lateral_jsonb", c_lat.sql);
 
     let mut lat_json = lat;
     lat_json.use_json = true;
     let c_lat_json = compile_lateral_jsonb(&lat_json);
-    assert!(c_lat_json.sql.contains("json_agg(json_build_object("));
-    assert!(c_lat_json.sql.contains("'[]'::json"));
+    insta::assert_snapshot!("lateral_json", c_lat_json.sql);
 
     let explained = compile_explain(&c_set, true, true);
-    assert!(explained
-        .sql
-        .starts_with("EXPLAIN (FORMAT JSON, ANALYZE, BUFFERS)\n"));
+    insta::assert_snapshot!("explain_analyze_buffers", explained.sql);
     assert!(!explained.is_safe_to_cache_prepared);
 
     assert!(validate_func_name("pg_catalog.now").is_ok());

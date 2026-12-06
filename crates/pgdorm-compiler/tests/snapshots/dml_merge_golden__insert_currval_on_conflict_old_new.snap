@@ -1,0 +1,10 @@
+---
+source: crates/pgdorm-compiler/tests/dml_merge_golden.rs
+expression: c_ins.sql
+---
+INSERT INTO dorm.booking (dormitory_id, reference_code)
+VALUES (currval(pg_get_serial_sequence('dorm.dormitory', 'dormitory_id')), $1)
+ON CONFLICT (reference_code) DO UPDATE SET reference_code = EXCLUDED.reference_code
+WHERE booking.reference_code <> $2
+RETURNING OLD.reference_code, NEW.reference_code
+/* op:dorm.upsert_booking */

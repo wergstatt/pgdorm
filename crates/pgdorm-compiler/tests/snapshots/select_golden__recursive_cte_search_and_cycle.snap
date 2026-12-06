@@ -1,0 +1,15 @@
+---
+source: crates/pgdorm-compiler/tests/select_golden.rs
+expression: c_with.sql
+---
+WITH RECURSIVE tree (region_id, name) AS NOT MATERIALIZED (
+  SELECT region_id, name
+  FROM dorm.region
+  UNION ALL
+  SELECT region_id, name
+  FROM dorm.region
+)
+SEARCH DEPTH FIRST BY region_id SET ord_col
+CYCLE region_id SET is_cycle USING path
+SELECT region_id, name
+FROM tree

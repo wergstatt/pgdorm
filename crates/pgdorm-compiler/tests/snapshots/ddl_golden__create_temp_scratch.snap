@@ -1,0 +1,9 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_golden.rs
+expression: "compile_ddl(&DdlStmt::CreateTempScratch\n{\n    name: \"stage_feed\".into(), columns: vec![col(\"code\", \"text\")], checks:\n    vec![(\"chk_c\".into(), \"code <> ''\".into())],\n})"
+---
+CREATE TEMP TABLE stage_feed (
+  code TEXT NOT NULL,
+
+  CONSTRAINT chk_c CHECK (code <> '')
+) ON COMMIT DROP

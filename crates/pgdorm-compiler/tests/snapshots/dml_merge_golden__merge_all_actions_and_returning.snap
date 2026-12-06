@@ -1,0 +1,24 @@
+---
+source: crates/pgdorm-compiler/tests/dml_merge_golden.rs
+expression: c_merge.sql
+---
+MERGE INTO dorm.guest AS t
+USING pg_temp.stage_guest_feed AS s
+ON t.email = s.email
+WHEN MATCHED THEN
+  UPDATE SET
+    first_name = s.first_name,
+    updated_at = now()
+WHEN MATCHED THEN
+  DELETE
+WHEN NOT MATCHED THEN
+  INSERT (email, first_name)
+  VALUES (s.email, s.first_name)
+WHEN NOT MATCHED THEN
+  DO NOTHING
+RETURNING
+  merge_action(),
+  OLD.first_name,
+  NEW.first_name,
+  t.email
+/* op:dorm.merge_guests */

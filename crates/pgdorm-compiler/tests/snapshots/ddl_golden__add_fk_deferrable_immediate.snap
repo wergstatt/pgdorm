@@ -1,0 +1,7 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_golden.rs
+expression: "compile_ddl(&DdlStmt::AddForeignKey\n{\n    schema: \"dorm\".into(), table: \"room\".into(), fk: DdlFk\n    { deferrable: true, initially_deferred: false, ..fk.clone() }, not_valid:\n    false, enforced: true,\n})"
+---
+ALTER TABLE dorm.room
+  ADD CONSTRAINT room_dormitory_id_fkey FOREIGN KEY (dormitory_id)
+    REFERENCES dorm.dormitory (dormitory_id) ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE

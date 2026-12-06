@@ -1,0 +1,17 @@
+---
+source: crates/pgdorm-compiler/tests/dml_merge_golden.rs
+expression: c_cti.sql
+---
+WITH _pgdorm_cti_0 AS (
+  INSERT INTO dorm.task (summary)
+  VALUES ($1)
+  RETURNING task_id, summary
+), _pgdorm_cti_1 AS (
+  INSERT INTO dorm.cleaning_task (task_id, task_kind_id, extra_towels)
+  SELECT task_id, task_kind_id, $2
+  FROM _pgdorm_cti_0
+  RETURNING task_id, extra_towels
+)
+SELECT _pgdorm_cti_0.task_id, _pgdorm_cti_1.extra_towels
+FROM _pgdorm_cti_0
+JOIN _pgdorm_cti_1 USING (task_id)

@@ -1,0 +1,7 @@
+---
+source: crates/pgdorm-compiler/tests/dml_merge_golden.rs
+expression: c_ins.sql
+---
+INSERT INTO dorm.dormitory (name, location)
+VALUES ($1, ST_GeomFromText($2, $3))
+RETURNING dormitory_id

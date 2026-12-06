@@ -1,5 +1,3 @@
-#![allow(clippy::cognitive_complexity, clippy::too_many_lines)]
-
 use pgdorm_compiler::{
     compile_cti_insert, compile_delete, compile_insert, compile_insert_many,
     compile_insert_subtype, compile_merge, compile_update, BinOp, CtiInsertStep, CtiInsertStmt,
@@ -50,15 +48,7 @@ fn golden_insert_currval_on_conflict_and_insert_many_mixed_defaults() {
         tag: Some("dorm.upsert_booking".into()),
     };
     let c_ins = compile_insert(&ins);
-    assert!(c_ins
-        .sql
-        .contains("currval(pg_get_serial_sequence('dorm.dormitory', 'dormitory_id'))"));
-    assert!(c_ins.sql.contains(
-        "ON CONFLICT (reference_code) DO UPDATE SET reference_code = EXCLUDED.reference_code\nWHERE booking.reference_code <> $2"
-    ));
-    assert!(c_ins.sql.contains(
-        "RETURNING OLD.reference_code, NEW.reference_code\n/* op:dorm.upsert_booking */"
-    ));
+    insta::assert_snapshot!("insert_currval_on_conflict_old_new", c_ins.sql);
 
     let im = InsertManyStmt {
         schema: Some("dorm".into()),
@@ -81,15 +71,11 @@ fn golden_insert_currval_on_conflict_and_insert_many_mixed_defaults() {
         tag: None,
     };
     let c_im = compile_insert_many(&im);
-    assert!(c_im.sql.contains("CASE WHEN u.p1 THEN u.c1 ELSE now() END"));
-    assert!(c_im
-        .sql
-        .contains("WITH ORDINALITY AS u(c0, c1, p1, ord)\nORDER BY u.ord"));
-    assert!(c_im.sql.contains("ON CONFLICT (email) DO NOTHING"));
+    insta::assert_snapshot!("insert_many_mixed_defaults", c_im.sql);
 }
 
 #[test]
-fn golden_update_delete_merge_and_cti_dml() {
+fn golden_update_and_delete_returning() {
     let upd = UpdateStmt {
         schema: Some("dorm".into()),
         table: "guest".into(),
@@ -163,11 +149,11 @@ fn golden_update_delete_merge_and_cti_dml() {
         tag: Some("dorm.delete_guest".into()),
     };
     let c_del = compile_delete(&del);
-    assert_eq!(
-        c_del.sql,
-        "DELETE FROM dorm.guest\nWHERE guest_id = $1\nRETURNING guest_id\n/* op:dorm.delete_guest */"
-    );
+    insta::assert_snapshot!("delete_guest_returning", c_del.sql);
+}
 
+#[test]
+fn golden_merge_all_actions_and_returning() {
     let merge = MergeStmt {
         target_schema: Some("dorm".into()),
         target_table: "guest".into(),
@@ -232,18 +218,11 @@ fn golden_update_delete_merge_and_cti_dml() {
         tag: Some("dorm.merge_guests".into()),
     };
     let c_merge = compile_merge(&merge);
-    assert!(c_merge
-        .sql
-        .starts_with("MERGE INTO dorm.guest AS t\nUSING pg_temp.stage_guest_feed AS s"));
-    assert!(c_merge
-        .sql
-        .contains("  UPDATE SET\n    first_name = s.first_name,\n    updated_at = now()"));
-    assert!(c_merge.sql.contains("WHEN MATCHED THEN\n  DELETE"));
-    assert!(c_merge.sql.contains("WHEN NOT MATCHED THEN\n  DO NOTHING"));
-    assert!(c_merge
-        .sql
-        .contains("RETURNING\n  merge_action(),\n  OLD.first_name,\n  NEW.first_name,\n  t.email"));
+    insta::assert_snapshot!("merge_all_actions_and_returning", c_merge.sql);
+}
 
+#[test]
+fn golden_cti_insert_and_subtype_insert() {
     let cti = CtiInsertStmt {
         root_schema: Some("dorm".into()),
         root_table: "task".into(),
@@ -268,8 +247,7 @@ fn golden_update_delete_merge_and_cti_dml() {
         tag: None,
     };
     let c_cti = compile_cti_insert(&cti);
-    assert!(c_cti.sql.starts_with("WITH _pgdorm_cti_0 AS ("));
-    assert!(c_cti.sql.contains("_pgdorm_cti_1 AS ("));
+    insta::assert_snapshot!("cti_insert", c_cti.sql);
 
     let sub_ins = InsertSubtypeStmt {
         schema: Some("dorm".into()),
@@ -290,12 +268,11 @@ fn golden_update_delete_merge_and_cti_dml() {
         tag: None,
     };
     let c_sub = compile_insert_subtype(&sub_ins);
-    assert!(c_sub.sql.starts_with("WITH _pgdorm_sub AS ("));
-    assert!(c_sub.sql.contains("JOIN dorm.task USING (task_id)"));
+    insta::assert_snapshot!("cti_subtype_insert", c_sub.sql);
 }
 
 #[test]
-fn golden_insert_expr_and_merge_expr_values() -> Result<(), Box<dyn std::error::Error>> {
+fn golden_insert_expr_values() -> Result<(), Box<dyn std::error::Error>> {
     let geom_expr = Expr::Func(Box::new(FuncExpr {
         name: FuncName::parse("ST_GeomFromText")?,
         args: vec![
@@ -327,16 +304,13 @@ fn golden_insert_expr_and_merge_expr_values() -> Result<(), Box<dyn std::error::
         tag: None,
     };
     let c_ins = compile_insert(&ins);
-    assert_eq!(
-        c_ins.sql,
-        concat!(
-            "INSERT INTO dorm.dormitory (name, location)\n",
-            "VALUES ($1, ST_GeomFromText($2, $3))\n",
-            "RETURNING dormitory_id"
-        )
-    );
+    insta::assert_snapshot!("insert_expr_values", c_ins.sql);
     assert_eq!(c_ins.params.len(), 3);
+    Ok(())
+}
 
+#[test]
+fn golden_merge_expr_values() -> Result<(), Box<dyn std::error::Error>> {
     let stage_geom = Expr::Func(Box::new(FuncExpr {
         name: FuncName::parse("ST_GeomFromText")?,
         args: vec![
@@ -407,22 +381,7 @@ fn golden_insert_expr_and_merge_expr_values() -> Result<(), Box<dyn std::error::
         tag: None,
     };
     let c_merge = compile_merge(&merge);
-    assert_eq!(
-        c_merge.sql,
-        concat!(
-            "MERGE INTO dorm.dormitory AS t\n",
-            "USING pg_temp.stage_dorm AS s\n",
-            "ON t.code = s.code\n",
-            "WHEN MATCHED THEN\n",
-            "  UPDATE SET\n",
-            "    location = ST_GeomFromText(s.wkt, $1),\n",
-            "    note = coalesce(s.note, t.note)\n",
-            "WHEN NOT MATCHED THEN\n",
-            "  INSERT (code, location)\n",
-            "  VALUES (s.code, ST_GeomFromText(s.wkt, $2))\n",
-            "RETURNING t.code"
-        )
-    );
+    insta::assert_snapshot!("merge_expr_values", c_merge.sql);
     assert_eq!(c_merge.params.len(), 2);
     Ok(())
 }
