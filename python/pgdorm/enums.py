@@ -193,7 +193,7 @@ class SearchOrder(StrEnum):
 
 
 class CheckStatus(StrEnum):
-    PASS = "pass"
+    PASS = "pass"  # noqa: S105 — CheckStatus enum value, not a password
     WARN = "warn"
     FAIL = "fail"
     SKIP = "skip"

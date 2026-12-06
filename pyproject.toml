@@ -153,10 +153,6 @@ ignore = [
     "FBT001",   # Positional booleans are idiomatic in SQL expr helpers and PyO3 FFI.
     "FBT003",
     # Temporary ignores — enabled and fixed one rule family per commit:
-    "S105",
-    "S107",
-    "S311",
-    "S506",
     "DTZ001",
     "N",
     "A",

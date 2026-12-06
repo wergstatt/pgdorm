@@ -29,7 +29,7 @@ _REPO_CI = Path(__file__).resolve().parent.parent / ".gitlab-ci.yml"
 
 
 def _parse_gitlab_yaml(text: str) -> dict[str, object]:
-    loaded = yaml.load(text, Loader=_GitLabYamlLoader)
+    loaded = yaml.load(text, Loader=_GitLabYamlLoader)  # noqa: S506 — SafeLoader subclass
     assert isinstance(loaded, dict)
     return loaded
 

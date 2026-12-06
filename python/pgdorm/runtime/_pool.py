@@ -267,7 +267,7 @@ class Pool(_WriteExecutor, ReadPool):
                     raise
                 if base_delay > 0 and max_delay > 0:
                     cap = min(max_delay, base_delay * (2 ** (attempt - 1)))
-                    await asyncio.sleep(random.uniform(0.0, cap))
+                    await asyncio.sleep(random.uniform(0.0, cap))  # noqa: S311 — backoff jitter
         raise AssertionError(
             "unreachable"
         )  # pragma: no cover - max_attempts >= 1 always exits loop
