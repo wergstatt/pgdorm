@@ -30,7 +30,7 @@ fn golden_insert_currval_on_conflict_and_insert_many_mixed_defaults() {
                     "reference_code".into(),
                     UpdateValue::Expr(Expr::Excluded("reference_code".into())),
                 )],
-                where_clause: Some(Expr::Binary {
+                where_clause: Some(Box::new(Expr::Binary {
                     left: Box::new(Expr::Column {
                         table: Some("booking".into()),
                         name: "reference_code".into(),
@@ -40,7 +40,7 @@ fn golden_insert_currval_on_conflict_and_insert_many_mixed_defaults() {
                         value: Value::Text("LOCKED".into()),
                         pg_type: PgType::Text,
                     }),
-                }),
+                })),
             },
         }),
         returning: vec![

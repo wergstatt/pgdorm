@@ -140,7 +140,8 @@ pub(super) fn wrap_query_server_json(
     query: &PyCompiledQuery,
     single_object: bool,
 ) -> PyResult<PyCompiledQuery> {
-    let inner = wrap_server_json(&query.inner, single_object).map_err(PyValueError::new_err)?;
+    let inner = wrap_server_json(&query.inner, single_object)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     Ok(PyCompiledQuery { inner, ast: None })
 }
 

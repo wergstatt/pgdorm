@@ -1,9 +1,9 @@
 //! Python `TableIrSpec` dataclass -> Rust `TableDef` parser and SVG ERD entrypoint.
 
 use pgdorm_ir::{
-    to_svg_erd_focus, CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef,
-    PartitionSpec, PartitionStrategy, ReferentialAction, TableDef, TempMode, TemporalConstraint,
-    UniqueConstraint,
+    to_svg_erd_focus, CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexColumnOrder,
+    IndexDef, PartitionSpec, PartitionStrategy, ReferentialAction, TableDef, TempMode,
+    TemporalConstraint, UniqueConstraint,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -142,17 +142,12 @@ pub fn auto_fk_indexes(table_spec: PyTableIrSpec) -> PyResult<Vec<AutoFkIndex>> 
 }
 
 fn parse_foreign_key(fk: PyForeignKeyIrSpec) -> PyResult<ForeignKeyDef> {
-    let on_delete = match fk.on_delete.as_deref() {
-        None => None,
-        Some("no_action") => Some(ReferentialAction::NoAction),
-        Some("restrict") => Some(ReferentialAction::Restrict),
-        Some("cascade") => Some(ReferentialAction::Cascade),
-        Some("set_default") => Some(ReferentialAction::SetDefault),
-        Some("set_null") => Some(ReferentialAction::SetNull(fk.on_delete_columns)),
-        Some(other) => {
-            return Err(PyValueError::new_err(format!("unknown on_delete: {other}")));
-        }
-    };
+    let on_delete = fk
+        .on_delete
+        .as_deref()
+        .map(|raw| ReferentialAction::parse(raw, fk.on_delete_columns))
+        .transpose()
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     Ok(ForeignKeyDef {
         name: fk.name,
         columns: fk.columns,
@@ -171,16 +166,10 @@ fn parse_partition_by(spec: Option<PyPartitionSpec>) -> PyResult<Option<Partitio
     let Some(p) = spec else {
         return Ok(None);
     };
-    let strategy = match p.strategy.as_str() {
-        "range" => PartitionStrategy::Range,
-        "list" => PartitionStrategy::List,
-        "hash" => PartitionStrategy::Hash,
-        other => {
-            return Err(PyValueError::new_err(format!(
-                "unknown partition strategy: {other}"
-            )));
-        }
-    };
+    let strategy: PartitionStrategy = p
+        .strategy
+        .parse()
+        .map_err(|e: pgdorm_ir::IrError| PyValueError::new_err(e.to_string()))?;
     Ok(Some(PartitionSpec {
         strategy,
         columns: p.columns,
@@ -233,22 +222,32 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
     let indexes = spec
         .indexes
         .into_iter()
-        .map(|idx| IndexDef {
-            name: idx.name,
-            columns: idx.columns,
-            column_orders: idx.column_orders,
-            unique: idx.unique,
-            nulls_not_distinct: idx.nulls_not_distinct,
-            where_sql: idx.where_sql,
-            method: idx
-                .using
-                .as_deref()
-                .and_then(pgdorm_ir::IndexMethod::parse)
-                .unwrap_or(pgdorm_ir::IndexMethod::Btree),
-            opclass: idx.opclass,
-            exprs: idx.exprs,
+        .map(|idx| -> PyResult<IndexDef> {
+            let column_orders = idx
+                .column_orders
+                .iter()
+                .map(|o| {
+                    o.parse::<IndexColumnOrder>()
+                        .map_err(|e| PyValueError::new_err(e.to_string()))
+                })
+                .collect::<PyResult<Vec<_>>>()?;
+            Ok(IndexDef {
+                name: idx.name,
+                columns: idx.columns,
+                column_orders,
+                unique: idx.unique,
+                nulls_not_distinct: idx.nulls_not_distinct,
+                where_sql: idx.where_sql,
+                method: idx
+                    .using
+                    .as_deref()
+                    .and_then(pgdorm_ir::IndexMethod::parse)
+                    .unwrap_or(pgdorm_ir::IndexMethod::Btree),
+                opclass: idx.opclass,
+                exprs: idx.exprs,
+            })
         })
-        .collect();
+        .collect::<PyResult<Vec<_>>>()?;
     let temporal_constraints = spec
         .temporal_constraints
         .into_iter()

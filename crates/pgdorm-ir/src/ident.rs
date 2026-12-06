@@ -48,13 +48,62 @@ pub fn clamp_pg_ident(name: &str) -> String {
     format!("{prefix}_{digest}")
 }
 
+/// Kind of auto-generated PostgreSQL constraint or index identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ConstraintKind {
+    Pk,
+    Uq,
+    Fk,
+    Ix,
+    Ck,
+    Tp,
+    Tu,
+    Nn,
+}
+
+impl ConstraintKind {
+    pub const fn prefix(self) -> &'static str {
+        match self {
+            Self::Pk => "pk",
+            Self::Uq => "uq",
+            Self::Fk => "fk",
+            Self::Ix => "ix",
+            Self::Ck => "ck",
+            Self::Tp => "tp",
+            Self::Tu => "tu",
+            Self::Nn => "nn",
+        }
+    }
+}
+
+impl std::str::FromStr for ConstraintKind {
+    type Err = crate::IrError;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "pk" => Ok(Self::Pk),
+            "uq" => Ok(Self::Uq),
+            "fk" => Ok(Self::Fk),
+            "ix" => Ok(Self::Ix),
+            "ck" => Ok(Self::Ck),
+            "tp" => Ok(Self::Tp),
+            "tu" => Ok(Self::Tu),
+            "nn" => Ok(Self::Nn),
+            _ => Err(crate::IrError::InvalidConstraintKind {
+                raw: raw.to_owned(),
+            }),
+        }
+    }
+}
+
 /// Deterministically generate `<kind>_<8 lowercase a-z chars>` from SHA-256 of `(table, kind, parts...)`.
-pub fn auto_pg_ident(kind: &str, table: &str, parts: &[&str]) -> String {
+pub fn auto_pg_ident(kind: ConstraintKind, table: &str, parts: &[&str]) -> String {
+    let prefix = kind.prefix();
     let mut hasher = Sha256::new();
     hasher.update((table.len() as u32).to_be_bytes());
     hasher.update(table.as_bytes());
-    hasher.update((kind.len() as u32).to_be_bytes());
-    hasher.update(kind.as_bytes());
+    hasher.update((prefix.len() as u32).to_be_bytes());
+    hasher.update(prefix.as_bytes());
     for part in parts {
         hasher.update((part.len() as u32).to_be_bytes());
         hasher.update(part.as_bytes());
@@ -63,8 +112,8 @@ pub fn auto_pg_ident(kind: &str, table: &str, parts: &[&str]) -> String {
     let mut val = u64::from_be_bytes([
         digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
     ]);
-    let mut out = String::with_capacity(kind.len() + 9);
-    out.push_str(kind);
+    let mut out = String::with_capacity(prefix.len() + 9);
+    out.push_str(prefix);
     out.push('_');
     for _ in 0..8 {
         out.push((b'a' + (val % 26) as u8) as char);
@@ -74,11 +123,11 @@ pub fn auto_pg_ident(kind: &str, table: &str, parts: &[&str]) -> String {
 }
 
 pub fn auto_pk_ident(table: &str, cols: &[&str]) -> String {
-    auto_pg_ident("pk", table, cols)
+    auto_pg_ident(ConstraintKind::Pk, table, cols)
 }
 
 pub fn auto_uq_ident(table: &str, cols: &[&str]) -> String {
-    auto_pg_ident("uq", table, cols)
+    auto_pg_ident(ConstraintKind::Uq, table, cols)
 }
 
 pub fn auto_fk_ident(table: &str, cols: &[&str], ref_table: &str, ref_cols: &[&str]) -> String {
@@ -87,7 +136,7 @@ pub fn auto_fk_ident(table: &str, cols: &[&str], ref_table: &str, ref_cols: &[&s
     parts.push("->");
     parts.push(ref_table);
     parts.extend_from_slice(ref_cols);
-    auto_pg_ident("fk", table, &parts)
+    auto_pg_ident(ConstraintKind::Fk, table, &parts)
 }
 
 pub fn auto_ix_ident(
@@ -105,22 +154,30 @@ pub fn auto_ix_ident(
     parts.push(if unique { "u" } else { "n" });
     parts.push("|");
     parts.push(where_sql.map_or("", str::trim));
-    auto_pg_ident("ix", table, &parts)
+    auto_pg_ident(ConstraintKind::Ix, table, &parts)
 }
 
 pub fn auto_ck_ident(table: &str, expr_sql: &str) -> String {
-    auto_pg_ident("ck", table, &[expr_sql.trim()])
+    auto_pg_ident(ConstraintKind::Ck, table, &[expr_sql.trim()])
 }
 
 pub fn auto_temporal_ident(table: &str, cols: &[&str], range_col: &str, is_pk: bool) -> String {
     let mut parts = Vec::with_capacity(cols.len() + 1);
     parts.extend_from_slice(cols);
     parts.push(range_col);
-    auto_pg_ident(if is_pk { "tp" } else { "tu" }, table, &parts)
+    auto_pg_ident(
+        if is_pk {
+            ConstraintKind::Tp
+        } else {
+            ConstraintKind::Tu
+        },
+        table,
+        &parts,
+    )
 }
 
 pub fn auto_nn_ident(table: &str, col: &str) -> String {
-    auto_pg_ident("nn", table, &[col])
+    auto_pg_ident(ConstraintKind::Nn, table, &[col])
 }
 
 #[cfg(test)]

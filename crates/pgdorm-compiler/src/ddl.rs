@@ -98,7 +98,7 @@ pub(crate) struct FkClauseSpec<'a> {
     pub ref_schema: Option<&'a str>,
     pub ref_table: &'a str,
     pub ref_cols: &'a [String],
-    pub on_delete: Option<&'a str>,
+    pub on_delete: Option<&'a pgdorm_ir::ReferentialAction>,
     pub deferrable: bool,
     pub initially_deferred: bool,
     pub enforced: bool,
@@ -114,7 +114,7 @@ pub(crate) fn format_fk_clause(spec: &FkClauseSpec<'_>) -> String {
     );
     if let Some(action) = spec.on_delete {
         clause.push_str(" ON DELETE ");
-        clause.push_str(action);
+        clause.push_str(&action.to_sql());
     }
     if spec.deferrable {
         if spec.initially_deferred {
@@ -148,14 +148,13 @@ fn push_fk_and_check_defs(
             || auto_fk_ident(&table.name, &cols_ref, &fk.ref_table, &rcols_ref),
             str::to_owned,
         );
-        let on_del = fk.on_delete.as_ref().map(|a| a.to_sql());
         constraints.push(format_fk_clause(&FkClauseSpec {
             name: Some(&fk_name),
             cols: &fk.columns,
             ref_schema: fk.ref_schema.as_deref().or(default_schema),
             ref_table: &fk.ref_table,
             ref_cols: &fk.ref_columns,
-            on_delete: on_del.as_deref(),
+            on_delete: fk.on_delete.as_ref(),
             deferrable: fk.deferrable,
             initially_deferred: fk.initially_deferred,
             enforced: fk.enforced,
@@ -267,11 +266,7 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
         table.schema.as_deref().or(default_schema)
     };
     let qualified_table = qualify_table(schema, &table.name);
-    let idx_target = if is_temp {
-        qualify_table(Some("pg_temp"), &table.name)
-    } else {
-        qualified_table.clone()
-    };
+    let idx_schema = if is_temp { Some("pg_temp") } else { schema };
     let (cols, constraints) = collect_table_defs(table, default_schema);
     let body = crate::ddl_ops::table::format_table_body(&cols, &constraints);
 
@@ -314,7 +309,8 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
             nulls_not_distinct: idx.nulls_not_distinct,
             concurrently: false,
             name: &idx.name,
-            target_table: &idx_target,
+            schema: idx_schema,
+            table: &table.name,
             cols: &idx.columns,
             column_orders: &idx.column_orders,
             where_sql: idx.where_sql.as_deref(),

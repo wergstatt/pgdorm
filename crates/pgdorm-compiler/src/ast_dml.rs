@@ -30,13 +30,12 @@ sql_enum! {
 }
 
 /// PostgreSQL `ON CONFLICT` action (`DO NOTHING`, `DO UPDATE`, and PG 19 `DO SELECT`).
-#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum OnConflictAction {
     DoNothing,
     DoUpdate {
         sets: Vec<(String, UpdateValue)>,
-        where_clause: Option<Expr>,
+        where_clause: Option<Box<Expr>>,
     },
     /// PostgreSQL 19+: `DO SELECT [FOR UPDATE|...]` atomic get-or-create!
     DoSelect {

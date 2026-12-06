@@ -1,3 +1,6 @@
+too-many-arguments-threshold = 7
+too-many-lines-threshold = 100
+cognitive-complexity-threshold = 25
 disallowed-types = [
     { path = "std::sync::Mutex", reason = "use parking_lot::Mutex (no poisoning, smaller, faster)" },
 ]

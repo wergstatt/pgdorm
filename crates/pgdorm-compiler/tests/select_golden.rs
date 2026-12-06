@@ -147,10 +147,17 @@ fn golden_select_joins_predicates_and_row_locks() {
     assert_eq!(compiled.param_types.len(), 5);
 }
 
+fn fn_name(s: &str) -> pgdorm_compiler::FuncName {
+    match pgdorm_compiler::FuncName::parse(s) {
+        Ok(n) => n,
+        Err(e) => panic!("invalid test func name {s:?}: {e}"),
+    }
+}
+
 #[test]
 fn golden_select_rollup_windows_and_qualify() {
-    let win = Expr::Func {
-        name: "LAG".into(),
+    let win = Expr::Func(Box::new(pgdorm_compiler::FuncExpr {
+        name: fn_name("LAG"),
         args: vec![col(Some("charge"), "amount")],
         distinct: false,
         order_by: vec![],
@@ -172,9 +179,9 @@ fn golden_select_rollup_windows_and_qualify() {
                 end: Some(FrameBound::CurrentRow),
             }),
         }),
-    };
-    let filtered_sum = Expr::Func {
-        name: "SUM".into(),
+    }));
+    let filtered_sum = Expr::Func(Box::new(pgdorm_compiler::FuncExpr {
+        name: fn_name("SUM"),
         args: vec![col(Some("charge"), "amount")],
         distinct: false,
         order_by: vec![],
@@ -185,7 +192,7 @@ fn golden_select_rollup_windows_and_qualify() {
             negated: false,
         })),
         over: None,
-    };
+    }));
 
     let stmt = SelectStmt {
         schema: None,
@@ -211,15 +218,15 @@ fn golden_select_rollup_windows_and_qualify() {
         filter: None,
         group_by: vec![GroupByItem::Rollup(vec![col(Some("charge"), "booking_id")])],
         having: Some(Expr::Binary {
-            left: Box::new(Expr::Func {
-                name: "COUNT".into(),
+            left: Box::new(Expr::Func(Box::new(pgdorm_compiler::FuncExpr {
+                name: fn_name("COUNT"),
                 args: vec![Expr::Star],
                 distinct: false,
                 order_by: vec![],
                 within_group: vec![],
                 filter: None,
                 over: None,
-            }),
+            }))),
             op: BinOp::Ge,
             right: Box::new(Expr::Param {
                 value: Value::Int8(1),

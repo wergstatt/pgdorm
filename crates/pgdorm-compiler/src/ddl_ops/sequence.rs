@@ -3,7 +3,7 @@
 use pgdorm_ir::{PgType, TableDef};
 
 use crate::ddl::{qualify_table, quote_ident};
-use crate::ddl_ops::{format_pg_type_sql, DdlStmt};
+use crate::ddl_ops::DdlStmt;
 
 /// Parse `nextval('...'[::regclass])` into `(optional_schema, sequence_name)`.
 pub(crate) fn parse_nextval_sequence(default_sql: &str) -> Option<(Option<String>, String)> {
@@ -148,7 +148,7 @@ pub(super) fn compile_sequence_ddl(stmt: &DdlStmt) -> String {
         } => {
             let ine = if *if_not_exists { "IF NOT EXISTS " } else { "" };
             let target = qualify_table(Some(schema), name);
-            let ty = format_pg_type_sql(data_type);
+            let ty = data_type.as_sql();
             format!("CREATE SEQUENCE {ine}{target} AS {ty}")
         }
         DdlStmt::AlterSequenceOwnedBy {
@@ -181,14 +181,14 @@ mod tests {
     use pgdorm_ir::{ColumnDef, PgType, TableDef};
 
     use super::{compile_sequence_ddl, owned_sequence_ddls, parse_nextval_sequence};
-    use crate::ddl_ops::DdlStmt;
+    use crate::ddl_ops::{DdlStmt, SequenceDataType};
 
     #[test]
     fn emits_create_and_alter_owned_by_sequence_ddl() {
         let create = compile_sequence_ddl(&DdlStmt::CreateSequence {
             schema: "public".into(),
             name: "item_item_id_seq".into(),
-            data_type: "bigint".into(),
+            data_type: SequenceDataType::Bigint,
             if_not_exists: true,
         });
         assert_eq!(
@@ -199,7 +199,7 @@ mod tests {
         let create_strict = compile_sequence_ddl(&DdlStmt::CreateSequence {
             schema: "s".into(),
             name: "seq".into(),
-            data_type: "smallint".into(),
+            data_type: SequenceDataType::Smallint,
             if_not_exists: false,
         });
         assert_eq!(create_strict, "CREATE SEQUENCE s.seq AS SMALLINT");

@@ -1,5 +1,6 @@
 //! Opt-in server-side PostgreSQL JSON wrapper (`row_to_json` / `json_agg`).
 
+use crate::error::CompileError;
 use crate::writer::{compute_shape_hash, CompiledQuery};
 
 fn strip_op_tag<'a>(sql: &'a str, op_tag: Option<&str>) -> (&'a str, Option<String>) {
@@ -26,7 +27,7 @@ fn is_top_level_dml(sql: &str) -> bool {
 pub fn wrap_server_json(
     query: &CompiledQuery,
     single_object: bool,
-) -> Result<CompiledQuery, String> {
+) -> Result<CompiledQuery, CompileError> {
     let (inner, tag_suffix) = strip_op_tag(&query.sql, query.op_tag.as_deref());
     let proj = if single_object {
         "SELECT row_to_json(_pgdorm_j)"
@@ -36,10 +37,7 @@ pub fn wrap_server_json(
     let indented = crate::layout::indent_continuations(inner, "  ");
     let mut wrapped = if is_top_level_dml(inner) {
         if !inner.contains("\nRETURNING") {
-            return Err(
-                "json(mode='server') requires a SELECT query or DML statement with .returning(...)"
-                    .into(),
-            );
+            return Err(CompileError::ServerJsonRequiresReturning);
         }
         format!("WITH _pgdorm_j AS (\n  {indented}\n)\n{proj}\nFROM _pgdorm_j")
     } else {

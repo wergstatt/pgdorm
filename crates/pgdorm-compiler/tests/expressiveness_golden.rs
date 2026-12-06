@@ -169,10 +169,17 @@ fn golden_writable_ctes_preserve_param_numbering_and_shape_hash() {
     );
 }
 
+fn fn_name(s: &str) -> pgdorm_compiler::FuncName {
+    match pgdorm_compiler::FuncName::parse(s) {
+        Ok(n) => n,
+        Err(e) => panic!("invalid test func name {s:?}: {e}"),
+    }
+}
+
 #[test]
 fn golden_qualify_hoists_inline_window_without_leaking_synthetic_columns() {
-    let rn = Expr::Func {
-        name: "ROW_NUMBER".into(),
+    let rn = Expr::Func(Box::new(pgdorm_compiler::FuncExpr {
+        name: fn_name("ROW_NUMBER"),
         args: vec![],
         distinct: false,
         order_by: vec![],
@@ -190,7 +197,7 @@ fn golden_qualify_hoists_inline_window_without_leaking_synthetic_columns() {
             }],
             frame: None,
         }),
-    };
+    }));
     let mut stmt = base_select("employee", &["employee_id", "salary"]);
     stmt.qualify = Some(Expr::Binary {
         left: Box::new(rn),
@@ -275,8 +282,8 @@ fn golden_lateral_and_general_joins() {
 
 #[test]
 fn golden_ordered_aggregates_cube_grouping_sets_and_operators() {
-    let str_agg = Expr::Func {
-        name: "string_agg".into(),
+    let str_agg = Expr::Func(Box::new(pgdorm_compiler::FuncExpr {
+        name: fn_name("string_agg"),
         args: vec![col(None, "name"), p_text(",")],
         distinct: false,
         order_by: vec![OrderBy {
@@ -290,9 +297,9 @@ fn golden_ordered_aggregates_cube_grouping_sets_and_operators() {
         within_group: vec![],
         filter: None,
         over: None,
-    };
-    let p95 = Expr::Func {
-        name: "percentile_cont".into(),
+    }));
+    let p95 = Expr::Func(Box::new(pgdorm_compiler::FuncExpr {
+        name: fn_name("percentile_cont"),
         args: vec![Expr::Param {
             value: Value::Float8(0.95),
             pg_type: PgType::Float8,
@@ -309,7 +316,7 @@ fn golden_ordered_aggregates_cube_grouping_sets_and_operators() {
         }],
         filter: None,
         over: None,
-    };
+    }));
     let mut stmt = base_select("sale", &[]);
     stmt.items = vec![
         SelectItem::Expr {

@@ -3,43 +3,9 @@
 use crate::ident::{auto_ix_ident, quote_ident};
 use crate::types::PgType;
 
-/// Referential action for `ON DELETE` / `ON UPDATE` (including PG 15 `SET NULL (col, ...)`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum ReferentialAction {
-    NoAction,
-    Restrict,
-    Cascade,
-    SetDefault,
-    /// Empty `Vec` => `SET NULL`; non-empty => PostgreSQL 15+ `SET NULL ("col1", ...)`.
-    SetNull(Vec<String>),
-}
-
-impl ReferentialAction {
-    pub fn to_sql(&self) -> String {
-        match self {
-            ReferentialAction::NoAction => "NO ACTION".to_string(),
-            ReferentialAction::Restrict => "RESTRICT".to_string(),
-            ReferentialAction::Cascade => "CASCADE".to_string(),
-            ReferentialAction::SetDefault => "SET DEFAULT".to_string(),
-            ReferentialAction::SetNull(cols) if cols.is_empty() => "SET NULL".to_string(),
-            ReferentialAction::SetNull(cols) => {
-                let quoted: Vec<String> = cols.iter().map(|c| quote_ident(c)).collect();
-                format!("SET NULL ({})", quoted.join(", "))
-            }
-        }
-    }
-
-    pub fn short_label(&self) -> String {
-        match self {
-            ReferentialAction::NoAction => "no action".to_string(),
-            ReferentialAction::Restrict => "restrict".to_string(),
-            ReferentialAction::Cascade => "cascade".to_string(),
-            ReferentialAction::SetDefault => "set default".to_string(),
-            ReferentialAction::SetNull(cols) if cols.is_empty() => "set null".to_string(),
-            ReferentialAction::SetNull(cols) => format!("set null({})", cols.join(",")),
-        }
-    }
-}
+pub use crate::schema_enums::{
+    IndexColumnOrder, IndexMethod, PartitionSpec, PartitionStrategy, ReferentialAction, TempMode,
+};
 
 /// PostgreSQL generated column specification (PG 18 defaults to `VIRTUAL`!).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,59 +55,18 @@ pub struct ForeignKeyDef {
     pub enforced: bool,
 }
 
-/// PostgreSQL index access method (`USING <method>`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum IndexMethod {
-    #[default]
-    Btree,
-    Gin,
-    Gist,
-    Brin,
-    Hash,
-}
-
-impl IndexMethod {
-    pub fn as_sql(&self) -> &'static str {
-        match self {
-            IndexMethod::Btree => "btree",
-            IndexMethod::Gin => "gin",
-            IndexMethod::Gist => "gist",
-            IndexMethod::Brin => "brin",
-            IndexMethod::Hash => "hash",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.to_ascii_lowercase().as_str() {
-            "btree" => Some(IndexMethod::Btree),
-            "gin" => Some(IndexMethod::Gin),
-            "gist" => Some(IndexMethod::Gist),
-            "brin" => Some(IndexMethod::Brin),
-            "hash" => Some(IndexMethod::Hash),
-            _ => None,
-        }
-    }
-}
-
 /// Index definition (explicit or auto-generated for an FK).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexDef {
     pub name: String,
     pub columns: Vec<String>,
-    pub column_orders: Vec<String>,
+    pub column_orders: Vec<IndexColumnOrder>,
     pub unique: bool,
     pub nulls_not_distinct: bool,
     pub where_sql: Option<String>,
     pub method: IndexMethod,
     pub opclass: Option<String>,
     pub exprs: Vec<Option<String>>,
-}
-
-/// PostgreSQL `pg_temp` table lifecycle (`ON COMMIT DELETE ROWS` vs `ON COMMIT DROP`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TempMode {
-    DeleteRows,
-    Drop,
 }
 
 /// Table-level `CHECK (...)` constraint (explicit or auto-generated for STI variants).
@@ -158,30 +83,6 @@ pub struct UniqueConstraint {
     pub name: Option<String>,
     pub columns: Vec<String>,
     pub nulls_not_distinct: bool,
-}
-
-/// PostgreSQL declarative partitioning strategy (`PARTITION BY RANGE | LIST | HASH`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PartitionStrategy {
-    Range,
-    List,
-    Hash,
-}
-
-impl PartitionStrategy {
-    pub const fn as_sql(self) -> &'static str {
-        match self {
-            PartitionStrategy::Range => "RANGE",
-            PartitionStrategy::List => "LIST",
-            PartitionStrategy::Hash => "HASH",
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PartitionSpec {
-    pub strategy: PartitionStrategy,
-    pub columns: Vec<String>,
 }
 
 /// Complete PostgreSQL table definition in `pgdorm-ir`.

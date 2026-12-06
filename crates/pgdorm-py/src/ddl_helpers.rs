@@ -1,9 +1,10 @@
 //! Helper builders for `PyCompiledDdl` to keep `ddl.rs` concise.
 
 use pgdorm_compiler::{
-    ddl::{format_create_index_sql, qualify_table, CreateIndexSqlSpec},
+    ddl::{format_create_index_sql, CreateIndexSqlSpec},
     DdlColumn, DdlFk, DdlStmt, GrantScope,
 };
+use pgdorm_ir::{IndexColumnOrder, PartitionSpec, PartitionStrategy, ReferentialAction};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -45,19 +46,26 @@ impl From<PyDdlColSpec> for DdlColumn {
     }
 }
 
-impl From<PyDdlFkSpec> for DdlFk {
-    fn from(s: PyDdlFkSpec) -> Self {
-        Self {
+impl TryFrom<PyDdlFkSpec> for DdlFk {
+    type Error = PyErr;
+
+    fn try_from(s: PyDdlFkSpec) -> PyResult<Self> {
+        let on_delete =
+            s.5.as_deref()
+                .map(|raw| ReferentialAction::parse(raw, Vec::new()))
+                .transpose()
+                .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self {
             name: s.0,
             columns: s.1,
             ref_schema: s.2,
             ref_table: s.3,
             ref_columns: s.4,
-            on_delete: s.5,
+            on_delete,
             deferrable: s.6,
             initially_deferred: s.7,
             enforced: s.8,
-        }
+        })
     }
 }
 
@@ -74,18 +82,32 @@ pub(crate) struct PyCreateTableSpec {
     pub(crate) partition_by: Option<(String, Vec<String>)>,
 }
 
-pub(crate) fn build_create_table(spec: PyCreateTableSpec) -> DdlStmt {
-    DdlStmt::CreateTable {
+pub(crate) fn build_create_table(spec: PyCreateTableSpec) -> PyResult<DdlStmt> {
+    let fks = spec
+        .fks
+        .into_iter()
+        .map(DdlFk::try_from)
+        .collect::<PyResult<Vec<_>>>()?;
+    let partition_by = spec
+        .partition_by
+        .map(|(strategy, columns)| {
+            let strategy: PartitionStrategy = strategy
+                .parse()
+                .map_err(|e: pgdorm_ir::IrError| PyValueError::new_err(e.to_string()))?;
+            Ok::<_, PyErr>(PartitionSpec { strategy, columns })
+        })
+        .transpose()?;
+    Ok(DdlStmt::CreateTable {
         schema: spec.schema,
         name: spec.name,
         columns: spec.columns.into_iter().map(Into::into).collect(),
         pk_columns: spec.pk_columns,
         uniques: spec.uniques,
         temporals: spec.temporals,
-        fks: spec.fks.into_iter().map(Into::into).collect(),
+        fks,
         checks: spec.checks,
-        partition_by: spec.partition_by,
-    }
+        partition_by,
+    })
 }
 
 pub(crate) fn build_create_partition(
@@ -144,27 +166,35 @@ pub(crate) struct PyCreateIndexSpec {
     pub(crate) exprs: Vec<Option<String>>,
 }
 
-pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> String {
-    let orders = spec.column_orders.unwrap_or_default();
+pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> PyResult<String> {
+    let orders = spec
+        .column_orders
+        .unwrap_or_default()
+        .iter()
+        .map(|o| {
+            o.parse::<IndexColumnOrder>()
+                .map_err(|e| PyValueError::new_err(e.to_string()))
+        })
+        .collect::<PyResult<Vec<_>>>()?;
     let method = spec
         .using
         .as_deref()
         .and_then(pgdorm_ir::IndexMethod::parse)
         .unwrap_or(pgdorm_ir::IndexMethod::Btree);
-    let target = qualify_table(Some(&spec.schema), &spec.table);
-    format_create_index_sql(&CreateIndexSqlSpec {
+    Ok(format_create_index_sql(&CreateIndexSqlSpec {
         unique: spec.unique,
         nulls_not_distinct: spec.nulls_not_distinct,
         concurrently: spec.concurrently,
         name: &spec.name,
-        target_table: &target,
+        schema: Some(&spec.schema),
+        table: &spec.table,
         cols: &spec.columns,
         column_orders: &orders,
         where_sql: spec.where_sql.as_deref(),
         method,
         opclass: spec.opclass.as_deref(),
         exprs: &spec.exprs,
-    })
+    }))
 }
 
 pub fn build_temporal_constraint(

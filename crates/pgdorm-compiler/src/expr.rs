@@ -1,6 +1,6 @@
 //! Expression, window-function, and window-frame SQL emission for `SqlWriter`.
 
-use crate::ast::{validate_func_name, BinOp, Expr, FrameBound, OrderBy, WindowFrame, WindowSpec};
+use crate::ast::{BinOp, Expr, FrameBound, FuncExpr, WindowFrame, WindowSpec};
 use crate::ddl::quote_ident;
 use crate::writer::{OrderQualify, SqlWriter};
 use pgdorm_ir::Value;
@@ -70,22 +70,7 @@ impl SqlWriter {
                 self.sql.push_str(&quote_ident(col));
             }
             Expr::TableRow(table) => self.sql.push_str(&quote_ident(table)),
-            Expr::Func {
-                name,
-                args,
-                distinct,
-                order_by,
-                within_group,
-                filter,
-                over,
-            } => self.write_func_expr(
-                name,
-                args,
-                *distinct,
-                (order_by, within_group),
-                (filter.as_deref(), over.as_ref()),
-                qualify_tables,
-            ),
+            Expr::Func(func) => self.write_func_expr(func, qualify_tables),
             Expr::Between { .. }
             | Expr::IsBool { .. }
             | Expr::Exists { .. }
@@ -183,7 +168,7 @@ impl SqlWriter {
             }
             Expr::Extract { field, source } => {
                 self.sql.push_str("extract(");
-                self.sql.push_str(field);
+                self.sql.push_str(field.as_sql());
                 self.sql.push_str(" FROM ");
                 self.write_expr(source, 0, qualify_tables);
                 self.sql.push(')');
@@ -241,47 +226,36 @@ impl SqlWriter {
         self.sql.push_str(" END");
     }
 
-    fn write_func_expr(
-        &mut self,
-        name: &str,
-        args: &[Expr],
-        distinct: bool,
-        ordering: (&[OrderBy], &[OrderBy]),
-        clauses: (Option<&Expr>, Option<&WindowSpec>),
-        qualify_tables: bool,
-    ) {
-        if let Err(err) = validate_func_name(name) {
-            panic!("invalid func name {name:?}: {err}");
-        }
-        let (order_by, within_group) = ordering;
-        let (filter, over) = clauses;
+    fn write_func_expr(&mut self, func: &FuncExpr, qualify_tables: bool) {
         let q = if qualify_tables {
             OrderQualify::Table
         } else {
             OrderQualify::None
         };
-        self.sql.push_str(name);
+        self.sql.push_str(func.name.as_str());
         self.with_parens(true, |w| {
-            if distinct {
+            if func.distinct {
                 w.sql.push_str("DISTINCT ");
             }
-            w.write_sep(args, ", ", |w, arg| w.write_expr(arg, 0, qualify_tables));
-            if !order_by.is_empty() {
+            w.write_sep(&func.args, ", ", |w, arg| {
+                w.write_expr(arg, 0, qualify_tables)
+            });
+            if !func.order_by.is_empty() {
                 w.sql.push_str(" ORDER BY ");
-                w.write_window_order_by(order_by, q);
+                w.write_window_order_by(&func.order_by, q);
             }
         });
-        if !within_group.is_empty() {
+        if !func.within_group.is_empty() {
             self.sql.push_str(" WITHIN GROUP (ORDER BY ");
-            self.write_window_order_by(within_group, q);
+            self.write_window_order_by(&func.within_group, q);
             self.sql.push(')');
         }
-        if let Some(pred) = filter {
+        if let Some(pred) = func.filter.as_deref() {
             self.sql.push_str(" FILTER (WHERE ");
             self.write_expr(pred, 0, qualify_tables);
             self.sql.push(')');
         }
-        if let Some(win) = over {
+        if let Some(win) = func.over.as_ref() {
             self.write_window_spec(win, qualify_tables);
         }
     }

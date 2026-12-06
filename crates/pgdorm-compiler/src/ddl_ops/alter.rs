@@ -204,7 +204,7 @@ fn compile_add_fk(
         ref_schema: Some(fk.ref_schema.as_deref().unwrap_or(schema)),
         ref_table: &fk.ref_table,
         ref_cols: &fk.ref_columns,
-        on_delete: fk.on_delete.as_deref(),
+        on_delete: fk.on_delete.as_ref(),
         deferrable: fk.deferrable,
         initially_deferred: fk.initially_deferred,
         enforced: eff_enforced,

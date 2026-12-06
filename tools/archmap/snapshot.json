@@ -3,7 +3,8 @@
     {
       "external": [
         "itoa",
-        "siphasher"
+        "siphasher",
+        "thiserror"
       ],
       "internal": [
         "pgdorm-ir"

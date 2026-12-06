@@ -7,6 +7,7 @@ from pgdorm._pgdorm import (
     RustCompiledQuery,
     create_extension_ddl,
     ddl_as_query,
+    quote_ident,
 )
 from pgdorm.model import (
     EXTENSION_SCHEMA,
@@ -46,13 +47,20 @@ def _build_deferred_fk_ddls(  # pragma: no cover - cyclic FK deferral path
     out: list[tuple[AnyTable, RustCompiledDdl]] = []
     for tbl, fk in deferred_fks:
         schema = tbl.__pg_schema__ or search_path or "public"
+        on_delete: str | None = None
+        if fk.on_delete is not None:
+            if fk.on_delete_columns:
+                cols = ", ".join(quote_ident(c) for c in fk.on_delete_columns)
+                on_delete = f"SET NULL ({cols})"
+            else:
+                on_delete = fk.on_delete.value
         fk_tuple = (
             fk.name or "",
             list(fk.columns),
             fk.ref_schema or search_path,
             fk.ref_table,
             list(fk.ref_columns),
-            str(fk.on_delete) if fk.on_delete is not None else None,
+            on_delete,
             fk.deferrable,
             fk.initially_deferred,
             fk.enforced,
