@@ -2,35 +2,18 @@
 
 import ast
 import textwrap
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from docsgen import bench, bench_interactive
+from docsgen.bench_meta import BenchScenarioMeta
 from docsgen.bench_stay import (
-    EXTRA_META_KWARGS,
+    EXTRA_SCENARIOS,
     adapter_path_for,
     render_tradeoffs_tile,
 )
 from docsgen.bench_workflows import BENCH_GROUPS
 from docsgen.paths import DIAGRAMS_DIR, DOCS_DIR, rel_link
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class BenchScenarioMeta:
-    key: str
-    slug: str
-    number: int
-    title: str
-    short_title: str
-    chart: str
-    blurb: str
-    methods: tuple[str, ...]
-    pgdorm_extra_methods: tuple[str, ...] = ()
-    pgdorm_helpers: tuple[str, ...] = ()
-    story_path: str | None = None
-    story_label: str | None = None
-
 
 BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
@@ -182,7 +165,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         story_path="story/17_arrow_duckdb_lakehouse.md",
         story_label="Chapter 17 · ETL, Lakehouse & Reverse ETL",
     ),
-    *(BenchScenarioMeta(**kw) for kw in EXTRA_META_KWARGS),
+    *EXTRA_SCENARIOS,
 )
 
 SCENARIO_BY_KEY: dict[str, BenchScenarioMeta] = {s.key: s for s in BENCH_SCENARIOS}
@@ -269,16 +252,18 @@ def render_mosaic(src: Path, data: dict[str, Any] | None = None) -> str:
         return "> *No benchmark snapshot found (`bench/results.json`).*"
     payload = bench_interactive.build_bench_payload(loaded)
     lines: list[str] = []
-    for title, blurb, keys in BENCH_GROUPS:
-        lines.extend([f"## {title}", "", f'<p class="dorm-bgroup__blurb">{blurb}</p>', ""])
+    for group in BENCH_GROUPS:
+        lines.extend(
+            [f"## {group.title}", "", f'<p class="dorm-bgroup__blurb">{group.blurb}</p>', ""]
+        )
         lines.extend(['<div class="dorm-mosaic" markdown="1">', ""])
-        for key in keys:
+        for key in group.keys:
             meta = SCENARIO_BY_KEY.get(key)
             spec = payload.get(key)
             if meta is None or spec is None:
                 continue
             lines.extend(_render_scenario_tile(src, meta, spec))
-        if title == "Honest Trade-Offs":
+        if group.title == "Honest Trade-Offs":
             lines.extend([render_tradeoffs_tile(src), ""])
         lines.extend(["</div>", ""])
     return "\n".join(lines).rstrip()

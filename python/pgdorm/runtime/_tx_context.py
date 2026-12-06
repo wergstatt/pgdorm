@@ -4,7 +4,7 @@ from types import TracebackType
 
 from pgdorm._pgdorm import RustPool, RustTx
 from pgdorm.enums import IsolationLevel, PoolMode, _require_opt_enum
-from pgdorm.runtime._executors import ReadTransaction, Transaction
+from pgdorm.runtime._tx import ReadTransaction, Transaction
 
 
 class _TxContext(AbstractAsyncContextManager[ReadTransaction]):

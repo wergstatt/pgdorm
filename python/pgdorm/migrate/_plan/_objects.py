@@ -111,6 +111,46 @@ def _plan_routines(
         )
 
 
+def _plan_single_view(
+    view_cls: type[View],
+    *,
+    default_schema: str,
+    existing_views: Mapping[str, str],
+    canonical_views: Mapping[str, str],
+    steps: list[MigrationStep],
+    hazards: list[MigrationHazard],
+) -> None:
+    schema = view_cls.__pg_schema__ or default_schema
+    key = f"{schema}.{view_cls.__pg_table__}"
+    cur = existing_views.get(key)
+    des = canonical_views.get(key)
+    if cur is not None and des is not None and _norm(cur) == _norm(des):
+        return
+    is_mat = issubclass(view_cls, MaterializedView)
+    if is_mat and cur is not None:
+        hazards.append(
+            MigrationHazard(
+                level=HazardLevel.BREAKING,
+                code="REBUILD",
+                message=(
+                    f"MaterializedView {key!r} definition changed and requires "
+                    "DROP + CREATE rebuild."
+                ),
+            )
+        )
+        steps.append(
+            MigrationStep(
+                op_kind="DropMaterializedView",
+                description=f"Drop materialized view {key}",
+                action=DdlAction(ddl=compile_drop_view(view_cls, if_exists=True)),
+            )
+        )
+    op_kind = "CreateMaterializedView" if is_mat else "CreateView"
+    desc = f"Create {'materialized ' if is_mat else ''}view {key}"
+    for ddl in compile_create_view(view_cls, or_replace=not is_mat, if_not_exists=is_mat):
+        steps.append(MigrationStep(op_kind=op_kind, description=desc, action=DdlAction(ddl=ddl)))
+
+
 def _plan_views(
     views: Sequence[type[View]],
     *,
@@ -121,39 +161,14 @@ def _plan_views(
     hazards: list[MigrationHazard],
 ) -> None:
     for view_cls in views:
-        schema = view_cls.__pg_schema__ or default_schema
-        key = f"{schema}.{view_cls.__pg_table__}"
-        cur = existing_views.get(key)
-        des = canonical_views.get(key)
-        if cur is not None and des is not None and _norm(cur) == _norm(des):
-            continue
-        is_mat = issubclass(view_cls, MaterializedView)
-        if is_mat and cur is not None:
-            hazards.append(
-                MigrationHazard(
-                    level=HazardLevel.BREAKING,
-                    code="REBUILD",
-                    message=(
-                        f"MaterializedView {key!r} definition changed and requires "
-                        "DROP + CREATE rebuild."
-                    ),
-                )
-            )
-            steps.append(
-                MigrationStep(
-                    op_kind="DropMaterializedView",
-                    description=f"Drop materialized view {key}",
-                    action=DdlAction(ddl=compile_drop_view(view_cls, if_exists=True)),
-                )
-            )
-        for ddl in compile_create_view(view_cls, or_replace=not is_mat, if_not_exists=is_mat):
-            steps.append(
-                MigrationStep(
-                    op_kind="CreateMaterializedView" if is_mat else "CreateView",
-                    description=f"Create {'materialized ' if is_mat else ''}view {key}",
-                    action=DdlAction(ddl=ddl),
-                )
-            )
+        _plan_single_view(
+            view_cls,
+            default_schema=default_schema,
+            existing_views=existing_views,
+            canonical_views=canonical_views,
+            steps=steps,
+            hazards=hazards,
+        )
 
 
 def _plan_triggers(

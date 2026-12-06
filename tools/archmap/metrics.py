@@ -1,4 +1,5 @@
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -11,14 +12,31 @@ from docsgen.usage_index import UNREFERENCED_API_SECTIONS, collect_unreferenced_
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Budget:
+class BudgetLimits:
     module_loc: int
     function_cognitive: int
     docs_branch_cov: float
-    modules: dict[str, int]
-    functions: dict[str, int]
-    test_local_tables: dict[str, int]
-    unreferenced_public_api: dict[str, tuple[str, ...]]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Budget:
+    limits: BudgetLimits
+    modules: frozendict[str, int]
+    functions: frozendict[str, int]
+    test_local_tables: frozendict[str, int]
+    unreferenced_public_api: frozendict[str, tuple[str, ...]]
+
+    @property
+    def module_loc(self) -> int:
+        return self.limits.module_loc
+
+    @property
+    def function_cognitive(self) -> int:
+        return self.limits.function_cognitive
+
+    @property
+    def docs_branch_cov(self) -> float:
+        return self.limits.docs_branch_cov
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -71,22 +89,26 @@ def file_complexity() -> dict[str, int]:
 
 def load_budget(path: Path = BUDGET_TOML) -> Budget:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
-    limits = data["limits"]
+    raw_limits = data["limits"]
     raw_unref = data.get("unreferenced_public_api", {})
     return Budget(
-        module_loc=int(limits["module_loc"]),
-        function_cognitive=int(limits["function_cognitive"]),
-        docs_branch_cov=float(limits.get("docs_branch_cov", 70.0)),
-        modules={str(k): int(v) for k, v in data.get("modules", {}).items()},
-        functions={str(k): int(v) for k, v in data.get("functions", {}).items()},
-        test_local_tables={str(k): int(v) for k, v in data.get("test_local_tables", {}).items()},
-        unreferenced_public_api={
-            str(k): tuple(sorted(str(s) for s in v)) for k, v in raw_unref.items()
-        },
+        limits=BudgetLimits(
+            module_loc=int(raw_limits["module_loc"]),
+            function_cognitive=int(raw_limits["function_cognitive"]),
+            docs_branch_cov=float(raw_limits.get("docs_branch_cov", 70.0)),
+        ),
+        modules=frozendict({str(k): int(v) for k, v in data.get("modules", {}).items()}),
+        functions=frozendict({str(k): int(v) for k, v in data.get("functions", {}).items()}),
+        test_local_tables=frozendict(
+            {str(k): int(v) for k, v in data.get("test_local_tables", {}).items()}
+        ),
+        unreferenced_public_api=frozendict(
+            {str(k): tuple(sorted(str(s) for s in v)) for k, v in raw_unref.items()}
+        ),
     )
 
 
-def _overruns(values: dict[str, int], limit: int, caps: dict[str, int]) -> list[Overrun]:
+def _overruns(values: Mapping[str, int], limit: int, caps: Mapping[str, int]) -> list[Overrun]:
     out: list[Overrun] = []
     for key, value in sorted(values.items()):
         cap = caps.get(key)
@@ -96,8 +118,8 @@ def _overruns(values: dict[str, int], limit: int, caps: dict[str, int]) -> list[
 
 
 def unreferenced_api_violations(
-    grandfathered: dict[str, tuple[str, ...]],
-    current: dict[str, tuple[str, ...]] | None = None,
+    grandfathered: Mapping[str, tuple[str, ...]],
+    current: Mapping[str, tuple[str, ...]] | None = None,
 ) -> list[str]:
     live = current if current is not None else collect_unreferenced_public_api()
     out: list[str] = []
@@ -123,7 +145,9 @@ def budget_violations(budget: Budget) -> list[str]:
     )
 
 
-def _debt(values: dict[str, int], limit: int, caps: dict[str, int], accept: bool) -> dict[str, int]:
+def _debt(
+    values: Mapping[str, int], limit: int, caps: Mapping[str, int], accept: bool
+) -> dict[str, int]:
     # Tighten: caps only ever fall to the current value; entries back under the limit drop out.
     debt: dict[str, int] = {}
     for key, value in sorted(values.items()):
@@ -137,8 +161,8 @@ def _debt(values: dict[str, int], limit: int, caps: dict[str, int], accept: bool
 
 
 def _tighten_unreferenced(
-    current: dict[str, tuple[str, ...]],
-    grandfathered: dict[str, tuple[str, ...]],
+    current: Mapping[str, tuple[str, ...]],
+    grandfathered: Mapping[str, tuple[str, ...]],
     accept: bool,
 ) -> dict[str, tuple[str, ...]]:
     out: dict[str, tuple[str, ...]] = {}

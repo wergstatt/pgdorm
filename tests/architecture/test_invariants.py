@@ -259,7 +259,7 @@ def test_ffi_call_arity_cap() -> None:
 def test_read_write_executor_boundaries() -> None:
     """Enforce read-only pool/tx isolation and prevent redundant `_WriteExecutor` method copies."""
     tx_hits: list[str] = []
-    for fname in ("_pool.py", "_executors.py"):
+    for fname in ("_pool.py", "_read_pool.py", "_executors.py", "_tx.py"):
         path = PKG_ROOT / "runtime" / fname
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for cls in tree.body:

@@ -17,13 +17,7 @@ from pgdorm.enums import IsolationLevel, PoolMode, _require_enum
 from pgdorm.model import Table
 from pgdorm.query import Executable, HydrationTarget, Select
 from pgdorm.runtime._connect_spec import ConnectSpec
-from pgdorm.runtime._executors import (
-    Connection,
-    ReadTransaction,
-    RowStream,
-    _PipelineContext,
-    _ReadExecutor,
-)
+from pgdorm.runtime._executors import RowStream, _ReadExecutor
 from pgdorm.runtime._pipeline import PipeHandle, Pipeline
 from pgdorm.runtime._split import (
     SplitRelationProto,
@@ -32,6 +26,7 @@ from pgdorm.runtime._split import (
     group_split_children,
 )
 from pgdorm.runtime._trace import ExplainPlan, Trace, wire_flush_from_raw
+from pgdorm.runtime._tx import Connection, ReadTransaction, _PipelineContext
 from pgdorm.runtime._tx_context import _TxContext
 lazy from pgdorm.runtime._telemetry import PoolStats, TelemetryHook
 

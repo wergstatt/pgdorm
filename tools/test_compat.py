@@ -1,5 +1,11 @@
-from compat import break_allowed, normalize_example_name
+from compat import AcceptedBreaks, break_allowed, normalize_example_name
 from release import Version
+
+
+def test_accepted_breaks_defaults() -> None:
+    empty = AcceptedBreaks()
+    assert empty.api == frozendict()
+    assert empty.examples == frozendict()
 
 
 def test_breaks_need_a_minor_bump_before_1_0() -> None:

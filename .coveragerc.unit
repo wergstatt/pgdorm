@@ -15,6 +15,7 @@ omit =
     */pgdorm/migrate/_catalog/_canon.py
     */pgdorm/migrate/_catalog/_ext_filter.py
     */pgdorm/migrate/_catalog/_from_pg.py
+    */pgdorm/migrate/_catalog/_from_pg_parse.py
     */pgdorm/migrate/_catalog/_pooler.py
     */pgdorm/migrate/_catalog/_view_deps.py
     */pgdorm/migrate/_exec/_batch.py
@@ -26,6 +27,7 @@ omit =
     */pgdorm/migrate/_exec/_step_exec.py
     */pgdorm/migrate/_exec/_verify.py
     */pgdorm/migrate/_assimilate/_audit_pg.py
+    */pgdorm/migrate/_assimilate/_audit_pg_parse.py
     */pgdorm/migrate/_assimilate/_audit_run.py
     */pgdorm/migrate/_assimilate/_legacy_routines.py
     */pgdorm/migrate/_assimilate/_runner.py

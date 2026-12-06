@@ -1,10 +1,4 @@
-from pgdorm.runtime._executors import (
-    ArrowStreamExportable,
-    Connection,
-    ReadTransaction,
-    RowStream,
-    Transaction,
-)
+from pgdorm.runtime._executors import ArrowStreamExportable, RowStream
 from pgdorm.runtime._pipeline import PipeHandle, Pipeline
 from pgdorm.runtime._pool import Pool, ReadPool, refresh
 from pgdorm.runtime._split import SplitRelation, SplitResult
@@ -16,6 +10,7 @@ from pgdorm.runtime._trace import (
     Trace,
     WireFlushInfo,
 )
+from pgdorm.runtime._tx import Connection, ReadTransaction, Transaction
 lazy from pgdorm.runtime._doctor import DoctorCheck, DoctorReport, doctor
 lazy from pgdorm.runtime._listen import Listener, Notification
 lazy from pgdorm.runtime._telemetry import (

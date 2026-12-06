@@ -32,6 +32,15 @@ async def test_multischema_sync_creates_schemas_and_stays_in_sync(pg_db: pg.Pool
     report = await pgm.check_drift(pg_db, tables=tables)
     assert report.in_sync
 
+    # Multi-schema catalog introspection runs in O(1) fused flushes (<= 2 RTTs).
+    async with pg_db.trace() as tr:
+        snap = await pgm_catalog.introspect_schemas(
+            pg_db, ("core", "ops"), type_tables=(RoomCategoryType,)
+        )
+    assert tr.rtts <= 2
+    assert set(snap.schemas) == {"core", "ops"}
+    assert {"core.region", "core.dormitory", "ops.room"} <= set(snap.tables)
+
 
 async def test_closed_world_fk_closure_rejects_outward_and_inward_fks(
     pg_info: PgContainerInfo, pg_db: TestDB

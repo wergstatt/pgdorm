@@ -14,41 +14,41 @@ from docsgen.bench import (
     ratio,
     render_single_chart,
 )
+from docsgen.bench_meta import BenchScenarioMeta
 from docsgen.bench_tradeoffs import (
-    TRADEOFF_META_KWARGS,
+    TRADEOFF_SCENARIOS,
     maybe_add_tradeoff_charts,
     render_tradeoff_table,
     render_tradeoffs_tile,
     tradeoff_pills,
 )
 from docsgen.bench_workflows import (
-    WORKFLOW_META_KWARGS,
     WORKFLOW_SCENARIO_KEYS,
+    WORKFLOW_SCENARIOS,
     render_workflow_table,
     workflow_pills,
 )
 from docsgen.paths import BENCH_DIR, DIAGRAMS_DIR
 
-EXTRA_META_KWARGS: tuple[dict[str, Any], ...] = (
-    {
-        "key": "deep_join_graph",
-        "slug": "deep-join-graph",
-        "number": 11,
-        "title": "Deep Multi-Join Stay Graph",
-        "short_title": "Deep Stay Graph",
-        "chart": "bench-deep-join-graph.svg",
-        "blurb": (
+EXTRA_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
+    BenchScenarioMeta(
+        key="deep_join_graph",
+        slug="deep-join-graph",
+        number=11,
+        title="Deep Multi-Join Stay Graph",
+        short_title="Deep Stay Graph",
+        chart="bench-deep-join-graph.svg",
+        blurb=(
             "Hydrate 200 active stays across 7 tables (4-hop N:1 chain + 2 parallel 1:N branches): "
             "nested `.into()` + `= ANY($1)` pipeline (2 RTT) vs ORM eager loaders."
         ),
-        "methods": ("load_deep_stay_graph",),
-        "story_path": "story/field_notes_nested_hydration.md",
-        "story_label": "Field Note 3 · Nested Hydration & Graphs",
-    },
-    *TRADEOFF_META_KWARGS,
-    *WORKFLOW_META_KWARGS,
+        methods=("load_deep_stay_graph",),
+        story_path="story/field_notes_nested_hydration.md",
+        story_label="Field Note 3 · Nested Hydration & Graphs",
+    ),
+    *TRADEOFF_SCENARIOS,
+    *WORKFLOW_SCENARIOS,
 )
-DEEP_JOIN_META_KWARGS = EXTRA_META_KWARGS[0]
 
 
 def maybe_add_deep_join_chart(
@@ -139,8 +139,7 @@ def render_extra_scenario_table(section: str, adapters: list[tuple[str, dict[str
 
 
 __all__ = (
-    "DEEP_JOIN_META_KWARGS",
-    "EXTRA_META_KWARGS",
+    "EXTRA_SCENARIOS",
     "adapter_path_for",
     "deep_join_pills",
     "maybe_add_deep_join_chart",

@@ -11,6 +11,7 @@ from pgdorm.migrate._catalog._boundary_pg import (
 from pgdorm.migrate._catalog._canon import (
     canonicalize_snapshot_with_pg,
     check_pk_func_volatility,
+    clear_canon_cache,
     extract_default_func_names,
     validate_pk_default_volatility,
 )
@@ -160,6 +161,7 @@ __all__ = [
     "check_pk_func_volatility",
     "clamp_pg_ident",
     "classify_pg_types",
+    "clear_canon_cache",
     "dataclass_to_json_dict",
     "enforce_closed_world_fks",
     "extract_default_func_names",

@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from repo_hygiene import MAX_FILE_BYTES, MAX_SVG_BYTES, check_files, is_allowed_path
+from repo_lint import lint_file
 
 
 def test_allowlist_accepts_known_and_rejects_binaries() -> None:
@@ -81,3 +82,22 @@ def test_svg_hygiene_checks(tmp_path: Path) -> None:
         '<rect width="10" height="10"/></svg>'
     )
     assert check_files([Path("docs/assets/art/diagrams/themed.svg")], root=tmp_path) == []
+
+
+def test_str_subscript_rule_rejects_internal_dict_bags(tmp_path: Path) -> None:
+    bad = tmp_path / "python" / "pgdorm" / "query" / "_sample.py"
+    bad.parent.mkdir(parents=True)
+    bad.write_text('def f(d: dict[str, int]) -> int:\n    return d["foo"]\n', encoding="utf-8")
+    errs = lint_file(bad, root=tmp_path)
+    assert any("string-literal dict subscript" in e for e in errs)
+
+    lit_ok = tmp_path / "python" / "pgdorm" / "query" / "_lit_ok.py"
+    lit_ok.write_text('from typing import Literal\ntype Mode = Literal["fast"]\n', encoding="utf-8")
+    assert lint_file(lit_ok, root=tmp_path) == []
+
+    boundary_ok = tmp_path / "python" / "pgdorm" / "runtime" / "_trace.py"
+    boundary_ok.parent.mkdir(parents=True)
+    boundary_ok.write_text(
+        'def g(d: dict[str, str]) -> str:\n    return d["Plan"]\n', encoding="utf-8"
+    )
+    assert lint_file(boundary_ok, root=tmp_path) == []

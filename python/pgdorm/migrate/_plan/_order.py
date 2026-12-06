@@ -27,6 +27,31 @@ __all__ = [
 ]
 
 
+def _defer_table_fks(
+    op: CreateTable,
+    *,
+    schema: str,
+    added_cols: set[tuple[str, str, str]],
+    added_uniques: set[tuple[str, str, tuple[str, ...]]],
+) -> tuple[CreateTable, list[AddForeignKey]]:
+    defer_set = set(op.defer_fks)
+    newly_deferred: list[str] = []
+    extra_fks: list[AddForeignKey] = []
+    for fk in op.table.foreign_keys:
+        if fk.name in defer_set:
+            continue
+        rs = fk.ref_schema or schema
+        hits_added_col = any((rs, fk.ref_table, rc) in added_cols for rc in fk.ref_columns)
+        hits_added_uq = (rs, fk.ref_table, fk.ref_columns) in added_uniques
+        if hits_added_col or hits_added_uq:
+            newly_deferred.append(fk.name)
+            extra_fks.append(AddForeignKey(table=op.table.name, fk=fk))
+    if not newly_deferred:
+        return op, []
+    merged = tuple(sorted(defer_set | set(newly_deferred)))
+    return replace(op, defer_fks=merged), extra_fks
+
+
 def _defer_cross_op_fks(ops: list[MigrationOp], *, schema: str) -> list[MigrationOp]:
     """Defer inline FKs on new tables that target columns/UNIQUEs added to existing tables."""
     added_cols = {(schema, op.table, op.column.name) for op in ops if isinstance(op, AddColumn)}
@@ -40,22 +65,13 @@ def _defer_cross_op_fks(ops: list[MigrationOp], *, schema: str) -> list[Migratio
     extra_fks: list[AddForeignKey] = []
     for op in ops:
         if isinstance(op, CreateTable):
-            defer_set = set(op.defer_fks)
-            newly_deferred: list[str] = []
-            for fk in op.table.foreign_keys:
-                if fk.name in defer_set:
-                    continue
-                rs = fk.ref_schema or schema
-                hits_added_col = any((rs, fk.ref_table, rc) in added_cols for rc in fk.ref_columns)
-                hits_added_uq = (rs, fk.ref_table, fk.ref_columns) in added_uniques
-                if hits_added_col or hits_added_uq:
-                    newly_deferred.append(fk.name)
-                    extra_fks.append(AddForeignKey(table=op.table.name, fk=fk))
-            if newly_deferred:
-                merged = tuple(sorted(defer_set | set(newly_deferred)))
-                out.append(replace(op, defer_fks=merged))
-                continue
-        out.append(op)
+            updated_op, deferred = _defer_table_fks(
+                op, schema=schema, added_cols=added_cols, added_uniques=added_uniques
+            )
+            out.append(updated_op)
+            extra_fks.extend(deferred)
+        else:
+            out.append(op)
     out.extend(extra_fks)
     return out
 

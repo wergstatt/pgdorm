@@ -1,12 +1,11 @@
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass
 
 from pgdorm.migrate._catalog._models import (
     IndexSnapshot,
     MigrationError,
     SchemaSnapshot,
-    TableSnapshot,
     UnmanagedIndexSnapshot,
     normalize_sql_expr,
 )
@@ -147,42 +146,36 @@ async def validate_external_fks(conn: Pool | Transaction, desired: SchemaSnapsho
     _verify_external_fk_refs(ext_refs, oid_by_key, cols_by_oid)
 
 
-def merge_schema_snapshots(
-    default_schema: str,
-    existing_schemas: tuple[str, ...],
-    snaps: Mapping[str, SchemaSnapshot],
-) -> SchemaSnapshot:
-    tables: dict[str, TableSnapshot] = {}
-    vdeps = []
-    exts: set[str] = set()
-    for sch in sorted(snaps):
-        snap = snaps[sch]
-        exts.update(snap.extensions)
-        vdeps.extend(snap.view_dependencies)
-        for tname, tbl in snap.tables.items():
-            tables[f"{sch}.{tname}"] = replace(tbl, schema=sch)
-    return SchemaSnapshot(
-        schema=default_schema,
-        schemas=existing_schemas,
-        tables=tables,
-        view_dependencies=tuple(vdeps),
-        extensions=tuple(sorted(exts)),
-    )
+@dataclass(frozen=True, kw_only=True, slots=True)
+class IntrospectedRel:
+    oid: int
+    schema: str
+    relname: str
+    relpersistence: str
 
 
-async def fetch_schema_rels_and_exts(
-    conn: Pool | Transaction, schema: str
-) -> tuple[list[PgClass], dict[int, str], tuple[str, ...]]:
+async def fetch_schemas_rels_and_exts(
+    conn: Pool | Transaction, schemas: Sequence[str]
+) -> tuple[tuple[str, ...], list[IntrospectedRel], dict[int, str], tuple[str, ...]]:
+    """Wave 1: fetch namespaces, tables, and extension owners across all target schemas in 1 RTT."""
+    schema_list = list(dict.fromkeys(schemas))
     async with catalog_pipeline(conn) as pipe:
+        h_ns = pipe.add(
+            select(PgNamespace)
+            .columns(PgNamespace.nspname)
+            .where(PgNamespace.nspname.in_any(schema_list))
+            .order_by(PgNamespace.nspname.asc())
+        )
         h_rels = pipe.add(
             select(PgClass)
+            .columns(PgClass.oid, PgNamespace.nspname, PgClass.relname, PgClass.relpersistence)
             .join(PgNamespace)
             .where(
-                (PgNamespace.nspname == schema)
+                PgNamespace.nspname.in_any(schema_list)
                 & PgClass.relkind.in_any(["r", "p"])
                 & (PgClass.relispartition == _FALSE)
             )
-            .order_by(PgClass.relname.asc())
+            .order_by(PgNamespace.nspname.asc(), PgClass.relname.asc())
         )
         h_ext_deps = pipe.add(
             select(PgDepend)
@@ -196,7 +189,14 @@ async def fetch_schema_rels_and_exts(
         )
     ext_rows = h_exts.all()
     ext_owners = build_ext_owner_map(ext_rows, h_ext_deps.all())
-    return h_rels.all(), ext_owners, tuple(str(r[1]) for r in ext_rows)
+    existing = tuple(str(r[0]) for r in h_ns.all())
+    rels = [
+        IntrospectedRel(
+            oid=as_int(r[0]), schema=str(r[1]), relname=str(r[2]), relpersistence=str(r[3])
+        )
+        for r in h_rels.all()
+    ]
+    return existing, rels, ext_owners, tuple(str(r[1]) for r in ext_rows)
 
 
 def classify_table_indexes(

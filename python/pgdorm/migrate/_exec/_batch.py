@@ -15,9 +15,12 @@ from pgdorm.migrate._catalog import (
     PythonAction,
     QueryAction,
     SchemaSnapshot,
+    canonicalize_snapshot_with_pg,
+    enforce_closed_world_fks,
     fetch_existing_schemas,
     introspect_schema,
     introspect_schemas,
+    snapshot_from_tables,
 )
 from pgdorm.migrate._exec._schema import (
     HazardLevelType,
@@ -27,6 +30,7 @@ from pgdorm.migrate._exec._schema import (
     MigrationStatusType,
     MigrationStepRecord,
 )
+from pgdorm.migrate._plan import MigrationPlan, compile_plan, diff_snapshots
 from pgdorm.model import AnyTable, Expr
 from pgdorm.query import (
     Executable,
@@ -168,3 +172,45 @@ async def introspect_for_tables(
         if existing:
             return replace(snap, schemas=existing)
     return snap
+
+
+async def plan_with_snapshot(
+    pool: Pool,
+    tables: Sequence[AnyTable],
+    *,
+    target_schema: str,
+    managed: tuple[str, ...],
+    title: str,
+    online: bool,
+    ignore_tables: frozenset[str],
+    tts: Sequence[AnyTable],
+    before_snapshot: SchemaSnapshot | None = None,
+) -> MigrationPlan:
+    live = (
+        before_snapshot
+        if before_snapshot is not None
+        else await introspect_for_tables(
+            pool, target_schema, tables, ignore_tables, tts, schemas=managed
+        )
+    )
+    raw_desired = snapshot_from_tables(*tables, schema=target_schema)
+    await enforce_closed_world_fks(
+        pool,
+        managed,
+        desired=raw_desired,
+        skip_live_check=(not live.tables and not ignore_tables),
+    )
+    canon_desired = await canonicalize_snapshot_with_pg(pool, raw_desired)
+    ops = diff_snapshots(live, raw_desired, canonical_desired=canon_desired)
+    after_snap = replace(
+        canon_desired,
+        extensions=tuple(sorted(set(live.extensions) | set(canon_desired.extensions))),
+    )
+    return compile_plan(
+        ops,
+        schema=target_schema,
+        title=title,
+        online=online,
+        target_snapshot=after_snap,
+        current_snapshot=live,
+    )

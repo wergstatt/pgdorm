@@ -290,12 +290,13 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
 
 async def test_one_sync_apply_has_a_pinned_round_trip_budget(pg_db: TestDB) -> None:
     await pgm.ensure_pgdorm_schema(pg_db)  # this pool now knows the ledger layout stamp
+    pgm_catalog.clear_canon_cache()
     async with pg_db.trace() as tr:
         await pgm.sync_schema(pg_db, (Account,), title="init")
-    # latest applied (1) + live introspection (1, empty schema) + canonicalization (3) +
-    # plan read (1) + lease, RUNNING row & START event (1) + BEGIN..DDL..ledger rows..COMMIT (1) +
-    # after-introspection (2) + APPLIED row & COMPLETE event (1) + drift read (1).
-    assert tr.rtts == 12
+    # live introspection (1, empty schema) + latest applied (1) + fused canonicalization (1) +
+    # lease, RUNNING row & START event (1) + BEGIN..DDL..ledger rows..COMMIT (1) +
+    # after-introspection (2) + APPLIED row & COMPLETE event (1).
+    assert tr.rtts == 8
     # The step row rides the same flush as the DDL it records, ending in COMMIT.
     (group,) = [
         [s.sql.split(" (")[0] for s in ev.statements]
@@ -304,6 +305,17 @@ async def test_one_sync_apply_has_a_pinned_round_trip_budget(pg_db: TestDB) -> N
     ]
     assert any(sql.startswith("CREATE TABLE") for sql in group)
     assert group[-1] == "COMMIT"
+
+    # Second canonicalization & plan on unchanged tables hit the cache (0 canon RTTs).
+    async with pg_db.trace() as tr_canon:
+        await pgm.canonicalize_snapshot_with_pg(
+            pg_db, pgm.snapshot_from_tables(Account, schema=pg_db.schema)
+        )
+    assert tr_canon.rtts == 0
+    async with pg_db.trace() as tr_warm:
+        replan = await pgm.plan_migration(pg_db, (Account,))
+    assert replan.is_empty
+    assert not any("_pgdorm_canon_" in s.sql for s in tr_warm.statements)
 
 
 async def test_a_failing_group_commits_none_of_its_ledger_rows(pg_db: TestDB) -> None:

@@ -43,6 +43,19 @@ _SUBPROCESS_FUNCS: frozenset[str] = frozenset(
     {"run", "Popen", "call", "check_call", "check_output"}
 )
 _TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore\b")
+# Explicit JSON / metaclass / dunder boundary files permitted to subscript dicts by string literal.
+_STR_SUBSCRIPT_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "_models_table.py",
+        "_models_programmable.py",
+        "_view_deps.py",
+        "_trace.py",
+        "_meta.py",
+        "_table_builder.py",
+        "_function.py",
+        "_from_pg.py",
+    }
+)
 
 
 def _extract_static_exe(node: ast.expr) -> str | None:
@@ -117,6 +130,26 @@ def _is_type_checking_guard(test: ast.expr) -> bool:
     return isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
 
 
+def _is_literal_annotation(node: ast.Subscript) -> bool:
+    if isinstance(node.value, ast.Name) and node.value.id == "Literal":
+        return True
+    return isinstance(node.value, ast.Attribute) and node.value.attr == "Literal"
+
+
+def _check_str_subscript(node: ast.Subscript, rel: str, errors: list[str]) -> None:
+    if not rel.startswith("python/pgdorm/"):
+        return
+    if Path(rel).name in _STR_SUBSCRIPT_ALLOWLIST:
+        return
+    if _is_literal_annotation(node):
+        return
+    if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+        errors.append(
+            f"{rel}:{node.lineno}: string-literal dict subscript `[{node.slice.value!r}]` is "
+            "forbidden inside python/pgdorm/ (use a frozen slotted @dataclass instead)"
+        )
+
+
 def lint_file(path: Path, *, root: Path = REPO_ROOT) -> list[str]:
     rel = path.relative_to(root).as_posix()
     text = path.read_text(encoding="utf-8")
@@ -135,6 +168,8 @@ def lint_file(path: Path, *, root: Path = REPO_ROOT) -> list[str]:
             _check_import(node, rel, errors)
         elif isinstance(node, ast.Call):
             _check_subprocess(node, rel, errors)
+        elif isinstance(node, ast.Subscript):
+            _check_str_subscript(node, rel, errors)
         elif (
             rel.startswith("python/pgdorm/")
             and isinstance(node, ast.If)

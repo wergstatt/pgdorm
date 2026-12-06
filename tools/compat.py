@@ -16,6 +16,7 @@ import sys
 import tarfile
 import tempfile
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
 from release import Version
@@ -46,11 +47,20 @@ def workspace_version() -> Version:
     return Version.parse(str(cargo["workspace"]["package"]["version"]))
 
 
-def accepted_breaks() -> dict[str, dict[str, str]]:
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AcceptedBreaks:
+    api: frozendict[str, str] = frozendict()
+    examples: frozendict[str, str] = frozendict()
+
+
+def accepted_breaks() -> AcceptedBreaks:
     if not ACCEPTED.is_file():
-        return {}
+        return AcceptedBreaks()
     data = tomllib.loads(ACCEPTED.read_text(encoding="utf-8"))
-    return {str(k): dict(v) for k, v in data.items()}
+    return AcceptedBreaks(
+        api=frozendict({str(k): str(v) for k, v in data.get("api", {}).items()}),
+        examples=frozendict({str(k): str(v) for k, v in data.get("examples", {}).items()}),
+    )
 
 
 def break_allowed(current: Version, released: Version) -> bool:
@@ -74,7 +84,7 @@ def api_breaks(tag: str) -> list[str]:
 def cmd_api(tag: str) -> int:
     released = Version.parse(tag.removeprefix("v"))
     current = workspace_version()
-    accepted = accepted_breaks().get("api", {})
+    accepted = accepted_breaks().api
     breaks = [b for b in api_breaks(tag) if not any(key in b for key in accepted)]
     if not breaks:
         print(f"compat api: no breaking public-API changes since {tag}")
@@ -103,7 +113,7 @@ def export_examples(tag: str, dest: Path) -> Path:
 def cmd_old_examples(tag: str, pytest_args: list[str]) -> int:
     with tempfile.TemporaryDirectory(prefix=f"pgdorm-compat-{tag}-") as tmp:
         examples = export_examples(tag, Path(tmp))
-        accepted = accepted_breaks().get("examples", {})
+        accepted = accepted_breaks().examples
         accepted_slugs = {normalize_example_name(name) for name in accepted}
         skipped = 0
         for target in sorted(examples.glob("*.py")):

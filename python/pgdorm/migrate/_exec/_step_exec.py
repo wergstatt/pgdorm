@@ -16,6 +16,7 @@ from pgdorm.migrate._catalog import (
     MigrationStep,
     PythonAction,
     QueryAction,
+    SchemaSnapshot,
     UnsafeMigrationError,
     pooler_search_path,
 )
@@ -247,7 +248,7 @@ async def execute_plan(
     lease_seconds: int,
     ignore_tables: frozenset[str] = frozenset(),
     schemas: Sequence[str] | None = None,
-) -> MigrationRecord:
+) -> tuple[MigrationRecord, SchemaSnapshot]:
     enforce_hazards(plan, allow_destructive=allow_destructive, allow_breaking=allow_breaking)
     started = time.monotonic()
     migration_id = await acquire_running(
@@ -279,13 +280,14 @@ async def execute_plan(
             pool, target_schema, tables, ignore_tables, type_tables(tables), schemas=schemas
         )
         total_ms = int((time.monotonic() - started) * 1000)
-        return await complete_migration(
+        rec = await complete_migration(
             pool,
             migration_id=migration_id,
             snapshot=live_after,
             duration_ms=total_ms,
             detail=f"Completed {len(plan.steps)} step(s)",
         )
+        return rec, live_after
     except BaseException as exc:
         total_ms = int((time.monotonic() - started) * 1000)
         await fail_migration(

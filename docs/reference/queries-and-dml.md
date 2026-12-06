@@ -50,7 +50,7 @@ Starts a table-less `SELECT <expr>, ...` query (e.g., `select_expr(now())` or sc
 <!-- dorm:sig pgdorm.typing:Select -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select[RetT](JoinSugarMixin, ReadQuery[RetT]): ...
+class Select[RetT](SelectClausesMixin, ReadQuery[RetT]): ...
 ```
 <!-- /dorm:sig -->
 

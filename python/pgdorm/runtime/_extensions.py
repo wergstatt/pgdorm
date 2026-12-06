@@ -18,7 +18,7 @@ from pgdorm.model import (
 )
 from pgdorm.query import compile_type_table_seed
 from pgdorm.routine import SqlFunction, registered_functions
-from pgdorm.runtime._executors import Transaction
+from pgdorm.runtime._tx import Transaction
 from pgdorm.trigger import Trigger
 from pgdorm.view import View, compile_create_view, compile_drop_view
 

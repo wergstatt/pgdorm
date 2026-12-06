@@ -1,128 +1,58 @@
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
 
-from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import JoinKind
 from pgdorm.model import (
     AnyTable,
     ColBase,
     CtiSubtypeInfo,
-    Expr,
-    QueryBuildError,
     ResolvedForeignKey,
     StiVariantInfo,
     cti_qualifier,
     unwrap_table_alias,
 )
+from pgdorm.query._join_types import (
+    AsofLateralSpec,
+    CrossJoin,
+    CteSource,
+    CteTarget,
+    FromSource,
+    JoinLintError,
+    JoinPredicate,
+    JoinSpec,
+    JoinTarget,
+    LateralSource,
+    NearestLateralSpec,
+    OnExprJoin,
+    OnJoin,
+    ScalarSource,
+    SelectSubquery,
+    SemiJoinSpec,
+    TableSource,
+    UsingJoin,
+)
 
-
-@runtime_checkable
-class CteTarget(Protocol):
-    """Structural protocol satisfied by `Cte` and `CteRef` for pure-ORM CTE queries & joins."""
-
-    @property
-    def __pg_is_cte__(self) -> bool: ...
-
-    @property
-    def name(self) -> str: ...
-
-    def col(self, col_name: str) -> Expr: ...
-
-
-class JoinLintError(QueryBuildError):
-    """Raised on unindexed FKs, violated `require_using=True`, or ambiguous FKs."""
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TableSource:
-    table: AnyTable
-    alias: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CteSource:
-    name: str
-
-
-@runtime_checkable
-class SelectSubquery(Protocol):
-    """Structural protocol satisfied by `Select` for typed `LATERAL` subqueries."""
-
-    @property
-    def _source(self) -> FromSource: ...
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AsofLateralSpec:
-    target: TableSource
-    predicate: Expr[bool]
-    order_col: str
-    descending: bool
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class NearestLateralSpec:
-    target: TableSource
-    le_predicate: Expr[bool]
-    gt_predicate: Expr[bool]
-    le_dist: RustExpr
-    gt_dist: RustExpr
-    order_col: str
-    k: int
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class LateralSource:
-    subquery: SelectSubquery | AsofLateralSpec | NearestLateralSpec
-    alias: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ScalarSource:
-    pass
-
-
-type FromSource = TableSource | CteSource | ScalarSource
-type JoinTarget = TableSource | CteSource | LateralSource
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class UsingJoin:
-    cols: tuple[str, ...]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class OnJoin:
-    pairs: tuple[tuple[str, str, str, str], ...]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class OnExprJoin:
-    expr: Expr[bool]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CrossJoin:
-    pass
-
-
-type JoinPredicate = UsingJoin | OnJoin | OnExprJoin | CrossJoin
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class JoinSpec:
-    kind: JoinKind
-    target: JoinTarget
-    predicate: JoinPredicate
-    lint_warning: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SemiJoinSpec:
-    negated: bool
-    target: TableSource
-    predicate: Expr[bool]
-    lint_warning: str | None = None
+__all__ = [
+    "AsofLateralSpec",
+    "CrossJoin",
+    "CteSource",
+    "CteTarget",
+    "FromSource",
+    "JoinLintError",
+    "JoinPredicate",
+    "JoinSpec",
+    "JoinTarget",
+    "LateralSource",
+    "NearestLateralSpec",
+    "OnExprJoin",
+    "OnJoin",
+    "ScalarSource",
+    "SelectSubquery",
+    "SemiJoinSpec",
+    "TableSource",
+    "UsingJoin",
+    "has_fk_relation",
+    "resolve_join",
+]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -267,6 +197,31 @@ def _ancestor_fk_candidates(left: AnyTable, target: AnyTable) -> list[_FkCandida
     return out
 
 
+def _filter_via_candidates(
+    candidates: list[_FkCandidate],
+    via: ColBase | tuple[ColBase, ...],
+    existing_tables: tuple[AnyTable, ...],
+    target_qual: str,
+) -> list[_FkCandidate]:
+    via_cols = (via,) if isinstance(via, ColBase) else tuple(via)
+    if not via_cols or not all(isinstance(c, ColBase) for c in via_cols):
+        raise TypeError("join(via=...) expects a Col or non-empty tuple of Col references")
+    qualifiers = {c.qualifier for c in via_cols}
+    if len(qualifiers) != 1:
+        raise JoinLintError("join(via=...) columns must belong to a single table")
+    via_qual = next(iter(qualifiers))
+    via_names = tuple(c.name for c in via_cols)
+    matched = [
+        c for c in candidates if c.fk_owner_qual == via_qual and c.fk_local_cols == via_names
+    ]
+    if not matched:
+        raise JoinLintError(
+            f"No foreign key matching via={via_qual}({', '.join(via_names)}) found between "
+            f"{[_qualifier_of(t) for t in existing_tables]} and {target_qual!r}"
+        )
+    return matched
+
+
 def resolve_join(
     existing_tables: tuple[AnyTable, ...],
     target: AnyTable,
@@ -280,31 +235,13 @@ def resolve_join(
     target_base = _base_table(target)
     target_qual = _qualifier_of(target)
     candidates = _fk_candidates(existing_tables, target)
-
     if via is not None:
-        via_cols = (via,) if isinstance(via, ColBase) else tuple(via)
-        if not via_cols or not all(isinstance(c, ColBase) for c in via_cols):
-            raise TypeError("join(via=...) expects a Col or non-empty tuple of Col references")
-        qualifiers = {c.qualifier for c in via_cols}
-        if len(qualifiers) != 1:
-            raise JoinLintError("join(via=...) columns must belong to a single table")
-        via_qual = next(iter(qualifiers))
-        via_names = tuple(c.name for c in via_cols)
-        candidates = [
-            c for c in candidates if c.fk_owner_qual == via_qual and c.fk_local_cols == via_names
-        ]
-        if not candidates:
-            raise JoinLintError(
-                f"No foreign key matching via={via_qual}({', '.join(via_names)}) found between "
-                f"{[_qualifier_of(t) for t in existing_tables]} and {target_qual!r}"
-            )
-
+        candidates = _filter_via_candidates(candidates, via, existing_tables, target_qual)
     if not candidates:
         raise JoinLintError(
             f"No foreign key relationship found between "
             f"{[_qualifier_of(t) for t in existing_tables]} and {target_qual!r}"
         )
-
     if len(candidates) > 1:
         choices = ", ".join(c.describe() for c in candidates)
         raise JoinLintError(
