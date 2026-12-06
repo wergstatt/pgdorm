@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from docsgen.paths import REPO_ROOT
-from docsgen.prose_api_check import check_prose_api_names
+from docsgen.prose_api_check import check_prose_api_names, check_readme_prose
 from docsgen.prose_truth_check import (
     check_fenced_pgdorm_imports,
     check_onboarding_rule_claims,
@@ -171,3 +171,7 @@ def test_unreferenced_public_api_ratchet_catches_new_symbols(tmp_path: Path) -> 
         "cli": ("objects-check",),
     }
     assert check_unreferenced_public_api(budget, current=shrunk) == []
+
+
+def test_check_readme_prose_passes_on_repo_readme() -> None:
+    assert check_readme_prose() == []

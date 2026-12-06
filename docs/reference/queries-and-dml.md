@@ -40,10 +40,22 @@ def select_expr[T1: PgValue](first: ProjectableExpr[T1], /) -> Select[tuple[T1]]
 def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[ResultRow]: ...
 ```
 
-Used in: [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +3 more
+Used in: [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +2 more
 <!-- /dorm:sig -->
 
 Starts a table-less `SELECT <expr>, ...` query (e.g., `select_expr(now())` or scalar function calls), returning `ResultRow` instances.
+
+### `unnest` {#unnest}
+
+<!-- dorm:sig pgdorm:unnest -->
+```python title="signature"
+def unnest(**cols: Sequence[PgValue]) -> UnnestSource: ...
+```
+
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md)
+<!-- /dorm:sig -->
+
+Builds a typed inline `unnest($1::T[], ...) WITH ORDINALITY AS <alias>(..., ord)` relation (`UnnestSource`) for `SELECT`, `JOIN`, or `UPDATE ... FROM` with constant SQL shape regardless of batch size.
 
 ### `Select` {#Select}
 
@@ -161,7 +173,7 @@ Executable 1-RTT CTI subtype insert statement returned by `insert_subtype(...)`.
 def update[T: Table](table: type[T]) -> Update[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · +11 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +12 more
 <!-- /dorm:sig -->
 
 Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
@@ -348,7 +360,7 @@ def cte(
 ) -> WriteCte: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Defines a named Common Table Expression (`WITH <name> AS [NOT] MATERIALIZED (...)`). Returns `WriteCte` when wrapping a DML statement (`Insert`/`Update`/`Delete`/`Merge`), or `Cte` for read queries.

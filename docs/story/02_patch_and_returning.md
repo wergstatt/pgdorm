@@ -94,17 +94,21 @@ async def run(pool: pg.Pool, ctx: tuple[Dormitory, Guest]) -> None:
 Loyalty points are where lost updates hide. Instead of reading the balance into Python, Maya lets PostgreSQL do the addition, and asks for the value **before and after** in the same statement:
 
 <!-- dorm:code patch_and_returning#credit_points -->
-```python title="examples/patch_and_returning.py · credit_points" hl_lines="11"
+```python title="examples/patch_and_returning.py · credit_points" hl_lines="15"
 async def credit_points(pool: pg.Pool, guest_id: int) -> None:
-    # Server-side arithmetic prevents lost updates; RETURNING OLD/NEW reports both in 1 RTT.
+    # Server-side arithmetic prevents lost updates; RETURNING OLD/NEW + expr reports all in 1 RTT.
     async with pool.trace() as tr:
-        before, after = await pool.one(
+        before, after, doubled = await pool.one(
             pg.update(Guest)
             .set(peanut_points=Guest.peanut_points + 1_250)
             .where(Guest.guest_id == guest_id)
-            .returning(pg.old(Guest.peanut_points), pg.new(Guest.peanut_points))
+            .returning(
+                pg.old(Guest.peanut_points),
+                pg.new(Guest.peanut_points),
+                (Guest.peanut_points * 2).alias("doubled"),
+            )
         )
-    print(f"peanut points: {before} -> {after} ({tr.rtts} RTT)")
+    print(f"peanut points: {before} -> {after} (2x={doubled}, {tr.rtts} RTT)")
     # => opted in: phone=+60 88 555 019, country=MY, opt_in=True
 ```
 <!-- /dorm:code -->
@@ -151,7 +155,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
         )
     except pg.CheckViolationError as err:
         print(f"overcrowded room blocked: {err.constraint}")
-        # => peanut points: 0 -> 1250 (1 RTT)
+        # => peanut points: 0 -> 1250 (2x=2500, 1 RTT)
 
     try:
         await pool.execute(
@@ -220,7 +224,7 @@ RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_
 UPDATE desk.guest
 SET peanut_points = peanut_points + $1
 WHERE guest_id = $2
-RETURNING OLD.peanut_points, NEW.peanut_points;
+RETURNING OLD.peanut_points, NEW.peanut_points, peanut_points * $3 AS doubled;
 -- → 1 row
 
 -- ── round trip 4 ──

@@ -52,7 +52,13 @@ pub(super) fn parse_unnest_table(spec: PyUnnestSpec<'_>) -> PyResult<UnnestTable
         let arr_list: Bound<'_, PyList> = arr_obj.cast_into()?;
         let mut vals = Vec::with_capacity(arr_list.len());
         for (row_idx, item) in arr_list.iter().enumerate() {
-            vals.push(py_to_value_ctx(&item, &ty, &spec.alias, col, Some(row_idx))?);
+            vals.push(py_to_value_ctx(
+                &item,
+                &ty,
+                &spec.alias,
+                col,
+                Some(row_idx),
+            )?);
         }
         column_types.push(ty);
         column_arrays.push(vals);
@@ -89,9 +95,7 @@ pub(super) fn parse_from_tables(tables: Option<Vec<PyFromTableSpec>>) -> Vec<Fro
         .collect()
 }
 
-pub(super) fn parse_join_clauses(
-    joins: Option<Vec<PyJoinSpec<'_>>>,
-) -> PyResult<Vec<JoinClause>> {
+pub(super) fn parse_join_clauses(joins: Option<Vec<PyJoinSpec<'_>>>) -> PyResult<Vec<JoinClause>> {
     let mut clauses = Vec::new();
     for j in joins.unwrap_or_default() {
         let kind = parse_join_kind(&j.kind)?;

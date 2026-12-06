@@ -328,7 +328,11 @@ class ScalarExpr[T](Expr[T]):
 def scalar[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> ScalarExpr[PgValue]:
     if not isinstance(sub, Select):
         raise TypeError(f"pg.scalar() requires a Select query, got {type(sub).__name__}")
-    if pg_type is None and isinstance(sub._projection, SelectedCols) and len(sub._projection.pg_types) == 1:
+    if (
+        pg_type is None
+        and isinstance(sub._projection, SelectedCols)
+        and len(sub._projection.pg_types) == 1
+    ):
         pg_type = sub._projection.pg_types[0]
     return ScalarExpr(
         RustExpr.scalar_subquery(compile_select(sub, search_path=None)), select=sub, pg_type=pg_type

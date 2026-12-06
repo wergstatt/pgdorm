@@ -164,3 +164,49 @@ def test_native_pg_enum_assimilates_to_type_table() -> None:
         colliding, adoption=adoption, mode=pgm.enums.ScaffoldMode.ASSIMILATE
     )
     assert "OrderStatus2Type" in res_col.code
+
+
+def test_adoption_helper_edge_cases() -> None:
+    # 1) Legacy PK collision with both item_id and legacy_item_id -> legacy_item_id_2.
+    # 2) FK column named "_id" -> empty raw_role -> _dedup_fk_role("", ...).
+    # 3) FK to 63-byte PK -> _clamp_fk_ident fallback to clamp_pg_ident.
+    long_tbl = "long_table_" + "x" * 49
+    live = pgm.SchemaSnapshot(
+        schema="public",
+        tables={
+            long_tbl: pgm.TableSnapshot(
+                name=long_tbl,
+                columns=(
+                    pgm.ColumnSnapshot(name=f"{long_tbl}_id", pg_type="bigint", primary_key=True),
+                ),
+            ),
+            "items": pgm.TableSnapshot(
+                name="items",
+                columns=(
+                    pgm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),
+                    pgm.ColumnSnapshot(name="item_id", pg_type="text"),
+                    pgm.ColumnSnapshot(name="legacy_item_id", pg_type="text"),
+                    pgm.ColumnSnapshot(name="_id", pg_type="bigint"),
+                    pgm.ColumnSnapshot(name="long_ref", pg_type="bigint"),
+                ),
+                foreign_keys=(
+                    pgm.FkSnapshot(
+                        name="fk_empty_role",
+                        columns=("_id",),
+                        ref_schema="public",
+                        ref_table=long_tbl,
+                        ref_columns=(f"{long_tbl}_id",),
+                    ),
+                    pgm.FkSnapshot(
+                        name="fk_long_ref",
+                        columns=("long_ref",),
+                        ref_schema="public",
+                        ref_table=long_tbl,
+                        ref_columns=(f"{long_tbl}_id",),
+                    ),
+                ),
+            ),
+        },
+    )
+    adoption = pgm.suggest_adoption_map(live)
+    assert adoption.tables["items"].columns["item_id"] == "legacy_item_id_2"

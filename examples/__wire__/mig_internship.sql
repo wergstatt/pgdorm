@@ -3595,6 +3595,14 @@ WHERE target_schema = $1
 ORDER BY migration_id ASC
 
 -- flush 120 · 1 RTT
+-- [1] → 1 row
+SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_id DESC
+LIMIT $3
+
+-- flush 121 · 1 RTT
 -- [1] → 4 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -3615,7 +3623,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 121 · 1 RTT
+-- flush 122 · 1 RTT
 -- [1] → 162 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
@@ -3689,11 +3697,3 @@ ORDER BY payment_method_type_id ASC
 SELECT task_kind_type_id, code
 FROM core.task_kind_type
 ORDER BY task_kind_type_id ASC
-
--- flush 122 · 1 RTT
--- [1] → 1 row
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_id DESC
-LIMIT $3

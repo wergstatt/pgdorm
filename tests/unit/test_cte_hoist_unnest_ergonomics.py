@@ -61,9 +61,7 @@ def test_auto_hoist_read_cte_update_delete_and_insert_from_select() -> None:
     assert "UPDATE ops.room" in upd.sql
     assert "FROM targets" in upd.sql
 
-    dele = pg.compile(
-        pg.delete(Room).using(targets).where(Room.room_id == targets.col("room_id"))
-    )
+    dele = pg.compile(pg.delete(Room).using(targets).where(Room.room_id == targets.col("room_id")))
     assert dele.sql.startswith("WITH targets AS (")
     assert "DELETE FROM ops.room" in dele.sql
     assert "USING targets" in dele.sql
@@ -95,9 +93,7 @@ def test_unbound_write_cte_raises_and_bound_succeeds() -> None:
         )
 
     with pytest.raises(QueryBuildError, match="Writable CTE 'deleted_r'"):
-        pg.compile(
-            pg.delete(Room).using(wcte).where(Room.room_id == wcte.col("room_id"))
-        )
+        pg.compile(pg.delete(Room).using(wcte).where(Room.room_id == wcte.col("room_id")))
 
     bound = pg.compile(pg.with_(wcte, query=pg.select(wcte).columns(wcte.col("room_id"))))
     assert bound.sql.startswith("WITH deleted_r AS (")
@@ -223,3 +219,20 @@ def test_select_col_and_invalid_on_conflict_target_raise_query_build_error() -> 
 
     with pytest.raises(QueryBuildError, match="Duplicate conflict target"):
         pg.insert(Room).on_conflict_do_update(Room.number, Room.number, max_weight_kg=1)
+
+    with pytest.raises(QueryBuildError, match="expects a Table, Cte, or UnnestSource"):
+        pg.select(123)  # ty: ignore[no-matching-overload]
+
+    u = pg.unnest(x=[None, None])
+    with pytest.raises(AttributeError):
+        _ = u.missing
+    with pytest.raises(QueryBuildError, match="does not support via= or require_using="):
+        pg.select(Guest).join(u, via=Guest.guest_id)
+
+    shared = pg.cte("shared_r", pg.select(Room).columns(Room.room_id))
+    c1 = pg.cte("c1", pg.select(shared).columns(shared.col("room_id")))
+    c2 = pg.cte("c2", pg.select(shared).columns(shared.col("room_id")))
+    dedup = pg.compile(
+        pg.with_(c1, c2, query=pg.select(c1).join_cte(c2, c1.col("room_id"), c2.col("room_id")))
+    )
+    assert dedup.sql.count("shared_r AS (") == 1

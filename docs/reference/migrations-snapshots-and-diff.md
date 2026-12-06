@@ -351,6 +351,7 @@ class PgClass(Table, schema="pg_catalog", read_only=True):
     relispartition: Col[bool] = col()
     relam: Col[int] = fk(PgAm.oid, on_delete=OnDelete.RESTRICT)
     relrowsecurity: Col[bool] = col()
+    reltuples: Col[Float4] = col()
 ```
 
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)

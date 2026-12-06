@@ -250,7 +250,11 @@ mod tests {
 
         let arr = Value::Array(
             PgType::Varchar(32),
-            vec![Value::Text("alpha".into()), Value::Null, Value::Text("beta".into())],
+            vec![
+                Value::Text("alpha".into()),
+                Value::Null,
+                Value::Text("beta".into()),
+            ],
         );
         let mut buf = BytesMut::new();
         encode_value(&arr, &mut buf).unwrap();
@@ -263,7 +267,11 @@ mod tests {
             decoded_varchar,
             Value::Array(
                 PgType::Text,
-                vec![Value::Text("alpha".into()), Value::Null, Value::Text("beta".into())]
+                vec![
+                    Value::Text("alpha".into()),
+                    Value::Null,
+                    Value::Text("beta".into())
+                ]
             )
         );
 

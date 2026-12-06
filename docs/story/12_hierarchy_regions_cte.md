@@ -139,7 +139,7 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
     parent = Region.alias("parent")
     direct_q = (
         pg.select(Region)
-        .join(parent, kind=pg.enums.JoinKind.LEFT, via=Region.parent_region_id)
+        .left_join(parent, via=Region.parent_region_id)
         .columns(Region.code, parent.code)
         .order_by(Region.region_id.asc())
     )

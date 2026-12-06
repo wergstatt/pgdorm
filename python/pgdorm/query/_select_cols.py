@@ -224,8 +224,10 @@ class ReturningRef[T = PgValue](ReturningRefBase):
 def old[T: PgValue](col: Col[T]) -> ReturningRef[T]:
     return ReturningRef(kind="old", column=col.name)
 
+
 def new[T: PgValue](col: Col[T]) -> ReturningRef[T]:
     return ReturningRef(kind="new", column=col.name)
+
 
 def merge_action() -> ReturningRef[str]:
     return ReturningRef(kind="merge_action", column="")
@@ -325,9 +327,7 @@ def normalize_cte_join_pairs(
 ) -> tuple[tuple[str, str, str, str], ...]:
     if on is not None:
         if left is not None or right is not None:
-            raise QueryBuildError(
-                "Select.join_cte(...) accepts either (left, right) or on=..., not both"
-            )
+            raise QueryBuildError("Select.join_cte(...) accepts (left, right) or on=..., not both")
         if not on:
             raise QueryBuildError("Select.join_cte(..., on=...) requires at least one column pair")
         raw_pairs = tuple(on)

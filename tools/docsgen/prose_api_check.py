@@ -52,6 +52,7 @@ class _ClassInfo:
     bases: tuple[str, ...]
     members: frozendict[str, _MethodSig | None]
 
+
 # Retired / nonexistent table or error names that must never reappear in prose.
 _RETIRED_PROSE_NAMES = frozenset({"DeskNote", "DormBadge", "TuskStay", "MigrationLeaseError"})
 
@@ -298,6 +299,14 @@ def check_prose_api_names(src: Path, text: str) -> list[str]:
                     seen.add(err)
                     errors.append(err)
     return errors
+
+
+def check_readme_prose() -> list[str]:
+    """Read-only API prose validation for root `README.md` (never writes to `README.md`)."""
+    readme = REPO_ROOT / "README.md"
+    if not readme.is_file():
+        return []
+    return check_prose_api_names(readme, readme.read_text(encoding="utf-8"))
 
 
 def check_hazard_suggestions() -> list[str]:

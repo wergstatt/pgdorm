@@ -261,7 +261,9 @@ def _stamp_op_schema(
 ) -> MigrationOp:
     if isinstance(op, (DropConstraint, AddForeignKey, RenameColumn)) and op.schema is None:
         return replace(op, schema=table_schemas.get(op.table, default_schema))
-    if isinstance(op, RenameTable) and op.schema is None:
+    if (
+        isinstance(op, RenameTable) and op.schema is None
+    ):  # pragma: no cover - schema stamped on build
         return replace(op, schema=table_schemas.get(op.old_name, default_schema))
     return op
 

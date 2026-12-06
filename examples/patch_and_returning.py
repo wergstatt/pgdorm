@@ -61,15 +61,19 @@ async def check_in_pip(pool: pg.Pool) -> tuple[Dormitory, Guest]:
 
 
 async def credit_points(pool: pg.Pool, guest_id: int) -> None:
-    # Server-side arithmetic prevents lost updates; RETURNING OLD/NEW reports both in 1 RTT.
+    # Server-side arithmetic prevents lost updates; RETURNING OLD/NEW + expr reports all in 1 RTT.
     async with pool.trace() as tr:
-        before, after = await pool.one(
+        before, after, doubled = await pool.one(
             pg.update(Guest)
             .set(peanut_points=Guest.peanut_points + 1_250)
             .where(Guest.guest_id == guest_id)
-            .returning(pg.old(Guest.peanut_points), pg.new(Guest.peanut_points))
+            .returning(
+                pg.old(Guest.peanut_points),
+                pg.new(Guest.peanut_points),
+                (Guest.peanut_points * 2).alias("doubled"),
+            )
         )
-    print(f"peanut points: {before} -> {after} ({tr.rtts} RTT)")
+    print(f"peanut points: {before} -> {after} (2x={doubled}, {tr.rtts} RTT)")
     # => opted in: phone=+60 88 555 019, country=MY, opt_in=True
 
 
@@ -104,7 +108,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
         )
     except pg.CheckViolationError as err:
         print(f"overcrowded room blocked: {err.constraint}")
-        # => peanut points: 0 -> 1250 (1 RTT)
+        # => peanut points: 0 -> 1250 (2x=2500, 1 RTT)
 
     try:
         await pool.execute(

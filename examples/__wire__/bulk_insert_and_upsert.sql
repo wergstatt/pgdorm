@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `bulk_insert_and_upsert`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 6
+-- round trips: 7
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -51,3 +51,15 @@ ON CONFLICT (email) DO UPDATE SET
   preferences = EXCLUDED.preferences,
   marketing_opt_in = EXCLUDED.marketing_opt_in
 RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+
+-- flush 7 · 1 RTT
+-- [1] → 2 rows
+WITH bonus_batch AS (
+  SELECT b.email, b.bonus
+  FROM unnest($1, $2) WITH ORDINALITY AS b(email, bonus, ord)
+)
+UPDATE desk.guest
+SET peanut_points = guest.peanut_points + bonus_batch.bonus
+FROM bonus_batch
+WHERE guest.email = bonus_batch.email
+RETURNING first_name, peanut_points

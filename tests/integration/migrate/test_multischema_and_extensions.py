@@ -271,3 +271,55 @@ async def test_empty_schemas_external_fk_validation_and_op_fk_closure(pg_db: Tes
     )
     with pytest.raises(pgm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
         await pgm.upgrade_schema(pg_db, [m_outward_fk], schema="ops", schemas=("ops",))
+
+
+async def test_drift_without_tables_and_adopt_apply_cli(pg_db: TestDB, tmp_path: Path) -> None:
+    import sys
+
+    schema = pg_db.schema
+    # Apply a single-table sync, then check_drift with tables=() and schemas=None.
+    await pgm.sync_schema(pg_db, (Region,), schema=schema, title="init_region_drift")
+    drift = await pgm.check_drift(pg_db, schema=schema)
+    assert drift.in_sync
+
+    # Scaffold into a directory path (trailing slash) creates the dir and writes models.py.
+    out_dir = tmp_path / "scaffold_dir"
+    rc_scaf = await pgm.run_cli(
+        ["--dsn", pg_db.dsn, "--schema", schema, "scaffold", "--out", f"{out_dir}/"]
+    )
+    assert rc_scaf == 0
+    assert (out_dir / "models.py").is_file()
+
+    # Run adopt-apply via public CLI (both non-empty adoption and already-adopted empty plan).
+    await pg_db.drop_schema("core", cascade=True)
+    await pg_db.create_schema("core")
+    mod_file = tmp_path / "adopt_cli_app.py"
+    mod_file.write_text(
+        "import pgdorm.migrate as pgm\n"
+        "from tests.test_support.dorm import Region, RoomCategoryType\n"
+        "APP = pgm.MigrationApp(\n"
+        "    tables=(Region, RoomCategoryType), schema='core', schemas=('core',)\n"
+        ")\n"
+        "ADOPTION = pgm.AdoptionMap()\n",
+        encoding="utf-8",
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        base_args = [
+            "--dsn",
+            pg_db.dsn,
+            "--app",
+            "adopt_cli_app:APP",
+            "--schema",
+            "core",
+            "adopt-apply",
+            "--adoption",
+            "adopt_cli_app:ADOPTION",
+            "--title",
+            "adopt_cat",
+        ]
+        assert await pgm.run_cli(base_args) == 0
+        assert await pgm.run_cli(base_args) == 0
+    finally:
+        sys.path.remove(str(tmp_path))
+        sys.modules.pop("adopt_cli_app", None)

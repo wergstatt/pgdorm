@@ -28,8 +28,14 @@ class Room(pg.Table, schema='public'):
     dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     room_category_type_id: pg.Col[RoomCategoryType] = pg.fk(RoomCategoryType, on_delete=pg.enums.OnDelete.NO_ACTION)
     nightly_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
-    meta: pg.Col[pg.Jsonb[pg.JsonValue]] = pg.col(index=True, default={})
+    meta: pg.Col[pg.Jsonb[pg.JsonValue]] = pg.col(default={})
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Index(cls.meta, using=pg.enums.IndexMethod.GIN),
+        )
 
 
 class RoomAmenity(pg.Table, schema='public'):

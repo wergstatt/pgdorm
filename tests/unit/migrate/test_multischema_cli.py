@@ -204,3 +204,10 @@ def test_partition_key_exempt_from_pk_func_volatility() -> None:
         "public",
         partition_columns=part_tbl.partition_by.columns,
     )
+
+
+async def test_cli_schema_normalization_skips_empty_parts(tmp_path: Path) -> None:
+    rc = await pgm.run_cli(
+        ["--schema", "core, , desk", "--schema", "  ", "init", "--dir", str(tmp_path / "m")]
+    )
+    assert rc == 0

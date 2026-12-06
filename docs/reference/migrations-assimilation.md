@@ -18,7 +18,7 @@ class AdoptionMap:
     enum_types: Mapping[str, tuple[str, ...]] = frozendict()
 ```
 
-Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
+Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Bijective source->target mapping guaranteeing exact table/column targeting.
@@ -76,6 +76,7 @@ class CatalogExtras:
     fk_metas: tuple[FkMetaInfo, ...] = ()
     serial_owned_columns: frozenset[tuple[str, str]] = frozenset()
     multidim_array_columns: frozenset[tuple[str, str]] = frozenset()
+    table_row_estimates: Mapping[str, int] = frozendict()
 ```
 <!-- /dorm:sig -->
 

@@ -140,6 +140,26 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
         # => synced Koko Odzala-Mbomo [SILVER] phone=+242 06 555 010
         # => synced Pip Kinabatangan [CALF] phone=None
 
+    # Inline pg.unnest(...) + auto-hoisted Update.from_(cte) applies batch bonuses in 1 RTT.
+    bonus_src = pg.unnest(
+        email=["jumbo@savanna.org", "koko@congo.org"],
+        bonus=[500, 750],
+    ).as_("b")
+    bonus_cte = pg.cte(
+        "bonus_batch",
+        pg.select(bonus_src).columns(bonus_src.col("email", str), bonus_src.col("bonus", int)),
+    )
+    credited = await pool.all(
+        pg.update(Guest)
+        .from_(bonus_cte)
+        .set(peanut_points=Guest.peanut_points + bonus_cte.col("bonus", int))
+        .where(Guest.email == bonus_cte.col("email", str))
+        .returning(Guest.first_name, Guest.peanut_points)
+    )
+    credited_sorted = sorted(credited, key=lambda r: str(r[0]))
+    print(f"credited via unnest+from_(cte): {[(r[0], r[1]) for r in credited_sorted]}")
+    # => credited via unnest+from_(cte): [('Jumbo', 500), ('Koko', 750)]
+
 
 async def setup(pool: pg.Pool) -> None:
     await pool.create_all(*ACT1_TABLES)

@@ -13,7 +13,7 @@ from schema import ACT1_TABLES, DATABASE_URL
 SCHEMA = "ex_mig_cli_and_ci_gates"
 
 
-class UnmanagedNote(pg.Table, schema="public"):
+class UnmanagedNote(pg.Table, schema="core"):
     unmanaged_note_id: pg.Col[int] = pg.pk(default=pg.identity())
     body: pg.Col[str] = pg.col()
 
@@ -24,6 +24,7 @@ def build_app() -> pgm.MigrationApp:
 
 
 APP = build_app()
+ADOPTION = pgm.AdoptionMap()
 
 
 async def _cli(*args: str) -> tuple[int, str]:
@@ -35,9 +36,7 @@ async def _cli(*args: str) -> tuple[int, str]:
 
 async def run_cli_lifecycle(pool: pg.Pool) -> None:
     dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
-    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
-    assert isinstance(schema_name, str)
-    common = ("--dsn", dsn, "--schema", schema_name, "--app", f"{__name__}:APP")
+    common = ("--dsn", dsn, "--app", f"{__name__}:APP")
 
     # 1. Preflight PostgreSQL capability probe (works without --app!).
     rc_doc, out_doc = await _cli("--dsn", dsn, "--json", "doctor", "--write-probe")
@@ -70,13 +69,26 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     )
     # => sync rc=0 status=APPLIED | in_sync=True pending=2 | history=1
 
-    # 4. CI drift gate: exit 0 when clean, exit 2 the instant out-of-band DDL appears!
+    # 4. Dry-run `adopt-apply` validates an AdoptionMap against live schema state.
+    rc_adopt, out_adopt = await _cli(
+        *common,
+        "--json",
+        "adopt-apply",
+        "--adoption",
+        f"{__name__}:ADOPTION",
+        "--dry-run",
+    )
+    adopt_json = json.loads(out_adopt)
+    print(f"adopt-apply dry-run rc={rc_adopt} steps={len(adopt_json['steps'])}")
+    # => adopt-apply dry-run rc=0 steps=9
+
+    # 5. CI drift gate: exit 0 when clean, exit 2 the instant out-of-band DDL appears!
     rc_clean, _ = await _cli(*common, "drift")
     await pool.create_all(UnmanagedNote)
     rc_drifted, _ = await _cli(*common, "drift")
     rc_ignored, _ = await _cli(*common, "--ignore-table", "unmanaged_note", "drift")
     print(f"drift exit codes: clean={rc_clean} drifted={rc_drifted} ignored={rc_ignored}")
-    # => drift exit codes: clean=0 drifted=0 ignored=0
+    # => drift exit codes: clean=0 drifted=2 ignored=0
 
 
 async def run(pool: pg.Pool) -> None:

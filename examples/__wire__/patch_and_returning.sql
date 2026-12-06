@@ -22,7 +22,7 @@ RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_
 UPDATE desk.guest
 SET peanut_points = peanut_points + $1
 WHERE guest_id = $2
-RETURNING OLD.peanut_points, NEW.peanut_points
+RETURNING OLD.peanut_points, NEW.peanut_points, peanut_points * $3 AS doubled
 
 -- flush 4 · 1 RTT
 -- [1] → 1 affected

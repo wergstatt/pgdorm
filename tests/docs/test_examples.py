@@ -181,7 +181,7 @@ async def test_example_sqllogictest(
     recorder = _WireRecorder()
     buf = io.StringIO()
     prev_dsn = os.environ.get("DATABASE_URL")
-    os.environ["DATABASE_URL"] = pg_info.dsn
+    os.environ["DATABASE_URL"] = pg_info.dsn if COMPAT_EXAMPLES else (pg_db.dsn or pg_info.dsn)
     try:
         setup_fn = getattr(mod, "setup", None)
         ctx: Any = await setup_fn(pg_db) if callable(setup_fn) else None

@@ -1,8 +1,6 @@
 //! `#[derive(FromPyObject)]` FFI specification structs for `RustCompiledQuery`.
 
-use pgdorm_compiler::{
-    LockMode, MergeReturningItem, OrderBy, ReturningItem, RowLock, RowLockWait,
-};
+use pgdorm_compiler::{LockMode, MergeReturningItem, OrderBy, ReturningItem, RowLock, RowLockWait};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
