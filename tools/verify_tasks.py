@@ -41,6 +41,7 @@ TOOL_TESTS: tuple[str, ...] = (
     "tools/test_docsgen_timeless.py",
     "tools/test_verify.py",
     "tools/test_archmap_local_tables.py",
+    "tools/test_rust_cov_check.py",
 )
 
 SHARED_PG_TASKS: frozenset[str] = frozenset(
@@ -100,10 +101,10 @@ def _fast_tasks() -> list[TaskSpec]:
     ]
 
 
-def _cargo_tasks(deps: tuple[str, ...]) -> list[TaskSpec]:
+def _cargo_tasks(deps: tuple[str, ...], *, include_cov: bool = False) -> list[TaskSpec]:
     clippy = ("cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings")
     ctest = ("cargo", "test", "--locked", "--workspace", "--exclude", "pgdorm-py")
-    return [
+    tasks = [
         TaskSpec(
             name="cargo-clippy", cmd=clippy, deps=deps, weight=2, lock_group="cargo", rust_path=True
         ),
@@ -111,6 +112,27 @@ def _cargo_tasks(deps: tuple[str, ...]) -> list[TaskSpec]:
             name="cargo-test", cmd=ctest, deps=deps, weight=2, lock_group="cargo", rust_path=True
         ),
     ]
+    if include_cov:
+        cov_cmd = (
+            "uv",
+            "run",
+            "--no-sync",
+            "python",
+            "tools/rust_cov_check.py",
+            "--diff-base",
+            "auto",
+        )
+        tasks.append(
+            TaskSpec(
+                name="cargo-llvm-cov",
+                cmd=cov_cmd,
+                deps=deps,
+                weight=2,
+                lock_group="cargo",
+                rust_path=True,
+            )
+        )
+    return tasks
 
 
 def _pytest_unit_task(
@@ -209,7 +231,7 @@ def build_tasks(
                 lock_group="cargo",
                 rust_path=True,
             ),
-            *_cargo_tasks(maturin_dep),
+            *_cargo_tasks(maturin_dep, include_cov=True),
             _wheel_smoke_task(maturin_dep),
             _pytest_unit_task(uv, cov_dir, maturin_dep, full_cov=True),
             TaskSpec(

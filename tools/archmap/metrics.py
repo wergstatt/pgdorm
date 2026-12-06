@@ -17,6 +17,7 @@ class BudgetLimits:
     function_args: int
     function_cognitive: int
     docs_branch_cov: float
+    rust_diff_cov: float
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -26,6 +27,8 @@ class Budget:
     functions: frozendict[str, int]
     test_local_tables: frozendict[str, int]
     unreferenced_public_api: frozendict[str, tuple[str, ...]]
+    rust_coverage_lines: frozendict[str, float]
+    rust_coverage_regions: frozendict[str, float]
 
     @property
     def function_args(self) -> int:
@@ -38,6 +41,10 @@ class Budget:
     @property
     def docs_branch_cov(self) -> float:
         return self.limits.docs_branch_cov
+
+    @property
+    def rust_diff_cov(self) -> float:
+        return self.limits.rust_diff_cov
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -131,11 +138,13 @@ def load_budget(path: Path = BUDGET_TOML) -> Budget:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     raw_limits = data["limits"]
     raw_unref = data.get("unreferenced_public_api", {})
+    raw_rust_cov = data.get("rust_coverage", {})
     return Budget(
         limits=BudgetLimits(
             function_args=int(raw_limits["function_args"]),
             function_cognitive=int(raw_limits["function_cognitive"]),
             docs_branch_cov=float(raw_limits.get("docs_branch_cov", 70.0)),
+            rust_diff_cov=float(raw_limits.get("rust_diff_cov", 90.0)),
         ),
         function_args_caps=frozendict(
             {str(k): int(v) for k, v in data.get("function_args", {}).items()}
@@ -146,6 +155,12 @@ def load_budget(path: Path = BUDGET_TOML) -> Budget:
         ),
         unreferenced_public_api=frozendict(
             {str(k): tuple(sorted(str(s) for s in v)) for k, v in raw_unref.items()}
+        ),
+        rust_coverage_lines=frozendict(
+            {str(k): float(v) for k, v in raw_rust_cov.get("lines", {}).items()}
+        ),
+        rust_coverage_regions=frozendict(
+            {str(k): float(v) for k, v in raw_rust_cov.get("regions", {}).items()}
         ),
     )
 
@@ -246,6 +261,10 @@ def render_budget(budget: Budget, *, accept_new_debt: bool) -> str:
         f"function_args = {budget.function_args}  # Max non-self/cls parameters per function",
         f"function_cognitive = {budget.function_cognitive}  # SonarSource default threshold",
         f"docs_branch_cov = {budget.docs_branch_cov}  # Docs example branch coverage floor (%)",
+        (
+            f"rust_diff_cov = {budget.rust_diff_cov}  "
+            "# Added/modified Rust executable line coverage floor (%)"
+        ),
         "",
         "# Grandfathered functions over `function_args`: path::function = parameter cap.",
         "[function_args]",
@@ -266,6 +285,14 @@ def render_budget(budget: Budget, *, accept_new_debt: bool) -> str:
         "# automatically shrunk by `tools/archmap update` as tutorials cover more symbols.",
         "[unreferenced_public_api]",
         *unref_lines,
+        "",
+        "# Per-crate pure-Rust (`cargo test`) coverage floors (%). Only ratchets upward;",
+        "# enforced by `tools/rust_cov_check.py` in pre-commit, pre-push, and CI.",
+        "[rust_coverage.lines]",
+        *(f'"{k}" = {v:.1f}' for k, v in sorted(budget.rust_coverage_lines.items())),
+        "",
+        "[rust_coverage.regions]",
+        *(f'"{k}" = {v:.1f}' for k, v in sorted(budget.rust_coverage_regions.items())),
         "",
     ]
     return "\n".join(lines)

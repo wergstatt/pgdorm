@@ -5,6 +5,7 @@
 function_args = 8  # Max non-self/cls parameters per function
 function_cognitive = 15  # SonarSource default threshold
 docs_branch_cov = 70.0  # Docs example branch coverage floor (%)
+rust_diff_cov = 90.0  # Added/modified Rust executable line coverage floor (%)
 
 # Grandfathered functions over `function_args`: path::function = parameter cap.
 [function_args]
@@ -235,3 +236,15 @@ docs_branch_cov = 70.0  # Docs example branch coverage floor (%)
   "write_or_check_readme",
 ]
 "cli" = []
+
+# Per-crate pure-Rust (`cargo test`) coverage floors (%). Only ratchets upward;
+# enforced by `tools/rust_cov_check.py` in pre-commit, pre-push, and CI.
+[rust_coverage.lines]
+"pgdorm-compiler" = 82.5
+"pgdorm-ir" = 85.0
+"pgdorm-wire" = 45.0
+
+[rust_coverage.regions]
+"pgdorm-compiler" = 80.0
+"pgdorm-ir" = 85.0
+"pgdorm-wire" = 43.5
