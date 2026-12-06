@@ -305,3 +305,21 @@ def test_pre_push_includes_coverage_combine_and_wheel_smoke(tmp_path: Path) -> N
     assert set(combine.deps) == {"pytest-unit", "pytest-docs", "pytest-integration"}
     assert "--fail-under=100" in " ".join(combine.cmd)
     assert tasks["archmap-fresh"].lock_group == "cargo"
+
+
+def test_coverage_paths_remap_ci_wheel_site_packages() -> None:
+    """`coverage combine` must remap installed wheel paths back to `python/pgdorm`."""
+    from coverage.files import PathAliases
+
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    paths_cfg = pyproject["tool"]["coverage"]["paths"]["source"]
+    assert paths_cfg[0] == "python/pgdorm"
+    assert "*/site-packages/pgdorm" in paths_cfg
+
+    aliases = PathAliases()
+    for pattern in paths_cfg[1:]:
+        aliases.add(pattern, paths_cfg[0])
+    mapped = aliases.map(
+        "/builds/wergstatt/pgdorm/.venv/lib/python3.15/site-packages/pgdorm/__init__.py"
+    )
+    assert mapped.endswith("python/pgdorm/__init__.py")
