@@ -104,3 +104,31 @@ async def test_whole_dormitory_schema_is_created_and_dropped_in_one_round_trip(
         await pg_db.drop_all(*ALL_TABLES)
     assert dropped.rtts == 1
     assert not set((await pgm.introspect_schema(pg_db, pg_db.schema)).tables)
+
+
+@pytest.mark.integration
+async def test_pool_create_and_drop_database_in_one_rtt(pg_db: TestDB) -> None:
+    db_name = f"dorm_tmp_{pg_db.schema}"
+    clone_name = f"dorm_tpl_{pg_db.schema}"
+    try:
+        async with pg_db.trace() as tr_create:
+            await pg_db.create_database(db_name)
+        assert tr_create.rtts == 1
+
+        async with pg_db.trace() as tr_tpl:
+            await pg_db.create_database(clone_name, template=db_name)
+        assert tr_tpl.rtts == 1
+
+        async with pg_db.trace() as tr_drop_force:
+            await pg_db.drop_database(clone_name, if_exists=True, force=True)
+        assert tr_drop_force.rtts == 1
+
+        async with pg_db.trace() as tr_drop:
+            await pg_db.drop_database(db_name, if_exists=False)
+        assert tr_drop.rtts == 1
+
+        # Idempotent IF EXISTS on already-dropped database succeeds cleanly.
+        await pg_db.drop_database(db_name, if_exists=True)
+    finally:
+        await pg_db.drop_database(clone_name, if_exists=True, force=True)
+        await pg_db.drop_database(db_name, if_exists=True, force=True)

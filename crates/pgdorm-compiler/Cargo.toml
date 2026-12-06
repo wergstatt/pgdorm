@@ -13,5 +13,8 @@ itoa.workspace = true
 pgdorm-ir.workspace = true
 siphasher.workspace = true
 
+[dev-dependencies]
+proptest.workspace = true
+
 [lints]
 workspace = true

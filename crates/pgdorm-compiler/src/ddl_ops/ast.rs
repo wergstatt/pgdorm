@@ -1,5 +1,6 @@
 //! Pure algebraic PostgreSQL 18+ DDL statement AST types.
 
+use crate::ddl_ops::comment::CommentTarget;
 use crate::ddl_ops::plpgsql::PlpgsqlStmt;
 use crate::ddl_ops::trigger::CreateTriggerSpec;
 
@@ -70,36 +71,16 @@ pub enum FunctionBody {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CommentTarget {
-    Schema {
-        schema: String,
-    },
-    Table {
-        schema: String,
-        table: String,
-    },
-    Column {
-        schema: String,
-        table: String,
-        column: String,
-    },
-    View {
-        schema: String,
-        view: String,
-    },
-    MaterializedView {
-        schema: String,
-        view: String,
-    },
-    Function {
-        schema: String,
-        name: String,
-        arg_types: Vec<String>,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DdlStmt {
+    CreateDatabase {
+        name: String,
+        template: Option<String>,
+    },
+    DropDatabase {
+        name: String,
+        if_exists: bool,
+        force: bool,
+    },
     CreateSchema {
         schema: String,
         if_not_exists: bool,

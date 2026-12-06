@@ -12,9 +12,10 @@ pub mod trigger;
 mod view;
 
 pub use ast::{
-    CommentTarget, DdlColumn, DdlFk, DdlStmt, FunctionArg, FunctionBody, FunctionParallel,
-    FunctionVolatility, GrantScope, IdentitySeqOptions,
+    DdlColumn, DdlFk, DdlStmt, FunctionArg, FunctionBody, FunctionParallel, FunctionVolatility,
+    GrantScope, IdentitySeqOptions,
 };
+pub use comment::CommentTarget;
 pub use plpgsql::PlpgsqlStmt;
 pub use table::compile_create_extension;
 pub use trigger::{CreateTriggerSpec, TriggerEvent, TriggerLevel, TriggerTiming};
@@ -70,9 +71,39 @@ pub(super) fn alter_col(schema: &str, table: &str, col: &str, action: Arguments<
     )
 }
 
+fn compile_create_database(name: &str, template: Option<&str>) -> String {
+    let mut out = String::from("CREATE DATABASE ");
+    pgdorm_ir::push_quoted_ident(&mut out, name);
+    if let Some(tpl) = template {
+        out.push_str(" TEMPLATE ");
+        pgdorm_ir::push_quoted_ident(&mut out, tpl);
+    }
+    out
+}
+
+fn compile_drop_database(name: &str, if_exists: bool, force: bool) -> String {
+    let mut out = String::from("DROP DATABASE ");
+    if if_exists {
+        out.push_str("IF EXISTS ");
+    }
+    pgdorm_ir::push_quoted_ident(&mut out, name);
+    if force {
+        out.push_str(" WITH (FORCE)");
+    }
+    out
+}
+
 /// Emit canonical PostgreSQL 18+ DDL SQL from a typed `DdlStmt`.
 pub fn compile_ddl(stmt: &DdlStmt) -> String {
     match stmt {
+        DdlStmt::CreateDatabase { name, template } => {
+            compile_create_database(name, template.as_deref())
+        }
+        DdlStmt::DropDatabase {
+            name,
+            if_exists,
+            force,
+        } => compile_drop_database(name, *if_exists, *force),
         DdlStmt::CreateSchema { .. }
         | DdlStmt::DropSchema { .. }
         | DdlStmt::CreateTable { .. }
@@ -151,5 +182,44 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
             if_exists,
             cascade,
         } => trigger::compile_drop_trigger(schema, table, name, *if_exists, *cascade),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{compile_ddl, DdlStmt};
+
+    #[test]
+    fn compiles_create_and_drop_database_ddl() {
+        assert_eq!(
+            compile_ddl(&DdlStmt::CreateDatabase {
+                name: "dorm_test".into(),
+                template: None,
+            }),
+            "CREATE DATABASE dorm_test"
+        );
+        assert_eq!(
+            compile_ddl(&DdlStmt::CreateDatabase {
+                name: "Dorm \"App\"".into(),
+                template: Some("template0".into()),
+            }),
+            "CREATE DATABASE \"Dorm \"\"App\"\"\" TEMPLATE template0"
+        );
+        assert_eq!(
+            compile_ddl(&DdlStmt::DropDatabase {
+                name: "dorm_test".into(),
+                if_exists: true,
+                force: false,
+            }),
+            "DROP DATABASE IF EXISTS dorm_test"
+        );
+        assert_eq!(
+            compile_ddl(&DdlStmt::DropDatabase {
+                name: "order".into(),
+                if_exists: false,
+                force: true,
+            }),
+            "DROP DATABASE \"order\" WITH (FORCE)"
+        );
     }
 }

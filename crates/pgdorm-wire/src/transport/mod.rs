@@ -1,0 +1,247 @@
+//! TCP, TLS (PG SSLRequest + PG 17/18 direct ALPN + mTLS + RFC 5929 channel binding), and Unix sockets.
+
+mod channel_binding;
+mod tls;
+
+use std::future::Future;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::net::TcpStream;
+#[cfg(unix)]
+use tokio::net::UnixStream;
+use tokio_rustls::TlsConnector;
+
+use crate::config::{PgConfig, PgHost, SslMode, SslNegotiation};
+use crate::error::WireError;
+
+pub(crate) use channel_binding::tls_server_end_point_digest;
+pub(crate) use tls::build_tls_config;
+use tls::server_name_for_host;
+
+/// Unified async stream over plain TCP, rustls TLS-over-TCP, or Unix domain socket.
+pub enum PgStream {
+    Tcp(TcpStream),
+    Tls(Box<tokio_rustls::client::TlsStream<TcpStream>>),
+    #[cfg(unix)]
+    Unix(UnixStream),
+}
+
+impl PgStream {
+    pub const fn is_tls(&self) -> bool {
+        matches!(self, PgStream::Tls(_))
+    }
+
+    /// Compute the RFC 5929 §4.1 `tls-server-end-point` channel binding digest of the peer's
+    /// leaf X.509 certificate, or `None` if the stream is not TLS.
+    pub fn tls_server_end_point_hash(&self) -> Result<Option<Vec<u8>>, WireError> {
+        let PgStream::Tls(tls) = self else {
+            return Ok(None);
+        };
+        let certs = tls.get_ref().1.peer_certificates().ok_or_else(|| {
+            WireError::Protocol("TLS peer presented no server certificate".into())
+        })?;
+        let leaf = certs
+            .first()
+            .ok_or_else(|| WireError::Protocol("TLS peer certificate chain is empty".into()))?;
+        Ok(Some(tls_server_end_point_digest(leaf.as_ref())))
+    }
+}
+
+impl AsyncRead for PgStream {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            PgStream::Tcp(s) => Pin::new(s).poll_read(cx, buf),
+            PgStream::Tls(s) => Pin::new(s).poll_read(cx, buf),
+            #[cfg(unix)]
+            PgStream::Unix(s) => Pin::new(s).poll_read(cx, buf),
+        }
+    }
+}
+
+impl AsyncWrite for PgStream {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        match self.get_mut() {
+            PgStream::Tcp(s) => Pin::new(s).poll_write(cx, buf),
+            PgStream::Tls(s) => Pin::new(s).poll_write(cx, buf),
+            #[cfg(unix)]
+            PgStream::Unix(s) => Pin::new(s).poll_write(cx, buf),
+        }
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            PgStream::Tcp(s) => Pin::new(s).poll_flush(cx),
+            PgStream::Tls(s) => Pin::new(s).poll_flush(cx),
+            #[cfg(unix)]
+            PgStream::Unix(s) => Pin::new(s).poll_flush(cx),
+        }
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            PgStream::Tcp(s) => Pin::new(s).poll_shutdown(cx),
+            PgStream::Tls(s) => Pin::new(s).poll_shutdown(cx),
+            #[cfg(unix)]
+            PgStream::Unix(s) => Pin::new(s).poll_shutdown(cx),
+        }
+    }
+}
+
+/// Send the 8-byte PostgreSQL `SSLRequest` message (`length=8, code=80877103`) and read 1-byte reply.
+async fn negotiate_pg_ssl(tcp: &mut TcpStream) -> Result<bool, WireError> {
+    let mut req = bytes::BytesMut::with_capacity(8);
+    postgres_protocol::message::frontend::ssl_request(&mut req);
+    tcp.write_all(&req).await?;
+    tcp.flush().await?;
+    let mut reply = [0u8; 1];
+    tcp.read_exact(&mut reply).await?;
+    match reply[0] {
+        b'S' => Ok(true),
+        b'N' => Ok(false),
+        other => Err(WireError::Protocol(format!(
+            "unexpected response to SSLRequest: 0x{other:02x}"
+        ))),
+    }
+}
+
+async fn run_with_timeout<T, F>(timeout: Option<Duration>, fut: F) -> Result<T, WireError>
+where
+    F: Future<Output = Result<T, WireError>>,
+{
+    match timeout {
+        Some(dur) => tokio::time::timeout(dur, fut)
+            .await
+            .map_err(|_| WireError::ConnectTimeout(dur))?,
+        None => fut.await,
+    }
+}
+
+/// Open a transport stream to `host` obeying `sslmode`, `sslrootcert`, `sslcert`/`sslkey`,
+/// `sslnegotiation`, and `connect_timeout`.
+pub(crate) async fn connect_stream(
+    host: &PgHost,
+    config: &PgConfig,
+    force_tls: bool,
+) -> Result<PgStream, WireError> {
+    run_with_timeout(config.connect_timeout, async move {
+        match host {
+            PgHost::Unix { dir, port } => {
+                #[cfg(unix)]
+                {
+                    if matches!(
+                        config.sslmode,
+                        SslMode::Require | SslMode::VerifyCa | SslMode::VerifyFull
+                    ) {
+                        return Err(WireError::InvalidDsn(
+                            "TLS sslmode is not supported over Unix domain sockets".into(),
+                        ));
+                    }
+                    let sock_path = PathBuf::from(dir).join(format!(".s.PGSQL.{port}"));
+                    let stream = UnixStream::connect(&sock_path).await?;
+                    Ok(PgStream::Unix(stream))
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = (dir, port);
+                    Err(WireError::Protocol(
+                        "Unix domain sockets are not supported on this platform".into(),
+                    ))
+                }
+            }
+            PgHost::Tcp { host: h, port } => {
+                let addr = format!("{h}:{port}");
+                let mut tcp = TcpStream::connect(&addr).await?;
+                tcp.set_nodelay(true)?;
+
+                let want_tls = force_tls
+                    || matches!(
+                        config.sslmode,
+                        SslMode::Prefer
+                            | SslMode::Require
+                            | SslMode::VerifyCa
+                            | SslMode::VerifyFull
+                    );
+                let require_tls = force_tls
+                    || matches!(
+                        config.sslmode,
+                        SslMode::Require | SslMode::VerifyCa | SslMode::VerifyFull
+                    );
+
+                if !want_tls {
+                    return Ok(PgStream::Tcp(tcp));
+                }
+
+                if config.sslnegotiation == SslNegotiation::Direct {
+                    let tls_cfg = build_tls_config(config)?;
+                    let connector = TlsConnector::from(tls_cfg);
+                    let sni = server_name_for_host(h)?;
+                    let tls = connector.connect(sni, tcp).await.map_err(|e| {
+                        WireError::Protocol(format!("direct TLS handshake failed: {e}"))
+                    })?;
+                    return Ok(PgStream::Tls(Box::new(tls)));
+                }
+
+                let accepted = negotiate_pg_ssl(&mut tcp).await?;
+                if !accepted {
+                    if require_tls {
+                        return Err(WireError::Protocol(
+                            "PostgreSQL server rejected SSLRequest but sslmode requires TLS".into(),
+                        ));
+                    }
+                    return Ok(PgStream::Tcp(tcp));
+                }
+
+                let tls_cfg = build_tls_config(config)?;
+                let connector = TlsConnector::from(tls_cfg);
+                let sni = server_name_for_host(h)?;
+                let tls = connector
+                    .connect(sni, tcp)
+                    .await
+                    .map_err(|e| WireError::Protocol(format!("TLS handshake failed: {e}")))?;
+                Ok(PgStream::Tls(Box::new(tls)))
+            }
+        }
+    })
+    .await
+}
+
+/// Send an out-of-band PostgreSQL `CancelRequest` over TCP or Unix socket.
+pub(crate) async fn send_cancel_request_to_host(host: &PgHost, pid: i32, secret_key: i32) {
+    let mut buf = bytes::BytesMut::with_capacity(16);
+    postgres_protocol::message::frontend::cancel_request(pid, secret_key, &mut buf);
+    match host {
+        PgHost::Tcp { host: h, port } => {
+            if let Ok(mut tcp) = TcpStream::connect(format!("{h}:{port}")).await {
+                let _ = tcp.set_nodelay(true);
+                let _ = tcp.write_all(&buf).await;
+                let _ = tcp.flush().await;
+            }
+        }
+        PgHost::Unix { dir, port } => {
+            #[cfg(unix)]
+            {
+                let sock_path = PathBuf::from(dir).join(format!(".s.PGSQL.{port}"));
+                if let Ok(mut sock) = UnixStream::connect(&sock_path).await {
+                    let _ = sock.write_all(&buf).await;
+                    let _ = sock.flush().await;
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = (dir, port);
+            }
+        }
+    }
+}

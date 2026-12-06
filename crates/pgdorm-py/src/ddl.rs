@@ -102,6 +102,18 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
+    #[pyo3(signature = (name, template=None))]
+    fn create_database(name: String, template: Option<String>) -> Self {
+        Self::from_stmt(&build_create_database(name, template))
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (name, if_exists=true, force=false))]
+    fn drop_database(name: String, if_exists: bool, force: bool) -> Self {
+        Self::from_stmt(&build_drop_database(name, if_exists, force))
+    }
+
+    #[staticmethod]
     #[pyo3(signature = (schema, if_not_exists=true))]
     fn create_schema(schema: String, if_not_exists: bool) -> Self {
         ddl_create_schema(schema, if_not_exists)
@@ -140,39 +152,22 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     fn rename_table(schema: String, old_name: String, new_name: String) -> Self {
-        Self::from_stmt(&DdlStmt::RenameTable {
-            schema,
-            old_name,
-            new_name,
-        })
+        Self::from_stmt(&build_rename_table(schema, old_name, new_name))
     }
 
     #[staticmethod]
     fn add_column(schema: String, table: String, column: PyDdlColSpec) -> Self {
-        Self::from_stmt(&DdlStmt::AddColumn {
-            schema,
-            table,
-            column: column.into(),
-        })
+        Self::from_stmt(&build_add_column(schema, table, column))
     }
 
     #[staticmethod]
     fn drop_column(schema: String, table: String, column: String) -> Self {
-        Self::from_stmt(&DdlStmt::DropColumn {
-            schema,
-            table,
-            column,
-        })
+        Self::from_stmt(&build_drop_column(schema, table, column))
     }
 
     #[staticmethod]
     fn rename_column(schema: String, table: String, old_name: String, new_name: String) -> Self {
-        Self::from_stmt(&DdlStmt::RenameColumn {
-            schema,
-            table,
-            old_name,
-            new_name,
-        })
+        Self::from_stmt(&build_rename_column(schema, table, old_name, new_name))
     }
 
     #[staticmethod]

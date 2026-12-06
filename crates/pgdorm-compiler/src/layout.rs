@@ -193,4 +193,58 @@ mod tests {
             "CASE'x\ny'\n  END"
         );
     }
+
+    mod prop {
+        use proptest::prelude::*;
+
+        use super::indent_continuations;
+
+        proptest! {
+            #[test]
+            fn dollar_quoted_literal_bytes_are_never_altered(
+                tag in "([a-zA-Z_][a-zA-Z0-9_]{0,6})?",
+                body in "[^$]{0,80}",
+            ) {
+                let delim = format!("${tag}$");
+                let literal = format!("{delim}{body}{delim}");
+                let sql = format!("SELECT {literal}\nFROM t");
+                let out = indent_continuations(&sql, "  ");
+                let expected = format!("SELECT {literal}\n  FROM t");
+                prop_assert_eq!(out, expected);
+            }
+
+            #[test]
+            fn single_quoted_literal_bytes_are_never_altered(
+                parts in prop::collection::vec("[^']{0,25}", 1..5),
+            ) {
+                let literal = format!("'{}'", parts.join("''"));
+                let sql = format!("SELECT {literal}\nWHERE x = 1");
+                let out = indent_continuations(&sql, "  ");
+                let expected = format!("SELECT {literal}\n  WHERE x = 1");
+                prop_assert_eq!(out, expected);
+            }
+
+            #[test]
+            fn escape_string_literal_bytes_are_never_altered(
+                chunks in prop::collection::vec(
+                    prop_oneof![
+                        Just("\\'".to_string()),
+                        Just("''".to_string()),
+                        Just("\\\\".to_string()),
+                        Just("\\n".to_string()),
+                        Just("\n".to_string()),
+                        "[^'\\\\]{0,16}",
+                    ],
+                    0..8,
+                ),
+                prefix in prop_oneof![Just("E"), Just("e")],
+            ) {
+                let literal = format!("{prefix}'{}'", chunks.concat());
+                let sql = format!("SELECT {literal}\nORDER BY 1");
+                let out = indent_continuations(&sql, "  ");
+                let expected = format!("SELECT {literal}\n  ORDER BY 1");
+                prop_assert_eq!(out, expected);
+            }
+        }
+    }
 }

@@ -307,6 +307,48 @@ def test_pgdorm_stub_has_no_dead_public_symbols() -> None:
     assert not dead, f"Dead public symbols in python/pgdorm/_pgdorm.pyi: {dead}"
 
 
+def test_pgdorm_runtime_and_stub_symbol_and_method_parity() -> None:
+    """Runtime `pgdorm._pgdorm` symbols and `Rust*`/`ArrowStream` members match `_pgdorm.pyi`."""
+    ext = importlib.import_module("pgdorm._pgdorm")
+    stub_tree = ast.parse((PKG_ROOT / "_pgdorm.pyi").read_text(encoding="utf-8"))
+
+    stub_top = {
+        node.name
+        for node in stub_tree.body
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+        and not node.name.startswith("_")
+    }
+    ext_top = {name for name in dir(ext) if not name.startswith("_")}
+    assert ext_top == stub_top, (
+        "Top-level pgdorm._pgdorm / _pgdorm.pyi mismatch: "
+        f"only_in_runtime={sorted(ext_top - stub_top)}, "
+        f"only_in_stub={sorted(stub_top - ext_top)}"
+    )
+
+    mismatches: list[str] = []
+    for node in stub_tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        if not (node.name.startswith("Rust") or node.name == "ArrowStream"):
+            continue
+        stub_members = {
+            stmt.name
+            for stmt in node.body
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and not stmt.name.startswith("_")
+        }
+        runtime_cls = getattr(ext, node.name)
+        runtime_members = {name for name in dir(runtime_cls) if not name.startswith("_")}
+        if runtime_members != stub_members:
+            mismatches.append(
+                f"{node.name}: only_in_runtime={sorted(runtime_members - stub_members)}, "
+                f"only_in_stub={sorted(stub_members - runtime_members)}"
+            )
+    assert not mismatches, (
+        "Runtime pgdorm._pgdorm / _pgdorm.pyi class member drift:\n  " + "\n  ".join(mismatches)
+    )
+
+
 def _ruf022_sort_key(name: str) -> tuple[int, str]:
     if name.isupper():
         return (0, name)

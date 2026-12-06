@@ -168,4 +168,36 @@ mod tests {
         assert!(auto_temporal_ident("stay", &["room_id"], "during", false).starts_with("tu_"));
         assert!(auto_nn_ident("room", "code").starts_with("nn_"));
     }
+
+    mod prop {
+        use proptest::prelude::*;
+
+        use super::{clamp_pg_ident, push_quoted_ident, quote_ident, PG_MAX_IDENT_BYTES};
+
+        proptest! {
+            #[test]
+            fn clamp_pg_ident_respects_utf8_and_63_byte_limit(name in "\\PC{0,200}") {
+                let clamped = clamp_pg_ident(&name);
+                prop_assert!(clamped.len() <= PG_MAX_IDENT_BYTES);
+                if name.len() <= PG_MAX_IDENT_BYTES {
+                    prop_assert_eq!(&clamped, &name);
+                }
+                prop_assert_eq!(clamp_pg_ident(&clamped), clamped);
+            }
+
+            #[test]
+            fn quote_ident_roundtrips_arbitrary_unicode(name in "\\PC{0,120}") {
+                let quoted = quote_ident(&name);
+                let mut pushed = String::new();
+                push_quoted_ident(&mut pushed, &name);
+                prop_assert_eq!(&quoted, &pushed);
+                if quoted.starts_with('"') && quoted.ends_with('"') && quoted.len() >= 2 {
+                    let unescaped = quoted[1..quoted.len() - 1].replace("\"\"", "\"");
+                    prop_assert_eq!(unescaped, name);
+                } else {
+                    prop_assert_eq!(quoted, name);
+                }
+            }
+        }
+    }
 }
