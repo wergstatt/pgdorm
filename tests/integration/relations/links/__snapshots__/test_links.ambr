@@ -1,4 +1,4 @@
 # serializer version: 1
 # name: test_ternary_link_auto_index_dedup_and_chained_using_joins[ternary_project_roster]
-  [('core', 'alice@acme.io', 'owner'), ('core', 'bob@acme.io', 'reviewer')]
+  [('LIS', 'jumbo@savanna.org', 'Summer Saver'), ('LIS', 'pip@borneo.org', 'Summer Saver')]
 # ---

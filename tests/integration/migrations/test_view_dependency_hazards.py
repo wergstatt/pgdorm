@@ -4,6 +4,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.onboarding import load_sql_schema
+from tests.test_support.sql import clean_sql
 
 
 @pytest.mark.integration
@@ -15,17 +16,19 @@ async def test_view_and_matview_dependencies_block_drop_and_retype_preflight(
     load_sql_schema(
         pg_db,
         pg_info,
-        """
-        CREATE TABLE invoice (
-            invoice_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-            amount integer NOT NULL,
-            memo text
-        );
-        CREATE VIEW active_invoices_v AS
-            SELECT invoice_id, amount FROM invoice WHERE amount > 0;
-        CREATE MATERIALIZED VIEW invoice_totals_mv AS
-            SELECT sum(amount) AS total_amount FROM invoice;
-        """,
+        clean_sql(
+            """
+            CREATE TABLE invoice (
+                invoice_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                amount integer NOT NULL,
+                memo text
+            );
+            CREATE VIEW active_invoices_v AS
+                SELECT invoice_id, amount FROM invoice WHERE amount > 0;
+            CREATE MATERIALIZED VIEW invoice_totals_mv AS
+                SELECT sum(amount) AS total_amount FROM invoice;
+            """
+        ),
     )
 
     live = await pgm.introspect_schema(pg_db, pg_db.schema)

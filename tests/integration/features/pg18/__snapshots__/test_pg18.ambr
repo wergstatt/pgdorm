@@ -1,13 +1,23 @@
 # serializer version: 1
-# name: test_uuidv7_virtual_generated_and_returning_old_new[created_order]
-  ShopOrder(
-    shop_order_id: UUID = <UUID(v7)>,
-    correlation_id: UUID = <UUID(v7)>,
-    subtotal: Decimal = Decimal('100.00'),
-    tax_rate: Decimal = Decimal('0.1900'),
-    total: Decimal = Decimal('119.00'),
+# name: test_uuidv7_virtual_generated_and_returning_old_new[created_guest]
+  Guest(
+    guest_id: int = 1,
+    public_id: UUID = <UUID(v7)>,
+    email: str = 'jumbo@savanna.org',
+    first_name: str = 'Jumbo',
+    last_name: str = 'Kalahari',
+    full_name: str = 'Jumbo Kalahari',
+    species_type_id: SpeciesType = SpeciesType.SAVANNA,
+    phone: NoneType = None,
+    country: NoneType = None,
+    birth_date: NoneType = None,
+    loyalty_tier_type_id: LoyaltyTierType = LoyaltyTierType.CALF,
+    peanut_points: int = 100,
+    preferences: StayPreferences = StayPreferences(reinforced_floor=False, extra_peanuts=False, mud_bath_access=False, pillow=None, dietary=()),
+    marketing_opt_in: bool = False,
+    created_at: datetime = <datetime(UTC)>,
   )
 # ---
-# name: test_uuidv7_virtual_generated_and_returning_old_new[order_update_old_new]
-  (<UUID(v7)>, Decimal('100.00'), Decimal('250.00'), Decimal('119.00'), Decimal('297.50'))
+# name: test_uuidv7_virtual_generated_and_returning_old_new[guest_update_old_new]
+  (<UUID(v7)>, 'Kalahari', 'Okavango', 'Jumbo Kalahari', 'Jumbo Okavango', 100, 250)
 # ---

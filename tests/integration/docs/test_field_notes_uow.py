@@ -8,8 +8,18 @@ from typing import Any
 import pytest
 
 import pgdorm as pg
-from pgdorm import Col
 from pgdorm.testing import PgContainerInfo, TestDB
+from tests.test_support.dorm import (
+    Booking,
+    BookingChannel,
+    BookingStatus,
+    Charge,
+    ChargeKind,
+    Dormitory,
+    Guest,
+    LoyaltyTier,
+    Species,
+)
 
 
 def _asyncpg_dsn(dsn: str) -> str:
@@ -18,97 +28,81 @@ def _asyncpg_dsn(dsn: str) -> str:
     return dsn
 
 
-class FnGuest(pg.Table, schema="public"):
-    fn_guest_id: Col[int] = pg.pk(default=pg.identity())
-    email: Col[str] = pg.col(unique=True)
-    first_name: Col[str] = pg.col()
-    last_name: Col[str] = pg.col()
-    full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-    phone: Col[str | None] = pg.col(default=None)
-    loyalty_level: Col[int] = pg.col(default=1)
-    peanut_points: Col[int] = pg.col(default=0)
-
-    @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
-
-
-class FnBooking(pg.Table, schema="public"):
-    fn_booking_id: Col[int] = pg.pk(default=pg.identity())
-    fn_guest_id: Col[int] = pg.fk(FnGuest.fn_guest_id, on_delete=pg.enums.OnDelete.CASCADE)
-    reference_code: Col[str] = pg.col(unique=True)
-    check_in_on: Col[date] = pg.col()
-
-
-class FnCharge(pg.Table, schema="public"):
-    fn_charge_id: Col[int] = pg.pk(default=pg.identity())
-    fn_booking_id: Col[int] = pg.fk(FnBooking.fn_booking_id, on_delete=pg.enums.OnDelete.CASCADE)
-    description: Col[str] = pg.col()
-    quantity: Col[pg.Int2] = pg.col(default=1)
-    unit_price: Col[Decimal] = pg.col()
-    amount: Col[Decimal] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
-
-    @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.amount, cls.quantity * cls.unit_price),)
-
-
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ChargeItem:
+    charge_kind_type_id: ChargeKind
     description: str
     quantity: int
     unit_price: Decimal
 
 
-@pytest.mark.pg("==18")
-async def test_field_note_uow_pgdorm_invariants(pg_db: TestDB) -> None:
-    await pg_db.create_all(FnGuest, FnBooking, FnCharge)
-    pip, jumbo = await pg_db.all(
-        pg.insert_many(
-            FnGuest,
-            [
-                FnGuest(email="pip@borneo.org", first_name="Pip", last_name="Kinabatangan"),
-                FnGuest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Kalahari"),
-            ],
-        ).returning(FnGuest)
+async def _seed_dorm_and_guests(db: TestDB) -> tuple[Dormitory, Guest, Guest]:
+    dorm = await db.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="LIS",
+                name="The Elephant Dormitory — Lisbon",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2024, 5, 1),
+            )
+        )
+        .returning(Dormitory)
     )
+    pip, jumbo = await db.all(
+        pg.insert_many(
+            Guest,
+            [
+                Guest(email="pip@borneo.org", first_name="Pip", last_name="Kinabatangan"),
+                Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Kalahari"),
+            ],
+        ).returning(Guest)
+    )
+    return dorm, pip, jumbo
+
+
+@pytest.mark.pg("==18")
+async def test_field_note_uow_pgdorm_invariants(dorm_db: TestDB) -> None:
+    dorm, pip, jumbo = await _seed_dorm_and_guests(dorm_db)
 
     # 1. Detached __slots__ values: mutating in memory never triggers a hidden UPDATE.
-    async with pg_db.trace() as tr_preview, pg_db.transaction():
+    async with dorm_db.trace() as tr_preview, dorm_db.transaction():
         pip.email = "p***@borneo.org"
     assert tr_preview.statement_count == 0
 
-    async with pg_db.trace() as tr_patch:
-        patched = await pg_db.one(
-            pg.update(FnGuest)
-            .patch(pg.Patch(FnGuest, phone="+60 88 555 019"))
-            .where(FnGuest.fn_guest_id == pip.fn_guest_id)
-            .returning(FnGuest)
+    async with dorm_db.trace() as tr_patch:
+        patched = await dorm_db.one(
+            pg.update(Guest)
+            .patch(pg.Patch(Guest, phone="+60 88 555 019"))
+            .where(Guest.guest_id == pip.guest_id)
+            .returning(Guest)
         )
     assert tr_patch.rtts == 1
     assert patched.email == "pip@borneo.org"
     assert patched.phone == "+60 88 555 019"
 
     # 2. Value semantics (no Identity Map aliasing) + atomic RETURNING OLD/NEW + generated column.
-    g1 = await pg_db.get(FnGuest, jumbo.fn_guest_id)
-    g2 = await pg_db.get(FnGuest, jumbo.fn_guest_id)
+    g1 = await dorm_db.get(Guest, jumbo.guest_id)
+    g2 = await dorm_db.get(Guest, jumbo.guest_id)
     assert g1 == g2
     assert g1 is not g2
     assert not hasattr(g1, "__dict__")
 
-    async with pg_db.trace() as tr_atomic:
-        old_pts, new_pts, full_name = await pg_db.one(
-            pg.update(FnGuest)
+    async with dorm_db.trace() as tr_atomic:
+        old_pts, new_pts, full_name = await dorm_db.one(
+            pg.update(Guest)
             .set(
                 last_name="Kalahari-Okavango",
-                loyalty_level=2,
-                peanut_points=FnGuest.peanut_points + 250,
+                loyalty_tier_type_id=LoyaltyTier.SILVER,
+                peanut_points=Guest.peanut_points + 250,
             )
-            .where(FnGuest.fn_guest_id == jumbo.fn_guest_id)
+            .where(Guest.guest_id == jumbo.guest_id)
             .returning(
-                pg.old(FnGuest.peanut_points),
-                pg.new(FnGuest.peanut_points),
-                FnGuest.full_name,
+                pg.old(Guest.peanut_points),
+                pg.new(Guest.peanut_points),
+                Guest.full_name,
             )
         )
     assert tr_atomic.rtts == 1
@@ -116,27 +110,47 @@ async def test_field_note_uow_pgdorm_invariants(pg_db: TestDB) -> None:
 
     # 3. Parent + 3 children fused via currval() in 1 RTT.
     items = [
-        ChargeItem(description="Suite", quantity=3, unit_price=Decimal("180.00")),
-        ChargeItem(description="Mud spa", quantity=1, unit_price=Decimal("45.00")),
-        ChargeItem(description="Peanuts", quantity=2, unit_price=Decimal("15.00")),
+        ChargeItem(
+            charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
+            description="Suite",
+            quantity=3,
+            unit_price=Decimal("180.00"),
+        ),
+        ChargeItem(
+            charge_kind_type_id=ChargeKind.MUD_SPA,
+            description="Mud spa",
+            quantity=1,
+            unit_price=Decimal("45.00"),
+        ),
+        ChargeItem(
+            charge_kind_type_id=ChargeKind.PEANUT_BAR,
+            description="Peanuts",
+            quantity=2,
+            unit_price=Decimal("15.00"),
+        ),
     ]
-    async with pg_db.trace() as tr_pipe, pg_db.transaction() as tx, tx.pipeline(commit=True) as p:
+    async with (
+        dorm_db.trace() as tr_pipe,
+        dorm_db.transaction() as tx,
+        tx.pipeline(commit=True) as p,
+    ):
         h_b = p.add(
-            pg.insert(FnBooking)
+            pg.insert(Booking)
             .values(
-                FnBooking(
-                    fn_guest_id=jumbo.fn_guest_id,
+                Booking(
+                    dormitory_id=dorm.dormitory_id,
+                    primary_guest_id=jumbo.guest_id,
+                    stay=pg.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
                     reference_code="FN-UOW-001",
-                    check_in_on=date(2026, 10, 1),
                 )
             )
-            .returning(FnBooking)
+            .returning(Booking)
         )
         h_cs = [
             p.add(
-                pg.insert(FnCharge)
-                .values(it, by_name=True, fn_booking_id=pg.currval(FnBooking.fn_booking_id))
-                .returning(FnCharge)
+                pg.insert(Charge)
+                .values(it, by_name=True, booking_id=pg.currval(Booking.booking_id))
+                .returning(Charge)
             )
             for it in items
         ]
@@ -145,54 +159,47 @@ async def test_field_note_uow_pgdorm_invariants(pg_db: TestDB) -> None:
     assert sum((h.one().amount for h in h_cs), Decimal("0.00")) == Decimal("615.00")
 
     # 4. Set-based upsert preserves excluded loyalty columns in 1 RTT.
-    async with pg_db.trace() as tr_upsert:
-        synced = await pg_db.all(
+    async with dorm_db.trace() as tr_upsert:
+        synced = await dorm_db.all(
             pg.insert_many(
-                FnGuest,
+                Guest,
                 [
-                    FnGuest(
+                    Guest(
                         email="jumbo@savanna.org",
                         first_name="Jumbo",
                         last_name="Kalahari-Okavango",
+                        species_type_id=Species.SAVANNA,
                         phone="+267 71 555 001",
                     ),
-                    FnGuest(email="koko@congo.org", first_name="Koko", last_name="Odzala"),
+                    Guest(email="koko@congo.org", first_name="Koko", last_name="Odzala"),
                 ],
             )
             .on_conflict_do_update(
-                FnGuest.email,
+                Guest.email,
                 by_name=True,
-                exclude=(FnGuest.loyalty_level, FnGuest.peanut_points),
+                exclude=(Guest.loyalty_tier_type_id, Guest.peanut_points),
             )
-            .returning(FnGuest)
+            .returning(Guest)
         )
     assert tr_upsert.rtts == 1
     by_email = {r.email: r for r in synced}
-    assert by_email["jumbo@savanna.org"].loyalty_level == 2
+    assert by_email["jumbo@savanna.org"].loyalty_tier_type_id is LoyaltyTier.SILVER
     assert by_email["jumbo@savanna.org"].peanut_points == 250
-    assert by_email["koko@congo.org"].loyalty_level == 1
+    assert by_email["koko@congo.org"].loyalty_tier_type_id is LoyaltyTier.CALF
 
 
 @pytest.mark.pg("==18")
 async def test_field_note_uow_sqlalchemy_comparison(
-    pg_db: TestDB, pg_info: PgContainerInfo
+    dorm_db: TestDB, pg_info: PgContainerInfo
 ) -> None:
     """Empirically verify the SQLAlchemy 2 AsyncSession behaviors contrasted in Field Note 1."""
     sa: Any = pytest.importorskip("sqlalchemy")
     sa_async: Any = pytest.importorskip("sqlalchemy.ext.asyncio")
     sa_orm: Any = pytest.importorskip("sqlalchemy.orm")
+    sa_pg: Any = pytest.importorskip("sqlalchemy.dialects.postgresql")
     pytest.importorskip("asyncpg")
 
-    await pg_db.create_all(FnGuest, FnBooking, FnCharge)
-    pip, jumbo = await pg_db.all(
-        pg.insert_many(
-            FnGuest,
-            [
-                FnGuest(email="pip@borneo.org", first_name="Pip", last_name="Kinabatangan"),
-                FnGuest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Kalahari"),
-            ],
-        ).returning(FnGuest)
-    )
+    dorm, pip, jumbo = await _seed_dorm_and_guests(dorm_db)
 
     reg = sa_orm.registry()
 
@@ -206,42 +213,49 @@ async def test_field_note_uow_sqlalchemy_comparison(
         pass
 
     guest_t = sa.Table(
-        "fn_guest",
+        "guest",
         reg.metadata,
-        sa.Column("fn_guest_id", sa.BigInteger, primary_key=True),
+        sa.Column("guest_id", sa.BigInteger, primary_key=True),
         sa.Column("email", sa.Text, nullable=False),
         sa.Column("first_name", sa.Text, nullable=False),
         sa.Column("last_name", sa.Text, nullable=False),
         sa.Column("phone", sa.Text, nullable=True),
-        sa.Column("loyalty_level", sa.BigInteger, nullable=False, default=1),
+        sa.Column("loyalty_tier_type_id", sa.Integer, nullable=False),
         sa.Column("peanut_points", sa.BigInteger, nullable=False, default=0),
+        schema="desk",
     )
     booking_t = sa.Table(
-        "fn_booking",
+        "booking",
         reg.metadata,
-        sa.Column("fn_booking_id", sa.BigInteger, primary_key=True),
+        sa.Column("booking_id", sa.BigInteger, primary_key=True),
+        sa.Column("dormitory_id", sa.BigInteger, nullable=False),
         sa.Column(
-            "fn_guest_id",
+            "primary_guest_id",
             sa.BigInteger,
-            sa.ForeignKey("fn_guest.fn_guest_id"),
+            sa.ForeignKey("desk.guest.guest_id"),
             nullable=False,
         ),
+        sa.Column("booking_status_type_id", sa.Integer, nullable=False),
+        sa.Column("booking_channel_type_id", sa.Integer, nullable=False),
+        sa.Column("stay", sa_pg.DATERANGE, nullable=False),
         sa.Column("reference_code", sa.Text, nullable=False),
-        sa.Column("check_in_on", sa.Date, nullable=False),
+        schema="desk",
     )
     charge_t = sa.Table(
-        "fn_charge",
+        "charge",
         reg.metadata,
-        sa.Column("fn_charge_id", sa.BigInteger, primary_key=True),
+        sa.Column("charge_id", sa.BigInteger, primary_key=True),
         sa.Column(
-            "fn_booking_id",
+            "booking_id",
             sa.BigInteger,
-            sa.ForeignKey("fn_booking.fn_booking_id"),
+            sa.ForeignKey("desk.booking.booking_id"),
             nullable=False,
         ),
+        sa.Column("charge_kind_type_id", sa.Integer, nullable=False),
         sa.Column("description", sa.Text, nullable=False),
         sa.Column("quantity", sa.SmallInteger, nullable=False, default=1),
         sa.Column("unit_price", sa.Numeric, nullable=False),
+        schema="desk",
     )
     reg.map_imperatively(SaGuest, guest_t)
     reg.map_imperatively(
@@ -255,10 +269,7 @@ async def test_field_note_uow_sqlalchemy_comparison(
         properties={"booking": sa_orm.relationship(SaBooking, back_populates="charges")},
     )
 
-    engine = sa_async.create_async_engine(
-        _asyncpg_dsn(pg_db.dsn),
-        connect_args={"server_settings": {"search_path": pg_db.schema}},
-    )
+    engine = sa_async.create_async_engine(_asyncpg_dsn(dorm_db.dsn))
     sql_log: list[str] = []
 
     def _record_sql(
@@ -275,23 +286,23 @@ async def test_field_note_uow_sqlalchemy_comparison(
     try:
         # 1. Unit of Work silent write: mutating an attached email persists on commit().
         async with session_factory() as s, s.begin():
-            sa_pip = await s.get(sa_guest, pip.fn_guest_id)
+            sa_pip = await s.get(sa_guest, pip.guest_id)
             assert sa_pip is not None
             sa_pip.email = "p***@borneo.org"
-        reloaded = await pg_db.get(FnGuest, pip.fn_guest_id)
+        reloaded = await dorm_db.get(Guest, pip.guest_id)
         assert reloaded is not None
         assert reloaded.email == "p***@borneo.org"
 
         # 2. Identity Map aliasing (a is b) + stale cached points after server-side UPDATE.
         async with session_factory() as s, s.begin():
-            a = await s.get(sa_guest, jumbo.fn_guest_id)
-            b = await s.scalar(sa.select(sa_guest).where(sa_guest.fn_guest_id == jumbo.fn_guest_id))
+            a = await s.get(sa_guest, jumbo.guest_id)
+            b = await s.scalar(sa.select(sa_guest).where(sa_guest.guest_id == jumbo.guest_id))
             assert a is not None
             assert a is b
             assert hasattr(a, "_sa_instance_state")
             await s.execute(
                 sa.update(sa_guest)
-                .where(sa_guest.fn_guest_id == jumbo.fn_guest_id)
+                .where(sa_guest.guest_id == jumbo.guest_id)
                 .values(peanut_points=sa_guest.peanut_points + 250)
                 .execution_options(synchronize_session=False)
             )
@@ -303,13 +314,31 @@ async def test_field_note_uow_sqlalchemy_comparison(
         sql_log.clear()
         async with session_factory() as s, s.begin():
             bk = sa_booking(
-                fn_guest_id=jumbo.fn_guest_id,
+                dormitory_id=dorm.dormitory_id,
+                primary_guest_id=jumbo.guest_id,
+                booking_status_type_id=int(BookingStatus.CONFIRMED),
+                booking_channel_type_id=int(BookingChannel.DIRECT),
+                stay=sa_pg.Range(date(2026, 10, 1), date(2026, 10, 4)),
                 reference_code="SA-UOW-001",
-                check_in_on=date(2026, 10, 1),
                 charges=[
-                    sa_charge(description="Suite", quantity=3, unit_price=Decimal("180.00")),
-                    sa_charge(description="Mud spa", quantity=1, unit_price=Decimal("45.00")),
-                    sa_charge(description="Peanuts", quantity=2, unit_price=Decimal("15.00")),
+                    sa_charge(
+                        charge_kind_type_id=int(ChargeKind.NIGHTLY_RATE),
+                        description="Suite",
+                        quantity=3,
+                        unit_price=Decimal("180.00"),
+                    ),
+                    sa_charge(
+                        charge_kind_type_id=int(ChargeKind.MUD_SPA),
+                        description="Mud spa",
+                        quantity=1,
+                        unit_price=Decimal("45.00"),
+                    ),
+                    sa_charge(
+                        charge_kind_type_id=int(ChargeKind.PEANUT_BAR),
+                        description="Peanuts",
+                        quantity=2,
+                        unit_price=Decimal("15.00"),
+                    ),
                 ],
             )
             s.add(bk)

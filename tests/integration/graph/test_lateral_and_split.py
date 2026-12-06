@@ -1,11 +1,13 @@
+from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 import pytest
 
 import pgdorm as pg
 from pgdorm.testing import TestDB
-from tests.test_support.dorm import Booking, Dormitory, Room
-from tests.test_support.factories import DormSeededEnv
+from tests.test_support.dorm import Booking, DoorEvent, DoorEventDefault, Dormitory, Room, Species
+from tests.test_support.factories import DormSeededEnv, seed_lisbon
 
 
 async def test_lateral_jsonb_60_field_chunking_and_limit(dorm_seeded: DormSeededEnv) -> None:
@@ -137,28 +139,52 @@ async def test_split_load_two_rtts_dedup_empty_and_explain_helpers(
     with pytest.raises(AssertionError, match="Unexpected Seq Scan"):
         plan_seq.assert_no_seq_scan()
 
-    # No-PK read-only view child dedup + Delete plan structure
-    class _NoPkView:
-        class Room(pg.Table, read_only=True, schema="ops"):
-            dormitory_id: pg.Col[int] = pg.fk(
-                Dormitory.dormitory_id, on_delete=pg.enums.OnDelete.NO_ACTION
-            )
-            number: pg.Col[str] = pg.col()
-
-    NoPkRoom = _NoPkView.Room
-    no_pk_rel = pg.SplitRelation(
-        name="rooms_no_pk",
-        child_table=NoPkRoom,
-        child_fk=NoPkRoom.dormitory_id,
-        parent_key=Dormitory.dormitory_id,
-        order_by=(NoPkRoom.number.asc(),),
+    # No-PK read-only child table dedup (`DoorEventDefault`) + Delete plan structure
+    seeded_dorm, seeded_rooms, _ = await seed_lisbon(dorm_db)
+    target_room = seeded_rooms[0]
+    await dorm_db.execute(
+        pg.insert_many(
+            DoorEvent,
+            [
+                DoorEvent(
+                    scanned_at=datetime(2026, 5, 1, 10, 0, tzinfo=UTC),
+                    dormitory_id=seeded_dorm.dormitory_id,
+                    room_id=target_room.room_id,
+                    badge_code="BADGE-A",
+                    species_type_id=Species.SAVANNA,
+                    granted=True,
+                    weight_kg=5200.0,
+                    tariff_eur=Decimal("90.00"),
+                ),
+                DoorEvent(
+                    scanned_at=datetime(2026, 5, 1, 10, 5, tzinfo=UTC),
+                    dormitory_id=seeded_dorm.dormitory_id,
+                    room_id=target_room.room_id,
+                    badge_code="BADGE-B",
+                    species_type_id=Species.PYGMY,
+                    granted=True,
+                    weight_kg=1800.0,
+                    tariff_eur=Decimal("45.00"),
+                ),
+            ],
+        )
     )
-    no_pk_split = await dorm_seeded.pool.split_load(
-        pg.select(Dormitory).where(Dormitory.dormitory_id == lis.dormitory_id),
+    no_pk_rel = pg.SplitRelation(
+        name="door_events_no_pk",
+        child_table=DoorEventDefault,
+        child_fk=DoorEventDefault.room_id,
+        parent_key=Room.room_id,
+        order_by=(DoorEventDefault.badge_code.asc(),),
+    )
+    no_pk_split = await dorm_db.split_load(
+        pg.select(Room).where(Room.room_id == target_room.room_id),
         relations=(no_pk_rel,),
         dedup=True,
     )
-    assert len(no_pk_split.for_parent(no_pk_rel, lis.dormitory_id)) == 8
+    assert [e.badge_code for e in no_pk_split.for_parent(no_pk_rel, target_room.room_id)] == [
+        "BADGE-A",
+        "BADGE-B",
+    ]
 
     plan_del = await dorm_db.explain(
         pg.delete(Dormitory).where(Dormitory.dormitory_id == -999), disable_seqscan=True

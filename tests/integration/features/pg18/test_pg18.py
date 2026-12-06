@@ -11,15 +11,18 @@ from pgdorm import Range
 from pgdorm.testing import (
     TestDB,
 )
-from tests.integration.features.pg18.schema import ShopOrder
+from schema_guardrails import AccessZoneType, Keycard, KeycardBatch
 from tests.test_support.dorm import (
     Dormitory,
+    Guest,
+    LoyaltyTierType,
     Rate,
     Region,
     Room,
     RoomAssignment,
     RoomCategory,
     RoomCategoryType,
+    SpeciesType,
 )
 from tests.test_support.factories import seed_full_dorm
 
@@ -27,45 +30,53 @@ from tests.test_support.factories import seed_full_dorm
 async def test_uuidv7_virtual_generated_and_returning_old_new(
     pg_db: TestDB, pg_snapshot: Any
 ) -> None:
-    await pg_db.create_all(ShopOrder)
+    await pg_db.create_all(SpeciesType, LoyaltyTierType, Guest)
 
-    # Client-generated UUIDv7 is already populated before touching Postgres!
-    draft = ShopOrder(subtotal=Decimal("100.00"))
-    assert draft.correlation_id.version == 7
+    # Client-generated UUIDv7 via Rust (zero RTT dependency!)
+    client_uid = pg.new_uuidv7()
+    assert client_uid.version == 7
 
-    created = await pg_db.one(
-        pg.insert(ShopOrder).values(draft).returning(ShopOrder).tag("pg18.insert_order")
+    draft = Guest(
+        email="jumbo@savanna.org",
+        first_name="Jumbo",
+        last_name="Kalahari",
+        peanut_points=100,
     )
-    assert created.shop_order_id.version == 7
-    assert created.correlation_id == draft.correlation_id
-    assert created == pg_snapshot(name="created_order")
+    created = await pg_db.one(
+        pg.insert(Guest).values(draft).returning(Guest).tag("pg18.insert_guest")
+    )
+    assert created.public_id.version == 7
+    assert created.full_name == "Jumbo Kalahari"
+    assert created == pg_snapshot(name="created_guest")
 
     # Attempting to write to a VIRTUAL generated column fails fast in Python
     with pytest.raises(ValueError, match="generated column"):
-        pg.update(ShopOrder).set(total=Decimal("999.00"))
+        pg.update(Guest).set(full_name="Override Attempt")
 
     # PG 18 RETURNING OLD & NEW computes before/after deltas in 1 statement with zero triggers!
     delta = await pg_db.one(
-        pg.update(ShopOrder)
-        .set(subtotal=Decimal("250.00"))
-        .where(ShopOrder.shop_order_id == created.shop_order_id)
+        pg.update(Guest)
+        .set(last_name="Okavango", peanut_points=250)
+        .where(Guest.guest_id == created.guest_id)
         .returning(
-            ShopOrder.shop_order_id,
-            pg.old(ShopOrder.subtotal),
-            pg.new(ShopOrder.subtotal),
-            pg.old(ShopOrder.total),
-            pg.new(ShopOrder.total),
+            Guest.public_id,
+            pg.old(Guest.last_name),
+            pg.new(Guest.last_name),
+            pg.old(Guest.full_name),
+            pg.new(Guest.full_name),
+            pg.old(Guest.peanut_points),
+            pg.new(Guest.peanut_points),
         )
-        .tag("pg18.update_order_returning_old_new")
+        .tag("pg18.update_guest_returning_old_new")
     )
-    assert delta == pg_snapshot(name="order_update_old_new")
+    assert delta == pg_snapshot(name="guest_update_old_new")
 
     q_upd_old_new = (
-        pg.update(ShopOrder)
-        .set(subtotal=Decimal("250.00"))
-        .where(ShopOrder.shop_order_id == pg.new_uuidv7())
-        .returning(pg.old(ShopOrder.total), pg.new(ShopOrder.total))
-        .tag("pg18.update_order_returning_old_new")
+        pg.update(Guest)
+        .set(last_name="Okavango")
+        .where(Guest.public_id == pg.new_uuidv7())
+        .returning(pg.old(Guest.full_name), pg.new(Guest.full_name))
+        .tag("pg18.update_guest_returning_old_new")
     )
     assert await pg_db.explain(q_upd_old_new, disable_seqscan=True) is not None
 
@@ -121,100 +132,122 @@ async def test_temporal_without_overlaps_and_range_codec(dorm_db: TestDB) -> Non
 async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestDB) -> None:
     # A column type without a GiST opclass (text[] has none in btree_gist) triggers PG 42704
     # on `access method "gist"`, exercising the actionable btree_gist hint in create_all().
-    class ArrayTemporalSlot(pg.Table, schema="public"):
-        tags: pg.Col[list[str]] = pg.col()
-        during: pg.Col[Range[datetime]] = pg.col()
+    with pytest.raises(pg.SchemaLintError, match="btree_gist") as exc_info:  # noqa: PT012
 
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.TemporalPrimaryKey(cls.tags, cls.during),)
+        class ArrayTemporalSlot(pg.Table, schema="public"):
+            tags: pg.Col[list[str]] = pg.col()
+            during: pg.Col[Range[datetime]] = pg.col()
 
-    with pytest.raises(pg.SchemaLintError, match="btree_gist") as exc_info:
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.TemporalPrimaryKey(cls.tags, cls.during),)
+
         await pg_db.create_all(ArrayTemporalSlot)
     assert isinstance(exc_info.value.__cause__, pg.PostgresError)
     assert exc_info.value.__cause__.sqlstate == "42704"
 
     # Unrelated DDL PostgresErrors still propagate directly as PostgresError.
-    class BadGeneratedExpr(pg.Table, schema="public"):
-        bad_generated_expr_id: pg.Col[int] = pg.pk(default=pg.identity())
-        broken: pg.Col[int] = pg.generated()
+    with pytest.raises(pg.PostgresError):  # noqa: PT012
 
-        @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (
-                pg.Generated(
-                    cls.broken,
-                    pg.func("nonexistent_fn", cls.bad_generated_expr_id, returns=int),
-                ),
-            )
+        class BadGeneratedExpr(pg.Table, schema="public"):
+            bad_generated_expr_id: pg.Col[int] = pg.pk(default=pg.identity())
+            broken: pg.Col[int] = pg.generated()
 
-    with pytest.raises(pg.PostgresError):
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (
+                    pg.Generated(
+                        cls.broken,
+                        pg.func("nonexistent_fn", cls.bad_generated_expr_id, returns=int),
+                    ),
+                )
+
         await pg_db.create_all(BadGeneratedExpr)
 
 
 async def test_unique_nulls_distinct_and_not_distinct_roundtrip(pg_db: TestDB) -> None:
-    class PartnerBadge(pg.Table, schema="public"):
-        partner_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
-        single_null_code: pg.Col[str | None] = pg.col(
-            default=None, unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT
-        )
-        multi_null_code: pg.Col[str | None] = pg.col(
-            default=None, unique=True, nulls=pg.enums.UniqueNulls.DISTINCT
-        )
-        idx_null_tag: pg.Col[str | None] = pg.col(default=None)
+    await pg_db.create_all(AccessZoneType, KeycardBatch, Keycard)
+    batch = await pg_db.one(pg.insert(KeycardBatch).returning(KeycardBatch))
 
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.Index(
-                    cls.idx_null_tag,
-                    unique=True,
-                    nulls=pg.enums.UniqueNulls.NOT_DISTINCT,
-                ),
-            )
-
-    await pg_db.create_all(PartnerBadge)
-
-    # First NULL row succeeds for both NOT_DISTINCT and DISTINCT columns.
+    # First NULL row succeeds for both NOT_DISTINCT (`nfc_uid`) and DISTINCT (`printed_label`).
     await pg_db.execute(
-        pg.insert(PartnerBadge).values(
-            PartnerBadge(single_null_code=None, multi_null_code=None, idx_null_tag=None)
+        pg.insert(Keycard).values(
+            Keycard(
+                keycard_batch_id=batch.keycard_batch_id,
+                nfc_uid=None,
+                printed_label=None,
+                backup_access_zone_type_id=None,
+            )
         )
     )
 
-    # Second NULL in `single_null_code` (UNIQUE NULLS NOT DISTINCT) is rejected by Postgres.
+    # Second NULL in `nfc_uid` (UNIQUE NULLS NOT DISTINCT) is rejected by Postgres.
     with pytest.raises(pg.UniqueViolationError):
         await pg_db.execute(
-            pg.insert(PartnerBadge).values(
-                PartnerBadge(single_null_code=None, multi_null_code=None, idx_null_tag="t1")
+            pg.insert(Keycard).values(
+                Keycard(
+                    keycard_batch_id=batch.keycard_batch_id,
+                    nfc_uid=None,
+                    printed_label=None,
+                    backup_access_zone_type_id=AccessZoneType.SPA,
+                )
             )
         )
 
-    # Second NULL in `idx_null_tag` (unique index NULLS NOT DISTINCT) is also rejected.
-    with pytest.raises(pg.UniqueViolationError):
-        await pg_db.execute(
-            pg.insert(PartnerBadge).values(
-                PartnerBadge(single_null_code="s1", multi_null_code=None, idx_null_tag=None)
-            )
-        )
-
-    # Second NULL in `multi_null_code` (UNIQUE NULLS DISTINCT) succeeds cleanly.
+    # Second NULL in `printed_label` (UNIQUE NULLS DISTINCT) succeeds cleanly.
     await pg_db.execute(
-        pg.insert(PartnerBadge).values(
-            PartnerBadge(single_null_code="s2", multi_null_code=None, idx_null_tag="t2")
+        pg.insert(Keycard).values(
+            Keycard(
+                keycard_batch_id=batch.keycard_batch_id,
+                nfc_uid="NFC-001",
+                printed_label=None,
+                backup_access_zone_type_id=AccessZoneType.SPA,
+            )
         )
     )
 
     # Catalog introspection preserves `nulls_not_distinct` with zero migration drift.
-    live = await pgm.introspect_schema(pg_db, pg_db.schema)
-    desired = pgm.snapshot_from_tables(PartnerBadge, schema=pg_db.schema)
+    live = await pgm.introspect_schema(pg_db, "ops")
+    desired = pgm.snapshot_from_tables(KeycardBatch, Keycard, schema="ops")
     assert pgm.diff_snapshots(live, desired) == ()
-    tbl = live.tables["partner_badge"]
+    tbl = live.tables["keycard"]
     uq_by_cols = {u.columns: u.nulls_not_distinct for u in tbl.unique_constraints}
-    assert uq_by_cols[("single_null_code",)] is True
-    assert uq_by_cols[("multi_null_code",)] is False
-    idx_by_cols = {i.columns: i.nulls_not_distinct for i in tbl.indexes}
-    assert idx_by_cols[("idx_null_tag",)] is True
+    assert uq_by_cols[("nfc_uid",)] is True
+    assert uq_by_cols[("printed_label",)] is False
+
+    # Standalone unique index with NULLS NOT DISTINCT also rejects duplicate NULLs and introspects.
+    idx_snap = pgm.IndexSnapshot(
+        name="ix_keycard_backup_nulls_nd",
+        columns=("backup_access_zone_type_id",),
+        unique=True,
+        nulls_not_distinct=True,
+    )
+    await pgm.upgrade_schema(
+        pg_db,
+        (
+            pgm.Migration(
+                version="20261206_nullnd",
+                title="add_backup_zone_unique_nulls_nd",
+                ops=(pgm.CreateIndex(table="keycard", index=idx_snap),),
+            ),
+        ),
+        schema="ops",
+        schemas=("core", "ops"),
+    )
+    with pytest.raises(pg.UniqueViolationError):
+        await pg_db.execute(
+            pg.insert(Keycard).values(
+                Keycard(
+                    keycard_batch_id=batch.keycard_batch_id,
+                    nfc_uid="NFC-002",
+                    printed_label=None,
+                    backup_access_zone_type_id=None,
+                )
+            )
+        )
+    live_with_idx = await pgm.introspect_schema(pg_db, "ops")
+    idx_by_name = {i.name: i.nulls_not_distinct for i in live_with_idx.tables["keycard"].indexes}
+    assert idx_by_name["ix_keycard_backup_nulls_nd"] is True
 
 
 async def test_rate_temporal_unique_rejects_overlapping_prices(dorm_db: TestDB) -> None:

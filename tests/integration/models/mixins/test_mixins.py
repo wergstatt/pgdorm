@@ -1,63 +1,100 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, assert_type
 
 import pytest
 
 import pgdorm as pg
-from pgdorm.testing import (
-    PgContainerInfo,
-    TestDB,
+from pgdorm.testing import TestDB
+from tests.test_support.dorm import (
+    GuestReview,
+    SecurityAlert,
+    SecurityDeskLog,
 )
-from tests.integration.models.mixins.schema import Article, TenantScoped
+from tests.test_support.factories import create_dorm_schema, seed_lisbon
 
 
 async def test_abstract_mixins_jsonb_and_virtual_projection(
     pg_db: TestDB,
     pg_snapshot: Any,
-    pg_info: PgContainerInfo,
-    request: pytest.FixtureRequest,
 ) -> None:
     # Attempting to DDL-create an abstract mixin fails fast!
     with pytest.raises(TypeError, match="abstract mixin"):
-        await pg_db.create_all(TenantScoped)
+        await pg_db.create_all(SecurityDeskLog)
 
-    await pg_db.create_all(Article)
+    await create_dorm_schema(pg_db)
+    dorm, _rooms, guests = await seed_lisbon(pg_db)
 
-    created = await pg_db.one(
-        pg.insert(Article)
+    alert = await pg_db.one(
+        pg.insert(SecurityAlert)
         .values(
-            Article(
-                tenant_id=42,
-                title="PG 18 JSONB Virtual Columns",
+            SecurityAlert(
+                wing="EAST",
+                dormitory_id=dorm.dormitory_id,
+                message="Trunk scanner calibrated",
+                logged_by="ada",
+                shift_code="NIGHT",
+            )
+        )
+        .returning(SecurityAlert)
+        .tag("mixins.insert_security_alert")
+    )
+    assert_type(SecurityAlert.logged_by, pg.Col[str])
+    assert_type(SecurityAlert.shift_code, pg.Col[str])
+    assert_type(alert, SecurityAlert)
+    assert_type(alert.logged_by, str)
+    assert_type(alert.shift_code, str)
+    assert alert.logged_by == "ada"
+    assert alert.shift_code == "NIGHT"
+    assert not hasattr(alert, "__dict__")
+
+    # Mixin columns work in typed WHERE and ORDER BY expressions
+    by_shift = await pg_db.all(
+        pg.select(SecurityAlert)
+        .where((SecurityAlert.logged_by == "ada") & (SecurityAlert.shift_code == "NIGHT"))
+        .order_by(SecurityAlert.security_alert_id.desc())
+        .tag("mixins.alerts_by_shift")
+    )
+    assert by_shift == [alert]
+
+    # PG 18 VIRTUAL generated column (`Guest.full_name`) + JSONB `@>` contains (`GuestReview.meta`)
+    review = await pg_db.one(
+        pg.insert(GuestReview)
+        .values(
+            GuestReview(
+                guest_id=guests[0].guest_id,
+                title="PG 18 JSONB & Virtual Columns",
+                body="Spacious reinforced floor",
+                score=Decimal("9.5"),
                 meta={"region": "eu-central", "tags": ["pg18", "rust"], "views": 100},
             )
         )
-        .returning(Article)
-        .tag("mixins.insert_article")
+        .returning(GuestReview)
+        .tag("mixins.insert_review")
     )
-    assert_type(Article.tenant_id, pg.Col[int])
-    assert_type(Article.created_at, pg.Col[datetime])
-    assert_type(created, Article)
-    assert_type(created.tenant_id, int)
-    assert_type(created.created_at, datetime)
-    assert created.tenant_id == 42
-    assert isinstance(created.created_at, datetime)
-    assert created.region == "eu-central"
-    assert created.meta == {"region": "eu-central", "tags": ["pg18", "rust"], "views": 100}
-    assert created == pg_snapshot(name="article_with_jsonb_and_mixins")
+    assert_type(GuestReview.created_at, pg.Col[datetime])
+    assert_type(review.created_at, datetime)
+    assert isinstance(review.created_at, datetime)
+    assert guests[0].full_name == "Jumbo Kalahari"
+    assert review.meta == {"region": "eu-central", "tags": ["pg18", "rust"], "views": 100}
+    assert review == pg_snapshot(name="article_with_jsonb_and_mixins")
 
-    # Mixin columns work in typed WHERE, JSONB `@>` contains, and ORDER BY expressions
-    by_tenant = await pg_db.all(
-        pg.select(Article)
-        .where((Article.tenant_id == 42) & Article.meta.contains({"region": "eu-central"}))
-        .order_by(Article.created_at.desc())
-        .tag("mixins.articles_by_tenant")
+    by_meta = await pg_db.all(
+        pg.select(GuestReview)
+        .where(
+            (GuestReview.guest_id == guests[0].guest_id)
+            & GuestReview.meta.contains({"region": "eu-central"})
+        )
+        .order_by(GuestReview.created_at.desc())
+        .tag("mixins.reviews_by_meta")
     )
-    assert by_tenant == [created]
-    assert not hasattr(created, "__dict__")
+    assert by_meta == [review]
+    assert not hasattr(review, "__dict__")
 
     q_by_id = (
-        pg.select(Article).where(Article.article_id == created.article_id).tag("mixins.get_article")
+        pg.select(GuestReview)
+        .where(GuestReview.guest_review_id == review.guest_review_id)
+        .tag("mixins.get_review")
     )
     plan = await pg_db.explain(q_by_id, disable_seqscan=True)
     plan.assert_no_seq_scan()
@@ -65,25 +102,23 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
 
 
 def test_nested_abstract_mixins_repr_and_slot_assignment() -> None:
-    class BaseAudit(pg.Table, abstract=True):
-        created_by: pg.Col[str] = pg.col()
-
-    class ExtendedAudit(BaseAudit, abstract=True):
-        updated_by: pg.Col[str | None] = pg.col(default=None)
-
-    class Note(ExtendedAudit, schema="public"):
-        note_id: pg.Col[int] = pg.pk(default=pg.identity())
-        body: pg.Col[str] = pg.col()
-
-    n = Note(created_by="ada", body="hello")
-    assert n.updated_by is None
-    n.updated_by = "grace"
-    assert n.updated_by == "grace"
-    assert "Note(" in repr(n)
-    assert "created_by='ada'" in repr(n)
-    alias_n = Note.alias("n1")
-    assert alias_n.__name__ == "Note(n1)"
-    assert "body" in alias_n.__pg_columns__
+    # SecurityAlert inherits through nested abstract mixins: SecurityTable -> SecurityDeskLog
+    alert = SecurityAlert(
+        wing="WEST",
+        dormitory_id=1,
+        message="hello",
+        logged_by="ada",
+        shift_code="DAY",
+    )
+    assert alert.logged_by == "ada"
+    alert.logged_by = "grace"
+    assert alert.logged_by == "grace"
+    assert "SecurityAlert(" in repr(alert)
+    assert "logged_by='grace'" in repr(alert)
+    alias_a = SecurityAlert.alias("sa1")
+    assert alias_a.__name__ == "SecurityAlert(sa1)"
+    assert "message" in alias_a.__pg_columns__
+    assert "logged_by" in alias_a.__pg_columns__
 
 
 async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: TestDB) -> None:

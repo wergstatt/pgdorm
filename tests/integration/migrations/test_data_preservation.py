@@ -11,6 +11,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import Check, Col, Index, Table, TypeTable
 from pgdorm.testing import TestDB
+from tests.test_support.dorm import Region
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
@@ -227,20 +228,15 @@ async def test_apply_ddl_runs_python_steps_inside_the_callers_transaction(pg_db:
 
     async def _probe(tx: pg.Transaction) -> None:
         seen.append(isinstance(tx, pg.Transaction))
-        await tx.execute(pg.insert(PreservedNote).values(PreservedNote(body="in-tx")))
+        await tx.execute(pg.insert(Region).values(Region(code="TX", name="in-tx")))
 
     async def _apply_then_abort() -> None:
         async with pg_db.transaction() as tx:
             await pgm.apply_ddl(tx, pgm.RunPython(name="probe", fn=_probe), schema=pg_db.schema)
             raise RuntimeError("abort")
 
-    await pg_db.create_all(PreservedNote)
+    await pg_db.create_all(Region)
     with pytest.raises(RuntimeError, match="abort"):
         await _apply_then_abort()
     assert seen == [True]
-    assert await pg_db.all(pg.select(PreservedNote)) == []
-
-
-class PreservedNote(Table, schema="public"):
-    preserved_note_id: Col[int] = pg.pk(default=pg.identity())
-    body: Col[str]
+    assert await pg_db.all(pg.select(Region)) == []

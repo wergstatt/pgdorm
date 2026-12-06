@@ -1,32 +1,49 @@
-from decimal import Decimal
 from typing import assert_type
 
 import pgdorm as pg
 from pgdorm import typing as pgt
-from tests.integration.staging.schema import Product, ProductStage
+from tests.test_support.dorm import Guest, Species, StageGuestFeed
 
 
 async def verify_staging_and_merge_types(pool: pg.Pool) -> None:
     stmt = (
-        pg.merge(Product)
-        .using(ProductStage)
-        .on(Product.sku)
-        .when_matched_update(name=ProductStage.name, price=ProductStage.price)
-        .when_not_matched_insert(
-            sku=ProductStage.sku,
-            name=ProductStage.name,
-            price=ProductStage.price,
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(
+            first_name=StageGuestFeed.first_name,
+            peanut_points=StageGuestFeed.peanut_points,
         )
-        .returning(pg.merge_action(), Product.sku, pg.old(Product.price), pg.new(Product.price))
+        .when_not_matched_insert(
+            email=StageGuestFeed.email,
+            first_name=StageGuestFeed.first_name,
+            last_name=StageGuestFeed.last_name,
+            species_type_id=StageGuestFeed.species_type_id,
+            peanut_points=StageGuestFeed.peanut_points,
+        )
+        .returning(
+            pg.merge_action(),
+            Guest.email,
+            pg.old(Guest.peanut_points),
+            pg.new(Guest.peanut_points),
+        )
     )
-    assert_type(stmt, pgt.Returning[tuple[str, str, Decimal, Decimal]])
+    assert_type(stmt, pgt.Returning[tuple[str, str, int, int]])
 
     async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         pipe.stage(
-            ProductStage,
-            [ProductStage(sku="A", name="Alpha", price=Decimal("1.00"))],
-            index_on=(ProductStage.sku,),
+            StageGuestFeed,
+            [
+                StageGuestFeed(
+                    email="a@herd.org",
+                    first_name="Alpha",
+                    last_name="Herd",
+                    species_type_id=Species.SAVANNA,
+                    peanut_points=10,
+                )
+            ],
+            index_on=(StageGuestFeed.email,),
             analyze=True,
         )
         h = pipe.add(stmt)
-        assert_type(h, pgt.PipeHandle[tuple[str, str, Decimal, Decimal]])
+        assert_type(h, pgt.PipeHandle[tuple[str, str, int, int]])

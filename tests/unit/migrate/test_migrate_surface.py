@@ -1,24 +1,26 @@
-from datetime import date
 from typing import Any
 
 import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
-
-
-class TagEnumType(pg.TypeTable, schema="public"):
-    ONE = 1
-    TWO = 2
-
-
-TagEnum = TagEnumType
-
-
-class SampleEntity(pg.Table, schema="public"):
-    sample_entity_id: pg.Col[int] = pg.pk(default=pg.identity())
-    label: pg.Col[str] = pg.col(default="x")
-    note: pg.Col[str | None] = pg.col(default=None)
+from tests.test_support.dorm import (
+    Booking,
+    CardPayment,
+    DoorEventDefault,
+    Dormitory,
+    FrontDeskNote,
+    Guest,
+    Payment,
+    PaymentMethodType,
+    RatePlan,
+    Region,
+    Room,
+    RoomAssignment,
+    SecurityDeskLog,
+    StageGuestFeed,
+    StayQuote,
+)
 
 
 async def _noop_python_op(_tx: pg.Transaction) -> None:
@@ -101,22 +103,10 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
     assert nw_snap.indexes[0].where_sql == "now()"
     assert nw_snap.indexes[1].where_sql == "(a = 1) AND (b = 2)"
 
-    class ChildSetNull(pg.Table, schema="public"):
-        child_set_null_id: pg.Col[int] = pg.pk(default=pg.identity())
-        sample_entity_id: pg.Col[int | None] = pg.col(default=None)
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.ForeignKey(
-                    local_refs=(cls.sample_entity_id,),
-                    ref_cols=(SampleEntity.sample_entity_id,),
-                    on_delete=pg.SetNull(cls.sample_entity_id),
-                ),
-            )
-
-    sn = pgm.snapshot_from_tables(SampleEntity, ChildSetNull, schema="app")
-    assert "child_set_null" in sn.tables
+    sn = pgm.snapshot_from_tables(Dormitory, Guest, RatePlan, StayQuote, schema="desk")
+    assert "desk.stay_quote" in sn.tables
+    sq_fks = {fk.columns: fk.on_delete for fk in sn.tables["desk.stay_quote"].foreign_keys}
+    assert sq_fks[("dormitory_id", "rate_plan_id")] == "SET NULL (rate_plan_id)"
 
     # Custom error attributes
     hz = pgm.MigrationHazard(level=pgm.HazardLevel.BREAKING, code="c", message="m")
@@ -435,78 +425,46 @@ def test_snapshot_from_dict_and_to_dict_reject_malformed_types() -> None:
 
 
 def test_snapshot_from_tables_covers_all_table_shapes() -> None:
-    class MixinSkip(pg.Table, abstract=True):
-        pass
-
-    class ReadOnlySkip(pg.Table, read_only=True, schema="public"):
-        ro_id: pg.Col[int] = pg.pk()
-
-    class TempSkip(pg.Table, temp=True):
-        tmp_id: pg.Col[int] = pg.pk()
-
-    class NoPkTbl(pg.Table, temp=True):
-        val: pg.Col[str] = pg.col()
-
-    class PolyRoot(pg.Table, schema="public"):
-        poly_root_id: pg.Col[int] = pg.pk(default=pg.identity())
-        tag_enum_type_id: pg.Col[TagEnum] = pg.discriminator(TagEnumType)
-
-    class PolyVariant(PolyRoot, variant=TagEnum.ONE):
-        extra: pg.Col[str | None] = pg.col(default=None)
-
-    class FullFeatures(pg.Table, schema="public"):
-        full_features_id: pg.Col[int] = pg.pk(default=pg.identity())
-        code: pg.Col[str] = pg.col(unique=True)
-        span: pg.Col[pg.Range[date]] = pg.col()
-        restrict_sample_entity_id: pg.Col[int] = pg.fk(
-            SampleEntity.sample_entity_id, on_delete=pg.enums.OnDelete.RESTRICT
-        )
-        set_null_sample_entity_id: pg.Col[int | None] = pg.fk(
-            SampleEntity.sample_entity_id, on_delete=pg.enums.OnDelete.SET_NULL, default=None
-        )
-        covered_sample_entity_id: pg.Col[int] = pg.fk(
-            SampleEntity.sample_entity_id, on_delete=pg.enums.OnDelete.NO_ACTION, auto_index=True
-        )
-        no_idx_sample_entity_id: pg.Col[int] = pg.fk(
-            SampleEntity.sample_entity_id, on_delete=pg.enums.OnDelete.CASCADE, auto_index=False
-        )
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.Unique(cls.code, cls.covered_sample_entity_id),
-                pg.TemporalPrimaryKey(cls.full_features_id, cls.span),
-                pg.Index(cls.covered_sample_entity_id),
-                pg.Index(cls.code, where=cls.code != ""),
-            )
-
     snap = pgm.snapshot_from_tables(
-        MixinSkip,
-        ReadOnlySkip,
-        TempSkip,
-        NoPkTbl,
-        TagEnumType,
-        SampleEntity,
-        PolyRoot,
-        PolyVariant,
-        FullFeatures,
-        schema="app",
+        SecurityDeskLog,
+        DoorEventDefault,
+        StageGuestFeed,
+        PaymentMethodType,
+        Region,
+        Dormitory,
+        Guest,
+        Booking,
+        Payment,
+        CardPayment,
+        Room,
+        RoomAssignment,
+        FrontDeskNote,
+        schema="core",
     )
     assert set(snap.tables) == {
-        "tag_enum_type",
-        "sample_entity",
-        "poly_root",
-        "full_features",
+        "core.payment_method_type",
+        "core.region",
+        "core.dormitory",
+        "desk.guest",
+        "desk.booking",
+        "desk.payment",
+        "desk.room_assignment",
+        "ops.room",
+        "ops.front_desk_note",
     }
-    ff = snap.tables["full_features"]
-    on_dels = {fk.columns[0]: fk.on_delete for fk in ff.foreign_keys}
-    assert on_dels["restrict_sample_entity_id"] == "RESTRICT"
-    assert on_dels["set_null_sample_entity_id"] == "SET NULL"
-    assert on_dels["covered_sample_entity_id"] is None
-    assert on_dels["no_idx_sample_entity_id"] == "CASCADE"
-    assert len(ff.temporal_constraints) == 1
-    assert any(i.columns == ("code",) and i.where_sql is not None for i in ff.indexes)
-    assert len([i for i in ff.indexes if i.columns == ("covered_sample_entity_id",)]) == 1
+    booking = snap.tables["desk.booking"]
+    booking_on_dels = {fk.columns[0]: fk.on_delete for fk in booking.foreign_keys}
+    assert booking_on_dels["dormitory_id"] == "CASCADE"
+    assert booking_on_dels["primary_guest_id"] == "RESTRICT"
+
+    note = snap.tables["ops.front_desk_note"]
+    note_on_dels = {fk.columns[0]: fk.on_delete for fk in note.foreign_keys}
+    assert note_on_dels["room_id"] == "SET NULL"
+    assert len([i for i in note.indexes if i.columns[:1] == ("dormitory_id",)]) == 1
+    assert any(i.columns == ("room_id",) and i.where_sql is not None for i in note.indexes)
+
+    assert len(snap.tables["desk.room_assignment"].temporal_constraints) == 1
     assert any(
-        i.columns == ("set_null_sample_entity_id",) and i.where_sql is not None for i in ff.indexes
+        i.columns == ("dormitory_id", "room_category_type_id") and i.where_sql is not None
+        for i in snap.tables["ops.room"].indexes
     )

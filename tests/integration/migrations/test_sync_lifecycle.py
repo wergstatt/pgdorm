@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -22,7 +23,15 @@ from tests.integration.migrations.schema import (
     OrderStatusType,
     OrderStatusTypeV2,
     OrderV2,
-    RoomBooking,
+)
+from tests.test_support.dorm import (
+    Dormitory,
+    Rate,
+    Region,
+    Room,
+    RoomCategory,
+    RoomCategoryType,
+    SecurityShift,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -33,7 +42,15 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     pg_snapshot: Any,
     request: pytest.FixtureRequest,
 ) -> None:
-    v1_tables = (OrderStatusType, Account, Order, RoomBooking)
+    v1_tables: tuple[pg.AnyTable, ...] = (
+        OrderStatusType,
+        Account,
+        Order,
+        Region,
+        Dormitory,
+        RoomCategoryType,
+        Rate,
+    )
 
     plan_v1 = await pgm.plan_migration(pg_db, v1_tables, title="initial")
     assert not plan_v1.is_empty
@@ -108,7 +125,16 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     )
 
     # Evolve v1 -> v2 online!
-    v2_tables = (OrderStatusTypeV2, AccountV2, OrderV2, AuditLog, RoomBooking)
+    v2_tables: tuple[pg.AnyTable, ...] = (
+        OrderStatusTypeV2,
+        AccountV2,
+        OrderV2,
+        AuditLog,
+        Region,
+        Dormitory,
+        RoomCategoryType,
+        Rate,
+    )
     plan_v2 = await pgm.plan_migration(pg_db, v2_tables, title="v2_online")
     assert not plan_v2.has_destructive
     assert not plan_v2.has_breaking
@@ -244,48 +270,48 @@ async def test_three_way_drift_detection(pg_db: TestDB) -> None:
 async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
     pg_db: TestDB,
 ) -> None:
-    other = f"{pg_db.schema}_x"
-    await pg_db.create_schema(other)
-    try:
-
-        class MigFkOwner(pg.Table, schema="public"):
-            mig_fk_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
-            label: pg.Col[str] = pg.col()
-
-        class MigFkPet(pg.Table, schema=other):
-            mig_fk_pet_id: pg.Col[int] = pg.pk(default=pg.identity())
-            mig_fk_owner_id: pg.Col[int] = pg.fk(
-                MigFkOwner.mig_fk_owner_id, on_delete=pg.enums.OnDelete.NO_ACTION
+    await pg_db.create_all(Region, Dormitory, RoomCategoryType, Room)
+    dorm = await pg_db.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="BER",
+                name="Berlin Dorm",
+                city="Berlin",
+                country="DE",
+                timezone="Europe/Berlin",
+                opened_on=date(2025, 1, 1),
             )
-
-        Owner = MigFkOwner
-        Pet = MigFkPet
-        await pg_db.create_all(Owner, Pet)
-        owner = await pg_db.one(pg.insert(Owner).values(Owner(label="o")).returning(Owner))
-        pet = await pg_db.one(
-            pg.insert(Pet).values(Pet(mig_fk_owner_id=owner.mig_fk_owner_id)).returning(Pet)
         )
-        assert pet.mig_fk_owner_id == owner.mig_fk_owner_id
+        .returning(Dormitory)
+    )
+    room = await pg_db.one(
+        pg.insert(Room)
+        .values(
+            Room(
+                dormitory_id=dorm.dormitory_id,
+                number="101",
+                floor=1,
+                room_category_type_id=RoomCategory.BUNK,
+                max_guests=2,
+            )
+        )
+        .returning(Room)
+    )
+    assert room.dormitory_id == dorm.dormitory_id
 
-        # O9: transactional create_all rolls back earlier tables if a later table fails DDL
-        class MigAtomicGood(pg.Table, schema="public"):
-            mig_atomic_good_id: pg.Col[int] = pg.pk(default=pg.identity())
+    # Transactional create_all rolls back earlier tables if a later table fails DDL
+    class MigAtomicBad(pg.Table, schema="public"):
+        mig_atomic_bad_id: pg.Col[int] = pg.pk(default=pg.identity())
 
-        class MigAtomicBad(pg.Table, schema="public"):
-            mig_atomic_bad_id: pg.Col[int] = pg.pk(default=pg.identity())
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Check(pg.func("nonexistent_fn", cls.mig_atomic_bad_id, returns=int) > 0),)
 
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (
-                    pg.Check(pg.func("nonexistent_fn", cls.mig_atomic_bad_id, returns=int) > 0),
-                )
-
-        with pytest.raises(pg.PostgresError):
-            await pg_db.create_all(MigAtomicGood, MigAtomicBad)
-        live = await pgm.introspect_schema(pg_db, pg_db.schema)
-        assert "mig_atomic_good" not in live.tables
-    finally:
-        await pg_db.drop_schema(other, cascade=True)
+    with pytest.raises(pg.PostgresError):
+        await pg_db.create_all(SecurityShift, MigAtomicBad)
+    live = await pgm.introspect_schema(pg_db, "security")
+    assert "security_shift" not in live.tables
 
 
 async def test_one_sync_apply_has_a_pinned_round_trip_budget(pg_db: TestDB) -> None:

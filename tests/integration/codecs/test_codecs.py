@@ -13,9 +13,15 @@ from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
 )
-from tests.integration.codecs.schema import CodecRow
+from tests.test_support.dorm import (
+    ACT4_TABLES,
+    DoorEvent,
+    GuestReview,
+    Species,
+)
+from tests.test_support.factories import seed_lisbon
 
-SQLI_PAYLOAD = "'; DROP TABLE codec_rows; --"
+SQLI_PAYLOAD = "'; DROP TABLE door_event; --"
 
 
 async def test_scalar_and_composite_codec_boundaries(
@@ -24,168 +30,262 @@ async def test_scalar_and_composite_codec_boundaries(
     pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
-    await pg_db.create_all(CodecRow)
+    await pg_db.create_all(*ACT4_TABLES)
+    await pg_db.create_partition(DoorEvent, name="door_event_default", default=True)
+    dorm, rooms, guests = await seed_lisbon(pg_db)
+    room_id = rooms[0].room_id
+    guest_id = guests[0].guest_id
 
     pre_1970 = datetime(1969, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
     pre_2000 = datetime(1999, 12, 31, 23, 59, 59, 123456, tzinfo=UTC)
     plus_two = datetime(2026, 6, 15, 14, 30, 0, 500000, tzinfo=timezone(timedelta(hours=2)))
     plus_two_utc = plus_two.astimezone(UTC)
 
-    rows_in = [
-        CodecRow(
-            i2=-(2**15),
-            i4=-(2**31),
-            i8=-(2**63),
-            f8=-0.0,
-            num=Decimal("-0.00"),
-            txt="",
-            raw=b"",
-            ts=pre_1970,
-            payload={},
+    # 1. Float8 (-0.0, +/-inf, NaN), TIMESTAMPTZ (pre-1970, pre-2000, non-UTC), UTF-8/SQLi text,
+    #    and text[] round-trip on Dormitory DoorEvent.
+    events_in = [
+        DoorEvent(
+            scanned_at=pre_1970,
+            dormitory_id=dorm.dormitory_id,
+            room_id=room_id,
+            badge_code="",
+            species_type_id=Species.SAVANNA,
+            granted=True,
+            weight_kg=-0.0,
+            tariff_eur=Decimal("-0.00"),
             tags=[],
-            int_span=pg.Range(empty=True),
-            ts_span=pg.Range(lower=None, upper=pre_2000, lower_inc=False, upper_inc=False),
         ),
-        CodecRow(
-            i2=2**15 - 1,
-            i4=2**31 - 1,
-            i8=2**63 - 1,
-            f8=float("inf"),
-            num=Decimal("0.00000001"),
-            txt="Ümlaut 🚀 日本語",
-            raw=b"\x00\x01\xff\xfe",
-            ts=pre_2000,
-            payload={"nested": [1, None, True, "🚀"], "empty": []},
-            tags=["a", None, ""],
-            int_span=pg.Range(lower=1, upper=5, lower_inc=True, upper_inc=True),
-            ts_span=pg.Range(lower=pre_1970, upper=plus_two_utc, lower_inc=False, upper_inc=True),
+        DoorEvent(
+            scanned_at=pre_2000,
+            dormitory_id=dorm.dormitory_id,
+            room_id=room_id,
+            badge_code="Ümlaut 🚀 日本語",
+            species_type_id=Species.FOREST,
+            granted=True,
+            weight_kg=float("inf"),
+            tariff_eur=Decimal("12.34"),
+            tags=["a", ""],
         ),
-        CodecRow(
-            i2=0,
-            i4=0,
-            i8=0,
-            f8=float("-inf"),
-            num=Decimal("1000000000000.00000001"),
-            txt=SQLI_PAYLOAD,
-            raw=b"binary\x00bytes",
-            ts=plus_two,
-            payload=None,
-            tags=[None],
-            int_span=pg.Range(lower=10, upper=None, lower_inc=True, upper_inc=False),
-            ts_span=pg.Range(lower=plus_two_utc, upper=None, lower_inc=True, upper_inc=False),
+        DoorEvent(
+            scanned_at=plus_two,
+            dormitory_id=dorm.dormitory_id,
+            room_id=room_id,
+            badge_code=SQLI_PAYLOAD,
+            species_type_id=Species.PYGMY,
+            granted=False,
+            weight_kg=float("-inf"),
+            tariff_eur=Decimal("99.99"),
+            tags=["alpha"],
         ),
-        CodecRow(
-            i2=42,
-            i4=42,
-            i8=42,
-            f8=float("nan"),
-            num=Decimal(100000000000000000000),
-            txt="nan-row",
-            raw=b"ok",
-            ts=plus_two_utc,
-            payload=[None, {"k": "v"}],
+        DoorEvent(
+            scanned_at=plus_two_utc + timedelta(seconds=1),
+            dormitory_id=dorm.dormitory_id,
+            room_id=room_id,
+            badge_code="nan-row",
+            species_type_id=Species.MAMMOTH,
+            granted=True,
+            weight_kg=float("nan"),
+            tariff_eur=Decimal("0.01"),
             tags=["alpha", "beta"],
-            int_span=pg.Range(lower=None, upper=0, lower_inc=False, upper_inc=False),
-            ts_span=pg.Range(empty=True),
         ),
     ]
-
     inserted = await pg_db.all(
-        pg.insert_many(CodecRow, rows_in).returning(CodecRow).tag("codecs.insert_boundaries")
+        pg.insert_many(DoorEvent, events_in).returning(DoorEvent).tag("codecs.insert_boundaries")
     )
     assert len(inserted) == 4
-
-    # Verify NaN and signed-zero / infinity float8 invariants explicitly before snapshotting
     r0, r1, r2, r3 = inserted
-    assert math.copysign(1.0, r0.f8) == -1.0
-    assert r0.f8 == 0.0
-    assert math.isinf(r1.f8)
-    assert r1.f8 > 0
-    assert math.isinf(r2.f8)
-    assert r2.f8 < 0
-    assert math.isnan(r3.f8)
-
-    # Verify discrete INT4RANGE canonicalization [1, 5] -> [1, 6)
-    assert r1.int_span == pg.Range(lower=1, upper=6, lower_inc=True, upper_inc=False)
-    # Verify non-UTC TIMESTAMPTZ normalized cleanly to UTC
-    assert r2.ts == plus_two_utc
-    # Verify NUMERIC extreme weights & leading-zero fractions
-    assert r0.num == Decimal("0.00")
-    assert r1.num == Decimal("0.00000001")
-    assert r2.num == Decimal("1000000000000.00000001")
-    assert r3.num == Decimal(100000000000000000000)
-    # Verify nullable array elements & empty array round-trip
+    assert math.copysign(1.0, r0.weight_kg) == -1.0
+    assert r0.weight_kg == 0.0
+    assert math.isinf(r1.weight_kg)
+    assert r1.weight_kg > 0
+    assert math.isinf(r2.weight_kg)
+    assert r2.weight_kg < 0
+    assert math.isnan(r3.weight_kg)
+    assert r2.scanned_at == plus_two_utc
     assert r0.tags == []
-    assert r1.tags == ["a", None, ""]
-    assert r2.tags == [None]
-
-    # Snapshot the deterministic non-NaN rows (typed model serializer)
     assert [r0, r1, r2] == pg_snapshot(name="codec_boundary_rows")
+
+    # 2. Unbounded NUMERIC extreme weights & nested JSONB round-trip on Dormitory GuestReview.
+    reviews = await pg_db.all(
+        pg.insert_many(
+            GuestReview,
+            [
+                GuestReview(
+                    guest_id=guest_id,
+                    title="zero",
+                    body="",
+                    score=Decimal("-0.00"),
+                    meta={},
+                ),
+                GuestReview(
+                    guest_id=guest_id,
+                    title="tiny",
+                    body="Ümlaut 🚀 日本語",
+                    score=Decimal("0.00000001"),
+                    meta={"nested": [1, None, True, "🚀"], "empty": []},
+                ),
+                GuestReview(
+                    guest_id=guest_id,
+                    title="huge-frac",
+                    body=SQLI_PAYLOAD,
+                    score=Decimal("1000000000000.00000001"),
+                    meta={"k": "v"},
+                ),
+                GuestReview(
+                    guest_id=guest_id,
+                    title="huge-int",
+                    body="ok",
+                    score=Decimal(100000000000000000000),
+                    meta={},
+                ),
+            ],
+        ).returning(GuestReview)
+    )
+    assert reviews[0].score == Decimal("0.00")
+    assert reviews[1].score == Decimal("0.00000001")
+    assert reviews[1].meta == {"nested": [1, None, True, "🚀"], "empty": []}
+    assert reviews[2].score == Decimal("1000000000000.00000001")
+    assert reviews[3].score == Decimal(100000000000000000000)
+
+    # 3. Signed int bounds, bytea, nullable text[], int4range & tstzrange over binary wire.
+    [(i2_min, i2_max, i4_min, i4_max, i8_min, i8_max)] = await pg_db.all(
+        pg.select_expr(
+            pg.lit(-(2**15), pg_type="int2"),
+            pg.lit(2**15 - 1, pg_type="int2"),
+            pg.lit(-(2**31), pg_type="int4"),
+            pg.lit(2**31 - 1, pg_type="int4"),
+            pg.lit(-(2**63), pg_type="int8"),
+            pg.lit(2**63 - 1, pg_type="int8"),
+        )
+    )
+    assert (i2_min, i2_max) == (-(2**15), 2**15 - 1)
+    assert (i4_min, i4_max) == (-(2**31), 2**31 - 1)
+    assert (i8_min, i8_max) == (-(2**63), 2**63 - 1)
+
+    [(b_empty, b_bin, b_nul)] = await pg_db.all(
+        pg.select_expr(
+            pg.lit(b"", pg_type="bytea"),
+            pg.lit(b"\x00\x01\xff\xfe", pg_type="bytea"),
+            pg.lit(b"binary\x00bytes", pg_type="bytea"),
+        )
+    )
+    assert (b_empty, b_bin, b_nul) == (b"", b"\x00\x01\xff\xfe", b"binary\x00bytes")
+
+    [(arr_empty, arr_mixed, arr_null)] = await pg_db.all(
+        pg.select_expr(
+            pg.lit([], pg_type="text[]"),
+            pg.lit(["a", None, ""], pg_type="text[]"),
+            pg.lit([None], pg_type="text[]"),
+        )
+    )
+    assert (arr_empty, arr_mixed, arr_null) == ([], ["a", None, ""], [None])
+
+    [(ir_empty, ir_canon, ir_unb_hi, ir_unb_lo)] = await pg_db.all(
+        pg.select_expr(
+            pg.lit(pg.Range(empty=True), pg_type="int4range"),
+            pg.lit(pg.Range(lower=1, upper=5, lower_inc=True, upper_inc=True), pg_type="int4range"),
+            pg.lit(
+                pg.Range(lower=10, upper=None, lower_inc=True, upper_inc=False), pg_type="int4range"
+            ),
+            pg.lit(
+                pg.Range(lower=None, upper=0, lower_inc=False, upper_inc=False), pg_type="int4range"
+            ),
+        )
+    )
+    assert isinstance(ir_empty, pg.Range)
+    assert ir_empty.empty is True
+    # Discrete INT4RANGE canonicalization [1, 5] -> [1, 6)
+    assert ir_canon == pg.Range(lower=1, upper=6, lower_inc=True, upper_inc=False)
+    assert ir_unb_hi == pg.Range(lower=10, upper=None, lower_inc=True, upper_inc=False)
+    assert ir_unb_lo == pg.Range(lower=None, upper=0, lower_inc=False, upper_inc=False)
+
+    [(tr_lo, tr_both, tr_hi, tr_empty)] = await pg_db.all(
+        pg.select_expr(
+            pg.lit(
+                pg.Range(lower=None, upper=pre_2000, lower_inc=False, upper_inc=False),
+                pg_type="tstzrange",
+            ),
+            pg.lit(
+                pg.Range(lower=pre_1970, upper=plus_two_utc, lower_inc=False, upper_inc=True),
+                pg_type="tstzrange",
+            ),
+            pg.lit(
+                pg.Range(lower=plus_two_utc, upper=None, lower_inc=True, upper_inc=False),
+                pg_type="tstzrange",
+            ),
+            pg.lit(pg.Range(empty=True), pg_type="tstzrange"),
+        )
+    )
+    assert tr_lo == pg.Range(lower=None, upper=pre_2000, lower_inc=False, upper_inc=False)
+    assert tr_both == pg.Range(lower=pre_1970, upper=plus_two_utc, lower_inc=False, upper_inc=True)
+    assert tr_hi == pg.Range(lower=plus_two_utc, upper=None, lower_inc=True, upper_inc=False)
+    assert isinstance(tr_empty, pg.Range)
+    assert tr_empty.empty is True
 
     # Empty ANY($1) array must return 0 rows cleanly (no syntax error / no type ambiguity)
     q_empty_any = (
-        pg.select(CodecRow).where(CodecRow.codec_row_id.in_any([])).tag("codecs.empty_any_array")
+        pg.select(DoorEvent).where(DoorEvent.door_event_id.in_any([])).tag("codecs.empty_any_array")
     )
     assert await pg_db.all(q_empty_any) == []
 
     # SQL-injection payload binds safely as a binary parameter (zero raw SQL execution)
-    q_sqli = pg.select(CodecRow).where(CodecRow.txt == SQLI_PAYLOAD).tag("codecs.sqli_bound_where")
+    q_sqli = (
+        pg.select(DoorEvent)
+        .where(DoorEvent.badge_code == SQLI_PAYLOAD)
+        .tag("codecs.sqli_bound_where")
+    )
     by_where = await pg_db.all(q_sqli)
-    assert [r.codec_row_id for r in by_where] == [r2.codec_row_id]
+    assert [r.door_event_id for r in by_where] == [r2.door_event_id]
 
     by_like = await pg_db.all(
-        pg.select(CodecRow)
-        .columns(CodecRow.codec_row_id, CodecRow.txt)
-        .where(CodecRow.txt.like(SQLI_PAYLOAD))
+        pg.select(DoorEvent)
+        .columns(DoorEvent.door_event_id, DoorEvent.badge_code)
+        .where(DoorEvent.badge_code.like(SQLI_PAYLOAD))
     )
-    assert by_like == [(r2.codec_row_id, SQLI_PAYLOAD)]
+    assert by_like == [(r2.door_event_id, SQLI_PAYLOAD)]
 
 
-async def test_unrepresentable_numeric_and_timestamptz_rejected(pg_db: TestDB) -> None:
-    await pg_db.create_all(CodecRow)
+async def test_unrepresentable_numeric_and_timestamptz_rejected(dorm_db: TestDB) -> None:
+    dorm, rooms, _ = await seed_lisbon(dorm_db)
 
     # Naive datetime rejected at encode time before hitting the wire
     with pytest.raises(TypeError, match="timezone-aware"):
-        await pg_db.execute(
-            pg.insert(CodecRow).values(
-                CodecRow(
-                    i2=1,
-                    i4=1,
-                    i8=1,
-                    f8=0.0,
-                    num=Decimal(0),
-                    txt="naive",
-                    raw=b"",
-                    ts=datetime(2026, 1, 1, 0, 0, 0),
-                    payload={},
-                    tags=[],
-                    int_span=pg.Range(empty=True),
-                    ts_span=pg.Range(empty=True),
+        await dorm_db.execute(
+            pg.insert(DoorEvent).values(
+                DoorEvent(
+                    scanned_at=datetime(2026, 1, 1, 0, 0, 0),
+                    dormitory_id=dorm.dormitory_id,
+                    room_id=rooms[0].room_id,
+                    badge_code="naive",
+                    species_type_id=Species.SAVANNA,
+                    granted=True,
+                    weight_kg=1000.0,
+                    tariff_eur=Decimal("0.00"),
                 )
             )
         )
 
     # PostgreSQL arbitrary-precision NUMERIC (>28 digits) and NaN / ±Infinity round-trip losslessly
     huge = Decimal(10**30) + Decimal("0.0000000000000001")
-    [(got_huge,)] = await pg_db.all(pg.select_expr(pg.lit(huge, pg_type="numeric")))
+    [(got_huge,)] = await dorm_db.all(pg.select_expr(pg.lit(huge, pg_type="numeric")))
     assert got_huge == huge
 
-    [(got_nan,)] = await pg_db.all(pg.select_expr(pg.cast(pg.lit("NaN"), "numeric")))
+    [(got_nan,)] = await dorm_db.all(pg.select_expr(pg.cast(pg.lit("NaN"), "numeric")))
     assert isinstance(got_nan, Decimal)
     assert got_nan.is_nan()
 
-    [(got_pinf,)] = await pg_db.all(pg.select_expr(pg.cast(pg.lit("Infinity"), "numeric")))
+    [(got_pinf,)] = await dorm_db.all(pg.select_expr(pg.cast(pg.lit("Infinity"), "numeric")))
     assert got_pinf == Decimal("Infinity")
 
-    [(got_ninf,)] = await pg_db.all(pg.select_expr(pg.cast(pg.lit("-Infinity"), "numeric")))
+    [(got_ninf,)] = await dorm_db.all(pg.select_expr(pg.cast(pg.lit("-Infinity"), "numeric")))
     assert got_ninf == Decimal("-Infinity")
 
     # PostgreSQL TIMESTAMPTZ 'infinity' / '-infinity' raise ValueError cleanly (no overflow panic)
     with pytest.raises(ValueError, match="infinity"):
-        await pg_db.all(pg.select_expr(pg.cast(pg.lit("infinity"), "timestamptz")))
+        await dorm_db.all(pg.select_expr(pg.cast(pg.lit("infinity"), "timestamptz")))
 
     with pytest.raises(ValueError, match="infinity"):
-        await pg_db.all(pg.select_expr(pg.cast(pg.lit("-infinity"), "timestamptz")))
+        await dorm_db.all(pg.select_expr(pg.cast(pg.lit("-infinity"), "timestamptz")))
 
 
 class _PayloadModel(BaseModel):
@@ -212,19 +312,40 @@ class _UpperText(pg.TypeDecorator[str, str]):
 async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     pg_db: TestDB,
 ) -> None:
+    # Extended binary scalar/array/network codecs over select_expr
+    [(f4, d, t, span, ip4, ip6, net4, net6, d_range, dates, ips)] = await pg_db.all(
+        pg.select_expr(
+            pg.lit(1.5, pg_type="float4"),
+            pg.lit(date(2026, 11, 28), pg_type="date"),
+            pg.lit(time(14, 30, 15, 123456), pg_type="time"),
+            pg.lit(
+                timedelta(days=3, hours=4, minutes=5, seconds=6, microseconds=789),
+                pg_type="interval",
+            ),
+            pg.lit(IPv4Address("192.168.1.42"), pg_type="inet"),
+            pg.lit(IPv6Address("2001:db8::1"), pg_type="inet"),
+            pg.lit(IPv4Interface("10.0.0.5/24"), pg_type="inet"),
+            pg.lit(IPv6Interface("fe80::1/64"), pg_type="inet"),
+            pg.lit(pg.Range(lower=date(2026, 1, 1), upper=date(2026, 12, 31)), pg_type="daterange"),
+            pg.lit([date(2025, 1, 1), date(2026, 6, 15)], pg_type="date[]"),
+            pg.lit([IPv4Address("127.0.0.1"), IPv4Address("10.1.2.3")], pg_type="inet[]"),
+        )
+    )
+    assert f4 == pytest.approx(1.5)
+    assert d == date(2026, 11, 28)
+    assert t == time(14, 30, 15, 123456)
+    assert span == timedelta(days=3, hours=4, minutes=5, seconds=6, microseconds=789)
+    assert ip4 == IPv4Address("192.168.1.42")
+    assert ip6 == IPv6Address("2001:db8::1")
+    assert net4 == IPv4Interface("10.0.0.5/24")
+    assert net6 == IPv6Interface("fe80::1/64")
+    assert d_range == pg.Range(lower=date(2026, 1, 1), upper=date(2026, 12, 31))
+    assert dates == [date(2025, 1, 1), date(2026, 6, 15)]
+    assert ips == [IPv4Address("127.0.0.1"), IPv4Address("10.1.2.3")]
+
+    # Table-column hydration for Jsonb[BaseModel], Json[dataclass], TypeDecorator & CustomType
     class ExtendedCodecRow(pg.Table, schema="public"):
         extended_codec_row_id: pg.Col[int] = pg.pk(default=pg.identity())
-        f4: pg.Col[pg.Float4] = pg.col()
-        d: pg.Col[date] = pg.col()
-        t: pg.Col[time] = pg.col()
-        span: pg.Col[timedelta] = pg.col()
-        ip4: pg.Col[IPv4Address] = pg.col()
-        ip6: pg.Col[IPv6Address] = pg.col()
-        net4: pg.Col[IPv4Interface] = pg.col()
-        net6: pg.Col[IPv6Interface] = pg.col()
-        d_range: pg.Col[pg.Range[date]] = pg.col()
-        dates: pg.Col[list[date]] = pg.col()
-        ips: pg.Col[list[IPv4Address]] = pg.col()
         doc_model: pg.Col[pg.Jsonb[_PayloadModel]] = pg.col()
         doc_dc: pg.Col[pg.Json[_PayloadDc] | None] = pg.col()
         decorated: pg.Col[Annotated[str, _UpperText()] | None] = pg.col()
@@ -233,35 +354,12 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     await pg_db.create_all(ExtendedCodecRow)
 
     row = ExtendedCodecRow(
-        f4=1.5,
-        d=date(2026, 11, 28),
-        t=time(14, 30, 15, 123456),
-        span=timedelta(days=3, hours=4, minutes=5, seconds=6, microseconds=789),
-        ip4=IPv4Address("192.168.1.42"),
-        ip6=IPv6Address("2001:db8::1"),
-        net4=IPv4Interface("10.0.0.5/24"),
-        net6=IPv6Interface("fe80::1/64"),
-        d_range=pg.Range(lower=date(2026, 1, 1), upper=date(2026, 12, 31)),
-        dates=[date(2025, 1, 1), date(2026, 6, 15)],
-        ips=[IPv4Address("127.0.0.1"), IPv4Address("10.1.2.3")],
         doc_model=_PayloadModel(label="alpha", count=7),
         doc_dc=_PayloadDc(key="k1", active=True),
         decorated="MiXeD",
         mac="08:00:2b:01:02:03",
     )
-
     inserted = await pg_db.one(pg.insert(ExtendedCodecRow).values(row).returning(ExtendedCodecRow))
-    assert inserted.f4 == pytest.approx(1.5)
-    assert inserted.d == date(2026, 11, 28)
-    assert inserted.t == time(14, 30, 15, 123456)
-    assert inserted.span == timedelta(days=3, hours=4, minutes=5, seconds=6, microseconds=789)
-    assert inserted.ip4 == IPv4Address("192.168.1.42")
-    assert inserted.ip6 == IPv6Address("2001:db8::1")
-    assert inserted.net4 == IPv4Interface("10.0.0.5/24")
-    assert inserted.net6 == IPv6Interface("fe80::1/64")
-    assert inserted.d_range == pg.Range(lower=date(2026, 1, 1), upper=date(2026, 12, 31))
-    assert inserted.dates == [date(2025, 1, 1), date(2026, 6, 15)]
-    assert inserted.ips == [IPv4Address("127.0.0.1"), IPv4Address("10.1.2.3")]
     assert inserted.doc_model == _PayloadModel(label="alpha", count=7)
     assert inserted.doc_dc == _PayloadDc(key="k1", active=True)
     # TypeDecorator bound "MIXED" into PG and hydrated "mixed" back
@@ -323,20 +421,13 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     # Strict RFC 8259 JSON rejects NaN/Infinity (O8)
     with pytest.raises(ValueError, match="Out of range float"):
         await pg_db.execute(
-            pg.insert(CodecRow).values(
-                CodecRow(
-                    i2=1,
-                    i4=1,
-                    i8=1,
-                    f8=0.0,
-                    num=Decimal(0),
-                    txt="nan-json",
-                    raw=b"",
-                    ts=ts_utc,
-                    payload={"bad": float("nan")},
-                    tags=[],
-                    int_span=pg.Range(empty=True),
-                    ts_span=pg.Range(empty=True),
+            pg.insert(GuestReview).values(
+                GuestReview(
+                    guest_id=1,
+                    title="nan-json",
+                    body="bad",
+                    score=Decimal(0),
+                    meta={"bad": float("nan")},
                 )
             )
         )

@@ -9,16 +9,25 @@ from pydantic import BaseModel, TypeAdapter
 
 import pgdorm as pg
 from pgdorm.model import CustomType, TypeDecorator, UnsetType, dump_json, to_svg_erd
-
-
-class UpperText(TypeDecorator[str, str]):
-    impl = "text"
-
-    def process_bind_param(self, value: str) -> str:
-        return value.upper()
-
-    def process_result_value(self, value: str) -> str:
-        return value.lower()
+from tests.test_support.dorm import (
+    Booking,
+    CardPayment,
+    Charge,
+    CleaningTask,
+    DoorEventDefault,
+    Guest,
+    GuestReview,
+    MudBath,
+    Payment,
+    PaymentMethodType,
+    Region,
+    Room,
+    RoomFixture,
+    SecurityDeskLog,
+    StageGuestFeed,
+    Task,
+    TaskKindType,
+)
 
 
 class KindCodeType(pg.TypeTable, codes={"ALPHA": "a_code"}, schema="public"):
@@ -26,45 +35,16 @@ class KindCodeType(pg.TypeTable, codes={"ALPHA": "a_code"}, schema="public"):
     BETA = 2
 
 
-KindCode = KindCodeType
-
-
-class Widget(pg.Table, schema="public"):
-    widget_id: pg.Col[int] = pg.pk(default=pg.identity())
-    name: pg.Col[Annotated[str, UpperText()]] = pg.col()
-    note: pg.Col[str | None] = pg.col(default=None)
-    active: pg.Col[bool] = pg.col(default=True)
-    tags: pg.Col[list[str]] = pg.col(default_factory=list)
-    span: pg.Col[pg.Range[int]] = pg.col(default=pg.Range(lower=0, upper=10))
-    payload: pg.Col[pg.Json[dict[str, str]]] = pg.col(default_factory=dict)
-    custom_tag: pg.Col[Annotated[str, CustomType(pg_type="citext")]] = pg.col(default="x")
-    full_label: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
-
-    @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.full_label, cls.name),)
-
-    @classmethod
-    def __default_filter__(cls) -> pg.Expr[bool]:
-        return cls.active == True  # noqa: E712
-
-
 class SingleCol(pg.Table, schema="public"):
     single_col_id: pg.Col[int] = pg.pk(default=pg.identity())
 
 
-class PlainWidget(pg.Table, schema="public"):
-    plain_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
-    title: pg.Col[str] = pg.col()
-    note: pg.Col[str | None] = pg.col(default=None)
-
-
 class StiEvent(pg.Table, schema="public"):
     sti_event_id: pg.Col[int] = pg.pk(default=pg.identity())
-    kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType)
+    task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
 
 
-class StiAlpha(StiEvent, variant=KindCode.ALPHA):
+class StiAlpha(StiEvent, variant=TaskKindType.CLEANING):
     payload: pg.Col[str] = pg.col()
     computed: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
 
@@ -73,46 +53,41 @@ class StiAlpha(StiEvent, variant=KindCode.ALPHA):
         return (pg.Generated(cls.computed, cls.payload),)
 
 
-class CtiBase(pg.Table, schema="public"):
-    cti_base_id: pg.Col[int] = pg.pk(default=pg.identity())
-    kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType)
-
-
-class CtiAlpha(CtiBase, joined=True, variant=KindCode.ALPHA):
-    detail: pg.Col[str] = pg.col()
-
-
-class CtiAlphaChild(CtiAlpha, joined=True, variant=KindCode.BETA):
-    extra: pg.Col[str] = pg.col()
-
-
 def test_column_descriptors_and_operators() -> None:
-    w = Widget(name="bolt")
-    assert w.name == "bolt"
-    w.name = "nut"
-    assert w.name == "nut"
-    assert w.tags == []
-    assert w.xmin is None
-    assert "Widget(" in repr(w)
-    assert w == Widget(name="nut")
-    assert (w == object()) is False
+    g = Guest(email="Jumbo@Herd.Org", first_name="Jumbo", last_name="Savanna")
+    assert g.first_name == "Jumbo"
+    g.first_name = "Babar"
+    assert g.first_name == "Babar"
+    assert g.xmin is None
+    assert "Guest(" in repr(g)
+    assert g == Guest(
+        public_id=g.public_id, email="Jumbo@Herd.Org", first_name="Babar", last_name="Savanna"
+    )
+    assert (g == object()) is False
+
+    r = Room(dormitory_id=1, number="101", floor=1, room_category_type_id=1, max_guests=2)  # ty: ignore[invalid-argument-type]
+    assert r.amenities == []
 
     # Bound TypeDecorator, operators, ordering, range ops, and xmin helper
-    assert "WHERE" in pg.compile(pg.select(Widget).where(Widget.name == "abc")).sql
-    assert "ORDER BY" in pg.compile(pg.select(Widget).order_by(Widget.name.desc())).sql
+    assert "WHERE" in pg.compile(pg.select(Guest).where(Guest.email == "ABC@HERD.ORG")).sql
+    assert "ORDER BY" in pg.compile(pg.select(Guest).order_by(Guest.first_name.desc())).sql
     assert (
         "&&"
-        in pg.compile(pg.select(Widget).where(Widget.span.overlaps(pg.Range(lower=1, upper=5)))).sql
+        in pg.compile(
+            pg.select(Booking).where(
+                Booking.stay.overlaps(pg.Range(lower=date(2026, 1, 1), upper=date(2026, 1, 5)))
+            )
+        ).sql
     )
-    assert "@>" in pg.compile(pg.select(Widget).where(Widget.tags.contains(["a"]))).sql
-    xm = pg.xmin(Widget)
+    assert "@>" in pg.compile(pg.select(Room).where(Room.amenities.contains(["mud"]))).sql
+    xm = pg.xmin(Guest)
     assert xm.name == "xmin"
     assert xm.pg_type == "xid"
 
     with pytest.raises(TypeError, match=r"Comparing .* == None is forbidden"):
-        _ = Widget.note == None  # noqa: E711
+        _ = Guest.phone == None  # noqa: E711
     with pytest.raises(TypeError, match=r"Comparing .* != None is forbidden"):
-        _ = Widget.note != None  # noqa: E711
+        _ = Guest.phone != None  # noqa: E711
     with pytest.raises(ValueError, match="param name must be non-empty"):
         pg.param("   ")
 
@@ -130,119 +105,142 @@ def test_expr_operators_coercion_ordering_and_filters() -> None:
     # Untyped / typed param slots in function args
     typed_p = pg.param("lim", int)
     untyped_p = pg.param("raw")
-    fn_typed = pg.func("coalesce", Widget.widget_id, typed_p)
+    fn_typed = pg.func("coalesce", Guest.guest_id, typed_p)
     assert fn_typed is not None
     with pytest.raises(TypeError, match="requires an explicit Python or PG type"):
         pg.func("coalesce", untyped_p)
 
     # Expr comparison operators, NULL/distinct/LIKE, boolean combinators, filter/over, ordering
-    e_id = Widget.widget_id + 1
+    e_id = Guest.guest_id + 1
     for expr in (
         e_id <= 10,
         e_id >= 1,
         e_id != 5,
         e_id.is_null(),
         e_id.is_not_null(),
-        e_id.is_distinct_from(Widget.widget_id),
+        e_id.is_distinct_from(Guest.guest_id),
         e_id.is_not_distinct_from(e_id),
-        Widget.name.like("a%"),
-        Widget.name.not_like("b%"),
-        Widget.name.ilike("c%"),
+        Guest.first_name.like("a%"),
+        Guest.first_name.not_like("b%"),
+        Guest.first_name.ilike("c%"),
     ):
         assert isinstance(expr, pg.Expr)
 
-    aliased = pg.row_number().over(order_by=(Widget.widget_id.asc(),)).alias("rn")
+    aliased = pg.row_number().over(order_by=(Guest.guest_id.asc(),)).alias("rn")
     cond = (aliased <= 2) | ~(aliased >= 10)
     assert isinstance(cond, pg.Expr)
     assert aliased.asc().descending is False
     assert aliased.desc().descending is True
-    assert isinstance(pg.count().filter(Widget.active == True), pg.Expr)  # noqa: E712
+    assert isinstance(pg.count().filter(Guest.marketing_opt_in == True), pg.Expr)  # noqa: E712
 
     assert e_id.asc().expr is not None
     assert e_id.desc(nulls_first=True).nulls_first is True
     with pytest.raises(ValueError, match="nulls_first=True and nulls_last=True"):
         _ = e_id.asc(nulls_first=True, nulls_last=True)
     with pytest.raises(TypeError, match="aggregate expressions"):
-        _ = e_id.filter(Widget.active == True)  # noqa: E712
+        _ = e_id.filter(Guest.marketing_opt_in == True)  # noqa: E712
 
 
 def test_create_and_patch_dtos_and_pydantic_integration() -> None:
     assert bool(pg.UNSET) is False
     assert isinstance(pg.UNSET, UnsetType)
 
-    c1 = pg.Create(PlainWidget, title="Hammer")
-    c2 = pg.Create(PlainWidget, title="Hammer")
-    assert c1.target is PlainWidget
-    assert c1.title == "Hammer"
-    assert c1.note is pg.UNSET
+    c1 = pg.Create(Region, code="EU", name="Europe")
+    c2 = pg.Create(Region, code="EU", name="Europe")
+    assert c1.target is Region
+    assert c1.name == "Europe"
+    assert c1.parent_region_id is pg.UNSET
     assert c1 == c2
     assert (c1 == object()) is False
-    assert "Create[PlainWidget]" in repr(c1)
-    assert c1.to_model().title == "Hammer"
+    assert "Create[Region]" in repr(c1)
+    assert c1.to_model().name == "Europe"
 
     with pytest.raises(AttributeError):
         _ = c1.does_not_exist
 
-    p0 = pg.Patch(PlainWidget)
+    p0 = pg.Patch(Region)
     assert not p0
-    assert p0.get(PlainWidget.title) is pg.UNSET
-    assert p0.set(PlainWidget.title, pg.UNSET) is p0
-    p1 = p0.set(PlainWidget.title, "Wrench").set(PlainWidget.note, None)
+    assert p0.get(Region.name) is pg.UNSET
+    assert p0.set(Region.name, pg.UNSET) is p0
+    p1 = p0.set(Region.name, "Africa").set(Region.parent_region_id, None)
     assert bool(p1)
-    assert p1.get(PlainWidget.title) == "Wrench"
-    assert p1.title == "Wrench"
-    assert p1.dirty_fields() == ("title", "note")
-    assert p1 == pg.Patch(PlainWidget, title="Wrench", note=None)
+    assert p1.get(Region.name) == "Africa"
+    assert p1.name == "Africa"
+    assert p1.dirty_fields() == ("name", "parent_region_id")
+    assert p1 == pg.Patch(Region, name="Africa", parent_region_id=None)
     assert (p1 == object()) is False
-    assert "Patch[PlainWidget]" in repr(p1)
+    assert "Patch[Region]" in repr(p1)
 
     with pytest.raises(AttributeError):
         _ = p1.does_not_exist
     with pytest.raises(TypeError, match="NOT NULL"):
-        pg.Patch(PlainWidget, title=None)
+        pg.Patch(Region, name=None)
     with pytest.raises(ValueError, match="read-only"):
-        p0.set(PlainWidget.plain_widget_id, 99)
+        p0.set(Region.region_id, 99)
 
     # Pydantic TypeAdapter round-trips for Table (plain, generated, single-col, STI), Create, Patch
-    ta_plain = TypeAdapter(PlainWidget)
-    pw_obj = ta_plain.validate_python({"plain_widget_id": 1, "title": "Saw", "note": None})
-    assert pw_obj.title == "Saw"
-    assert ta_plain.dump_python(pw_obj)["title"] == "Saw"
+    ta_plain = TypeAdapter(Region)
+    pw_obj = ta_plain.validate_python(
+        {"region_id": 1, "code": "EU", "name": "Europe", "parent_region_id": None}
+    )
+    assert pw_obj.name == "Europe"
+    assert ta_plain.dump_python(pw_obj)["name"] == "Europe"
 
     ta_single = TypeAdapter(SingleCol)
     sc_obj = ta_single.validate_python({"single_col_id": 7})
     assert ta_single.dump_python(sc_obj) == {"single_col_id": 7}
 
-    ta_gen = TypeAdapter(Widget)
+    ta_gen = TypeAdapter(Charge)
     w_with_gen = ta_gen.validate_python(
-        {"widget_id": 1, "name": "gear", "full_label": "GEAR", "custom_tag": "c"}
+        {
+            "charge_id": 1,
+            "booking_id": 1,
+            "charge_kind_type_id": 1,
+            "description": "Night",
+            "quantity": 2,
+            "unit_price": Decimal("10.00"),
+            "amount": Decimal("20.00"),
+        }
     )
-    assert w_with_gen.full_label == "GEAR"
-    w_no_gen = ta_gen.validate_python({"widget_id": 2, "name": "pin"})
-    assert w_no_gen.name == "pin"
-    assert ta_gen.dump_python(w_with_gen)["widget_id"] == 1
+    assert w_with_gen.amount == Decimal("20.00")
+    w_no_gen = ta_gen.validate_python(
+        {
+            "charge_id": 2,
+            "booking_id": 1,
+            "charge_kind_type_id": 1,
+            "description": "Tax",
+            "unit_price": Decimal("5.00"),
+        }
+    )
+    assert w_no_gen.description == "Tax"
+    assert ta_gen.dump_python(w_with_gen)["charge_id"] == 1
 
     ta_sti = TypeAdapter(StiEvent)
     sti_obj = ta_sti.validate_python(
-        {"sti_event_id": 1, "kind_code_type_id": KindCode.ALPHA, "payload": "hi", "computed": "HI"}
+        {
+            "sti_event_id": 1,
+            "task_kind_type_id": TaskKindType.CLEANING,
+            "payload": "hi",
+            "computed": "HI",
+        }
     )
     assert isinstance(sti_obj, StiAlpha)
     assert sti_obj.computed == "HI"
     assert ta_sti.dump_python(sti_obj)["payload"] == "hi"
 
     class CreateWrapper(BaseModel):
-        item: pg.Create[PlainWidget]
+        item: pg.Create[Region]
 
-    cw = CreateWrapper.model_validate({"item": {"title": "Bolt"}})
-    assert cw.item.title == "Bolt"
-    assert cw.model_dump()["item"] == {"title": "Bolt"}
+    cw = CreateWrapper.model_validate({"item": {"code": "EU", "name": "Europe"}})
+    assert cw.item.name == "Europe"
+    assert cw.model_dump()["item"] == {"code": "EU", "name": "Europe"}
 
     class PatchWrapper(BaseModel):
-        item: pg.Patch[PlainWidget]
+        item: pg.Patch[Region]
 
-    pw_wrap = PatchWrapper.model_validate({"item": {"title": "Bolt", "note": None}})
-    assert pw_wrap.item.dirty_fields() == ("title", "note")
-    assert pw_wrap.model_dump()["item"] == {"title": "Bolt", "note": None}
+    pw_wrap = PatchWrapper.model_validate({"item": {"name": "Europe", "parent_region_id": None}})
+    assert pw_wrap.item.dirty_fields() == ("name", "parent_region_id")
+    assert pw_wrap.model_dump()["item"] == {"name": "Europe", "parent_region_id": None}
 
     raw_create: Any = pg.Create
     raw_patch: Any = pg.Patch
@@ -254,20 +252,20 @@ def test_create_and_patch_dtos_and_pydantic_integration() -> None:
 
 def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     # Nested CTI disjoint inheritance & fixed_variant auto-population via __init__
-    c_alpha = CtiAlpha(detail="d")
-    assert c_alpha.kind_code_type_id == KindCode.ALPHA
-    assert CtiAlphaChild.__pg_table__ == "cti_alpha_child"
-    assert CtiBase._to_ir_spec().checks  # CTI variant IN (...) check
-    assert CtiAlpha._to_ir_spec().columns
+    c_alpha = CleaningTask(room_id=1, summary="d")
+    assert c_alpha.task_kind_type_id == TaskKindType.CLEANING
+    assert MudBath.__pg_table__ == "mud_bath"
+    assert Task._to_ir_spec().checks  # CTI variant IN (...) check
+    assert CleaningTask._to_ir_spec().columns
 
     # TableAlias __name__ and __pg_columns__
-    w_alias: Any = Widget.alias("w2")
-    assert w_alias.__name__ == "Widget(w2)"
-    assert "name" in w_alias.__pg_columns__
+    w_alias: Any = Guest.alias("g2")
+    assert w_alias.__name__ == "Guest(g2)"
+    assert "first_name" in w_alias.__pg_columns__
 
     # PartitionBy list / hash + CustomType + Nested Annotated + int8range + to_svg_erd
-    pb_list = pg.PartitionBy.list(StiEvent.kind_code_type_id)
-    pb_hash = pg.PartitionBy.hash(Widget.widget_id)
+    pb_list = pg.PartitionBy.list(Payment.payment_method_type_id)
+    pb_hash = pg.PartitionBy.hash(Guest.guest_id)
     assert pb_list.strategy == "list"
     assert pb_hash.strategy == "hash"
 
@@ -283,23 +281,18 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
         nested_int_table_id: pg.Col[int] = pg.pk(default=pg.identity())
         val: pg.Col[NestedInt] = pg.col()
         rng: pg.Col[pg.Range[int]] = pg.col()
+        payload: pg.Col[pg.Json[dict[str, str]]] = pg.col(default_factory=dict)
 
     assert NestedIntTable.val.pg_type == "int8"
     assert NestedIntTable.rng.pg_type == "int8range"
-    assert "<svg" in to_svg_erd(KindCodeType, PlainWidget)
+    assert "<svg" in to_svg_erd(KindCodeType, Region)
 
     # Abstract & read_only _to_ir_spec errors
-    class MyMixin(pg.Table, abstract=True):
-        tag: pg.Col[str] = pg.col(default="a")
-
     with pytest.raises(TypeError, match="abstract mixin"):
-        MyMixin._to_ir_spec()
-
-    class ReadonlyView(pg.Table, read_only=True, schema="public"):
-        label: pg.Col[str] = pg.col()
+        SecurityDeskLog._to_ir_spec()
 
     with pytest.raises(pg.SchemaLintError, match="read_only=True"):
-        ReadonlyView._to_ir_spec()
+        DoorEventDefault._to_ir_spec()
 
     # __default_filter__ validation errors & inheritance on subclass
     with pytest.raises(pg.SchemaLintError, match="must be a"):
@@ -343,40 +336,41 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
 
     assert len(NoneFilterTable.__pg_filters__) == 1
     assert NoneFilterTable.__pg_filters__[0](NoneFilterTable) is None
+    assert "WHERE" not in pg.compile(pg.select(NoneFilterTable)).sql
 
     # Subclass concrete table without joined/variant
     with pytest.raises(pg.SchemaLintError, match="specify `joined=True`"):
 
-        class BadSub(PlainWidget):
+        class BadSub(Region):
             extra: pg.Col[str] = pg.col()
 
     # CTI errors: missing variant, extra variant on plain parent, redeclared col
     with pytest.raises(pg.SchemaLintError, match="pass `variant=<EnumMember>`"):
 
-        class MissingVar(CtiBase, joined=True):
+        class MissingVar(Task, joined=True):
             x: pg.Col[str] = pg.col()
 
     with pytest.raises(pg.SchemaLintError, match=r"requires parent .* to declare"):
 
-        class ExtraVar(PlainWidget, joined=True, variant=KindCode.ALPHA):
+        class ExtraVar(Region, joined=True, variant=TaskKindType.CLEANING):
             x: pg.Col[str] = pg.col()
 
     # Discriminated root with zero STI/CTI variants exercises build_inheritance_checks empty path
     class LonelyRoot(pg.Table, schema="public"):
         lonely_root_id: pg.Col[int] = pg.pk(default=pg.identity())
-        kind_code_type_id: pg.Col[KindCode] = pg.discriminator(KindCodeType)
+        task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
 
     assert LonelyRoot._to_ir_spec().checks == ()
 
     with pytest.raises(pg.SchemaLintError, match="cannot re-declare inherited column"):
 
-        class RedeclCti(PlainWidget, joined=True):
-            title: pg.Col[str] = pg.col()
+        class RedeclCti(Region, joined=True):
+            name: pg.Col[str] = pg.col()
 
     # TypeTable enum= rejection, unknown codes key, duplicate variant
     with pytest.raises(pg.SchemaLintError, match="subclasses IntEnum directly"):
 
-        class EnumKwBadType(pg.TypeTable, enum=KindCode, schema="public"):
+        class EnumKwBadType(pg.TypeTable, enum=TaskKindType, schema="public"):
             A = 1
 
     with pytest.raises(pg.SchemaLintError, match="contains keys not in"):
@@ -386,7 +380,7 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
 
     with pytest.raises(pg.SchemaLintError, match="Duplicate variant"):
 
-        class DupSti(StiEvent, variant=KindCode.ALPHA):
+        class DupSti(Payment, variant=PaymentMethodType.CARD):
             y: pg.Col[str] = pg.col()
 
     # Primary key lint branches: missing PK, composite PK, wrong PK name, partitioned PK mismatch
@@ -416,16 +410,9 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
                 return (pg.PartitionBy.range(cls.ts),)
 
-    # validate_schema_set exercises resolve_table_index_names on table without PK + with unique
-    class NoPkTemp(pg.Table, temp=True):
-        a: pg.Col[int] = pg.col()
-        b: pg.Col[int] = pg.col()
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Unique(cls.a, cls.b),)
-
-    assert "<svg" in to_svg_erd(NoPkTemp)
+    # validate_schema_set exercises resolve_table_index_names on table without PK
+    assert "<svg" in to_svg_erd(StageGuestFeed)
+    _ = (CardPayment, GuestReview, RoomFixture)
 
 
 def test_arbitrary_py_type_decorator_and_non_scalar_enum_json() -> None:

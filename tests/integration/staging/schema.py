@@ -1,28 +1,18 @@
-from decimal import Decimal
-from typing import Annotated
+from datetime import date, time
 
 import pgdorm as pg
-from pgdorm import Col
+from tests.test_support.dorm import Code, Country, Money
 
 
-class Product(pg.Table, schema="public"):
-    product_id: Col[int] = pg.pk(default=pg.identity())
-    sku: Col[str] = pg.col(unique=True)
-    name: Col[str] = pg.col()
-    price: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
+class StageDormitoryDeleteRows(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
+    """Session-scoped temp table for testing zero-catalog-churn ON COMMIT DELETE ROWS."""
 
-
-class StageProduct(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
-    sku: Col[str] = pg.col()
-    name: Col[str] = pg.col()
-    price: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
-
-
-class StageProductDrop(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
-    sku: Col[str] = pg.col()
-    name: Col[str] = pg.col()
-    price: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
-
-
-ProductStage = StageProduct
-ProductDropStage = StageProductDrop
+    code: pg.Col[Code]
+    name: pg.Col[str]
+    city: pg.Col[str]
+    country: pg.Col[Country]
+    timezone: pg.Col[str]
+    check_in: pg.Col[time] = pg.col(default=time(15, 0))
+    check_out: pg.Col[time] = pg.col(default=time(11, 0))
+    city_tax: pg.Col[Money]
+    opened_on: pg.Col[date]

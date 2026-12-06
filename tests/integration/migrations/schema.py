@@ -41,15 +41,6 @@ class CustomerOrder(pg.Table, schema="public"):
 Order = CustomerOrder
 
 
-class RoomBooking(pg.Table, schema="public"):
-    room_id: pg.Col[int] = pg.col()
-    during: pg.Col[pg.Range[datetime]] = pg.col()
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.TemporalPrimaryKey(cls.room_id, cls.during),)
-
-
 class V2:
     class OrderStatusType(pg.TypeTable, schema="public"):
         DRAFT = 1

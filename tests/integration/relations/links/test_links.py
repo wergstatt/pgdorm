@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -5,127 +6,116 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
-from pgdorm.testing import (
-    PgContainerInfo,
-    TestDB,
+from pgdorm.testing import TestDB
+from tests.test_support.dorm import (
+    Booking,
+    BookingGuest,
+    Dormitory,
+    FrontDeskNote,
+    Guest,
+    RatePlan,
+    Region,
+    StayQuote,
 )
-from tests.integration.relations.links.schema import Member, Project, ProjectMembership, Role
-from tests.test_support.dorm import Booking, BookingGuest, FrontDeskNote, Guest, Region
-from tests.test_support.factories import seed_full_dorm
+from tests.test_support.factories import seed_full_dorm, seed_lisbon
 
 
 async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
-    pg_db: TestDB,
+    dorm_db: TestDB,
     pg_snapshot: Any,
-    pg_info: PgContainerInfo,
-    request: pytest.FixtureRequest,
 ) -> None:
-    await pg_db.create_all(Member, Project, Role, ProjectMembership)
-
     # Verify leftmost-prefix dedup in live PG 18 `pg_indexes`:
-    # Own PK `project_membership_id` + `UNIQUE (tenant_id, member_id, project_id, role_id)`
-    # covers `(tenant_id, member_id)` so NO redundant index is created, while
-    # `(tenant_id, project_id)` and `(tenant_id, role_id)` ARE auto-indexed!
-    idx_rows = await pg_db.all(
+    # Own PK `stay_quote_id` + composite FK `(dormitory_id, rate_plan_id)` covers
+    # `dormitory_id` so NO redundant single-column `dormitory_id` index is created,
+    # while `guest_id` and `(dormitory_id, rate_plan_id)` ARE auto-indexed!
+    idx_rows = await dorm_db.all(
         pg.select(pgm_catalog.PgIndexes)
         .columns(pgm_catalog.PgIndexes.indexname)
         .where(
-            (pgm_catalog.PgIndexes.schemaname == pg_db.schema)
-            & (pgm_catalog.PgIndexes.tablename == "project_membership")
+            (pgm_catalog.PgIndexes.schemaname == "desk")
+            & (pgm_catalog.PgIndexes.tablename == "stay_quote")
         )
         .order_by(pgm_catalog.PgIndexes.indexname.asc())
     )
     idx_names = [r[0] for r in idx_rows]
-    pm_snap = pgm.snapshot_from_tables(
-        Member, Project, Role, ProjectMembership, schema=pg_db.schema
-    ).tables["project_membership"]
-    assert pm_snap.primary_key_name is not None
+    sq_snap = pgm.snapshot_from_tables(Dormitory, Guest, RatePlan, StayQuote, schema="desk").tables[
+        "desk.stay_quote"
+    ]
+    assert sq_snap.primary_key_name is not None
     expected_idx_names = sorted(
         [
-            pm_snap.primary_key_name,
-            *(u.name for u in pm_snap.unique_constraints),
-            *(i.name for i in pm_snap.indexes),
+            sq_snap.primary_key_name,
+            *(u.name for u in sq_snap.unique_constraints),
+            *(i.name for i in sq_snap.indexes),
         ]
     )
     assert idx_names == expected_idx_names
 
-    members = await pg_db.all(
-        pg.insert_many(
-            Member,
-            [
-                Member(tenant_id=1, email="alice@acme.io"),
-                Member(tenant_id=1, email="bob@acme.io"),
-            ],
-        ).returning(Member)
+    dorm, _rooms, guests = await seed_lisbon(dorm_db)
+    plan = await dorm_db.one(
+        pg.insert(RatePlan)
+        .values(RatePlan(dormitory_id=dorm.dormitory_id, name="Summer Saver"))
+        .returning(RatePlan)
     )
-    proj = await pg_db.one(
-        pg.insert(Project).values(Project(tenant_id=1, slug="core")).returning(Project)
-    )
-    roles = await pg_db.all(
+    await dorm_db.all(
         pg.insert_many(
-            Role,
+            StayQuote,
             [
-                Role(tenant_id=1, name="owner"),
-                Role(tenant_id=1, name="reviewer"),
-            ],
-        ).returning(Role)
-    )
-    await pg_db.all(
-        pg.insert_many(
-            ProjectMembership,
-            [
-                ProjectMembership(
-                    tenant_id=1,
-                    member_id=members[0].member_id,
-                    project_id=proj.project_id,
-                    role_id=roles[0].role_id,
+                StayQuote(
+                    dormitory_id=dorm.dormitory_id,
+                    guest_id=guests[0].guest_id,
+                    rate_plan_id=plan.rate_plan_id,
+                    nightly_price=Decimal("180.00"),
                 ),
-                ProjectMembership(
-                    tenant_id=1,
-                    member_id=members[1].member_id,
-                    project_id=proj.project_id,
-                    role_id=roles[1].role_id,
+                StayQuote(
+                    dormitory_id=dorm.dormitory_id,
+                    guest_id=guests[1].guest_id,
+                    rate_plan_id=plan.rate_plan_id,
+                    nightly_price=Decimal("160.00"),
                 ),
             ],
-        ).returning(ProjectMembership)
+        ).returning(StayQuote)
     )
 
-    # Chained 4-table composite `JOIN ... USING (...)` with strict `require_using=True`!
+    # Chained 4-table `JOIN ... USING (...)` (single + composite) with `require_using=True`!
     q_roster = (
-        pg.select(ProjectMembership)
-        .join(Member, require_using=True)
-        .join(Project, require_using=True)
-        .join(Role, require_using=True)
-        .columns(Project.slug, Member.email, Role.name)
+        pg.select(StayQuote)
+        .join(RatePlan, require_using=True)
+        .join(Guest, require_using=True)
+        .join(Dormitory, via=StayQuote.dormitory_id, require_using=True)
+        .columns(Dormitory.code, Guest.email, RatePlan.name)
         .where(
-            (ProjectMembership.tenant_id == 1) & (ProjectMembership.project_id == proj.project_id)
+            (StayQuote.dormitory_id == dorm.dormitory_id)
+            & (StayQuote.rate_plan_id == plan.rate_plan_id)
         )
-        .order_by(Member.member_id.asc())
+        .order_by(Guest.guest_id.asc())
         .tag("links.project_roster")
     )
-    roster = await pg_db.all(q_roster)
+    roster = await dorm_db.all(q_roster)
     assert roster == pg_snapshot(name="ternary_project_roster")
 
-    plan_roster = await pg_db.explain(q_roster, disable_seqscan=True)
+    plan_roster = await dorm_db.explain(q_roster, disable_seqscan=True)
     plan_roster.assert_no_seq_scan()
     # Every table in the 4-way USING join uses an index (zero Seq Scans!)
-    for tbl_cls in (Member, Project, Role):
-        uq_name = tbl_cls.__pg_resolved_uniques__[0].name
-        assert uq_name is not None
-        plan_roster.assert_uses_index(uq_name)
+    rp_uq = RatePlan.__pg_resolved_uniques__[0].name
+    assert rp_uq is not None
+    plan_roster.assert_uses_index(rp_uq)
 
-    # Querying by the non-prefix composite FK `(tenant_id, project_id)` directly:
-    q_by_project = (
-        pg.select(ProjectMembership)
+    # Querying by the composite FK `(dormitory_id, rate_plan_id)` directly:
+    q_by_plan = (
+        pg.select(StayQuote)
         .where(
-            (ProjectMembership.tenant_id == 1) & (ProjectMembership.project_id == proj.project_id)
+            (StayQuote.dormitory_id == dorm.dormitory_id)
+            & (StayQuote.rate_plan_id == plan.rate_plan_id)
         )
-        .tag("links.memberships_by_project")
+        .tag("links.stay_quotes_by_plan")
     )
-    plan_by_project = await pg_db.explain(q_by_project, disable_seqscan=True)
-    plan_by_project.assert_no_seq_scan()
-    proj_fk_idx = next(i.name for i in pm_snap.indexes if i.columns == ("tenant_id", "project_id"))
-    plan_by_project.assert_uses_index(proj_fk_idx)
+    plan_by_plan = await dorm_db.explain(q_by_plan, disable_seqscan=True)
+    plan_by_plan.assert_no_seq_scan()
+    plan_fk_idx = next(
+        i.name for i in sq_snap.indexes if i.columns == ("dormitory_id", "rate_plan_id")
+    )
+    plan_by_plan.assert_uses_index(plan_fk_idx)
 
 
 async def test_typed_projections_and_xmin_optimistic_locking(

@@ -17,6 +17,17 @@ from tests.integration.migrations.schema import (
     Order,
     OrderStatusType,
 )
+from tests.test_support.dorm import (
+    Dormitory,
+    Guest,
+    LoyaltyTierType,
+    RatePlan,
+    Region,
+    SpeciesType,
+    StayQuote,
+    TaskKind,
+    TaskKindType,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -196,98 +207,84 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
 
 
 async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB) -> None:
-    ref_schema = f"{pg_db.schema}_ref"
-    await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema=ref_schema, if_not_exists=True))
-    try:
+    await pg_db.create_all(
+        Region,
+        Dormitory,
+        SpeciesType,
+        LoyaltyTierType,
+        Guest,
+        RatePlan,
+        StayQuote,
+    )
 
-        class RefTenant(pg.Table, schema=ref_schema):
-            ref_tenant_id: pg.Col[int] = pg.pk(default=pg.identity())
-            slug: pg.Col[str] = pg.col(unique=True)
-
-        class TeamMember(pg.Table, schema="public"):
-            team_member_id: pg.Col[int] = pg.pk(default=pg.identity())
-            ref_tenant_id: pg.Col[int] = pg.fk(
-                RefTenant.ref_tenant_id, on_delete=pg.enums.OnDelete.RESTRICT
-            )
-            member_code: pg.Col[int] = pg.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Unique(cls.ref_tenant_id, cls.member_code),)
-
-        class FallbackOwner(pg.Table, schema="public"):
-            fallback_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
-            label: pg.Col[str] = pg.col()
-
-        class Ticket(pg.Table, schema="public"):
-            ticket_id: pg.Col[int] = pg.pk(default=pg.identity())
-            ref_tenant_id: pg.Col[int] = pg.fk(
-                RefTenant.ref_tenant_id, on_delete=pg.enums.OnDelete.CASCADE
-            )
-            assignee_member_code: pg.Col[int | None] = pg.col(default=None)
-            fallback_owner_id: pg.Col[int] = pg.col(default=1)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (
-                    pg.ForeignKey(
-                        local_refs=(cls.ref_tenant_id, cls.assignee_member_code),
-                        ref_cols=(TeamMember.ref_tenant_id, TeamMember.member_code),
-                        on_delete=pg.SetNull(cls.assignee_member_code),
-                    ),
-                )
-
-        await pg_db.create_all(RefTenant, TeamMember, FallbackOwner, Ticket)
-
-        # Exercise cross-schema FK catalog resolution + SET NULL (col) decoding
-        live = await pgm.introspect_schema(pg_db, pg_db.schema)
-        desired = pgm.snapshot_from_tables(TeamMember, FallbackOwner, Ticket, schema=pg_db.schema)
-        assert pgm.diff_snapshots(live, desired) == ()
-
-        # Also add an ON DELETE SET DEFAULT FK via typed AddForeignKey and verify introspection
-        await pgm.apply_ddl(
-            pg_db,
-            pgm.AddForeignKey(
-                table="ticket",
-                fk=pgm.FkSnapshot(
-                    name="fk_ticket_fallback_default",
-                    columns=("fallback_owner_id",),
-                    ref_schema=pg_db.schema,
-                    ref_table="fallback_owner",
-                    ref_columns=("fallback_owner_id",),
-                    on_delete="SET DEFAULT",
-                ),
+    # Exercise cross-schema FK catalog resolution + SET NULL (col) decoding
+    live = await pgm.introspect_schema(pg_db, "desk")
+    desired = pgm.snapshot_from_tables(Guest, RatePlan, StayQuote, schema="desk")
+    assert (
+        pgm.diff_snapshots(
+            pgm.SchemaSnapshot(
+                schema="desk",
+                tables={
+                    "rate_plan": live.tables["rate_plan"],
+                    "stay_quote": live.tables["stay_quote"],
+                },
+            ),
+            pgm.SchemaSnapshot(
+                schema="desk",
+                tables={
+                    "rate_plan": desired.tables["rate_plan"],
+                    "stay_quote": desired.tables["stay_quote"],
+                },
             ),
         )
-        live_with_default = await pgm.introspect_schema(pg_db, pg_db.schema)
-        fks_by_cols = {fk.columns: fk for fk in live_with_default.tables["ticket"].foreign_keys}
-        assert (
-            fks_by_cols[("ref_tenant_id", "assignee_member_code")].on_delete
-            == "SET NULL (assignee_member_code)"
-        )
-        assert any(
-            fk.ref_schema == ref_schema and fk.ref_table == "ref_tenant"
-            for fk in fks_by_cols.values()
-        )
-        assert fks_by_cols[("fallback_owner_id",)].on_delete == "SET DEFAULT"
-    finally:
-        await pgm.apply_ddl(pg_db, pgm.DropSchema(schema=ref_schema, if_exists=True, cascade=True))
+        == ()
+    )
+
+    # Also add an ON DELETE SET DEFAULT FK via typed AddForeignKey and verify introspection
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.AddColumn(
+            table="stay_quote",
+            column=pgm.ColumnSnapshot(
+                name="fallback_region_id", pg_type="bigint", nullable=False, default_sql="1"
+            ),
+        ),
+        schema="desk",
+    )
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.AddForeignKey(
+            table="stay_quote",
+            fk=pgm.FkSnapshot(
+                name="fk_stay_quote_fallback_default",
+                columns=("fallback_region_id",),
+                ref_schema="core",
+                ref_table="region",
+                ref_columns=("region_id",),
+                on_delete="SET DEFAULT",
+            ),
+        ),
+        schema="desk",
+    )
+    live_with_default = await pgm.introspect_schema(pg_db, "desk")
+    fks_by_cols = {fk.columns: fk for fk in live_with_default.tables["stay_quote"].foreign_keys}
+    assert fks_by_cols[("dormitory_id", "rate_plan_id")].on_delete == "SET NULL (rate_plan_id)"
+    assert any(
+        fk.ref_schema == "core" and fk.ref_table == "dormitory" for fk in fks_by_cols.values()
+    )
+    assert fks_by_cols[("fallback_region_id",)].on_delete == "SET DEFAULT"
 
 
 async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -> None:
-    class RegionType(pg.TypeTable, schema="public"):
-        EU = 1
-        US = 2
-
     class V1:
-        class Product(pg.Table, schema="public"):
+        class Product(pg.Table, schema="core"):
             product_id: pg.Col[int] = pg.pk(default=pg.identity())
             sku: pg.Col[Annotated[str, pg.MaxLen(length=32)]] = pg.col()
             price: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(
                 default=Decimal("0.00")
             )
-            region_type_id: pg.Col[RegionType] = pg.fk(
-                RegionType, on_delete=pg.enums.OnDelete.RESTRICT
+            task_kind_type_id: pg.Col[TaskKindType] = pg.fk(
+                TaskKindType, on_delete=pg.enums.OnDelete.RESTRICT
             )
             legacy_tag: pg.Col[str] = pg.col(default="old")
             created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
@@ -303,27 +300,28 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
     ProductV1 = V1.Product
 
     # Initial sync with TypeTable
-    await pgm.sync_schema(pg_db, (RegionType, ProductV1), title="init_product")
-    seeded = await pg_db.all(pg.select(RegionType).order_by(RegionType.code.asc()))
+    await pg_db.create_schema("core")
+    await pgm.sync_schema(pg_db, (TaskKindType, ProductV1), title="init_product", schema="core")
+    seeded = await pg_db.all(pg.select(TaskKindType).order_by(TaskKindType.code.asc()))
     assert [(r, r.code) for r in seeded] == [
-        (RegionType.EU, "eu"),
-        (RegionType.US, "us"),
+        (TaskKindType.CLEANING, "cleaning"),
+        (TaskKindType.MAINTENANCE, "maintenance"),
     ]
 
     # V2: safe varchar widening, drop default/NOT NULL/unique/check/idx/FK
     class V2:
-        class Product(pg.Table, schema="public"):
+        class Product(pg.Table, schema="core"):
             product_id: pg.Col[int] = pg.pk(default=pg.identity())
             sku: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
             price: pg.Col[Decimal] = pg.col()
-            region_type_id: pg.Col[RegionType] = pg.col()
+            task_kind_type_id: pg.Col[TaskKindType] = pg.col()
             legacy_tag: pg.Col[str | None] = pg.col()
             created_at: pg.Col[datetime] = pg.col()
 
     ProductV2 = V2.Product
 
-    live_v1 = await pgm.introspect_schema(pg_db, pg_db.schema, type_tables=(RegionType,))
-    desired_v2 = pgm.snapshot_from_tables(RegionType, ProductV2, schema=pg_db.schema)
+    live_v1 = await pgm.introspect_schema(pg_db, "core", type_tables=(TaskKindType,))
+    desired_v2 = pgm.snapshot_from_tables(TaskKindType, ProductV2, schema="core")
     diff_ops = pgm.diff_snapshots(live_v1, desired_v2)
     op_kinds = {op.op_kind for op in diff_ops}
     assert {
@@ -336,14 +334,15 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
 
     # Safe varchar(32)->varchar(64) and numeric(10,2)->numeric emit zero table-rewrite hazards!
     plan_v2 = pgm.compile_plan(
-        diff_ops, version="20261203_aaaaab", title="evolve", schema=pg_db.schema, online=True
+        diff_ops, version="20261203_aaaaab", title="evolve", schema="core", online=True
     )
     assert not any(h.code == "alter_column_type_rewrite" for h in plan_v2.hazards)
 
     await pgm.sync_schema(
         pg_db,
-        (RegionType, ProductV2),
+        (TaskKindType, ProductV2),
         title="evolve_product",
+        schema="core",
         allow_breaking=True,
         allow_destructive=True,
     )
@@ -371,7 +370,12 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
         ),
     )
     await pgm.upgrade_schema(
-        pg_db, [m_helpers], online=False, allow_breaking=True, allow_destructive=True
+        pg_db,
+        [m_helpers],
+        schema="core",
+        online=False,
+        allow_breaking=True,
+        allow_destructive=True,
     )
 
     # Offline DDL & 63-byte identifier hazard checks via pure compile_plan
@@ -382,11 +386,11 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
             pgm.AddForeignKey(
                 table="product",
                 fk=pgm.FkSnapshot(
-                    name="fk_prod_region",
-                    columns=("region_type_id",),
-                    ref_schema=pg_db.schema,
-                    ref_table="region_type",
-                    ref_columns=("region_type_id",),
+                    name="fk_prod_task_kind",
+                    columns=("task_kind_type_id",),
+                    ref_schema="core",
+                    ref_table="task_kind_type",
+                    ref_columns=("task_kind_type_id",),
                 ),
             ),
             pgm.AlterColumnType(
@@ -406,15 +410,15 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
         ),
         version="20261203_aaaaad",
         title="offline",
-        schema=pg_db.schema,
+        schema="core",
         online=False,
     )
     assert any(h.code == "identifier_too_long" for h in offline_plan.hazards)
     assert any("CASCADE" in (s.sql or "") for s in offline_plan.steps)
 
     # Apply DropTable(cascade=True) live to prove DDL executes cleanly
-    await pgm.apply_ddl(pg_db, pgm.DropTable(table="product", cascade=True))
-    assert "product" not in (await pgm.introspect_schema(pg_db, pg_db.schema)).tables
+    await pgm.apply_ddl(pg_db, pgm.DropTable(table="product", cascade=True), schema="core")
+    assert "product" not in (await pgm.introspect_schema(pg_db, "core")).tables
 
 
 def test_render_python_migration_round_trip_for_all_ops() -> None:
@@ -513,16 +517,10 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
 async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_fk(
     pg_db: TestDB,
 ) -> None:
-    class EvShapeKindType(pg.TypeTable, schema="public"):
-        CIRCLE = 1
-        SQUARE = 2
-
-    ShapeKind = EvShapeKindType
-
     class V1:
-        class EvFig(pg.Table, schema="public"):
+        class EvFig(pg.Table, schema="core"):
             ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
-            ev_shape_kind_type_id: pg.Col[EvShapeKindType] = pg.discriminator(EvShapeKindType)
+            task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
             net: pg.Col[int] = pg.col()
             gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
 
@@ -534,23 +532,28 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
                 return (pg.Check(cls.net > 0),)
 
-        class Circle(EvFig, variant=ShapeKind.CIRCLE):
+        class Circle(EvFig, variant=TaskKind.CLEANING):
             radius: pg.Col[int] = pg.col()
 
-        class EvCountry(pg.Table, schema="public"):
+        class EvCountry(pg.Table, schema="core"):
             ev_country_id: pg.Col[int] = pg.pk(default=pg.identity())
             label: pg.Col[str] = pg.col()
 
     assert V1.Circle is not None
+    await pg_db.create_schema("core")
     await pgm.sync_schema(
-        pg_db, (EvShapeKindType, V1.EvFig, V1.EvCountry), title="ev_v1", online=False
+        pg_db,
+        (TaskKindType, V1.EvFig, V1.EvCountry),
+        title="ev_v1",
+        schema="core",
+        online=False,
     )
 
     # Evolve V1 -> V2: widen STI variants + change CHECK + alter generated expr + add UNIQUE+FK
     class V2:
-        class EvFig(pg.Table, schema="public"):
+        class EvFig(pg.Table, schema="core"):
             ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
-            ev_shape_kind_type_id: pg.Col[EvShapeKindType] = pg.discriminator(EvShapeKindType)
+            task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
             net: pg.Col[int] = pg.col()
             gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
 
@@ -562,26 +565,27 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
                 return (pg.Check(cls.net > 5),)
 
-        class Circle(EvFig, variant=ShapeKind.CIRCLE):
+        class Circle(EvFig, variant=TaskKind.CLEANING):
             radius: pg.Col[int] = pg.col()
 
-        class Square(EvFig, variant=ShapeKind.SQUARE):
+        class Square(EvFig, variant=TaskKind.MAINTENANCE):
             side: pg.Col[int] = pg.col()
 
-        class EvCountry(pg.Table, schema="public"):
+        class EvCountry(pg.Table, schema="core"):
             ev_country_id: pg.Col[int] = pg.pk(default=pg.identity())
             label: pg.Col[str] = pg.col()
             iso: pg.Col[str] = pg.col(unique=True)
 
-    class EvCity(pg.Table, schema="public"):
+    class EvCity(pg.Table, schema="core"):
         ev_city_id: pg.Col[int] = pg.pk(default=pg.identity())
         country_iso: pg.Col[str] = pg.fk(V2.EvCountry.iso, on_delete=pg.enums.OnDelete.NO_ACTION)
 
     assert V2.Circle is not None
     await pgm.sync_schema(
         pg_db,
-        (EvShapeKindType, V2.EvFig, V2.EvCountry, EvCity),
+        (TaskKindType, V2.EvFig, V2.EvCountry, EvCity),
         title="ev_v2",
+        schema="core",
         online=False,
         allow_breaking=True,
     )
@@ -594,8 +598,12 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
     assert sq.side == 4
 
     # Convergence invariant: planning again on live PG 18 yields ZERO ops (PG canonicalization)!
-    plan_after = await pgm.plan_migration(pg_db, (EvShapeKindType, V2.EvFig, V2.EvCountry, EvCity))
+    plan_after = await pgm.plan_migration(
+        pg_db, (TaskKindType, V2.EvFig, V2.EvCountry, EvCity), schema="core"
+    )
     assert plan_after.ops == (), plan_after.ops
     assert (
-        await pgm.check_drift(pg_db, tables=(EvShapeKindType, V2.EvFig, V2.EvCountry, EvCity))
+        await pgm.check_drift(
+            pg_db, tables=(TaskKindType, V2.EvFig, V2.EvCountry, EvCity), schema="core"
+        )
     ).in_sync

@@ -1,7 +1,8 @@
 # serializer version: 1
-# name: test_on_conflict_do_select_or_pg18_capability_guard[tag_get_or_create]
-  Tag(
-    tag_id: int = 1,
-    name: str = 'postgres',
+# name: test_on_conflict_do_select_or_pg18_capability_guard[shift_get_or_create]
+  SecurityShift(
+    security_shift_id: int = 1,
+    shift_code: str = 'NIGHT-1',
+    closed_at: NoneType = None,
   )
 # ---

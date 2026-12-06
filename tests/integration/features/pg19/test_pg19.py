@@ -4,20 +4,20 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.testing import TestDB
-from tests.integration.features.pg19.schema import Tag
+from tests.test_support.dorm import SecurityShift
 
 
 async def test_on_conflict_do_select_or_pg18_capability_guard(
     pg_db: TestDB, pg_snapshot: Any
 ) -> None:
-    await pg_db.create_all(Tag)
+    await pg_db.create_all(SecurityShift)
 
     stmt = (
-        pg.insert(Tag)
-        .values(Tag(name="postgres"))
-        .on_conflict_do_select(Tag.name, for_lock=pg.enums.RowLockMode.UPDATE)
-        .returning(Tag)
-        .tag("pg19.get_or_create_tag")
+        pg.insert(SecurityShift)
+        .values(SecurityShift(shift_code="NIGHT-1"))
+        .on_conflict_do_select(SecurityShift.shift_code, for_lock=pg.enums.RowLockMode.UPDATE)
+        .returning(SecurityShift)
+        .tag("pg19.get_or_create_shift")
     )
 
     if not pg_db.is_pg19:
@@ -26,18 +26,18 @@ async def test_on_conflict_do_select_or_pg18_capability_guard(
             await pg_db.one(stmt)
         # Meanwhile `ON CONFLICT DO NOTHING` works cleanly on PG 18+:
         first = await pg_db.one(
-            pg.insert(Tag)
-            .values(Tag(name="postgres"))
-            .on_conflict_do_nothing(Tag.name)
-            .returning(Tag)
+            pg.insert(SecurityShift)
+            .values(SecurityShift(shift_code="NIGHT-1"))
+            .on_conflict_do_nothing(SecurityShift.shift_code)
+            .returning(SecurityShift)
         )
         dup = await pg_db.one_or_none(
-            pg.insert(Tag)
-            .values(Tag(name="postgres"))
-            .on_conflict_do_nothing(Tag.name)
-            .returning(Tag)
+            pg.insert(SecurityShift)
+            .values(SecurityShift(shift_code="NIGHT-1"))
+            .on_conflict_do_nothing(SecurityShift.shift_code)
+            .returning(SecurityShift)
         )
-        assert first == pg_snapshot(name="tag_get_or_create")
+        assert first == pg_snapshot(name="shift_get_or_create")
         assert dup is None
         return
 
@@ -45,4 +45,4 @@ async def test_on_conflict_do_select_or_pg18_capability_guard(
     created = await pg_db.one(stmt)
     existing = await pg_db.one(stmt)
     assert created == existing
-    assert created == pg_snapshot(name="tag_get_or_create")
+    assert created == pg_snapshot(name="shift_get_or_create")

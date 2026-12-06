@@ -13,19 +13,6 @@ from tests.test_support.dorm import Bath, CleaningTask, MudBath, Room, Task
 pytestmark = pytest.mark.unit
 
 
-class Ledger(pg.Table, schema="public"):
-    ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
-    archived: pg.Col[bool] = pg.col(default=False)
-
-    @classmethod
-    def __default_filter__(cls) -> pg.Expr[bool] | None:
-        return cls.archived == False  # noqa: E712
-
-
-class LedgerEntry(Ledger, joined=True):
-    cents: pg.Col[int]
-
-
 def test_aliased_subtype_qualifies_inherited_columns_on_an_aliased_parent_join() -> None:
     ct = CleaningTask.alias("ct")
     sql = pg.compile(pg.select(ct).where(ct.summary == "towels")).sql
@@ -185,6 +172,17 @@ def test_outer_join_through_an_ancestor_fk_needs_a_discriminator() -> None:
 
 
 def test_join_on_expression_refuses_subtypes_with_default_filters() -> None:
+    class Ledger(pg.Table, schema="public"):
+        ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
+        archived: pg.Col[bool] = pg.col(default=False)
+
+        @classmethod
+        def __default_filter__(cls) -> pg.Expr[bool] | None:
+            return cls.archived == False  # noqa: E712
+
+    class LedgerEntry(Ledger, joined=True):
+        cents: pg.Col[int]
+
     a, b = LedgerEntry.alias("a"), LedgerEntry.alias("b")
     with pytest.raises(pg.QueryBuildError, match="default_filter is not supported"):
         pg.select(a).join(b, on=a.cents == b.cents)

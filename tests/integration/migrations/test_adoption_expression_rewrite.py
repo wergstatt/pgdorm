@@ -4,6 +4,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.onboarding import load_sql_schema
+from tests.test_support.sql import clean_sql
 
 
 @pytest.mark.integration
@@ -15,19 +16,21 @@ async def test_adoption_rewrites_check_partial_index_and_generated_expressions(
     load_sql_schema(
         pg_db,
         pg_info,
-        """
-        CREATE TABLE legacy_invoices (
-            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-            price_cents integer NOT NULL,
-            qty integer NOT NULL,
-            legacy_status text NOT NULL,
-            total_cents integer GENERATED ALWAYS AS (price_cents * qty) STORED,
-            CONSTRAINT chk_positive_price CHECK (price_cents > 0 AND legacy_status <> '')
-        );
-        CREATE INDEX idx_active_status
-            ON legacy_invoices (legacy_status)
-            WHERE legacy_status IS NOT NULL;
-        """,
+        clean_sql(
+            """
+            CREATE TABLE legacy_invoices (
+                id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                price_cents integer NOT NULL,
+                qty integer NOT NULL,
+                legacy_status text NOT NULL,
+                total_cents integer GENERATED ALWAYS AS (price_cents * qty) STORED,
+                CONSTRAINT chk_positive_price CHECK (price_cents > 0 AND legacy_status <> '')
+            );
+            CREATE INDEX idx_active_status
+                ON legacy_invoices (legacy_status)
+                WHERE legacy_status IS NOT NULL;
+            """
+        ),
     )
 
     live = await pgm.introspect_schema(pg_db, pg_db.schema)

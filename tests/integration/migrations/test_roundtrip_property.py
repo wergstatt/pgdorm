@@ -12,6 +12,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.onboarding import run_external_sql_tx
+from tests.test_support.sql import clean_sql
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
@@ -78,18 +79,20 @@ def _build_ddl(spec: MessySchemaSpec) -> str:
 
     if spec.has_composite_pk_fk:
         stmts.append(
-            """
-            CREATE TABLE account_note (
-                tenant_id INTEGER NOT NULL,
-                account_id INTEGER NOT NULL,
-                note_seq INTEGER NOT NULL,
-                body TEXT NOT NULL,
-                PRIMARY KEY (tenant_id, account_id, note_seq),
-                CONSTRAINT fk_note_account FOREIGN KEY (tenant_id, account_id)
-                    REFERENCES account (tenant_id, account_id) ON DELETE CASCADE
-            );
-            CREATE INDEX ix_note_account ON account_note (tenant_id, account_id);
-            """
+            clean_sql(
+                """
+                CREATE TABLE account_note (
+                    tenant_id INTEGER NOT NULL,
+                    account_id INTEGER NOT NULL,
+                    note_seq INTEGER NOT NULL,
+                    body TEXT NOT NULL,
+                    PRIMARY KEY (tenant_id, account_id, note_seq),
+                    CONSTRAINT fk_note_account FOREIGN KEY (tenant_id, account_id)
+                        REFERENCES account (tenant_id, account_id) ON DELETE CASCADE
+                );
+                CREATE INDEX ix_note_account ON account_note (tenant_id, account_id);
+                """
+            )
         )
 
     if spec.has_view:
@@ -99,29 +102,33 @@ def _build_ddl(spec: MessySchemaSpec) -> str:
 
     if spec.has_sql_function:
         stmts.append(
-            """
-            CREATE FUNCTION account_label(t TEXT) RETURNS TEXT
-            LANGUAGE sql IMMUTABLE
-            AS $$ SELECT upper(t) $$;
-            """
+            clean_sql(
+                """
+                CREATE FUNCTION account_label(t TEXT) RETURNS TEXT
+                LANGUAGE sql IMMUTABLE
+                AS $$ SELECT upper(t) $$;
+                """
+            )
         )
 
     if spec.has_trigger:
         stmts.append(
-            """
-            CREATE FUNCTION touch_account_title() RETURNS TRIGGER
-            LANGUAGE plpgsql
-            AS $$
-            BEGIN
-                NEW.title := btrim(NEW.title);
-                RETURN NEW;
-            END;
-            $$;
-            CREATE TRIGGER trg_account_trim
-                BEFORE INSERT ON account
-                FOR EACH ROW
-                EXECUTE FUNCTION touch_account_title();
-            """
+            clean_sql(
+                """
+                CREATE FUNCTION touch_account_title() RETURNS TRIGGER
+                LANGUAGE plpgsql
+                AS $$
+                BEGIN
+                    NEW.title := btrim(NEW.title);
+                    RETURN NEW;
+                END;
+                $$;
+                CREATE TRIGGER trg_account_trim
+                    BEFORE INSERT ON account
+                    FOR EACH ROW
+                    EXECUTE FUNCTION touch_account_title();
+                """
+            )
         )
     return "\n".join(stmts)
 
