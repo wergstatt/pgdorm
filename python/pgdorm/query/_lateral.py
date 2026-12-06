@@ -30,6 +30,7 @@ from pgdorm.query._joins import (
     SelectSubquery,
     SemiJoinSpec,
     TableSource,
+    UsingJoin,
     resolve_join,
 )
 from pgdorm.query._select_cols import (
@@ -179,6 +180,9 @@ def build_table_join(
             if isinstance(j.target, TableSource)
         ),
     )
+    coalesced_using_cols = tuple(
+        c for j in joins if isinstance(j.predicate, UsingJoin) for c in j.predicate.cols
+    )
     return resolve_join(
         existing,
         target,
@@ -186,6 +190,7 @@ def build_table_join(
         via=via,
         require_using=require_using,
         prefer_using=prefer_using,
+        coalesced_using_cols=coalesced_using_cols,
     )
 
 

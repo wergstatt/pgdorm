@@ -652,6 +652,9 @@
 /reference/models-and-types/#numeric-numeric
 /reference/models-and-types/#maxlen-maxlen
 /reference/models-and-types/#timestamp-timestamp
+/reference/models-and-types/#inet-inet
+/reference/models-and-types/#cidr-cidr
+/reference/models-and-types/#pginfinity-pginfinity
 /reference/models-and-types/#range-range
 /reference/models-and-types/#json-json
 /reference/models-and-types/#jsonb-jsonb
@@ -1016,6 +1019,7 @@
 /reference/migrations-ops/#legacy-brownfield-expression-escape-hatches
 /reference/migrations-ops/#legacy_check-legacy_check
 /reference/migrations-ops/#legacy_where-legacy_where
+/reference/migrations-ops/#legacy_index_expr-legacy_index_expr
 /reference/migrations-ops/#legacy_generated-legacy_generated
 /reference/migrations-ops/#rename-legacy-routine-operations
 /reference/migrations-ops/#renameconstraint-renameconstraint

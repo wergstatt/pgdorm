@@ -4,7 +4,13 @@ import json
 from pathlib import Path
 from typing import assert_never
 
-from pgdorm.migrate._assimilate import introspect_catalog_extras, plan_adoption, render_phased_sql
+from pgdorm._pgdorm import PostgresError
+from pgdorm.migrate._assimilate import (
+    format_pg_error,
+    introspect_catalog_extras,
+    plan_adoption,
+    render_phased_sql,
+)
 from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
     FunctionSnapshot,
@@ -60,8 +66,16 @@ from pgdorm.migrate.enums import AdoptOutputFormat
 from pgdorm.model import JsonObject, JsonValue
 
 
+def _resolve_adoption_target(adoption: str | None, app_target: str) -> str:
+    """Resolve `--adoption`, defaulting to `<app_module>:ADOPTION_MAP` when omitted."""
+    if adoption is not None:
+        return adoption
+    mod_name = app_target.split(":", 1)[0]
+    return f"{mod_name}:ADOPTION_MAP"
+
+
 async def cmd_adopt_plan(ctx: AppContext, cmd: AdoptPlanCmd) -> CmdResult:
-    adoption = import_adoption_map(cmd.adoption)
+    adoption = import_adoption_map(_resolve_adoption_target(cmd.adoption, ctx.app_target))
     ap = await plan_adoption(
         ctx.pool,
         ctx.app.tables,
@@ -99,7 +113,7 @@ async def cmd_adopt_plan(ctx: AppContext, cmd: AdoptPlanCmd) -> CmdResult:
 
 
 async def cmd_adopt_apply(ctx: AppContext, cmd: AdoptApplyCmd) -> CmdResult:
-    adoption = import_adoption_map(cmd.adoption)
+    adoption = import_adoption_map(_resolve_adoption_target(cmd.adoption, ctx.app_target))
     ap = await plan_adoption(
         ctx.pool,
         ctx.app.tables,
@@ -120,23 +134,30 @@ async def cmd_adopt_apply(ctx: AppContext, cmd: AdoptApplyCmd) -> CmdResult:
     if ap.plan.is_empty:  # pragma: no cover - already adopted no-op
         return CmdResult(output=json.dumps(None, indent=2) if ctx.as_json else "Already adopted.")
     latest = await latest_applied(ctx.pool, target_schema=ctx.schema)
-    rec, _ = await execute_plan(
-        ctx.pool,
-        ap.plan,
-        scope=ManagedScope(
-            target_schema=ctx.schema,
-            tables=ctx.app.tables,
-            schemas=ctx.schemas,
-            ignore_tables=ctx.ignore_tables | adoption.ignore_tables,
-        ),
-        mode=MigrationModeEnum.SYNC,
-        parent_version=latest[0].version if latest is not None else None,
-        hazards=HazardPolicy(
-            allow_destructive=cmd.allow_destructive,
-            allow_breaking=cmd.allow_breaking,
-        ),
-        lock_policy=ctx.app.lock_policy,
-    )
+    try:
+        rec, _ = await execute_plan(
+            ctx.pool,
+            ap.plan,
+            scope=ManagedScope(
+                target_schema=ctx.schema,
+                tables=ctx.app.tables,
+                schemas=ctx.schemas,
+                ignore_tables=ctx.ignore_tables | adoption.ignore_tables,
+            ),
+            mode=MigrationModeEnum.SYNC,
+            parent_version=latest[0].version if latest is not None else None,
+            hazards=HazardPolicy(
+                allow_destructive=cmd.allow_destructive,
+                allow_breaking=cmd.allow_breaking,
+            ),
+            lock_policy=ctx.app.lock_policy,
+        )
+    except PostgresError as exc:
+        return CmdResult(
+            output="",
+            stderr=format_pg_error(exc, plan=ap.plan, impact_warnings=ap.impact_warnings),
+            exit_code=1,
+        )
     summary: JsonObject = {
         "version": rec.version,
         "title": rec.title,

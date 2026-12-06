@@ -103,6 +103,14 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
     except pg.SchemaLintError:
         print("schema lint caught: SchemaLintError")
         # => schema lint caught: SchemaLintError
+
+    # 5. Compile INET/CIDR containment (`<<`) and verify PgInfinity ordering cleanly.
+    assert date(2026, 1, 1) < pg.PgInfinity.POSITIVE
+    subnet_q = pg.select(GatewaySubnet).where(
+        GatewaySubnet.host_ip.inet_contained_by(IPv4Network("10.0.0.0/8"))
+        & GatewaySubnet.active_window.overlaps(pg.Range(lower=date(2026, 1, 1), upper=None))
+    )
+    assert "<<" in pg.compile(subnet_q).sql
 ```
 <!-- /dorm:code -->
 

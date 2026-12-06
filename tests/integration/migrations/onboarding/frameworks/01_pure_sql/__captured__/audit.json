@@ -275,6 +275,13 @@
   "migratable": true,
   "schema": "public",
   "table_count": 5,
+  "tables": [
+    "amenities",
+    "dormitories",
+    "room_amenities",
+    "room_categories",
+    "rooms"
+  ],
   "type_table_candidates": [
     {
       "code_column": "name",

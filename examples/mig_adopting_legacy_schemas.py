@@ -176,7 +176,10 @@ async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
     print(f"legacy_* escape hatches in_sync={drift.in_sync}")
     # => legacy_* escape hatches in_sync=True
 
-    # 2. Before renaming a table in AdoptionMap, check downstream views/triggers/routines.
+    # 2. Before renaming a table in AdoptionMap, check downstream views/triggers/routines,
+    #    and wrap pre-existing expression indexes via pgm.legacy_index_expr(...).
+    legacy_expr_idx = pg.Index(pgm.legacy_index_expr("lower(code)"))
+    assert len(legacy_expr_idx.col_refs) == 1
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
     live = await pgm.introspect_schema(pool, schema_name)

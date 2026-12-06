@@ -155,6 +155,9 @@
   "migratable": true,
   "schema": "public",
   "table_count": 1,
+  "tables": [
+    "guests"
+  ],
   "type_table_candidates": [],
   "unmanaged_objects": {
     "extensions": [

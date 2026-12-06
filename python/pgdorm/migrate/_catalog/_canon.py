@@ -112,27 +112,43 @@ def _scratch_ddl(scratch_name: str, tbl: TableSnapshot) -> RustCompiledDdl:
     return RustCompiledDdl.create_temp_scratch(scratch_name, list(tbl.columns), chk_specs)
 
 
+def can_canon_index_exprs(exprs: tuple[str | None, ...], declared_funcs: frozenset[str]) -> bool:
+    if not any(exprs):
+        return False
+    for expr in exprs:
+        if expr is None:
+            continue
+        for fschema, fname in extract_default_func_names(expr):
+            if fschema not in (None, "pg_catalog") or fname in declared_funcs:
+                return False
+    return True
+
+
 def _scratch_index_ddls(
     uncached: Sequence[tuple[str, TableSnapshot, _CanonCacheKey]],
-) -> tuple[list[RustCompiledDdl], dict[str, tuple[str, str]]]:
+    declared_funcs: frozenset[str] = frozenset(),
+) -> tuple[list[RustCompiledDdl], dict[str, tuple[str, str, bool]]]:
     ddls: list[RustCompiledDdl] = []
-    cix_to_target: dict[str, tuple[str, str]] = {}
+    cix_to_target: dict[str, tuple[str, str, bool]] = {}
     for tbl_idx, (tname, tbl, _) in enumerate(uncached):
         scratch = f"_pgdorm_canon_{tbl_idx}"
         for idx_pos, idx in enumerate(tbl.indexes):
-            if idx.where_sql is None and not any(idx.exprs):
+            canon_exprs = can_canon_index_exprs(idx.exprs, declared_funcs)
+            if idx.where_sql is None and not canon_exprs:
                 continue
             cix_name = f"_pgdorm_cix_{tbl_idx}_{idx_pos}"
-            cix_to_target[cix_name] = (tname, idx.name)
+            cix_to_target[cix_name] = (tname, idx.name, canon_exprs)
+            cols = list(idx.columns) if canon_exprs or not any(idx.exprs) else [tbl.columns[0].name]
+            exprs = list(idx.exprs) if canon_exprs else []
             ddls.append(
                 RustCompiledDdl.create_index(
                     _ScratchIndexDdlSpec(
                         schema="pg_temp",
                         table=scratch,
                         name=cix_name,
-                        columns=list(idx.columns),
+                        columns=cols,
                         where_sql=idx.where_sql,
-                        exprs=list(idx.exprs),
+                        exprs=exprs,
                     )
                 )
             )
@@ -141,22 +157,24 @@ def _scratch_index_ddls(
 
 def _parse_canon_index_rows(
     rows: Sequence[ResultRow],
-    cix_to_target: Mapping[str, tuple[str, str]],
+    cix_to_target: Mapping[str, tuple[str, str, bool]],
     col_map_by_rel: Mapping[str, dict[int, str]],
     wheres_by_table: dict[str, dict[str, str]],
     exprs_by_table: dict[str, dict[str, tuple[str | None, ...]]],
 ) -> None:
     for rel, cix_name, raw_indkey, raw_nkey, raw_pred, raw_indexdef in rows:
-        tname, orig_idx_name = cix_to_target[str(cix_name)]
+        tname, orig_idx_name, canon_exprs = cix_to_target[str(cix_name)]
         if raw_pred is not None:
             norm_where = normalize_sql_expr(str(raw_pred))
             if norm_where is not None:  # pragma: no branch
                 wheres_by_table[tname][orig_idx_name] = norm_where
+        if not canon_exprs:
+            continue
         key_attnums = as_int_list(raw_indkey)[: as_int(raw_nkey)]
         _, raw_exprs, _ = parse_indexdef_keys(
             str(raw_indexdef), key_attnums, col_map_by_rel.get(str(rel), {})
         )
-        if raw_exprs:
+        if raw_exprs:  # pragma: no branch
             exprs_by_table[tname][orig_idx_name] = tuple(
                 normalize_sql_expr(e) if e is not None else None for e in raw_exprs
             )
@@ -244,10 +262,11 @@ async def _fetch_uncached_canon(
     pool: Pool,
     uncached: Sequence[tuple[str, TableSnapshot, _CanonCacheKey]],
     schema: str,
+    declared_funcs: frozenset[str] = frozenset(),
 ) -> dict[str, _CanonTableResult]:
     pk_checks, all_names = _collect_pk_func_checks(tbl for _, tbl, _ in uncached)
     scratch_to_orig = {f"_pgdorm_canon_{idx}": tname for idx, (tname, _, _) in enumerate(uncached)}
-    idx_ddls, cix_to_target = _scratch_index_ddls(uncached)
+    idx_ddls, cix_to_target = _scratch_index_ddls(uncached, declared_funcs)
 
     # Single 1-RTT fused pipeline: BEGIN + optional search_path + optional pg_proc lookup +
     # CREATE TEMP TABLE ... ON COMMIT DROP + scratch indexes + catalog SELECTs + COMMIT.
@@ -389,7 +408,8 @@ async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> 
             uncached.append((tname, tbl, cache_key))
 
     if uncached:
-        results.update(await _fetch_uncached_canon(pool, uncached, desired.schema))
+        declared_funcs = frozenset(fn.name.lower() for fn in desired.functions)
+        results.update(await _fetch_uncached_canon(pool, uncached, desired.schema, declared_funcs))
 
     return _apply_canon_results(desired, results)
 

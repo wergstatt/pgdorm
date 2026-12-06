@@ -20,7 +20,7 @@ _NUMERIC_RE = re.compile(r"^numeric\((\d+)(?:,(\d+))?\)$")
 
 _INTERVAL_RE = re.compile(r"^interval(?:\s+[a-z]+(?:\s+to\s+[a-z]+)?)?(?:\s*\(\d+\))?$")
 
-_TEMPORAL_PREC_RE = re.compile(r"^(timestamp|time)\(\d+\)( (?:with|without) time zone)$")
+_TEMPORAL_PREC_RE = re.compile(r"^(timestamp|time)\(6\)( (?:with|without) time zone)$")
 
 _STR_LIT_RE = re.compile(r"^'((?:[^']|'')*)'(?:::[a-zA-Z0-9_.\"\s\[\]()]+)?$")
 

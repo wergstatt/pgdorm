@@ -322,7 +322,7 @@ async def test_view_and_matview_dependencies_block_drop_and_retype_preflight(
 
 <!-- dorm:wire mig_online_ddl_and_hazards -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 258 statements in 58 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 262 statements in 58 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──
@@ -515,7 +515,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- … 212 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
+-- … 216 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
 ```
 
 </details>

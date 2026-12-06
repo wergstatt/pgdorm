@@ -76,6 +76,17 @@ def test_sig_sync_collapses_multiline_constants_and_suppresses_builtin_docs() ->
     assert sig_sync.extract_symbol_doc("pgdorm.migrate", "LEGACY_MIGRATION_TABLES") is None
     assert sig_sync.extract_symbol_doc("pgdorm.migrate", "AuditSeverity") is None
 
+    select_sig = sig_sync.render_symbol_code("pgdorm.typing", "Select")
+    assert "def where(" in select_sig
+    assert "def columns(" in select_sig
+    assert "def join(" in select_sig
+    assert "def semi_join(" in select_sig
+    assert len(select_sig.splitlines()) > 10
+
+    insert_sig = sig_sync.render_symbol_code("pgdorm.typing", "Insert")
+    assert "def values(" in insert_sig
+    assert "def returning(" in insert_sig
+
 
 def test_usage_index_and_coverage_report() -> None:
     sys.path.insert(0, str(REPO_ROOT / "tools"))

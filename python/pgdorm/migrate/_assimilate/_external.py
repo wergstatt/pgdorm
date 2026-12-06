@@ -1,8 +1,73 @@
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
-from pgdorm.migrate._assimilate._adoption import AdoptionPlan
+from pgdorm._pgdorm import PostgresError
+from pgdorm.migrate._assimilate._adoption import AdoptionImpactWarning, AdoptionPlan
 from pgdorm.migrate._catalog import MigrationStep, QueryAction
 from pgdorm.migrate._plan import MigrationPlan
+
+_PIPELINE_STEP_RE = re.compile(r"\(pipeline step (\d+)(?:,[^)]*)?\)")
+_DEPENDENT_OBJECTS_SQLSTATE = "2BP01"
+
+
+def parse_pipeline_step_index(exc: PostgresError) -> int | None:
+    """Extract the 0-based pipeline step index from a `PostgresError` message or metadata."""
+    m = _PIPELINE_STEP_RE.search(str(exc))
+    if m is not None:
+        return int(m.group(1))
+    return exc.stmt_index
+
+
+def _append_step_context(
+    lines: list[str],
+    exc: PostgresError,
+    plan: MigrationPlan | None,
+) -> None:
+    step_idx = parse_pipeline_step_index(exc)
+    if step_idx is not None and plan is not None and 0 <= step_idx < len(plan.steps):
+        step = plan.steps[step_idx]
+        lines.append(f"  Failed step [{step_idx}]: {step.description}")
+        sql = step.sql or exc.sql
+        if sql:
+            lines.append(f"  SQL: {sql}")
+        return
+    if step_idx is not None:
+        lines.append(f"  Failed pipeline step: {step_idx}")
+    if exc.sql:
+        lines.append(f"  SQL: {exc.sql}")
+
+
+def format_pg_error(
+    exc: PostgresError,
+    *,
+    plan: MigrationPlan | None = None,
+    impact_warnings: Sequence[AdoptionImpactWarning] = (),
+) -> str:
+    """Render a clean diagnostic for a PostgreSQL error during CLI DDL execution."""
+    msg = exc.message or str(exc)
+    header = (
+        f"PostgreSQL error [{exc.sqlstate}]: {msg}" if exc.sqlstate else f"PostgreSQL error: {msg}"
+    )
+    lines = [header]
+    if exc.detail:
+        lines.append(f"  Detail: {exc.detail}")
+    if exc.hint:
+        lines.append(f"  Hint: {exc.hint}")
+    _append_step_context(lines, exc, plan)
+    if exc.sqlstate == _DEPENDENT_OBJECTS_SQLSTATE:
+        if impact_warnings:
+            lines.append("  Impacted dependent objects (from AdoptionPlan.impact_warnings):")
+            lines.extend(
+                f"    - [{w.object_kind.upper()}] {w.object_name}: {w.detail}"
+                for w in impact_warnings
+            )
+        else:
+            lines.append(
+                "  Hint: drop and recreate dependent views/objects inside an external "
+                "transaction (see `execute_plan_tx`)."
+            )
+    return "\n".join(lines)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

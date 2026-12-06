@@ -215,6 +215,14 @@
   "migratable": true,
   "schema": "public",
   "table_count": 6,
+  "tables": [
+    "amenity",
+    "dormitory",
+    "frontdesknote",
+    "room",
+    "roomamenity",
+    "roomcategory"
+  ],
   "type_table_candidates": [
     {
       "code_column": "name",

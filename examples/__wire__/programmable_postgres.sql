@@ -163,7 +163,7 @@ CREATE TABLE IF NOT EXISTS desk.guest (
 CREATE INDEX IF NOT EXISTS ix_hlopfaiy
   ON desk.guest (last_name, guest_id)
 -- [26]
-CREATE INDEX IF NOT EXISTS ix_rgcvnxex
+CREATE INDEX IF NOT EXISTS ix_otcfelss
   ON desk.guest USING gin ((desk.immutable_unaccent(last_name)) gin_trgm_ops)
 -- [27]
 CREATE INDEX IF NOT EXISTS ix_ebqgezgc

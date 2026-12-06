@@ -68,6 +68,11 @@ Moving an existing codebase? Read **[Porting Existing Apps](porting-existing-app
 
 ### SQLAlchemy 2, Tortoise, Piccolo & Peewee → `pgdorm`
 
+!!! tip "Quick API translations from SQLAlchemy & Django"
+    - **Membership**: `.in_(ids)` / `id__in=ids` → `.in_any(ids)` (always compiles to constant-shape `= ANY($1)`).
+    - **Column aliases**: `.label("total")` → `.alias("total")`.
+    - **Column projection**: `select(User.id, User.email)` → `pg.select(User).columns(User.user_id, User.email)`.
+
 | Peer Pattern | `pgdorm` Equivalent |
 | :--- | :--- |
 | `select(User).options(joinedload(User.org))` | `pg.select(User).join(Org).into(UserWithOrg)` (1 RTT) |

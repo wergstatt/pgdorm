@@ -179,6 +179,12 @@
   "migratable": true,
   "schema": "public",
   "table_count": 4,
+  "tables": [
+    "dormitories",
+    "room_categories",
+    "room_type",
+    "rooms"
+  ],
   "type_table_candidates": [
     {
       "code_column": "email",

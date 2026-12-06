@@ -345,7 +345,7 @@ def test_merge_expr_values_and_on_validation() -> None:
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(
-            Guest.first_name.to(pg.func("upper", StageGuestFeed.first_name)),
+            Guest.first_name.to(pg.func("upper", StageGuestFeed.first_name, returns=str)),
             last_name=StageGuestFeed.last_name,
             country=pg.func("coalesce", StageGuestFeed.country, Guest.country),
         )

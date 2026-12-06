@@ -274,6 +274,7 @@ class OnboardingReport:
             "schema": self.schema,
             "migratable": self.migratable,
             "table_count": len(self.snapshot.tables),
+            "tables": sorted(t for t in self.snapshot.tables if t not in self.ignored_tables),
             "ignored_tables": sorted(self.ignored_tables),
             "counts": {
                 "blocker": len(self.blockers),
