@@ -131,10 +131,6 @@ async def query_asof_and_knn(pool: pg.Pool) -> None:
         )
         .columns(Booking.reference_code, TariffQuote.nightly_rate)
     )
-    asof_row = await pool.one(asof_q)
-    print(f"asof_rate={asof_row[0]}:{asof_row[1]}")
-    # => asof_rate=LIS-701:110.00
-
     # 2. knn_join(k=2): 2 closest quotes in either direction (+1h=130.00 and -2h=110.00).
     knn_q = (
         pg.select(Booking)
@@ -147,7 +143,13 @@ async def query_asof_and_knn(pool: pg.Pool) -> None:
         )
         .columns(Booking.reference_code, TariffQuote.nightly_rate)
     )
-    knn_rows = await pool.all(knn_q)
+    async with pool.pipeline() as pipe:
+        h_asof = pipe.add(asof_q)
+        h_knn = pipe.add(knn_q)
+    asof_row = h_asof.one()
+    print(f"asof_rate={asof_row[0]}:{asof_row[1]}")
+    # => asof_rate=LIS-701:110.00
+    knn_rows = h_knn.all()
     print(f"knn_rates={[str(r[1]) for r in knn_rows]}")
     # => knn_rates=['130.00', '110.00']
 
@@ -176,8 +178,11 @@ async def query_asof_and_knn(pool: pg.Pool) -> None:
     # => plans_indexed=asof:True,knn:True
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> None:
     await seed_quotes_and_bookings(pool)
+
+
+async def run(pool: pg.Pool) -> None:
     await query_asof_and_knn(pool)
 
 
@@ -186,6 +191,7 @@ async def main() -> None:
         await pool.drop_schema(SCHEMA, if_exists=True, cascade=True)
         await pool.create_schema(SCHEMA)
         async with await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA) as scoped:
+            await setup(scoped)
             await run(scoped)
 
 

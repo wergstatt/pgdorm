@@ -71,9 +71,13 @@ AWARD_PEANUT_POINTS = pg.prepare(
 
 async def kiosk_lookup_prepared(pool: pg.Pool) -> None:
     # Bind positionally or by keyword; zero Python AST or Rust SQL compilation per call.
-    jumbo = await pool.one(GUEST_BY_EMAIL_FN.bind("jumbo@savanna.org"))
-    pip = await pool.one(GUEST_BY_EMAIL.bind(email="pip@borneo.org"))
-    both = await pool.all(GUESTS_BY_EMAILS.bind(emails=["jumbo@savanna.org", "pip@borneo.org"]))
+    async with pool.pipeline() as pipe:
+        h_jumbo = pipe.add(GUEST_BY_EMAIL_FN.bind("jumbo@savanna.org"))
+        h_pip = pipe.add(GUEST_BY_EMAIL.bind(email="pip@borneo.org"))
+        h_both = pipe.add(GUESTS_BY_EMAILS.bind(emails=["jumbo@savanna.org", "pip@borneo.org"]))
+    jumbo = h_jumbo.one()
+    pip = h_pip.one()
+    both = h_both.all()
     print(f"kiosk hits: {jumbo.full_name} & {pip.full_name} ({len(both)} via = ANY($1))")
     print(f"params={GUESTS_BY_EMAILS.param_names}")
     # => kiosk hits: Jumbo Kalahari & Pip Kinabatangan (2 via = ANY($1))
@@ -122,11 +126,16 @@ async def read_pool_type_safety(pool: pg.Pool) -> None:
     # => ReadPool prepared hit: Jumbo Kalahari in 1 RTT
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> tuple[int, int]:
     await pool.create_all(*ACT2_TABLES)
     dorm, _, guests = await seed_lisbon_dorm(pool)
+    return dorm.dormitory_id, guests[0].guest_id
+
+
+async def run(pool: pg.Pool, ctx: tuple[int, int]) -> None:
+    dorm_id, guest_id = ctx
     await kiosk_lookup_prepared(pool)
-    await prepared_dml_pipeline(pool, dorm.dormitory_id, guests[0].guest_id)
+    await prepared_dml_pipeline(pool, dorm_id, guest_id)
     await read_pool_type_safety(pool)
 
 
@@ -135,7 +144,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        ctx = await setup(pool)
+        await run(pool, ctx)
     finally:
         await pool.close()
 

@@ -7,7 +7,9 @@ from docsgen.paths import WIRE_DIR
 _FLUSH_RE = re.compile(r"^-- flush (\d+) · (\d+) RTT(?: · error (\w+))?$")
 _STMT_RE = re.compile(r"^-- \[(\d+)\](?: → (\d+) (rows?|affected))?$")
 _SETUP_RE = re.compile(r"^(BEGIN|COMMIT|CREATE |ALTER |COMMENT )")
-_TYPE_SEED_RE = re.compile(r'^INSERT INTO "?[a-z_]+_type"? .*ON CONFLICT', re.DOTALL)
+_TYPE_SEED_RE = re.compile(
+    r'^INSERT INTO (?:"?[a-z_][a-z0-9_]*"?\.)?"?[a-z_]+_type"? .*ON CONFLICT', re.DOTALL
+)
 _TOTAL_RE = re.compile(r"^-- round trips: (\d+)$", re.MULTILINE)
 
 BOOK_STATEMENT_LIMIT = 40

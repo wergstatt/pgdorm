@@ -11,32 +11,6 @@ SCHEMA = "ex_keyset_pagination_plans"
 
 
 async def paginate_guest_directory(pool: pg.Pool) -> None:
-    await pool.execute(
-        pg.insert_many(
-            Guest,
-            [
-                Guest(
-                    email="ada@savanna.org",
-                    first_name="Ada",
-                    last_name="Amboseli",
-                    species_type_id=Species.SAVANNA,
-                ),
-                Guest(
-                    email="babar@forest.org",
-                    first_name="Babar",
-                    last_name="Celesteville",
-                    species_type_id=Species.FOREST,
-                ),
-                Guest(
-                    email="dumbo@pygmy.org",
-                    first_name="Dumbo",
-                    last_name="Kinabatangan",
-                    species_type_id=Species.PYGMY,
-                ),
-            ],
-        )
-    )
-
     # Page 1: deterministic tie-breaker on `(last_name, guest_id)` matches `idx_guest_directory`.
     page1 = await pool.all(
         pg.select(Guest).order_by(Guest.last_name.asc(), Guest.guest_id.asc()).limit(2)
@@ -100,9 +74,37 @@ async def nested_rooms_with_lateral_jsonb(pool: pg.Pool) -> None:
     # => lateral_jsonb nested 12 rooms (first 3: ['101', '102', '103'])
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> None:
     await pool.create_all(*ACT1_TABLES)
     await seed_lisbon_dorm(pool)
+    await pool.execute(
+        pg.insert_many(
+            Guest,
+            [
+                Guest(
+                    email="ada@savanna.org",
+                    first_name="Ada",
+                    last_name="Amboseli",
+                    species_type_id=Species.SAVANNA,
+                ),
+                Guest(
+                    email="babar@forest.org",
+                    first_name="Babar",
+                    last_name="Celesteville",
+                    species_type_id=Species.FOREST,
+                ),
+                Guest(
+                    email="dumbo@pygmy.org",
+                    first_name="Dumbo",
+                    last_name="Kinabatangan",
+                    species_type_id=Species.PYGMY,
+                ),
+            ],
+        )
+    )
+
+
+async def run(pool: pg.Pool) -> None:
     await paginate_guest_directory(pool)
     await nested_rooms_with_lateral_jsonb(pool)
 
@@ -112,6 +114,7 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
+        await setup(pool)
         await run(pool)
     finally:
         await pool.close()

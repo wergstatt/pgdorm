@@ -60,9 +60,12 @@ async def merge_nightly_ota_feed(pool: pg.Pool) -> None:
     # => total guests after merge: 4
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> None:
     await pool.create_all(*ACT1_TABLES)
     await seed_lisbon_dorm(pool)
+
+
+async def run(pool: pg.Pool) -> None:
     await merge_nightly_ota_feed(pool)
 
 
@@ -71,6 +74,7 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
+        await setup(pool)
         await run(pool)
     finally:
         await pool.close()

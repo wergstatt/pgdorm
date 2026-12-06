@@ -20,7 +20,7 @@
 Both methods check `target`'s schema at compile time for a non-partial B-tree index, unique constraint, or primary key whose leading columns cover `(*eq_cols_in_any_order, order_col)`. A single-column FK index on `dormitory_id` alone is **not** enough — without `effective_at` right behind it, PostgreSQL would have to fetch and sort every historical quote per dormitory on every outer row.
 
 <!-- dorm:code asof_and_knn_joins#query_asof_and_knn -->
-```python title="examples/asof_and_knn_joins.py · query_asof_and_knn" hl_lines="15 31 44 55"
+```python title="examples/asof_and_knn_joins.py · query_asof_and_knn" hl_lines="30 33 46 57"
 async def query_asof_and_knn(pool: pg.Pool) -> None:
     # 1. asof_join: latest tariff effective at or before Booking.created_at (1 B-tree seek).
     asof_q = (
@@ -33,10 +33,6 @@ async def query_asof_and_knn(pool: pg.Pool) -> None:
         )
         .columns(Booking.reference_code, TariffQuote.nightly_rate)
     )
-    asof_row = await pool.one(asof_q)
-    print(f"asof_rate={asof_row[0]}:{asof_row[1]}")
-    # => asof_rate=LIS-701:110.00
-
     # 2. knn_join(k=2): 2 closest quotes in either direction (+1h=130.00 and -2h=110.00).
     knn_q = (
         pg.select(Booking)
@@ -49,7 +45,13 @@ async def query_asof_and_knn(pool: pg.Pool) -> None:
         )
         .columns(Booking.reference_code, TariffQuote.nightly_rate)
     )
-    knn_rows = await pool.all(knn_q)
+    async with pool.pipeline() as pipe:
+        h_asof = pipe.add(asof_q)
+        h_knn = pipe.add(knn_q)
+    asof_row = h_asof.one()
+    print(f"asof_rate={asof_row[0]}:{asof_row[1]}")
+    # => asof_rate=LIS-701:110.00
+    knn_rows = h_knn.all()
     print(f"knn_rates={[str(r[1]) for r in knn_rows]}")
     # => knn_rates=['130.00', '110.00']
 

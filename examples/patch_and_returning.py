@@ -129,8 +129,12 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
         # => overcrowded room blocked: ck_pudrvrvh
 
 
-async def run(pool: pg.Pool) -> None:
-    dorm, pip = await check_in_pip(pool)
+async def setup(pool: pg.Pool) -> tuple[Dormitory, Guest]:
+    return await check_in_pip(pool)
+
+
+async def run(pool: pg.Pool, ctx: tuple[Dormitory, Guest]) -> None:
+    dorm, pip = ctx
 
     pip = await patch_guest(pool, pip.guest_id, marketing_opt_in=True)
     print(f"opted in: phone={pip.phone}, country={pip.country}, opt_in={pip.marketing_opt_in}")
@@ -149,7 +153,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        ctx = await setup(pool)
+        await run(pool, ctx)
     finally:
         await pool.close()
 

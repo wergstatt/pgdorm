@@ -144,17 +144,22 @@ async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
 
 <!-- dorm:wire assimilating_legacy_hostel -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 164 statements in 44 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 150 statements in 36 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/assimilating_legacy_hostel.sql
 
--- ── round trip 1 · 3 statements pipelined ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
+-- ── round trip 1 · 4 statements pipelined ──
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
+-- → 1 row
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 1 row
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
@@ -311,12 +316,17 @@ FROM pg_catalog.pg_depend
 WHERE objid = ANY($1) AND deptype = ANY($2);
 -- → 4 rows
 
--- ── round trip 9 · 3 statements pipelined ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
+-- ── round trip 9 · 4 statements pipelined ──
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
+-- → 1 row
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 1 row
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
@@ -371,7 +381,7 @@ JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
 -- → 186 rows
 
--- … 121 more statements in examples/__wire__/assimilating_legacy_hostel.sql
+-- … 105 more statements in examples/__wire__/assimilating_legacy_hostel.sql
 ```
 
 </details>

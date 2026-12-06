@@ -78,15 +78,19 @@ async def first_table(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_internship -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 1229 statements in 249 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 758 statements in 122 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 · 3 statements pipelined ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
+-- ── round trip 1 · 4 statements pipelined ──
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
@@ -102,12 +106,16 @@ FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC;
 
--- ── round trip 3 · 3 statements pipelined ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
+-- ── round trip 3 · 4 statements pipelined ──
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
@@ -131,34 +139,6 @@ ORDER BY migration_id DESC
 LIMIT $3;
 
 -- ── round trip 6 · 3 statements pipelined ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
-SELECT objid, refobjid
-FROM pg_catalog.pg_depend
-WHERE deptype = $1;
--- → 348 rows
-SELECT oid, extname
-FROM pg_catalog.pg_extension
-ORDER BY extname ASC;
--- → 4 rows
-
--- ── round trip 7 ──
-SELECT nspname
-FROM pg_catalog.pg_namespace
-WHERE nspname = ANY($1)
-ORDER BY nspname ASC;
-
--- ── round trip 8 ──
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_id DESC
-LIMIT $3;
-
--- ── round trip 9 · 3 statements pipelined ──
 UPDATE _pgdorm.migration
 SET
   migration_status_type_id = $1,
@@ -173,7 +153,7 @@ INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4);
 -- → 1 affected
 
--- ── round trip 10 · 14 statements pipelined ──
+-- ── round trip 7 · 14 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
@@ -216,12 +196,17 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- ── round trip 11 · 3 statements pipelined ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
+-- ── round trip 8 · 4 statements pipelined ──
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
+-- → 1 row
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 1 row
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
@@ -232,7 +217,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 12 · 9 statements pipelined ──
+-- ── round trip 9 · 9 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -276,7 +261,7 @@ JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
 -- → 186 rows
 
--- … 1186 more statements in examples/__wire__/mig_internship.sql
+-- … 717 more statements in examples/__wire__/mig_internship.sql
 ```
 
 </details>

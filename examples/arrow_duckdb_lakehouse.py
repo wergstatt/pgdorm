@@ -18,11 +18,6 @@ SCHEMA = "ex_arrow_duckdb_lakehouse"
 
 
 async def etl_ingest_from_polars(pool: pg.Pool, dormitory_id: int, room_ids: list[int]) -> None:
-    await pool.create_partition(
-        DoorEvent,
-        name="door_event_2026_07",
-        for_values="FROM ('2026-07-01 00:00:00+00') TO ('2026-08-01 00:00:00+00')",
-    )
     # ETL / EtLT: normalize & type raw scans in Polars, then bulk-load via COPY BINARY.
     initial_df = pl.DataFrame(
         {
@@ -135,12 +130,21 @@ async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int, room
     # => Reverse ETL: wrote 1 audited row from DuckDB back to PostgreSQL (total=5)
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> tuple[int, list[int]]:
     await pool.create_all(*ACT4_TABLES)
     dorm, rooms, _ = await seed_lisbon_dorm(pool)
-    room_ids = [r.room_id for r in rooms]
-    await etl_ingest_from_polars(pool, dorm.dormitory_id, room_ids)
-    await lakehouse_audit_and_reverse_etl(pool, dorm.dormitory_id, room_ids[1])
+    await pool.create_partition(
+        DoorEvent,
+        name="door_event_2026_07",
+        for_values="FROM ('2026-07-01 00:00:00+00') TO ('2026-08-01 00:00:00+00')",
+    )
+    return dorm.dormitory_id, [r.room_id for r in rooms]
+
+
+async def run(pool: pg.Pool, ctx: tuple[int, list[int]]) -> None:
+    dorm_id, room_ids = ctx
+    await etl_ingest_from_polars(pool, dorm_id, room_ids)
+    await lakehouse_audit_and_reverse_etl(pool, dorm_id, room_ids[1])
 
 
 async def main() -> None:
@@ -148,7 +152,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        ctx = await setup(pool)
+        await run(pool, ctx)
     finally:
         await pool.close()
 

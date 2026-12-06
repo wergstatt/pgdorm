@@ -186,8 +186,11 @@ async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
     # => N+1 detector flagged: 3x same SQL shape
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> None:
     await pool.create_all(*ACT1_TABLES)
+
+
+async def run(pool: pg.Pool) -> None:
     await exercise_desk_api(pool)
     await preflight_doctor_and_n_plus_one(pool)
 
@@ -197,6 +200,7 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
+        await setup(pool)
         await run(pool)
     finally:
         await pool.close()

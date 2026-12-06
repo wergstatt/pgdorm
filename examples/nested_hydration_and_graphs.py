@@ -135,7 +135,7 @@ async def split_load_vs_cartesian_trap(pool: pg.Pool) -> None:
     # => pool.json (1 RTT): [{"reference_code":"FN-NH-001"},{"reference_code":"FN-NH-002"}]
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> None:
     await pool.create_all(*ACT2_TABLES)
     iberia = await pool.one(
         pg.insert(Region).values(Region(code="IBE", name="Iberia")).returning(Region)
@@ -216,6 +216,9 @@ async def run(pool: pg.Pool) -> None:
             ],
         )
     )
+
+
+async def run(pool: pg.Pool) -> None:
     await nested_into_multi_hop_board(pool)
     await split_load_vs_cartesian_trap(pool)
 
@@ -225,6 +228,7 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
+        await setup(pool)
         await run(pool)
     finally:
         await pool.close()

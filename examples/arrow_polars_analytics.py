@@ -146,12 +146,17 @@ async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
     # => denied badges: ['TRUNK-03']
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> tuple[int, list[int]]:
     await pool.create_all(*ACT4_TABLES)
     dorm, rooms, _ = await seed_lisbon_dorm(pool)
     await create_monthly_partitions(pool)
-    await ingest_door_scans(pool, dorm.dormitory_id, [r.room_id for r in rooms])
-    await analyze_with_polars(pool, dorm.dormitory_id)
+    return dorm.dormitory_id, [r.room_id for r in rooms]
+
+
+async def run(pool: pg.Pool, ctx: tuple[int, list[int]]) -> None:
+    dorm_id, room_ids = ctx
+    await ingest_door_scans(pool, dorm_id, room_ids)
+    await analyze_with_polars(pool, dorm_id)
 
 
 async def main() -> None:
@@ -159,7 +164,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        ctx = await setup(pool)
+        await run(pool, ctx)
     finally:
         await pool.close()
 

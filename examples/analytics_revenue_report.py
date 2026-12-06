@@ -102,15 +102,6 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         .group_by(pg.rollup(Dormitory.city))
         .order_by(pg.col_ref("is_total").asc(), Dormitory.city.asc(nulls_last=True))
     )
-    print("ROLLUP revenue by city:")
-    # => ROLLUP revenue by city:
-    for city, is_total, gross, peanuts in await pool.all(rollup_q):
-        label = "ALL CITIES" if is_total else city
-        print(f"  {label}: gross=EUR {gross}, peanuts=EUR {peanuts or Decimal('0.00')}")
-        # =>   Lisbon: gross=EUR 400.00, peanuts=EUR 40.00
-        # =>   Porto: gross=EUR 530.00, peanuts=EUR 0.00
-        # =>   ALL CITIES: gross=EUR 930.00, peanuts=EUR 40.00
-
     # 2. Window functions + running frame + CASE + .qualify(rn == 1) for top charge per city.
     rn = (
         pg.row_number()
@@ -144,18 +135,34 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         .qualify(rn == 1)
         .order_by(Dormitory.city.asc())
     )
+    async with pool.pipeline() as pipe:
+        h_rollup = pipe.add(rollup_q)
+        h_top = pipe.add(top_q)
+
+    print("ROLLUP revenue by city:")
+    # => ROLLUP revenue by city:
+    for city, is_total, gross, peanuts in h_rollup.all():
+        label = "ALL CITIES" if is_total else city
+        print(f"  {label}: gross=EUR {gross}, peanuts=EUR {peanuts or Decimal('0.00')}")
+        # =>   Lisbon: gross=EUR 400.00, peanuts=EUR 40.00
+        # =>   Porto: gross=EUR 530.00, peanuts=EUR 0.00
+        # =>   ALL CITIES: gross=EUR 930.00, peanuts=EUR 40.00
+
     print("Top charge per city (QUALIFY rn = 1):")
     # => Top charge per city (QUALIFY rn = 1):
-    for top_city, desc, amount, tier, _, run_tot in await pool.all(top_q):
+    for top_city, desc, amount, tier, _, run_tot in h_top.all():
         print(f"  {top_city}: {desc} = EUR {amount} [{tier}] (running={run_tot})")
         # =>   Lisbon: Savanna suite = EUR 360.00 [mammoth_ticket] (running=360.00)
         # =>   Porto: Mammoth loft = EUR 440.00 [mammoth_ticket] (running=440.00)
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> None:
     await pool.create_all(*ACT2_TABLES)
     lisbon, _, guests = await seed_lisbon_dorm(pool)
     await seed_multi_city_folios(pool, lisbon, guests)
+
+
+async def run(pool: pg.Pool) -> None:
     await run_revenue_reports(pool)
 
 
@@ -164,6 +171,7 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
+        await setup(pool)
         await run(pool)
     finally:
         await pool.close()

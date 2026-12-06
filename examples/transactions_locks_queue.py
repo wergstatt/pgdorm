@@ -148,12 +148,14 @@ async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Roo
         .returning(FrontDeskNote)
     )
     # Two night clerks read the same row; Oskar commits first, advancing PostgreSQL's `xmin`.
-    oskar_copy = await pool.one(
-        pg.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == note.front_desk_note_id)
+    note_q = pg.select(FrontDeskNote).where(
+        FrontDeskNote.front_desk_note_id == note.front_desk_note_id
     )
-    maya_stale = await pool.one(
-        pg.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == note.front_desk_note_id)
-    )
+    async with pool.pipeline() as pipe:
+        h_oskar = pipe.add(note_q)
+        h_maya = pipe.add(note_q)
+    oskar_copy = h_oskar.one()
+    maya_stale = h_maya.one()
     await pool.update_versioned(
         oskar_copy, pg.Patch(FrontDeskNote, message="Extra peanuts + fresh hay")
     )
@@ -174,9 +176,13 @@ async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Roo
         # => optimistic retry succeeded: Extra peanuts + fresh hay; quiet floor
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[Guest]]:
     await pool.create_all(*ACT2_TABLES)
-    dorm, rooms, guests = await seed_lisbon_dorm(pool)
+    return await seed_lisbon_dorm(pool)
+
+
+async def run(pool: pg.Pool, ctx: tuple[Dormitory, list[Room], list[Guest]]) -> None:
+    dorm, rooms, guests = ctx
     await savepoints_and_advisory_lock(pool, guests[0])
     await housekeeping_queue_and_notify(pool, rooms)
     await optimistic_locking_with_xmin(pool, dorm, rooms[0])
@@ -187,7 +193,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        ctx = await setup(pool)
+        await run(pool, ctx)
     finally:
         await pool.close()
 

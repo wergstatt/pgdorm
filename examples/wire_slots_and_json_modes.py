@@ -104,7 +104,7 @@ async def concierge_search_and_archival(pool: pg.Pool) -> None:
     # => archived (1 RTT): [('VIP Mud Spa Request',)]
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> None:
     await pool.create_all(*ACT1_TABLES, GuestReview, GuestReviewArchive)
     await seed_lisbon_dorm(pool)
     jumbo, pip = await pool.all(
@@ -149,6 +149,9 @@ async def run(pool: pg.Pool) -> None:
             ],
         )
     )
+
+
+async def run(pool: pg.Pool) -> None:
     await slot_hydration_vs_columnar_arrow(pool)
     await client_vs_server_json_modes(pool)
     await concierge_search_and_archival(pool)
@@ -159,6 +162,7 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
+        await setup(pool)
         await run(pool)
     finally:
         await pool.close()

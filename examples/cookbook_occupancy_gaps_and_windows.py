@@ -140,10 +140,13 @@ async def run_occupancy_analytics(pool: pg.Pool) -> None:
     # => charge percentiles (1 RTT): p50=EUR 240.00 p90=EUR 450.00
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> None:
     await pool.create_all(*ACT2_TABLES)
     lisbon, rooms, guests = await seed_lisbon_dorm(pool)
     await seed_occupancy_schedule(pool, lisbon, rooms, guests)
+
+
+async def run(pool: pg.Pool) -> None:
     await run_occupancy_analytics(pool)
 
 
@@ -152,6 +155,7 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
+        await setup(pool)
         await run(pool)
     finally:
         await pool.close()

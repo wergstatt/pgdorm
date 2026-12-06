@@ -24,33 +24,29 @@ When you only care whether a matching row exists in another table (and don't wan
 `Select.anti_join(target, *, via=None, on=None, where=None)` compiles to `NOT EXISTS (SELECT 1 FROM ...)`, which PostgreSQL flattens into a native **Hash / Merge / Nested Loop Anti Join** and which is **strictly `NULL`-safe** — unlike `NOT IN (SELECT nullable_col ...)`, which silently returns zero rows whenever the subquery yields a single `NULL`.
 
 <!-- dorm:code semi_and_anti_joins#query_semi_and_anti_joins -->
-```python title="examples/semi_and_anti_joins.py · query_semi_and_anti_joins" hl_lines="9 16 27 33"
+```python title="examples/semi_and_anti_joins.py · query_semi_and_anti_joins" hl_lines="19 21 23 29"
 async def query_semi_and_anti_joins(pool: pg.Pool) -> None:
     # 1. semi_join: Dumbo appears once even with two checked-in bookings (no DISTINCT hack).
-    checked_in_guests = await pool.all(
-        pg.select(Guest)
-        .semi_join(Booking, where=Booking.booking_status_type_id == BookingStatus.CHECKED_IN)
-        .order_by(Guest.first_name.asc())
-    )
-    print(f"checked_in_guests={[g.first_name for g in checked_in_guests]}")
-    # => checked_in_guests=['Dumbo']
-
     # 2. anti_join: guests who have zero bookings at all.
-    unbooked_guests = await pool.all(
-        pg.select(Guest).anti_join(Booking).order_by(Guest.first_name.asc())
-    )
-    print(f"unbooked_guests={[g.first_name for g in unbooked_guests]}")
-    # => unbooked_guests=['Horton']
-
-    # 3. Self anti_join with Table.alias(): leaf regions with no children.
-    #    Completely NULL-safe even though Region.parent_region_id contains NULL (Iberia).
+    # 3. Self anti_join with Table.alias(): leaf regions with no children (NULL-safe).
     child_region = Region.alias("child_region")
-    leaf_regions = await pool.all(
-        pg.select(Region)
-        .anti_join(child_region, via=child_region.parent_region_id)
-        .order_by(Region.code.asc())
-    )
-    print(f"leaf_regions={[r.code for r in leaf_regions]}")
+    async with pool.pipeline() as pipe:
+        h_checked_in = pipe.add(
+            pg.select(Guest)
+            .semi_join(Booking, where=Booking.booking_status_type_id == BookingStatus.CHECKED_IN)
+            .order_by(Guest.first_name.asc())
+        )
+        h_unbooked = pipe.add(pg.select(Guest).anti_join(Booking).order_by(Guest.first_name.asc()))
+        h_leaves = pipe.add(
+            pg.select(Region)
+            .anti_join(child_region, via=child_region.parent_region_id)
+            .order_by(Region.code.asc())
+        )
+    print(f"checked_in_guests={[g.first_name for g in h_checked_in.all()]}")
+    # => checked_in_guests=['Dumbo']
+    print(f"unbooked_guests={[g.first_name for g in h_unbooked.all()]}")
+    # => unbooked_guests=['Horton']
+    print(f"leaf_regions={[r.code for r in h_leaves.all()]}")
     # => leaf_regions=['PT-LIS', 'PT-OPO']
 
     # 4. Planner proof: PostgreSQL flattens both into native joins (zero correlated SubPlan).

@@ -45,52 +45,51 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
 
     # All three variants share one `payment` table guarded by an INT4 TypeTable discriminator
     # and auto-generated disjoint CHECK constraints (no string discriminators allowed).
-    await pool.execute(
-        pg.insert(CardPayment).values(
-            CardPayment(
-                booking_id=booking.booking_id,
-                amount=Decimal("180.00"),
-                card_last4="4242",
+    async with pool.pipeline() as pipe:
+        pipe.add(
+            pg.insert(CardPayment).values(
+                CardPayment(
+                    booking_id=booking.booking_id,
+                    amount=Decimal("180.00"),
+                    card_last4="4242",
+                )
             )
         )
-    )
-    await pool.execute(
-        pg.insert(BankTransfer).values(
-            BankTransfer(
-                booking_id=booking.booking_id,
-                amount=Decimal("240.00"),
-                iban="PT50000201231234567890154",
+        pipe.add(
+            pg.insert(BankTransfer).values(
+                BankTransfer(
+                    booking_id=booking.booking_id,
+                    amount=Decimal("240.00"),
+                    iban="PT50000201231234567890154",
+                )
             )
         )
-    )
-    await pool.execute(
-        pg.insert(VoucherPayment).values(
-            VoucherPayment(
-                booking_id=booking.booking_id,
-                amount=Decimal("50.00"),
-                voucher_code="PEANUT-VIP",
+        pipe.add(
+            pg.insert(VoucherPayment).values(
+                VoucherPayment(
+                    booking_id=booking.booking_id,
+                    amount=Decimal("50.00"),
+                    voucher_code="PEANUT-VIP",
+                )
             )
         )
-    )
 
-    # Querying the root `Payment` hydrates exact Python subclasses polymorphically!
-    all_payments = await pool.all(pg.select(Payment).order_by(Payment.payment_id.asc()))
-    print("polymorphic types:", [type(p).__name__ for p in all_payments])
+    # Querying the root `Payment` hydrates exact Python subclasses polymorphically;
+    # querying a variant auto-injects `WHERE "payment_method_type_id" = $1`.
+    async with pool.pipeline() as pipe:
+        h_all = pipe.add(pg.select(Payment).order_by(Payment.payment_id.asc()))
+        h_cards = pipe.add(pg.select(CardPayment))
+        h_summary = pipe.add(
+            pg.select(Payment)
+            .join(PaymentMethodType)
+            .columns(PaymentMethodType.code, Payment.amount)
+            .order_by(Payment.payment_id.asc())
+        )
+    print("polymorphic types:", [type(p).__name__ for p in h_all.all()])
     # => polymorphic types: ['CardPayment', 'BankTransfer', 'VoucherPayment']
-
-    # Querying a variant auto-injects `WHERE "payment_method_type_id" = $1`.
-    cards = await pool.all(pg.select(CardPayment))
-    print("card payments:", [(c.card_last4, str(c.amount)) for c in cards])
+    print("card payments:", [(c.card_last4, str(c.amount)) for c in h_cards.all()])
     # => card payments: [('4242', '180.00')]
-
-    # Join against PaymentMethodType to expose human-readable lookup codes.
-    summary = await pool.all(
-        pg.select(Payment)
-        .join(PaymentMethodType)
-        .columns(PaymentMethodType.code, Payment.amount)
-        .order_by(Payment.payment_id.asc())
-    )
-    print("payment ledger:", [(code, str(amt)) for code, amt in summary])
+    print("payment ledger:", [(code, str(amt)) for code, amt in h_summary.all()])
     # => payment ledger: [('card', '180.00'), ('transfer', '240.00'), ('voucher', '50.00')]
 
 
@@ -129,16 +128,17 @@ async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
     print(f"maintenance #{maint.task_id}: welder={maint.requires_welder} cost={maint.parts_cost}")
     # => maintenance #2: welder=True cost=145.50
 
-    # Querying `MaintenanceTask` auto-joins `task` + `maintenance_task` and returns full models.
-    welding = await pool.all(
-        pg.select(MaintenanceTask).where(MaintenanceTask.requires_welder.is_true())
-    )
-    print("welding jobs:", [j.summary for j in welding])
+    # Querying `MaintenanceTask` auto-joins `task` + `maintenance_task` and returns full models;
+    # querying base `Task` lists the unified work queue without touching subtype tables.
+    async with pool.pipeline() as pipe:
+        h_welding = pipe.add(
+            pg.select(MaintenanceTask).where(MaintenanceTask.requires_welder.is_true())
+        )
+        h_queue = pipe.add(pg.select(Task).order_by(Task.task_id.asc()))
+    print("welding jobs:", [j.summary for j in h_welding.all()])
     # => welding jobs: ['Weld mammoth bunk ladder in 104']
 
-    # Querying base `Task` lists the unified work queue without touching subtype tables.
-    queue = await pool.all(pg.select(Task).order_by(Task.task_id.asc()))
-    for task in queue:
+    for task in h_queue.all():
         print(f"queue [{task.task_kind_type_id.name}]: {task.summary}")
         # => queue [CLEANING]: Restock bamboo pillows in 101
         # => queue [MAINTENANCE]: Weld mammoth bunk ladder in 104
@@ -170,17 +170,17 @@ async def fixtures_open_cti(pool: pg.Pool, rooms: list[Room]) -> None:
 
     # An aliased subtype joins each ancestor as `<alias>__<ancestor>`; filters may use any level.
     hot = MudBath.alias("hot")
-    warm_spas = await pool.all(
-        pg.select(Room)
-        .join(hot)
-        .columns(Room.number, hot.capacity_liters, hot.mud_temp_c)
-        .where(hot.mud_temp_c >= 40)
-    )
-    print("warm spas:", warm_spas)
+    async with pool.pipeline() as pipe:
+        h_warm_spas = pipe.add(
+            pg.select(Room)
+            .join(hot)
+            .columns(Room.number, hot.capacity_liters, hot.mud_temp_c)
+            .where(hot.mud_temp_c >= 40)
+        )
+        h_showers = pipe.add(pg.select(TrunkShower).columns(TrunkShower.room_id))
+    print("warm spas:", h_warm_spas.all())
     # => warm spas: [('101', 900, 41)]
-
-    showers = await pool.all(pg.select(TrunkShower).columns(TrunkShower.room_id))
-    print("trunk showers in rooms:", [room_id for (room_id,) in showers])
+    print("trunk showers in rooms:", [room_id for (room_id,) in h_showers.all()])
     # => trunk showers in rooms: [1]
 
     # Deleting a subtype deletes its root row, so every role of that fixture goes with it.
@@ -190,9 +190,13 @@ async def fixtures_open_cti(pool: pg.Pool, rooms: list[Room]) -> None:
     # => retired 1 fixture(s); fixtures left: 0
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[Guest]]:
     await pool.create_all(*ACT2_TABLES)
-    dorm, rooms, guests = await seed_lisbon_dorm(pool)
+    return await seed_lisbon_dorm(pool)
+
+
+async def run(pool: pg.Pool, ctx: tuple[Dormitory, list[Room], list[Guest]]) -> None:
+    dorm, rooms, guests = ctx
     await polymorphic_payments_sti(pool, dorm, guests[0])
     await joined_tasks_cti(pool, rooms)
     await fixtures_open_cti(pool, rooms)
@@ -203,7 +207,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        ctx = await setup(pool)
+        await run(pool, ctx)
     finally:
         await pool.close()
 

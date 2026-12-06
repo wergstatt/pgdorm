@@ -228,7 +228,7 @@ async def deferrable_foreign_keys(pool: pg.Pool) -> None:
     # => deferrable fk: [('ALPHA', 200), ('BETA', 100)]
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> None:
     await pool.create_all(*ACT1_TABLES, GuestReview, GuestReviewArchive)
     await seed_lisbon_dorm(pool)
     guests = await pool.all(pg.select(Guest).order_by(Guest.guest_id.asc()))
@@ -272,6 +272,9 @@ async def run(pool: pg.Pool) -> None:
             ],
         )
     )
+
+
+async def run(pool: pg.Pool) -> None:
     await full_text_search(pool)
     await jsonpath_and_jsonb_ops(pool)
     await lateral_qualify_and_pipe(pool)
@@ -285,6 +288,7 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
+        await setup(pool)
         await run(pool)
     finally:
         await pool.close()

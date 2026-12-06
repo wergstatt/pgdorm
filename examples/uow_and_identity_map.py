@@ -169,13 +169,18 @@ async def set_based_upsert_and_slotted_rows(pool: pg.Pool) -> None:
     # => set-based sync (1 RTT, __dict__=False): Jumbo[SILVER:250], Koko[CALF:0]
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> tuple[int, list[int]]:
     await pool.create_all(*ACT2_TABLES)
     dorm, _, guests = await seed_lisbon_dorm(pool)
-    jumbo, pip, bram = guests
-    await masked_receipt_without_silent_write(pool, pip.guest_id)
-    await atomic_points_and_generated_truth(pool, jumbo.guest_id)
-    await checkin_and_charges_in_one_rtt(pool, dorm.dormitory_id, bram.guest_id)
+    return dorm.dormitory_id, [g.guest_id for g in guests]
+
+
+async def run(pool: pg.Pool, ctx: tuple[int, list[int]]) -> None:
+    dorm_id, guest_ids = ctx
+    jumbo_id, pip_id, bram_id = guest_ids
+    await masked_receipt_without_silent_write(pool, pip_id)
+    await atomic_points_and_generated_truth(pool, jumbo_id)
+    await checkin_and_charges_in_one_rtt(pool, dorm_id, bram_id)
     await set_based_upsert_and_slotted_rows(pool)
 
 
@@ -184,7 +189,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        ctx = await setup(pool)
+        await run(pool, ctx)
     finally:
         await pool.close()
 
