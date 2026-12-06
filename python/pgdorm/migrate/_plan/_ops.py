@@ -15,7 +15,7 @@ from pgdorm.migrate._plan._ops_col_attr import (
     SetColumnDefault,
     SetNotNull,
 )
-from pgdorm.migrate._plan._ops_column import AddColumn, DropColumn, RenameColumn
+from pgdorm.migrate._plan._ops_column import AddColumn, DropColumn
 from pgdorm.migrate._plan._ops_constraint import (
     AddCheck,
     AddForeignKey,
@@ -48,7 +48,7 @@ from pgdorm.migrate._plan._ops_misc import (
     SetTablePersistence,
     SyncTypeTable,
 )
-from pgdorm.migrate._plan._ops_rename import RenameConstraint, RenameIndex
+from pgdorm.migrate._plan._ops_rename import RenameColumn, RenameConstraint, RenameIndex
 from pgdorm.migrate._plan._ops_table import (
     CreateSchema,
     CreateTable,

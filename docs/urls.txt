@@ -1082,6 +1082,7 @@
 /reference/cli/#audit-schema
 /reference/cli/#scaffold
 /reference/cli/#adopt-plan
+/reference/cli/#adopt-apply
 /reference/cli/#objects-sync
 /reference/cli/#objects-check
 /reference/typing-and-testing/

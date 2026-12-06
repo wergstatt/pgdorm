@@ -20,6 +20,7 @@ class CommonOptions:
     config: Path | None
     dsn: str | None
     schema: str | None
+    schemas: tuple[str, ...] = ()
     ignore_tables: tuple[str, ...]
     pool_mode: PoolMode
     as_json: bool
@@ -38,6 +39,7 @@ class AppContext:
     pool: Pool
     app: MigrationApp
     schema: str
+    schemas: tuple[str, ...] | None = None
     ignore_tables: frozenset[str]
     as_json: bool
     migrations_dir: Path = Path("migrations")
@@ -125,6 +127,16 @@ class AdoptPlanCmd:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class AdoptApplyCmd:
+    adoption: str
+    title: str
+    dry_run: bool = False
+    allow_destructive: bool = False
+    allow_breaking: bool = False
+    allow_unmapped_drops: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class DoctorCmd:
     write_probe: bool
     prepared_statements: bool
@@ -143,6 +155,7 @@ class ScaffoldCmd:
     modernize: bool
     surrogate_pk: SurrogatePkType
     out: Path | None
+    out_is_dir: bool = False
 
 
 type LocalCmd = NewCmd | InitCmd
@@ -157,6 +170,7 @@ type AppCmd = (
     | HistoryCmd
     | RenderCmd
     | AdoptPlanCmd
+    | AdoptApplyCmd
     | ObjectsSyncCmd
     | ObjectsCheckCmd
 )

@@ -41,7 +41,7 @@ Every ORM and hand-written SQL schema shares 90% of the same PostgreSQL foundati
 
 - **Existing lookup tables (`room_categories`, `order_statuses`)**: Stay regular `pg.Table` models by default. Pass `--type-table room_categories` to `pgdorm scaffold` to promote them into `pg.TypeTable` subclasses (`RoomCategoryType`) with `ON DELETE RESTRICT` auto-FKs.
 - **Colliding `*_type` entity tables (e.g. `django_content_type`, `room_type`)**: Isolate framework tables with `--ignore-table django_content_type`. Regular domain tables ending in `_type` are automatically renamed (e.g. `room_type` → `room_kind`) in `ADOPTION_MAP`.
-- **PostgreSQL native `CREATE TYPE ... AS ENUM` (Pure SQL, SQLAlchemy `Enum`, Django `PostgresEnum`)**: Bound cleanly via `pg.CustomType` (zero data rewrite) or converted to `pg.TypeTable` with `--assimilate-enums` (see [Field-Tested Patterns](field-patterns.md#non-public-schemas-and-assimilate-enums)).
+- **PostgreSQL native `CREATE TYPE ... AS ENUM` (Pure SQL, SQLAlchemy `Enum`, Django `PostgresEnum`)**: Bound cleanly via `pg.CustomType` (zero data rewrite) or converted to `pg.TypeTable` with `pgdorm scaffold --assimilate-enums` (see [Field-Tested Patterns](field-patterns.md#non-public-schemas-and-assimilate-enums)).
 - **String `Enum` / `TextChoices` / `CharField(choices=...)` (Django, SQLAlchemy, SQLModel, Tortoise)**: `pgdorm` forbids `Col[StrEnum]` and string discriminators (`SchemaLintError`). Promote fixed vocabularies to `pg.TypeTable` or keep open-ended strings as `Col[str]` with a `pg.Check(...)` constraint.
 
 ---

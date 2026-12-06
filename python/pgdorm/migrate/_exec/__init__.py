@@ -32,6 +32,7 @@ from pgdorm.migrate._exec._schema import (
     MigrationStatus,
     MigrationStepRecord,
 )
+from pgdorm.migrate._exec._step_exec import execute_plan
 
 __all__ = [
     "PGDORM_LEDGER_TABLES",
@@ -49,6 +50,7 @@ __all__ = [
     "check_drift",
     "complete_migration",
     "ensure_pgdorm_schema",
+    "execute_plan",
     "execute_step",
     "fail_migration",
     "latest_applied",

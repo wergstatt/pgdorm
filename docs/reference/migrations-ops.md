@@ -315,6 +315,7 @@ class DropConstraint(_TableOp):
     table: str
     name: str
     constraint_kind: ConstraintKind = ConstraintKind.UNKNOWN
+    schema: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -562,6 +563,7 @@ class RenameColumn(_TableOp):
     table: str
     old_name: str
     new_name: str
+    schema: str | None = None
 ```
 
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
@@ -578,6 +580,7 @@ class RenameTable(_BaseOp):
     op_kind: ClassVar[str] = "rename_table"
     old_name: str
     new_name: str
+    schema: str | None = None
 ```
 <!-- /dorm:sig -->
 

@@ -3,6 +3,7 @@ import json
 import os
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 from typing import assert_never
 
 from pgdorm.migrate._assimilate import audit_schema, scaffold_from_db
@@ -70,6 +71,7 @@ async def _run_audit_schema(common: CommonOptions, cmd: AuditSchemaCmd, dsn: str
         rep = await audit_schema(
             pool,
             schema=target_schema,
+            schemas=common.schemas or None,
             ignore_tables=frozenset(common.ignore_tables),
             include_definitions=cmd.include_definitions,
         )
@@ -80,6 +82,14 @@ async def _run_audit_schema(common: CommonOptions, cmd: AuditSchemaCmd, dsn: str
     return 0 if rep.migratable else 3
 
 
+def resolve_scaffold_out_path(out: Path, *, is_dir: bool = False) -> Path:
+    if is_dir or out.is_dir():
+        out.mkdir(parents=True, exist_ok=True)
+        return out / "models.py"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    return out
+
+
 async def _run_scaffold(common: CommonOptions, cmd: ScaffoldCmd, dsn: str) -> int:
     target_schema = common.schema or "public"
     async with await Pool.connect(
@@ -88,6 +98,7 @@ async def _run_scaffold(common: CommonOptions, cmd: ScaffoldCmd, dsn: str) -> in
         scaf = await scaffold_from_db(
             pool,
             schema=target_schema,
+            schemas=common.schemas or None,
             type_tables=frozenset(cmd.type_tables),
             ignore_tables=frozenset(common.ignore_tables),
             mode=cmd.mode,
@@ -97,8 +108,9 @@ async def _run_scaffold(common: CommonOptions, cmd: ScaffoldCmd, dsn: str) -> in
             migrations_dir=common.migrations_dir,
         )
     if cmd.out is not None:
-        cmd.out.write_text(scaf.code, encoding="utf-8")
-        print(f"Wrote {len(scaf.table_names)} table(s) to {cmd.out}")
+        out_path = resolve_scaffold_out_path(cmd.out, is_dir=cmd.out_is_dir)
+        out_path.write_text(scaf.code, encoding="utf-8")
+        print(f"Wrote {len(scaf.table_names)} table(s) to {out_path}")
     elif common.as_json:
         payload = {
             "table_names": list(scaf.table_names),
@@ -199,6 +211,7 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
             pool=pool,
             app=app,
             schema=target_schema,
+            schemas=common.schemas or (tuple(app.schemas) if app.schemas is not None else None),
             ignore_tables=_effective_ignore_tables(app, common, cfg),
             as_json=common.as_json,
             migrations_dir=common.migrations_dir or app.migrations_path,

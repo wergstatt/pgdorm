@@ -26,7 +26,7 @@ Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? R
 | `Session` / `AsyncSession` | `pg.Pool` + `async with pool.transaction() as tx:` | [Ch. 1](../story/01_hello_dorm.md), [Ch. 8](../story/08_transactions_locks_queue.md) |
 | `session.add(obj); session.commit()` | `await pool.one(pg.insert(T).values(obj).returning(T))` | [Ch. 1](../story/01_hello_dorm.md) |
 | `bulk_insert_mappings` / `bulk_create` | `pg.insert_many(T, rows)` (`UNNEST WITH ORDINALITY`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
-| `.where(Col.in_(values))` | `Col.in_any(values)` (always `= ANY($1)`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
+| `.where(User.id.in_(values))` | `Col.in_any(values)` (always `= ANY($1)`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
 | `and_(a, b)` / `or_(a, b)` / query composition | `pg.and_(a, b)`, `pg.or_(a, b)`, and `query.pipe(fn)` | [Queries & DML Reference](../reference/queries-and-dml.md) |
 | `selectinload()` / `prefetch_related()` | `pool.split_load(parent_q, relations=(...))` (2 RTTs) | [Ch. 5](../story/05_joins_and_folios.md) |
 | Correlated `LATERAL` subquery / Top-K per group | `Select.join_lateral(subq, ...)` | [Field Note 6](../story/field_notes_search_json_and_dml.md) |
@@ -72,7 +72,7 @@ Moving an existing codebase? Read **[Porting Existing Apps](porting-existing-app
 | :--- | :--- |
 | `select(User).options(joinedload(User.org))` | `pg.select(User).join(Org).into(UserWithOrg)` (1 RTT) |
 | `select(User).options(selectinload(User.orders))` | `await pool.split_load(pg.select(User), relations=(orders_rel,))` (2 RTTs) |
-| `session.merge(obj)` | `pg.insert(T).values(obj).on_conflict_do_update(target=..., set_=...).returning(T)` |
+| `session.merge(obj)` | `pg.insert(T).values(obj).on_conflict_do_update(T.key, by_name=True).returning(T)` |
 | `async with session.begin():` | `async with pool.transaction() as tx:` (or `tx.pipeline(commit=True)` for 1 RTT) |
 | Tortoise `await User.filter(active=True).prefetch_related(...)` | `await pool.split_load(pg.select(User).where(User.active.is_true()), relations=(...))` |
 | Piccolo `await User.select().where(...)` | `await pool.all(pg.select(User).where(...))` |

@@ -19,7 +19,7 @@ class ArrowStreamExportable(Protocol):
 ```
 <!-- /dorm:sig -->
 
-PyCapsule Arrow C Stream Interface protocol implemented by `ArrowStream` and accepted by `Pool.copy_arrow()` / `Transaction.copy_arrow()`.
+PyCapsule Arrow C Stream Interface protocol implemented by `ArrowStream` and accepted by `Pool.copy_from_arrow()` / `Transaction.copy_from_arrow()`.
 
 ### `ColBase` {#ColBase}
 

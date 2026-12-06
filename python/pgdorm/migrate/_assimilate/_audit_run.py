@@ -22,6 +22,7 @@ from pgdorm.migrate._catalog import (
     catalog_pipeline,
     find_live_cross_boundary_fks,
     introspect_schema,
+    introspect_schemas,
 )
 from pgdorm.migrate._plan import sync_object_mirror
 from pgdorm.query import select
@@ -100,7 +101,13 @@ async def audit_schema(
     """Inspect a live PostgreSQL schema and return a full assimilation readiness report."""
     target_schema = schema or (conn._search_path if isinstance(conn, Pool) else None) or "public"
     managed = tuple(dict.fromkeys(schemas)) if schemas else (target_schema,)
-    snap = await introspect_schema(conn, target_schema, ignore_tables=ignore_tables)
+    snap = (
+        await introspect_schemas(
+            conn, managed, default_schema=target_schema, ignore_tables=ignore_tables
+        )
+        if len(managed) > 1
+        else await introspect_schema(conn, managed[0], ignore_tables=ignore_tables)
+    )
     extras = await introspect_catalog_extras(
         conn, target_schema, include_definitions=include_definitions
     )
