@@ -153,7 +153,6 @@ ignore = [
     "FBT001",   # Positional booleans are idiomatic in SQL expr helpers and PyO3 FFI.
     "FBT003",
     # Temporary ignores — enabled and fixed one rule family per commit:
-    "DTZ001",
     "N",
     "A",
     "PERF403",
@@ -175,7 +174,7 @@ max-args = 8
 "tools/archmap/**" = ["PT"]
 "tools/test_*.py" = ["PLC0415", "PLR0915"]
 "tools/release.py" = ["PLR0911"]
-"tests/**" = ["ARG001", "T201", "INP001", "PLC0415", "PLR0912", "PLR0915", "S102", "S105", "S106", "S108", "S603", "S607", "S608"]
+"tests/**" = ["ARG001", "DTZ001", "T201", "INP001", "PLC0415", "PLR0912", "PLR0915", "S102", "S105", "S106", "S108", "S603", "S607", "S608"]
 "tests/unit/docs/test_doc_guide_snippets.py" = ["ERA001"]
 
 [tool.ruff.lint.isort]
