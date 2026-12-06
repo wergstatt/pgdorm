@@ -364,11 +364,13 @@ build-dev-wheel:
     - uv python install 3.15
   script:
     - export PATH="$HOME/.local/bin:$PATH"
+    - uvx --python 3.15 maturin sdist --out dist
     - uvx --python 3.15 maturin build --locked --out dist
     - ls -lh dist/
   artifacts:
     name: "pgdorm-dev-wheel-${CI_COMMIT_SHORT_SHA}"
     paths:
+      - dist/*.tar.gz
       - dist/*.whl
     expire_in: 2 hours
   rules:
@@ -531,15 +533,7 @@ wheel-smoke-test:
     - job: build-dev-wheel
       artifacts: true
   script:
-    - |
-      python3 - <<'PY'
-      import glob, pathlib
-      wheels = [pathlib.Path(p) for p in glob.glob("dist/pgdorm-*.whl")]
-      assert len(wheels) == 1, f"Expected 1 dev wheel, found {wheels}"
-      size_mb = wheels[0].stat().st_size / (1024 * 1024)
-      print(f"dev wheel size: {size_mb:.2f} MiB ({wheels[0].name})")
-      assert size_mb <= 40.0, f"Dev wheel unexpectedly large: {size_mb:.2f} MiB > 40 MiB"
-      PY
+    - python3 tools/dist_smoke_check.py --dist-dir dist --mode dev
     - uv venv /tmp/smoke --python 3.15
     - uv pip install --python /tmp/smoke/bin/python dist/pgdorm-*.whl
     - /tmp/smoke/bin/python -c "import pathlib, sys, pgdorm; print('pgdorm', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
@@ -566,27 +560,7 @@ release-smoke-test:
     - job: build-wheel-linux-aarch64
       artifacts: true
   script:
-    - |
-      python3 - <<'PY'
-      import glob, pathlib, tarfile
-      sdists = [pathlib.Path(p) for p in glob.glob("dist/pgdorm-*.tar.gz")]
-      assert len(sdists) == 1, f"Expected 1 sdist, found {sdists}"
-      sdist_kb = sdists[0].stat().st_size / 1024
-      print(f"sdist size: {sdist_kb:.1f} KiB ({sdists[0].name})")
-      assert sdist_kb <= 500.0, f"sdist exceeds 500 KiB budget: {sdist_kb:.1f} KiB"
-      with tarfile.open(sdists[0]) as tf:
-          names = tf.getnames()
-      forbidden = [n for n in names if any(p in n for p in (".research/", ".DS_Store", "site/", ".gitlab/"))]
-      assert not forbidden, f"Forbidden files leaked into sdist: {forbidden}"
-      print(f"sdist clean ({len(names)} entries): {sdists[0]}")
-
-      wheels = sorted(pathlib.Path(p) for p in glob.glob("dist/pgdorm-*.whl"))
-      assert len(wheels) >= 2, f"Expected release wheels, found {wheels}"
-      for whl in wheels:
-          mb = whl.stat().st_size / (1024 * 1024)
-          print(f"release wheel size: {mb:.2f} MiB ({whl.name})")
-          assert mb <= 5.0, f"{whl.name} exceeds 5.0 MiB release wheel budget ({mb:.2f} MiB)"
-      PY
+    - python3 tools/dist_smoke_check.py --dist-dir dist --mode release
     - uv venv /tmp/rel-smoke --python 3.15
     - uv pip install --python /tmp/rel-smoke/bin/python dist/pgdorm-*x86_64.whl
     - /tmp/rel-smoke/bin/python -c "import os, sys, pgdorm; expected = os.environ['RELEASE_VERSION']; assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules"

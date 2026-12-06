@@ -323,3 +323,15 @@ def test_coverage_paths_remap_ci_wheel_site_packages() -> None:
         "/builds/wergstatt/pgdorm/.venv/lib/python3.15/site-packages/pgdorm/__init__.py"
     )
     assert mapped.endswith("python/pgdorm/__init__.py")
+
+
+def test_ci_and_pre_push_dist_smoke_parity() -> None:
+    """Local `pre-push` and CI wheel/release smoke share `tools/dist_smoke_check.py`."""
+    verify_text = (REPO_ROOT / "tools/verify_tasks.py").read_text(encoding="utf-8")
+    assert "tools/dist_smoke_check.py" in verify_text
+    assert "maturin sdist" in verify_text
+    assert "docsgen-check" in verify_text
+
+    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    assert "python3 tools/dist_smoke_check.py --dist-dir dist --mode dev" in ci_text
+    assert "python3 tools/dist_smoke_check.py --dist-dir dist --mode release" in ci_text
