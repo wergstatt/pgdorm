@@ -1,3 +1,4 @@
+import hashlib
 from collections import defaultdict
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -108,8 +109,6 @@ def _extract_indexdef_body(indexdef: str) -> str | None:
 
 
 def _parse_expr_key(raw_k: str) -> tuple[str, str]:
-    import hashlib
-
     expr_txt = raw_k.strip()
     if expr_txt.startswith("(") and expr_txt.endswith(")"):  # pragma: no cover
         expr_txt = expr_txt[1:-1].strip()
@@ -175,8 +174,6 @@ def build_table_columns(
     nn_by_col: dict[tuple[int, int], tuple[str, bool]],
     user_type_nsp: Mapping[int, str],
 ) -> tuple[ColumnSnapshot, ...]:
-    from pgdorm.migrate._catalog._models_table import ColumnSnapshot
-
     def _fmt(norm: str, nd: int) -> str:
         return f"{norm}{'[]' * (nd - 1)}" if nd >= 2 and norm.endswith("[]") else norm
 

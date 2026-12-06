@@ -23,7 +23,7 @@ from pgdorm.model._expr import Expr
 from pgdorm.model._meta import extract_class_annotations
 from pgdorm.model._rules import camel_to_snake, validate_required_schema, validate_table_naming
 from pgdorm.model._table_alias import alias_table
-from pgdorm.model._types import SchemaLintError, TableRef
+from pgdorm.model._types import ResolvedColType, SchemaLintError, TableRef
 
 
 def _resolve_one_code[E: IntEnum](
@@ -128,20 +128,15 @@ def _init_type_table_class(
     seeds = _resolve_unified_seeds(cls.__name__, members, codes=codes, code_fn=code_fn)
     pk_col: Col[Any] = Col(  # typing-boundary: polymorphic TypeTable subclass PK descriptor
         name=pk_name,
-        pg_type="int4",
-        nullable=False,
+        resolved=ResolvedColType(pg_type="int4", nullable=False, py_type=cls, enum_type=cls),
         owner=cls,
         spec=_FieldSpec(primary_key=True),
-        py_type=cls,
-        enum_type=cls,
     )
     code_col: Col[str] = Col(
         name="code",
-        pg_type="text",
-        nullable=False,
+        resolved=ResolvedColType(pg_type="text", nullable=False, py_type=str),
         owner=cls,
         spec=_FieldSpec(unique=True),
-        py_type=str,
     )
     cls.__pg_schema__ = schema
     cls.__pg_table__ = table_name

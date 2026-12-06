@@ -28,12 +28,14 @@ from pgdorm.query._dml import (
     Delete,
     Insert,
     InsertMany,
+    Update,
+    touched_stamp_columns,
+)
+from pgdorm.query._insert_select import (
     OnConflictDoNothing,
     OnConflictDoSelect,
     OnConflictDoUpdate,
     OnConflictSpec,
-    Update,
-    touched_stamp_columns,
 )
 from pgdorm.query._lateral import encode_from_tables
 from pgdorm.query._merge import (

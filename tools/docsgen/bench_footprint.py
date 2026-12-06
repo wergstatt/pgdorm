@@ -42,20 +42,18 @@ class FootprintContender:
 
     def bytes_for(self, role: str, kind: str) -> int:
         if kind == "wheel":
-            if role == "orm":
-                return self.orm_wheel_bytes
-            if role == "driver":
-                return self.driver_wheel_bytes
-            if role == "deps":
-                return self.deps_wheel_bytes
-            return self.total_wheel_bytes
-        if role == "orm":
-            return self.orm_unpacked_bytes
-        if role == "driver":
-            return self.driver_unpacked_bytes
-        if role == "deps":
-            return self.deps_unpacked_bytes
-        return self.total_unpacked_bytes
+            table = {
+                "orm": self.orm_wheel_bytes,
+                "driver": self.driver_wheel_bytes,
+                "deps": self.deps_wheel_bytes,
+            }
+            return table.get(role, self.total_wheel_bytes)
+        table = {
+            "orm": self.orm_unpacked_bytes,
+            "driver": self.driver_unpacked_bytes,
+            "deps": self.deps_unpacked_bytes,
+        }
+        return table.get(role, self.total_unpacked_bytes)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

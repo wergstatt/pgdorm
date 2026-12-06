@@ -197,14 +197,19 @@ def _rows(handle: _RowHandle | None) -> Sequence[ResultRow]:
     return handle.all() if handle is not None else ()
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _AuditWave1:
+    rels: RelInventory
+    proc_rows: Sequence[ResultRow]
+    ext_names: tuple[str, ...]
+    ext_owned_tables: tuple[tuple[str, str], ...]
+    enum_names: dict[int, str]
+    domains: frozenset[str]
+    composites: frozenset[str]
+
+
 def _build_extras(
-    rels: RelInventory,
-    proc_rows: Sequence[ResultRow],
-    ext_names: tuple[str, ...],
-    ext_owned_tables: tuple[tuple[str, str], ...],
-    enum_names: dict[int, str],
-    domains: frozenset[str],
-    composites: frozenset[str],
+    wave1: _AuditWave1,
     handles: _AuditHandles,
     *,
     include_definitions: bool,
@@ -218,11 +223,11 @@ def _build_extras(
             source=str(r[3] or ""),
             definition=proc_def_by_oid.get(as_int(r[0])) if include_definitions else None,
         )
-        for r in proc_rows
+        for r in wave1.proc_rows
     )
     enum_labels: dict[str, list[str]] = defaultdict(list)
     for tid_raw, lbl_raw in _rows(handles.enums):
-        enum_labels[enum_names[as_int(tid_raw)]].append(str(lbl_raw))
+        enum_labels[wave1.enum_names[as_int(tid_raw)]].append(str(lbl_raw))
     triggers = tuple(
         TriggerInfo(
             name=str(trg_name_r),
@@ -232,14 +237,14 @@ def _build_extras(
         )
         for tname_r, trg_name_r, fn_name_r, tdef_r in _rows(handles.trgs)
     )
-    tmap = rels.table_name_by_oid
+    tmap = wave1.rels.table_name_by_oid
     exclusions, fk_metas = parse_constraints(_rows(handles.cons), tmap)
     serial_owned, multidim_cols = parse_attrs_and_serials(
         _rows(handles.attrs), _rows(handles.serial_deps), tmap
     )
     return CatalogExtras(
         views=parse_views(
-            rels.view_seed,
+            wave1.rels.view_seed,
             _rows(handles.view_defs),
             _rows(handles.view_deps),
             tmap,
@@ -248,18 +253,18 @@ def _build_extras(
         routines=routines,
         triggers=triggers,
         pg_enums={k: tuple(v) for k, v in sorted(enum_labels.items())},
-        pg_domains=domains,
-        pg_composites=composites,
+        pg_domains=wave1.domains,
+        pg_composites=wave1.composites,
         inherited_tables=tuple(sorted((tmap[as_int(r[0])], str(r[1])) for r in _rows(handles.inh))),
-        foreign_tables=rels.foreign_tables,
+        foreign_tables=wave1.rels.foreign_tables,
         exclusion_constraints=exclusions,
         rls_policies=tuple(sorted((tmap[as_int(r[0])], str(r[1])) for r in _rows(handles.pols))),
-        extensions=ext_names,
-        extension_owned_tables=ext_owned_tables,
+        extensions=wave1.ext_names,
+        extension_owned_tables=wave1.ext_owned_tables,
         fk_metas=fk_metas,
         serial_owned_columns=serial_owned,
         multidim_array_columns=multidim_cols,
-        table_row_estimates=rels.table_row_estimates,
+        table_row_estimates=wave1.rels.table_row_estimates,
     )
 
 
@@ -329,14 +334,13 @@ async def introspect_catalog_extras(
     )
     async with catalog_pipeline(conn) as pipe2:
         handles = _enqueue_detail_wave(pipe2, rels, def_proc_oids, enum_oids)
-    return _build_extras(
-        rels,
-        proc_rows,
-        ext_names,
-        ext_owned_tables,
-        enum_names,
-        domains,
-        composites,
-        handles,
-        include_definitions=include_definitions,
+    wave1 = _AuditWave1(
+        rels=rels,
+        proc_rows=proc_rows,
+        ext_names=ext_names,
+        ext_owned_tables=ext_owned_tables,
+        enum_names=enum_names,
+        domains=domains,
+        composites=composites,
     )
+    return _build_extras(wave1, handles, include_definitions=include_definitions)

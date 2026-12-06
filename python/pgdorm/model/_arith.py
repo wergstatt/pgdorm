@@ -17,6 +17,15 @@ def _int_param_pg(val: int) -> str:
     return "int4" if -_INT32_MAX - 1 <= val <= _INT32_MAX else "int8"
 
 
+_SCALAR_RHS_PG_TYPES: tuple[tuple[type[object], str], ...] = (
+    (float, "float8"),
+    (Decimal, "numeric"),
+    (timedelta, "interval"),
+    (datetime, "timestamptz"),
+    (date, "date"),
+)
+
+
 def _rhs_pg_type(rhs: object) -> str | None:
     pg_type = getattr(rhs, "pg_type", None)
     if isinstance(pg_type, str):
@@ -28,16 +37,9 @@ def _rhs_pg_type(rhs: object) -> str | None:
         return None
     if isinstance(rhs, int):
         return _int_param_pg(rhs)
-    if isinstance(rhs, float):
-        return "float8"
-    if isinstance(rhs, Decimal):
-        return "numeric"
-    if isinstance(rhs, timedelta):
-        return "interval"
-    if isinstance(rhs, datetime):
-        return "timestamptz"
-    if isinstance(rhs, date):
-        return "date"
+    for py_ty, pg_name in _SCALAR_RHS_PG_TYPES:
+        if isinstance(rhs, py_ty):
+            return pg_name
     return None
 
 

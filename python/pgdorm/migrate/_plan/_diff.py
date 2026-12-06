@@ -17,9 +17,6 @@ from pgdorm.migrate._plan._diff_objects import (
     topo_sort_tables,
 )
 from pgdorm.migrate._plan._diff_programmable import diff_programmable_objects
-from pgdorm.migrate._plan._diff_renames import (
-    detect_potential_renames as detect_potential_renames,
-)
 from pgdorm.migrate._plan._ops import (
     CreateSchema,
     CreateTable,

@@ -169,7 +169,7 @@ def test_multi_schema_stitches_cleanly() -> None:
 
 def test_feature_ledger_owners_exist_and_are_exercised() -> None:
     """Rule F: every FEATURES owner is a real Dormitory table/column, used by examples and tests."""
-    import examples.schema as schema
+    from examples import schema
 
     import pgdorm as pg
 

@@ -6,7 +6,6 @@ from datetime import timedelta
 from typing import Literal, Self, cast, overload
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm._pgdorm import quote_ident as quote_ident
 from pgdorm.enums import RowLockMode, RowLockWait
 from pgdorm.model import (
     Col,
@@ -59,7 +58,7 @@ class ReadQuery[RetT](Executable[RetT]):
     __slots__ = ()
 
 
-def _parse_timeout_ms(timeout: float | int | timedelta) -> int:
+def _parse_timeout_ms(timeout: float | timedelta) -> int:
     secs = timeout.total_seconds() if isinstance(timeout, timedelta) else float(timeout)
     if not math.isfinite(secs) or secs <= 0:
         raise ValueError(f"statement timeout must be a positive finite duration, got {timeout!r}")
@@ -70,7 +69,7 @@ def _parse_timeout_ms(timeout: float | int | timedelta) -> int:
 class _TimeoutMixin:
     _timeout_ms: int | None = None
 
-    def timeout(self, duration: float | int | timedelta) -> Self:
+    def timeout(self, duration: float | timedelta) -> Self:
         """Apply a per-statement PostgreSQL `statement_timeout` fused at 0 extra RTT."""
         return replace(self, _timeout_ms=_parse_timeout_ms(duration))
 

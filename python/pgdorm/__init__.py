@@ -1,5 +1,5 @@
-import pgdorm.enums as enums
-import pgdorm.plpgsql as plpgsql
+import pgdorm.enums as enums  # noqa: PLR0402
+import pgdorm.plpgsql as plpgsql  # noqa: PLR0402
 from pgdorm._pgdorm import (
     AdminShutdownError,
     CheckViolationError,

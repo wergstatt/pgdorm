@@ -30,7 +30,7 @@ def fmt_instr(n: int | None) -> str:
     return str(n)
 
 
-def fmt_bytes(n: int | float | None) -> str:
+def fmt_bytes(n: float | None) -> str:
     if n is None:
         return "n/a"
     val = float(n)

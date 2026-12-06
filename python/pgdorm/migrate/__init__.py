@@ -1,4 +1,4 @@
-import pgdorm.migrate.enums as enums
+import pgdorm.migrate.enums as enums  # noqa: PLR0402
 from pgdorm.migrate._assimilate import (
     LEGACY_MIGRATION_TABLES,
     ONBOARDING_RULES,
@@ -49,6 +49,7 @@ from pgdorm.migrate._catalog import (
     HistoryDivergenceError,
     IndexSnapshot,
     LockMode,
+    LockPolicy,
     MigrationError,
     MigrationHazard,
     MigrationLockError,
@@ -171,7 +172,7 @@ __all__ = [
     "EnableRls", "EnumSnapshot", "ExternalPlanPhases",
     "ExternalSqlExecutor", "FkSnapshot", "FunctionSnapshot", "GrantSchema",
     "HazardLevel", "HistoryDivergenceError", "IndexSnapshot", "LegacyRoutines",
-    "LockMode",
+    "LockMode", "LockPolicy",
     "Migration", "MigrationApp", "MigrationError",
     "MigrationHazard", "MigrationLockError", "MigrationMode",
     "MigrationOp", "MigrationPlan", "MigrationRecord", "MigrationStatus",

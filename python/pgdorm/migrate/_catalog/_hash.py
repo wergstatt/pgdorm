@@ -3,6 +3,7 @@
 import hashlib
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 from pgdorm.migrate._catalog._models_objects import normalize_pg_type, normalize_sql_expr
 from pgdorm.migrate._catalog._models_programmable import (
@@ -100,26 +101,31 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonObject:
     }
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _HashProgrammables:
+    sequences: tuple[SequenceSnapshot, ...] = ()
+    enums: tuple[EnumSnapshot, ...] = ()
+    views: tuple[ViewSnapshot, ...] = ()
+    functions: tuple[FunctionSnapshot, ...] = ()
+    triggers: tuple[TriggerSnapshot, ...] = ()
+
+
 def compute_canonical_snapshot_hash(
     *,
     schema: str,
     schemas: tuple[str, ...],
     tables: Mapping[str, TableSnapshot],
     extensions: tuple[str, ...],
-    sequences: tuple[SequenceSnapshot, ...],
-    enums: tuple[EnumSnapshot, ...],
-    views: tuple[ViewSnapshot, ...],
-    functions: tuple[FunctionSnapshot, ...],
-    triggers: tuple[TriggerSnapshot, ...],
+    programmables: _HashProgrammables,
 ) -> str:
     """Return a deterministic SHA-256 hex digest over normalized catalog state."""
     obj_schemas = (
         {tbl.schema or schema for tbl in tables.values()}
-        | {v.schema for v in views}
-        | {f.schema for f in functions}
-        | {t.schema for t in triggers}
-        | {s.schema for s in sequences}
-        | {e.schema for e in enums}
+        | {v.schema for v in programmables.views}
+        | {f.schema for f in programmables.functions}
+        | {t.schema for t in programmables.triggers}
+        | {s.schema for s in programmables.sequences}
+        | {e.schema for e in programmables.enums}
     )
     eff_schemas = (
         sorted(obj_schemas) if obj_schemas else sorted(set(schemas) if schemas else {schema})
@@ -137,11 +143,11 @@ def compute_canonical_snapshot_hash(
             "increment_by": s.increment_by,
             "cycle": s.cycle,
         }
-        for s in sorted(sequences, key=lambda s: (s.schema, s.name))
+        for s in sorted(programmables.sequences, key=lambda s: (s.schema, s.name))
     ]
     norm_enums: list[JsonValue] = [
         {"schema": e.schema, "name": e.name, "labels": list(e.labels)}
-        for e in sorted(enums, key=lambda e: (e.schema, e.name))
+        for e in sorted(programmables.enums, key=lambda e: (e.schema, e.name))
     ]
     norm_views: list[JsonValue] = [
         {
@@ -150,7 +156,7 @@ def compute_canonical_snapshot_hash(
             "materialized": v.materialized,
             "body_sha256": v.body_sha256 or sql_body_sha256(v.definition),
         }
-        for v in sorted(views, key=lambda v: (v.schema, v.name))
+        for v in sorted(programmables.views, key=lambda v: (v.schema, v.name))
     ]
     norm_funcs: list[JsonValue] = [
         {
@@ -159,7 +165,7 @@ def compute_canonical_snapshot_hash(
             "identity_args": " ".join(f.identity_args.strip().lower().split()),
             "body_sha256": f.body_sha256 or sql_body_sha256(f.definition),
         }
-        for f in sorted(functions, key=lambda f: f.key)
+        for f in sorted(programmables.functions, key=lambda f: f.key)
     ]
     norm_trgs: list[JsonValue] = [
         {
@@ -168,7 +174,7 @@ def compute_canonical_snapshot_hash(
             "name": tr.name,
             "body_sha256": tr.body_sha256 or sql_body_sha256(tr.definition),
         }
-        for tr in sorted(triggers, key=lambda tr: tr.key)
+        for tr in sorted(programmables.triggers, key=lambda tr: tr.key)
     ]
     payload: JsonObject = {
         "schemas": list(eff_schemas),

@@ -1,7 +1,7 @@
 """Round-trip-lean execution: pipeline consecutive migration steps and batch ledger writes."""
 
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import assert_never
 
@@ -167,38 +167,62 @@ async def introspect_for_tables(
         )
     sch = eff_schemas[0]
     snap = await introspect_schema(pool, sch, ignore_tables=ignore_tables, type_tables=tts)
-    if sch != target_schema and sch != "public":
+    if sch not in {target_schema, "public"}:
         existing = await fetch_existing_schemas(pool, (sch,))
         if existing:
             return replace(snap, schemas=existing)
     return snap
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class HazardPolicy:
+    allow_destructive: bool = False
+    allow_breaking: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ManagedScope:
+    target_schema: str
+    tables: Sequence[AnyTable]
+    schemas: Sequence[str] | None = None
+    ignore_tables: frozenset[str] = frozenset()
+
+    @property
+    def type_tables(self) -> tuple[AnyTable, ...]:
+        return tuple(
+            t
+            for t in self.tables
+            if t.__pg_is_type_table__ and not t.__pg_abstract__ and not t.__pg_read_only__
+        )
+
+
 async def plan_with_snapshot(
     pool: Pool,
-    tables: Sequence[AnyTable],
+    scope: ManagedScope,
     *,
-    target_schema: str,
-    managed: tuple[str, ...],
     title: str,
     online: bool,
-    ignore_tables: frozenset[str],
-    tts: Sequence[AnyTable],
     before_snapshot: SchemaSnapshot | None = None,
 ) -> MigrationPlan:
+    managed = tuple(scope.schemas) if scope.schemas else (scope.target_schema,)
     live = (
         before_snapshot
         if before_snapshot is not None
         else await introspect_for_tables(
-            pool, target_schema, tables, ignore_tables, tts, schemas=managed
+            pool,
+            scope.target_schema,
+            scope.tables,
+            scope.ignore_tables,
+            scope.type_tables,
+            schemas=managed,
         )
     )
-    raw_desired = snapshot_from_tables(*tables, schema=target_schema)
+    raw_desired = snapshot_from_tables(*scope.tables, schema=scope.target_schema)
     await enforce_closed_world_fks(
         pool,
         managed,
         desired=raw_desired,
-        skip_live_check=(not live.tables and not ignore_tables),
+        skip_live_check=(not live.tables and not scope.ignore_tables),
     )
     canon_desired = await canonicalize_snapshot_with_pg(pool, raw_desired)
     ops = diff_snapshots(live, raw_desired, canonical_desired=canon_desired)
@@ -208,7 +232,7 @@ async def plan_with_snapshot(
     )
     return compile_plan(
         ops,
-        schema=target_schema,
+        schema=scope.target_schema,
         title=title,
         online=online,
         target_snapshot=after_snap,

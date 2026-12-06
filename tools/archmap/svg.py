@@ -41,10 +41,6 @@ def _v(name: str) -> str:
     return f"var(--dorm-d-{name},{_LIGHT[name]})"
 
 
-def _tint(name: str, pct: int) -> str:
-    return f"color-mix(in srgb,{_v(name)} {pct}%,{_v('panel')})"
-
-
 _RULES = {
     ">polygon": f"fill:{_v('bg')};stroke:none",
     " text": f"font-family:{_FONT_MONO};fill:{_v('ink')}",
@@ -59,8 +55,6 @@ _RULES = {
     " .k-facade text": "font-weight:700",
     " .k-ext path": f"fill:{_v('bg')};stroke-dasharray:3 2",
     " .k-ext text": f"fill:{_v('muted')}",
-    " .sz-big path": f"fill:{_tint('rust', 18)};stroke:{_v('rust')}",
-    " .sz-huge path": f"fill:{_tint('bad', 26)};stroke:{_v('bad')};stroke-width:2",
     " .edge path": f"stroke:{_v('muted')}",
     " .edge polygon": f"fill:{_v('muted')};stroke:{_v('muted')}",
     " .edge text": f"font-family:{_FONT_SANS};fill:{_v('muted')}",

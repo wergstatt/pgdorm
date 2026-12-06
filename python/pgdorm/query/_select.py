@@ -1,6 +1,7 @@
 from dataclasses import dataclass, replace
 from typing import cast, overload
 
+from pgdorm._pgdorm import quote_ident
 from pgdorm.model import (
     UNSET,
     AnyTable,
@@ -14,8 +15,7 @@ from pgdorm.model import (
     unwrap_table_alias,
 )
 from pgdorm.query._into import resolve_into, resolve_select_except
-from pgdorm.query._joins import CteSource, CteTarget, ScalarSource
-from pgdorm.query._joins import TableSource as TableSource
+from pgdorm.query._joins import CteSource, CteTarget, ScalarSource, TableSource
 from pgdorm.query._lateral import (
     build_cti_joins,
     build_selected_exprs,
@@ -54,7 +54,6 @@ from pgdorm.query._select_cols import (
     new,
     normalize_returning,
     old,
-    quote_ident,
     row_model_fields,
 )
 from pgdorm.query._unnest import UnnestSource

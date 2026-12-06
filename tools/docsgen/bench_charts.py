@@ -99,16 +99,14 @@ def _render_legend(
 
 
 def _bar_svg(
-    x: float,
-    y: float,
-    total_w: float,
-    bar_h: int,
+    geom: tuple[float, float, float, int],
     vals: tuple[float, float, float],
     tone: str,
     prefix: str,
     clip_id: str,
     defs: list[str],
 ) -> list[str]:
+    x, y, total_w, bar_h = geom
     val, sv, nv = vals
     tkey = tone if tone in ("fast", "pgdorm") else "peer"
     if (sv <= 0.0 and nv <= 0.0) or val <= 0.0:
@@ -216,7 +214,7 @@ def _bar_cell_svg(
         out.append(lbl_svg)
     out += [
         f'<rect x="{px}" y="{y}" width="{pw}" height="{bar_h}" rx="4" class="b-track"/>',
-        *_bar_svg(px, y, fill_w, bar_h, vals, tone, prefix, clip_id, defs),
+        *_bar_svg((px, y, fill_w, bar_h), vals, tone, prefix, clip_id, defs),
     ]
     if val_svg:
         out.append(val_svg)

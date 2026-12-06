@@ -67,7 +67,7 @@ def _python_block(title: str, body: str) -> str:
     return _fence("python", body, info)
 
 
-def render_code(ctx: Ctx, region: Region) -> str:
+def render_code(_ctx: Ctx, region: Region) -> str:
     slug, _, symbol = region.positional[0].partition("#")
     path = find_example_by_slug(slug)
     if symbol:
@@ -77,7 +77,7 @@ def render_code(ctx: Ctx, region: Region) -> str:
     return _python_block(f"examples/{path.name}", path.read_text(encoding="utf-8").rstrip())
 
 
-def render_schema(ctx: Ctx, region: Region) -> str:
+def render_schema(_ctx: Ctx, region: Region) -> str:
     symbols = [s.strip() for s in region.arg.split(",") if s.strip()]
     body = "\n\n\n".join(extract_schema_symbol(SCHEMA_PATH, sym) for sym in symbols)
     return _python_block(f"examples/schema/ · {', '.join(symbols)}", body)
@@ -106,7 +106,7 @@ def render_erd(ctx: Ctx, region: Region) -> str:
     return f"[![{alt}]({erd_url})]({erd_url})"
 
 
-def render_wire(ctx: Ctx, region: Region) -> str:
+def render_wire(_ctx: Ctx, region: Region) -> str:
     slug = region.positional[0]
     flushes = wire.load(slug)
     if flushes is None:
@@ -130,7 +130,7 @@ def render_wire(ctx: Ctx, region: Region) -> str:
     )
 
 
-def render_sql(ctx: Ctx, region: Region) -> str:
+def render_sql(_ctx: Ctx, region: Region) -> str:
     slug = region.positional[0]
     needle = region.option("match") or ""
     flushes = wire.load(slug) or []
@@ -142,7 +142,7 @@ def render_sql(ctx: Ctx, region: Region) -> str:
     )
 
 
-def render_cast(ctx: Ctx, region: Region) -> str:
+def render_cast(ctx: Ctx, _region: Region) -> str:
     rows = [
         '| <span class="sr-only">Portrait</span> | Who | Role | Stands for |',
         "| :---: | :--- | :--- | :--- |",
@@ -153,7 +153,7 @@ def render_cast(ctx: Ctx, region: Region) -> str:
     return "\n".join(rows)
 
 
-def render_dives(ctx: Ctx, region: Region) -> str:
+def render_dives(ctx: Ctx, _region: Region) -> str:
     assert ctx.page is not None
     links = [f"[`{d}`]({ctx.link_repo(d)})" for d in ctx.page.deep_dives]
     return "**Go deeper:** " + " · ".join(links) + " (live PostgreSQL test suites & snapshots)"
@@ -169,7 +169,7 @@ def stats() -> tuple[int, int, int]:
     return len(examples), expectations, statements
 
 
-def render_stats(ctx: Ctx, region: Region) -> str:
+def render_stats(_ctx: Ctx, _region: Region) -> str:
     n_ex, n_out, n_sql = stats()
     return (
         f"**{n_ex}** runnable programs · **{n_out}** outputs verified on every test run · "
@@ -187,7 +187,7 @@ def render_bench(ctx: Ctx, region: Region) -> str:
     return bench.render_section(section, src=ctx.src)
 
 
-def render_bench_mosaic(ctx: Ctx, region: Region) -> str:
+def render_bench_mosaic(ctx: Ctx, _region: Region) -> str:
     return bench_code.render_mosaic(ctx.src)
 
 
@@ -195,27 +195,27 @@ def render_bench_code(ctx: Ctx, region: Region) -> str:
     return bench_code.render_contender_code(ctx.src, region.positional[0])
 
 
-def render_bench_orm(ctx: Ctx, region: Region) -> str:
+def render_bench_orm(_ctx: Ctx, region: Region) -> str:
     return bench_orm.render_section(region.positional[0] if region.positional else "geomean")
 
 
-def render_bench_orm_tile(ctx: Ctx, region: Region) -> str:
+def render_bench_orm_tile(ctx: Ctx, _region: Region) -> str:
     return bench_orm.render_featured_tile(ctx.src)
 
 
-def render_bench_footprint(ctx: Ctx, region: Region) -> str:
+def render_bench_footprint(_ctx: Ctx, region: Region) -> str:
     return bench_footprint.render_section(region.positional[0] if region.positional else "summary")
 
 
-def render_bench_footprint_tile(ctx: Ctx, region: Region) -> str:
+def render_bench_footprint_tile(ctx: Ctx, _region: Region) -> str:
     return bench_footprint.render_tile(ctx.src)
 
 
-def render_benchval(ctx: Ctx, region: Region) -> str:
+def render_benchval(_ctx: Ctx, region: Region) -> str:
     return bench.render_value(region.positional[0])
 
 
-def render_run(ctx: Ctx, region: Region) -> str:
+def render_run(_ctx: Ctx, region: Region) -> str:
     path = find_example_by_slug(region.positional[0])
     return _fence("bash", f"uv run --no-sync python examples/{path.name}")
 
@@ -239,6 +239,7 @@ def _load_onboarding_rules() -> tuple[_OnboardingRule, ...]:
     """Load `ONBOARDING_RULES` directly from `_rules.py` so docsgen needs no compiled wheel."""
     base = "python/pgdorm/migrate"
     for mod_name, rel_path in (
+        ("pgdorm.enums", "python/pgdorm/enums.py"),
         ("pgdorm.migrate.enums", f"{base}/enums.py"),
         ("pgdorm.migrate._assimilate._rules_types", f"{base}/_assimilate/_rules_types.py"),
     ):

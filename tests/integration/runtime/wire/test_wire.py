@@ -575,7 +575,7 @@ async def test_incremental_streaming_and_prepared_queries(
     with pytest.raises(TypeError, match="explicit Python or PG type"):
         pg.select_expr(pg.func("upper", pg.param("untyped")))
     with pytest.raises(TypeError, match="\\*args or \\*\\*kwargs"):
-        pg.prepare(lambda *xs: pg.select(Guest))
+        pg.prepare(lambda *_xs: pg.select(Guest))
     with pytest.raises(TypeError, match="at most 1 positional"):
         by_email.bind("acc-01@dorm.test", "extra")
     with pytest.raises(TypeError, match="multiple values"):

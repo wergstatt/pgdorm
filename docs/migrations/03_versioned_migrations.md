@@ -246,7 +246,7 @@ Run `pgdorm upgrade` as a dedicated **pre-deploy release step** (Kubernetes `Job
 pgdorm --dsn "$DATABASE_URL" upgrade
 ```
 
-Configure lock timeouts and retries directly on `MigrationApp(lock_timeout="2s", lock_retries=3)` (or `upgrade_schema(...)`). If multiple replicas *do* invoke `upgrade_schema()` concurrently, `_pgdorm.migration` acquires a database-backed lease (`MigrationLockError` on contention, configurable via `lease_seconds`) so two runners never double-apply the same revision.
+Configure lock timeouts and retries directly on `MigrationApp(lock_timeout="2s", lock_retries=3)` (or `upgrade_schema(..., lock_policy=LockPolicy(...))`). If multiple replicas *do* invoke `upgrade_schema()` concurrently, `_pgdorm.migration` acquires a database-backed lease (`MigrationLockError` on contention, configurable via `LockPolicy(lease_seconds=...)`) so two runners never double-apply the same revision.
 
 ## What PostgreSQL actually received
 

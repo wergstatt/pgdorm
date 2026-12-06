@@ -2,7 +2,7 @@
 
 from enum import StrEnum
 
-from pgdorm.enums import GrantScope as GrantScope
+from pgdorm.enums import GrantScope
 
 __all__ = [
     "AdoptOutputFormat",

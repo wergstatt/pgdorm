@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from pathlib import Path
 
@@ -63,7 +64,7 @@ async def test_import_migration_app_prepends_cwd_to_sys_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    cwd_str = str(tmp_path.resolve())
+    cwd_str = str(await asyncio.to_thread(tmp_path.resolve))
     orig_path = list(sys.path)
     try:
         sys.path[:] = [p for p in sys.path if p != cwd_str]

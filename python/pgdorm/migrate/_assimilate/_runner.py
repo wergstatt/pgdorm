@@ -175,12 +175,7 @@ async def finalize_external(
                 pool,
                 migration_id=migration_id,
                 step_index=step_idx,
-                op_kind=step.op_kind,
-                target_table=step.target_table,
-                sql_text=step.sql,
-                lock_mode=step.lock_mode,
-                hazard_level=step.hazard_level,
-                transactional=True,
+                step=step,
                 status=MigrationStatusEnum.APPLIED,
                 duration_ms=0,
             )
@@ -194,12 +189,7 @@ async def finalize_external(
                 pool,
                 migration_id=migration_id,
                 step_index=step_idx,
-                op_kind=step.op_kind,
-                target_table=step.target_table,
-                sql_text=step.sql,
-                lock_mode=step.lock_mode,
-                hazard_level=step.hazard_level,
-                transactional=step.transactional,
+                step=step,
                 status=MigrationStatusEnum.APPLIED,
                 duration_ms=dur,
                 event=(MigrationEventTypeEnum.STEP_OK, step.description),
@@ -248,7 +238,7 @@ async def sync_identity_from_max(
     return next_val
 
 
-async def scaffold_from_db(
+async def scaffold_from_db(  # noqa: PLR0913
     pool: Pool,
     *,
     schema: str | None = None,

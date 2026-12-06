@@ -27,25 +27,11 @@ from pgdorm.query._by_name_plan import (
     resolve_typed_insert_many,
 )
 from pgdorm.query._insert_select import (
-    InsertFromSelect as InsertFromSelect,
-)
-from pgdorm.query._insert_select import (
+    InsertFromSelect,
     InsertSourceQuery,
     _OnConflictMixin,
     _refine_on_conflict,
     resolve_insert_select_columns,
-)
-from pgdorm.query._insert_select import (
-    OnConflictDoNothing as OnConflictDoNothing,
-)
-from pgdorm.query._insert_select import (
-    OnConflictDoSelect as OnConflictDoSelect,
-)
-from pgdorm.query._insert_select import (
-    OnConflictDoUpdate as OnConflictDoUpdate,
-)
-from pgdorm.query._insert_select import (
-    OnConflictSpec as OnConflictSpec,
 )
 from pgdorm.query._joins import CteTarget
 from pgdorm.query._select import (

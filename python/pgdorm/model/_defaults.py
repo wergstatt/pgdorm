@@ -158,7 +158,7 @@ def _collection_default_sql(value: PgValue, pg_type: str) -> str | None:
     return None
 
 
-def _numeric_default_sql(value: int | float | Decimal) -> str:
+def _numeric_default_sql(value: float | Decimal) -> str:
     if isinstance(value, Decimal):
         if not value.is_finite():
             raise ValueError(f"Column default requires a finite Decimal, got {value!r}")

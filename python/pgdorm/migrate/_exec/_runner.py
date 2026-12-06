@@ -4,6 +4,7 @@ from pgdorm.migrate._catalog import (
     DriftError,
     DriftReport,
     HistoryDivergenceError,
+    LockPolicy,
     MigrationError,
     MigrationModeEnum,
     SchemaSnapshot,
@@ -12,7 +13,12 @@ from pgdorm.migrate._catalog import (
     format_fk_closure_error,
     snapshot_from_tables,
 )
-from pgdorm.migrate._exec._batch import introspect_for_tables, plan_with_snapshot
+from pgdorm.migrate._exec._batch import (
+    HazardPolicy,
+    ManagedScope,
+    introspect_for_tables,
+    plan_with_snapshot,
+)
 from pgdorm.migrate._exec._history import resolve_pending_migrations
 from pgdorm.migrate._exec._ledger import record_baseline
 from pgdorm.migrate._exec._ledger_reads import latest_applied, list_applied
@@ -110,19 +116,19 @@ async def plan_migration(
     require_write_pool(pool)
     target_schema = resolve_schema(pool, schema)
     managed = resolve_managed_schemas(target_schema, tables, schemas)
-    return await plan_with_snapshot(
-        pool,
-        tables,
+    scope = ManagedScope(
         target_schema=target_schema,
-        managed=managed,
-        title=title,
-        online=online,
+        tables=tables,
+        schemas=managed,
         ignore_tables=ignore_tables,
-        tts=type_tables(tables),
     )
+    return await plan_with_snapshot(pool, scope, title=title, online=online)
 
 
-async def sync_schema(
+_DEFAULT_LOCK_POLICY = LockPolicy()
+
+
+async def sync_schema(  # noqa: PLR0913
     pool: Pool,
     tables: Sequence[AnyTable],
     *,
@@ -130,14 +136,10 @@ async def sync_schema(
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
     online: bool = True,
-    lock_timeout: str = "2s",
-    statement_timeout: str = "30s",
-    lock_retries: int = 3,
-    lock_retry_delay: float = 0.2,
+    lock_policy: LockPolicy = _DEFAULT_LOCK_POLICY,
     allow_destructive: bool = False,
     allow_breaking: bool = False,
     allow_drift: bool = False,
-    lease_seconds: int = 300,
     ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationRecord | None:
     """Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration` record."""
@@ -166,15 +168,17 @@ async def sync_schema(
                 "allow_drift=True.",
                 report=report,
             )
+    plan_scope = ManagedScope(
+        target_schema=target_schema,
+        tables=tables,
+        schemas=managed,
+        ignore_tables=ignore_tables,
+    )
     plan = await plan_with_snapshot(
         pool,
-        tables,
-        target_schema=target_schema,
-        managed=managed,
+        plan_scope,
         title=clean_title,
         online=online,
-        ignore_tables=ignore_tables,
-        tts=type_tables(tables),
         before_snapshot=live,
     )
     if plan.is_empty:
@@ -184,24 +188,21 @@ async def sync_schema(
     rec, _ = await execute_plan(
         pool,
         plan,
-        target_schema=target_schema,
-        tables=tables,
+        scope=ManagedScope(
+            target_schema=target_schema,
+            tables=tables,
+            schemas=schemas,
+            ignore_tables=ignore_tables,
+        ),
         mode=MigrationModeEnum.SYNC,
         parent_version=latest[0].version if latest is not None else None,
-        allow_destructive=allow_destructive,
-        allow_breaking=allow_breaking,
-        lock_timeout=lock_timeout,
-        statement_timeout=statement_timeout,
-        lock_retries=lock_retries,
-        lock_retry_delay=lock_retry_delay,
-        lease_seconds=lease_seconds,
-        ignore_tables=ignore_tables,
-        schemas=schemas,
+        hazards=HazardPolicy(allow_destructive=allow_destructive, allow_breaking=allow_breaking),
+        lock_policy=lock_policy,
     )
     return rec
 
 
-async def upgrade_schema(
+async def upgrade_schema(  # noqa: PLR0913
     pool: Pool,
     migrations: Sequence[Migration],
     *,
@@ -209,15 +210,11 @@ async def upgrade_schema(
     schemas: Sequence[str] | None = None,
     tables: Sequence[AnyTable] = (),
     online: bool = True,
-    lock_timeout: str = "2s",
-    statement_timeout: str = "30s",
-    lock_retries: int = 3,
-    lock_retry_delay: float = 0.2,
+    lock_policy: LockPolicy = _DEFAULT_LOCK_POLICY,
     allow_destructive: bool = False,
     allow_breaking: bool = False,
     verify_checksums: bool = True,
     allow_newer_migrations: bool = False,
-    lease_seconds: int = 300,
     ignore_tables: frozenset[str] = frozenset(),
 ) -> list[MigrationRecord]:
     """Mode B: apply ordered `pgm.Migration` values with checksum & snapshot hash verification."""
@@ -249,6 +246,13 @@ async def upgrade_schema(
         check_migration_ops_fk_closure(mig.ops, frozenset(managed), target_schema)
         enforce_hazards(plan, allow_destructive=allow_destructive, allow_breaking=allow_breaking)
     before_snapshot: SchemaSnapshot | None = None
+    exec_scope = ManagedScope(
+        target_schema=target_schema,
+        tables=tables,
+        schemas=managed,
+        ignore_tables=ignore_tables,
+    )
+    hazards = HazardPolicy(allow_destructive=allow_destructive, allow_breaking=allow_breaking)
     for mig, plan in compiled:
         if mig.before_snapshot_hash is not None:
             live_before = (
@@ -264,19 +268,11 @@ async def upgrade_schema(
         rec, before_snapshot = await execute_plan(
             pool,
             plan,
-            target_schema=target_schema,
-            tables=tables,
+            scope=exec_scope,
             mode=MigrationModeEnum.VERSIONED,
             parent_version=parent_version,
-            allow_destructive=allow_destructive,
-            allow_breaking=allow_breaking,
-            lock_timeout=lock_timeout,
-            statement_timeout=statement_timeout,
-            lock_retries=lock_retries,
-            lock_retry_delay=lock_retry_delay,
-            lease_seconds=lease_seconds,
-            ignore_tables=ignore_tables,
-            schemas=managed,
+            hazards=hazards,
+            lock_policy=lock_policy,
         )
         if mig.after_snapshot_hash is not None:
             verify_snapshot_hash(

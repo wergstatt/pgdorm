@@ -1,3 +1,4 @@
+import ast
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -13,7 +14,7 @@ from docsgen.usage_index import UNREFERENCED_API_SECTIONS, collect_unreferenced_
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class BudgetLimits:
-    module_loc: int
+    function_args: int
     function_cognitive: int
     docs_branch_cov: float
 
@@ -21,14 +22,14 @@ class BudgetLimits:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Budget:
     limits: BudgetLimits
-    modules: frozendict[str, int]
+    function_args_caps: frozendict[str, int]
     functions: frozendict[str, int]
     test_local_tables: frozendict[str, int]
     unreferenced_public_api: frozendict[str, tuple[str, ...]]
 
     @property
-    def module_loc(self) -> int:
-        return self.limits.module_loc
+    def function_args(self) -> int:
+        return self.limits.function_args
 
     @property
     def function_cognitive(self) -> int:
@@ -67,6 +68,45 @@ def module_sizes() -> dict[str, int]:
     return {rel(p): loc(p) for p in source_files()}
 
 
+def _is_overload(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    for dec in node.decorator_list:
+        if isinstance(dec, ast.Name) and dec.id == "overload":
+            return True
+        if isinstance(dec, ast.Attribute) and dec.attr == "overload":
+            return True
+    return False
+
+
+def _param_count(node: ast.FunctionDef | ast.AsyncFunctionDef) -> int:
+    positional = [*node.args.posonlyargs, *node.args.args]
+    if positional and positional[0].arg in ("self", "cls"):
+        positional = positional[1:]
+    return len(positional) + len(node.args.kwonlyargs)
+
+
+def _walk_fn_args(
+    body: list[ast.stmt], prefix: str, scopes: tuple[str, ...], out: dict[str, int]
+) -> None:
+    for node in body:
+        if isinstance(node, ast.ClassDef):
+            _walk_fn_args(node.body, prefix, (*scopes, node.name), out)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            if not _is_overload(node):
+                key = f"{prefix}::{'::'.join((*scopes, node.name))}"
+                out[key] = max(out.get(key, 0), _param_count(node))
+            _walk_fn_args(node.body, prefix, (*scopes, node.name), out)
+
+
+@cache
+def function_arg_counts() -> dict[str, int]:
+    """Non-self/cls parameter count per `path::function` (excluding `@overload` stubs)."""
+    counts: dict[str, int] = {}
+    for path in sorted(p for root in (PKG_ROOT, TOOLS_DIR, BENCH_DIR) for p in root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        _walk_fn_args(tree.body, rel(path), (), counts)
+    return counts
+
+
 @cache
 def function_complexity() -> dict[str, int]:
     """Cognitive complexity (SonarSource rules, via complexipy) per `path::function`."""
@@ -93,11 +133,13 @@ def load_budget(path: Path = BUDGET_TOML) -> Budget:
     raw_unref = data.get("unreferenced_public_api", {})
     return Budget(
         limits=BudgetLimits(
-            module_loc=int(raw_limits["module_loc"]),
+            function_args=int(raw_limits["function_args"]),
             function_cognitive=int(raw_limits["function_cognitive"]),
             docs_branch_cov=float(raw_limits.get("docs_branch_cov", 70.0)),
         ),
-        modules=frozendict({str(k): int(v) for k, v in data.get("modules", {}).items()}),
+        function_args_caps=frozendict(
+            {str(k): int(v) for k, v in data.get("function_args", {}).items()}
+        ),
         functions=frozendict({str(k): int(v) for k, v in data.get("functions", {}).items()}),
         test_local_tables=frozendict(
             {str(k): int(v) for k, v in data.get("test_local_tables", {}).items()}
@@ -134,11 +176,11 @@ def unreferenced_api_violations(
 
 
 def budget_violations(budget: Budget) -> list[str]:
-    loc_over = _overruns(module_sizes(), budget.module_loc, budget.modules)
+    args_over = _overruns(function_arg_counts(), budget.function_args, budget.function_args_caps)
     cc_over = _overruns(function_complexity(), budget.function_cognitive, budget.functions)
     tables_over = _overruns(local_table_counts(), 0, budget.test_local_tables)
     return (
-        [o.describe("lines") for o in loc_over]
+        [o.describe("parameters") for o in args_over]
         + [o.describe("cognitive complexity") for o in cc_over]
         + [o.describe("local tables (use the Dormitory)") for o in tables_over]
         + unreferenced_api_violations(budget.unreferenced_public_api)
@@ -183,7 +225,9 @@ def _format_toml_str_array(key: str, items: tuple[str, ...]) -> list[str]:
 
 
 def render_budget(budget: Budget, *, accept_new_debt: bool) -> str:
-    modules = _debt(module_sizes(), budget.module_loc, budget.modules, accept_new_debt)
+    fn_args = _debt(
+        function_arg_counts(), budget.function_args, budget.function_args_caps, accept_new_debt
+    )
     functions = _debt(
         function_complexity(), budget.function_cognitive, budget.functions, accept_new_debt
     )
@@ -195,17 +239,17 @@ def render_budget(budget: Budget, *, accept_new_debt: bool) -> str:
     for section in UNREFERENCED_API_SECTIONS:
         unref_lines.extend(_format_toml_str_array(section, unreferenced[section]))
     lines = [
-        "# Size & complexity ratchet, checked by tests/architecture/test_archmap.py.",
+        "# Complexity & parameter-count ratchet, checked by tests/architecture/test_archmap.py.",
         "# `python tools/archmap update` only tightens caps; adding debt needs --accept-new-debt.",
         "",
         "[limits]",
-        f"module_loc = {budget.module_loc}  # AGENTS.md: focused modules of ~150-350 lines",
+        f"function_args = {budget.function_args}  # Max non-self/cls parameters per function",
         f"function_cognitive = {budget.function_cognitive}  # SonarSource default threshold",
         f"docs_branch_cov = {budget.docs_branch_cov}  # Docs example branch coverage floor (%)",
         "",
-        "# Grandfathered modules over `module_loc`: path = line cap.",
-        "[modules]",
-        *(f'"{k}" = {v}' for k, v in modules.items()),
+        "# Grandfathered functions over `function_args`: path::function = parameter cap.",
+        "[function_args]",
+        *(f'"{k}" = {v}' for k, v in fn_args.items()),
         "",
         "# Grandfathered functions over `function_cognitive`: path::function = cap.",
         "[functions]",

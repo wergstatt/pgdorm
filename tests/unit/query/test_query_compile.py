@@ -243,7 +243,7 @@ _WRONG_PATCH: Any = pg.Patch(Dormitory, name="x")
             "aggregate",
             id="filter-non-agg",
         ),
-        pytest.param(lambda: _CAST_EXPR.over(), TypeError, "window", id="over-non-win"),
+        pytest.param(_CAST_EXPR.over, TypeError, "window", id="over-non-win"),
         pytest.param(
             lambda: _CAST_EXPR.asc(nulls_first=True, nulls_last=True),
             ValueError,

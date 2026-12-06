@@ -72,7 +72,7 @@ def _enforce_capability_markers(request: pytest.FixtureRequest) -> None:
         pg_ver = (
             int(request.getfixturevalue("pg_version"))
             if "pg_version" in request.fixturenames
-            else int(raw_pg.split(",")[0].strip())
+            else int(raw_pg.split(",", maxsplit=1)[0].strip())
         )
         if not _matches_version(pg_ver, spec):
             pytest.skip(f"requires PostgreSQL {spec} (running PG {pg_ver})")

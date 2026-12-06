@@ -77,35 +77,28 @@ def _geomean(values: list[float]) -> float:
     return math.exp(math.fsum(math.log(v) for v in positive) / len(positive))
 
 
+_LIB_VERSION_SPECS: frozendict[str, tuple[str, str]] = frozendict(
+    {
+        "pgdorm": ("pgdorm", "__version__"),
+        "tortoise": ("tortoise", "__version__"),
+        "piccolo": ("piccolo", "__VERSION__"),
+        "peewee": ("peewee", "__version__"),
+        "sqlalchemy_async": ("sqlalchemy", "__version__"),
+        "sqlmodel": ("sqlmodel", "__version__"),
+    }
+)
+
+
 def _lib_version(key: str) -> str:
-    if key == "pgdorm":
-        import pgdorm
+    import importlib
 
-        return str(pgdorm.__version__)
-    if key == "tortoise":
-        import tortoise
-
-        return str(tortoise.__version__)
-    if key == "piccolo":
-        import piccolo
-
-        return str(piccolo.__VERSION__)
     if key == "django":
         import django
 
         return django.get_version()
-    if key == "peewee":
-        import peewee
-
-        return str(peewee.__version__)
-    if key == "sqlalchemy_async":
-        import sqlalchemy
-
-        return str(sqlalchemy.__version__)
-    if key == "sqlmodel":
-        import sqlmodel
-
-        return str(sqlmodel.__version__)
+    if spec := _LIB_VERSION_SPECS.get(key):
+        mod_name, attr = spec
+        return str(getattr(importlib.import_module(mod_name), attr))
     return "unknown"
 
 

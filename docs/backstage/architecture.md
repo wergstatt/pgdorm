@@ -18,7 +18,6 @@ Non-blank, non-comment SLOC across the repository (excluding vendored `upstream/
 
 - An arrow **A → B** means *A imports B*. Imports only ever point down, toward the Rust core.
 - Each map is drawn as a **transitive reduction**: an import that a longer chain of arrows already implies is left out. The full import counts are in the [coupling table](#coupling).
-- **Box borders** encode file size against the [budget](#size-complexity-budget): plain up to 350 lines, orange for 351–600 lines, red above 600.
 - **Bold blue boxes** are package facades (`__init__.py` or `lib.rs`). **Dashed arrows** are `lazy` imports. **Dashed grey boxes** are other packages that the modules import.
 
 ## Python package layers
@@ -129,7 +128,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model` | 38 | `enums`, `_pgdorm` | 13 | 0.13 |
 | `enums` | 1 | — | 14 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (88), `pgdorm._pgdorm` (79), `pgdorm.migrate._catalog` (66), `pgdorm.enums` (65), `pgdorm.query` (35).
+**Most imported from other packages:** `pgdorm.model` (88), `pgdorm._pgdorm` (80), `pgdorm.migrate._catalog` (66), `pgdorm.enums` (65), `pgdorm.query` (35).
 
 **Widest importers:** `pgdorm.model` (24), `pgdorm.migrate._assimilate._runner` (17), `pgdorm.model._table` (16), `pgdorm.query` (15), `pgdorm.query._compile` (14).
 <!-- /dorm:arch -->
@@ -177,16 +176,16 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 </details>
 
-## Size & complexity budget
+## Complexity & parameter budget
 
-`AGENTS.md` asks for focused modules of about 150–350 lines. `tools/archmap/budget.toml` turns that into a ratchet, and `tests/architecture/test_archmap.py` enforces it:
+`tools/archmap/budget.toml` turns complexity and signature budgets into a ratchet, and `tests/architecture/test_archmap.py` enforces it:
 
-- a new file must stay within 350 lines, and a new function within a cognitive complexity of 15;
-- existing overruns are *grandfathered* at their current size and must not grow;
+- a new Python function must take at most 8 non-`self`/`cls` parameters and stay within a cognitive complexity of 15;
+- existing overruns are *grandfathered* at their current cap and must not grow;
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **File size:** 10 Python modules and 14 Rust files are over the 350-line budget.
+- **Parameter count:** 15 Python functions take more than 8 parameters.
 - **Cognitive complexity:** 11 Python functions score over 15.
 
 <details markdown="1">
@@ -194,12 +193,12 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 | Function | Cap |
 | :--- | ---: |
-| `bench/proxy.py::PgWireProxy::_parse_frontend_frames` | 36 |
 | `bench/orm_benchmarks/pgdorm_bench.py::run_pgdorm_suite` | 32 |
 | `tools/docsgen/bench_code.py::_extract_adapter_snippets` | 24 |
 | `tools/docsgen/assimilation.py::render_case_part` | 23 |
 | `tools/release.py::_cmd_pre_push` | 22 |
 | `tools/archmap/dot.py::modules_dot` | 20 |
+| `bench/proxy.py::PgWireProxy::_parse_frontend_frames` | 19 |
 | `bench/metrics.py::measure_work` | 18 |
 | `tools/docsgen/wire.py::render_book_sql` | 18 |
 | `tools/docsgen/art.py::_eyes` | 17 |
@@ -209,34 +208,25 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 </details>
 
 <details markdown="1">
-<summary>Grandfathered files (line caps)</summary>
+<summary>Grandfathered functions (parameter-count caps)</summary>
 
-| File | Cap |
+| Function | Cap |
 | :--- | ---: |
-| `bench/worker.py` | 675 |
-| `tools/release.py` | 606 |
-| `crates/pgdorm-wire/src/conn/pipeline.rs` | 488 |
-| `crates/pgdorm-py/src/ddl.rs` | 478 |
-| `bench/adapters/django_adapter.py` | 473 |
-| `crates/pgdorm-wire/src/arrow/copy_in.rs` | 459 |
-| `crates/pgdorm-py/src/pool/mod.rs` | 455 |
-| `bench/adapters/pgdorm_adapter.py` | 425 |
-| `crates/pgdorm-wire/src/tx.rs` | 422 |
-| `crates/pgdorm-py/src/query/compose.rs` | 416 |
-| `bench/adapters/piccolo_adapter.py` | 414 |
-| `crates/pgdorm-wire/src/pool.rs` | 396 |
-| `bench/adapters/tortoise_adapter.py` | 385 |
-| `crates/pgdorm-wire/src/codec/mod.rs` | 385 |
-| `crates/pgdorm-compiler/src/ddl_ops/ast.rs` | 380 |
-| `bench/adapters/peewee_adapter.py` | 378 |
-| `bench/orm_benchmarks/run.py` | 378 |
-| `crates/pgdorm-wire/src/copy.rs` | 378 |
-| `crates/pgdorm-wire/src/arrow/mod.rs` | 371 |
-| `crates/pgdorm-py/src/convert.rs` | 367 |
-| `crates/pgdorm-ir/src/numeric.rs` | 363 |
-| `tools/docsgen/bench_orm.py` | 363 |
-| `crates/pgdorm-py/src/ddl_objects.rs` | 351 |
-| `tools/docsgen/bench_code.py` | 351 |
+| `pgdorm/runtime/_read_pool.py::ReadPool::connect` | 16 |
+| `bench/profile.py::build_tachyon_command` | 13 |
+| `tools/docsgen/renovation_pages.py::_mch` | 13 |
+| `tools/docsgen/story_chapters_early.py::chapter_page` | 13 |
+| `pgdorm/migrate/_assimilate/_runner.py::scaffold_from_db` | 12 |
+| `pgdorm/migrate/_exec/_runner.py::upgrade_schema` | 12 |
+| `pgdorm/migrate/_exec/_runner.py::sync_schema` | 11 |
+| `pgdorm/model/_fields.py::col` | 11 |
+| `pgdorm/model/_table.py::Table::__init_subclass__` | 11 |
+| `tools/docsgen/bench_charts.py::render_dual_chart` | 10 |
+| `pgdorm/migrate/_assimilate/_adoption.py::suggest_adoption_map` | 9 |
+| `pgdorm/model/_fields.py::fk` | 9 |
+| `pgdorm/model/_fields.py::self_fk` | 9 |
+| `pgdorm/runtime/_pool.py::Pool::retry_transaction` | 9 |
+| `tools/docsgen/bench_charts.py::render_single_chart` | 9 |
 
 </details>
 <!-- /dorm:arch -->

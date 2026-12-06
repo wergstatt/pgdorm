@@ -49,7 +49,7 @@ class _ToRustValue(Protocol):
     def _to_rust_value(self) -> RustExpr: ...
 
 
-class _Orderable(Protocol):
+class Orderable(Protocol):
     def asc(self) -> OrderSpec: ...
 
 
@@ -173,19 +173,18 @@ def _check_session_safe_func(name: str, args: Sequence[object]) -> None:
         )
 
 
-type _VE[X] = ValueExpr[X]
-type _Val[X] = X | ValueExpr[X]
+type VE[X] = ValueExpr[X]
+type Val[X] = X | ValueExpr[X]
 type _NumScalar = int | float | Decimal
 type _NumExpr = ValueExpr[int] | ValueExpr[float] | ValueExpr[Decimal]
 type _NumNullExpr = ValueExpr[int | None] | ValueExpr[float | None] | ValueExpr[Decimal | None]
-type _NumAny = _NumScalar | _NumExpr | _NumNullExpr | UntypedParamRef
-type _Scale = int | float | ValueExpr[int] | ValueExpr[float]
-type _Td = timedelta | ValueExpr[timedelta]
-type _Dt = datetime | ValueExpr[datetime]
-type _Date = date | ValueExpr[date]
-type _Int = int | ValueExpr[int]
-type _IntOpt = _Int | ValueExpr[int | None]
-type _OptOp[U] = TypedOperand[U] | ValueExpr[U | None]
+type NumAny = _NumScalar | _NumExpr | _NumNullExpr | UntypedParamRef
+type Td = timedelta | ValueExpr[timedelta]
+type Dt = datetime | ValueExpr[datetime]
+type Date = date | ValueExpr[date]
+type Int = int | ValueExpr[int]
+type IntOpt = Int | ValueExpr[int | None]
+type OptOp[U] = TypedOperand[U] | ValueExpr[U | None]
 
 
 def _to_rust_arg(item: object) -> RustExpr:

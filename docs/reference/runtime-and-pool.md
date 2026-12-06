@@ -153,7 +153,7 @@ Async PostgreSQL connection pool backed by Tokio. Supports `async with await Poo
 ```python title="signature"
 class ReadPool(_ReadExecutor):
     @classmethod
-    async def connect(
+    async def connect(  # noqa: PLR0913
         cls,
         dsn: str,
         *,

@@ -74,12 +74,10 @@ def _ranked(entries: Mapping[str, int]) -> list[tuple[str, int]]:
 
 def render_budget() -> str:
     b = load_budget()
-    py = sum(1 for k in b.modules if k.endswith(".py"))
-    rs = sum(1 for k in b.modules if k.endswith(".rs"))
     return "\n".join(
         [
-            f"- **File size:** {py} Python modules and {rs} Rust files are over the "
-            f"{b.module_loc}-line budget.",
+            f"- **Parameter count:** {len(b.function_args_caps)} Python functions take more than "
+            f"{b.function_args} parameters.",
             f"- **Cognitive complexity:** {len(b.functions)} Python functions score over "
             f"{b.function_cognitive}.",
             "",
@@ -93,11 +91,11 @@ def render_budget() -> str:
             "</details>",
             "",
             '<details markdown="1">',
-            "<summary>Grandfathered files (line caps)</summary>",
+            "<summary>Grandfathered functions (parameter-count caps)</summary>",
             "",
-            "| File | Cap |",
+            "| Function | Cap |",
             "| :--- | ---: |",
-            *(f"| `{k}` | {v} |" for k, v in _ranked(b.modules)),
+            *(f"| `{k.removeprefix('python/')}` | {v} |" for k, v in _ranked(b.function_args_caps)),
             "",
             "</details>",
         ]

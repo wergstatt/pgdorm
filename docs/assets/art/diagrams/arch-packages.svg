@@ -1,4 +1,4 @@
-<!-- archmap source sha256=f25d9b633afbb65898f9e47cd78b4895b66b4958b7d89ccd502139f0422547aa -->
+<!-- archmap source sha256=8592d43072fa0d7b4401706f41e964658c0c884ae49274618882fc5c85e02f92 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 698.00 811.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:931px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -14,8 +14,6 @@
 .archmap .k-facade text{font-weight:700}
 .archmap .k-ext path{fill:var(--dorm-d-bg,#ffffff);stroke-dasharray:3 2}
 .archmap .k-ext text{fill:var(--dorm-d-muted,#5d6579)}
-.archmap .sz-big path{fill:color-mix(in srgb,var(--dorm-d-rust,#c2410c) 18%,var(--dorm-d-panel,#f4f2ec));stroke:var(--dorm-d-rust,#c2410c)}
-.archmap .sz-huge path{fill:color-mix(in srgb,var(--dorm-d-bad,#d4493f) 26%,var(--dorm-d-panel,#f4f2ec));stroke:var(--dorm-d-bad,#d4493f);stroke-width:2}
 .archmap .edge path{stroke:var(--dorm-d-muted,#5d6579)}
 .archmap .edge polygon{fill:var(--dorm-d-muted,#5d6579);stroke:var(--dorm-d-muted,#5d6579)}
 .archmap .edge text{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}

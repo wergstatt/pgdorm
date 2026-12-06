@@ -474,7 +474,8 @@ async def assimilate_via_psql(
             + ";\n"
         )
 
-        subprocess.run(
+        await asyncio.to_thread(
+            subprocess.run,
             ["psql", dsn, "-v", "ON_ERROR_STOP=1", "--single-transaction"],
             input=script,
             text=True,

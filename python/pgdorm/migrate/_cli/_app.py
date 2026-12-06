@@ -18,6 +18,7 @@ from pgdorm.migrate._cli._parser import (
 )
 from pgdorm.migrate._cli._scaffold import run_init_command, run_new_command
 from pgdorm.migrate._cli._types import (
+    AppCmd,
     AppContext,
     AuditSchemaCmd,
     CliCmd,
@@ -189,6 +190,29 @@ def _run_offline_app(
     return _emit_result(CmdResult(output=rendered, trailing_newline=False))
 
 
+async def _run_online_app(
+    app: MigrationApp, common: CommonOptions, cfg: PyprojectConfig, cmd: AppCmd, dsn: str
+) -> int:
+    target_schema = common.schema or app.schema
+    async with await Pool.connect(
+        dsn, max_size=2, search_path=target_schema, pool_mode=common.pool_mode
+    ) as pool:
+        ctx = AppContext(
+            pool=pool,
+            app=app,
+            schema=target_schema,
+            schemas=_effective_schemas(app, common),
+            ignore_tables=_effective_ignore_tables(app, common, cfg),
+            as_json=common.as_json,
+            migrations_dir=common.migrations_dir or app.migrations_path,
+        )
+        try:
+            return _emit_result(await run_app_command(ctx, cmd))
+        except MigrationError as exc:
+            print(f"MigrationError: {exc}", file=sys.stderr)
+            return 1
+
+
 async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
     if isinstance(cmd, NewCmd):
         return _emit_result(run_new_command(cmd))
@@ -208,31 +232,13 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
         )
         return 1
     if isinstance(cmd, (PlanCmd, RenderCmd)) and cmd.offline:
-        app = import_migration_app(str(app_target))
-        return _run_offline_app(app, common, cfg, cmd)
+        return _run_offline_app(import_migration_app(str(app_target)), common, cfg, cmd)
     dsn = _resolve_dsn(common, cfg)
-    if dsn is None:
-        return 1
-
-    app = import_migration_app(str(app_target))
-    target_schema = common.schema or app.schema
-    async with await Pool.connect(
-        dsn, max_size=2, search_path=target_schema, pool_mode=common.pool_mode
-    ) as pool:
-        ctx = AppContext(
-            pool=pool,
-            app=app,
-            schema=target_schema,
-            schemas=_effective_schemas(app, common),
-            ignore_tables=_effective_ignore_tables(app, common, cfg),
-            as_json=common.as_json,
-            migrations_dir=common.migrations_dir or app.migrations_path,
-        )
-        try:
-            return _emit_result(await run_app_command(ctx, cmd))
-        except MigrationError as exc:
-            print(f"MigrationError: {exc}", file=sys.stderr)
-            return 1
+    return (
+        1
+        if dsn is None
+        else await _run_online_app(import_migration_app(str(app_target)), common, cfg, cmd, dsn)
+    )
 
 
 async def run_cli(argv: Sequence[str]) -> int:

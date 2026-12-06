@@ -30,7 +30,7 @@ def forbid(
     slug = "_".join(str(ev) for ev in events)
     fn_name = name or f"forbid_{slug}"
 
-    def _body(tg: TriggerContext[Any]) -> Body:  # typing-boundary: generic preset
+    def _body(_tg: TriggerContext[Any]) -> Body:  # typing-boundary: generic preset
         return block(raise_exception(msg, errcode=errcode))
 
     fn = TriggerFunction(name=fn_name, fn=_body, per_table_name=True)

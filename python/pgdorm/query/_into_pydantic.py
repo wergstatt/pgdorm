@@ -2,6 +2,8 @@ from collections.abc import Mapping
 from functools import lru_cache
 from typing import Any
 
+lazy from pydantic_core import SchemaValidator, core_schema
+
 
 def _uses_validation_info(node: object) -> bool:
     if isinstance(node, Mapping):
@@ -79,10 +81,11 @@ def _extract_tuple_item_schemas(
     item_schemas: list[Any] = []  # typing-boundary: pydantic_core dynamic CoreSchema items
     for fname in field_order:
         fspec = fields_map[fname]
-        if not isinstance(fspec, Mapping) or "validation_alias" in fspec:
-            return None
-        fschema = fspec.get("schema")
-        if _uses_validation_info(fschema):
+        if (
+            not isinstance(fspec, Mapping)
+            or "validation_alias" in fspec
+            or _uses_validation_info(fschema := fspec.get("schema"))
+        ):
             return None
         item_schemas.append(fschema)
     return item_schemas
@@ -108,8 +111,6 @@ def compile_pydantic_tuple_validator(
     item_schemas = _extract_tuple_item_schemas(model, model_node, field_order)
     if item_schemas is None:
         return None
-
-    from pydantic_core import SchemaValidator, core_schema
 
     fields_set = frozenset(field_order)
     post_init: Any = (  # typing-boundary: optional BaseModel.model_post_init hook

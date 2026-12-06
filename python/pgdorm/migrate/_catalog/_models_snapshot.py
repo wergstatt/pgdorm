@@ -4,7 +4,7 @@ from typing import assert_never
 
 import pgdorm.migrate._catalog._json_serde as _js
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
-from pgdorm.migrate._catalog._hash import compute_canonical_snapshot_hash
+from pgdorm.migrate._catalog._hash import _HashProgrammables, compute_canonical_snapshot_hash
 from pgdorm.migrate._catalog._json_serde import dataclass_to_json_dict
 from pgdorm.migrate._catalog._models_objects import HazardLevel, LockMode, MigrationError
 from pgdorm.migrate._catalog._models_programmable import (
@@ -49,11 +49,13 @@ class SchemaSnapshot:
             schemas=self.schemas,
             tables=self.tables,
             extensions=self.extensions,
-            sequences=self.sequences,
-            enums=self.enums,
-            views=self.views,
-            functions=self.functions,
-            triggers=self.triggers,
+            programmables=_HashProgrammables(
+                sequences=self.sequences,
+                enums=self.enums,
+                views=self.views,
+                functions=self.functions,
+                triggers=self.triggers,
+            ),
         )
 
     @property

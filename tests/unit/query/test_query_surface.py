@@ -428,4 +428,4 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     with pytest.raises(TypeError, match="multiple values"):
         pq_stmt.bind(1, gid=2)
     with pytest.raises(TypeError, match="does not support \\*args"):
-        pg.prepare(lambda *args: pg.select(Guest))
+        pg.prepare(lambda *_args: pg.select(Guest))

@@ -898,6 +898,7 @@
 /reference/migrations-runner/#plan_migration-plan_migration
 /reference/migrations-runner/#new_migration_version-new_migration_version
 /reference/migrations-runner/#run_cli-run_cli
+/reference/migrations-runner/#lockpolicy-lockpolicy
 /reference/migrations-runner/#sync_schema-sync_schema
 /reference/migrations-runner/#upgrade_schema-upgrade_schema
 /reference/migrations-runner/#migration-ledger-constants
@@ -1093,6 +1094,7 @@
 /reference/typing-and-testing/#colbase-colbase
 /reference/typing-and-testing/#copyonerror-copyonerror
 /reference/typing-and-testing/#ddllockmode-ddllockmode
+/reference/typing-and-testing/#lockpolicy-lockpolicy
 /reference/typing-and-testing/#dmlstatement-dmlstatement
 /reference/typing-and-testing/#generated-generated
 /reference/typing-and-testing/#tableconstraint-tableconstraint
@@ -1166,7 +1168,7 @@
 /backstage/architecture/#inside-each-package
 /backstage/architecture/#coupling
 /backstage/architecture/#rust-crates
-/backstage/architecture/#size-complexity-budget
+/backstage/architecture/#complexity-parameter-budget
 /backstage/architecture/#hotspots
 /backstage/architecture/#commands
 /story/field_notes_uow_and_identity_map/

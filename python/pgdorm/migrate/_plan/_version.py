@@ -25,7 +25,7 @@ _VERSION_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})_([a-z]{6})$")
 _NON_ALNUM_RE = re.compile(r"[^0-9A-Za-z]+")
 
 _CLOCK_LOCK = threading.Lock()
-_LAST_EPOCH_MS = 0
+_LAST_EPOCH_MS: list[int] = [0]
 
 
 def _encode_ms_of_day(ms: int) -> str:
@@ -59,11 +59,10 @@ def new_migration_version(*, now: datetime | None = None) -> str:
     """Return a strictly monotonic UTC migration version (`YYYYMMDD_<6-char a-z>`)."""
     if now is not None:
         return format_migration_version(now)
-    global _LAST_EPOCH_MS
     with _CLOCK_LOCK:
         now_ms = time.time_ns() // 1_000_000
-        _LAST_EPOCH_MS = max(now_ms, _LAST_EPOCH_MS + 1)
-        epoch_ms = _LAST_EPOCH_MS
+        epoch_ms = max(now_ms, _LAST_EPOCH_MS[0] + 1)
+        _LAST_EPOCH_MS[0] = epoch_ms
     return format_migration_version(datetime.fromtimestamp(epoch_ms / 1000, tz=UTC))
 
 

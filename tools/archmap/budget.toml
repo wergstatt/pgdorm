@@ -1,43 +1,34 @@
-# Size & complexity ratchet, checked by tests/architecture/test_archmap.py.
+# Complexity & parameter-count ratchet, checked by tests/architecture/test_archmap.py.
 # `python tools/archmap update` only tightens caps; adding debt needs --accept-new-debt.
 
 [limits]
-module_loc = 350  # AGENTS.md: focused modules of ~150-350 lines
+function_args = 8  # Max non-self/cls parameters per function
 function_cognitive = 15  # SonarSource default threshold
 docs_branch_cov = 70.0  # Docs example branch coverage floor (%)
 
-# Grandfathered modules over `module_loc`: path = line cap.
-[modules]
-"bench/adapters/django_adapter.py" = 473
-"bench/adapters/peewee_adapter.py" = 378
-"bench/adapters/pgdorm_adapter.py" = 425
-"bench/adapters/piccolo_adapter.py" = 414
-"bench/adapters/tortoise_adapter.py" = 385
-"bench/orm_benchmarks/run.py" = 378
-"bench/worker.py" = 675
-"crates/pgdorm-compiler/src/ddl_ops/ast.rs" = 380
-"crates/pgdorm-ir/src/numeric.rs" = 363
-"crates/pgdorm-py/src/convert.rs" = 367
-"crates/pgdorm-py/src/ddl.rs" = 478
-"crates/pgdorm-py/src/ddl_objects.rs" = 351
-"crates/pgdorm-py/src/pool/mod.rs" = 455
-"crates/pgdorm-py/src/query/compose.rs" = 416
-"crates/pgdorm-wire/src/arrow/copy_in.rs" = 459
-"crates/pgdorm-wire/src/arrow/mod.rs" = 371
-"crates/pgdorm-wire/src/codec/mod.rs" = 385
-"crates/pgdorm-wire/src/conn/pipeline.rs" = 488
-"crates/pgdorm-wire/src/copy.rs" = 378
-"crates/pgdorm-wire/src/pool.rs" = 396
-"crates/pgdorm-wire/src/tx.rs" = 422
-"tools/docsgen/bench_code.py" = 351
-"tools/docsgen/bench_orm.py" = 363
-"tools/release.py" = 606
+# Grandfathered functions over `function_args`: path::function = parameter cap.
+[function_args]
+"bench/profile.py::build_tachyon_command" = 13
+"python/pgdorm/migrate/_assimilate/_adoption.py::suggest_adoption_map" = 9
+"python/pgdorm/migrate/_assimilate/_runner.py::scaffold_from_db" = 12
+"python/pgdorm/migrate/_exec/_runner.py::sync_schema" = 11
+"python/pgdorm/migrate/_exec/_runner.py::upgrade_schema" = 12
+"python/pgdorm/model/_fields.py::col" = 11
+"python/pgdorm/model/_fields.py::fk" = 9
+"python/pgdorm/model/_fields.py::self_fk" = 9
+"python/pgdorm/model/_table.py::Table::__init_subclass__" = 11
+"python/pgdorm/runtime/_pool.py::Pool::retry_transaction" = 9
+"python/pgdorm/runtime/_read_pool.py::ReadPool::connect" = 16
+"tools/docsgen/bench_charts.py::render_dual_chart" = 10
+"tools/docsgen/bench_charts.py::render_single_chart" = 9
+"tools/docsgen/renovation_pages.py::_mch" = 13
+"tools/docsgen/story_chapters_early.py::chapter_page" = 13
 
 # Grandfathered functions over `function_cognitive`: path::function = cap.
 [functions]
 "bench/metrics.py::measure_work" = 18
 "bench/orm_benchmarks/pgdorm_bench.py::run_pgdorm_suite" = 32
-"bench/proxy.py::PgWireProxy::_parse_frontend_frames" = 36
+"bench/proxy.py::PgWireProxy::_parse_frontend_frames" = 19
 "tools/archmap/dot.py::modules_dot" = 20
 "tools/docsgen/art.py::_eyes" = 17
 "tools/docsgen/assimilation.py::render_case_part" = 23

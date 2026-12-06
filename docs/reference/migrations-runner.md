@@ -174,11 +174,29 @@ Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_
 
 Public `run_cli` export from `pgdorm.migrate`.
 
+### `LockPolicy` {#LockPolicy}
+
+<!-- dorm:sig pgdorm.migrate:LockPolicy -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class LockPolicy:
+    lock_timeout: str = "2s"
+    statement_timeout: str = "30s"
+    lock_retries: int = 3
+    lock_retry_delay: float = 0.2
+    lease_seconds: int = 300
+```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md)
+<!-- /dorm:sig -->
+
+Lock timeout, retry, and lease settings for online migration execution (`sync_schema` and `upgrade_schema`).
+
 ### `sync_schema` {#sync_schema}
 
 <!-- dorm:sig pgdorm.migrate:sync_schema -->
 ```python title="signature"
-async def sync_schema(
+async def sync_schema(  # noqa: PLR0913
     pool: Pool,
     tables: Sequence[AnyTable],
     *,
@@ -186,14 +204,10 @@ async def sync_schema(
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
     online: bool = True,
-    lock_timeout: str = "2s",
-    statement_timeout: str = "30s",
-    lock_retries: int = 3,
-    lock_retry_delay: float = 0.2,
+    lock_policy: LockPolicy = _DEFAULT_LOCK_POLICY,
     allow_destructive: bool = False,
     allow_breaking: bool = False,
     allow_drift: bool = False,
-    lease_seconds: int = 300,
     ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationRecord | None: ...
 ```
@@ -207,7 +221,7 @@ Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration` r
 
 <!-- dorm:sig pgdorm.migrate:upgrade_schema -->
 ```python title="signature"
-async def upgrade_schema(
+async def upgrade_schema(  # noqa: PLR0913
     pool: Pool,
     migrations: Sequence[Migration],
     *,
@@ -215,15 +229,11 @@ async def upgrade_schema(
     schemas: Sequence[str] | None = None,
     tables: Sequence[AnyTable] = (),
     online: bool = True,
-    lock_timeout: str = "2s",
-    statement_timeout: str = "30s",
-    lock_retries: int = 3,
-    lock_retry_delay: float = 0.2,
+    lock_policy: LockPolicy = _DEFAULT_LOCK_POLICY,
     allow_destructive: bool = False,
     allow_breaking: bool = False,
     verify_checksums: bool = True,
     allow_newer_migrations: bool = False,
-    lease_seconds: int = 300,
     ignore_tables: frozenset[str] = frozenset(),
 ) -> list[MigrationRecord]: ...
 ```
@@ -379,7 +389,7 @@ Strict `StrEnum` option namespaces exposed as `pgm.enums.*` and re-exported as t
 
 <!-- dorm:sig pgdorm.migrate:enums -->
 ```python title="signature"
-import pgdorm.migrate.enums as enums
+import pgdorm.migrate.enums as enums  # noqa: PLR0402
 ```
 
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md)

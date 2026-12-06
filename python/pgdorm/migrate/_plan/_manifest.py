@@ -5,13 +5,18 @@ from uuid import UUID
 
 from pgdorm.migrate._catalog import (
     HazardLevel,
+    LockPolicy,
     MigrationError,
     MigrationHazard,
     MigrationStep,
     SchemaSnapshot,
     normalize_managed_schemas,
 )
-from pgdorm.migrate._plan._objects import LegacyRoutineLike, plan_programmable_objects
+from pgdorm.migrate._plan._objects import (
+    LegacyRoutineLike,
+    ProgrammableDefs,
+    plan_programmable_objects,
+)
 from pgdorm.migrate._plan._ops import MigrationOp
 from pgdorm.migrate._plan._version import (
     format_migration_slug,
@@ -173,6 +178,15 @@ class MigrationApp:
     def migrations_path(self) -> Path:
         return Path(self.migrations_dir)
 
+    @property
+    def lock_policy(self) -> LockPolicy:
+        return LockPolicy(
+            lock_timeout=self.lock_timeout,
+            statement_timeout=self.statement_timeout,
+            lock_retries=self.lock_retries,
+            lock_retry_delay=self.lock_retry_delay,
+        )
+
     def plan_objects(
         self,
         *,
@@ -189,10 +203,14 @@ class MigrationApp:
             views=self.views,
             routines=self.routines,
             default_schema=self.schema,
-            existing_views=existing_views,
-            existing_functions=existing_functions,
-            existing_triggers=existing_triggers,
-            canonical_views=canonical_views,
-            canonical_functions=canonical_functions,
-            canonical_triggers=canonical_triggers,
+            existing=ProgrammableDefs(
+                views=existing_views,
+                functions=existing_functions,
+                triggers=existing_triggers,
+            ),
+            canonical=ProgrammableDefs(
+                views=canonical_views,
+                functions=canonical_functions,
+                triggers=canonical_triggers,
+            ),
         )

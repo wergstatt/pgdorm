@@ -73,15 +73,15 @@ Python user code (model/, query/, runtime/)
   - `_pgdorm.pyi` must contain zero `Any`, zero dead unreferenced public symbols, and exact field parity with `model/*.py` `*IrSpec` dataclasses.
   - Keep FFI boundary calls (`_pgdorm` / `Rust*`) at `<= 8` args+kwargs using `#[derive(FromPyObject)]` spec structs; note `_WriteExecutor` uses 1-line `all`/`one`/etc. overrides strictly to widen `ReadQuery` to `Executable` for `ty` (never duplicate execution bodies).
 - **Ruff & repo-wide style (`pyproject.toml`)**:
-  - Enforced rule sets: `E, F, I, UP, B, SIM, RUF, PIE, C4, RSE, RET, PT, TID252, FURB, PGH, SLOT` (`PT` applies to pytest suites under `tests/` and `tools/test_*.py`; exempted in runtime code and `examples/`). Relative imports (`TID252`) are banned everywhere.
+  - Enforced rule sets: `E, F, I, UP, B, SIM, RUF, PIE, C4, RSE, RET, PT, TID252, FURB, PGH, SLOT, PL, PYI, ARG, ASYNC` (`PT` applies to pytest suites under `tests/` and `tools/test_*.py`; exempted in runtime code and `examples/`). Relative imports (`TID252`) are banned everywhere.
   - Never import `_`-prefixed helpers across modules in `tools/` or `bench/`; promote shared helpers to public names.
 - **Minimal comments**: Skip boilerplate docstrings; comment *why*, non-obvious invariants, or PostgreSQL protocol/planner quirks.
 - **Timeless domain essence (zero process/issue artifacts)**: Code, modules, tests, schemas, and comments must express the timeless PostgreSQL or domain concept, never conversation history, implementation waves (`wave2`, `w3`), backlog priorities (`p0`), ticket/MR numbers (`Issue #10`, `bug_33`), or generic `*_fixes` / `*_bugs` grab-bags (AST-enforced); historical "why" and issue links belong in commit messages and MR descriptions.
 - **Rust discipline (`Cargo.toml` + `clippy.toml`)**:
   - Workspace denies `unused_crate_dependencies`, `clippy::disallowed_types` (`std::sync::Mutex` -> use `parking_lot::Mutex`), `format_push_string`, `unwrap_used`, `too_many_arguments`, `cognitive_complexity`, and `too_many_lines` (>100 lines; test targets exempt at crate roots).
   - Centralize SQL identifier quoting/clamping in `pgdorm_ir::{quote_ident, push_quoted_ident, clamp_pg_ident}` (`SqlWriter` + `itoa` for SQL emission), and return typed `thiserror::Error` enums (`IrError`, `WireError`) at crate boundaries rather than `Result<_, String>`.
-- **Size, Complexity & Layer Budgets (`tools/archmap/budget.toml`)**:
-  - Target <= 350 lines per Python and Rust file across `python/pgdorm/`, `crates/`, `tools/`, and `bench/`, and cognitive complexity `<= 15` per Python function (`complexipy`). Existing overruns are grandfathered and may only shrink; never pass `--accept-new-debt` without explicit justification.
+- **Complexity, Parameter & Layer Budgets (`tools/archmap/budget.toml`)**:
+  - Target `<= 8` non-`self`/`cls` parameters per Python function (`function_args = 8`, matching Ruff `PLR0913`) and cognitive complexity `<= 15` per Python function (`complexipy`). Existing overruns are grandfathered and may only shrink; never pass `--accept-new-debt` without explicit justification.
   - Python subpackages (`_pgdorm` <- `model/` <- `query/` <- `runtime/` <- `migrate/` <- `typing` <- `pgdorm` <- `testing`) enforce facade-only cross-package imports, acyclic siblings (`import-linter` contracts in `pyproject.toml`), `_`-prefixed private modules, no ancestor facade imports, and zero `if TYPE_CHECKING:` blocks.
 
 ---

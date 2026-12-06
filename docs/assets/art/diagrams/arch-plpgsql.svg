@@ -1,4 +1,4 @@
-<!-- archmap source sha256=b63d0eda8142f546cbb30c880d1fff1e5b44ad2d5068368078d872976aeca6e2 -->
+<!-- archmap source sha256=1e0be70bb3ef7d8596a4da215528c14835f7418df380ed59808060aa19773272 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 223.00 180.00" role="img" aria-label="Module dependencies inside pgdorm.plpgsql" style="max-width:297px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -14,8 +14,6 @@
 .archmap .k-facade text{font-weight:700}
 .archmap .k-ext path{fill:var(--dorm-d-bg,#ffffff);stroke-dasharray:3 2}
 .archmap .k-ext text{fill:var(--dorm-d-muted,#5d6579)}
-.archmap .sz-big path{fill:color-mix(in srgb,var(--dorm-d-rust,#c2410c) 18%,var(--dorm-d-panel,#f4f2ec));stroke:var(--dorm-d-rust,#c2410c)}
-.archmap .sz-huge path{fill:color-mix(in srgb,var(--dorm-d-bad,#d4493f) 26%,var(--dorm-d-panel,#f4f2ec));stroke:var(--dorm-d-bad,#d4493f);stroke-width:2}
 .archmap .edge path{stroke:var(--dorm-d-muted,#5d6579)}
 .archmap .edge polygon{fill:var(--dorm-d-muted,#5d6579);stroke:var(--dorm-d-muted,#5d6579)}
 .archmap .edge text{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
@@ -47,7 +45,7 @@
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M158.82,-158.4C158.82,-158.4 50.83,-158.4 50.83,-158.4 47.23,-158.4 43.62,-154.8 43.62,-151.2 43.62,-151.2 43.62,-144 43.62,-144 43.62,-140.4 47.23,-136.8 50.83,-136.8 50.83,-136.8 158.83,-136.8 158.83,-136.8 162.43,-136.8 166.03,-140.4 166.03,-144 166.03,-144 166.03,-151.2 166.03,-151.2 166.03,-154.8 162.43,-158.4 158.82,-158.4"/>
 <text xml:space="preserve" text-anchor="middle" x="104.83" y="-143.9" font-family="Courier,monospace" font-size="11.00">plpgsql/__init__</text>
 </g>
-<g class="node sz&#45;ok">
+<g class="node k&#45;mod">
 <title>pgdorm.plpgsql._compile</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M131.83,-112.8C131.83,-112.8 77.83,-112.8 77.83,-112.8 74.22,-112.8 70.62,-109.2 70.62,-105.6 70.62,-105.6 70.62,-98.4 70.62,-98.4 70.62,-94.8 74.22,-91.2 77.83,-91.2 77.83,-91.2 131.83,-91.2 131.83,-91.2 135.43,-91.2 139.03,-94.8 139.03,-98.4 139.03,-98.4 139.03,-105.6 139.03,-105.6 139.03,-109.2 135.43,-112.8 131.83,-112.8"/>
 <text xml:space="preserve" text-anchor="middle" x="104.83" y="-98.3" font-family="Courier,monospace" font-size="11.00">_compile</text>
@@ -57,7 +55,7 @@
 <path fill="none" stroke="black" stroke-width="0.9" d="M104.83,-136.49C104.83,-131.54 104.83,-125.44 104.83,-119.81"/>
 <polygon fill="black" stroke="black" stroke-width="0.9" points="106.75,-119.92 104.83,-114.42 102.9,-119.92 106.75,-119.92"/>
 </g>
-<g class="node sz&#45;ok">
+<g class="node k&#45;mod">
 <title>pgdorm.plpgsql._ast</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M124.62,-67.2C124.62,-67.2 85.03,-67.2 85.03,-67.2 81.42,-67.2 77.83,-63.6 77.83,-60 77.83,-60 77.83,-52.8 77.83,-52.8 77.83,-49.2 81.42,-45.6 85.03,-45.6 85.03,-45.6 124.62,-45.6 124.62,-45.6 128.22,-45.6 131.82,-49.2 131.82,-52.8 131.82,-52.8 131.82,-60 131.82,-60 131.82,-63.6 128.22,-67.2 124.62,-67.2"/>
 <text xml:space="preserve" text-anchor="middle" x="104.83" y="-52.7" font-family="Courier,monospace" font-size="11.00">_ast</text>

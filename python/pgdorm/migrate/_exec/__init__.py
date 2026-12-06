@@ -1,3 +1,4 @@
+from pgdorm.migrate._exec._batch import HazardPolicy, ManagedScope
 from pgdorm.migrate._exec._ledger import (
     acquire_running,
     complete_migration,
@@ -37,7 +38,9 @@ from pgdorm.migrate._exec._step_exec import execute_plan
 __all__ = [
     "PGDORM_LEDGER_TABLES",
     "HazardLevelType",
+    "HazardPolicy",
     "LockModeType",
+    "ManagedScope",
     "MigrationEventRecord",
     "MigrationEventType",
     "MigrationMode",

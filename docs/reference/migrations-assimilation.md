@@ -380,7 +380,7 @@ Render a reviewable 4-phase SQL blueprint for DBAs and AI agents.
 
 <!-- dorm:sig pgdorm.migrate:scaffold_from_db -->
 ```python title="signature"
-async def scaffold_from_db(
+async def scaffold_from_db(  # noqa: PLR0913
     pool: Pool,
     *,
     schema: str | None = None,
@@ -437,7 +437,7 @@ Partition `plan.steps` into atomic TX DDL and autocommit/online post-commit step
 
 <!-- dorm:sig pgdorm.migrate:suggest_adoption_map -->
 ```python title="signature"
-def suggest_adoption_map(
+def suggest_adoption_map(  # noqa: PLR0913
     snapshot: SchemaSnapshot,
     *,
     candidates: Sequence[TypeTableCandidate] = (),

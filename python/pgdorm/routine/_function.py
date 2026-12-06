@@ -127,24 +127,25 @@ def _compile_body(
     )
 
 
-def _build_variant(
-    fn: Callable[..., object],
-    *,
-    schema: str,
-    name: str,
-    volatility: Volatility,
-    parallel: Parallel,
-    strict: bool,
-    comment: str | None,
-    volatility_override: str | None,
-    extensions: Sequence[str] = (),
-) -> FunctionVariant:
-    _require_enum(volatility, Volatility, param="volatility")
-    _require_enum(parallel, Parallel, param="parallel")
-    effective_comment = resolve_effective_comment(comment, volatility_override)
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _VariantSpec:
+    schema: str
+    name: str
+    volatility: Volatility
+    parallel: Parallel
+    strict: bool
+    comment: str | None = None
+    volatility_override: str | None = None
+    extensions: Sequence[str] = ()
+
+
+def _build_variant(fn: Callable[..., object], spec: _VariantSpec) -> FunctionVariant:
+    _require_enum(spec.volatility, Volatility, param="volatility")
+    _require_enum(spec.parallel, Parallel, param="parallel")
+    effective_comment = resolve_effective_comment(spec.comment, spec.volatility_override)
     annotations = inspect.get_annotations(fn, eval_str=True)
     if "return" not in annotations:
-        raise SchemaLintError(f"@pg.function {name!r} must declare a return type annotation")
+        raise SchemaLintError(f"@pg.function {spec.name!r} must declare a return type annotation")
     returns_pg_type = resolve_pg_type(annotations["return"], col_origin=Col).pg_type
 
     sig = inspect.signature(fn)
@@ -168,28 +169,28 @@ def _build_variant(
     finally:
         _ACTIVE_CALL_TRACKERS.pop()
 
-    qualified_name = f"{schema}.{name}"
+    qualified_name = f"{spec.schema}.{spec.name}"
     body_kind, body_sql, reads_table = _compile_body(body_result, qualified_name=qualified_name)
     check_volatility_guardrail(
         qualified_name=qualified_name,
-        volatility=volatility,
-        volatility_override=volatility_override,
+        volatility=spec.volatility,
+        volatility_override=spec.volatility_override,
         reads_table=reads_table,
         body_sql=body_sql,
         called_fns=called,
     )
     return FunctionVariant(
-        schema=schema,
-        name=name,
+        schema=spec.schema,
+        name=spec.name,
         args=tuple(arg_specs),
         returns_pg_type=returns_pg_type,
-        volatility=volatility,
-        parallel=parallel,
-        strict=strict,
+        volatility=spec.volatility,
+        parallel=spec.parallel,
+        strict=spec.strict,
         body_kind=body_kind,
         body_sql=body_sql,
         comment=effective_comment,
-        extensions=tuple(dict.fromkeys(extensions)),
+        extensions=tuple(dict.fromkeys(spec.extensions)),
     )
 
 
@@ -247,13 +248,15 @@ class SqlFunction[R]:
         def decorator(fn: Callable[..., object]) -> SqlFunction[R]:
             variant = _build_variant(
                 fn,
-                schema=self.schema,
-                name=self.name,
-                volatility=vol,
-                parallel=par,
-                strict=is_strict,
-                comment=comment,
-                volatility_override=volatility_override,
+                _VariantSpec(
+                    schema=self.schema,
+                    name=self.name,
+                    volatility=vol,
+                    parallel=par,
+                    strict=is_strict,
+                    comment=comment,
+                    volatility_override=volatility_override,
+                ),
             )
             if any(existing.arg_types == variant.arg_types for existing in self._variants):
                 raise SchemaLintError(
@@ -305,14 +308,16 @@ def function(
     def decorator(fn: Callable[..., object]) -> SqlFunction[object]:
         variant = _build_variant(
             fn,
-            schema=schema,
-            name=getattr(fn, "__name__", "<lambda>"),
-            volatility=volatility,
-            parallel=parallel,
-            strict=strict,
-            comment=comment,
-            volatility_override=volatility_override,
-            extensions=extensions,
+            _VariantSpec(
+                schema=schema,
+                name=getattr(fn, "__name__", "<lambda>"),
+                volatility=volatility,
+                parallel=parallel,
+                strict=strict,
+                comment=comment,
+                volatility_override=volatility_override,
+                extensions=extensions,
+            ),
         )
         return SqlFunction(variant)
 

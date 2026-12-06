@@ -3,11 +3,9 @@ from collections.abc import Mapping, Sequence
 from pgdorm.migrate._assimilate._adoption import TableMapping
 from pgdorm.migrate._assimilate._codegen_constraints import (
     ON_DELETE_MAP,
-    ClassifiedFks,
-    InlineColumnHints,
+    _TableRenderCtx,
 )
 from pgdorm.migrate._assimilate._codegen_enums import AssimilatedEnumInfo
-from pgdorm.migrate._assimilate._codegen_project import ScaffoldProjection
 from pgdorm.migrate._assimilate._codegen_types import (
     SERVER_MANAGED_DEFAULT,
     map_col_type_and_mods,
@@ -121,19 +119,12 @@ def _render_plain_col_rhs(
 
 
 def _render_column_rhs(
-    tbl: TableSnapshot,
     col: ColumnSnapshot,
+    ctx: _TableRenderCtx,
     *,
-    target: str,
-    mapping: TableMapping,
     is_single_pk: bool,
     inline_fk: FkSnapshot | None,
     type_mods: Sequence[str],
-    unique: bool,
-    nulls_not_distinct: bool,
-    index: bool,
-    proj: ScaffoldProjection,
-    imports: set[str],
 ) -> str | None:
     if col.generated_expr is not None:
         gen_mode = "STORED" if col.generated_stored else "VIRTUAL"
@@ -141,33 +132,35 @@ def _render_column_rhs(
     if is_single_pk:
         def_arg = render_default_arg(
             col,
-            migrate_serial_to_identity=mapping.migrate_serial_to_identity,
-            migrate_uuid_to_uuidv7=mapping.migrate_uuid_to_uuidv7,
-            is_type_table=mapping.as_type_table,
-            imports=imports,
+            migrate_serial_to_identity=ctx.mapping.migrate_serial_to_identity,
+            migrate_uuid_to_uuidv7=ctx.mapping.migrate_uuid_to_uuidv7,
+            is_type_table=ctx.mapping.as_type_table,
+            imports=ctx.imports,
         )
         if def_arg == SERVER_MANAGED_DEFAULT:
             return "pg.pk(server_managed=True)"
         return f"pg.pk(default={def_arg})" if def_arg else "pg.pk()"
+    unique = col.name in ctx.hints.unique_cols
+    nulls_not_distinct = col.name in ctx.hints.unique_nnd_cols
     if inline_fk is not None:
         return render_inline_fk_rhs(
-            tbl,
+            ctx.tbl,
             col,
             inline_fk,
-            proj.cls_by_target,
-            target=target,
-            projected=proj.projected,
+            ctx.proj.cls_by_target,
+            target=ctx.target,
+            projected=ctx.proj.projected,
             unique=unique,
             nulls_not_distinct=nulls_not_distinct,
         )
     return _render_plain_col_rhs(
         col,
-        mapping=mapping,
+        mapping=ctx.mapping,
         type_mods=type_mods,
         unique=unique,
         nulls_not_distinct=nulls_not_distinct,
-        index=index,
-        imports=imports,
+        index=col.name in ctx.hints.index_cols,
+        imports=ctx.imports,
     )
 
 
@@ -185,59 +178,37 @@ def _render_enum_col_line(
     return f"    {enum_info.pk_col_name}: pg.Col[{ann_ty}] = pg.fk({', '.join(fk_args)})"
 
 
-def _render_regular_col_line(
-    tbl: TableSnapshot,
-    col: ColumnSnapshot,
-    *,
-    target: str,
-    cls_name: str,
-    mapping: TableMapping,
-    pk_py_override: str | None,
-    multi_pk: bool,
-    has_temporal_pk: bool,
-    classified: ClassifiedFks,
-    hints: InlineColumnHints,
-    proj: ScaffoldProjection,
-    imports: set[str],
-    warnings: list[str],
-    tt_enum_by_target: Mapping[str, str],
-) -> str:
-    inline_fk = classified.inline_by_col.get(col.name)
-    is_single_pk = col.primary_key and not multi_pk and not has_temporal_pk
+def _render_regular_col_line(col: ColumnSnapshot, ctx: _TableRenderCtx) -> str:
+    inline_fk = ctx.classified.inline_by_col.get(col.name)
+    is_single_pk = col.primary_key and not ctx.multi_pk and not ctx.has_temporal_pk
     type_mods: tuple[str, ...]
-    tt_enum = tt_enum_by_target.get(inline_fk.ref_table) if inline_fk is not None else None
+    tt_enum = ctx.tt_enum_by_target.get(inline_fk.ref_table) if inline_fk is not None else None
     if tt_enum is not None:
         py_ty, type_mods = tt_enum, ()
     else:
         py_ty, type_mods = map_col_type_and_mods(
             col.pg_type,
-            imports,
-            warnings,
-            f"{cls_name}.{col.name}",
+            ctx.imports,
+            ctx.warnings,
+            f"{ctx.cls_name}.{col.name}",
             allow_inline_mods=(
                 col.generated_expr is None and not is_single_pk and inline_fk is None
             ),
         )
     ann_ty = f"{py_ty} | None" if col.nullable else py_ty
     rhs = _render_column_rhs(
-        tbl,
         col,
-        target=target,
-        mapping=mapping,
+        ctx,
         is_single_pk=is_single_pk,
         inline_fk=inline_fk,
         type_mods=type_mods,
-        unique=col.name in hints.unique_cols,
-        nulls_not_distinct=col.name in hints.unique_nnd_cols,
-        index=col.name in hints.index_cols,
-        proj=proj,
-        imports=imports,
     )
     if (
         tt_enum is not None
         and inline_fk is not None
         and rhs
-        == f"pg.fk({proj.cls_by_target[inline_fk.ref_table]}, on_delete=pg.enums.OnDelete.RESTRICT)"
+        == f"pg.fk({ctx.proj.cls_by_target[inline_fk.ref_table]}, "
+        "on_delete=pg.enums.OnDelete.RESTRICT)"
     ):
         rhs = None
     return (
@@ -247,46 +218,13 @@ def _render_regular_col_line(
     )
 
 
-def render_table_columns(
-    tbl: TableSnapshot,
-    *,
-    target: str,
-    cls_name: str,
-    mapping: TableMapping,
-    pk_py_override: str | None,
-    multi_pk: bool,
-    has_temporal_pk: bool,
-    classified: ClassifiedFks,
-    hints: InlineColumnHints,
-    proj: ScaffoldProjection,
-    imports: set[str],
-    warnings: list[str],
-    enum_info_by_type: Mapping[str, AssimilatedEnumInfo],
-    tt_enum_by_target: Mapping[str, str] = frozendict(),
-) -> list[str]:
+def render_table_columns(ctx: _TableRenderCtx) -> list[str]:
     lines: list[str] = []
-    for col in tbl.columns:
-        if (enum_info := enum_info_by_type.get(normalize_pg_type(col.pg_type))) is not None:
+    for col in ctx.tbl.columns:
+        if (enum_info := ctx.enum_info_by_type.get(normalize_pg_type(col.pg_type))) is not None:
             lines.append(
-                _render_enum_col_line(col, enum_info, unique=col.name in hints.unique_cols)
+                _render_enum_col_line(col, enum_info, unique=col.name in ctx.hints.unique_cols)
             )
             continue
-        lines.append(
-            _render_regular_col_line(
-                tbl,
-                col,
-                target=target,
-                cls_name=cls_name,
-                mapping=mapping,
-                pk_py_override=pk_py_override,
-                multi_pk=multi_pk,
-                has_temporal_pk=has_temporal_pk,
-                classified=classified,
-                hints=hints,
-                proj=proj,
-                imports=imports,
-                warnings=warnings,
-                tt_enum_by_target=tt_enum_by_target,
-            )
-        )
+        lines.append(_render_regular_col_line(col, ctx))
     return lines

@@ -42,17 +42,9 @@ def _build_view_columns(cls: type[View]) -> tuple[dict[str, ColBase], tuple[str,
         spec = col()
         descriptor: ColBase = Col(
             name=attr_name,
-            pg_type=resolved.pg_type,
-            nullable=resolved.nullable,
+            resolved=resolved,
             owner=cls,
             spec=spec,
-            py_type=resolved.py_type,
-            enum_type=resolved.enum_type,
-            max_length=resolved.max_length,
-            numeric_precision=resolved.numeric_precision,
-            numeric_scale=resolved.numeric_scale,
-            type_decorator=resolved.type_decorator,
-            json_adapter=resolved.json_adapter,
         )
         setattr(cls, attr_name, descriptor)
         columns[attr_name] = descriptor

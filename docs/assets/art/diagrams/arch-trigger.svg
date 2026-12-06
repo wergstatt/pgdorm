@@ -1,4 +1,4 @@
-<!-- archmap source sha256=081f1bd0d3c6d65273c030e498956f3571832960cf6706740aea6e3b0783e0da -->
+<!-- archmap source sha256=8502641520c9f092a93d690b95607fc5ff450312219b2dbd90e62e3ad4a02ee0 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 371.00 271.00" role="img" aria-label="Module dependencies inside pgdorm.trigger" style="max-width:495px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -14,8 +14,6 @@
 .archmap .k-facade text{font-weight:700}
 .archmap .k-ext path{fill:var(--dorm-d-bg,#ffffff);stroke-dasharray:3 2}
 .archmap .k-ext text{fill:var(--dorm-d-muted,#5d6579)}
-.archmap .sz-big path{fill:color-mix(in srgb,var(--dorm-d-rust,#c2410c) 18%,var(--dorm-d-panel,#f4f2ec));stroke:var(--dorm-d-rust,#c2410c)}
-.archmap .sz-huge path{fill:color-mix(in srgb,var(--dorm-d-bad,#d4493f) 26%,var(--dorm-d-panel,#f4f2ec));stroke:var(--dorm-d-bad,#d4493f);stroke-width:2}
 .archmap .edge path{stroke:var(--dorm-d-muted,#5d6579)}
 .archmap .edge polygon{fill:var(--dorm-d-muted,#5d6579);stroke:var(--dorm-d-muted,#5d6579)}
 .archmap .edge text{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
@@ -57,7 +55,7 @@
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M116,-249.6C116,-249.6 8,-249.6 8,-249.6 4.4,-249.6 0.8,-246 0.8,-242.4 0.8,-242.4 0.8,-235.2 0.8,-235.2 0.8,-231.6 4.4,-228 8,-228 8,-228 116,-228 116,-228 119.6,-228 123.2,-231.6 123.2,-235.2 123.2,-235.2 123.2,-242.4 123.2,-242.4 123.2,-246 119.6,-249.6 116,-249.6"/>
 <text xml:space="preserve" text-anchor="middle" x="62" y="-235.1" font-family="Courier,monospace" font-size="11.00">trigger/__init__</text>
 </g>
-<g class="node sz&#45;ok">
+<g class="node k&#45;mod">
 <title>pgdorm.trigger._presets</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M89,-204C89,-204 35,-204 35,-204 31.4,-204 27.8,-200.4 27.8,-196.8 27.8,-196.8 27.8,-189.6 27.8,-189.6 27.8,-186 31.4,-182.4 35,-182.4 35,-182.4 89,-182.4 89,-182.4 92.6,-182.4 96.2,-186 96.2,-189.6 96.2,-189.6 96.2,-196.8 96.2,-196.8 96.2,-200.4 92.6,-204 89,-204"/>
 <text xml:space="preserve" text-anchor="middle" x="62" y="-189.5" font-family="Courier,monospace" font-size="11.00">_presets</text>
@@ -72,7 +70,7 @@
 <path fill="none" stroke="black" stroke-width="0.9" d="M59.81,-181.85C58.41,-175.17 56.57,-166.28 55,-158.4 45.67,-111.51 35.24,-56.06 30.15,-28.74"/>
 <polygon fill="black" stroke="black" stroke-width="0.9" points="32.06,-28.51 29.16,-23.46 28.28,-29.22 32.06,-28.51"/>
 </g>
-<g class="node sz&#45;ok">
+<g class="node k&#45;mod">
 <title>pgdorm.trigger._trigger</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M124,-158.4C124,-158.4 70,-158.4 70,-158.4 66.4,-158.4 62.8,-154.8 62.8,-151.2 62.8,-151.2 62.8,-144 62.8,-144 62.8,-140.4 66.4,-136.8 70,-136.8 70,-136.8 124,-136.8 124,-136.8 127.6,-136.8 131.2,-140.4 131.2,-144 131.2,-144 131.2,-151.2 131.2,-151.2 131.2,-154.8 127.6,-158.4 124,-158.4"/>
 <text xml:space="preserve" text-anchor="middle" x="97" y="-143.9" font-family="Courier,monospace" font-size="11.00">_trigger</text>
@@ -82,7 +80,7 @@
 <path fill="none" stroke="black" stroke-width="0.9" d="M70.12,-182.09C74.45,-176.69 79.86,-169.95 84.7,-163.92"/>
 <polygon fill="black" stroke="black" stroke-width="0.9" points="86.13,-165.21 88.07,-159.72 83.13,-162.8 86.13,-165.21"/>
 </g>
-<g class="node sz&#45;ok">
+<g class="node k&#45;mod">
 <title>pgdorm.trigger._context</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M235,-67.2C235,-67.2 181,-67.2 181,-67.2 177.4,-67.2 173.8,-63.6 173.8,-60 173.8,-60 173.8,-52.8 173.8,-52.8 173.8,-49.2 177.4,-45.6 181,-45.6 181,-45.6 235,-45.6 235,-45.6 238.6,-45.6 242.2,-49.2 242.2,-52.8 242.2,-52.8 242.2,-60 242.2,-60 242.2,-63.6 238.6,-67.2 235,-67.2"/>
 <text xml:space="preserve" text-anchor="middle" x="208" y="-52.7" font-family="Courier,monospace" font-size="11.00">_context</text>
@@ -102,7 +100,7 @@
 <path fill="none" stroke="black" stroke-width="0.9" d="M234.31,-45.07C250.06,-38.88 270.21,-30.96 286.9,-24.41"/>
 <polygon fill="black" stroke="black" stroke-width="0.9" points="287.2,-26.36 291.62,-22.56 285.79,-22.78 287.2,-26.36"/>
 </g>
-<g class="node sz&#45;ok">
+<g class="node k&#45;mod">
 <title>pgdorm.trigger._function</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M214.38,-112.8C214.38,-112.8 153.62,-112.8 153.62,-112.8 150.03,-112.8 146.43,-109.2 146.43,-105.6 146.43,-105.6 146.43,-98.4 146.43,-98.4 146.43,-94.8 150.03,-91.2 153.62,-91.2 153.62,-91.2 214.38,-91.2 214.38,-91.2 217.97,-91.2 221.57,-94.8 221.57,-98.4 221.57,-98.4 221.57,-105.6 221.57,-105.6 221.57,-109.2 217.97,-112.8 214.38,-112.8"/>
 <text xml:space="preserve" text-anchor="middle" x="184" y="-98.3" font-family="Courier,monospace" font-size="11.00">_function</text>

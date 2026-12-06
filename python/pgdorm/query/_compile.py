@@ -171,23 +171,24 @@ def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
     target: Executable[object] | _TaggableMixin | SetOpBase = (
         stmt._stmt if isinstance(stmt, Returning) else stmt
     )
+    out: HydrationTarget
     match target:
         case Select() if target._into is not None:
-            return target._into
+            out = target._into
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
-            return tbl
+            out = tbl
         case SetOpBase() if target._into is not None:
-            return target._into
+            out = target._into
         case SetOpBase():
             left_h = hydration_target(target._left)
             right_h = hydration_target(target._right)
-            return left_h if left_h is not None and left_h == right_h else None
+            out = left_h if left_h is not None and left_h == right_h else None
         case WithQuery() | WriteWithQuery() if target._into is not None:
-            return target._into
+            out = target._into
         case WithQuery() | WriteWithQuery():
-            return hydration_target(target._main)
+            out = hydration_target(target._main)
         case Select() | LateralJsonb():
-            return None
+            out = None
         case (
             Insert()
             | InsertFromSelect()
@@ -197,9 +198,10 @@ def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
             | Delete()
             | Merge()
         ):
-            return target._table if target._hydrate_table else None
+            out = target._table if target._hydrate_table else None
         case _:
             raise TypeError(f"Unsupported statement type: {type(target).__name__}")
+    return out
 
 
 def _table_all_cols(tbl: AnyTable) -> list[ColBase | None]:
@@ -277,13 +279,14 @@ def _attach_custom_result_formats(
 def _compile_raw(
     inner: Executable[object] | _TaggableMixin, sp: str | None, *, hoist_insert_source: bool = True
 ) -> RustCompiledQuery:
+    out: RustCompiledQuery
     match inner:
         case Select():
-            return compile_select(inner, search_path=sp)
+            out = compile_select(inner, search_path=sp)
         case SetOp():
-            return compile_set_op(inner, search_path=sp)
+            out = compile_set_op(inner, search_path=sp)
         case WithQuery() | WriteWithQuery():
-            return compile_with_query(
+            out = compile_with_query(
                 inner,
                 search_path=sp,
                 compile_body=lambda q: (
@@ -297,11 +300,11 @@ def _compile_raw(
                 ),
             )
         case LateralJsonb():
-            return compile_lateral_jsonb(inner, search_path=sp)
+            out = compile_lateral_jsonb(inner, search_path=sp)
         case Insert():
-            return compile_insert(inner, search_path=sp)
+            out = compile_insert(inner, search_path=sp)
         case InsertFromSelect():
-            return compile_insert_from_select(
+            out = compile_insert_from_select(
                 inner,
                 schema=resolve_schema(inner._table, sp),
                 compile_source=lambda q: compile_insert_source(
@@ -310,17 +313,18 @@ def _compile_raw(
                 compile_on_conflict=_compile_on_conflict,
             )
         case InsertSubtype():
-            return compile_insert_subtype(inner, search_path=sp)
+            out = compile_insert_subtype(inner, search_path=sp)
         case InsertMany():
-            return compile_insert_many(inner, search_path=sp)
+            out = compile_insert_many(inner, search_path=sp)
         case Update():
-            return compile_update(inner, search_path=sp)
+            out = compile_update(inner, search_path=sp)
         case Delete():
-            return compile_delete(inner, search_path=sp)
+            out = compile_delete(inner, search_path=sp)
         case Merge():
-            return compile_merge(inner, search_path=sp)
+            out = compile_merge(inner, search_path=sp)
         case _:
             raise TypeError(f"Unsupported statement type: {type(inner).__name__}")
+    return out
 
 
 def _compile_inner(inner: Executable[object] | _TaggableMixin, sp: str | None) -> RustCompiledQuery:

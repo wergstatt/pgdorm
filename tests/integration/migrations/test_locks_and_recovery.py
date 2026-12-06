@@ -99,9 +99,11 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
                     pg_db,
                     (AccountV2,),
                     title="blocked",
-                    lock_timeout="50ms",
-                    lock_retries=2,
-                    lock_retry_delay=0.01,
+                    lock_policy=pgm.LockPolicy(
+                        lock_timeout="50ms",
+                        lock_retries=2,
+                        lock_retry_delay=0.01,
+                    ),
                 )
 
         gate = asyncio.Event()
@@ -125,9 +127,11 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
             pg_db,
             (AccountV2,),
             title="retried",
-            lock_timeout="50ms",
-            lock_retries=5,
-            lock_retry_delay=0.08,
+            lock_policy=pgm.LockPolicy(
+                lock_timeout="50ms",
+                lock_retries=5,
+                lock_retry_delay=0.08,
+            ),
         )
         await asyncio.gather(task, rel_task)
         assert rec is not None

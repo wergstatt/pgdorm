@@ -24,9 +24,6 @@ from pgdorm.migrate._catalog._pooler import (
     parse_indexdef_keys,
     unmanaged_index_reason,
 )
-from pgdorm.migrate._catalog._pooler import (
-    format_col_type as format_col_type,
-)
 from pgdorm.query import ResultRow, select
 from pgdorm.runtime import Pool, Transaction
 
