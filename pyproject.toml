@@ -153,7 +153,6 @@ ignore = [
     "FBT001",   # Positional booleans are idiomatic in SQL expr helpers and PyO3 FFI.
     "FBT003",
     # Temporary ignores — enabled and fixed one rule family per commit:
-    "A",
     "PERF403",
 ]
 
@@ -164,11 +163,19 @@ max-args = 8
 # `PT` (flake8-pytest-style) targets pytest suites (`tests/`, `tools/test_*.py`), not
 # non-test narrowing assertions in runtime, examples, or tool modules.
 "python/**" = ["PT"]
+"python/pgdorm/__init__.py" = ["A004"]
+"python/pgdorm/_pgdorm.pyi" = ["A002"]
+"python/pgdorm/model/_expr_builders.py" = ["A002"]
+"python/pgdorm/query/__init__.py" = ["A004"]
+"python/pgdorm/query/_compile.py" = ["A001"]
+"python/pgdorm/query/_funcs.py" = ["A001", "A002"]
 "python/pgdorm/migrate/_cli/_app.py" = ["T201"]
 "examples/**" = ["PT", "T201", "INP001"]
 "examples/transactions_locks_queue.py" = ["TRY301"]
 "bench/**" = ["PT", "T201", "INP001", "DJ", "N806", "PLC0415", "PLR0913", "PLR0915", "PLW0603", "S105", "S106", "S311", "S603", "S607", "S608"]
+"bench/profile.py" = ["A005"]
 "tools/**" = ["T201", "INP001", "S106", "S108", "S310", "S314", "S603", "S607"]
+"tools/docs_a11y_check.py" = ["A002"]
 "tools/docsgen/**" = ["PT", "PLR0913"]
 "tools/archmap/**" = ["PT"]
 "tools/test_*.py" = ["PLC0415", "PLR0915"]
