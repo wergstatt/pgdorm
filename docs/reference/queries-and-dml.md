@@ -22,7 +22,7 @@ def select[TT: TypeTable](table: type[TT]) -> Select[TT]: ...
 def select(table: CteTarget) -> Select[ResultRow]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +31 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +33 more
 <!-- /dorm:sig -->
 
 Starts a typed `SELECT` query targeting a `Table`, `TableAlias`, or `CteTarget`.
@@ -69,7 +69,7 @@ Use `.select_except(*cols)` on a `Table` or `TypeTable` query to project every c
 def insert[T: Table](table: type[T]) -> Insert[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +28 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +31 more
 <!-- /dorm:sig -->
 
 Starts a single-row `INSERT INTO <table>` builder.
@@ -161,7 +161,7 @@ Executable 1-RTT CTI subtype insert statement returned by `insert_subtype(...)`.
 def update[T: Table](table: type[T]) -> Update[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · +10 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · +11 more
 <!-- /dorm:sig -->
 
 Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
@@ -188,6 +188,8 @@ class Assign:
     column: ColBase
     value: PgValue | ExprBase | ColBase | ParamRefBase | UnsetType
 ```
+
+Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md)
 <!-- /dorm:sig -->
 
 Column assignment pair produced by `Col.set(value)` and passed to `Update.set(...)` or `on_conflict_do_update(set_=...)`.
@@ -224,7 +226,7 @@ Immutable `DELETE` builder supporting `USING` and `RETURNING`.
 def merge[T: Table](target: type[T]) -> Merge[T, Table]: ...
 ```
 
-Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md)
+Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md)
 <!-- /dorm:sig -->
 
 Starts a `MERGE INTO <target>` builder. See [Staging & Merge Import](../story/13_staging_and_merge_import.md).
@@ -249,7 +251,7 @@ Immutable `MERGE` builder supporting table, `SELECT`, or `UNNEST` sources and `R
 def merge_action() -> ReturningRef[str]: ...
 ```
 
-Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md)
+Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md)
 <!-- /dorm:sig -->
 
 Emits PostgreSQL's `merge_action()` expression inside `Merge.returning(...)` (`'INSERT'`, `'UPDATE'`, or `'DELETE'`).
@@ -268,6 +270,8 @@ def excluded[T: PgValue](col: Col[T]) -> Expr[T]: ...
 @overload
 def excluded(col: ColBase) -> Expr[PgValue]: ...
 ```
+
+Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md)
 <!-- /dorm:sig -->
 
 References `EXCLUDED.<column>` inside `Insert.on_conflict_do_update(...)` and `InsertMany.on_conflict_do_update(...)`.
@@ -279,7 +283,7 @@ References `EXCLUDED.<column>` inside `Insert.on_conflict_do_update(...)` and `I
 def old[T: PgValue](col: Col[T]) -> ReturningRef[T]: ...
 ```
 
-Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
 <!-- /dorm:sig -->
 
 References `OLD.<column>` inside `Update.returning(...)`, `Delete.returning(...)`, or `Merge.returning(...)`. See [Patch & Returning](../story/02_patch_and_returning.md).
@@ -291,7 +295,7 @@ References `OLD.<column>` inside `Update.returning(...)`, `Delete.returning(...)
 def new[T: PgValue](col: Col[T]) -> ReturningRef[T]: ...
 ```
 
-Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
 <!-- /dorm:sig -->
 
 References `NEW.<column>` inside `Insert.returning(...)`, `Update.returning(...)`, or `Merge.returning(...)`.
@@ -575,6 +579,8 @@ Row-level lock wait policy for `Select.for_update(wait=...)` and `Select.for_sha
 ```python title="signature"
 def union[RetT](left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Combines two compatible queries with `UNION` (deduplicating rows).
@@ -601,6 +607,8 @@ def intersect[RetT](
     left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
 ) -> SetOp[RetT]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Combines two compatible queries with `INTERSECT`.
@@ -646,6 +654,8 @@ Wraps a scalar `Select` as a parenthesized scalar subquery expression.
 ```python title="signature"
 def exists[RetT](sub: Select[RetT]) -> Expr[bool]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Emits `EXISTS (<subquery>)`.
@@ -656,6 +666,8 @@ Emits `EXISTS (<subquery>)`.
 ```python title="signature"
 def not_exists[RetT](sub: Select[RetT]) -> Expr[bool]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Emits `NOT EXISTS (<subquery>)`.
@@ -666,6 +678,8 @@ Emits `NOT EXISTS (<subquery>)`.
 ```python title="signature"
 def in_subquery[RetT](lhs: ColBase | ExprBase, sub: Select[RetT]) -> Expr[bool]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Emits `<lhs> IN (<subquery>)`.
@@ -676,6 +690,8 @@ Emits `<lhs> IN (<subquery>)`.
 ```python title="signature"
 def not_in_subquery[RetT](lhs: ColBase | ExprBase, sub: Select[RetT]) -> Expr[bool]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Emits `<lhs> NOT IN (<subquery>)`.

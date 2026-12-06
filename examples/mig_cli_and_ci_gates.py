@@ -19,6 +19,7 @@ class UnmanagedNote(pg.Table, schema="public"):
 
 
 def build_app() -> pgm.MigrationApp:
+    # Bind the core/desk/ops migration app used by CLI subcommands and CI drift gates.
     return pgm.MigrationApp(schemas=("core", "desk", "ops"), tables=ACT1_TABLES)
 
 

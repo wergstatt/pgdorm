@@ -1,0 +1,291 @@
+# Optimistic Concurrency & Relational Set Algebra
+
+**Problem:** Two front-desk clerks edit the same room-allocation shift note at the same time while the booking desk screens candidate rooms using relational set algebra (`EXISTS` / `NOT EXISTS`, `IN` / `NOT IN`, `UNION` / `INTERSECT`), checks fleet-wide boolean and numeric aggregates, and ranks rooms by capacity in a single round trip.
+
+---
+
+## Architecture at a glance
+
+- **`optimistic_lock=True` & `pg.xmin(...)`** guard concurrent updates against lost writes using PostgreSQL's built-in `xmin` system column, raising `OptimisticLockError` on stale snapshots.
+- **`pg.exists`, `pg.not_exists`, `pg.in_subquery`, `pg.not_in_subquery`, `pg.union`, `pg.intersect`** compose typed set-algebra queries in a single **1-RTT** pipeline.
+- **`pg.bool_and`, `pg.bool_or`, `pg.min`, `pg.max`, `pg.avg`** summarize fleet readiness alongside **`pg.rank`, `pg.first_value`, and `pg.last_value`** window expressions.
+
+---
+
+## 1. Guard shift handover edits with `xmin` optimistic locking
+
+<!-- dorm:code cookbook_optimistic_concurrency_and_algebra#allocate_note_with_xmin_lock -->
+```python title="examples/cookbook_optimistic_concurrency_and_algebra.py · allocate_note_with_xmin_lock" hl_lines="18 25"
+async def allocate_note_with_xmin_lock(pool: pg.Pool, note_id: int) -> None:
+    # Load the shift handover note together with its PostgreSQL system xmin version.
+    note = await pool.one(
+        pg.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == note_id)
+    )
+    (_, initial_xmin) = await pool.one(
+        pg.select(FrontDeskNote)
+        .columns(FrontDeskNote.front_desk_note_id, pg.xmin(FrontDeskNote))
+        .where(FrontDeskNote.front_desk_note_id == note_id)
+    )
+    assert note.xmin == initial_xmin
+
+    # Clerk A saves an updated note; pgdorm injects WHERE xmin = $old_xmin automatically.
+    updated = await pool.update_versioned(
+        note, pg.Patch(FrontDeskNote, message="Allocated 101 to Jumbo; 102 ready for check-in")
+    )
+    print(f"clerk A saved: {updated.message!r} (xmin advanced={updated.xmin != initial_xmin})")
+    # => clerk A saved: 'Allocated 101 to Jumbo; 102 ready for check-in' (xmin advanced=True)
+
+    # Clerk B tries to save using the stale snapshot and is stopped by OptimisticLockError.
+    try:
+        await pool.update_versioned(note, pg.Patch(FrontDeskNote, message="Stale overwrite"))
+    except pg.OptimisticLockError:
+        print("clerk B blocked: OptimisticLockError (stale xmin)")
+        # => clerk B blocked: OptimisticLockError (stale xmin)
+```
+<!-- /dorm:code -->
+
+---
+
+## 2. Screen candidate rooms with relational set algebra in 1 RTT
+
+<!-- dorm:code cookbook_optimistic_concurrency_and_algebra#screen_rooms_with_set_algebra -->
+```python title="examples/cookbook_optimistic_concurrency_and_algebra.py · screen_rooms_with_set_algebra" hl_lines="46 50 55 57"
+async def screen_rooms_with_set_algebra(pool: pg.Pool) -> None:
+    # Build correlated EXISTS / NOT EXISTS predicates and IN / NOT IN subqueries in one pipeline.
+    assigned_corr = (
+        pg.select(RoomAssignment).columns(pg.lit(1)).where(RoomAssignment.room_id == Room.room_id)
+    )
+    confirmed_room_ids = (
+        pg.select(RoomAssignment)
+        .join(Booking, require_using=True)
+        .columns(RoomAssignment.room_id)
+        .where(Booking.booking_status_type_id == BookingStatus.CONFIRMED)
+    )
+    heavy_rooms = pg.select(Room).columns(Room.number).where(Room.max_weight_kg >= 8000)
+    ground_rooms = pg.select(Room).columns(Room.number).where(Room.floor == 1)
+
+    # Execute all six set-algebra queries in a single 1-RTT pipeline.
+    async with pool.trace() as tr, pool.pipeline() as pipe:
+        h_busy = pipe.add(
+            pg.select(Room)
+            .columns(Room.number)
+            .where(pg.exists(assigned_corr))
+            .order_by(Room.number.asc())
+        )
+        h_free = pipe.add(
+            pg.select(Room)
+            .columns(Room.number)
+            .where(pg.not_exists(assigned_corr))
+            .order_by(Room.number.asc())
+        )
+        h_confirmed = pipe.add(
+            pg.select(Room)
+            .columns(Room.number)
+            .where(pg.in_subquery(Room.room_id, confirmed_room_ids))
+            .order_by(Room.number.asc())
+        )
+        h_unconfirmed = pipe.add(
+            pg.select(Room)
+            .columns(Room.number)
+            .where(pg.not_in_subquery(Room.room_id, confirmed_room_ids))
+            .order_by(Room.number.asc())
+        )
+        h_union = pipe.add(pg.union(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
+        h_intersect = pipe.add(pg.intersect(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
+
+    assert tr.rtts == 1
+    print(f"set algebra ({tr.rtts} RTT):")
+    # => set algebra (1 RTT):
+    free_nums = [r[0] for r in h_free.all()]
+    unconf_nums = [r[0] for r in h_unconfirmed.all()]
+    print(f"  exists={[r[0] for r in h_busy.all()]} not_exists={len(free_nums)} ({free_nums[:3]})")
+    # =>   exists=['101'] not_exists=11 (['102', '103', '104'])
+    print(
+        f"  in_confirmed={[r[0] for r in h_confirmed.all()]} "
+        f"not_in_confirmed={len(unconf_nums)} ({unconf_nums[:3]})"
+    )
+    # =>   in_confirmed=['101'] not_in_confirmed=11 (['102', '103', '104'])
+    print(f"  union={[r[0] for r in h_union.all()]} intersect={[r[0] for r in h_intersect.all()]}")
+    # =>   union=['101', '102', '103', '104', '204', '304'] intersect=['104']
+```
+<!-- /dorm:code -->
+
+---
+
+## 3. Summarize fleet readiness and rank capacity bounds in 1 RTT
+
+<!-- dorm:code cookbook_optimistic_concurrency_and_algebra#summarize_and_rank_fleet -->
+```python title="examples/cookbook_optimistic_concurrency_and_algebra.py · summarize_and_rank_fleet" hl_lines="40 43 44 45"
+async def summarize_and_rank_fleet(pool: pg.Pool) -> None:
+    # Pipeline fleet boolean/numeric aggregates with ranked window bounds in 1 RTT.
+    agg_q = pg.select(Room).columns(
+        pg.bool_and(Room.out_of_service.is_false()).alias("all_in_service"),
+        pg.bool_or(Room.max_weight_kg >= 8000).alias("has_heavy_duty"),
+        pg.min(Room.max_weight_kg).alias("min_kg"),
+        pg.max(Room.max_weight_kg).alias("max_kg"),
+        pg.avg(Room.max_weight_kg).alias("avg_kg"),
+    )
+    full_frame = pg.rows_between(
+        pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING,
+        pg.enums.FrameBoundKind.UNBOUNDED_FOLLOWING,
+    )
+    rank_q = (
+        pg.select(Room)
+        .columns(
+            Room.number,
+            Room.max_weight_kg,
+            pg.rank().over(order_by=[Room.max_weight_kg.desc()]).alias("wt_rank"),
+            pg.first_value(Room.number)
+            .over(order_by=[Room.max_weight_kg.desc(), Room.number.asc()], frame=full_frame)
+            .alias("heaviest_room"),
+            pg.last_value(Room.number)
+            .over(order_by=[Room.max_weight_kg.desc(), Room.number.asc()], frame=full_frame)
+            .alias("lightest_room"),
+        )
+        .order_by(Room.max_weight_kg.desc(), Room.number.asc())
+    )
+
+    async with pool.trace() as tr, pool.pipeline() as pipe:
+        h_agg = pipe.add(agg_q)
+        h_rank = pipe.add(rank_q)
+
+    all_ok, has_heavy, min_kg, max_kg, avg_kg = h_agg.one()
+    assert tr.rtts == 1
+    print(
+        f"fleet summary ({tr.rtts} RTT): all_in_service={all_ok} has_heavy={has_heavy} "
+        f"kg=[{min_kg}, {max_kg}] avg={avg_kg:.0f}"
+    )
+    # => fleet summary (1 RTT): all_in_service=True has_heavy=True kg=[2000, 9000] avg=5125
+    for number, weight, rnk, heaviest, lightest in h_rank.all()[:3]:
+        print(f"  rank={rnk} room={number} ({weight}kg) range={heaviest}..{lightest}")
+        # =>   rank=1 room=104 (9000kg) range=104..301
+        # =>   rank=1 room=204 (9000kg) range=104..301
+        # =>   rank=1 room=304 (9000kg) range=104..301
+```
+<!-- /dorm:code -->
+
+**Key takeaways**
+
+- Because `FrontDeskNote` sets `optimistic_lock=True`, `pool.update_versioned(...)` automatically predicates on `xmin` and raises `OptimisticLockError` without maintaining a separate application version counter.
+- Pipelining set-algebra queries and fleet aggregates collapses multi-query front-desk dashboards into 1 RTT per stage.
+
+---
+
+## Live wire transcript
+
+<!-- dorm:wire cookbook_optimistic_concurrency_and_algebra -->
+<details class="wire" markdown="1">
+<summary>🔭 What PostgreSQL received: 12 statements in 6 round trips (captured live on PostgreSQL)</summary>
+
+```sql
+-- ── round trip 1 ──
+SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
+FROM ops.front_desk_note
+WHERE front_desk_note_id = $1;
+-- → 1 row
+
+-- ── round trip 2 ──
+SELECT front_desk_note_id, xmin
+FROM ops.front_desk_note
+WHERE front_desk_note_id = $1;
+-- → 1 row
+
+-- ── round trip 3 ──
+UPDATE ops.front_desk_note
+SET message = $1
+WHERE xmin = $2 AND front_desk_note_id = $3
+RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
+-- → 1 row
+
+-- ── round trip 4 ──
+UPDATE ops.front_desk_note
+SET message = $1
+WHERE xmin = $2 AND front_desk_note_id = $3
+RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
+
+-- ── round trip 5 · 6 statements pipelined ──
+SELECT number
+FROM ops.room
+WHERE EXISTS (
+  SELECT 1
+  FROM desk.room_assignment
+  WHERE room_assignment.room_id = room.room_id
+)
+ORDER BY number ASC;
+-- → 1 row
+SELECT number
+FROM ops.room
+WHERE NOT EXISTS (
+  SELECT 1
+  FROM desk.room_assignment
+  WHERE room_assignment.room_id = room.room_id
+)
+ORDER BY number ASC;
+-- → 11 rows
+SELECT number
+FROM ops.room
+WHERE room_id IN (
+  SELECT room_assignment.room_id
+  FROM desk.room_assignment
+  JOIN desk.booking USING (booking_id)
+  WHERE booking.booking_status_type_id = $1
+)
+ORDER BY number ASC;
+-- → 1 row
+SELECT number
+FROM ops.room
+WHERE room_id NOT IN (
+  SELECT room_assignment.room_id
+  FROM desk.room_assignment
+  JOIN desk.booking USING (booking_id)
+  WHERE booking.booking_status_type_id = $1
+)
+ORDER BY number ASC;
+-- → 11 rows
+(
+  SELECT number
+  FROM ops.room
+  WHERE max_weight_kg >= $1
+)
+UNION
+(
+  SELECT number
+  FROM ops.room
+  WHERE floor = $2
+)
+ORDER BY number ASC;
+-- → 6 rows
+(
+  SELECT number
+  FROM ops.room
+  WHERE max_weight_kg >= $1
+)
+INTERSECT
+(
+  SELECT number
+  FROM ops.room
+  WHERE floor = $2
+)
+ORDER BY number ASC;
+-- → 1 row
+
+-- ── round trip 6 · 2 statements pipelined ──
+SELECT bool_and(out_of_service IS FALSE) AS all_in_service, bool_or(max_weight_kg >= $1) AS has_heavy_duty, min(max_weight_kg) AS min_kg, max(max_weight_kg) AS max_kg, avg(max_weight_kg) AS avg_kg
+FROM ops.room;
+-- → 1 row
+SELECT number, max_weight_kg, rank() OVER (ORDER BY max_weight_kg DESC) AS wt_rank, first_value(number) OVER (ORDER BY max_weight_kg DESC, number ASC ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS heaviest_room, last_value(number) OVER (ORDER BY max_weight_kg DESC, number ASC ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS lightest_room
+FROM ops.room
+ORDER BY max_weight_kg DESC, number ASC;
+-- → 12 rows
+```
+
+</details>
+<!-- /dorm:wire -->
+
+<!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Bulk Reconciliation & Staging](bulk_reconciliation_staging.md) | [Operational Doctor & Types →](operational_doctor_and_types.md) |
+<!-- /dorm:nav -->

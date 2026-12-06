@@ -38,6 +38,24 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         reason="Legacy hostel stay table snapshots (V1/V2) during assimilation.",
     ),
     CompanionEntry(
+        example_slug="cookbook_bulk_reconciliation_staging",
+        class_name="ReconciliationBatch",
+        category=CompanionCategory.TYPE_DEMO,
+        reason=(
+            "Reconciliation audit table showcasing PG 18 NOT ENFORCED CHECK/FK "
+            "and AlterConstraintEnforced."
+        ),
+    ),
+    CompanionEntry(
+        example_slug="cookbook_operational_doctor_and_types",
+        class_name="DoorGateway",
+        category=CompanionCategory.TYPE_DEMO,
+        reason=(
+            "Operational gateway table showcasing TypeDecorator, CustomType(macaddr), "
+            "and Registry.freeze()."
+        ),
+    ),
+    CompanionEntry(
         example_slug="mig_adopting_legacy_schemas",
         class_name="Bunk",
         category=CompanionCategory.LEGACY,

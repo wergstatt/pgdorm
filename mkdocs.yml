@@ -183,6 +183,9 @@ nav:
       - "Disputed Folio Archival": cookbook/disputed_folio_archival.md
       - "Rolling Blue/Green Deploy": cookbook/rolling_blue_green_deploy.md
       - "Occupancy Gaps & Percentiles": cookbook/occupancy_gaps_and_windows.md
+      - "Bulk Reconciliation & Staging": cookbook/bulk_reconciliation_staging.md
+      - "Optimistic Concurrency & Algebra": cookbook/optimistic_concurrency_and_algebra.md
+      - "Operational Doctor & Types": cookbook/operational_doctor_and_types.md
   - "Assimilation":
       - assimilation/index.md
       - "Framework Differences": assimilation/differences.md

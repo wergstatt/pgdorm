@@ -1,7 +1,7 @@
 # Chapter 1 — First Check-In
 
 <!-- dorm:hero -->
-**Foundation · Chapter 1** · 🕛 Night 1 · 00:05 · ⏱ 6 min read · 🥜◌◌◌◌
+**Foundation · Chapter 1** · 🕛 Night 1 · 00:05 · ⏱ 7 min read · 🥜◌◌◌◌
 
 `create_all()` · `insert().returning()` · `one_or_none()` · `update().set()` · `delete()`
 
@@ -40,8 +40,9 @@ The whole chapter is one runnable script. You'll walk through it step by step.
 Tables first. `pgdorm` describes tables as Python classes (`Dormitory`, `Room`, `Guest`, … in the shared [`examples/schema/__init__.py`](../../examples/schema/__init__.py)), and `create_all()` turns them into real PostgreSQL tables:
 
 <!-- dorm:code hello_dorm#open_dormitory -->
-```python title="examples/hello_dorm.py · open_dormitory" hl_lines="18"
+```python title="examples/hello_dorm.py · open_dormitory" hl_lines="19"
 async def open_dormitory(pool: pg.Pool) -> Dormitory:
+    # Insert the flagship Lisbon dormitory and hydrate the created row via RETURNING.
     dorm = await pool.one(
         pg.insert(Dormitory)
         .values(
@@ -72,8 +73,9 @@ async def open_dormitory(pool: pg.Pool) -> Dormitory:
 ## 2. Check Jumbo in
 
 <!-- dorm:code hello_dorm#check_in -->
-```python title="examples/hello_dorm.py · check_in" hl_lines="19"
+```python title="examples/hello_dorm.py · check_in" hl_lines="20"
 async def check_in(pool: pg.Pool) -> Guest:
+    # Check in a savanna elephant guest; PostgreSQL populates defaults and VIRTUAL full_name.
     jumbo = await pool.one(
         pg.insert(Guest)
         .values(
@@ -105,8 +107,9 @@ async def check_in(pool: pg.Pool) -> Guest:
 ## 3. Look him up, and look up a ghost
 
 <!-- dorm:code hello_dorm#look_up -->
-```python title="examples/hello_dorm.py · look_up" hl_lines="8"
+```python title="examples/hello_dorm.py · look_up" hl_lines="9"
 async def look_up(pool: pg.Pool, guest_id: int) -> None:
+    # Pipeline two guest lookups (one hit, one miss) in a single round trip.
     async with pool.pipeline() as pipe:
         h_found = pipe.add(pg.select(Guest).where(Guest.guest_id == guest_id))
         h_missing = pipe.add(pg.select(Guest).where(Guest.email == "ghost@tundra.org"))
@@ -126,8 +129,9 @@ async def look_up(pool: pg.Pool, guest_id: int) -> None:
 ## 4. Upgrade, then check out
 
 <!-- dorm:code hello_dorm#upgrade_and_check_out -->
-```python title="examples/hello_dorm.py · upgrade_and_check_out" hl_lines="12 16"
+```python title="examples/hello_dorm.py · upgrade_and_check_out" hl_lines="13 17"
 async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
+    # Upgrade loyalty tier and peanut points with RETURNING, then delete the checked-out guest.
     upgraded = await pool.one(
         pg.update(Guest)
         .set(loyalty_tier_type_id=LoyaltyTier.SILVER, peanut_points=500)

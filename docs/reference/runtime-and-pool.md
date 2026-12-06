@@ -138,7 +138,7 @@ class Pool(_WriteExecutor, ReadPool):
     ) -> ArrowStream: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +39 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +42 more
 <!-- /dorm:sig -->
 
 Async PostgreSQL connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
@@ -679,7 +679,7 @@ Zero-dependency observability protocol passed to `Pool.connect(..., telemetry=..
 async def doctor(pool: ReadPool, *, write_probe: bool = False) -> DoctorReport: ...
 ```
 
-Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md)
+Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Runs non-destructive PostgreSQL readiness checks against `pool` (server version, TLS, SCRAM channel binding, pooler compatibility, `search_path`, and an optional `write_probe=True` round-trip). Returns a `DoctorReport`.
@@ -698,6 +698,8 @@ class DoctorReport:
     checks: tuple[DoctorCheck, ...]
     recommended_connect_snippet: str
 ```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Structured diagnostic report returned by `doctor(...)`.
@@ -713,6 +715,8 @@ class DoctorCheck:
     detail: str
     remediation: str | None = None
 ```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Individual check result inside `DoctorReport.checks`.

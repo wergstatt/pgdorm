@@ -126,6 +126,7 @@ async def guard_room_assignments(
 
 
 async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
+    # Publish adjacent Summer and Autumn rates without overlap under PG 18 TemporalUnique.
     summer = pg.Range(lower=date(2026, 6, 1), upper=date(2026, 9, 1))
     autumn = pg.Range(lower=date(2026, 9, 1), upper=date(2026, 12, 1))
     overlapping_august = pg.Range(lower=date(2026, 8, 15), upper=date(2026, 9, 15))
@@ -152,6 +153,7 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
     print("published non-overlapping Summer (240.00) and Autumn (180.00) rates")
     # => published non-overlapping Summer (240.00) and Autumn (180.00) rates
 
+    # Confirm PostgreSQL rejects an overlapping August-September rate with SQLSTATE 23P01.
     try:
         await pool.execute(
             pg.insert(Rate).values(

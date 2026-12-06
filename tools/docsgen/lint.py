@@ -1,4 +1,7 @@
+import ast
+import io
 import re
+import tokenize
 from pathlib import Path
 
 from docsgen import comics, wire
@@ -239,6 +242,40 @@ def check_assets(texts: dict[Path, str]) -> list[str]:
 
 
 _RASTER_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico"})
+_STEP_COMMENT_SKIP = frozenset({"setup", "main", "run"})
+_NON_INTENT_PREFIXES = ("# =>", "# ruff:", "# ty:", "# noqa")
+
+
+def _intent_comment_lines(src: str) -> set[int]:
+    lines: set[int] = set()
+    for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+        if tok.type == tokenize.COMMENT:
+            text = tok.string.strip()
+            if text.startswith("#") and not text.startswith(_NON_INTENT_PREFIXES):
+                lines.add(tok.start[0])
+    return lines
+
+
+def check_example_intent_comments(examples_dir: Path | None = None) -> list[str]:
+    """Ensure every exported Cookbook/Story step function has at least one `# <intent>` comment."""
+    errors: list[str] = []
+    examples = discover_examples(examples_dir) if examples_dir is not None else discover_examples()
+    for ex in examples:
+        src = ex.path.read_text(encoding="utf-8")
+        comment_lines = _intent_comment_lines(src)
+        tree = ast.parse(src, filename=str(ex.path))
+        for node in tree.body:
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if node.name.startswith("_") or node.name in _STEP_COMMENT_SKIP:
+                continue
+            end = node.end_lineno or node.lineno
+            if not any(node.lineno <= ln <= end for ln in comment_lines):
+                errors.append(
+                    f"{_rel(ex.path)}:{node.lineno}: step function {node.name!r} "
+                    "must include at least one `# <intent>` comment"
+                )
+    return errors
 
 
 def check_no_rasters(docs_dir: Path = DOCS_DIR, site_dir: Path | None = None) -> list[str]:
@@ -280,6 +317,7 @@ def check_all() -> list[str]:
     errors += check_token_contrast()
     errors += check_hazard_suggestions()
     errors += check_reference()
+    errors += check_example_intent_comments()
     errors += check_unreferenced_public_api()
     if not errors:
         errors += check_freshness()

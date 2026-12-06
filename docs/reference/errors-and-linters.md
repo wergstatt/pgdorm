@@ -44,6 +44,8 @@ Base class for all client-side `pgdorm` exceptions (schema linting, query buildi
 ```python title="signature"
 class SchemaLintError(PgdormError, ValueError): ...
 ```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Raised when a `Table` or `TypeTable` definition violates `pgdorm` schema invariants: explicit table name overrides, missing own-PK (`<table_name>_id`), `TypeTable` naming/code rules, duplicate physical tables/indexes/constraints across a schema set, or string discriminators. See [Column Types & DDL](../story/04_column_types_and_ddl.md).
@@ -66,6 +68,8 @@ Raised during `Select.join(...)` when a join is ambiguous (multiple FKs between 
 ```python title="signature"
 class QueryBuildError(PgdormError, ValueError): ...
 ```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Raised when a query or DML builder is misconfigured (e.g., invalid projection, mismatched set-op arity, invalid `RETURNING` target, or a feature requested against a server version that lacks it).
@@ -100,6 +104,8 @@ Raised by `Pool.one(...)`, `Transaction.one(...)`, and `Pool.json_one(...)` when
 ```python title="signature"
 class MultipleResultsError(PgdormError, LookupError): ...
 ```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Raised by `.one(...)`, `.one_or_none(...)`, and `.json_one(...)` when the query returns more than one row.
@@ -111,7 +117,7 @@ Raised by `.one(...)`, `.one_or_none(...)`, and `.json_one(...)` when the query 
 class OptimisticLockError(PgdormError, RuntimeError): ...
 ```
 
-Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md)
+Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Raised by `Pool.update_versioned(...)` (or `Transaction.update_versioned(...)`) when the row's `xmin` or version column no longer matches, indicating a concurrent modification. See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md).
@@ -138,6 +144,8 @@ Base exception for all errors returned by PostgreSQL over the v3 wire protocol. 
 ```python title="signature"
 class IntegrityError(PostgresError): ...
 ```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Base class for PostgreSQL class `23` integrity constraint violations.
@@ -161,7 +169,7 @@ PostgreSQL SQLSTATE `23505` (`unique_violation`). Raised when an `INSERT`, `UPDA
 class ForeignKeyViolationError(IntegrityError): ...
 ```
 
-Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md)
 <!-- /dorm:sig -->
 
 PostgreSQL SQLSTATE `23503` (`foreign_key_violation`). Raised when a referenced parent key does not exist or a referenced row cannot be deleted/updated.
@@ -172,6 +180,8 @@ PostgreSQL SQLSTATE `23503` (`foreign_key_violation`). Raised when a referenced 
 ```python title="signature"
 class NotNullViolationError(IntegrityError): ...
 ```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 PostgreSQL SQLSTATE `23502` (`not_null_violation`). Raised when a `NOT NULL` column receives `NULL`.

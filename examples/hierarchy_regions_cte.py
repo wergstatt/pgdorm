@@ -10,6 +10,7 @@ SCHEMA = "ex_hierarchy_regions_cte"
 
 
 async def seed_european_regions(pool: pg.Pool) -> dict[str, Region]:
+    # Build the self-referential Europe -> Iberia -> Portugal/Spain region tree.
     europe = await pool.one(
         pg.insert(Region).values(Region(code="EU", name="Europe")).returning(Region)
     )

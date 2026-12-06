@@ -37,6 +37,7 @@ First, prepare May and June partitions on `DoorEvent`:
 <!-- dorm:code arrow_polars_analytics#create_monthly_partitions -->
 ```python title="examples/arrow_polars_analytics.py · create_monthly_partitions"
 async def create_monthly_partitions(pool: pg.Pool) -> None:
+    # Attach monthly RANGE partitions for May and June 2026 door scans.
     await pool.create_partition(
         DoorEvent,
         name="door_event_2026_05",

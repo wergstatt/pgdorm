@@ -63,6 +63,7 @@ First, seed the 6-node European tree and assign Lisbon and Madrid dormitories to
 <!-- dorm:code hierarchy_regions_cte#seed_european_regions -->
 ```python title="examples/hierarchy_regions_cte.py · seed_european_regions"
 async def seed_european_regions(pool: pg.Pool) -> dict[str, Region]:
+    # Build the self-referential Europe -> Iberia -> Portugal/Spain region tree.
     europe = await pool.one(
         pg.insert(Region).values(Region(code="EU", name="Europe")).returning(Region)
     )

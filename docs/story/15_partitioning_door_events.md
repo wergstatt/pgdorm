@@ -134,8 +134,9 @@ async def setup_partitions_and_events(
 Let's query June scans and inspect the live PostgreSQL plan to confirm May is never even touched:
 
 <!-- dorm:code partitioning_door_events#verify_partition_pruning -->
-```python title="examples/partitioning_door_events.py · verify_partition_pruning" hl_lines="13 20"
+```python title="examples/partitioning_door_events.py · verify_partition_pruning" hl_lines="14 22"
 async def verify_partition_pruning(pool: pg.Pool) -> None:
+    # Query only June door events so PostgreSQL prunes the May partition at plan time.
     june_q = (
         pg.select(DoorEvent)
         .where(
@@ -149,6 +150,7 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
     print("June scans:", [(r.badge_code, r.species_type_id.name) for r in june_rows])
     # => June scans: [('JUN-01', 'MAMMOTH')]
 
+    # Inspect EXPLAIN to prove May was pruned and only June was scanned.
     plan = await pool.explain(june_q)
     plan_text = plan.summary()
     pruned_may = "door_event_2026_05" not in plan_text

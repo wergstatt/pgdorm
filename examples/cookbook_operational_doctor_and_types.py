@@ -1,0 +1,134 @@
+# Cookbook: Production readiness checks with pg.doctor, custom types, Registry, and typed errors.
+
+import asyncio
+from typing import Annotated
+
+import pgdorm as pg
+from _seed import seed_lisbon_dorm
+from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room
+
+SCHEMA = "ex_cookbook_operational_doctor_and_types"
+
+
+class UpperBadgeCode(pg.TypeDecorator[str, str]):
+    """Normalize hardware gateway badge codes to uppercase on bind and read."""
+
+    impl = "text"
+
+    def process_bind_param(self, value: str) -> str:
+        return value.strip().upper()
+
+    def process_result_value(self, value: str) -> str:
+        return value.upper()
+
+
+type BadgeCode = Annotated[str, UpperBadgeCode()]
+type MacAddr = Annotated[str, pg.CustomType(pg_type="macaddr")]
+
+
+class DoorGateway(pg.Table, schema="ops"):
+    door_gateway_id: pg.Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    badge_code: pg.Col[BadgeCode] = pg.col(unique=True)
+    mac_address: pg.Col[MacAddr]
+
+
+async def run_production_doctor(pool: pg.Pool) -> None:
+    # Execute pg.doctor with write_probe=True to verify PG 18 wire, RLS, and staging readiness.
+    report: pg.DoctorReport = await pg.doctor(pool, write_probe=True)
+    assert isinstance(report, pg.DoctorReport)
+    assert all(isinstance(chk, pg.DoctorCheck) for chk in report.checks)
+    failed = [c.name for c in report.checks if c.status is pg.enums.CheckStatus.FAIL]
+    print(f"doctor ok={report.ok} checks={len(report.checks)} failed={failed}")
+    # => doctor ok=True checks=13 failed=[]
+
+
+async def verify_custom_types_and_registry(pool: pg.Pool, dorm: Dormitory) -> None:
+    # Freeze the operational table set in pg.Registry so late schema mutations fail fast.
+    registry = pg.Registry(*ACT1_TABLES, DoorGateway)
+    frozen = registry.freeze()
+    assert frozen.get("door_gateway", schema="ops") is DoorGateway
+    print(f"frozen registry tables={len(frozen.tables)}")
+    # => frozen registry tables=8
+
+    # Persist and hydrate a DoorGateway using TypeDecorator and CustomType(macaddr).
+    gw = await pool.one(
+        pg.insert(DoorGateway)
+        .values(
+            DoorGateway(
+                dormitory_id=dorm.dormitory_id,
+                badge_code="  lis-gate-01 ",
+                mac_address="08:00:2b:01:02:03",
+            )
+        )
+        .returning(DoorGateway)
+    )
+    print(f"gateway hydrated: code={gw.badge_code!r} mac={gw.mac_address!r}")
+    # => gateway hydrated: code='LIS-GATE-01' mac='08:00:2b:01:02:03'
+
+
+async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> None:
+    # 1. NotNullViolationError (subclass of IntegrityError) on NULL required column.
+    try:
+        await pool.execute(
+            pg.insert(DoorGateway).values(
+                DoorGateway(
+                    dormitory_id=dorm.dormitory_id,
+                    badge_code="LIS-GATE-02",
+                    mac_address=None,  # ty: ignore[invalid-argument-type]
+                )
+            )
+        )
+    except pg.NotNullViolationError as exc:
+        assert isinstance(exc, pg.IntegrityError)
+        print(f"not-null caught: {type(exc).__name__} ({exc.sqlstate})")
+        # => not-null caught: NotNullViolationError (23502)
+
+    # 2. MultipleResultsError when .one() receives more than one row.
+    try:
+        await pool.one(pg.select(Room).order_by(Room.room_id.asc()))
+    except pg.MultipleResultsError:
+        print("cardinality caught: MultipleResultsError")
+        # => cardinality caught: MultipleResultsError
+
+    # 3. QueryBuildError when an invalid query shape is constructed before touching the wire.
+    try:
+        pg.grouping_sets()
+    except pg.QueryBuildError:
+        print("query build caught: QueryBuildError")
+        # => query build caught: QueryBuildError
+
+    # 4. SchemaLintError when registering an invalid class or mutating a frozen Registry.
+    try:
+        pg.Registry(Guest).freeze()
+        pg.Registry(pg.Table)
+    except pg.SchemaLintError:
+        print("schema lint caught: SchemaLintError")
+        # => schema lint caught: SchemaLintError
+
+
+async def setup(pool: pg.Pool) -> Dormitory:
+    await pool.create_all(*ACT1_TABLES, DoorGateway)
+    lisbon, _, _ = await seed_lisbon_dorm(pool)
+    return lisbon
+
+
+async def run(pool: pg.Pool, dorm: Dormitory) -> None:
+    await run_production_doctor(pool)
+    await verify_custom_types_and_registry(pool, dorm)
+    await demonstrate_typed_error_contracts(pool, dorm)
+
+
+async def main() -> None:
+    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    try:
+        await pool.drop_schema(SCHEMA, cascade=True)
+        await pool.create_schema(SCHEMA)
+        dorm = await setup(pool)
+        await run(pool, dorm)
+    finally:
+        await pool.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

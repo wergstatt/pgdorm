@@ -42,6 +42,7 @@ ARCHIVAL_TABLES: tuple[pg.AnyTable, ...] = (
 
 
 async def seed_disputed_folio(pool: pg.Pool) -> tuple[Dormitory, Guest, Booking]:
+    # Provision archival tables, views, triggers, and seed a guest with one disputed review.
     await pool.create_all(*ARCHIVAL_TABLES)
     assert issubclass(DormitoryHeadcount, pg.View)
     assert issubclass(DormitoryRevenue, pg.MaterializedView)

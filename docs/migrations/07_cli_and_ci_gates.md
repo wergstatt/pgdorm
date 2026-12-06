@@ -53,6 +53,7 @@ ACT1_TABLES: tuple[pg.AnyTable, ...] = (
 <!-- dorm:code mig_cli_and_ci_gates#build_app -->
 ```python title="examples/mig_cli_and_ci_gates.py · build_app"
 def build_app() -> pgm.MigrationApp:
+    # Bind the core/desk/ops migration app used by CLI subcommands and CI drift gates.
     return pgm.MigrationApp(schemas=("core", "desk", "ops"), tables=ACT1_TABLES)
 ```
 <!-- /dorm:code -->

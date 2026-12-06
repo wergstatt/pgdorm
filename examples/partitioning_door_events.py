@@ -82,6 +82,7 @@ async def setup_partitions_and_events(
 
 
 async def verify_partition_pruning(pool: pg.Pool) -> None:
+    # Query only June door events so PostgreSQL prunes the May partition at plan time.
     june_q = (
         pg.select(DoorEvent)
         .where(
@@ -95,6 +96,7 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
     print("June scans:", [(r.badge_code, r.species_type_id.name) for r in june_rows])
     # => June scans: [('JUN-01', 'MAMMOTH')]
 
+    # Inspect EXPLAIN to prove May was pruned and only June was scanned.
     plan = await pool.explain(june_q)
     plan_text = plan.summary()
     pruned_may = "door_event_2026_05" not in plan_text

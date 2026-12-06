@@ -21,6 +21,7 @@
 async def seed_occupancy_schedule(
     pool: pg.Pool, lisbon: Dormitory, rooms: list[Room], guests: list[Guest]
 ) -> None:
+    # Seed four staggered stays on room 101 with intentional vacant gaps between islands.
     stays = [
         ("GAP-001", date(2026, 9, 1), date(2026, 9, 4), Decimal("360.00")),
         ("GAP-002", date(2026, 9, 4), date(2026, 9, 6), Decimal("240.00")),
@@ -176,5 +177,5 @@ FROM desk.charge;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Rolling Blue/Green Deploy](rolling_blue_green_deploy.md) | [Assimilation →](../assimilation/index.md) |
+| [← Rolling Blue/Green Deploy](rolling_blue_green_deploy.md) | [Bulk Reconciliation & Staging →](bulk_reconciliation_staging.md) |
 <!-- /dorm:nav -->
