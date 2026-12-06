@@ -144,3 +144,23 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
         ))),
     }
 }
+
+/// Convert a Python object into a typed Rust `Value`, attaching `table.column` (and optional row index) on failure.
+pub(crate) fn py_to_value_ctx(
+    obj: &Bound<'_, PyAny>,
+    pg_type: &PgType,
+    table: &str,
+    column: &str,
+    row_idx: Option<usize>,
+) -> PyResult<pgdorm_ir::Value> {
+    crate::convert::py_to_value(obj, pg_type).map_err(|err| {
+        let py = obj.py();
+        let err_type = err.get_type(py);
+        let base_msg = err.value(py).to_string();
+        let msg = match row_idx {
+            Some(row) => format!("{table}.{column} (row {row}): {base_msg}"),
+            None => format!("{table}.{column}: {base_msg}"),
+        };
+        PyErr::from_type(err_type, msg)
+    })
+}

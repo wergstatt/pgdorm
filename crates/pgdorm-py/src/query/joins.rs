@@ -125,10 +125,16 @@ pub(super) fn parse_group_by(groups: Option<Vec<PyGroupBySpec>>) -> PyResult<Vec
 }
 
 pub(super) fn build_update(spec: PyUpdateSpec<'_>) -> PyResult<PyCompiledQuery> {
+    let sets = parse_update_sets(
+        &spec.table,
+        spec.set_columns,
+        &spec.set_values,
+        &spec.set_types,
+    )?;
     let stmt = UpdateStmt {
         schema: spec.schema,
         table: spec.table,
-        sets: parse_update_sets(spec.set_columns, &spec.set_values, &spec.set_types)?,
+        sets,
         from: parse_from_tables(spec.from_tables),
         filter: spec.filter.map(|e| e.inner),
         returning: parse_returning_items(spec.returning.unwrap_or_default())?,
