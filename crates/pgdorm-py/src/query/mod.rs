@@ -1,6 +1,7 @@
 //! PyO3 compiled query handles (`RustCompiledQuery`) and wire trace recorder (`RustTraceRecorder`).
 
 mod compose;
+mod dml_specs;
 mod insert_select;
 mod joins;
 pub(crate) mod specs;
@@ -12,6 +13,7 @@ use compose::{
     build_cti_insert, build_insert_subtype, build_lateral_jsonb, build_merge, build_set_op,
     build_with_ctes, map_order_by, parse_on_conflict, parse_returning_items,
 };
+use dml_specs::PyCteDefSpec;
 use insert_select::{
     build_insert_from_select, build_insert_many, build_temp_analyze, build_temp_ddl,
     build_temp_index, build_type_table_prune, build_type_table_seed, parse_insert_values,
@@ -29,9 +31,8 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use specs::{
-    parse_row_lock, PyCteDefSpec, PyCtiInsertSpec, PyInsertManySpec, PyInsertSpec,
-    PyInsertSubtypeSpec, PyLateralJsonbSpec, PyMergeSpec, PyOrderBySpec, PyReturningSpec,
-    PySelectSpec, PyUpdateSpec,
+    parse_row_lock, PyCtiInsertSpec, PyInsertManySpec, PyInsertSpec, PyInsertSubtypeSpec,
+    PyLateralJsonbSpec, PyMergeSpec, PyOrderBySpec, PyReturningSpec, PySelectSpec, PyUpdateSpec,
 };
 
 #[pyclass(name = "RustCompiledQuery", frozen, from_py_object)]
@@ -128,9 +129,8 @@ impl PyCompiledQuery {
 
     #[staticmethod]
     fn compile_insert<'py>(spec: PyInsertSpec<'py>) -> PyResult<Self> {
-        let values =
-            parse_insert_values(&spec.table, &spec.columns, &spec.values, &spec.value_types)?;
-        let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict.as_ref())?;
+        let values = parse_insert_values(&spec.table, &spec.columns, spec.values)?;
+        let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict)?;
         let stmt = InsertStmt {
             schema: spec.schema,
             table: spec.table,

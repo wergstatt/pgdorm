@@ -31,9 +31,14 @@ class _ModelDumpable(Protocol):
     def model_dump(self, *, mode: str = ...) -> JsonValue: ...
 
 
+class _DataclassFieldProto(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
 class _DataclassLike(Protocol):
     @property
-    def __dataclass_fields__(self) -> Mapping[str, object]: ...
+    def __dataclass_fields__(self) -> Mapping[str, _DataclassFieldProto]: ...
 
 
 # fmt: off

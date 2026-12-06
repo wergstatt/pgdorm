@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from datetime import date, datetime
 from datetime import timedelta as _Td
 from decimal import Decimal as _D
-from typing import Self, cast, overload
+from typing import Literal, Self, cast, overload
 
 import pgdorm.model._expr_base as _eb
 import pgdorm.model._expr_ops as _eo
@@ -46,7 +46,7 @@ class _ExprOpsMixin[T]:
         # typing-boundary: overloaded operand delegated to subclass _rhs_rust
         return self._rhs_rust(other)  # ty: ignore[invalid-argument-type]
 
-    def _cmp(self, op: str, other: object) -> Expr[bool]:
+    def _cmp(self, op: _eb._CmpOp, other: object) -> Expr[bool]:
         return Expr(RustExpr.binary(self._lhs_rust(), op, self._cmp_rhs(other)))
 
     # fmt: off
@@ -96,7 +96,7 @@ class _ExprOpsMixin[T]:
     def ilike(self, p: str) -> Expr[bool]: return self._jbin("ILIKE", p, "text")
     # fmt: on
 
-    def _arith_expr(self, op: str, other: object, *, rev: bool = False) -> ExprBase:
+    def _arith_expr(self, op: _eb._ArithOp, other: object, *, rev: bool = False) -> ExprBase:
         # typing-boundary: fallback scalar/UntypedParamRef delegated to subclass _rhs_rust
         fb = lambda: self._rhs_rust(other)  # noqa: E731  # ty: ignore[invalid-argument-type]
         rust_expr, res_pg = _eb._build_arith_rust(
@@ -259,7 +259,7 @@ class _ExprOpsMixin[T]:
     @overload
     def __rtruediv__[N: (_D, float)](self: _M[int | None], other: N) -> Expr[N | None]: ...
     def __rtruediv__(self, other: object) -> ExprBase: return self._arith_expr("/", other, rev=True)
-    def _bin(self, op: str, other: TypedOperand[T]) -> Expr[T]:
+    def _bin(self, op: Literal["%", "||"], other: TypedOperand[T]) -> Expr[T]:
         return Expr(RustExpr.binary(self._lhs_rust(), op, self._rhs_rust(other)),
                     pg_type=self._expr_pg_type())
     def __mod__(self, other: TypedOperand[T]) -> Expr[T]: return self._bin("%", other)
@@ -270,7 +270,7 @@ class _ExprOpsMixin[T]:
         return self._between(lo, hi, False)
     def not_between(self, lo: TypedOperand[T], hi: TypedOperand[T]) -> Expr[bool]:
         return self._between(lo, hi, True)
-    def _jbin[R](self, op: str, val: object, ty: str, out: str | None = None) -> Expr[R]:
+    def _jbin[R](self, op: _eb._JsonOp, val: object, ty: str, out: str | None = None) -> Expr[R]:
         # typing-boundary: JSON/text[] operator rhs is a PgValue scalar or list[str]
         rhs = RustExpr.param(val, ty)  # ty: ignore[invalid-argument-type]
         return Expr(RustExpr.binary(self._lhs_rust(), op, rhs), pg_type=out)
@@ -280,9 +280,9 @@ class _ExprOpsMixin[T]:
     def is_false(self) -> Expr[bool]: return self._isb(False, False)
     def is_not_true(self) -> Expr[bool]: return self._isb(True, True)
     def is_not_false(self) -> Expr[bool]: return self._isb(False, True)
-    def _jkey[R](self, op: str, k: str | int, out: str) -> Expr[R]:
+    def _jkey[R](self, op: _eb._JsonOp, k: str | int, out: str) -> Expr[R]:
         return self._jbin(op, k, "int4" if isinstance(k, int) else "text", out)
-    def _jarr[R](self, op: str, xs: _Strs, out: str | None = None) -> Expr[R]:
+    def _jarr[R](self, op: _eb._JsonOp, xs: _Strs, out: str | None = None) -> Expr[R]:
         return self._jbin(op, list(xs), "text[]", out)
     def json_get(self, k: str | int) -> Expr[_JV]: return self._jkey("->", k, "jsonb")
     def json_text(self, k: str | int) -> Expr[str | None]: return self._jkey("->>", k, "text")

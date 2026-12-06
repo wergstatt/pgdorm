@@ -2,7 +2,7 @@ from dataclasses import dataclass, replace
 from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl
-from pgdorm.enums import _require_enum
+from pgdorm.enums import IndexMethod, IndexOrder, _require_enum
 from pgdorm.migrate._catalog import (
     HazardLevel,
     IndexSnapshot,
@@ -277,8 +277,8 @@ class CreateIndex(_TableOp):
                 nulls_not_distinct=self.index.nulls_not_distinct,
                 concurrently=use_concurrent,
                 where_sql=self.index.where_sql,
-                column_orders=list(self.index.column_orders) or None,
-                using=self.index.using,
+                column_orders=[IndexOrder(o) for o in self.index.column_orders] or None,
+                using=IndexMethod(self.index.using.lower()),
                 opclass=self.index.opclass,
                 exprs=list(self.index.exprs),
             )

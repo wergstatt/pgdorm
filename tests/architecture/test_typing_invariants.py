@@ -50,6 +50,52 @@ def test_pgdorm_stub_has_no_any() -> None:
     assert (PKG_ROOT / "py.typed").is_file(), "PEP 561 python/pgdorm/py.typed marker must exist"
 
 
+def test_pgdorm_stub_objects_require_typing_boundary() -> None:
+    """Every `object` in `_pgdorm.pyi` must carry `# typing-boundary:` and total count <= 4."""
+    stub_path = PKG_ROOT / "_pgdorm.pyi"
+    src = stub_path.read_text(encoding="utf-8")
+    lines = src.splitlines()
+    tree = ast.parse(src, filename=str(stub_path))
+    total = 0
+    unannotated: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id == "object":
+            total += 1
+            if not has_typing_boundary_comment(lines, node.lineno):
+                unannotated.append(f"_pgdorm.pyi:{node.lineno}")
+    assert not unannotated, (
+        "Every `object` in python/pgdorm/_pgdorm.pyi must carry `# typing-boundary: <reason>`:\n  "
+        + "\n  ".join(unannotated)
+    )
+    assert total <= 4, f"`object` count in _pgdorm.pyi regressed to {total} (budget: <= 4)"
+
+
+def test_pgdorm_stub_forbids_bare_str() -> None:
+    """Forbid bare `str` in `_pgdorm.pyi` outside semantic `type _* = str` and scalar aliases."""
+    stub_path = PKG_ROOT / "_pgdorm.pyi"
+    tree = ast.parse(stub_path.read_text(encoding="utf-8"), filename=str(stub_path))
+    allowed_scalar_aliases = frozenset({"_JsonScalar", "_PgScalar"})
+    allowed_str_nodes: set[int] = set()
+    for node in tree.body:
+        if isinstance(node, ast.TypeAlias):
+            if isinstance(node.value, ast.Name) and node.value.id == "str":
+                allowed_str_nodes.add(id(node.value))
+            elif node.name.id in allowed_scalar_aliases:
+                for sub in ast.walk(node.value):
+                    if isinstance(sub, ast.Name) and sub.id == "str":
+                        allowed_str_nodes.add(id(sub))
+    violations = [
+        f"_pgdorm.pyi:{node.lineno}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and node.id == "str" and id(node) not in allowed_str_nodes
+    ]
+    assert not violations, (
+        "Bare `str` is forbidden in python/pgdorm/_pgdorm.pyi; use a semantic `_PgIdent`/"
+        "`_SqlFragment`/`_PgTypeName`/`_OpTag`/`_SqlState`/`_DsnStr`/`_FreeText` alias or "
+        "StrEnum/Literal:\n  " + "\n  ".join(violations)
+    )
+
+
 def test_pgdorm_casts_require_typing_boundary_comment() -> None:
     """Every `typing.cast(...)` in `python/pgdorm/` must carry `# typing-boundary: <reason>`."""
     total_casts = 0
@@ -221,12 +267,37 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("ResolvedCheck", "_CheckIrSpecProto"),
         ("PartitionBy", "_PartitionByProto"),
         ("TableIrSpec", "_TableIrSpecProto"),
+        ("WindowFrame", "_WindowFrameProto"),
         ("WindowCompileSpec", "_WindowCompileSpecProto"),
+        ("DdlColSpec", "_DdlColSpecProto"),
+        ("DdlFkSpec", "_DdlFkSpecProto"),
+        ("UniqueSnapshot", "_DdlUniqueSpecProto"),
+        ("TemporalSnapshot", "_DdlTemporalSpecProto"),
+        ("DdlCheckSpec", "_DdlCheckSpecProto"),
+        ("IdentitySeqOptions", "_IdentitySeqOptionsProto"),
         ("CreateTableDdlSpec", "_CreateTableDdlSpecProto"),
+        ("CreateIndexDdlSpec", "_CreateIndexDdlSpecProto"),
+        ("_CreateFunctionDdlSpec", "_CreateFunctionDdlSpecProto"),
+        ("PlpgsqlStmtSpec", "_PlpgsqlStmtSpecProto"),
+        ("CreateTriggerFunctionSpec", "_CreateTriggerFunctionSpecProto"),
+        ("CreateTriggerSpec", "_CreateTriggerSpecProto"),
         ("OrderSpec", "_OrderBySpecProto"),
         ("GroupBySpec", "_GroupBySpecProto"),
         ("RowLockSpec", "_RowLockSpecProto"),
         ("ReturningRefBase", "_ReturningSpecProto"),
+        ("UnnestCompileSpec", "_UnnestCompileSpecProto"),
+        ("FromTableCompileSpec", "_FromTableCompileSpecProto"),
+        ("JoinOnPairSpec", "_JoinOnPairSpecProto"),
+        ("InsertValueSpec", "_InsertValueSpecProto"),
+        ("UpdateSetSpec", "_UpdateSetSpecProto"),
+        ("OnConflictCompileSpec", "_OnConflictCompileSpecProto"),
+        ("MergeSourceCompileSpec", "_MergeSourceCompileSpecProto"),
+        ("MergeClauseCompileSpec", "_MergeClauseCompileSpecProto"),
+        ("CteSearchSpec", "_CteSearchSpecProto"),
+        ("CteCycleSpec", "_CteCycleSpecProto"),
+        ("CteCompileSpec", "_CteCompileSpecProto"),
+        ("CtiColBindSpec", "_CtiColBindSpecProto"),
+        ("CtiStepCompileSpec", "_CtiStepCompileSpecProto"),
         ("JoinCompileSpec", "_JoinCompileSpecProto"),
         ("SelectCompileSpec", "_SelectCompileSpecProto"),
         ("InsertCompileSpec", "_InsertCompileSpecProto"),
@@ -238,6 +309,17 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("CtiInsertCompileSpec", "_CtiInsertCompileSpecProto"),
         ("InsertSubtypeCompileSpec", "_InsertSubtypeCompileSpecProto"),
         ("ConnectSpec", "_ConnectSpecProto"),
+    )
+    registered_protos = {proto_name for _, proto_name in pairs}
+    unregistered_protos = sorted(
+        name
+        for name in proto_props
+        if name.endswith("Proto")
+        and name != "_DataclassFieldProto"
+        and name not in registered_protos
+    )
+    assert not unregistered_protos, (
+        f"Unregistered FFI spec protocols in _pgdorm.pyi: {unregistered_protos}"
     )
     mismatches: list[str] = []
     for dc_name, proto_name in pairs:

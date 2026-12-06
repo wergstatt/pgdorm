@@ -119,7 +119,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate._exec` | 10 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.70 |
 | `migrate._plan` | 31 | `migrate._catalog`, `migrate.enums`, `runtime`, `trigger`, `view`, `routine`, `model`, `enums`, `_pgdorm` | 4 | 0.69 |
 | `migrate._catalog` | 19 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.50 |
-| `migrate.enums` | 1 | — | 5 | 0.00 |
+| `migrate.enums` | 1 | `enums` | 5 | 0.17 |
 | `runtime` | 16 | `trigger`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 7 | 0.50 |
 | `trigger` | 5 | `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.56 |
 | `view` | 4 | `query`, `model`, `enums`, `_pgdorm` | 4 | 0.50 |
@@ -127,11 +127,11 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `plpgsql` | 3 | `query`, `model`, `_pgdorm` | 3 | 0.50 |
 | `query` | 30 | `model`, `enums`, `_pgdorm` | 10 | 0.23 |
 | `model` | 38 | `enums`, `_pgdorm` | 13 | 0.13 |
-| `enums` | 1 | — | 13 | 0.00 |
+| `enums` | 1 | — | 14 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (87), `pgdorm._pgdorm` (79), `pgdorm.migrate._catalog` (66), `pgdorm.enums` (60), `pgdorm.query` (35).
+**Most imported from other packages:** `pgdorm.model` (88), `pgdorm._pgdorm` (79), `pgdorm.migrate._catalog` (66), `pgdorm.enums` (65), `pgdorm.query` (35).
 
-**Widest importers:** `pgdorm.model` (23), `pgdorm.migrate._assimilate._runner` (17), `pgdorm.model._table` (16), `pgdorm.query` (15), `pgdorm.query._compile` (14).
+**Widest importers:** `pgdorm.model` (24), `pgdorm.migrate._assimilate._runner` (17), `pgdorm.model._table` (16), `pgdorm.query` (15), `pgdorm.query._compile` (14).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -222,7 +222,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-py/src/pool/mod.rs` | 455 |
 | `bench/adapters/pgdorm_adapter.py` | 425 |
 | `crates/pgdorm-wire/src/tx.rs` | 422 |
-| `crates/pgdorm-py/src/query/compose.rs` | 421 |
+| `crates/pgdorm-py/src/query/compose.rs` | 416 |
 | `bench/adapters/piccolo_adapter.py` | 414 |
 | `crates/pgdorm-wire/src/pool.rs` | 396 |
 | `bench/adapters/tortoise_adapter.py` | 385 |

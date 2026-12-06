@@ -1,14 +1,16 @@
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import ClassVar
 from uuid import UUID
 
 from pgdorm._pgdorm import RustCompiledDdl, create_extension_ddl
+from pgdorm.enums import IndexMethod, IndexOrder, OnDelete
 from pgdorm.migrate._catalog import (
     PG_MAX_IDENT_BYTES,
     ColumnSnapshot,
     DdlAction,
+    DdlColSpec,
     FkSnapshot,
     HazardLevel,
     LockMode,
@@ -21,7 +23,7 @@ from pgdorm.migrate._catalog import (
     normalize_pg_type,
 )
 from pgdorm.migrate.enums import DependencyState
-from pgdorm.model import EXTENSION_SCHEMA
+from pgdorm.model import EXTENSION_SCHEMA, DdlFkSpec
 from pgdorm.routine import registered_functions
 
 _IDENT_RE = re.compile(r'"([^"]+)"|\b([a-z_][a-z0-9_]*)\b', re.IGNORECASE)
@@ -178,31 +180,46 @@ def update_column(
     return with_table(snap, replace(tbl, columns=new_cols))
 
 
-def col_spec(col: ColumnSnapshot) -> tuple[str, str, bool, bool, str | None, str | None, bool]:
-    return (
-        col.name,
-        col.pg_type,
-        col.nullable,
-        col.identity,
-        col.default_sql,
-        col.generated_expr,
-        col.generated_stored,
+def col_spec(col: ColumnSnapshot) -> DdlColSpec:
+    return DdlColSpec(
+        name=col.name,
+        pg_type=col.pg_type,
+        nullable=col.nullable,
+        identity=col.identity,
+        default_sql=col.default_sql,
+        generated_expr=col.generated_expr,
+        generated_stored=col.generated_stored,
     )
 
 
-def fk_spec(
-    fk: FkSnapshot,
-) -> tuple[str, list[str], str | None, str, list[str], str | None, bool, bool, bool]:
-    return (
-        fk.name,
-        list(fk.columns),
-        fk.ref_schema,
-        fk.ref_table,
-        list(fk.ref_columns),
-        fk.on_delete,
-        fk.deferrable,
-        fk.initially_deferred,
-        fk.enforced,
+def _parse_on_delete(raw: str | None) -> tuple[OnDelete | None, tuple[str, ...]]:
+    if not raw:
+        return None, ()
+    s = raw.strip()
+    if s.upper().startswith("SET NULL") and "(" in s and s.endswith(")"):
+        inner = s[s.index("(") + 1 : -1]
+        cols = tuple(
+            p[1:-1].replace('""', '"') if len(p) >= 2 and p[0] == p[-1] == '"' else p
+            for part in inner.split(",")
+            if (p := part.strip())
+        )
+        return OnDelete.SET_NULL, cols
+    return OnDelete(s.lower().replace(" ", "_")), ()
+
+
+def fk_spec(fk: FkSnapshot) -> DdlFkSpec:
+    on_del, on_del_cols = _parse_on_delete(fk.on_delete)
+    return DdlFkSpec(
+        name=fk.name,
+        columns=list(fk.columns),
+        ref_schema=fk.ref_schema,
+        ref_table=fk.ref_table,
+        ref_columns=list(fk.ref_columns),
+        on_delete=on_del,
+        on_delete_columns=on_del_cols,
+        deferrable=fk.deferrable,
+        initially_deferred=fk.initially_deferred,
+        enforced=fk.enforced,
     )
 
 
@@ -216,8 +233,8 @@ class CreateIndexDdlSpec:
     nulls_not_distinct: bool = False
     concurrently: bool = False
     where_sql: str | None = None
-    column_orders: list[str] | None = None
-    using: str | None = None
+    column_orders: Sequence[IndexOrder] | None = None
+    using: IndexMethod | None = None
     opclass: str | None = None
     exprs: list[str | None] = field(default_factory=list)
 

@@ -1,6 +1,6 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
 from pgdorm.enums import _require_enum
@@ -267,7 +267,7 @@ class SetTablePersistence(_BaseOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetComment(_BaseOp):
     op_kind: ClassVar[str] = "set_comment"
-    kind: str  # "schema" | "table" | "column"
+    kind: Literal["schema", "table", "column", "view", "materialized_view"]
     table: str | None = None
     column: str | None = None
     comment: str | None = None

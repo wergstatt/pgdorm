@@ -108,7 +108,7 @@ class OrderSpec:
 class WindowCompileSpec:
     partition_by: list[RustExpr] | None = None
     order_by: list[OrderSpec] | None = None
-    frame: tuple[str, tuple[str, int | None], tuple[str, int | None] | None] | None = None
+    frame: WindowFrame | None = None
     agg_order_by: list[OrderSpec] | None = None
     within_group: list[OrderSpec] | None = None
 
@@ -144,10 +144,9 @@ class _FuncCallSpec:
             )
         order_list = list(self.order_by) if self.order_by is not None else None
         part_list = list(self.partition_by) if self.partition_by is not None else None
-        frame_spec = self.frame._to_rust_spec() if self.frame is not None else None
         window = (
-            WindowCompileSpec(partition_by=part_list, order_by=order_list, frame=frame_spec)
-            if part_list is not None or order_list is not None or frame_spec is not None
+            WindowCompileSpec(partition_by=part_list, order_by=order_list, frame=self.frame)
+            if part_list is not None or order_list is not None or self.frame is not None
             else None
         )
         return RustExpr.func(

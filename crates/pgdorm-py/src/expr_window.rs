@@ -48,26 +48,36 @@ pub(crate) fn parse_bin_op(op: &str) -> PyResult<BinOp> {
     }
 }
 
-pub(crate) type PyFrameBound = (String, Option<u64>);
-pub(crate) type PyFrameSpec = (String, PyFrameBound, Option<PyFrameBound>);
+#[derive(FromPyObject)]
+pub(crate) struct PyWindowFrame<'py> {
+    units: String,
+    start: Bound<'py, PyAny>,
+    end: Option<Bound<'py, PyAny>>,
+}
 
-pub(crate) fn parse_frame_bound((kind, offset): PyFrameBound) -> PyResult<FrameBound> {
-    match (kind.as_str(), offset) {
-        ("unbounded_preceding", None) => Ok(FrameBound::UnboundedPreceding),
-        ("preceding", Some(n)) => Ok(FrameBound::Preceding(n)),
-        ("current_row", None) => Ok(FrameBound::CurrentRow),
-        ("following", Some(n)) => Ok(FrameBound::Following(n)),
-        ("unbounded_following", None) => Ok(FrameBound::UnboundedFollowing),
-        _ => Err(PyValueError::new_err(format!(
-            "invalid window frame bound: ({kind:?}, {offset:?})"
+pub(crate) fn parse_frame_bound(bound: &Bound<'_, PyAny>) -> PyResult<FrameBound> {
+    if let Ok((offset, dir)) = bound.extract::<(u64, String)>() {
+        return match dir.as_str() {
+            "preceding" => Ok(FrameBound::Preceding(offset)),
+            "following" => Ok(FrameBound::Following(offset)),
+            other => Err(PyValueError::new_err(format!(
+                "invalid window frame offset direction: {other:?}"
+            ))),
+        };
+    }
+    let kind: String = bound.extract()?;
+    match kind.as_str() {
+        "unbounded_preceding" => Ok(FrameBound::UnboundedPreceding),
+        "current_row" => Ok(FrameBound::CurrentRow),
+        "unbounded_following" => Ok(FrameBound::UnboundedFollowing),
+        other => Err(PyValueError::new_err(format!(
+            "invalid window frame bound: {other:?}"
         ))),
     }
 }
 
-pub(crate) fn parse_window_frame(
-    (units_s, start_raw, end_raw): PyFrameSpec,
-) -> PyResult<WindowFrame> {
-    let units = match units_s.as_str() {
+pub(crate) fn parse_window_frame(spec: PyWindowFrame<'_>) -> PyResult<WindowFrame> {
+    let units = match spec.units.as_str() {
         "rows" => FrameUnits::Rows,
         "range" => FrameUnits::Range,
         "groups" => FrameUnits::Groups,
@@ -77,7 +87,7 @@ pub(crate) fn parse_window_frame(
             )))
         }
     };
-    let start = parse_frame_bound(start_raw)?;
-    let end = end_raw.map(parse_frame_bound).transpose()?;
+    let start = parse_frame_bound(&spec.start)?;
+    let end = spec.end.as_ref().map(parse_frame_bound).transpose()?;
     Ok(WindowFrame { units, start, end })
 }

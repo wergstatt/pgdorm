@@ -13,10 +13,10 @@ class CreateTriggerSpec:
     schema: str
     table: str
     name: str
-    timing: str
-    events: tuple[str, ...]
+    timing: TriggerTiming
+    events: tuple[TriggerEvent, ...]
     update_of: tuple[str, ...] = ()
-    for_each: str = "row"
+    for_each: TriggerLevel = TriggerLevel.ROW
     when_sql: str | None = None
     function_schema: str
     function_name: str
@@ -85,10 +85,10 @@ class Trigger:
             schema=tbl_schema,
             table=table_cls.__pg_table__,
             name=self.name,
-            timing=str(self.timing),
-            events=tuple(str(ev) for ev in self.events),
+            timing=self.timing,
+            events=self.events,
             update_of=self.update_of,
-            for_each=str(self.for_each),
+            for_each=self.for_each,
             when_sql=self.when_sql,
             function_schema=self.fn.resolve_schema(
                 table_cls=table_cls, default_schema=default_schema

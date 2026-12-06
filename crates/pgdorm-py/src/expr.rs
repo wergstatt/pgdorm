@@ -10,15 +10,15 @@ use pyo3::prelude::*;
 use pyo3::types::PyList;
 
 use crate::convert::{extract_pg_type, py_to_value};
-use crate::expr_window::{parse_bin_op, parse_window_frame, PyFrameSpec};
+use crate::expr_window::{parse_bin_op, parse_window_frame, PyWindowFrame};
 use crate::query::specs::PyOrderBySpec;
 use crate::query::PyCompiledQuery;
 
 #[derive(FromPyObject)]
-struct PyWindowSpec {
+struct PyWindowSpec<'py> {
     partition_by: Option<Vec<PyExpr>>,
     order_by: Option<Vec<PyOrderBySpec>>,
-    frame: Option<PyFrameSpec>,
+    frame: Option<PyWindowFrame<'py>>,
     agg_order_by: Option<Vec<PyOrderBySpec>>,
     within_group: Option<Vec<PyOrderBySpec>>,
 }
@@ -270,12 +270,12 @@ impl PyExpr {
 
     #[staticmethod]
     #[pyo3(signature = (name, args, distinct=false, filter=None, window=None))]
-    fn func(
+    fn func<'py>(
         name: String,
         args: Vec<PyExpr>,
         distinct: bool,
         filter: Option<PyExpr>,
-        window: Option<PyWindowSpec>,
+        window: Option<PyWindowSpec<'py>>,
     ) -> PyResult<Self> {
         let name = FuncName::parse(name).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let (partition_by, order_by, frame, agg_order_by, within_group) = match window {

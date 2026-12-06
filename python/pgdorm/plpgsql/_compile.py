@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Literal
 
 from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.plpgsql._ast import (
@@ -13,7 +14,7 @@ from pgdorm.plpgsql._ast import (
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PlpgsqlStmtSpec:
-    kind: str
+    kind: Literal["if", "raise_exception", "assign", "return"]
     cond_sql: str | None = None
     then_stmts: tuple[PlpgsqlStmtSpec, ...] = ()
     else_stmts: tuple[PlpgsqlStmtSpec, ...] = ()

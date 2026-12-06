@@ -6,23 +6,13 @@ use pyo3::prelude::*;
 use pyo3::types::PyList;
 
 use crate::expr::PyExpr;
+use crate::query::dml_specs::{
+    PyCtiStepSpec, PyInsertValueSpec, PyMergeClauseSpec, PyMergeSourceSpec, PyOnConflictSpec,
+    PyUpdateSetSpec,
+};
 use crate::query::joins::{PyFromTableSpec, PyJoinSpec};
-use crate::query::PyCompiledQuery;
 
 pub(super) type PyColDefault = Option<(Vec<bool>, Option<String>)>;
-pub(super) type PyMergeClause = (bool, String, Vec<(String, String)>);
-pub(super) type PyCteSearchSpec = (String, Vec<String>, String);
-pub(super) type PyCteCycleSpec = (Vec<String>, String, String);
-pub(super) type PyCteDefSpec = (
-    String,
-    Vec<String>,
-    bool,
-    Option<bool>,
-    PyCompiledQuery,
-    Option<(bool, PyCompiledQuery)>,
-    Option<PyCteSearchSpec>,
-    Option<PyCteCycleSpec>,
-);
 
 /// Extracts directly from Python `OrderSpec` dataclass (zero intermediate tuple allocation).
 #[derive(FromPyObject)]
@@ -123,10 +113,9 @@ pub(super) struct PyInsertSpec<'py> {
     pub(super) schema: Option<String>,
     pub(super) table: String,
     pub(super) columns: Vec<String>,
-    pub(super) values: Bound<'py, PyList>,
-    pub(super) value_types: Bound<'py, PyList>,
+    pub(super) values: Vec<PyInsertValueSpec<'py>>,
     pub(super) returning: Vec<PyReturningSpec>,
-    pub(super) on_conflict: Option<Bound<'py, PyAny>>,
+    pub(super) on_conflict: Option<PyOnConflictSpec<'py>>,
     pub(super) tag: Option<String>,
 }
 
@@ -140,16 +129,14 @@ pub(super) struct PyInsertManySpec<'py> {
     pub(super) returning: Vec<PyReturningSpec>,
     pub(super) tag: Option<String>,
     pub(super) column_defaults: Option<Vec<PyColDefault>>,
-    pub(super) on_conflict: Option<Bound<'py, PyAny>>,
+    pub(super) on_conflict: Option<PyOnConflictSpec<'py>>,
 }
 
 #[derive(FromPyObject)]
 pub(super) struct PyUpdateSpec<'py> {
     pub(super) schema: Option<String>,
     pub(super) table: String,
-    pub(super) set_columns: Vec<String>,
-    pub(super) set_values: Bound<'py, PyList>,
-    pub(super) set_types: Bound<'py, PyList>,
+    pub(super) sets: Vec<PyUpdateSetSpec<'py>>,
     pub(super) from_tables: Option<Vec<PyFromTableSpec>>,
     pub(super) filter: Option<PyExpr>,
     pub(super) returning: Option<Vec<PyReturningSpec>>,
@@ -160,9 +147,9 @@ pub(super) struct PyUpdateSpec<'py> {
 pub(super) struct PyMergeSpec<'py> {
     pub(super) target_schema: Option<String>,
     pub(super) target_table: String,
-    pub(super) source: Bound<'py, PyAny>,
+    pub(super) source: PyMergeSourceSpec<'py>,
     pub(super) on_pairs: Vec<(String, String)>,
-    pub(super) clauses: Vec<PyMergeClause>,
+    pub(super) clauses: Vec<PyMergeClauseSpec>,
     pub(super) returning: Vec<PyReturningSpec>,
     pub(super) target_filter: Option<PyExpr>,
     pub(super) tag: Option<String>,
@@ -192,10 +179,9 @@ pub(super) struct PyCtiInsertSpec<'py> {
     pub(super) root_schema: Option<String>,
     pub(super) root_table: String,
     pub(super) root_cols: Vec<String>,
-    pub(super) root_values: Bound<'py, PyList>,
-    pub(super) root_types: Bound<'py, PyList>,
+    pub(super) root_values: Vec<PyInsertValueSpec<'py>>,
     pub(super) root_returning_cols: Vec<String>,
-    pub(super) steps: Bound<'py, PyList>,
+    pub(super) steps: Vec<PyCtiStepSpec<'py>>,
     pub(super) returning: Vec<(String, String)>,
     pub(super) tag: Option<String>,
 }

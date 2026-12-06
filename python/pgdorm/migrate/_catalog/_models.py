@@ -106,6 +106,12 @@ from pgdorm.migrate._catalog._models_table import (
     ColumnSnapshot as ColumnSnapshot,
 )
 from pgdorm.migrate._catalog._models_table import (
+    DdlCheckSpec as DdlCheckSpec,
+)
+from pgdorm.migrate._catalog._models_table import (
+    DdlColSpec as DdlColSpec,
+)
+from pgdorm.migrate._catalog._models_table import (
     FkSnapshot as FkSnapshot,
 )
 from pgdorm.migrate._catalog._models_table import (

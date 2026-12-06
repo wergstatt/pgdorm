@@ -1,5 +1,5 @@
-<!-- archmap source sha256=880c90d1247dfa024bb89b29768bf8d17bc0b855ebe2e51c4be18c522018c897 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 513.00 819.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:684px;margin-inline:auto">
+<!-- archmap source sha256=f25d9b633afbb65898f9e47cd78b4895b66b4958b7d89ccd502139f0422547aa -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 698.00 811.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:931px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
 .archmap text{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
@@ -24,18 +24,18 @@
 .archmap .e-ext polygon{fill:var(--dorm-d-line,#c9c4b8);stroke:var(--dorm-d-line,#c9c4b8)}
 @media (prefers-color-scheme: dark){:root{--dorm-d-bg:#121726;--dorm-d-panel:#171d2f;--dorm-d-ink:#f3f4f8;--dorm-d-muted:#8e96ab;--dorm-d-line:#252c41;--dorm-d-primary:#8c98ff;--dorm-d-ok:#3dd6b5;--dorm-d-rust:#ff9a62;--dorm-d-bad:#ff8ba0}}
 </style>
-<g class="graph archmap" transform="scale(1 1) rotate(0) translate(10.8 808.68)">
+<g class="graph archmap" transform="scale(1 1) rotate(0) translate(10.8 800.68)">
 <title>packages</title>
-<polygon fill="white" stroke="none" points="-10.8,10.8 -10.8,-808.68 501.8,-808.68 501.8,10.8 -10.8,10.8"/>
+<polygon fill="white" stroke="none" points="-10.8,10.8 -10.8,-800.68 686.8,-800.68 686.8,10.8 -10.8,10.8"/>
 <g class="cluster">
 <title>cluster_surface</title>
-<path fill="white" stroke="black" d="M20,-8C20,-8 98,-8 98,-8 104,-8 110,-14 110,-20 110,-20 110,-777.88 110,-777.88 110,-783.88 104,-789.88 98,-789.88 98,-789.88 20,-789.88 20,-789.88 14,-789.88 8,-783.88 8,-777.88 8,-777.88 8,-20 8,-20 8,-14 14,-8 20,-8"/>
-<text xml:space="preserve" text-anchor="middle" x="49" y="-775.43" font-family="Helvetica,sans-Serif" font-size="11.00">public surface</text>
+<path fill="white" stroke="black" d="M20,-8C20,-8 98,-8 98,-8 104,-8 110,-14 110,-20 110,-20 110,-769.88 110,-769.88 110,-775.88 104,-781.88 98,-781.88 98,-781.88 20,-781.88 20,-781.88 14,-781.88 8,-775.88 8,-769.88 8,-769.88 8,-20 8,-20 8,-14 14,-8 20,-8"/>
+<text xml:space="preserve" text-anchor="middle" x="49" y="-767.43" font-family="Helvetica,sans-Serif" font-size="11.00">public surface</text>
 </g>
 <g class="cluster">
 <title>cluster_migrate</title>
-<path fill="white" stroke="black" d="M130,-311.8C130,-311.8 362,-311.8 362,-311.8 368,-311.8 374,-317.8 374,-323.8 374,-323.8 374,-652.36 374,-652.36 374,-658.36 368,-664.36 362,-664.36 362,-664.36 130,-664.36 130,-664.36 124,-664.36 118,-658.36 118,-652.36 118,-652.36 118,-323.8 118,-323.8 118,-317.8 124,-311.8 130,-311.8"/>
-<text xml:space="preserve" text-anchor="middle" x="206.62" y="-649.91" font-family="Helvetica,sans-Serif" font-size="11.00">pgdorm.migrate (migration toolkit)</text>
+<path fill="white" stroke="black" d="M503,-235.04C503,-235.04 656,-235.04 656,-235.04 662,-235.04 668,-241.04 668,-247.04 668,-247.04 668,-644.36 668,-644.36 668,-650.36 662,-656.36 656,-656.36 656,-656.36 503,-656.36 503,-656.36 497,-656.36 491,-650.36 491,-644.36 491,-644.36 491,-247.04 491,-247.04 491,-241.04 497,-235.04 503,-235.04"/>
+<text xml:space="preserve" text-anchor="middle" x="579.62" y="-641.91" font-family="Helvetica,sans-Serif" font-size="11.00">pgdorm.migrate (migration toolkit)</text>
 </g>
 <g class="cluster">
 <title>cluster_core</title>
@@ -50,216 +50,221 @@
 </g>
 <g class="node k&#45;surface">
 <title>pgdorm.typing</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M91.28,-705.12C91.28,-705.12 44.72,-705.12 44.72,-705.12 39.26,-705.12 33.8,-699.66 33.8,-694.2 33.8,-694.2 33.8,-683.28 33.8,-683.28 33.8,-677.82 39.26,-672.36 44.72,-672.36 44.72,-672.36 91.28,-672.36 91.28,-672.36 96.74,-672.36 102.2,-677.82 102.2,-683.28 102.2,-683.28 102.2,-694.2 102.2,-694.2 102.2,-699.66 96.74,-705.12 91.28,-705.12"/>
-<text xml:space="preserve" text-anchor="middle" x="68" y="-691.79" font-family="Courier,monospace" font-size="11.00">typing</text>
-<text xml:space="preserve" text-anchor="middle" x="68" y="-678.29" font-family="Courier,monospace" font-size="11.00">1 module</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M91.28,-697.12C91.28,-697.12 44.72,-697.12 44.72,-697.12 39.26,-697.12 33.8,-691.66 33.8,-686.2 33.8,-686.2 33.8,-675.28 33.8,-675.28 33.8,-669.82 39.26,-664.36 44.72,-664.36 44.72,-664.36 91.28,-664.36 91.28,-664.36 96.74,-664.36 102.2,-669.82 102.2,-675.28 102.2,-675.28 102.2,-686.2 102.2,-686.2 102.2,-691.66 96.74,-697.12 91.28,-697.12"/>
+<text xml:space="preserve" text-anchor="middle" x="68" y="-683.79" font-family="Courier,monospace" font-size="11.00">typing</text>
+<text xml:space="preserve" text-anchor="middle" x="68" y="-670.29" font-family="Courier,monospace" font-size="11.00">1 module</text>
 </g>
 <g class="node k&#45;migrate">
 <title>pgdorm.migrate</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M195.66,-636.36C195.66,-636.36 142.34,-636.36 142.34,-636.36 136.89,-636.36 131.43,-630.9 131.43,-625.44 131.43,-625.44 131.43,-614.52 131.43,-614.52 131.43,-609.06 136.89,-603.6 142.34,-603.6 142.34,-603.6 195.66,-603.6 195.66,-603.6 201.11,-603.6 206.57,-609.06 206.57,-614.52 206.57,-614.52 206.57,-625.44 206.57,-625.44 206.57,-630.9 201.11,-636.36 195.66,-636.36"/>
-<text xml:space="preserve" text-anchor="middle" x="169" y="-623.03" font-family="Courier,monospace" font-size="11.00">migrate</text>
-<text xml:space="preserve" text-anchor="middle" x="169" y="-609.53" font-family="Courier,monospace" font-size="11.00">2 modules</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M568.66,-628.36C568.66,-628.36 515.35,-628.36 515.35,-628.36 509.88,-628.36 504.43,-622.9 504.43,-617.44 504.43,-617.44 504.43,-606.52 504.43,-606.52 504.43,-601.06 509.88,-595.6 515.35,-595.6 515.35,-595.6 568.66,-595.6 568.66,-595.6 574.12,-595.6 579.58,-601.06 579.58,-606.52 579.58,-606.52 579.58,-617.44 579.58,-617.44 579.58,-622.9 574.12,-628.36 568.66,-628.36"/>
+<text xml:space="preserve" text-anchor="middle" x="542" y="-615.03" font-family="Courier,monospace" font-size="11.00">migrate</text>
+<text xml:space="preserve" text-anchor="middle" x="542" y="-601.53" font-family="Courier,monospace" font-size="11.00">2 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.typing&#45;&gt;pgdorm.migrate</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M101.11,-671.91C105.52,-669.51 109.92,-666.97 114,-664.36 124.89,-657.39 136.22,-648.73 145.75,-640.98"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="146.77,-642.64 149.79,-637.66 144.32,-639.67 146.77,-642.64"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M102.47,-674.89C186.83,-663 403.62,-632.47 497.53,-619.24"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="497.55,-621.19 502.72,-618.51 497.01,-617.37 497.55,-621.19"/>
 </g>
 <g class="node k&#45;surface">
 <title>pgdorm</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M82.28,-636.36C82.28,-636.36 35.72,-636.36 35.72,-636.36 30.26,-636.36 24.8,-630.9 24.8,-625.44 24.8,-625.44 24.8,-614.52 24.8,-614.52 24.8,-609.06 30.26,-603.6 35.72,-603.6 35.72,-603.6 82.28,-603.6 82.28,-603.6 87.74,-603.6 93.2,-609.06 93.2,-614.52 93.2,-614.52 93.2,-625.44 93.2,-625.44 93.2,-630.9 87.74,-636.36 82.28,-636.36"/>
-<text xml:space="preserve" text-anchor="middle" x="59" y="-623.03" font-family="Courier,monospace" font-size="11.00">pgdorm</text>
-<text xml:space="preserve" text-anchor="middle" x="59" y="-609.53" font-family="Courier,monospace" font-size="11.00">1 module</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M82.28,-628.36C82.28,-628.36 35.72,-628.36 35.72,-628.36 30.26,-628.36 24.8,-622.9 24.8,-617.44 24.8,-617.44 24.8,-606.52 24.8,-606.52 24.8,-601.06 30.26,-595.6 35.72,-595.6 35.72,-595.6 82.28,-595.6 82.28,-595.6 87.74,-595.6 93.2,-601.06 93.2,-606.52 93.2,-606.52 93.2,-617.44 93.2,-617.44 93.2,-622.9 87.74,-628.36 82.28,-628.36"/>
+<text xml:space="preserve" text-anchor="middle" x="59" y="-615.03" font-family="Courier,monospace" font-size="11.00">pgdorm</text>
+<text xml:space="preserve" text-anchor="middle" x="59" y="-601.53" font-family="Courier,monospace" font-size="11.00">1 module</text>
 </g>
 <g class="node k&#45;core">
 <title>pgdorm.runtime</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M335.03,-275.8C335.03,-275.8 274.97,-275.8 274.97,-275.8 269.51,-275.8 264.05,-270.34 264.05,-264.88 264.05,-264.88 264.05,-253.96 264.05,-253.96 264.05,-248.5 269.51,-243.04 274.97,-243.04 274.97,-243.04 335.03,-243.04 335.03,-243.04 340.49,-243.04 345.95,-248.5 345.95,-253.96 345.95,-253.96 345.95,-264.88 345.95,-264.88 345.95,-270.34 340.49,-275.8 335.03,-275.8"/>
-<text xml:space="preserve" text-anchor="middle" x="305" y="-262.47" font-family="Courier,monospace" font-size="11.00">runtime</text>
-<text xml:space="preserve" text-anchor="middle" x="305" y="-248.97" font-family="Courier,monospace" font-size="11.00">16 modules</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M285.03,-275.8C285.03,-275.8 224.97,-275.8 224.97,-275.8 219.51,-275.8 214.05,-270.34 214.05,-264.88 214.05,-264.88 214.05,-253.96 214.05,-253.96 214.05,-248.5 219.51,-243.04 224.97,-243.04 224.97,-243.04 285.03,-243.04 285.03,-243.04 290.49,-243.04 295.95,-248.5 295.95,-253.96 295.95,-253.96 295.95,-264.88 295.95,-264.88 295.95,-270.34 290.49,-275.8 285.03,-275.8"/>
+<text xml:space="preserve" text-anchor="middle" x="255" y="-262.47" font-family="Courier,monospace" font-size="11.00">runtime</text>
+<text xml:space="preserve" text-anchor="middle" x="255" y="-248.97" font-family="Courier,monospace" font-size="11.00">16 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm&#45;&gt;pgdorm.runtime</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M63.87,-603.27C70.07,-581.84 80,-542.13 80,-507.46 80,-507.46 80,-507.46 80,-391.94 80,-353.25 82.33,-334.03 114,-311.8 140.59,-293.13 230.21,-316.78 260,-303.8 271.42,-298.83 281.64,-289.6 289.44,-280.92"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="290.5,-282.65 292.64,-277.22 287.59,-280.13 290.5,-282.65"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M70.96,-595.26C75.69,-588.34 80.76,-579.9 84,-571.6 95.84,-541.25 97,-532.04 97,-499.46 97,-499.46 97,-499.46 97,-383.94 97,-322.37 162.59,-343.09 210,-303.8 218.58,-296.69 227.52,-288.3 235.14,-280.81"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="236.2,-282.48 238.74,-277.24 233.48,-279.75 236.2,-282.48"/>
 </g>
 <g class="node k&#45;surface">
 <title>pgdorm.testing</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M82.28,-761.88C82.28,-761.88 35.72,-761.88 35.72,-761.88 30.26,-761.88 24.8,-756.42 24.8,-750.96 24.8,-750.96 24.8,-740.04 24.8,-740.04 24.8,-734.58 30.26,-729.12 35.72,-729.12 35.72,-729.12 82.28,-729.12 82.28,-729.12 87.74,-729.12 93.2,-734.58 93.2,-740.04 93.2,-740.04 93.2,-750.96 93.2,-750.96 93.2,-756.42 87.74,-761.88 82.28,-761.88"/>
-<text xml:space="preserve" text-anchor="middle" x="59" y="-748.55" font-family="Courier,monospace" font-size="11.00">testing</text>
-<text xml:space="preserve" text-anchor="middle" x="59" y="-735.05" font-family="Courier,monospace" font-size="11.00">1 module</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M82.28,-753.88C82.28,-753.88 35.72,-753.88 35.72,-753.88 30.26,-753.88 24.8,-748.42 24.8,-742.96 24.8,-742.96 24.8,-732.04 24.8,-732.04 24.8,-726.58 30.26,-721.12 35.72,-721.12 35.72,-721.12 82.28,-721.12 82.28,-721.12 87.74,-721.12 93.2,-726.58 93.2,-732.04 93.2,-732.04 93.2,-742.96 93.2,-742.96 93.2,-748.42 87.74,-753.88 82.28,-753.88"/>
+<text xml:space="preserve" text-anchor="middle" x="59" y="-740.55" font-family="Courier,monospace" font-size="11.00">testing</text>
+<text xml:space="preserve" text-anchor="middle" x="59" y="-727.05" font-family="Courier,monospace" font-size="11.00">1 module</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.testing&#45;&gt;pgdorm.typing</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M61.6,-728.66C62.47,-723.39 63.45,-717.43 64.38,-711.78"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="66.22,-712.44 65.21,-706.7 62.42,-711.81 66.22,-712.44"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M61.6,-720.66C62.47,-715.39 63.45,-709.43 64.38,-703.78"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="66.22,-704.44 65.21,-698.7 62.42,-703.81 66.22,-704.44"/>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.testing&#45;&gt;pgdorm</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M41.62,-728.94C35.44,-722.28 29.23,-714.01 26,-705.12 21.02,-691.44 21.9,-686.33 26,-672.36 29.16,-661.58 35.37,-650.91 41.55,-642.12"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="42.87,-643.58 44.56,-638 39.76,-641.31 42.87,-643.58"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M41.62,-720.94C35.44,-714.28 29.23,-706.01 26,-697.12 21.02,-683.44 21.9,-678.33 26,-664.36 29.16,-653.58 35.37,-642.91 41.55,-634.12"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="42.87,-635.58 44.56,-630 39.76,-633.31 42.87,-635.58"/>
 </g>
 <g class="node k&#45;migrate">
 <title>pgdorm.migrate.enums</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M217.16,-352.56C217.16,-352.56 136.84,-352.56 136.84,-352.56 131.38,-352.56 125.92,-347.1 125.92,-341.64 125.92,-341.64 125.92,-330.72 125.92,-330.72 125.92,-325.26 131.38,-319.8 136.84,-319.8 136.84,-319.8 217.16,-319.8 217.16,-319.8 222.61,-319.8 228.07,-325.26 228.07,-330.72 228.07,-330.72 228.07,-341.64 228.07,-341.64 228.07,-347.1 222.61,-352.56 217.16,-352.56"/>
-<text xml:space="preserve" text-anchor="middle" x="177" y="-339.23" font-family="Courier,monospace" font-size="11.00">migrate.enums</text>
-<text xml:space="preserve" text-anchor="middle" x="177" y="-325.73" font-family="Courier,monospace" font-size="11.00">1 module</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M619.16,-275.8C619.16,-275.8 538.84,-275.8 538.84,-275.8 533.38,-275.8 527.92,-270.34 527.92,-264.88 527.92,-264.88 527.92,-253.96 527.92,-253.96 527.92,-248.5 533.38,-243.04 538.84,-243.04 538.84,-243.04 619.16,-243.04 619.16,-243.04 624.62,-243.04 630.08,-248.5 630.08,-253.96 630.08,-253.96 630.08,-264.88 630.08,-264.88 630.08,-270.34 624.62,-275.8 619.16,-275.8"/>
+<text xml:space="preserve" text-anchor="middle" x="579" y="-262.47" font-family="Courier,monospace" font-size="11.00">migrate.enums</text>
+<text xml:space="preserve" text-anchor="middle" x="579" y="-248.97" font-family="Courier,monospace" font-size="11.00">1 module</text>
+</g>
+<g class="edge e&#45;dep">
+<title>pgdorm.migrate.enums&#45;&gt;pgdorm.enums</title>
+<path fill="none" stroke="black" stroke-width="0.9" d="M579,-242.53C578.04,-204.49 569.74,-108.13 512,-64.76 483.98,-43.71 231.92,-51.73 197,-48.76 167.6,-46.26 134.57,-42.3 109.29,-39.03"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="109.76,-37.15 104.05,-38.34 109.26,-40.96 109.76,-37.15"/>
 </g>
 <g class="node k&#45;migrate">
 <title>pgdorm.migrate._catalog</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M355.28,-352.56C355.28,-352.56 254.72,-352.56 254.72,-352.56 249.26,-352.56 243.8,-347.1 243.8,-341.64 243.8,-341.64 243.8,-330.72 243.8,-330.72 243.8,-325.26 249.26,-319.8 254.72,-319.8 254.72,-319.8 355.28,-319.8 355.28,-319.8 360.74,-319.8 366.2,-325.26 366.2,-330.72 366.2,-330.72 366.2,-341.64 366.2,-341.64 366.2,-347.1 360.74,-352.56 355.28,-352.56"/>
-<text xml:space="preserve" text-anchor="middle" x="305" y="-339.23" font-family="Courier,monospace" font-size="11.00">migrate._catalog</text>
-<text xml:space="preserve" text-anchor="middle" x="305" y="-325.73" font-family="Courier,monospace" font-size="11.00">19 modules</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M610.28,-344.56C610.28,-344.56 509.72,-344.56 509.72,-344.56 504.26,-344.56 498.8,-339.1 498.8,-333.64 498.8,-333.64 498.8,-322.72 498.8,-322.72 498.8,-317.26 504.26,-311.8 509.72,-311.8 509.72,-311.8 610.28,-311.8 610.28,-311.8 615.74,-311.8 621.2,-317.26 621.2,-322.72 621.2,-322.72 621.2,-333.64 621.2,-333.64 621.2,-339.1 615.74,-344.56 610.28,-344.56"/>
+<text xml:space="preserve" text-anchor="middle" x="560" y="-331.23" font-family="Courier,monospace" font-size="11.00">migrate._catalog</text>
+<text xml:space="preserve" text-anchor="middle" x="560" y="-317.73" font-family="Courier,monospace" font-size="11.00">19 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._catalog&#45;&gt;pgdorm.runtime</title>
-<path fill="none" stroke="black" stroke-width="2" d="M305,-319.33C305,-309.22 305,-295.92 305,-284.52"/>
-<polygon fill="black" stroke="black" stroke-width="2" points="306.93,-284.78 305,-279.28 303.08,-284.78 306.93,-284.78"/>
+<path fill="none" stroke="black" stroke-width="2" d="M498.42,-312.57C497.27,-312.31 496.13,-312.05 495,-311.8 429.18,-296.97 352.97,-280.83 304.4,-270.67"/>
+<polygon fill="black" stroke="black" stroke-width="2" points="304.99,-268.83 299.22,-269.59 304.21,-272.6 304.99,-268.83"/>
 </g>
 <g class="node k&#45;migrate">
 <title>pgdorm.migrate._plan</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M237.16,-409.32C237.16,-409.32 156.84,-409.32 156.84,-409.32 151.39,-409.32 145.93,-403.86 145.93,-398.4 145.93,-398.4 145.93,-387.48 145.93,-387.48 145.93,-382.02 151.39,-376.56 156.84,-376.56 156.84,-376.56 237.16,-376.56 237.16,-376.56 242.61,-376.56 248.07,-382.02 248.07,-387.48 248.07,-387.48 248.07,-398.4 248.07,-398.4 248.07,-403.86 242.61,-409.32 237.16,-409.32"/>
-<text xml:space="preserve" text-anchor="middle" x="197" y="-395.99" font-family="Courier,monospace" font-size="11.00">migrate._plan</text>
-<text xml:space="preserve" text-anchor="middle" x="197" y="-382.49" font-family="Courier,monospace" font-size="11.00">31 modules</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M610.16,-401.32C610.16,-401.32 529.84,-401.32 529.84,-401.32 524.38,-401.32 518.92,-395.86 518.92,-390.4 518.92,-390.4 518.92,-379.48 518.92,-379.48 518.92,-374.02 524.38,-368.56 529.84,-368.56 529.84,-368.56 610.16,-368.56 610.16,-368.56 615.62,-368.56 621.08,-374.02 621.08,-379.48 621.08,-379.48 621.08,-390.4 621.08,-390.4 621.08,-395.86 615.62,-401.32 610.16,-401.32"/>
+<text xml:space="preserve" text-anchor="middle" x="570" y="-387.99" font-family="Courier,monospace" font-size="11.00">migrate._plan</text>
+<text xml:space="preserve" text-anchor="middle" x="570" y="-374.49" font-family="Courier,monospace" font-size="11.00">31 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._plan&#45;&gt;pgdorm.migrate.enums</title>
-<path fill="none" stroke="black" stroke-width="2.6" d="M191.22,-376.1C189.54,-371.52 187.68,-366.41 185.86,-361.44"/>
-<polygon fill="black" stroke="black" stroke-width="2.6" points="187.75,-361 184.05,-356.49 184.13,-362.32 187.75,-361"/>
+<path fill="none" stroke="black" stroke-width="2.6" d="M608.68,-368.15C618.33,-362.24 627.5,-354.49 633,-344.56 640.06,-331.83 638.74,-325.18 633,-311.8 628.08,-300.33 619.21,-290.21 610.06,-282.06"/>
+<polygon fill="black" stroke="black" stroke-width="2.6" points="611.54,-280.79 606.08,-278.73 609.07,-283.74 611.54,-280.79"/>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._plan&#45;&gt;pgdorm.migrate._catalog</title>
-<path fill="none" stroke="black" stroke-width="2.6" d="M228.24,-376.1C239.88,-370.2 253.25,-363.42 265.53,-357.19"/>
-<polygon fill="black" stroke="black" stroke-width="2.6" points="266.29,-358.97 270.32,-354.76 264.55,-355.53 266.29,-358.97"/>
+<path fill="none" stroke="black" stroke-width="2.6" d="M567.11,-368.1C566.29,-363.64 565.39,-358.67 564.5,-353.82"/>
+<polygon fill="black" stroke="black" stroke-width="2.6" points="566.44,-353.73 563.56,-348.67 562.65,-354.42 566.44,-353.73"/>
 </g>
 <g class="node k&#45;migrate">
 <title>pgdorm.migrate._exec</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M237.16,-466.08C237.16,-466.08 156.84,-466.08 156.84,-466.08 151.39,-466.08 145.93,-460.62 145.93,-455.16 145.93,-455.16 145.93,-444.24 145.93,-444.24 145.93,-438.78 151.39,-433.32 156.84,-433.32 156.84,-433.32 237.16,-433.32 237.16,-433.32 242.61,-433.32 248.07,-438.78 248.07,-444.24 248.07,-444.24 248.07,-455.16 248.07,-455.16 248.07,-460.62 242.61,-466.08 237.16,-466.08"/>
-<text xml:space="preserve" text-anchor="middle" x="197" y="-452.75" font-family="Courier,monospace" font-size="11.00">migrate._exec</text>
-<text xml:space="preserve" text-anchor="middle" x="197" y="-439.25" font-family="Courier,monospace" font-size="11.00">10 modules</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M610.16,-458.08C610.16,-458.08 529.84,-458.08 529.84,-458.08 524.38,-458.08 518.92,-452.62 518.92,-447.16 518.92,-447.16 518.92,-436.24 518.92,-436.24 518.92,-430.78 524.38,-425.32 529.84,-425.32 529.84,-425.32 610.16,-425.32 610.16,-425.32 615.62,-425.32 621.08,-430.78 621.08,-436.24 621.08,-436.24 621.08,-447.16 621.08,-447.16 621.08,-452.62 615.62,-458.08 610.16,-458.08"/>
+<text xml:space="preserve" text-anchor="middle" x="570" y="-444.75" font-family="Courier,monospace" font-size="11.00">migrate._exec</text>
+<text xml:space="preserve" text-anchor="middle" x="570" y="-431.25" font-family="Courier,monospace" font-size="11.00">10 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._exec&#45;&gt;pgdorm.migrate._plan</title>
-<path fill="none" stroke="black" stroke-width="2" d="M197,-432.86C197,-428.17 197,-422.92 197,-417.83"/>
-<polygon fill="black" stroke="black" stroke-width="2" points="198.93,-418.08 197,-412.58 195.08,-418.08 198.93,-418.08"/>
+<path fill="none" stroke="black" stroke-width="2" d="M570,-424.86C570,-420.17 570,-414.92 570,-409.83"/>
+<polygon fill="black" stroke="black" stroke-width="2" points="571.93,-410.08 570,-404.58 568.08,-410.08 571.93,-410.08"/>
 </g>
 <g class="node k&#45;migrate">
 <title>pgdorm.migrate._assimilate</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M257.4,-522.84C257.4,-522.84 136.59,-522.84 136.59,-522.84 131.13,-522.84 125.67,-517.38 125.67,-511.92 125.67,-511.92 125.67,-501 125.67,-501 125.67,-495.54 131.13,-490.08 136.59,-490.08 136.59,-490.08 257.4,-490.08 257.4,-490.08 262.87,-490.08 268.32,-495.54 268.32,-501 268.32,-501 268.32,-511.92 268.32,-511.92 268.32,-517.38 262.87,-522.84 257.4,-522.84"/>
-<text xml:space="preserve" text-anchor="middle" x="197" y="-509.51" font-family="Courier,monospace" font-size="11.00">migrate._assimilate</text>
-<text xml:space="preserve" text-anchor="middle" x="197" y="-496.01" font-family="Courier,monospace" font-size="11.00">27 modules</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M630.41,-514.84C630.41,-514.84 509.6,-514.84 509.6,-514.84 504.13,-514.84 498.68,-509.38 498.68,-503.92 498.68,-503.92 498.68,-493 498.68,-493 498.68,-487.54 504.13,-482.08 509.6,-482.08 509.6,-482.08 630.41,-482.08 630.41,-482.08 635.87,-482.08 641.33,-487.54 641.33,-493 641.33,-493 641.33,-503.92 641.33,-503.92 641.33,-509.38 635.87,-514.84 630.41,-514.84"/>
+<text xml:space="preserve" text-anchor="middle" x="570" y="-501.51" font-family="Courier,monospace" font-size="11.00">migrate._assimilate</text>
+<text xml:space="preserve" text-anchor="middle" x="570" y="-488.01" font-family="Courier,monospace" font-size="11.00">27 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._assimilate&#45;&gt;pgdorm.migrate._exec</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M197,-489.62C197,-484.47 197,-478.65 197,-473.11"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="198.93,-473.18 197,-467.68 195.08,-473.18 198.93,-473.18"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M570,-481.62C570,-476.47 570,-470.65 570,-465.11"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="571.93,-465.18 570,-459.68 568.08,-465.18 571.93,-465.18"/>
 </g>
 <g class="node k&#45;migrate">
 <title>pgdorm.migrate._cli</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M221.78,-579.6C221.78,-579.6 148.22,-579.6 148.22,-579.6 142.76,-579.6 137.3,-574.14 137.3,-568.68 137.3,-568.68 137.3,-557.76 137.3,-557.76 137.3,-552.3 142.76,-546.84 148.22,-546.84 148.22,-546.84 221.78,-546.84 221.78,-546.84 227.24,-546.84 232.7,-552.3 232.7,-557.76 232.7,-557.76 232.7,-568.68 232.7,-568.68 232.7,-574.14 227.24,-579.6 221.78,-579.6"/>
-<text xml:space="preserve" text-anchor="middle" x="185" y="-566.27" font-family="Courier,monospace" font-size="11.00">migrate._cli</text>
-<text xml:space="preserve" text-anchor="middle" x="185" y="-552.77" font-family="Courier,monospace" font-size="11.00">11 modules</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M594.78,-571.6C594.78,-571.6 521.22,-571.6 521.22,-571.6 515.76,-571.6 510.3,-566.14 510.3,-560.68 510.3,-560.68 510.3,-549.76 510.3,-549.76 510.3,-544.3 515.76,-538.84 521.22,-538.84 521.22,-538.84 594.78,-538.84 594.78,-538.84 600.24,-538.84 605.7,-544.3 605.7,-549.76 605.7,-549.76 605.7,-560.68 605.7,-560.68 605.7,-566.14 600.24,-571.6 594.78,-571.6"/>
+<text xml:space="preserve" text-anchor="middle" x="558" y="-558.27" font-family="Courier,monospace" font-size="11.00">migrate._cli</text>
+<text xml:space="preserve" text-anchor="middle" x="558" y="-544.77" font-family="Courier,monospace" font-size="11.00">11 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._cli&#45;&gt;pgdorm.migrate._assimilate</title>
-<path fill="none" stroke="black" stroke-width="2" d="M188.47,-546.38C189.5,-541.69 190.65,-536.44 191.76,-531.35"/>
-<polygon fill="black" stroke="black" stroke-width="2" points="193.63,-531.82 192.93,-526.03 189.87,-530.99 193.63,-531.82"/>
+<path fill="none" stroke="black" stroke-width="2" d="M561.47,-538.38C562.5,-533.69 563.65,-528.44 564.76,-523.35"/>
+<polygon fill="black" stroke="black" stroke-width="2" points="566.63,-523.82 565.93,-518.03 562.87,-522.99 566.63,-523.82"/>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate&#45;&gt;pgdorm.migrate._cli</title>
-<path fill="none" stroke="black" stroke-width="1.4" d="M173.63,-603.14C175.1,-598.1 176.76,-592.43 178.34,-587"/>
-<polygon fill="black" stroke="black" stroke-width="1.4" points="180.15,-587.69 179.84,-581.87 176.45,-586.61 180.15,-587.69"/>
+<path fill="none" stroke="black" stroke-width="1.4" d="M546.63,-595.14C548.1,-590.1 549.76,-584.43 551.34,-579"/>
+<polygon fill="black" stroke="black" stroke-width="1.4" points="553.15,-579.69 552.84,-573.87 549.45,-578.61 553.15,-579.69"/>
 </g>
 <g class="node k&#45;core">
 <title>pgdorm.plpgsql</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M190.66,-219.04C190.66,-219.04 137.34,-219.04 137.34,-219.04 131.88,-219.04 126.42,-213.58 126.42,-208.12 126.42,-208.12 126.42,-197.2 126.42,-197.2 126.42,-191.74 131.88,-186.28 137.34,-186.28 137.34,-186.28 190.66,-186.28 190.66,-186.28 196.11,-186.28 201.57,-191.74 201.57,-197.2 201.57,-197.2 201.57,-208.12 201.57,-208.12 201.57,-213.58 196.11,-219.04 190.66,-219.04"/>
-<text xml:space="preserve" text-anchor="middle" x="164" y="-205.71" font-family="Courier,monospace" font-size="11.00">plpgsql</text>
-<text xml:space="preserve" text-anchor="middle" x="164" y="-192.21" font-family="Courier,monospace" font-size="11.00">3 modules</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M372.65,-219.04C372.65,-219.04 319.35,-219.04 319.35,-219.04 313.88,-219.04 308.43,-213.58 308.43,-208.12 308.43,-208.12 308.43,-197.2 308.43,-197.2 308.43,-191.74 313.88,-186.28 319.35,-186.28 319.35,-186.28 372.65,-186.28 372.65,-186.28 378.12,-186.28 383.57,-191.74 383.57,-197.2 383.57,-197.2 383.57,-208.12 383.57,-208.12 383.57,-213.58 378.12,-219.04 372.65,-219.04"/>
+<text xml:space="preserve" text-anchor="middle" x="346" y="-205.71" font-family="Courier,monospace" font-size="11.00">plpgsql</text>
+<text xml:space="preserve" text-anchor="middle" x="346" y="-192.21" font-family="Courier,monospace" font-size="11.00">3 modules</text>
 </g>
 <g class="node k&#45;core">
 <title>pgdorm.query</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M264.03,-162.28C264.03,-162.28 203.97,-162.28 203.97,-162.28 198.51,-162.28 193.05,-156.82 193.05,-151.36 193.05,-151.36 193.05,-140.44 193.05,-140.44 193.05,-134.98 198.51,-129.52 203.97,-129.52 203.97,-129.52 264.03,-129.52 264.03,-129.52 269.49,-129.52 274.95,-134.98 274.95,-140.44 274.95,-140.44 274.95,-151.36 274.95,-151.36 274.95,-156.82 269.49,-162.28 264.03,-162.28"/>
-<text xml:space="preserve" text-anchor="middle" x="234" y="-148.95" font-family="Courier,monospace" font-size="11.00">query</text>
-<text xml:space="preserve" text-anchor="middle" x="234" y="-135.45" font-family="Courier,monospace" font-size="11.00">30 modules</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M332.03,-162.28C332.03,-162.28 271.97,-162.28 271.97,-162.28 266.51,-162.28 261.05,-156.82 261.05,-151.36 261.05,-151.36 261.05,-140.44 261.05,-140.44 261.05,-134.98 266.51,-129.52 271.97,-129.52 271.97,-129.52 332.03,-129.52 332.03,-129.52 337.49,-129.52 342.95,-134.98 342.95,-140.44 342.95,-140.44 342.95,-151.36 342.95,-151.36 342.95,-156.82 337.49,-162.28 332.03,-162.28"/>
+<text xml:space="preserve" text-anchor="middle" x="302" y="-148.95" font-family="Courier,monospace" font-size="11.00">query</text>
+<text xml:space="preserve" text-anchor="middle" x="302" y="-135.45" font-family="Courier,monospace" font-size="11.00">30 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.plpgsql&#45;&gt;pgdorm.query</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M184.25,-185.82C192,-179.75 200.95,-172.76 209.09,-166.39"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="209.82,-168.26 212.97,-163.35 207.45,-165.23 209.82,-168.26"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M333.27,-185.82C328.77,-180.21 323.62,-173.81 318.82,-167.84"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="320.34,-166.66 315.4,-163.58 317.34,-169.07 320.34,-166.66"/>
 </g>
 <g class="node k&#45;core">
 <title>pgdorm.routine</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M281.65,-219.04C281.65,-219.04 228.34,-219.04 228.34,-219.04 222.89,-219.04 217.43,-213.58 217.43,-208.12 217.43,-208.12 217.43,-197.2 217.43,-197.2 217.43,-191.74 222.89,-186.28 228.34,-186.28 228.34,-186.28 281.65,-186.28 281.65,-186.28 287.12,-186.28 292.57,-191.74 292.57,-197.2 292.57,-197.2 292.57,-208.12 292.57,-208.12 292.57,-213.58 287.12,-219.04 281.65,-219.04"/>
-<text xml:space="preserve" text-anchor="middle" x="255" y="-205.71" font-family="Courier,monospace" font-size="11.00">routine</text>
-<text xml:space="preserve" text-anchor="middle" x="255" y="-192.21" font-family="Courier,monospace" font-size="11.00">3 modules</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M463.65,-219.04C463.65,-219.04 410.35,-219.04 410.35,-219.04 404.88,-219.04 399.43,-213.58 399.43,-208.12 399.43,-208.12 399.43,-197.2 399.43,-197.2 399.43,-191.74 404.88,-186.28 410.35,-186.28 410.35,-186.28 463.65,-186.28 463.65,-186.28 469.12,-186.28 474.57,-191.74 474.57,-197.2 474.57,-197.2 474.57,-208.12 474.57,-208.12 474.57,-213.58 469.12,-219.04 463.65,-219.04"/>
+<text xml:space="preserve" text-anchor="middle" x="437" y="-205.71" font-family="Courier,monospace" font-size="11.00">routine</text>
+<text xml:space="preserve" text-anchor="middle" x="437" y="-192.21" font-family="Courier,monospace" font-size="11.00">3 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.routine&#45;&gt;pgdorm.query</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M248.93,-185.82C246.86,-180.44 244.52,-174.33 242.31,-168.57"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="244.24,-168.23 240.48,-163.79 240.65,-169.61 244.24,-168.23"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M399.04,-186.26C382.92,-179.72 364.01,-172.05 347.18,-165.23"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="348.17,-163.55 342.35,-163.27 346.72,-167.12 348.17,-163.55"/>
 </g>
 <g class="node k&#45;core">
 <title>pgdorm.view</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M372.65,-219.04C372.65,-219.04 319.35,-219.04 319.35,-219.04 313.88,-219.04 308.43,-213.58 308.43,-208.12 308.43,-208.12 308.43,-197.2 308.43,-197.2 308.43,-191.74 313.88,-186.28 319.35,-186.28 319.35,-186.28 372.65,-186.28 372.65,-186.28 378.12,-186.28 383.57,-191.74 383.57,-197.2 383.57,-197.2 383.57,-208.12 383.57,-208.12 383.57,-213.58 378.12,-219.04 372.65,-219.04"/>
-<text xml:space="preserve" text-anchor="middle" x="346" y="-205.71" font-family="Courier,monospace" font-size="11.00">view</text>
-<text xml:space="preserve" text-anchor="middle" x="346" y="-192.21" font-family="Courier,monospace" font-size="11.00">4 modules</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M190.66,-219.04C190.66,-219.04 137.34,-219.04 137.34,-219.04 131.88,-219.04 126.42,-213.58 126.42,-208.12 126.42,-208.12 126.42,-197.2 126.42,-197.2 126.42,-191.74 131.88,-186.28 137.34,-186.28 137.34,-186.28 190.66,-186.28 190.66,-186.28 196.11,-186.28 201.57,-191.74 201.57,-197.2 201.57,-197.2 201.57,-208.12 201.57,-208.12 201.57,-213.58 196.11,-219.04 190.66,-219.04"/>
+<text xml:space="preserve" text-anchor="middle" x="164" y="-205.71" font-family="Courier,monospace" font-size="11.00">view</text>
+<text xml:space="preserve" text-anchor="middle" x="164" y="-192.21" font-family="Courier,monospace" font-size="11.00">4 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.view&#45;&gt;pgdorm.query</title>
-<path fill="none" stroke="black" stroke-width="1.4" d="M313.6,-185.82C300.95,-179.63 286.33,-172.49 273.1,-166.02"/>
-<polygon fill="black" stroke="black" stroke-width="1.4" points="274.01,-164.32 268.23,-163.63 272.32,-167.78 274.01,-164.32"/>
+<path fill="none" stroke="black" stroke-width="1.4" d="M202.07,-186.55C218.56,-180.01 238,-172.29 255.34,-165.41"/>
+<polygon fill="black" stroke="black" stroke-width="1.4" points="255.75,-167.32 260.15,-163.5 254.33,-163.74 255.75,-167.32"/>
 </g>
 <g class="node k&#45;core">
 <title>pgdorm.trigger</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M463.65,-219.04C463.65,-219.04 410.35,-219.04 410.35,-219.04 404.88,-219.04 399.43,-213.58 399.43,-208.12 399.43,-208.12 399.43,-197.2 399.43,-197.2 399.43,-191.74 404.88,-186.28 410.35,-186.28 410.35,-186.28 463.65,-186.28 463.65,-186.28 469.12,-186.28 474.57,-191.74 474.57,-197.2 474.57,-197.2 474.57,-208.12 474.57,-208.12 474.57,-213.58 469.12,-219.04 463.65,-219.04"/>
-<text xml:space="preserve" text-anchor="middle" x="437" y="-205.71" font-family="Courier,monospace" font-size="11.00">trigger</text>
-<text xml:space="preserve" text-anchor="middle" x="437" y="-192.21" font-family="Courier,monospace" font-size="11.00">5 modules</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M281.65,-219.04C281.65,-219.04 228.34,-219.04 228.34,-219.04 222.89,-219.04 217.43,-213.58 217.43,-208.12 217.43,-208.12 217.43,-197.2 217.43,-197.2 217.43,-191.74 222.89,-186.28 228.34,-186.28 228.34,-186.28 281.65,-186.28 281.65,-186.28 287.12,-186.28 292.57,-191.74 292.57,-197.2 292.57,-197.2 292.57,-208.12 292.57,-208.12 292.57,-213.58 287.12,-219.04 281.65,-219.04"/>
+<text xml:space="preserve" text-anchor="middle" x="255" y="-205.71" font-family="Courier,monospace" font-size="11.00">trigger</text>
+<text xml:space="preserve" text-anchor="middle" x="255" y="-192.21" font-family="Courier,monospace" font-size="11.00">5 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.trigger&#45;&gt;pgdorm.plpgsql</title>
-<path fill="none" stroke="black" stroke-width="1.4" d="M413.17,-219.49C405.22,-224.18 396.07,-228.64 387,-231.04 326.65,-246.97 254.66,-231.92 209.14,-218.38"/>
-<polygon fill="black" stroke="black" stroke-width="1.4" points="209.91,-216.6 204.09,-216.84 208.79,-220.29 209.91,-216.6"/>
+<path fill="none" stroke="black" stroke-width="1.4" d="M293.04,-202.66C295.52,-202.66 298,-202.66 300.48,-202.66"/>
+<polygon fill="black" stroke="black" stroke-width="1.4" points="300.31,-204.59 305.81,-202.66 300.31,-200.74 300.31,-204.59"/>
 </g>
 <g class="node k&#45;core">
 <title>pgdorm.model</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M244.03,-105.52C244.03,-105.52 183.97,-105.52 183.97,-105.52 178.51,-105.52 173.05,-100.06 173.05,-94.6 173.05,-94.6 173.05,-83.68 173.05,-83.68 173.05,-78.22 178.51,-72.76 183.97,-72.76 183.97,-72.76 244.03,-72.76 244.03,-72.76 249.49,-72.76 254.95,-78.22 254.95,-83.68 254.95,-83.68 254.95,-94.6 254.95,-94.6 254.95,-100.06 249.49,-105.52 244.03,-105.52"/>
-<text xml:space="preserve" text-anchor="middle" x="214" y="-92.19" font-family="Courier,monospace" font-size="11.00">model</text>
-<text xml:space="preserve" text-anchor="middle" x="214" y="-78.69" font-family="Courier,monospace" font-size="11.00">38 modules</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M289.03,-105.52C289.03,-105.52 228.97,-105.52 228.97,-105.52 223.51,-105.52 218.05,-100.06 218.05,-94.6 218.05,-94.6 218.05,-83.68 218.05,-83.68 218.05,-78.22 223.51,-72.76 228.97,-72.76 228.97,-72.76 289.03,-72.76 289.03,-72.76 294.49,-72.76 299.95,-78.22 299.95,-83.68 299.95,-83.68 299.95,-94.6 299.95,-94.6 299.95,-100.06 294.49,-105.52 289.03,-105.52"/>
+<text xml:space="preserve" text-anchor="middle" x="259" y="-92.19" font-family="Courier,monospace" font-size="11.00">model</text>
+<text xml:space="preserve" text-anchor="middle" x="259" y="-78.69" font-family="Courier,monospace" font-size="11.00">38 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.model&#45;&gt;pgdorm.enums</title>
-<path fill="none" stroke="black" stroke-width="2.6" d="M185.31,-72.27C179.97,-69.59 174.37,-66.97 169,-64.76 150.47,-57.14 129.38,-50.31 111.28,-44.99"/>
-<polygon fill="black" stroke="black" stroke-width="2.6" points="112.26,-43.27 106.44,-43.59 111.19,-46.96 112.26,-43.27"/>
+<path fill="none" stroke="black" stroke-width="2.6" d="M231.44,-72.35C225.79,-69.54 219.8,-66.85 214,-64.76 180.65,-52.76 141.29,-44.63 111.84,-39.65"/>
+<polygon fill="black" stroke="black" stroke-width="2.6" points="112.27,-37.77 106.53,-38.78 111.65,-41.57 112.27,-37.77"/>
 </g>
 <g class="node k&#45;rust">
 <title>pgdorm._pgdorm</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M257.53,-48.76C257.53,-48.76 170.47,-48.76 170.47,-48.76 165.01,-48.76 159.55,-43.3 159.55,-37.84 159.55,-37.84 159.55,-26.92 159.55,-26.92 159.55,-21.46 165.01,-16 170.47,-16 170.47,-16 257.53,-16 257.53,-16 262.99,-16 268.45,-21.46 268.45,-26.92 268.45,-26.92 268.45,-37.84 268.45,-37.84 268.45,-43.3 262.99,-48.76 257.53,-48.76"/>
-<text xml:space="preserve" text-anchor="middle" x="214" y="-35.43" font-family="Courier,monospace" font-size="11.00">_pgdorm</text>
-<text xml:space="preserve" text-anchor="middle" x="214" y="-21.93" font-family="Courier,monospace" font-size="11.00">Rust extension</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M302.53,-48.76C302.53,-48.76 215.47,-48.76 215.47,-48.76 210.01,-48.76 204.55,-43.3 204.55,-37.84 204.55,-37.84 204.55,-26.92 204.55,-26.92 204.55,-21.46 210.01,-16 215.47,-16 215.47,-16 302.53,-16 302.53,-16 307.99,-16 313.45,-21.46 313.45,-26.92 313.45,-26.92 313.45,-37.84 313.45,-37.84 313.45,-43.3 307.99,-48.76 302.53,-48.76"/>
+<text xml:space="preserve" text-anchor="middle" x="259" y="-35.43" font-family="Courier,monospace" font-size="11.00">_pgdorm</text>
+<text xml:space="preserve" text-anchor="middle" x="259" y="-21.93" font-family="Courier,monospace" font-size="11.00">Rust extension</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.model&#45;&gt;pgdorm._pgdorm</title>
-<path fill="none" stroke="black" stroke-width="2.6" d="M214,-72.3C214,-67.95 214,-63.12 214,-58.39"/>
-<polygon fill="black" stroke="black" stroke-width="2.6" points="215.93,-58.43 214,-52.93 212.08,-58.43 215.93,-58.43"/>
+<path fill="none" stroke="black" stroke-width="2.6" d="M259,-72.3C259,-67.95 259,-63.12 259,-58.39"/>
+<polygon fill="black" stroke="black" stroke-width="2.6" points="260.93,-58.43 259,-52.93 257.08,-58.43 260.93,-58.43"/>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.query&#45;&gt;pgdorm.model</title>
-<path fill="none" stroke="black" stroke-width="2.6" d="M228.22,-129.06C226.54,-124.48 224.68,-119.37 222.86,-114.4"/>
-<polygon fill="black" stroke="black" stroke-width="2.6" points="224.75,-113.96 221.05,-109.45 221.13,-115.28 224.75,-113.96"/>
+<path fill="none" stroke="black" stroke-width="2.6" d="M289.56,-129.06C285.61,-124.02 281.15,-118.35 276.89,-112.92"/>
+<polygon fill="black" stroke="black" stroke-width="2.6" points="278.6,-111.99 273.69,-108.85 275.57,-114.36 278.6,-111.99"/>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.runtime&#45;&gt;pgdorm.routine</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M290.54,-242.58C285.31,-236.86 279.33,-230.31 273.79,-224.23"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="275.31,-223.04 270.18,-220.28 272.46,-225.64 275.31,-223.04"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M296.29,-247.7C322.66,-240.65 357.69,-230.9 392.54,-219.8"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="393.1,-221.64 397.75,-218.12 391.92,-217.97 393.1,-221.64"/>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.runtime&#45;&gt;pgdorm.view</title>
-<path fill="none" stroke="black" stroke-width="1.4" d="M316.86,-242.58C320.89,-237.2 325.46,-231.09 329.77,-225.33"/>
-<polygon fill="black" stroke="black" stroke-width="1.4" points="331.28,-226.53 333.04,-220.97 328.2,-224.22 331.28,-226.53"/>
+<path fill="none" stroke="black" stroke-width="1.4" d="M228.68,-242.58C218.68,-236.56 207.17,-229.64 196.66,-223.31"/>
+<polygon fill="black" stroke="black" stroke-width="1.4" points="197.78,-221.74 192.08,-220.56 195.8,-225.04 197.78,-221.74"/>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.runtime&#45;&gt;pgdorm.trigger</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M343.18,-242.58C358.64,-236.17 376.59,-228.72 392.63,-222.07"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="393.31,-223.87 397.65,-219.99 391.83,-220.31 393.31,-223.87"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M255,-242.58C255,-237.43 255,-231.61 255,-226.07"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="256.93,-226.14 255,-220.64 253.08,-226.14 256.93,-226.14"/>
 </g>
 </g>
 </svg>

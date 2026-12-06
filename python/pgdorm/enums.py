@@ -15,6 +15,7 @@ __all__ = [
     "FrameOffsetDir",
     "FrameUnits",
     "GeneratedMode",
+    "GrantScope",
     "GroupByKind",
     "IndexMethod",
     "IndexOrder",
@@ -243,6 +244,12 @@ class TriggerEvent(StrEnum):
 class TriggerLevel(StrEnum):
     ROW = "row"
     STATEMENT = "statement"
+
+
+class GrantScope(StrEnum):
+    SCHEMA_USAGE = "schema_usage"
+    ALL_TABLES = "all_tables"
+    ALL_SEQUENCES = "all_sequences"
 
 
 def _require_enum[E: StrEnum](value: E, enum_cls: type[E], *, param: str) -> E:

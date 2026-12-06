@@ -1,7 +1,7 @@
 import inspect
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import get_args, get_origin
+from typing import Literal, get_args, get_origin
 
 from pgdorm._pgdorm import RustCompiledDdl, RustExpr
 from pgdorm.enums import Parallel, Volatility, _require_enum
@@ -38,10 +38,10 @@ class _CreateFunctionDdlSpec:
     name: str
     args: tuple[tuple[str, str], ...]
     returns: str
-    volatility: str
-    parallel: str
+    volatility: Volatility
+    parallel: Parallel
     strict: bool
-    body_kind: str
+    body_kind: Literal["return", "atomic"]
     body_sql: str
     or_replace: bool
 
@@ -57,7 +57,7 @@ class FunctionVariant:
     volatility: Volatility
     parallel: Parallel
     strict: bool
-    body_kind: str
+    body_kind: Literal["return", "atomic"]
     body_sql: str
     comment: str | None = None
     extensions: tuple[str, ...] = ()
@@ -72,8 +72,8 @@ class FunctionVariant:
             name=self.name,
             args=self.args,
             returns=self.returns_pg_type,
-            volatility=self.volatility.value,
-            parallel=self.parallel.value,
+            volatility=self.volatility,
+            parallel=self.parallel,
             strict=self.strict,
             body_kind=self.body_kind,
             body_sql=self.body_sql,
@@ -113,7 +113,9 @@ def _compile_atomic_select(select_stmt: Select[object]) -> str:
     return f"{sql}\nLIMIT {limit}" if limit is not None else sql
 
 
-def _compile_body(body_result: object, *, qualified_name: str) -> tuple[str, str, bool]:
+def _compile_body(
+    body_result: object, *, qualified_name: str
+) -> tuple[Literal["return", "atomic"], str, bool]:
     if isinstance(body_result, ScalarExpr):
         return "atomic", _compile_atomic_select(body_result._select), True
     if isinstance(body_result, Select):

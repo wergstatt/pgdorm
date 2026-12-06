@@ -866,7 +866,7 @@ Pass `focus=(...)` to draw an *excerpt*: the focus tables in full with a highlig
 
 <!-- dorm:sig pgdorm:engine_version -->
 ```python title="signature"
-def engine_version() -> str: ...
+def engine_version() -> _FreeText: ...
 ```
 <!-- /dorm:sig -->
 

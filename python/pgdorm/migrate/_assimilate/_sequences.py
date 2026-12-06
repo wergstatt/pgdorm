@@ -6,6 +6,7 @@ from pgdorm._pgdorm import RustCompiledDdl, ddl_as_query
 from pgdorm.migrate._assimilate._adoption_models import AdoptionMap, TableMapping
 from pgdorm.migrate._catalog import (
     AdoptionTargetError,
+    DdlColSpec,
     PgAttribute,
     PgClass,
     PgDepend,
@@ -19,6 +20,7 @@ from pgdorm.migrate._catalog import (
 from pgdorm.migrate._plan import (
     AddColumnIdentity,
     DropSequence,
+    IdentitySeqOptions,
     MigrationOp,
     SetColumnDefault,
 )
@@ -61,16 +63,16 @@ class SequenceState:
 
     def to_identity_options(
         self, max_pk: int | None, *, pg_type: str | None = None
-    ) -> tuple[int, int, int, int, int, bool]:
+    ) -> IdentitySeqOptions:
         type_max = _INT_MAX_VALUE.get(normalize_pg_type(pg_type)) if pg_type is not None else None
         max_val = min(self.max_value, type_max) if type_max is not None else self.max_value
-        return (
-            self.compute_start_with(max_pk),
-            self.increment_by,
-            self.min_value,
-            max_val,
-            self.cache_size,
-            self.cycle,
+        return IdentitySeqOptions(
+            start_with=self.compute_start_with(max_pk),
+            increment_by=self.increment_by,
+            min_value=self.min_value,
+            max_value=max_val,
+            cache=self.cache_size,
+            cycle=self.cycle,
         )
 
 
@@ -196,11 +198,10 @@ async def _verify_serial_default_gt_max(
 ) -> None:
     """Verify inside TX that `<default_sql>` produces a value `> coalesce(max(pk), 0)`."""
     scratch = "_pgdorm_serial_default_probe"
-    ddl = RustCompiledDdl.create_temp_scratch(
-        scratch,
-        [(pk_col_name, normalize_pg_type(pk_pg_type), False, False, default_sql, None, False)],
-        [],
+    col_spec = DdlColSpec(
+        name=pk_col_name, pg_type=normalize_pg_type(pk_pg_type), default_sql=default_sql
     )
+    ddl = RustCompiledDdl.create_temp_scratch(scratch, [col_spec], [])
     await tx._rust.execute_pipeline([ddl_as_query(ddl)], commit=False)
     ns: dict[str, object] = {
         "__annotations__": {pk_col_name: _pk_col_annotation(pk_pg_type)},

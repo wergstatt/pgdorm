@@ -47,9 +47,7 @@ class AddColumnIdentity(_TableOp):
     op_kind: ClassVar[str] = "add_column_identity"
     table: str
     column: str
-    seq_options: (
-        tuple[int | None, int | None, int | None, int | None, int | None, bool | None] | None
-    ) = None
+    seq_options: IdentitySeqOptions | None = None
 ```
 <!-- /dorm:sig -->
 

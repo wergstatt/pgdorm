@@ -2,14 +2,15 @@ from collections.abc import Mapping
 
 from pgdorm._pgdorm import RustCompiledQuery, RustPgType
 from pgdorm.model import CtiSubtypeInfo, PgValue, Table, UnsetType
-from pgdorm.query._compile_specs import CtiInsertCompileSpec, InsertSubtypeCompileSpec
+from pgdorm.query._compile_specs import (
+    CtiColBindSpec,
+    CtiInsertCompileSpec,
+    CtiStepCompileSpec,
+    InsertSubtypeCompileSpec,
+    InsertValueSpec,
+)
 from pgdorm.query._dml import Insert, InsertSubtype
 from pgdorm.query._select import CurrvalRef, ReturningRefBase
-
-type _InsertParam = PgValue | tuple[str | None, str, str]
-type _CtiStepSpec = tuple[
-    str | None, str, str, str | None, list[tuple[str, PgValue, RustPgType | str]], list[str]
-]
 
 
 def cti_chain(
@@ -42,10 +43,9 @@ def _returning_pairs(
 
 def _collect_root_insert_cols(
     root: type[Table], inst: Table, search_path: str | None
-) -> tuple[list[str], list[_InsertParam], list[RustPgType | str]]:
+) -> tuple[list[str], list[InsertValueSpec]]:
     cols: list[str] = []
-    vals: list[_InsertParam] = []
-    types: list[RustPgType | str] = []
+    vals: list[InsertValueSpec] = []
     for name in root.__pg_own_columns__:
         c = root.__pg_columns__[name]
         if c.generated is not None:
@@ -54,15 +54,20 @@ def _collect_root_insert_cols(
         if isinstance(val, CurrvalRef):
             ref_schema = val.table.__pg_schema__ or search_path
             cols.append(c.name)
-            vals.append((ref_schema, val.table.__pg_table__, val.column))
-            types.append("__currval__")
+            vals.append(
+                InsertValueSpec(
+                    kind="currval",
+                    currval_schema=ref_schema,
+                    currval_table=val.table.__pg_table__,
+                    currval_column=val.column,
+                )
+            )
             continue
         if val is None and (c.identity or c.default_sql is not None or c.server_managed):
             continue
         cols.append(c.name)
-        vals.append(c._bind_value(val))
-        types.append(c.rust_pg_type)
-    return cols, vals, types
+        vals.append(InsertValueSpec(kind="param", value=c._bind_value(val), pg_type=c.rust_pg_type))
+    return cols, vals
 
 
 def _build_subtype_step(
@@ -70,10 +75,10 @@ def _build_subtype_step(
     info: CtiSubtypeInfo[type[Table]],
     inst: Table,
     search_path: str | None,
-) -> _CtiStepSpec:
+) -> CtiStepCompileSpec:
     pk_name = info.pk_name
     disc_name = info.disjoint.discriminator_col if info.disjoint is not None else None
-    extra_cols: list[tuple[str, PgValue, RustPgType | str]] = []
+    extra_cols: list[CtiColBindSpec] = []
     for name in step.__pg_own_columns__:
         if name in (pk_name, disc_name):
             continue
@@ -83,14 +88,16 @@ def _build_subtype_step(
         sub_val: PgValue = getattr(inst, c.slot_name)
         if sub_val is None and (c.identity or c.default_sql is not None or c.server_managed):
             continue
-        extra_cols.append((c.name, c._bind_value(sub_val), c.rust_pg_type))
-    return (
-        step.__pg_schema__ or search_path,
-        step.__pg_table__,
-        pk_name,
-        disc_name,
-        extra_cols,
-        list(step.__pg_own_columns__),
+        extra_cols.append(
+            CtiColBindSpec(name=c.name, value=c._bind_value(sub_val), pg_type=c.rust_pg_type)
+        )
+    return CtiStepCompileSpec(
+        schema=step.__pg_schema__ or search_path,
+        table=step.__pg_table__,
+        pk_name=pk_name,
+        disc_name=disc_name,
+        extra_cols=extra_cols,
+        returning_cols=list(step.__pg_own_columns__),
     )
 
 
@@ -109,9 +116,9 @@ def compile_cti_insert[T: Table](
 
     root, subtypes = cti_chain(cls)
     owner_to_alias: dict[str, str] = {root.__pg_table__: "_pgdorm_cti_0"}
-    root_cols, root_vals, root_types = _collect_root_insert_cols(root, inst, search_path)
+    root_cols, root_vals = _collect_root_insert_cols(root, inst, search_path)
 
-    steps: list[_CtiStepSpec] = []
+    steps: list[CtiStepCompileSpec] = []
     for idx, (step, info) in enumerate(subtypes, start=1):
         owner_to_alias[step.__pg_table__] = f"_pgdorm_cti_{idx}"
         steps.append(_build_subtype_step(step, info, inst, search_path))
@@ -123,7 +130,6 @@ def compile_cti_insert[T: Table](
             root_table=root.__pg_table__,
             root_cols=root_cols,
             root_values=root_vals,
-            root_types=root_types,
             root_returning_cols=list(root.__pg_own_columns__),
             steps=steps,
             returning=returning,
@@ -134,10 +140,10 @@ def compile_cti_insert[T: Table](
 
 def _collect_subtype_values(
     cls: type[Table], values_map: Mapping[str, PgValue | UnsetType]
-) -> tuple[list[str], list[PgValue], list[RustPgType | str]]:
+) -> tuple[list[str], list[PgValue], list[RustPgType]]:
     ins_cols: list[str] = []
     vals: list[PgValue] = []
-    types: list[RustPgType | str] = []
+    types: list[RustPgType] = []
     for name in cls.__pg_own_columns__:
         c = cls.__pg_columns__[name]
         if c.generated is not None:

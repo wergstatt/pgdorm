@@ -14,6 +14,7 @@ from pgdorm.model import (
     Table,
     unwrap_table_alias,
 )
+from pgdorm.query._compile_specs import FromTableCompileSpec
 from pgdorm.query._cti_scope import cti_parent_joins, expand_cti_join
 from pgdorm.query._joins import (
     CrossJoin,
@@ -86,13 +87,17 @@ def encode_from_tables(
     sources: tuple[AnyTable | CteTarget, ...],
     *,
     resolve_schema_fn: Callable[[AnyTable], str | None],
-) -> list[tuple[str | None, str, str | None, bool]] | None:
+) -> list[FromTableCompileSpec] | None:
     if not sources:
         return None
     return [
-        (None, s.name, None, True)
+        FromTableCompileSpec(table=s.name, is_cte_ref=True)
         if isinstance(s, CteTarget)
-        else (resolve_schema_fn(s), s.__pg_table__, getattr(s, "__pg_alias__", None), False)
+        else FromTableCompileSpec(
+            schema=resolve_schema_fn(s),
+            table=s.__pg_table__,
+            alias=getattr(s, "__pg_alias__", None),
+        )
         for s in sources
     ]
 

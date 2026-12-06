@@ -658,7 +658,7 @@ class FunctionVariant:
     volatility: Volatility
     parallel: Parallel
     strict: bool
-    body_kind: str
+    body_kind: Literal["return", "atomic"]
     body_sql: str
     comment: str | None = None
     extensions: tuple[str, ...] = ()
