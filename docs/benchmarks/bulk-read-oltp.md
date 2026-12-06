@@ -11,7 +11,7 @@ Hydrate **5,000 typed ORM model instances** in deterministic order. No pipelinin
 <!-- dorm:bench bulk_read_oltp -->
 | ORM | Instr (Client + PG) | Heap/row | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **83.6M** (54.2M + 29.4M) | 380 B | 1.82 MiB | 1 | 2.15 ms | 6.62 ms |
+| **pgdorm** | **69.9M** (41.5M + 28.4M) | 441 B | 2.63 MiB | 1 | 1.94 ms | 5.72 ms |
 | SQLDataclass | **165.9M** (130.1M + 35.9M) | 361 B | 1.73 MiB | 3 | 2.53 ms | 12.15 ms |
 | Django ORM | **249.8M** (214.4M + 35.4M) | 549 B | 2.94 MiB | 1 | 3.74 ms | 17.51 ms |
 | SQLAlchemy 2 | **291.0M** (260.9M + 30.1M) | 1914 B | 9.84 MiB | 3 | 3.28 ms | 22.73 ms |
@@ -38,7 +38,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **1 RTT** · **54.2M** instr · 6.62 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **1 RTT** · **41.5M** instr · 5.72 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:

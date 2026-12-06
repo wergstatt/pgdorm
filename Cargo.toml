@@ -8,7 +8,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.94.0"
+version = "0.95.0"
 edition = "2021"
 rust-version = "1.95"
 license = "MIT"
@@ -16,18 +16,10 @@ repository = "https://gitlab.com/wergstatt/pgdorm"
 homepage = "https://pgdorm.wergstatt.eu/"
 
 [profile.release]
-opt-level = "z"
+opt-level = 3
 lto = "fat"
 codegen-units = 1
 strip = true
-
-# Keep hot SQL compilation and wire decoding at full -O3 while dependencies
-# (tokio, rustls, arrow, pyo3 glue) optimize for size.
-[profile.release.package.pgdorm-compiler]
-opt-level = 3
-
-[profile.release.package.pgdorm-wire]
-opt-level = 3
 
 [workspace.dependencies]
 pgdorm-ir = { path = "crates/pgdorm-ir" }

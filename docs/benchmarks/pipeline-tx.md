@@ -11,7 +11,7 @@ Insert **1 booking + 3 child charges + commit** atomically inside a single datab
 <!-- dorm:bench pipeline_tx -->
 | ORM / Path | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (IQR) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **3.0M** (1.0M + 2.0M) | 0.43 ms | 502 B / 495 B | 2.48 ms (IQR 0.30) |
+| **pgdorm** | **1** | **4.3M** (2.7M + 1.6M) | 0.17 ms | 502 B / 495 B | 1.67 ms (IQR 0.49) |
 | SQLDataclass | **4** | **5.2M** (1.9M + 3.3M) | 0.13 ms | 603 B / 209 B | 2.58 ms (IQR 0.34) |
 | Peewee | **4** | **5.3M** (1.9M + 3.4M) | 0.12 ms | 766 B / 240 B | 2.20 ms (IQR 0.54) |
 | Django ORM | **4** | **6.1M** (2.4M + 3.7M) | 0.09 ms | 589 B / 220 B | 2.66 ms (IQR 0.31) |
@@ -26,7 +26,7 @@ Insert **1 booking + 3 child charges + commit** atomically inside a single datab
 >
 > Every ORM above ran against local Docker, where 4 extra round trips cost under a millisecond. On a networked deployment, `RTTs × your DB ping` sets the network latency floor delta: at a **2 ms** ping, `1 RTT` adds **2 ms** while `4–5 RTTs` add **8–10 ms** before PostgreSQL executes a single byte. Keep the client-side cost in view too: on tiny sub-millisecond localhost transactions, per-call client overhead can outweigh 1–2 extra RTTs, so measure on your actual network path to confirm the crossover.
 >
-> Also notice the honest CPU finding: compiling four fresh ad-hoc ASTs per call (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->3.1M<!-- /dorm:benchval -->`) costs slightly more client instructions than Tortoise (`<!-- dorm:benchval pipeline_tx.tortoise.instr -->1.7M<!-- /dorm:benchval -->`) and Peewee (`<!-- dorm:benchval pipeline_tx.peewee.instr -->1.9M<!-- /dorm:benchval -->`). Pre-compiling hot statements once with [`pg.prepare()`](../guide/prepared-queries.md) cuts `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->1.0M<!-- /dorm:benchval -->`** — fewer instructions than every peer while keeping **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT**.
+> Also notice the honest CPU finding: compiling four fresh ad-hoc ASTs per call (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->4.3M<!-- /dorm:benchval -->`) costs slightly more client instructions than Tortoise (`<!-- dorm:benchval pipeline_tx.tortoise.instr -->1.7M<!-- /dorm:benchval -->`) and Peewee (`<!-- dorm:benchval pipeline_tx.peewee.instr -->1.9M<!-- /dorm:benchval -->`). Pre-compiling hot statements once with [`pg.prepare()`](../guide/prepared-queries.md) cuts `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->2.7M<!-- /dorm:benchval -->`** — fewer instructions than every peer while keeping **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT**.
 
 ## Contender implementations
 
@@ -36,7 +36,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **1 RTT** · **1.0M** instr (`pg.prepare()`) / **3.1M** instr (ad-hoc) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **1 RTT** · **2.7M** instr (`pg.prepare()`) / **4.3M** instr (ad-hoc) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _PREP_BOOKING = pg.prepare(

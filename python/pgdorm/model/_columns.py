@@ -255,8 +255,10 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
             return RustExpr.param_slot(other.name, other.pg_type or self.rust_pg_type)
         if isinstance(other, ExprBase):
             return other._rust
-        if isinstance(other, _ToRustValue):
-            return other._to_rust_value()
+        # perf: getattr avoids @runtime_checkable Protocol MRO walk on every predicate operand
+        to_rust = getattr(other, "_to_rust_value", None)
+        if to_rust is not None:
+            return to_rust()
         return RustExpr.param(self._bind_value(other), self.rust_pg_type)
 
     def in_any(

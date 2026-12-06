@@ -654,8 +654,10 @@ def _compile_inner(inner: Executable[object] | _TaggableMixin, sp: str | None) -
 def compile_statement(
     stmt: Executable[object], *, search_path: str | None = None
 ) -> RustCompiledQuery:
-    if isinstance(stmt, _BoundQueryProto):
-        return stmt._compile_bound(search_path=search_path)
+    # perf: direct getattr avoids @runtime_checkable Protocol MRO walk on every compile
+    compile_bound = getattr(stmt, "_compile_bound", None)
+    if compile_bound is not None:
+        return compile_bound(search_path=search_path)
     timeout_ms: int | None = getattr(stmt, "_timeout_ms", None)
     inner: Executable[object] | _TaggableMixin = stmt._stmt if isinstance(stmt, Returning) else stmt
     compiled = _attach_custom_result_formats(inner, _compile_inner(inner, search_path))

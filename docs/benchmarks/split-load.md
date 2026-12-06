@@ -11,7 +11,7 @@ Load **200 bookings + 2,000 charges** (10 charges per booking) without N+1 queri
 <!-- dorm:bench split_load -->
 | ORM | Instr (Client + PG) | RTTs | Peak Py | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **55.0M** (41.7M + 13.3M) | 2 | 1006.6 KiB | 0.94 ms | 5.54 ms |
+| **pgdorm** | **37.5M** (24.6M + 13.0M) | 2 | 1.22 MiB | 0.81 ms | 4.50 ms |
 | SQLDataclass | **82.5M** (65.2M + 17.3M) | 4 | 818.0 KiB | 0.80 ms | 7.74 ms |
 | SQLAlchemy 2 | **136.2M** (121.7M + 14.5M) | 4 | 4.37 MiB | 0.83 ms | 13.26 ms |
 | Peewee | **140.5M** (126.4M + 14.1M) | 2 | 1.92 MiB | 0.95 ms | 10.91 ms |
@@ -34,7 +34,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **2 RTTs** · **41.7M** instr · 5.54 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **2 RTTs** · **24.6M** instr · 4.50 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _CHARGES_REL = pg.SplitRelation(

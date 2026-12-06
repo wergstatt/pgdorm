@@ -1,5 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from operator import attrgetter
 from typing import Protocol, cast
 
 from pgdorm.model import ColBase, Expr, OrderSpec, PgValue, Table
@@ -50,14 +51,6 @@ class SplitResult[ParentT: Table]:
         return cast(list[ChildT], self.children[relation.name].get(parent_key_value, []))
 
 
-def _dedup_key(row: Table) -> tuple[type[Table], tuple[PgValue, ...]] | None:
-    cls = type(row)
-    pk_cols = [n for n in cls.__pg_column_order__ if cls.__pg_columns__[n].primary_key]
-    if not pk_cols:
-        return None
-    return (cls, tuple(getattr(row, cls.__pg_columns__[n].slot_name) for n in pk_cols))
-
-
 def build_child_queries(
     parents: Sequence[Table],
     relations: Sequence[SplitRelationProto],
@@ -77,6 +70,39 @@ def build_child_queries(
     return queries
 
 
+def _pk_slots_for(cls: type[Table]) -> tuple[str, ...]:
+    return tuple(
+        cls.__pg_columns__[n].slot_name
+        for n in cls.__pg_column_order__
+        if cls.__pg_columns__[n].primary_key
+    )
+
+
+def _group_relation_rows(
+    parents: Sequence[Table],
+    rel: SplitRelationProto,
+    rows: Sequence[Table],
+    identity: dict[tuple[type[Table], object], Table],
+    *,
+    dedup: bool,
+) -> dict[PgValue, list[Table]]:
+    get_fk = attrgetter(rel.child_fk.slot_name)
+    get_parent_key = attrgetter(rel.parent_key.slot_name)
+    buckets: dict[PgValue, list[Table]] = {get_parent_key(p): [] for p in parents}
+    # perf: hoist PK slot lookup and attrgetter once per relation to avoid per-row
+    # column-order scans and tuple allocations in split_load hot loops
+    pk_slots = _pk_slots_for(rel.child_table) if dedup else ()
+    if pk_slots:
+        get_pk = attrgetter(*pk_slots)
+        for row in rows:
+            instance = identity.setdefault((type(row), get_pk(row)), row)
+            buckets.setdefault(get_fk(instance), []).append(instance)
+        return buckets
+    for row in rows:
+        buckets.setdefault(get_fk(row), []).append(row)
+    return buckets
+
+
 def group_split_children(
     parents: Sequence[Table],
     relations_and_rows: Sequence[tuple[SplitRelationProto, Sequence[Table]]],
@@ -85,20 +111,8 @@ def group_split_children(
 ) -> dict[str, dict[PgValue, list[Table]]]:
     # Query-scoped identity map (EF Core `NoTrackingWithIdentityResolution` pattern):
     # deduplicates shared entity instances within this single load, then discards immediately.
-    identity: dict[tuple[type[Table], tuple[PgValue, ...]], Table] = {}
-    grouped: dict[str, dict[PgValue, list[Table]]] = {}
-    for rel, rows in relations_and_rows:
-        fk_slot = rel.child_fk.slot_name
-        buckets: dict[PgValue, list[Table]] = {
-            getattr(p, rel.parent_key.slot_name): [] for p in parents
-        }
-        for row in rows:
-            instance = row
-            if dedup:
-                key = _dedup_key(row)
-                if key is not None:
-                    instance = identity.setdefault(key, row)
-            fk_val: PgValue = getattr(instance, fk_slot)
-            buckets.setdefault(fk_val, []).append(instance)
-        grouped[rel.name] = buckets
-    return grouped
+    identity: dict[tuple[type[Table], object], Table] = {}
+    return {
+        rel.name: _group_relation_rows(parents, rel, rows, identity, dedup=dedup)
+        for rel, rows in relations_and_rows
+    }

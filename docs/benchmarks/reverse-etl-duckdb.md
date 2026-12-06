@@ -11,7 +11,7 @@ Extract **10,000 events** from PostgreSQL into an in-process **DuckDB** analytic
 <!-- dorm:bench reverse_etl_duckdb -->
 | ORM | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **270.4M** (189.7M + 80.7M) | 82.5 KiB | 5 | 6.27 ms | 24.84 ms |
+| **pgdorm** | **266.6M** (185.9M + 80.7M) | 606.2 KiB | 5 | 8.33 ms | 26.07 ms |
 | Django ORM | **578.2M** (483.2M + 95.0M) | 6.27 MiB | 5 | 8.74 ms | 48.22 ms |
 | Piccolo ORM | **653.2M** (565.8M + 87.4M) | 6.39 MiB | 6 | 9.21 ms | 49.94 ms |
 | Peewee | **682.6M** (584.8M + 97.8M) | 5.31 MiB | 4 | 10.23 ms | 57.91 ms |
@@ -24,7 +24,7 @@ Extract **10,000 events** from PostgreSQL into an in-process **DuckDB** analytic
 > [!TIP]
 > **🦀 Ferris' basement: Zero-CSV, zero-dict lakehouse round trips**
 >
-> Because both `pgdorm` and DuckDB speak the Arrow C Stream interface natively, 10,000 rows flow from PostgreSQL `COPY BINARY` into DuckDB and the 200 aggregated buckets flow right back into a `pg_temp` staging table with only **<!-- dorm:benchval reverse_etl_duckdb.pgdorm.peak_py -->82.5 KiB<!-- /dorm:benchval -->** of peak Python heap (compared to multi-MiB row/dict ORM loops). Notice the honest RTT trade-off: `pgdorm` takes **5 RTTs** (`copy_to_arrow` + `tx.stage` + 2-RTT `COPY FROM STDIN` + `MERGE … RETURNING`) versus sync peers' **4 RTTs** (`INSERT … ON CONFLICT`), trading 1 extra RTT and slightly higher server-side staging time for lower client CPU and near-zero Python GC pressure.
+> Because both `pgdorm` and DuckDB speak the Arrow C Stream interface natively, 10,000 rows flow from PostgreSQL `COPY BINARY` into DuckDB and the 200 aggregated buckets flow right back into a `pg_temp` staging table with only **<!-- dorm:benchval reverse_etl_duckdb.pgdorm.peak_py -->606.2 KiB<!-- /dorm:benchval -->** of peak Python heap (compared to multi-MiB row/dict ORM loops). Notice the honest RTT trade-off: `pgdorm` takes **5 RTTs** (`copy_to_arrow` + `tx.stage` + 2-RTT `COPY FROM STDIN` + `MERGE … RETURNING`) versus sync peers' **4 RTTs** (`INSERT … ON CONFLICT`), trading 1 extra RTT and slightly higher server-side staging time for lower client CPU and near-zero Python GC pressure.
 >
 > **Install footprint:** `pgdorm`'s Arrow C Stream bridge is built into the `1.95 MiB` base wheel and DuckDB consumes `__arrow_c_stream__` directly. If you materialize intermediate `pyarrow.Table` objects via the optional `pgdorm[arrow]` extra, `pyarrow` adds `+35.60 MiB` wheel / `+124.23 MiB` unpacked. See [Package & Wheel Footprint](package-footprint.md).
 
@@ -36,7 +36,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **5 RTTs** · **189.7M** instr · 24.84 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **5 RTTs** · **185.9M** instr · 26.07 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _MERGE_SUMMARY_STMT = (

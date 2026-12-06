@@ -11,7 +11,7 @@ Switch to a `NOBYPASSRLS` PostgreSQL role and tenant context (`app.tenant_id`), 
 <!-- dorm:bench rls_tenant_query -->
 | ORM | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **3.7M** (1.9M + 1.8M) | 0.10 ms | 351 B / 1.7 KiB | 1.79 ms |
+| **pgdorm** | **1** | **5.7M** (3.8M + 1.9M) | 0.09 ms | 351 B / 1.7 KiB | 1.95 ms |
 | Peewee | **5** | **8.5M** (3.2M + 5.3M) | 0.12 ms | 607 B / 1.7 KiB | 3.36 ms |
 | SQLAlchemy 2 | **5** | **9.9M** (6.0M + 3.9M) | 0.11 ms | 287 B / 1.7 KiB | 3.83 ms |
 | SQLModel | **5** | **10.2M** (6.1M + 4.1M) | 0.10 ms | 287 B / 1.7 KiB | 3.97 ms |
@@ -34,7 +34,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **1 RTT** · **1.9M** instr · 1.79 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **1 RTT** · **3.8M** instr · 1.95 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def rls_tenant_request(

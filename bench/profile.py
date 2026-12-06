@@ -227,8 +227,6 @@ def main(argv: list[str] | None = None) -> int:
                 args.orm,
                 "--dsn",
                 dsn,
-                "--schema",
-                f"prof_{args.orm}",
                 "--scale",
                 args.scale,
                 "--scenarios",
@@ -252,18 +250,18 @@ def main(argv: list[str] | None = None) -> int:
             )
             return _run_tachyon(cmd, dry_run=args.dry_run)
 
+        from bench.run import _ensure_rls_role
         from pgdorm.testing import postgres_container
 
         with postgres_container() as pg_box:
             dsn = pg_box.get_connection_url().replace("postgresql+psycopg2://", "postgresql://")
+            _ensure_rls_role(dsn)
             worker_args = [
                 "bench.worker",
                 "--adapter",
                 args.orm,
                 "--dsn",
                 dsn,
-                "--schema",
-                f"prof_{args.orm}",
                 "--scale",
                 args.scale,
                 "--scenarios",

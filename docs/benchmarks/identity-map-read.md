@@ -21,9 +21,9 @@ This is a **genuine, everyday architectural trade-off where Identity Map ORMs ou
 | SQLDataclass | **111.1M** (53.8M + 57.3M) | 94 | 1.12 ms | 36.39 ms |
 | Piccolo ORM | **124.3M** (69.1M + 55.2M) | 93 | 1.06 ms | 36.72 ms |
 | Tortoise ORM | **129.8M** (74.0M + 55.8M) | 93 | 1.10 ms | 37.31 ms |
-| **pgdorm** | **130.6M** (80.9M + 49.7M) | 91 | 1.38 ms | 39.15 ms |
 | Peewee | **140.3M** (78.6M + 61.7M) | 92 | 1.07 ms | 37.95 ms |
 | Django ORM | **142.9M** (79.3M + 63.6M) | 92 | 1.21 ms | 41.80 ms |
+| **pgdorm** | **166.2M** (118.4M + 47.7M) | 91 | 1.47 ms | 45.70 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -39,7 +39,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **91 RTTs** · **80.9M** instr · 39.15 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **91 RTTs** · **118.4M** instr · 45.70 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
