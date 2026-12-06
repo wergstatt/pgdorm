@@ -10,6 +10,7 @@ from pgdorm.model import (
     ColBase,
     Create,
     CtiSubtypeInfo,
+    ExprBase,
     ParamRefBase,
     PgValue,
     QueryBuildError,
@@ -20,7 +21,8 @@ from pgdorm.model import (
 from pgdorm.query._funcs import excluded
 from pgdorm.query._select_cols import CurrvalRef, UpdateValue
 
-type InsertOverrideValue = PgValue | CurrvalRef | ParamRefBase | UnsetType
+type InsertOverrideValue = PgValue | ExprBase | CurrvalRef | ParamRefBase | UnsetType
+type _ActiveInsertOverride = PgValue | ExprBase | CurrvalRef | ParamRefBase
 
 
 _PG_TYPE_FAMILY: frozendict[str, str] = frozendict(
@@ -330,12 +332,12 @@ class ByNameInsertPlan:
 
 def _validate_overrides(
     table: type[Table], overrides: Mapping[str, InsertOverrideValue]
-) -> dict[str, PgValue | CurrvalRef | ParamRefBase]:
+) -> dict[str, _ActiveInsertOverride]:
     if unknown := sorted(set(overrides) - set(table.__pg_columns__)):
         raise QueryBuildError(
             f"Unknown override column(s) in Insert.values on {table.__name__}: {unknown}"
         )
-    active: dict[str, PgValue | CurrvalRef | ParamRefBase] = {}
+    active: dict[str, _ActiveInsertOverride] = {}
     for k, v in overrides.items():
         if not isinstance(v, UnsetType):
             if table.__pg_columns__[k].generated is not None:
@@ -345,12 +347,12 @@ def _validate_overrides(
 
 
 def _instantiate_insert_model[T: Table](
-    table: type[T], mapped: Mapping[str, PgValue | CurrvalRef | ParamRefBase]
+    table: type[T], mapped: Mapping[str, _ActiveInsertOverride]
 ) -> T:
     pg_kwargs: dict[str, PgValue] = {}
-    special: dict[str, CurrvalRef | ParamRefBase] = {}
+    special: dict[str, ExprBase | CurrvalRef | ParamRefBase] = {}
     for k, v in mapped.items():
-        if isinstance(v, (CurrvalRef, ParamRefBase)):
+        if isinstance(v, (ExprBase, CurrvalRef, ParamRefBase)):
             special[k], pg_kwargs[k] = v, None
         else:
             pg_kwargs[k] = v
@@ -384,7 +386,7 @@ def build_insert_by_name[T: Table](
     source, src_fields, src_types, col_info = classify_rows((row,), table, "Insert.values")
     excl = extract_excluded(exclude, src_fields, "Insert.values")
     active = _validate_overrides(table, overrides)
-    mapped: dict[str, PgValue | CurrvalRef | ParamRefBase] = {}
+    mapped: dict[str, _ActiveInsertOverride] = {}
     for name in src_fields:
         if name in excl or name in active:
             continue
@@ -402,8 +404,28 @@ def build_insert_by_name[T: Table](
     return _instantiate_insert_model(table, mapped), supplied
 
 
+def _apply_typed_overrides[T: Table](
+    table: type[T], inst: T, active: Mapping[str, _ActiveInsertOverride]
+) -> T:
+    clone = object.__new__(table)
+    omitted_mask = inst._pg_omitted_mask
+    for idx, name in enumerate(table.__pg_column_order__):
+        c = table.__pg_columns__[name]
+        if name in active:
+            object.__setattr__(clone, c.slot_name, active[name])
+            omitted_mask &= ~(1 << idx)
+        else:
+            object.__setattr__(clone, c.slot_name, getattr(inst, c.slot_name))
+    object.__setattr__(clone, "_pg_omitted_mask", omitted_mask)
+    object.__setattr__(clone, "_pg_xmin", inst._pg_xmin)
+    return clone
+
+
 def resolve_typed_insert[T: Table](
-    table: type[T], instance: object
+    table: type[T],
+    instance: object,
+    *,
+    overrides: Mapping[str, InsertOverrideValue] = {},
 ) -> tuple[T, frozenset[str] | None]:
     if isinstance(instance, Create):
         model = instance.to_model()
@@ -411,14 +433,33 @@ def resolve_typed_insert[T: Table](
             raise TypeError(
                 f"Insert({table.__name__}).values(...) got Create[{instance.target.__name__}]"
             )
-        return model, frozenset(instance._values)
-    if isinstance(instance, table):
-        return instance, None
-    raise TypeError(
-        f"Insert({table.__name__}).values(...) expects {table.__name__} or "
-        f"Create[{table.__name__}], got {type(instance).__name__} "
-        "(pass by_name=True for DTOs/mappings)"
-    )
+        resolved: T = model
+        supplied: frozenset[str] | None = frozenset(instance._values)
+    elif isinstance(instance, table):
+        resolved = instance
+        supplied = None
+    else:
+        raise TypeError(
+            f"Insert({table.__name__}).values(...) expects {table.__name__} or "
+            f"Create[{table.__name__}], got {type(instance).__name__} "
+            "(pass by_name=True for DTOs/mappings)"
+        )
+    if overrides:
+        active = _validate_overrides(table, overrides)
+        if active:
+            resolved = _apply_typed_overrides(table, resolved, active)
+            if supplied is not None:
+                supplied = supplied | frozenset(active)
+    return resolved, supplied
+
+
+def reject_insert_many_expr(table_name: str, col_name: str, col_vals: Sequence[object]) -> None:
+    if any(isinstance(v, ExprBase) for v in col_vals):
+        raise QueryBuildError(
+            f"insert_many({table_name}) cannot bind SQL Expr in column {col_name!r}: "
+            "insert_many binds parameter arrays via UNNEST; use pg.insert(...).values(...) "
+            "for single-row expressions or pipe.stage(...) + pg.merge(...) for bulk expressions"
+        )
 
 
 def resolve_typed_insert_many[T: Table](
@@ -534,6 +575,7 @@ def extract_plan_columns(
         omitted: list[bool] | None = None
         if spec.mode == "source":
             col_vals, omitted = _extract_source_col(plan.source, spec, c)
+            reject_insert_many_expr(table.__name__, c.name, col_vals)
         elif spec.factory is not None:
             col_vals = [spec.factory() for _ in range(n)]
         else:

@@ -3,9 +3,10 @@
 use pgdorm_compiler::{
     compile_cti_insert, compile_insert_subtype, compile_lateral_jsonb, compile_merge,
     compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch, CtiInsertStep,
-    CtiInsertStmt, InsertSubtypeStmt, InsertValue, LateralJsonbStmt, LockMode, MergeAction,
-    MergeClause, MergeSource, MergeStmt, OnConflict, OnConflictAction, OrderBy, QueryAst,
-    ReturningItem, SearchOrder, SetOpKind, SetOpStmt, UpdateValue, WithStmt,
+    CtiInsertStmt, Expr, FuncExpr, FuncName, InsertSubtypeStmt, InsertValue, LateralJsonbStmt,
+    LockMode, MergeAction, MergeClause, MergeSource, MergeStmt, MergeValue, OnConflict,
+    OnConflictAction, OrderBy, QueryAst, ReturningItem, SearchOrder, SetOpKind, SetOpStmt,
+    UpdateValue, WithStmt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -14,8 +15,8 @@ use crate::convert::extract_pg_type;
 use crate::convert::py_to_value_ctx;
 use crate::query::insert_select::parse_insert_values;
 use crate::query::specs::{
-    parse_merge_returning, PyCtiInsertSpec, PyInsertSubtypeSpec, PyLateralJsonbSpec, PyMergeSpec,
-    PyOrderBySpec, PyReturningSpec,
+    parse_merge_returning, PyCtiInsertSpec, PyInsertSubtypeSpec, PyLateralJsonbSpec,
+    PyMergeAssignSpec, PyMergeSpec, PyOrderBySpec, PyReturningSpec,
 };
 use crate::query::specs::{PyCteDefSpec, PyOnConflictSpec, PyUpdateSetSpec};
 use crate::query::PyCompiledQuery;
@@ -111,6 +112,32 @@ pub(super) fn parse_on_conflict(
     }))
 }
 
+fn parse_merge_assignments(items: Vec<PyMergeAssignSpec>) -> PyResult<Vec<(String, MergeValue)>> {
+    items
+        .into_iter()
+        .map(|item| match (item.source_col, item.expr) {
+            (Some(sc), None) => Ok((item.target, MergeValue::SourceCol(sc))),
+            (None, Some(expr)) => Ok((item.target, MergeValue::Expr(expr.inner))),
+            _ => Err(PyValueError::new_err(format!(
+                "merge assignment for {:?} must specify exactly one of source_col or expr",
+                item.target
+            ))),
+        })
+        .collect()
+}
+
+fn now_merge_value() -> MergeValue {
+    MergeValue::Expr(Expr::Func(Box::new(FuncExpr {
+        name: FuncName::now(),
+        args: Vec::new(),
+        distinct: false,
+        order_by: Vec::new(),
+        within_group: Vec::new(),
+        filter: None,
+        over: None,
+    })))
+}
+
 pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
     let src = spec.source;
     let parsed_source = match src.kind.as_str() {
@@ -149,6 +176,7 @@ pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
                 parsed_arrays.push(vals);
             }
             MergeSource::Unnest {
+                table: src.table,
                 columns: src.columns,
                 column_types: parsed_types,
                 column_arrays: parsed_arrays,
@@ -175,17 +203,17 @@ pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
     for clause in spec.clauses {
         let action = match clause.action.as_str() {
             "update" => {
-                let mut sets = clause.pairs;
+                let mut sets = parse_merge_assignments(clause.assignments)?;
                 sets.extend(
                     clause
                         .stamp_now_columns
                         .into_iter()
-                        .map(|col| (col, "now()".to_owned())),
+                        .map(|col| (col, now_merge_value())),
                 );
                 MergeAction::Update { sets }
             }
             "insert" => MergeAction::Insert {
-                columns: clause.pairs,
+                columns: parse_merge_assignments(clause.assignments)?,
             },
             "delete" => MergeAction::Delete,
             "do_nothing" => MergeAction::DoNothing,

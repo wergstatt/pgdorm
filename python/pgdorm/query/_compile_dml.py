@@ -25,6 +25,7 @@ from pgdorm.query._by_name import (
     default_insert_nulls,
     extract_plan_columns,
     is_col_omitted,
+    reject_insert_many_expr,
 )
 from pgdorm.query._compile_select import (
     and_filter,
@@ -36,6 +37,7 @@ from pgdorm.query._compile_specs import (
     InsertCompileSpec,
     InsertManyCompileSpec,
     InsertValueSpec,
+    MergeAssignSpec,
     MergeClauseCompileSpec,
     MergeCompileSpec,
     MergeSourceCompileSpec,
@@ -211,21 +213,54 @@ def _compile_on_conflict(
             assert_never(spec)
 
 
+def _to_merge_assigns(pairs: Sequence[tuple[str, str | RustExpr]]) -> list[MergeAssignSpec]:
+    return [
+        MergeAssignSpec(target=tcol, source_col=val)
+        if isinstance(val, str)
+        else MergeAssignSpec(target=tcol, expr=val)
+        for tcol, val in pairs
+    ]
+
+
 def _compile_merge_clause(tbl: type[Table], clause: MergeClause) -> MergeClauseCompileSpec:
     match clause:
         case MergeMatchedUpdate(sets=sets):
-            touched = list(touched_stamp_columns(tbl, skip=dict(sets)))
+            touched = list(touched_stamp_columns(tbl, skip={tcol for tcol, _ in sets}))
             return MergeClauseCompileSpec(
-                matched=True, action="update", pairs=list(sets), stamp_now_columns=touched
+                matched=True,
+                action="update",
+                assignments=_to_merge_assigns(sets),
+                stamp_now_columns=touched,
             )
         case MergeMatchedDelete():
             return MergeClauseCompileSpec(matched=True, action="delete")
         case MergeNotMatchedInsert(columns=cols):
-            return MergeClauseCompileSpec(matched=False, action="insert", pairs=list(cols))
+            return MergeClauseCompileSpec(
+                matched=False, action="insert", assignments=_to_merge_assigns(cols)
+            )
         case MergeNotMatchedDoNothing():
             return MergeClauseCompileSpec(matched=False, action="do_nothing")
         case _:
             assert_never(clause)
+
+
+def _encode_insert_value(
+    c: ColBase,
+    val: PgValue | ExprBase | CurrvalRef | ParamRefBase,
+    search_path: str | None,
+) -> InsertValueSpec:
+    if isinstance(val, CurrvalRef):
+        return InsertValueSpec(
+            kind="currval",
+            currval_schema=val.table.__pg_schema__ or search_path,
+            currval_table=val.table.__pg_table__,
+            currval_column=val.column,
+        )
+    if isinstance(val, ParamRefBase):
+        return InsertValueSpec(kind="param_slot", slot_name=val.name, pg_type=c.rust_pg_type)
+    if isinstance(val, ExprBase):
+        return InsertValueSpec(kind="expr", expr=val._rust)
+    return InsertValueSpec(kind="param", value=c._bind_value(val), pg_type=c.rust_pg_type)
 
 
 def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> RustCompiledQuery:
@@ -245,29 +280,13 @@ def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> Rus
         c = tbl.__pg_columns__[name]
         if c.generated is not None:
             continue
-        val: PgValue | CurrvalRef | ParamRefBase = getattr(inst, c.slot_name)
-        if isinstance(val, CurrvalRef):
-            ref_schema = val.table.__pg_schema__ or search_path
-            ins_cols.append(c.name)
-            vals.append(
-                InsertValueSpec(
-                    kind="currval",
-                    currval_schema=ref_schema,
-                    currval_table=val.table.__pg_table__,
-                    currval_column=val.column,
-                )
-            )
-            continue
-        if isinstance(val, ParamRefBase):
-            ins_cols.append(c.name)
-            vals.append(
-                InsertValueSpec(kind="param_slot", slot_name=val.name, pg_type=c.rust_pg_type)
-            )
-            continue
-        if is_col_omitted(inst, col_idx, c, val):
+        val: PgValue | ExprBase | CurrvalRef | ParamRefBase = getattr(inst, c.slot_name)
+        if not isinstance(val, (CurrvalRef, ParamRefBase, ExprBase)) and is_col_omitted(
+            inst, col_idx, c, val
+        ):
             continue
         ins_cols.append(c.name)
-        vals.append(InsertValueSpec(kind="param", value=c._bind_value(val), pg_type=c.rust_pg_type))
+        vals.append(_encode_insert_value(c, val, search_path))
     on_conflict = _compile_on_conflict(tbl, stmt._on_conflict)
     return RustCompiledQuery.compile_insert(
         InsertCompileSpec(
@@ -300,6 +319,7 @@ def _compile_insert_many_columns(
         if c.generated is not None:
             continue
         col_vals: list[PgValue] = [getattr(inst, c.slot_name) for inst in instances]
+        reject_insert_many_expr(tbl.__name__, c.name, col_vals)
         omitted = [
             is_col_omitted(inst, col_idx, c, v) for inst, v in zip(instances, col_vals, strict=True)
         ]
@@ -428,6 +448,7 @@ def compile_merge[TargetT: Table, SourceT: Table](
                 src_arrays.append([c._bind_value(v) for v in col_vals])
             source_spec = MergeSourceCompileSpec(
                 kind="unnest",
+                table=src_tbl.__pg_table__,
                 columns=src_cols,
                 column_types=src_types,
                 column_arrays=src_arrays,

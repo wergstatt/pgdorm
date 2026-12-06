@@ -64,6 +64,12 @@ pub(super) fn parse_insert_values(
                 let v = py_to_value_ctx(&item.value, &ty, table, col, None)?;
                 typed_vals.push(InsertValue::Param(v, ty));
             }
+            "expr" => {
+                let expr = item
+                    .expr
+                    .ok_or_else(|| PyValueError::new_err("expr value missing expr"))?;
+                typed_vals.push(InsertValue::Expr(expr.inner));
+            }
             other => {
                 return Err(PyValueError::new_err(format!(
                     "unknown insert value kind: {other}"

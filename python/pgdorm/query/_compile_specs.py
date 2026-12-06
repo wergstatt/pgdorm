@@ -32,13 +32,14 @@ class JoinOnPairSpec:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class InsertValueSpec:
-    kind: Literal["param", "currval", "param_slot"]
+    kind: Literal["param", "currval", "param_slot", "expr"]
     value: PgValue = None
     pg_type: RustPgType | None = None
     currval_schema: str | None = None
     currval_table: str | None = None
     currval_column: str | None = None
     slot_name: str | None = None
+    expr: RustExpr | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -71,10 +72,17 @@ class MergeSourceCompileSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class MergeAssignSpec:
+    target: str
+    source_col: str | None = None
+    expr: RustExpr | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class MergeClauseCompileSpec:
     matched: bool
     action: Literal["update", "insert", "delete", "do_nothing"]
-    pairs: list[tuple[str, str]] = field(default_factory=list)
+    assignments: Sequence[MergeAssignSpec] = ()
     stamp_now_columns: list[str] = field(default_factory=list)
 
 

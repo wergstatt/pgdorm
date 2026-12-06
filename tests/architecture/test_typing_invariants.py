@@ -292,6 +292,7 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("UpdateSetSpec", "_UpdateSetSpecProto"),
         ("OnConflictCompileSpec", "_OnConflictCompileSpecProto"),
         ("MergeSourceCompileSpec", "_MergeSourceCompileSpecProto"),
+        ("MergeAssignSpec", "_MergeAssignSpecProto"),
         ("MergeClauseCompileSpec", "_MergeClauseCompileSpecProto"),
         ("CteSearchSpec", "_CteSearchSpecProto"),
         ("CteCycleSpec", "_CteCycleSpecProto"),

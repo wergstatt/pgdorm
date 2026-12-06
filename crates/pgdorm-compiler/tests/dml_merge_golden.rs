@@ -3,9 +3,9 @@
 use pgdorm_compiler::{
     compile_cti_insert, compile_delete, compile_insert, compile_insert_many,
     compile_insert_subtype, compile_merge, compile_update, BinOp, CtiInsertStep, CtiInsertStmt,
-    DeleteStmt, Expr, InsertManyStmt, InsertStmt, InsertSubtypeStmt, InsertValue, MergeAction,
-    MergeClause, MergeReturningItem, MergeSource, MergeStmt, OnConflict, OnConflictAction,
-    ReturningItem, UpdateStmt, UpdateValue,
+    DeleteStmt, Expr, FuncExpr, FuncName, InsertManyStmt, InsertStmt, InsertSubtypeStmt,
+    InsertValue, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt, MergeValue,
+    OnConflict, OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
 };
 use pgdorm_ir::{PgType, Value};
 
@@ -183,8 +183,22 @@ fn golden_update_delete_merge_and_cti_dml() {
                 matched: true,
                 action: MergeAction::Update {
                     sets: vec![
-                        ("first_name".into(), "first_name".into()),
-                        ("updated_at".into(), "now()".into()),
+                        (
+                            "first_name".into(),
+                            MergeValue::SourceCol("first_name".into()),
+                        ),
+                        (
+                            "updated_at".into(),
+                            MergeValue::Expr(Expr::Func(Box::new(FuncExpr {
+                                name: FuncName::now(),
+                                args: vec![],
+                                distinct: false,
+                                order_by: vec![],
+                                within_group: vec![],
+                                filter: None,
+                                over: None,
+                            }))),
+                        ),
                     ],
                 },
             },
@@ -196,8 +210,11 @@ fn golden_update_delete_merge_and_cti_dml() {
                 matched: false,
                 action: MergeAction::Insert {
                     columns: vec![
-                        ("email".into(), "email".into()),
-                        ("first_name".into(), "first_name".into()),
+                        ("email".into(), MergeValue::SourceCol("email".into())),
+                        (
+                            "first_name".into(),
+                            MergeValue::SourceCol("first_name".into()),
+                        ),
                     ],
                 },
             },
@@ -275,4 +292,137 @@ fn golden_update_delete_merge_and_cti_dml() {
     let c_sub = compile_insert_subtype(&sub_ins);
     assert!(c_sub.sql.starts_with("WITH _pgdorm_sub AS ("));
     assert!(c_sub.sql.contains("JOIN dorm.task USING (task_id)"));
+}
+
+#[test]
+fn golden_insert_expr_and_merge_expr_values() -> Result<(), Box<dyn std::error::Error>> {
+    let geom_expr = Expr::Func(Box::new(FuncExpr {
+        name: FuncName::parse("ST_GeomFromText")?,
+        args: vec![
+            Expr::Param {
+                value: Value::Text("POINT(10 20)".into()),
+                pg_type: PgType::Text,
+            },
+            Expr::Param {
+                value: Value::Int4(4326),
+                pg_type: PgType::Int4,
+            },
+        ],
+        distinct: false,
+        order_by: vec![],
+        within_group: vec![],
+        filter: None,
+        over: None,
+    }));
+    let ins = InsertStmt {
+        schema: Some("dorm".into()),
+        table: "dormitory".into(),
+        columns: vec!["name".into(), "location".into()],
+        values: vec![
+            InsertValue::Param(Value::Text("Savanna".into()), PgType::Text),
+            InsertValue::Expr(geom_expr),
+        ],
+        on_conflict: None,
+        returning: vec![ReturningItem::Column("dormitory_id".into())],
+        tag: None,
+    };
+    let c_ins = compile_insert(&ins);
+    assert_eq!(
+        c_ins.sql,
+        concat!(
+            "INSERT INTO dorm.dormitory (name, location)\n",
+            "VALUES ($1, ST_GeomFromText($2, $3))\n",
+            "RETURNING dormitory_id"
+        )
+    );
+    assert_eq!(c_ins.params.len(), 3);
+
+    let stage_geom = Expr::Func(Box::new(FuncExpr {
+        name: FuncName::parse("ST_GeomFromText")?,
+        args: vec![
+            Expr::Column {
+                table: Some("stage_dorm".into()),
+                name: "wkt".into(),
+            },
+            Expr::Param {
+                value: Value::Int4(4326),
+                pg_type: PgType::Int4,
+            },
+        ],
+        distinct: false,
+        order_by: vec![],
+        within_group: vec![],
+        filter: None,
+        over: None,
+    }));
+    let coalesce_note = Expr::Func(Box::new(FuncExpr {
+        name: FuncName::parse("coalesce")?,
+        args: vec![
+            Expr::Column {
+                table: Some("stage_dorm".into()),
+                name: "note".into(),
+            },
+            Expr::Column {
+                table: Some("dormitory".into()),
+                name: "note".into(),
+            },
+        ],
+        distinct: false,
+        order_by: vec![],
+        within_group: vec![],
+        filter: None,
+        over: None,
+    }));
+    let merge = MergeStmt {
+        target_schema: Some("dorm".into()),
+        target_table: "dormitory".into(),
+        source: MergeSource::Table {
+            schema: None,
+            table: "stage_dorm".into(),
+            is_temp: true,
+        },
+        on: vec![("code".into(), "code".into())],
+        target_filter: None,
+        clauses: vec![
+            MergeClause {
+                matched: true,
+                action: MergeAction::Update {
+                    sets: vec![
+                        ("location".into(), MergeValue::Expr(stage_geom.clone())),
+                        ("note".into(), MergeValue::Expr(coalesce_note)),
+                    ],
+                },
+            },
+            MergeClause {
+                matched: false,
+                action: MergeAction::Insert {
+                    columns: vec![
+                        ("code".into(), MergeValue::SourceCol("code".into())),
+                        ("location".into(), MergeValue::Expr(stage_geom)),
+                    ],
+                },
+            },
+        ],
+        returning: vec![MergeReturningItem::TargetCol("code".into())],
+        tag: None,
+    };
+    let c_merge = compile_merge(&merge);
+    assert_eq!(
+        c_merge.sql,
+        concat!(
+            "MERGE INTO dorm.dormitory AS t\n",
+            "USING pg_temp.stage_dorm AS s\n",
+            "ON t.code = s.code\n",
+            "WHEN MATCHED THEN\n",
+            "  UPDATE SET\n",
+            "    location = ST_GeomFromText(s.wkt, $1),\n",
+            "    note = coalesce(s.note, t.note)\n",
+            "WHEN NOT MATCHED THEN\n",
+            "  INSERT (code, location)\n",
+            "  VALUES (s.code, ST_GeomFromText(s.wkt, $2))\n",
+            "RETURNING t.code"
+        )
+    );
+    assert_eq!(c_merge.params.len(), 2);
+    Ok(())
 }

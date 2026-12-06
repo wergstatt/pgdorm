@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Self, assert_never, cast, overload
+from typing import NoReturn, Self, assert_never, cast, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind
@@ -370,7 +370,28 @@ def select[TT: TypeTable](table: type[TT]) -> Select[TT]: ...
 def select(table: CteTarget | UnnestSource) -> Select[ResultRow]: ...
 
 
-def select(table: AnyTable | CteTarget | UnnestSource) -> Select[QueryRow]:
+def _reject_multi_arg_select(first: object, extra: tuple[object, ...]) -> NoReturn:
+    if isinstance(first, ColBase) and all(isinstance(arg, ColBase) for arg in extra):
+        owner = first.owner.__name__
+        cols = ", ".join(
+            f"{arg.owner.__name__}.{arg.name}"
+            for arg in (first, *extra)
+            if isinstance(arg, ColBase)
+        )
+        raise QueryBuildError(
+            f"pg.select(...) takes a single Table, Cte, or UnnestSource; "
+            f"to project columns, use pg.select({owner}).columns({cols}) instead"
+        )
+    raise QueryBuildError(
+        "pg.select(...) takes a single Table, Cte, or UnnestSource; "
+        "use pg.select(Table).columns(...) to project columns "
+        "or pg.select_expr(...) for scalar expressions"
+    )
+
+
+def select(table: AnyTable | CteTarget | UnnestSource, *extra: object) -> Select[QueryRow]:
+    if extra:
+        _reject_multi_arg_select(table, extra)
     # perf: fast-path tables before @runtime_checkable Protocol isinstance(CteTarget)
     if hasattr(table, "__pg_table__"):
         # typing-boundary: __pg_table__ sentinel narrows to AnyTable without Protocol MRO walk

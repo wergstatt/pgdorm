@@ -340,6 +340,10 @@ impl FuncName {
         Ok(Self(name))
     }
 
+    pub fn now() -> Self {
+        Self("now".to_owned())
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -538,8 +542,8 @@ pub struct OnConflict {
     pub action: OnConflictAction,
 }
 
-/// Value bound in an `INSERT` column: either a binary bind parameter or a typed `currval(...)`
-/// reference for 1-RTT pipelined parent->child inserts.
+/// Value bound in an `INSERT` column: a binary bind parameter, named placeholder,
+/// typed `currval(...)` reference, or arbitrary SQL expression.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InsertValue {
     Param(Value, PgType),
@@ -549,6 +553,7 @@ pub enum InsertValue {
         table: String,
         column: String,
     },
+    Expr(Expr),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -625,16 +630,23 @@ pub struct DeleteStmt {
     pub tag: Option<String>,
 }
 
+/// Value assigned to a target column in a `MERGE` `UPDATE SET` or `INSERT VALUES` arm.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MergeValue {
+    SourceCol(String),
+    Expr(Expr),
+}
+
 /// Action inside a PostgreSQL `MERGE ... WHEN [NOT] MATCHED THEN ...` clause.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum MergeAction {
-    /// `UPDATE SET "tcol" = s."scol", ...`
+    /// `UPDATE SET "tcol" = s."scol" | <expr>, ...`
     Update {
-        sets: Vec<(String, String)>,
+        sets: Vec<(String, MergeValue)>,
     },
-    /// `INSERT ("tcol", ...) VALUES (s."scol", ...)`
+    /// `INSERT ("tcol", ...) VALUES (s."scol" | <expr>, ...)`
     Insert {
-        columns: Vec<(String, String)>,
+        columns: Vec<(String, MergeValue)>,
     },
     Delete,
     DoNothing,
@@ -665,6 +677,7 @@ pub enum MergeSource {
         is_temp: bool,
     },
     Unnest {
+        table: Option<String>,
         columns: Vec<String>,
         column_types: Vec<PgType>,
         column_arrays: Vec<Vec<Value>>,

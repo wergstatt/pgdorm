@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from typing import Protocol, overload, runtime_checkable
 
@@ -397,6 +397,18 @@ def _filter_via_candidates(
     return matched
 
 
+def _physical_columns(table: AnyTable) -> Collection[str]:
+    if isinstance(table.__pg_inheritance__, CtiSubtypeInfo):
+        return table.__pg_own_columns__
+    return table.__pg_columns__
+
+
+def _using_cols_unambiguous(existing_tables: tuple[AnyTable, ...], cols: tuple[str, ...]) -> bool:
+    return all(
+        sum(1 for t in existing_tables if c in _physical_columns(_base_table(t))) == 1 for c in cols
+    )
+
+
 def resolve_join(
     existing_tables: tuple[AnyTable, ...],
     target: AnyTable,
@@ -435,6 +447,7 @@ def resolve_join(
         and not has_relation_filter
         and chosen.target_table == target_qual
         and chosen.left_cols == chosen.target_cols
+        and _using_cols_unambiguous(existing_tables, chosen.left_cols)
     ):
         return JoinSpec(
             kind=kind,
