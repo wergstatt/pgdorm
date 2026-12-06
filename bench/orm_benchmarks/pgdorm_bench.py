@@ -294,7 +294,7 @@ async def run_pgdorm_suite() -> None:
         j_rows = sum(await asyncio.gather(*[_j(s) for s in slices_j]))
         print(f"{label}, J: Rows/sec: {j_rows / (time.perf_counter() - t0): 10.2f}", flush=True)
 
-        # K: Delete
+        # Workload K — Delete
         slices_k = _chunk_rows(await pool.all(pg.select(Journal)), concurrents)
 
         async def _k(objs: list[Any]) -> int:
