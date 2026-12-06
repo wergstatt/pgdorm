@@ -1,9 +1,11 @@
 """A pool that has seen the current `_pgdorm` layout stamp skips the bootstrap and existence probes.
 
-Runs on a private PostgreSQL container: these tests drop and tamper with the shared `_pgdorm`.
+Runs on an isolated `template0` database created over native wire: these tests drop and tamper
+with `_pgdorm`.
 """
 
-from collections.abc import AsyncIterator, Iterator
+import uuid
+from collections.abc import AsyncIterator
 from uuid import uuid4
 
 import pytest
@@ -12,8 +14,9 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
 import pgdorm.migrate._exec as pgm_exec
-from pgdorm.testing import PG18_IMAGE, postgres_container
+from pgdorm.testing import PgContainerInfo
 from tests.integration.migrations.schema import Account
+from tests.test_support.fixtures import worker_db_dsn
 
 pytestmark = pytest.mark.integration
 
@@ -26,24 +29,28 @@ def _stamp_table() -> type[pg.Table]:
     raise LookupError("ledger_layout")
 
 
-@pytest.fixture(scope="module")
-def private_dsn() -> Iterator[str]:
-    with postgres_container(image=PG18_IMAGE) as ctr:
-        yield ctr.get_connection_url().replace("postgresql+psycopg2://", "postgresql://")
+@pytest.fixture
+async def private_dsn(pg_info: PgContainerInfo, admin_pool: pg.Pool) -> AsyncIterator[str]:
+    db_name = f"ledger_{uuid.uuid4().hex[:12]}"
+    await admin_pool.create_database(db_name, template="template0")
+    try:
+        yield worker_db_dsn(pg_info, db_name)
+    finally:
+        await admin_pool.drop_database(db_name, if_exists=True, force=True)
 
 
 @pytest.fixture
-async def pool(private_dsn: str) -> AsyncIterator[pg.Pool]:
-    async with await pg.Pool.connect(private_dsn) as p:
+async def pool(private_dsn: str, pg_info: PgContainerInfo) -> AsyncIterator[pg.Pool]:
+    async with await pg.Pool.connect(private_dsn, pool_mode=pg_info.pool_mode) as p:
         yield p
 
 
-async def _fresh_pool(dsn: str) -> pg.Pool:
-    return await pg.Pool.connect(dsn)
+async def _fresh_pool(dsn: str, pg_info: PgContainerInfo) -> pg.Pool:
+    return await pg.Pool.connect(dsn, pool_mode=pg_info.pool_mode)
 
 
 async def test_a_pool_bootstraps_once_then_reads_the_ledger_without_probes(
-    pool: pg.Pool, private_dsn: str
+    pool: pg.Pool, private_dsn: str, pg_info: PgContainerInfo
 ) -> None:
     await pool.drop_schema(pgm_catalog.PGDORM_SCHEMA, if_exists=True, cascade=True)
     await pgm.ensure_pgdorm_schema(pool)
@@ -52,7 +59,7 @@ async def test_a_pool_bootstraps_once_then_reads_the_ledger_without_probes(
         assert await pgm.migration_history(pool, schema="public") == []
     assert warm.rtts == 1  # the history SELECT itself
 
-    async with await _fresh_pool(private_dsn) as other:
+    async with await _fresh_pool(private_dsn, pg_info) as other:
         async with other.trace() as cold:
             await pgm.ensure_pgdorm_schema(other)
             await pgm.ensure_pgdorm_schema(other)
@@ -77,7 +84,7 @@ async def test_a_dropped_ledger_reads_as_empty_and_is_rebuilt_on_the_next_write(
 
 
 async def test_a_foreign_layout_stamp_triggers_a_self_migration(
-    pool: pg.Pool, private_dsn: str
+    pool: pg.Pool, private_dsn: str, pg_info: PgContainerInfo
 ) -> None:
     await pgm.ensure_pgdorm_schema(pool)
     stamp = _stamp_table()
@@ -86,7 +93,7 @@ async def test_a_foreign_layout_stamp_triggers_a_self_migration(
     await pool.execute(
         pg.update(stamp).set(fingerprint=foreign).allow_full_table(reason="single-row stamp")
     )
-    async with await _fresh_pool(private_dsn) as other:
+    async with await _fresh_pool(private_dsn, pg_info) as other:
         async with other.trace() as tr:
             await pgm.ensure_pgdorm_schema(other)
         assert tr.rtts > 1  # stamp read, then the locked introspection path

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -7,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from archmap.paths import CRATES_DIR, REPO_ROOT
+
+_CACHE_DIR = REPO_ROOT / ".cache" / "archmap"
 
 # Related external crates collapse into one node on the crate map.
 FAMILIES = (
@@ -84,19 +87,41 @@ def _enclosing(item: str, modules: set[str]) -> str:
     return "::".join(parts)
 
 
+def _rust_tree_hash() -> str:
+    h = hashlib.sha256()
+    paths = [
+        REPO_ROOT / "Cargo.toml",
+        *sorted(CRATES_DIR.rglob("Cargo.toml")),
+        *sorted(CRATES_DIR.rglob("*.rs")),
+    ]
+    for p in paths:
+        if p.is_file():
+            h.update(p.relative_to(REPO_ROOT).as_posix().encode("utf-8"))
+            h.update(b"\x00")
+            h.update(p.read_bytes())
+            h.update(b"\x00")
+    return h.hexdigest()
+
+
 def rust_modules(crate: str) -> RustModules:
     """Module-level `use` graph of one crate, resolved by rust-analyzer via cargo-modules."""
-    dot = subprocess.run(
-        [
-            "cargo", "modules", "dependencies", "--package", crate, "--lib",
-            "--no-externs", "--no-sysroot", "--no-owns",
-        ],
-        cwd=REPO_ROOT,
-        env=_cargo_env(),
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout  # fmt: skip
+    cache_file = _CACHE_DIR / f"cargo-modules-{crate}-{_rust_tree_hash()[:16]}.dot"
+    if cache_file.is_file():
+        dot = cache_file.read_text(encoding="utf-8")
+    else:
+        dot = subprocess.run(
+            [
+                "cargo", "modules", "dependencies", "--package", crate, "--lib",
+                "--no-externs", "--no-sysroot", "--no-owns",
+            ],
+            cwd=REPO_ROOT,
+            env=_cargo_env(),
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout  # fmt: skip
+        _CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        cache_file.write_text(dot, encoding="utf-8")
     modules: set[str] = set()
     raw: list[tuple[str, str]] = []
     for line in dot.splitlines():

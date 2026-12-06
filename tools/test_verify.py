@@ -85,9 +85,29 @@ def test_dag_rejects_cycles_and_filter_pulls_deps() -> None:
     with pytest.raises(ValueError, match="Cycle"):
         run_dag(cyclic, max_weight=4)
 
-    tasks = build_tasks(stage="pre-push", cpus=16, cov_dir=Path("/tmp"))
+    tasks = build_tasks(
+        stage="pre-push",
+        cpus=16,
+        cov_dir=Path("/tmp"),
+        shared_pg_dsn="postgresql://postgres:pw@127.0.0.1:5432/pgdorm",
+    )
+    by_name = {t.name: t for t in tasks}
     selected = filter_tasks(tasks, only={"docs-a11y"})
     assert [t.name for t in selected] == ["mkdocs-build", "docs-a11y"]
+    assert "coverage-combine" in by_name
+    assert "wheel-smoke" in by_name
+    assert "repo-lint" in by_name
+    assert by_name["archmap-fresh"].lock_group == "cargo"
+    for pg_task in (
+        "pytest-docs",
+        "pytest-integration",
+        "bench-regression",
+        "compat-old-examples",
+        "docs-fresh-db",
+    ):
+        assert dict(by_name[pg_task].env_overrides).get("PGDORM_TEST_DSN") == (
+            "postgresql://postgres:pw@127.0.0.1:5432/pgdorm"
+        )
     assert xdist_workers(4) == 2
     assert xdist_workers(8) == 4
     assert xdist_workers(32) == 8

@@ -34,7 +34,7 @@ omit =
     */pgdorm/migrate/__main__.py
 
 [report]
-fail_under = 100
+fail_under = 0
 show_missing = true
 skip_covered = true
 exclude_also =

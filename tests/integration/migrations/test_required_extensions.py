@@ -1,23 +1,25 @@
 """Required extensions (`btree_gist` for scalar WITHOUT OVERLAPS keys) on a stock database.
 
-The shared test database pre-installs `btree_gist`, so these tests start their own stock
-PostgreSQL container: only there does a missing extension surface.
+Uses a clean `template0` database created over the native wire protocol so no pre-installed
+extensions mask a missing `CREATE EXTENSION btree_gist`.
 """
 
-from collections.abc import AsyncIterator, Iterator
+import uuid
+from collections.abc import AsyncIterator
 
 import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
-from pgdorm.testing import PG18_IMAGE, postgres_container
+from pgdorm.testing import PgContainerInfo
 from tests.test_support.dorm import (
     Dormitory,
     Rate,
     Region,
     RoomCategoryType,
 )
+from tests.test_support.fixtures import worker_db_dsn
 
 pytestmark = pytest.mark.integration
 
@@ -29,19 +31,22 @@ _EXT_TABLES: tuple[pg.AnyTable, ...] = (
 )
 
 
-@pytest.fixture(scope="module")
-def fresh_dsn() -> Iterator[str]:
-    with postgres_container(image=PG18_IMAGE) as ctr:
-        yield ctr.get_connection_url().replace("postgresql+psycopg2://", "postgresql://")
-
-
 @pytest.fixture
-async def fresh_pool(fresh_dsn: str, request: pytest.FixtureRequest) -> AsyncIterator[pg.Pool]:
+async def fresh_pool(
+    pg_info: PgContainerInfo, admin_pool: pg.Pool, request: pytest.FixtureRequest
+) -> AsyncIterator[pg.Pool]:
+    db_name = f"ext_{uuid.uuid4().hex[:12]}"
     schema = f"ext_{request.node.name[-20:].lower()}"
-    async with await pg.Pool.connect(fresh_dsn, search_path=schema) as pool:
-        await pool.drop_schema(schema, cascade=True)
-        await pool.create_schema(schema)
-        yield pool
+    await admin_pool.create_database(db_name, template="template0")
+    db_dsn = worker_db_dsn(pg_info, db_name)
+    try:
+        async with await pg.Pool.connect(
+            db_dsn, search_path=schema, pool_mode=pg_info.pool_mode
+        ) as pool:
+            await pool.create_schema(schema)
+            yield pool
+    finally:
+        await admin_pool.drop_database(db_name, if_exists=True, force=True)
 
 
 async def _installed(pool: pg.Pool) -> set[str]:

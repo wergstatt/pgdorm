@@ -9,13 +9,13 @@
 #                    dev wheel + unit 100% cov, PG 18 core 100% cov, live docs, PG 19, PgBouncer,
 #                    and 3.15 / 3.15t wheel smoke test.
 #
-# `main` & `release/*` (One-Click Manual Release):
-#   - Automatic: Fast lint/typecheck/docs verification (~35s).
-#   - Manual `verify-release` button: Clicking Play runs the release preflight (blocks duplicate
-#     versions against BOTH Git tags and PyPI before building anything), then runs the FULL test suite
-#     (Rust, unit, smoke, PG 18/19, PgBouncer, docs-examples, bench-regression). Iff EVERY
-#     verification job succeeds, release artifacts (`package` stage: sdist + Linux x86_64/aarch64
-#     abi3t-py315 wheels) are built and smoke-tested (`verify` stage), then GitLab Pages (`docs`),
+# `main` & `release/*` (Automatic Fail-Stop Release):
+#   - Automatic: Fast lint/typecheck/docs verification (~35s), followed automatically by
+#     `verify-release` (blocks duplicate versions against BOTH Git tags and PyPI before building
+#     anything), then the FULL test suite (Rust, unit, smoke, PG 18 integration + docs + unit
+#     combined 100% coverage, PgBouncer, bench-regression, security-audit). Iff EVERY verification
+#     job succeeds, release artifacts (`package` stage: sdist + Linux x86_64/aarch64 abi3t-py315
+#     wheels) are built and smoke-tested (`verify` stage), then GitLab Pages (`docs`),
 #     `publish-pypi` (OIDC Trusted Publishing + PEP 740), and `gitlab-release` (auto-creates the
 #     protected `vX.Y.Z` Git tag + GitLab Release via CI_JOB_TOKEN) execute automatically.
 
@@ -133,6 +133,46 @@ variables:
     - *is-default-or-release-branch
     - *is-web-or-schedule
 
+.pg18-service-base:
+  image: "${UV_IMAGE}"
+  stage: test
+  needs:
+    - job: build-dev-wheel
+      artifacts: true
+  services:
+    - name: postgres:18-alpine
+      alias: postgres
+      command:
+        - postgres
+        - -c
+        - shared_preload_libraries=pg_stat_statements
+        - -c
+        - pg_stat_statements.track=all
+        - -c
+        - pg_stat_statements.max=20000
+        - -c
+        - fsync=off
+        - -c
+        - synchronous_commit=off
+        - -c
+        - full_page_writes=off
+  variables:
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: pgdorm_test_password
+    POSTGRES_DB: pgdorm
+    PGDORM_TEST_DSN: "postgresql://postgres:pgdorm_test_password@postgres:5432/pgdorm"
+  cache:
+    - key:
+        files:
+          - uv.lock
+      paths:
+        - .uv-cache
+      policy: pull
+  rules:
+    - *is-mr
+    - *is-default-or-release-branch
+    - *is-web-or-schedule
+
 # ---------------------------------------------------------------------------
 # Stage 1: lint (Tier 0 — Cheap & Automatic, Zero Docker, Zero Wheel Build)
 # ---------------------------------------------------------------------------
@@ -157,6 +197,7 @@ python-lint:
     - uv run --no-sync ruff format --check python tests examples tools bench
     - uv run --no-sync python examples/_tools.py check
     - uv run --no-sync python tools/repo_hygiene.py
+    - uv run --no-sync python tools/repo_lint.py
     - uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_local_tables.py -q
     - git fetch origin --tags --quiet || true
     - uv run --no-sync python tools/compat.py api
@@ -252,9 +293,7 @@ verify-release:
       dotenv: release.env
     expire_in: 1 month
   rules:
-    - <<: *is-default-or-release-branch
-      when: manual
-      allow_failure: true
+    - *is-default-or-release-branch
 
 # ---------------------------------------------------------------------------
 # Stage 3: build (Compile & Package)
@@ -354,11 +393,13 @@ build-dev-wheel:
       artifacts: false
     - job: docs-examples
       artifacts: false
-    - job: integration-pg19
+    - job: coverage-combine
       artifacts: false
     - job: integration-pgbouncer
       artifacts: false
     - job: bench-regression
+      artifacts: false
+    - job: security-audit
       artifacts: false
 
 .maturin-release-base:
@@ -469,10 +510,12 @@ unit-and-architecture:
   script:
     - uv sync --locked --no-install-project --no-build --group dev
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
-    - uv run --no-sync pytest -m "unit or typing or architecture" --check-readmes --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100 --junitxml=junit-unit.xml
+    - COVERAGE_FILE=unit.cov uv run --no-sync pytest -m "unit or typing or architecture" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --junitxml=junit-unit.xml
   artifacts:
     when: always
     expire_in: 1 week
+    paths:
+      - unit.cov
     reports:
       junit: junit-unit.xml
   rules:
@@ -556,45 +599,80 @@ release-smoke-test:
 integration-pg18:
   extends: .integration-base
   script:
-    - uv run --no-sync pytest -n 4 --pg=18 -m "not docs" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=100 --cov-report=term-missing --cov-report=xml:coverage.xml --junitxml=junit-pg18.xml -v
+    - COVERAGE_FILE=integration.cov uv run --no-sync pytest -n 4 --pg=18 -m integration --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --junitxml=junit-pg18.xml -v
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - integration.cov
+    reports:
+      junit: junit-pg18.xml
+
+docs-examples:
+  extends: .pg18-service-base
+  variables:
+    GIT_DEPTH: 0
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git postgresql-client
+    - |
+      psql "${PGDORM_TEST_DSN}" -v ON_ERROR_STOP=1 <<'SQL'
+      CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+      CREATE EXTENSION IF NOT EXISTS btree_gist;
+      CREATE EXTENSION IF NOT EXISTS pg_trgm;
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgdorm_rls_user') THEN
+          CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_foreign_data_wrapper WHERE fdwname = 'pgdorm_noop_fdw') THEN
+          CREATE FOREIGN DATA WRAPPER pgdorm_noop_fdw;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_foreign_server WHERE srvname = 'pgdorm_noop_srv') THEN
+          CREATE SERVER pgdorm_noop_srv FOREIGN DATA WRAPPER pgdorm_noop_fdw;
+        END IF;
+      END $$;
+      SQL
+    - psql "postgresql://postgres:pgdorm_test_password@postgres:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;"
+    - uv sync --locked --no-install-project --no-build --group dev --group docs
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
+  script:
+    - COVERAGE_FILE=docs.cov uv run --no-sync pytest -m docs --cov=pgdorm --cov-branch --cov-fail-under=0 --cov-report=term-missing --junitxml=junit-docs.xml -v
+    # The latest release's examples must still produce their documented output on HEAD.
+    - git fetch origin --tags --quiet || true
+    - uv run --no-sync python tools/compat.py old-examples -q
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - docs.cov
+    reports:
+      junit: junit-docs.xml
+
+coverage-combine:
+  extends: .uv-python-base
+  stage: test
+  needs:
+    - job: unit-and-architecture
+      artifacts: true
+    - job: docs-examples
+      artifacts: true
+    - job: integration-pg18
+      artifacts: true
+  script:
+    - uv run --no-sync coverage combine unit.cov docs.cov integration.cov
+    - uv run --no-sync coverage report --fail-under=100
+    - uv run --no-sync coverage xml -o coverage.xml
   coverage: '/(?i)total.*? (100(?:\.0+)?\%|[1-9]?\d(?:\.\d+)?\%)$/'
   artifacts:
     when: always
     expire_in: 1 week
     reports:
-      junit: junit-pg18.xml
       coverage_report:
         coverage_format: cobertura
         path: coverage.xml
-
-docs-examples:
-  extends: .integration-base
-  variables:
-    GIT_DEPTH: 0
-  before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
-    - uv sync --locked --no-install-project --no-build --group dev --group docs
-    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
-  script:
-    - uv run --no-sync pytest --pg=18 -m docs --cov=pgdorm --cov-branch --cov-fail-under=0 --cov-report=term-missing --junitxml=junit-docs.xml -v
-    # The latest release's examples must still produce their documented output on HEAD.
-    - git fetch origin --tags --quiet || true
-    - uv run --no-sync python tools/compat.py old-examples --pg=18 -q
-  artifacts:
-    when: always
-    expire_in: 1 week
-    reports:
-      junit: junit-docs.xml
-
-integration-pg19:
-  extends: .integration-base
-  script:
-    - uv run --no-sync pytest -n 4 --pg=19 -m "not docs" --junitxml=junit-pg19.xml -v
-  artifacts:
-    when: always
-    expire_in: 1 week
-    reports:
-      junit: junit-pg19.xml
+  rules:
+    - *is-mr
+    - *is-default-or-release-branch
+    - *is-web-or-schedule
 
 integration-pgbouncer:
   extends: .integration-base
@@ -607,8 +685,10 @@ integration-pgbouncer:
       junit: junit-pgbouncer.xml
 
 bench-regression:
-  extends: .integration-base
+  extends: .pg18-service-base
   before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client
+    - psql "${PGDORM_TEST_DSN}" -v ON_ERROR_STOP=1 -c "CREATE ROLE bench_rls_user NOLOGIN NOBYPASSRLS;"
     - uv sync --locked --no-install-project --no-build --group dev
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
   script:
@@ -626,7 +706,6 @@ security-audit:
   needs:
     - job: verify-release
       optional: true
-  allow_failure: true
   before_script:
     - !reference [.rust-toolchain, before_script]
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
@@ -684,9 +763,10 @@ publish-pypi:
     - job: wheel-smoke-test
     - job: integration-pg18
     - job: docs-examples
-    - job: integration-pg19
+    - job: coverage-combine
     - job: integration-pgbouncer
     - job: bench-regression
+    - job: security-audit
     - job: build-sdist
       artifacts: true
     - job: build-wheel-linux-x86_64

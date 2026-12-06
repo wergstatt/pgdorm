@@ -12,6 +12,7 @@ Usage:
 import argparse
 import asyncio
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -224,10 +225,14 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    if args.dsn:
-        raise SystemExit(_run_check(args.dsn, check_cpu=args.check_cpu))
+    dsn = args.dsn or os.environ.get("PGDORM_TEST_DSN")
+    if dsn:
+        raise SystemExit(_run_check(dsn, check_cpu=args.check_cpu))
 
-    with postgres_container(password="pgdorm_bench_password") as pg_ctr:
+    with postgres_container(
+        password="pgdorm_bench_password",
+        command="postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off",
+    ) as pg_ctr:
         pg_ctr.exec(
             [
                 "psql",

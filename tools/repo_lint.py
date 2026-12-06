@@ -1,0 +1,182 @@
+"""Single-pass AST repo linter (~0.8s): subprocess allowlist & core Python 3.15 invariants.
+
+Usage:
+    uv run --no-sync python tools/repo_lint.py
+"""
+
+import argparse
+import ast
+import re
+import sys
+import time
+from collections.abc import Sequence
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCAN_DIRS: tuple[str, ...] = ("python", "tests", "examples", "tools", "bench")
+
+# Strict allowlist of external binaries permitted in static subprocess invocations.
+ALLOWED_BINARIES: frozenset[str] = frozenset(
+    {
+        "git",
+        "jj",
+        "uv",
+        "cargo",
+        "ty",
+        "griffe",
+        "dot",
+        "tred",
+        "openssl",
+        "ps",
+        "sysctl",
+    }
+)
+BANNED_BINARIES: frozenset[str] = frozenset({"docker", "psql"})
+_PSQL_SUBPROCESS_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "tests/test_support/onboarding.py",
+        "tests/unit/docs/test_doc_guide_snippets.py",
+    }
+)
+_MOCK_MODULES: frozenset[str] = frozenset({"unittest.mock", "mock", "pytest_mock"})
+_SUBPROCESS_FUNCS: frozenset[str] = frozenset(
+    {"run", "Popen", "call", "check_call", "check_output"}
+)
+_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore\b")
+
+
+def _extract_static_exe(node: ast.expr) -> str | None:
+    first = node.elts[0] if isinstance(node, (ast.List, ast.Tuple)) and node.elts else node
+    if isinstance(first, ast.Constant) and isinstance(first.value, str):
+        return first.value
+    if (
+        isinstance(first, ast.Attribute)
+        and isinstance(first.value, ast.Name)
+        and first.value.id == "sys"
+        and first.attr == "executable"
+    ):
+        return "sys.executable"
+    return None
+
+
+def _is_subprocess_call(node: ast.Call) -> ast.expr | None:
+    func = node.func
+    if (
+        isinstance(func, ast.Attribute)
+        and isinstance(func.value, ast.Name)
+        and func.value.id == "subprocess"
+        and func.attr in _SUBPROCESS_FUNCS
+        and node.args
+    ):
+        return node.args[0]
+    if isinstance(func, ast.Attribute) and func.attr == "create_subprocess_exec" and node.args:
+        return node.args[0]
+    return None
+
+
+def _check_subprocess(node: ast.Call, rel: str, errors: list[str]) -> None:
+    cmd_arg = _is_subprocess_call(node)
+    if cmd_arg is None:
+        return
+    exe = _extract_static_exe(cmd_arg)
+    if exe is None or exe == "sys.executable":
+        return
+    base = Path(exe).name
+    if base == "psql" and rel in _PSQL_SUBPROCESS_ALLOWLIST:
+        return
+    if base in BANNED_BINARIES:
+        errors.append(f"{rel}:{node.lineno}: banned subprocess binary {base!r}")
+        return
+    if base not in ALLOWED_BINARIES:
+        errors.append(
+            f"{rel}:{node.lineno}: unapproved subprocess binary {base!r} "
+            f"(allowed: {sorted(ALLOWED_BINARIES)})"
+        )
+
+
+def _check_import(node: ast.Import | ast.ImportFrom, rel: str, errors: list[str]) -> None:
+    if isinstance(node, ast.ImportFrom):
+        if node.module == "__future__" and any(a.name == "annotations" for a in node.names):
+            errors.append(
+                f"{rel}:{node.lineno}: `from __future__ import annotations` is forbidden (PEP 649)"
+            )
+        if rel.startswith("tests/") and (
+            node.module in _MOCK_MODULES
+            or (node.module == "unittest" and any(a.name == "mock" for a in node.names))
+        ):
+            errors.append(f"{rel}:{node.lineno}: mocking ({node.module}) is forbidden in tests/")
+    elif rel.startswith("tests/"):
+        for alias in node.names:
+            if alias.name in _MOCK_MODULES:
+                errors.append(f"{rel}:{node.lineno}: mocking ({alias.name}) is forbidden in tests/")
+
+
+def _is_type_checking_guard(test: ast.expr) -> bool:
+    if isinstance(test, ast.Name) and test.id == "TYPE_CHECKING":
+        return True
+    return isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+
+
+def lint_file(path: Path, *, root: Path = REPO_ROOT) -> list[str]:
+    rel = path.relative_to(root).as_posix()
+    text = path.read_text(encoding="utf-8")
+    tree = ast.parse(text, filename=rel)
+    errors: list[str] = []
+
+    if rel.startswith("python/pgdorm/"):
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if _TYPE_IGNORE_RE.search(line):
+                errors.append(
+                    f"{rel}:{lineno}: use `# ty: ignore[...]` instead of `# type: ignore`"
+                )
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            _check_import(node, rel, errors)
+        elif isinstance(node, ast.Call):
+            _check_subprocess(node, rel, errors)
+        elif (
+            rel.startswith("python/pgdorm/")
+            and isinstance(node, ast.If)
+            and _is_type_checking_guard(node.test)
+        ):
+            errors.append(
+                f"{rel}:{node.lineno}: `if TYPE_CHECKING:` is forbidden in python/pgdorm/"
+            )
+
+    return errors
+
+
+def lint_repo(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS) -> tuple[int, list[str]]:
+    files: list[Path] = []
+    for dirname in dirs:
+        base = root / dirname
+        if base.is_dir():
+            files.extend(sorted(base.rglob("*.py")))
+    errors: list[str] = []
+    for path in files:
+        errors.extend(lint_file(path, root=root))
+    return len(files), errors
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="repo_lint.py",
+        description="Single-pass AST linter for subprocess allowlist and Python 3.15 invariants.",
+    )
+    parser.add_argument("dirs", nargs="*", help="Optional subdirectories to scan.")
+    args = parser.parse_args(argv)
+    t0 = time.monotonic()
+    count, errors = lint_repo(dirs=tuple(args.dirs) if args.dirs else SCAN_DIRS)
+    elapsed = time.monotonic() - t0
+    if errors:
+        print(f"Repo lint failed ({len(errors)} issue(s) across {count} files):", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+    print(f"OK: {count} Python file(s) passed repo_lint in {elapsed:.2f}s.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

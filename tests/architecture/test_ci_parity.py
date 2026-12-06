@@ -289,10 +289,19 @@ def test_no_docker_cli_subprocess_in_tests_or_tools() -> None:
     )
 
 
-def test_pre_push_includes_pytest_unit_coverage_gate(tmp_path: Path) -> None:
-    """`pre-push` enforces the same `pytest-unit` 100% pure-layer coverage gate as CI."""
+def test_pre_push_includes_coverage_combine_and_wheel_smoke(tmp_path: Path) -> None:
+    """`pre-push` enforces docs-anchored `coverage combine == 100%`, `wheel-smoke`, `repo-lint`."""
     tasks = {t.name: t for t in build_tasks(stage="pre-push", cpus=8, cov_dir=tmp_path)}
-    assert "pytest-unit" in tasks
-    cmd = tasks["pytest-unit"].cmd
-    assert "--cov-config=.coveragerc.unit" in cmd
-    assert "--cov-fail-under=100" in cmd
+    expected = {
+        "pytest-unit",
+        "pytest-docs",
+        "pytest-integration",
+        "coverage-combine",
+        "wheel-smoke",
+        "repo-lint",
+    }
+    assert expected <= set(tasks)
+    combine = tasks["coverage-combine"]
+    assert set(combine.deps) == {"pytest-unit", "pytest-docs", "pytest-integration"}
+    assert "--fail-under=100" in " ".join(combine.cmd)
+    assert tasks["archmap-fresh"].lock_group == "cargo"
