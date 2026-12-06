@@ -340,6 +340,11 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     assert "MERGE INTO" in compile_statement(m_stmt).sql
 
     assert "pg_temp" in compile_statement(pg.select(StageDel)).sql
+    batch_del_default = compile_stage_batch(
+        StageDel, [StageDel(email="a@herd.org", first_name="Ada")]
+    )
+    assert len(batch_del_default) == 3
+    assert "ANALYZE" in batch_del_default[-1].sql
     batch_del = compile_stage_batch(
         StageDel,
         [StageDel(email="a@herd.org", first_name="Ada")],

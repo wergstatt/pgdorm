@@ -950,8 +950,9 @@ def test_order_tables_for_ddl_topo_sorts_deduplicates_sti_and_rejects_cycles(
     with pytest.raises(TypeError, match="abstract mixin"):
         order_tables_for_ddl((SecurityDeskLog,))
 
-    # External FK target not in the passed set is ignored cleanly:
+    # External FK / CTI parent not in the passed set is ignored cleanly:
     assert order_tables_for_ddl((Dormitory,)) == ((Dormitory,), ())
+    assert order_tables_for_ddl((CleaningTask,)) == ((CleaningTask,), ())
 
     # Synthetic mutual FK cycle is broken deterministically via deferred_fks:
     cycle_fk = ResolvedForeignKey(
@@ -1086,7 +1087,7 @@ def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> 
                 ),
             )
 
-    class StageStayMemo(pg.Table, temp=True):
+    class StageStayMemoType(pg.Table, temp=True):
         author: pg.Col[int]
 
         @classmethod
@@ -1103,7 +1104,7 @@ def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> 
         ("author",),
         ("reply_to",),
     }
-    assert [fk.columns for fk in StageStayMemo.__pg_resolved_fks__] == [("author",)]
+    assert [fk.columns for fk in StageStayMemoType.__pg_resolved_fks__] == [("author",)]
 
 
 def test_nullable_unique_requires_unique_nulls_and_emits_nulls_not_distinct() -> None:

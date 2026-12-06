@@ -13,7 +13,6 @@ from pgdorm.migrate._catalog._canon import (
     check_pk_func_volatility,
     clear_canon_cache,
     extract_default_func_names,
-    validate_pk_default_volatility,
 )
 from pgdorm.migrate._catalog._ext_filter import (
     build_ext_owner_map,
@@ -180,5 +179,4 @@ __all__ = [
     "snapshot_from_tables",
     "sql_body_sha256",
     "validate_external_fks",
-    "validate_pk_default_volatility",
 ]

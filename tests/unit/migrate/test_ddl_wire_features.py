@@ -5,7 +5,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.migrate.enums import CommentPolicy
-from tests.test_support.dorm import Guest, RoomAvailability
+from tests.test_support.dorm import DoorEvent, Guest, RoomAvailability
 
 pytestmark = pytest.mark.unit
 
@@ -84,6 +84,32 @@ def test_model_comments_and_policy_diff() -> None:
     ops_manage = pgm.diff_snapshots(cur, des, comment_policy=CommentPolicy.MANAGE)
     comment_ops_manage = [op for op in ops_manage if op.op_kind == "set_comment"]
     assert len(comment_ops_manage) == 4
+    # Unchanged schema_comment must emit zero ops; clearing it respects comment_policy:
+    assert pgm.diff_snapshots(des, des) == ()
+    des_no_schema_comment = replace(des, schema_comment=None)
+    assert pgm.diff_snapshots(des, des_no_schema_comment) == ()
+    clear_ops = pgm.diff_snapshots(des, des_no_schema_comment, comment_policy=CommentPolicy.MANAGE)
+    clear_comments = [op for op in clear_ops if op.op_kind == "set_comment"]
+    assert len(clear_comments) == 1
+    assert clear_comments[0].apply(des).schema_comment is None
+
+    # Existing-table index diff propagates `partitioned` flag accurately:
+    part_des = pgm.snapshot_from_tables(DoorEvent, schema="ops")
+    part_cur = replace(
+        part_des,
+        tables={"door_event": replace(part_des.tables["door_event"], indexes=())},
+    )
+    part_idx_ops = [
+        op for op in pgm.diff_snapshots(part_cur, part_des) if isinstance(op, pgm.CreateIndex)
+    ]
+    assert part_idx_ops
+    assert all(op.partitioned is True for op in part_idx_ops)
+    plain_cur = replace(des, tables={"guest": replace(des.tables["guest"], indexes=())})
+    plain_idx_ops = [
+        op for op in pgm.diff_snapshots(plain_cur, des) if isinstance(op, pgm.CreateIndex)
+    ]
+    assert plain_idx_ops
+    assert all(op.partitioned is False for op in plain_idx_ops)
 
     assert des.to_dict()["schema_comment"] == "Main dormitory schema."
     applied = cur

@@ -104,7 +104,10 @@ def test_diff_snapshots_and_detect_drift() -> None:
     )
     d_kinds = {op.op_kind for op in pgm.diff_snapshots(unval_snap, target_snap)}
     assert {"set_column_default", "validate_constraint", "add_foreign_key"} <= d_kinds
-    assert not pgm.detect_drift(recorded=unval_snap, live=target_snap).in_sync
+    drift = pgm.detect_drift(recorded=unval_snap, live=target_snap)
+    assert not drift.in_sync
+    assert drift.items
+    assert all(item.table == "t" for item in drift.items)
     assert pgm.detect_drift(recorded=unval_snap, live=unval_snap).items == ()
 
 

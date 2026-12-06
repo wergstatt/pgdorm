@@ -62,7 +62,10 @@ def test_multischema_diff_emits_create_schema_and_breaks_cross_schema_fk_cycle()
     ops = pgm.diff_snapshots(empty, desired)
     assert isinstance(ops[0], pgm.CreateSchema)
     assert isinstance(ops[1], pgm.CreateSchema)
+    assert ops[0].if_not_exists is True
+    assert ops[1].if_not_exists is True
     assert {ops[0].schema, ops[1].schema} == {"core", "desk"}
+    assert pgm.diff_snapshots(desired, desired) == ()
     fk_ops = [op for op in ops if isinstance(op, pgm.AddForeignKey)]
     assert len(fk_ops) == 1
     assert fk_ops[0].schema in ("core", "desk")
@@ -90,6 +93,14 @@ def test_qualified_enum_diff_no_op_and_array_mismatch() -> None:
     cur = pgm.SchemaSnapshot(schema="desk", tables={"booking": cur_tbl})
     des = pgm.SchemaSnapshot(schema="desk", tables={"booking": des_same})
     assert pgm.diff_snapshots(cur, des) == ()
+    # Multi-schema snapshot whose default schema differs from table.schema must use table.schema:
+    multi_cur = pgm.SchemaSnapshot(
+        schema="public", schemas=("desk",), tables={"desk.booking": cur_tbl}
+    )
+    multi_des = pgm.SchemaSnapshot(
+        schema="public", schemas=("desk",), tables={"desk.booking": des_same}
+    )
+    assert pgm.diff_snapshots(multi_cur, multi_des) == ()
 
     des_arr_mismatch = pgm.TableSnapshot(
         name="booking",
