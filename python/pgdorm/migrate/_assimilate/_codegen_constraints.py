@@ -68,26 +68,21 @@ def _preserved_fk_notice(
     emitted_so_far: set[str],
     cls_by_target: Mapping[str, str],
 ) -> tuple[str, str] | None:
+    cols_s = ", ".join(fk.ref_columns)
     if (fk.ref_schema or schema) != schema:
-        warning = (
+        return (
             f"Table {cls_name} FK {fk.name!r} targets external schema "
-            f"{fk.ref_schema!r}.{fk.ref_table!r}; preserved untouched in DB."
-        )
-        comment = (
+            f"{fk.ref_schema!r}.{fk.ref_table!r}; preserved untouched in DB.",
             f"# Preserved external FK {fk.name!r}: {fk.columns} -> "
-            f"{fk.ref_schema}.{fk.ref_table}({', '.join(fk.ref_columns)})"
+            f"{fk.ref_schema}.{fk.ref_table}({cols_s})",
         )
-        return warning, comment
     if fk.ref_table not in emitted_so_far and fk.ref_table != target:
-        warning = (
+        ref_lbl = cls_by_target.get(fk.ref_table, fk.ref_table)
+        return (
             f"Table {cls_name} FK {fk.name!r} closes an FK cycle to "
-            f"{cls_by_target.get(fk.ref_table, fk.ref_table)}; preserved untouched in DB."
+            f"{ref_lbl}; preserved untouched in DB.",
+            f"# Preserved cycle FK {fk.name!r}: {fk.columns} -> {fk.ref_table}({cols_s})",
         )
-        comment = (
-            f"# Preserved cycle FK {fk.name!r}: {fk.columns} -> "
-            f"{fk.ref_table}({', '.join(fk.ref_columns)})"
-        )
-        return warning, comment
     return None
 
 
@@ -167,6 +162,8 @@ def _is_inlinable_plain_index(idx: IndexSnapshot) -> bool:
         and not idx.unique
         and not any(idx.column_orders)
         and idx.where_sql is None
+        and (idx.using is None or idx.using.lower() == "btree")
+        and idx.opclass is None
     )
 
 
@@ -221,14 +218,13 @@ def _render_table_fk_constraint(
     fk: FkSnapshot, *, target: str, cls_by_target: Mapping[str, str]
 ) -> str:
     lrefs_t = format_tuple_literal([f"cls.{c}" for c in fk.columns])
-    if fk.ref_table == target:
-        rrefs_items = [f"cls.{c}" for c in fk.ref_columns]
-    else:
-        ref_cls = cls_by_target[fk.ref_table]
-        rrefs_items = [f"{ref_cls}.{c}" for c in fk.ref_columns]
-    fk_parts = [lrefs_t, format_tuple_literal(rrefs_items)]
-    on_del = ON_DELETE_MAP.get(fk.on_delete or "") or "no_action"
-    fk_parts.append(f"on_delete=pg.enums.OnDelete.{on_del.upper()}")
+    ref_pfx = "cls" if fk.ref_table == target else cls_by_target[fk.ref_table]
+    on_del = (ON_DELETE_MAP.get(fk.on_delete or "") or "no_action").upper()
+    fk_parts = [
+        lrefs_t,
+        format_tuple_literal([f"{ref_pfx}.{c}" for c in fk.ref_columns]),
+        f"on_delete=pg.enums.OnDelete.{on_del}",
+    ]
     if fk.deferrable:
         fk_parts.append("deferrable=True")
         if fk.initially_deferred:
@@ -275,6 +271,10 @@ def _render_index_constraint(
         for i, c in enumerate(idx.columns)
     )
     i_parts = [col_args]
+    if idx.using is not None and idx.using.lower() != "btree":
+        i_parts.append(f"using=pg.enums.IndexMethod.{idx.using.upper()}")
+    if idx.opclass is not None:
+        i_parts.append(f"opclass={idx.opclass!r}")
     if idx.unique:
         i_parts.append("unique=True")
         if idx.where_sql is None and any(c in nullable_cols for c in idx.columns):

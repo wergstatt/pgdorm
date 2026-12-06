@@ -26,9 +26,9 @@ from pgdorm.model import BigInt, Col, Int2, Int4, Table, col
 from pgdorm.query import func, insert, lit, select
 from pgdorm.runtime import Pool, Transaction
 
-_NEXTVAL_RE = re.compile(
-    r"^\s*nextval\(\s*'([^']+)'(?:\s*::\s*regclass)?\s*\)\s*$",
-    re.IGNORECASE,
+_NEXTVAL_RE = re.compile(r"^\s*nextval\(\s*'([^']+)'(?:\s*::\s*regclass)?\s*\)\s*$", re.IGNORECASE)
+_INT_MAX_VALUE: frozendict[str, int] = frozendict(
+    {"smallint": 32767, "int2": 32767, "integer": 2147483647, "int4": 2147483647}
 )
 
 
@@ -59,12 +59,16 @@ class SequenceState:
             return max(next_seq, max_pk + 1)
         return min(next_seq, max_pk - 1)  # pragma: no cover - descending serial sequence
 
-    def to_identity_options(self, max_pk: int | None) -> tuple[int, int, int, int, int, bool]:
+    def to_identity_options(
+        self, max_pk: int | None, *, pg_type: str | None = None
+    ) -> tuple[int, int, int, int, int, bool]:
+        type_max = _INT_MAX_VALUE.get(normalize_pg_type(pg_type)) if pg_type is not None else None
+        max_val = min(self.max_value, type_max) if type_max is not None else self.max_value
         return (
             self.compute_start_with(max_pk),
             self.increment_by,
             self.min_value,
-            self.max_value,
+            max_val,
             self.cache_size,
             self.cycle,
         )
@@ -81,6 +85,7 @@ class SerialConversionSpec:
     sequence: SequenceState
     max_pk: int | None
     target_default_sql: str | None = None
+    pg_type: str | None = None
 
 
 def parse_nextval_ref(default_sql: str | None, default_schema: str) -> tuple[str, str] | None:
@@ -143,8 +148,8 @@ def apply_serial_conversions(
     for op in ops:
         if isinstance(op, AddColumnIdentity) and (op.table, op.column) in by_target:
             conv = by_target[(op.table, op.column)]
-            out.append(replace(op, seq_options=conv.sequence.to_identity_options(conv.max_pk)))
-            out.append(_drop_seq_op(conv))
+            opts = conv.sequence.to_identity_options(conv.max_pk, pg_type=conv.pg_type)
+            out.extend((replace(op, seq_options=opts), _drop_seq_op(conv)))
             dropped.add((op.table, op.column))
         elif (
             isinstance(op, SetColumnDefault)
@@ -337,6 +342,7 @@ async def introspect_serial_conversions(
                     sequence=seq_state,
                     max_pk=max_pk,
                     target_default_sql=target_def,
+                    pg_type=pk_type,
                 )
             )
     return tuple(specs)

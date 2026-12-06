@@ -259,6 +259,7 @@ def _build_extras(
         fk_metas=fk_metas,
         serial_owned_columns=serial_owned,
         multidim_array_columns=multidim_cols,
+        table_row_estimates=rels.table_row_estimates,
     )
 
 
@@ -269,7 +270,13 @@ async def introspect_catalog_extras(
     async with conn.pipeline() as pipe:
         h_rels = pipe.add(
             select(PgClass)
-            .columns(PgClass.oid, PgClass.relname, PgClass.relkind, PgClass.relispartition)
+            .columns(
+                PgClass.oid,
+                PgClass.relname,
+                PgClass.relkind,
+                PgClass.relispartition,
+                PgClass.reltuples,
+            )
             .join(PgNamespace)
             .where(PgNamespace.nspname == schema)
             .order_by(PgClass.relname.asc())

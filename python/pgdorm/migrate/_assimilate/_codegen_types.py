@@ -45,6 +45,7 @@ _SCALAR_TYPE_MAP: frozendict[str, tuple[str, tuple[str, ...]]] = frozendict(
         "int8range": ("pg.Range[int]", ()),
         "daterange": ("pg.Range[date]", ("from datetime import date",)),
         "tstzrange": ("pg.Range[datetime]", ("from datetime import datetime",)),
+        "tsvector": ("pg.TsVector", ()),
     }
 )
 
@@ -146,6 +147,27 @@ def _map_parametric_or_custom_type(
     return f"Annotated[str, pg.CustomType(pg_type={norm!r})]"
 
 
+_INT_TYPES: frozenset[str] = frozenset({"smallint", "integer", "bigint"})
+_FLOAT_TYPES: frozenset[str] = frozenset({"real", "double precision"})
+_SIGNED_INT_RE = re.compile(r"^-?\d+$")
+_SIGNED_DEC_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
+
+
+def _render_str_literal_default(unescaped: str, norm_ty: str, imports: set[str]) -> str:
+    if norm_ty in _INT_TYPES and _SIGNED_INT_RE.match(unescaped):
+        return str(int(unescaped))
+    if norm_ty.startswith("numeric") and _SIGNED_DEC_RE.match(unescaped):
+        imports.add("from decimal import Decimal")
+        return f"Decimal({unescaped!r})"
+    if norm_ty in _FLOAT_TYPES and _SIGNED_DEC_RE.match(unescaped):
+        return repr(float(unescaped))
+    if norm_ty in ("json", "jsonb") and unescaped in ("{}", "[]"):
+        return unescaped
+    if norm_ty.endswith("[]") and unescaped == "{}":
+        return "[]"
+    return repr(unescaped)
+
+
 def _render_literal_default(raw: str, pg_type: str, imports: set[str]) -> str:
     norm_ty = normalize_pg_type(pg_type)
     if m := _INT_LIT_RE.match(raw):
@@ -156,14 +178,7 @@ def _render_literal_default(raw: str, pg_type: str, imports: set[str]) -> str:
             return f"Decimal({m.group(1)!r})"
         return repr(float(m.group(1)))
     if m := _STR_LIT_RE.match(raw):
-        unescaped = m.group(1).replace("''", "'")
-        if norm_ty in ("json", "jsonb") and unescaped == "{}":
-            return "{}"
-        if norm_ty in ("json", "jsonb") and unescaped == "[]":
-            return "[]"
-        if norm_ty.endswith("[]") and unescaped == "{}":
-            return "[]"
-        return repr(unescaped)
+        return _render_str_literal_default(m.group(1).replace("''", "'"), norm_ty, imports)
     imports.add("import pgdorm.migrate as pgm")
     return f"pgm.legacy_default({raw!r})"
 

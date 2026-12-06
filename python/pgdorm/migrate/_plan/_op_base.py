@@ -97,6 +97,8 @@ def is_volatile_default(default_sql: str | None) -> bool:
 
 
 def _is_safe_varchar_widening(old_n: str, new_n: str) -> bool:
+    if old_n == "character varying" and new_n == "text":
+        return True
     old_vc = _VARCHAR_LEN_RE.match(old_n)
     if not old_vc:
         return False

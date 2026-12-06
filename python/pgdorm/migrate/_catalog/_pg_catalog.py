@@ -1,5 +1,5 @@
 from pgdorm.enums import OnDelete
-from pgdorm.model import Col, Int2, Int4, Table, col, fk, pk
+from pgdorm.model import Col, Float4, Int2, Int4, Table, col, fk, pk
 
 
 class PgNamespace(Table, schema="pg_catalog", read_only=True):
@@ -27,6 +27,7 @@ class PgClass(Table, schema="pg_catalog", read_only=True):
     relispartition: Col[bool] = col()
     relam: Col[int] = fk(PgAm.oid, on_delete=OnDelete.RESTRICT)
     relrowsecurity: Col[bool] = col()
+    reltuples: Col[Float4] = col()
 
 
 class PgAttribute(Table, schema="pg_catalog", read_only=True):

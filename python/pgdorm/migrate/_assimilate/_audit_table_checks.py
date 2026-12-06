@@ -1,6 +1,7 @@
 import builtins
 import keyword
 from collections import defaultdict
+from collections.abc import Mapping
 
 from pgdorm.migrate._assimilate._audit_models import (
     SERIAL_NEXTVAL_RE,
@@ -16,8 +17,15 @@ from pgdorm.migrate._assimilate._rules import RULE_BY_CODE
 from pgdorm.migrate._catalog import ColumnSnapshot, SchemaSnapshot, TableSnapshot
 from pgdorm.migrate.enums import Confidence
 
-_LOOKUP_PK_TYPES: frozenset[str] = frozenset({"smallint", "integer", "bigint", "uuid"})
+_LOOKUP_PK_TYPES: frozenset[str] = frozenset({"smallint", "integer", "bigint"})
 _LOOKUP_CODE_NAMES: frozenset[str] = frozenset({"code", "slug", "name", "key", "label"})
+# fmt: off
+_NON_LOOKUP_NAME_TOKENS: frozenset[str] = frozenset((
+    "credential", "credentials", "secret", "secrets", "token", "tokens",
+    "log", "logs", "audit", "audits", "event", "events",
+))
+# fmt: on
+_MAX_LOOKUP_ROWS = 50
 
 
 def make_finding(
@@ -71,6 +79,19 @@ def check_table_naming(tname: str, findings: list[OnboardingFinding]) -> None:
     )
 
 
+def _append_finding(
+    findings: list[OnboardingFinding],
+    code: str,
+    kind: str,
+    name: str,
+    table: str,
+    msg: str,
+) -> None:
+    findings.append(
+        make_finding(code, object_kind=kind, object_name=name, table=table, message=msg)
+    )
+
+
 def check_table_primary_key(
     tname: str, tbl: TableSnapshot, findings: list[OnboardingFinding]
 ) -> None:
@@ -79,14 +100,13 @@ def check_table_primary_key(
     pk_cols = [c for c in tbl.columns if c.primary_key]
     expected_pk = f"{tname}_id"
     if not pk_cols:
-        findings.append(
-            make_finding(
-                "PK_MISSING",
-                object_kind="primary_key",
-                object_name=tname,
-                table=tname,
-                message=f"Table {tname!r} has no primary key.",
-            )
+        _append_finding(
+            findings,
+            "PK_MISSING",
+            "primary_key",
+            tname,
+            tname,
+            f"Table {tname!r} has no primary key.",
         )
         return
     if len(pk_cols) > 1:
@@ -95,27 +115,24 @@ def check_table_primary_key(
             *tbl.partition_by.columns,
         }
         if not part_matches:
-            findings.append(
-                make_finding(
-                    "PK_COMPOSITE",
-                    object_kind="primary_key",
-                    object_name=",".join(c.name for c in pk_cols),
-                    table=tname,
-                    message=(
-                        f"Table {tname!r} uses composite PK ({', '.join(c.name for c in pk_cols)})."
-                    ),
-                )
+            names = ", ".join(c.name for c in pk_cols)
+            _append_finding(
+                findings,
+                "PK_COMPOSITE",
+                "primary_key",
+                ",".join(c.name for c in pk_cols),
+                tname,
+                f"Table {tname!r} uses composite PK ({names}).",
             )
         return
     if pk_cols[0].name != expected_pk:
-        findings.append(
-            make_finding(
-                "PK_NAME_MISMATCH",
-                object_kind="primary_key",
-                object_name=pk_cols[0].name,
-                table=tname,
-                message=f"Table {tname!r} PK is {pk_cols[0].name!r} instead of {expected_pk!r}.",
-            )
+        _append_finding(
+            findings,
+            "PK_NAME_MISMATCH",
+            "primary_key",
+            pk_cols[0].name,
+            tname,
+            f"Table {tname!r} PK is {pk_cols[0].name!r} instead of {expected_pk!r}.",
         )
 
 
@@ -154,28 +171,22 @@ def check_table_columns(
 ) -> None:
     for col in tbl.columns:
         if keyword.iskeyword(col.name) or not SNAKE_RE.match(col.name):
-            findings.append(
-                make_finding(
-                    "TABLE_NAME_RESERVED",
-                    object_kind="column",
-                    object_name=col.name,
-                    table=tname,
-                    message=(
-                        f"Column {tname}.{col.name} is not a clean snake_case Python identifier."
-                    ),
-                )
+            _append_finding(
+                findings,
+                "TABLE_NAME_RESERVED",
+                "column",
+                col.name,
+                tname,
+                f"Column {tname}.{col.name} is not a clean snake_case Python identifier.",
             )
         if (tname, col.name) in ext.multidim_array_columns:
-            findings.append(
-                make_finding(
-                    "MULTIDIM_ARRAY_TYPE",
-                    object_kind="column",
-                    object_name=col.name,
-                    table=tname,
-                    message=(
-                        f"Column {tname}.{col.name} is a multi-dimensional array ({col.pg_type})."
-                    ),
-                )
+            _append_finding(
+                findings,
+                "MULTIDIM_ARRAY_TYPE",
+                "column",
+                col.name,
+                tname,
+                f"Column {tname}.{col.name} is a multi-dimensional array ({col.pg_type}).",
             )
         _check_column_type(tname, col, ext, findings)
         if (
@@ -183,31 +194,28 @@ def check_table_columns(
             and col.default_sql is not None
             and SERIAL_NEXTVAL_RE.search(col.default_sql) is not None
         ):
-            owned = (tname, col.name) in ext.serial_owned_columns
-            kind_lbl = "owned SERIAL sequence" if owned else "sequence nextval()"
-            findings.append(
-                make_finding(
-                    "SERIAL_COLUMN",
-                    object_kind="column",
-                    object_name=col.name,
-                    table=tname,
-                    message=(
-                        f"Column {tname}.{col.name} uses {kind_lbl} default ({col.default_sql})."
-                    ),
-                )
+            kind = (
+                "owned SERIAL sequence"
+                if (tname, col.name) in ext.serial_owned_columns
+                else "sequence nextval()"
+            )
+            _append_finding(
+                findings,
+                "SERIAL_COLUMN",
+                "column",
+                col.name,
+                tname,
+                f"Column {tname}.{col.name} uses {kind} default ({col.default_sql}).",
             )
         if not col.not_null_validated and col.not_null_constraint:
-            findings.append(
-                make_finding(
-                    "UNVALIDATED_CONSTRAINT",
-                    object_kind="constraint",
-                    object_name=col.not_null_constraint,
-                    table=tname,
-                    message=(
-                        f"NOT NULL constraint {col.not_null_constraint!r} on "
-                        f"{tname}.{col.name} is NOT VALID."
-                    ),
-                )
+            _append_finding(
+                findings,
+                "UNVALIDATED_CONSTRAINT",
+                "constraint",
+                col.not_null_constraint,
+                tname,
+                f"NOT NULL constraint {col.not_null_constraint!r} on "
+                f"{tname}.{col.name} is NOT VALID.",
             )
 
 
@@ -220,63 +228,50 @@ def check_table_constraints(
     if uncovered_fks:
         fk_names = ", ".join(fk.name for fk in uncovered_fks)
         fk_cols = ", ".join(f"({', '.join(fk.columns)})" for fk in uncovered_fks)
-        findings.append(
-            make_finding(
-                "UNINDEXED_FK",
-                object_kind="foreign_key",
-                object_name=fk_names,
-                table=tname,
-                message=(
-                    f"{len(uncovered_fks)} FK(s) on {tname} ({fk_cols}) lack a covering "
-                    "B-tree index; adoption adds FK indexes automatically."
-                ),
-            )
+        msg = (
+            f"{len(uncovered_fks)} FK(s) on {tname} ({fk_cols}) lack a covering "
+            "B-tree index; adoption adds FK indexes automatically."
         )
+        _append_finding(findings, "UNINDEXED_FK", "foreign_key", fk_names, tname, msg)
     for fk in tbl.foreign_keys:
         if not fk.validated:
-            findings.append(
-                make_finding(
-                    "UNVALIDATED_CONSTRAINT",
-                    object_kind="constraint",
-                    object_name=fk.name,
-                    table=tname,
-                    message=f"FK {fk.name!r} on {tname!r} is NOT VALID.",
-                )
+            _append_finding(
+                findings,
+                "UNVALIDATED_CONSTRAINT",
+                "constraint",
+                fk.name,
+                tname,
+                f"FK {fk.name!r} on {tname!r} is NOT VALID.",
             )
     for chk in tbl.checks:
         if not chk.validated:
-            findings.append(
-                make_finding(
-                    "UNVALIDATED_CONSTRAINT",
-                    object_kind="constraint",
-                    object_name=chk.name,
-                    table=tname,
-                    message=f"CHECK {chk.name!r} on {tname!r} is NOT VALID.",
-                )
+            _append_finding(
+                findings,
+                "UNVALIDATED_CONSTRAINT",
+                "constraint",
+                chk.name,
+                tname,
+                f"CHECK {chk.name!r} on {tname!r} is NOT VALID.",
             )
     for idx in tbl.indexes:
         if not idx.valid:
-            findings.append(
-                make_finding(
-                    "INVALID_INDEX",
-                    object_kind="index",
-                    object_name=idx.name,
-                    table=tname,
-                    message=f"Index {idx.name!r} on {tname!r} is INVALID (`indisvalid = false`).",
-                )
+            _append_finding(
+                findings,
+                "INVALID_INDEX",
+                "index",
+                idx.name,
+                tname,
+                f"Index {idx.name!r} on {tname!r} is INVALID (`indisvalid = false`).",
             )
     for uidx in tbl.unmanaged_indexes:
-        findings.append(
-            make_finding(
-                "UNMANAGED_INDEX_PRESENT",
-                object_kind="index",
-                object_name=uidx.name,
-                table=tname,
-                message=(
-                    f"Index {uidx.name!r} on {tname!r} ({uidx.access_method}, {uidx.reason}) "
-                    "will be preserved untouched."
-                ),
-            )
+        _append_finding(
+            findings,
+            "UNMANAGED_INDEX_PRESENT",
+            "index",
+            uidx.name,
+            tname,
+            f"Index {uidx.name!r} on {tname!r} ({uidx.access_method}, {uidx.reason}) "
+            "will be preserved untouched.",
         )
 
 
@@ -292,8 +287,12 @@ def _incoming_fk_tables(snapshot: SchemaSnapshot, ignored: set[str]) -> dict[str
 
 
 def _candidate_for_table(
-    tname: str, tbl: TableSnapshot, refs: tuple[str, ...]
+    tname: str, tbl: TableSnapshot, refs: tuple[str, ...], row_count: int | None = None
 ) -> TypeTableCandidate | None:
+    if (row_count is not None and row_count > _MAX_LOOKUP_ROWS) or any(
+        tok in _NON_LOOKUP_NAME_TOKENS for tok in tname.lower().split("_")
+    ):
+        return None
     pk_cols = [c for c in tbl.columns if c.primary_key]
     if len(pk_cols) != 1 or pk_cols[0].pg_type not in _LOOKUP_PK_TYPES:
         return None
@@ -316,8 +315,7 @@ def _candidate_for_table(
     )
     if code_col is None or (not refs and not tname.endswith(("_type", "_types"))):
         return None
-    is_small_shape = len(tbl.columns) <= 4 and code_col.name.lower() in _LOOKUP_CODE_NAMES
-    confidence = Confidence.HIGH if (refs and is_small_shape) else Confidence.MEDIUM
+    is_small = len(tbl.columns) <= 4 and code_col.name.lower() in _LOOKUP_CODE_NAMES
     ref_desc = f"referenced by {', '.join(refs)}" if refs else "named with `_type` suffix"
     return TypeTableCandidate(
         table=tname,
@@ -326,7 +324,7 @@ def _candidate_for_table(
         code_column=code_col.name,
         code_pg_type=code_col.pg_type,
         referencing_tables=refs,
-        confidence=confidence,
+        confidence=Confidence.HIGH if (refs and is_small) else Confidence.MEDIUM,
         reason=(
             f"Single {pk_col.pg_type} PK + unique {code_col.pg_type} `{code_col.name}`, {ref_desc}."
         ),
@@ -334,17 +332,19 @@ def _candidate_for_table(
 
 
 def detect_type_table_candidates(
-    snapshot: SchemaSnapshot,
-    ignored: set[str],
+    snapshot: SchemaSnapshot, ignored: set[str], *, row_estimates: Mapping[str, int] = frozendict()
 ) -> tuple[TypeTableCandidate, ...]:
     incoming = _incoming_fk_tables(snapshot, ignored)
-    candidates: list[TypeTableCandidate] = []
+    out: list[TypeTableCandidate] = []
     for tname in sorted(snapshot.tables):
         if tname in ignored:
             continue
         cand = _candidate_for_table(
-            tname, snapshot.tables[tname], tuple(sorted(incoming.get(tname, set())))
+            tname,
+            snapshot.tables[tname],
+            tuple(sorted(incoming.get(tname, set()))),
+            row_count=row_estimates.get(tname),
         )
         if cand is not None:
-            candidates.append(cand)
-    return tuple(candidates)
+            out.append(cand)
+    return tuple(out)

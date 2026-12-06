@@ -45,6 +45,7 @@ _BUILTIN_PG_TYPES: frozenset[str] = frozenset(
         "int8range",
         "daterange",
         "tstzrange",
+        "tsvector",
     )
 )
 # fmt: off
@@ -57,9 +58,14 @@ _PLURAL_EXCEPTIONS: frozenset[str] = frozenset((
 # fmt: on
 
 
+_KNOWN_PLURALS: frozenset[str] = frozenset({"apis", "menus", "uris", "urls"})
+
+
 def is_likely_plural(word: str) -> bool:
     """Return True when the final snake_case token looks like an English plural."""
     token = word.rsplit("_", 1)[-1].lower()
+    if token in _KNOWN_PLURALS:
+        return True
     if len(token) <= 3 or token in _PLURAL_EXCEPTIONS:
         return False
     if token.endswith(("ss", "us", "is", "ous")):
@@ -152,10 +158,13 @@ class CatalogExtras:
     fk_metas: tuple[FkMetaInfo, ...] = ()
     serial_owned_columns: frozenset[tuple[str, str]] = frozenset()
     multidim_array_columns: frozenset[tuple[str, str]] = frozenset()
+    table_row_estimates: Mapping[str, int] = frozendict()
 
     def __post_init__(self) -> None:
         if not isinstance(self.pg_enums, frozendict):
             object.__setattr__(self, "pg_enums", frozendict(self.pg_enums))
+        if not isinstance(self.table_row_estimates, frozendict):
+            object.__setattr__(self, "table_row_estimates", frozendict(self.table_row_estimates))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
