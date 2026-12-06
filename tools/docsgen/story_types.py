@@ -11,6 +11,7 @@ type Section = Literal[
     "Home",
     "Get Started",
     "The Story",
+    "Cookbook",
     "Assimilation",
     "Benchmarks",
     "Reference",

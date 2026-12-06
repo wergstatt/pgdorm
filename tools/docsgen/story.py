@@ -1,5 +1,6 @@
 from docsgen.assimilation_pages import ASSIMILATION_PAGES
 from docsgen.benchmark_pages import BENCHMARK_PAGES
+from docsgen.cookbook_pages import COOKBOOK_PAGES
 from docsgen.field_note_pages import BACKSTAGE_PAGES, FIELD_NOTE_PAGES, STORY_CLOSER_PAGES
 from docsgen.guide_pages import GUIDE_PAGES
 from docsgen.reference_pages import REFERENCE_PAGES
@@ -22,6 +23,7 @@ PAGES: tuple[Page, ...] = (
     *STORY_EARLY_PAGES,
     *STORY_LATE_PAGES,
     *STORY_CLOSER_PAGES,
+    *COOKBOOK_PAGES,
     *ASSIMILATION_PAGES,
     *BENCHMARK_PAGES,
     *REFERENCE_PAGES,
@@ -33,6 +35,7 @@ SECTIONS: tuple[Section, ...] = (
     "Home",
     "Get Started",
     "The Story",
+    "Cookbook",
     "Assimilation",
     "Benchmarks",
     "Reference",

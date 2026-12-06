@@ -381,5 +381,5 @@ class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
 
 | Previous | Next |
 | :--- | ---: |
-| [← Epilogue](epilogue.md) | [Assimilation →](../assimilation/index.md) |
+| [← Epilogue](epilogue.md) | [Cookbook →](../cookbook/index.md) |
 <!-- /dorm:nav -->

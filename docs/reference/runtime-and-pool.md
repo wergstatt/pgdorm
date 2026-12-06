@@ -138,7 +138,7 @@ class Pool(_WriteExecutor, ReadPool):
     ) -> ArrowStream: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +36 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +39 more
 <!-- /dorm:sig -->
 
 Async PostgreSQL connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
@@ -744,7 +744,7 @@ async def refresh(
 ) -> None: ...
 ```
 
-Used in: [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md)
+Used in: [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md) · [Cookbook · Disputed Folio Archival](../cookbook/disputed_folio_archival.md)
 <!-- /dorm:sig -->
 
 Refresh a `MaterializedView` (`REFRESH MATERIALIZED VIEW [CONCURRENTLY] ...`).

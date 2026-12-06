@@ -492,7 +492,7 @@ async def introspect_schema(
 ) -> SchemaSnapshot: ...
 ```
 
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · +1 more
 <!-- /dorm:sig -->
 
 Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
@@ -676,6 +676,8 @@ def sync_object_mirror(
     prune: bool = True,
 ) -> ObjectMirrorSyncResult: ...
 ```
+
+Used in: [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md)
 <!-- /dorm:sig -->
 
 Write canonical SQL object mirror files to disk and optionally prune stale files.
@@ -689,6 +691,8 @@ def check_object_mirror(
     migrations_dir: Path | str,
 ) -> ObjectMirrorCheckResult: ...
 ```
+
+Used in: [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md)
 <!-- /dorm:sig -->
 
 Verify that the on-disk SQL object mirror matches a `SchemaSnapshot`.
