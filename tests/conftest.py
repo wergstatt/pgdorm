@@ -1,10 +1,12 @@
 import asyncio
 import json
+import os
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 from filelock import FileLock
@@ -37,6 +39,9 @@ DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgdorm_rls_user') THEN
         CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bench_rls_user') THEN
+        CREATE ROLE bench_rls_user NOLOGIN NOBYPASSRLS;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_foreign_data_wrapper WHERE fdwname = 'pgdorm_noop_fdw') THEN
         CREATE FOREIGN DATA WRAPPER pgdorm_noop_fdw;
@@ -109,9 +114,18 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+def _resolve_external_dsn(config: pytest.Config) -> str | None:
+    cli_dsn = config.getoption("--dsn")
+    if cli_dsn:
+        return str(cli_dsn)
+    if bool(config.getoption("--pgbouncer")):
+        return None
+    return os.environ.get("PGDORM_TEST_DSN") or None
+
+
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     if "pg_version" in metafunc.fixturenames:
-        if metafunc.config.getoption("--dsn"):
+        if _resolve_external_dsn(metafunc.config):
             metafunc.parametrize("pg_version", [0], scope="session", ids=["external"])
             return
         raw = str(metafunc.config.getoption("--pg"))
@@ -132,7 +146,9 @@ def _start_pg_container(
         image=image,
         command=(
             "postgres -c shared_preload_libraries=pg_stat_statements "
-            "-c pg_stat_statements.track=all"
+            "-c pg_stat_statements.track=all "
+            "-c pg_stat_statements.max=20000 "
+            "-c fsync=off -c synchronous_commit=off -c full_page_writes=off"
         ),
     )
 
@@ -260,19 +276,21 @@ def pg_info(
     request: pytest.FixtureRequest,
 ) -> Iterator[PgContainerInfo]:
     """Start ONE PG (+ optional PgBouncer) container per major version, or reuse `--dsn`."""
-    external_dsn = request.config.getoption("--dsn")
+    external_dsn = _resolve_external_dsn(request.config)
     if external_dsn:
         pool_mode = pg.enums.PoolMode(str(request.config.getoption("--pool-mode")))
-        major = asyncio.run(_probe_external_major(str(external_dsn), pool_mode))
+        major = asyncio.run(_probe_external_major(external_dsn, pool_mode))
+        parsed = urlsplit(external_dsn)
         yield PgContainerInfo(
             major_version=major,
-            host="",
-            port=0,
-            user="",
-            password="",
-            database="",
+            host=parsed.hostname or "",
+            port=parsed.port or 5432,
+            user=parsed.username or "postgres",
+            password=parsed.password or "",
+            database=parsed.path.lstrip("/") or "pgdorm",
             pgbouncer=(pool_mode is pg.enums.PoolMode.TRANSACTION),
-            dsn_override=str(external_dsn),
+            container_id=os.environ.get("PGDORM_TEST_CONTAINER_ID") or None,
+            dsn_override=external_dsn,
             pool_mode_override=pool_mode,
         )
         return
@@ -346,70 +364,66 @@ def pg_info(
 
 
 @pytest.fixture
-async def pg_db(pg_info: PgContainerInfo) -> AsyncIterator[TestDB]:
+async def pg_db(pg_info: PgContainerInfo, admin_pool: pg.Pool) -> AsyncIterator[TestDB]:
     """Per-test `TestDB` pinned to its own isolated PostgreSQL database (parallel-safe!)."""
     db_name = f"t_{uuid.uuid4().hex[:12]}"
-    if pg_info.container_id is not None:
-        from tests.test_support.fixtures import (
-            psql_exec,
-            register_test_db_name,
-            unregister_test_db_name,
-            worker_db_dsn,
-        )
+    from tests.test_support.fixtures import (
+        create_test_database,
+        register_test_db_name,
+        unregister_test_db_name,
+        worker_db_dsn,
+    )
 
-        psql_exec(
-            pg_info.container_id,
-            "postgres",
-            f'CREATE DATABASE "{db_name}" TEMPLATE pgdorm_template',
-        )
-        db_dsn = worker_db_dsn(pg_info, db_name)
+    try:
+        await create_test_database(admin_pool, db_name, template="pgdorm_template")
+    except pg.PostgresError:
+        # Fallback for managed/external databases where CREATE DATABASE is restricted.
+        admin = await pg.Pool.connect(pg_info.dsn, max_size=1, pool_mode=pg_info.pool_mode)
+        await admin.create_schema(db_name, if_not_exists=False)
         pool = await pg.Pool.connect(
-            db_dsn,
+            pg_info.dsn,
             max_size=4,
-            search_path="public",
+            search_path=db_name,
             pool_mode=pg_info.pool_mode,
         )
-        test_db = TestDB(pool, "public", dsn=db_dsn)
-        register_test_db_name(test_db, db_name)
         try:
-            yield test_db
+            yield TestDB(pool, db_name)
         finally:
-            unregister_test_db_name(test_db)
             await pool.close()
-            psql_exec(
-                pg_info.container_id,
-                "postgres",
-                f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)',
+            ledger_rows = await admin.all(
+                pg.select(pgm.PgClass)
+                .columns(pgm.PgClass.relname)
+                .join(pgm.PgNamespace)
+                .where(
+                    (pgm.PgNamespace.nspname == pgm_catalog.PGDORM_SCHEMA)
+                    & (pgm.PgClass.relname == "migration")
+                )
             )
+            if ledger_rows:
+                await admin.execute(
+                    pg.delete(pgm.MigrationRecord).where(
+                        pgm.MigrationRecord.target_schema == db_name
+                    )
+                )
+            await admin.drop_schema(db_name, if_exists=True, cascade=True)
+            await admin.close()
         return
 
-    admin = await pg.Pool.connect(pg_info.dsn, max_size=1, pool_mode=pg_info.pool_mode)
-    await admin.create_schema(db_name, if_not_exists=False)
+    db_dsn = worker_db_dsn(pg_info, db_name)
     pool = await pg.Pool.connect(
-        pg_info.dsn,
+        db_dsn,
         max_size=4,
-        search_path=db_name,
+        search_path="public",
         pool_mode=pg_info.pool_mode,
     )
+    test_db = TestDB(pool, "public", dsn=db_dsn)
+    register_test_db_name(test_db, db_name)
     try:
-        yield TestDB(pool, db_name)
+        yield test_db
     finally:
+        unregister_test_db_name(test_db)
         await pool.close()
-        ledger_rows = await admin.all(
-            pg.select(pgm.PgClass)
-            .columns(pgm.PgClass.relname)
-            .join(pgm.PgNamespace)
-            .where(
-                (pgm.PgNamespace.nspname == pgm_catalog.PGDORM_SCHEMA)
-                & (pgm.PgClass.relname == "migration")
-            )
-        )
-        if ledger_rows:
-            await admin.execute(
-                pg.delete(pgm.MigrationRecord).where(pgm.MigrationRecord.target_schema == db_name)
-            )
-        await admin.drop_schema(db_name, if_exists=True, cascade=True)
-        await admin.close()
+        await admin_pool.drop_database(db_name, if_exists=True, force=True)
 
 
 @pytest.fixture

@@ -1,21 +1,22 @@
 """Fresh-database onboarding verifier: proves every example works following `first-shift.md` only.
 
-Spins up a plain `postgres:18-alpine` container, applies ONLY the SQL documented in
-`docs/guide/first-shift.md` (`CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;`; pgdorm installs
-extensions such as `btree_gist` itself), and executes every `examples/<NNN>_*.py` script as a
-standalone subprocess (bootstrapping `_pgdorm` / `btree_gist` via the first migration example, then
-fanning out the remaining schema-isolated examples concurrently).
+Uses an existing PostgreSQL 18 server (`--dsn` / `PGDORM_TEST_DSN`) or spins up a plain
+`postgres:18-alpine` container, applies ONLY the SQL documented in `docs/guide/first-shift.md`
+(`CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;`; pgdorm installs extensions such as
+`btree_gist` itself), and executes every `examples/<NNN>_*.py` script against its own clean
+`template0` database created over the native wire protocol.
 """
 
+import argparse
+import asyncio
 import os
 import re
-import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Sequence
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
-import docker
-
+import pgdorm as pg
 from pgdorm.testing import postgres_container
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -27,42 +28,40 @@ def discover_examples() -> list[Path]:
     return sorted(p for p in EXAMPLES_DIR.glob("*.py") if _EXAMPLE_RE.match(p.name))
 
 
-def _psql_exec(container_id: str, database: str, sql: str, *, check: bool = True) -> None:
-    client = docker.from_env()
-    try:
-        container = client.containers.get(container_id)
-        exit_code, output = container.exec_run(
-            ["psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-c", sql]
-        )
-    finally:
-        client.close()
-    if check and exit_code != 0:
-        msg = output.decode("utf-8", errors="replace") if isinstance(output, bytes) else str(output)
-        raise RuntimeError(f"psql_exec failed on {database} (exit {exit_code}): {msg}")
+def _replace_db(dsn: str, db_name: str) -> str:
+    parts = urlsplit(dsn)
+    return urlunsplit((parts.scheme, parts.netloc, f"/{db_name}", parts.query, parts.fragment))
 
 
-def _run_example(path: Path, container_id: str, base_dsn: str) -> str | None:
-    db_name = f"ex_{path.stem}"
-    _psql_exec(container_id, "postgres", f'CREATE DATABASE "{db_name}";')
-    env = os.environ.copy()
-    env["DATABASE_URL"] = f"{base_dsn}/{db_name}"
-    res = subprocess.run(
-        [sys.executable, str(path)],
-        cwd=REPO_ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    _psql_exec(
-        container_id,
-        "postgres",
-        f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE);',
-        check=False,
-    )
-    if res.returncode == 0:
-        return None
-    tail = (res.stderr or res.stdout).strip().splitlines()[-4:]
-    return f"{path.name}: exit {res.returncode} — {' | '.join(tail)}"
+async def _run_example(
+    path: Path,
+    admin_pool: pg.Pool,
+    admin_dsn: str,
+    sem: asyncio.Semaphore,
+) -> str | None:
+    async with sem:
+        db_name = f"ex_{path.stem}"
+        await admin_pool.drop_database(db_name, if_exists=True, force=True)
+        await admin_pool.create_database(db_name, template="template0")
+        env = os.environ.copy()
+        env["DATABASE_URL"] = _replace_db(admin_dsn, db_name)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable,
+                str(path),
+                cwd=REPO_ROOT,
+                env=env,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout_b, stderr_b = await proc.communicate()
+        finally:
+            await admin_pool.drop_database(db_name, if_exists=True, force=True)
+        if proc.returncode == 0:
+            return None
+        text = (stderr_b or stdout_b).decode("utf-8", errors="replace").strip()
+        tail = text.splitlines()[-4:]
+        return f"{path.name}: exit {proc.returncode} — {' | '.join(tail)}"
 
 
 def _split_bootstrap(examples: list[Path]) -> tuple[Path, list[Path]]:
@@ -73,36 +72,64 @@ def _split_bootstrap(examples: list[Path]) -> tuple[Path, list[Path]]:
     return boot, rest
 
 
-def main() -> int:
+async def _run_all(examples: list[Path], base_dsn: str) -> list[str]:
+    admin_dsn = _replace_db(base_dsn, "postgres")
+    workers = max(1, min(8, os.cpu_count() or 4, len(examples)))
+    sem = asyncio.Semaphore(workers)
+    failures: list[str] = []
+    async with await pg.Pool.connect(admin_dsn, max_size=workers) as admin_pool:
+        boot, rest = _split_bootstrap(examples)
+        if err := await _run_example(boot, admin_pool, admin_dsn, sem):
+            failures.append(err)
+        results = await asyncio.gather(*(_run_example(p, admin_pool, admin_dsn, sem) for p in rest))
+        failures.extend(err for err in results if err is not None)
+    return failures
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Verify all examples on a fresh PG 18 DB.")
+    parser.add_argument("--dsn", type=str, default=None, help="Existing PG 18 DSN.")
+    args = parser.parse_args(argv)
+
     examples = discover_examples()
     if not examples:
         print("FAIL: no example scripts found in examples/", file=sys.stderr)
         return 1
 
-    with postgres_container(password="dorm", dbname="postgres") as pg_ctr:
-        container_id = pg_ctr.get_wrapped_container().id
-        # Apply ONLY the exact setup commands documented in docs/guide/first-shift.md.
-        _psql_exec(
-            str(container_id),
-            "postgres",
-            "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;",
-        )
-
-        base_dsn = (
-            f"postgresql://postgres:dorm@"
-            f"{pg_ctr.get_container_host_ip()}:{pg_ctr.get_exposed_port(5432)}"
-        )
-
-        boot, rest = _split_bootstrap(examples)
-        failures: list[str] = []
-        if err := _run_example(boot, str(container_id), base_dsn):
-            failures.append(err)
-
-        workers = max(1, min(8, os.cpu_count() or 4, len(rest) or 1))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            for err in pool.map(lambda p: _run_example(p, str(container_id), base_dsn), rest):
-                if err is not None:
-                    failures.append(err)
+    external_dsn = args.dsn or os.environ.get("PGDORM_TEST_DSN")
+    if external_dsn:
+        failures = asyncio.run(_run_all(examples, external_dsn))
+    else:
+        with postgres_container(
+            password="dorm",
+            dbname="postgres",
+            command="postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off",
+        ) as pg_ctr:
+            code, output = pg_ctr.exec(
+                [
+                    "psql",
+                    "-U",
+                    "postgres",
+                    "-d",
+                    "postgres",
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                    "-c",
+                    "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;",
+                ]
+            )
+            if code != 0:
+                msg = (
+                    output.decode("utf-8", errors="replace")
+                    if isinstance(output, bytes)
+                    else str(output)
+                )
+                raise RuntimeError(f"Failed to bootstrap pgdorm_rls_user: {msg}")
+            base_dsn = (
+                f"postgresql://postgres:dorm@"
+                f"{pg_ctr.get_container_host_ip()}:{pg_ctr.get_exposed_port(5432)}/postgres"
+            )
+            failures = asyncio.run(_run_all(examples, base_dsn))
 
     if failures:
         print(

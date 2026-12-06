@@ -4,8 +4,8 @@ import re
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
-import docker
 import pytest
 
 import pgdorm as pg
@@ -106,32 +106,52 @@ def unregister_test_db_name(test_db: TestDB) -> None:
     _DB_NAME_BY_TEST_DB.pop(id(test_db), None)
 
 
-def psql_exec(container_id: str, database: str, sql: str) -> None:
-    client = docker.from_env()
-    try:
-        container = client.containers.get(container_id)
-        exit_code, output = container.exec_run(
-            ["psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-c", sql]
-        )
-    finally:
-        client.close()
-    if exit_code != 0:
-        msg = output.decode("utf-8", errors="replace") if isinstance(output, bytes) else str(output)
-        raise RuntimeError(f"psql_exec failed on {database} (exit {exit_code}): {msg}")
+def replace_dsn_database(dsn: str, db_name: str) -> str:
+    parts = urlsplit(dsn)
+    return urlunsplit((parts.scheme, parts.netloc, f"/{db_name}", parts.query, parts.fragment))
 
 
 def worker_db_dsn(pg_info: PgContainerInfo, db_name: str) -> str:
-    return f"postgresql://{pg_info.user}:{pg_info.password}@{pg_info.host}:{pg_info.port}/{db_name}"
+    return replace_dsn_database(pg_info.dsn, db_name)
+
+
+async def create_test_database(
+    admin_pool: pg.Pool,
+    db_name: str,
+    *,
+    template: str | None = "pgdorm_template",
+) -> None:
+    """Create an isolated test DB over native PG wire (falls back if template is absent)."""
+    try:
+        await admin_pool.create_database(db_name, template=template)
+    except pg.PostgresError as exc:
+        if template == "pgdorm_template" and exc.sqlstate == "3D000":
+            await admin_pool.create_database(db_name)
+        else:
+            raise
 
 
 @pytest.fixture(scope="session")
-async def _dorm_ro_env(pg_info: PgContainerInfo, _worker_tag: str) -> AsyncIterator[DormSeededEnv]:
+async def admin_pool(pg_info: PgContainerInfo) -> AsyncIterator[pg.Pool]:
+    """Session-scoped wire pool on `postgres` for 1-RTT native CREATE/DROP DATABASE."""
+    pool = await pg.Pool.connect(
+        worker_db_dsn(pg_info, "postgres"),
+        max_size=2,
+        pool_mode=pg_info.pool_mode,
+    )
+    try:
+        yield pool
+    finally:
+        await pool.close()
+
+
+@pytest.fixture(scope="session")
+async def _dorm_ro_env(
+    pg_info: PgContainerInfo, admin_pool: pg.Pool, _worker_tag: str
+) -> AsyncIterator[DormSeededEnv]:
     """Worker-scoped Elephant Dormitory database created and seeded ONCE per pytest worker."""
     db_name = f"dorm_ro_{_worker_tag}"
-    assert pg_info.container_id is not None, "dorm_seeded requires a Docker PG container"
-    psql_exec(
-        pg_info.container_id, "postgres", f'CREATE DATABASE "{db_name}" TEMPLATE pgdorm_template'
-    )
+    await create_test_database(admin_pool, db_name, template="pgdorm_template")
     pool = await pg.Pool.connect(
         worker_db_dsn(pg_info, db_name),
         max_size=4,
@@ -143,9 +163,7 @@ async def _dorm_ro_env(pg_info: PgContainerInfo, _worker_tag: str) -> AsyncItera
         yield DormSeededEnv(pool=pool.read_only(), schema=db_name, seed=seed)
     finally:
         await pool.close()
-        psql_exec(
-            pg_info.container_id, "postgres", f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)'
-        )
+        await admin_pool.drop_database(db_name, if_exists=True, force=True)
 
 
 @pytest.fixture
@@ -155,13 +173,12 @@ def dorm_seeded(_dorm_ro_env: DormSeededEnv) -> DormSeededEnv:
 
 
 @pytest.fixture(scope="session")
-async def _dorm_rw_pool(pg_info: PgContainerInfo, _worker_tag: str) -> AsyncIterator[TestDB]:
+async def _dorm_rw_pool(
+    pg_info: PgContainerInfo, admin_pool: pg.Pool, _worker_tag: str
+) -> AsyncIterator[TestDB]:
     """Worker-scoped read-write Elephant Dormitory database with DDL & TypeTables built ONCE."""
     db_name = f"dorm_rw_{_worker_tag}"
-    assert pg_info.container_id is not None, "dorm_db requires a Docker PG container"
-    psql_exec(
-        pg_info.container_id, "postgres", f'CREATE DATABASE "{db_name}" TEMPLATE pgdorm_template'
-    )
+    await create_test_database(admin_pool, db_name, template="pgdorm_template")
     db_dsn = worker_db_dsn(pg_info, db_name)
     pool = await pg.Pool.connect(
         db_dsn,
@@ -173,9 +190,7 @@ async def _dorm_rw_pool(pg_info: PgContainerInfo, _worker_tag: str) -> AsyncIter
         yield TestDB(pool, db_name, dsn=db_dsn)
     finally:
         await pool.close()
-        psql_exec(
-            pg_info.container_id, "postgres", f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)'
-        )
+        await admin_pool.drop_database(db_name, if_exists=True, force=True)
 
 
 @pytest.fixture

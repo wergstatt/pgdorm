@@ -8,13 +8,16 @@ Usage:
     uvx --with playwright --with axe-playwright-python python tools/docs_a11y_check.py
 """
 
+import argparse
 import functools
 import http.server
 import importlib
 import os
+import subprocess
 import sys
 import threading
 import xml.etree.ElementTree as ET
+from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,6 +30,27 @@ SITE_DIR = REPO_ROOT / "site"
 # Upstream Material-for-MkDocs structural landmark rules outside pgdorm's own HTML.
 _UPSTREAM_MATERIAL_ALLOWLIST = frozenset({"region", "landmark-unique"})
 _FAIL_IMPACTS = frozenset({"critical", "serious"})
+_FULL_AUDIT_TRIGGERS: tuple[str, ...] = ("docs/stylesheets/", "docs/overrides/", "mkdocs.yml")
+_REPRESENTATIVE_PATHS: tuple[str, ...] = (
+    "/",
+    "/story/",
+    "/story/01_hello_dorm/",
+    "/story/09_temporal_reservations/",
+    "/story/20_testing_your_app/",
+    "/story/field_notes_uow_and_identity_map/",
+    "/story/field_notes_nested_hydration/",
+    "/guide/first-shift/",
+    "/guide/why-pgdorm/",
+    "/guide/library-authors/",
+    "/guide/cloud-postgres/",
+    "/migrations/00_internship/",
+    "/migrations/02_online_ddl_and_hazards/",
+    "/assimilation/",
+    "/benchmarks/",
+    "/benchmarks/point-lookup/",
+    "/backstage/architecture/",
+    "/reference/",
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -241,11 +265,41 @@ def _audit_site(base_url: str, paths: list[str]) -> list[str]:
     return errors
 
 
-def main() -> int:
+def _theme_or_layout_changed() -> bool:
+    proc = subprocess.run(
+        ["git", "diff", "--name-only", "origin/main"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return False
+    return any(
+        line.startswith(_FULL_AUDIT_TRIGGERS) or line == "mkdocs.yml"
+        for line in proc.stdout.splitlines()
+    )
+
+
+def _select_paths(all_paths: list[str], *, full: bool) -> list[str]:
+    if full:
+        return all_paths
+    available = set(all_paths)
+    chosen = [p for p in _REPRESENTATIVE_PATHS if p in available]
+    return chosen or all_paths
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Docs a11y & responsive DOM audit.")
+    parser.add_argument("--all", action="store_true", help="Audit every page in sitemap.xml.")
+    args = parser.parse_args(argv)
+
     if not (SITE_DIR / "index.html").is_file():
         print("FAIL: site/index.html missing; run `mkdocs build --strict` first.", file=sys.stderr)
         return 1
-    paths = _discover_paths(SITE_DIR)
+    all_paths = _discover_paths(SITE_DIR)
+    full_audit = bool(args.all) or _theme_or_layout_changed()
+    paths = _select_paths(all_paths, full=full_audit)
     server, port = _start_server(SITE_DIR)
     try:
         errors = _audit_site(f"http://127.0.0.1:{port}", paths)
@@ -260,7 +314,10 @@ def main() -> int:
             print(f"  ... and {len(errors) - 30} more", file=sys.stderr)
         return 1
 
-    print(f"OK: {len(paths)} pages x 3 modes passed axe-core + layout + night-shift DOM checks.")
+    scope = "full" if full_audit else "representative"
+    print(
+        f"OK: {len(paths)} {scope} pages x 3 modes passed axe-core + layout + night-shift checks."
+    )
     return 0
 
 

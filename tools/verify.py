@@ -7,18 +7,19 @@ Usage:
 """
 
 import argparse
+import contextlib
 import os
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from verify_tasks import TaskSpec, build_tasks, filter_tasks, xdist_workers
+from verify_tasks import SHARED_PG_TASKS, TaskSpec, build_tasks, filter_tasks, xdist_workers
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUSTUP_BIN = "/opt/homebrew/opt/rustup/bin"
@@ -238,25 +239,95 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+_SHARED_PG_BOOTSTRAP = """
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgdorm_rls_user') THEN
+        CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bench_rls_user') THEN
+        CREATE ROLE bench_rls_user NOLOGIN NOBYPASSRLS;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_foreign_data_wrapper WHERE fdwname = 'pgdorm_noop_fdw') THEN
+        CREATE FOREIGN DATA WRAPPER pgdorm_noop_fdw;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_foreign_server WHERE srvname = 'pgdorm_noop_srv') THEN
+        CREATE SERVER pgdorm_noop_srv FOREIGN DATA WRAPPER pgdorm_noop_fdw;
+    END IF;
+END $$;
+""".strip()
+
+
+@contextlib.contextmanager
+def _shared_pg_server(needed: bool) -> Generator[tuple[str | None, str | None]]:
+    if not needed:
+        yield None, None
+        return
+    if existing := os.environ.get("PGDORM_TEST_DSN"):
+        yield existing, os.environ.get("PGDORM_TEST_CONTAINER_ID") or None
+        return
+    from pgdorm.testing import postgres_container
+
+    cmd = (
+        "postgres -c shared_preload_libraries=pg_stat_statements "
+        "-c pg_stat_statements.track=all -c pg_stat_statements.max=20000 "
+        "-c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+    )
+    with postgres_container(command=cmd) as ctr:
+        for db, sql in (
+            ("pgdorm", _SHARED_PG_BOOTSTRAP),
+            ("postgres", "CREATE DATABASE pgdorm_template;"),
+            ("pgdorm_template", _SHARED_PG_BOOTSTRAP),
+        ):
+            code, out = ctr.exec(
+                ["psql", "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1", "-c", sql]
+            )
+            if code != 0:
+                msg = out.decode("utf-8", errors="replace") if isinstance(out, bytes) else str(out)
+                raise RuntimeError(f"Failed bootstrapping shared PG container ({db}): {msg}")
+        dsn = (
+            f"postgresql://postgres:pgdorm_test_password@"
+            f"{ctr.get_container_host_ip()}:{ctr.get_exposed_port(5432)}/pgdorm"
+        )
+        yield dsn, str(ctr.get_wrapped_container().id)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
     cpus = args.jobs if args.jobs > 0 else (os.cpu_count() or 4)
     only = {s.strip() for s in args.only.split(",") if s.strip()} or None
     skip = {s.strip() for s in args.skip.split(",") if s.strip()} or None
     with tempfile.TemporaryDirectory(prefix="pgdorm-verify-cov-") as tmp:
-        tasks = filter_tasks(
-            build_tasks(stage=args.stage, cpus=cpus, cov_dir=Path(tmp)), only=only, skip=skip
+        cov_dir = Path(tmp)
+        probe = filter_tasks(
+            build_tasks(stage=args.stage, cpus=cpus, cov_dir=cov_dir), only=only, skip=skip
         )
-        print(
-            f"Running {len(tasks)} {args.stage} task(s) in parallel DAG (budget={cpus} cores, "
-            f"xdist=-n {xdist_workers(cpus)}, fail-slow={not args.fail_fast})...",
-            flush=True,
-        )
-        t0 = time.monotonic()
-        results = run_dag(
-            tasks, max_weight=max(3, cpus), fail_fast=args.fail_fast, on_result=_print_result
-        )
-        return _print_summary(results, time.monotonic() - t0)
+        need_pg = args.stage == "pre-push" and any(t.name in SHARED_PG_TASKS for t in probe)
+        with _shared_pg_server(need_pg) as (pg_dsn, pg_cid):
+            tasks = filter_tasks(
+                build_tasks(
+                    stage=args.stage,
+                    cpus=cpus,
+                    cov_dir=cov_dir,
+                    shared_pg_dsn=pg_dsn,
+                    shared_pg_container_id=pg_cid,
+                ),
+                only=only,
+                skip=skip,
+            )
+            print(
+                f"Running {len(tasks)} {args.stage} task(s) in parallel DAG (budget={cpus} cores, "
+                f"xdist=-n {xdist_workers(cpus)}, fail-slow={not args.fail_fast})...",
+                flush=True,
+            )
+            t0 = time.monotonic()
+            results = run_dag(
+                tasks, max_weight=max(3, cpus), fail_fast=args.fail_fast, on_result=_print_result
+            )
+            return _print_summary(results, time.monotonic() - t0)
 
 
 if __name__ == "__main__":

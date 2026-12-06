@@ -7,7 +7,7 @@ from collections.abc import Sequence
 import docker
 
 from pgdorm.testing import PgContainerInfo, TestDB
-from tests.test_support.fixtures import get_test_db_name
+from tests.test_support.fixtures import get_test_db_name, worker_db_dsn
 
 
 def _run_psql(
@@ -51,8 +51,9 @@ def _run_psql(
             return int(result.exit_code), stdout, stderr
         finally:
             client.close()
+    target_dsn = worker_db_dsn(pg_info, database) if database else pg_info.dsn
     res = subprocess.run(
-        ["psql", pg_info.dsn, *base_flags],
+        ["psql", target_dsn, *base_flags],
         input=script,
         text=True,
         capture_output=True,

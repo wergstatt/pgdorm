@@ -22,6 +22,9 @@ class MessySchemaSpec:
     has_varchar_check: bool
     has_composite_pk_fk: bool
     has_partial_index: bool
+    has_view: bool
+    has_sql_function: bool
+    has_trigger: bool
     check_values: tuple[str, ...]
 
 
@@ -32,6 +35,9 @@ _SCHEMA_SPEC_ST = st.builds(
     has_varchar_check=st.booleans(),
     has_composite_pk_fk=st.booleans(),
     has_partial_index=st.booleans(),
+    has_view=st.booleans(),
+    has_sql_function=st.booleans(),
+    has_trigger=st.booleans(),
     check_values=st.lists(
         st.sampled_from(["active", "paused", "deleted", "archived"]),
         min_size=2,
@@ -84,6 +90,38 @@ def _build_ddl(spec: MessySchemaSpec) -> str:
             CREATE INDEX ix_note_account ON account_note (tenant_id, account_id);
             """
         )
+
+    if spec.has_view:
+        stmts.append(
+            "CREATE VIEW account_summary AS SELECT tenant_id, account_id, title FROM account;"
+        )
+
+    if spec.has_sql_function:
+        stmts.append(
+            """
+            CREATE FUNCTION account_label(t TEXT) RETURNS TEXT
+            LANGUAGE sql IMMUTABLE
+            AS $$ SELECT upper(t) $$;
+            """
+        )
+
+    if spec.has_trigger:
+        stmts.append(
+            """
+            CREATE FUNCTION touch_account_title() RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+            BEGIN
+                NEW.title := btrim(NEW.title);
+                RETURN NEW;
+            END;
+            $$;
+            CREATE TRIGGER trg_account_trim
+                BEFORE INSERT ON account
+                FOR EACH ROW
+                EXECUTE FUNCTION touch_account_title();
+            """
+        )
     return "\n".join(stmts)
 
 
@@ -123,6 +161,10 @@ async def test_messy_pg18_schema_bind_and_sync_roundtrip(
         async with await pg.Pool.connect(pg_db.dsn, search_path=src_schema, max_size=2) as src_pool:
             res = await pgm.scaffold_from_db(src_pool, schema=src_schema)
             app = _exec_migration_app(res.code, f"<assimilate_{suffix}>")
+            if spec.has_view:
+                assert len(app.views) >= 1
+            if spec.has_sql_function or spec.has_trigger:
+                assert len(app.routines) >= 1
 
             # Invariant A: scaffold() + plan_adoption compiles cleanly against the messy schema.
             adopted = await pgm.plan_adoption(

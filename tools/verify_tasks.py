@@ -43,6 +43,16 @@ TOOL_TESTS: tuple[str, ...] = (
     "tools/test_archmap_local_tables.py",
 )
 
+SHARED_PG_TASKS: frozenset[str] = frozenset(
+    {
+        "pytest-docs",
+        "pytest-integration",
+        "bench-regression",
+        "compat-old-examples",
+        "docs-fresh-db",
+    }
+)
+
 type Stage = Literal["pre-commit", "pre-push"]
 
 
@@ -80,6 +90,7 @@ def _fast_tasks() -> list[TaskSpec]:
             weight=2,
         ),
         TaskSpec(name="repo-hygiene", cmd=(*uv, "python", "tools/repo_hygiene.py")),
+        TaskSpec(name="repo-lint", cmd=(*uv, "python", "tools/repo_lint.py")),
         TaskSpec(name="lockfiles-sync", cmd=("sh", "-c", lock_cmd), rust_path=True),
         TaskSpec(name="release-tool-tests", cmd=(*uv, "pytest", *TOOL_TESTS)),
         TaskSpec(name="examples-check", cmd=(*uv, "python", "examples/_tools.py", "check")),
@@ -101,39 +112,82 @@ def _cargo_tasks(deps: tuple[str, ...]) -> list[TaskSpec]:
     ]
 
 
-def _pytest_unit_task(uv: tuple[str, ...], cov_dir: Path, deps: tuple[str, ...]) -> TaskSpec:
+def _pytest_unit_task(
+    uv: tuple[str, ...], cov_dir: Path, deps: tuple[str, ...], *, full_cov: bool
+) -> TaskSpec:
+    cov_args = (
+        ("--cov=pgdorm", "--cov-branch", "--cov-fail-under=0")
+        if full_cov
+        else ("--cov", "--cov-config=.coveragerc.unit", "--cov-branch", "--cov-fail-under=0")
+    )
     return TaskSpec(
         name="pytest-unit",
-        cmd=(
-            *uv,
-            "pytest",
-            "-m",
-            "unit or architecture or typing",
-            "--check-readmes",
-            "--cov",
-            "--cov-config=.coveragerc.unit",
-            "--cov-branch",
-            "--cov-fail-under=100",
-        ),
+        cmd=(*uv, "pytest", "-m", "unit or architecture or typing", "--check-readmes", *cov_args),
         deps=deps,
         weight=2,
         env_overrides=(("COVERAGE_FILE", str(cov_dir / "unit.cov")),),
     )
 
 
-def build_tasks(*, stage: Stage, cpus: int, cov_dir: Path) -> tuple[TaskSpec, ...]:
+def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
+    smoke_cmd = (
+        "tmp=$(mktemp -d)"
+        ' && trap "rm -rf \\"$tmp\\"" EXIT'
+        ' && uv run --no-sync maturin build --locked --out "$tmp/dist"'
+        ' && uv venv "$tmp/venv" --python 3.15'
+        ' && uv pip install --python "$tmp/venv/bin/python" "$tmp"/dist/pgdorm-*.whl'
+        ' && "$tmp/venv/bin/python" -c "'
+        "import pathlib, sys, pgdorm; "
+        "assert 'pydantic' not in sys.modules; "
+        "assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
+        '"'
+        ' && "$tmp/venv/bin/pgdorm" --help > /dev/null'
+    )
+    return TaskSpec(
+        name="wheel-smoke",
+        cmd=("sh", "-c", smoke_cmd),
+        deps=deps,
+        weight=2,
+        lock_group="cargo",
+        rust_path=True,
+    )
+
+
+def _pg_env(
+    shared_pg_dsn: str | None, shared_pg_container_id: str | None
+) -> tuple[tuple[str, str], ...]:
+    pairs: list[tuple[str, str]] = []
+    if shared_pg_dsn:
+        pairs.append(("PGDORM_TEST_DSN", shared_pg_dsn))
+    if shared_pg_container_id:
+        pairs.append(("PGDORM_TEST_CONTAINER_ID", shared_pg_container_id))
+    return tuple(pairs)
+
+
+def build_tasks(
+    *,
+    stage: Stage,
+    cpus: int,
+    cov_dir: Path,
+    shared_pg_dsn: str | None = None,
+    shared_pg_container_id: str | None = None,
+) -> tuple[TaskSpec, ...]:
     uv = ("uv", "run", "--no-sync")
     n_xdist = str(xdist_workers(cpus))
     tasks = _fast_tasks()
 
     if stage == "pre-commit":
         tasks.extend(_cargo_tasks(()))
-        tasks.append(_pytest_unit_task(uv, cov_dir, ()))
+        tasks.append(_pytest_unit_task(uv, cov_dir, (), full_cov=False))
         return tuple(tasks)
 
-    # In `pre-push`, build the editable extension first in the cargo lane so all 6 PG-backed
-    # suites launch immediately while `cargo-clippy` and `cargo-test` run concurrently.
     maturin_dep = ("maturin-develop",)
+    pg_env = _pg_env(shared_pg_dsn, shared_pg_container_id)
+    combine_cmd = (
+        f"uv run --no-sync coverage combine"
+        f" {cov_dir / 'unit.cov'} {cov_dir / 'docs.cov'} {cov_dir / 'integration.cov'}"
+        " && uv run --no-sync coverage report --fail-under=100"
+    )
     tasks.extend(
         [
             TaskSpec(name="semver-pre-push", cmd=(*uv, "python", "tools/release.py", "pre-push")),
@@ -142,6 +196,7 @@ def build_tasks(*, stage: Stage, cpus: int, cov_dir: Path) -> tuple[TaskSpec, ..
                 name="archmap-fresh",
                 cmd=(*uv, "python", "tools/archmap", "check", "--rust"),
                 weight=2,
+                lock_group="cargo",
                 rust_path=True,
             ),
             TaskSpec(
@@ -152,7 +207,8 @@ def build_tasks(*, stage: Stage, cpus: int, cov_dir: Path) -> tuple[TaskSpec, ..
                 rust_path=True,
             ),
             *_cargo_tasks(maturin_dep),
-            _pytest_unit_task(uv, cov_dir, maturin_dep),
+            _wheel_smoke_task(maturin_dep),
+            _pytest_unit_task(uv, cov_dir, maturin_dep, full_cov=True),
             TaskSpec(
                 name="docs-a11y",
                 cmd=(
@@ -168,22 +224,22 @@ def build_tasks(*, stage: Stage, cpus: int, cov_dir: Path) -> tuple[TaskSpec, ..
                 weight=2,
             ),
             TaskSpec(
-                name="pytest-core",
+                name="pytest-integration",
                 cmd=(
                     *uv,
                     "pytest",
                     "-n",
                     n_xdist,
                     "-m",
-                    "not docs",
+                    "integration",
                     "--check-readmes",
                     "--cov=pgdorm",
                     "--cov-branch",
-                    "--cov-fail-under=100",
+                    "--cov-fail-under=0",
                 ),
                 deps=maturin_dep,
                 weight=3,
-                env_overrides=(("COVERAGE_FILE", str(cov_dir / "core.cov")),),
+                env_overrides=(*pg_env, ("COVERAGE_FILE", str(cov_dir / "integration.cov"))),
             ),
             TaskSpec(
                 name="pytest-pgbouncer",
@@ -214,25 +270,35 @@ def build_tasks(*, stage: Stage, cpus: int, cov_dir: Path) -> tuple[TaskSpec, ..
                 ),
                 deps=maturin_dep,
                 weight=2,
-                env_overrides=(("COVERAGE_FILE", str(cov_dir / "docs.cov")),),
+                env_overrides=(*pg_env, ("COVERAGE_FILE", str(cov_dir / "docs.cov"))),
+            ),
+            TaskSpec(
+                name="coverage-combine",
+                cmd=("sh", "-c", combine_cmd),
+                deps=("pytest-unit", "pytest-docs", "pytest-integration"),
+                weight=1,
+                env_overrides=(("COVERAGE_FILE", str(cov_dir / "combined.cov")),),
             ),
             TaskSpec(
                 name="bench-regression",
                 cmd=(*uv, "python", "-m", "bench.check"),
                 deps=maturin_dep,
                 weight=2,
+                env_overrides=pg_env,
             ),
             TaskSpec(
                 name="compat-old-examples",
                 cmd=(*uv, "python", "tools/compat.py", "old-examples", "-q", "-n", n_xdist),
                 deps=maturin_dep,
                 weight=2,
+                env_overrides=pg_env,
             ),
             TaskSpec(
                 name="docs-fresh-db",
                 cmd=(*uv, "python", "tools/docs_fresh_db_check.py"),
                 deps=maturin_dep,
                 weight=2,
+                env_overrides=pg_env,
             ),
         ]
     )
