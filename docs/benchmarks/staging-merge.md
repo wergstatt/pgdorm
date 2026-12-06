@@ -11,7 +11,7 @@ Synchronize a **2,000-row partner feed** (1,000 rate updates + 1,000 new SKUs) a
 <!-- dorm:bench staging_merge -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **221.9M** (55.6M + 166.3M) | 891.9 KiB | 13.15 ms | 127.9 KiB / 107.8 KiB | 21.53 ms |
+| **pgdorm** | **1** | **217.2M** (49.9M + 167.3M) | 1.29 MiB | 13.67 ms | 127.9 KiB / 107.8 KiB | 21.77 ms |
 | SQLAlchemy 2 | **5** | **532.6M** (303.3M + 229.4M) | 3.94 MiB | 16.13 ms | 259.7 KiB / 112.3 KiB | 54.85 ms |
 | SQLModel | **5** | **544.5M** (317.0M + 227.5M) | 4.15 MiB | 16.23 ms | 259.7 KiB / 112.3 KiB | 55.14 ms |
 | Peewee | **7** | **851.5M** (647.7M + 203.9M) | 3.33 MiB | 16.01 ms | 304.7 KiB / 82.0 KiB | 71.10 ms |
@@ -34,7 +34,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **1 RTT** · **55.6M** instr · 21.53 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **1 RTT** · **49.9M** instr · 21.77 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _MERGE_FEED_STMT = (

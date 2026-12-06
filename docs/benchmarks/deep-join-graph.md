@@ -16,7 +16,7 @@ Hydrate **200 active Elephant Dormitory stays** across **7 linked tables** witho
 <!-- dorm:bench deep_join_graph -->
 | ORM | Instr (Client + PG) | Retained/stay | RTTs | SQL shapes | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **53.4M** (34.1M + 19.4M) | 2.6 KiB | 2 | 0 | 1.29 ms | 5.74 ms |
+| **pgdorm** | **50.7M** (31.1M + 19.6M) | 2.9 KiB | 2 | 0 | 1.58 ms | 5.88 ms |
 | Django ORM | **146.1M** (121.2M + 24.9M) | 6.8 KiB | 3 | 6 | 1.12 ms | 12.88 ms |
 | SQLAlchemy 2 | **151.6M** (119.7M + 31.9M) | 17.1 KiB | 5 | 0 | 2.09 ms | 16.89 ms |
 | Peewee | **156.9M** (118.9M + 38.1M) | 9.6 KiB | 3 | 6 | 2.35 ms | 14.12 ms |
@@ -41,7 +41,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **2 RTTs** · **34.1M** instr · 5.74 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **2 RTTs** · **31.1M** instr · 5.88 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:

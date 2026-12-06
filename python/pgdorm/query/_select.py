@@ -371,6 +371,15 @@ def select(table: CteTarget | UnnestSource) -> Select[ResultRow]: ...
 
 
 def select(table: AnyTable | CteTarget | UnnestSource) -> Select[QueryRow]:
+    # perf: fast-path tables before @runtime_checkable Protocol isinstance(CteTarget)
+    if hasattr(table, "__pg_table__"):
+        # typing-boundary: __pg_table__ sentinel narrows to AnyTable without Protocol MRO walk
+        base_table, table_alias = unwrap_table_alias(table)  # ty: ignore[invalid-argument-type]
+        return Select(
+            _source=TableSource(table=base_table, alias=table_alias),
+            _projection=_ALL_TABLE_COLS,
+            _joins=build_cti_joins(base_table, table_alias),
+        )
     if isinstance(table, CteTarget):
         return Select(_source=CteSource(name=table.name, target=table))
     if isinstance(table, UnnestSource):
@@ -381,15 +390,8 @@ def select(table: AnyTable | CteTarget | UnnestSource) -> Select[QueryRow]:
             f"pg.select(...) expects a Table, Cte, or UnnestSource, got column "
             f"{owner}.{table.name}; use pg.select({owner}).columns({owner}.{table.name}) instead"
         )
-    if not hasattr(table, "__pg_table__"):
-        raise QueryBuildError(
-            f"pg.select(...) expects a Table, Cte, or UnnestSource, got {type(table).__name__}"
-        )
-    base_table, table_alias = unwrap_table_alias(table)
-    return Select(
-        _source=TableSource(table=base_table, alias=table_alias),
-        _projection=_ALL_TABLE_COLS,
-        _joins=build_cti_joins(base_table, table_alias),
+    raise QueryBuildError(
+        f"pg.select(...) expects a Table, Cte, or UnnestSource, got {type(table).__name__}"
     )
 
 

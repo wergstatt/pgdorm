@@ -17,7 +17,7 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 <!-- dorm:bench workflow_checkin -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| **pgdorm** | **5.4M** (1.5M + 3.9M) | 2 | 0.81 ms | 3.72 ms |
+| **pgdorm** | **7.9M** (4.1M + 3.8M) | 2 | 0.34 ms | 3.21 ms |
 | SQLDataclass | **12.7M** (5.1M + 7.5M) | 9 | 0.32 ms | 5.29 ms |
 | Peewee | **13.3M** (6.0M + 7.3M) | 9 | 0.30 ms | 5.61 ms |
 | Tortoise ORM | **13.5M** (6.2M + 7.3M) | 10 | 0.32 ms | 5.13 ms |
@@ -43,7 +43,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **2 RTTs** · **5.8M** instr · 3.00 ms · [`pgdorm_adapter.py`](../../bench/adapters/workflow_pgdorm.py)
+**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **2 RTTs** · **7.0M** instr · 3.33 ms · [`pgdorm_adapter.py`](../../bench/adapters/workflow_pgdorm.py)
 
 ```python title="bench/adapters/workflow_pgdorm.py"
 _PREP_WF_GUEST = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))

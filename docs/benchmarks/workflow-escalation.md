@@ -21,12 +21,12 @@ Because hops 1–5 are strictly serial, **no ORM can pipeline them away**. `pgdo
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
 | SQLDataclass | **10.2M** (4.3M + 5.9M) | 9 | 0.21 ms | 4.83 ms |
-| **pgdorm** | **10.8M** (6.0M + 4.8M) | 6 | 0.17 ms | 4.24 ms |
 | SQLAlchemy 2 | **12.3M** (6.5M + 5.8M) | 8 | 0.17 ms | 5.51 ms |
 | SQLModel | **12.6M** (6.8M + 5.7M) | 8 | 0.17 ms | 5.66 ms |
 | Tortoise ORM | **12.8M** (5.9M + 6.9M) | 10 | 0.21 ms | 5.15 ms |
 | Peewee | **12.8M** (5.9M + 7.0M) | 9 | 0.19 ms | 5.31 ms |
 | Django ORM | **13.1M** (6.1M + 7.0M) | 9 | 0.18 ms | 5.45 ms |
+| **pgdorm** | **14.6M** (9.8M + 4.9M) | 6 | 0.20 ms | 5.23 ms |
 | Piccolo ORM | **21.0M** (6.6M + 14.4M) | 10 | 0.19 ms | 5.24 ms |
 <!-- /dorm:bench -->
 
@@ -43,7 +43,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **6 RTTs** · **6.0M** instr · 4.24 ms · [`pgdorm_adapter.py`](../../bench/adapters/workflow_pgdorm.py)
+**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **6 RTTs** · **9.8M** instr · 5.23 ms · [`pgdorm_adapter.py`](../../bench/adapters/workflow_pgdorm.py)
 
 ```python title="bench/adapters/workflow_pgdorm.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:

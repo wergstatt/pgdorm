@@ -11,7 +11,7 @@ Export **20,000 rows** from PostgreSQL into a `polars.DataFrame`, and ingest **2
 <!-- dorm:bench arrow_polars -->
 | ORM | Exp Instr (C + PG) | Exp Peak Py | Exp RTTs | Ing Instr (C + PG) | Ing Peak Py | Ing RTTs |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **225.0M** (101.0M + 124.0M) | 9.1 KiB | 1 | **421.9M** (129.4M + 292.6M) | 7.0 KiB | 2 |
+| **pgdorm** | **217.6M** (92.3M + 125.3M) | 538.0 KiB | 1 | **396.1M** (103.3M + 292.7M) | 535.8 KiB | 2 |
 | Django ORM | **749.3M** (609.0M + 140.3M) | 12.56 MiB | 1 | **5.12B** (4.53B + 586.3M) | 17.45 MiB | 3 |
 | Piccolo ORM | **862.2M** (738.8M + 123.3M) | 12.77 MiB | 2 | **9.46B** (7.90B + 1.56B) | 20.26 MiB | 7 |
 | SQLDataclass | **898.8M** (757.6M + 141.2M) | 7.47 MiB | 3 | **4.93B** (2.70B + 2.23B) | 14.21 MiB | 4 |
@@ -22,9 +22,9 @@ Export **20,000 rows** from PostgreSQL into a `polars.DataFrame`, and ingest **2
 <!-- /dorm:bench -->
 
 > [!TIP]
-> **🦀 Ferris' basement: Why Polars ingest is <!-- dorm:benchval arrow_polars.ingest.ratio_range -->7×–22×<!-- /dorm:benchval --> fewer CPU instructions**
+> **🦀 Ferris' basement: Why Polars ingest is <!-- dorm:benchval arrow_polars.ingest.ratio_range -->8×–24×<!-- /dorm:benchval --> fewer CPU instructions**
 >
-> Peer ORMs must convert 20,000 columnar Polars rows into 20,000 Python `dict`s or model instances, encode each parameter, and ship chunked multi-row `INSERT`s across the wire. `pgdorm`'s `copy_from_arrow()` reads the Arrow C Stream buffers directly inside Rust and streams binary `COPY FROM STDIN (FORMAT binary)` straight into PostgreSQL — peaking at **<!-- dorm:benchval arrow_polars.ingest.pgdorm.peak_py -->7.0 KiB<!-- /dorm:benchval -->** of Python heap instead of <!-- dorm:benchval arrow_polars.ingest.peers.peak_py_range -->12.32 MiB–29.18 MiB<!-- /dorm:benchval -->. (Arrow buffers and the temporary `COPY` decode buffer live in compact native Rust memory outside Python `tracemalloc`.)
+> Peer ORMs must convert 20,000 columnar Polars rows into 20,000 Python `dict`s or model instances, encode each parameter, and ship chunked multi-row `INSERT`s across the wire. `pgdorm`'s `copy_from_arrow()` reads the Arrow C Stream buffers directly inside Rust and streams binary `COPY FROM STDIN (FORMAT binary)` straight into PostgreSQL — peaking at **<!-- dorm:benchval arrow_polars.ingest.pgdorm.peak_py -->535.8 KiB<!-- /dorm:benchval -->** of Python heap instead of <!-- dorm:benchval arrow_polars.ingest.peers.peak_py_range -->12.32 MiB–29.18 MiB<!-- /dorm:benchval -->. (Arrow buffers and the temporary `COPY` decode buffer live in compact native Rust memory outside Python `tracemalloc`.)
 >
 > **Install footprint:** `pgdorm`'s Arrow C Stream bridge (`copy_to_arrow()` / `copy_from_arrow()`) is built into the `1.95 MiB` base wheel and hands batches straight to Polars via `__arrow_c_stream__` — no `pyarrow` install is needed for Polars-only pipelines. If you also want `pyarrow.Table` objects via the optional `pgdorm[arrow]` extra, `pyarrow` adds `+35.60 MiB` wheel / `+124.23 MiB` unpacked. See [Package & Wheel Footprint](package-footprint.md).
 
@@ -36,7 +36,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · Export **101.0M** (1 RTT) · Ingest **129.4M** (2 RTTs) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · Export **92.3M** (1 RTT) · Ingest **103.3M** (2 RTTs) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def export_events_to_polars(self) -> pl.DataFrame:

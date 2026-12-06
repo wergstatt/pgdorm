@@ -113,7 +113,8 @@ class ExprBase:
 
 
 def _resolve_cmp_rhs_override(expr_pg_type: str | None, other: object) -> RustExpr | None:
-    if not isinstance(other, _ToRustValue):
+    # perf: hasattr avoids @runtime_checkable Protocol MRO walk on every predicate operand
+    if not hasattr(other, "_to_rust_value"):
         override = resolve_cmp_param_pg_type(expr_pg_type, other)
         if override is not None:
             # typing-boundary: mixed numeric scalar override verified by _arith

@@ -13,11 +13,11 @@ This is the simplest everyday ORM query — and an **honest trade-off** where li
 <!-- dorm:bench point_lookup -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1.1M** (398k + 693k) | 1 | 0.04 ms | 0.82 ms |
 | Peewee | **1.6M** (923k + 703k) | 1 | 0.02 ms | 0.84 ms |
 | Django ORM | **1.8M** (933k + 827k) | 1 | 0.03 ms | 0.88 ms |
 | Piccolo ORM | **2.4M** (1.1M + 1.3M) | 2 | 0.04 ms | 1.27 ms |
 | Tortoise ORM | **2.6M** (1.2M + 1.4M) | 2 | 0.03 ms | 1.34 ms |
+| **pgdorm** | **2.9M** (2.0M + 811k) | 1 | 0.07 ms | 1.29 ms |
 | SQLDataclass | **2.9M** (891k + 2.0M) | 3 | 0.04 ms | 1.45 ms |
 | SQLAlchemy 2 | **3.2M** (1.5M + 1.7M) | 3 | 0.05 ms | 1.90 ms |
 | SQLModel | **3.5M** (1.6M + 1.9M) | 3 | 0.04 ms | 1.92 ms |
@@ -37,7 +37,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **1 RTT** · **904k** instr · 1.19 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **1 RTT** · **2.3M** instr · 1.35 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
