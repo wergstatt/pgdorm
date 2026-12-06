@@ -286,7 +286,6 @@ verify-release:
       - verify-suite.yml
     reports:
       dotenv: release.env
-    expire_in: 1 month
   rules:
     - *is-default-or-release-branch
 
@@ -326,7 +325,6 @@ run-verify-suite:
     - cargo llvm-cov --locked --workspace --exclude pgdorm-py --fail-under-lines 62 --cobertura --output-path rust-coverage.xml
   artifacts:
     when: always
-    expire_in: 1 week
     reports:
       coverage_report:
         coverage_format: cobertura
@@ -376,7 +374,6 @@ build-dev-wheel:
     paths:
       - dist/*.tar.gz
       - dist/*.whl
-    expire_in: 2 hours
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -425,7 +422,6 @@ build-sdist:
     name: "pgdorm-sdist-${RELEASE_TAG}"
     paths:
       - dist/*.tar.gz
-    expire_in: 1 month
   rules:
     - *is-default-or-release-branch
 
@@ -439,7 +435,6 @@ build-wheel-linux-x86_64:
     name: "pgdorm-wheel-linux-x86_64-${RELEASE_TAG}"
     paths:
       - dist/*.whl
-    expire_in: 1 month
   rules:
     - *is-default-or-release-branch
 
@@ -464,7 +459,6 @@ build-wheel-linux-aarch64:
     name: "pgdorm-wheel-linux-aarch64-${RELEASE_TAG}"
     paths:
       - dist/*.whl
-    expire_in: 1 month
   rules:
     - *is-default-or-release-branch
 
@@ -504,7 +498,6 @@ unit-and-architecture:
     - COVERAGE_FILE=unit.cov uv run --no-sync pytest -m "unit or typing or architecture" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --junitxml=junit-unit.xml
   artifacts:
     when: always
-    expire_in: 1 week
     paths:
       - unit.cov
     reports:
@@ -563,7 +556,6 @@ integration-pg18:
     - COVERAGE_FILE=integration.cov uv run --no-sync pytest -n 4 --pg=18 -m integration --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --junitxml=junit-pg18.xml -v
   artifacts:
     when: always
-    expire_in: 1 week
     paths:
       - integration.cov
     reports:
@@ -602,7 +594,6 @@ docs-examples:
     - uv run --no-sync python tools/compat.py old-examples -q
   artifacts:
     when: always
-    expire_in: 1 week
     paths:
       - docs.cov
     reports:
@@ -625,7 +616,6 @@ coverage-combine:
   coverage: '/(?i)total.*? (100(?:\.0+)?\%|[1-9]?\d(?:\.\d+)?\%)$/'
   artifacts:
     when: always
-    expire_in: 1 week
     reports:
       coverage_report:
         coverage_format: cobertura
@@ -640,7 +630,6 @@ integration-pgbouncer:
     - uv run --no-sync pytest -n 4 --pg=18 --pgbouncer -m integration --check-readmes --junitxml=junit-pgbouncer.xml -v
   artifacts:
     when: always
-    expire_in: 1 week
     reports:
       junit: junit-pgbouncer.xml
 
@@ -701,7 +690,6 @@ pages:
   artifacts:
     paths:
       - public
-    expire_in: 1 week
   rules:
     - *is-default-branch
 
@@ -752,7 +740,6 @@ publish-pypi:
     paths:
       - SHA256SUMS
       - dist/*.publish.attestation
-    expire_in: 1 month
   rules:
     - *is-default-or-release-branch
 
