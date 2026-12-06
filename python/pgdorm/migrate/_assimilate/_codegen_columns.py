@@ -173,7 +173,12 @@ def _is_plain_fk_index(
     classified: ClassifiedFks,
     col_map: Mapping[str, ColumnSnapshot],
 ) -> bool:
-    if idx.columns not in classified.fk_auto_index_cols or idx.unique or any(idx.column_orders):
+    if (
+        any(idx.exprs)
+        or idx.columns not in classified.fk_auto_index_cols
+        or idx.unique
+        or any(idx.column_orders)
+    ):
         return False
     if len(idx.columns) == 1:
         col = col_map.get(idx.columns[0])
@@ -188,6 +193,7 @@ def _is_plain_fk_index(
 def _is_inlinable_plain_index(idx: IndexSnapshot) -> bool:
     return (
         len(idx.columns) == 1
+        and not any(idx.exprs)
         and not idx.unique
         and not any(idx.column_orders)
         and idx.where_sql is None
@@ -288,6 +294,20 @@ def _render_unique_constraints(
     return out
 
 
+def _render_index_key(
+    idx: IndexSnapshot,
+    i: int,
+    col: str,
+    legacy_flag: list[bool],
+) -> str:
+    expr = idx.exprs[i] if i < len(idx.exprs) else None
+    if expr is not None:
+        legacy_flag.append(True)
+        return f"pgm.legacy_index_expr({expr!r})"
+    order = idx.column_orders[i] if i < len(idx.column_orders) else ""
+    return render_index_col(col, order)
+
+
 def _render_index_constraint(
     idx: IndexSnapshot,
     col_types: Mapping[str, str],
@@ -296,8 +316,7 @@ def _render_index_constraint(
     legacy_flag: list[bool],
 ) -> str:
     col_args = ", ".join(
-        render_index_col(c, idx.column_orders[i] if i < len(idx.column_orders) else "")
-        for i, c in enumerate(idx.columns)
+        _render_index_key(idx, i, c, legacy_flag) for i, c in enumerate(idx.columns)
     )
     i_parts = [col_args]
     if idx.using is not None and idx.using.lower() != "btree":
@@ -353,7 +372,6 @@ def render_table_constraints(ctx: _TableRenderCtx, *, is_tt: bool = False) -> li
     for idx in tbl.indexes:
         skip = (
             not idx.columns
-            or any(idx.exprs)
             or _is_plain_fk_index(idx, ctx.classified, tbl.column_map())
             or (_is_inlinable_plain_index(idx) and idx.columns[0] in ctx.hints.index_cols)
         )

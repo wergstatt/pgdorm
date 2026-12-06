@@ -31,6 +31,13 @@ class LegacyWhere:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class LegacyIndexExpr:
+    """Migrate-only wrapper for legacy PostgreSQL functional index expressions."""
+
+    expr_sql: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class _IndexOrder:
     col_ref: ColRefArg
     desc: bool = False
@@ -38,7 +45,7 @@ class _IndexOrder:
     nulls_last: bool = False
 
 
-type IndexColArg = ColRefArg | _IndexOrder | OrderSpec | ExprBase
+type IndexColArg = ColRefArg | _IndexOrder | OrderSpec | ExprBase | LegacyIndexExpr
 
 
 def canonical_index_order(*, desc: bool, nulls_first: bool, nulls_last: bool) -> IndexOrder:

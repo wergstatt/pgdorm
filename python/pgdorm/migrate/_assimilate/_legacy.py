@@ -4,6 +4,7 @@ from pgdorm.model import (
     Check,
     Col,
     Generated,
+    LegacyIndexExpr,
     LegacyWhere,
     PgValue,
     ServerDefault,
@@ -29,6 +30,14 @@ def legacy_where(expr_sql: str) -> LegacyWhere:
     if not stripped:
         raise ValueError("pgm.legacy_where(...) requires a non-empty SQL predicate")
     return LegacyWhere(expr_sql=stripped)
+
+
+def legacy_index_expr(expr_sql: str) -> LegacyIndexExpr:
+    """Wrap a legacy PostgreSQL functional index expression kept verbatim during assimilation."""
+    stripped = expr_sql.strip()
+    if not stripped:
+        raise ValueError("pgm.legacy_index_expr(...) requires a non-empty SQL expression")
+    return LegacyIndexExpr(expr_sql=stripped)
 
 
 def legacy_generated[T: PgValue](col: Col[T], expr_sql: str) -> Generated:

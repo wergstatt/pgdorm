@@ -2,11 +2,13 @@ from pgdorm.migrate._assimilate._adoption import (
     AdoptionImpactWarning,
     AdoptionMap,
     AdoptionPlan,
+    SuggestOptions,
     TableMapping,
     assimilate_column_name,
     assimilate_table_name,
     singularize_ident,
     suggest_adoption_map,
+    suggest_adoption_with_options,
 )
 from pgdorm.migrate._assimilate._adoption_ops import (
     build_adoption_ops,
@@ -45,9 +47,11 @@ from pgdorm.migrate._assimilate._external import (
     split_plan_phases,
 )
 from pgdorm.migrate._assimilate._legacy import (
+    LegacyIndexExpr,
     legacy_check,
     legacy_default,
     legacy_generated,
+    legacy_index_expr,
     legacy_where,
 )
 from pgdorm.migrate._assimilate._legacy_routines import (
@@ -89,6 +93,7 @@ __all__ = [
     "ExternalPlanPhases",
     "ExternalSqlExecutor",
     "FkMetaInfo",
+    "LegacyIndexExpr",
     "LegacyRoutines",
     "OnboardingFinding",
     "OnboardingReport",
@@ -98,6 +103,7 @@ __all__ = [
     "ScaffoldResult",
     "SequenceState",
     "SerialConversionSpec",
+    "SuggestOptions",
     "TableMapping",
     "TriggerInfo",
     "TypeTableCandidate",
@@ -117,6 +123,7 @@ __all__ = [
     "legacy_check",
     "legacy_default",
     "legacy_generated",
+    "legacy_index_expr",
     "legacy_routines",
     "legacy_where",
     "parse_nextval_ref",
@@ -128,6 +135,7 @@ __all__ = [
     "snake_to_pascal",
     "split_plan_phases",
     "suggest_adoption_map",
+    "suggest_adoption_with_options",
     "sync_identity_from_max",
     "validate_adoption_map",
 ]

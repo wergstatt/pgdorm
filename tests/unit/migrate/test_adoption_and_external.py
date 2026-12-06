@@ -209,8 +209,8 @@ def test_suggest_validate_and_build_adoption_ops_with_pk_surrogate_and_cycles() 
     assert suggested.tables["user_roles"].pk_strategy == "add_surrogate"
     assert suggested.tables["countries"].pk_strategy == "add_surrogate"
     assert suggested.tables["logs"].pk_strategy == "add_surrogate"
-    assert suggested.tables["items"].target == "item_2"
-    assert suggested.tables["kinds"].target == "kind_2_type"
+    assert suggested.tables["items"].target == "item_v2"
+    assert suggested.tables["kinds"].target == "kind_v2_type"
 
     # Build adoption ops for a clean 2-table + surrogate-PK + cyclic-rename scenario!
     mini_live = pgm.SchemaSnapshot(

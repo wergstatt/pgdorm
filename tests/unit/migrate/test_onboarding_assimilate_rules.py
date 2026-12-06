@@ -25,11 +25,11 @@ def test_interval_precision_and_fields_scaffold_to_timedelta() -> None:
         },
     )
     res = pgm.scaffold_models(snap, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
-    assert "from datetime import timedelta" in res.code
-    assert "ttl: pg.Col[timedelta]" in res.code
-    assert "window_val: pg.Col[timedelta]" in res.code
-    assert "step: pg.Col[timedelta]" in res.code
-    assert "spans: pg.Col[list[timedelta]]" in res.code
+    assert "import datetime as _dt" in res.code
+    assert "ttl: pg.Col[_dt.timedelta]" in res.code
+    assert "window_val: pg.Col[_dt.timedelta]" in res.code
+    assert "step: pg.Col[_dt.timedelta]" in res.code
+    assert "spans: pg.Col[list[_dt.timedelta]]" in res.code
     assert not res.warnings
 
 
@@ -163,7 +163,7 @@ def test_native_pg_enum_assimilates_to_type_table() -> None:
     res_col = pgm.scaffold_models(
         colliding, adoption=adoption, mode=pgm.enums.ScaffoldMode.ASSIMILATE
     )
-    assert "OrderStatus2Type" in res_col.code
+    assert "OrderStatusV2Type" in res_col.code
 
 
 def test_adoption_helper_edge_cases() -> None:

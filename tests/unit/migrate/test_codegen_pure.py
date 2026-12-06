@@ -507,10 +507,10 @@ def test_modernize_and_uuidv7_surrogate_pure() -> None:
         type_table_rows={"order_statuses": (("1", "open"),)},
     )
     assert "account_id: pg.Col[int] = pg.pk(default=pg.identity())" in res.code
-    assert "ext_token: pg.Col[UUID] = pg.col(default=pg.uuidv4())" in res.code
-    assert "session_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7())" in res.code
-    assert "token_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7())" in res.code
-    assert "user_role_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7())" in res.code
+    assert "ext_token: pg.Col[_uuid.UUID] = pg.col(default=pg.uuidv4())" in res.code
+    assert "session_id: pg.Col[_uuid.UUID] = pg.pk(default=pg.uuidv7())" in res.code
+    assert "token_id: pg.Col[_uuid.UUID] = pg.pk(default=pg.uuidv7())" in res.code
+    assert "user_role_id: pg.Col[_uuid.UUID] = pg.pk(default=pg.uuidv7())" in res.code
     assert "migrate_serial_to_identity=True" in res.code
     assert "migrate_uuid_to_uuidv7=True" in res.code
     assert "surrogate_pk=pgm.enums.SurrogatePkType.UUIDV7" in res.code
@@ -612,8 +612,8 @@ def test_scaffold_opinionated_sugar_inlining_and_edge_cases() -> None:
     res = pgm.scaffold_models(snap, enum_types={"tier_enum": ("free", "pro")})
     assert "handle: pg.Col[str] = pg.col(max_len=40, unique=True)" in res.code
     assert "labels: pg.Col[list[Annotated[str, pg.MaxLen(12)]]]" in res.code
-    assert "rates: pg.Col[list[Annotated[Decimal, pg.Numeric(6, 2)]]]" in res.code
-    assert "scores: pg.Col[list[Annotated[Decimal, pg.Numeric(6)]]]" in res.code
+    assert "rates: pg.Col[list[Annotated[_decimal.Decimal, pg.Numeric(6, 2)]]]" in res.code
+    assert "scores: pg.Col[list[Annotated[_decimal.Decimal, pg.Numeric(6)]]]" in res.code
     assert (
         "tier_enum_type_id: pg.Col[TierEnumType] = "
         "pg.fk(TierEnumType, on_delete=pg.enums.OnDelete.RESTRICT, unique=True)"
@@ -732,12 +732,12 @@ def test_scaffold_expr_translator_and_legacy_fallbacks() -> None:
     )
     snap = pgm.SchemaSnapshot(schema="app", tables={"expr_probe": tbl})
     res = pgm.scaffold_models(snap, emit_app=False)
-    assert "from decimal import Decimal" in res.code
+    assert "import decimal as _decimal" in res.code
     assert "import pgdorm.migrate as pgm" in res.code
     assert "pg.Check((cls.a > 0) & (cls.b < 10))" in res.code
     assert 'pg.Check((cls.tag == "x\'y") | (cls.flag == True))' in res.code
     assert "pg.Check(cls.a == cls.b)" in res.code
-    assert "pg.Check(cls.price >= Decimal('1.50'))" in res.code
+    assert "pg.Check(cls.price >= _decimal.Decimal('1.50'))" in res.code
     assert "pg.Check(cls.flag == False)" in res.code
     assert "pg.Check(cls.tag.in_any(['a', 'b']))" in res.code
     assert "pg.Check(cls.note.is_not_null())" in res.code
@@ -868,9 +868,9 @@ def test_scaffold_adopts_conventional_audit_columns_as_stamps() -> None:
         },
     )
     code = pgm.scaffold_models(snap).code
-    assert "created_at: pg.Col[datetime] = pg.created_at()" in code
-    assert "updated_at: pg.Col[datetime] = pg.updated_at()" in code
-    assert "checked_out_at: pg.Col[datetime] = pg.col(default=pg.now())" in code
+    assert "created_at: pg.Col[_dt.datetime] = pg.created_at()" in code
+    assert "updated_at: pg.Col[_dt.datetime] = pg.updated_at()" in code
+    assert "checked_out_at: pg.Col[_dt.datetime] = pg.col(default=pg.now())" in code
     # A naive `timestamp` created_at is not a stamp: it keeps its own type and default.
     assert code.count("pg.created_at()") == 1
     _exec_scaffold(code)
@@ -899,8 +899,8 @@ def test_render_str_literal_default_numeric_and_float() -> None:
         },
     )
     code = pgm.scaffold_models(live).code
-    assert "from decimal import Decimal" in code
-    assert "Decimal('12.34')" in code
+    assert "import decimal as _decimal" in code
+    assert "_decimal.Decimal('12.34')" in code
     assert "1.5" in code
 
 
