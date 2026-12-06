@@ -1,3 +1,4 @@
+from pgdorm.enums import PgInfinity
 from pgdorm.model._auto_ident import (
     auto_ck_ident,
     auto_fk_ident,
@@ -116,9 +117,11 @@ from pgdorm.model._type_table import TypeTable
 from pgdorm.model._types import (
     UNSET,
     BigInt,
+    Cidr,
     CustomType,
     Float4,
     FrameBound,
+    Inet,
     Int2,
     Int4,
     Json,
@@ -158,6 +161,7 @@ __all__ = [
     "Assign",
     "BigInt",
     "Check",
+    "Cidr",
     "Col",
     "ColBase",
     "Create",
@@ -175,6 +179,7 @@ __all__ = [
     "FrozenRegistry",
     "Generated",
     "Index",
+    "Inet",
     "InheritanceInfo",
     "Int2",
     "Int4",
@@ -195,6 +200,7 @@ __all__ = [
     "ParamRefBase",
     "PartitionBy",
     "Patch",
+    "PgInfinity",
     "PgScalar",
     "PgValue",
     "PgdormError",

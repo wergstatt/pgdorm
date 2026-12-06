@@ -387,7 +387,11 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
         }
         Value::Json(s) | Value::Jsonb(s) => out.extend_from_slice(s.as_bytes()),
         Value::Inet { family, bits, addr } => {
-            let ip_str = format_inet(*family, *bits, addr);
+            let ip_str = format_inet(*family, *bits, addr, false);
+            write_json_str(&ip_str, out);
+        }
+        Value::Cidr { family, bits, addr } => {
+            let ip_str = format_inet(*family, *bits, addr, true);
             write_json_str(&ip_str, out);
         }
         Value::Range(_, range) => write_json_range(range, out)?,
@@ -405,11 +409,11 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
     Ok(())
 }
 
-fn format_inet(family: u8, bits: u8, addr: &[u8]) -> String {
+fn format_inet(family: u8, bits: u8, addr: &[u8], is_cidr: bool) -> String {
     match (family, addr.len()) {
         (2, 4) => {
             let ip = std::net::Ipv4Addr::new(addr[0], addr[1], addr[2], addr[3]);
-            if bits == 32 {
+            if !is_cidr && bits == 32 {
                 ip.to_string()
             } else {
                 format!("{ip}/{bits}")
@@ -420,7 +424,7 @@ fn format_inet(family: u8, bits: u8, addr: &[u8]) -> String {
                 return String::new();
             };
             let ip = std::net::Ipv6Addr::from(arr);
-            if bits == 128 {
+            if !is_cidr && bits == 128 {
                 ip.to_string()
             } else {
                 format!("{ip}/{bits}")

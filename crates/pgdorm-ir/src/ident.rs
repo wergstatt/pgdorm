@@ -145,8 +145,10 @@ pub fn auto_ix_ident(
     orders: &[&str],
     unique: bool,
     where_sql: Option<&str>,
+    using: Option<&str>,
+    opclass: Option<&str>,
 ) -> String {
-    let mut parts = Vec::with_capacity(cols.len() + orders.len() + 5);
+    let mut parts = Vec::with_capacity(cols.len() + orders.len() + 9);
     parts.extend_from_slice(cols);
     parts.push("|");
     parts.extend_from_slice(orders);
@@ -154,6 +156,18 @@ pub fn auto_ix_ident(
     parts.push(if unique { "u" } else { "n" });
     parts.push("|");
     parts.push(where_sql.map_or("", str::trim));
+    let using_owned = using
+        .map(str::trim)
+        .filter(|u| !u.is_empty() && !u.eq_ignore_ascii_case("btree"))
+        .map(str::to_ascii_lowercase);
+    if let Some(ref u) = using_owned {
+        parts.push("|u:");
+        parts.push(u.as_str());
+    }
+    if let Some(oc) = opclass.map(str::trim).filter(|s| !s.is_empty()) {
+        parts.push("|oc:");
+        parts.push(oc);
+    }
     auto_pg_ident(ConstraintKind::Ix, table, &parts)
 }
 
@@ -219,7 +233,53 @@ mod tests {
         assert!(
             auto_fk_ident("order", &["account_id"], "account", &["account_id"]).starts_with("fk_")
         );
-        assert!(auto_ix_ident("order", &["account_id"], &[], false, None).starts_with("ix_"));
+        let base_ix = auto_ix_ident("order", &["account_id"], &[], false, None, None, None);
+        assert!(base_ix.starts_with("ix_"));
+        assert_eq!(
+            base_ix,
+            auto_ix_ident(
+                "order",
+                &["account_id"],
+                &[],
+                false,
+                None,
+                Some("btree"),
+                None
+            )
+        );
+        assert_eq!(
+            base_ix,
+            auto_ix_ident(
+                "order",
+                &["account_id"],
+                &[],
+                false,
+                None,
+                Some("BTREE"),
+                Some("")
+            )
+        );
+        let gist_ix = auto_ix_ident(
+            "order",
+            &["account_id"],
+            &[],
+            false,
+            None,
+            Some("gist"),
+            None,
+        );
+        let oc_ix = auto_ix_ident(
+            "order",
+            &["account_id"],
+            &[],
+            false,
+            None,
+            None,
+            Some("varchar_pattern_ops"),
+        );
+        assert_ne!(base_ix, gist_ix);
+        assert_ne!(base_ix, oc_ix);
+        assert_ne!(gist_ix, oc_ix);
         assert!(auto_ck_ident("room", "max_guests > 0").starts_with("ck_"));
         assert!(auto_temporal_ident("stay", &["room_id"], "during", true).starts_with("tp_"));
         assert!(auto_temporal_ident("stay", &["room_id"], "during", false).starts_with("tu_"));

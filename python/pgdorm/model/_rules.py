@@ -11,7 +11,7 @@ from pgdorm.model._rules_constraints import (
     SchemaTableCls,
     resolve_constraints,
     resolve_generated,
-    resolve_table_index_names,
+    resolve_table_index_entries,
     validate_fk_column_name,
     validate_identifier,
     validate_unique_nulls,
@@ -32,7 +32,7 @@ __all__ = [
     "resolve_constraints",
     "resolve_discriminator_pg_type",
     "resolve_generated",
-    "resolve_table_index_names",
+    "resolve_table_index_entries",
     "validate_fk_column_name",
     "validate_identifier",
     "validate_primary_key",
@@ -208,7 +208,7 @@ def validate_primary_key(
 def _register_table_in_schema_set(
     tbl: SchemaTableCls,
     by_table_key: dict[tuple[str | None, str], SchemaTableCls],
-    by_index_key: dict[tuple[str | None, str], SchemaTableCls],
+    by_index_key: dict[tuple[str | None, str], tuple[SchemaTableCls, str]],
 ) -> None:
     tkey = (tbl.__pg_schema__, tbl.__pg_table__)
     if tkey in by_table_key:
@@ -220,22 +220,23 @@ def _register_table_in_schema_set(
     by_table_key[tkey] = tbl
 
     if not tbl.__pg_read_only__ and tbl.__pg_temp_mode__ is None:
-        for idx_name in resolve_table_index_names(tbl):
+        for idx_name, details in resolve_table_index_entries(tbl):
             ikey = (tbl.__pg_schema__, idx_name)
             if ikey in by_index_key:
-                other = by_index_key[ikey]
+                other, other_details = by_index_key[ikey]
                 raise SchemaLintError(
                     f"Duplicate index name {idx_name!r} (schema={tbl.__pg_schema__!r}): "
-                    f"collides between {other.__name__} and {tbl.__name__}"
+                    f"collides between {other.__name__} ({other_details}) "
+                    f"and {tbl.__name__} ({details})"
                 )
-            by_index_key[ikey] = tbl
+            by_index_key[ikey] = (tbl, details)
 
 
 def validate_schema_set(tables: Sequence[SchemaTableCls]) -> None:
     """Validate a set of tables for duplicate physical tables or schema-wide indexes."""
     seen_classes: set[int] = set()
     by_table_key: dict[tuple[str | None, str], SchemaTableCls] = {}
-    by_index_key: dict[tuple[str | None, str], SchemaTableCls] = {}
+    by_index_key: dict[tuple[str | None, str], tuple[SchemaTableCls, str]] = {}
 
     for raw_tbl in tables:
         if raw_tbl.__pg_abstract__:

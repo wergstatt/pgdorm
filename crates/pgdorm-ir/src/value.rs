@@ -48,8 +48,14 @@ pub enum Value {
     Numeric(PgNumeric),
     Json(String),
     Jsonb(String),
-    /// PostgreSQL `INET`/`CIDR`: `family` (2=IPv4, 3=IPv6), prefix `bits`, raw address bytes.
+    /// PostgreSQL `INET`: `family` (2=IPv4, 3=IPv6), prefix `bits`, raw address bytes.
     Inet {
+        family: u8,
+        bits: u8,
+        addr: Vec<u8>,
+    },
+    /// PostgreSQL `CIDR`: `family` (2=IPv4, 3=IPv6), prefix `bits`, raw network address bytes.
+    Cidr {
         family: u8,
         bits: u8,
         addr: Vec<u8>,

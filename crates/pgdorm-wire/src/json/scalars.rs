@@ -69,10 +69,18 @@ fn push_6digits(val: u32, out: &mut [u8], pos: usize) {
 /// Format a PostgreSQL `TIMESTAMPTZ` / `TIMESTAMP` microsecond value as a quoted ISO-8601 UTC
 /// string directly into `out` without `std::fmt` machinery.
 pub(crate) fn write_json_timestamptz(pg_micros: i64, out: &mut Vec<u8>) -> Result<(), WireError> {
+    if pg_micros == i64::MAX {
+        out.extend_from_slice(b"\"infinity\"");
+        return Ok(());
+    }
+    if pg_micros == i64::MIN {
+        out.extend_from_slice(b"\"-infinity\"");
+        return Ok(());
+    }
     let (year, month, day, hour, minute, second, micros) = civil_from_pg_micros(pg_micros)
         .ok_or_else(|| {
             WireError::Codec(
-                "PostgreSQL TIMESTAMPTZ 'infinity'/'-infinity' cannot be represented as ISO-8601"
+                "PostgreSQL TIMESTAMPTZ out-of-range value cannot be represented as ISO-8601"
                     .into(),
             )
         })?;
@@ -132,6 +140,14 @@ pub(crate) fn write_json_timestamptz(pg_micros: i64, out: &mut Vec<u8>) -> Resul
 }
 
 pub(crate) fn write_json_date(days: i32, out: &mut Vec<u8>) {
+    if days == i32::MAX {
+        out.extend_from_slice(b"\"infinity\"");
+        return;
+    }
+    if days == i32::MIN {
+        out.extend_from_slice(b"\"-infinity\"");
+        return;
+    }
     let pg_us = i64::from(days) * 86_400 * 1_000_000;
     if let Some((year, month, day, ..)) = civil_from_pg_micros(pg_us) {
         if (0..=9999).contains(&year) {

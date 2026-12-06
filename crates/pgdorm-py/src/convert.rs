@@ -22,6 +22,9 @@ pub(crate) struct PyTypeCache {
     pub(crate) pg_epoch_date: Py<PyAny>,
     pub(crate) ip_address_fn: Py<PyAny>,
     pub(crate) ip_interface_fn: Py<PyAny>,
+    pub(crate) ip_network_fn: Py<PyAny>,
+    pub(crate) pg_inf_pos: Py<PyAny>,
+    pub(crate) pg_inf_neg: Py<PyAny>,
     pub(crate) range_cls: Py<PyAny>,
     pub(crate) dump_json: Py<PyAny>,
     pub(crate) json_loads: Py<PyAny>,
@@ -37,6 +40,7 @@ pub(crate) fn py_types(py: Python<'_>) -> PyResult<&'static PyTypeCache> {
         let utc_tz_bound = dt_mod.getattr("timezone")?.getattr("utc")?;
         let ip_mod = py.import("ipaddress")?;
         let model_mod = py.import("pgdorm.model")?;
+        let pg_inf_cls = py.import("pgdorm.enums")?.getattr("PgInfinity")?;
         Ok(PyTypeCache {
             enum_cls: py.import("enum")?.getattr("Enum")?.unbind(),
             uuid_cls: py.import("uuid")?.getattr("UUID")?.unbind(),
@@ -53,6 +57,9 @@ pub(crate) fn py_types(py: Python<'_>) -> PyResult<&'static PyTypeCache> {
             utc_tz: utc_tz_bound.unbind(),
             ip_address_fn: ip_mod.getattr("ip_address")?.unbind(),
             ip_interface_fn: ip_mod.getattr("ip_interface")?.unbind(),
+            ip_network_fn: ip_mod.getattr("ip_network")?.unbind(),
+            pg_inf_pos: pg_inf_cls.getattr("POSITIVE")?.unbind(),
+            pg_inf_neg: pg_inf_cls.getattr("NEGATIVE")?.unbind(),
             range_cls: model_mod.getattr("Range")?.unbind(),
             dump_json: model_mod.getattr("dump_json")?.unbind(),
             json_loads: py.import("json")?.getattr("loads")?.unbind(),
@@ -130,13 +137,46 @@ fn py_to_temporal(
     }
 }
 
-fn py_to_inet(py: Python<'_>, obj: &Bound<'_, PyAny>, cache: &PyTypeCache) -> PyResult<Value> {
-    let iface = cache.ip_interface_fn.bind(py).call1((obj,))?;
-    let version: u8 = iface.getattr("version")?.extract()?;
-    let family = if version == 4 { 2u8 } else { 3u8 };
-    let bits: u8 = iface.getattr("network")?.getattr("prefixlen")?.extract()?;
-    let addr: Vec<u8> = iface.getattr("packed")?.extract()?;
-    Ok(Value::Inet { family, bits, addr })
+fn py_to_inet(
+    py: Python<'_>,
+    obj: &Bound<'_, PyAny>,
+    cache: &PyTypeCache,
+    is_cidr: bool,
+) -> PyResult<Value> {
+    let (family, bits, addr) = if obj.hasattr("network_address")? {
+        let version: u8 = obj.getattr("version")?.extract()?;
+        let family = if version == 4 { 2u8 } else { 3u8 };
+        let bits: u8 = obj.getattr("prefixlen")?.extract()?;
+        let addr: Vec<u8> = obj
+            .getattr("network_address")?
+            .getattr("packed")?
+            .extract()?;
+        (family, bits, addr)
+    } else if is_cidr {
+        let kwargs = PyDict::new(py);
+        kwargs.set_item("strict", false)?;
+        let net = cache.ip_network_fn.bind(py).call((obj,), Some(&kwargs))?;
+        let version: u8 = net.getattr("version")?.extract()?;
+        let family = if version == 4 { 2u8 } else { 3u8 };
+        let bits: u8 = net.getattr("prefixlen")?.extract()?;
+        let addr: Vec<u8> = net
+            .getattr("network_address")?
+            .getattr("packed")?
+            .extract()?;
+        (family, bits, addr)
+    } else {
+        let iface = cache.ip_interface_fn.bind(py).call1((obj,))?;
+        let version: u8 = iface.getattr("version")?.extract()?;
+        let family = if version == 4 { 2u8 } else { 3u8 };
+        let bits: u8 = iface.getattr("network")?.getattr("prefixlen")?.extract()?;
+        let addr: Vec<u8> = iface.getattr("packed")?.extract()?;
+        (family, bits, addr)
+    };
+    if is_cidr {
+        Ok(Value::Cidr { family, bits, addr })
+    } else {
+        Ok(Value::Inet { family, bits, addr })
+    }
 }
 
 fn py_to_range(obj: &Bound<'_, PyAny>, sub: RangeSubType) -> PyResult<Value> {
@@ -168,6 +208,25 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
     }
     let py = obj.py();
     let cache = py_types(py)?;
+    if obj.is(cache.pg_inf_pos.bind(py)) || obj.is(cache.pg_inf_neg.bind(py)) {
+        let is_pos = obj.is(cache.pg_inf_pos.bind(py));
+        return match pg_type {
+            PgType::Date => Ok(Value::DateDays(if is_pos { i32::MAX } else { i32::MIN })),
+            PgType::Timestamp => Ok(Value::TimestampMicros(if is_pos {
+                i64::MAX
+            } else {
+                i64::MIN
+            })),
+            PgType::Timestamptz => Ok(Value::TimestamptzMicros(if is_pos {
+                i64::MAX
+            } else {
+                i64::MIN
+            })),
+            _ => Err(PyTypeError::new_err(format!(
+                "PgInfinity is only supported for DATE, TIMESTAMP, and TIMESTAMPTZ, not {pg_type:?}"
+            ))),
+        };
+    }
     if obj.is_instance(cache.enum_cls.bind(py))? {
         return py_to_value(&obj.getattr("value")?, pg_type);
     }
@@ -217,7 +276,8 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
                 Value::Jsonb(dumped)
             })
         }
-        PgType::Inet => py_to_inet(py, obj, cache),
+        PgType::Inet => py_to_inet(py, obj, cache, false),
+        PgType::Cidr => py_to_inet(py, obj, cache, true),
         PgType::Range(sub) => py_to_range(obj, *sub),
         PgType::Array(inner) => {
             let seq = obj.cast::<PyList>()?;
@@ -234,6 +294,12 @@ fn temporal_value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
     let cache = py_types(py)?;
     match val {
         Value::DateDays(days) => {
+            if days == i32::MAX {
+                return Ok(cache.pg_inf_pos.clone_ref(py));
+            }
+            if days == i32::MIN {
+                return Ok(cache.pg_inf_neg.clone_ref(py));
+            }
             let (y, m, d, ..) = civil_from_pg_micros(i64::from(days) * 86_400 * 1_000_000)
                 .ok_or_else(|| PyValueError::new_err("PostgreSQL DATE out of Python date range"))?;
             Ok(cache.date_cls.bind(py).call1((y, m, d))?.unbind())
@@ -249,6 +315,12 @@ fn temporal_value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
             Ok(cache.time_cls.bind(py).call1((h, m, s, rem))?.unbind())
         }
         Value::TimestampMicros(pg_us) => {
+            if pg_us == i64::MAX {
+                return Ok(cache.pg_inf_pos.clone_ref(py));
+            }
+            if pg_us == i64::MIN {
+                return Ok(cache.pg_inf_neg.clone_ref(py));
+            }
             let (y, mo, d, h, mi, s, us) = civil_from_pg_micros(pg_us).ok_or_else(|| {
                 PyValueError::new_err("PostgreSQL TIMESTAMP out of Python datetime range")
             })?;
@@ -259,9 +331,15 @@ fn temporal_value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
                 .unbind())
         }
         Value::TimestamptzMicros(pg_us) => {
+            if pg_us == i64::MAX {
+                return Ok(cache.pg_inf_pos.clone_ref(py));
+            }
+            if pg_us == i64::MIN {
+                return Ok(cache.pg_inf_neg.clone_ref(py));
+            }
             let (y, mo, d, h, mi, s, us) = civil_from_pg_micros(pg_us).ok_or_else(|| {
                 PyValueError::new_err(
-                    "PostgreSQL TIMESTAMPTZ 'infinity'/'-infinity' or out-of-range value \
+                    "PostgreSQL TIMESTAMPTZ out-of-range value \
                      cannot be represented as Python datetime",
                 )
             })?;
@@ -296,6 +374,18 @@ fn inet_to_py(py: Python<'_>, family: u8, bits: u8, addr: &[u8]) -> PyResult<Py<
     } else {
         cache.ip_interface_fn.bind(py).call1(((raw, bits),))?
     };
+    Ok(obj.unbind())
+}
+
+fn cidr_to_py(py: Python<'_>, bits: u8, addr: &[u8]) -> PyResult<Py<PyAny>> {
+    let cache = py_types(py)?;
+    let raw = PyBytes::new(py, addr);
+    let kwargs = PyDict::new(py);
+    kwargs.set_item("strict", false)?;
+    let obj = cache
+        .ip_network_fn
+        .bind(py)
+        .call(((raw, bits),), Some(&kwargs))?;
     Ok(obj.unbind())
 }
 
@@ -346,6 +436,7 @@ pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
             Ok(py_types(py)?.json_loads.bind(py).call1((s,))?.unbind())
         }
         Value::Inet { family, bits, addr } => inet_to_py(py, family, bits, &addr),
+        Value::Cidr { bits, addr, .. } => cidr_to_py(py, bits, &addr),
         Value::Range(_, range) => range_to_py(py, range),
         Value::Array(_, items) => {
             let py_items: Vec<_> = items
@@ -486,6 +577,7 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
         "tsquery" => Ok(PgType::Tsquery),
         "regconfig" => Ok(PgType::Regconfig),
         "inet" => Ok(PgType::Inet),
+        "cidr" => Ok(PgType::Cidr),
         "int4range" => Ok(PgType::Range(RangeSubType::Int4)),
         "int8range" => Ok(PgType::Range(RangeSubType::Int8)),
         "tstzrange" => Ok(PgType::Range(RangeSubType::Timestamptz)),

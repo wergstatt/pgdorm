@@ -1,5 +1,6 @@
 """Unit tests for strict `pg.enums.*` StrEnum static & runtime enforcement."""
 
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -103,3 +104,60 @@ def test_runtime_rejects_bare_strings_for_migrate_enums() -> None:
         pgm.suggest_adoption_map(snap, mode=bad_mode)
     with pytest.raises(TypeError, match="ScaffoldMode"):
         pgm.scaffold_models(snap, mode=bad_mode)
+
+
+@pytest.mark.unit
+def test_pg_infinity_ordering_and_exports() -> None:
+    pos = pg.PgInfinity.POSITIVE
+    neg = pg.PgInfinity.NEGATIVE
+    assert pos is pg.enums.PgInfinity.POSITIVE
+    assert neg is pg.enums.PgInfinity.NEGATIVE
+    assert pos is pgt.PgInfinity.POSITIVE
+    assert str(pos) == "infinity"
+    assert str(neg) == "-infinity"
+
+    d = date(2026, 6, 15)
+    dt = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+
+    # PgInfinity vs PgInfinity
+    pos2 = pg.PgInfinity("infinity")
+    neg2 = pg.PgInfinity("-infinity")
+    assert neg < pos
+    assert neg <= pos
+    assert neg <= neg2
+    assert pos <= pos2
+    assert not (pos < neg)
+    assert not (pos < pos2)
+    assert not (pos <= neg)
+    assert pos > neg
+    assert pos >= neg
+    assert pos >= pos2
+    assert neg >= neg2
+    assert not (neg > pos)
+    assert not (neg > neg2)
+    assert not (neg >= pos)
+
+    # PgInfinity vs date & datetime (both directions)
+    for finite in (d, dt):
+        assert neg < finite
+        assert neg <= finite
+        assert finite > neg
+        assert finite >= neg
+        assert finite < pos
+        assert finite <= pos
+        assert pos > finite
+        assert pos >= finite
+        assert not (pos < finite)
+        assert not (pos <= finite)
+        assert not (neg > finite)
+        assert not (neg >= finite)
+
+    # Unrelated types raise TypeError via NotImplemented
+    for op in (
+        lambda: pos < 1,
+        lambda: pos <= 1,
+        lambda: pos > 1,
+        lambda: pos >= 1,
+    ):
+        with pytest.raises(TypeError):
+            op()

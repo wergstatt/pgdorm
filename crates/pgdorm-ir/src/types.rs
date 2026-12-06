@@ -38,6 +38,7 @@ pub mod oid {
 
     // Built-in 1D array OIDs
     pub const JSON_ARRAY: u32 = 199;
+    pub const CIDR_ARRAY: u32 = 651;
     pub const BOOL_ARRAY: u32 = 1000;
     pub const BYTEA_ARRAY: u32 = 1001;
     pub const INT2_ARRAY: u32 = 1005;
@@ -145,6 +146,7 @@ pub enum PgType {
     Tsquery,
     Regconfig,
     Inet,
+    Cidr,
     Xid,
     Record,
     Range(RangeSubType),
@@ -176,6 +178,7 @@ macro_rules! for_simple_pg_types {
             (Tsquery, "TSQUERY", TSQUERY, TSQUERY_ARRAY),
             (Regconfig, "REGCONFIG", REGCONFIG, REGCONFIG_ARRAY),
             (Inet, "INET", INET, INET_ARRAY),
+            (Cidr, "CIDR", CIDR, CIDR_ARRAY),
             (Record, "RECORD", RECORD, RECORD_ARRAY),
         }
     };
@@ -270,7 +273,6 @@ impl PgType {
                 match pg_oid {
                     $(oid::$oid => Some(PgType::$var),)*
                     $(oid::$arr => Some(PgType::Array(Box::new(PgType::$var))),)*
-                    oid::CIDR => Some(PgType::Inet),
                     oid::XID => Some(PgType::Xid),
                     oid::BPCHAR | oid::VARCHAR => Some(PgType::Text),
                     oid::BPCHAR_ARRAY | oid::VARCHAR_ARRAY => {

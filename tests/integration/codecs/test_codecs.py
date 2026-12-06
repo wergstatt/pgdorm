@@ -2,7 +2,14 @@ import math
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
-from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
+from ipaddress import (
+    IPv4Address,
+    IPv4Interface,
+    IPv4Network,
+    IPv6Address,
+    IPv6Interface,
+    IPv6Network,
+)
 from typing import Annotated, Any
 
 import pytest
@@ -280,12 +287,66 @@ async def test_unrepresentable_numeric_and_timestamptz_rejected(dorm_db: TestDB)
     [(got_ninf,)] = await dorm_db.all(pg.select_expr(pg.cast(pg.lit("-Infinity"), "numeric")))
     assert got_ninf == Decimal("-Infinity")
 
-    # PostgreSQL TIMESTAMPTZ 'infinity' / '-infinity' raise ValueError cleanly (no overflow panic)
-    with pytest.raises(ValueError, match="infinity"):
-        await dorm_db.all(pg.select_expr(pg.cast(pg.lit("infinity"), "timestamptz")))
+    # PostgreSQL DATE / TIMESTAMP / TIMESTAMPTZ 'infinity' and '-infinity' round-trip losslessly
+    [(d_pos, d_neg, ts_pos, ts_neg, tz_pos, tz_neg)] = await dorm_db.all(
+        pg.select_expr(
+            pg.cast(pg.lit("infinity"), "date"),
+            pg.cast(pg.lit("-infinity"), "date"),
+            pg.cast(pg.lit("infinity"), "timestamp"),
+            pg.cast(pg.lit("-infinity"), "timestamp"),
+            pg.cast(pg.lit("infinity"), "timestamptz"),
+            pg.cast(pg.lit("-infinity"), "timestamptz"),
+        )
+    )
+    assert d_pos is pg.PgInfinity.POSITIVE
+    assert d_neg is pg.PgInfinity.NEGATIVE
+    assert ts_pos is pg.PgInfinity.POSITIVE
+    assert ts_neg is pg.PgInfinity.NEGATIVE
+    assert tz_pos is pg.PgInfinity.POSITIVE
+    assert tz_neg is pg.PgInfinity.NEGATIVE
 
-    with pytest.raises(ValueError, match="infinity"):
-        await dorm_db.all(pg.select_expr(pg.cast(pg.lit("-infinity"), "timestamptz")))
+    [(rt_d_pos, rt_d_neg, rt_ts_pos, rt_tz_neg, inf_arr, inf_rng)] = await dorm_db.all(
+        pg.select_expr(
+            pg.lit(pg.PgInfinity.POSITIVE, pg_type="date"),
+            pg.lit(pg.PgInfinity.NEGATIVE, pg_type="date"),
+            pg.lit(pg.PgInfinity.POSITIVE, pg_type="timestamp"),
+            pg.lit(pg.PgInfinity.NEGATIVE, pg_type="timestamptz"),
+            pg.lit([pg.PgInfinity.NEGATIVE, pg.PgInfinity.POSITIVE], pg_type="timestamptz[]"),
+            pg.lit(
+                pg.Range(lower=date(2026, 1, 1), upper=pg.PgInfinity.POSITIVE),
+                pg_type="daterange",
+            ),
+        )
+    )
+    assert rt_d_pos is pg.PgInfinity.POSITIVE
+    assert rt_d_neg is pg.PgInfinity.NEGATIVE
+    assert rt_ts_pos is pg.PgInfinity.POSITIVE
+    assert rt_tz_neg is pg.PgInfinity.NEGATIVE
+    assert inf_arr == [pg.PgInfinity.NEGATIVE, pg.PgInfinity.POSITIVE]
+    assert inf_rng == pg.Range(lower=date(2026, 1, 1), upper=pg.PgInfinity.POSITIVE)
+
+    # Native CIDR (IPv4Network / IPv6Network) round-trip + network containment operators
+    net_v4 = IPv4Network("10.0.0.0/8")
+    sub_v4 = IPv4Network("10.20.0.0/16")
+    net_v6 = IPv6Network("2001:db8::/32")
+    host_v4 = IPv4Address("10.20.1.5")
+    [(got_v4, got_v6, got_cidrs, c1, c2, c3, c4)] = await dorm_db.all(
+        pg.select_expr(
+            pg.lit(net_v4, pg_type="cidr"),
+            pg.lit(net_v6, pg_type="cidr"),
+            pg.lit([net_v4, sub_v4], pg_type="cidr[]"),
+            pg.lit(sub_v4, pg_type="cidr").inet_contained_by(net_v4),
+            pg.lit(net_v4, pg_type="cidr").inet_contained_by_or_eq(net_v4),
+            pg.lit(net_v4, pg_type="cidr").inet_contains(sub_v4),
+            pg.lit(net_v4, pg_type="inet").inet_contains_or_eq(host_v4),
+        )
+    )
+    assert got_v4 == net_v4
+    assert isinstance(got_v4, IPv4Network)
+    assert got_v6 == net_v6
+    assert isinstance(got_v6, IPv6Network)
+    assert got_cidrs == [net_v4, sub_v4]
+    assert (c1, c2, c3, c4) == (True, True, True, True)
 
 
 class _PayloadModel(BaseModel):

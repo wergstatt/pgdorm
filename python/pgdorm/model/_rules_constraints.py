@@ -4,7 +4,7 @@ from enum import Enum
 from typing import Protocol
 
 from pgdorm._pgdorm import auto_fk_indexes, is_pg_keyword, is_valid_pgdorm_ident
-from pgdorm.enums import IndexMethod, IndexOrder, OnCommit, OnDelete, UniqueNulls, _require_enum
+from pgdorm.enums import IndexOrder, OnCommit, OnDelete, UniqueNulls, _require_enum
 from pgdorm.model._auto_ident import (
     auto_ck_ident,
     auto_fk_ident,
@@ -244,18 +244,33 @@ def collect_inline_fks(
     ]
 
 
+def format_index_details(
+    columns: Sequence[str],
+    *,
+    using: str = "btree",
+    opclass: str | None = None,
+    where_sql: str | None = None,
+) -> str:
+    parts = [f"columns=({', '.join(columns)})", f"using={using}"]
+    if opclass is not None:
+        parts.append(f"opclass={opclass!r}")
+    if where_sql is not None:
+        parts.append(f"where={where_sql!r}")
+    return ", ".join(parts)
+
+
 def collect_inline_col_constraints(
     table_name: str,
     columns: dict[str, ColBase],
     order: list[str],
-    seen_index_names: set[str],
+    seen_index_names: dict[str, str],
 ) -> list[ResolvedIndex]:
     indexes: list[ResolvedIndex] = []
     for col_name in order:
         c = columns[col_name]
         if c.indexed:
             ix_name = auto_ix_ident(table_name, (c.name,))
-            seen_index_names.add(ix_name)
+            seen_index_names[ix_name] = format_index_details((c.name,))
             indexes.append(ResolvedIndex(name=ix_name, columns=(c.name,)))
     return indexes
 
@@ -459,7 +474,7 @@ def _resolve_index_constraint(
     constraint: Index,
     columns: dict[str, ColBase],
     resolve_ref: Callable[[ColRefArg], str],
-    seen_index_names: set[str],
+    seen_index_names: dict[str, str],
 ) -> ResolvedIndex:
     resolved = [_resolve_index_col(cls, r, columns, resolve_ref) for r in constraint.col_refs]
     col_names = tuple(c for c, _, _ in resolved)
@@ -467,24 +482,27 @@ def _resolve_index_constraint(
     exprs_raw = tuple(e for _, _, e in resolved)
     exprs = exprs_raw if any(e is not None for e in exprs_raw) else ()
     column_orders = orders if any(orders) else ()
-    name_parts = (
-        (*col_names, str(constraint.using))
-        if constraint.using is not IndexMethod.BTREE
-        else col_names
-    )
     final_idx_name = auto_ix_ident(
         cls.__pg_table__,
-        name_parts,
+        col_names,
         column_orders,
         unique=constraint.unique,
+        where_sql=constraint.where_sql,
+        using=constraint.using,
+        opclass=constraint.opclass,
+    )
+    details = format_index_details(
+        col_names,
+        using=str(constraint.using),
+        opclass=constraint.opclass,
         where_sql=constraint.where_sql,
     )
     if final_idx_name in seen_index_names:
         raise SchemaLintError(
             f"Duplicate index name {final_idx_name!r} on table {cls.__name__!r} "
-            f"({cls.__pg_table__!r})."
+            f"({cls.__pg_table__!r}): {details} collides with {seen_index_names[final_idx_name]}."
         )
-    seen_index_names.add(final_idx_name)
+    seen_index_names[final_idx_name] = details
     nnd = validate_unique_nulls(
         cls.__name__,
         f"Index({', '.join(col_names)})",
@@ -532,7 +550,7 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
     resolved_uniques: list[ResolvedUnique] = []
     resolved_temporal: list[ResolvedTemporal] = []
     seen_constraint_names: set[str] = set()
-    seen_index_names: set[str] = set()
+    seen_index_names: dict[str, str] = {}
 
     for chk in cls.__pg_resolved_checks__:
         if chk.name is not None:  # pragma: no branch
@@ -621,7 +639,24 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
     cls.__pg_resolved_temporal__ = tuple(resolved_temporal)
 
 
-def resolve_table_index_names(cls: SchemaTableCls) -> tuple[str, ...]:
-    """Return explicit + auto-FK index names (as Rust's DDL names them) for collision detection."""
+def resolve_table_index_entries(cls: SchemaTableCls) -> tuple[tuple[str, str], ...]:
+    """Return `(name, details)` pairs for explicit + auto-FK indexes for collision detection."""
     auto = auto_fk_indexes(cls._to_ir_spec())
-    return (*(idx.name for idx in cls.__pg_resolved_indexes__), *(name for name, _, _ in auto))
+    return (
+        *(
+            (
+                idx.name,
+                format_index_details(
+                    idx.columns,
+                    using=str(idx.using),
+                    opclass=idx.opclass,
+                    where_sql=idx.where_sql,
+                ),
+            )
+            for idx in cls.__pg_resolved_indexes__
+        ),
+        *(
+            (name, format_index_details(cols, where_sql=where_sql))
+            for name, cols, where_sql in auto
+        ),
+    )

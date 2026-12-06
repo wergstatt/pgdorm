@@ -382,6 +382,10 @@ sql_enum! {
         Overlaps => "&&",
         Contains => "@>",
         ContainedBy => "<@",
+        InetContainedBy => "<<",
+        InetContainedByOrEq => "<<=",
+        InetContains => ">>",
+        InetContainsOrEq => ">>=",
         Concat => "||",
         JsonGet => "->",
         JsonText => "->>",
@@ -413,6 +417,10 @@ impl BinOp {
             BinOp::Overlaps
             | BinOp::Contains
             | BinOp::ContainedBy
+            | BinOp::InetContainedBy
+            | BinOp::InetContainedByOrEq
+            | BinOp::InetContains
+            | BinOp::InetContainsOrEq
             | BinOp::Concat
             | BinOp::Regex
             | BinOp::IRegex
