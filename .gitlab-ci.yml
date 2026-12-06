@@ -198,7 +198,7 @@ python-lint:
     - uv run --no-sync python examples/_tools.py check
     - uv run --no-sync python tools/repo_hygiene.py
     - uv run --no-sync python tools/repo_lint.py
-    - uv run --no-sync pytest tools/test_ci_dedup.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_local_tables.py -q
+    - uv run --no-sync pytest tools/test_ci_dedup.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_local_tables.py tools/test_rust_cov_check.py -q
     - git fetch origin --tags --quiet || true
     - uv run --no-sync python tools/compat.py api
     - |
@@ -311,7 +311,7 @@ run-verify-suite:
   extends: .rust-cache
   before_script:
     - !reference [.rust-toolchain, before_script]
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git python3
     - rustup component add rustfmt clippy llvm-tools-preview
     - |
       if ! command -v cargo-llvm-cov >/dev/null 2>&1; then
@@ -322,7 +322,13 @@ run-verify-suite:
     - cargo fmt --all -- --check
     - cargo clippy --locked --workspace --exclude pgdorm-py --all-targets -- -D warnings
     - PYO3_CROSS_PYTHON_VERSION=3.15 PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython cargo clippy --locked -p pgdorm-py --lib -- -D warnings
-    - cargo llvm-cov --locked --workspace --exclude pgdorm-py --fail-under-lines 62 --cobertura --output-path rust-coverage.xml
+    - |
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
+        git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --depth=50 || true
+        python3 tools/rust_cov_check.py --cobertura rust-coverage.xml --diff-base "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" --check-base-ratchet "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
+      else
+        python3 tools/rust_cov_check.py --cobertura rust-coverage.xml
+      fi
   artifacts:
     when: always
     reports:
@@ -342,6 +348,8 @@ rust-checks:
         - Cargo.toml
         - Cargo.lock
         - rust-toolchain.toml
+        - tools/rust_cov_check.py
+        - tools/archmap/budget.toml
     - *is-web-or-schedule
 
 rust-checks-release:

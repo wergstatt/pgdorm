@@ -95,6 +95,7 @@ def test_dag_rejects_cycles_and_filter_pulls_deps() -> None:
     selected = filter_tasks(tasks, only={"docs-a11y"})
     assert [t.name for t in selected] == ["mkdocs-build", "docs-a11y"]
     assert "coverage-combine" in by_name
+    assert "cargo-llvm-cov" in by_name
     assert "wheel-smoke" in by_name
     assert "repo-lint" in by_name
     assert by_name["archmap-fresh"].lock_group == "cargo"

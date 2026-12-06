@@ -335,3 +335,17 @@ def test_ci_and_pre_push_dist_smoke_parity() -> None:
     ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
     assert "python3 tools/dist_smoke_check.py --dist-dir dist --mode dev" in ci_text
     assert "python3 tools/dist_smoke_check.py --dist-dir dist --mode release" in ci_text
+
+
+def test_ci_and_pre_push_rust_cov_parity() -> None:
+    """Pre-commit, `pre-push`, and CI all share `tools/rust_cov_check.py`."""
+    pc_lines = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8").splitlines()
+    pc_entry = _find_hook_entry(pc_lines, "rust-cov-check")
+    assert "tools/rust_cov_check.py" in pc_entry
+
+    verify_text = (REPO_ROOT / "tools/verify_tasks.py").read_text(encoding="utf-8")
+    assert '"cargo-llvm-cov"' in verify_text
+    assert '"tools/rust_cov_check.py"' in verify_text
+
+    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    assert "python3 tools/rust_cov_check.py --cobertura rust-coverage.xml" in ci_text

@@ -98,9 +98,27 @@ impl PgCapabilities {
     }
 }
 
+/// Convert a Cargo SemVer string (`1.2.3-rc.10`) to a PEP 440 version (`1.2.3rc10`).
+pub fn cargo_to_pep440(version: &str) -> String {
+    for (cargo_pre, pep_pre) in [("-alpha.", "a"), ("-beta.", "b"), ("-rc.", "rc")] {
+        if let Some((base, num)) = version.split_once(cargo_pre) {
+            return format!("{base}{pep_pre}{num}");
+        }
+    }
+    version.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn converts_cargo_prerelease_to_pep440() {
+        assert_eq!(cargo_to_pep440("0.3.0"), "0.3.0");
+        assert_eq!(cargo_to_pep440("0.4.0-alpha.1"), "0.4.0a1");
+        assert_eq!(cargo_to_pep440("0.4.0-beta.2"), "0.4.0b2");
+        assert_eq!(cargo_to_pep440("1.2.3-rc.10"), "1.2.3rc10");
+    }
 
     #[test]
     fn enforces_pg18_minimum() {

@@ -1,0 +1,154 @@
+"""Unit tests for `tools/rust_cov_check.py`."""
+
+from pathlib import Path
+
+from rust_cov_check import (
+    CoverageReport,
+    CrateCoverage,
+    MetricTotals,
+    RustCovBudget,
+    check_budget_not_lowered,
+    check_crate_floors,
+    check_diff_coverage,
+    load_rust_cov_budget,
+    parse_llvm_cov_json,
+    parse_unified_diff,
+    ratchet_budget_text,
+)
+
+
+def _sample_llvm_json() -> dict[str, object]:
+    return {
+        "data": [
+            {
+                "files": [
+                    {
+                        "filename": "/repo/crates/pgdorm-ir/src/ident.rs",
+                        "summary": {
+                            "lines": {"covered": 90, "count": 100},
+                            "regions": {"covered": 85, "count": 100},
+                        },
+                        "segments": [
+                            [10, 1, 3, True, True, False],
+                            [15, 1, 0, True, True, False],
+                            [18, 1, 1, True, True, False],
+                        ],
+                    },
+                    {
+                        "filename": "/repo/crates/pgdorm-wire/src/new_mod.rs",
+                        "summary": {
+                            "lines": {"covered": 0, "count": 5},
+                            "regions": {"covered": 0, "count": 5},
+                        },
+                        "segments": [
+                            [1, 1, 0, True, True, False],
+                            [5, 1, 0, True, True, False],
+                        ],
+                    },
+                ]
+            }
+        ]
+    }
+
+
+def test_parse_llvm_cov_json_and_crate_floors() -> None:
+    report = parse_llvm_cov_json(_sample_llvm_json())
+    assert report.crates["pgdorm-ir"].lines.percent == 90.0
+    assert report.crates["pgdorm-ir"].regions.percent == 85.0
+
+    ok_budget = RustCovBudget(
+        diff_floor=90.0,
+        lines={"pgdorm-ir": 85.0},
+        regions={"pgdorm-ir": 85.0},
+    )
+    assert check_crate_floors(report, ok_budget) == []
+
+    strict_budget = RustCovBudget(
+        diff_floor=90.0,
+        lines={"pgdorm-ir": 92.0, "pgdorm-compiler": 80.0},
+        regions={"pgdorm-ir": 86.0},
+    )
+    errors = check_crate_floors(report, strict_budget)
+    assert len(errors) == 3
+    assert any("pgdorm-compiler" in e and "missing" in e for e in errors)
+    assert any("pgdorm-ir: line coverage" in e for e in errors)
+    assert any("pgdorm-ir: region coverage" in e for e in errors)
+
+
+def test_diff_coverage_and_new_zero_percent_file_rejection() -> None:
+    report = parse_llvm_cov_json(_sample_llvm_json())
+    diff_text = (
+        "--- a/crates/pgdorm-ir/src/ident.rs\n"
+        "+++ b/crates/pgdorm-ir/src/ident.rs\n"
+        "@@ -10,0 +10,3 @@\n"
+        "@@ -15,0 +16,1 @@\n"
+        "--- /dev/null\n"
+        "+++ b/crates/pgdorm-wire/src/new_mod.rs\n"
+        "@@ -0,0 +1,4 @@\n"
+        "--- a/crates/pgdorm-py/src/lib.rs\n"
+        "+++ b/crates/pgdorm-py/src/lib.rs\n"
+        "@@ -1,0 +1,5 @@\n"
+    )
+    diff = parse_unified_diff(diff_text)
+    assert diff.added_lines["crates/pgdorm-ir/src/ident.rs"] == {10, 11, 12, 16}
+    assert "crates/pgdorm-wire/src/new_mod.rs" in diff.new_files
+
+    summary, errors = check_diff_coverage(
+        report,
+        diff,
+        min_diff_cov=90.0,
+        measured_crates=frozenset({"pgdorm-ir", "pgdorm-wire"}),
+    )
+    assert summary.covered == 3
+    assert summary.executable == 8
+    assert summary.misses["crates/pgdorm-ir/src/ident.rs"] == (16,)
+    assert any("new Rust source file `crates/pgdorm-wire/src/new_mod.rs`" in e for e in errors)
+    assert any("Rust diff coverage 37.5%" in e for e in errors)
+
+
+def test_budget_ratchet_tightens_upward_and_blocks_downgrade(tmp_path: Path) -> None:
+    base = (
+        "[limits]\n"
+        "rust_diff_cov = 90.0\n"
+        "\n"
+        "[rust_coverage.lines]\n"
+        '"pgdorm-ir" = 85.0\n'
+        '"pgdorm-wire" = 45.0\n'
+        "\n"
+        "[rust_coverage.regions]\n"
+        '"pgdorm-ir" = 84.0\n'
+        '"pgdorm-wire" = 43.5\n'
+    )
+    budget_file = tmp_path / "budget.toml"
+    budget_file.write_text(base, encoding="utf-8")
+    loaded = load_rust_cov_budget(budget_file)
+    assert loaded.diff_floor == 90.0
+    assert loaded.lines["pgdorm-ir"] == 85.0
+
+    report = CoverageReport(
+        crates={
+            "pgdorm-ir": CrateCoverage(
+                crate="pgdorm-ir",
+                lines=MetricTotals(covered=887, count=1000),
+                regions=MetricTotals(covered=863, count=1000),
+            ),
+            "pgdorm-wire": CrateCoverage(
+                crate="pgdorm-wire",
+                lines=MetricTotals(covered=420, count=1000),
+                regions=MetricTotals(covered=410, count=1000),
+            ),
+        },
+        file_line_hits={},
+    )
+    tightened = ratchet_budget_text(base, report)
+    assert '"pgdorm-ir" = 88.5' in tightened
+    assert '"pgdorm-ir" = 86.0' in tightened
+    # Never lowers existing floor even when current measurement is below it.
+    assert '"pgdorm-wire" = 45.0' in tightened
+    assert '"pgdorm-wire" = 43.5' in tightened
+
+    assert check_budget_not_lowered(tightened, base) == []
+    lowered = base.replace('"pgdorm-wire" = 45.0', '"pgdorm-wire" = 40.0')
+    downgrade_errors = check_budget_not_lowered(lowered, base)
+    assert len(downgrade_errors) == 1
+    assert "lowered from 45.0% to 40.0%" in downgrade_errors[0]

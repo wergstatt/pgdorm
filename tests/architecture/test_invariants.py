@@ -431,3 +431,37 @@ def test_no_redundant_asyncio_mark() -> None:
         "Remove redundant `pytest.mark.asyncio` (global `asyncio_mode = 'auto'` is enabled):\n  "
         + "\n  ".join(hits)
     )
+
+
+_RUST_COV_SUPPRESSION_RE = re.compile(
+    r"#!?\[(?:cfg\s*\(\s*(?:not\s*\(\s*coverage\s*\)|coverage)\s*\)|coverage\s*\(\s*off\s*\))\]"
+)
+_RUST_TEST_ATTR_RE = re.compile(r"#\[(?:test|cfg\s*\(\s*test\s*\))\]")
+
+
+def test_no_dead_rust_tests_in_excluded_pgdorm_py() -> None:
+    """Forbid `#[test]` / `#[cfg(test)]` in `pgdorm-py` (excluded from `cargo test`)."""
+    hits: list[str] = []
+    py_crate = REPO_ROOT / "crates" / "pgdorm-py"
+    for p in sorted(py_crate.rglob("*.rs")):
+        for lineno, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            if _RUST_TEST_ATTR_RE.search(line):
+                hits.append(f"{p.relative_to(REPO_ROOT)}:{lineno}: {line.strip()}")
+    assert not hits, (
+        "Move pure Rust helpers and their `#[test]` blocks out of `pgdorm-py` into "
+        "`pgdorm-ir`/`pgdorm-compiler`/`pgdorm-wire` so `cargo test` actually runs them:\n  "
+        + "\n  ".join(hits)
+    )
+
+
+def test_no_rust_coverage_suppression_attributes() -> None:
+    """Forbid `#[cfg(not(coverage))]` / `#[coverage(off)]` suppression in Rust sources."""
+    hits: list[str] = []
+    for p in sorted((REPO_ROOT / "crates").glob("*/src/**/*.rs")):
+        for lineno, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            if _RUST_COV_SUPPRESSION_RE.search(line):
+                hits.append(f"{p.relative_to(REPO_ROOT)}:{lineno}: {line.strip()}")
+    assert not hits, (
+        "Coverage-suppression attributes are forbidden in Rust source files:\n  "
+        + "\n  ".join(hits)
+    )
