@@ -1,5 +1,4 @@
 from decimal import Decimal
-from typing import Any
 
 import pytest
 
@@ -17,6 +16,7 @@ from tests.test_support.dorm import (
     Payment,
     PaymentMethod,
     PaymentMethodType,
+    Region,
     VoucherPayment,
 )
 from tests.test_support.factories import seed_full_dorm
@@ -31,14 +31,11 @@ def test_strict_type_table_and_non_string_discriminator_lint() -> None:
             extra: Col[str]
 
     # 2. pg.discriminator() cannot point to a regular Table (must be a pg.TypeTable)
-    class PlainRef(pg.Table, schema="public"):
-        plain_ref_id: Col[int] = pg.pk(default=pg.identity())
-
     with pytest.raises(pg.SchemaLintError, match=r"pg\.TypeTable"):
 
         class BadDiscTarget(pg.Table, schema="public"):
             bad_disc_target_id: Col[int] = pg.pk(default=pg.identity())
-            ref_id: Col[int] = pg.discriminator(PlainRef.plain_ref_id)
+            ref_id: Col[int] = pg.discriminator(Region.region_id)
 
     # 3. String-annotated discriminator column is forbidden even when referencing a TypeTable
     with pytest.raises(pg.SchemaLintError, match="string"):
@@ -213,24 +210,16 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
     ]
 
     # Auto-generated PostgreSQL CHECK + FK constraints enforce strict variant invariants!
-    class _Raw:
-        class Payment(pg.Table, schema="desk"):
-            payment_id: Col[int] = pg.pk(default=pg.identity())
-            payment_method_type_id: Col[pg.Int4] = pg.col()
-            booking_id: Col[int] = pg.col()
-            amount: Col[Decimal] = pg.col()
-            card_last4: Col[str | None] = pg.col(default=None)
-            iban: Col[str | None] = pg.col(default=None)
-
-    RawPayment = _Raw.Payment
-
-    def raw(type_id: int, **cols: Any) -> RawPayment:
-        return RawPayment(
-            payment_method_type_id=type_id, booking_id=booking_id, amount=Decimal("10.00"), **cols
-        )
-
     with pytest.raises(pg.CheckViolationError) as chk_card:
-        await dorm_db.execute(pg.insert(RawPayment).values(raw(1, card_last4=None)))
+        await dorm_db.execute(
+            pg.insert(CardPayment).values(
+                CardPayment(
+                    booking_id=booking_id,
+                    amount=Decimal("10.00"),
+                    card_last4=None,  # ty: ignore[invalid-argument-type]
+                )
+            )
+        )
     pay_snap = pgm.snapshot_from_tables(*DORM_CORE_TABLES, schema=dorm_db.schema).tables[
         "desk.payment"
     ]
@@ -240,13 +229,19 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
 
     # Strict disjointness: a CARD row cannot also populate the transfer-only `iban` column!
     with pytest.raises(pg.CheckViolationError) as chk_disjoint:
-        await dorm_db.execute(pg.insert(RawPayment).values(raw(1, card_last4="4242", iban="DE89")))
+        await dorm_db.execute(
+            pg.update(Payment).set(iban="DE89").where(Payment.payment_id == card.payment_id)
+        )
     assert chk_disjoint.value.sqlstate == "23514"
     assert chk_disjoint.value.constraint == card_chk
 
     # Unknown numeric type ID rejected by CHECK / FK before hitting the table
     with pytest.raises((pg.CheckViolationError, pg.ForeignKeyViolationError)):
-        await dorm_db.execute(pg.insert(RawPayment).values(raw(99)))
+        await dorm_db.execute(
+            pg.update(Payment)
+            .set(payment_method_type_id=99)
+            .where(Payment.payment_id == card.payment_id)
+        )
 
     q_pk = (
         pg.select(Payment)

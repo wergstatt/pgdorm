@@ -1,50 +1,29 @@
 """Live-PG 18 Hypothesis differential oracle for compositional query expressions."""
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
-from typing import Annotated
+from datetime import UTC, date, datetime
 
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 import pgdorm as pg
-from pgdorm import Col, CustomType, Table
-from pgdorm.testing import PgContainerInfo, TestDB
-from tests.test_support.onboarding import load_sql_schema
+from pgdorm.testing import TestDB
+from tests.test_support.dorm import Dormitory, Guest, Species
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
-_ENUM_NAME = "oracle_job_state"
-
-
-class OracleDept(Table, schema="public"):
-    oracle_dept_id: Col[int] = pg.pk(default=pg.identity())
-    dept_id: Col[str] = pg.col(unique=True)
-    active: Col[bool]
-
-
-class OracleTask(Table, schema="public"):
-    oracle_task_id: Col[int] = pg.pk(default=pg.identity())
-    task_id: Col[int] = pg.col(default=0)
-    dept_id: Col[str]
-    owner: Col[str]
-    score: Col[int | None]
-    state: Col[Annotated[str, CustomType(pg_type=_ENUM_NAME)]]
-    start_date: Col[date]
-    end_date: Col[date]
-    run_after: Col[datetime]
+_EPOCH_DATE = date(2026, 1, 1)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TaskRow:
-    dept_id: str
+class GuestOracleRow:
+    email: str
+    country: str
     owner: str
     score: int | None
-    state: str
-    start_date: date
-    end_date: date
-    run_after: datetime
+    species: Species
+    birth_date: date
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -52,7 +31,7 @@ class QueryCase:
     min_score: int
     negate_exists: bool
     only_past: bool
-    states: tuple[str, ...]
+    states: tuple[Species, ...]
     use_or_branch: bool
     multiplier: int
 
@@ -63,7 +42,7 @@ _QUERY_CASE_ST = st.builds(
     negate_exists=st.booleans(),
     only_past=st.booleans(),
     states=st.lists(
-        st.sampled_from(["queued", "running", "done"]),
+        st.sampled_from([Species.SAVANNA, Species.FOREST, Species.PYGMY]),
         min_size=1,
         max_size=3,
         unique=True,
@@ -72,103 +51,110 @@ _QUERY_CASE_ST = st.builds(
     multiplier=st.integers(min_value=1, max_value=20),
 )
 
-_SEEDED_BY_SCHEMA: dict[str, tuple[datetime, dict[str, bool], list[TaskRow]]] = {}
+_SEEDED_BY_SCHEMA: dict[str, tuple[datetime, set[str], list[GuestOracleRow]]] = {}
 
 
-def _seed_rows(now_utc: datetime) -> tuple[dict[str, bool], list[TaskRow]]:
-    depts = {"eng": True, "ops": False}
-    past = now_utc - timedelta(hours=2)
-    future = now_utc + timedelta(hours=2)
-    tasks = [
-        TaskRow(
-            dept_id="eng",
+def _seed_rows() -> tuple[set[str], list[GuestOracleRow]]:
+    countries = {"PT", "ES"}
+    rows = [
+        GuestOracleRow(
+            email="ada1@oracle.test",
+            country="PT",
             owner="ada",
             score=10,
-            state="queued",
-            start_date=date(2026, 1, 1),
-            end_date=date(2026, 1, 5),
-            run_after=past,
+            species=Species.SAVANNA,
+            birth_date=date(2026, 1, 5),
         ),
-        TaskRow(
-            dept_id="eng",
+        GuestOracleRow(
+            email="ada2@oracle.test",
+            country="PT",
             owner="ada",
             score=20,
-            state="running",
-            start_date=date(2026, 1, 2),
-            end_date=date(2026, 1, 8),
-            run_after=past,
+            species=Species.FOREST,
+            birth_date=date(2026, 1, 8),
         ),
-        TaskRow(
-            dept_id="ops",
+        GuestOracleRow(
+            email="grace@oracle.test",
+            country="ES",
             owner="grace",
             score=None,
-            state="done",
-            start_date=date(2026, 1, 1),
-            end_date=date(2026, 1, 4),
-            run_after=past,
+            species=Species.PYGMY,
+            birth_date=date(2026, 1, 4),
         ),
-        TaskRow(
-            dept_id="orphan",
+        GuestOracleRow(
+            email="linus@oracle.test",
+            country="XX",
             owner="linus",
             score=15,
-            state="running",
-            start_date=date(2026, 1, 3),
-            end_date=date(2026, 1, 10),
-            run_after=future,
+            species=Species.FOREST,
+            birth_date=date(2030, 1, 10),
         ),
     ]
-    return depts, tasks
+    return countries, rows
 
 
 async def _ensure_seeded(
-    pg_db: TestDB, pg_info: PgContainerInfo
-) -> tuple[datetime, dict[str, bool], list[TaskRow]]:
-    cached = _SEEDED_BY_SCHEMA.get(pg_db.schema)
-    if cached is not None:
+    dorm_db: TestDB,
+) -> tuple[datetime, set[str], list[GuestOracleRow]]:
+    existing = await dorm_db.all(pg.select(Guest).columns(Guest.guest_id))
+    cached = _SEEDED_BY_SCHEMA.get(dorm_db.schema)
+    if cached is not None and existing:
         return cached
-    load_sql_schema(
-        pg_db,
-        pg_info,
-        f"CREATE TYPE {_ENUM_NAME} AS ENUM ('queued', 'running', 'done');",
-    )
-    await pg_db.create_all(OracleDept, OracleTask)
     now_utc = datetime.now(UTC)
-    depts, tasks = _seed_rows(now_utc)
-    await pg_db.execute(
+    countries, rows = _seed_rows()
+    await dorm_db.execute(
         pg.insert_many(
-            OracleDept,
-            [OracleDept(dept_id=k, active=v) for k, v in depts.items()],
-        )
-    )
-    await pg_db.execute(
-        pg.insert_many(
-            OracleTask,
+            Dormitory,
             [
-                OracleTask(
-                    dept_id=t.dept_id,
-                    owner=t.owner,
-                    score=t.score,
-                    state=t.state,
-                    start_date=t.start_date,
-                    end_date=t.end_date,
-                    run_after=t.run_after,
-                )
-                for t in tasks
+                Dormitory(
+                    code="LIS",
+                    name="Lisbon",
+                    city="Lisbon",
+                    country="PT",
+                    timezone="Europe/Lisbon",
+                    opened_on=date(2025, 1, 1),
+                ),
+                Dormitory(
+                    code="MAD",
+                    name="Madrid",
+                    city="Madrid",
+                    country="ES",
+                    timezone="Europe/Madrid",
+                    opened_on=date(2025, 1, 1),
+                ),
             ],
         )
     )
-    state = (now_utc, depts, tasks)
-    _SEEDED_BY_SCHEMA[pg_db.schema] = state
+    await dorm_db.execute(
+        pg.insert_many(
+            Guest,
+            [
+                Guest(
+                    email=r.email,
+                    first_name=r.owner,
+                    last_name=r.country,
+                    country=r.country,
+                    species_type_id=r.species,
+                    peanut_points=-1 if r.score is None else r.score,
+                    birth_date=r.birth_date,
+                )
+                for r in rows
+            ],
+        )
+    )
+    state = (now_utc, countries, rows)
+    _SEEDED_BY_SCHEMA[dorm_db.schema] = state
     return state
 
 
 def _eval_predicate(
-    row: TaskRow, depts: dict[str, bool], case: QueryCase, now_utc: datetime
+    row: GuestOracleRow, countries: set[str], case: QueryCase, now_utc: datetime
 ) -> bool:
-    has_dept = row.dept_id in depts
-    exists_ok = (not has_dept) if case.negate_exists else has_dept
-    state_ok = row.state in case.states
-    time_ok = (row.run_after <= now_utc) if case.only_past else (row.run_after > now_utc)
+    has_dorm = row.country in countries
+    exists_ok = (not has_dorm) if case.negate_exists else has_dorm
+    state_ok = row.species in case.states
+    row_ts = datetime(row.birth_date.year, row.birth_date.month, row.birth_date.day, tzinfo=UTC)
+    time_ok = (row_ts <= now_utc) if case.only_past else (row_ts > now_utc)
     score_ok = row.score is not None and row.score >= case.min_score
     if case.use_or_branch:
         return (exists_ok and state_ok) or (score_ok and time_ok)
@@ -176,15 +162,15 @@ def _eval_predicate(
 
 
 def _reference_group_rank(
-    tasks: list[TaskRow], states: tuple[str, ...]
+    rows: list[GuestOracleRow], states: tuple[Species, ...]
 ) -> list[tuple[str, int | None, int]]:
     buckets: dict[str, int | None] = {}
-    for t in tasks:
-        if t.state not in states:
+    for r in rows:
+        if r.species not in states:
             continue
-        key = f"{t.owner}:{t.dept_id}"
-        if t.score is not None:
-            buckets[key] = (buckets.get(key) or 0) + t.score
+        key = f"{r.owner}:{r.country}"
+        if r.score is not None:
+            buckets[key] = (buckets.get(key) or 0) + r.score
         else:
             buckets.setdefault(key, None)
 
@@ -205,18 +191,16 @@ def _reference_group_rank(
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
 @given(case=_QUERY_CASE_ST)
-async def test_expr_oracle_property_suite(
-    pg_db: TestDB, pg_info: PgContainerInfo, case: QueryCase
-) -> None:
-    now_utc, depts, tasks = await _ensure_seeded(pg_db, pg_info)
+async def test_expr_oracle_property_suite(dorm_db: TestDB, case: QueryCase) -> None:
+    now_utc, countries, rows = await _ensure_seeded(dorm_db)
 
-    sub = pg.select(OracleDept).where(OracleDept.dept_id == OracleTask.dept_id)
+    sub = pg.select(Dormitory).where(Dormitory.country == Guest.country)
     exists_expr = ~pg.exists(sub) if case.negate_exists else pg.exists(sub)
-    state_expr = OracleTask.state.in_any(list(case.states))
-    time_expr = (
-        OracleTask.run_after <= pg.now() if case.only_past else OracleTask.run_after > pg.now()
-    )
-    score_expr = OracleTask.score >= case.min_score
+    state_expr = Guest.species_type_id.in_any(list(case.states))
+    birth_ts = pg.cast(Guest.birth_date, "timestamptz", returns=datetime)
+    time_expr = birth_ts <= pg.now() if case.only_past else birth_ts > pg.now()
+    score_col = pg.func("nullif", Guest.peanut_points, -1, returns=int)
+    score_expr = score_col >= case.min_score
     pred = (
         (exists_expr & state_expr) | (score_expr & time_expr)
         if case.use_or_branch
@@ -224,31 +208,31 @@ async def test_expr_oracle_property_suite(
     )
 
     # 1. Predicate + date arithmetic oracle
-    actual_rows = await pg_db.all(
-        pg.select(OracleTask)
+    actual_rows = await dorm_db.all(
+        pg.select(Guest)
         .columns(
-            OracleTask.owner.alias("owner"),
-            ((OracleTask.end_date - OracleTask.start_date) * case.multiplier).alias("weighted"),
+            Guest.first_name.alias("owner"),
+            ((Guest.birth_date - pg.lit(_EPOCH_DATE)) * case.multiplier).alias("weighted"),
         )
         .where(pred)
-        .order_by(OracleTask.oracle_task_id.asc())
+        .order_by(Guest.guest_id.asc())
     )
     expected_rows = [
-        (t.owner, (t.end_date - t.start_date).days * case.multiplier)
-        for t in tasks
-        if _eval_predicate(t, depts, case, now_utc)
+        (r.owner, (r.birth_date - _EPOCH_DATE).days * case.multiplier)
+        for r in rows
+        if _eval_predicate(r, countries, case, now_utc)
     ]
     assert actual_rows == expected_rows
 
     # 2. GROUP BY literal-bearing expr + window ORDER BY over aggregate
-    label = OracleTask.owner.concat(":").concat(OracleTask.dept_id).alias("lbl")
-    total = pg.sum(OracleTask.score).alias("total")
+    label = Guest.first_name.concat(":").concat(Guest.last_name).alias("lbl")
+    total = pg.sum(score_col).alias("total")
     rk = pg.rank().over(order_by=[total.desc(nulls_first=True)]).alias("rk")
-    grouped = await pg_db.all(
-        pg.select(OracleTask)
+    grouped = await dorm_db.all(
+        pg.select(Guest)
         .columns(label, total, rk)
         .where(state_expr)
         .group_by(label)
         .order_by(total.desc(nulls_first=True), label.asc())
     )
-    assert grouped == _reference_group_rank(tasks, case.states)
+    assert grouped == _reference_group_rank(rows, case.states)

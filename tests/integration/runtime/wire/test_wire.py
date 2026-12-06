@@ -2,6 +2,7 @@ import asyncio
 from datetime import timedelta
 
 import pytest
+from examples.schema_guardrails import AccessZoneType, Keycard, KeycardBatch
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -10,7 +11,6 @@ from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
 )
-from tests.integration.runtime.wire.schema import Transfer
 from tests.test_support.dorm import Guest, RatePlan, Region
 
 
@@ -157,16 +157,12 @@ async def test_typed_postgres_error_subclasses(dorm_db: TestDB) -> None:
     assert fk_exc.value.constraint is not None
 
     # NotNullViolationError (23502) exposes table + column
-    class _Raw:
-        class Region(pg.Table, schema="core"):
-            region_id: pg.Col[int] = pg.pk(default=pg.identity())
-            code: pg.Col[str | None] = pg.col(default=None)
-            name: pg.Col[str] = pg.col(default="")
-
-    RawRegion = _Raw.Region
-
     with pytest.raises(pg.NotNullViolationError) as nn_exc:
-        await dorm_db.execute(pg.insert(RawRegion).values(RawRegion(code=None, name="x")))
+        await dorm_db.execute(
+            pg.insert(Region).values(
+                Region(code=None, name="x")  # ty: ignore[invalid-argument-type]
+            )
+        )
     assert nn_exc.value.sqlstate == "23502"
     assert nn_exc.value.table == "region"
     assert nn_exc.value.column == "code"
@@ -234,54 +230,50 @@ async def test_ambiguous_multiple_fks_and_disambiguation(
     pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
-    await pg_db.create_all(Region, Transfer)
+    await pg_db.create_all(AccessZoneType, KeycardBatch, Keycard)
 
-    alice = await pg_db.one(
-        pg.insert(Region).values(Region(code="ALICE", name="Alice")).returning(Region)
-    )
-    bob = await pg_db.one(
-        pg.insert(Region).values(Region(code="BOB", name="Bob")).returning(Region)
-    )
+    batch = await pg_db.one(pg.insert(KeycardBatch).returning(KeycardBatch))
     await pg_db.execute(
-        pg.insert(Transfer).values(
-            Transfer(
-                from_region_id=alice.region_id,
-                to_region_id=bob.region_id,
-                amount=75,
+        pg.insert(Keycard).values(
+            Keycard(
+                keycard_batch_id=batch.keycard_batch_id,
+                primary_access_zone_type_id=AccessZoneType.SPA,
+                backup_access_zone_type_id=AccessZoneType.LOBBY,
+                printed_label="K-75",
             )
         )
     )
 
-    # Two FKs from Transfer -> Region: implicit .join(Region) MUST fail loudly!
+    # Two FKs from Keycard -> AccessZoneType: implicit .join(AccessZoneType) MUST fail loudly!
     with pytest.raises(pg.JoinLintError, match="ambiguous join") as exc_info:
-        pg.select(Transfer).join(Region)
-    assert "from_region_id" in str(exc_info.value)
-    assert "to_region_id" in str(exc_info.value)
+        pg.select(Keycard).join(AccessZoneType)
+    assert "primary_access_zone_type_id" in str(exc_info.value)
+    assert "backup_access_zone_type_id" in str(exc_info.value)
 
     # Explicit disambiguation via `via=` selects the exact FK cleanly
-    q_sender = (
-        pg.select(Transfer)
-        .join(Region, via=Transfer.from_region_id)
-        .columns(Region.code, Transfer.amount)
-        .tag("wire.transfer_sender")
+    q_primary = (
+        pg.select(Keycard)
+        .join(AccessZoneType, via=Keycard.primary_access_zone_type_id)
+        .columns(AccessZoneType.code, Keycard.printed_label)
+        .tag("wire.keycard_primary_zone")
     )
-    q_receiver = (
-        pg.select(Transfer)
-        .join(Region, via=Transfer.to_region_id)
-        .columns(Region.code, Transfer.amount)
-        .tag("wire.transfer_receiver")
+    q_backup = (
+        pg.select(Keycard)
+        .join(AccessZoneType, via=Keycard.backup_access_zone_type_id)
+        .columns(AccessZoneType.code, Keycard.printed_label)
+        .tag("wire.keycard_backup_zone")
     )
-    assert await pg_db.all(q_sender) == [("ALICE", 75)]
-    assert await pg_db.all(q_receiver) == [("BOB", 75)]
+    assert await pg_db.all(q_primary) == [("spa", "K-75")]
+    assert await pg_db.all(q_backup) == [("lobby", "K-75")]
 
     # Parent -> child direction also disambiguates cleanly
     q_incoming = (
-        pg.select(Region)
-        .join(Transfer, via=Transfer.to_region_id)
-        .columns(Region.code, Transfer.amount)
-        .tag("wire.account_incoming")
+        pg.select(AccessZoneType)
+        .join(Keycard, via=Keycard.backup_access_zone_type_id)
+        .columns(AccessZoneType.code, Keycard.printed_label)
+        .tag("wire.zone_backup_keycards")
     )
-    assert await pg_db.all(q_incoming) == [("BOB", 75)]
+    assert await pg_db.all(q_incoming) == [("lobby", "K-75")]
 
 
 async def test_cancelled_query_does_not_leak_its_responses_into_the_next_query(

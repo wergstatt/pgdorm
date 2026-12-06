@@ -3,6 +3,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._assimilate as pgm_assimilate
+from tests.test_support.dorm import Region
 
 pytestmark = pytest.mark.unit
 
@@ -172,16 +173,12 @@ def test_assimilate_suggest_and_scaffold_all_table_shapes() -> None:
 
 
 def test_set_default_fk_duplicate_pk_ref_and_preserved_constraints() -> None:
-    class MediaKind(pg.Table, schema="public"):
-        media_kind_id: pg.Col[int] = pg.pk()
-        label: pg.Col[str] = pg.col()
-
-    class TrackItem(pg.Table, preserved_constraints=("fk_keep", "chk_keep"), schema="public"):
+    class TrackItem(pg.Table, preserved_constraints=("fk_keep", "chk_keep"), schema="core"):
         track_item_id: pg.Col[int] = pg.pk()
         a_id: pg.Col[int] = pg.col()
         b_id: pg.Col[int] = pg.col()
-        media_kind_id: pg.Col[int] = pg.fk(
-            MediaKind.media_kind_id, on_delete=pg.enums.OnDelete.SET_DEFAULT, auto_index=False
+        region_id: pg.Col[int] = pg.fk(
+            Region.region_id, on_delete=pg.enums.OnDelete.SET_DEFAULT, auto_index=False
         )
 
     class DupPkTemp(pg.Table, temp=True):
@@ -194,7 +191,7 @@ def test_set_default_fk_duplicate_pk_ref_and_preserved_constraints() -> None:
 
     assert DupPkTemp.__pg_pk_order__ == ("a_id", "b_id")
 
-    snap = pgm.snapshot_from_tables(MediaKind, TrackItem, schema="public")
+    snap = pgm.snapshot_from_tables(Region, TrackItem, schema="core")
     t_snap = snap.tables["track_item"]
     assert t_snap.pk_columns() == ("track_item_id",)
     assert t_snap.foreign_keys[0].on_delete == "SET DEFAULT"
@@ -202,6 +199,7 @@ def test_set_default_fk_duplicate_pk_ref_and_preserved_constraints() -> None:
 
     cur_tbl = pgm.TableSnapshot(
         name="track_item",
+        schema="core",
         columns=t_snap.columns,
         primary_key_columns=("track_item_id",),
         foreign_keys=(
@@ -209,16 +207,16 @@ def test_set_default_fk_duplicate_pk_ref_and_preserved_constraints() -> None:
             pgm.FkSnapshot(
                 name="fk_keep",
                 columns=("a_id",),
-                ref_schema="public",
-                ref_table="media_kind",
-                ref_columns=("media_kind_id",),
+                ref_schema="core",
+                ref_table="region",
+                ref_columns=("region_id",),
             ),
         ),
         checks=(pgm.CheckSnapshot(name="chk_keep", expr_sql="a_id > 0"),),
     )
     ops = pgm.diff_snapshots(
-        pgm.SchemaSnapshot(schema="public", tables={"track_item": cur_tbl}),
-        pgm.SchemaSnapshot(schema="public", tables={"track_item": t_snap}),
+        pgm.SchemaSnapshot(schema="core", tables={"track_item": cur_tbl}),
+        pgm.SchemaSnapshot(schema="core", tables={"track_item": t_snap}),
     )
     assert ops == ()
 

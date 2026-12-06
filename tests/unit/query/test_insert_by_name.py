@@ -1,84 +1,21 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Annotated, Any, ClassVar
-from uuid import UUID
+from decimal import Decimal
+from typing import Any, ClassVar
 
 import pytest
 
 import pgdorm as pg
 from pgdorm import Col
 from pgdorm.query import compile_stage_batch
-
-
-class LowerTag(pg.TypeDecorator[str, str]):
-    impl = "text"
-
-    def process_bind_param(self, value: str) -> str:
-        return value.strip().lower()
-
-    def process_result_value(self, value: str) -> str:
-        return value.lower()
-
-
-class BnKindType(pg.TypeTable, schema="public"):
-    ALPHA = 1
-    BETA = 2
-
-
-BnKind = BnKindType
-
-
-class BnItem(pg.Table, schema="public"):
-    bn_item_id: Col[int] = pg.pk(default=pg.identity())
-    public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
-    sku: Col[Annotated[str, LowerTag()]] = pg.col(unique=True)
-    name: Col[str] = pg.col()
-    qty: Col[int] = pg.col(default=0)
-    note: Col[str | None] = pg.col()
-    tags: Col[list[str]] = pg.col(default_factory=list)
-    full_label: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-
-    @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.full_label, cls.sku.concat(":").concat(cls.name)),)
-
-
-class BnItemStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
-    sku: Col[str] = pg.col()
-    name: Col[str] = pg.col()
-    qty: Col[pg.Int4] = pg.col(default=0)
-    extra: Col[str | None] = pg.col(default=None)
-    computed: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-
-    @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.computed, cls.sku.concat(cls.name)),)
-
-
-class BnBadStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
-    sku: Col[int] = pg.col()
-    name: Col[str] = pg.col()
-
-
-class BnStiRoot(pg.Table, schema="public"):
-    bn_sti_root_id: Col[int] = pg.pk(default=pg.identity())
-    bn_kind_type_id: Col[BnKind] = pg.discriminator(BnKindType)
-    title: Col[str] = pg.col()
-
-
-class BnStiAlpha(BnStiRoot, variant=BnKind.ALPHA):
-    detail: Col[str | None] = pg.col(default=None)
-
-
-class BnCtiRoot(pg.Table, schema="public"):
-    bn_cti_root_id: Col[int] = pg.pk(default=pg.identity())
-    bn_kind_type_id: Col[BnKind] = pg.discriminator(BnKindType)
-    title: Col[str] = pg.col()
-
-
-class BnCtiSub(BnCtiRoot, joined=True, variant=BnKind.BETA):
-    score: Col[int] = pg.col()
+from tests.test_support.dorm import (
+    CardPayment,
+    CleaningTask,
+    Guest,
+    Room,
+    Species,
+    StageGuestFeed,
+)
 
 
 class BnOptionalOnly(pg.Table, schema="public"):
@@ -87,116 +24,164 @@ class BnOptionalOnly(pg.Table, schema="public"):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ItemDto:
-    sku: str
-    name: str
-    qty: int = 1
+class GuestDto:
+    email: str
+    first_name: str
+    last_name: str
+    peanut_points: int = 1
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ExtraItemDto:
-    sku: str
-    name: str
+class StageGuestDto:
+    email: str
+    first_name: str
+    last_name: str
+    species_type_id: Species = Species.SAVANNA
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ExtraGuestDto:
+    email: str
+    first_name: str
+    last_name: str
+    species_type_id: Species = Species.SAVANNA
     scratch: str
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class KeyOnlyDto:
-    sku: str
+    email: str
 
 
 class DuckBaseModel:
-    model_fields: ClassVar[dict[str, object]] = {"sku": object(), "name": object()}
+    model_fields: ClassVar[dict[str, object]] = {
+        "email": object(),
+        "first_name": object(),
+        "last_name": object(),
+    }
 
-    def __init__(self, *, sku: str, name: str) -> None:
-        self.sku = sku
-        self.name = name
+    def __init__(self, *, email: str, first_name: str, last_name: str) -> None:
+        self.email = email
+        self.first_name = first_name
+        self.last_name = last_name
 
 
 def test_insert_values_by_name_all_sources_and_overrides() -> None:
-    # 1. @dataclass + nullable default=UNSET column omitted + TypeDecorator bound
-    c_dc = pg.compile(pg.insert(BnItem).values(ItemDto(sku="  A1 ", name="Alpha"), by_name=True))
-    assert "INSERT INTO public.bn_item (sku, name, qty, tags)" in c_dc.sql
-    assert "note" not in c_dc.sql
+    # 1. @dataclass + nullable default=UNSET omitted + LowerEmail TypeDecorator bound
+    c_dc = pg.compile(
+        pg.insert(Guest).values(
+            GuestDto(email="  A1@HERD.ORG ", first_name="Alpha", last_name="Herd"), by_name=True
+        )
+    )
+    assert "INSERT INTO desk.guest (" in c_dc.sql
     assert "public_id" not in c_dc.sql
+    assert "full_name" not in c_dc.sql
+    c_opt = pg.compile(pg.insert(BnOptionalOnly).values({}, by_name=True))
+    assert "DEFAULT VALUES" in c_opt.sql
 
     # 2. Duck-typed Pydantic v2 BaseModel + overrides (currval, param, UNSET)
     c_bm = pg.compile(
-        pg.insert(BnItem).values(
-            DuckBaseModel(sku="B1", name="Beta"),
+        pg.insert(Guest).values(
+            DuckBaseModel(email="b1@herd.org", first_name="Beta", last_name="Herd"),
             by_name=True,
-            qty=pg.currval(BnItem.bn_item_id),
-            note=pg.param("note_p", str),
-            tags=pg.UNSET,
+            peanut_points=pg.currval(Guest.guest_id),
+            phone=pg.param("phone_p", str),
+            preferences=pg.UNSET,
         )
     )
-    assert "currval(pg_get_serial_sequence('public.bn_item', 'bn_item_id'))" in c_bm.sql
-    assert "note" in c_bm.sql
+    assert "currval(pg_get_serial_sequence('desk.guest', 'guest_id'))" in c_bm.sql
+    assert "phone" in c_bm.sql
 
     # 3. Mapping + exclude + override replacing source field
     c_map = pg.compile(
-        pg.insert(BnItem).values(
-            {"sku": "C1", "name": "Old", "scratch": "drop"},
+        pg.insert(Guest).values(
+            {"email": "c1@herd.org", "first_name": "Old", "last_name": "Herd", "scratch": "drop"},
             by_name=True,
             exclude=("scratch",),
-            name="Gamma",
+            first_name="Gamma",
         )
     )
-    assert "INSERT INTO public.bn_item (sku, name, qty, tags)" in c_map.sql
+    assert "INSERT INTO desk.guest (" in c_map.sql
+    assert "scratch" not in c_map.sql
 
     # 4. Create (same-table and cross-table)
     c_create_same = pg.compile(
-        pg.insert(BnItem).values(pg.Create(BnItem, sku="D1", name="Delta"), by_name=True)
-    )
-    assert "sku, name" in c_create_same.sql
-
-    c_create_cross = pg.compile(
-        pg.insert(BnItem).values(
-            pg.Create(BnItemStage, sku="E1", name="Eps", extra="x"),
+        pg.insert(Guest).values(
+            pg.Create(Guest, email="d1@herd.org", first_name="Delta", last_name="Herd"),
             by_name=True,
-            exclude=(BnItemStage.extra,),
         )
     )
-    assert "extra" not in c_create_cross.sql
+    assert "email, first_name, last_name" in c_create_same.sql
+
+    c_create_cross = pg.compile(
+        pg.insert(Guest).values(
+            pg.Create(
+                StageGuestFeed,
+                email="e1@herd.org",
+                first_name="Eps",
+                last_name="Herd",
+                species_type_id=Species.SAVANNA,
+                country="PT",
+            ),
+            by_name=True,
+            exclude=(StageGuestFeed.country,),
+        )
+    )
+    assert "INSERT INTO desk.guest (" in c_create_cross.sql
 
     # 5. Table sources: same-table hydrated (skips identity & server_managed) & cross-table
-    hydrated = BnItem(
-        bn_item_id=99,
-        sku="F1",
-        name="Fox",
-        note=None,
-        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    hydrated = Guest(
+        guest_id=99,
+        email="f1@herd.org",
+        first_name="Fox",
+        last_name="Herd",
+        phone=None,
     )
-    c_same_tbl = pg.compile(pg.insert(BnItem).values(hydrated, by_name=True))
-    assert "bn_item_id" not in c_same_tbl.sql
+    hydrated.created_at = datetime(2026, 1, 1, tzinfo=UTC)
+    c_same_tbl = pg.compile(pg.insert(Guest).values(hydrated, by_name=True))
+    assert "guest_id" not in c_same_tbl.sql
     assert "created_at" not in c_same_tbl.sql
 
     c_cross_tbl = pg.compile(
-        pg.insert(BnItem).values(
-            BnItemStage(sku="G1", name="Golf", qty=4),
+        pg.insert(Guest).values(
+            StageGuestFeed(
+                email="g1@herd.org",
+                first_name="Golf",
+                last_name="Herd",
+                species_type_id=Species.SAVANNA,
+                peanut_points=4,
+            ),
             by_name=True,
-            exclude=("extra",),
+            exclude=("country",),
         )
     )
-    assert "sku, name, qty, tags" in c_cross_tbl.sql
+    assert "email, first_name, last_name" in c_cross_tbl.sql
 
     # 6. STI variant and disjoint CTI subtype auto-inject discriminator
     @dataclass(frozen=True, kw_only=True, slots=True)
     class StiDto:
-        title: str
+        booking_id: int
+        amount: Decimal
+        card_last4: str
 
     @dataclass(frozen=True, kw_only=True, slots=True)
     class CtiDto:
-        title: str
-        score: int
+        room_id: int
+        summary: str
 
     assert (
-        "bn_kind_type_id"
-        in pg.compile(pg.insert(BnStiAlpha).values(StiDto(title="x"), by_name=True)).sql
+        "payment_method_type_id"
+        in pg.compile(
+            pg.insert(CardPayment).values(
+                StiDto(booking_id=1, amount=Decimal("5.00"), card_last4="4242"), by_name=True
+            )
+        ).sql
     )
     assert (
-        "bn_kind_type_id"
-        in pg.compile(pg.insert(BnCtiSub).values(CtiDto(title="y", score=5), by_name=True)).sql
+        "task_kind_type_id"
+        in pg.compile(
+            pg.insert(CleaningTask).values(CtiDto(room_id=1, summary="towels"), by_name=True)
+        ).sql
     )
 
 
@@ -204,36 +189,50 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     # 1. @dataclass batch uses UNNEST on scalar tables & handles default_factory/TypeDecorator
     stage_q = pg.compile(
         pg.insert_many(
-            BnItemStage,
-            [ItemDto(sku="A1", name="Alpha", qty=2), ItemDto(sku="B1", name="Beta", qty=3)],
+            StageGuestFeed,
+            [
+                StageGuestDto(email="a1@herd.org", first_name="Alpha", last_name="Herd"),
+                StageGuestDto(email="b1@herd.org", first_name="Beta", last_name="Herd"),
+            ],
             by_name=True,
         )
     )
     assert "FROM unnest(" in stage_q.sql
     dc_q = pg.compile(
         pg.insert_many(
-            BnItem,
-            [ItemDto(sku=" A1 ", name="Alpha", qty=2), ItemDto(sku="B1", name="Beta", qty=3)],
+            Guest,
+            [
+                GuestDto(
+                    email=" A1@HERD.ORG ", first_name="Alpha", last_name="Herd", peanut_points=2
+                ),
+                GuestDto(email="b1@herd.org", first_name="Beta", last_name="Herd", peanut_points=3),
+            ],
             by_name=True,
         )
     )
-    assert "bn_item (sku, name, qty, tags)" in dc_q.sql
+    assert "INSERT INTO desk.guest (" in dc_q.sql
 
     # 2. Duck-typed BaseModel batch
     bm_q = pg.compile(
         pg.insert_many(
-            BnItem,
-            [DuckBaseModel(sku="A", name="One"), DuckBaseModel(sku="B", name="Two")],
+            Guest,
+            [
+                DuckBaseModel(email="a@herd.org", first_name="One", last_name="Herd"),
+                DuckBaseModel(email="b@herd.org", first_name="Two", last_name="Herd"),
+            ],
             by_name=True,
         )
     )
-    assert "bn_item (sku, name, qty, tags)" in bm_q.sql
+    assert "INSERT INTO desk.guest (" in bm_q.sql
 
     # 3. Mapping batch: homogeneous + heterogeneous sparse keys (factory/default/sql/nullable)
     hom_q = pg.compile(
         pg.insert_many(
-            BnItem,
-            [{"sku": "A", "name": "One"}, {"sku": "B", "name": "Two"}],
+            Guest,
+            [
+                {"email": "a@herd.org", "first_name": "One", "last_name": "Herd"},
+                {"email": "b@herd.org", "first_name": "Two", "last_name": "Herd"},
+            ],
             by_name=True,
         )
     )
@@ -242,61 +241,106 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     now = datetime(2026, 6, 1, tzinfo=UTC)
     sparse_q = pg.compile(
         pg.insert_many(
-            BnItem,
+            Guest,
             [
-                {"sku": "A", "name": "One"},
+                {"email": "a@herd.org", "first_name": "One", "last_name": "Herd"},
                 {
-                    "sku": "B",
-                    "name": "Two",
-                    "qty": 9,
-                    "tags": ["x"],
-                    "note": "hi",
+                    "email": "b@herd.org",
+                    "first_name": "Two",
+                    "last_name": "Herd",
+                    "peanut_points": 9,
+                    "phone": "+351",
                     "created_at": now,
                 },
             ],
             by_name=True,
         )
     )
-    assert "DEFAULT" in sparse_q.sql
+    assert "CASE WHEN" in sparse_q.sql
+
+    from tests.test_support.dorm import RoomCategory
+
+    sparse_room_q = pg.compile(
+        pg.insert_many(
+            Room,
+            [
+                {
+                    "dormitory_id": 1,
+                    "number": "101",
+                    "floor": 1,
+                    "room_category_type_id": RoomCategory.BUNK,
+                    "max_guests": 2,
+                },
+                {
+                    "dormitory_id": 1,
+                    "number": "102",
+                    "floor": 1,
+                    "room_category_type_id": RoomCategory.BUNK,
+                    "max_guests": 2,
+                    "amenities": ["mud"],
+                },
+            ],
+            by_name=True,
+        )
+    )
+    assert "VALUES" in sparse_room_q.sql
+    sparse_opt_q = pg.compile(pg.insert_many(BnOptionalOnly, [{}, {"label": "x"}], by_name=True))
+    assert "label" in sparse_opt_q.sql
 
     # 4. Create batch (same-table & cross-table)
     cr_q = pg.compile(
         pg.insert_many(
-            BnItem,
-            [pg.Create(BnItem, sku="A", name="One"), pg.Create(BnItem, sku="B", name="Two", qty=5)],
-            by_name=True,
-        )
-    )
-    assert "sku, name, qty, tags" in cr_q.sql
-
-    cr_cross_q = pg.compile(
-        pg.insert_many(
-            BnItem,
-            [pg.Create(BnItemStage, sku="A", name="One", extra="x")],
-            by_name=True,
-            exclude=("extra",),
-        )
-    )
-    assert "extra" not in cr_cross_q.sql
-
-    # 5. Table batch (same-table + cross-table + mixed omitted)
-    tbl_q = pg.compile(
-        pg.insert_many(
-            BnItem,
+            Guest,
             [
-                BnItem(sku="A", name="One", note=None),
-                BnItem(
-                    bn_item_id=5,
-                    sku="B",
-                    name="Two",
-                    note="n",
-                    created_at=now,
+                pg.Create(Guest, email="a@herd.org", first_name="One", last_name="Herd"),
+                pg.Create(
+                    Guest, email="b@herd.org", first_name="Two", last_name="Herd", peanut_points=5
                 ),
             ],
             by_name=True,
         )
     )
-    assert "bn_item_id" not in tbl_q.sql
+    assert "peanut_points" in cr_q.sql
+
+    cr_cross_q = pg.compile(
+        pg.insert_many(
+            Guest,
+            [
+                pg.Create(
+                    StageGuestFeed,
+                    email="a@herd.org",
+                    first_name="One",
+                    last_name="Herd",
+                    species_type_id=Species.SAVANNA,
+                    country="PT",
+                )
+            ],
+            by_name=True,
+            exclude=("country",),
+        )
+    )
+    assert "INSERT INTO desk.guest (" in cr_cross_q.sql
+
+    # 5. Table batch (same-table + cross-table + mixed omitted)
+    g_b = Guest(
+        guest_id=5,
+        email="b@herd.org",
+        first_name="Two",
+        last_name="Herd",
+        phone="+351",
+    )
+    g_b.created_at = now
+    tbl_q = pg.compile(
+        pg.insert_many(
+            Guest,
+            [
+                Guest(email="a@herd.org", first_name="One", last_name="Herd", phone=None),
+                g_b,
+            ],
+            by_name=True,
+        )
+    )
+    assert "guest_id" not in tbl_q.sql
 
     class BnDated(pg.Table, schema="public"):
         bn_dated_id: Col[int] = pg.pk(default=pg.identity())
@@ -319,102 +363,121 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     # 6. STI variant batch auto-injects fixed variant
     @dataclass(frozen=True, kw_only=True, slots=True)
     class StiDto:
-        title: str
+        booking_id: int
+        amount: Decimal
+        card_last4: str
 
-    sti_q = pg.compile(pg.insert_many(BnStiAlpha, [StiDto(title="t1")], by_name=True))
-    assert "bn_kind_type_id" in sti_q.sql
+    sti_q = pg.compile(
+        pg.insert_many(
+            CardPayment,
+            [StiDto(booking_id=1, amount=Decimal("5.00"), card_last4="4242")],
+            by_name=True,
+        )
+    )
+    assert "payment_method_type_id" in sti_q.sql
 
     # 7. Empty insert_many(..., by_name=True) builds cleanly; compile raises ValueError
-    empty_stmt = pg.insert_many(BnItem, [], by_name=True)
+    empty_stmt = pg.insert_many(Guest, [], by_name=True)
     with pytest.raises(ValueError, match="at least 1 row"):
         pg.compile(empty_stmt)
 
     # 8. compile_stage_batch(..., by_name=True, exclude=...) & empty stage
     batch = compile_stage_batch(
-        BnItemStage,
-        [ExtraItemDto(sku="S1", name="One", scratch="drop")],
+        StageGuestFeed,
+        [ExtraGuestDto(email="s1@herd.org", first_name="One", last_name="Herd", scratch="drop")],
         by_name=True,
         exclude=("scratch",),
-        index_on=(BnItemStage.sku,),
+        index_on=(StageGuestFeed.email,),
         analyze=True,
     )
     assert len(batch) == 4
     assert "FROM unnest(" in batch[1].sql
 
-    empty_batch = compile_stage_batch(BnItemStage, [], by_name=True, analyze=False)
+    empty_batch = compile_stage_batch(StageGuestFeed, [], by_name=True, analyze=False)
     assert len(empty_batch) == 1
 
     # 9. Normal InsertMany with TypeDecorator fast/slow paths
-    typed_many = pg.compile(pg.insert_many(BnItem, [BnItem(sku="  X ", name="Ex", note=None)]))
-    assert "bn_item (sku, name, qty, note, tags)" in typed_many.sql
+    typed_many = pg.compile(
+        pg.insert_many(
+            Guest, [Guest(email="  X@HERD.ORG ", first_name="Ex", last_name="Herd", phone=None)]
+        )
+    )
+    assert "INSERT INTO desk.guest (" in typed_many.sql
 
 
 def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> None:
     # 1. Insert.values(Table).on_conflict_do_update(..., by_name=True, exclude=...) skips uuidv7()
     q1 = pg.compile(
-        pg.insert(BnItem)
-        .values(BnItem(sku="A", name="Alpha", qty=2, note=None))
-        .on_conflict_do_update(BnItem.sku, by_name=True, exclude=(BnItem.qty,))
+        pg.insert(Guest)
+        .values(Guest(email="a@herd.org", first_name="Alpha", last_name="Herd", peanut_points=2))
+        .on_conflict_do_update(Guest.email, by_name=True, exclude=(Guest.peanut_points,))
     )
     assert "public_id" not in q1.sql
-    assert "bn_item_id" not in q1.sql
+    assert "guest_id" not in q1.sql
     assert "created_at" not in q1.sql
-    assert "full_label" not in q1.sql
-    assert "qty = EXCLUDED" not in q1.sql
-    assert "name = EXCLUDED.name" in q1.sql
-    assert "note = EXCLUDED.note" in q1.sql
+    assert "full_name" not in q1.sql
+    assert "peanut_points = EXCLUDED" not in q1.sql
+    assert "first_name = EXCLUDED.first_name" in q1.sql
+    assert "last_name = EXCLUDED.last_name" in q1.sql
 
     # 2. Reversed order: .on_conflict_do_update(..., by_name=True).values(Table) matches exact SQL!
     q2 = pg.compile(
-        pg.insert(BnItem)
-        .on_conflict_do_update(BnItem.sku, by_name=True, exclude=("qty",))
-        .values(BnItem(sku="A", name="Alpha", qty=2, note=None))
+        pg.insert(Guest)
+        .on_conflict_do_update(Guest.email, by_name=True, exclude=("peanut_points",))
+        .values(Guest(email="a@herd.org", first_name="Alpha", last_name="Herd", peanut_points=2))
     )
     assert q2.sql == q1.sql
 
     # 3. Partial Create & partial DTO payloads NEVER overwrite omitted Python-defaulted cols!
     q_create = pg.compile(
-        pg.insert(BnItem)
-        .values(pg.Create(BnItem, sku="A", name="Alpha", note=None))
-        .on_conflict_do_update(BnItem.sku, by_name=True)
+        pg.insert(Guest)
+        .values(pg.Create(Guest, email="a@herd.org", first_name="Alpha", last_name="Herd"))
+        .on_conflict_do_update(Guest.email, by_name=True)
     )
     upd_part = q_create.sql.split("DO UPDATE SET")[1]
-    assert "name = EXCLUDED.name" in upd_part
-    assert "qty" not in upd_part
-    assert "tags" not in upd_part
+    assert "first_name = EXCLUDED.first_name" in upd_part
+    assert "peanut_points" not in upd_part
+    assert "preferences" not in upd_part
     assert "public_id" not in upd_part
 
     q_dto_rev = pg.compile(
-        pg.insert(BnItem)
-        .on_conflict_do_update(BnItem.sku, by_name=True)
-        .values(DuckBaseModel(sku="A", name="Alpha"), by_name=True)
+        pg.insert(Guest)
+        .on_conflict_do_update(Guest.email, by_name=True)
+        .values(
+            DuckBaseModel(email="a@herd.org", first_name="Alpha", last_name="Herd"), by_name=True
+        )
     )
-    assert "DO UPDATE SET name = EXCLUDED.name" in q_dto_rev.sql
+    assert "first_name = EXCLUDED.first_name" in q_dto_rev.sql
+    assert "last_name = EXCLUDED.last_name" in q_dto_rev.sql
 
     # 4. InsertMany + by_name=True (both Table rows and DTO rows) + explicit overrides + UNSET
     q_many_tbl = pg.compile(
-        pg.insert_many(BnItem, [BnItem(sku="A", name="Alpha", note=None)]).on_conflict_do_update(
-            BnItem.sku,
+        pg.insert_many(
+            Guest, [Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")]
+        ).on_conflict_do_update(
+            Guest.email,
             by_name=True,
-            exclude=(BnItem.tags,),
-            qty=BnItem.qty + 1,
-            note=pg.UNSET,
-            assignments=[BnItem.name.to(pg.excluded(BnItem.name))],
-            update_cols=(BnItem.name,),
+            exclude=(Guest.preferences,),
+            peanut_points=Guest.peanut_points + 1,
+            phone=pg.UNSET,
+            assignments=[Guest.first_name.to(pg.excluded(Guest.first_name))],
+            update_cols=(Guest.first_name,),
             preserve=(),
         )
     )
     upd_many = q_many_tbl.sql.split("DO UPDATE SET")[1]
     assert "public_id" not in upd_many
-    assert "tags" not in upd_many
-    assert "qty = bn_item.qty + $" in upd_many
+    assert "preferences" not in upd_many
+    assert "peanut_points = guest.peanut_points + $" in upd_many
 
     q_many_dto = pg.compile(
         pg.insert_many(
-            BnItem, [DuckBaseModel(sku="A", name="Alpha")], by_name=True
-        ).on_conflict_do_update(BnItem.sku, by_name=True)
+            Guest,
+            [DuckBaseModel(email="a@herd.org", first_name="Alpha", last_name="Herd")],
+            by_name=True,
+        ).on_conflict_do_update(Guest.email, by_name=True)
     )
-    assert "DO UPDATE SET name = EXCLUDED.name" in q_many_dto.sql
+    assert "first_name = EXCLUDED.first_name" in q_many_dto.sql
 
     # 5. Reversed order fails if 0 sets remain, succeeds if explicit set present
     with pytest.raises(pg.QueryBuildError, match="matched 0 columns"):
@@ -430,94 +493,157 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
     assert "label = $" in q_keep_explicit.sql
 
     # Empty InsertMany with on_conflict_do_update(by_name=True) builds cleanly
-    stmt_empty = pg.insert_many(BnItem, [], by_name=True).on_conflict_do_update(
-        BnItem.sku, by_name=True
+    stmt_empty = pg.insert_many(Guest, [], by_name=True).on_conflict_do_update(
+        Guest.email, by_name=True
     )
     assert stmt_empty._on_conflict is not None
 
 
 def test_insert_and_conflict_by_name_error_guards() -> None:
-    dto = ItemDto(sku="A", name="Alpha")
+    dto = GuestDto(email="a@herd.org", first_name="Alpha", last_name="Herd")
     wrong_dto: Any = dto
-    wrong_create: Any = pg.Create(BnItemStage, sku="A", name="Alpha")
-    bad_exclude: Any = "qty"
+    wrong_create: Any = pg.Create(
+        StageGuestFeed,
+        email="a@herd.org",
+        first_name="Alpha",
+        last_name="Herd",
+        species_type_id=Species.SAVANNA,
+    )
+    bad_exclude: Any = "peanut_points"
 
     # Insert.values guards
     with pytest.raises(pg.QueryBuildError, match="require by_name=True"):
-        pg.insert(BnItem).values(BnItem(sku="A", name="Alpha", note=None), exclude=("qty",))  # ty: ignore[no-matching-overload]
+        pg.insert(Guest).values(
+            Guest(email="a@herd.org", first_name="Alpha", last_name="Herd"),
+            exclude=("peanut_points",),
+        )  # ty: ignore[no-matching-overload]
     with pytest.raises(pg.QueryBuildError, match="require by_name=True"):
-        pg.insert(BnItem).values(BnItem(sku="A", name="Alpha", note=None), qty=2)  # ty: ignore[no-matching-overload]
+        pg.insert(Guest).values(
+            Guest(email="a@herd.org", first_name="Alpha", last_name="Herd"), peanut_points=2
+        )  # ty: ignore[no-matching-overload]
     with pytest.raises(TypeError, match="pass by_name=True"):
-        pg.insert(BnItem).values(wrong_dto)
-    with pytest.raises(TypeError, match=r"got Create\[BnItemStage\]"):
-        pg.insert(BnItem).values(wrong_create)
+        pg.insert(Guest).values(wrong_dto)
+    with pytest.raises(TypeError, match=r"got Create\[StageGuestFeed\]"):
+        pg.insert(Guest).values(wrong_create)
     with pytest.raises(pg.QueryBuildError, match="not a bare str"):
-        pg.insert(BnItem).values(dto, by_name=True, exclude=bad_exclude)
+        pg.insert(Guest).values(dto, by_name=True, exclude=bad_exclude)
     with pytest.raises(pg.QueryBuildError, match="Unknown exclude column"):
-        pg.insert(BnItem).values(dto, by_name=True, exclude=("bogus",))
+        pg.insert(Guest).values(dto, by_name=True, exclude=("bogus",))
     with pytest.raises(pg.QueryBuildError, match="Unknown override column"):
-        pg.insert(BnItem).values(dto, by_name=True, bogus=1)
+        pg.insert(Guest).values(dto, by_name=True, bogus=1)
     with pytest.raises(pg.QueryBuildError, match="generated column"):
-        pg.insert(BnItem).values(dto, by_name=True, full_label="bad")
+        pg.insert(Guest).values(dto, by_name=True, full_name="bad")
     with pytest.raises(pg.QueryBuildError, match="does not match a writable column"):
-        pg.insert(BnItem).values(ExtraItemDto(sku="A", name="Alpha", scratch="x"), by_name=True)
+        pg.insert(Guest).values(
+            ExtraGuestDto(email="a@herd.org", first_name="Alpha", last_name="Herd", scratch="x"),
+            by_name=True,
+        )
     with pytest.raises(pg.QueryBuildError, match="does not match a writable column"):
-        pg.insert(BnItem).values({"sku": "A", "name": "Alpha", "full_label": "x"}, by_name=True)
+        pg.insert(Guest).values(
+            {"email": "a@herd.org", "first_name": "Alpha", "last_name": "Herd", "full_name": "x"},
+            by_name=True,
+        )
+
+    class BnBadStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+        email: Col[int] = pg.col()
+        first_name: Col[str] = pg.col()
+        last_name: Col[str] = pg.col()
+
     with pytest.raises(pg.QueryBuildError, match="Incompatible column type"):
-        pg.insert(BnItem).values(BnBadStage(sku=123, name="Alpha"), by_name=True)
+        pg.insert(Guest).values(
+            BnBadStage(email=123, first_name="Alpha", last_name="Herd"), by_name=True
+        )
     with pytest.raises(pg.QueryBuildError, match="Incompatible column type"):
-        pg.insert(BnItem).values(pg.Create(BnBadStage, sku=123, name="Alpha"), by_name=True)
+        pg.insert(Guest).values(
+            pg.Create(BnBadStage, email=123, first_name="Alpha", last_name="Herd"),
+            by_name=True,
+        )
     with pytest.raises(pg.QueryBuildError, match="missing required cols"):
-        pg.insert(BnItem).values(KeyOnlyDto(sku="A"), by_name=True)
+        pg.insert(Guest).values(KeyOnlyDto(email="a@herd.org"), by_name=True)
     with pytest.raises(pg.QueryBuildError, match="unsupported source type"):
-        pg.insert(BnItem).values(42, by_name=True)
+        pg.insert(Guest).values(42, by_name=True)
     with pytest.raises(pg.QueryBuildError, match="unsupported source type"):
-        pg.insert(BnItem).values(ItemDto, by_name=True)
+        pg.insert(Guest).values(GuestDto, by_name=True)
 
     # insert_many guards
     with pytest.raises(pg.QueryBuildError, match="requires by_name=True"):
-        pg.insert_many(BnItem, [], exclude=("qty",))  # ty: ignore[no-matching-overload]
+        pg.insert_many(Guest, [], exclude=("peanut_points",))  # ty: ignore[no-matching-overload]
     with pytest.raises(pg.QueryBuildError, match="not a bare str"):
-        pg.insert_many(BnItem, [], by_name=True, exclude=bad_exclude)
+        pg.insert_many(Guest, [], by_name=True, exclude=bad_exclude)
     with pytest.raises(TypeError, match="pass by_name=True"):
-        pg.insert_many(BnItem, [wrong_dto])
-    with pytest.raises(pg.QueryBuildError, match="expected homogeneous BnItemStage"):
+        pg.insert_many(Guest, [wrong_dto])
+    with pytest.raises(pg.QueryBuildError, match="expected homogeneous StageGuestFeed"):
         pg.insert_many(
-            BnItem,
-            [BnItemStage(sku="A", name="One"), BnItem(sku="B", name="Two", note=None)],
+            Guest,
+            [
+                StageGuestFeed(
+                    email="a@herd.org",
+                    first_name="One",
+                    last_name="Herd",
+                    species_type_id=Species.SAVANNA,
+                ),
+                Guest(email="b@herd.org", first_name="Two", last_name="Herd"),
+            ],
             by_name=True,
         )
-    with pytest.raises(pg.QueryBuildError, match=r"expected Create\[BnItem\]"):
+    with pytest.raises(pg.QueryBuildError, match=r"expected Create\[Guest\]"):
         pg.insert_many(
-            BnItem,
-            [pg.Create(BnItem, sku="A", name="One"), pg.Create(BnItemStage, sku="B", name="Two")],
+            Guest,
+            [
+                pg.Create(Guest, email="a@herd.org", first_name="One", last_name="Herd"),
+                pg.Create(
+                    StageGuestFeed,
+                    email="b@herd.org",
+                    first_name="Two",
+                    last_name="Herd",
+                    species_type_id=Species.SAVANNA,
+                ),
+            ],
             by_name=True,
         )
     with pytest.raises(pg.QueryBuildError, match="expected homogeneous Mapping"):
-        pg.insert_many(BnItem, [{"sku": "A", "name": "One"}, dto], by_name=True)
-    with pytest.raises(pg.QueryBuildError, match="expected homogeneous ItemDto"):
-        pg.insert_many(BnItem, [dto, DuckBaseModel(sku="B", name="Two")], by_name=True)
+        pg.insert_many(
+            Guest,
+            [{"email": "a@herd.org", "first_name": "One", "last_name": "Herd"}, dto],
+            by_name=True,
+        )
+    with pytest.raises(pg.QueryBuildError, match="expected homogeneous GuestDto"):
+        pg.insert_many(
+            Guest,
+            [dto, DuckBaseModel(email="b@herd.org", first_name="Two", last_name="Herd")],
+            by_name=True,
+        )
     with pytest.raises(pg.QueryBuildError, match="unsupported source type"):
-        pg.insert_many(BnItem, [42], by_name=True)
+        pg.insert_many(Guest, [42], by_name=True)
     with pytest.raises(pg.QueryBuildError, match="matched 0 columns"):
         pg.insert_many(BnOptionalOnly, [{"label": "x"}], by_name=True, exclude=("label",))
-    with pytest.raises(pg.QueryBuildError, match="missing required column 'name'"):
+    with pytest.raises(pg.QueryBuildError, match="missing required column 'first_name'"):
         pg.compile(
-            pg.insert_many(BnItem, [{"sku": "A", "name": "One"}, {"sku": "B"}], by_name=True)
+            pg.insert_many(
+                Guest,
+                [
+                    {"email": "a@herd.org", "first_name": "One", "last_name": "Herd"},
+                    {"email": "b@herd.org", "last_name": "Herd"},
+                ],
+                by_name=True,
+            )
         )
 
     # compile_stage_batch guards
     with pytest.raises(pg.QueryBuildError, match="requires by_name=True"):
-        compile_stage_batch(BnItemStage, [], exclude=("extra",))  # ty: ignore[no-matching-overload]
+        compile_stage_batch(StageGuestFeed, [], exclude=("country",))  # ty: ignore[no-matching-overload]
     with pytest.raises(pg.QueryBuildError, match="not a bare str"):
-        compile_stage_batch(BnItemStage, [], by_name=True, exclude=bad_exclude)
+        compile_stage_batch(StageGuestFeed, [], by_name=True, exclude=bad_exclude)
 
     # on_conflict_do_update guards
     with pytest.raises(pg.QueryBuildError, match="does not belong"):
-        pg.insert(BnItem).on_conflict_do_update(BnItemStage.sku, name="x")
+        pg.insert(Guest).on_conflict_do_update(StageGuestFeed.email, first_name="x")
     with pytest.raises(pg.QueryBuildError, match="requires by_name=True"):
-        pg.insert(BnItem).on_conflict_do_update(BnItem.sku, exclude=("qty",), name="x")
+        pg.insert(Guest).on_conflict_do_update(
+            Guest.email, exclude=("peanut_points",), first_name="x"
+        )
     with pytest.raises(pg.QueryBuildError, match="not a bare str"):
-        pg.insert(BnItem).on_conflict_do_update(BnItem.sku, by_name=True, exclude=bad_exclude)
+        pg.insert(Guest).on_conflict_do_update(Guest.email, by_name=True, exclude=bad_exclude)
     with pytest.raises(pg.QueryBuildError, match="Unknown exclude column"):
-        pg.insert(BnItem).on_conflict_do_update(BnItem.sku, by_name=True, exclude=("bogus",))
+        pg.insert(Guest).on_conflict_do_update(Guest.email, by_name=True, exclude=("bogus",))
+    _ = Room

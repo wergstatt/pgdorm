@@ -1,42 +1,35 @@
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date, timedelta
 
 import pytest
 
 import pgdorm as pg
-from pgdorm import Col, Table
 from pgdorm.testing import TestDB
+from tests.test_support.dorm import Dormitory, Guest, Region
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
-
-class OracleGroup(Table, schema="public"):
-    oracle_group_id: Col[int] = pg.pk(default=pg.identity())
-    code: Col[str] = pg.col(unique=True)
-    tier: Col[int | None] = pg.col(default=None)
-
-
-class OracleItem(Table, schema="public"):
-    oracle_item_id: Col[int] = pg.pk(default=pg.identity())
-    oracle_group_id: Col[int | None] = pg.fk(
-        OracleGroup.oracle_group_id, default=None, on_delete=pg.enums.OnDelete.NO_ACTION
-    )
-    tag: Col[str | None] = pg.col(default=None)
-    score: Col[int | None] = pg.col(default=None)
+_SCORE_EPOCH = date(2026, 1, 10)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _GroupRow:
     gid: int
     code: str
-    tier: int | None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class _ItemRow:
-    iid: int
+class _DormRow:
+    did: int
     gid: int | None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _GuestRow:
+    iid: int
+    group_code: str | None
     tag: str | None
     score: int | None
 
@@ -91,19 +84,19 @@ def _oracle_where[T](rows: list[T], pred: Callable[[T], bool | None]) -> list[T]
 
 
 def _oracle_join(
-    items: list[_ItemRow],
+    dorms: list[_DormRow],
     groups: list[_GroupRow],
     *,
     left: bool,
-) -> list[tuple[_ItemRow, _GroupRow | None]]:
+) -> list[tuple[_DormRow, _GroupRow | None]]:
     by_gid = {g.gid: g for g in groups}
-    out: list[tuple[_ItemRow, _GroupRow | None]] = []
-    for item in items:
-        match = by_gid.get(item.gid) if item.gid is not None else None
+    out: list[tuple[_DormRow, _GroupRow | None]] = []
+    for dorm in dorms:
+        match = by_gid.get(dorm.gid) if dorm.gid is not None else None
         if match is not None:
-            out.append((item, match))
+            out.append((dorm, match))
         elif left:
-            out.append((item, None))
+            out.append((dorm, None))
     return out
 
 
@@ -120,139 +113,175 @@ def _oracle_order_key(
     return (1, val)
 
 
-async def _seed_oracle_dataset(
-    pg_db: TestDB,
-) -> tuple[list[_GroupRow], list[_ItemRow]]:
-    await pg_db.create_all(OracleGroup, OracleItem)
-    g_rows = await pg_db.all(
+def _score_date(score: int | None) -> date | None:
+    return None if score is None else _SCORE_EPOCH + timedelta(days=score)
+
+
+async def _seed_guests(dorm_db: TestDB) -> list[_GuestRow]:
+    specs: list[tuple[str | None, str | None, int | None]] = [
+        ("AA", "x", -5),
+        ("AA", "", 0),
+        ("AA", None, 10),
+        ("BB", "x", None),
+        ("BB", None, None),
+        ("CC", "y", 10),
+        (None, "", 5),
+        (None, None, None),
+    ]
+    rows = await dorm_db.all(
         pg.insert_many(
-            OracleGroup,
+            Guest,
             [
-                OracleGroup(code="alpha", tier=1),
-                OracleGroup(code="beta", tier=None),
-                OracleGroup(code="gamma", tier=0),
+                Guest(
+                    email=f"rel{idx}@oracle.test",
+                    first_name=f"G{idx}",
+                    last_name="Oracle",
+                    country=grp,
+                    phone=tag,
+                    birth_date=_score_date(score),
+                )
+                for idx, (grp, tag, score) in enumerate(specs)
             ],
-        ).returning(OracleGroup)
+        ).returning(Guest)
     )
-    groups = [_GroupRow(gid=g.oracle_group_id, code=g.code, tier=g.tier) for g in g_rows]
+    return [
+        _GuestRow(iid=r.guest_id, group_code=grp, tag=tag, score=score)
+        for r, (grp, tag, score) in zip(rows, specs, strict=True)
+    ]
+
+
+async def _seed_regions_and_dorms(
+    dorm_db: TestDB,
+) -> tuple[list[_GroupRow], list[_DormRow]]:
+    r_rows = await dorm_db.all(
+        pg.insert_many(
+            Region,
+            [
+                Region(code="alpha", name="Alpha"),
+                Region(code="beta", name="Beta"),
+                Region(code="gamma", name="Gamma"),
+            ],
+        ).returning(Region)
+    )
+    groups = [_GroupRow(gid=r.region_id, code=r.code) for r in r_rows]
     g_alpha, g_beta, g_gamma = groups[0].gid, groups[1].gid, groups[2].gid
 
-    i_rows = await pg_db.all(
+    d_rows = await dorm_db.all(
         pg.insert_many(
-            OracleItem,
+            Dormitory,
             [
-                OracleItem(oracle_group_id=g_alpha, tag="x", score=-5),
-                OracleItem(oracle_group_id=g_alpha, tag="", score=0),
-                OracleItem(oracle_group_id=g_alpha, tag=None, score=10),
-                OracleItem(oracle_group_id=g_beta, tag="x", score=None),
-                OracleItem(oracle_group_id=g_beta, tag=None, score=None),
-                OracleItem(oracle_group_id=g_gamma, tag="y", score=10),
-                OracleItem(oracle_group_id=None, tag="", score=5),
-                OracleItem(oracle_group_id=None, tag=None, score=None),
+                Dormitory(
+                    code=f"D{idx}",
+                    name=f"Dorm {idx}",
+                    city="Lisbon",
+                    country="PT",
+                    timezone="UTC",
+                    opened_on=date(2025, 1, 1),
+                    region_id=gid,
+                )
+                for idx, gid in enumerate(
+                    [g_alpha, g_alpha, g_alpha, g_beta, g_beta, g_gamma, None, None]
+                )
             ],
-        ).returning(OracleItem)
+        ).returning(Dormitory)
     )
-    items = [
-        _ItemRow(iid=r.oracle_item_id, gid=r.oracle_group_id, tag=r.tag, score=r.score)
-        for r in i_rows
-    ]
-    return groups, items
+    dorms = [_DormRow(did=d.dormitory_id, gid=d.region_id) for d in d_rows]
+    return groups, dorms
 
 
-async def test_oracle_three_valued_where_predicates(pg_db: TestDB) -> None:
-    _, items = await _seed_oracle_dataset(pg_db)
+async def test_oracle_three_valued_where_predicates(dorm_db: TestDB) -> None:
+    items = await _seed_guests(dorm_db)
+    score = Guest.birth_date - pg.lit(_SCORE_EPOCH)
 
-    cases: list[tuple[pg.Expr[bool], Callable[[_ItemRow], bool | None]]] = [
+    cases: list[tuple[pg.Expr[bool], Callable[[_GuestRow], bool | None]]] = [
         (
-            ~(OracleItem.score == 10) & (OracleItem.tag != "y"),
+            ~(score == 10) & (Guest.phone != "y"),
             lambda r: _sql_and(_sql_not(_sql_eq(r.score, 10)), _sql_ne(r.tag, "y")),
         ),
         (
-            (OracleItem.score < 5) | OracleItem.tag.is_null(),
+            (score < 5) | Guest.phone.is_null(),
             lambda r: _sql_or(_sql_lt(r.score, 5), r.tag is None),
         ),
         (
-            OracleItem.score.between(-5, 5) & OracleItem.tag.is_not_null(),
+            score.between(-5, 5) & Guest.phone.is_not_null(),
             lambda r: _sql_and(_sql_between(r.score, -5, 5), r.tag is not None),
         ),
         (
-            OracleItem.score.in_any([0, 10]) | (OracleItem.tag == ""),
+            score.in_any([0, 10]) | (Guest.phone == ""),
             lambda r: _sql_or(_sql_in_any(r.score, (0, 10)), _sql_eq(r.tag, "")),
         ),
     ]
 
     for sql_pred, py_pred in cases:
-        actual = await pg_db.all(
-            pg.select(OracleItem)
-            .columns(OracleItem.oracle_item_id)
-            .where(sql_pred)
-            .order_by(OracleItem.oracle_item_id.asc())
+        actual = await dorm_db.all(
+            pg.select(Guest).columns(Guest.guest_id).where(sql_pred).order_by(Guest.guest_id.asc())
         )
         expected = [(r.iid,) for r in _oracle_where(items, py_pred)]
         assert actual == expected
 
 
-async def test_oracle_inner_vs_left_join_nullable_fk(pg_db: TestDB) -> None:
-    groups, items = await _seed_oracle_dataset(pg_db)
+async def test_oracle_inner_vs_left_join_nullable_fk(dorm_db: TestDB) -> None:
+    groups, dorms = await _seed_regions_and_dorms(dorm_db)
 
-    inner_actual = await pg_db.all(
-        pg.select(OracleItem)
-        .join(OracleGroup)
-        .columns(OracleItem.oracle_item_id, OracleGroup.code)
-        .order_by(OracleItem.oracle_item_id.asc())
+    inner_actual = await dorm_db.all(
+        pg.select(Dormitory)
+        .join(Region)
+        .columns(Dormitory.dormitory_id, Region.code)
+        .order_by(Dormitory.dormitory_id.asc())
     )
     inner_expected = [
-        (item.iid, grp.code)
-        for item, grp in _oracle_join(items, groups, left=False)
+        (dorm.did, grp.code)
+        for dorm, grp in _oracle_join(dorms, groups, left=False)
         if grp is not None
     ]
     assert inner_actual == inner_expected
 
-    left_actual = await pg_db.all(
-        pg.select(OracleItem)
-        .join(OracleGroup, kind=pg.enums.JoinKind.LEFT)
-        .columns(OracleItem.oracle_item_id, OracleGroup.code)
-        .order_by(OracleItem.oracle_item_id.asc())
+    left_actual = await dorm_db.all(
+        pg.select(Dormitory)
+        .join(Region, kind=pg.enums.JoinKind.LEFT)
+        .columns(Dormitory.dormitory_id, Region.code)
+        .order_by(Dormitory.dormitory_id.asc())
     )
     left_expected = [
-        (item.iid, grp.code if grp is not None else None)
-        for item, grp in _oracle_join(items, groups, left=True)
+        (dorm.did, grp.code if grp is not None else None)
+        for dorm, grp in _oracle_join(dorms, groups, left=True)
     ]
     assert left_actual == left_expected
 
 
-async def test_oracle_group_by_having_aggregates_and_coalesce(pg_db: TestDB) -> None:
-    _, items = await _seed_oracle_dataset(pg_db)
+async def test_oracle_group_by_having_aggregates_and_coalesce(dorm_db: TestDB) -> None:
+    items = await _seed_guests(dorm_db)
+    score = Guest.birth_date - pg.lit(_SCORE_EPOCH)
 
-    actual = await pg_db.all(
-        pg.select(OracleItem)
+    actual = await dorm_db.all(
+        pg.select(Guest)
         .columns(
-            OracleItem.oracle_group_id,
-            pg.count(OracleItem.oracle_item_id),
-            pg.func("coalesce", pg.sum(OracleItem.score), -999),
-            pg.min(OracleItem.score),
-            pg.max(OracleItem.score),
+            Guest.country,
+            pg.count(Guest.guest_id),
+            pg.func("coalesce", pg.sum(score), -999),
+            pg.min(score),
+            pg.max(score),
         )
-        .group_by(OracleItem.oracle_group_id)
-        .having(pg.count(OracleItem.oracle_item_id) >= 1)
-        .order_by(OracleItem.oracle_group_id.asc(nulls_last=True))
+        .group_by(Guest.country)
+        .having(pg.count(Guest.guest_id) >= 1)
+        .order_by(Guest.country.asc(nulls_last=True))
     )
 
-    buckets: dict[int | None, list[_ItemRow]] = defaultdict(list)
+    buckets: dict[str | None, list[_GuestRow]] = defaultdict(list)
     for item in items:
-        buckets[item.gid].append(item)
+        buckets[item.group_code].append(item)
 
-    expected: list[tuple[int | None, int, int, int | None, int | None]] = []
-    for gid in sorted(
+    expected: list[tuple[str | None, int, int, int | None, int | None]] = []
+    for grp in sorted(
         buckets,
         key=lambda k: _oracle_order_key(k, desc=False, nulls_first=False),
     ):
-        rows = buckets[gid]
+        rows = buckets[grp]
         scores = [r.score for r in rows if r.score is not None]
         if len(rows) >= 1:
             expected.append(
                 (
-                    gid,
+                    grp,
                     len(rows),
                     sum(scores) if scores else -999,
                     min(scores) if scores else None,
@@ -262,8 +291,9 @@ async def test_oracle_group_by_having_aggregates_and_coalesce(pg_db: TestDB) -> 
     assert actual == expected
 
 
-async def test_oracle_order_by_nulls_first_last_and_limit(pg_db: TestDB) -> None:
-    _, items = await _seed_oracle_dataset(pg_db)
+async def test_oracle_order_by_nulls_first_last_and_limit(dorm_db: TestDB) -> None:
+    items = await _seed_guests(dorm_db)
+    score = Guest.birth_date - pg.lit(_SCORE_EPOCH)
 
     for desc, nulls_first in (
         (False, True),
@@ -272,14 +302,14 @@ async def test_oracle_order_by_nulls_first_last_and_limit(pg_db: TestDB) -> None
         (True, False),
     ):
         order_expr = (
-            OracleItem.score.desc(nulls_first=nulls_first, nulls_last=not nulls_first)
+            Guest.birth_date.desc(nulls_first=nulls_first, nulls_last=not nulls_first)
             if desc
-            else OracleItem.score.asc(nulls_first=nulls_first, nulls_last=not nulls_first)
+            else Guest.birth_date.asc(nulls_first=nulls_first, nulls_last=not nulls_first)
         )
-        actual = await pg_db.all(
-            pg.select(OracleItem)
-            .columns(OracleItem.oracle_item_id, OracleItem.score)
-            .order_by(order_expr, OracleItem.oracle_item_id.asc())
+        actual = await dorm_db.all(
+            pg.select(Guest)
+            .columns(Guest.guest_id, score)
+            .order_by(order_expr, Guest.guest_id.asc())
             .limit(5)
         )
         expected = [

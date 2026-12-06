@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -9,8 +10,14 @@ from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
 )
-from tests.integration.staging.schema import Product, ProductDropStage, ProductStage
-from tests.test_support.dorm import Guest, Species, StageGuestFeed
+from tests.integration.staging.schema import StageDormitoryDeleteRows
+from tests.test_support.dorm import (
+    Dormitory,
+    Guest,
+    Region,
+    Species,
+    StageGuestFeed,
+)
 from tests.test_support.factories import seed_full_dorm
 
 
@@ -19,37 +26,62 @@ async def test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge(
 ) -> None:
     if pg_info.pgbouncer:
         pytest.skip("ON COMMIT DELETE ROWS requires direct/session pooling")
-    await pg_db.create_all(Product)
+    await pg_db.create_all(Region, Dormitory)
 
     merge_stmt = (
-        pg.merge(Product)
-        .using(ProductStage)
-        .on(Product.sku)
-        .when_matched_update(name=ProductStage.name, price=ProductStage.price)
+        pg.merge(Dormitory)
+        .using(StageDormitoryDeleteRows)
+        .on(Dormitory.code)
+        .when_matched_update(
+            name=StageDormitoryDeleteRows.name,
+            city_tax=StageDormitoryDeleteRows.city_tax,
+        )
         .when_not_matched_insert(
-            sku=ProductStage.sku,
-            name=ProductStage.name,
-            price=ProductStage.price,
+            code=StageDormitoryDeleteRows.code,
+            name=StageDormitoryDeleteRows.name,
+            city=StageDormitoryDeleteRows.city,
+            country=StageDormitoryDeleteRows.country,
+            timezone=StageDormitoryDeleteRows.timezone,
+            check_in=StageDormitoryDeleteRows.check_in,
+            check_out=StageDormitoryDeleteRows.check_out,
+            city_tax=StageDormitoryDeleteRows.city_tax,
+            opened_on=StageDormitoryDeleteRows.opened_on,
         )
         .returning(
             pg.merge_action(),
-            Product.sku,
-            pg.old(Product.price),
-            pg.new(Product.price),
+            Dormitory.code,
+            pg.old(Dormitory.city_tax),
+            pg.new(Dormitory.city_tax),
         )
-        .tag("staging.upsert_products")
+        .tag("staging.upsert_dormitories")
     )
 
     # Wave 1 (cold connection): BEGIN + CREATE TEMP TABLE + UNNEST + CREATE INDEX + ANALYZE +
     # MERGE ... RETURNING + COMMIT -> ALL in 1 SINGLE RTT!
     async with pg_db.trace() as cold, pg_db.transaction() as tx, tx.pipeline(commit=True) as pipe:
         pipe.stage(
-            ProductStage,
+            StageDormitoryDeleteRows,
             [
-                ProductStage(sku="SKU-1", name="Widget", price=Decimal("10.00")),
-                ProductStage(sku="SKU-2", name="Gadget", price=Decimal("25.00")),
+                StageDormitoryDeleteRows(
+                    code="LIS",
+                    name="Lisbon Dorm",
+                    city="Lisbon",
+                    country="PT",
+                    timezone="Europe/Lisbon",
+                    city_tax=Decimal("10.00"),
+                    opened_on=date(2024, 5, 1),
+                ),
+                StageDormitoryDeleteRows(
+                    code="OPO",
+                    name="Porto Dorm",
+                    city="Porto",
+                    country="PT",
+                    timezone="Europe/Lisbon",
+                    city_tax=Decimal("25.00"),
+                    opened_on=date(2025, 3, 15),
+                ),
             ],
-            index_on=(ProductStage.sku,),
+            index_on=(StageDormitoryDeleteRows.code,),
             analyze=True,
         )
         h_wave1 = pipe.add(merge_stmt)
@@ -59,17 +91,34 @@ async def test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge(
     assert cold.statement_count == 7
     assert h_wave1.all() == pg_snapshot(name="merge_wave1_inserts")
 
-    # Wave 2 (warm connection): `ProductStage` is already initialized on this connection, so
-    # CREATE TEMP TABLE and CREATE INDEX are SKIPPED (zero pg_attribute catalog churn!),
-    # while PG 18 `MERGE ... RETURNING merge_action(), OLD.price, NEW.price` returns exact deltas!
+    # Wave 2 (warm connection): `StageDormitoryDeleteRows` is already initialized on this
+    # connection, so CREATE TEMP TABLE and CREATE INDEX are SKIPPED (zero pg_attribute catalog
+    # churn!), while PG 18 `MERGE ... RETURNING merge_action(), OLD.city_tax, NEW.city_tax`
+    # returns exact deltas!
     async with pg_db.trace() as warm, pg_db.transaction() as tx, tx.pipeline(commit=True) as pipe:
         pipe.stage(
-            ProductStage,
+            StageDormitoryDeleteRows,
             [
-                ProductStage(sku="SKU-1", name="Widget Pro", price=Decimal("14.50")),
-                ProductStage(sku="SKU-3", name="Sprocket", price=Decimal("7.25")),
+                StageDormitoryDeleteRows(
+                    code="LIS",
+                    name="Lisbon Dorm Pro",
+                    city="Lisbon",
+                    country="PT",
+                    timezone="Europe/Lisbon",
+                    city_tax=Decimal("14.50"),
+                    opened_on=date(2024, 5, 1),
+                ),
+                StageDormitoryDeleteRows(
+                    code="MAD",
+                    name="Madrid Dorm",
+                    city="Madrid",
+                    country="ES",
+                    timezone="Europe/Madrid",
+                    city_tax=Decimal("7.25"),
+                    opened_on=date(2025, 9, 1),
+                ),
             ],
-            index_on=(ProductStage.sku,),
+            index_on=(StageDormitoryDeleteRows.code,),
             analyze=True,
         )
         h_wave2 = pipe.add(merge_stmt)
@@ -82,124 +131,139 @@ async def test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge(
 
     # Verify `ON COMMIT DELETE ROWS` emptied the temp table after commit
     async with pg_db.transaction() as tx:
-        leftover = await tx.all(pg.select(ProductStage))
+        leftover = await tx.all(pg.select(StageDormitoryDeleteRows))
         assert leftover == []
 
-    all_products = await pg_db.all(pg.select(Product).order_by(Product.sku.asc()))
-    assert all_products == pg_snapshot(name="final_products")
+    all_dorms = await pg_db.all(pg.select(Dormitory).order_by(Dormitory.code.asc()))
+    assert all_dorms == pg_snapshot(name="final_dormitories")
 
 
 async def test_pg_temp_on_commit_drop_and_readme(
-    pg_db: TestDB,
+    dorm_db: TestDB,
     pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
-    await pg_db.create_all(Product)
-
     merge_drop = (
-        pg.merge(Product)
-        .using(ProductDropStage)
-        .on(Product.sku)
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
         .when_matched_delete()
-        .when_not_matched_insert(
-            sku=ProductDropStage.sku,
-            name=ProductDropStage.name,
-            price=ProductDropStage.price,
-        )
-        .returning(pg.merge_action(), Product.sku)
+        .when_not_matched_insert(by_name=True)
+        .returning(pg.merge_action(), Guest.email)
         .tag("staging.drop_stage_merge")
     )
 
-    async with pg_db.transaction() as tx:
+    async with dorm_db.transaction() as tx:
         await tx.stage(
-            ProductDropStage,
-            [ProductDropStage(sku="DROP-1", name="Ephemeral", price=Decimal("1.00"))],
-            index_on=(ProductDropStage.sku,),
+            StageGuestFeed,
+            [
+                StageGuestFeed(
+                    email="drop-1@herd.org",
+                    first_name="Ephemeral",
+                    last_name="Herd",
+                    species_type_id=Species.SAVANNA,
+                    peanut_points=1,
+                )
+            ],
+            index_on=(StageGuestFeed.email,),
             analyze=True,
         )
         res = await tx.all(merge_drop)
-        assert res == [("INSERT", "DROP-1")]
+        assert res == [("INSERT", "drop-1@herd.org")]
 
     # After COMMIT, `ON COMMIT DROP` temp table is completely gone from pg_temp!
-    exists = await pg_db.all(
+    exists = await dorm_db.all(
         pg.select(pgm_catalog.PgTables)
         .columns(pgm_catalog.PgTables.tablename)
         .where(
             pgm_catalog.PgTables.schemaname.like("pg_temp_%")
-            & (pgm_catalog.PgTables.tablename == "stage_product_drop")
+            & (pgm_catalog.PgTables.tablename == "stage_guest_feed")
         )
     )
     assert exists == []
 
-    # Generate/check scenario README + SVG ERD on PG 18
 
-
-async def test_merge_when_not_matched_do_nothing(pg_db: TestDB) -> None:
-    await pg_db.create_all(Product)
-    await pg_db.execute(
-        pg.insert(Product).values(Product(sku="EXIST-1", name="Original", price=Decimal("10.00")))
+async def test_merge_when_not_matched_do_nothing(dorm_db: TestDB) -> None:
+    await dorm_db.execute(
+        pg.insert(Guest).values(
+            Guest(
+                email="exist-1@herd.org",
+                first_name="Original",
+                last_name="Herd",
+                peanut_points=10,
+            )
+        )
     )
 
-    async with pg_db.pipeline() as pipe:
+    async with dorm_db.pipeline() as pipe:
         pipe.stage(
-            ProductDropStage,
+            StageGuestFeed,
             [
-                ProductDropStage(sku="EXIST-1", name="Updated", price=Decimal("15.00")),
-                ProductDropStage(sku="SKIP-NEW", name="Ignored", price=Decimal("99.00")),
+                StageGuestFeed(
+                    email="exist-1@herd.org",
+                    first_name="Updated",
+                    last_name="Herd",
+                    species_type_id=Species.SAVANNA,
+                    peanut_points=15,
+                ),
+                StageGuestFeed(
+                    email="skip-new@herd.org",
+                    first_name="Ignored",
+                    last_name="Herd",
+                    species_type_id=Species.SAVANNA,
+                    peanut_points=99,
+                ),
             ],
         )
         h_merge = pipe.add(
-            pg.merge(Product)
-            .using(ProductDropStage)
-            .on((Product.sku, ProductDropStage.sku))
-            .when_matched_update(name=ProductDropStage.name, price=ProductDropStage.price)
+            pg.merge(Guest)
+            .using(StageGuestFeed)
+            .on((Guest.email, StageGuestFeed.email))
+            .when_matched_update(
+                first_name=StageGuestFeed.first_name,
+                peanut_points=StageGuestFeed.peanut_points,
+            )
             .when_not_matched_do_nothing()
-            .returning(pg.merge_action(), Product.sku)
+            .returning(pg.merge_action(), Guest.email)
         )
 
-    assert h_merge.all() == [("UPDATE", "EXIST-1")]
-    rows = await pg_db.all(pg.select(Product).order_by(Product.sku.asc()))
-    assert [(r.sku, r.name, r.price) for r in rows] == [("EXIST-1", "Updated", Decimal("15.00"))]
+    assert h_merge.all() == [("UPDATE", "exist-1@herd.org")]
+    rows = await dorm_db.all(pg.select(Guest).order_by(Guest.email.asc()))
+    assert [(r.email, r.first_name, r.peanut_points) for r in rows] == [
+        ("exist-1@herd.org", "Updated", 15)
+    ]
 
 
-async def test_merge_using_unnest_rows_and_select_subquery(pg_db: TestDB) -> None:
-    await pg_db.create_all(Product)
-    await pg_db.execute(
-        pg.insert(Product).values(Product(sku="P1", name="Old", price=Decimal("10.00")))
-    )
+async def test_merge_using_unnest_rows_and_select_subquery(dorm_db: TestDB) -> None:
+    await dorm_db.execute(pg.insert(Region).values(Region(code="P1", name="Old")))
 
     # Zero-staging-table 1-RTT MERGE directly from UNNEST rows!
-    async with pg_db.trace() as tr_unnest:
-        actions = await pg_db.all(
-            pg.merge(Product)
-            .using_rows(
-                [
-                    Product(sku="P1", name="New P1", price=Decimal("12.50")),
-                    Product(sku="P2", name="New P2", price=Decimal("20.00")),
-                ]
-            )
-            .on(Product.sku)
-            .when_matched_update(name=Product.name, price=Product.price)
-            .when_not_matched_insert(sku=Product.sku, name=Product.name, price=Product.price)
-            .returning(pg.merge_action(), Product.sku)
+    async with dorm_db.trace() as tr_unnest:
+        actions = await dorm_db.all(
+            pg.merge(Region)
+            .using_rows([Region(code="P1", name="New P1"), Region(code="P2", name="New P2")])
+            .on(Region.code)
+            .when_matched_update(name=Region.name)
+            .when_not_matched_insert(code=Region.code, name=Region.name)
+            .returning(pg.merge_action(), Region.code)
         )
     assert tr_unnest.rtts == 1
     assert actions == [("UPDATE", "P1"), ("INSERT", "P2")]
 
-    # MERGE USING a typed SELECT subquery (e.g. adjusting prices in 1 RTT)
-    sub = pg.select(Product).where(Product.sku == "P2")
-    async with pg_db.trace() as tr_sel:
-        sel_actions = await pg_db.all(
-            pg.merge(Product)
+    # MERGE USING a typed SELECT subquery (deleting matched rows in 1 RTT)
+    sub = pg.select(Region).where(Region.code == "P2")
+    async with dorm_db.trace() as tr_sel:
+        sel_actions = await dorm_db.all(
+            pg.merge(Region)
             .using(sub)
-            .on(Product.sku)
+            .on(Region.code)
             .when_matched_delete()
-            .returning(pg.merge_action(), Product.sku)
+            .returning(pg.merge_action(), Region.code)
         )
     assert tr_sel.rtts == 1
     assert sel_actions == [("DELETE", "P2")]
-    remaining = await pg_db.all(pg.select(Product))
-    assert [(r.sku, r.name, r.price) for r in remaining] == [("P1", "New P1", Decimal("12.50"))]
+    remaining = await dorm_db.all(pg.select(Region))
+    assert [(r.code, r.name) for r in remaining] == [("P1", "New P1")]
 
 
 async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(

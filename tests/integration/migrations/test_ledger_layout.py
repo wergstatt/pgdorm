@@ -15,7 +15,7 @@ import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
 import pgdorm.migrate._exec as pgm_exec
 from pgdorm.testing import PgContainerInfo
-from tests.integration.migrations.schema import Account
+from tests.test_support.dorm import Region
 from tests.test_support.fixtures import worker_db_dsn
 
 pytestmark = pytest.mark.integration
@@ -73,13 +73,13 @@ async def test_a_dropped_ledger_reads_as_empty_and_is_rebuilt_on_the_next_write(
     await pool.drop_schema(pgm_catalog.PGDORM_SCHEMA, cascade=True)
     assert await pgm.migration_history(pool, schema="public") == []
 
-    await pool.create_schema("ledger_drop", if_not_exists=True)
+    await pool.create_schema("core", if_not_exists=True)
     await pgm.ensure_pgdorm_schema(pool)
     await pool.drop_schema(pgm_catalog.PGDORM_SCHEMA, cascade=True)
     # The cached layout is stale: the first ledger read forgets it, the lease re-bootstraps.
-    rec = await pgm.sync_schema(pool, (Account,), title="init", schema="ledger_drop")
+    rec = await pgm.sync_schema(pool, (Region,), title="init", schema="core")
     assert rec is not None
-    history = await pgm.migration_history(pool, schema="ledger_drop")
+    history = await pgm.migration_history(pool, schema="core")
     assert [h.title for h in history] == ["init"]
 
 

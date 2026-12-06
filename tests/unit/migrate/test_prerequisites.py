@@ -26,6 +26,7 @@ def test_timestamp_and_declarative_defaults_in_snapshot() -> None:
         meta: pg.Col[pg.Jsonb[pg.JsonValue]] = pg.col(default={})
         items: pg.Col[pg.Jsonb[pg.JsonValue]] = pg.col(default=[])
         tags: pg.Col[list[str]] = pg.col(default=[])
+        preset_tags: pg.Col[list[str]] = pg.col(default=["a"])
         kind: pg.Col[Annotated[str, pg.CustomType(pg_type="event_kind_enum")]] = pg.col()
 
     snap = pgm.snapshot_from_tables(EventLog, schema="app")
@@ -42,6 +43,8 @@ def test_timestamp_and_declarative_defaults_in_snapshot() -> None:
     assert cols["meta"].default_sql == "'{}'"
     assert cols["items"].default_sql == "'[]'"
     assert cols["tags"].default_sql == "'{}'"
+    # Non-empty list default on PG array falls back to Python-only default (no SQL DEFAULT)
+    assert cols["preset_tags"].default_sql is None
     assert cols["kind"].pg_type == "event_kind_enum"
 
     # Runtime instantiation populates bare scalar defaults and gives fresh mutable copies.
@@ -110,19 +113,6 @@ def test_pk_and_scalar_default_validation() -> None:
     with pytest.raises(pg.SchemaLintError, match=r"pg\.pk"):
         pg.pk(default=bad)
 
-    # Non-empty list default on PG array falls back to Python-only default (no SQL DEFAULT)
-    class ArrDef(pg.Table, schema="public"):
-        arr_def_id: pg.Col[int] = pg.pk()
-        tags: pg.Col[list[str]] = pg.col(default=["a"])
-
-    assert (
-        pgm.snapshot_from_tables(ArrDef, schema="app")
-        .tables["arr_def"]
-        .column_map()["tags"]
-        .default_sql
-        is None
-    )
-
     # Legacy SERIAL PK migrates to identity by default; kept server defaults use server_managed=True
     legacy = pgm.SchemaSnapshot(
         schema="public",
@@ -158,10 +148,6 @@ def test_pk_and_scalar_default_validation() -> None:
 
 
 def test_add_primary_key_restart_identity_unmanaged_index_and_serial_to_identity() -> None:
-    class DemoItem(pg.Table, schema="public"):
-        demo_item_id: pg.Col[int] = pg.pk(default=pg.identity())
-        code: pg.Col[str] = pg.col()
-
     expected_pk = auto_pk_ident("demo_item", ("demo_item_id",))
     pk_op = pgm.AddPrimaryKey(table="demo_item", name=expected_pk, columns=("demo_item_id",))
     pk_op_str = pgm.AddPrimaryKey(table="demo_item", name="pk_custom", columns=("demo_item_id",))

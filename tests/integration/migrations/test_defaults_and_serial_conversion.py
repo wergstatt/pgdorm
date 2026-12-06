@@ -5,6 +5,7 @@ import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.ladder import bind_models
 from tests.test_support.onboarding import load_sql_schema
+from tests.test_support.sql import clean_sql
 
 pytestmark = pytest.mark.integration
 
@@ -36,16 +37,18 @@ async def test_serial_bigserial_custom_increment_deleted_top_and_explicit_high_i
     load_sql_schema(
         pg_db,
         pg_info,
-        """
-        CREATE TABLE s_item (s_item_id serial PRIMARY KEY, label text NOT NULL);
-        INSERT INTO s_item (label) VALUES ('a'), ('b'), ('c'), ('d'), ('e');
-        DELETE FROM s_item WHERE s_item_id IN (4, 5);
+        clean_sql(
+            """
+            CREATE TABLE s_item (s_item_id serial PRIMARY KEY, label text NOT NULL);
+            INSERT INTO s_item (label) VALUES ('a'), ('b'), ('c'), ('d'), ('e');
+            DELETE FROM s_item WHERE s_item_id IN (4, 5);
 
-        CREATE TABLE b_item (b_item_id bigserial PRIMARY KEY, label text NOT NULL);
-        ALTER SEQUENCE b_item_b_item_id_seq INCREMENT BY 5;
-        INSERT INTO b_item (label) VALUES ('x'), ('y');
-        INSERT INTO b_item (b_item_id, label) VALUES (100, 'high');
-        """,
+            CREATE TABLE b_item (b_item_id bigserial PRIMARY KEY, label text NOT NULL);
+            ALTER SEQUENCE b_item_b_item_id_seq INCREMENT BY 5;
+            INSERT INTO b_item (label) VALUES ('x'), ('y');
+            INSERT INTO b_item (b_item_id, label) VALUES (100, 'high');
+            """
+        ),
     )
     _code, app = await bind_models(pg_db, pg_db.schema)
     adoption = pgm.AdoptionMap(
@@ -101,17 +104,19 @@ async def test_shared_sequence_refused(pg_db: TestDB, pg_info: PgContainerInfo) 
     load_sql_schema(
         pg_db,
         pg_info,
-        """
-        CREATE SEQUENCE shared_pk_seq;
-        CREATE TABLE alpha (
-            alpha_id bigint PRIMARY KEY DEFAULT nextval('shared_pk_seq'::regclass),
-            label text NOT NULL
-        );
-        CREATE TABLE beta (
-            beta_id bigint PRIMARY KEY DEFAULT nextval('shared_pk_seq'::regclass),
-            label text NOT NULL
-        );
-        """,
+        clean_sql(
+            """
+            CREATE SEQUENCE shared_pk_seq;
+            CREATE TABLE alpha (
+                alpha_id bigint PRIMARY KEY DEFAULT nextval('shared_pk_seq'::regclass),
+                label text NOT NULL
+            );
+            CREATE TABLE beta (
+                beta_id bigint PRIMARY KEY DEFAULT nextval('shared_pk_seq'::regclass),
+                label text NOT NULL
+            );
+            """
+        ),
     )
     alpha_cls = _dyn_table("Alpha", "alpha_id", "pg.identity()", schema=pg_db.schema)
     beta_cls = _dyn_table("Beta", "beta_id", "pg.identity()", schema=pg_db.schema)
@@ -133,10 +138,12 @@ async def test_migrate_serial_to_server_default_and_unsafe_refusal(
     load_sql_schema(
         pg_db,
         pg_info,
-        """
-        CREATE TABLE event_log (event_log_id bigserial PRIMARY KEY, label text NOT NULL);
-        INSERT INTO event_log (label) VALUES ('a'), ('b'), ('c'), ('d'), ('e');
-        """,
+        clean_sql(
+            """
+            CREATE TABLE event_log (event_log_id bigserial PRIMARY KEY, label text NOT NULL);
+            INSERT INTO event_log (label) VALUES ('a'), ('b'), ('c'), ('d'), ('e');
+            """
+        ),
     )
     tob = pg.time_ordered_bigint()
     unsafe_cls = _dyn_table(
@@ -187,12 +194,14 @@ async def test_pk_volatility_refusal_and_client_factory_insert_many(
     load_sql_schema(
         pg_db,
         pg_info,
-        """
-        CREATE FUNCTION bad_imm_id() RETURNS bigint LANGUAGE sql IMMUTABLE
-        AS $$ SELECT 1::bigint $$;
-        CREATE FUNCTION bad_stb_id() RETURNS bigint LANGUAGE sql STABLE
-        AS $$ SELECT 2::bigint $$;
-        """,
+        clean_sql(
+            """
+            CREATE FUNCTION bad_imm_id() RETURNS bigint LANGUAGE sql IMMUTABLE
+            AS $$ SELECT 1::bigint $$;
+            CREATE FUNCTION bad_stb_id() RETURNS bigint LANGUAGE sql STABLE
+            AS $$ SELECT 2::bigint $$;
+            """
+        ),
     )
     imm_cls = _dyn_table(
         "ImmItem", "imm_item_id", "pg.server_default('bad_imm_id()')", schema=pg_db.schema

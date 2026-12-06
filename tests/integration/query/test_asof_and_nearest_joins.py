@@ -1,51 +1,93 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
+from examples.asof_and_knn_joins import TariffQuote
 
 import pgdorm as pg
+from pgdorm.testing import TestDB
+from tests.test_support.dorm import (
+    DoorEvent,
+    Dormitory,
+    Region,
+    Room,
+    RoomCategory,
+    RoomCategoryType,
+    Species,
+    SpeciesType,
+)
 
 
-class RateDorm(pg.Table, schema="public"):
-    rate_dorm_id: pg.Col[int] = pg.pk(default=pg.identity())
-    name: pg.Col[str] = pg.col(unique=True)
+async def _setup_asof_tables(pg_db: TestDB) -> tuple[Dormitory, Room]:
+    await pg_db.create_all(
+        SpeciesType,
+        RoomCategoryType,
+        Region,
+        Dormitory,
+        Room,
+        DoorEvent,
+        TariffQuote,
+    )
+    await pg_db.create_partition(DoorEvent, name="door_event_default", default=True)
+    dorm = await pg_db.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="LIS",
+                name="Lisbon",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2025, 1, 1),
+            )
+        )
+        .returning(Dormitory)
+    )
+    room = await pg_db.one(
+        pg.insert(Room)
+        .values(
+            Room(
+                dormitory_id=dorm.dormitory_id,
+                number="101",
+                floor=1,
+                room_category_type_id=RoomCategory.PRIVATE,
+                max_guests=2,
+            )
+        )
+        .returning(Room)
+    )
+    return dorm, room
 
 
-class RateQuote(pg.Table, schema="public"):
-    rate_quote_id: pg.Col[int] = pg.pk(default=pg.identity())
-    rate_dorm_id: pg.Col[int] = pg.fk(RateDorm, on_delete=pg.enums.OnDelete.CASCADE)
-    effective_at: pg.Col[datetime]
-    nightly_rate: pg.Col[Decimal]
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Index(cls.rate_dorm_id, cls.effective_at),)
-
-
-class RateStay(pg.Table, schema="public"):
-    rate_stay_id: pg.Col[int] = pg.pk(default=pg.identity())
-    rate_dorm_id: pg.Col[int] = pg.fk(RateDorm, on_delete=pg.enums.OnDelete.CASCADE)
-    code: pg.Col[str] = pg.col(unique=True)
-    booked_at: pg.Col[datetime]
+def _scan(dorm: Dormitory, room: Room, code: str, at: datetime) -> DoorEvent:
+    return DoorEvent(
+        scanned_at=at,
+        dormitory_id=dorm.dormitory_id,
+        room_id=room.room_id,
+        badge_code=code,
+        species_type_id=Species.SAVANNA,
+        granted=True,
+        weight_kg=5400.0,
+        tariff_eur=Decimal("0.00"),
+    )
 
 
 @pytest.mark.integration
-async def test_asof_join_live_execution_tolerance_and_explain(pg_db: pg.Pool) -> None:
-    await pg_db.create_all(RateDorm, RateQuote, RateStay)
+async def test_asof_join_live_execution_tolerance_and_explain(pg_db: TestDB) -> None:
+    dorm, room = await _setup_asof_tables(pg_db)
 
-    dorm = await pg_db.one(pg.insert(RateDorm).values(RateDorm(name="Lisbon")).returning(RateDorm))
     t0 = datetime(2026, 6, 1, 0, 0, tzinfo=UTC)
     await pg_db.execute(
         pg.insert_many(
-            RateQuote,
+            TariffQuote,
             [
-                RateQuote(
-                    rate_dorm_id=dorm.rate_dorm_id,
+                TariffQuote(
+                    dormitory_id=dorm.dormitory_id,
                     effective_at=t0,
                     nightly_rate=Decimal("100.00"),
                 ),
-                RateQuote(
-                    rate_dorm_id=dorm.rate_dorm_id,
+                TariffQuote(
+                    dormitory_id=dorm.dormitory_id,
                     effective_at=t0 + timedelta(days=10),
                     nightly_rate=Decimal("150.00"),
                 ),
@@ -54,33 +96,27 @@ async def test_asof_join_live_execution_tolerance_and_explain(pg_db: pg.Pool) ->
     )
     await pg_db.execute(
         pg.insert_many(
-            RateStay,
+            DoorEvent,
             [
                 # Before first quote -> NULL rate
-                RateStay(
-                    rate_dorm_id=dorm.rate_dorm_id, code="S-0", booked_at=t0 - timedelta(days=1)
-                ),
+                _scan(dorm, room, "S-0", t0 - timedelta(days=1)),
                 # Between day 0 and day 10 -> 100.00
-                RateStay(
-                    rate_dorm_id=dorm.rate_dorm_id, code="S-1", booked_at=t0 + timedelta(days=5)
-                ),
+                _scan(dorm, room, "S-1", t0 + timedelta(days=5)),
                 # On/after day 10 -> 150.00
-                RateStay(
-                    rate_dorm_id=dorm.rate_dorm_id, code="S-2", booked_at=t0 + timedelta(days=12)
-                ),
+                _scan(dorm, room, "S-2", t0 + timedelta(days=12)),
             ],
         )
     )
 
     q = (
-        pg.select(RateStay)
+        pg.select(DoorEvent)
         .asof_join(
-            RateQuote,
-            by=(RateStay.rate_dorm_id, RateQuote.rate_dorm_id),
-            on_at=(RateStay.booked_at, RateQuote.effective_at),
+            TariffQuote,
+            by=(DoorEvent.dormitory_id, TariffQuote.dormitory_id),
+            on_at=(DoorEvent.scanned_at, TariffQuote.effective_at),
         )
-        .columns(RateStay.code, RateQuote.nightly_rate)
-        .order_by(RateStay.code.asc())
+        .columns(DoorEvent.badge_code, TariffQuote.nightly_rate)
+        .order_by(DoorEvent.badge_code.asc())
     )
     rows = await pg_db.all(q)
     assert rows == [
@@ -91,15 +127,15 @@ async def test_asof_join_live_execution_tolerance_and_explain(pg_db: pg.Pool) ->
 
     # Tolerance=timedelta(days=3) filters out S-1 (5 days after t0) while keeping S-2 (2 days).
     q_tol = (
-        pg.select(RateStay)
+        pg.select(DoorEvent)
         .asof_join(
-            RateQuote,
-            by=(RateStay.rate_dorm_id, RateQuote.rate_dorm_id),
-            on_at=(RateStay.booked_at, RateQuote.effective_at),
+            TariffQuote,
+            by=(DoorEvent.dormitory_id, TariffQuote.dormitory_id),
+            on_at=(DoorEvent.scanned_at, TariffQuote.effective_at),
             tolerance=timedelta(days=3),
         )
-        .columns(RateStay.code, RateQuote.nightly_rate)
-        .order_by(RateStay.code.asc())
+        .columns(DoorEvent.badge_code, TariffQuote.nightly_rate)
+        .order_by(DoorEvent.badge_code.asc())
     )
     rows_tol = await pg_db.all(q_tol)
     assert rows_tol == [
@@ -109,75 +145,79 @@ async def test_asof_join_live_execution_tolerance_and_explain(pg_db: pg.Pool) ->
     ]
 
     # Planner proof: B-tree Index Scan Backward with Limit 1 (zero Sort node!).
-    plan = await pg_db.explain(q)
+    q_explain = (
+        pg.select(DoorEvent)
+        .asof_join(
+            TariffQuote,
+            by=(DoorEvent.dormitory_id, TariffQuote.dormitory_id),
+            on_at=(DoorEvent.scanned_at, TariffQuote.effective_at),
+        )
+        .columns(DoorEvent.badge_code, TariffQuote.nightly_rate)
+    )
+    plan = await pg_db.explain(q_explain)
     assert '"Node Type": "Limit"' in plan.raw_json
     assert '"Node Type": "Sort"' not in plan.raw_json
 
 
 @pytest.mark.integration
-async def test_knn_join_live_two_way_btree_closest_k_and_max_distance(pg_db: pg.Pool) -> None:
-    await pg_db.create_all(RateDorm, RateQuote, RateStay)
+async def test_knn_join_live_two_way_btree_closest_k_and_max_distance(pg_db: TestDB) -> None:
+    dorm, room = await _setup_asof_tables(pg_db)
 
-    dorm = await pg_db.one(pg.insert(RateDorm).values(RateDorm(name="Porto")).returning(RateDorm))
     t0 = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     await pg_db.execute(
         pg.insert_many(
-            RateQuote,
+            TariffQuote,
             [
-                RateQuote(
-                    rate_dorm_id=dorm.rate_dorm_id,
+                TariffQuote(
+                    dormitory_id=dorm.dormitory_id,
                     effective_at=t0 - timedelta(hours=10),
                     nightly_rate=Decimal("80.00"),
                 ),
-                RateQuote(
-                    rate_dorm_id=dorm.rate_dorm_id,
+                TariffQuote(
+                    dormitory_id=dorm.dormitory_id,
                     effective_at=t0 - timedelta(hours=2),
                     nightly_rate=Decimal("100.00"),
                 ),
-                RateQuote(
-                    rate_dorm_id=dorm.rate_dorm_id,
+                TariffQuote(
+                    dormitory_id=dorm.dormitory_id,
                     effective_at=t0 + timedelta(hours=1),
                     nightly_rate=Decimal("120.00"),
                 ),
-                RateQuote(
-                    rate_dorm_id=dorm.rate_dorm_id,
+                TariffQuote(
+                    dormitory_id=dorm.dormitory_id,
                     effective_at=t0 + timedelta(hours=8),
                     nightly_rate=Decimal("140.00"),
                 ),
             ],
         )
     )
-    await pg_db.execute(
-        pg.insert(RateStay).values(
-            RateStay(rate_dorm_id=dorm.rate_dorm_id, code="P-1", booked_at=t0)
-        )
-    )
+    await pg_db.execute(pg.insert(DoorEvent).values(_scan(dorm, room, "P-1", t0)))
 
     # Closest k=2 quotes around t0: +1h (120.00) and -2h (100.00), skipping -10h and +8h!
     q = (
-        pg.select(RateStay)
+        pg.select(DoorEvent)
         .knn_join(
-            RateQuote,
-            by=(RateStay.rate_dorm_id, RateQuote.rate_dorm_id),
-            on_at=(RateStay.booked_at, RateQuote.effective_at),
+            TariffQuote,
+            by=(DoorEvent.dormitory_id, TariffQuote.dormitory_id),
+            on_at=(DoorEvent.scanned_at, TariffQuote.effective_at),
             k=2,
         )
-        .columns(RateStay.code, RateQuote.nightly_rate)
+        .columns(DoorEvent.badge_code, TariffQuote.nightly_rate)
     )
     rows = await pg_db.all(q)
     assert rows == [("P-1", Decimal("120.00")), ("P-1", Decimal("100.00"))]
 
     # max_distance=90m keeps only +1h (120.00), dropping -2h.
     q_max = (
-        pg.select(RateStay)
+        pg.select(DoorEvent)
         .knn_join(
-            RateQuote,
-            by=(RateStay.rate_dorm_id, RateQuote.rate_dorm_id),
-            on_at=(RateStay.booked_at, RateQuote.effective_at),
+            TariffQuote,
+            by=(DoorEvent.dormitory_id, TariffQuote.dormitory_id),
+            on_at=(DoorEvent.scanned_at, TariffQuote.effective_at),
             k=2,
             max_distance=timedelta(minutes=90),
         )
-        .columns(RateStay.code, RateQuote.nightly_rate)
+        .columns(DoorEvent.badge_code, TariffQuote.nightly_rate)
     )
     assert await pg_db.all(q_max) == [("P-1", Decimal("120.00"))]
 

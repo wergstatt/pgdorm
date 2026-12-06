@@ -7,6 +7,15 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from tests.test_support.dorm import (
+    DoorEventDefault,
+    Guest,
+    Region,
+    SecurityDeskLog,
+    StageGuestFeed,
+    TaskKind,
+    TaskKindType,
+)
 
 
 def test_snapshot_serialization_and_unvalidated_constraints() -> None:
@@ -234,27 +243,11 @@ def test_compile_plan_hazards_and_ops(op: pgm.MigrationOp, expected_hazard: str 
 
 
 def test_snapshot_from_tables_filtering_and_normalization() -> None:
-    class MixBase(pg.Table, abstract=True):
-        shared: pg.Col[str] = pg.col()
-
-    class TmpTbl(pg.Table, temp=True):
-        val: pg.Col[int] = pg.col()
-
-    class RoTbl(pg.Table, read_only=True, schema="public"):
-        val: pg.Col[int] = pg.col()
-
-    class PlainBase(pg.Table, schema="public"):
-        plain_base_id: pg.Col[int] = pg.pk(default=pg.identity())
-        label: pg.Col[str] = pg.col()
-
-    class NoAct(pg.Table, schema="public"):
-        no_act_id: pg.Col[int] = pg.pk()
-        plain_base_id: pg.Col[int] = pg.fk(
-            PlainBase.plain_base_id, on_delete=pg.enums.OnDelete.NO_ACTION, auto_index=False
-        )
-
-    class RichNorm(pg.Table, schema="public"):
+    class RichNorm(pg.Table, schema="core"):
         rich_norm_id: pg.Col[int] = pg.pk()
+        region_id: pg.Col[int] = pg.fk(
+            Region.region_id, on_delete=pg.enums.OnDelete.NO_ACTION, auto_index=False
+        )
         tags: pg.Col[list[str]] = pg.col()
         score: pg.Col[Annotated[Decimal, pg.Numeric(precision=12)]] = pg.col()
 
@@ -267,9 +260,10 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
             )
 
     snap = pgm.snapshot_from_tables(
-        MixBase, TmpTbl, RoTbl, PlainBase, NoAct, RichNorm, schema="public"
+        SecurityDeskLog, StageGuestFeed, DoorEventDefault, Region, RichNorm, schema="core"
     )
-    assert set(snap.tables) == {"plain_base", "no_act", "rich_norm"}
+    assert set(snap.tables) == {"region", "rich_norm"}
+    assert snap.tables["rich_norm"].foreign_keys[0].on_delete is None
     assert snap.tables["rich_norm"].column_map()["tags"].pg_type == "text[]"
     assert snap.tables["rich_norm"].column_map()["score"].pg_type == "numeric(12,0)"
     by_cols = {ix.columns: ix.where_sql for ix in snap.tables["rich_norm"].indexes}
@@ -284,7 +278,7 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
     )
     assert (
         pgm.AddColumn(
-            table="plain_base",
+            table="region",
             column=pgm.ColumnSnapshot(name="label", pg_type="text"),
         ).column.pg_type
         == "text"
@@ -344,36 +338,33 @@ def test_changed_check_expression_with_stable_name_is_migrated() -> None:
 
 
 def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
-    class UnitShapeType(pg.TypeTable, schema="public"):
-        CIRCLE = 1
-        SQUARE = 2
-
-    Shape = UnitShapeType
-
     class V1:
-        class UnitFigure(pg.Table, schema="public"):
+        class UnitFigure(pg.Table, schema="core"):
             unit_figure_id: pg.Col[int] = pg.pk(default=pg.identity())
-            unit_shape_type_id: pg.Col[UnitShapeType] = pg.discriminator(UnitShapeType)
+            task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
 
-        class Circle(UnitFigure, variant=Shape.CIRCLE):
+        class Circle(UnitFigure, variant=TaskKind.CLEANING):
             radius: pg.Col[int] = pg.col()
 
     class V2:
-        class UnitFigure(pg.Table, schema="public"):
+        class UnitFigure(pg.Table, schema="core"):
             unit_figure_id: pg.Col[int] = pg.pk(default=pg.identity())
-            unit_shape_type_id: pg.Col[UnitShapeType] = pg.discriminator(UnitShapeType)
+            task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
 
-        class Circle(UnitFigure, variant=Shape.CIRCLE):
+        class Circle(UnitFigure, variant=TaskKind.CLEANING):
             radius: pg.Col[int] = pg.col()
 
-        class Square(UnitFigure, variant=Shape.SQUARE):
+        class Square(UnitFigure, variant=TaskKind.MAINTENANCE):
             side: pg.Col[int] = pg.col()
 
     assert V1.Circle.__pg_table__ == V2.Circle.__pg_table__ == V2.Square.__pg_table__
-    ops = _diff_tables((UnitShapeType, V1.UnitFigure), (UnitShapeType, V2.UnitFigure))
+    ops = pgm.diff_snapshots(
+        pgm.snapshot_from_tables(TaskKindType, V1.UnitFigure, schema="core"),
+        pgm.snapshot_from_tables(TaskKindType, V2.UnitFigure, schema="core"),
+    )
     assert any(isinstance(op, pgm.AddColumn) and op.column.name == "side" for op in ops)
     added_checks = {op.check.expr_sql for op in ops if isinstance(op, pgm.AddCheck)}
-    assert any("unit_shape_type_id" in expr and "1, 2" in expr for expr in added_checks), ops
+    assert any("task_kind_type_id" in expr and "1, 2" in expr for expr in added_checks), ops
     assert any("side" in expr for expr in added_checks), ops
     assert any("radius" in expr for expr in added_checks), ops
 
@@ -643,8 +634,6 @@ def test_identity_temporal_check_sig_and_rename_hints() -> None:
 
 
 def test_create_table_with_registered_expression_index_emits_function_ddl() -> None:
-    from tests.test_support.dorm import Guest
-
     snap = pgm.snapshot_from_tables(Guest, schema="desk")
     guest_tbl = snap.tables["guest"]
     plan = pgm.compile_plan([pgm.CreateTable(table=guest_tbl)], schema="desk")

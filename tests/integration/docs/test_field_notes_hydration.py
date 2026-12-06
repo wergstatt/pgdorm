@@ -1,188 +1,214 @@
 """Live PostgreSQL 18 verification for Field Note 3 (Nested .into(), split_load & pool.json)."""
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 import pytest
 
 import pgdorm as pg
-from pgdorm import Col
 from pgdorm.testing import TestDB
-
-
-class FnRegion(pg.Table, schema="public"):
-    fn_region_id: Col[int] = pg.pk(default=pg.identity())
-    name: Col[str] = pg.col()
-
-
-class FnDorm(pg.Table, schema="public"):
-    fn_dorm_id: Col[int] = pg.pk(default=pg.identity())
-    fn_region_id: Col[int | None] = pg.fk(
-        FnRegion.fn_region_id, default=None, on_delete=pg.enums.OnDelete.NO_ACTION
-    )
-    code: Col[str] = pg.col(unique=True)
-
-
-class FnVisitor(pg.Table, schema="public"):
-    fn_visitor_id: Col[int] = pg.pk(default=pg.identity())
-    full_name: Col[str] = pg.col()
-
-
-class FnStay(pg.Table, schema="public"):
-    fn_stay_id: Col[int] = pg.pk(default=pg.identity())
-    fn_dorm_id: Col[int] = pg.fk(FnDorm.fn_dorm_id, on_delete=pg.enums.OnDelete.NO_ACTION)
-    fn_visitor_id: Col[int] = pg.fk(FnVisitor.fn_visitor_id, on_delete=pg.enums.OnDelete.NO_ACTION)
-    reference_code: Col[str] = pg.col(unique=True)
-
-
-class FnFolioItem(pg.Table, schema="public"):
-    fn_folio_item_id: Col[int] = pg.pk(default=pg.identity())
-    fn_stay_id: Col[int] = pg.fk(FnStay.fn_stay_id, on_delete=pg.enums.OnDelete.CASCADE)
-    amount: Col[Decimal] = pg.col()
-
-
-class FnReceipt(pg.Table, schema="public"):
-    fn_receipt_id: Col[int] = pg.pk(default=pg.identity())
-    fn_stay_id: Col[int] = pg.fk(FnStay.fn_stay_id, on_delete=pg.enums.OnDelete.CASCADE)
-    amount: Col[Decimal] = pg.col()
+from tests.test_support.dorm import (
+    Booking,
+    CardPayment,
+    Charge,
+    ChargeKind,
+    Dormitory,
+    Guest,
+    Payment,
+    Region,
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _RegionDto:
-    fn_region_id: int
+    region_id: int
     name: str
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _DormDto:
-    fn_dorm_id: int
+    dormitory_id: int
     code: str
-    fn_region: _RegionDto | None
+    region: _RegionDto | None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class _VisitorDto:
-    fn_visitor_id: int
+class _GuestDto:
+    guest_id: int
     full_name: str
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _StayBoardDto:
-    fn_stay_id: int
+    booking_id: int
     reference_code: str
-    fn_visitor: _VisitorDto
-    fn_dorm: _DormDto
+    guest: _GuestDto
+    dormitory: _DormDto
 
 
 @pytest.mark.pg("==18")
-async def test_field_note_nested_hydration_and_split_load(pg_db: TestDB) -> None:
-    await pg_db.create_all(FnRegion, FnDorm, FnVisitor, FnStay, FnFolioItem, FnReceipt)
-    iberia = await pg_db.one(
-        pg.insert(FnRegion).values(FnRegion(name="Iberia")).returning(FnRegion)
+async def test_field_note_nested_hydration_and_split_load(dorm_db: TestDB) -> None:
+    iberia = await dorm_db.one(
+        pg.insert(Region).values(Region(code="IBE", name="Iberia")).returning(Region)
     )
-    lis = await pg_db.one(
-        pg.insert(FnDorm)
-        .values(FnDorm(code="LIS", fn_region_id=iberia.fn_region_id))
-        .returning(FnDorm)
+    lis = await dorm_db.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="LIS",
+                name="Lisbon",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2024, 5, 1),
+                region_id=iberia.region_id,
+            )
+        )
+        .returning(Dormitory)
     )
-    pop_up = await pg_db.one(pg.insert(FnDorm).values(FnDorm(code="POP")).returning(FnDorm))
-    jumbo, pip = await pg_db.all(
+    pop_up = await dorm_db.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="POP",
+                name="Pop-Up",
+                city="Faro",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2026, 6, 1),
+            )
+        )
+        .returning(Dormitory)
+    )
+    jumbo, pip = await dorm_db.all(
         pg.insert_many(
-            FnVisitor,
-            [FnVisitor(full_name="Jumbo Kalahari"), FnVisitor(full_name="Pip Kinabatangan")],
-        ).returning(FnVisitor)
-    )
-    s1, s2 = await pg_db.all(
-        pg.insert_many(
-            FnStay,
+            Guest,
             [
-                FnStay(
-                    fn_dorm_id=lis.fn_dorm_id,
-                    fn_visitor_id=jumbo.fn_visitor_id,
+                Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Kalahari"),
+                Guest(email="pip@borneo.org", first_name="Pip", last_name="Kinabatangan"),
+            ],
+        ).returning(Guest)
+    )
+    s1, s2 = await dorm_db.all(
+        pg.insert_many(
+            Booking,
+            [
+                Booking(
+                    dormitory_id=lis.dormitory_id,
+                    primary_guest_id=jumbo.guest_id,
+                    stay=pg.Range(lower=date(2026, 11, 1), upper=date(2026, 11, 4)),
                     reference_code="NH-01",
                 ),
-                FnStay(
-                    fn_dorm_id=pop_up.fn_dorm_id,
-                    fn_visitor_id=pip.fn_visitor_id,
+                Booking(
+                    dormitory_id=pop_up.dormitory_id,
+                    primary_guest_id=pip.guest_id,
+                    stay=pg.Range(lower=date(2026, 11, 2), upper=date(2026, 11, 3)),
                     reference_code="NH-02",
                 ),
             ],
-        ).returning(FnStay)
+        ).returning(Booking)
     )
-    await pg_db.execute(
+    await dorm_db.execute(
         pg.insert_many(
-            FnFolioItem,
+            Charge,
             [
-                FnFolioItem(fn_stay_id=s1.fn_stay_id, amount=Decimal("180.00")),
-                FnFolioItem(fn_stay_id=s1.fn_stay_id, amount=Decimal("45.00")),
-                FnFolioItem(fn_stay_id=s1.fn_stay_id, amount=Decimal("30.00")),
-                FnFolioItem(fn_stay_id=s2.fn_stay_id, amount=Decimal("90.00")),
+                Charge(
+                    booking_id=s1.booking_id,
+                    charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
+                    description="Suite",
+                    quantity=1,
+                    unit_price=Decimal("180.00"),
+                ),
+                Charge(
+                    booking_id=s1.booking_id,
+                    charge_kind_type_id=ChargeKind.MUD_SPA,
+                    description="Mud spa",
+                    quantity=1,
+                    unit_price=Decimal("45.00"),
+                ),
+                Charge(
+                    booking_id=s1.booking_id,
+                    charge_kind_type_id=ChargeKind.PEANUT_BAR,
+                    description="Peanuts",
+                    quantity=1,
+                    unit_price=Decimal("30.00"),
+                ),
+                Charge(
+                    booking_id=s2.booking_id,
+                    charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
+                    description="Pod",
+                    quantity=1,
+                    unit_price=Decimal("90.00"),
+                ),
             ],
         )
     )
-    await pg_db.execute(
+    await dorm_db.execute(
         pg.insert_many(
-            FnReceipt,
+            CardPayment,
             [
-                FnReceipt(fn_stay_id=s1.fn_stay_id, amount=Decimal("100.00")),
-                FnReceipt(fn_stay_id=s1.fn_stay_id, amount=Decimal("155.00")),
+                CardPayment(booking_id=s1.booking_id, amount=Decimal("100.00"), card_last4="4242"),
+                CardPayment(booking_id=s1.booking_id, amount=Decimal("155.00"), card_last4="4242"),
             ],
         )
     )
 
     # 1. Explicit multi-hop nested .into() in 1 RTT with NULL-safe LEFT JOIN sub-DTO.
-    async with pg_db.trace() as tr_nested:
-        board = await pg_db.all(
-            pg.select(FnStay)
-            .join(FnVisitor)
-            .join(FnDorm)
-            .join(FnRegion, kind=pg.enums.JoinKind.LEFT)
-            .order_by(FnStay.reference_code.asc())
+    async with dorm_db.trace() as tr_nested:
+        board = await dorm_db.all(
+            pg.select(Booking)
+            .join(Guest, via=Booking.primary_guest_id)
+            .join(Dormitory)
+            .join(Region, kind=pg.enums.JoinKind.LEFT)
+            .order_by(Booking.reference_code.asc())
             .into(_StayBoardDto)
         )
     assert tr_nested.rtts == 1
     assert len(board) == 2
-    assert board[0].fn_dorm.fn_region == _RegionDto(fn_region_id=iberia.fn_region_id, name="Iberia")
-    assert board[1].fn_dorm.fn_region is None
+    assert board[0].dormitory.region == _RegionDto(region_id=iberia.region_id, name="Iberia")
+    assert board[1].dormitory.region is None
     assert not hasattr(board[0], "__dict__")
 
     # 2. Naive multi-1:N JOIN produces 3 x 2 = 6 Cartesian rows.
-    cartesian = await pg_db.all(
-        pg.select(FnStay)
-        .join(FnFolioItem)
-        .join(FnReceipt)
-        .columns(FnStay.reference_code, FnFolioItem.fn_folio_item_id, FnReceipt.fn_receipt_id)
-        .where(FnStay.reference_code == "NH-01")
+    cartesian = await dorm_db.all(
+        pg.select(Booking)
+        .join(Charge)
+        .join(Payment)
+        .columns(Booking.reference_code, Charge.charge_id, Payment.payment_id)
+        .where(Booking.reference_code == "NH-01")
     )
     assert len(cartesian) == 6
 
     # 3. split_load() avoids Cartesian multiplication in 2 RTTs.
-    items_rel = pg.SplitRelation(
-        name="items",
-        child_table=FnFolioItem,
-        child_fk=FnFolioItem.fn_stay_id,
-        parent_key=FnStay.fn_stay_id,
+    charges_rel = pg.SplitRelation(
+        name="charges",
+        child_table=Charge,
+        child_fk=Charge.booking_id,
+        parent_key=Booking.booking_id,
     )
-    receipts_rel = pg.SplitRelation(
-        name="receipts",
-        child_table=FnReceipt,
-        child_fk=FnReceipt.fn_stay_id,
-        parent_key=FnStay.fn_stay_id,
+    payments_rel = pg.SplitRelation(
+        name="payments",
+        child_table=Payment,
+        child_fk=Payment.booking_id,
+        parent_key=Booking.booking_id,
     )
-    async with pg_db.trace() as tr_split:
-        bundle = await pg_db.split_load(
-            pg.select(FnStay).order_by(FnStay.reference_code.asc()),
-            relations=(items_rel, receipts_rel),
+    async with dorm_db.trace() as tr_split:
+        bundle = await dorm_db.split_load(
+            pg.select(Booking).order_by(Booking.reference_code.asc()),
+            relations=(charges_rel, payments_rel),
         )
     assert tr_split.rtts == 2
-    assert len(bundle.for_parent(items_rel, s1.fn_stay_id)) == 3
-    assert len(bundle.for_parent(receipts_rel, s1.fn_stay_id)) == 2
-    assert len(bundle.for_parent(receipts_rel, s2.fn_stay_id)) == 0
+    assert len(bundle.for_parent(charges_rel, s1.booking_id)) == 3
+    assert len(bundle.for_parent(payments_rel, s1.booking_id)) == 2
+    assert len(bundle.for_parent(payments_rel, s2.booking_id)) == 0
 
     # 4. pool.json() serializes directly in PostgreSQL in 1 RTT.
-    async with pg_db.trace() as tr_json:
-        raw_json = await pg_db.json(
-            pg.select(FnStay).columns(FnStay.reference_code).order_by(FnStay.reference_code.asc())
+    async with dorm_db.trace() as tr_json:
+        raw_json = await dorm_db.json(
+            pg.select(Booking)
+            .columns(Booking.reference_code)
+            .order_by(Booking.reference_code.asc())
         )
     assert tr_json.rtts == 1
     assert raw_json == b'[{"reference_code":"NH-01"},{"reference_code":"NH-02"}]'

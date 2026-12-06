@@ -101,3 +101,66 @@ def test_str_subscript_rule_rejects_internal_dict_bags(tmp_path: Path) -> None:
         'def g(d: dict[str, str]) -> str:\n    return d["Plan"]\n', encoding="utf-8"
     )
     assert lint_file(boundary_ok, root=tmp_path) == []
+
+
+def test_indented_multiline_sql_rule_in_tests(tmp_path: Path) -> None:
+    test_dir = tmp_path / "tests" / "integration" / "migrations"
+    test_dir.mkdir(parents=True)
+
+    bad = test_dir / "test_bad_sql.py"
+    bad.write_text(
+        "def f() -> str:\n"
+        '    return """\n'
+        "        CREATE TABLE demo (\n"
+        "            demo_id BIGINT PRIMARY KEY\n"
+        "        );\n"
+        '        """\n',
+        encoding="utf-8",
+    )
+    errs = lint_file(bad, root=tmp_path)
+    assert len(errs) == 1
+    assert "clean_sql" in errs[0]
+
+    bad_fstr = test_dir / "test_bad_fstr.py"
+    bad_fstr.write_text(
+        "def f(name: str) -> str:\n"
+        '    return f"""\n'
+        "        ALTER TABLE {name}\n"
+        "        ADD COLUMN extra TEXT;\n"
+        '        """\n',
+        encoding="utf-8",
+    )
+    fstr_errs = lint_file(bad_fstr, root=tmp_path)
+    assert len(fstr_errs) == 1
+    assert "clean_sql" in fstr_errs[0]
+
+    ok = test_dir / "test_ok_sql.py"
+    ok.write_text(
+        "import textwrap\n"
+        "from textwrap import dedent\n"
+        "from tests.test_support.sql import clean_sql\n\n"
+        'MODULE_SQL = """\n'
+        "CREATE TABLE demo (\n"
+        "    demo_id BIGINT PRIMARY KEY\n"
+        ");\n"
+        '"""\n\n'
+        "def f(name: str) -> tuple[str, str, str, str]:\n"
+        '    """CREATE TABLE in a docstring is ignored.\n\n    Line 2.\n    """\n'
+        '    a = clean_sql("""\n'
+        "        CREATE TABLE demo (\n"
+        "            demo_id BIGINT PRIMARY KEY\n"
+        "        );\n"
+        '        """)\n'
+        '    b = dedent("""\n'
+        "        CREATE VIEW v AS\n"
+        "        SELECT 1;\n"
+        '        """).strip()\n'
+        '    c = textwrap.dedent(f"""\n'
+        "        ALTER TABLE {name}\n"
+        "        ADD COLUMN extra TEXT;\n"
+        '        """)\n'
+        '    d = "CREATE TABLE one_line (id INT PRIMARY KEY);"\n'
+        "    return a, b, c, d\n",
+        encoding="utf-8",
+    )
+    assert lint_file(ok, root=tmp_path) == []

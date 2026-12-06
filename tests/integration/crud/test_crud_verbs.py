@@ -1,11 +1,12 @@
+from datetime import datetime
 from typing import assert_type
 
 import pytest
 
 import pgdorm as pg
 from pgdorm import typing as pgt
-from pgdorm.model import Col
 from pgdorm.testing import TestDB
+from schema_guardrails import KeycardBatch
 from tests.test_support.dorm import Region, RoomAssignment
 
 
@@ -92,17 +93,10 @@ async def test_crud_convenience_verbs_live(pg_db: TestDB) -> None:
         await pg_db.get(RoomAssignment, 1)
 
 
-class GuestbookEntry(pg.Table, schema="public"):
-    guestbook_entry_id: Col[int] = pg.pk(default=pg.identity())
-    doodle: Col[str | None]
-    stamped: Col[bool] = pg.col(default=False)
-
-
-async def test_default_only_insert_binds_nullable_columns_live(pg_db: TestDB) -> None:
-    await pg_db.create_all(GuestbookEntry)
+async def test_default_only_insert_live(pg_db: TestDB) -> None:
+    await pg_db.create_all(KeycardBatch)
     async with pg_db.trace() as tr:
-        entry = await pg_db.one(pg.insert(GuestbookEntry).returning(GuestbookEntry))
+        batch = await pg_db.one(pg.insert(KeycardBatch).returning(KeycardBatch))
     assert tr.rtts == 1
-    assert entry.guestbook_entry_id >= 1
-    assert entry.doodle is None
-    assert entry.stamped is False
+    assert batch.keycard_batch_id >= 1
+    assert isinstance(batch.created_at, datetime)

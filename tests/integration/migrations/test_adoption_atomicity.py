@@ -5,6 +5,7 @@ import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Dormitory, Region
 from tests.test_support.onboarding import load_sql_schema
+from tests.test_support.sql import clean_sql
 
 
 @pytest.mark.integration
@@ -16,38 +17,40 @@ async def test_legacy_fks_never_silently_dropped_under_default_flags(
     load_sql_schema(
         pg_db,
         pg_info,
-        """
-        CREATE TABLE store (store_id bigint PRIMARY KEY, manager_staff_id bigint);
-        CREATE TABLE staff (
-            staff_id bigint PRIMARY KEY,
-            store_id bigint NOT NULL REFERENCES store(store_id)
-        );
-        CREATE INDEX ON staff(store_id);
-        ALTER TABLE store
-            ADD CONSTRAINT store_manager_fk
-            FOREIGN KEY (manager_staff_id) REFERENCES staff(staff_id)
-            DEFERRABLE INITIALLY DEFERRED;
-        CREATE INDEX ON store(manager_staff_id);
-        CREATE TABLE memo (
-            memo_id bigint PRIMARY KEY,
-            staff_id bigint NOT NULL DEFAULT 0 REFERENCES staff(staff_id) ON DELETE SET DEFAULT
-        );
-        CREATE INDEX ON memo(staff_id);
-        CREATE TABLE event (
-            event_id bigint NOT NULL,
-            created date NOT NULL,
-            PRIMARY KEY (event_id, created)
-        ) PARTITION BY RANGE (created);
-        CREATE TABLE event_2026 PARTITION OF event
-            FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
-        CREATE TABLE event_note (
-            event_note_id bigint PRIMARY KEY,
-            event_id bigint NOT NULL,
-            created date NOT NULL,
-            FOREIGN KEY (event_id, created) REFERENCES event(event_id, created)
-        );
-        CREATE INDEX ON event_note(event_id, created);
-        """,
+        clean_sql(
+            """
+            CREATE TABLE store (store_id bigint PRIMARY KEY, manager_staff_id bigint);
+            CREATE TABLE staff (
+                staff_id bigint PRIMARY KEY,
+                store_id bigint NOT NULL REFERENCES store(store_id)
+            );
+            CREATE INDEX ON staff(store_id);
+            ALTER TABLE store
+                ADD CONSTRAINT store_manager_fk
+                FOREIGN KEY (manager_staff_id) REFERENCES staff(staff_id)
+                DEFERRABLE INITIALLY DEFERRED;
+            CREATE INDEX ON store(manager_staff_id);
+            CREATE TABLE memo (
+                memo_id bigint PRIMARY KEY,
+                staff_id bigint NOT NULL DEFAULT 0 REFERENCES staff(staff_id) ON DELETE SET DEFAULT
+            );
+            CREATE INDEX ON memo(staff_id);
+            CREATE TABLE event (
+                event_id bigint NOT NULL,
+                created date NOT NULL,
+                PRIMARY KEY (event_id, created)
+            ) PARTITION BY RANGE (created);
+            CREATE TABLE event_2026 PARTITION OF event
+                FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
+            CREATE TABLE event_note (
+                event_note_id bigint PRIMARY KEY,
+                event_id bigint NOT NULL,
+                created date NOT NULL,
+                FOREIGN KEY (event_id, created) REFERENCES event(event_id, created)
+            );
+            CREATE INDEX ON event_note(event_id, created);
+            """
+        ),
     )
 
     live_before = await pgm.introspect_schema(pg_db, pg_db.schema)
@@ -124,10 +127,12 @@ async def test_upgrade_schema_transactional_atomicity_with_interleaved_cic(
     load_sql_schema(
         pg_db,
         pg_info,
-        """
-        CREATE TABLE orders (order_id bigint PRIMARY KEY, code text NOT NULL);
-        CREATE TABLE customer (customer_id bigint PRIMARY KEY, email text NOT NULL);
-        """,
+        clean_sql(
+            """
+            CREATE TABLE orders (order_id bigint PRIMARY KEY, code text NOT NULL);
+            CREATE TABLE customer (customer_id bigint PRIMARY KEY, email text NOT NULL);
+            """
+        ),
     )
     # Interleave a CONCURRENTLY index between a rename and a failing DDL op.
     failing_mig = pgm.Migration(
@@ -220,10 +225,12 @@ async def test_schema_override_partitioned_unique_and_pk_drift(
     load_sql_schema(
         pg_db,
         pg_info,
-        f"""
-        ALTER TABLE core.region DROP CONSTRAINT {region_pk} CASCADE;
-        ALTER TABLE core.region ADD CONSTRAINT {region_pk} PRIMARY KEY (code);
-        """,
+        clean_sql(
+            f"""
+            ALTER TABLE core.region DROP CONSTRAINT {region_pk} CASCADE;
+            ALTER TABLE core.region ADD CONSTRAINT {region_pk} PRIMARY KEY (code);
+            """
+        ),
     )
     drift = await pgm.check_drift(pg_db, schema=pg_db.schema, tables=(reading_v2, Region))
     assert not drift.in_sync

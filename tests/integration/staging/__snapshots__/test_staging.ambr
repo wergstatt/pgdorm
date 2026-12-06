@@ -1,23 +1,44 @@
 # serializer version: 1
-# name: test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge[final_products]
+# name: test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge[final_dormitories]
   [
-    Product(
-      product_id: int = 1,
-      sku: str = 'SKU-1',
-      name: str = 'Widget Pro',
-      price: Decimal = Decimal('14.50'),
+    Dormitory(
+      dormitory_id: int = 1,
+      region_id: NoneType = None,
+      code: str = 'LIS',
+      name: str = 'Lisbon Dorm Pro',
+      city: str = 'Lisbon',
+      country: str = 'PT',
+      timezone: str = 'Europe/Lisbon',
+      check_in: time = datetime.time(15, 0),
+      check_out: time = datetime.time(11, 0),
+      city_tax: Decimal = Decimal('14.50'),
+      opened_on: date = datetime.date(2024, 5, 1),
     ),
-    Product(
-      product_id: int = 2,
-      sku: str = 'SKU-2',
-      name: str = 'Gadget',
-      price: Decimal = Decimal('25.00'),
+    Dormitory(
+      dormitory_id: int = 3,
+      region_id: NoneType = None,
+      code: str = 'MAD',
+      name: str = 'Madrid Dorm',
+      city: str = 'Madrid',
+      country: str = 'ES',
+      timezone: str = 'Europe/Madrid',
+      check_in: time = datetime.time(15, 0),
+      check_out: time = datetime.time(11, 0),
+      city_tax: Decimal = Decimal('7.25'),
+      opened_on: date = datetime.date(2025, 9, 1),
     ),
-    Product(
-      product_id: int = 3,
-      sku: str = 'SKU-3',
-      name: str = 'Sprocket',
-      price: Decimal = Decimal('7.25'),
+    Dormitory(
+      dormitory_id: int = 2,
+      region_id: NoneType = None,
+      code: str = 'OPO',
+      name: str = 'Porto Dorm',
+      city: str = 'Porto',
+      country: str = 'PT',
+      timezone: str = 'Europe/Lisbon',
+      check_in: time = datetime.time(15, 0),
+      check_out: time = datetime.time(11, 0),
+      city_tax: Decimal = Decimal('25.00'),
+      opened_on: date = datetime.date(2025, 3, 15),
     ),
   ]
 # ---
@@ -27,37 +48,37 @@
       ---
         BEGIN
       ---
-        INSERT INTO pg_temp.stage_product (sku, name, price)
-        SELECT u.c0, u.c1, u.c2
-        FROM unnest($1, $2, $3) WITH ORDINALITY AS u(c0, c1, c2, ord)
+        INSERT INTO pg_temp.stage_dormitory_delete_rows (code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
+        SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8
+        FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, ord)
         ORDER BY u.ord
       ---
-        ANALYZE pg_temp.stage_product
+        ANALYZE pg_temp.stage_dormitory_delete_rows
       ---
-        MERGE INTO public.product AS t
-        USING pg_temp.stage_product AS s
-        ON t.sku = s.sku
+        MERGE INTO core.dormitory AS t
+        USING pg_temp.stage_dormitory_delete_rows AS s
+        ON t.code = s.code
         WHEN MATCHED THEN
           UPDATE SET
             name = s.name,
-            price = s.price
+            city_tax = s.city_tax
         WHEN NOT MATCHED THEN
-          INSERT (sku, name, price)
-          VALUES (s.sku, s.name, s.price)
+          INSERT (code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
+          VALUES (s.code, s.name, s.city, s.country, s.timezone, s.check_in, s.check_out, s.city_tax, s.opened_on)
         RETURNING
           merge_action(),
-          t.sku,
-          OLD.price,
-          NEW.price
-        /* op:staging.upsert_products */
+          t.code,
+          OLD.city_tax,
+          NEW.city_tax
+        /* op:staging.upsert_dormitories */
       ---
         COMMIT
     ]),
   ])
 # ---
 # name: test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge[merge_wave1_inserts]
-  [('INSERT', 'SKU-1', None, Decimal('10.00')), ('INSERT', 'SKU-2', None, Decimal('25.00'))]
+  [('INSERT', 'LIS', None, Decimal('10.00')), ('INSERT', 'OPO', None, Decimal('25.00'))]
 # ---
 # name: test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge[merge_wave2_upsert_deltas]
-  [('UPDATE', 'SKU-1', Decimal('10.00'), Decimal('14.50')), ('INSERT', 'SKU-3', None, Decimal('7.25'))]
+  [('UPDATE', 'LIS', Decimal('10.00'), Decimal('14.50')), ('INSERT', 'MAD', None, Decimal('7.25'))]
 # ---

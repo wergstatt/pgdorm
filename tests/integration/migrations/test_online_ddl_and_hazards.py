@@ -1,4 +1,3 @@
-from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any
@@ -12,6 +11,14 @@ import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.testing import (
     TestDB,
     normalize_sql_for_docs,
+)
+from tests.test_support.dorm import (
+    DoorEvent,
+    Dormitory,
+    Region,
+    Room,
+    RoomCategoryType,
+    SpeciesType,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -179,41 +186,30 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
 
 
 async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: TestDB) -> None:
-    class ShopOrder(pg.Table, schema="public"):
-        shop_order_id: pg.Col[int] = pg.pk(default=pg.identity())
-        from_src: pg.Col[str] = pg.col(default="web")
-        camel_case: pg.Col[str | None] = pg.col(default=None)
-
-    class Employee(pg.Table, schema="public"):
-        employee_id: pg.Col[int] = pg.pk(default=pg.identity())
-        manager_id: pg.Col[int | None] = pg.col(default=None)
-
-    class VeryLongEnterpriseOrderFulfillmentAuditRecord(pg.Table, schema="public"):
+    class VeryLongEnterpriseOrderFulfillmentAuditRecord(pg.Table, schema="security"):
         very_long_enterprise_order_fulfillment_audit_record_id: pg.Col[int] = pg.pk(
             default=pg.identity()
         )
-        shop_order_id: pg.Col[int] = pg.fk(
-            ShopOrder.shop_order_id, on_delete=pg.enums.OnDelete.CASCADE
-        )
+        region_id: pg.Col[int] = pg.fk(Region.region_id, on_delete=pg.enums.OnDelete.CASCADE)
+        parent_id: pg.Col[int | None] = pg.col(default=None)
 
     VeryLongChildTable = VeryLongEnterpriseOrderFulfillmentAuditRecord
 
-    class MetricEvent(pg.Table, schema="public"):
-        metric_event_id: pg.Col[int] = pg.pk(default=pg.identity())
-        occurred_on: pg.Col[datetime] = pg.pk()
-        value: pg.Col[int]
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.PartitionBy.range(cls.occurred_on),)
-
-    all_tbls = (ShopOrder, Employee, VeryLongChildTable, MetricEvent)
-    desired = pgm.snapshot_from_tables(*all_tbls, schema=pg_db.schema)
+    all_tbls: tuple[pg.AnyTable, ...] = (
+        Region,
+        Dormitory,
+        RoomCategoryType,
+        SpeciesType,
+        Room,
+        DoorEvent,
+        VeryLongChildTable,
+    )
+    desired = pgm.snapshot_from_tables(*all_tbls, schema="security")
     for tsnap in desired.tables.values():
         for idx in tsnap.indexes:
             assert len(idx.name.encode("utf-8")) <= 63
-    await pgm.sync_schema(pg_db, all_tbls, title="edge_cases")
-    assert (await pgm.plan_migration(pg_db, all_tbls)).ops == ()
+    await pgm.sync_schema(pg_db, all_tbls, title="edge_cases", schema="security")
+    assert (await pgm.plan_migration(pg_db, all_tbls, schema="security")).ops == ()
 
     team_snap = pgm.TableSnapshot(
         name="team",
@@ -225,7 +221,7 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
             pgm.FkSnapshot(
                 name="team_lead_member_id_fkey",
                 columns=("lead_member_id",),
-                ref_schema=pg_db.schema,
+                ref_schema="security",
                 ref_table="member",
                 ref_columns=("member_id",),
             ),
@@ -241,22 +237,23 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
             pgm.FkSnapshot(
                 name="member_team_id_fkey",
                 columns=("team_id",),
-                ref_schema=pg_db.schema,
+                ref_schema="security",
                 ref_table="team",
                 ref_columns=("team_id",),
             ),
         ),
     )
-    emp_self_fk = pgm.FkSnapshot(
-        name="employee_manager_id_fkey",
-        columns=("manager_id",),
-        ref_schema=pg_db.schema,
-        ref_table="employee",
-        ref_columns=("employee_id",),
+    long_tbl = "very_long_enterprise_order_fulfillment_audit_record"
+    self_fk = pgm.FkSnapshot(
+        name="fk_audit_record_self_parent",
+        columns=("parent_id",),
+        ref_schema="security",
+        ref_table=long_tbl,
+        ref_columns=("very_long_enterprise_order_fulfillment_audit_record_id",),
     )
     cyc_ops = pgm.diff_snapshots(
-        pgm.SchemaSnapshot(schema=pg_db.schema, tables={}),
-        pgm.SchemaSnapshot(schema=pg_db.schema, tables={"team": team_snap, "member": member_snap}),
+        pgm.SchemaSnapshot(schema="security", tables={}),
+        pgm.SchemaSnapshot(schema="security", tables={"team": team_snap, "member": member_snap}),
     )
 
     m0002 = pgm.Migration(
@@ -264,15 +261,17 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
         title="circular_and_part_idx",
         ops=(
             *cyc_ops,
-            pgm.AddForeignKey(table="employee", fk=emp_self_fk),
+            pgm.AddForeignKey(table=long_tbl, fk=self_fk),
             pgm.CreateIndex(
-                table="metric_event",
-                index=pgm.IndexSnapshot(name="ix_metric_event_value", columns=("value",)),
+                table="door_event",
+                index=pgm.IndexSnapshot(name="ix_door_event_badge_code", columns=("badge_code",)),
                 partitioned=True,
             ),
         ),
     )
-    applied = await pgm.upgrade_schema(pg_db, [m0002])
+    applied = await pgm.upgrade_schema(
+        pg_db, [m0002], schema="security", schemas=("core", "ops", "security")
+    )
     assert len(applied) == 1
     steps = await pgm.migration_steps(pg_db, migration_id=applied[0].migration_id)
     part_idx_steps = [s for s in steps if s.op_kind == "create_index"]

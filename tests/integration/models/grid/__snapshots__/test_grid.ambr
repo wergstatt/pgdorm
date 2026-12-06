@@ -1,36 +1,37 @@
 # serializer version: 1
 # name: test_cti_electrical_grid_open_and_disjoint_subtypes[grid_assets]
   [
-    Substation(
-      vertex_id: int = 1,
-      code: str = 'SUB-NORTH',
-      nominal_kv: int = 380,
-      bay_count: int = 8,
+    Bath(
+      room_fixture_id: int = 1,
+      room_id: int = 1,
+      installed_on: date = datetime.date(2026, 4, 1),
+      capacity_liters: int = 900,
     ),
-    Generator(
-      vertex_id: int = 2,
-      code: str = 'WIND-OFF-1',
-      nominal_kv: int = 110,
-      rated_mw: Decimal = Decimal('450.00'),
-      fuel_type: str = 'wind',
+    TrunkShower(
+      room_fixture_id: int = 2,
+      room_id: int = 2,
+      installed_on: date = datetime.date(2026, 4, 2),
+      nozzle_count: int = 6,
     ),
-    PowerLine(
-      edge_id: int = 1,
-      edge_type_id: EdgeType = EdgeType.LINE,
-      from_vertex_id: int = 1,
-      to_vertex_id: int = 2,
-      name: str = 'L-380-N1',
-      length_km: Decimal = Decimal('42.50'),
-      max_amps: int = 1600,
+    CleaningTask(
+      task_id: int = 1,
+      task_kind_type_id: TaskKindType = TaskKindType.CLEANING,
+      room_id: int = 1,
+      summary: str = 'Deep scrub',
+      claimed_by: NoneType = None,
+      done: bool = False,
+      extra_towels: int = 4,
+      peanut_refill_kg: int = 8,
     ),
-    Transformer(
-      edge_id: int = 2,
-      edge_type_id: EdgeType = EdgeType.TRANSFORMER,
-      from_vertex_id: int = 1,
-      to_vertex_id: int = 2,
-      name: str = 'T-380-110',
-      rated_mva: Decimal = Decimal('300.00'),
-      tap_positions: int = 17,
+    MaintenanceTask(
+      task_id: int = 2,
+      task_kind_type_id: TaskKindType = TaskKindType.MAINTENANCE,
+      room_id: int = 2,
+      summary: str = 'Weld rail',
+      claimed_by: NoneType = None,
+      done: bool = False,
+      requires_welder: bool = True,
+      parts_cost: Decimal = Decimal('180.00'),
     ),
   ]
 # ---

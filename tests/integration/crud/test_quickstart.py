@@ -1,7 +1,7 @@
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import pytest
 
@@ -246,43 +246,54 @@ async def test_auto_fk_index_created_and_container_ready(
 async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_column(
     pg_db: TestDB,
 ) -> None:
-    class QuickstartEvent(pg.Table, schema="public"):
-        quickstart_event_id: pg.Col[int] = pg.pk(default=pg.identity())
-        title: pg.Col[str] = pg.col()
-        created_at: pg.Col[datetime] = pg.col(default=pg.now())
-        updated_at: pg.Col[datetime | None] = pg.col(default=pg.now())
-
-    Event = QuickstartEvent
-
-    await pg_db.create_all(Event)
-    explicit = datetime(2020, 1, 1, tzinfo=UTC)
-    unset_kw: dict[str, Any] = {"title": "c", "created_at": pg.UNSET, "updated_at": explicit}
+    await pg_db.create_all(*GUEST_TABLES)
+    explicit_uid = pg.new_uuidv7()
+    unset_kw: dict[str, Any] = {
+        "email": "c@herd.org",
+        "first_name": "C",
+        "last_name": "Herd",
+        "public_id": pg.UNSET,
+        "phone": "+1-555-0100",
+    }
     rows = await pg_db.all(
         pg.insert_many(
-            Event,
+            Guest,
             [
-                Event(title="a"),
-                Event(title="b", created_at=explicit, updated_at=None),
-                Event(**unset_kw),
+                Guest(email="a@herd.org", first_name="A", last_name="Herd"),
+                Guest(
+                    email="b@herd.org",
+                    first_name="B",
+                    last_name="Herd",
+                    public_id=explicit_uid,
+                    phone=None,
+                ),
+                Guest(**unset_kw),
             ],
-        ).returning(Event)
+        ).returning(Guest)
     )
-    assert isinstance(rows[0].created_at, datetime)
-    assert rows[0].updated_at is not None
-    assert rows[1].created_at == explicit
-    assert rows[1].updated_at is None
-    assert isinstance(rows[2].created_at, datetime)
-    assert rows[2].updated_at == explicit
+    assert isinstance(rows[0].public_id, UUID)
+    assert rows[0].public_id.version == 7
+    assert rows[0].phone is None
+    assert rows[1].public_id == explicit_uid
+    assert rows[1].phone is None
+    assert isinstance(rows[2].public_id, UUID)
+    assert rows[2].public_id.version == 7
+    assert rows[2].phone == "+1-555-0100"
 
     # Mixed explicit vs omitted identity falls back cleanly to VALUES with literal DEFAULT
     id_rows = await pg_db.all(
         pg.insert_many(
-            Event,
-            [Event(title="auto-id"), Event(quickstart_event_id=999, title="explicit-id")],
-        ).returning(Event)
+            Guest,
+            [
+                Guest(email="auto@herd.org", first_name="Auto", last_name="Id"),
+                Guest(
+                    guest_id=999, email="explicit@herd.org", first_name="Explicit", last_name="Id"
+                ),
+            ],
+        ).returning(Guest)
     )
-    assert id_rows[0].quickstart_event_id > 0
-    assert id_rows[1].quickstart_event_id == 999
+    assert id_rows[0].guest_id > 0
+    assert id_rows[1].guest_id == 999
 
 
 def _herd(email: str, first_name: str, peanut_points: int) -> Guest:

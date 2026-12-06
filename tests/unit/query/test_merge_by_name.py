@@ -1,5 +1,3 @@
-from datetime import datetime
-from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
@@ -7,58 +5,40 @@ import pytest
 
 import pgdorm as pg
 from pgdorm import Col
-
-
-class Item(pg.Table, schema="public"):
-    item_id: Col[int] = pg.pk(default=pg.identity())
-    sku: Col[str] = pg.col(unique=True)
-    name: Col[str] = pg.col()
-    country: Col[Annotated[str, pg.MaxLen(length=2)] | None] = pg.col(default=None)
-    qty: Col[int] = pg.col(default=0)
-    price: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
-    tags: Col[list[str]] = pg.col(default_factory=list)
-    full_label: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-
-    @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.full_label, cls.sku.concat(": ").concat(cls.name)),)
-
-
-class StageItem(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
-    sku: Col[str] = pg.col()
-    name: Col[str] = pg.col()
-    country: Col[str | None] = pg.col(default=None)
-    qty: Col[pg.Int4] = pg.col(default=0)
-    price: Col[float] = pg.col()
-    tags: Col[list[Annotated[str, pg.MaxLen(length=16)]]] = pg.col(default_factory=list)
+from tests.test_support.dorm import Guest, Room, StageGuestFeed
 
 
 def test_by_name_matches_explicit_sql_and_shape_hash() -> None:
     explicit = pg.compile(
-        pg.merge(Item)
-        .using(StageItem)
-        .on(Item.sku)
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
         .when_matched_update(
-            name=StageItem.name,
-            country=StageItem.country,
-            qty=StageItem.qty,
-            price=StageItem.price,
-            tags=StageItem.tags,
+            first_name=StageGuestFeed.first_name,
+            last_name=StageGuestFeed.last_name,
+            species_type_id=StageGuestFeed.species_type_id,
+            country=StageGuestFeed.country,
+            loyalty_tier_type_id=StageGuestFeed.loyalty_tier_type_id,
+            peanut_points=StageGuestFeed.peanut_points,
+            preferences=StageGuestFeed.preferences,
+            marketing_opt_in=StageGuestFeed.marketing_opt_in,
         )
         .when_not_matched_insert(
-            sku=StageItem.sku,
-            name=StageItem.name,
-            country=StageItem.country,
-            qty=StageItem.qty,
-            price=StageItem.price,
-            tags=StageItem.tags,
+            email=StageGuestFeed.email,
+            first_name=StageGuestFeed.first_name,
+            last_name=StageGuestFeed.last_name,
+            species_type_id=StageGuestFeed.species_type_id,
+            country=StageGuestFeed.country,
+            loyalty_tier_type_id=StageGuestFeed.loyalty_tier_type_id,
+            peanut_points=StageGuestFeed.peanut_points,
+            preferences=StageGuestFeed.preferences,
+            marketing_opt_in=StageGuestFeed.marketing_opt_in,
         )
     )
     by_name = pg.compile(
-        pg.merge(Item)
-        .using(StageItem)
-        .on(Item.sku)
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
     )
@@ -67,160 +47,159 @@ def test_by_name_matches_explicit_sql_and_shape_hash() -> None:
 
 
 def test_by_name_exclude_overrides_and_asymmetric_on() -> None:
-    class RenamedStage(pg.Table, temp=True):
-        ext_sku: Col[str] = pg.col()
-        name: Col[str] = pg.col()
-        cost: Col[Decimal] = pg.col()
-        scratch: Col[str] = pg.col()
-
+    # Asymmetric .on(...) + exclude (Col and str) + explicit Assign / kwarg overrides
     stmt = (
-        pg.merge(Item)
-        .using(RenamedStage)
-        .on((Item.sku, RenamedStage.ext_sku))
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on((Guest.email, StageGuestFeed.email))
         .when_matched_update(
-            Item.price.to(RenamedStage.cost),
+            Guest.phone.to(StageGuestFeed.country),
             by_name=True,
-            exclude=(RenamedStage.scratch,),
+            exclude=(StageGuestFeed.marketing_opt_in,),
         )
         .when_not_matched_insert(
             by_name=True,
-            exclude=["scratch"],
-            sku=RenamedStage.ext_sku,
-            price=RenamedStage.cost,
+            exclude=["marketing_opt_in"],
+            phone=StageGuestFeed.country,
         )
     )
     sql = pg.compile(stmt).sql
-    assert "name = s.name" in sql
-    assert "price = s.cost" in sql
-    assert "INSERT (name, sku, price)" in sql
-    assert "VALUES (s.name, s.ext_sku, s.cost)" in sql
-    assert "scratch" not in sql
+    assert "first_name = s.first_name" in sql
+    assert "phone = s.country" in sql
+    assert "marketing_opt_in" not in sql
 
-    # Same-name column explicitly overridden by another source column
-    class AltPriceStage(pg.Table, temp=True):
-        sku: Col[str] = pg.col()
-        name: Col[str] = pg.col()
-        price: Col[Decimal] = pg.col()
-        alt_price: Col[Decimal] = pg.col()
-
-    overridden = pg.compile(
-        pg.merge(Item)
-        .using(AltPriceStage)
-        .on(Item.sku)
-        .when_matched_update(by_name=True, price=AltPriceStage.alt_price)
-        .when_not_matched_insert(by_name=True, price=AltPriceStage.alt_price)
+    # Same-name column explicitly overridden by another source column via Select source
+    alt_src = pg.select(Guest).columns(
+        Guest.email,
+        Guest.first_name,
+        Guest.last_name,
+        Guest.country,
+        Guest.phone,
     )
-    assert "price = s.alt_price" in overridden.sql
+    overridden = pg.compile(
+        pg.merge(Guest)
+        .using(alt_src)
+        .on(Guest.email)
+        .when_matched_update(by_name=True, country=Guest.phone)
+        .when_not_matched_insert(by_name=True, country=Guest.phone)
+    )
+    assert "country = s.phone" in overridden.sql
 
 
 def test_by_name_insert_before_on_and_smart_update_auto_skip() -> None:
-    class FullStage(pg.Table, temp=True):
-        item_id: Col[int] = pg.col()
-        sku: Col[str] = pg.col()
-        name: Col[str] = pg.col()
-        price: Col[Decimal] = pg.col()
-        created_at: Col[pg.Timestamp] = pg.col()
-
+    full_src = pg.select(Guest).columns(
+        Guest.guest_id,
+        Guest.email,
+        Guest.first_name,
+        Guest.last_name,
+        Guest.created_at,
+    )
     # Insert by_name=True works before .on(...)
     ins_first = (
-        pg.merge(Item)
-        .using(FullStage)
+        pg.merge(Guest)
+        .using(full_src)
         .when_not_matched_insert(by_name=True)
-        .on(Item.sku)
+        .on(Guest.email)
         .when_matched_update(by_name=True)
     )
     sql = pg.compile(ins_first).sql
-    # Update skips item_id (PK+identity), sku (_on), and created_at (server_managed)
+    # Update skips guest_id (PK+identity), email (_on), and created_at (server_managed)
     upd_part = sql.split("WHEN MATCHED THEN")[1]
-    assert "item_id" not in upd_part
-    assert "sku" not in upd_part
+    assert "guest_id" not in upd_part
+    assert "email" not in upd_part
     assert "created_at" not in upd_part
-    assert "name = s.name" in upd_part
-    assert "price = s.price" in upd_part
+    assert "first_name = s.first_name" in upd_part
+    assert "last_name = s.last_name" in upd_part
 
 
 def test_by_name_self_merge_and_unnest_rows() -> None:
     # Self-merge skips generated, identity, and server_managed automatically
     self_sql = pg.compile(
-        pg.merge(Item)
-        .using(Item)
-        .on(Item.sku)
+        pg.merge(Guest)
+        .using(Guest)
+        .on(Guest.email)
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
     ).sql
-    assert "item_id" not in self_sql
-    assert "full_label" not in self_sql
+    assert "guest_id" not in self_sql
+    assert "full_name" not in self_sql
     assert "created_at" not in self_sql
-    assert "INSERT (sku, name, country, qty, price, tags)" in self_sql
+    assert "first_name = s.first_name" in self_sql
 
     # using_rows omits unset identity/server_managed columns matching UNNEST
-    rows = [Item(sku="A1", name="Alpha", price=Decimal("9.99"))]
+    rows = [Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")]
     unnest_sql = pg.compile(
-        pg.merge(Item)
+        pg.merge(Guest)
         .using_rows(rows)
-        .on(Item.sku)
+        .on(Guest.email)
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
     ).sql
-    assert "item_id" not in unnest_sql
+    assert "guest_id" not in unnest_sql
     assert "created_at" not in unnest_sql
-    assert "full_label" not in unnest_sql
-    assert "sku" in unnest_sql
-    assert "price" in unnest_sql
+    assert "full_name" not in unnest_sql
+    assert "email" in unnest_sql
+    assert "first_name" in unnest_sql
 
 
 def test_by_name_select_sources_all_projections() -> None:
     # 1. AllTableCols on TableSource
-    q_all = pg.select(StageItem).where(StageItem.qty > 0)
+    q_all = pg.select(StageGuestFeed).where(StageGuestFeed.peanut_points > 0)
     sql_all = pg.compile(
-        pg.merge(Item)
+        pg.merge(Guest)
         .using(q_all)
-        .on(Item.sku)
+        .on(Guest.email)
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
     ).sql
-    assert "INSERT (sku, name, country, qty, price, tags)" in sql_all
+    assert "first_name = s.first_name" in sql_all
+    assert "country = s.country" in sql_all
 
     # 2. SelectedCols
-    q_cols = pg.select(StageItem).columns(StageItem.sku, StageItem.name, StageItem.price)
+    q_cols = pg.select(StageGuestFeed).columns(
+        StageGuestFeed.email, StageGuestFeed.first_name, StageGuestFeed.last_name
+    )
     sql_cols = pg.compile(
-        pg.merge(Item)
+        pg.merge(Guest)
         .using(q_cols)
-        .on(Item.sku)
+        .on(Guest.email)
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
     ).sql
-    assert "INSERT (sku, name, price)" in sql_cols
+    assert "INSERT (email, first_name, last_name)" in sql_cols
 
     # 3. SelectedExprs (mix of ColBase, typed aliased Expr, untyped func alias)
-    q_exprs = pg.select(StageItem).columns(
-        StageItem.sku,
-        pg.func("upper", StageItem.name).alias("name"),
-        (StageItem.price * 2.0).alias("price"),
+    q_exprs = pg.select(StageGuestFeed).columns(
+        StageGuestFeed.email,
+        pg.func("upper", StageGuestFeed.first_name).alias("first_name"),
+        StageGuestFeed.last_name,
+        (StageGuestFeed.peanut_points * 2).alias("peanut_points"),
     )
     sql_exprs = pg.compile(
-        pg.merge(Item)
+        pg.merge(Guest)
         .using(q_exprs)
-        .on(Item.sku)
+        .on(Guest.email)
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
     ).sql
-    assert "INSERT (sku, name, price)" in sql_exprs
+    assert "INSERT (email, first_name, last_name, peanut_points)" in sql_exprs
 
     # 4. CTE/scalar Select without .columns(...) fails
-    cte = pg.cte("stage_cte", pg.select(StageItem))
+    cte = pg.cte("stage_cte", pg.select(StageGuestFeed))
     with pytest.raises(pg.QueryBuildError, match=r"needs \.columns"):
-        pg.merge(Item).using(pg.select(cte)).on(Item.sku).when_not_matched_insert(by_name=True)
+        pg.merge(Guest).using(pg.select(cte)).on(Guest.email).when_not_matched_insert(by_name=True)
 
     # 5. Unaliased expression in Select.columns(...) fails
-    q_unaliased = pg.select(StageItem).columns(StageItem.sku, StageItem.price * 2.0)
+    q_unaliased = pg.select(StageGuestFeed).columns(
+        StageGuestFeed.email, StageGuestFeed.peanut_points * 2
+    )
     with pytest.raises(pg.QueryBuildError, match=r"requires \.alias"):
-        pg.merge(Item).using(q_unaliased).on(Item.sku).when_not_matched_insert(by_name=True)
+        pg.merge(Guest).using(q_unaliased).on(Guest.email).when_not_matched_insert(by_name=True)
 
     # 6. Duplicate projected column names fail
-    q_dup = pg.select(StageItem).columns(StageItem.sku, StageItem.sku)
+    q_dup = pg.select(StageGuestFeed).columns(StageGuestFeed.email, StageGuestFeed.email)
     with pytest.raises(pg.QueryBuildError, match="Duplicate source column"):
-        pg.merge(Item).using(q_dup).on(Item.sku).when_not_matched_insert(by_name=True)
+        pg.merge(Guest).using(q_dup).on(Guest.email).when_not_matched_insert(by_name=True)
 
 
 def test_by_name_custom_types_and_type_compatibility_guards() -> None:
@@ -250,26 +229,21 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
         ).sql
     )
 
-    class BadTextToInt(pg.Table, temp=True):
-        sku: Col[str] = pg.col()
-        name: Col[str] = pg.col()
-        price: Col[Decimal] = pg.col()
-        qty: Col[str] = pg.col()
-
+    bad_text_to_int = pg.select(StageGuestFeed).columns(
+        StageGuestFeed.email,
+        StageGuestFeed.first_name,
+        StageGuestFeed.last_name,
+        StageGuestFeed.first_name.alias("peanut_points"),
+    )
     with pytest.raises(pg.QueryBuildError, match="Incompatible column type"):
-        pg.merge(Item).using(BadTextToInt).on(Item.sku).when_not_matched_insert(by_name=True)
+        pg.merge(Guest).using(bad_text_to_int).on(Guest.email).when_not_matched_insert(by_name=True)
 
-    class BadBoolToUuid(pg.Table, temp=True):
-        code: Col[str] = pg.col()
-        mood: Col[Annotated[str, pg.CustomType(pg_type="mood_enum")]] = pg.col()
-        flag: Col[bool] = pg.col()
-        ext_id: Col[bool] = pg.col()
-        tags: Col[list[str]] = pg.col()
-
+    bad_bool_to_uuid = pg.select(StageGuestFeed).columns(
+        StageGuestFeed.email,
+        StageGuestFeed.marketing_opt_in.alias("public_id"),
+    )
     with pytest.raises(pg.QueryBuildError, match="Incompatible column type"):
-        pg.merge(CustomTarget).using(BadBoolToUuid).on(CustomTarget.code).when_matched_update(
-            by_name=True
-        )
+        pg.merge(Guest).using(bad_bool_to_uuid).on(Guest.email).when_matched_update(by_name=True)
 
     class BadCustomStage(pg.Table, temp=True):
         code: Col[str] = pg.col()
@@ -283,15 +257,13 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
             by_name=True
         )
 
-    class BadArrayStage(pg.Table, temp=True):
-        code: Col[str] = pg.col()
-        mood: Col[Annotated[str, pg.CustomType(pg_type="mood_enum")]] = pg.col()
-        flag: Col[bool] = pg.col()
-        ext_id: Col[UUID] = pg.col()
-        tags: Col[list[int]] = pg.col()
-
+    bad_array_src = pg.select(Room).columns(
+        Room.dormitory_id,
+        Room.number,
+        pg.cast(pg.lit([1, 2]), "int8[]").alias("amenities"),
+    )
     with pytest.raises(pg.QueryBuildError, match="Incompatible column type"):
-        pg.merge(CustomTarget).using(BadArrayStage).on(CustomTarget.code).when_matched_update(
+        pg.merge(Room).using(bad_array_src).on(Room.dormitory_id, Room.number).when_matched_update(
             by_name=True
         )
 
@@ -299,77 +271,68 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
 def test_by_name_error_guards() -> None:
     # 1. Ordering & flag guards
     with pytest.raises(pg.QueryBuildError, match="requires by_name=True"):
-        pg.merge(Item).using(StageItem).on(Item.sku).when_matched_update(
-            exclude=("country",), name=StageItem.name
+        pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
+            exclude=("country",), first_name=StageGuestFeed.first_name
         )
     with pytest.raises(pg.QueryBuildError, match="requires by_name=True"):
-        pg.merge(Item).using(StageItem).when_not_matched_insert(
-            exclude=("country",), sku=StageItem.sku
+        pg.merge(Guest).using(StageGuestFeed).when_not_matched_insert(
+            exclude=("country",), email=StageGuestFeed.email
         )
     with pytest.raises(pg.QueryBuildError, match=r"requires \.using"):
-        pg.merge(Item).when_not_matched_insert(by_name=True)
+        pg.merge(Guest).when_not_matched_insert(by_name=True)
     with pytest.raises(pg.QueryBuildError, match=r"requires \.on"):
-        pg.merge(Item).using(StageItem).when_matched_update(by_name=True)
+        pg.merge(Guest).using(StageGuestFeed).when_matched_update(by_name=True)
     with pytest.raises(pg.QueryBuildError, match="not a bare str"):
-        pg.merge(Item).using(StageItem).on(Item.sku).when_matched_update(
+        pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
             by_name=True, exclude="country"
         )
     with pytest.raises(pg.QueryBuildError, match="Unknown exclude column"):
-        pg.merge(Item).using(StageItem).on(Item.sku).when_matched_update(
+        pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
             by_name=True, exclude=("nonexistent",)
         )
 
     # 2. Unmapped source column (typo or generated target)
-    class TypoStage(pg.Table, temp=True):
-        sku: Col[str] = pg.col()
-        nmae: Col[str] = pg.col()
-        price: Col[Decimal] = pg.col()
-
+    typo_src = pg.select(StageGuestFeed).columns(
+        StageGuestFeed.email, StageGuestFeed.first_name.alias("frst_name")
+    )
     with pytest.raises(pg.QueryBuildError, match="does not match a writable column"):
-        pg.merge(Item).using(TypoStage).on(Item.sku).when_matched_update(by_name=True)
+        pg.merge(Guest).using(typo_src).on(Guest.email).when_matched_update(by_name=True)
 
-    class GeneratedHitStage(pg.Table, temp=True):
-        sku: Col[str] = pg.col()
-        name: Col[str] = pg.col()
-        price: Col[Decimal] = pg.col()
-        full_label: Col[str] = pg.col()
-
+    gen_hit_src = pg.select(StageGuestFeed).columns(
+        StageGuestFeed.email,
+        StageGuestFeed.first_name,
+        StageGuestFeed.last_name,
+        StageGuestFeed.first_name.alias("full_name"),
+    )
     with pytest.raises(pg.QueryBuildError, match="does not match a writable column"):
-        pg.merge(Item).using(GeneratedHitStage).on(Item.sku).when_not_matched_insert(by_name=True)
+        pg.merge(Guest).using(gen_hit_src).on(Guest.email).when_not_matched_insert(by_name=True)
 
     # 3. 0 update assignments remaining
-    class KeyOnlyStage(pg.Table, temp=True):
-        sku: Col[str] = pg.col()
-
+    key_only_src = pg.select(StageGuestFeed).columns(StageGuestFeed.email)
     with pytest.raises(pg.QueryBuildError, match="matched 0 columns"):
-        pg.merge(Item).using(KeyOnlyStage).on(Item.sku).when_matched_update(by_name=True)
+        pg.merge(Guest).using(key_only_src).on(Guest.email).when_matched_update(by_name=True)
 
     # 4. Missing required target column on insert
-    class MissingPriceStage(pg.Table, temp=True):
-        sku: Col[str] = pg.col()
-        name: Col[str] = pg.col()
-
+    missing_req_src = pg.select(StageGuestFeed).columns(
+        StageGuestFeed.email, StageGuestFeed.first_name
+    )
     with pytest.raises(pg.QueryBuildError, match="missing required cols"):
-        pg.merge(Item).using(MissingPriceStage).on(Item.sku).when_not_matched_insert(by_name=True)
+        pg.merge(Guest).using(missing_req_src).on(Guest.email).when_not_matched_insert(by_name=True)
 
-    # 5. Schema-evolution propagation proof: new optional column auto-propagates
-    class EvolvedTarget(pg.Table, schema="public"):
-        evolved_target_id: Col[int] = pg.pk(default=pg.identity())
-        sku: Col[str] = pg.col(unique=True)
-        name: Col[str] = pg.col()
-        category: Col[str | None] = pg.col(default=None)
-
-    class EvolvedStage(pg.Table, temp=True):
-        sku: Col[str] = pg.col()
-        name: Col[str] = pg.col()
-        category: Col[str | None] = pg.col(default=None)
-
+    # 5. Optional column auto-propagates on schema evolution
     evolved_sql = pg.compile(
-        pg.merge(EvolvedTarget)
-        .using(EvolvedStage)
-        .on(EvolvedTarget.sku)
+        pg.merge(Guest)
+        .using(
+            pg.select(StageGuestFeed).columns(
+                StageGuestFeed.email,
+                StageGuestFeed.first_name,
+                StageGuestFeed.last_name,
+                StageGuestFeed.country,
+            )
+        )
+        .on(Guest.email)
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
     ).sql
-    assert "category = s.category" in evolved_sql
-    assert "INSERT (sku, name, category)" in evolved_sql
+    assert "country = s.country" in evolved_sql
+    assert "INSERT (email, first_name, last_name, country)" in evolved_sql

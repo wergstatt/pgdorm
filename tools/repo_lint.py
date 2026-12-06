@@ -38,6 +38,14 @@ _PSQL_SUBPROCESS_ALLOWLIST: frozenset[str] = frozenset(
         "tests/unit/docs/test_doc_guide_snippets.py",
     }
 )
+# Verbatim doc snippets illustrating user-facing SQL execution (not brownfield test fixtures).
+_SQL_DEDENT_ALLOWLIST: frozenset[str] = frozenset({"tests/unit/docs/test_doc_guide_snippets.py"})
+_SQL_DEDENT_WRAPPERS: frozenset[str] = frozenset({"clean_sql", "dedent"})
+_SQL_START_RE = re.compile(
+    r"^\s*(?:--[^\n]*\n\s*)*(?:CREATE|ALTER|DROP|INSERT|UPDATE|DELETE|SELECT|WITH|"
+    r"TRUNCATE|GRANT|REVOKE|COMMENT\s+ON|DO\s+\$|SET\s+)\b",
+    re.IGNORECASE,
+)
 _MOCK_MODULES: frozenset[str] = frozenset({"unittest.mock", "mock", "pytest_mock"})
 _SUBPROCESS_FUNCS: frozenset[str] = frozenset(
     {"run", "Popen", "call", "check_call", "check_output"}
@@ -150,6 +158,76 @@ def _check_str_subscript(node: ast.Subscript, rel: str, errors: list[str]) -> No
         )
 
 
+def _call_name(func: ast.expr) -> str | None:
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return None
+
+
+def _docstring_nodes(tree: ast.AST) -> set[ast.AST]:
+    docs: set[ast.AST] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.body
+            and isinstance(node.body[0], ast.Expr)
+            and isinstance(node.body[0].value, ast.Constant)
+            and isinstance(node.body[0].value.value, str)
+        ):
+            docs.add(node.body[0].value)
+    return docs
+
+
+def _string_literal_text(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return "".join(
+            v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else "{expr}"
+            for v in node.values
+        )
+    return None
+
+
+def _has_shared_leading_indent(text: str) -> bool:
+    if "\n" not in text:
+        return False
+    non_empty = [ln for ln in text.splitlines() if ln.strip()]
+    if not non_empty:
+        return False
+    return min(len(ln) - len(ln.lstrip(" \t")) for ln in non_empty) > 0
+
+
+def _is_dedent_wrapped(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> bool:
+    cur = parents.get(node)
+    while isinstance(cur, ast.BinOp):
+        cur = parents.get(cur)
+    return isinstance(cur, ast.Call) and _call_name(cur.func) in _SQL_DEDENT_WRAPPERS
+
+
+def _check_indented_sql(tree: ast.AST, rel: str, errors: list[str]) -> None:
+    if not rel.startswith("tests/") or rel in _SQL_DEDENT_ALLOWLIST:
+        return
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    docs = _docstring_nodes(tree)
+    for node in ast.walk(tree):
+        if node in docs:
+            continue
+        if isinstance(node, ast.Constant) and isinstance(parents.get(node), ast.JoinedStr):
+            continue
+        text = _string_literal_text(node)
+        if text is None or not _has_shared_leading_indent(text) or not _SQL_START_RE.match(text):
+            continue
+        if not _is_dedent_wrapped(node, parents):
+            lineno = getattr(node, "lineno", 1)
+            errors.append(
+                f"{rel}:{lineno}: leading-indented multi-line SQL fixture string must be wrapped "
+                "in `clean_sql(...)` or `dedent(...)`"
+            )
+
+
 def lint_file(path: Path, *, root: Path = REPO_ROOT) -> list[str]:
     rel = path.relative_to(root).as_posix()
     text = path.read_text(encoding="utf-8")
@@ -162,6 +240,8 @@ def lint_file(path: Path, *, root: Path = REPO_ROOT) -> list[str]:
                 errors.append(
                     f"{rel}:{lineno}: use `# ty: ignore[...]` instead of `# type: ignore`"
                 )
+
+    _check_indented_sql(tree, rel, errors)
 
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):

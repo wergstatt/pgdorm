@@ -1,6 +1,7 @@
 import pytest
 
 import pgdorm as pg
+from tests.test_support.dorm import Dormitory
 
 
 def test_index_sort_orders_from_static_helpers_and_cols() -> None:
@@ -8,6 +9,7 @@ def test_index_sort_orders_from_static_helpers_and_cols() -> None:
         audit_event_id: pg.Col[int] = pg.pk(default=pg.identity())
         tenant_id: pg.Col[int] = pg.col()
         created_at: pg.Col[str] = pg.col()
+        recorded_at: pg.Col[str] = pg.col()
         rank: pg.Col[int | None] = pg.col(default=None)
 
         @classmethod
@@ -20,6 +22,7 @@ def test_index_sort_orders_from_static_helpers_and_cols() -> None:
                 ),
                 pg.Index(pg.Index.desc(cls.created_at)),
                 pg.Index(pg.Index.asc(cls.tenant_id)),
+                pg.Index(cls.recorded_at.desc(nulls_last=True)),
             )
 
     idxs = AuditEvent.__pg_resolved_indexes__
@@ -28,19 +31,10 @@ def test_index_sort_orders_from_static_helpers_and_cols() -> None:
     assert idxs[1].column_orders == ("ASC NULLS FIRST", "DESC NULLS LAST")
     assert idxs[2].column_orders == ("DESC",)
     assert idxs[3].column_orders == ()
+    assert idxs[4].column_orders == ("DESC NULLS LAST",)
 
 
 def test_index_accepts_col_order_spec_and_rejects_conflicting_nulls() -> None:
-    class MetricView(pg.Table, schema="public"):
-        metric_view_id: pg.Col[int] = pg.pk(default=pg.identity())
-        recorded_at: pg.Col[str] = pg.col()
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Index(cls.recorded_at.desc(nulls_last=True)),)
-
-    assert MetricView.__pg_resolved_indexes__[0].column_orders == ("DESC NULLS LAST",)
-
     with pytest.raises(pg.SchemaLintError, match="only accepts column references"):
 
         class BadExprIndex(pg.Table, schema="public"):
@@ -59,7 +53,7 @@ def test_index_accepts_col_order_spec_and_rejects_conflicting_nulls() -> None:
 
             @classmethod
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Index(MetricView.recorded_at.desc()),)
+                return (pg.Index(Dormitory.opened_on.desc()),)
 
     with pytest.raises(ValueError, match="nulls_first=True and nulls_last=True"):
 

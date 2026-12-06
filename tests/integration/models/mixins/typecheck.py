@@ -1,28 +1,53 @@
 from datetime import UTC, datetime
-from typing import Any, assert_type
+from decimal import Decimal
+from typing import assert_type
 
 import pgdorm as pg
 from pgdorm import typing as pgt
-from tests.integration.models.mixins.schema import Article
+from tests.test_support.dorm import Guest, GuestReview, SecurityAlert
 
 
 def verify_mixin_types() -> None:
-    assert_type(Article.tenant_id, pg.Col[int])
-    assert_type(Article.created_at, pg.Col[datetime])
-    assert_type(Article.article_id, pg.Col[int])
+    assert_type(SecurityAlert.logged_by, pg.Col[str])
+    assert_type(SecurityAlert.shift_code, pg.Col[str])
+    assert_type(SecurityAlert.security_alert_id, pg.Col[int])
+    assert_type(GuestReview.created_at, pg.Col[datetime])
 
-    a = Article(tenant_id=1, title="Hi", meta={"k": "v"})
-    assert_type(a.tenant_id, int)
-    assert_type(a.created_at, datetime)
-    assert_type(a.meta, dict[str, Any])
-    assert_type(a.region, str | None)
-
-    a_with_ts = Article(tenant_id=1, created_at=datetime.now(UTC), title="Hi", meta={"k": "v"})
-    assert_type(a_with_ts.created_at, datetime)
-
-    q_article = (
-        pg.select(Article)
-        .where((Article.tenant_id == 1) & (Article.created_at <= datetime.now(UTC)))
-        .order_by(Article.created_at.desc())
+    alert = SecurityAlert(
+        wing="EAST",
+        dormitory_id=1,
+        message="Hi",
+        logged_by="ada",
+        shift_code="NIGHT",
     )
-    assert_type(q_article, pgt.Select[Article])
+    assert_type(alert.logged_by, str)
+    assert_type(alert.shift_code, str)
+    assert_type(alert.message, str)
+
+    review = GuestReview(
+        guest_id=1,
+        title="Hi",
+        body="Great stay",
+        score=Decimal("9.0"),
+        meta={"k": "v"},
+    )
+    assert_type(review.created_at, datetime)
+    assert_type(review.meta, dict[str, object])
+
+    guest = Guest(email="ada@dorm.test", first_name="Ada", last_name="Tusk")
+    assert_type(guest.full_name, str)
+    assert_type(guest.created_at, datetime)
+
+    q_alert = (
+        pg.select(SecurityAlert)
+        .where((SecurityAlert.logged_by == "ada") & (SecurityAlert.shift_code == "NIGHT"))
+        .order_by(SecurityAlert.security_alert_id.desc())
+    )
+    assert_type(q_alert, pgt.Select[SecurityAlert])
+
+    q_review = (
+        pg.select(GuestReview)
+        .where(GuestReview.created_at <= datetime.now(UTC))
+        .order_by(GuestReview.created_at.desc())
+    )
+    assert_type(q_review, pgt.Select[GuestReview])

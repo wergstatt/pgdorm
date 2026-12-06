@@ -1,93 +1,97 @@
 """Live PostgreSQL 18 verification for Field Note 2 (TypeTable vs. native ENUM evolution)."""
 
+from datetime import date
+
 import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
-from pgdorm import Col
 from pgdorm.testing import TestDB
-
-
-class _V1:
-    class FnTierType(pg.TypeTable, schema="public"):
-        BUNK = 1
-        VIP_POOL = 2
-        HAMMOCK_LOFT = 3
-
-
-class _V1Tables:
-    class FnSuite(pg.Table, schema="public"):
-        fn_suite_id: Col[int] = pg.pk(default=pg.identity())
-        number: Col[str] = pg.col(unique=True)
-        fn_tier_type_id: Col[_V1.FnTierType]
-
-
-class _V2:
-    class FnTierType(pg.TypeTable, schema="public"):
-        BUNK = 1
-        VIP_POOL = 2
-        HAMMOCK_LOFT = 3
-        ICE_GROTTO = 4
-
-
-class _V2Tables:
-    class FnSuite(pg.Table, schema="public"):
-        fn_suite_id: Col[int] = pg.pk(default=pg.identity())
-        number: Col[str] = pg.col(unique=True)
-        fn_tier_type_id: Col[_V2.FnTierType]
-
-
-class _V3:
-    class FnTierType(pg.TypeTable, schema="public"):
-        BUNK = 1
-        HAMMOCK_LOFT = 3
-        ICE_GROTTO = 4
-
-
-class _V3Tables:
-    class FnSuite(pg.Table, schema="public"):
-        fn_suite_id: Col[int] = pg.pk(default=pg.identity())
-        number: Col[str] = pg.col(unique=True)
-        fn_tier_type_id: Col[_V3.FnTierType]
+from tests.test_support.dorm import Dormitory, Region, Room, RoomCategory, RoomCategoryType
+from type_table_evolution import V2, V3, V2Tables, V3Tables
 
 
 @pytest.mark.pg("==18")
 async def test_field_note_type_table_lock_free_evolution(pg_db: TestDB) -> None:
-    await pg_db.create_all(_V1.FnTierType, _V1Tables.FnSuite)
+    await pg_db.create_all(Region, Dormitory, RoomCategoryType, Room)
+    dorm = await pg_db.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="LIS",
+                name="The Elephant Dormitory — Lisbon",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2024, 5, 1),
+            )
+        )
+        .returning(Dormitory)
+    )
     await pg_db.execute(
         pg.insert_many(
-            _V1Tables.FnSuite,
+            Room,
             [
-                _V1Tables.FnSuite(number="101", fn_tier_type_id=_V1.FnTierType.BUNK),
-                _V1Tables.FnSuite(number="201", fn_tier_type_id=_V1.FnTierType.VIP_POOL),
-                _V1Tables.FnSuite(number="301", fn_tier_type_id=_V1.FnTierType.HAMMOCK_LOFT),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="101",
+                    floor=1,
+                    room_category_type_id=RoomCategory.BUNK,
+                    max_guests=2,
+                ),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="201",
+                    floor=2,
+                    room_category_type_id=RoomCategory.POD,
+                    max_guests=2,
+                ),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="301",
+                    floor=3,
+                    room_category_type_id=RoomCategory.PRIVATE,
+                    max_guests=3,
+                ),
             ],
         )
     )
 
     # 1. V1 -> V2 diff is a single lock-free SyncTypeTable step (LockMode.NONE).
-    plan = await pgm.plan_migration(pg_db, (_V2.FnTierType, _V2Tables.FnSuite))
+    v2_tables = (Region, Dormitory, V2.RoomCategoryType, V2Tables.Room)
+    plan = await pgm.plan_migration(pg_db, v2_tables)
     assert len(plan.steps) == 1
     assert plan.steps[0].lock_mode is pgm.LockMode.NONE
 
-    await pgm.sync_schema(pg_db, (_V2.FnTierType, _V2Tables.FnSuite), title="add_ice_grotto")
-    grotto = await pg_db.one(
-        pg.insert(_V2Tables.FnSuite)
-        .values(_V2Tables.FnSuite(number="401", fn_tier_type_id=_V2.FnTierType.ICE_GROTTO))
-        .returning(_V2Tables.FnSuite)
+    await pgm.sync_schema(pg_db, v2_tables, title="add_suite_category")
+    suite = await pg_db.one(
+        pg.insert(V2Tables.Room)
+        .values(
+            V2Tables.Room(
+                dormitory_id=dorm.dormitory_id,
+                number="401",
+                floor=4,
+                room_category_type_id=V2.RoomCategoryType.SUITE,
+                max_guests=4,
+            )
+        )
+        .returning(V2Tables.Room)
     )
-    assert grotto.fn_tier_type_id is _V2.FnTierType.ICE_GROTTO
+    assert suite.room_category_type_id is V2.RoomCategoryType.SUITE
 
-    # 2. Removing VIP_POOL while suite 201 references it is blocked by PostgreSQL's FK!
+    # 2. Removing POD while room 201 references it is blocked by PostgreSQL's FK!
+    v3_tables = (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room)
     with pytest.raises(pg.RestrictViolationError):
-        await pgm.sync_schema(pg_db, (_V3.FnTierType, _V3Tables.FnSuite), title="retire_blocked")
+        await pgm.sync_schema(pg_db, v3_tables, title="retire_blocked")
 
-    # 3. Reassign suite 201 and sync V3 to prune VIP_POOL cleanly.
+    # 3. Reassign room 201 and sync V3 to prune POD cleanly.
     await pg_db.execute(
-        pg.update(_V2Tables.FnSuite)
-        .set(fn_tier_type_id=_V2.FnTierType.HAMMOCK_LOFT)
-        .where(_V2Tables.FnSuite.fn_tier_type_id == _V2.FnTierType.VIP_POOL)
+        pg.update(V2Tables.Room)
+        .set(room_category_type_id=V2.RoomCategoryType.PRIVATE)
+        .where(V2Tables.Room.room_category_type_id == V2.RoomCategoryType.POD)
     )
-    await pgm.sync_schema(pg_db, (_V3.FnTierType, _V3Tables.FnSuite), title="retire_vip_pool")
-    remaining = await pg_db.all(pg.select(_V3.FnTierType).order_by(_V3.FnTierType.pk.asc()))
-    assert [r.code for r in remaining] == ["bunk", "hammock_loft", "ice_grotto"]
+    await pgm.sync_schema(pg_db, v3_tables, title="retire_pod_category")
+    remaining = await pg_db.all(
+        pg.select(V3.RoomCategoryType).order_by(V3.RoomCategoryType.pk.asc())
+    )
+    assert [r.code for r in remaining] == ["bunk", "private", "penthouse", "suite"]

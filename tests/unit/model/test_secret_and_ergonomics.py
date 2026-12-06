@@ -2,6 +2,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.runtime import ExecutedStmtInfo, Trace, WireFlushInfo
+from tests.test_support.dorm import Guest
 
 
 class Credential(pg.Table, schema="public"):
@@ -35,34 +36,32 @@ def test_secret_column_redacts_table_create_and_patch_repr() -> None:
 
 @pytest.mark.unit
 def test_on_conflict_preserve_shorthand_compiles_excluded() -> None:
-    c = Credential(email="maya@dorm.pt", api_token="tok-1", note="v1")
+    g = Guest(email="maya@dorm.pt", first_name="Maya", last_name="Herd", phone="+351")
     q_single = pg.compile(
-        pg.insert(Credential)
-        .values(c)
-        .on_conflict_do_update(Credential.email, preserve=(Credential.api_token, Credential.note))
+        pg.insert(Guest)
+        .values(g)
+        .on_conflict_do_update(Guest.email, preserve=(Guest.first_name, Guest.phone))
     )
     assert "ON CONFLICT (email) DO UPDATE SET" in q_single.sql
-    assert "api_token = EXCLUDED.api_token" in q_single.sql
-    assert "note = EXCLUDED.note" in q_single.sql
+    assert "first_name = EXCLUDED.first_name" in q_single.sql
+    assert "phone = EXCLUDED.phone" in q_single.sql
 
     q_many = pg.compile(
-        pg.insert_many(Credential, [c]).on_conflict_do_update(
-            Credential.email, preserve=(Credential.note,)
-        )
+        pg.insert_many(Guest, [g]).on_conflict_do_update(Guest.email, preserve=(Guest.phone,))
     )
-    assert "note = EXCLUDED.note" in q_many.sql
+    assert "phone = EXCLUDED.phone" in q_many.sql
 
     p_ins = pg.prepare(
-        lambda email, tok: (
-            pg.insert(Credential)
-            .values(Credential(email=email, api_token=tok))
-            .returning(Credential)
+        lambda email, first: (
+            pg.insert(Guest)
+            .values(Guest(email=email, first_name=first, last_name="Herd"))
+            .returning(Guest)
         )
     )
-    assert p_ins.param_names == ("email", "tok")
-    assert "INSERT INTO public.credential" in p_ins.sql
-    bound = p_ins.bind(email="a@b.c", tok="secret")
-    assert "INSERT INTO public.credential" in pg.compile(bound).sql
+    assert p_ins.param_names == ("email", "first")
+    assert "INSERT INTO desk.guest" in p_ins.sql
+    bound = p_ins.bind(email="a@b.c", first="Maya")
+    assert "INSERT INTO desk.guest" in pg.compile(bound).sql
 
 
 @pytest.mark.unit

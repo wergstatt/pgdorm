@@ -5,6 +5,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from tests.test_support.dorm import DoorEvent, Dormitory, RatePlan
 
 
 def test_column_first_sugar_and_positional_constraints() -> None:
@@ -28,43 +29,28 @@ def test_column_first_sugar_and_positional_constraints() -> None:
         verified_account_id: pg.Col[int] = pg.fk(
             Account, default=pg.identity(), on_delete=pg.enums.OnDelete.NO_ACTION
         )
-
-    class Category(pg.Table, schema="public"):
-        category_id: pg.Col[int] = pg.pk(default=pg.identity())
-        parent_category_id: pg.Col[int | None] = pg.self_fk(
+        parent_profile_id: pg.Col[int | None] = pg.self_fk(
             on_delete=pg.enums.OnDelete.SET_NULL, default=None
         )
-        fallback_category_id: pg.Col[int | None] = pg.self_fk(
-            "category_id",
+        fallback_profile_id: pg.Col[int | None] = pg.self_fk(
+            "profile_id",
             deferrable=True,
             initially_deferred=True,
             default=pg.now(),
             on_delete=pg.enums.OnDelete.NO_ACTION,
         )
-        title: pg.Col[str]
-
-    class CompositeParent(pg.Table, temp=True):
-        a: pg.Col[int]
-        b: pg.Col[int]
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.PrimaryKey(cls.a, cls.b),)
-
-    class CompositeChild(pg.Table, schema="public"):
-        composite_child_id: pg.Col[int] = pg.pk(default=pg.identity())
-        a: pg.Col[int]
-        b: pg.Col[int]
+        dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+        rate_plan_id: pg.Col[int]
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (
                 pg.ForeignKey(
-                    (cls.a, cls.b),
-                    (CompositeParent.a, CompositeParent.b),
+                    (cls.dormitory_id, cls.rate_plan_id),
+                    (RatePlan.dormitory_id, RatePlan.rate_plan_id),
                     on_delete=pg.enums.OnDelete.CASCADE,
                 ),
-                pg.Check(cls.a > 0),
+                pg.Check(cls.rate_plan_id > 0),
             )
 
     assert Account.email.pg_type == "varchar(120)"
@@ -85,9 +71,7 @@ def test_column_first_sugar_and_positional_constraints() -> None:
     assert a.score == 0
     assert a.balance == Decimal("0.00")
 
-    snap = pgm.snapshot_from_tables(
-        Account, Profile, Category, CompositeParent, CompositeChild, schema="public"
-    )
+    snap = pgm.snapshot_from_tables(Account, Profile, schema="public")
     acc_tbl = snap.tables["account"]
     assert any(i.columns == ("score",) for i in acc_tbl.indexes)
     assert any(c.expr_sql == "score >= 0" for c in acc_tbl.checks)
@@ -99,19 +83,14 @@ def test_column_first_sugar_and_positional_constraints() -> None:
         fk.ref_table == "account" and fk.ref_columns == ("account_id",)
         for fk in prof_tbl.foreign_keys
     )
-
-    cat_tbl = snap.tables["category"]
-    assert len(cat_tbl.foreign_keys) == 2
-    assert Category.parent_category_id.fk is not None
-    assert Category.parent_category_id.fk.ref_table == "category"
-    assert Category.parent_category_id.fk.ref_column == "category_id"
-
-    cc_tbl = snap.tables["composite_child"]
+    assert Profile.parent_profile_id.fk is not None
+    assert Profile.parent_profile_id.fk.ref_table == "profile"
+    assert Profile.parent_profile_id.fk.ref_column == "profile_id"
     assert any(
-        fk.columns == ("a", "b") and fk.ref_table == "composite_parent"
-        for fk in cc_tbl.foreign_keys
+        fk.columns == ("dormitory_id", "rate_plan_id") and fk.ref_table == "rate_plan"
+        for fk in prof_tbl.foreign_keys
     )
-    assert any(c.expr_sql == "a > 0" for c in cc_tbl.checks)
+    assert any(c.expr_sql == "rate_plan_id > 0" for c in prof_tbl.checks)
 
 
 def test_column_first_sugar_validation_errors() -> None:
@@ -126,18 +105,10 @@ def test_column_first_sugar_validation_errors() -> None:
     with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
         pg.self_fk(initially_deferred=True, on_delete=pg.enums.OnDelete.NO_ACTION)
 
-    class MultiPk(pg.Table, temp=True):
-        a: pg.Col[int]
-        b: pg.Col[int]
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.PrimaryKey(cls.a, cls.b),)
-
     with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
         pg.ForeignKey(
-            (MultiPk.a,),
-            (MultiPk.b,),
+            (DoorEvent.door_event_id,),
+            (DoorEvent.scanned_at,),
             initially_deferred=True,
             on_delete=pg.enums.OnDelete.NO_ACTION,
         )
@@ -155,7 +126,7 @@ def test_column_first_sugar_validation_errors() -> None:
             s: pg.Col[str] = pg.col(precision=10, scale=2)
 
     with pytest.raises(pg.SchemaLintError, match="single-column primary key"):
-        pg.fk(MultiPk, on_delete=pg.enums.OnDelete.NO_ACTION)
+        pg.fk(DoorEvent, on_delete=pg.enums.OnDelete.NO_ACTION)
 
     with pytest.raises(pg.SchemaLintError, match="unknown column"):
 
@@ -182,18 +153,18 @@ def test_column_first_sugar_validation_errors() -> None:
     with pytest.raises(TypeError, match=r"pg\.Check"):
         pg.Check(bad_str)
     with pytest.raises(TypeError, match=r"pg\.Index"):
-        pg.Index(MultiPk.a, where=bad_str)
+        pg.Index(DoorEvent.door_event_id, where=bad_str)
     with pytest.raises(TypeError, match=r"pg\.PartitionBy"):
         pg.PartitionBy.range(bad_str)
     with pytest.raises(TypeError, match=r"pg\.Generated"):
-        pg.Generated(bad_str, MultiPk.a)
+        pg.Generated(bad_str, DoorEvent.door_event_id)
     with pytest.raises(TypeError, match=r"pg\.Generated"):
-        pg.Generated(MultiPk.a, bad_str)
+        pg.Generated(DoorEvent.door_event_id, bad_str)
     with pytest.raises(ValueError, match="non-empty"):
         pgm.legacy_check("   ")
     with pytest.raises(ValueError, match="non-empty"):
         pgm.legacy_where("   ")
     with pytest.raises(ValueError, match="non-empty"):
-        pgm.legacy_generated(MultiPk.a, "   ")
+        pgm.legacy_generated(DoorEvent.door_event_id, "   ")
     with pytest.raises(TypeError, match="Col descriptor"):
         pgm.legacy_generated(bad_str, "a + 1")

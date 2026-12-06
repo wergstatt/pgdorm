@@ -7,7 +7,7 @@ import pgdorm.migrate._assimilate as pgm_assimilate
 pytestmark = pytest.mark.unit
 
 
-def test_unquote_simple_idents_preserves_sql_types_and_keywords() -> None:
+def test_unquote_simple_idents_preserves_sql_types_keywords_and_multiline_literals() -> None:
     expr = "setweight(to_tsvector('english'::regconfig, COALESCE(title, ''::text)), 'A'::\"char\")"
     expected = (
         "setweight(to_tsvector('english'::regconfig, COALESCE(title, ''::text)), 'A'::\"char\")"
@@ -24,30 +24,22 @@ def test_unquote_simple_idents_preserves_sql_types_and_keywords() -> None:
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pgm.legacy_check('"user" = current_user AND "order" > 0'),)
+            return (
+                pgm.legacy_check('"user" = current_user AND "order" > 0'),
+                pgm.legacy_check(
+                    "title   <>\n  'No peanuts\nafter  midnight' AND \"odd\n col\" > 0"
+                ),
+            )
 
     snap = pgm.snapshot_from_tables(SearchDoc, schema="public")
     tbl = snap.tables["search_doc"]
     vec_col = next(c for c in tbl.columns if c.name == "search_vec")
     assert vec_col.generated_expr == expected
-    assert tbl.checks[0].expr_sql == '"user" = current_user AND "order" > 0'
-
-
-def test_expression_whitespace_collapses_outside_literals_only() -> None:
-    class HouseRule(pg.Table, schema="public"):
-        house_rule_id: pg.Col[int] = pg.pk()
-        rule: pg.Col[str]
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pgm.legacy_check(
-                    "rule   <>\n  'No peanuts\nafter  midnight' AND \"odd\n col\" > 0"
-                ),
-            )
-
-    (check,) = pgm.snapshot_from_tables(HouseRule, schema="public").tables["house_rule"].checks
-    assert check.expr_sql == "rule <> 'No peanuts\nafter  midnight' AND \"odd\n col\" > 0"
+    check_exprs = {c.expr_sql for c in tbl.checks}
+    assert check_exprs == {
+        '"user" = current_user AND "order" > 0',
+        "title <> 'No peanuts\nafter  midnight' AND \"odd\n col\" > 0",
+    }
 
 
 def test_normalize_pg_type_quotes_char_time_and_numeric() -> None:

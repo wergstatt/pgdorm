@@ -2,16 +2,14 @@ import asyncio
 import uuid
 
 import pytest
+from examples.mig_adopting_legacy_schemas import Assimilated
+from examples.mig_cli_and_ci_gates import UnmanagedNote
 
 import pgdorm as pg
 from pgdorm import typing as pgt
 from pgdorm.migrate import CreateSchema, DropSchema, apply_ddl
 from pgdorm.testing import PgContainerInfo, TestDB
-from tests.integration.runtime.pgbouncer.schema import (
-    SharedCatalog,
-    StageDeleteRows,
-    TenantItem,
-)
+from tests.integration.runtime.pgbouncer.schema import StageDeleteRows
 from tests.test_support.dorm import Guest, Species, StageGuestFeed
 from tests.test_support.onboarding import load_sql_schema
 
@@ -284,17 +282,17 @@ async def test_multi_schema_search_path_direct_and_transaction(
         p1 = await pg.Pool.connect(pg_dsn, search_path=s1)
         p2 = await pg.Pool.connect(pg_dsn, search_path=s2)
         try:
-            await p1.create_all(TenantItem)
-            await p2.create_all(SharedCatalog)
+            await p1.create_all(UnmanagedNote)
+            await p2.create_all(Assimilated.RoomKind)
             await p1.one(
-                pg.insert(TenantItem)
-                .values(TenantItem(code="a1"))
-                .returning(TenantItem.tenant_item_id)
+                pg.insert(UnmanagedNote)
+                .values(UnmanagedNote(body="a1"))
+                .returning(UnmanagedNote.unmanaged_note_id)
             )
             await p2.one(
-                pg.insert(SharedCatalog)
-                .values(SharedCatalog(name="b1"))
-                .returning(SharedCatalog.shared_catalog_id)
+                pg.insert(Assimilated.RoomKind)
+                .values(Assimilated.RoomKind(code="b1"))
+                .returning(Assimilated.RoomKind.room_kind_id)
             )
         finally:
             await p1.close()
@@ -304,10 +302,10 @@ async def test_multi_schema_search_path_direct_and_transaction(
             pg_dsn, search_path=[s1, s2], pool_mode=pg.enums.PoolMode.DIRECT
         )
         try:
-            a_rows = await direct_pool.all(pg.select(TenantItem))
-            b_rows = await direct_pool.all(pg.select(SharedCatalog))
-            assert [r.code for r in a_rows] == ["a1"]
-            assert [r.name for r in b_rows] == ["b1"]
+            a_rows = await direct_pool.all(pg.select(UnmanagedNote))
+            b_rows = await direct_pool.all(pg.select(Assimilated.RoomKind))
+            assert [r.body for r in a_rows] == ["a1"]
+            assert [r.code for r in b_rows] == ["b1"]
         finally:
             await direct_pool.close()
 
@@ -316,10 +314,10 @@ async def test_multi_schema_search_path_direct_and_transaction(
         )
         try:
             async with tx_pool.transaction() as tx:
-                a_rows = await tx.all(pg.select(TenantItem))
-                b_rows = await tx.all(pg.select(SharedCatalog))
-                assert [r.code for r in a_rows] == ["a1"]
-                assert [r.name for r in b_rows] == ["b1"]
+                a_rows = await tx.all(pg.select(UnmanagedNote))
+                b_rows = await tx.all(pg.select(Assimilated.RoomKind))
+                assert [r.body for r in a_rows] == ["a1"]
+                assert [r.code for r in b_rows] == ["b1"]
         finally:
             await tx_pool.close()
     finally:
