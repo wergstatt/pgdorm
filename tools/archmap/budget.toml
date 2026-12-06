@@ -248,3 +248,17 @@ rust_diff_cov = 90.0  # Added/modified Rust executable line coverage floor (%)
 "pgdorm-compiler" = 81.0
 "pgdorm-ir" = 85.0
 "pgdorm-wire" = 51.5
+
+# Per-crate cross-FFI combined (`cargo test` + `pytest` PG 18) coverage floors (%).
+# Enforced by `tools/rust_cov_ffi.py` in `pre-push` and CI (`rust-coverage-combine`).
+[rust_coverage_combined.lines]
+"pgdorm-compiler" = 93.0
+"pgdorm-ir" = 92.0
+"pgdorm-py" = 90.5
+"pgdorm-wire" = 83.0
+
+[rust_coverage_combined.regions]
+"pgdorm-compiler" = 91.5
+"pgdorm-ir" = 92.0
+"pgdorm-py" = 81.5
+"pgdorm-wire" = 79.5

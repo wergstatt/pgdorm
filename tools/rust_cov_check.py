@@ -467,7 +467,8 @@ def _run_diff_and_ratchet_checks(
         rel_budget = args.budget.resolve().relative_to(REPO_ROOT).as_posix()
         base_toml = _run_checked(["git", "show", f"{args.check_base_ratchet}:{rel_budget}"])
         cur_toml = args.budget.read_text(encoding="utf-8")
-        errors.extend(check_budget_not_lowered(cur_toml, base_toml, section=args.section))
+        for sec in (args.section, "rust_coverage_combined"):
+            errors.extend(check_budget_not_lowered(cur_toml, base_toml, section=sec))
 
 
 def main(argv: Sequence[str] | None = None) -> int:

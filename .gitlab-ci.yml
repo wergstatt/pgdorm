@@ -198,7 +198,7 @@ python-lint:
     - uv run --no-sync python examples/_tools.py check
     - uv run --no-sync python tools/repo_hygiene.py
     - uv run --no-sync python tools/repo_lint.py
-    - uv run --no-sync pytest tools/test_ci_dedup.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_local_tables.py tools/test_rust_cov_check.py -q
+    - uv run --no-sync pytest tools/test_ci_dedup.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_local_tables.py tools/test_rust_cov_check.py tools/test_rust_cov_ffi.py -q
     - git fetch origin --tags --quiet || true
     - uv run --no-sync python tools/compat.py api
     - |
@@ -376,12 +376,14 @@ build-dev-wheel:
     - export PATH="$HOME/.local/bin:$PATH"
     - uvx --python 3.15 maturin sdist --out dist
     - uvx --python 3.15 maturin build --locked --out dist
-    - ls -lh dist/
+    - CARGO_TARGET_DIR=target/llvm-cov-ffi RUSTFLAGS="-C instrument-coverage" uvx --python 3.15 maturin build --locked --out dist-cov
+    - ls -lh dist/ dist-cov/
   artifacts:
     name: "pgdorm-dev-wheel-${CI_COMMIT_SHORT_SHA}"
     paths:
       - dist/*.tar.gz
       - dist/*.whl
+      - dist-cov/*.whl
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -502,12 +504,14 @@ unit-and-architecture:
       policy: pull
   script:
     - uv sync --locked --no-install-project --no-build --group dev
-    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
-    - COVERAGE_FILE=unit.cov uv run --no-sync pytest -m "unit or typing or architecture" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --junitxml=junit-unit.xml
+    - uv pip install --python .venv/bin/python --no-deps dist-cov/pgdorm-*.whl
+    - mkdir -p rust-prof
+    - COVERAGE_FILE=unit.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/unit-%p-%m.profraw" uv run --no-sync pytest -m "unit or typing or architecture" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --junitxml=junit-unit.xml
   artifacts:
     when: always
     paths:
       - unit.cov
+      - rust-prof/*.profraw
     reports:
       junit: junit-unit.xml
   rules:
@@ -561,11 +565,14 @@ release-smoke-test:
 integration-pg18:
   extends: .integration-base
   script:
-    - COVERAGE_FILE=integration.cov uv run --no-sync pytest -n 4 --pg=18 -m integration --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --junitxml=junit-pg18.xml -v
+    - uv pip install --python .venv/bin/python --reinstall --no-deps dist-cov/pgdorm-*.whl
+    - mkdir -p rust-prof
+    - COVERAGE_FILE=integration.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/integration-%p-%m.profraw" uv run --no-sync pytest -n 4 --pg=18 -m integration --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --junitxml=junit-pg18.xml -v
   artifacts:
     when: always
     paths:
       - integration.cov
+      - rust-prof/*.profraw
     reports:
       junit: junit-pg18.xml
 
@@ -594,16 +601,18 @@ docs-examples:
       SQL
     - psql "postgresql://postgres:pgdorm_test_password@postgres:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;"
     - uv sync --locked --no-install-project --no-build --group dev --group docs
-    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
+    - uv pip install --python .venv/bin/python --no-deps dist-cov/pgdorm-*.whl
   script:
-    - COVERAGE_FILE=docs.cov uv run --no-sync pytest -m docs --cov=pgdorm --cov-branch --cov-fail-under=0 --cov-report=term-missing --junitxml=junit-docs.xml -v
+    - mkdir -p rust-prof
+    - COVERAGE_FILE=docs.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/docs-%p-%m.profraw" uv run --no-sync pytest -m docs --cov=pgdorm --cov-branch --cov-fail-under=0 --cov-report=term-missing --junitxml=junit-docs.xml -v
     # The latest release's examples must still produce their documented output on HEAD.
     - git fetch origin --tags --quiet || true
-    - uv run --no-sync python tools/compat.py old-examples -q
+    - LLVM_PROFILE_FILE=/dev/null uv run --no-sync python tools/compat.py old-examples -q
   artifacts:
     when: always
     paths:
       - docs.cov
+      - rust-prof/*.profraw
     reports:
       junit: junit-docs.xml
 
@@ -628,6 +637,29 @@ coverage-combine:
       coverage_report:
         coverage_format: cobertura
         path: coverage.xml
+  rules:
+    - *is-mr
+    - *is-web-or-schedule
+
+rust-coverage-combine:
+  image: "${RUST_IMAGE}"
+  stage: test
+  extends: .rust-cache
+  needs:
+    - job: build-dev-wheel
+      artifacts: true
+    - job: unit-and-architecture
+      artifacts: true
+    - job: docs-examples
+      artifacts: true
+    - job: integration-pg18
+      artifacts: true
+  before_script:
+    - !reference [.rust-toolchain, before_script]
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends python3
+    - rustup component add llvm-tools-preview
+  script:
+    - python3 tools/rust_cov_ffi.py combine-ci --cov-wheel-dir dist-cov --profraw-dir rust-prof
   rules:
     - *is-mr
     - *is-web-or-schedule

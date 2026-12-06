@@ -67,6 +67,7 @@ def test_ci_dedup_tier0_only_hit_runs_wheel_integration_and_coverage() -> None:
         "integration-pg18",
         "docs-examples",
         "coverage-combine",
+        "rust-coverage-combine",
         "integration-pgbouncer",
         "bench-regression",
     }
