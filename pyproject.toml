@@ -189,6 +189,12 @@ markers = [
 branch = true
 source = ["python/pgdorm"]
 
+[tool.coverage.paths]
+source = [
+    "python/pgdorm",
+    "*/site-packages/pgdorm",
+]
+
 [tool.coverage.report]
 fail_under = 100
 show_missing = true
