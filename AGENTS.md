@@ -103,14 +103,15 @@ Python user code (model/, query/, runtime/)
 - **Architecture test modules (`tests/architecture/`)**:
   - `test_archmap.py`: `import-linter` contracts, `budget.toml` size/complexity ratchet, snapshot/diagram freshness.
   - `test_layers.py`: subpackage `_`-prefix layout, acyclic imports, zero `if TYPE_CHECKING:`, test-tree isolation.
-  - `test_invariants.py`: zero mocking, zero raw SQL API/DDL strings, `@dataclass` hygiene, `dataclasses.replace`, typed `_cli/` (no `getattr`), FFI arity `<= 8`, `Read*`/`_WriteExecutor` boundaries, timeless domain naming (no process/issue artifacts), and no redundant `@pytest.mark.asyncio`.
+  - `test_invariants.py`: zero mocking, zero raw SQL API/DDL strings, `@dataclass` hygiene, `dataclasses.replace`, typed `_cli/` (no `getattr`), FFI arity `<= 8`, `Read*`/`_WriteExecutor` boundaries, timeless domain naming (no process/issue artifacts), no redundant `@pytest.mark.asyncio`, no dead `#[test]` in excluded `pgdorm-py`, and no `#[cfg(not(coverage))]` / `#[coverage(off)]` suppression attributes.
   - `test_typing_invariants.py`: `_pgdorm.pyi` no-`Any`/no-dead-stubs/`*IrSpec` parity, `# typing-boundary:` on `Any`/`cast`, `# ty: ignore` parity, sorted `__all__` & pure-type `pgdorm.typing`.
-  - `test_ci_parity.py`: zero `from __future__ import annotations`, `.gitlab-ci.yml` `python-typecheck` / `.pre-commit-config.yaml` root parity.
+  - `test_ci_parity.py`: zero `from __future__ import annotations`, `.gitlab-ci.yml` / `.pre-commit-config.yaml` / `tools/verify_tasks.py` parity (typecheck, PgBouncer, dist smoke, Rust coverage).
   - `test_readme.py`: `tests/README.md` generator & verification.
-- **Coverage gates (Docs-First `coverage combine == 100%`)**:
-  - Pure unit gate: `pytest -m unit --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100`
-  - Docs-anchored combined gate: run `pytest -m docs` (ratcheted by `[limits].docs_branch_cov` in `tools/archmap/budget.toml`) + `pytest -n 4 -m "not docs"` with `--cov=pgdorm --cov-branch`, then `coverage combine` + `coverage report --fail-under=100`.
-  - Rust: `cargo llvm-cov --workspace --exclude pgdorm-py --fail-under-lines 62`
+- **Coverage gates (Docs-First Python 100% + Two-Layer Rust)**:
+  - Pure Python unit gate: `pytest -m unit --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100`
+  - Docs-anchored combined Python gate: run `pytest -m docs` (ratcheted by `[limits].docs_branch_cov` in `tools/archmap/budget.toml`) + `pytest -n 4 -m "not docs"` with `--cov=pgdorm --cov-branch`, then `coverage combine` + `coverage report --fail-under=100`.
+  - Pure Rust gate (pre-commit, pre-push, CI): `uv run --no-sync python tools/rust_cov_check.py --diff-base auto` enforces `[rust_coverage.{lines,regions}]` per-crate floors in `tools/archmap/budget.toml`, `>= 90%` executable-line coverage on added/modified Rust lines (`[limits].rust_diff_cov`), zero newly added 0%-covered Rust source files, and non-lowering of floors in MRs. Use `insta` full-SQL snapshots (`crates/pgdorm-compiler/tests/snapshots/*.snap`, update via `INSTA_UPDATE=always cargo test`) instead of partial `.contains(...)` checks, `proptest` for codec/IR invariants, and `protocol_faults.rs` loopback TCP fault injection for wire state machines.
+  - Cross-FFI 4-crate Rust gate (`pre-push`, CI `rust-coverage-combine`): `tools/rust_cov_ffi.py` builds an isolated `-C instrument-coverage` wheel in `target/llvm-cov-ffi`, merges `cargo test` and live-PG 18 `pytest` `.profraw` profiles via `llvm-profdata` + `llvm-cov`, and enforces `[rust_coverage_combined.{lines,regions}]` across all 4 crates (`pgdorm-ir`, `pgdorm-compiler`, `pgdorm-wire`, `pgdorm-py`) without mocking or affecting benchmark/release builds.
 
 ---
 
@@ -127,7 +128,7 @@ Python user code (model/, query/, runtime/)
 
 - **Stacked Conventional Commits** in `jj`; keep `main` aligned with the latest clean commit.
 - **2-tier `.pre-commit-config.yaml` gates**:
-  - **Pre-commit (`pre-commit run --all-files`, ~5s, 0 Docker)**: `ruff check/format`, `ty --error unused-ignore-comment`, `repo_hygiene`, `pytest tools/`, `docsgen check`, `mkdocs build --strict`, `cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `pytest-unit` (100% pure-layer branch coverage).
-  - **Pre-push (`pre-commit run --hook-stage pre-push --all-files`)**: All fast gates plus `maturin develop`, `pytest-core` (live PG 18 + 100% branch cov), `pytest-docs`, `archmap check --rust`, `bench.check`, `docs-fresh-db`, and `docs-a11y`.
+  - **Pre-commit (`pre-commit run --all-files`, ~5s, 0 Docker)**: `ruff check/format`, `ty --error unused-ignore-comment`, `repo_hygiene`, `pytest tools/`, `docsgen check`, `mkdocs build --strict`, `cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `rust-cov-check` (per-crate + diff coverage), `pytest-unit` (100% pure-layer branch coverage).
+  - **Pre-push (`pre-commit run --hook-stage pre-push --all-files`)**: All fast gates plus `maturin develop`, `rust-cov-prepare` + `rust-coverage-combine` (4-crate cross-FFI LLVM coverage), `pytest-core` (live PG 18 + 100% branch cov), `pytest-docs`, `archmap check --rust`, `bench.check`, `docs-fresh-db`, and `docs-a11y`.
 - **Mandatory Post-Rebase Rule**: `jj` does not run `.git/hooks/pre-commit` or `pre-push` automatically. Never advance `main` or push after a `jj rebase` / `jj duplicate` stack without running the full `pre-push` battery on the rebased commit.
 - **Issue & MR tracker**: GitLab (`wergstatt/pgdorm`) via the `glab` CLI.
