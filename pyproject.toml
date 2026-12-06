@@ -152,8 +152,6 @@ ignore = [
     "ISC004",   # Parenthesizing every multi-line string in collections bloats line counts.
     "FBT001",   # Positional booleans are idiomatic in SQL expr helpers and PyO3 FFI.
     "FBT003",
-    # Temporary ignores — enabled and fixed one rule family per commit:
-    "PERF403",
 ]
 
 [tool.ruff.lint.pylint]

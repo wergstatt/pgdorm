@@ -73,9 +73,7 @@ class PreparedQuery[RetT]:
                 f"PreparedQuery.bind() takes at most {len(self._param_names)} positional "
                 f"argument(s), got {len(args)}"
             )
-        merged: dict[str, PgValue] = {}
-        for name, val in zip(self._param_names, args, strict=False):
-            merged[name] = val
+        merged: dict[str, PgValue] = dict(zip(self._param_names, args, strict=False))
         for name, val in kwargs.items():
             if name in merged:
                 raise TypeError(f"PreparedQuery.bind() got multiple values for parameter {name!r}")
