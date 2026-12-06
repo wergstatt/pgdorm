@@ -17,6 +17,7 @@ from pgdorm.model._expr_ops import (
 from pgdorm.model._field_specs import _FieldSpec
 from pgdorm.model._types import (
     UNSET,
+    Range,
     ResolvedColType,
     TableRef,
     TypeFormLike,
@@ -25,6 +26,15 @@ from pgdorm.model._types import (
 )
 
 __all__ = ["Assign", "Col", "ColBase", "param", "xmin"]
+
+_RANGE_ELEM_PG_TYPE: frozendict[str, str] = frozendict(
+    {
+        "INT4RANGE": "INTEGER",
+        "INT8RANGE": "BIGINT",
+        "TSTZRANGE": "TIMESTAMPTZ",
+        "DATERANGE": "DATE",
+    }
+)
 
 
 class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
@@ -63,7 +73,14 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
         return Expr(RustExpr.binary(self._rust_col(), "&&", self._rhs_rust(other)))
 
     def contains(self, other: ExprArg) -> Expr[bool]:
-        return Expr(RustExpr.binary(self._rust_col(), "@>", self._rhs_rust(other)))
+        elem_pg = _RANGE_ELEM_PG_TYPE.get(self.pg_type.upper())
+        if elem_pg is not None and not isinstance(
+            other, (ParamRefBase, ExprBase, _ToRustValue, Range)
+        ):
+            rhs = RustExpr.param(self._bind_value(other), elem_pg)
+        else:
+            rhs = self._rhs_rust(other)
+        return Expr(RustExpr.binary(self._rust_col(), "@>", rhs))
 
     def to(self, value: TypedOperand[T] | UnsetType) -> Assign:
         """Create a type-checked assignment for `Update.set`, `ON CONFLICT`, or `Merge` (ER2)."""

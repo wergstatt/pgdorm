@@ -1,6 +1,7 @@
 //! Rectangular N-D PostgreSQL binary array codec (`ndim >= 0`).
 
 use bytes::{BufMut, BytesMut};
+use pgdorm_ir::types::oid;
 use pgdorm_ir::{PgType, Value};
 use postgres_protocol::IsNull;
 
@@ -87,6 +88,7 @@ pub(super) fn encode_array(
     let leaf_ty = leaf_elem_type(elem_ty);
     let wire_elem_oid = match leaf_ty {
         PgType::Custom(_) => PgType::Text.pg_oid(),
+        PgType::Varchar(_) => oid::VARCHAR,
         _ => leaf_ty.pg_oid(),
     };
     let mut flat = Vec::new();
@@ -228,5 +230,46 @@ mod tests {
         );
         buf.clear();
         assert!(encode_value(&ragged, &mut buf).is_err());
+    }
+
+    #[test]
+    fn varchar_and_bpchar_array_binary_codec_roundtrip() {
+        use crate::codec::is_binary_supported_oid;
+
+        assert!(is_binary_supported_oid(oid::VARCHAR_ARRAY));
+        assert!(is_binary_supported_oid(oid::BPCHAR_ARRAY));
+        assert_eq!(PgType::Varchar(32).array_oid(), oid::VARCHAR_ARRAY);
+        assert_eq!(
+            PgType::from_oid(oid::VARCHAR_ARRAY),
+            Some(PgType::Array(Box::new(PgType::Text)))
+        );
+        assert_eq!(
+            PgType::from_oid(oid::BPCHAR_ARRAY),
+            Some(PgType::Array(Box::new(PgType::Text)))
+        );
+
+        let arr = Value::Array(
+            PgType::Varchar(32),
+            vec![Value::Text("alpha".into()), Value::Null, Value::Text("beta".into())],
+        );
+        let mut buf = BytesMut::new();
+        encode_value(&arr, &mut buf).unwrap();
+        // Verify header carries VARCHAR element OID (1043) so PG matches varchar[].
+        let elem_oid = u32::from_be_bytes(buf[8..12].try_into().unwrap());
+        assert_eq!(elem_oid, oid::VARCHAR);
+
+        let decoded_varchar = decode_value(&buf, oid::VARCHAR_ARRAY).unwrap();
+        assert_eq!(
+            decoded_varchar,
+            Value::Array(
+                PgType::Text,
+                vec![Value::Text("alpha".into()), Value::Null, Value::Text("beta".into())]
+            )
+        );
+
+        // Simulate PG sending BPCHAR_ARRAY (1014) with BPCHAR element OID (1042).
+        buf[8..12].copy_from_slice(&oid::BPCHAR.to_be_bytes());
+        let decoded_bpchar = decode_value(&buf, oid::BPCHAR_ARRAY).unwrap();
+        assert_eq!(decoded_bpchar, decoded_varchar);
     }
 }

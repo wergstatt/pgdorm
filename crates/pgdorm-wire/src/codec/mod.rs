@@ -51,7 +51,7 @@ pub const fn is_binary_supported_oid(pg_oid: u32) -> bool {
             | oid::INT8_ARRAY
             | oid::FLOAT4_ARRAY
             | oid::FLOAT8_ARRAY
-            | oid::TEXT_ARRAY
+            | oid::TEXT_ARRAY | oid::BPCHAR_ARRAY | oid::VARCHAR_ARRAY
             | oid::BYTEA_ARRAY
             | oid::UUID_ARRAY
             | oid::DATE_ARRAY
@@ -274,7 +274,7 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
         | oid::INT8_ARRAY
         | oid::FLOAT4_ARRAY
         | oid::FLOAT8_ARRAY
-        | oid::TEXT_ARRAY
+        | oid::TEXT_ARRAY | oid::BPCHAR_ARRAY | oid::VARCHAR_ARRAY
         | oid::BYTEA_ARRAY
         | oid::UUID_ARRAY
         | oid::DATE_ARRAY

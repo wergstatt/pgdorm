@@ -5,23 +5,23 @@ mod insert_select;
 mod joins;
 pub(crate) mod specs;
 
-use crate::convert::{extract_pg_type, py_to_value};
+use crate::convert::py_to_value;
 use crate::expr::PyExpr;
 use crate::schema::PyTableIrSpec;
 use compose::{
     build_cti_insert, build_insert_subtype, build_lateral_jsonb, build_merge, build_set_op,
-    build_with_ctes, map_order_by, parse_insert_values, parse_on_conflict, parse_returning_items,
+    build_with_ctes, map_order_by, parse_on_conflict, parse_returning_items,
 };
 use insert_select::{
-    build_insert_from_select, build_temp_analyze, build_temp_ddl, build_temp_index,
-    build_type_table_prune, build_type_table_seed, wrap_query_server_json, PyInsertFromSelectSpec,
+    build_insert_from_select, build_insert_many, build_temp_analyze, build_temp_ddl,
+    build_temp_index, build_type_table_prune, build_type_table_seed, parse_insert_values,
+    wrap_query_server_json, PyInsertFromSelectSpec,
 };
 use joins::{build_delete, build_update, parse_group_by, parse_join_clauses, PyFromTableSpec};
 use pgdorm_compiler::{
-    compile_insert, compile_insert_many, compile_select, CompiledQuery, InsertManyStmt, InsertStmt,
-    QueryAst, SelectColumn, SelectItem, SelectStmt,
+    compile_insert, compile_select, CompiledQuery, InsertStmt, QueryAst, SelectColumn, SelectItem,
+    SelectStmt,
 };
-use pgdorm_ir::Value;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -123,12 +123,19 @@ impl PyCompiledQuery {
 
     #[staticmethod]
     fn compile_insert<'py>(spec: PyInsertSpec<'py>) -> PyResult<Self> {
+        let values = parse_insert_values(
+            &spec.table,
+            &spec.columns,
+            &spec.values,
+            &spec.value_types,
+        )?;
+        let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict.as_ref())?;
         let stmt = InsertStmt {
             schema: spec.schema,
             table: spec.table,
             columns: spec.columns,
-            values: parse_insert_values(&spec.values, &spec.value_types)?,
-            on_conflict: parse_on_conflict(spec.on_conflict.as_ref())?,
+            values,
+            on_conflict,
             returning: parse_returning_items(spec.returning)?,
             tag: spec.tag,
         };
@@ -140,36 +147,7 @@ impl PyCompiledQuery {
 
     #[staticmethod]
     fn compile_insert_many<'py>(spec: PyInsertManySpec<'py>) -> PyResult<Self> {
-        if spec.columns.len() != spec.column_types.len()
-            || spec.columns.len() != spec.column_arrays.len()
-        {
-            return Err(PyValueError::new_err(
-                "columns, column_types, and column_arrays length mismatch",
-            ));
-        }
-        let mut parsed_types = Vec::with_capacity(spec.column_types.len());
-        let mut parsed_arrays: Vec<Vec<Value>> = Vec::with_capacity(spec.column_arrays.len());
-        for (ty_obj, py_col) in spec.column_types.iter().zip(spec.column_arrays.iter()) {
-            let ty = extract_pg_type(&ty_obj)?;
-            let py_list = py_col.cast::<PyList>()?;
-            let mut vals = Vec::with_capacity(py_list.len());
-            for item in py_list.iter() {
-                vals.push(py_to_value(&item, &ty)?);
-            }
-            parsed_types.push(ty);
-            parsed_arrays.push(vals);
-        }
-        Ok(Self::from_compiled(compile_insert_many(&InsertManyStmt {
-            schema: spec.schema,
-            table: spec.table,
-            columns: spec.columns,
-            column_types: parsed_types,
-            column_arrays: parsed_arrays,
-            column_defaults: spec.column_defaults.unwrap_or_default(),
-            on_conflict: parse_on_conflict(spec.on_conflict.as_ref())?,
-            returning: parse_returning_items(spec.returning)?,
-            tag: spec.tag,
-        })))
+        build_insert_many(spec)
     }
 
     #[staticmethod]

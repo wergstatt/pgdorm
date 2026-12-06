@@ -43,10 +43,14 @@ pub mod oid {
     pub const INT2_ARRAY: u32 = 1005;
     pub const INT4_ARRAY: u32 = 1007;
     pub const TEXT_ARRAY: u32 = 1009;
+    pub const BPCHAR_ARRAY: u32 = 1014;
+    pub const VARCHAR_ARRAY: u32 = 1015;
     pub const INT8_ARRAY: u32 = 1016;
     pub const FLOAT4_ARRAY: u32 = 1021;
     pub const FLOAT8_ARRAY: u32 = 1022;
     pub const INET_ARRAY: u32 = 1041;
+    pub const BPCHAR: u32 = 1042;
+    pub const VARCHAR: u32 = 1043;
     pub const TIMESTAMP_ARRAY: u32 = 1115;
     pub const DATE_ARRAY: u32 = 1182;
     pub const TIME_ARRAY: u32 = 1183;
@@ -237,7 +241,7 @@ impl PgType {
                 match self {
                     $(PgType::$var => oid::$arr,)*
                     PgType::Xid => oid::INT4_ARRAY,
-                    PgType::Varchar(_) => oid::TEXT_ARRAY,
+                    PgType::Varchar(_) => oid::VARCHAR_ARRAY,
                     PgType::Numeric { .. } => oid::NUMERIC_ARRAY,
                     PgType::Range(sub) => sub.array_oid(),
                     PgType::Array(inner) => inner.array_oid(),
@@ -268,6 +272,10 @@ impl PgType {
                     $(oid::$arr => Some(PgType::Array(Box::new(PgType::$var))),)*
                     oid::CIDR => Some(PgType::Inet),
                     oid::XID => Some(PgType::Xid),
+                    oid::BPCHAR | oid::VARCHAR => Some(PgType::Text),
+                    oid::BPCHAR_ARRAY | oid::VARCHAR_ARRAY => {
+                        Some(PgType::Array(Box::new(PgType::Text)))
+                    }
                     oid::NUMERIC => Some(PgType::Numeric {
                         precision: None,
                         scale: None,
