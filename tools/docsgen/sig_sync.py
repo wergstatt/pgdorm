@@ -37,7 +37,7 @@ def _parse_file(path: Path) -> tuple[ast.Module, tuple[str, ...]]:
     return ast.parse(text, filename=str(path)), tuple(text.splitlines())
 
 
-def _is_def_for(stmt: ast.stmt, symbol: str) -> bool:
+def _is_def_for(stmt: ast.stmt, symbol: str, mod_name: str = "") -> bool:
     if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
         return stmt.name == symbol
     if isinstance(stmt, ast.TypeAlias):
@@ -46,7 +46,9 @@ def _is_def_for(stmt: ast.stmt, symbol: str) -> bool:
         return isinstance(stmt.target, ast.Name) and stmt.target.id == symbol
     if isinstance(stmt, ast.Assign):
         return any(isinstance(t, ast.Name) and t.id == symbol for t in stmt.targets)
-    if isinstance(stmt, ast.Import):
+    if isinstance(stmt, ast.Import) or (
+        isinstance(stmt, ast.ImportFrom) and stmt.module == mod_name
+    ):
         return any((a.asname or a.name) == symbol for a in stmt.names)
     return False
 
@@ -78,7 +80,7 @@ def resolve_symbol(
     if path is None:
         raise ValueError(f"dorm:sig: module not found: {mod_name}")
     tree, lines = _parse_file(path)
-    defs = [s for s in tree.body if _is_def_for(s, symbol)]
+    defs = [s for s in tree.body if _is_def_for(s, symbol, mod_name)]
     if defs:
         return path, lines, defs
     reexport = _find_import_target(tree, mod_name, symbol)

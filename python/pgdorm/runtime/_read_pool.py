@@ -52,7 +52,7 @@ class ReadPool(_ReadExecutor):
         self._owns_pool = owns_pool
 
     @classmethod
-    async def connect(
+    async def connect(  # noqa: PLR0913
         cls,
         dsn: str,
         *,

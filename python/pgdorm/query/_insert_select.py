@@ -49,18 +49,22 @@ type OnConflictSpec = OnConflictDoNothing | OnConflictDoUpdate | OnConflictDoSel
 type InsertSourceQuery = Select[object] | SetOpBase | WithQuery[object]
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _ConflictUpdateOpts:
+    by_name: bool
+    exclude: Sequence[ColBase | str]
+    present_cols: frozenset[str] | None
+    update_cols: Sequence[ColBase] | None
+    preserve: Sequence[ColBase] | None
+    assignments: Sequence[Assign]
+    where: Expr[bool] | None
+    sets: dict[str, UpdateValue | UnsetType]
+
+
 def _build_on_conflict_do_update(
     table: type[Table],
     target: tuple[ColBase, ...],
-    *,
-    by_name: bool,
-    exclude: Sequence[ColBase | str],
-    present_cols: frozenset[str] | None,
-    update_cols: Sequence[ColBase] | None,
-    preserve: Sequence[ColBase] | None,
-    assignments: Sequence[Assign],
-    where: Expr[bool] | None,
-    sets: dict[str, UpdateValue | UnsetType],
+    opts: _ConflictUpdateOpts,
 ) -> OnConflictDoUpdate:
     if not target:
         raise QueryBuildError("on_conflict_do_update requires at least one conflict target column")
@@ -79,17 +83,21 @@ def _build_on_conflict_do_update(
                 f"Duplicate conflict target column {c.name!r} in on_conflict_do_update"
             )
         seen_targets.add(c.name)
-    if not by_name and exclude:
+    if not opts.by_name and opts.exclude:
         raise QueryBuildError("on_conflict_do_update(exclude=...) requires by_name=True")
     target_names = tuple(c.name for c in target)
-    merged = auto_conflict_sets(table, target_names, exclude, present_cols) if by_name else {}
+    merged = (
+        auto_conflict_sets(table, target_names, opts.exclude, opts.present_cols)
+        if opts.by_name
+        else {}
+    )
     auto_cols = set(merged) - apply_explicit_conflict_sets(
         table,
         merged,
-        update_cols=update_cols,
-        preserve=preserve,
-        assignments=assignments,
-        sets=sets,
+        update_cols=opts.update_cols,
+        preserve=opts.preserve,
+        assignments=opts.assignments,
+        sets=opts.sets,
     )
     if gen := [n for n in merged if table.__pg_columns__[n].generated is not None]:
         raise QueryBuildError(f"Cannot UPDATE generated column {gen[0]!r} in on_conflict_do_update")
@@ -99,7 +107,7 @@ def _build_on_conflict_do_update(
         )
     ordered = tuple((name, merged[name]) for name in table.__pg_column_order__ if name in merged)
     return OnConflictDoUpdate(
-        target=target_names, sets=ordered, where=where, auto_cols=frozenset(auto_cols)
+        target=target_names, sets=ordered, where=opts.where, auto_cols=frozenset(auto_cols)
     )
 
 
@@ -140,14 +148,16 @@ class _OnConflictMixin[T: Table](_ReturningMixin[T]):
         spec = _build_on_conflict_do_update(
             self._table,
             target,
-            by_name=by_name,
-            exclude=exclude,
-            present_cols=self._insert_present_cols(),
-            update_cols=update_cols,
-            preserve=preserve,
-            assignments=assignments,
-            where=where,
-            sets=sets,
+            _ConflictUpdateOpts(
+                by_name=by_name,
+                exclude=exclude,
+                present_cols=self._insert_present_cols(),
+                update_cols=update_cols,
+                preserve=preserve,
+                assignments=assignments,
+                where=where,
+                sets=sets,
+            ),
         )
         return replace(self, _on_conflict=spec)
 

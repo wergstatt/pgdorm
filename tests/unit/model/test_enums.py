@@ -60,14 +60,14 @@ def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
         pg.recursive_cte(
             "r",
             pg.select(Region),
-            lambda ref: pg.select(Region),
+            lambda _ref: pg.select(Region),
             search=(bad_search, ["code"], "ord"),
         )
 
     valid_cte = pg.recursive_cte(
         "r",
         pg.select(Region),
-        lambda ref: pg.select(Region),
+        lambda _ref: pg.select(Region),
         search=(pg.enums.SearchOrder.DEPTH, ["code"], "ord"),
     )
     assert valid_cte.search == (pg.enums.SearchOrder.DEPTH, ("code",), "ord")

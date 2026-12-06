@@ -246,7 +246,7 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
                 )
                 if rc == 0:
                     break
-            time.sleep(0.2)
+            await asyncio.sleep(0.2)
         assert rc == 0, out.decode()
 
         host = container.get_container_host_ip()

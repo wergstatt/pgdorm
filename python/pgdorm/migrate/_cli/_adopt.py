@@ -5,7 +5,7 @@ from pgdorm.migrate._catalog import MigrationModeEnum
 from pgdorm.migrate._cli._format import format_plan
 from pgdorm.migrate._cli._parser import import_adoption_map
 from pgdorm.migrate._cli._types import AdoptApplyCmd, AdoptPlanCmd, AppContext, CmdResult
-from pgdorm.migrate._exec import execute_plan, latest_applied
+from pgdorm.migrate._exec import HazardPolicy, ManagedScope, execute_plan, latest_applied
 from pgdorm.migrate.enums import AdoptOutputFormat
 from pgdorm.model import JsonObject
 
@@ -73,19 +73,19 @@ async def cmd_adopt_apply(ctx: AppContext, cmd: AdoptApplyCmd) -> CmdResult:
     rec, _ = await execute_plan(
         ctx.pool,
         ap.plan,
-        target_schema=ctx.schema,
-        tables=ctx.app.tables,
+        scope=ManagedScope(
+            target_schema=ctx.schema,
+            tables=ctx.app.tables,
+            schemas=ctx.schemas,
+            ignore_tables=ctx.ignore_tables | adoption.ignore_tables,
+        ),
         mode=MigrationModeEnum.SYNC,
         parent_version=latest[0].version if latest is not None else None,
-        allow_destructive=cmd.allow_destructive,
-        allow_breaking=cmd.allow_breaking,
-        lock_timeout=ctx.app.lock_timeout,
-        statement_timeout=ctx.app.statement_timeout,
-        lock_retries=ctx.app.lock_retries,
-        lock_retry_delay=ctx.app.lock_retry_delay,
-        lease_seconds=300,
-        ignore_tables=ctx.ignore_tables | adoption.ignore_tables,
-        schemas=ctx.schemas,
+        hazards=HazardPolicy(
+            allow_destructive=cmd.allow_destructive,
+            allow_breaking=cmd.allow_breaking,
+        ),
+        lock_policy=ctx.app.lock_policy,
     )
     summary: JsonObject = {
         "version": rec.version,

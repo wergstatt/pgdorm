@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import replace
 from enum import Enum
 from typing import TypeForm, cast, overload
 
@@ -110,20 +111,17 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
         base_pg = resolved.pg_type if pg_type is None else pg_type
         eff_pg, max_len, prec, scale = apply_spec_type_modifiers(name, base_pg, resolved, spec)
         eff_spec = finalize_field_defaults(spec, eff_pg)
-        return cls(
-            name=name,
+        eff_resolved = replace(
+            resolved,
             pg_type=eff_pg,
             nullable=resolved.nullable if nullable is None else nullable,
-            owner=owner,
-            spec=eff_spec,
             py_type=resolved.py_type if isinstance(py_type, UnsetType) else py_type,
             enum_type=resolved_enum,
             max_length=max_len,
             numeric_precision=prec,
             numeric_scale=scale,
-            type_decorator=resolved.type_decorator,
-            json_adapter=resolved.json_adapter,
         )
+        return cls(name=name, resolved=eff_resolved, owner=owner, spec=eff_spec)
 
     # typing-boundary: Python descriptor protocol binds `instance` and `owner` dynamically
     @overload
@@ -168,9 +166,7 @@ def xmin(table: TableRef) -> Col[int]:
     """Return a typed descriptor for PostgreSQL's system `xmin` column (E9)."""
     return Col(
         name="xmin",
-        pg_type="xid",
-        nullable=False,
+        resolved=ResolvedColType(pg_type="xid", nullable=False, py_type=int),
         owner=table,
         spec=_FieldSpec(server_managed=True),
-        py_type=int,
     )

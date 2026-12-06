@@ -66,7 +66,7 @@ def _validate_col_modifiers(
         raise SchemaLintError("pg.col(...) cannot combine max_len= with precision=")
 
 
-def col(
+def col(  # noqa: PLR0913
     *,
     unique: bool = False,
     nulls: UniqueNulls | None = None,
@@ -153,7 +153,7 @@ def _resolve_fk_target(target: ColBase | TableRef) -> tuple[str | None, str, str
     return target.__pg_schema__, target.__pg_table__, pk_order[0], ref_tt
 
 
-def fk(
+def fk(  # noqa: PLR0913
     target: ColBase | TableRef,
     *,
     on_delete: OnDelete,
@@ -191,7 +191,7 @@ def fk(
     return _FieldSpec(unique=unique, nulls=nulls, default=default, fk=fk_spec)
 
 
-def self_fk(
+def self_fk(  # noqa: PLR0913
     target_col: str | None = None,
     *,
     on_delete: OnDelete,

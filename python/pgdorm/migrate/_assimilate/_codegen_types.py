@@ -204,9 +204,11 @@ def render_default_arg(
         return "pg.uuidv7()"
     if simple := _SIMPLE_DEFAULTS.get(low):
         return simple
-    if col.primary_key:
-        return SERVER_MANAGED_DEFAULT
-    return _render_literal_default(raw, col.pg_type, imports)
+    return (
+        SERVER_MANAGED_DEFAULT
+        if col.primary_key
+        else _render_literal_default(raw, col.pg_type, imports)
+    )
 
 
 def _render_enum_members(

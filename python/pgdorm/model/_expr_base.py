@@ -5,11 +5,11 @@ from typing import Literal, disjoint_base
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model._arith import resolve_arith_pg_types, resolve_cmp_param_pg_type
 from pgdorm.model._expr_ops import (
+    Orderable,
     OrderSpec,
     ParamRefBase,
     _FuncCallSpec,
     _infer_scalar_pg_type,
-    _Orderable,
     _to_rust_arg,
     _ToRustValue,
 )
@@ -109,7 +109,7 @@ def _resolve_cmp_rhs_override(expr_pg_type: str | None, other: object) -> RustEx
 
 
 type _ArithOp = Literal["+", "-", "*", "/", "%"]
-type _CmpOp = Literal[
+type CmpOp = Literal[
     "=",
     "<>",
     "IS DISTINCT FROM",
@@ -128,7 +128,7 @@ type _CmpOp = Literal[
     "!~*",
     "<@",
 ]
-type _JsonOp = Literal[
+type JsonOp = Literal[
     "->", "->>", "#>", "#>>", "?", "?|", "?&", "json_minus", "#-", "@?", "LIKE", "NOT LIKE", "ILIKE"
 ]
 
@@ -161,7 +161,7 @@ def _apply_filter_spec(func: _FuncCallSpec | None, predicate: ExprBase) -> _Func
 
 
 def _apply_within_group_spec(
-    func: _FuncCallSpec | None, order_by: tuple[OrderSpec | _Orderable, ...]
+    func: _FuncCallSpec | None, order_by: tuple[OrderSpec | Orderable, ...]
 ) -> _FuncCallSpec:
     if func is None:
         raise TypeError("`.within_group(...)` can only be applied to aggregate expressions")

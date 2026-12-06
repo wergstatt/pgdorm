@@ -116,7 +116,7 @@ class V2:
 All migration primitives live in `pgdorm.migrate` (intentionally separated from the runtime query surface on root `pgdorm`):
 
 <!-- dorm:code online_migrations#evolve_schema_online -->
-```python title="examples/online_migrations.py · evolve_schema_online" hl_lines="6 12 32 38 51"
+```python title="examples/online_migrations.py · evolve_schema_online" hl_lines="6 12 32 43 56"
 async def evolve_schema_online(pool: pg.Pool) -> None:
     # 1. Initial schema sync creates canonical `guest` (+ lookup tables) and records in `_pgdorm`.
     rec1 = await pgm.sync_schema(pool, V1_TABLES, title="init_guests")
@@ -150,7 +150,12 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
     )
     # => v2 plan: destructive=False, concurrent_idx=True, not_valid=True, validate=True
 
-    rec2 = await pgm.sync_schema(pool, V2_TABLES, title="add_badge_and_tusk")
+    rec2 = await pgm.sync_schema(
+        pool,
+        V2_TABLES,
+        title="add_badge_and_tusk",
+        lock_policy=pgm.LockPolicy(lock_timeout="2s", lock_retries=3),
+    )
     assert rec2 is not None
     drift2 = await pgm.check_drift(pool, tables=V2_TABLES)
     print(f"applied {rec2.slug}: in_sync={drift2.in_sync}")

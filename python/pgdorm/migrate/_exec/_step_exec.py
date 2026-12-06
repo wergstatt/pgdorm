@@ -9,6 +9,7 @@ from pgdorm._pgdorm import PostgresError
 from pgdorm.migrate._catalog import (
     DdlAction,
     HazardLevel,
+    LockPolicy,
     MigrationEventTypeEnum,
     MigrationLockError,
     MigrationModeEnum,
@@ -21,6 +22,8 @@ from pgdorm.migrate._catalog import (
     pooler_search_path,
 )
 from pgdorm.migrate._exec._batch import (
+    HazardPolicy,
+    ManagedScope,
     group_ledger_rows,
     introspect_for_tables,
     run_steps_committed,
@@ -127,12 +130,7 @@ async def _record_step_failure(
         pool,
         migration_id=migration_id,
         step_index=idx,
-        op_kind=step.op_kind,
-        target_table=step.target_table,
-        sql_text=step.sql,
-        lock_mode=step.lock_mode,
-        hazard_level=step.hazard_level,
-        transactional=step.transactional,
+        step=step,
         status=MigrationStatusEnum.FAILED,
         duration_ms=duration_ms,
         error_detail=detail,
@@ -146,21 +144,18 @@ async def _run_tx_group(
     target_schema: str,
     migration_id: int,
     group: list[tuple[int, MigrationStep]],
-    lock_timeout: str,
-    statement_timeout: str,
-    lock_retries: int,
-    lock_retry_delay: float,
+    lock_policy: LockPolicy,
 ) -> None:
     needs_retry = any(step.retry_on_lock_timeout for _, step in group)
-    attempts = max(1, lock_retries) if needs_retry else 1
+    attempts = max(1, lock_policy.lock_retries) if needs_retry else 1
 
     for attempt in range(1, attempts + 1):  # pragma: no branch - returns or raises in loop
         t0 = time.monotonic()
         try:
             async with pool.transaction(
                 local_settings={
-                    "lock_timeout": lock_timeout,
-                    "statement_timeout": statement_timeout,
+                    "lock_timeout": lock_policy.lock_timeout,
+                    "statement_timeout": lock_policy.statement_timeout,
                     **pooler_search_path(pool),
                 }
             ) as tx:
@@ -174,7 +169,7 @@ async def _run_tx_group(
         except PostgresError as exc:
             if exc.sqlstate == _LOCK_NOT_AVAILABLE_SQLSTATE:
                 if attempt < attempts:
-                    await asyncio.sleep(lock_retry_delay * attempt)
+                    await asyncio.sleep(lock_policy.lock_retry_delay * attempt)
                     continue
                 failed_idx, failed_step = group[0]
                 elapsed_ms = int((time.monotonic() - t0) * 1000)
@@ -182,8 +177,8 @@ async def _run_tx_group(
                     pool, migration_id, failed_idx, failed_step, elapsed_ms, str(exc)
                 )
                 raise MigrationLockError(
-                    f"Lock timeout ({lock_timeout}) exceeded after {attempts} attempt(s) "
-                    f"running {failed_step.description!r}: {exc}"
+                    f"Lock timeout ({lock_policy.lock_timeout}) exceeded after {attempts} "
+                    f"attempt(s) running {failed_step.description!r}: {exc}"
                 ) from exc
             failed_idx, failed_step = group[0]
             elapsed_ms = int((time.monotonic() - t0) * 1000)
@@ -215,12 +210,7 @@ async def _run_non_tx_step(
             pool,
             migration_id=migration_id,
             step_index=idx,
-            op_kind=step.op_kind,
-            target_table=step.target_table,
-            sql_text=step.sql,
-            lock_mode=step.lock_mode,
-            hazard_level=step.hazard_level,
-            transactional=False,
+            step=step,
             status=MigrationStatusEnum.APPLIED,
             duration_ms=elapsed_ms,
             event=(MigrationEventTypeEnum.STEP_OK, step.description),
@@ -231,53 +221,55 @@ async def _run_non_tx_step(
         raise
 
 
+_DEFAULT_HAZARD_POLICY = HazardPolicy()
+_DEFAULT_LOCK_POLICY = LockPolicy()
+
+
 async def execute_plan(
     pool: Pool,
     plan: MigrationPlan,
     *,
-    target_schema: str,
-    tables: Sequence[AnyTable],
+    scope: ManagedScope,
     mode: MigrationModeEnum,
     parent_version: str | None,
-    allow_destructive: bool,
-    allow_breaking: bool,
-    lock_timeout: str,
-    statement_timeout: str,
-    lock_retries: int,
-    lock_retry_delay: float,
-    lease_seconds: int,
-    ignore_tables: frozenset[str] = frozenset(),
-    schemas: Sequence[str] | None = None,
+    hazards: HazardPolicy = _DEFAULT_HAZARD_POLICY,
+    lock_policy: LockPolicy = _DEFAULT_LOCK_POLICY,
 ) -> tuple[MigrationRecord, SchemaSnapshot]:
-    enforce_hazards(plan, allow_destructive=allow_destructive, allow_breaking=allow_breaking)
+    enforce_hazards(
+        plan,
+        allow_destructive=hazards.allow_destructive,
+        allow_breaking=hazards.allow_breaking,
+    )
     started = time.monotonic()
     migration_id = await acquire_running(
         pool,
-        target_schema=target_schema,
+        target_schema=scope.target_schema,
         plan=plan,
         mode=mode,
         parent_version=parent_version,
         start_detail=f"Starting {mode.name.lower()} migration {plan.slug} ({plan.title})",
-        lease_seconds=lease_seconds,
+        lease_seconds=lock_policy.lease_seconds,
     )
     try:
         for is_tx, group in _group_steps(plan.steps):
             if is_tx:
                 await _run_tx_group(
                     pool,
-                    target_schema=target_schema,
+                    target_schema=scope.target_schema,
                     migration_id=migration_id,
                     group=group,
-                    lock_timeout=lock_timeout,
-                    statement_timeout=statement_timeout,
-                    lock_retries=lock_retries,
-                    lock_retry_delay=lock_retry_delay,
+                    lock_policy=lock_policy,
                 )
             else:
                 idx, step = group[0]
                 await _run_non_tx_step(pool, migration_id=migration_id, idx=idx, step=step)
         live_after = await introspect_for_tables(
-            pool, target_schema, tables, ignore_tables, type_tables(tables), schemas=schemas
+            pool,
+            scope.target_schema,
+            scope.tables,
+            scope.ignore_tables,
+            scope.type_tables,
+            schemas=scope.schemas,
         )
         total_ms = int((time.monotonic() - started) * 1000)
         rec = await complete_migration(

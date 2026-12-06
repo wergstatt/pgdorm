@@ -1,9 +1,9 @@
 from pgdorm.migrate._plan._ddl import compile_plan
 from pgdorm.migrate._plan._diff import (
     detect_drift,
-    detect_potential_renames,
     diff_snapshots,
 )
+from pgdorm.migrate._plan._diff_renames import detect_potential_renames
 from pgdorm.migrate._plan._discover import discover_migrations
 from pgdorm.migrate._plan._expr_rewrite import rewrite_table_column_refs
 from pgdorm.migrate._plan._manifest import Migration, MigrationApp, MigrationPlan
@@ -52,7 +52,6 @@ from pgdorm.migrate._plan._ops import (
     DropView,
     EnableRls,
     GrantSchema,
-    IdentitySeqOptions,
     MigrationOp,
     RenameColumn,
     RenameConstraint,
@@ -67,6 +66,7 @@ from pgdorm.migrate._plan._ops import (
     compute_checksum,
     op_to_dict,
 )
+from pgdorm.migrate._plan._ops_col_attr import IdentitySeqOptions
 from pgdorm.migrate._plan._order import (
     OperationDependency,
     expr_referenced_columns,

@@ -64,6 +64,22 @@ class LockMode(IntEnum):
 
 Lock severity level (`ACCESS_SHARE`, `SHARE_UPDATE_EXCLUSIVE`, `SHARE`, `SHARE_ROW_EXCLUSIVE`, `ACCESS_EXCLUSIVE`) attached to compiled `MigrationStep` entries.
 
+### `LockPolicy` {#LockPolicy}
+
+<!-- dorm:sig pgdorm.typing:LockPolicy -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class LockPolicy:
+    lock_timeout: str = "2s"
+    statement_timeout: str = "30s"
+    lock_retries: int = 3
+    lock_retry_delay: float = 0.2
+    lease_seconds: int = 300
+```
+<!-- /dorm:sig -->
+
+Lock timeout, retry, and lease policy passed to `sync_schema` and `upgrade_schema`.
+
 ### `DmlStatement` {#DmlStatement}
 
 <!-- dorm:sig pgdorm.typing:DmlStatement -->
@@ -445,7 +461,7 @@ All discrete ORM choices live under `pg.enums` (`pgdorm.enums`) and are re-expor
 
 <!-- dorm:sig pgdorm:enums -->
 ```python title="signature"
-import pgdorm.enums as enums
+import pgdorm.enums as enums  # noqa: PLR0402
 ```
 
 Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 16 — The Polar Bears Arrive](../story/16_arrow_polars_analytics.md) · +18 more

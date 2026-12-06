@@ -359,6 +359,7 @@ class _NoDictGuardMixin:
 
     @classmethod
     def model_validate(cls, obj: Any, **kwargs: Any) -> Any:
+        del obj, kwargs
         raise AssertionError(
             f"{cls.__name__}.model_validate should not be called on tuple-eligible Pydantic model"
         )

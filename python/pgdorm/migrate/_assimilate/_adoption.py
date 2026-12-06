@@ -247,7 +247,7 @@ def _align_all_table_fks(
             break
 
 
-def suggest_adoption_map(
+def suggest_adoption_map(  # noqa: PLR0913
     snapshot: SchemaSnapshot,
     *,
     candidates: Sequence[TypeTableCandidate] = (),

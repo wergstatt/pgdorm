@@ -1,3 +1,4 @@
+import asyncio
 import json
 import subprocess
 import sys
@@ -344,7 +345,7 @@ async def test_cli_objects_sync_and_check(
 
     # Tamper with one mirrored file -> objects-check reports drift with exit code 2.
     first_file = Path(sync_data["written"][0])
-    first_file.write_text("-- drifted\n", encoding="utf-8")
+    await asyncio.to_thread(first_file.write_text, "-- drifted\n", encoding="utf-8")
 
     rc, out, err = await _invoke(capsys, *common, "--json", "objects-check")
     assert rc == 2, err

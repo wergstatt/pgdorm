@@ -206,9 +206,11 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
                     pg_db,
                     (AccountV2,),
                     title="blocked",
-                    lock_timeout="50ms",
-                    lock_retries=2,
-                    lock_retry_delay=0.01,
+                    lock_policy=pgm.LockPolicy(
+                        lock_timeout="50ms",
+                        lock_retries=2,
+                        lock_retry_delay=0.01,
+                    ),
                 )
 
         gate = asyncio.Event()
@@ -232,9 +234,11 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
             pg_db,
             (AccountV2,),
             title="retried",
-            lock_timeout="50ms",
-            lock_retries=5,
-            lock_retry_delay=0.08,
+            lock_policy=pgm.LockPolicy(
+                lock_timeout="50ms",
+                lock_retries=5,
+                lock_retry_delay=0.08,
+            ),
         )
         await asyncio.gather(task, rel_task)
         assert rec is not None
@@ -712,7 +716,7 @@ COMMIT;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Lower `lease_seconds=30` on `pgm.sync_schema()` or `pgm.upgrade_schema()` when running short-lived CI jobs so an interrupted runner releases its lease rapidly without manual SQL cleanup.
+> Lower `lock_policy=pgm.LockPolicy(lease_seconds=30)` on `pgm.sync_schema()` or `pgm.upgrade_schema()` when running short-lived CI jobs so an interrupted runner releases its lease rapidly without manual SQL cleanup.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_locks_and_recovery.py`](../../tests/integration/migrations/test_locks_and_recovery.py) · [`tests/integration/migrations/test_pool_mode_roundtrip.py`](../../tests/integration/migrations/test_pool_mode_roundtrip.py) (live PostgreSQL test suites & snapshots)

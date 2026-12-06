@@ -184,6 +184,18 @@ class PgWireProxy:
         except OSError, asyncio.CancelledError:
             pass
 
+    def _capture_frontend_sql(self, tag: int, payload: bytes) -> None:
+        if tag == _QUERY_TAG:
+            sql = payload.split(b"\x00", 1)[0].decode("utf-8", errors="replace").strip()
+            if sql:
+                self._sql_statements.append(sql)
+        elif tag == _PARSE_TAG:
+            parts = payload.split(b"\x00", 2)
+            if len(parts) >= 2:
+                sql = parts[1].decode("utf-8", errors="replace").strip()
+                if sql:
+                    self._sql_statements.append(sql)
+
     def _parse_frontend_frames(self, buf: bytearray, state: _ConnTurnState) -> None:
         while True:
             if state.in_startup:
@@ -209,17 +221,7 @@ class PgWireProxy:
                 return
             with self._lock:
                 if self._capture_sql:
-                    payload = bytes(buf[5:frame_len])
-                    if tag == _QUERY_TAG:
-                        sql = payload.split(b"\x00", 1)[0].decode("utf-8", errors="replace").strip()
-                        if sql:
-                            self._sql_statements.append(sql)
-                    elif tag == _PARSE_TAG:
-                        parts = payload.split(b"\x00", 2)
-                        if len(parts) >= 2:
-                            sql = parts[1].decode("utf-8", errors="replace").strip()
-                            if sql:
-                                self._sql_statements.append(sql)
+                    self._capture_frontend_sql(tag, bytes(buf[5:frame_len]))
             del buf[:frame_len]
 
     async def _pipe_s2c(

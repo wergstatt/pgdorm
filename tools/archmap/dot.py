@@ -1,7 +1,5 @@
-from archmap.metrics import module_sizes
-from archmap.paths import rel
-from archmap.pygraph import GROUPS, RUST_EXT, PyGraph, group_of, module_path
-from archmap.rustgraph import Crate, RustModules, module_file
+from archmap.pygraph import GROUPS, RUST_EXT, PyGraph, group_of
+from archmap.rustgraph import Crate, RustModules
 
 HEADER = (
     'graph [rankdir=TB, newrank=true, nodesep=0.22, ranksep=0.34, pad=0.15, bgcolor="white",'
@@ -10,7 +8,6 @@ HEADER = (
     ' margin="0.10,0.04", penwidth=1.1]',
     "edge [arrowsize=0.55, penwidth=0.9]",
 )
-BIG, HUGE = 350, 600
 
 
 def _q(text: str) -> str:
@@ -20,12 +17,6 @@ def _q(text: str) -> str:
 
 def _attrs(**kw: str | float) -> str:
     return "[" + ", ".join(f"{k}={_q(str(v))}" for k, v in kw.items()) + "]"
-
-
-def size_class(lines: int | None) -> str:
-    if lines is None or lines <= BIG:
-        return "sz-ok"
-    return "sz-big" if lines <= HUGE else "sz-huge"
 
 
 def _pen(count: int) -> float:
@@ -92,7 +83,6 @@ def _module_label(module: str, group: str) -> str:
 
 
 def modules_dot(graph: PyGraph, groups: tuple[str, ...], name: str) -> str:
-    sizes = module_sizes()
     members = {m for g in groups for m in graph.members(g)}
     lines = ["digraph " + _q(name) + " {", *HEADER]
     for group in groups:
@@ -102,8 +92,7 @@ def modules_dot(graph: PyGraph, groups: tuple[str, ...], name: str) -> str:
                 f"subgraph {_q('cluster_' + group)} {{ style=rounded; label={_q(_short(group))};"
             )
         for module in graph.members(group):
-            loc = sizes.get(rel(module_path(module)))
-            cls = "k-facade" if module == group else size_class(loc)
+            cls = "k-facade" if module == group else "k-mod"
             lines.append(
                 f"  {_q(module)} {_attrs(label=_module_label(module, group), **{'class': cls})};"
             )
@@ -146,14 +135,11 @@ def crates_dot(crates: list[Crate]) -> str:
 
 
 def rust_modules_dot(mods: RustModules) -> str:
-    sizes = module_sizes()
     root = mods.modules[0].split("::", 1)[0]
     lines = ["digraph " + _q(mods.crate) + " {", *HEADER]
     for module in mods.modules:
-        path = module_file(mods.crate, module)
-        loc = sizes.get(rel(path)) if path else None
         label = "lib.rs" if module == root else module.removeprefix(root + "::")
-        cls = "k-facade" if module == root else size_class(loc)
+        cls = "k-facade" if module == root else "k-mod"
         lines.append(f"{_q(module)} {_attrs(label=label, **{'class': cls})};")
     for src, dst in mods.edges:
         lines.append(f"{_q(src)} -> {_q(dst)} {_attrs(**{'class': 'e-dep'})};")

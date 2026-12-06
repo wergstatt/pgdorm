@@ -92,6 +92,44 @@ def _compile_nearest_arm(
     return compile_select(arm, search_path=search_path)
 
 
+def _compile_lateral_subquery(sub: object, *, search_path: str | None) -> RustCompiledQuery:
+    if isinstance(sub, AsofLateralSpec):
+        ob = OrderSpec(
+            table=column_qualifier(sub.target.table, sub.target.alias, sub.order_col),
+            column=sub.order_col,
+            descending=sub.descending,
+        )
+        asof_sel: Select[object] = Select(
+            _source=sub.target,
+            _joins=cti_parent_joins(sub.target.table, sub.target.alias, using=True),
+            _filter=sub.predicate,
+            _order_by=(ob,),
+            _limit=1,
+        )
+        return compile_select(asof_sel, search_path=search_path)
+    if isinstance(sub, NearestLateralSpec):
+        le_arm = _compile_nearest_arm(
+            sub, sub.le_predicate, sub.le_dist, descending=True, search_path=search_path
+        )
+        gt_arm = _compile_nearest_arm(
+            sub, sub.gt_predicate, sub.gt_dist, descending=False, search_path=search_path
+        )
+        return RustCompiledQuery.compile_set_op(
+            SetOpKind.UNION_ALL,
+            le_arm,
+            gt_arm,
+            [
+                OrderSpec(table=None, column="_pgdorm_dist", descending=False),
+                OrderSpec(table=None, column=sub.order_col, descending=False),
+            ],
+            sub.k,
+            None,
+        )
+    if isinstance(sub, Select):
+        return compile_select(sub, search_path=search_path)
+    raise TypeError(f"pg.lateral() expects a Select query, got {type(sub).__name__}")
+
+
 def _compile_join_spec(
     j: JoinSpec, *, search_path: str | None, include_user_filters: bool = True
 ) -> JoinCompileSpec:
@@ -111,42 +149,7 @@ def _compile_join_spec(
         case CteSource(name=cte_name):
             spec = replace(spec, table=cte_name)
         case LateralSource(subquery=sub, alias=lat_alias):
-            if isinstance(sub, AsofLateralSpec):
-                ob = OrderSpec(
-                    table=column_qualifier(sub.target.table, sub.target.alias, sub.order_col),
-                    column=sub.order_col,
-                    descending=sub.descending,
-                )
-                asof_sel: Select[object] = Select(
-                    _source=sub.target,
-                    _joins=cti_parent_joins(sub.target.table, sub.target.alias, using=True),
-                    _filter=sub.predicate,
-                    _order_by=(ob,),
-                    _limit=1,
-                )
-                compiled_lat = compile_select(asof_sel, search_path=search_path)
-            elif isinstance(sub, NearestLateralSpec):
-                le_arm = _compile_nearest_arm(
-                    sub, sub.le_predicate, sub.le_dist, descending=True, search_path=search_path
-                )
-                gt_arm = _compile_nearest_arm(
-                    sub, sub.gt_predicate, sub.gt_dist, descending=False, search_path=search_path
-                )
-                compiled_lat = RustCompiledQuery.compile_set_op(
-                    SetOpKind.UNION_ALL,
-                    le_arm,
-                    gt_arm,
-                    [
-                        OrderSpec(table=None, column="_pgdorm_dist", descending=False),
-                        OrderSpec(table=None, column=sub.order_col, descending=False),
-                    ],
-                    sub.k,
-                    None,
-                )
-            elif isinstance(sub, Select):
-                compiled_lat = compile_select(sub, search_path=search_path)
-            else:
-                raise TypeError(f"pg.lateral() expects a Select query, got {type(sub).__name__}")
+            compiled_lat = _compile_lateral_subquery(sub, search_path=search_path)
             spec = replace(spec, alias=lat_alias, lateral_subquery=compiled_lat)
         case UnnestSource() as u:
             spec = replace(spec, alias=u.alias, unnest=u._to_compile_spec())

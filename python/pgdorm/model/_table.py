@@ -79,6 +79,7 @@ from pgdorm.model._types import (
 @dataclass_transform(kw_only_default=True, field_specifiers=_spec.FIELD_SPECIFIERS)
 class Table(metaclass=TableMeta):
     __slots__ = ("_pg_omitted_mask", "_pg_xmin")
+    __hash__ = None
     _pg_omitted_mask: int
     _pg_xmin: int | None
     __name__: ClassVar[str]
@@ -155,7 +156,7 @@ class Table(metaclass=TableMeta):
         cls.__pg_triggers__ = ()
         cls.__pg_filters__ = collect_default_filters(cls.__name__, cls.__mro__, Table)
 
-    def __init_subclass__(
+    def __init_subclass__(  # noqa: PLR0913
         cls,
         *,
         schema: str | None = None,
@@ -336,7 +337,7 @@ class Table(metaclass=TableMeta):
         return equal_table_instances(self, other, self.__pg_columns__, self.__pg_column_order__)
 
 
-type AnyTable = type[Table] | type[TypeTable]
+type AnyTable = type[Table | TypeTable]
 
 
 def to_svg_erd(*tables: AnyTable, focus: Sequence[AnyTable] = ()) -> str:

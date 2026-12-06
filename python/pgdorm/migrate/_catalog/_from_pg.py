@@ -5,6 +5,7 @@ from pgdorm.migrate._catalog._ext_filter import (
     index_rows_by_rel,
 )
 from pgdorm.migrate._catalog._from_pg_parse import (
+    _CatalogLookup,
     build_table_snapshot,
     filter_target_rels,
     index_attr_rows,
@@ -260,25 +261,27 @@ async def _introspect_target_schemas(
     sc_rows = h_schema_comment.all() if h_schema_comment is not None else ()
     tbl_comments, schema_comment = extract_comments(h_tbl_comments.all(), sc_rows)
 
+    lookup = _CatalogLookup(
+        attrs_by_rel=attrs_by_rel,
+        attname_by_rel=attname_by_rel,
+        def_map=def_map,
+        pk_order=pk_order,
+        pk_names=pk_names,
+        nn_by_col=nn_by_col,
+        cons_by_rel=cons_by_rel,
+        idxs_by_rel=idxs_by_rel,
+        rel_name_by_oid=rel_name_by_oid,
+        nnd_by_idx_oid=nnd_by_idx_oid,
+        part_by_rel=part_by_rel,
+        user_type_nsp=user_type_nsp,
+        live_seeds=live_seeds,
+        tbl_comments=tbl_comments,
+    )
     tables: dict[str, TableSnapshot] = {
         (f"{rel.schema}.{rel.relname}" if multi_schema else rel.relname): build_table_snapshot(
             rel,
+            lookup,
             schema_tag=rel.schema if multi_schema else None,
-            attrs=attrs_by_rel[rel.oid],
-            col_map=attname_by_rel[rel.oid],
-            def_map=def_map,
-            pk_nums=pk_order.get(rel.oid, ()),
-            pk_name=pk_names.get(rel.oid),
-            nn_by_col=nn_by_col,
-            con_rows=cons_by_rel[rel.oid],
-            idx_rows=idxs_by_rel[rel.oid],
-            rel_name_by_oid=rel_name_by_oid,
-            attname_by_rel=attname_by_rel,
-            nnd_by_idx_oid=nnd_by_idx_oid,
-            part_info=part_by_rel.get(rel.oid),
-            user_type_nsp=user_type_nsp,
-            seeds=live_seeds.get((rel.schema, rel.relname), ()),
-            comment=tbl_comments.get(rel.oid),
         )
         for rel in target_rels
     }

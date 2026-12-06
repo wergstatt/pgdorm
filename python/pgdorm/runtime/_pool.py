@@ -239,7 +239,7 @@ class Pool(_WriteExecutor, ReadPool):
         max_savepoints: int = 64,
     ) -> R: ...
 
-    async def retry_transaction[R](
+    async def retry_transaction[R](  # noqa: PLR0913
         self,
         fn: Callable[[ReadTransaction], Awaitable[R]] | Callable[[Transaction], Awaitable[R]],
         *,

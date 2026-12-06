@@ -210,7 +210,7 @@ def _build_json_adapter(elem: TypeFormLike) -> JsonAdapterProto | None:
     if not (isinstance(elem, type) and (is_dataclass(elem) or hasattr(elem, "model_validate"))):
         return None
     try:  # pydantic is the optional `pgdorm[pydantic]` extra; only typed JSON targets need it
-        from pydantic import TypeAdapter
+        from pydantic import TypeAdapter  # noqa: PLC0415
     except ImportError as exc:
         msg = f"Json/Jsonb[{elem.__name__}] validates through pydantic: uv add 'pgdorm[pydantic]'"
         raise SchemaLintError(msg) from exc
@@ -321,26 +321,28 @@ def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> Re
     if origin is col_origin:
         return resolve_pg_type(get_args(annotation)[0], col_origin=col_origin)
     if origin is Union or origin is UnionType:
-        return _resolve_union(annotation, col_origin=col_origin)
-    if origin is Jsonb or origin is Json:
+        out = _resolve_union(annotation, col_origin=col_origin)
+    elif origin is Jsonb or origin is Json:
         elem = get_args(annotation)[0]
-        return ResolvedColType(
+        out = ResolvedColType(
             pg_type="jsonb" if origin is Jsonb else "json",
             nullable=False,
             py_type=elem,
             json_adapter=_build_json_adapter(elem),
         )
-    if origin is Annotated:
-        return _resolve_annotated(annotation, col_origin=col_origin)
-    if origin is Range:
-        return _resolve_range(annotation, col_origin=col_origin)
-    if origin is list:
+    elif origin is Annotated:
+        out = _resolve_annotated(annotation, col_origin=col_origin)
+    elif origin is Range:
+        out = _resolve_range(annotation, col_origin=col_origin)
+    elif origin is list:
         el = resolve_pg_type(get_args(annotation)[0], col_origin=col_origin)
-        return replace(
+        out = replace(
             el, pg_type=f"{el.pg_type}[]", py_type=annotation, array_dims=el.array_dims + 1
         )
-    if isinstance(annotation, type) and issubclass(annotation, Enum):
-        return _resolve_enum(annotation)
-    if (scalar_pg := SCALAR_PG_TYPES.get(annotation)) is not None:
-        return ResolvedColType(pg_type=scalar_pg, nullable=False, py_type=annotation)
-    raise TypeError(f"Unsupported Python type for PostgreSQL column: {annotation!r}")
+    elif isinstance(annotation, type) and issubclass(annotation, Enum):
+        out = _resolve_enum(annotation)
+    elif (scalar_pg := SCALAR_PG_TYPES.get(annotation)) is not None:
+        out = ResolvedColType(pg_type=scalar_pg, nullable=False, py_type=annotation)
+    else:
+        raise TypeError(f"Unsupported Python type for PostgreSQL column: {annotation!r}")
+    return out

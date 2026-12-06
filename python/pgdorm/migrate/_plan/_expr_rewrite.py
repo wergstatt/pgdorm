@@ -107,6 +107,9 @@ def _try_literal(sql: str, pos: int) -> tuple[_Token, int] | None:
     return None
 
 
+_SINGLE_CHAR_TOKS: frozendict[str, str] = frozendict({".": "dot", "(": "lparen"})
+
+
 def _next_token(sql: str, pos: int) -> tuple[_Token, int]:
     if (res := _try_ws_or_comment(sql, pos)) is not None:
         return res
@@ -119,15 +122,12 @@ def _next_token(sql: str, pos: int) -> tuple[_Token, int]:
         return _Token(kind="qident", raw=raw, value=raw[1:-1].replace('""', '"')), nxt
     if sql[pos : pos + 2] == "::":
         return _Token(kind="cast", raw="::"), pos + 2
-    if ch == ".":
-        return _Token(kind="dot", raw="."), pos + 1
-    if ch == "(":
-        return _Token(kind="lparen", raw="("), pos + 1
     if ch.isalpha() or ch == "_":
         nxt = _scan_ident(sql, pos)
         raw = sql[pos:nxt]
         return _Token(kind="ident", raw=raw, value=raw.lower()), nxt
-    return _Token(kind="other", raw=ch), pos + 1
+    kind = _SINGLE_CHAR_TOKS.get(ch, "other")
+    return _Token(kind=kind, raw=ch), pos + 1
 
 
 def _tokenize_sql(sql: str) -> list[_Token]:

@@ -7,7 +7,7 @@ from pgdorm.enums import JoinKind, LateralJoinKind, RowLockMode, SearchOrder
 from pgdorm.model import OrderSpec, PgValue
 from pgdorm.query._agg import GroupBySpec
 from pgdorm.query._select_cols import ReturningRefBase, RowLockSpec
-from pgdorm.query._unnest import UnnestCompileSpec as UnnestCompileSpec
+from pgdorm.query._unnest import UnnestCompileSpec
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

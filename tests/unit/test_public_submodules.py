@@ -2,10 +2,8 @@ from typing import assert_type
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
-import pgdorm.model as model
-import pgdorm.query as query
-import pgdorm.runtime as runtime
 import pgdorm.typing as pgt
+from pgdorm import model, query, runtime
 from tests.test_support.dorm import Region
 
 

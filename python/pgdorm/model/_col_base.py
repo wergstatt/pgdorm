@@ -1,6 +1,5 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import Enum
 from typing import cast, disjoint_base, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType
@@ -9,11 +8,9 @@ from pgdorm.model._expr import Expr, ExprBase
 from pgdorm.model._expr_ops import OrderSpec, ParamRefBase
 from pgdorm.model._field_specs import _FieldSpec
 from pgdorm.model._types import (
-    BindParamProto,
-    JsonAdapterProto,
     PgValue,
+    ResolvedColType,
     TableRef,
-    TypeFormLike,
     UnsetType,
 )
 
@@ -59,26 +56,21 @@ class ColBase:
         self,
         *,
         name: str,
-        pg_type: str,
-        nullable: bool,
+        resolved: ResolvedColType,
         owner: TableRef,
         spec: _FieldSpec,
-        py_type: TypeFormLike | None = None,
-        enum_type: type[Enum] | None = None,
-        max_length: int | None = None,
-        numeric_precision: int | None = None,
-        numeric_scale: int | None = None,
-        type_decorator: BindParamProto | None = None,
-        json_adapter: JsonAdapterProto | None = None,
         table_alias: str | None = None,
     ) -> None:
         self.name, self.slot_name = name, f"_col_{name}"
-        self.pg_type, self.rust_pg_type = pg_type, RustPgType.parse(pg_type)
-        self.nullable, self.owner, self.table_alias = nullable, owner, table_alias
-        self.py_type, self.enum_type = py_type, enum_type
-        self.max_length = max_length
-        self.numeric_precision, self.numeric_scale = numeric_precision, numeric_scale
-        self.type_decorator, self.json_adapter = type_decorator, json_adapter
+        self.pg_type, self.rust_pg_type = resolved.pg_type, RustPgType.parse(resolved.pg_type)
+        self.nullable, self.owner, self.table_alias = resolved.nullable, owner, table_alias
+        self.py_type, self.enum_type = resolved.py_type, resolved.enum_type
+        self.max_length = resolved.max_length
+        self.numeric_precision, self.numeric_scale = (
+            resolved.numeric_precision,
+            resolved.numeric_scale,
+        )
+        self.type_decorator, self.json_adapter = resolved.type_decorator, resolved.json_adapter
         self.primary_key, self.identity = spec.primary_key, spec.identity
         self.unique, self.indexed = spec.unique, spec.index
         self.nulls_not_distinct = spec.nulls is UniqueNulls.NOT_DISTINCT
@@ -103,17 +95,19 @@ class ColBase:
     ) -> ColBase:
         return type(self)(
             name=self.name,
-            pg_type=self.pg_type,
-            nullable=self.nullable if nullable is None else nullable,
+            resolved=ResolvedColType(
+                pg_type=self.pg_type,
+                nullable=self.nullable if nullable is None else nullable,
+                py_type=self.py_type,
+                enum_type=self.enum_type,
+                max_length=self.max_length,
+                numeric_precision=self.numeric_precision,
+                numeric_scale=self.numeric_scale,
+                type_decorator=self.type_decorator,
+                json_adapter=self.json_adapter,
+            ),
             owner=owner,
             spec=spec,
-            py_type=self.py_type,
-            enum_type=self.enum_type,
-            max_length=self.max_length,
-            numeric_precision=self.numeric_precision,
-            numeric_scale=self.numeric_scale,
-            type_decorator=self.type_decorator,
-            json_adapter=self.json_adapter,
             table_alias=table_alias,
         )
 

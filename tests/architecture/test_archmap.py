@@ -25,10 +25,10 @@ def test_import_contracts_hold() -> None:
 def test_size_and_complexity_stay_within_budget() -> None:
     problems = budget_violations(load_budget())
     assert not problems, (
-        "File size or cognitive complexity over budget (tools/archmap/budget.toml). Split the "
-        "module or function; to knowingly grandfather it, run `uv run --no-sync python "
-        "tools/archmap update --accept-new-debt` and justify the budget.toml diff in review:\n  "
-        + "\n  ".join(problems)
+        "Parameter count or cognitive complexity over budget (tools/archmap/budget.toml). "
+        "Group parameters into a frozen dataclass or split the function; to knowingly grandfather "
+        "it, run `uv run --no-sync python tools/archmap update --accept-new-debt` and justify "
+        "the budget.toml diff in review:\n  " + "\n  ".join(problems)
     )
 
 

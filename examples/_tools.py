@@ -6,6 +6,9 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
+lazy import _variants
+lazy import schema as dorm_schema
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES_DIR = REPO_ROOT / "examples"
 SCHEMA_PATH = EXAMPLES_DIR / "schema"
@@ -91,9 +94,6 @@ def _load_bench_erd_tables() -> tuple[pg.AnyTable, ...] | None:
 
 
 def gen_erds() -> None:
-    import _variants
-    import schema as dorm_schema
-
     ERD_DIR.mkdir(parents=True, exist_ok=True)
     targets: dict[str, Sequence[pg.AnyTable]] = {
         "schema_act1.svg": dorm_schema.ACT1_TABLES,
@@ -156,8 +156,6 @@ def _collect_table_columns(path: Path) -> dict[str, tuple[set[str], set[str]]]:
 
 
 def check_schema_dead_tables() -> list[str]:
-    import schema as dorm_schema
-
     registered = {
         t.__pg_table__
         for t in (
@@ -185,8 +183,6 @@ def check_schema_dead_tables() -> list[str]:
 
 
 def check_schema_table_groups() -> list[str]:
-    import schema as dorm_schema
-
     all_set = set(dorm_schema.ALL_TABLES)
     errors: list[str] = [
         f"examples/schema.py: {group} contains {t.__name__} not in ALL_TABLES"

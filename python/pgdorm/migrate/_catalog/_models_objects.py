@@ -1,4 +1,5 @@
 import re
+from dataclasses import dataclass
 from enum import IntEnum
 
 from pgdorm.migrate._catalog._ident_norm import collapse_ws_outside_quotes, unquote_simple_idents
@@ -53,6 +54,17 @@ class LockMode(IntEnum):
     @property
     def label(self) -> str:
         return self.name.replace("_", " ")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class LockPolicy:
+    """Lock timeout, retry, and lease settings for online migration execution."""
+
+    lock_timeout: str = "2s"
+    statement_timeout: str = "30s"
+    lock_retries: int = 3
+    lock_retry_delay: float = 0.2
+    lease_seconds: int = 300
 
 
 class MigrationError(PgdormError, RuntimeError):
@@ -139,18 +151,20 @@ def normalize_pg_type(raw: str) -> str:
     if s in _TYPE_ALIASES:
         return _TYPE_ALIASES[s]
     if m := _VARCHAR_RE.match(s):
-        return f"character varying({m.group(1)})"
-    if m := _CHAR_RE.match(s):
-        return f"character({m.group(1)})"
-    if m := _NUMERIC_RE.match(s):
+        out = f"character varying({m.group(1)})"
+    elif m := _CHAR_RE.match(s):
+        out = f"character({m.group(1)})"
+    elif m := _NUMERIC_RE.match(s):
         scale = m.group(2) if m.group(2) is not None else "0"
-        return f"numeric({m.group(1)},{scale})"
-    if m := _TIMESTAMP_PREC_RE.match(s):
+        out = f"numeric({m.group(1)},{scale})"
+    elif m := _TIMESTAMP_PREC_RE.match(s):
         base, tz_flag, prec, tz_clause = m.group(1).lower(), m.group(2), m.group(3), m.group(4)
         with_tz = bool(tz_flag) or (tz_clause is not None and tz_clause.lower() == "with")
         suffix = "with time zone" if with_tz else "without time zone"
-        return f"{base}({prec}) {suffix}"
-    return s
+        out = f"{base}({prec}) {suffix}"
+    else:
+        out = s
+    return out
 
 
 def normalize_sql_expr(expr: str | None) -> str | None:

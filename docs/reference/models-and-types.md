@@ -41,7 +41,7 @@ Every `pg.Col[T]` annotation resolves statically to a deterministic PostgreSQL c
 
 <!-- dorm:sig pgdorm:AnyTable -->
 ```python title="signature"
-type AnyTable = type[Table] | type[TypeTable]
+type AnyTable = type[Table | TypeTable]
 ```
 
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · +7 more
@@ -148,7 +148,7 @@ Typed column descriptor bound to a `Table` class attribute. Accessing `MyTable.c
 
 <!-- dorm:sig pgdorm:col -->
 ```python title="signature"
-def col(
+def col(  # noqa: PLR0913
     *,
     unique: bool = False,
     nulls: UniqueNulls | None = None,
@@ -189,7 +189,7 @@ Marks a field as the table's primary key (`<table_name>_id`). Entity `int` PKs d
 
 <!-- dorm:sig pgdorm:fk -->
 ```python title="signature"
-def fk(
+def fk(  # noqa: PLR0913
     target: ColBase | TableRef,
     *,
     on_delete: OnDelete,
@@ -212,7 +212,7 @@ Declares a single-column foreign key referencing `target` (either a `Table` clas
 
 <!-- dorm:sig pgdorm:self_fk -->
 ```python title="signature"
-def self_fk(
+def self_fk(  # noqa: PLR0913
     target_col: str | None = None,
     *,
     on_delete: OnDelete,
@@ -1061,7 +1061,7 @@ Namespace of built-in trigger presets (`forbid`, `immutable_columns`, `mutable_o
 
 <!-- dorm:sig pgdorm:plpgsql -->
 ```python title="signature"
-import pgdorm.plpgsql as plpgsql
+import pgdorm.plpgsql as plpgsql  # noqa: PLR0402
 ```
 <!-- /dorm:sig -->
 

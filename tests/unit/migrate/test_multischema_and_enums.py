@@ -10,6 +10,7 @@ def test_migration_app_schemas_single_and_multi() -> None:
     empty_app = pgm.MigrationApp(schemas=("app",), tables=())
     assert empty_app.schemas == ("app",)
     assert empty_app.schema == "app"
+    assert empty_app.lock_policy == pgm.LockPolicy()
 
     multi_app = pgm.MigrationApp(
         schemas=("core", "desk", "ops"), tables=(Region, Dormitory, Room, Guest, Booking)

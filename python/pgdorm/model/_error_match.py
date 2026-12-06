@@ -34,9 +34,9 @@ def _match_unique(exc: UniqueViolationError, target: object) -> bool:
         tbl = _col_table(target, tname)
         if tbl is None:  # pragma: no cover - ColBase on Table always has owner
             return False
-        if target.primary_key and cname == auto_pk_ident(tbl, (target.name,)):
-            return True
-        return cname == auto_uq_ident(tbl, (target.name,))
+        return (target.primary_key and cname == auto_pk_ident(tbl, (target.name,))) or (
+            cname == auto_uq_ident(tbl, (target.name,))
+        )
     return False
 
 

@@ -1,7 +1,10 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from pgdorm.migrate._assimilate._adoption import TableMapping
+from pgdorm.migrate._assimilate._codegen_enums import AssimilatedEnumInfo
 from pgdorm.migrate._assimilate._codegen_expr import render_index_col, translate_pg_predicate
+from pgdorm.migrate._assimilate._codegen_project import ScaffoldProjection
 from pgdorm.migrate._catalog import (
     ColumnSnapshot,
     FkSnapshot,
@@ -35,6 +38,26 @@ class InlineColumnHints:
     unique_cols: frozenset[str]
     unique_nnd_cols: frozenset[str] = frozenset()
     index_cols: frozenset[str]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _TableRenderCtx:
+    tbl: TableSnapshot
+    target: str
+    cls_name: str
+    mapping: TableMapping
+    multi_pk: bool
+    has_temporal_pk: bool
+    pk_cols: tuple[str, ...]
+    demoted_pk: tuple[str, ...] | None
+    classified: ClassifiedFks
+    hints: InlineColumnHints
+    proj: ScaffoldProjection
+    imports: set[str]
+    warnings: list[str]
+    legacy_flag: list[bool]
+    enum_info_by_type: Mapping[str, AssimilatedEnumInfo] = frozendict()
+    tt_enum_by_target: Mapping[str, str] = frozendict()
 
 
 def format_tuple_literal(items: Sequence[str]) -> str:
@@ -289,37 +312,25 @@ def _render_index_constraint(
     return f"pg.Index({', '.join(i_parts)})"
 
 
-def render_table_constraints(
-    tbl: TableSnapshot,
-    *,
-    target: str,
-    is_tt: bool,
-    multi_pk: bool,
-    pk_cols_list: Sequence[str],
-    demoted_pk: tuple[str, ...] | None,
-    classified: ClassifiedFks,
-    hints: InlineColumnHints,
-    cls_by_target: Mapping[str, str],
-    imports: set[str],
-    legacy_flag: list[bool],
-) -> list[str]:
+def render_table_constraints(ctx: _TableRenderCtx, *, is_tt: bool = False) -> list[str]:
+    tbl = ctx.tbl
     col_types = {c.name: normalize_pg_type(c.pg_type) for c in tbl.columns}
     nullable_cols = frozenset(c.name for c in tbl.columns if c.nullable)
     constraints: list[str] = []
-    if multi_pk:
-        constraints.append(f"pg.PrimaryKey({', '.join(f'cls.{c}' for c in pk_cols_list)})")
+    if ctx.multi_pk:
+        constraints.append(f"pg.PrimaryKey({', '.join(f'cls.{c}' for c in ctx.pk_cols)})")
     constraints.extend(
         _render_unique_constraints(
             tbl,
             is_tt=is_tt,
-            demoted_pk=demoted_pk,
-            inlined_unique_cols=hints.unique_cols,
+            demoted_pk=ctx.demoted_pk,
+            inlined_unique_cols=ctx.hints.unique_cols,
             nullable_cols=nullable_cols,
         )
     )
     constraints.extend(
-        _render_table_fk_constraint(fk, target=target, cls_by_target=cls_by_target)
-        for fk in classified.table_fks
+        _render_table_fk_constraint(fk, target=ctx.target, cls_by_target=ctx.proj.cls_by_target)
+        for fk in ctx.classified.table_fks
     )
     for tc in tbl.temporal_constraints:
         t_cls = "pg.TemporalPrimaryKey" if tc.is_primary_key else "pg.TemporalUnique"
@@ -327,22 +338,24 @@ def render_table_constraints(
             f"{t_cls}({', '.join(f'cls.{c}' for c in (*tc.columns, tc.range_column))})"
         )
     for ck in tbl.checks:
-        pred = translate_pg_predicate(ck.expr_sql, col_types, imports)
+        pred = translate_pg_predicate(ck.expr_sql, col_types, ctx.imports)
         if pred is not None:
             constraints.append(f"pg.Check({pred})")
         else:
-            legacy_flag.append(True)
+            ctx.legacy_flag.append(True)
             constraints.append(f"pgm.legacy_check({ck.expr_sql!r})")
     for idx in tbl.indexes:
         skip = (
             not idx.columns
             or any(idx.exprs)
-            or _is_plain_fk_index(idx, classified, tbl.column_map())
-            or (_is_inlinable_plain_index(idx) and idx.columns[0] in hints.index_cols)
+            or _is_plain_fk_index(idx, ctx.classified, tbl.column_map())
+            or (_is_inlinable_plain_index(idx) and idx.columns[0] in ctx.hints.index_cols)
         )
         if not skip:
             constraints.append(
-                _render_index_constraint(idx, col_types, nullable_cols, imports, legacy_flag)
+                _render_index_constraint(
+                    idx, col_types, nullable_cols, ctx.imports, ctx.legacy_flag
+                )
             )
     if tbl.partition_by is not None:
         pcols = ", ".join(f"cls.{c}" for c in tbl.partition_by.columns)

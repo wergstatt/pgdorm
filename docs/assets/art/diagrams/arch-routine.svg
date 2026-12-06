@@ -1,4 +1,4 @@
-<!-- archmap source sha256=12b6facc85d6f1b76614b012587d482b3991de844e25506b3987ac94c2626401 -->
+<!-- archmap source sha256=432894059a83d0ffcbaf92c440f45578a38d0798bf8e3ffdb435543baaefdc4a -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 293.00 180.00" role="img" aria-label="Module dependencies inside pgdorm.routine" style="max-width:391px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -14,8 +14,6 @@
 .archmap .k-facade text{font-weight:700}
 .archmap .k-ext path{fill:var(--dorm-d-bg,#ffffff);stroke-dasharray:3 2}
 .archmap .k-ext text{fill:var(--dorm-d-muted,#5d6579)}
-.archmap .sz-big path{fill:color-mix(in srgb,var(--dorm-d-rust,#c2410c) 18%,var(--dorm-d-panel,#f4f2ec));stroke:var(--dorm-d-rust,#c2410c)}
-.archmap .sz-huge path{fill:color-mix(in srgb,var(--dorm-d-bad,#d4493f) 26%,var(--dorm-d-panel,#f4f2ec));stroke:var(--dorm-d-bad,#d4493f);stroke-width:2}
 .archmap .edge path{stroke:var(--dorm-d-muted,#5d6579)}
 .archmap .edge polygon{fill:var(--dorm-d-muted,#5d6579);stroke:var(--dorm-d-muted,#5d6579)}
 .archmap .edge text{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
@@ -52,7 +50,7 @@
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M158.82,-158.4C158.82,-158.4 50.83,-158.4 50.83,-158.4 47.23,-158.4 43.62,-154.8 43.62,-151.2 43.62,-151.2 43.62,-144 43.62,-144 43.62,-140.4 47.23,-136.8 50.83,-136.8 50.83,-136.8 158.83,-136.8 158.83,-136.8 162.43,-136.8 166.03,-140.4 166.03,-144 166.03,-144 166.03,-151.2 166.03,-151.2 166.03,-154.8 162.43,-158.4 158.82,-158.4"/>
 <text xml:space="preserve" text-anchor="middle" x="104.83" y="-143.9" font-family="Courier,monospace" font-size="11.00">routine/__init__</text>
 </g>
-<g class="node sz&#45;ok">
+<g class="node k&#45;mod">
 <title>pgdorm.routine._function</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M135.2,-112.8C135.2,-112.8 74.45,-112.8 74.45,-112.8 70.85,-112.8 67.25,-109.2 67.25,-105.6 67.25,-105.6 67.25,-98.4 67.25,-98.4 67.25,-94.8 70.85,-91.2 74.45,-91.2 74.45,-91.2 135.2,-91.2 135.2,-91.2 138.8,-91.2 142.4,-94.8 142.4,-98.4 142.4,-98.4 142.4,-105.6 142.4,-105.6 142.4,-109.2 138.8,-112.8 135.2,-112.8"/>
 <text xml:space="preserve" text-anchor="middle" x="104.83" y="-98.3" font-family="Courier,monospace" font-size="11.00">_function</text>
@@ -72,7 +70,7 @@
 <path fill="none" stroke="black" stroke-width="0.9" d="M104.83,-90.77C104.83,-75.58 104.83,-46.89 104.83,-28.59"/>
 <polygon fill="black" stroke="black" stroke-width="0.9" points="106.75,-28.78 104.83,-23.28 102.9,-28.78 106.75,-28.78"/>
 </g>
-<g class="node sz&#45;ok">
+<g class="node k&#45;mod">
 <title>pgdorm.routine._volatility</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M211.95,-67.2C211.95,-67.2 137.7,-67.2 137.7,-67.2 134.1,-67.2 130.5,-63.6 130.5,-60 130.5,-60 130.5,-52.8 130.5,-52.8 130.5,-49.2 134.1,-45.6 137.7,-45.6 137.7,-45.6 211.95,-45.6 211.95,-45.6 215.55,-45.6 219.15,-49.2 219.15,-52.8 219.15,-52.8 219.15,-60 219.15,-60 219.15,-63.6 215.55,-67.2 211.95,-67.2"/>
 <text xml:space="preserve" text-anchor="middle" x="174.82" y="-52.7" font-family="Courier,monospace" font-size="11.00">_volatility</text>

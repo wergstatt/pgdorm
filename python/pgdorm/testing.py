@@ -8,7 +8,10 @@ from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID
 
+lazy from syrupy.extensions.amber import AmberSnapshotExtension
 lazy from testcontainers.community.postgres import PostgresContainer
+lazy from testcontainers.core.config import testcontainers_config
+lazy from testcontainers.core.docker_client import DockerClient
 
 import pgdorm
 from pgdorm import (
@@ -153,6 +156,7 @@ def _format_type_name(val: SnapshotValue) -> str:
 
 @singledispatch
 def _format_value(val: SnapshotValue, indent: int = 0) -> str:
+    _ = indent
     return repr(val)
 
 
@@ -249,7 +253,6 @@ def _(val: tuple[SnapshotValue, ...], indent: int = 0) -> str:
 
 def make_syrupy_extension() -> type[_SnapshotExtensionProto]:
     """Build a `syrupy` `AmberSnapshotExtension` tailored for typed `pgdorm` models & traces."""
-    from syrupy.extensions.amber import AmberSnapshotExtension
 
     class PgdormSnapshotExtension(AmberSnapshotExtension):
         @classmethod
@@ -292,8 +295,6 @@ def postgres_container(
     Defers connecting to the Docker daemon until `get_docker_client()` / `start()` is invoked,
     so callers can construct and inspect the container config even when no daemon is reachable.
     """
-    from testcontainers.core.config import testcontainers_config
-    from testcontainers.core.docker_client import DockerClient
 
     class _LazyPostgresContainer(PostgresContainer):
         _lazy_docker: DockerClient | None = None

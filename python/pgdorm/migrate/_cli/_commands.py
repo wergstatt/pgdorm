@@ -104,10 +104,7 @@ async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
         schema=ctx.schema,
         schemas=ctx.schemas,
         online=ctx.app.online,
-        lock_timeout=ctx.app.lock_timeout,
-        statement_timeout=ctx.app.statement_timeout,
-        lock_retries=ctx.app.lock_retries,
-        lock_retry_delay=ctx.app.lock_retry_delay,
+        lock_policy=ctx.app.lock_policy,
         allow_destructive=cmd.allow_destructive,
         allow_breaking=cmd.allow_breaking,
         allow_drift=cmd.allow_drift,
@@ -140,10 +137,7 @@ async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
         schemas=ctx.schemas,
         tables=ctx.app.tables,
         online=ctx.app.online,
-        lock_timeout=ctx.app.lock_timeout,
-        statement_timeout=ctx.app.statement_timeout,
-        lock_retries=ctx.app.lock_retries,
-        lock_retry_delay=ctx.app.lock_retry_delay,
+        lock_policy=ctx.app.lock_policy,
         allow_destructive=cmd.allow_destructive,
         allow_breaking=cmd.allow_breaking,
         allow_newer_migrations=cmd.allow_newer_migrations,
@@ -232,31 +226,44 @@ async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
     return CmdResult(output=rendered, trailing_newline=False)
 
 
+async def _run_aux_app_command(
+    ctx: AppContext,
+    cmd: RenderCmd | AdoptPlanCmd | AdoptApplyCmd | ObjectsSyncCmd | ObjectsCheckCmd,
+) -> CmdResult:
+    match cmd:
+        case RenderCmd():
+            res = await _cmd_render(ctx, cmd)
+        case AdoptPlanCmd():
+            res = await cmd_adopt_plan(ctx, cmd)
+        case AdoptApplyCmd():
+            res = await cmd_adopt_apply(ctx, cmd)
+        case ObjectsSyncCmd():
+            res = await cmd_objects_sync(ctx, cmd)
+        case ObjectsCheckCmd():
+            res = await cmd_objects_check(ctx)
+        case _:
+            assert_never(cmd)
+    return res
+
+
 async def run_app_command(ctx: AppContext, cmd: AppCmd) -> CmdResult:
     match cmd:
         case StatusCmd():
-            return await _cmd_status(ctx)
+            res = await _cmd_status(ctx)
         case PlanCmd():
-            return await _cmd_plan(ctx, cmd)
+            res = await _cmd_plan(ctx, cmd)
         case SyncCmd():
-            return await _cmd_sync(ctx, cmd)
+            res = await _cmd_sync(ctx, cmd)
         case UpgradeCmd():
-            return await _cmd_upgrade(ctx, cmd)
+            res = await _cmd_upgrade(ctx, cmd)
         case DriftCmd():
-            return await _cmd_drift(ctx)
+            res = await _cmd_drift(ctx)
         case BaselineCmd():
-            return await _cmd_baseline(ctx, cmd)
+            res = await _cmd_baseline(ctx, cmd)
         case HistoryCmd():
-            return await _cmd_history(ctx)
-        case RenderCmd():
-            return await _cmd_render(ctx, cmd)
-        case AdoptPlanCmd():
-            return await cmd_adopt_plan(ctx, cmd)
-        case AdoptApplyCmd():
-            return await cmd_adopt_apply(ctx, cmd)
-        case ObjectsSyncCmd():
-            return await cmd_objects_sync(ctx, cmd)
-        case ObjectsCheckCmd():
-            return await cmd_objects_check(ctx)
+            res = await _cmd_history(ctx)
+        case RenderCmd() | AdoptPlanCmd() | AdoptApplyCmd() | ObjectsSyncCmd() | ObjectsCheckCmd():
+            res = await _run_aux_app_command(ctx, cmd)
         case _:
             assert_never(cmd)
+    return res

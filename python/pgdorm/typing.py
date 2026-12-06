@@ -106,6 +106,7 @@ from pgdorm.query import (
 lazy from pgdorm.migrate import (
     DriftReport,
     HazardLevel,
+    LockPolicy,
     Migration,
     MigrationApp,
     MigrationHazard,
@@ -247,6 +248,7 @@ __all__ = [
     "LateralJsonb",
     "LateralSubquery",
     "Listener",
+    "LockPolicy",
     "MaterializedView",
     "MaxLen",
     "Merge",

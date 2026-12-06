@@ -43,6 +43,49 @@ __all__ = [
 ]
 
 
+def _add_assimilation_subcommands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    p_as = sub.add_parser(
+        "audit-schema", help="Audit a PostgreSQL schema for assimilation readiness."
+    )
+    p_as.add_argument(
+        "--no-definitions",
+        dest="include_definitions",
+        action="store_false",
+        default=True,
+        help="Omit live SQL definitions for unmanaged views, triggers, and routines in JSON.",
+    )
+
+    p_scaf = sub.add_parser("scaffold", help="Generate pgdorm models + AdoptionMap.")
+    p_scaf.add_argument("--mode", choices=("assimilate",), default="assimilate")
+    p_scaf.add_argument("--type-table", dest="type_tables", action="append", default=[])
+    p_scaf.add_argument(
+        "--assimilate-enums",
+        dest="assimilate_enums",
+        action="store_true",
+        default=False,
+        help="Promote native PostgreSQL ENUM types into pg.TypeTable lookup tables.",
+    )
+    p_scaf.add_argument("--modernize", action="store_true")
+    p_scaf.add_argument("--surrogate-pk", choices=("bigint", "uuidv7"), default="bigint")
+    p_scaf.add_argument("--out", default=None)
+
+    p_adopt = sub.add_parser("adopt-plan", help="Validate AdoptionMap and dry-run plan + impacts.")
+    p_adopt.add_argument("--adoption", required=True)
+    p_adopt.add_argument("--title", default="assimilate")
+    p_adopt.add_argument(
+        "--format", dest="output_format", choices=("text", "json", "sql"), default="text"
+    )
+    p_apply = sub.add_parser(
+        "adopt-apply", help="Validate AdoptionMap, plan assimilation, and apply to PostgreSQL."
+    )
+    p_apply.add_argument("--adoption", required=True)
+    p_apply.add_argument("--title", default="assimilate")
+    p_apply.add_argument("--dry-run", action="store_true")
+    p_apply.add_argument("--allow-destructive", action="store_true")
+    p_apply.add_argument("--allow-breaking", action="store_true")
+    p_apply.add_argument("--allow-unmapped-drops", action="store_true")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pgdorm",
@@ -190,47 +233,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=True,
         help="Run probes with unnamed statements (for max_prepared_statements=0 proxies).",
     )
-
-    p_as = sub.add_parser(
-        "audit-schema", help="Audit a PostgreSQL schema for assimilation readiness."
-    )
-    p_as.add_argument(
-        "--no-definitions",
-        dest="include_definitions",
-        action="store_false",
-        default=True,
-        help="Omit live SQL definitions for unmanaged views, triggers, and routines in JSON.",
-    )
-
-    p_scaf = sub.add_parser("scaffold", help="Generate pgdorm models + AdoptionMap.")
-    p_scaf.add_argument("--mode", choices=("assimilate",), default="assimilate")
-    p_scaf.add_argument("--type-table", dest="type_tables", action="append", default=[])
-    p_scaf.add_argument(
-        "--assimilate-enums",
-        dest="assimilate_enums",
-        action="store_true",
-        default=False,
-        help="Promote native PostgreSQL ENUM types into pg.TypeTable lookup tables.",
-    )
-    p_scaf.add_argument("--modernize", action="store_true")
-    p_scaf.add_argument("--surrogate-pk", choices=("bigint", "uuidv7"), default="bigint")
-    p_scaf.add_argument("--out", default=None)
-
-    p_adopt = sub.add_parser("adopt-plan", help="Validate AdoptionMap and dry-run plan + impacts.")
-    p_adopt.add_argument("--adoption", required=True)
-    p_adopt.add_argument("--title", default="assimilate")
-    p_adopt.add_argument(
-        "--format", dest="output_format", choices=("text", "json", "sql"), default="text"
-    )
-    p_apply = sub.add_parser(
-        "adopt-apply", help="Validate AdoptionMap, plan assimilation, and apply to PostgreSQL."
-    )
-    p_apply.add_argument("--adoption", required=True)
-    p_apply.add_argument("--title", default="assimilate")
-    p_apply.add_argument("--dry-run", action="store_true")
-    p_apply.add_argument("--allow-destructive", action="store_true")
-    p_apply.add_argument("--allow-breaking", action="store_true")
-    p_apply.add_argument("--allow-unmapped-drops", action="store_true")
+    _add_assimilation_subcommands(sub)
     return parser
 
 

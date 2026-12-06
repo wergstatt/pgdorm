@@ -7,9 +7,6 @@ from dataclasses import dataclass
 from pgdorm.enums import JoinKind
 from pgdorm.model import AnyTable, ColBase, QueryBuildError, Table
 from pgdorm.query._cti_scope import column_qualifier
-from pgdorm.query._into_pydantic import (
-    compile_pydantic_tuple_validator as compile_pydantic_tuple_validator,
-)
 from pgdorm.query._joins import JoinSpec, TableSource
 
 type _PlanField = tuple[str, int] | tuple[str, _PlanNode]
@@ -122,28 +119,33 @@ def _resolve_scalar(
     )
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _IntoWalkState:
+    root: _BoundSource
+    joined: tuple[_BoundSource, ...]
+    leaf_cols: list[tuple[str | None, str]]
+    leaf_pg_types: list[str | None]
+    field_getter: typing.Callable[[type[object]], tuple[str, ...]]
+
+
 def _build_node(
     model: type[object],
     fields: tuple[str, ...],
     current: _BoundSource,
-    joined: tuple[_BoundSource, ...],
+    state: _IntoWalkState,
     *,
     nullable: bool,
     parent_nullable: bool,
-    is_root: bool,
-    leaf_cols: list[tuple[str | None, str]],
-    leaf_pg_types: list[str | None],
-    field_getter: typing.Callable[[type[object]], tuple[str, ...]],
 ) -> _PlanNode:
     hints = typing.get_type_hints(model)
-    leaf_start = len(leaf_cols)
+    leaf_start = len(state.leaf_cols)
     plan_fields: list[_PlanField] = []
     for fname in fields:
         nested = _unwrap_nested_model(hints.get(fname))
         if nested is not None:
             sub_cls, field_nullable = nested
-            sub_fields = field_getter(sub_cls)
-            matched = _match_joined_source(model, fname, sub_cls, sub_fields, joined)
+            sub_fields = state.field_getter(sub_cls)
+            matched = _match_joined_source(model, fname, sub_cls, sub_fields, state.joined)
             if (matched.nullable or parent_nullable) and not field_nullable:
                 raise QueryBuildError(
                     f"Nested field {fname!r} on {model.__name__} targets a LEFT JOIN "
@@ -153,22 +155,27 @@ def _build_node(
                 sub_cls,
                 sub_fields,
                 matched,
-                joined,
+                state,
                 nullable=field_nullable,
                 parent_nullable=parent_nullable or matched.nullable,
-                is_root=False,
-                leaf_cols=leaf_cols,
-                leaf_pg_types=leaf_pg_types,
-                field_getter=field_getter,
             )
             plan_fields.append((fname, child))
         else:
-            col_pair, pg_type = _resolve_scalar(model, fname, current, joined, is_root=is_root)
-            idx = len(leaf_cols)
-            leaf_cols.append(col_pair)
-            leaf_pg_types.append(pg_type)
+            col_pair, pg_type = _resolve_scalar(
+                model, fname, current, state.joined, is_root=(current is state.root)
+            )
+            idx = len(state.leaf_cols)
+            state.leaf_cols.append(col_pair)
+            state.leaf_pg_types.append(pg_type)
             plan_fields.append((fname, idx))
-    return (model, nullable, _is_kw_only(model), leaf_start, len(leaf_cols), tuple(plan_fields))
+    return (
+        model,
+        nullable,
+        _is_kw_only(model),
+        leaf_start,
+        len(state.leaf_cols),
+        tuple(plan_fields),
+    )
 
 
 def has_nested_fields(model: type[object], fields: tuple[str, ...]) -> bool:
@@ -221,26 +228,27 @@ def resolve_nested_into(
         for j in joins
         if isinstance(j.target, TableSource)
     )
-    leaf_cols: list[tuple[str | None, str]] = []
-    leaf_pg_types: list[str | None] = []
+    state = _IntoWalkState(
+        root=root,
+        joined=joined,
+        leaf_cols=[],
+        leaf_pg_types=[],
+        field_getter=field_getter,
+    )
     plan = _build_node(
         model,
         fields,
         root,
-        joined,
+        state,
         nullable=False,
         parent_nullable=False,
-        is_root=True,
-        leaf_cols=leaf_cols,
-        leaf_pg_types=leaf_pg_types,
-        field_getter=field_getter,
     )
     carrier: type[object] = type(
         f"_NestedInto_{model.__name__}",
         (),
         {"__pg_nested_plan__": plan},
     )
-    return tuple(leaf_cols), tuple(leaf_pg_types), carrier
+    return tuple(state.leaf_cols), tuple(state.leaf_pg_types), carrier
 
 
 def resolve_select_except(

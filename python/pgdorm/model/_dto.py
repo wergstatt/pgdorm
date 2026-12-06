@@ -121,6 +121,7 @@ class Create[T: Table = Table](_DtoBase[T]):
     """Derived creation DTO excluding identity/defaulted PKs, generated, and server_managed cols."""
 
     __slots__ = ()
+    __hash__ = None
 
     def __init__(self, target: type[T], **values: PgValue) -> None:
         fields = _create_fields_for(target)
@@ -187,6 +188,7 @@ class Patch[T: Table = Table](_DtoBase[T]):
     """3-state partial-update DTO (`UNSET` vs `None` vs falsy value) backed by a dirty bitmask."""
 
     __slots__ = ("_dirty_mask", "_ordinals")
+    __hash__ = None
     _ordinals: dict[str, int]
     _dirty_mask: int
 

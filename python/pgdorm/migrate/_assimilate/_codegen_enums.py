@@ -53,7 +53,6 @@ def collect_referenced_enums(
 def render_assimilated_enums(
     enum_types: Mapping[str, Sequence[str]],
     existing_targets: set[str],
-    imports: set[str],
     warnings: list[str],
     blocks: list[str],
 ) -> tuple[dict[str, AssimilatedEnumInfo], tuple[str, ...]]:

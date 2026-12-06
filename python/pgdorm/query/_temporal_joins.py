@@ -182,24 +182,29 @@ def _eq_pairs_expr(pairs: tuple[tuple[str, str, str, str], ...]) -> Expr[bool] |
     return acc
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _TemporalJoinArgs:
+    on_at: tuple[ColBase | ExprBase, ColBase]
+    by: TemporalBy | None = None
+    via: ColBase | tuple[ColBase, ...] | None = None
+    where: Expr[bool] | None = None
+    kind: LateralJoinKind = LateralJoinKind.LEFT
+
+
 def build_asof_join(
     source: FromSource,
     joins: tuple[JoinSpec, ...],
     target: AnyTable,
+    args: _TemporalJoinArgs,
     *,
-    on_at: tuple[ColBase | ExprBase, ColBase],
-    by: TemporalBy | None,
-    via: ColBase | tuple[ColBase, ...] | None,
     direction: AsofDirection,
     tolerance: PgValue | None,
-    where: Expr[bool] | None,
-    kind: LateralJoinKind,
 ) -> JoinSpec:
     _require_enum(direction, AsofDirection, param="direction")
     tbl_src, target_qual, eq_pairs, _, lint_msg = resolve_temporal_join(
-        source, joins, target, on_at=on_at, by=by, via=via, kind=kind
+        source, joins, target, on_at=args.on_at, by=args.by, via=args.via, kind=args.kind
     )
-    left_at, right_at = on_at
+    left_at, right_at = args.on_at
     op, descending, tol_op = _ASOF_OPS[direction]
     left_rust = left_at._rust_col() if isinstance(left_at, ColBase) else left_at._rust
     right_rust = right_at._rust_col()
@@ -212,13 +217,13 @@ def build_asof_join(
         bound_expr = Expr(left_rust, pg_type=left_pg_type)._arith_expr(tol_op, tolerance)
         bound_op = ">=" if descending else "<="
         pred = pred & Expr[bool](RustExpr.binary(right_rust, bound_op, bound_expr._rust))
-    if where is not None:
-        pred = pred & where
+    if args.where is not None:
+        pred = pred & args.where
     spec = AsofLateralSpec(
         target=tbl_src, predicate=pred, order_col=right_at.name, descending=descending
     )
     return JoinSpec(
-        kind=JoinKind(kind.value),
+        kind=JoinKind(args.kind.value),
         target=LateralSource(subquery=spec, alias=target_qual),
         predicate=CrossJoin(),
         lint_warning=lint_msg,
@@ -229,21 +234,17 @@ def build_knn_join(
     source: FromSource,
     joins: tuple[JoinSpec, ...],
     target: AnyTable,
+    args: _TemporalJoinArgs,
     *,
-    on_at: tuple[ColBase | ExprBase, ColBase],
     k: int,
-    by: TemporalBy | None,
-    via: ColBase | tuple[ColBase, ...] | None,
     max_distance: PgValue | None,
-    where: Expr[bool] | None,
-    kind: LateralJoinKind,
 ) -> JoinSpec:
     if isinstance(k, bool) or not isinstance(k, int) or k < 1:
         raise QueryBuildError(f"knn_join(k=...) requires an integer >= 1, got {k!r}")
     tbl_src, target_qual, eq_pairs, _, lint_msg = resolve_temporal_join(
-        source, joins, target, on_at=on_at, by=by, via=via, kind=kind
+        source, joins, target, on_at=args.on_at, by=args.by, via=args.via, kind=args.kind
     )
-    left_at, right_at = on_at
+    left_at, right_at = args.on_at
     left_rust = left_at._rust_col() if isinstance(left_at, ColBase) else left_at._rust
     right_rust = right_at._rust_col()
     eq_expr = _eq_pairs_expr(eq_pairs)
@@ -260,9 +261,9 @@ def build_knn_join(
         hi = left_expr._arith_expr("+", max_distance)._rust
         le_pred = le_pred & Expr[bool](RustExpr.binary(right_rust, ">=", lo))
         gt_pred = gt_pred & Expr[bool](RustExpr.binary(right_rust, "<=", hi))
-    if where is not None:
-        le_pred = le_pred & where
-        gt_pred = gt_pred & where
+    if args.where is not None:
+        le_pred = le_pred & args.where
+        gt_pred = gt_pred & args.where
 
     spec = NearestLateralSpec(
         target=tbl_src,
@@ -274,7 +275,7 @@ def build_knn_join(
         k=k,
     )
     return JoinSpec(
-        kind=JoinKind(kind.value),
+        kind=JoinKind(args.kind.value),
         target=LateralSource(subquery=spec, alias=target_qual),
         predicate=CrossJoin(),
         lint_warning=lint_msg,
@@ -302,17 +303,14 @@ class JoinSugarMixin(RowLockMixin):
         where: Expr[bool] | None = None,
         kind: LateralJoinKind = LateralJoinKind.LEFT,
     ) -> Self:
+        args = _TemporalJoinArgs(on_at=on_at, by=by, via=via, where=where, kind=kind)
         spec = build_asof_join(
             self._source,
             self._joins,
             target,
-            on_at=on_at,
-            by=by,
-            via=via,
+            args,
             direction=direction,
             tolerance=tolerance,
-            where=where,
-            kind=kind,
         )
         return replace(self, _joins=(*self._joins, spec, *self._cti_rejoin(spec, target)))
 
@@ -328,16 +326,13 @@ class JoinSugarMixin(RowLockMixin):
         where: Expr[bool] | None = None,
         kind: LateralJoinKind = LateralJoinKind.LEFT,
     ) -> Self:
+        args = _TemporalJoinArgs(on_at=on_at, by=by, via=via, where=where, kind=kind)
         spec = build_knn_join(
             self._source,
             self._joins,
             target,
-            on_at=on_at,
+            args,
             k=k,
-            by=by,
-            via=via,
             max_distance=max_distance,
-            where=where,
-            kind=kind,
         )
         return replace(self, _joins=(*self._joins, spec, *self._cti_rejoin(spec, target)))

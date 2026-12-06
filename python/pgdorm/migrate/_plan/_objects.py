@@ -1,6 +1,7 @@
 """Unified topological planning for programmable objects (routines -> views -> triggers)."""
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 from pgdorm._pgdorm import RustCompiledDdl
@@ -21,7 +22,14 @@ from pgdorm.view import (
     compile_drop_view,
 )
 
-__all__ = ["LegacyRoutineLike", "plan_programmable_objects"]
+__all__ = ["LegacyRoutineLike", "ProgrammableDefs", "plan_programmable_objects"]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ProgrammableDefs:
+    views: Mapping[str, str] = frozendict()
+    functions: Mapping[str, str] = frozendict()
+    triggers: Mapping[str, str] = frozendict()
 
 
 class LegacyRoutineLike(Protocol):
@@ -214,36 +222,32 @@ def plan_programmable_objects(
     views: Sequence[type[View]] = (),
     routines: Sequence[SqlFunction[object] | LegacyRoutineLike] = (),
     default_schema: str = "public",
-    existing_views: Mapping[str, str] = frozendict(),
-    existing_functions: Mapping[str, str] = frozendict(),
-    existing_triggers: Mapping[str, str] = frozendict(),
-    canonical_views: Mapping[str, str] = frozendict(),
-    canonical_functions: Mapping[str, str] = frozendict(),
-    canonical_triggers: Mapping[str, str] = frozendict(),
+    existing: ProgrammableDefs = ProgrammableDefs(),
+    canonical: ProgrammableDefs = ProgrammableDefs(),
 ) -> tuple[tuple[MigrationStep, ...], tuple[MigrationHazard, ...]]:
     """Plan programmable object DDL in unified order: routines -> views -> triggers."""
     steps: list[MigrationStep] = []
     hazards: list[MigrationHazard] = []
     _plan_routines(
         routines,
-        existing_functions=existing_functions,
-        canonical_functions=canonical_functions,
+        existing_functions=existing.functions,
+        canonical_functions=canonical.functions,
         steps=steps,
         hazards=hazards,
     )
     _plan_views(
         views,
         default_schema=default_schema,
-        existing_views=existing_views,
-        canonical_views=canonical_views,
+        existing_views=existing.views,
+        canonical_views=canonical.views,
         steps=steps,
         hazards=hazards,
     )
     _plan_triggers(
         tables,
         default_schema=default_schema,
-        existing_triggers=existing_triggers,
-        canonical_triggers=canonical_triggers,
+        existing_triggers=existing.triggers,
+        canonical_triggers=canonical.triggers,
         steps=steps,
     )
     return tuple(steps), tuple(hazards)

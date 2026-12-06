@@ -85,8 +85,7 @@ def parse_conventional_commit(message: str) -> ParsedCommit:
             seg_bump = BumpLevel.PATCH
         else:
             seg_bump = BumpLevel.NONE
-        if seg_bump > highest:
-            highest = seg_bump
+        highest = max(highest, seg_bump)
 
     bump = BumpLevel.MAJOR if breaking else highest
 
@@ -111,8 +110,7 @@ def compute_required_bump(messages: Sequence[str]) -> tuple[BumpLevel, list[str]
         except ValueError as exc:
             invalid.append(str(exc))
             continue
-        if parsed.bump > highest:
-            highest = parsed.bump
+        highest = max(highest, parsed.bump)
     return highest, invalid
 
 
