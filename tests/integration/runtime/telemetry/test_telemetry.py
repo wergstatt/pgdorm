@@ -1,6 +1,7 @@
 import pytest
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -10,9 +11,9 @@ from tests.test_support.dorm import Region
 
 class _RecordingHook:
     def __init__(self) -> None:
-        self.events: list[pg.WireFlushInfo] = []
+        self.events: list[pgt.WireFlushInfo] = []
 
-    def on_flush(self, event: pg.WireFlushInfo) -> None:
+    def on_flush(self, event: pgt.WireFlushInfo) -> None:
         self.events.append(event)
 
 
@@ -73,7 +74,7 @@ async def test_telemetry_hook_connect_swap_and_detach(
     pg_info: PgContainerInfo,
 ) -> None:
     hook1 = _RecordingHook()
-    assert isinstance(hook1, pg.TelemetryHook)
+    assert isinstance(hook1, pgt.TelemetryHook)
 
     pool = await pg.Pool.connect(
         dorm_db.dsn,

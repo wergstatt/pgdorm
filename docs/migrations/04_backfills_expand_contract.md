@@ -21,10 +21,10 @@
 
 Zero-downtime data restructures cannot happen in one giant `ALTER TABLE`. Instead, production PostgreSQL teams ship four small, backward-compatible stages — and `pgdorm.migrate` expresses every single stage with typed Python ops and zero raw SQL:
 
-1. **Expand (`add_phone_e164_col`)**: add nullable `phone_e164` with `pgm.add_column()`,
+1. **Expand (`add_phone_e164_col`)**: add nullable `phone_e164` with `pgm.AddColumn(...)`,
 2. **Backfill (`backfill_phone_e164`)**: normalize existing rows inside `pgm.RunPython` using typed `pg.select` / `pg.update` (idempotent via `WHERE phone_e164 IS NULL`),
-3. **Enforce (`enforce_phone_e164`)**: lock down `pgm.set_not_null()` (`NOT VALID` + `VALIDATE`), `pgm.add_check()`, `pgm.create_index()` (`CONCURRENTLY`), and `pgm.analyze_table()`,
-4. **Contract (`drop_legacy_phone`)**: drop `phone` with `pgm.drop_column(..., allow_destructive=True)` once every app instance reads `phone_e164`,
+3. **Enforce (`enforce_phone_e164`)**: lock down `pgm.SetNotNull(...)` (`NOT VALID` + `VALIDATE`), `pgm.AddCheck(...)`, `pgm.CreateIndex(...)` (`CONCURRENTLY`), and `pgm.AnalyzeTable(...)`,
+4. **Contract (`drop_legacy_phone`)**: drop `phone` with `pgm.DropColumn(...)` (`allow_destructive=True`) once every app instance reads `phone_e164`,
 5. **Test in 0 ms**: replay ops purely in memory with `pgm.apply_ops()` (no database required!) and run targeted untracked ops like `ANALYZE` with `pgm.apply_ddl()`.
 
 > [!WARNING]
@@ -122,7 +122,7 @@ async def backfill_phone_e164(tx: pg.Transaction) -> None:
 Notice how Stages 1–3 require **neither** `allow_breaking` nor `allow_destructive` — every DDL step expands cleanly into online-safe PostgreSQL statements. Only Stage 4 (`drop_column`) requires `allow_destructive=True`:
 
 <!-- dorm:code mig_backfills_expand_contract#expand_backfill_enforce_contract -->
-```python title="examples/221_mig_backfills_expand_contract.py · expand_backfill_enforce_contract" hl_lines="63 85 87 98"
+```python title="examples/221_mig_backfills_expand_contract.py · expand_backfill_enforce_contract" hl_lines="72 94 96 107"
 async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     # Seed canonical Guest rows before starting the 4-stage rollout.
     await pgm.sync_schema(pool, BASE_TABLES, title="init_guests")
@@ -156,7 +156,12 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     m_expand = pgm.Migration(
         version=pgm.new_migration_version(),
         title="add_phone_e164_col",
-        ops=(pgm.add_column(AfterExpand.Guest.phone_e164),),
+        ops=(
+            pgm.AddColumn(
+                table="guest",
+                column=pgm.ColumnSnapshot(name="phone_e164", pg_type="text", nullable=True),
+            ),
+        ),
     )
     m_backfill = pgm.Migration(
         version=pgm.new_migration_version(),
@@ -167,18 +172,22 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         version=pgm.new_migration_version(),
         title="enforce_phone_e164",
         ops=(
-            pgm.set_not_null(AfterExpand.Guest.phone_e164),
-            pgm.add_check(
-                AfterExpand.Guest,
-                pg.func("length", AfterExpand.Guest.phone_e164, returns=int) > 0,
-                name="guest_phone_e164_nonempty",
+            pgm.SetNotNull(table="guest", column="phone_e164"),
+            pgm.AddCheck(
+                table="guest",
+                check=pgm.CheckSnapshot(
+                    name="guest_phone_e164_nonempty",
+                    expr_sql="length(phone_e164) > 0",
+                ),
             ),
-            pgm.create_index(
-                AfterExpand.Guest,
-                AfterExpand.Guest.phone_e164,
-                name="idx_guest_phone_e164",
+            pgm.CreateIndex(
+                table="guest",
+                index=pgm.IndexSnapshot(
+                    name="idx_guest_phone_e164",
+                    columns=("phone_e164",),
+                ),
             ),
-            pgm.analyze_table(AfterExpand.Guest),
+            pgm.AnalyzeTable(table="guest"),
         ),
     )
     applied = await pgm.upgrade_schema(
@@ -191,7 +200,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     m_contract = pgm.Migration(
         version=pgm.new_migration_version(),
         title="drop_legacy_phone",
-        ops=(pgm.drop_column(Guest, Guest.phone),),
+        ops=(pgm.DropColumn(table="guest", column="phone"),),
     )
     contracted = await pgm.upgrade_schema(
         pool,
@@ -212,7 +221,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     # => rows=[('Jumbo', '+26771555010'), ('Bram', '+35191555020'), ('Pip', '+6089555030')]
 
     # Untracked targeted DDL helper (does not write a ledger revision) + 0-ms snapshot replay!
-    await pgm.apply_ddl(pool, pgm.analyze_table(AfterContract.Guest), schema="desk")
+    await pgm.apply_ddl(pool, pgm.AnalyzeTable(table="guest"), schema="desk")
     replayed = pgm.apply_ops(
         pgm.snapshot_from_tables(Guest, schema="desk"),
         (*m_expand.ops, *m_enforce.ops, *m_contract.ops),

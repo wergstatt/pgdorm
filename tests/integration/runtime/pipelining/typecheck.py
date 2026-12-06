@@ -2,6 +2,7 @@ from datetime import date
 from typing import assert_type
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from tests.test_support.dorm import Dormitory, RatePlan
 
 
@@ -31,7 +32,7 @@ async def verify_transaction_and_pipeline_types(pool: pg.Pool) -> None:
                 )
                 .returning(Dormitory)
             )
-            assert_type(h_dorm, pg.PipeHandle[Dormitory])
+            assert_type(h_dorm, pgt.PipeHandle[Dormitory])
 
             h_plan = pipe.add(
                 pg.insert(RatePlan)
@@ -43,7 +44,7 @@ async def verify_transaction_and_pipeline_types(pool: pg.Pool) -> None:
                 )
                 .returning(RatePlan)
             )
-            assert_type(h_plan, pg.PipeHandle[RatePlan])
+            assert_type(h_plan, pgt.PipeHandle[RatePlan])
 
         dorm = h_dorm.one()
         assert_type(dorm, Dormitory)

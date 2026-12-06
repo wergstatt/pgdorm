@@ -8,6 +8,7 @@ from typing import Annotated, Any
 import pytest
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from pgdorm.testing import assert_compiles
 from tests.test_support.dorm import Booking, CardPayment, Guest, GuestReview, Room
 
@@ -656,15 +657,15 @@ def test_typed_window_frame_and_operator_precedence() -> None:
 
     bad_bound: Any = "raw_sql"
     with pytest.raises(TypeError, match="FrameBoundKind"):
-        pg.sum(Parent.parent_id).over(frame=pg.WindowFrame(start=bad_bound))
+        pg.sum(Parent.parent_id).over(frame=pgt.WindowFrame(start=bad_bound))
 
     bad_offset: Any = (-1, pg.enums.FrameOffsetDir.PRECEDING)
     with pytest.raises(ValueError, match="non-negative integer"):
-        pg.sum(Parent.parent_id).over(frame=pg.WindowFrame(start=bad_offset))
+        pg.sum(Parent.parent_id).over(frame=pgt.WindowFrame(start=bad_offset))
 
     bad_dir: Any = (1, "sideways")
     with pytest.raises(TypeError, match="FrameOffsetDir"):
-        pg.sum(Parent.parent_id).over(frame=pg.WindowFrame(start=bad_dir))
+        pg.sum(Parent.parent_id).over(frame=pgt.WindowFrame(start=bad_dir))
 
     # Non-associative comparison parenthesization (O6)
     chained = pg.compile(pg.select(Parent).where((Parent.parent_id == 1) == True))  # noqa: E712

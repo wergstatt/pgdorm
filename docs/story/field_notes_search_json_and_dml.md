@@ -100,7 +100,7 @@ async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
         alias="top_note",
     )
 
-    def only_high_points(q: pg.Select[pg.ResultRow]) -> pg.Select[pg.ResultRow]:
+    def only_high_points(q: pgt.Select[pg.ResultRow]) -> pgt.Select[pg.ResultRow]:
         return q.where(Guest.peanut_points >= 100)
 
     async with pool.trace() as tr_lat:

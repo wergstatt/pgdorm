@@ -3,6 +3,7 @@ from typing import assert_type
 import pytest
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from pgdorm.model import Col
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Region, RoomAssignment
@@ -77,11 +78,11 @@ async def test_crud_convenience_verbs_live(pg_db: TestDB) -> None:
         .where(Region.region_id == pg.param("id", int))
         .returning(Region)
     )
-    assert isinstance(pq_upd, pg.PreparedQuery)
-    assert not isinstance(pq_upd, pg.ReadPreparedQuery)
+    assert isinstance(pq_upd, pgt.PreparedQuery)
+    assert not isinstance(pq_upd, pgt.ReadPreparedQuery)
     bound_upd = pq_upd.bind(n="Europe Updated", id=first.region_id)
-    assert isinstance(bound_upd, pg.BoundQuery)
-    assert not isinstance(bound_upd, pg.ReadBoundQuery)
+    assert isinstance(bound_upd, pgt.BoundQuery)
+    assert not isinstance(bound_upd, pgt.ReadBoundQuery)
     updated = await pg_db.one(bound_upd)
     assert_type(updated, Region)
     assert updated.name == "Europe Updated"

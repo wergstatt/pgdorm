@@ -10,6 +10,7 @@ from pydantic import TypeAdapter
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm import typing as pgt
 from tests.test_support.dorm import Region
 
 
@@ -951,7 +952,7 @@ def test_registry_freeze_locks_sti_and_cti_against_late_registration() -> None:
 
     reg = pg.Registry(GoodType, RegVarA, RegRoot).register(RegCtiBase, RegCtiSub, RegRo)
     frozen = reg.freeze()
-    assert isinstance(frozen, pg.FrozenRegistry)
+    assert isinstance(frozen, pgt.FrozenRegistry)
     assert frozen.get("reg_root", schema="public") is RegRoot
     assert frozen.get("reg_cti_sub", schema="public") is RegCtiSub
     assert len(frozen.ir_specs) == 4  # RegRo is read_only so omitted from DDL IR

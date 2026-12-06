@@ -152,6 +152,8 @@ class CheckSnapshot(_ToDictMixin):
     expr_sql: str
     validated: bool = True
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 CheckSnapshot(*, name: str, expr_sql: str, validated: bool = True)
@@ -176,7 +178,7 @@ class ColumnSnapshot:
     comment: str | None = None
 ```
 
-Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 ColumnSnapshot(*, name: str, pg_type: str, nullable: bool = False, not_null_constraint: str | None = None, not_null_validated: bool = True, primary_key: bool = False, identity: bool = False, default_sql: str | None = None, generated_expr: str | None = None, generated_stored: bool = False)
@@ -264,6 +266,8 @@ class IndexSnapshot(_ToDictMixin):
     opclass: str | None = None
     exprs: tuple[str | None, ...] = ()
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 IndexSnapshot(*, name: str, columns: tuple[str, ...], column_orders: tuple[str, ...] = (), unique: bool = False, where_sql: str | None = None, valid: bool = True)

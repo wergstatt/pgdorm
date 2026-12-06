@@ -46,12 +46,11 @@ M_RLS = pgm.Migration(
     version="20260601_aaaaaa",
     title="enable_front_desk_note_rls",
     ops=(
-        pgm.enable_rls(FrontDeskNote, force=True),
-        pgm.create_policy(
-            FrontDeskNote,
+        pgm.EnableRls(table=FrontDeskNote.__pg_table__, force=True),
+        pgm.CreatePolicy(
+            table=FrontDeskNote.__pg_table__,
             name="front_desk_note_dorm_iso",
-            using=pg.cast(FrontDeskNote.dormitory_id, "text", returns=str)
-            == pg.func("current_setting", "app.dormitory_id", True, returns=str),
+            using_sql="cast(dormitory_id AS text) = current_setting('app.dormitory_id', true)",
         ),
     ),
 )

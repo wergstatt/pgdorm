@@ -7,6 +7,7 @@ import pytest
 from pydantic import BaseModel
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
     Booking,
@@ -112,7 +113,7 @@ async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
 
     # 2. Single-table auto-projection into @dataclass (emits ONLY declared fields, zero over-fetch!)
     q_cards = pg.select(Guest).order_by(Guest.guest_id.asc()).into(_GuestCard)
-    assert_type(q_cards, pg.Select[_GuestCard])
+    assert_type(q_cards, pgt.Select[_GuestCard])
     compiled_cards = pg.compile(q_cards)
     assert '"email"' not in compiled_cards.sql
     assert '"last_name"' not in compiled_cards.sql
@@ -131,7 +132,7 @@ async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
         .order_by(GuestReview.guest_review_id.asc())
         .into(_ReviewLineNT)
     )
-    assert_type(q_lines, pg.Select[_ReviewLineNT])
+    assert_type(q_lines, pgt.Select[_ReviewLineNT])
     ro = dorm_db.read_only()
     lines = await ro.all(q_lines)
     assert_type(lines, list[_ReviewLineNT])
@@ -325,7 +326,7 @@ async def test_into_nested_multi_hop_and_left_join_end_to_end(dorm_db: TestDB) -
         .order_by(Booking.booking_id.asc())
         .into(_BookingSummary)
     )
-    assert_type(q, pg.Select[_BookingSummary])
+    assert_type(q, pgt.Select[_BookingSummary])
 
     async with dorm_db.trace() as tr:
         rows = await dorm_db.all(q)

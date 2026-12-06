@@ -578,7 +578,7 @@ COMMIT;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Add `pgm.grant_schema(schema_name, role="pgdorm_rls_user", scope="schema_usage")` to `m_rls` alongside `enable_rls` and `create_policy` to provision least-privilege tenant roles in the same migration!
+> Add `pgm.GrantSchema(schema=schema_name, role="pgdorm_rls_user", scope=pgm.enums.GrantScope.SCHEMA_USAGE)` to `m_rls` alongside `EnableRls` and `CreatePolicy` to provision least-privilege tenant roles in the same migration!
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_deferrable_fks.py`](../../tests/integration/migrations/test_deferrable_fks.py) · [`tests/integration/migrations/test_versioned_and_evolution.py`](../../tests/integration/migrations/test_versioned_and_evolution.py) (live PostgreSQL test suites & snapshots)

@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Any, assert_type
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from tests.integration.models.mixins.schema import Article
 
 
@@ -24,4 +25,4 @@ def verify_mixin_types() -> None:
         .where((Article.tenant_id == 1) & (Article.created_at <= datetime.now(UTC)))
         .order_by(Article.created_at.desc())
     )
-    assert_type(q_article, pg.Select[Article])
+    assert_type(q_article, pgt.Select[Article])

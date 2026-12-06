@@ -265,7 +265,11 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
         ops=(
             *cyc_ops,
             pgm.AddForeignKey(table="employee", fk=emp_self_fk),
-            pgm.create_index(MetricEvent, MetricEvent.value),
+            pgm.CreateIndex(
+                table="metric_event",
+                index=pgm.IndexSnapshot(name="ix_metric_event_value", columns=("value",)),
+                partitioned=True,
+            ),
         ),
     )
     applied = await pgm.upgrade_schema(pg_db, [m0002])
@@ -290,10 +294,16 @@ async def test_chained_ops_new_table_index_and_rename_chain(pg_db: TestDB) -> No
         title="chained",
         ops=(
             pgm.CreateTable(table=new_snap),
-            pgm.create_index("widget", "old_title", name="idx_widget_title"),
-            pgm.rename_table(old="widget", new="gadget"),
-            pgm.rename_column("gadget", old="old_title", new="title"),
-            pgm.create_index("gadget", "title", name="idx_gadget_title"),
+            pgm.CreateIndex(
+                table="widget",
+                index=pgm.IndexSnapshot(name="idx_widget_title", columns=("old_title",)),
+            ),
+            pgm.RenameTable(old_name="widget", new_name="gadget"),
+            pgm.RenameColumn(table="gadget", old_name="old_title", new_name="title"),
+            pgm.CreateIndex(
+                table="gadget",
+                index=pgm.IndexSnapshot(name="idx_gadget_title", columns=("title",)),
+            ),
         ),
     )
     applied = await pgm.upgrade_schema(pg_db, [m0001], allow_breaking=True)

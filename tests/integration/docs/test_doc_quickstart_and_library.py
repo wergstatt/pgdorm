@@ -5,6 +5,7 @@ import asyncio
 import os
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 
 
 class Guest(pg.Table, schema="public"):
@@ -79,13 +80,13 @@ class JobAttempt(pg.Table, schema="public"):
     job_id: pg.Col[int] = pg.fk(Job.job_id, on_delete=pg.enums.OnDelete.NO_ACTION)
 
 
-def build_registry() -> pg.FrozenRegistry:
+def build_registry() -> pgt.FrozenRegistry:
     reg = pg.Registry()
     reg.register(Job, JobAttempt)
     return reg.freeze()
 
 
-LIB_REGISTRY: pg.FrozenRegistry = build_registry()
+LIB_REGISTRY: pgt.FrozenRegistry = build_registry()
 # --- /doc:lib_registry ---
 
 

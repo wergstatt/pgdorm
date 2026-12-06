@@ -6,12 +6,13 @@ If a type constraint ever regresses to accept an invalid expression, `ty` fails.
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm import typing as pgt
 from tests.test_support.dorm import Guest
 
 
 async def check_compile_fail_guardrails(
-    read_pool: pg.ReadPool,
-    read_tx: pg.ReadTransaction,
+    read_pool: pgt.ReadPool,
+    read_tx: pgt.ReadTransaction,
 ) -> None:
     # 1. Mismatched ordering comparison operand type on Col[int]
     _bad_lt = Guest.guest_id < "not-an-int"  # ty: ignore[unsupported-operator]
@@ -26,7 +27,7 @@ async def check_compile_fail_guardrails(
     _bad_add = Guest.guest_id + "abc"  # ty: ignore[unsupported-operator]
 
     # 5. Wrong projected tuple type on Select.columns(...)
-    _bad_proj: pg.Select[tuple[str]] = pg.select(Guest).columns(Guest.guest_id)  # ty: ignore[invalid-assignment]
+    _bad_proj: pgt.Select[tuple[str]] = pg.select(Guest).columns(Guest.guest_id)  # ty: ignore[invalid-assignment]
 
     # 6. Write statement rejected by ReadPool
     await read_pool.all(pg.delete(Guest).where(Guest.guest_id == 1))  # ty: ignore[invalid-argument-type]
@@ -49,10 +50,10 @@ async def check_compile_fail_guardrails(
     _bad_param = pg.param("bad", 123)  # ty: ignore[invalid-type-form]
 
     # 12. Union ParamRef[int | None] preserves exact type (cannot bind to ParamRef[str])
-    _bad_opt_param: pg.ParamRef[str] = pg.param("maybe_id", int | None)  # ty: ignore[invalid-assignment]
+    _bad_opt_param: pgt.ParamRef[str] = pg.param("maybe_id", int | None)  # ty: ignore[invalid-assignment]
     # Writable CTEs cannot be passed to ReadQuery / ReadPool
     w_cte = pg.cte("del_g", pg.delete(Guest).where(Guest.guest_id == 1).returning(Guest.guest_id))
-    _bad_read_with: pg.ReadQuery[Guest] = pg.with_(w_cte, query=pg.select(Guest))  # ty: ignore[invalid-assignment]
+    _bad_read_with: pgt.ReadQuery[Guest] = pg.with_(w_cte, query=pg.select(Guest))  # ty: ignore[invalid-assignment]
 
     # 13. Anti-string guardrails: bare strings rejected by DDL constraints, enums, and migrate ops
     _bad_chk = pg.Check("peanut_points >= 0")  # ty: ignore[invalid-argument-type]
@@ -62,8 +63,7 @@ async def check_compile_fail_guardrails(
     _bad_part = pg.PartitionBy.range("guest_id")  # ty: ignore[invalid-argument-type]
     _bad_fk_action = pg.fk(Guest, on_delete="cascade")  # ty: ignore[invalid-argument-type]
     _bad_gen_type = pg.Generated(Guest.peanut_points, Guest.first_name)  # ty: ignore[invalid-argument-type]
-    _bad_pgm_chk = pgm.add_check(Guest, "peanut_points >= 0")  # ty: ignore[invalid-argument-type]
-    _bad_pgm_pol = pgm.create_policy(Guest, name="p", using="true")  # ty: ignore[invalid-argument-type]
+    _bad_pgm_grant = pgm.GrantSchema(schema="public", role="app", scope="schema_usage")  # ty: ignore[invalid-argument-type]
     _empty_snap = pgm.SchemaSnapshot(schema="public", tables={})
     _bad_scaf_mode = pgm.scaffold_models(_empty_snap, mode="bind")  # ty: ignore[invalid-argument-type]
 

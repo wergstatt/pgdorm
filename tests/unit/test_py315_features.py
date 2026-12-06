@@ -47,3 +47,21 @@ def test_lazy_imports_defer_pydantic_and_optional_runtime_modules() -> None:
         check=False,
     )
     assert res.returncode == 0, res.stderr
+
+
+def test_lazy_imports_defer_migrate_and_pydantic_on_pgdorm_typing_import() -> None:
+    code = (
+        "import sys, pgdorm.typing\n"
+        "assert 'pgdorm.migrate' not in sys.modules, 'pgdorm.migrate was imported eagerly'\n"
+        "assert 'pgdorm.runtime._listen' not in sys.modules, '_listen was imported eagerly'\n"
+        "assert 'pgdorm.runtime._telemetry' not in sys.modules, '_telemetry was imported eagerly'\n"
+        "assert 'pydantic' not in sys.modules, 'pydantic was imported eagerly'\n"
+        "assert 'pydantic_core' not in sys.modules, 'pydantic_core was imported eagerly'\n"
+    )
+    res = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr

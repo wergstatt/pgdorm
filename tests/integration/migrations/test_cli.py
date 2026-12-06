@@ -237,7 +237,7 @@ async def test_cli_baseline_upgrade_and_config_guards(
 
     # Also verify human-readable `baseline --as-of` output on an isolated sibling schema
     base_schema = f"{pg_db.schema}_cli_base"
-    await pgm.apply_ddl(pg_db, pgm.create_schema(base_schema, if_not_exists=True))
+    await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema=base_schema, if_not_exists=True))
     try:
         rc, out, err = await _invoke(
             capsys,
@@ -259,7 +259,7 @@ async def test_cli_baseline_upgrade_and_config_guards(
         assert "Baselined" in out
         assert "20990101_aaaaaa_cli_text" in out
     finally:
-        await pgm.apply_ddl(pg_db, pgm.drop_schema(base_schema, if_exists=True, cascade=True))
+        await pgm.apply_ddl(pg_db, pgm.DropSchema(schema=base_schema, if_exists=True, cascade=True))
 
 
 async def test_cli_non_table_pgdorm_config_ignored(

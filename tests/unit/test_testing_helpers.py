@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from pgdorm.testing import (
     PG18_IMAGE,
     assert_compiles,
@@ -94,7 +95,7 @@ def test_explain_plan_structure_summary_and_snapshot_serializer() -> None:
             }
         }
     ]
-    plan = pg.ExplainPlan(
+    plan = pgt.ExplainPlan(
         "SELECT sample_id\n\nFROM t_0123456789ab.sample",
         json.dumps(raw_plan),
     )

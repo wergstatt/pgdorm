@@ -34,7 +34,7 @@ Non-blank, non-comment SLOC across the repository (excluding vendored `upstream/
 | pgdorm.migrate sub-layers flow strictly downward (_cli > _assimilate > _exec > _plan > _catalog > enums) | `layers` |
 | Private `_modules` are imported only inside their own package (cross-package imports use facades) | `private modules` |
 | No import cycles between sibling modules at any depth | `acyclic siblings` |
-| pgdorm.testing builds only on the root `pgdorm` facade | `forbidden` |
+| pgdorm.testing builds only on the root `pgdorm` and `pgdorm.typing` facades | `forbidden` |
 | Only pgdorm.testing imports the root `pgdorm` facade (no internal module reaches back up) | `protected` |
 <!-- /dorm:arch -->
 
@@ -110,9 +110,9 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 <!-- dorm:arch coupling -->
 | Package | Modules | Imports (efferent, Ce) | Imported by (afferent, Ca) | Instability |
 | :--- | ---: | :--- | ---: | ---: |
-| `testing` | 1 | `pgdorm` | 0 | 1.00 |
+| `testing` | 1 | `pgdorm`, `typing` | 0 | 1.00 |
 | `pgdorm` | 1 | `runtime`, `trigger`, `view`, `routine`, `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.90 |
-| `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `trigger`, `view`, `routine`, `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 0 | 1.00 |
+| `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `trigger`, `view`, `routine`, `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.92 |
 | `migrate` | 2 | `migrate._cli`, `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 1 | 0.86 |
 | `migrate._cli` | 9 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums` | 1 | 0.89 |
 | `migrate._assimilate` | 24 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.82 |
@@ -131,7 +131,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 **Most imported from other packages:** `pgdorm.model` (78), `pgdorm._pgdorm` (75), `pgdorm.migrate._catalog` (63), `pgdorm.enums` (57), `pgdorm.query` (31).
 
-**Widest importers:** `pgdorm.model` (23), `pgdorm.model._table` (17), `pgdorm.migrate._assimilate._runner` (16), `pgdorm.migrate._plan._ops` (13), `pgdorm.query` (13).
+**Widest importers:** `pgdorm.model` (23), `pgdorm.model._table` (17), `pgdorm.migrate._assimilate._runner` (16), `pgdorm.query` (13), `pgdorm.query._compile` (13).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -243,7 +243,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-wire/src/arrow/copy_in.rs` | 459 |
 | `crates/pgdorm-py/src/pool/mod.rs` | 455 |
 | `crates/pgdorm-py/src/query/compose.rs` | 441 |
-| `bench/adapters/pgdorm_adapter.py` | 430 |
+| `bench/adapters/pgdorm_adapter.py` | 425 |
 | `crates/pgdorm-wire/src/tx.rs` | 422 |
 | `crates/pgdorm-py/src/ddl_objects.rs` | 415 |
 | `bench/adapters/piccolo_adapter.py` | 414 |

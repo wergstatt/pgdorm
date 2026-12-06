@@ -2,6 +2,7 @@ from decimal import Decimal
 from typing import assert_type
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from tests.integration.models.grid.schema import (
     Edge,
     EdgeKind,
@@ -42,11 +43,11 @@ def verify_cti_grid_types() -> None:
     assert_type(line.length_km, Decimal)
 
     q_sub = pg.select(Substation).where(Substation.nominal_kv >= 220)
-    assert_type(q_sub, pg.Select[Substation])
+    assert_type(q_sub, pgt.Select[Substation])
 
     q_promote_raw = pg.insert_subtype(
         Generator, vertex_id=1, rated_mw=Decimal("100.00"), fuel_type="solar"
     )
-    assert_type(q_promote_raw, pg.InsertSubtype[Generator])
+    assert_type(q_promote_raw, pgt.InsertSubtype[Generator])
     q_promote = q_promote_raw.returning(Generator)
-    assert_type(q_promote, pg.Returning[Generator])
+    assert_type(q_promote, pgt.Returning[Generator])

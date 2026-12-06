@@ -58,11 +58,11 @@ def test_typed_expr_positive_inference() -> None:
     assert_type(case_opt, pg.Expr[str | None])
 
     q_scalar = pg.select_expr(pid_expr)
-    assert_type(q_scalar, pg.Select[tuple[int]])
+    assert_type(q_scalar, pgt.Select[tuple[int]])
     q_agg = pg.select(GuestReview).columns(
         GuestReview.title, pg.count(), pg.sum(GuestReview.score), pg.min(GuestReview.guest_id)
     )
-    assert_type(q_agg, pg.Select[tuple[str, int, Decimal | None, int | None]])
+    assert_type(q_agg, pgt.Select[tuple[str, int, Decimal | None, int | None]])
     assert pg.compile(q_agg).sql.startswith("SELECT")
     assert pg.compile(pg.select_expr(cast_expr, cast_expr2, cast_expr3, cast_expr4, cref)).sql
     assert pg.compile(pg.select_expr(case_req, case_opt, total_expr, qty_expr)).sql
@@ -177,7 +177,7 @@ def test_typed_col_to_assignments_for_dml_and_merge() -> None:
             exclude=["peanut_points"],
         )
     )
-    assert_type(mrg_by_name, pg.Merge[Guest, StageGuestFeed])
+    assert_type(mrg_by_name, pgt.Merge[Guest, StageGuestFeed])
     assert "MERGE INTO" in pg.compile(mrg_by_name).sql
 
     @dataclass(frozen=True, kw_only=True, slots=True)
@@ -192,7 +192,7 @@ def test_typed_col_to_assignments_for_dml_and_merge() -> None:
         .values(GuestDto(email="a@dorm.pt", first_name="A", last_name="B"), by_name=True, phone="1")
         .on_conflict_do_update(Guest.email, by_name=True, exclude=(Guest.peanut_points,))
     )
-    assert_type(ins_dto, pg.Insert[Guest])
+    assert_type(ins_dto, pgt.Insert[Guest])
     assert "ON CONFLICT" in pg.compile(ins_dto).sql
 
     ins_many_dto = pg.insert_many(
@@ -200,7 +200,7 @@ def test_typed_col_to_assignments_for_dml_and_merge() -> None:
         [GuestDto(email="a@dorm.pt", first_name="A", last_name="B")],
         by_name=True,
     ).on_conflict_do_update(Guest.email, by_name=True)
-    assert_type(ins_many_dto, pg.InsertMany[Guest])
+    assert_type(ins_many_dto, pgt.InsertMany[Guest])
     assert "EXCLUDED" in pg.compile(ins_many_dto).sql
 
     with pytest.raises(pg.QueryBuildError, match="does not belong"):

@@ -183,7 +183,7 @@ Reach for `pg.prepare()` when the SQL shape is fixed and executed repeatedly; ke
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prepared_decision_dynamic -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · prepared_decision_dynamic"
-def build_optional_guest_search(*, email: str | None = None, limit: int = 50) -> pg.Select[Guest]:
+def build_optional_guest_search(*, email: str | None = None, limit: int = 50) -> pgt.Select[Guest]:
     # Optional filters change the SQL shape per request — keep dynamic queries ad-hoc.
     q = pg.select(Guest)
     if email is not None:

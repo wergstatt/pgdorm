@@ -205,21 +205,16 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
         await self._pool.create_schema(self._schema)
         await self._pool.create_all(DoorEvent, CheckoutBooking, CheckoutCharge, RateFeed)
         await self._pool.create_all(FrontDeskNote, RevenueSummary, *STAY_TABLES)
-        await pgm.apply_ddl(
-            self._pool,
-            pgm.grant_schema(self._schema, role=RLS_ROLE, scope=pgm.enums.GrantScope.SCHEMA_USAGE),
-            pgm.grant_schema(self._schema, role=RLS_ROLE, scope=pgm.enums.GrantScope.ALL_TABLES),
-            pgm.grant_schema(self._schema, role=RLS_ROLE, scope=pgm.enums.GrantScope.ALL_SEQUENCES),
-            pgm.enable_rls(FrontDeskNote, force=True),
-            pgm.create_policy(
-                FrontDeskNote,
-                name="tenant_isolation",
-                using=FrontDeskNote.tenant_id
-                == pg.func("current_setting", "app.tenant_id", True, returns=str),
-                with_check=FrontDeskNote.tenant_id
-                == pg.func("current_setting", "app.tenant_id", True, returns=str),
-            ),
+        gs, tbl = pgm.enums.GrantScope, FrontDeskNote.__pg_table__
+        pred = "tenant_id = current_setting('app.tenant_id', true)"
+        grants = [
+            pgm.GrantSchema(schema=self._schema, role=RLS_ROLE, scope=s)
+            for s in (gs.SCHEMA_USAGE, gs.ALL_TABLES, gs.ALL_SEQUENCES)
+        ]
+        pol = pgm.CreatePolicy(
+            table=tbl, name="tenant_isolation", using_sql=pred, with_check_sql=pred
         )
+        await pgm.apply_ddl(self._pool, *grants, pgm.EnableRls(table=tbl, force=True), pol)
 
     async def close(self) -> None:
         if self._pool is not None:

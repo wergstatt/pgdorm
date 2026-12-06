@@ -100,7 +100,7 @@ async def detect_and_apply_explicit_rename(
     m_rename = pgm.Migration(
         version=pgm.new_migration_version(),
         title="rename_phone_to_contact_phone",
-        ops=(pgm.rename_column(Guest, old="phone", new="contact_phone"),),
+        ops=(pgm.RenameColumn(table="guest", old_name="phone", new_name="contact_phone"),),
     )
     app = pgm.MigrationApp(
         schemas=("core", "desk"),
@@ -130,7 +130,7 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
     tampered = pgm.Migration(
         version=m_rename.version,
         title=m_rename.title,
-        ops=(pgm.rename_column(Guest, old="phone", new="primary_phone"),),
+        ops=(pgm.RenameColumn(table="guest", old_name="phone", new_name="primary_phone"),),
     )
     try:
         await pgm.upgrade_schema(

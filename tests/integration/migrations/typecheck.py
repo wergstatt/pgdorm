@@ -2,6 +2,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
 import pgdorm.migrate._exec as pgm_exec
+from pgdorm import typing as pgt
 from tests.integration.migrations.schema import Account, AccountV2, Order, OrderStatusType
 
 
@@ -13,21 +14,38 @@ SAMPLE_MIGRATION = pgm.Migration(
     version="20261203_aaaaaa",
     title="sample_ops",
     ops=(
-        pgm.add_column(AccountV2.nickname),
-        pgm.set_not_null(Account.full_name),
-        pgm.drop_not_null(Account.full_name),
-        pgm.rename_column(Account, old="full_name", new="display_name"),
-        pgm.create_index(Order, Order.account_id, Order.amount),
-        pgm.add_unique(Account, Account.email),
-        pgm.add_check(Order, Order.amount >= 0, name="chk_amt"),
-        pgm.sync_type_table(OrderStatusType),
-        pgm.analyze_table(Account),
+        pgm.AddColumn(
+            table="account",
+            column=pgm.ColumnSnapshot(name="nickname", pg_type="text", nullable=True),
+        ),
+        pgm.SetNotNull(table="account", column="full_name"),
+        pgm.DropNotNull(table="account", column="full_name"),
+        pgm.RenameColumn(table="account", old_name="full_name", new_name="display_name"),
+        pgm.CreateIndex(
+            table="order",
+            index=pgm.IndexSnapshot(name="ix_order_acct_amt", columns=("account_id", "amount")),
+        ),
+        pgm.AddUnique(
+            table="account",
+            unique=pgm.UniqueSnapshot(name="uq_account_email", columns=("email",)),
+        ),
+        pgm.AddCheck(
+            table="order",
+            check=pgm.CheckSnapshot(name="chk_amt", expr_sql="amount >= 0"),
+        ),
+        pgm.SyncTypeTable(
+            table="order_status_type",
+            pk_column="order_status_type_id",
+            pk_pg_type="integer",
+            seeds=(("1", "pending"), ("2", "paid")),
+        ),
+        pgm.AnalyzeTable(table="account"),
         pgm.RunPython(name="backfill_nickname", fn=_backfill_nickname),
     ),
 )
 
 
-async def check_functional_dop_types(pool: pg.Pool, ro: pg.ReadPool) -> None:
+async def check_functional_dop_types(pool: pg.Pool, ro: pgt.ReadPool) -> None:
     app = pgm.MigrationApp(
         schemas=("public",),
         tables=(OrderStatusType, Account, Order),

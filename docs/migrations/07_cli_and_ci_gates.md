@@ -139,10 +139,11 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
         "\n".join(
             [
                 "import pgdorm as pg",
+                "from pgdorm import typing as pgt",
                 "import pgdorm.migrate as pgm",
                 "from tests.integration.migrations.schema import Account",
                 "",
-                "async def bad(ro: pg.ReadPool) -> None:",
+                "async def bad(ro: pgt.ReadPool) -> None:",
                 "    await pgm.sync_schema(ro, (Account,), title='bad')",
                 "    await pgm.upgrade_schema(ro, ())",
             ]

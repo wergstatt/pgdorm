@@ -162,14 +162,14 @@ def test_add_primary_key_restart_identity_unmanaged_index_and_serial_to_identity
         demo_item_id: pg.Col[int] = pg.pk(default=pg.identity())
         code: pg.Col[str] = pg.col()
 
-    pk_op = pgm.add_primary_key(DemoItem, DemoItem.demo_item_id)
-    pk_op_str = pgm.add_primary_key("demo_item", "demo_item_id", name="pk_custom")
-    rst_op = pgm.restart_identity(DemoItem, DemoItem.demo_item_id, start_with=42)
-    rst_op_str = pgm.restart_identity("demo_item", "demo_item_id", start_with=7)
+    expected_pk = auto_pk_ident("demo_item", ("demo_item_id",))
+    pk_op = pgm.AddPrimaryKey(table="demo_item", name=expected_pk, columns=("demo_item_id",))
+    pk_op_str = pgm.AddPrimaryKey(table="demo_item", name="pk_custom", columns=("demo_item_id",))
+    rst_op = pgm.RestartIdentity(table="demo_item", column="demo_item_id", start_with=42)
+    rst_op_str = pgm.RestartIdentity(table="demo_item", column="demo_item_id", start_with=7)
 
     plan = pgm.compile_plan((pk_op, pk_op_str, rst_op, rst_op_str), schema="app")
     sqls = [s.sql for s in plan.steps]
-    expected_pk = auto_pk_ident("demo_item", ("demo_item_id",))
     assert sqls == [
         f"ALTER TABLE app.demo_item\n  ADD CONSTRAINT {expected_pk} PRIMARY KEY (demo_item_id)",
         "ALTER TABLE app.demo_item\n  ADD CONSTRAINT pk_custom PRIMARY KEY (demo_item_id)",

@@ -4,6 +4,7 @@ import uuid
 import pytest
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from pgdorm.migrate import CreateSchema, DropSchema, apply_ddl
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.integration.runtime.pgbouncer.schema import (
@@ -199,7 +200,7 @@ async def test_unnamed_prepared_statements_custom_enum_and_domain_params(
     )
     try:
 
-        def build_query(mood: str, badge: str) -> pg.Select[pg.ResultRow]:
+        def build_query(mood: str, badge: str) -> pgt.Select[pg.ResultRow]:
             return pg.select_expr(
                 pg.cast(pg.lit(mood, pg_type="unnamed_mood"), "unnamed_mood", returns=str),
                 pg.cast(pg.lit(badge, pg_type="unnamed_badge"), "unnamed_badge", returns=str),

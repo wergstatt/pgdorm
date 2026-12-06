@@ -36,12 +36,15 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
     with pytest.raises(pg.UniqueViolationError):
         await pgm.apply_ddl(
             pg_db,
-            pgm.create_index(Tag, Tag.slug, name="idx_tag_slug_broken", unique=True),
+            pgm.CreateIndex(
+                table="tag",
+                index=pgm.IndexSnapshot(name="idx_tag_slug_broken", columns=("slug",), unique=True),
+            ),
             online=True,
         )
 
     nn_not_valid_plan = pgm.compile_plan(
-        [pgm.set_not_null(Tag.label, constraint_name="tag_label_not_null")],
+        [pgm.SetNotNull(table="tag", column="label", constraint_name="tag_label_not_null")],
         schema=pg_db.schema,
         online=True,
     )
@@ -214,7 +217,10 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
                 table="account",
                 column=pgm.ColumnSnapshot(name="good_col", pg_type="text", nullable=True),
             ),
-            pgm.create_index(Account, Account.full_name, name="idx_dup_fail", unique=True),
+            pgm.CreateIndex(
+                table="account",
+                index=pgm.IndexSnapshot(name="idx_dup_fail", columns=("full_name",), unique=True),
+            ),
         ),
     )
 
@@ -235,7 +241,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
     m_fixed = pgm.Migration(
         version=fail_ver,
         title="partial_fail",
-        ops=(pgm.analyze_table(Account),),
+        ops=(pgm.AnalyzeTable(table="account"),),
     )
     applied = await pgm.upgrade_schema(pg_db, [m_fixed])
     assert len(applied) == 1

@@ -8,6 +8,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
+from pgdorm import typing as pgt
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -318,7 +319,7 @@ async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
     assert updated.peanut_points == 25
 
     # Bulk UNNEST upsert preserves O(1) shape_hash across batch sizes + supports WHERE filter
-    def bulk(guests: list[Guest]) -> pg.Returning[Guest]:
+    def bulk(guests: list[Guest]) -> pgt.Returning[Guest]:
         return (
             pg.insert_many(Guest, guests)
             .on_conflict_do_update(

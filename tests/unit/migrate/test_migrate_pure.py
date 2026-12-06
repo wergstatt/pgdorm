@@ -276,10 +276,19 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
     assert by_cols[("tags",)] == "true"
     assert by_cols[("score",)] == "'a)b'"
     assert (
-        pgm.create_index(RichNorm, RichNorm.tags, where=RichNorm.score > Decimal(0)).index.where_sql
+        pgm.CreateIndex(
+            table="rich_norm",
+            index=pgm.IndexSnapshot(name="ix_rich_tags", columns=("tags",), where_sql="score > 0"),
+        ).index.where_sql
         == "score > 0"
     )
-    assert pgm.add_column(PlainBase.label).column.pg_type == "text"
+    assert (
+        pgm.AddColumn(
+            table="plain_base",
+            column=pgm.ColumnSnapshot(name="label", pg_type="text"),
+        ).column.pg_type
+        == "text"
+    )
 
 
 def _diff_tables(

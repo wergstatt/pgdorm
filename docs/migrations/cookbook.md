@@ -24,7 +24,7 @@ Adding `NOT NULL` without a `DEFAULT` raises `add_not_null_without_default` (`BR
 
 1. Add the column as nullable (`Col[str | None] = pg.col(default=None)`), render, and `upgrade`.
 2. Create a data backfill with `pgdorm new --title "backfill_phone_e164" --out-dir dorm/migrations` using `pgm.RunPython`.
-3. Change the column to `Col[str]` (non-null) and render — `pgdorm` emits `pgm.set_not_null(...)` using `CHECK (...) NOT VALID` + `VALIDATE CONSTRAINT` (online `SHARE UPDATE EXCLUSIVE` scan).
+3. Change the column to `Col[str]` (non-null) and render — `pgdorm` emits `pgm.SetNotNull(...)` using `CHECK (...) NOT VALID` + `VALIDATE CONSTRAINT` (online `SHARE UPDATE EXCLUSIVE` scan).
 
 ---
 

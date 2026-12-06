@@ -7,6 +7,7 @@ import tokenize
 import pytest
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from tests.architecture._common import PKG_ROOT, REPO_ROOT, TESTS_ROOT, is_dataclass_class
 
 
@@ -118,9 +119,9 @@ def test_zero_raw_sql_api_and_internal_discipline() -> None:
 
     for cls in (
         pg.Pool,
-        pg.ReadPool,
+        pgt.ReadPool,
         pg.Transaction,
-        pg.ReadTransaction,
+        pgt.ReadTransaction,
         rust_mod.RustPool,
         rust_mod.RustTx,
     ):

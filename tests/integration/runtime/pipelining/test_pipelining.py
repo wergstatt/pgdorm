@@ -5,6 +5,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm import typing as pgt
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -32,20 +33,30 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
     # `pgdorm_rls_user` (NOLOGIN NOBYPASSRLS) is provisioned once at container bootstrap.
     await pgm.apply_ddl(
         pg_db,
-        pgm.grant_schema("core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.SCHEMA_USAGE),
-        pgm.grant_schema("core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_TABLES),
-        pgm.grant_schema("core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_SEQUENCES),
-        pgm.grant_schema("desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.SCHEMA_USAGE),
-        pgm.grant_schema("desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_TABLES),
-        pgm.grant_schema("desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_SEQUENCES),
-        pgm.enable_rls(Dormitory, force=True),
-        pgm.create_policy(
-            Dormitory,
+        pgm.GrantSchema(
+            schema="core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.SCHEMA_USAGE
+        ),
+        pgm.GrantSchema(
+            schema="core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_TABLES
+        ),
+        pgm.GrantSchema(
+            schema="core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_SEQUENCES
+        ),
+        pgm.GrantSchema(
+            schema="desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.SCHEMA_USAGE
+        ),
+        pgm.GrantSchema(
+            schema="desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_TABLES
+        ),
+        pgm.GrantSchema(
+            schema="desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_SEQUENCES
+        ),
+        pgm.EnableRls(table=Dormitory.__pg_table__, force=True),
+        pgm.CreatePolicy(
+            table=Dormitory.__pg_table__,
             name="tenant_isolation",
-            using=Dormitory.country
-            == pg.func("current_setting", "app.tenant_id", True, returns=str),
-            with_check=Dormitory.country
-            == pg.func("current_setting", "app.tenant_id", True, returns=str),
+            using_sql="country = current_setting('app.tenant_id', true)",
+            with_check_sql="country = current_setting('app.tenant_id', true)",
         ),
         schema="core",
     )
@@ -109,8 +120,8 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
 
 @pytest.mark.pool_mode("direct")
 async def test_wavefront_two_wave_pipeline(dorm_db: TestDB, pg_snapshot: Any) -> None:
-    h_plans: pg.PipeHandle[RatePlan] | None = None
-    h_readback: pg.PipeHandle[Dormitory] | None = None
+    h_plans: pgt.PipeHandle[RatePlan] | None = None
+    h_readback: pgt.PipeHandle[Dormitory] | None = None
 
     async with (
         dorm_db.trace() as tr,
@@ -131,7 +142,7 @@ async def test_wavefront_two_wave_pipeline(dorm_db: TestDB, pg_snapshot: Any) ->
         )
 
         @pipe.wave
-        def wave2(p: pg.Pipeline) -> None:
+        def wave2(p: pgt.Pipeline) -> None:
             nonlocal h_plans, h_readback
             dorm = h_dorm.one()
             h_plans = p.add(
