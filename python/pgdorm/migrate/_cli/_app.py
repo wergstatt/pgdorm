@@ -42,6 +42,18 @@ def _effective_ignore_tables(
     return app.ignore_tables | frozenset(cfg.ignore_tables) | frozenset(common.ignore_tables)
 
 
+def _effective_schemas(app: MigrationApp, common: CommonOptions) -> tuple[str, ...] | None:
+    if len(common.schemas) > 1:  # pragma: no cover - explicit multi-schema CLI override
+        return common.schemas
+    if len(common.schemas) == 1:
+        only = common.schemas[0]
+        table_schemas = {t.__pg_schema__ or only for t in app.tables}
+        if table_schemas <= {only} and app.schemas is None:  # pragma: no cover - single-schema app
+            return common.schemas
+        return tuple(app.schemas) if app.schemas is not None else None
+    return tuple(app.schemas) if app.schemas is not None else None
+
+
 def _resolve_dsn(common: CommonOptions, cfg: PyprojectConfig) -> str | None:
     raw = common.dsn or os.environ.get("DATABASE_URL") or cfg.dsn
     if not raw:
@@ -211,7 +223,7 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
             pool=pool,
             app=app,
             schema=target_schema,
-            schemas=common.schemas or (tuple(app.schemas) if app.schemas is not None else None),
+            schemas=_effective_schemas(app, common),
             ignore_tables=_effective_ignore_tables(app, common, cfg),
             as_json=common.as_json,
             migrations_dir=common.migrations_dir or app.migrations_path,

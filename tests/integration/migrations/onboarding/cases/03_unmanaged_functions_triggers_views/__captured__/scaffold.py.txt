@@ -5,8 +5,14 @@ import pgdorm.migrate as pgm
 class Guest(pg.Table, schema='public'):
     guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str]
-    tags: pg.Col[list[str]] = pg.col(index=True, default=[])
+    tags: pg.Col[list[str]] = pg.col(default=[])
     active: pg.Col[bool] = pg.col(default=True)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Index(cls.tags, using=pg.enums.IndexMethod.GIN),
+        )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(

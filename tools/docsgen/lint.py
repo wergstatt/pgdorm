@@ -9,7 +9,11 @@ from docsgen.cast import CAST, character
 from docsgen.code_fence_check import check_no_unlinked_python
 from docsgen.examples import discover_examples
 from docsgen.paths import ART_DIR, ASSETS_DIR, DOCS_DIR, MKDOCS_YML, REPO_ROOT
-from docsgen.prose_api_check import check_hazard_suggestions, check_prose_api_names
+from docsgen.prose_api_check import (
+    check_hazard_suggestions,
+    check_prose_api_names,
+    check_readme_prose,
+)
 from docsgen.prose_truth_check import (
     check_fenced_pgdorm_imports,
     check_onboarding_rule_claims,
@@ -316,6 +320,7 @@ def check_all() -> list[str]:
     errors += check_no_rasters()
     errors += check_token_contrast()
     errors += check_hazard_suggestions()
+    errors += check_readme_prose()
     errors += check_reference()
     errors += check_example_intent_comments()
     errors += check_unreferenced_public_api()

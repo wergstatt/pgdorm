@@ -92,7 +92,7 @@ WHERE pg_namespace.nspname <> $1
 
 -- flush 4 · 1 RTT
 -- [1] → 6 rows
-SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition
+SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition, pg_class.reltuples
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1
@@ -266,7 +266,7 @@ WHERE pg_namespace.nspname <> $1
 
 -- flush 12 · 1 RTT
 -- [1] → 6 rows
-SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition
+SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition, pg_class.reltuples
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1

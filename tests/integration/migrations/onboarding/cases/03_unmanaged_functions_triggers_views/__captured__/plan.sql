@@ -54,6 +54,9 @@ ALTER TABLE public.guest
 -- [10] (ACCESS EXCLUSIVE) Rename constraint guests_pkey to pk_wseermiz on guest
 ALTER TABLE public.guest
   RENAME CONSTRAINT guests_pkey TO pk_wseermiz;
+-- [11] (ACCESS EXCLUSIVE) Rename index idx_guests_tags_gin to ix_iohqdccu on guest
+ALTER INDEX public.idx_guests_tags_gin
+  RENAME TO ix_iohqdccu;
 
 -- ===========================================================================
 -- PHASE 3 (POST-DDL): Recreate adjusted views, matviews, and routines here
@@ -70,8 +73,3 @@ COMMIT;
 -- ===========================================================================
 -- [post-1] (SHARE UPDATE EXCLUSIVE) Drop index idx_guests_lower_email
 DROP INDEX CONCURRENTLY IF EXISTS public.idx_guests_lower_email;
--- [post-2] (SHARE UPDATE EXCLUSIVE) Drop index idx_guests_tags_gin
-DROP INDEX CONCURRENTLY IF EXISTS public.idx_guests_tags_gin;
--- [post-3] (SHARE UPDATE EXCLUSIVE) Create index ix_mjeoened on guest
-CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_mjeoened
-  ON public.guest (tags);

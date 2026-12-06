@@ -297,7 +297,7 @@ fn golden_set_op_recursive_cte_lateral_nested_and_explain() {
         }],
         main: QueryAst::Select(Box::new(SelectStmt {
             is_cte_ref: true,
-        unnest_from: None,
+            unnest_from: None,
             table: "tree".into(),
             schema: None,
             ..s1

@@ -685,6 +685,7 @@
 /reference/queries-and-dml/#select-builders
 /reference/queries-and-dml/#select-select
 /reference/queries-and-dml/#select_expr-select_expr
+/reference/queries-and-dml/#unnest-unnest
 /reference/queries-and-dml/#select-select_1
 /reference/queries-and-dml/#insert-update-delete-merge
 /reference/queries-and-dml/#insert-insert
@@ -1095,6 +1096,7 @@
 /reference/typing-and-testing/#dmlstatement-dmlstatement
 /reference/typing-and-testing/#generated-generated
 /reference/typing-and-testing/#tableconstraint-tableconstraint
+/reference/typing-and-testing/#unnestsource-unnestsource
 /reference/typing-and-testing/#exprarg-exprarg
 /reference/typing-and-testing/#exprbase-exprbase
 /reference/typing-and-testing/#hydrationtarget-hydrationtarget

@@ -99,7 +99,7 @@ WHERE pg_namespace.nspname <> $1
 
 -- flush 6 · 1 RTT
 -- [1] → 9 rows
-SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition
+SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition, pg_class.reltuples
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1
@@ -273,7 +273,7 @@ WHERE pg_namespace.nspname <> $1
 
 -- flush 14 · 1 RTT
 -- [1] → 9 rows
-SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition
+SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition, pg_class.reltuples
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1
@@ -505,7 +505,7 @@ WHERE pg_namespace.nspname <> $1
 
 -- flush 23 · 1 RTT
 -- [1] → 9 rows
-SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition
+SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition, pg_class.reltuples
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1
@@ -847,6 +847,14 @@ JOIN public.room_kind USING (room_kind_id)
 
 -- flush 38 · 1 RTT
 -- [1] → 1 row
+SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_id DESC
+LIMIT $3
+
+-- flush 39 · 1 RTT
+-- [1] → 1 row
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -866,7 +874,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 39 · 1 RTT
+-- flush 40 · 1 RTT
 -- [1] → 5 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
@@ -912,14 +920,6 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
-
--- flush 40 · 1 RTT
--- [1] → 1 row
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_id DESC
-LIMIT $3
 
 -- flush 41 · 1 RTT
 -- [1] → 1 row
@@ -1182,6 +1182,14 @@ VALUES ($1, $2, $3, $4, $5)
 
 -- flush 52 · 1 RTT
 -- [1] → 1 row
+SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_id DESC
+LIMIT $3
+
+-- flush 53 · 1 RTT
+-- [1] → 1 row
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -1201,7 +1209,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 53 · 1 RTT
+-- flush 54 · 1 RTT
 -- [1] → 9 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
@@ -1247,14 +1255,6 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
-
--- flush 54 · 1 RTT
--- [1] → 1 row
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_id DESC
-LIMIT $3
 
 -- flush 55 · 1 RTT
 -- [1] → 1 row
@@ -1330,7 +1330,7 @@ WHERE pg_namespace.nspname <> $1
 
 -- flush 58 · 1 RTT
 -- [1] → 14 rows
-SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition
+SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition, pg_class.reltuples
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1

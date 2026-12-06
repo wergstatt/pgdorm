@@ -67,7 +67,7 @@ def _infer_col_type(col_name: str, values: Sequence[PgValue]) -> RustPgType:
     for v in values:
         if v is not None:
             pg_type = lit(v)._pg_type
-            if pg_type is None:
+            if pg_type is None:  # pragma: no cover - lit() always assigns _pg_type
                 raise QueryBuildError(
                     f"Cannot infer PostgreSQL type for pg.unnest() column {col_name!r}"
                 )

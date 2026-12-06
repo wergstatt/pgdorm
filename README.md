@@ -89,10 +89,13 @@ suite (100% Python branch coverage, zero mocks, live PostgreSQL 18 & PgBouncer t
 executable doc transcripts) so agents pay the verification cost while context is fresh
 rather than pushing surprises into CI.
 
-My ask to you is simple: if this sounds like something you'd enjoy using, give it a test
-ride on a side project or staging branch while we're pre-v1 and
-[report back with an issue](https://gitlab.com/wergstatt/pgdorm/-/work_items). I don't want
-to waste your time — feel free to point your own agent at our
+We already stress-test `pgdorm` by pointing clean-room agents — armed only with the PyPI
+wheel and our docs — at real open-source PostgreSQL projects to assimilate them. That keeps
+flushing out sharp edges, though we don't pretend synthetic trials will get us all the way
+to what real production apps hit. So my ask to you is simple: if this sounds like something
+you'd enjoy using, give it a test ride on a side project or staging branch while we're
+pre-v1 and [report back with an issue](https://gitlab.com/wergstatt/pgdorm/-/work_items). I
+don't want to waste your time — feel free to point your own agent at our
 [Coming From Other ORMs](https://pgdorm.wergstatt.eu/guide/coming-from-other-orms/) and
 [Assimilation](https://pgdorm.wergstatt.eu/assimilation/) guides and see where it stumbles.
 That feels like the only honest, empirical way to learn what real-world apps need. Open an
@@ -139,7 +142,9 @@ class TariffQuote(pg.Table, schema="desk"):
 #### Relational Join Sugar (the Cherry on Top)
 
 - Built-in index discipline: `JoinLintError` catches unindexed foreign keys and missing
-  composite B-tree prefixes at compile time so queries don't quietly fall back to bad plans.
+  composite B-tree prefixes at compile time so queries don't quietly fall back to bad plans
+  — and when a scan *is* intentional, `.allow_seq_scan(reason="...")` makes the exception
+  explicit, visible in code review, and lintable.
 - See the exact compiled, unquoted SQL and live `EXPLAIN` plans in
   [Field Note 8 (Semi & Anti Joins)](https://pgdorm.wergstatt.eu/story/field_notes_semi_and_anti_joins/)
   and [Field Note 9 (ASOF & k-NN Joins)](https://pgdorm.wergstatt.eu/story/field_notes_asof_and_knn_joins/).
@@ -188,14 +193,14 @@ old_pts, new_pts = await pool.one(
 )
 
 # Parent + child INSERT + COMMIT fused into 1 network round-trip (zero Python await in between)
-async with pool.transaction() as tx:
-    dorm, room = await tx.pipeline(
-        pg.insert(Dormitory).values(new_dorm).returning(Dormitory),
+async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+    h_dorm = pipe.add(pg.insert(Dormitory).values(new_dorm).returning(Dormitory))
+    h_room = pipe.add(
         pg.insert(Room)
         .values(Room(dormitory_id=pg.currval(Dormitory.dormitory_id), ...))
-        .returning(Room),
-        commit=True,
+        .returning(Room)
     )
+dorm, room = h_dorm.one(), h_room.one()
 ```
 
 #### Zero-Copy Arrow into Polars & DuckDB
@@ -215,5 +220,5 @@ df = pl.DataFrame(await pool.copy_to_arrow(Booking))
 
 - **New to `pgdorm`?** Start with [First Shift](https://pgdorm.wergstatt.eu/guide/first-shift/) or follow [The Elephant Dormitory](https://pgdorm.wergstatt.eu/story/).
 - **Coming from SQLAlchemy, Django, SQLModel, Tortoise, Piccolo, or Peewee?** Check [Coming From Other ORMs](https://pgdorm.wergstatt.eu/guide/coming-from-other-orms/) and [Schema Assimilation](https://pgdorm.wergstatt.eu/assimilation/).
-- **Curious about numbers?** Browse the [7-ORM Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/).
+- **Curious about numbers?** Browse the [8-ORM Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/).
 - **License:** MIT.

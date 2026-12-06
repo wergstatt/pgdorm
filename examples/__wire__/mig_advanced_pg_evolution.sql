@@ -961,7 +961,7 @@ VALUES ($1, $2, $3, $4, $5)
 -- [1]
 BEGIN READ ONLY
 -- [2] → 1 row
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
+SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity, pg_class.reltuples
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2

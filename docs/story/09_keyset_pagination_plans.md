@@ -1,7 +1,7 @@
 # Chapter 9 — The Endless Guest List
 
 <!-- dorm:hero -->
-**Path 4 · Chapter 9** · 🕛 Month 2 · 20:15 · ⏱ 6 min read · 🥜🥜🥜◌◌
+**Path 4 · Chapter 9** · 🕛 Month 2 · 20:15 · ⏱ 7 min read · 🥜🥜🥜◌◌
 
 `pg.tuple_()` · `keyset pagination` · `explain()` · `lateral_jsonb()`
 
@@ -37,7 +37,7 @@ A growing guest directory exposes two silent performance killers: `OFFSET` pagin
 In [`examples/schema/__init__.py`](../../examples/schema/__init__.py), `Guest` declares a composite index matching the sort order: `pg.Index("last_name", "guest_id")` (named deterministically via `ix_<8-char-hash>`). Adding `guest_id` as a tie-breaker guarantees a strict total order even when two elephants share a last name (like Pip and Dumbo Kinabatangan).
 
 <!-- dorm:code keyset_pagination_plans#paginate_guest_directory -->
-```python title="examples/keyset_pagination_plans.py · paginate_guest_directory" hl_lines="7 21 31 39"
+```python title="examples/keyset_pagination_plans.py · paginate_guest_directory" hl_lines="7 21 31 41 49"
 async def paginate_guest_directory(pool: pg.Pool) -> None:
     # Page 1: deterministic tie-breaker on `(last_name, guest_id)` matches `idx_guest_directory`.
     page1 = await pool.all(
@@ -69,6 +69,16 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     )
     print("page 3:", [g.full_name for g in page3])
     # => page 3: ['Dumbo Kinabatangan', 'Bram Pleistocene']
+
+    # Bounded UI jumps can still use explicit OFFSET with a documented reason.
+    offset_page = await pool.all(
+        pg.select(Guest)
+        .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
+        .limit(2)
+        .offset(2, reason="small bounded admin preview")
+    )
+    print("offset page 2:", [g.full_name for g in offset_page])
+    # => offset page 2: ['Jumbo Kalahari', 'Pip Kinabatangan']
 
     dir_idx = next(
         i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
@@ -132,7 +142,7 @@ async def nested_rooms_with_lateral_jsonb(pool: pg.Pool) -> None:
 
 <!-- dorm:wire keyset_pagination_plans -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 4 statements in 4 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 5 statements in 5 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -160,6 +170,14 @@ LIMIT $3;
 -- → 2 rows
 
 -- ── round trip 4 ──
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+FROM desk.guest
+ORDER BY last_name ASC, guest_id ASC
+LIMIT $1
+OFFSET $2;
+-- → 2 rows
+
+-- ── round trip 5 ──
 WITH _p AS NOT MATERIALIZED (
   SELECT dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
   FROM core.dormitory

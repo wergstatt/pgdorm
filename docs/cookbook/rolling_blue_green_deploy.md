@@ -76,7 +76,7 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
             f"cli objects-sync rc={rc_sync} written={len(sync_payload['written'])} | "
             f"objects-check rc={rc_chk} in_sync={chk_payload['in_sync']}"
         )
-        # => cli objects-sync rc=0 written=0 | objects-check rc=0 in_sync=True
+        # => cli objects-sync rc=0 written=7 | objects-check rc=0 in_sync=True
 ```
 <!-- /dorm:code -->
 

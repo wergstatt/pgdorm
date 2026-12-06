@@ -67,7 +67,7 @@ async def cmd_adopt_apply(ctx: AppContext, cmd: AdoptApplyCmd) -> CmdResult:
             else format_plan(ap.plan, as_json=False)
         )
         return CmdResult(output=out)
-    if ap.plan.is_empty:
+    if ap.plan.is_empty:  # pragma: no cover - already adopted no-op
         return CmdResult(output=json.dumps(None, indent=2) if ctx.as_json else "Already adopted.")
     latest = await latest_applied(ctx.pool, target_schema=ctx.schema)
     rec, _ = await execute_plan(

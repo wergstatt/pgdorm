@@ -165,10 +165,7 @@ pub enum MergeReturningItem {
     TargetCol(String),
     Old(String),
     New(String),
-    Expr {
-        expr: Expr,
-        alias: Option<String>,
-    },
+    Expr { expr: Expr, alias: Option<String> },
 }
 
 /// Source relation for PostgreSQL `MERGE ... USING <source> AS s` (O5).

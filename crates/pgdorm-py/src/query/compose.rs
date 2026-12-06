@@ -3,9 +3,9 @@
 use pgdorm_compiler::{
     compile_cti_insert, compile_insert_subtype, compile_lateral_jsonb, compile_merge,
     compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch, CtiInsertStep,
-    CtiInsertStmt, InsertSubtypeStmt, LateralJsonbStmt, LockMode, MergeAction,
-    MergeClause, MergeSource, MergeStmt, OnConflict, OnConflictAction, OrderBy,
-    QueryAst, ReturningItem, SearchOrder, SetOpKind, SetOpStmt, UpdateValue, WithStmt,
+    CtiInsertStmt, InsertSubtypeStmt, LateralJsonbStmt, LockMode, MergeAction, MergeClause,
+    MergeSource, MergeStmt, OnConflict, OnConflictAction, OrderBy, QueryAst, ReturningItem,
+    SearchOrder, SetOpKind, SetOpStmt, UpdateValue, WithStmt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -148,9 +148,7 @@ pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
             ) = src_payload.extract()?;
             let mut parsed_types = Vec::with_capacity(col_types.len());
             let mut parsed_arrays = Vec::with_capacity(col_arrays.len());
-            for (col_idx, (ty_obj, py_col)) in
-                col_types.iter().zip(col_arrays.iter()).enumerate()
-            {
+            for (col_idx, (ty_obj, py_col)) in col_types.iter().zip(col_arrays.iter()).enumerate() {
                 let ty = extract_pg_type(&ty_obj)?;
                 let py_list = py_col.cast::<PyList>()?;
                 let col_name = columns.get(col_idx).map(String::as_str).unwrap_or("?");
@@ -404,7 +402,8 @@ pub(super) fn build_cti_insert(spec: PyCtiInsertSpec<'_>) -> PyResult<PyCompiled
 }
 
 pub(super) fn build_insert_subtype(spec: PyInsertSubtypeSpec<'_>) -> PyResult<PyCompiledQuery> {
-    let typed_vals = parse_insert_values(&spec.table, &spec.columns, &spec.values, &spec.value_types)?;
+    let typed_vals =
+        parse_insert_values(&spec.table, &spec.columns, &spec.values, &spec.value_types)?;
     Ok(PyCompiledQuery::from_compiled(compile_insert_subtype(
         &InsertSubtypeStmt {
             schema: spec.schema,

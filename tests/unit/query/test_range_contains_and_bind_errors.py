@@ -55,8 +55,4 @@ def test_ffi_bind_errors_include_table_column_and_row_index() -> None:
         )
 
     with pytest.raises(TypeError, match=r"guest\.peanut_points"):
-        pg.compile(
-            pg.update(Guest)
-            .set(peanut_points="not-an-int")
-            .where(Guest.guest_id == 1)
-        )
+        pg.compile(pg.update(Guest).set(peanut_points="not-an-int").where(Guest.guest_id == 1))

@@ -71,15 +71,11 @@ def _visit_node(
                 _visit_target(src, bound, seen, order)
         case InsertFromSelect():
             _visit_node(node._source, bound, seen, order)
-        case Cte() | WriteCte():
-            _visit_target(node, bound, seen, order)
         case _:
             return
 
 
-def collect_unbound_ctes(
-    node: object, *, bound: frozenset[str] = frozenset()
-) -> tuple[Cte, ...]:
+def collect_unbound_ctes(node: object, *, bound: frozenset[str] = frozenset()) -> tuple[Cte, ...]:
     """Collect referenced read `Cte`s in topological order; reject unbound `WriteCte`s."""
     seen: dict[str, Cte] = {}
     order: list[Cte] = []

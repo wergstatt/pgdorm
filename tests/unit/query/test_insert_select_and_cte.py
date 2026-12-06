@@ -173,3 +173,22 @@ def test_eight_column_select_and_server_json_wrapping() -> None:
     del_q = compile_statement(pg.delete(DoorEvent).where(DoorEvent.door_event_id == 0))
     with pytest.raises(ValueError, match="returning"):
         del_q.wrap_server_json(False)
+
+
+def test_cte_hoist_recursive_direct_and_unnest_all_cols() -> None:
+    from tests.test_support.dorm import Dormitory
+
+    # Unbound recursive CTE inside explicit with_() hoists it and visits recursive_step.
+    base_q = pg.select(Dormitory).columns(Dormitory.dormitory_id)
+    rec = pg.recursive_cte(
+        "dorm_tree", base_q, lambda self: pg.select(self).columns(self.col("dormitory_id"))
+    )
+    other = pg.cte("other_dorms", pg.select(Dormitory).columns(Dormitory.dormitory_id))
+    composed = pg.with_(other, query=pg.select(rec).columns(rec.col("dormitory_id")))
+    sql = pg.compile(composed).sql
+    assert "dorm_tree" in sql
+    assert "other_dorms" in sql
+
+    # pg.select(pg.unnest(...)) without .columns(...) projects all unnest columns.
+    u_sql = pg.compile(pg.select(pg.unnest(n=[1, 2]))).sql
+    assert ".n" in u_sql

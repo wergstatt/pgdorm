@@ -1,7 +1,7 @@
 # Chapter 3 — The 01:00 Herd
 
 <!-- dorm:hero -->
-**Foundation · Chapter 3** · 🕛 Night 1 · 01:00 · ⏱ 8 min read · 🥜🥜◌◌◌
+**Foundation · Chapter 3** · 🕛 Night 1 · 01:00 · ⏱ 9 min read · 🥜🥜◌◌◌
 
 `insert_many()` · `UNNEST WITH ORDINALITY` · `in_any() → = ANY($1)` · `on_conflict_do_update()`
 
@@ -90,7 +90,7 @@ async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
 ## 2. Import, look up and sync the herd
 
 <!-- dorm:code bulk_insert_and_upsert#import_and_sync_herd -->
-```python title="examples/bulk_insert_and_upsert.py · import_and_sync_herd" hl_lines="34 45 78 79"
+```python title="examples/bulk_insert_and_upsert.py · import_and_sync_herd" hl_lines="34 45 78 79 99"
 async def import_and_sync_herd(pool: pg.Pool) -> None:
     # insert_many binds one array per column via UNNEST WITH ORDINALITY, so 3 guests or 3,000
     # share one SQL text and one prepared-statement entry in pg_stat_statements.
@@ -170,6 +170,26 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
         print(f"synced {g.full_name} [{g.loyalty_tier_type_id.name}] phone={g.phone}")
         # => synced Koko Odzala-Mbomo [SILVER] phone=+242 06 555 010
         # => synced Pip Kinabatangan [CALF] phone=None
+
+    # Inline pg.unnest(...) + auto-hoisted Update.from_(cte) applies batch bonuses in 1 RTT.
+    bonus_src = pg.unnest(
+        email=["jumbo@savanna.org", "koko@congo.org"],
+        bonus=[500, 750],
+    ).as_("b")
+    bonus_cte = pg.cte(
+        "bonus_batch",
+        pg.select(bonus_src).columns(bonus_src.col("email", str), bonus_src.col("bonus", int)),
+    )
+    credited = await pool.all(
+        pg.update(Guest)
+        .from_(bonus_cte)
+        .set(peanut_points=Guest.peanut_points + bonus_cte.col("bonus", int))
+        .where(Guest.email == bonus_cte.col("email", str))
+        .returning(Guest.first_name, Guest.peanut_points)
+    )
+    credited_sorted = sorted(credited, key=lambda r: str(r[0]))
+    print(f"credited via unnest+from_(cte): {[(r[0], r[1]) for r in credited_sorted]}")
+    # => credited via unnest+from_(cte): [('Jumbo', 500), ('Koko', 750)]
 ```
 <!-- /dorm:code -->
 
@@ -210,7 +230,7 @@ RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_
 
 <!-- dorm:wire bulk_insert_and_upsert -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 7 statements in 6 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 8 statements in 7 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 2 statements pipelined ──
@@ -258,6 +278,18 @@ ON CONFLICT (email) DO UPDATE SET
   preferences = EXCLUDED.preferences,
   marketing_opt_in = EXCLUDED.marketing_opt_in
 RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at;
+-- → 2 rows
+
+-- ── round trip 7 ──
+WITH bonus_batch AS (
+  SELECT b.email, b.bonus
+  FROM unnest($1, $2) WITH ORDINALITY AS b(email, bonus, ord)
+)
+UPDATE desk.guest
+SET peanut_points = guest.peanut_points + bonus_batch.bonus
+FROM bonus_batch
+WHERE guest.email = bonus_batch.email
+RETURNING first_name, peanut_points;
 -- → 2 rows
 ```
 

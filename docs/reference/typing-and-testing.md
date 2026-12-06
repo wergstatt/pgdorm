@@ -112,6 +112,21 @@ type TableConstraint = (
 
 Union of all table-level constraint and partitioning descriptors returned from `@classmethod def __constraints__(cls) -> tuple[TableConstraint, ...]`.
 
+### `UnnestSource` {#UnnestSource}
+
+<!-- dorm:sig pgdorm.typing:UnnestSource -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class UnnestSource:
+    alias: str = "u"
+    columns: tuple[str, ...]
+    column_types: tuple[RustPgType, ...]
+    column_arrays: tuple[tuple[PgValue, ...], ...]
+```
+<!-- /dorm:sig -->
+
+Typed inline `unnest($1::T[], ...) WITH ORDINALITY` table source returned by `pg.unnest(...)`, exposing `.as_(alias)`, `.col(name, py_type)`, `.ord`, and column attribute access.
+
 Union of all write DML statement builders.
 
 ### `ExprArg` {#ExprArg}

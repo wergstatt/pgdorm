@@ -50,7 +50,7 @@ def filter_extension_rels(
     ext_owned_tables = tuple(
         sorted(
             (str(name_raw), ext_owner_by_oid[as_int(oid_raw)])
-            for oid_raw, name_raw, kind_raw, is_part_raw in raw_rels
+            for oid_raw, name_raw, kind_raw, is_part_raw, *_ in raw_rels
             if as_int(oid_raw) in ext_owner_by_oid
             and str(kind_raw) in ("r", "p")
             and not bool(is_part_raw)

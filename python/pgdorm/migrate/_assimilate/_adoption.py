@@ -109,7 +109,7 @@ def _fk_sort_key(fk: FkSnapshot) -> int:
 
 
 def _dedup_fk_role(role: str, proj_ref_col: str) -> str:
-    if not role:
+    if not role:  # pragma: no cover - callers only pass non-empty roles
         return ""
     ref_stem = proj_ref_col.removesuffix("_id") if proj_ref_col.endswith("_id") else proj_ref_col
     role_tokens = role.split("_")
@@ -130,7 +130,7 @@ def _clamp_fk_ident(role: str, proj_ref_col: str) -> str:
     max_role = PG_MAX_IDENT_BYTES - suffix_bytes
     if max_role > 0:
         trimmed = role.encode("utf-8")[:max_role].decode("utf-8", errors="ignore").rstrip("_")
-        if trimmed:
+        if trimmed:  # pragma: no branch - non-empty role prefix
             return f"{trimmed}_{proj_ref_col}"
     return clamp_pg_ident(desired)
 
@@ -231,8 +231,7 @@ def _align_all_table_fks(
     type_tables: frozenset[str],
 ) -> None:
     """Iteratively align FK columns until chained composite FKs converge."""
-    changed = True
-    while changed:
+    for _ in range(len(target_by_src) + 1):
         changed = False
         for src in sorted(target_by_src):
             if _align_table_fks(
@@ -244,6 +243,8 @@ def _align_all_table_fks(
                 type_tables,
             ):
                 changed = True
+        if not changed:
+            break
 
 
 def suggest_adoption_map(

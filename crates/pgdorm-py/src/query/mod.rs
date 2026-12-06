@@ -128,12 +128,8 @@ impl PyCompiledQuery {
 
     #[staticmethod]
     fn compile_insert<'py>(spec: PyInsertSpec<'py>) -> PyResult<Self> {
-        let values = parse_insert_values(
-            &spec.table,
-            &spec.columns,
-            &spec.values,
-            &spec.value_types,
-        )?;
+        let values =
+            parse_insert_values(&spec.table, &spec.columns, &spec.values, &spec.value_types)?;
         let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict.as_ref())?;
         let stmt = InsertStmt {
             schema: spec.schema,

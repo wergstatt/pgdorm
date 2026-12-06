@@ -874,3 +874,31 @@ def test_scaffold_adopts_conventional_audit_columns_as_stamps() -> None:
     # A naive `timestamp` created_at is not a stamp: it keeps its own type and default.
     assert code.count("pg.created_at()") == 1
     _exec_scaffold(code)
+
+
+def test_render_str_literal_default_numeric_and_float() -> None:
+    live = pgm.SchemaSnapshot(
+        schema="public",
+        tables={
+            "rate": pgm.TableSnapshot(
+                name="rate",
+                columns=(
+                    pgm.ColumnSnapshot(name="rate_id", pg_type="bigint", primary_key=True),
+                    pgm.ColumnSnapshot(
+                        name="amount",
+                        pg_type="numeric(10, 2)",
+                        default_sql="'12.34'::numeric",
+                    ),
+                    pgm.ColumnSnapshot(
+                        name="ratio",
+                        pg_type="double precision",
+                        default_sql="'1.5'::double precision",
+                    ),
+                ),
+            ),
+        },
+    )
+    code = pgm.scaffold_models(live).code
+    assert "from decimal import Decimal" in code
+    assert "Decimal('12.34')" in code
+    assert "1.5" in code
