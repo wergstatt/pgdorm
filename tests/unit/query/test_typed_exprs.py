@@ -71,29 +71,25 @@ def test_typed_expr_positive_inference() -> None:
 def test_typed_expr_rejects_mismatches_in_ty(tmp_path: Path) -> None:
     bad = tmp_path / "bad_exprs.py"
     bad.write_text(
-        "\n".join(
-            [
-                "from decimal import Decimal",
-                "import pgdorm as pg",
-                "",
-                "class BadItem(pg.Table):",
-                "    bad_item_id: pg.Col[int] = pg.pk(default=pg.identity())",
-                "    name: pg.Col[str] = pg.col()",
-                "    price: pg.Col[Decimal] = pg.col()",
-                "",
-                "def bad() -> None:",
-                "    _ = pg.select(BadItem).where(BadItem.name == 5)",
-                "    _ = BadItem.bad_item_id > 'abc'",
-                "    _ = BadItem.bad_item_id.in_any(['bad'])",
-                "    _ = pg.select(BadItem).where(BadItem.name == pg.param('id', int))",
-                "    _ = pg.select(BadItem).where(pg.lit(42))",
-                "    _ = BadItem.price + 'abc'",
-                "    _ = pg.tuple_(BadItem.name, BadItem.price) > (123, 'bad')",
-                "    _ = pg.lit(1) & pg.lit(2)",
-                "    _ = BadItem.name.to(123)",
-                "    _ = BadItem.price.to(BadItem.name)",
-            ]
-        ),
+        "from decimal import Decimal\n"
+        "import pgdorm as pg\n"
+        "\n"
+        "class BadItem(pg.Table):\n"
+        "    bad_item_id: pg.Col[int] = pg.pk(default=pg.identity())\n"
+        "    name: pg.Col[str] = pg.col()\n"
+        "    price: pg.Col[Decimal] = pg.col()\n"
+        "\n"
+        "def bad() -> None:\n"
+        "    _ = pg.select(BadItem).where(BadItem.name == 5)\n"
+        "    _ = BadItem.bad_item_id > 'abc'\n"
+        "    _ = BadItem.bad_item_id.in_any(['bad'])\n"
+        "    _ = pg.select(BadItem).where(BadItem.name == pg.param('id', int))\n"
+        "    _ = pg.select(BadItem).where(pg.lit(42))\n"
+        "    _ = BadItem.price + 'abc'\n"
+        "    _ = pg.tuple_(BadItem.name, BadItem.price) > (123, 'bad')\n"
+        "    _ = pg.lit(1) & pg.lit(2)\n"
+        "    _ = BadItem.name.to(123)\n"
+        "    _ = BadItem.price.to(BadItem.name)\n",
         encoding="utf-8",
     )
     ty_proc = subprocess.run(

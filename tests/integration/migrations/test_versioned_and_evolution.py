@@ -167,18 +167,14 @@ async def test_baseline_adoption_and_pre_baseline_skip(pg_db: TestDB) -> None:
 def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -> None:
     bad = tmp_path / "bad_migrator.py"
     bad.write_text(
-        "\n".join(
-            [
-                "import pgdorm as pg",
-                "from pgdorm import typing as pgt",
-                "import pgdorm.migrate as pgm",
-                "from tests.integration.migrations.schema import Account",
-                "",
-                "async def bad(ro: pgt.ReadPool) -> None:",
-                "    await pgm.sync_schema(ro, (Account,), title='bad')",
-                "    await pgm.upgrade_schema(ro, ())",
-            ]
-        ),
+        "import pgdorm as pg\n"
+        "from pgdorm import typing as pgt\n"
+        "import pgdorm.migrate as pgm\n"
+        "from tests.integration.migrations.schema import Account\n"
+        "\n"
+        "async def bad(ro: pgt.ReadPool) -> None:\n"
+        "    await pgm.sync_schema(ro, (Account,), title='bad')\n"
+        "    await pgm.upgrade_schema(ro, ())\n",
         encoding="utf-8",
     )
     proc = subprocess.run(
