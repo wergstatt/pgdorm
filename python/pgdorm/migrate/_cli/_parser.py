@@ -1,12 +1,17 @@
 import argparse
-import importlib
-import tomllib
+import os
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from pgdorm.enums import PoolMode
-from pgdorm.migrate._assimilate import AdoptionMap
+from pgdorm.migrate._cli._config import (
+    import_adoption_map,
+    import_migration_app,
+    load_pyproject_config,
+    normalize_schemas,
+)
 from pgdorm.migrate._cli._types import (
+    AdoptApplyCmd,
     AdoptPlanCmd,
     AuditSchemaCmd,
     BaselineCmd,
@@ -20,56 +25,22 @@ from pgdorm.migrate._cli._types import (
     ObjectsCheckCmd,
     ObjectsSyncCmd,
     PlanCmd,
-    PyprojectConfig,
     RenderCmd,
     ScaffoldCmd,
     StatusCmd,
     SyncCmd,
     UpgradeCmd,
 )
-from pgdorm.migrate._plan import MigrationApp
 from pgdorm.migrate.enums import AdoptOutputFormat, ScaffoldMode, SurrogatePkType
 
-
-def load_pyproject_config(config_path: Path | None = None) -> PyprojectConfig:
-    path = config_path or Path.cwd() / "pyproject.toml"
-    if not path.is_file():
-        return PyprojectConfig()
-    data = tomllib.loads(path.read_text(encoding="utf-8"))
-    tool = data.get("tool", {})
-    raw = tool.get("pgdorm", {}) if isinstance(tool, dict) else {}
-    if not isinstance(raw, dict):
-        return PyprojectConfig()
-    raw_app, raw_dsn = raw.get("app"), raw.get("dsn")
-    raw_ign = raw.get("ignore_tables", ())
-    ign = (
-        tuple(str(x) for x in raw_ign)
-        if isinstance(raw_ign, Sequence) and not isinstance(raw_ign, (str, bytes))
-        else ()
-    )
-    return PyprojectConfig(
-        app=str(raw_app) if raw_app else None,
-        dsn=str(raw_dsn) if raw_dsn else None,
-        ignore_tables=ign,
-    )
-
-
-def _import_attr[T](target: str, expected: type[T], *, kind: str, label: str) -> T:
-    if ":" not in target:
-        raise ValueError(f"Invalid {kind} target {target!r}: expected 'module.path:attr'")
-    mod_name, attr_name = target.split(":", 1)
-    obj = getattr(importlib.import_module(mod_name), attr_name)
-    if not isinstance(obj, expected):
-        raise TypeError(f"{target!r} resolved to {type(obj).__name__}, expected {label}")
-    return obj
-
-
-def import_migration_app(target: str) -> MigrationApp:
-    return _import_attr(target, MigrationApp, kind="app", label="pgm.MigrationApp")
-
-
-def import_adoption_map(target: str) -> AdoptionMap:
-    return _import_attr(target, AdoptionMap, kind="adoption", label="pgm.AdoptionMap")
+__all__ = [
+    "build_parser",
+    "import_adoption_map",
+    "import_migration_app",
+    "load_pyproject_config",
+    "normalize_schemas",
+    "parse_cli_args",
+]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -88,7 +59,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--dsn", help="PostgreSQL DSN (default: $DATABASE_URL or [tool.pgdorm].dsn)."
     )
-    parser.add_argument("--schema", help="Override target PostgreSQL schema.")
+    parser.add_argument(
+        "--schema",
+        dest="schemas",
+        action="append",
+        default=[],
+        help="Target PostgreSQL schema (repeatable or comma-separated).",
+    )
     parser.add_argument(
         "--dir",
         dest="migrations_dir",
@@ -237,7 +214,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_scaf.add_argument("--modernize", action="store_true")
     p_scaf.add_argument("--surrogate-pk", choices=("bigint", "uuidv7"), default="bigint")
-    p_scaf.add_argument("--out", type=Path, default=None)
+    p_scaf.add_argument("--out", default=None)
 
     p_adopt = sub.add_parser("adopt-plan", help="Validate AdoptionMap and dry-run plan + impacts.")
     p_adopt.add_argument("--adoption", required=True)
@@ -245,6 +222,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_adopt.add_argument(
         "--format", dest="output_format", choices=("text", "json", "sql"), default="text"
     )
+    p_apply = sub.add_parser(
+        "adopt-apply", help="Validate AdoptionMap, plan assimilation, and apply to PostgreSQL."
+    )
+    p_apply.add_argument("--adoption", required=True)
+    p_apply.add_argument("--title", default="assimilate")
+    p_apply.add_argument("--dry-run", action="store_true")
+    p_apply.add_argument("--allow-destructive", action="store_true")
+    p_apply.add_argument("--allow-breaking", action="store_true")
+    p_apply.add_argument("--allow-unmapped-drops", action="store_true")
     return parser
 
 
@@ -319,12 +305,21 @@ _CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendi
             assimilate_enums=bool(ns.assimilate_enums),
             modernize=bool(ns.modernize),
             surrogate_pk=_parse_surrogate_pk(str(ns.surrogate_pk)),
-            out=ns.out if isinstance(ns.out, Path) else None,
+            out=Path(str(ns.out)) if ns.out is not None else None,
+            out_is_dir=isinstance(ns.out, str) and ns.out.endswith(("/", os.sep)),
         ),
         "adopt-plan": lambda ns: AdoptPlanCmd(
             adoption=str(ns.adoption),
             title=str(ns.title),
             output_format=_parse_adopt_format(str(ns.output_format)),
+        ),
+        "adopt-apply": lambda ns: AdoptApplyCmd(
+            adoption=str(ns.adoption),
+            title=str(ns.title),
+            dry_run=bool(ns.dry_run),
+            allow_destructive=bool(ns.allow_destructive),
+            allow_breaking=bool(ns.allow_breaking),
+            allow_unmapped_drops=bool(ns.allow_unmapped_drops),
         ),
     }
 )
@@ -332,11 +327,13 @@ _CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendi
 
 def parse_cli_args(raw_argv: Sequence[str]) -> tuple[CommonOptions, CliCmd]:
     ns = build_parser().parse_args(list(raw_argv))
+    schemas = normalize_schemas(tuple(str(x) for x in ns.schemas))
     common = CommonOptions(
         app=str(ns.app) if ns.app is not None else None,
         config=ns.config if isinstance(ns.config, Path) else None,
         dsn=str(ns.dsn) if ns.dsn is not None else None,
-        schema=str(ns.schema) if ns.schema is not None else None,
+        schema=schemas[0] if schemas else None,
+        schemas=schemas,
         ignore_tables=tuple(str(x) for x in ns.ignore_tables),
         pool_mode=_parse_pool_mode(str(ns.pool_mode)),
         as_json=bool(ns.as_json),

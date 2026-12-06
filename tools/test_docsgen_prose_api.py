@@ -41,6 +41,29 @@ def test_ignores_fenced_code_blocks() -> None:
     assert check_prose_api_names(_FAKE_DOC, text) == []
 
 
+def test_checks_orm_class_methods_and_kwargs() -> None:
+    good = (
+        "Use `Col.in_any(values)`, `Select.for_update(nowait=True, skip_locked=False)`, "
+        "`Update.set(name='Koko')`, `Insert.on_conflict_do_update(by_name=True)`, "
+        "`Pool.copy_from_arrow(stream)`, and `Transaction.pipeline(commit=True)`."
+    )
+    assert check_prose_api_names(_FAKE_DOC, good) == []
+
+    bad = (
+        "Bad: `Col.in_(values)`, `Col.set(value)`, `Pool.copy_arrow()`, "
+        "`Select.for_update(wait=True)`, and `Select.join_lateral(subq, mode='left')`."
+    )
+    errors = check_prose_api_names(_FAKE_DOC, bad)
+    joined = "\n".join(errors)
+    assert "`Col.in_`" in joined
+    assert "`Col.set`" in joined
+    assert "`Pool.copy_arrow`" in joined
+    assert "`wait=`" in joined
+    assert "`Select.for_update(...)`" in joined
+    assert "`mode=`" in joined
+    assert "`Select.join_lateral(...)`" in joined
+
+
 def test_sig_sync_renders_inherited_executor_methods_on_pool_and_tx() -> None:
     pool_sig = render_symbol_code("pgdorm", "Pool")
     for method in (

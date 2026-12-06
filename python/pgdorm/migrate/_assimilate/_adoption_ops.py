@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import replace
 
 from pgdorm.migrate._assimilate._adoption_models import AdoptionMap, TableMapping
@@ -139,15 +140,21 @@ def _sequence_renames(pairs: dict[str, str]) -> list[tuple[str, str]]:
     return steps
 
 
-def _build_rename_ops(adoption: AdoptionMap) -> list[MigrationOp]:
+def _build_rename_ops(adoption: AdoptionMap, live: SchemaSnapshot) -> list[MigrationOp]:
     rename_ops: list[MigrationOp] = []
+    schema_by_name = {t: (tbl.schema or live.schema) for t, tbl in live.tables.items()}
     table_renames = {src: tm.target for src, tm in adoption.tables.items() if tm.target != src}
     for old_t, new_t in _sequence_renames(table_renames):
-        rename_ops.append(RenameTable(old_name=old_t, new_name=new_t))
-    for _src, tm in sorted(adoption.tables.items()):
+        t_schema = schema_by_name.get(old_t, live.schema)
+        schema_by_name[new_t] = t_schema
+        rename_ops.append(RenameTable(old_name=old_t, new_name=new_t, schema=t_schema))
+    for src, tm in sorted(adoption.tables.items()):
+        t_schema = live.tables[src].schema or live.schema
         col_renames = {old: new for old, new in tm.columns.items() if old != new}
         for old_c, new_c in _sequence_renames(col_renames):
-            rename_ops.append(RenameColumn(table=tm.target, old_name=old_c, new_name=new_c))
+            rename_ops.append(
+                RenameColumn(table=tm.target, old_name=old_c, new_name=new_c, schema=t_schema)
+            )
     return rename_ops
 
 
@@ -169,6 +176,41 @@ def _collect_demoted_pk_targets(
     return demoted
 
 
+def _rebind_table_fks(
+    child_name: str,
+    child_tbl: TableSnapshot,
+    proj_tables: dict[str, TableSnapshot],
+    demoted_pk_targets: dict[str, tuple[str, ...]],
+    schema: str,
+) -> tuple[list[MigrationOp], list[AddForeignKey], set[tuple[str, tuple[str, ...]]]]:
+    drops: list[MigrationOp] = []
+    adds: list[AddForeignKey] = []
+    tx_uq: set[tuple[str, tuple[str, ...]]] = set()
+    child_schema = child_tbl.schema or schema
+    remaining_fks = []
+    for fk in child_tbl.foreign_keys:
+        ref_schema = fk.ref_schema or child_schema
+        target_tbl = proj_tables.get(fk.ref_table)
+        target_schema = (target_tbl.schema or schema) if target_tbl is not None else schema
+        demoted_cols = demoted_pk_targets.get(fk.ref_table) if ref_schema == target_schema else None
+        if demoted_cols is not None and set(fk.ref_columns) == set(demoted_cols):
+            drops.append(
+                DropConstraint(
+                    table=child_name,
+                    name=fk.name,
+                    constraint_kind=ConstraintKind.FK,
+                    schema=child_schema,
+                )
+            )
+            adds.append(AddForeignKey(table=child_name, fk=fk, schema=child_schema))
+            tx_uq.add((fk.ref_table, demoted_cols))
+        else:
+            remaining_fks.append(fk)
+    if len(remaining_fks) != len(child_tbl.foreign_keys):
+        proj_tables[child_name] = replace(child_tbl, foreign_keys=tuple(remaining_fks))
+    return drops, adds, tx_uq
+
+
 def _rebind_demoted_pk_fks(
     proj_tables: dict[str, TableSnapshot],
     demoted_pk_targets: dict[str, tuple[str, ...]],
@@ -180,22 +222,12 @@ def _rebind_demoted_pk_fks(
     if not demoted_pk_targets:
         return drops, adds, tx_uq_targets
     for child_name, child_tbl in sorted(proj_tables.items()):
-        remaining_fks = []
-        for fk in child_tbl.foreign_keys:
-            ref_schema = fk.ref_schema or schema
-            demoted_cols = demoted_pk_targets.get(fk.ref_table) if ref_schema == schema else None
-            if demoted_cols is not None and set(fk.ref_columns) == set(demoted_cols):
-                drops.append(
-                    DropConstraint(
-                        table=child_name, name=fk.name, constraint_kind=ConstraintKind.FK
-                    )
-                )
-                adds.append(AddForeignKey(table=child_name, fk=fk))
-                tx_uq_targets.add((fk.ref_table, demoted_cols))
-            else:
-                remaining_fks.append(fk)
-        if len(remaining_fks) != len(child_tbl.foreign_keys):
-            proj_tables[child_name] = replace(child_tbl, foreign_keys=tuple(remaining_fks))
+        t_drops, t_adds, t_uq = _rebind_table_fks(
+            child_name, child_tbl, proj_tables, demoted_pk_targets, schema
+        )
+        drops.extend(t_drops)
+        adds.extend(t_adds)
+        tx_uq_targets.update(t_uq)
     return drops, adds, tx_uq_targets
 
 
@@ -224,6 +256,16 @@ def _view_dependent_target_cols(
     return frozenset(deps)
 
 
+def _stamp_op_schema(
+    op: MigrationOp, table_schemas: Mapping[str, str], default_schema: str
+) -> MigrationOp:
+    if isinstance(op, (DropConstraint, AddForeignKey, RenameColumn)) and op.schema is None:
+        return replace(op, schema=table_schemas.get(op.table, default_schema))
+    if isinstance(op, RenameTable) and op.schema is None:
+        return replace(op, schema=table_schemas.get(op.old_name, default_schema))
+    return op
+
+
 def build_adoption_ops(
     live: SchemaSnapshot,
     desired: SchemaSnapshot,
@@ -238,7 +280,7 @@ def build_adoption_ops(
         schema=live.schema,
         tables={k: v for k, v in live.tables.items() if k not in adoption.ignore_tables},
     )
-    rename_ops = _build_rename_ops(adoption)
+    rename_ops = _build_rename_ops(adoption, live_managed)
     projected = apply_ops(live_managed, rename_ops)
 
     proj_tables = dict(projected.tables)
@@ -274,8 +316,15 @@ def build_adoption_ops(
         for op in fk_adds
         if (op.table, op.fk.columns, op.fk.ref_table, op.fk.ref_columns) not in diff_add_fk_keys
     ]
+    table_schemas = {
+        **{t: (tbl.schema or live.schema) for t, tbl in projected.tables.items()},
+        **{t: (tbl.schema or desired.schema) for t, tbl in desired.tables.items()},
+    }
     post_rename = order_ops_by_dependencies(
-        [*fk_drops, *diff_ops, *extra_adds],
+        [
+            _stamp_op_schema(op, table_schemas, desired.schema)
+            for op in (*fk_drops, *diff_ops, *extra_adds)
+        ],
         schema=desired.schema,
         current=projected,
     )

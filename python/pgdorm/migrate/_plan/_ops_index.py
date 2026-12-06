@@ -31,6 +31,7 @@ class DropConstraint(_TableOp):
     table: str
     name: str
     constraint_kind: ConstraintKind = ConstraintKind.UNKNOWN
+    schema: str | None = None
 
     def __post_init__(self) -> None:
         _require_enum(self.constraint_kind, ConstraintKind, param="constraint_kind")
@@ -145,7 +146,7 @@ class DropConstraint(_TableOp):
         return frozenset()
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        ddl = RustCompiledDdl.drop_constraint(ctx.schema, self.table, self.name)
+        ddl = RustCompiledDdl.drop_constraint(self.schema or ctx.schema, self.table, self.name)
         desc = f"Drop constraint {self.name} on {self.table}"
         return (self._step(ddl, desc, hazard=HazardLevel.LOCK_SENSITIVE, retry=True),)
 

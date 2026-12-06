@@ -2,6 +2,7 @@
 
 import ast
 import re
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -17,6 +18,39 @@ _POOL_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])pool\.([A-Za-z_][A-Za-z0-9_]*)\("
 _TX_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])tx\.([A-Za-z_][A-Za-z0-9_]*)\(")
 _ALLOW_CALL_RE = re.compile(r"\.(allow_[a-z0-9_]+)\(")
 _CAPWORD_RE = re.compile(r"\b([A-Z][a-z]+[A-Z][A-Za-z0-9]*)\b")
+_ORM_CLASSES = frozenset(
+    {
+        "Col",
+        "Expr",
+        "Select",
+        "Insert",
+        "InsertMany",
+        "InsertFromSelect",
+        "Update",
+        "Delete",
+        "Merge",
+        "Pool",
+        "ReadPool",
+        "Transaction",
+        "ReadTransaction",
+        "Pipeline",
+    }
+)
+_ORM_ATTR_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(" + "|".join(sorted(_ORM_CLASSES)) + r")\.([a-z_][A-Za-z0-9_]*)"
+)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _MethodSig:
+    kwarg_names: frozenset[str]
+    has_var_kw: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _ClassInfo:
+    bases: tuple[str, ...]
+    members: frozendict[str, _MethodSig | None]
 
 # Retired / nonexistent table or error names that must never reappear in prose.
 _RETIRED_PROSE_NAMES = frozenset({"DeskNote", "DormBadge", "TuskStay", "MigrationLeaseError"})
@@ -121,8 +155,130 @@ def _check_snippet(
     return errors
 
 
+def _base_name(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
+        return node.value.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return None
+
+
+def _is_staticmethod(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return any(isinstance(d, ast.Name) and d.id == "staticmethod" for d in fn.decorator_list)
+
+
+def _extract_method_sig(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> _MethodSig:
+    pos_args = fn.args.args if _is_staticmethod(fn) else fn.args.args[1:]
+    names = {a.arg for a in pos_args} | {a.arg for a in fn.args.kwonlyargs}
+    return _MethodSig(kwarg_names=frozenset(names), has_var_kw=fn.args.kwarg is not None)
+
+
+def _merge_sig(prev: _MethodSig | None, cur: _MethodSig) -> _MethodSig:
+    if prev is None:
+        return cur
+    return _MethodSig(
+        kwarg_names=prev.kwarg_names | cur.kwarg_names,
+        has_var_kw=prev.has_var_kw or cur.has_var_kw,
+    )
+
+
+def _parse_class_info(cls_node: ast.ClassDef) -> _ClassInfo:
+    bases = tuple(b for expr in cls_node.bases if (b := _base_name(expr)) is not None)
+    members: dict[str, _MethodSig | None] = {}
+    for item in cls_node.body:
+        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and not item.name.startswith(
+            "_"
+        ):
+            members[item.name] = _merge_sig(members.get(item.name), _extract_method_sig(item))
+        elif (
+            isinstance(item, ast.AnnAssign)
+            and isinstance(item.target, ast.Name)
+            and not item.target.id.startswith("_")
+        ):
+            members.setdefault(item.target.id, None)
+    return _ClassInfo(bases=bases, members=frozendict(members))
+
+
+def _resolve_class_members(
+    raw: dict[str, _ClassInfo], cls_name: str
+) -> frozendict[str, _MethodSig | None]:
+    merged: dict[str, _MethodSig | None] = {}
+    stack = [cls_name]
+    visited: set[str] = set()
+    while stack:
+        cur = stack.pop()
+        if cur in visited or cur not in raw:
+            continue
+        visited.add(cur)
+        info = raw[cur]
+        for name, sig in info.members.items():
+            merged.setdefault(name, sig)
+        stack.extend(reversed(info.bases))
+    return frozendict(merged)
+
+
+@lru_cache(maxsize=1)
+def _orm_class_members() -> frozendict[str, frozendict[str, _MethodSig | None]]:
+    raw: dict[str, _ClassInfo] = {}
+    for path in sorted(_PGDORM_DIR.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef):
+                raw[node.name] = _parse_class_info(node)
+    return frozendict({name: _resolve_class_members(raw, name) for name in sorted(_ORM_CLASSES)})
+
+
+def _extract_call_kwargs(snippet: str, lparen_idx: int) -> tuple[str, ...]:
+    depth = 0
+    end_idx = -1
+    for idx in range(lparen_idx, len(snippet)):
+        ch = snippet[idx]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                end_idx = idx
+                break
+    if end_idx < 0:
+        return ()
+    call_src = f"_f{snippet[lparen_idx : end_idx + 1]}"
+    try:
+        expr = ast.parse(call_src, mode="eval").body
+    except SyntaxError:
+        return ()
+    if not isinstance(expr, ast.Call):
+        return ()
+    return tuple(kw.arg for kw in expr.keywords if kw.arg is not None)
+
+
+def _check_orm_methods(rel: str, snippet: str) -> list[str]:
+    members_by_cls = _orm_class_members()
+    errors: list[str] = []
+    for match in _ORM_ATTR_RE.finditer(snippet):
+        cls_name, attr_name = match.group(1), match.group(2)
+        members = members_by_cls.get(cls_name)
+        if members is None:
+            continue
+        if attr_name not in members:
+            errors.append(f"{rel}: prose references unknown ORM member `{cls_name}.{attr_name}`")
+            continue
+        sig = members[attr_name]
+        end = match.end()
+        if sig is None or sig.has_var_kw or end >= len(snippet) or snippet[end] != "(":
+            continue
+        for kw in _extract_call_kwargs(snippet, end):
+            if kw not in sig.kwarg_names:
+                errors.append(
+                    f"{rel}: prose passes unknown kwarg `{kw}=` to `{cls_name}.{attr_name}(...)`"
+                )
+    return errors
+
+
 def check_prose_api_names(src: Path, text: str) -> list[str]:
-    """Verify inline-code `pg.*`, `pgm.*`, `pool.*(`, `tx.*(`, `.allow_*(` mentions in prose."""
+    """Verify inline-code `pg.*`, `pgm.*`, `pool.*(`, `tx.*(`, `.allow_*(`, and ORM methods."""
     rel = src.relative_to(REPO_ROOT).as_posix()
     prose = _FENCED_RE.sub("", text)
     surface = _public_surface()
@@ -130,7 +286,7 @@ def check_prose_api_names(src: Path, text: str) -> list[str]:
     errors: list[str] = []
     for match in _INLINE_CODE_RE.finditer(prose):
         snippet = match.group(1)
-        for err in _check_snippet(rel, snippet, surface):
+        for err in (*_check_snippet(rel, snippet, surface), *_check_orm_methods(rel, snippet)):
             if err not in seen:
                 seen.add(err)
                 errors.append(err)

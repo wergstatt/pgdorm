@@ -255,6 +255,7 @@ class RenameTable(_BaseOp):
     op_kind: ClassVar[str] = "rename_table"
     old_name: str
     new_name: str
+    schema: str | None = None
 
     @property
     def target_table(self) -> str | None:
@@ -334,14 +335,12 @@ class RenameTable(_BaseOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
+        eff = self.schema or schema
         return frozenset(
-            {
-                dep_absent("table", schema, self.old_name),
-                dep("table", schema, self.new_name),
-            }
+            {dep_absent("table", eff, self.old_name), dep("table", eff, self.new_name)}
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        ddl = RustCompiledDdl.rename_table(ctx.schema, self.old_name, self.new_name)
+        ddl = RustCompiledDdl.rename_table(self.schema or ctx.schema, self.old_name, self.new_name)
         desc = f"Rename table {self.old_name} -> {self.new_name}"
         return (self._step(ddl, desc, hazard=HazardLevel.BREAKING, retry=True),)

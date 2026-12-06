@@ -70,6 +70,11 @@ async def apply_ddl(
     return plan
 
 
+def _snapshot_schemas(snap: SchemaSnapshot) -> tuple[str, ...]:
+    found = {snap.schema, *snap.schemas, *(t.schema or snap.schema for t in snap.tables.values())}
+    return tuple(sorted(found))
+
+
 async def check_drift(
     pool: Pool,
     *,
@@ -81,10 +86,13 @@ async def check_drift(
     """Compare last `_pgdorm.migration` snapshot against live `pg_catalog` state."""
     require_write_pool(pool)
     target_schema = resolve_schema(pool, schema)
-    live = await introspect_for_tables(
-        pool, target_schema, tables, ignore_tables, type_tables(tables), schemas=schemas
-    )
     latest = await latest_applied(pool, target_schema=target_schema)
+    eff_schemas: Sequence[str] | None = schemas
+    if eff_schemas is None and not tables and latest is not None:
+        eff_schemas = _snapshot_schemas(latest[1])
+    live = await introspect_for_tables(
+        pool, target_schema, tables, ignore_tables, type_tables(tables), schemas=eff_schemas
+    )
     return build_drift_report(target_schema, live, latest[1] if latest is not None else None)
 
 

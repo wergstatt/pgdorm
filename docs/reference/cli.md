@@ -205,6 +205,21 @@ Validate an `AdoptionMap` against live `pg_catalog` and dry-run the phased assim
 - `--title` (default `"assimilate"`): Title for the planned adoption migration.
 - `--format` (`text` | `json` | `sql`, default `text`): Output format for the plan and impact report.
 
+### `adopt-apply`
+
+<!-- dorm:cli-usage adopt-apply -->
+Used in: [Assimilation](../assimilation/index.md)
+<!-- /dorm:cli-usage -->
+
+Plan and execute an `AdoptionMap` against the live database in one command (or preview with `--dry-run`).
+
+- `--adoption` (required): Dotted Python target `module.path:attr` pointing to a `pgm.AdoptionMap`.
+- `--title` (default `"assimilate"`): Title for the applied adoption migration.
+- `--dry-run`: Print the planned SQL statements without executing them.
+- `--allow-destructive`: Permit `DESTRUCTIVE` operations.
+- `--allow-breaking`: Permit `BREAKING` operations.
+- `--allow-unmapped-drops`: Permit dropping unmapped tables or columns during adoption.
+
 ### `objects-sync`
 
 <!-- dorm:cli-usage objects-sync -->

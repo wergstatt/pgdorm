@@ -1,5 +1,5 @@
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from pgdorm._pgdorm import RustCompiledDdl, ddl_as_query
@@ -100,9 +100,13 @@ def _collect_pk_func_checks(tables: Iterable[TableSnapshot]) -> tuple[list[_PkFu
     pk_checks: list[_PkFuncCheck] = []
     all_names: set[str] = set()
     for tbl in tables:
+        part_cols = (
+            frozenset(tbl.partition_by.columns) if tbl.partition_by is not None else frozenset()
+        )
         for c in tbl.columns:
             if (
                 not c.primary_key
+                or c.name in part_cols
                 or c.identity
                 or c.generated_expr is not None
                 or c.default_sql is None
@@ -299,9 +303,11 @@ def check_pk_func_volatility(
     func_refs: tuple[tuple[str | None, str], ...],
     proc_volatilities: Mapping[tuple[str, str], str],
     schema: str,
+    *,
+    partition_columns: Collection[str] = (),
 ) -> None:
     """Reject PK function defaults whose `pg_proc.provolatile` is not `'v'` (`VOLATILE`)."""
-    if not func_refs:  # pragma: no cover
+    if not func_refs or column in partition_columns:
         return
     resolved: list[tuple[str, str]] = []
     for fschema, fname in func_refs:

@@ -74,7 +74,8 @@ PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public \
 #      `allow_destructive=True` blindly: table/column renames and constraint swaps
 #      require `allow_breaking=True`; only enable `allow_destructive=True` if you
 #      explicitly intend to drop a table or column.
-#    - Zero impact warnings? Wrap `ap.plan.ops` in `pgm.Migration(...)` and call
+#    - Zero impact warnings? Apply directly with `pgdorm adopt-apply --adoption app.models:ADOPTION_MAP --allow-breaking`
+#      (add `--dry-run` to preview first), or wrap `ap.plan.ops` in `pgm.Migration(...)` and call
 #      `pgm.upgrade_schema(pool, (mig,), tables=APP.tables, allow_breaking=True,
 #      ignore_tables=APP.ignore_tables)`.
 #    - Views/matviews/triggers reference renamed tables? Call `plan_adoption()` ONCE

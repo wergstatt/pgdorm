@@ -192,7 +192,7 @@ class Assign:
 Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md)
 <!-- /dorm:sig -->
 
-Column assignment pair produced by `Col.set(value)` and passed to `Update.set(...)` or `on_conflict_do_update(set_=...)`.
+Column assignment pair constructed with `pg.Assign(column=..., value=...)` and passed to `Update.set(...)` or `Insert.on_conflict_do_update(assignments=(...))`.
 
 ### `delete` {#delete}
 
@@ -571,7 +571,7 @@ class RowLockWait(StrEnum):
 ```
 <!-- /dorm:sig -->
 
-Row-level lock wait policy for `Select.for_update(wait=...)` and `Select.for_share(wait=...)`. See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md).
+Row-level lock wait policy used by `Select.for_update(nowait=..., skip_locked=...)` and `Select.for_share(nowait=..., skip_locked=...)`. See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md).
 
 ### `union` {#union}
 

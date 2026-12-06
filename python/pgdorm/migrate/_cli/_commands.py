@@ -1,13 +1,13 @@
 import json
 from typing import assert_never
 
-from pgdorm.migrate._assimilate import plan_adoption, render_phased_sql
 from pgdorm.migrate._catalog import PGDORM_SCHEMA, HistoryDivergenceError
+from pgdorm.migrate._cli._adopt import cmd_adopt_apply, cmd_adopt_plan
 from pgdorm.migrate._cli._format import format_drift, format_history, format_plan
 from pgdorm.migrate._cli._objects import cmd_objects_check, cmd_objects_sync
 from pgdorm.migrate._cli._offline import apply_rename_overrides, format_rename_hints
-from pgdorm.migrate._cli._parser import import_adoption_map
 from pgdorm.migrate._cli._types import (
+    AdoptApplyCmd,
     AdoptPlanCmd,
     AppCmd,
     AppContext,
@@ -32,7 +32,6 @@ from pgdorm.migrate._exec import (
     upgrade_schema,
 )
 from pgdorm.migrate._plan import compile_plan, render_python_migration
-from pgdorm.migrate.enums import AdoptOutputFormat
 from pgdorm.model import JsonObject, JsonValue
 
 
@@ -41,7 +40,7 @@ async def _cmd_status(ctx: AppContext) -> CmdResult:
     drift = await check_drift(
         ctx.pool,
         schema=ctx.schema,
-        schemas=ctx.app.schemas,
+        schemas=ctx.schemas,
         tables=ctx.app.tables,
         ignore_tables=ctx.ignore_tables,
     )
@@ -49,7 +48,7 @@ async def _cmd_status(ctx: AppContext) -> CmdResult:
         ctx.pool,
         ctx.app.tables,
         schema=ctx.schema,
-        schemas=ctx.app.schemas,
+        schemas=ctx.schemas,
         online=ctx.app.online,
         ignore_tables=ctx.ignore_tables,
     )
@@ -86,7 +85,7 @@ async def _cmd_plan(ctx: AppContext, cmd: PlanCmd) -> CmdResult:
         ctx.pool,
         ctx.app.tables,
         schema=ctx.schema,
-        schemas=ctx.app.schemas,
+        schemas=ctx.schemas,
         title=cmd.title,
         online=ctx.app.online,
         ignore_tables=ctx.ignore_tables,
@@ -103,7 +102,7 @@ async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
         ctx.app.tables,
         title=cmd.title,
         schema=ctx.schema,
-        schemas=ctx.app.schemas,
+        schemas=ctx.schemas,
         online=ctx.app.online,
         lock_timeout=ctx.app.lock_timeout,
         statement_timeout=ctx.app.statement_timeout,
@@ -138,7 +137,7 @@ async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
         ctx.pool,
         ctx.app.migrations,
         schema=ctx.schema,
-        schemas=ctx.app.schemas,
+        schemas=ctx.schemas,
         tables=ctx.app.tables,
         online=ctx.app.online,
         lock_timeout=ctx.app.lock_timeout,
@@ -171,7 +170,7 @@ async def _cmd_drift(ctx: AppContext) -> CmdResult:
     report = await check_drift(
         ctx.pool,
         schema=ctx.schema,
-        schemas=ctx.app.schemas,
+        schemas=ctx.schemas,
         tables=ctx.app.tables,
         ignore_tables=ctx.ignore_tables,
     )
@@ -194,7 +193,7 @@ async def _cmd_baseline(ctx: AppContext, cmd: BaselineCmd) -> CmdResult:
         ctx.pool,
         ctx.app.tables,
         schema=ctx.schema,
-        schemas=ctx.app.schemas,
+        schemas=ctx.schemas,
         title=cmd.title,
         as_of=target_mig,
         ignore_tables=ctx.ignore_tables,
@@ -216,7 +215,7 @@ async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
         ctx.pool,
         ctx.app.tables,
         schema=ctx.schema,
-        schemas=ctx.app.schemas,
+        schemas=ctx.schemas,
         title=cmd.title,
         online=ctx.app.online,
         ignore_tables=ctx.ignore_tables,
@@ -231,43 +230,6 @@ async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
         out_path.write_text(rendered, encoding="utf-8")
         return CmdResult(output=f"Wrote {out_path}{format_rename_hints(plan.ops)}")
     return CmdResult(output=rendered, trailing_newline=False)
-
-
-async def _cmd_adopt_plan(ctx: AppContext, cmd: AdoptPlanCmd) -> CmdResult:
-    adoption = import_adoption_map(cmd.adoption)
-    ap = await plan_adoption(
-        ctx.pool,
-        ctx.app.tables,
-        adoption=adoption,
-        schema=ctx.schema,
-        title=cmd.title,
-        online=ctx.app.online,
-    )
-    fmt = AdoptOutputFormat.JSON if ctx.as_json else cmd.output_format
-    if fmt is AdoptOutputFormat.JSON:
-        out = json.dumps(ap.to_dict(), indent=2)
-    elif fmt is AdoptOutputFormat.SQL:
-        out = render_phased_sql(ap)
-    else:
-        parts = [format_plan(ap.plan, as_json=False)]
-        renamed_tables = [
-            f"{src} -> {tm.target}"
-            for src, tm in sorted(ap.adoption.tables.items())
-            if tm.target != src
-        ]
-        if renamed_tables:
-            parts.append(
-                "\nLEGACY NAME IMPACTS (direct renames; zero compatibility views created):"
-            )
-            parts.extend(f"  - table {entry}" for entry in renamed_tables)
-        if ap.impact_warnings:
-            parts.append("\nIMPACT WARNINGS (unmanaged objects):")
-            parts.extend(
-                f"  - [{w.object_kind.upper()}] {w.object_name}: {w.detail}"
-                for w in ap.impact_warnings
-            )
-        out = "\n".join(parts)
-    return CmdResult(output=out)
 
 
 async def run_app_command(ctx: AppContext, cmd: AppCmd) -> CmdResult:
@@ -289,7 +251,9 @@ async def run_app_command(ctx: AppContext, cmd: AppCmd) -> CmdResult:
         case RenderCmd():
             return await _cmd_render(ctx, cmd)
         case AdoptPlanCmd():
-            return await _cmd_adopt_plan(ctx, cmd)
+            return await cmd_adopt_plan(ctx, cmd)
+        case AdoptApplyCmd():
+            return await cmd_adopt_apply(ctx, cmd)
         case ObjectsSyncCmd():
             return await cmd_objects_sync(ctx, cmd)
         case ObjectsCheckCmd():
