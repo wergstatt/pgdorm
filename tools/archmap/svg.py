@@ -74,7 +74,7 @@ RENDERER_REV = "1"  # bump when `render` post-processing changes
 
 def digest(dot_text: str) -> str:
     """Fingerprint of everything that shapes an SVG, so `check` needs no Graphviz."""
-    payload = "\0".join((RENDERER_REV, CSS, dot_text))
+    payload = f"{RENDERER_REV}\x00{CSS}\x00{dot_text}"
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
