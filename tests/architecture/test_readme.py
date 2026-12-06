@@ -65,7 +65,7 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
 
     tier_scopes: dict[str, list[Path]] = {key: [] for key, *_ in tiers}
     for rel_dir in sorted(by_dir):
-        if rel_dir == Path(".") or rel_dir.parts[0] == "test_support":
+        if rel_dir == Path() or rel_dir.parts[0] == "test_support":
             tier_scopes["test_support"].append(rel_dir)
         else:
             tier_scopes[rel_dir.parts[0]].append(rel_dir)
@@ -168,7 +168,7 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
         )
         for rel_dir in scopes:
             entries = by_dir[rel_dir]
-            if rel_dir == Path("."):
+            if rel_dir == Path():
                 scope_cell = "[`tests/` (root)](./)"
                 scope_pkg = "tests"
             else:

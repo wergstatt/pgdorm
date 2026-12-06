@@ -261,7 +261,7 @@ def build_parser() -> argparse.ArgumentParser:
         "init", help="Scaffold a starter pgdorm project layout (no DB connection required)."
     )
     p_init.add_argument("--package", default="dorm", help="Python package name (default: dorm).")
-    p_init.add_argument("--dir", dest="directory", type=Path, default=Path("."))
+    p_init.add_argument("--dir", dest="directory", type=Path, default=Path())
 
     p_doc = sub.add_parser(
         "doctor", help="Probe live PostgreSQL compatibility (works without --app)."
@@ -340,7 +340,7 @@ _CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendi
         ),
         "init": lambda ns: InitCmd(
             package=str(ns.package),
-            directory=ns.directory if isinstance(ns.directory, Path) else Path("."),
+            directory=ns.directory if isinstance(ns.directory, Path) else Path(),
         ),
         "doctor": lambda ns: DoctorCmd(
             write_probe=bool(ns.write_probe),
