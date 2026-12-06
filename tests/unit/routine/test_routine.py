@@ -133,13 +133,13 @@ def test_volatility_guardrails_and_lint_errors() -> None:
     with pytest.raises(pg.SchemaLintError, match="return type annotation"):
 
         @pg.function(schema="desk")
-        def _no_ret(v: pg.Arg[str]):
+        def _no_ret(v: pg.Arg[str]):  # noqa: ANN202 — negative test for missing return annotation
             return v
 
     with pytest.raises(pg.SchemaLintError, match=r"must be annotated with pg\.Arg"):
 
         @pg.function(schema="desk")
-        def _no_param_ann(v) -> str:
+        def _no_param_ann(v) -> str:  # noqa: ANN001 — negative test for missing param annotation
             return pg.lit("x")  # ty: ignore[invalid-explicit-return]
 
     with pytest.raises(pg.SchemaLintError, match=r"must be annotated with pg\.Arg"):
