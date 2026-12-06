@@ -13,41 +13,42 @@ from docsgen.bench import (
     ratio,
     render_single_chart,
 )
+from docsgen.bench_meta import BenchScenarioMeta
 from docsgen.paths import DIAGRAMS_DIR, DOCS_DIR, rel_link
 
-TRADEOFF_META_KWARGS: tuple[dict[str, Any], ...] = (
-    {
-        "key": "point_lookup",
-        "slug": "point-lookup",
-        "number": 12,
-        "title": "Single-Row Ad-Hoc Point Lookup",
-        "short_title": "Point Lookup",
-        "chart": "bench-point-lookup.svg",
-        "blurb": (
+TRADEOFF_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
+    BenchScenarioMeta(
+        key="point_lookup",
+        slug="point-lookup",
+        number=12,
+        title="Single-Row Ad-Hoc Point Lookup",
+        short_title="Point Lookup",
+        chart="bench-point-lookup.svg",
+        blurb=(
             "1 single-row PK lookup with a fresh ad-hoc query (no `pg.prepare()`): "
             "measures per-call AST compilation cost vs lightweight peers."
         ),
-        "methods": ("point_lookup_guests",),
-        "pgdorm_extra_methods": ("point_lookup_guests_prepared",),
-        "pgdorm_helpers": ("_PREP_STAY_GUEST",),
-        "story_path": "story/10_pipelining_prepared_stream.md",
-        "story_label": "Chapter 10 · Harbour Wi-Fi",
-    },
-    {
-        "key": "identity_map_read",
-        "slug": "identity-map-read",
-        "number": 13,
-        "title": "Repeated-PK Service Lookups",
-        "short_title": "Identity Map Reads",
-        "chart": "bench-identity-map.svg",
-        "blurb": (
+        methods=("point_lookup_guests",),
+        pgdorm_extra_methods=("point_lookup_guests_prepared",),
+        pgdorm_helpers=("_PREP_STAY_GUEST",),
+        story_path="story/10_pipelining_prepared_stream.md",
+        story_label="Chapter 10 · Harbour Wi-Fi",
+    ),
+    BenchScenarioMeta(
+        key="identity_map_read",
+        slug="identity-map-read",
+        number=13,
+        title="Repeated-PK Service Lookups",
+        short_title="Identity Map Reads",
+        chart="bench-identity-map.svg",
+        blurb=(
             "3 layered service helpers fetching the same 30 PKs in one transaction: "
             "stateless `pgdorm` (90 DB reads) vs Identity Map ORMs (30 DB reads + RAM cache)."
         ),
-        "methods": ("repeated_pk_service_reads",),
-        "story_path": "story/field_notes_uow_and_identity_map.md",
-        "story_label": "Field Note 1 · Unit of Work & Identity Map",
-    },
+        methods=("repeated_pk_service_reads",),
+        story_path="story/field_notes_uow_and_identity_map.md",
+        story_label="Field Note 1 · Unit of Work & Identity Map",
+    ),
 )
 
 

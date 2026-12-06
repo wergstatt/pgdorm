@@ -9,52 +9,53 @@ from docsgen.bench import (
     instr_key,
     ratio,
 )
+from docsgen.bench_meta import BenchGroup, BenchScenarioMeta
 
 WORKFLOW_SCENARIO_KEYS: frozenset[str] = frozenset({"workflow_checkin", "workflow_escalation"})
 
-BENCH_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    (
-        "Everyday OLTP & CRUD",
-        "Transactions, bulk writes, and slotted row hydration.",
-        ("pipeline_tx", "bulk_insert", "bulk_read_oltp"),
+BENCH_GROUPS: tuple[BenchGroup, ...] = (
+    BenchGroup(
+        title="Everyday OLTP & CRUD",
+        blurb="Transactions, bulk writes, and slotted row hydration.",
+        keys=("pipeline_tx", "bulk_insert", "bulk_read_oltp"),
     ),
-    (
-        "Graphs & APIs",
-        "Relational graphs, nested JSON endpoints, and zero-hydration wire encoding.",
-        ("split_load", "deep_join_graph", "api_json", "nested_json_api"),
+    BenchGroup(
+        title="Graphs & APIs",
+        blurb="Relational graphs, nested JSON endpoints, and zero-hydration wire encoding.",
+        keys=("split_load", "deep_join_graph", "api_json", "nested_json_api"),
     ),
-    (
-        "PG Native & Data Pipelines",
-        "Temp-staged MERGE, multi-tenant RLS, and Arrow COPY bridges to Polars & DuckDB.",
-        ("staging_merge", "rls_tenant_query", "arrow_polars", "reverse_etl_duckdb"),
+    BenchGroup(
+        title="PG Native & Data Pipelines",
+        blurb="Temp-staged MERGE, multi-tenant RLS, and Arrow COPY bridges to Polars & DuckDB.",
+        keys=("staging_merge", "rls_tenant_query", "arrow_polars", "reverse_etl_duckdb"),
     ),
-    (
-        "The Multi-Step Workflow",
-        "Network-dominant workflows: pipelineable 2-wave vs strictly serial 6-hop chains.",
-        ("workflow_checkin", "workflow_escalation"),
+    BenchGroup(
+        title="The Multi-Step Workflow",
+        blurb="Network-dominant workflows: pipelineable 2-wave vs strictly serial 6-hop chains.",
+        keys=("workflow_checkin", "workflow_escalation"),
     ),
-    (
-        "Honest Trade-Offs",
-        "Everyday cases where stateless architecture or ad-hoc AST compilation costs more.",
-        ("point_lookup", "identity_map_read"),
+    BenchGroup(
+        title="Honest Trade-Offs",
+        blurb="Everyday cases where stateless architecture or ad-hoc AST compilation costs more.",
+        keys=("point_lookup", "identity_map_read"),
     ),
 )
 
-WORKFLOW_META_KWARGS: tuple[dict[str, Any], ...] = (
-    {
-        "key": "workflow_checkin",
-        "slug": "workflow-checkin",
-        "number": 14,
-        "title": "Check-In & Billing Workflow",
-        "short_title": "Check-In Workflow",
-        "chart": "bench-workflow-checkin.svg",
-        "blurb": (
+WORKFLOW_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
+    BenchScenarioMeta(
+        key="workflow_checkin",
+        slug="workflow-checkin",
+        number=14,
+        title="Check-In & Billing Workflow",
+        short_title="Check-In Workflow",
+        chart="bench-workflow-checkin.svg",
+        blurb=(
             "3 independent reads \u2192 Python billing rules \u2192 6 writes + commit: "
             "2-RTT pipelined waves vs 9\u201310 RTT sequential peers."
         ),
-        "methods": ("workflow_checkin",),
-        "pgdorm_extra_methods": ("workflow_checkin_prepared",),
-        "pgdorm_helpers": (
+        methods=("workflow_checkin",),
+        pgdorm_extra_methods=("workflow_checkin_prepared",),
+        pgdorm_helpers=(
             "_PREP_WF_GUEST",
             "_PREP_WF_ROOM",
             "_PREP_WF_PRIOR",
@@ -63,24 +64,24 @@ WORKFLOW_META_KWARGS: tuple[dict[str, Any], ...] = (
             "_PREP_WF_PAYMENT",
             "_PREP_WF_TIER",
         ),
-        "story_path": "story/10_pipelining_prepared_stream.md",
-        "story_label": "Chapter 10 · Harbour Wi-Fi",
-    },
-    {
-        "key": "workflow_escalation",
-        "slug": "workflow-escalation",
-        "number": 15,
-        "title": "Sequential Chain Escalation",
-        "short_title": "Escalation Chain",
-        "chart": "bench-workflow-escalation.svg",
-        "blurb": (
+        story_path="story/10_pipelining_prepared_stream.md",
+        story_label="Chapter 10 · Harbour Wi-Fi",
+    ),
+    BenchScenarioMeta(
+        key="workflow_escalation",
+        slug="workflow-escalation",
+        number=15,
+        title="Sequential Chain Escalation",
+        short_title="Escalation Chain",
+        chart="bench-workflow-escalation.svg",
+        blurb=(
             "5 strictly data-dependent lookup hops \u2192 Python policy \u2192 write + commit: "
             "6 RTTs (pipelined final write) vs 8\u201310 RTTs \u2014 showing the network floor."
         ),
-        "methods": ("workflow_escalation",),
-        "story_path": "story/field_notes_nested_hydration.md",
-        "story_label": "Field Note 3 · Nested Hydration & Graphs",
-    },
+        methods=("workflow_escalation",),
+        story_path="story/field_notes_nested_hydration.md",
+        story_label="Field Note 3 · Nested Hydration & Graphs",
+    ),
 )
 
 

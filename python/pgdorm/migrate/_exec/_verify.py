@@ -12,8 +12,32 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     format_fk_closure_error,
 )
-from pgdorm.migrate._plan import AddForeignKey, CreateTable, MigrationOp
+from pgdorm.migrate._plan import AddForeignKey, CreateTable, MigrationOp, detect_drift
 from pgdorm.model import AnyTable
+from pgdorm.runtime import Pool
+
+
+def require_write_pool(pool: Pool) -> None:
+    if not isinstance(pool, Pool):
+        raise TypeError("Migration operations require a read-write `pgdorm.Pool`, not `ReadPool`")
+
+
+def resolve_schema(pool: Pool, schema: str | None) -> str:
+    return schema or pool._search_path or "public"
+
+
+def build_drift_report(
+    target_schema: str, live: SchemaSnapshot, latest_snapshot: SchemaSnapshot | None
+) -> DriftReport:
+    if latest_snapshot is None:
+        return DriftReport(
+            schema=target_schema,
+            items=(),
+            invalid_indexes=live.invalid_indexes,
+            unvalidated_constraints=live.unvalidated_constraints,
+            has_baseline=False,
+        )
+    return detect_drift(latest_snapshot, live)
 
 
 def resolve_managed_schemas(

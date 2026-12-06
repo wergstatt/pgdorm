@@ -56,24 +56,26 @@ async def _cmd_status(ctx: AppContext) -> CmdResult:
     drift_status = (
         "unknown" if not drift.has_baseline else ("clean" if drift.in_sync else "DRIFTED")
     )
+    latest_version = hist[-1].version if hist else None
+    pending_ops = len(plan.ops)
     summary: JsonObject = {
         "schema": ctx.schema,
         "ledger_schema": PGDORM_SCHEMA,
         "applied_count": len(hist),
-        "latest_version": hist[-1].version if hist else None,
+        "latest_version": latest_version,
         "has_baseline": drift.has_baseline,
         "in_sync": drift.in_sync,
-        "pending_ops": len(plan.ops),
+        "pending_ops": pending_ops,
         "pending_steps": len(plan.steps),
     }
     output = (
         json.dumps(summary, indent=2)
         if ctx.as_json
         else (
-            f"schema={summary['schema']} ledger={PGDORM_SCHEMA} "
-            f"latest={summary['latest_version'] or '<none>'} "
+            f"schema={ctx.schema} ledger={PGDORM_SCHEMA} "
+            f"latest={latest_version or '<none>'} "
             f"drift={drift_status} "
-            f"pending_ops={summary['pending_ops']}"
+            f"pending_ops={pending_ops}"
         )
     )
     return CmdResult(output=output)

@@ -1,24 +1,16 @@
-import re
-from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
 from pgdorm.migrate._catalog._ext_filter import (
-    classify_table_indexes,
-    fetch_existing_schemas,
-    fetch_schema_rels_and_exts,
+    fetch_schemas_rels_and_exts,
     index_rows_by_rel,
-    merge_schema_snapshots,
 )
-from pgdorm.migrate._catalog._models import (
-    CheckSnapshot,
-    FkSnapshot,
-    PartitionSnapshot,
-    SchemaSnapshot,
-    TableSnapshot,
-    TemporalSnapshot,
-    UniqueSnapshot,
-    normalize_sql_expr,
+from pgdorm.migrate._catalog._from_pg_parse import (
+    build_table_snapshot,
+    filter_target_rels,
+    index_attr_rows,
+    strip_check_wrapper,
 )
+from pgdorm.migrate._catalog._models import SchemaSnapshot, TableSnapshot
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAm,
     PgAttrdef,
@@ -32,10 +24,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
 )
 from pgdorm.migrate._catalog._pooler import (
     as_int,
-    as_int_list,
-    build_table_columns,
     catalog_pipeline,
-    decode_confdeltype,
     extract_comments,
     index_constraints,
 )
@@ -44,18 +33,9 @@ from pgdorm.model import AnyTable
 from pgdorm.query import ResultRow, func, lit, select
 from pgdorm.runtime import PipeHandle, Pool, Transaction
 
-_CHECK_WRAP_RE = re.compile(
-    r"^CHECK\s*\((.*)\)(?:\s+NOT\s+(?:VALID|ENFORCED))?$", re.IGNORECASE | re.DOTALL
-)
-_WITHOUT_OVERLAPS_RE = re.compile(r"WITHOUT\s+OVERLAPS", re.IGNORECASE)
+__all__ = ["introspect_schema", "introspect_schemas", "strip_check_wrapper"]
+
 _FALSE = False
-_PART_STRATEGIES = frozendict({"r": "RANGE", "l": "LIST", "h": "HASH"})
-
-
-def strip_check_wrapper(condef: str) -> str:
-    m = _CHECK_WRAP_RE.match(condef.strip())
-    inner = m.group(1) if m else condef
-    return normalize_sql_expr(inner) or inner
 
 
 async def _resolve_external_fk_targets(
@@ -90,103 +70,65 @@ async def _resolve_external_fk_targets(
         attname_by_rel[ext_relid][ext_attnum] = ext_attname
 
 
-type _TableConstraints = tuple[
-    tuple[FkSnapshot, ...],
-    tuple[UniqueSnapshot, ...],
-    tuple[TemporalSnapshot, ...],
-    tuple[CheckSnapshot, ...],
-]
-
-
-def _build_table_constraints(
-    con_rows: Sequence[ResultRow],
-    col_map: dict[int, str],
-    rel_name_by_oid: dict[int, tuple[str, str]],
-    attname_by_rel: dict[int, dict[int, str]],
-    nnd_by_idx_oid: Mapping[int, bool],
-) -> _TableConstraints:
-    fks: list[FkSnapshot] = []
-    uniques: list[UniqueSnapshot] = []
-    temporals: list[TemporalSnapshot] = []
-    checks: list[CheckSnapshot] = []
-    for row in con_rows:
-        conname, contype, convalidated = str(row[1]), str(row[2]), bool(row[3])
-        conenforced = bool(row[13])
-        key_cols = tuple(col_map[n] for n in as_int_list(row[4]) if n in col_map)
-        if contype == "f":
-            ref_oid = as_int(row[5])
-            ref_schema, ref_table = rel_name_by_oid[ref_oid]
-            ref_col_map = attname_by_rel[ref_oid]
-            ref_cols = tuple(ref_col_map[n] for n in as_int_list(row[6]) if n in ref_col_map)
-            setnull_cols = as_int_list(row[8]) if row[8] is not None else None
-            fks.append(
-                FkSnapshot(
-                    name=conname,
-                    columns=key_cols,
-                    ref_schema=ref_schema,
-                    ref_table=ref_table,
-                    ref_columns=ref_cols,
-                    on_delete=decode_confdeltype(str(row[7]), setnull_cols, col_map),
-                    validated=convalidated,
-                    deferrable=bool(row[11]),
-                    initially_deferred=bool(row[12]),
-                    enforced=conenforced,
-                )
-            )
-        elif contype in ("u", "p"):
-            if _WITHOUT_OVERLAPS_RE.search(str(row[10])) and key_cols:
-                temporals.append(
-                    TemporalSnapshot(
-                        name=conname,
-                        columns=key_cols[:-1],
-                        range_column=key_cols[-1],
-                        is_primary_key=(contype == "p"),
-                    )
-                )
-            elif contype == "u":
-                nnd = nnd_by_idx_oid.get(as_int(row[9]), False)
-                uniques.append(
-                    UniqueSnapshot(name=conname, columns=key_cols, nulls_not_distinct=nnd)
-                )
-        elif contype == "c":
-            checks.append(
-                CheckSnapshot(
-                    name=conname,
-                    expr_sql=strip_check_wrapper(str(row[10])),
-                    validated=convalidated,
-                    enforced=conenforced,
-                )
-            )
-    return (
-        tuple(sorted(fks, key=lambda f: f.name)),
-        tuple(sorted(uniques, key=lambda u: u.name)),
-        tuple(sorted(temporals, key=lambda t: t.name)),
-        tuple(sorted(checks, key=lambda c: c.name)),
-    )
-
-
-async def introspect_schema(
-    conn: Pool | Transaction,
-    schema: str,
+def _match_type_tables(
+    type_tables: Sequence[AnyTable],
+    present_keys: set[tuple[str, str]],
     *,
-    ignore_tables: frozenset[str] = frozenset(),
-    type_tables: Sequence[AnyTable] = (),
+    default_schema: str,
+    single_schema: str | None,
+) -> list[tuple[tuple[str, str], AnyTable]]:
+    matched: list[tuple[tuple[str, str], AnyTable]] = []
+    for tbl in type_tables:
+        if not tbl.__pg_is_type_table__:
+            continue
+        sch = single_schema if single_schema is not None else (tbl.__pg_schema__ or default_schema)
+        key = (sch, tbl.__pg_table__)
+        if key in present_keys:
+            matched.append((key, tbl))
+    return matched
+
+
+async def _introspect_target_schemas(
+    conn: Pool | Transaction,
+    schemas: Sequence[str],
+    *,
+    default_schema: str,
+    multi_schema: bool,
+    ignore_tables: frozenset[str],
+    type_tables: Sequence[AnyTable],
 ) -> SchemaSnapshot:
-    """Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries."""
-    rel_rows, ext_owned_oids, exts = await fetch_schema_rels_and_exts(conn, schema)
-    target_rels = [
-        r for r in rel_rows if r.relname not in ignore_tables and r.oid not in ext_owned_oids
-    ]
+    if not schemas:  # pragma: no cover
+        return SchemaSnapshot(schema=default_schema, schemas=(), tables={})
+
+    # Wave 1 (1 RTT): namespaces, tables across all target schemas, and extension owners.
+    existing, rel_rows, ext_owned_oids, exts = await fetch_schemas_rels_and_exts(conn, schemas)
+    if multi_schema and not existing:
+        return SchemaSnapshot(schema=default_schema, schemas=(), tables={}, extensions=())
+
+    target_rels = filter_target_rels(rel_rows, ignore_tables, ext_owned_oids)
     if not target_rels:
-        return SchemaSnapshot(schema=schema, tables={}, extensions=exts)
+        return SchemaSnapshot(
+            schema=default_schema,
+            schemas=existing if multi_schema else (),
+            tables={},
+            extensions=exts,
+        )
 
     table_oids = [r.oid for r in target_rels]
-    rel_name_by_oid: dict[int, tuple[str, str]] = {r.oid: (schema, r.relname) for r in target_rels}
-    present_names = {r.relname for r in target_rels}
+    rel_name_by_oid: dict[int, tuple[str, str]] = {
+        r.oid: (r.schema, r.relname) for r in target_rels
+    }
+    present_keys = {(r.schema, r.relname) for r in target_rels}
     idx_cls = PgClass.alias("idx_cls")
+    matched_tts = _match_type_tables(
+        type_tables,
+        present_keys,
+        default_schema=default_schema,
+        single_schema=None if multi_schema else default_schema,
+    )
 
-    # Wave 2: fuse ALL pg_catalog reads + TypeTable seed reads into ONE pipelined RTT!
-    seed_handles: list[tuple[str, PipeHandle[ResultRow]]] = []
+    # Wave 2 (1 RTT): fuse ALL pg_catalog reads + TypeTable seed reads across ALL schemas.
+    seed_handles: list[tuple[tuple[str, str], PipeHandle[ResultRow]]] = []
     async with catalog_pipeline(conn) as pipe:
         h_attrs = pipe.add(
             select(PgAttribute)
@@ -214,10 +156,14 @@ async def introspect_schema(
             .columns(PgClass.oid, func("pg_catalog.obj_description", PgClass.oid, lit("pg_class")))
             .where(PgClass.oid.in_any(table_oids))
         )
-        h_schema_comment = pipe.add(
-            select(PgNamespace)
-            .columns(func("pg_catalog.obj_description", PgNamespace.oid, lit("pg_namespace")))
-            .where(PgNamespace.nspname == schema)
+        h_schema_comment = (
+            pipe.add(
+                select(PgNamespace)
+                .columns(func("pg_catalog.obj_description", PgNamespace.oid, lit("pg_namespace")))
+                .where(PgNamespace.nspname == default_schema)
+            )
+            if not multi_schema
+            else None
         )
         h_defs = pipe.add(
             select(PgAttrdef)
@@ -292,78 +238,76 @@ async def introspect_schema(
             .join(PgNamespace)
             .where(PgNamespace.nspname != "pg_catalog")
         )
-        for tbl in type_tables:
-            if tbl.__pg_is_type_table__ and tbl.__pg_table__ in present_names:
-                pk_c, cd_c = (
-                    tbl.__pg_columns__[f"{tbl.__pg_table__}_id"],
-                    tbl.__pg_columns__["code"],
-                )
-                seed_handles.append(
-                    (
-                        tbl.__pg_table__,
-                        pipe.add(select(tbl).columns(pk_c, cd_c).order_by(pk_c.asc())),
-                    )
-                )
+        for key, tbl in matched_tts:
+            pk_c = tbl.__pg_columns__[f"{tbl.__pg_table__}_id"]
+            cd_c = tbl.__pg_columns__["code"]
+            seed_handles.append(
+                (key, pipe.add(select(tbl).columns(pk_c, cd_c).order_by(pk_c.asc())))
+            )
 
     def_map = {(as_int(r[0]), as_int(r[1])): str(r[2]) for r in h_defs.all()}
     con_rows = h_cons.all()
-    attname_by_rel: dict[int, dict[int, str]] = defaultdict(dict)
-    attrs_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
-    for row in h_attrs.all():
-        relid = as_int(row[0])
-        attname_by_rel[relid][as_int(row[1])] = str(row[2])
-        attrs_by_rel[relid].append(row)
+    attname_by_rel, attrs_by_rel = index_attr_rows(h_attrs.all())
     await _resolve_external_fk_targets(conn, con_rows, rel_name_by_oid, attname_by_rel)
 
     pk_order, pk_names, nn_by_col, cons_by_rel, con_idx_oids = index_constraints(con_rows)
     idxs_by_rel, nnd_by_idx_oid = index_rows_by_rel(h_idxs.all(), con_idx_oids, ext_owned_oids)
     part_by_rel = {relid: (strat, list(attrs)) for relid, strat, attrs in h_parts.all()}
     live_seeds = {
-        tname: tuple(sorted((str(r[0]), str(r[1])) for r in h.all())) for tname, h in seed_handles
+        key: tuple(sorted((str(r[0]), str(r[1])) for r in h.all())) for key, h in seed_handles
     }
     user_type_nsp = {as_int(r[0]): str(r[1]) for r in h_user_types.all()}
-    tbl_comments, schema_comment = extract_comments(h_tbl_comments.all(), h_schema_comment.all())
-    tables: dict[str, TableSnapshot] = {}
-    for rel in target_rels:
-        relid, col_map = rel.oid, attname_by_rel[rel.oid]
-        pk_nums = pk_order.get(relid, ())
-        fks, uniques, temporals, checks = _build_table_constraints(
-            cons_by_rel[relid], col_map, rel_name_by_oid, attname_by_rel, nnd_by_idx_oid
+    sc_rows = h_schema_comment.all() if h_schema_comment is not None else ()
+    tbl_comments, schema_comment = extract_comments(h_tbl_comments.all(), sc_rows)
+
+    tables: dict[str, TableSnapshot] = {
+        (f"{rel.schema}.{rel.relname}" if multi_schema else rel.relname): build_table_snapshot(
+            rel,
+            schema_tag=rel.schema if multi_schema else None,
+            attrs=attrs_by_rel[rel.oid],
+            col_map=attname_by_rel[rel.oid],
+            def_map=def_map,
+            pk_nums=pk_order.get(rel.oid, ()),
+            pk_name=pk_names.get(rel.oid),
+            nn_by_col=nn_by_col,
+            con_rows=cons_by_rel[rel.oid],
+            idx_rows=idxs_by_rel[rel.oid],
+            rel_name_by_oid=rel_name_by_oid,
+            attname_by_rel=attname_by_rel,
+            nnd_by_idx_oid=nnd_by_idx_oid,
+            part_info=part_by_rel.get(rel.oid),
+            user_type_nsp=user_type_nsp,
+            seeds=live_seeds.get((rel.schema, rel.relname), ()),
+            comment=tbl_comments.get(rel.oid),
         )
-        indexes, unmanaged = classify_table_indexes(idxs_by_rel[relid], col_map)
-        part_spec = (
-            PartitionSnapshot(
-                strategy=_PART_STRATEGIES.get(part_by_rel[relid][0], part_by_rel[relid][0].upper()),
-                columns=tuple(col_map[n] for n in part_by_rel[relid][1] if n > 0 and n in col_map),
-            )
-            if relid in part_by_rel
-            else None
-        )
-        tables[rel.relname] = TableSnapshot(
-            name=rel.relname,
-            columns=build_table_columns(
-                relid, attrs_by_rel[relid], def_map, set(pk_nums), nn_by_col, user_type_nsp
-            ),
-            primary_key_columns=tuple(col_map[n] for n in pk_nums if n in col_map),
-            primary_key_name=pk_names.get(relid),
-            foreign_keys=fks,
-            unique_constraints=uniques,
-            checks=checks,
-            temporal_constraints=temporals,
-            indexes=indexes,
-            unmanaged_indexes=unmanaged,
-            partition_by=part_spec,
-            type_seeds=live_seeds.get(rel.relname, ()),
-            unlogged=(rel.relpersistence == "u"),
-            comment=tbl_comments.get(relid),
-        )
+        for rel in target_rels
+    }
     vdeps = parse_view_deps(h_vdeps.all(), rel_name_by_oid, attname_by_rel)
     return SchemaSnapshot(
-        schema=schema,
+        schema=default_schema,
+        schemas=existing if multi_schema else (),
         tables=tables,
         view_dependencies=vdeps,
         extensions=exts,
         schema_comment=schema_comment,
+    )
+
+
+async def introspect_schema(
+    conn: Pool | Transaction,
+    schema: str,
+    *,
+    ignore_tables: frozenset[str] = frozenset(),
+    type_tables: Sequence[AnyTable] = (),
+) -> SchemaSnapshot:
+    """Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries."""
+    return await _introspect_target_schemas(
+        conn,
+        (schema,),
+        default_schema=schema,
+        multi_schema=False,
+        ignore_tables=ignore_tables,
+        type_tables=type_tables,
     )
 
 
@@ -375,12 +319,12 @@ async def introspect_schemas(
     ignore_tables: frozenset[str] = frozenset(),
     type_tables: Sequence[AnyTable] = (),
 ) -> SchemaSnapshot:
-    """Introspect multiple PostgreSQL schemas into one multi-schema `SchemaSnapshot`."""
-    existing = await fetch_existing_schemas(conn, schemas)
-    snaps: dict[str, SchemaSnapshot] = {}
-    for sch in existing:
-        sch_tts = [t for t in type_tables if (t.__pg_schema__ or default_schema) == sch]
-        snaps[sch] = await introspect_schema(
-            conn, sch, ignore_tables=ignore_tables, type_tables=sch_tts
-        )
-    return merge_schema_snapshots(default_schema, existing, snaps)
+    """Introspect multiple schemas into one `SchemaSnapshot` in O(1) flushes (<= 2 RTTs)."""
+    return await _introspect_target_schemas(
+        conn,
+        schemas,
+        default_schema=default_schema,
+        multi_schema=True,
+        ignore_tables=ignore_tables,
+        type_tables=type_tables,
+    )

@@ -237,14 +237,18 @@ class _OnboardingRule(Protocol):
 @cache
 def _load_onboarding_rules() -> tuple[_OnboardingRule, ...]:
     """Load `ONBOARDING_RULES` directly from `_rules.py` so docsgen needs no compiled wheel."""
-    if "pgdorm.migrate.enums" not in sys.modules:
-        epath = REPO_ROOT / "python/pgdorm/migrate/enums.py"
-        espec = importlib.util.spec_from_file_location("pgdorm.migrate.enums", epath)
-        assert espec is not None and espec.loader is not None
-        emod = importlib.util.module_from_spec(espec)
-        sys.modules[espec.name] = emod
-        espec.loader.exec_module(emod)
-    path = REPO_ROOT / "python/pgdorm/migrate/_assimilate/_rules.py"
+    base = "python/pgdorm/migrate"
+    for mod_name, rel_path in (
+        ("pgdorm.migrate.enums", f"{base}/enums.py"),
+        ("pgdorm.migrate._assimilate._rules_types", f"{base}/_assimilate/_rules_types.py"),
+    ):
+        if mod_name not in sys.modules:
+            spec = importlib.util.spec_from_file_location(mod_name, REPO_ROOT / rel_path)
+            assert spec is not None and spec.loader is not None
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[mod_name] = mod
+            spec.loader.exec_module(mod)
+    path = REPO_ROOT / f"{base}/_assimilate/_rules.py"
     spec = importlib.util.spec_from_file_location("_pgdorm_docsgen_rules", path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)

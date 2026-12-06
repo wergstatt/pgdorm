@@ -77,6 +77,9 @@ class Pipeline:
         self._entries.append((compiled, handle))
         return handle
 
+    def _add_compiled(self, query: RustCompiledQuery) -> None:
+        self._entries.append((query, PipeHandle[ResultRow](None)))
+
     @overload
     def stage[T: Table](
         self,

@@ -12,11 +12,9 @@ from typing import (
 import pgdorm.model._fields as _spec
 from pgdorm._pgdorm import render_svg_erd
 from pgdorm.enums import OnCommit, _require_enum
-from pgdorm.model._columns import Col, ColBase
+from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
     PLAIN_INHERITANCE,
-    CtiSubtypeInfo,
-    DiscriminatedRootInfo,
     Generated,
     InheritanceInfo,
     PartitionBy,
@@ -29,12 +27,9 @@ from pgdorm.model._constraints import (
     TableConstraint,
     TableIrSpec,
     _FieldSpec,
-    fixed_variant,
 )
 from pgdorm.model._expr import Expr
-from pgdorm.model._inheritance import build_inheritance_checks, init_cti_subclass
-from pgdorm.model._ir_specs import build_table_ir_spec
-from pgdorm.model._meta import TableMeta, extract_class_annotations, iter_own_field_specs
+from pgdorm.model._meta import TableMeta, extract_class_annotations
 from pgdorm.model._object_specs import TriggerSpec
 from pgdorm.model._pydantic import (
     PydanticCoreSchema,
@@ -59,14 +54,24 @@ from pgdorm.model._table_builder import (
     propagate_sti_variant_constraints,
     validate_default_filters,
 )
+from pgdorm.model._table_lifecycle import (
+    build_joined_subtype_info,
+    build_table_ir_spec_checked,
+    collect_table_triggers,
+    equal_table_instances,
+    find_sti_root_in_mro,
+    format_table_repr,
+    init_table_instance,
+    register_mixin_specs,
+    seed_inherited_columns,
+    validate_table_subclass_kwargs,
+)
 from pgdorm.model._type_table import TypeTable
 from pgdorm.model._types import (
-    UNSET,
     PgValue,
     SchemaLintError,
     TypeFormLike,
     UnsetType,
-    resolve_pg_type,
 )
 
 
@@ -168,19 +173,8 @@ class Table(metaclass=TableMeta):
     ) -> None:
         _require_enum(on_commit, OnCommit, param="on_commit")
         validate_unlogged_table(cls.__name__, unlogged=unlogged, temp=temp, partitioned=False)
-        if "name" in kwargs:
-            raise SchemaLintError(
-                f"{cls.__name__}: explicit `name=` table overrides are forbidden; "
-                "table names are derived strictly from the class name in snake_case."
-            )
-        if any(k in kwargs for k in ("enum", "code_fn", "codes")):
-            raise SchemaLintError(
-                f"{cls.__name__}: `enum=`, `code_fn=`, and `codes=` are only valid on "
-                "pg.TypeTable subclasses."
-            )
         resolved_schema = schema if schema is not None else find_abstract_schema(cls.__mro__, Table)
-        if resolved_schema == "_pgdorm" and cls.__module__ != "pgdorm.migrate._exec._schema":
-            raise SchemaLintError(f"{cls.__name__}: schema '_pgdorm' is reserved for pgdorm.")
+        validate_table_subclass_kwargs(cls.__name__, cls.__module__, resolved_schema, kwargs)
         super().__init_subclass__(**kwargs)
         cls._reset_class_state(
             abstract=abstract,
@@ -188,18 +182,30 @@ class Table(metaclass=TableMeta):
             optimistic_lock=optimistic_lock,
             preserved_constraints=preserved_constraints,
         )
-        cls.__pg_unlogged__ = unlogged
-        cls.__pg_comment__ = comment
+        cls.__pg_unlogged__, cls.__pg_comment__ = unlogged, comment
 
         all_hints = get_type_hints(cls, include_extras=True)
         own_anns = extract_class_annotations(dict(cls.__dict__))
         if abstract:
             cls.__pg_schema__ = resolved_schema
-            cls._register_mixin(all_hints, own_anns)
+            cls.__pg_mixin_specs__, cls.__pg_mixin_order__ = register_mixin_specs(
+                cls.__dict__, cls.__mro__, Table, all_hints, own_anns
+            )
             return
 
         if joined:
-            cls._init_joined_subtype(all_hints, own_anns, schema=resolved_schema, variant=variant)
+            info, cti_parent, cti_variant = build_joined_subtype_info(
+                cls,
+                cls.__mro__,
+                Table,
+                all_hints,
+                own_anns,
+                schema=resolved_schema,
+                variant=variant,
+            )
+            cls.__pg_inheritance__ = info
+            if cti_variant is not None:
+                cti_parent.__pg_cti_variants__[cti_variant] = cls
             return
 
         concrete_parent = find_concrete_parent(cls.__mro__, Table)
@@ -210,7 +216,11 @@ class Table(metaclass=TableMeta):
                 "`variant=<EnumMember>` for Single-Table Inheritance."
             )
 
-        sti_found = cls._find_sti_root(variant) if variant is not None else None
+        sti_found = (
+            find_sti_root_in_mro(cls.__name__, cls.__mro__, Table, variant)
+            if variant is not None
+            else None
+        )
         validated_variant = configure_sti_or_physical_identity(
             cls,
             sti_found=sti_found,
@@ -238,32 +248,6 @@ class Table(metaclass=TableMeta):
         )
 
     @classmethod
-    def _init_joined_subtype(
-        cls,
-        all_hints: dict[str, TypeFormLike],
-        own_anns: dict[str, TypeFormLike],
-        *,
-        schema: str | None,
-        variant: Enum | PgValue | None,
-    ) -> None:
-        cti_parent = find_concrete_parent(cls.__mro__, Table)
-        if cti_parent is None:
-            raise SchemaLintError(f"{cls.__name__}(joined=True) must subclass a concrete Table")
-        pk_name, disjoint_spec, cti_variant = init_cti_subclass(
-            cls,
-            parent=cti_parent,
-            all_hints=all_hints,
-            own_anns=own_anns,
-            schema=schema,
-            variant=variant,
-        )
-        cls.__pg_inheritance__ = CtiSubtypeInfo(
-            parent=cti_parent, pk_name=pk_name, disjoint=disjoint_spec
-        )
-        if cti_variant is not None:
-            cti_parent.__pg_cti_variants__[cti_variant] = cls
-
-    @classmethod
     def _finalize_table_columns(
         cls,
         *,
@@ -275,15 +259,7 @@ class Table(metaclass=TableMeta):
     ) -> None:
         columns: dict[str, ColBase] = {}
         order: list[str] = []
-
-        if sti_root is not None:
-            for col_name in sti_root.__pg_column_order__:
-                if col_name in sti_root.__dict__:
-                    columns[col_name] = sti_root.__pg_columns__[col_name]
-                    order.append(col_name)
-        else:
-            cls._apply_abstract_mixins(columns, order, own_anns)
-
+        seed_inherited_columns(cls, cls.__mro__, Table, columns, order, own_anns, sti_root)
         own_var_cols, own_var_req = collect_table_own_columns(
             cls,
             own_anns=own_anns,
@@ -292,16 +268,12 @@ class Table(metaclass=TableMeta):
             order=order,
             sti_root=sti_root,
         )
-
         cls.__pg_columns__ = columns
-        cls.__pg_column_order__ = tuple(order)
-        cls.__pg_own_columns__ = tuple(order)
-
+        cls.__pg_column_order__ = cls.__pg_own_columns__ = tuple(order)
         if sti_root is not None and validated_variant is not None:
             sti_root.__pg_variants__[validated_variant] = cls
             sti_root.__pg_variant_own_cols__[validated_variant] = tuple(own_var_cols)
             sti_root.__pg_variant_required_cols__[validated_variant] = tuple(own_var_req)
-
         resolve_generated(cls, columns)
         resolve_constraints(cls, columns, order)
         validate_unlogged_table(
@@ -315,103 +287,18 @@ class Table(metaclass=TableMeta):
         elif not read_only and cls.__pg_temp_mode__ is None:
             validate_primary_key(cls, columns, order)
         validate_default_filters(cls, cls.__pg_filters__)
-        collected: list[TriggerSpec] = []
-        for base in reversed(cls.__mro__):
-            if base is Table or base is object:
-                continue
-            if "__triggers__" in base.__dict__:
-                collected.extend(base.__triggers__())  # ty: ignore[missing-attribute]
-        for tr in collected:
-            tr.validate_for_table(cls)
-        cls.__pg_triggers__ = tuple(collected)
-
-    @classmethod
-    def _apply_abstract_mixins(
-        cls, columns: dict[str, ColBase], order: list[str], own_anns: dict[str, TypeFormLike]
-    ) -> None:
-        for base in reversed(cls.__mro__[1:]):
-            if issubclass(base, Table) and base.__pg_abstract__:
-                for m_name in base.__pg_mixin_order__:
-                    if m_name in columns or m_name in own_anns:
-                        continue
-                    m_ann, m_spec = base.__pg_mixin_specs__[m_name]
-                    desc: ColBase = Col.from_resolved(
-                        name=m_name,
-                        resolved=resolve_pg_type(m_ann, col_origin=Col),
-                        owner=cls,
-                        spec=m_spec,
-                    )
-                    setattr(cls, m_name, desc)
-                    columns[m_name] = desc
-                    order.append(m_name)
-
-    @classmethod
-    def _register_mixin(
-        cls, all_hints: dict[str, TypeFormLike], own_anns: dict[str, TypeFormLike]
-    ) -> None:
-        mixin_specs: dict[str, tuple[TypeFormLike, _FieldSpec]] = {}
-        mixin_order: list[str] = []
-        for base in reversed(cls.__mro__[1:]):
-            if issubclass(base, Table) and base.__pg_abstract__:
-                for m_name in base.__pg_mixin_order__:
-                    if m_name not in mixin_specs:
-                        mixin_specs[m_name] = base.__pg_mixin_specs__[m_name]
-                        mixin_order.append(m_name)
-        for field_name, ann, spec in iter_own_field_specs(cls.__dict__, own_anns, all_hints):
-            mixin_specs[field_name] = (ann, spec)
-            if field_name not in mixin_order:
-                mixin_order.append(field_name)
-        cls.__pg_mixin_specs__ = mixin_specs
-        cls.__pg_mixin_order__ = tuple(mixin_order)
-
-    @classmethod
-    def _find_sti_root(cls, variant: Enum | PgValue) -> tuple[type[Table], DiscriminatedRootInfo]:
-        for base in cls.__mro__[1:]:
-            if issubclass(base, Table) and base is not Table and not base.__pg_abstract__:
-                root: type[Table] = (
-                    base.__pg_inheritance__.root
-                    if isinstance(base.__pg_inheritance__, StiVariantInfo)
-                    else base
-                )
-                if isinstance(root.__pg_inheritance__, DiscriminatedRootInfo):
-                    return root, root.__pg_inheritance__
-        raise SchemaLintError(
-            f"{cls.__name__}(variant={variant!r}) must inherit from a Table "
-            "declaring a TypeTable-backed `pg.discriminator(...)` column"
-        )
+        cls.__pg_triggers__ = collect_table_triggers(cls, Table)
 
     def __init__(self, **kwargs: PgValue | UnsetType) -> None:
         cls = type(self)
-        unknown = [k for k in kwargs if k not in self.__pg_columns__]
-        if unknown:
-            bad = ", ".join(repr(k) for k in sorted(unknown))
-            raise TypeError(f"{cls.__name__}() got unexpected keyword argument(s): {bad}")
-        fv = fixed_variant(cls.__pg_inheritance__)
-        if fv is not None and fv[0] not in kwargs:
-            kwargs[fv[0]] = fv[1]
-        omitted_mask = 0
-        for idx, name in enumerate(self.__pg_column_order__):
-            c = self.__pg_columns__[name]
-            if name in kwargs and kwargs[name] is not UNSET:
-                if c.generated is not None:
-                    raise ValueError(f"Cannot manually assign generated column {name!r}")
-                object.__setattr__(self, c.slot_name, kwargs[name])
-            elif c.default_factory is not None:
-                object.__setattr__(self, c.slot_name, c.default_factory())
-            elif c.default is not UNSET:
-                object.__setattr__(self, c.slot_name, c.default)
-            elif (
-                c.identity
-                or c.default_sql is not None
-                or c.generated is not None
-                or c.server_managed
-            ):
-                object.__setattr__(self, c.slot_name, None)
-                omitted_mask |= 1 << idx
-            else:
-                raise TypeError(f"{cls.__name__}() missing required argument: {name!r}")
-        object.__setattr__(self, "_pg_omitted_mask", omitted_mask)
-        object.__setattr__(self, "_pg_xmin", None)
+        init_table_instance(
+            self,
+            cls.__name__,
+            self.__pg_columns__,
+            self.__pg_column_order__,
+            cls.__pg_inheritance__,
+            kwargs,
+        )
 
     @property
     def xmin(self) -> int | None:
@@ -419,24 +306,12 @@ class Table(metaclass=TableMeta):
 
     @classmethod
     def _to_ir_spec(cls) -> TableIrSpec:
-        if cls.__pg_abstract__:
-            raise TypeError(f"Cannot create database table for abstract mixin {cls.__name__!r}")
-        if cls.__pg_read_only__:
-            msg = (
-                f"Cannot emit DDL for read_only=True table {cls.__name__!r} ({cls.__pg_table__!r})"
-            )
-            raise SchemaLintError(msg)
-        inh = cls.__pg_inheritance__
-        disc_col = (
-            inh.discriminator_col
-            if isinstance(inh, DiscriminatedRootInfo)
-            else (
-                inh.disjoint.discriminator_col
-                if isinstance(inh, CtiSubtypeInfo) and inh.disjoint
-                else None
-            )
+        return build_table_ir_spec_checked(
+            cls,
+            is_abstract=cls.__pg_abstract__,
+            is_read_only=cls.__pg_read_only__,
+            inheritance=cls.__pg_inheritance__,
         )
-        return build_table_ir_spec(cls, disc_col, build_inheritance_checks(cls))
 
     @classmethod
     def alias(cls, name: str) -> type[Self]:
@@ -453,21 +328,12 @@ class Table(metaclass=TableMeta):
         return build_table_core_schema(cls, cls, handler, construct=cls._construct_from_dict)
 
     def __repr__(self) -> str:
-        cols = self.__pg_columns__
-        fields = ", ".join(
-            f"{n}='<redacted>'" if cols[n].secret else f"{n}={getattr(self, cols[n].slot_name)!r}"
-            for n in self.__pg_column_order__
-        )
-        return f"{type(self).__name__}({fields})"
+        return format_table_repr(self, self.__pg_columns__, self.__pg_column_order__)
 
     def __eq__(self, other: object) -> bool:
         if type(self) is not type(other):
             return NotImplemented
-        cols = self.__pg_columns__
-        return all(
-            getattr(self, cols[n].slot_name) == getattr(other, cols[n].slot_name)
-            for n in self.__pg_column_order__
-        )
+        return equal_table_instances(self, other, self.__pg_columns__, self.__pg_column_order__)
 
 
 type AnyTable = type[Table] | type[TypeTable]

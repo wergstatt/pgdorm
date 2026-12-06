@@ -1,4 +1,5 @@
 import tomllib
+from collections.abc import Mapping
 from typing import Any
 
 from archmap.metrics import load_budget
@@ -67,7 +68,7 @@ def render_crates() -> str:
     return "\n".join(rows)
 
 
-def _ranked(entries: dict[str, int]) -> list[tuple[str, int]]:
+def _ranked(entries: Mapping[str, int]) -> list[tuple[str, int]]:
     return sorted(entries.items(), key=lambda kv: (-kv[1], kv[0]))
 
 

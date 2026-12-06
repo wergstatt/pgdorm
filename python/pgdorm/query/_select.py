@@ -1,14 +1,10 @@
-from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Self, assert_never, cast, overload
+from typing import cast, overload
 
-from pgdorm._pgdorm import RustExpr
-from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind
 from pgdorm.model import (
     UNSET,
     AnyTable,
     ColBase,
-    Expr,
     ExprBase,
     PgValue,
     Table,
@@ -16,19 +12,14 @@ from pgdorm.model import (
     UnsetType,
     unwrap_table_alias,
 )
-from pgdorm.query._agg import GroupBySpec
 from pgdorm.query._into import resolve_into, resolve_select_except
-from pgdorm.query._joins import CteSource, CteTarget, ScalarSource, SemiJoinSpec
+from pgdorm.query._joins import CteSource, CteTarget, ScalarSource
 from pgdorm.query._joins import TableSource as TableSource
 from pgdorm.query._lateral import (
-    LateralSubquery,
-    build_cte_join,
     build_cti_joins,
-    build_lateral_join,
     build_selected_exprs,
-    build_semi_join,
-    build_table_joins,
 )
+from pgdorm.query._select_clauses import SelectClausesMixin
 from pgdorm.query._select_cols import (
     AllTableCols,
     CteJoinCol,
@@ -65,7 +56,6 @@ from pgdorm.query._select_cols import (
     quote_ident,
     row_model_fields,
 )
-from pgdorm.query._temporal_joins import JoinSugarMixin
 
 __all__ = [
     "AllTableCols",
@@ -113,103 +103,9 @@ _SCALAR_SOURCE = ScalarSource()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select[RetT](JoinSugarMixin, ReadQuery[RetT]):
+class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
     _projection: Projection = _ALL_TABLE_COLS
-    _semi_joins: tuple[SemiJoinSpec, ...] = ()
-    _group_by: tuple[GroupBySpec, ...] = ()
-    _having: Expr[bool] | None = None
-    _qualify: Expr[bool] | None = None
-    _allow_seq_scan_reason: str | None = None
     _into: type[object] | None = None
-    _distinct: tuple[RustExpr, ...] | None = None
-
-    def join(
-        self,
-        target: AnyTable,
-        *,
-        kind: JoinKind = JoinKind.INNER,
-        via: ColBase | tuple[ColBase, ...] | None = None,
-        on: Expr[bool] | None = None,
-        require_using: bool = False,
-    ) -> Select[RetT]:
-        specs = build_table_joins(
-            self._source,
-            self._joins,
-            target,
-            kind=kind,
-            via=via,
-            on=on,
-            require_using=require_using,
-        )
-        return replace(self, _joins=(*self._joins, *specs))
-
-    def semi_join(
-        self,
-        target: AnyTable,
-        *,
-        via: ColBase | tuple[ColBase, ...] | None = None,
-        on: Expr[bool] | None = None,
-        where: Expr[bool] | None = None,
-    ) -> Select[RetT]:
-        spec = build_semi_join(
-            self._source, self._joins, target, negated=False, via=via, on=on, where=where
-        )
-        return replace(self, _semi_joins=(*self._semi_joins, spec))
-
-    def anti_join(
-        self,
-        target: AnyTable,
-        *,
-        via: ColBase | tuple[ColBase, ...] | None = None,
-        on: Expr[bool] | None = None,
-        where: Expr[bool] | None = None,
-    ) -> Select[RetT]:
-        spec = build_semi_join(
-            self._source, self._joins, target, negated=True, via=via, on=on, where=where
-        )
-        return replace(self, _semi_joins=(*self._semi_joins, spec))
-
-    def join_lateral(
-        self,
-        target: LateralSubquery,
-        *,
-        kind: LateralJoinKind = LateralJoinKind.LEFT,
-        on: Expr[bool] | None = None,
-    ) -> Select[RetT]:
-        spec = build_lateral_join(target, kind=kind, on=on)
-        return replace(self, _joins=(*self._joins, spec))
-
-    @overload
-    def join_cte(
-        self,
-        target: CteTarget,
-        left: CteJoinKey,
-        right: CteJoinKey,
-        *,
-        kind: JoinKind = JoinKind.INNER,
-    ) -> Select[RetT]: ...
-
-    @overload
-    def join_cte(
-        self,
-        target: CteTarget,
-        *,
-        on: Sequence[tuple[CteJoinCol, CteJoinCol]],
-        kind: JoinKind = JoinKind.INNER,
-    ) -> Select[RetT]: ...
-
-    def join_cte(
-        self,
-        target: CteTarget,
-        left: CteJoinKey | None = None,
-        right: CteJoinKey | None = None,
-        *,
-        on: Sequence[tuple[CteJoinCol, CteJoinCol]] | None = None,
-        kind: JoinKind = JoinKind.INNER,
-    ) -> Select[RetT]:
-        """Join a transient `Cte` or recursive `CteRef` on one or more column pairs."""
-        spec = build_cte_join(target, left, right, on=on, kind=kind)
-        return replace(self, _joins=(*self._joins, spec))
 
     def _retype[NewRetT](
         self,
@@ -332,10 +228,6 @@ class Select[RetT](JoinSugarMixin, ReadQuery[RetT]):
         projected, pg_types = resolve_select_except(self._source, cols)
         return self._retype(projection=SelectedCols(cols=projected, pg_types=pg_types))
 
-    def distinct(self, *on: ColBase | ExprBase) -> Self:
-        exprs = tuple(it._rust_col() if isinstance(it, ColBase) else it._rust for it in on)
-        return replace(self, _distinct=exprs)
-
     def into[M](self, model: type[M]) -> Select[M]:
         fields = row_model_fields(model)
         if isinstance(self._projection, AllTableCols) and isinstance(self._source, TableSource):
@@ -347,33 +239,6 @@ class Select[RetT](JoinSugarMixin, ReadQuery[RetT]):
                 into=target,
             )
         return self._retype(into=model)
-
-    def group_by(self, *items: ColBase | ExprBase | GroupBySpec) -> Select[RetT]:
-        specs: list[GroupBySpec] = []
-        for it in items:
-            match it:
-                case GroupBySpec():
-                    specs.append(it)
-                case ColBase():
-                    specs.append(GroupBySpec(kind=GroupByKind.EXPR, sets=((it._rust_col(),),)))
-                case ExprBase():
-                    specs.append(GroupBySpec(kind=GroupByKind.EXPR, sets=((it._rust,),)))
-                case _:
-                    assert_never(it)
-        return replace(self, _group_by=(*self._group_by, *specs))
-
-    def having(self, predicate: Expr[bool]) -> Select[RetT]:
-        combined = predicate if self._having is None else (self._having & predicate)
-        return replace(self, _having=combined)
-
-    def qualify(self, predicate: Expr[bool]) -> Select[RetT]:
-        combined = predicate if self._qualify is None else (self._qualify & predicate)
-        return replace(self, _qualify=combined)
-
-    def allow_seq_scan(self, *, reason: str) -> Select[RetT]:
-        if not reason.strip():
-            raise ValueError("allow_seq_scan requires a non-empty reason")
-        return replace(self, _allow_seq_scan_reason=reason)
 
 
 @overload

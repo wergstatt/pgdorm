@@ -201,31 +201,52 @@ def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
             raise TypeError(f"Unsupported statement type: {type(target).__name__}")
 
 
+def _table_all_cols(tbl: AnyTable) -> list[ColBase | None]:
+    cols: list[ColBase | None] = [tbl.__pg_columns__[n] for n in tbl.__pg_column_order__]
+    if tbl.__pg_optimistic_lock__:
+        cols.append(None)
+    return cols
+
+
+def _selected_result_cols(
+    stmt: Select[object], tbl: AnyTable, sel_cols: tuple[tuple[str | None, str], ...]
+) -> list[ColBase | None]:
+    by_tbl: dict[str, AnyTable] = {tbl.__pg_table__: tbl}
+    for j in stmt._joins:
+        if isinstance(j.target, TableSource):
+            by_tbl[j.target.table.__pg_table__] = j.target.table
+    return [
+        by_tbl[t].__pg_columns__.get(cname)
+        if t is not None and t in by_tbl
+        else tbl.__pg_columns__.get(cname)
+        for t, cname in sel_cols
+    ]
+
+
+def _dml_result_cols[T: Table](
+    stmt: Insert[T]
+    | InsertFromSelect[T]
+    | InsertMany[T]
+    | InsertSubtype[T]
+    | Update[T]
+    | Delete[T],
+) -> list[ColBase | None] | None:
+    if stmt._hydrate_table:
+        return _table_all_cols(stmt._table)
+    if stmt._returning:
+        return [stmt._table.__pg_columns__.get(r.column) for r in stmt._returning]
+    return None
+
+
 def _result_formats_for_stmt(stmt: Executable[object] | _TaggableMixin) -> list[int] | None:
     cols: list[ColBase | None] | None = None
     match stmt:
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
-            cols = [tbl.__pg_columns__[n] for n in tbl.__pg_column_order__]
-            if tbl.__pg_optimistic_lock__:
-                cols.append(None)
+            cols = _table_all_cols(tbl)
         case Select(_source=TableSource(table=tbl), _projection=SelectedCols(cols=sel_cols)):
-            by_tbl: dict[str, AnyTable] = {tbl.__pg_table__: tbl}
-            for j in stmt._joins:
-                if isinstance(j.target, TableSource):
-                    by_tbl[j.target.table.__pg_table__] = j.target.table
-            cols = [
-                by_tbl[t].__pg_columns__.get(cname)
-                if t is not None and t in by_tbl
-                else tbl.__pg_columns__.get(cname)
-                for t, cname in sel_cols
-            ]
+            cols = _selected_result_cols(stmt, tbl, sel_cols)
         case Insert() | InsertFromSelect() | InsertMany() | InsertSubtype() | Update() | Delete():
-            if stmt._hydrate_table:
-                cols = [stmt._table.__pg_columns__[n] for n in stmt._table.__pg_column_order__]
-                if stmt._table.__pg_optimistic_lock__:
-                    cols.append(None)
-            elif stmt._returning:
-                cols = [stmt._table.__pg_columns__.get(r.column) for r in stmt._returning]
+            cols = _dml_result_cols(stmt)
         case _:
             return None
     if cols is not None and any(c is not None and _is_text_result_pg_type(c.pg_type) for c in cols):

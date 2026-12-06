@@ -124,10 +124,10 @@ def compute_canonical_snapshot_hash(
     eff_schemas = (
         sorted(obj_schemas) if obj_schemas else sorted(set(schemas) if schemas else {schema})
     )
-    norm_tables = sorted(
-        (_norm_table(tbl, schema) for tbl in tables.values()),
-        key=lambda t: (str(t["schema"]), str(t["name"])),
-    )
+    norm_tables = [
+        _norm_table(tbl, schema)
+        for tbl in sorted(tables.values(), key=lambda t: (t.schema or schema, t.name))
+    ]
     norm_seqs: list[JsonValue] = [
         {
             "schema": s.schema,
