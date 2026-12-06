@@ -4,6 +4,7 @@ from typing import Any
 import pytest
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Guest
 from tests.test_support.factories import seed_lisbon
@@ -17,9 +18,9 @@ async def test_readonly_pool_and_transaction_capabilities(
     first_guest = guests[0]
 
     ro = dorm_db.read_only()
-    assert isinstance(ro, pg.ReadPool)
+    assert isinstance(ro, pgt.ReadPool)
     assert not isinstance(ro, pg.Pool)
-    assert isinstance(dorm_db, pg.ReadPool)
+    assert isinstance(dorm_db, pgt.ReadPool)
 
     # ReadPool fuses `BEGIN READ ONLY` + query + `COMMIT` in 1 single RTT.
     stmt = pg.select(Guest).order_by(Guest.guest_id.asc()).tag("ro.list_guests")
@@ -53,7 +54,7 @@ async def test_readonly_pool_and_transaction_capabilities(
     assert len(await dorm_db.all(stmt)) == 4
 
     # Standalone ReadPool.connect() owns and closes its own connection pool.
-    async with await pg.ReadPool.connect(
+    async with await pgt.ReadPool.connect(
         dorm_db.dsn,
         max_size=2,
         search_path=dorm_db.schema,
@@ -63,7 +64,7 @@ async def test_readonly_pool_and_transaction_capabilities(
 
     # `pool.transaction(read_only=True)` and `pool.read_transaction()` yield ReadTransaction.
     async with dorm_db.transaction(read_only=True) as rtx:
-        assert isinstance(rtx, pg.ReadTransaction)
+        assert isinstance(rtx, pgt.ReadTransaction)
         assert not isinstance(rtx, pg.Transaction)
         assert len(await rtx.all(stmt)) == 4
         assert json.loads(await rtx.json_one(one_stmt))["peanut_points"] == 120
@@ -85,7 +86,7 @@ async def test_readonly_pool_and_transaction_capabilities(
 
     sneaky_delete: Any = pg.delete(Guest).where(Guest.guest_id == first_guest.guest_id)
     async with ro.read_transaction() as rtx2:
-        assert isinstance(rtx2, pg.ReadTransaction)
+        assert isinstance(rtx2, pgt.ReadTransaction)
         with pytest.raises(pg.PostgresError) as exc_info:
             await rtx2.all(sneaky_delete)
         assert exc_info.value.sqlstate == "25006"
@@ -98,7 +99,7 @@ async def test_readonly_pool_and_transaction_capabilities(
     async def _abort_rw() -> None:
         async with dorm_db.transaction() as tx:
             assert isinstance(tx, pg.Transaction)
-            assert isinstance(tx, pg.ReadTransaction)
+            assert isinstance(tx, pgt.ReadTransaction)
             await tx.execute(
                 pg.insert(Guest).values(
                     Guest(email="rollback@dorm.io", first_name="Roll", last_name="Back")

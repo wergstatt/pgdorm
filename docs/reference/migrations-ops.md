@@ -16,6 +16,8 @@ class AddCheck(_TableOp):
     table: str
     check: CheckSnapshot
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 AddCheck(*, table: str, check: pgdorm.migrate._catalog._models.CheckSnapshot)
@@ -30,6 +32,8 @@ class AddColumn(_TableOp):
     table: str
     column: ColumnSnapshot
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 AddColumn(*, table: str, column: pgdorm.migrate._catalog._models.ColumnSnapshot)
@@ -153,6 +157,8 @@ class AnalyzeTable(_TableOp):
     op_kind: ClassVar[str] = "analyze_table"
     table: str
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 AnalyzeTable(*, table: str)
@@ -168,6 +174,8 @@ class CreateIndex(_TableOp):
     index: IndexSnapshot
     partitioned: bool = False
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 CreateIndex(*, table: str, index: pgdorm.migrate._catalog._models.IndexSnapshot, partitioned: bool = False)
@@ -184,6 +192,8 @@ class CreatePolicy(_TableOp):
     using_sql: str
     with_check_sql: str | None = None
 ```
+
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 CreatePolicy(*, table: str, name: str, using_sql: str, with_check_sql: str | None = None)
@@ -244,6 +254,8 @@ class DropColumn(_TableOp):
     table: str
     column: str
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 DropColumn(*, table: str, column: str)
@@ -360,6 +372,8 @@ class EnableRls(_TableOp):
     table: str
     force: bool = True
 ```
+
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 EnableRls(*, table: str, force: bool = True)
@@ -375,6 +389,8 @@ class GrantSchema(_BaseOp):
     role: str
     scope: GrantScope = GrantScope.SCHEMA_USAGE
 ```
+
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
 <!-- /dorm:sig -->
 
 GrantSchema(*, schema: str, role: str, scope: GrantScopeName = 'schema_usage')
@@ -392,7 +408,7 @@ class GrantScope(StrEnum):
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
 <!-- /dorm:sig -->
 
-Schema grant scope accepted by `grant_schema(...)` (`pgm.enums.GrantScope`).
+Schema grant scope accepted by `GrantSchema(...)` (`pgm.enums.GrantScope`).
 
 ### `Migration` {#Migration}
 
@@ -529,6 +545,8 @@ class RenameColumn(_TableOp):
     old_name: str
     new_name: str
 ```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
 <!-- /dorm:sig -->
 
 RenameColumn(*, table: str, old_name: str, new_name: str)
@@ -605,6 +623,8 @@ class SetNotNull(_TableOp):
     column: str
     constraint_name: str | None = None
 ```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 SetNotNull(*, table: str, column: str, constraint_name: str | None = None)
@@ -640,230 +660,6 @@ class ValidateConstraint(_TableOp):
 <!-- /dorm:sig -->
 
 ValidateConstraint(*, table: str, name: str)
-
-### `add_check` {#add_check}
-
-<!-- dorm:sig pgdorm.migrate:add_check -->
-```python title="signature"
-def add_check(
-    table: type[Table] | str, predicate: Expr[bool], *, name: str | None = None
-) -> AddCheck: ...
-```
-
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
-<!-- /dorm:sig -->
-
-Public `add_check` export from `pgdorm.migrate`.
-
-### `add_column` {#add_column}
-
-<!-- dorm:sig pgdorm.migrate:add_column -->
-```python title="signature"
-def add_column(col: ColBase) -> AddColumn: ...
-```
-
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
-<!-- /dorm:sig -->
-
-Build an `AddColumn` op directly from a typed `Table.col` descriptor.
-
-### `add_primary_key` {#add_primary_key}
-
-<!-- dorm:sig pgdorm.migrate:add_primary_key -->
-```python title="signature"
-def add_primary_key(
-    table: type[Table] | str, *columns: ColBase | str, name: str | None = None
-) -> AddPrimaryKey: ...
-```
-<!-- /dorm:sig -->
-
-Public `add_primary_key` export from `pgdorm.migrate`.
-
-### `add_unique` {#add_unique}
-
-<!-- dorm:sig pgdorm.migrate:add_unique -->
-```python title="signature"
-def add_unique(
-    table: type[Table] | str, *columns: ColBase | str, name: str | None = None
-) -> AddUnique: ...
-```
-<!-- /dorm:sig -->
-
-Public `add_unique` export from `pgdorm.migrate`.
-
-### `analyze_table` {#analyze_table}
-
-<!-- dorm:sig pgdorm.migrate:analyze_table -->
-```python title="signature"
-def analyze_table(table: type[Table] | str) -> AnalyzeTable: ...
-```
-
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
-<!-- /dorm:sig -->
-
-Public `analyze_table` export from `pgdorm.migrate`.
-
-### `create_index` {#create_index}
-
-<!-- dorm:sig pgdorm.migrate:create_index -->
-```python title="signature"
-def create_index(
-    table: type[Table] | str,
-    *columns: ColBase | str,
-    name: str | None = None,
-    unique: bool = False,
-    where: Expr[bool] | None = None,
-) -> CreateIndex: ...
-```
-
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
-<!-- /dorm:sig -->
-
-Public `create_index` export from `pgdorm.migrate`.
-
-### `create_policy` {#create_policy}
-
-<!-- dorm:sig pgdorm.migrate:create_policy -->
-```python title="signature"
-def create_policy(
-    table: type[Table] | str,
-    *,
-    name: str,
-    using: Expr[bool],
-    with_check: Expr[bool] | None = None,
-) -> CreatePolicy: ...
-```
-
-Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
-<!-- /dorm:sig -->
-
-Public `create_policy` export from `pgdorm.migrate`.
-
-### `create_schema` {#create_schema}
-
-<!-- dorm:sig pgdorm.migrate:create_schema -->
-```python title="signature"
-def create_schema(schema: str, *, if_not_exists: bool = True) -> CreateSchema: ...
-```
-<!-- /dorm:sig -->
-
-Public `create_schema` export from `pgdorm.migrate`.
-
-### `drop_column` {#drop_column}
-
-<!-- dorm:sig pgdorm.migrate:drop_column -->
-```python title="signature"
-def drop_column(table: type[Table] | str, column: ColBase | str) -> DropColumn: ...
-```
-
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
-<!-- /dorm:sig -->
-
-Public `drop_column` export from `pgdorm.migrate`.
-
-### `drop_not_null` {#drop_not_null}
-
-<!-- dorm:sig pgdorm.migrate:drop_not_null -->
-```python title="signature"
-def drop_not_null(col: ColBase) -> DropNotNull: ...
-```
-<!-- /dorm:sig -->
-
-Public `drop_not_null` export from `pgdorm.migrate`.
-
-### `drop_schema` {#drop_schema}
-
-<!-- dorm:sig pgdorm.migrate:drop_schema -->
-```python title="signature"
-def drop_schema(schema: str, *, if_exists: bool = True, cascade: bool = False) -> DropSchema: ...
-```
-<!-- /dorm:sig -->
-
-Public `drop_schema` export from `pgdorm.migrate`.
-
-### `enable_rls` {#enable_rls}
-
-<!-- dorm:sig pgdorm.migrate:enable_rls -->
-```python title="signature"
-def enable_rls(table: type[Table] | str, *, force: bool = True) -> EnableRls: ...
-```
-
-Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
-<!-- /dorm:sig -->
-
-Public `enable_rls` export from `pgdorm.migrate`.
-
-### `grant_schema` {#grant_schema}
-
-<!-- dorm:sig pgdorm.migrate:grant_schema -->
-```python title="signature"
-def grant_schema(
-    schema: str, *, role: str, scope: GrantScope = GrantScope.SCHEMA_USAGE
-) -> GrantSchema: ...
-```
-
-Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
-<!-- /dorm:sig -->
-
-Public `grant_schema` export from `pgdorm.migrate`.
-
-### `rename_column` {#rename_column}
-
-<!-- dorm:sig pgdorm.migrate:rename_column -->
-```python title="signature"
-def rename_column(
-    table: type[Table] | str, *, old: ColBase | str, new: ColBase | str
-) -> RenameColumn: ...
-```
-
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
-<!-- /dorm:sig -->
-
-Public `rename_column` export from `pgdorm.migrate`.
-
-### `rename_table` {#rename_table}
-
-<!-- dorm:sig pgdorm.migrate:rename_table -->
-```python title="signature"
-def rename_table(*, old: type[Table] | str, new: type[Table] | str) -> RenameTable: ...
-```
-<!-- /dorm:sig -->
-
-Public `rename_table` export from `pgdorm.migrate`.
-
-### `restart_identity` {#restart_identity}
-
-<!-- dorm:sig pgdorm.migrate:restart_identity -->
-```python title="signature"
-def restart_identity(
-    table: type[Table] | str, column: ColBase | str, *, start_with: int
-) -> RestartIdentity: ...
-```
-<!-- /dorm:sig -->
-
-Public `restart_identity` export from `pgdorm.migrate`.
-
-### `set_not_null` {#set_not_null}
-
-<!-- dorm:sig pgdorm.migrate:set_not_null -->
-```python title="signature"
-def set_not_null(col: ColBase, *, constraint_name: str | None = None) -> SetNotNull: ...
-```
-
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
-<!-- /dorm:sig -->
-
-Public `set_not_null` export from `pgdorm.migrate`.
-
-### `sync_type_table` {#sync_type_table}
-
-<!-- dorm:sig pgdorm.migrate:sync_type_table -->
-```python title="signature"
-def sync_type_table(table: AnyTable) -> SyncTypeTable: ...
-```
-<!-- /dorm:sig -->
-
-Public `sync_type_table` export from `pgdorm.migrate`.
 
 ---
 

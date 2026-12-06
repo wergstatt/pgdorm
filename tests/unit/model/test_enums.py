@@ -6,6 +6,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm import typing as pgt
 from pgdorm.query import compile_copy_from, compile_stage_batch
 from tests.test_support.dorm import Region, StageGuestFeed
 
@@ -73,14 +74,14 @@ def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
 
     bad_units: Any = "rows"
     with pytest.raises(TypeError, match="FrameUnits"):
-        pg.WindowFrame(units=bad_units)
+        pgt.WindowFrame(units=bad_units)
 
 
 @pytest.mark.unit
 def test_runtime_rejects_bare_strings_for_migrate_enums() -> None:
     bad_scope: Any = "all_tables"
     with pytest.raises(TypeError, match="GrantScope"):
-        pgm.grant_schema("public", role="app", scope=bad_scope)
+        pgm.GrantSchema(schema="public", role="app", scope=bad_scope)
 
     bad_ck: Any = "fk"
     with pytest.raises(TypeError, match="ConstraintKind"):

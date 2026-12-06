@@ -234,10 +234,10 @@ ancestors = ["pgdorm"]
 
 [[tool.importlinter.contracts]]
 id = "testing-root-only"
-name = "pgdorm.testing builds only on the root `pgdorm` facade"
+name = "pgdorm.testing builds only on the root `pgdorm` and `pgdorm.typing` facades"
 type = "forbidden"
 source_modules = ["pgdorm.testing"]
-forbidden_modules = ["pgdorm.enums", "pgdorm.model", "pgdorm.query", "pgdorm.plpgsql", "pgdorm.routine", "pgdorm.view", "pgdorm.trigger", "pgdorm.runtime", "pgdorm.migrate", "pgdorm.typing"]
+forbidden_modules = ["pgdorm.enums", "pgdorm.model", "pgdorm.query", "pgdorm.plpgsql", "pgdorm.routine", "pgdorm.view", "pgdorm.trigger", "pgdorm.runtime", "pgdorm.migrate"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

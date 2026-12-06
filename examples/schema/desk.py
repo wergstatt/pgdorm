@@ -21,6 +21,7 @@ from examples.schema.ops import Room
 
 import pgdorm as pg
 from pgdorm import Col, Range
+from pgdorm import typing as pgt
 
 
 @pg.function(
@@ -258,7 +259,7 @@ class DormitoryHeadcount(
     booking_count: Col[int]
 
     @classmethod
-    def __query__(cls) -> pg.Select[object]:
+    def __query__(cls) -> pgt.Select[object]:
         return (
             pg.select(Booking)
             .columns(
@@ -279,7 +280,7 @@ class DormitoryRevenue(
     total_revenue: Col[Money]
 
     @classmethod
-    def __query__(cls) -> pg.Select[object]:
+    def __query__(cls) -> pgt.Select[object]:
         return (
             pg.select(Booking)
             .join(Payment, via=Payment.booking_id)

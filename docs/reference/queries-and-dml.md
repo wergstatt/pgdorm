@@ -47,13 +47,11 @@ Starts a table-less `SELECT <expr>, ...` query (e.g., `select_expr(now())` or sc
 
 ### `Select` {#Select}
 
-<!-- dorm:sig pgdorm:Select -->
+<!-- dorm:sig pgdorm.typing:Select -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Select[RetT](JoinSugarMixin, ReadQuery[RetT]): ...
 ```
-
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Immutable `SELECT` query builder. Every fluent method returns a new `Select` instance. Enforces FK join hygiene (`JoinLintError` on ambiguous or unindexed FKs unless `.allow_seq_scan(reason=...)` is declared).
@@ -78,7 +76,7 @@ Starts a single-row `INSERT INTO <table>` builder.
 
 ### `Insert` {#Insert}
 
-<!-- dorm:sig pgdorm:Insert -->
+<!-- dorm:sig pgdorm.typing:Insert -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Insert[T: Table](_OnConflictMixin[T], Executable[T]): ...
@@ -89,7 +87,7 @@ Single-row `INSERT` builder with `ON CONFLICT DO NOTHING / DO UPDATE / DO SELECT
 
 ### `InsertFromSelect` {#InsertFromSelect}
 
-<!-- dorm:sig pgdorm:InsertFromSelect -->
+<!-- dorm:sig pgdorm.typing:InsertFromSelect -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class InsertFromSelect[T: Table](_OnConflictMixin[T], Executable[T]): ...
@@ -124,7 +122,7 @@ Starts a constant-shape bulk `INSERT` using PostgreSQL `UNNEST(...) WITH ORDINAL
 
 ### `InsertMany` {#InsertMany}
 
-<!-- dorm:sig pgdorm:InsertMany -->
+<!-- dorm:sig pgdorm.typing:InsertMany -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class InsertMany[T: Table](_OnConflictMixin[T], Executable[T]): ...
@@ -147,7 +145,7 @@ Atomically inserts a Class-Table Inheritance (CTI) base row and subtype row in a
 
 ### `InsertSubtype` {#InsertSubtype}
 
-<!-- dorm:sig pgdorm:InsertSubtype -->
+<!-- dorm:sig pgdorm.typing:InsertSubtype -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class InsertSubtype[T: Table](_ReturningMixin[T], Executable[T]): ...
@@ -172,7 +170,7 @@ On a joined-table subtype, the ancestors join in as `FROM task WHERE task.task_i
 
 ### `Update` {#Update}
 
-<!-- dorm:sig pgdorm:Update -->
+<!-- dorm:sig pgdorm.typing:Update -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Update[T: Table](_FilteredDmlMixin[T], Executable[T]): ...
@@ -210,7 +208,7 @@ Deleting a joined-table subtype deletes its root row (`DELETE FROM task USING cl
 
 ### `Delete` {#Delete}
 
-<!-- dorm:sig pgdorm:Delete -->
+<!-- dorm:sig pgdorm.typing:Delete -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Delete[T: Table](_FilteredDmlMixin[T], Executable[T]): ...
@@ -233,7 +231,7 @@ Starts a `MERGE INTO <target>` builder. See [Staging & Merge Import](../story/13
 
 ### `Merge` {#Merge}
 
-<!-- dorm:sig pgdorm:Merge -->
+<!-- dorm:sig pgdorm.typing:Merge -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Merge[TargetT: Table, SourceT: Table](
@@ -300,7 +298,7 @@ References `NEW.<column>` inside `Insert.returning(...)`, `Update.returning(...)
 
 ### `Returning` {#Returning}
 
-<!-- dorm:sig pgdorm:Returning -->
+<!-- dorm:sig pgdorm.typing:Returning -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Returning[RetT](_TimeoutMixin, Executable[RetT]): ...
@@ -311,7 +309,7 @@ Sentinel/type namespace representing `RETURNING` projections on DML statements.
 
 ### `ReturningRef` {#ReturningRef}
 
-<!-- dorm:sig pgdorm:ReturningRef -->
+<!-- dorm:sig pgdorm.typing:ReturningRef -->
 ```python title="signature"
 class ReturningRef[T = PgValue](ReturningRefBase): ...
 ```
@@ -374,7 +372,7 @@ Defines a `WITH RECURSIVE` CTE with optional SQL-standard `SEARCH DEPTH/BREADTH 
 
 ### `Cte` {#Cte}
 
-<!-- dorm:sig pgdorm:Cte -->
+<!-- dorm:sig pgdorm.typing:Cte -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Cte(_CteColMixin):
@@ -393,7 +391,7 @@ Read-only CTE definition. Access columns via `my_cte.c.col_name` or `my_cte["col
 
 ### `WriteCte` {#WriteCte}
 
-<!-- dorm:sig pgdorm:WriteCte -->
+<!-- dorm:sig pgdorm.typing:WriteCte -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class WriteCte(_CteColMixin):
@@ -408,7 +406,7 @@ Data-modifying CTE wrapping an `Insert`, `Update`, `Delete`, or `Merge` with `RE
 
 ### `CteRef` {#CteRef}
 
-<!-- dorm:sig pgdorm:CteRef -->
+<!-- dorm:sig pgdorm.typing:CteRef -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CteRef(_CteColMixin):
@@ -420,7 +418,7 @@ Self-reference handle passed into the `step` callback of `recursive_cte(...)`.
 
 ### `CteTarget` {#CteTarget}
 
-<!-- dorm:sig pgdorm:CteTarget -->
+<!-- dorm:sig pgdorm.typing:CteTarget -->
 ```python title="signature"
 class CteTarget(Protocol):
     @property
@@ -453,7 +451,7 @@ Attaches one or more CTEs to a main query. Returns `WithQuery[RetT]` (a `ReadQue
 
 ### `WithQuery` {#WithQuery}
 
-<!-- dorm:sig pgdorm:WithQuery -->
+<!-- dorm:sig pgdorm.typing:WithQuery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class WithQuery[RetT = ResultRow](_TaggableMixin, ReadQuery[RetT]): ...
@@ -464,7 +462,7 @@ Read-only `WITH ... SELECT ...` query accepted by `Pool`, `ReadPool`, `Transacti
 
 ### `WriteWithQuery` {#WriteWithQuery}
 
-<!-- dorm:sig pgdorm:WriteWithQuery -->
+<!-- dorm:sig pgdorm.typing:WriteWithQuery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class WriteWithQuery[RetT = ResultRow](_TaggableMixin, Executable[RetT]): ...
@@ -487,7 +485,7 @@ Wraps a correlated `Select` as a `LATERAL (...) AS <alias>` join source.
 
 ### `LateralSubquery` {#LateralSubquery}
 
-<!-- dorm:sig pgdorm:LateralSubquery -->
+<!-- dorm:sig pgdorm.typing:LateralSubquery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LateralSubquery:
@@ -534,7 +532,7 @@ Builds a `LATERAL jsonb_to_recordset(...) AS <alias>(...)` set-returning join so
 
 ### `LateralJsonb` {#LateralJsonb}
 
-<!-- dorm:sig pgdorm:LateralJsonb -->
+<!-- dorm:sig pgdorm.typing:LateralJsonb -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LateralJsonb(_WhereOrderLimitMixin, ReadQuery[ResultRow]): ...
@@ -623,7 +621,7 @@ Combines two compatible queries with `EXCEPT`.
 
 ### `SetOp` {#SetOp}
 
-<!-- dorm:sig pgdorm:SetOp -->
+<!-- dorm:sig pgdorm.typing:SetOp -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetOp[RetT = ResultRow](SetOpBase, ReadQuery[RetT]): ...
@@ -704,7 +702,7 @@ Compiles any `Executable` query or DML builder in Rust without a database connec
 
 ### `CompiledQuery` {#CompiledQuery}
 
-<!-- dorm:sig pgdorm:CompiledQuery -->
+<!-- dorm:sig pgdorm.typing:CompiledQuery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CompiledQuery:
@@ -741,7 +739,7 @@ Pre-compiles a parameterized statement (using `param(...)` placeholders) once in
 
 ### `PreparedQuery` {#PreparedQuery}
 
-<!-- dorm:sig pgdorm:PreparedQuery -->
+<!-- dorm:sig pgdorm.typing:PreparedQuery -->
 ```python title="signature"
 class PreparedQuery[RetT]:
     @property
@@ -756,7 +754,7 @@ Pre-compiled statement ready to bind named `param(...)` arguments without re-run
 
 ### `ReadPreparedQuery` {#ReadPreparedQuery}
 
-<!-- dorm:sig pgdorm:ReadPreparedQuery -->
+<!-- dorm:sig pgdorm.typing:ReadPreparedQuery -->
 ```python title="signature"
 class ReadPreparedQuery[RetT](PreparedQuery[RetT]):
     def bind(self, *args: PgValue, **kwargs: PgValue) -> ReadBoundQuery[RetT]: ...
@@ -767,7 +765,7 @@ Read-only specialization of `PreparedQuery[RetT]` whose `.bind(...)` returns a `
 
 ### `BoundQuery` {#BoundQuery}
 
-<!-- dorm:sig pgdorm:BoundQuery -->
+<!-- dorm:sig pgdorm.typing:BoundQuery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class BoundQuery[RetT](Executable[RetT]): ...
@@ -778,7 +776,7 @@ Executable statement pairing a `PreparedQuery[RetT]` with concrete parameter bin
 
 ### `ReadBoundQuery` {#ReadBoundQuery}
 
-<!-- dorm:sig pgdorm:ReadBoundQuery -->
+<!-- dorm:sig pgdorm.typing:ReadBoundQuery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ReadBoundQuery[RetT](BoundQuery[RetT], ReadQuery[RetT]): ...
@@ -800,7 +798,7 @@ Base type for all executable statements (reads and writes) accepted by `Pool` an
 
 ### `ReadQuery` {#ReadQuery}
 
-<!-- dorm:sig pgdorm:ReadQuery -->
+<!-- dorm:sig pgdorm.typing:ReadQuery -->
 ```python title="signature"
 class ReadQuery[RetT](Executable[RetT]): ...
 ```
@@ -834,7 +832,7 @@ References PostgreSQL `currval(pg_get_serial_sequence(...))` for an identity/ser
 
 ### `CurrvalRef` {#CurrvalRef}
 
-<!-- dorm:sig pgdorm:CurrvalRef -->
+<!-- dorm:sig pgdorm.typing:CurrvalRef -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CurrvalRef:

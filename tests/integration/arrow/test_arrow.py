@@ -166,7 +166,7 @@ async def test_copy_from_arrow_into_temp_table_and_pg19_on_error(
                 pgm.Migration(
                     version=pgm.new_migration_version(),
                     title="drop_code_nn",
-                    ops=(pgm.drop_not_null(Metric.code),),
+                    ops=(pgm.DropNotNull(table="metric", column="code"),),
                 )
             ],
         )

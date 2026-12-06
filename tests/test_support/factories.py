@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm import typing as pgt
 from tests.test_support.dorm import (
     DORM_CORE_TABLES,
     MUTABLE_DORM_TABLES,
@@ -63,7 +64,7 @@ class DormSeed:
 class DormSeededEnv:
     """Read-only worker-scoped Dormitory pool paired with its hydrated baseline `DormSeed`."""
 
-    pool: pg.ReadPool
+    pool: pgt.ReadPool
     schema: str
     seed: DormSeed
 

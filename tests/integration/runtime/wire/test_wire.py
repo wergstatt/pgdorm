@@ -5,6 +5,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm import typing as pgt
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -409,7 +410,7 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
     # 3. application_name + after_connect + test_before_acquire + max_lifetime + idle_timeout
     hook_calls = 0
 
-    async def on_connect(conn: pg.Connection) -> None:
+    async def on_connect(conn: pgt.Connection) -> None:
         nonlocal hook_calls
         hook_calls += 1
         rows = await conn.all(pg.select_expr(pg.func("current_setting", "application_name")))

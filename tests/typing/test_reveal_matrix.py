@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import assert_type
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from tests.test_support.dorm import Guest, Payment, Room
 
 
@@ -15,63 +16,63 @@ class GuestCard:
 
 def check_positive_type_reveals(
     pool: pg.Pool,
-    read_pool: pg.ReadPool,
+    read_pool: pgt.ReadPool,
     tx: pg.Transaction,
-    rtx: pg.ReadTransaction,
+    rtx: pgt.ReadTransaction,
 ) -> None:
     _ = (pool, read_pool, tx, rtx)
 
     # Entity select, typed tuple projection, and `.into(...)` row model
     q_all = pg.select(Guest)
-    assert_type(q_all, pg.Select[Guest])
+    assert_type(q_all, pgt.Select[Guest])
 
     q_cols = pg.select(Guest).columns(Guest.guest_id, Guest.first_name)
-    assert_type(q_cols, pg.Select[tuple[int, str]])
+    assert_type(q_cols, pgt.Select[tuple[int, str]])
 
     q_card = pg.select(Guest).into(GuestCard)
-    assert_type(q_card, pg.Select[GuestCard])
+    assert_type(q_card, pgt.Select[GuestCard])
 
     # Expressions, named params, and type-checked Col.to(...)
     pred = Guest.guest_id == 1
     assert_type(pred, pg.Expr[bool])
 
     p_gid = pg.param("gid", int)
-    assert_type(p_gid, pg.ParamRef[int])
+    assert_type(p_gid, pgt.ParamRef[int])
 
     # PEP 747 TypeForm: unions and generics preserve exact ParamRef[T] static types
     p_opt = pg.param("maybe_id", int | None)
-    assert_type(p_opt, pg.ParamRef[int | None])
+    assert_type(p_opt, pgt.ParamRef[int | None])
 
     p_tags = pg.param("tags", list[str])
-    assert_type(p_tags, pg.ParamRef[list[str]])
+    assert_type(p_tags, pgt.ParamRef[list[str]])
 
     assign = Guest.first_name.to("Kofi")
     assert_type(assign, pg.Assign)
 
     # SetOps and CTEs
     q_union = pg.union(q_all, q_all)
-    assert_type(q_union, pg.SetOp[Guest])
+    assert_type(q_union, pgt.SetOp[Guest])
 
     c = pg.cte("active_guests", q_all)
     q_with = pg.with_(c, query=q_all)
-    assert_type(q_with, pg.WithQuery[Guest])
+    assert_type(q_with, pgt.WithQuery[Guest])
 
     # Prepared queries preserve read/write distinction
     pq_read = pg.prepare(pg.select(Guest).where(Guest.guest_id == p_gid))
-    assert_type(pq_read, pg.ReadPreparedQuery[Guest])
-    assert_type(pq_read.bind(1), pg.ReadBoundQuery[Guest])
+    assert_type(pq_read, pgt.ReadPreparedQuery[Guest])
+    assert_type(pq_read.bind(1), pgt.ReadBoundQuery[Guest])
 
     pq_write = pg.prepare(pg.delete(Guest).where(Guest.guest_id == p_gid))
-    assert_type(pq_write, pg.PreparedQuery[Guest])
-    assert_type(pq_write.bind(1), pg.BoundQuery[Guest])
+    assert_type(pq_write, pgt.PreparedQuery[Guest])
+    assert_type(pq_write.bind(1), pgt.BoundQuery[Guest])
 
     # DML RETURNING overloads & PG 18 OLD/NEW
     g_row = Guest(first_name="Kofi", last_name="Mensah", email="k@dorm.io")
     ins_row = pg.insert(Guest).values(g_row).returning(Guest)
-    assert_type(ins_row, pg.Returning[Guest])
+    assert_type(ins_row, pgt.Returning[Guest])
 
     ins_cols = pg.insert(Guest).values(g_row).returning(Guest.guest_id, Guest.first_name)
-    assert_type(ins_cols, pg.Returning[tuple[int, str]])
+    assert_type(ins_cols, pgt.Returning[tuple[int, str]])
 
     upd_diff = (
         pg.update(Guest)
@@ -79,7 +80,7 @@ def check_positive_type_reveals(
         .where(Guest.guest_id == 1)
         .returning(pg.old(Guest.first_name), pg.new(Guest.first_name))
     )
-    assert_type(upd_diff, pg.Returning[tuple[str, str]])
+    assert_type(upd_diff, pgt.Returning[tuple[str, str]])
 
     # Create / Patch DTOs
     c_dto = pg.Create(Guest, first_name="Kofi", last_name="Mensah", email="k@dorm.io")
@@ -88,8 +89,8 @@ def check_positive_type_reveals(
     p_dto = pg.Patch(Guest).set(Guest.first_name, "Kofi III")
     assert_type(p_dto, pg.Patch[Guest])
 
-    assert_type(pg.select(Room), pg.Select[Room])
-    assert_type(pg.select(Payment), pg.Select[Payment])
+    assert_type(pg.select(Room), pgt.Select[Room])
+    assert_type(pg.select(Payment), pgt.Select[Payment])
 
     @dataclass(frozen=True, slots=True)
     class _NestedPaymentCard:
@@ -97,13 +98,13 @@ def check_positive_type_reveals(
         guest: GuestCard
 
     q_nested = pg.select(Payment).join(Guest).into(_NestedPaymentCard)
-    assert_type(q_nested, pg.Select[_NestedPaymentCard])
+    assert_type(q_nested, pgt.Select[_NestedPaymentCard])
 
     # 8-column typed Select.columns(...)
     q_five = pg.select(Guest).columns(
         Guest.guest_id, Guest.first_name, Guest.last_name, Guest.email, Guest.peanut_points
     )
-    assert_type(q_five, pg.Select[tuple[int, str, str, str, int]])
+    assert_type(q_five, pgt.Select[tuple[int, str, str, str, int]])
 
     q_eight = pg.select(Guest).columns(
         Guest.guest_id,
@@ -115,7 +116,7 @@ def check_positive_type_reveals(
         Guest.first_name,
         Guest.last_name,
     )
-    assert_type(q_eight, pg.Select[tuple[int, str, str, str, int, int, str, str]])
+    assert_type(q_eight, pgt.Select[tuple[int, str, str, str, int, int, str, str]])
 
     # Mixed-type & nullable arithmetic / temporal arithmetic / comparisons
     total_pts = pg.sum(Guest.peanut_points)
@@ -144,14 +145,14 @@ def check_positive_type_reveals(
         pg.select(Guest).columns(Guest.first_name, Guest.last_name, Guest.email),
         columns=[Guest.first_name, Guest.last_name, Guest.email],
     )
-    assert_type(ins_sel, pg.InsertFromSelect[Guest])
-    assert_type(ins_sel.returning(Guest), pg.Returning[Guest])
+    assert_type(ins_sel, pgt.InsertFromSelect[Guest])
+    assert_type(ins_sel.returning(Guest), pgt.Returning[Guest])
 
     c_pair = pg.cte("g_pair", pg.select(Guest).columns(Guest.guest_id, Guest.email))
     q_cte_multi = pg.select(Guest).join_cte(
         c_pair, on=[(Guest.guest_id, c_pair.col("guest_id")), (Guest.email, "email")]
     )
-    assert_type(q_cte_multi, pg.Select[Guest])
+    assert_type(q_cte_multi, pgt.Select[Guest])
 
     # FTS, SQL/JSON path, whole-row, json_object
     vec = pg.to_tsvector(Guest.first_name, config="english")
@@ -164,24 +165,24 @@ def check_positive_type_reveals(
 
     # Multi-table DML, writable CTEs, lateral, combinators, funcs, and operators
     w_cte = pg.cte("del_g", pg.delete(Guest).where(Guest.guest_id == 1).returning(Guest.guest_id))
-    assert_type(w_cte, pg.WriteCte)
-    assert_type(pg.with_(w_cte, query=pg.select(Guest)), pg.WriteWithQuery[Guest])
-    assert_type(pg.with_(c_pair, query=pg.select(Guest)), pg.WithQuery[Guest])
-    assert_type(pg.update(Guest).set(first_name="x").from_(c_pair), pg.Update[Guest])
-    assert_type(pg.delete(Guest).using(c_pair), pg.Delete[Guest])
+    assert_type(w_cte, pgt.WriteCte)
+    assert_type(pg.with_(w_cte, query=pg.select(Guest)), pgt.WriteWithQuery[Guest])
+    assert_type(pg.with_(c_pair, query=pg.select(Guest)), pgt.WithQuery[Guest])
+    assert_type(pg.update(Guest).set(first_name="x").from_(c_pair), pgt.Update[Guest])
+    assert_type(pg.delete(Guest).using(c_pair), pgt.Delete[Guest])
 
     lat = pg.lateral(pg.select(Guest).columns(Guest.guest_id), alias="lg")
-    assert_type(lat, pg.LateralSubquery)
+    assert_type(lat, pgt.LateralSubquery)
     assert_type(lat.col("guest_id", int), pg.Expr[int])
-    assert_type(pg.select(Guest).join_lateral(lat), pg.Select[Guest])
-    assert_type(pg.select(Guest).pipe(lambda q: q.limit(5)), pg.Select[Guest])
+    assert_type(pg.select(Guest).join_lateral(lat), pgt.Select[Guest])
+    assert_type(pg.select(Guest).pipe(lambda q: q.limit(5)), pgt.Select[Guest])
 
     opt_pred: pg.Expr[bool] | None = None
     assert_type(pg.and_(Guest.guest_id == 1, opt_pred), pg.Expr[bool])
     assert_type(pg.and_(opt_pred, opt_pred), pg.Expr[bool] | None)
     assert_type(pg.or_(Guest.guest_id == 1, opt_pred), pg.Expr[bool])
     assert_type(pg.or_(opt_pred), pg.Expr[bool] | None)
-    assert_type(pg.select(Guest).where(opt_pred), pg.Select[Guest])
+    assert_type(pg.select(Guest).where(opt_pred), pgt.Select[Guest])
 
     assert_type(pg.coalesce(Guest.first_name, "anon"), pg.Expr[str])
     assert_type(pg.nullif(Guest.first_name, ""), pg.Expr[str | None])

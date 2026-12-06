@@ -3,6 +3,7 @@ from decimal import Decimal
 import pytest
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from tests.test_support.dorm import Guest, GuestReview, Region
 
 
@@ -259,7 +260,7 @@ async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg
     assert cte_join_rows == [(Decimal(30),), (Decimal(20),)]
 
     # (e) .pipe, pg.and_/pg.or_ with None, scalar/agg helpers, grouping sets/cube, and PG operators
-    def filter_alpha(q: pg.Select[GuestReview]) -> pg.Select[GuestReview]:
+    def filter_alpha(q: pgt.Select[GuestReview]) -> pgt.Select[GuestReview]:
         return q.where(pg.and_(GuestReview.title == "alpha", None))
 
     piped = await dorm_db.all(

@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
 import pgdorm.migrate as pgm
 from docsgen import wire
+from pgdorm import typing as pgt
 from pgdorm.testing import PgContainerInfo, TestDB, normalize_sql_for_docs
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -42,7 +42,7 @@ class _WireRecorder:
     def __init__(self) -> None:
         self.flushes: list[wire.Flush] = []
 
-    def on_flush(self, event: pg.WireFlushInfo) -> None:
+    def on_flush(self, event: pgt.WireFlushInfo) -> None:
         self.flushes.append(
             wire.Flush(
                 rtts=event.sync_count,

@@ -23,7 +23,7 @@ Declarative `sync_schema()` (Mode A) is unbeatable for local development and sim
 
 1. render a Python `pgm.Migration` constant straight from a live plan with `pgm.render_python_migration()` (`pgdorm render --title ...`),
 2. apply versioned releases with `pgm.upgrade_schema()` (`pgdorm upgrade`, `mode=VERSIONED`),
-3. catch an accidental drop+recreate rename with `pgm.detect_potential_renames()` and author an explicit `pgm.rename_column()` inside `MigrationApp` so live data survives untouched,
+3. catch an accidental drop+recreate rename with `pgm.detect_potential_renames()` and author an explicit `pgm.RenameColumn(...)` inside `MigrationApp` so live data survives untouched,
 4. verify tamper-proof history via `pgm.ChecksumMismatchError` and `pgm.HistoryDivergenceError`.
 
 > [!WARNING]
@@ -111,7 +111,7 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
 
 ## 3. Detecting renames & bundling a `MigrationApp`
 
-A pure structural diff cannot know whether removing `phone` and adding `contact_phone` is a drop+add or a rename. `pgm.detect_potential_renames()` flags same-table drop/add pairs of compatible types so you can write an explicit `pgm.rename_column()` (or `pgm.rename_table()`) inside `Migration` and bundle it into your `pgm.MigrationApp`:
+A pure structural diff cannot know whether removing `phone` and adding `contact_phone` is a drop+add or a rename. `pgm.detect_potential_renames()` flags same-table drop/add pairs of compatible types so you can write an explicit `pgm.RenameColumn(...)` (or `pgm.RenameTable(...)`) inside `Migration` and bundle it into your `pgm.MigrationApp`:
 
 <!-- dorm:code mig_versioned_migrations#detect_and_apply_explicit_rename -->
 ```python title="examples/178_mig_versioned_migrations.py · detect_and_apply_explicit_rename" hl_lines="11 36"
@@ -131,7 +131,7 @@ async def detect_and_apply_explicit_rename(
     m_rename = pgm.Migration(
         version=pgm.new_migration_version(),
         title="rename_phone_to_contact_phone",
-        ops=(pgm.rename_column(Guest, old="phone", new="contact_phone"),),
+        ops=(pgm.RenameColumn(table="guest", old_name="phone", new_name="contact_phone"),),
     )
     app = pgm.MigrationApp(
         schemas=("core", "desk"),
@@ -168,7 +168,7 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
     tampered = pgm.Migration(
         version=m_rename.version,
         title=m_rename.title,
-        ops=(pgm.rename_column(Guest, old="phone", new="primary_phone"),),
+        ops=(pgm.RenameColumn(table="guest", old_name="phone", new_name="primary_phone"),),
     )
     try:
         await pgm.upgrade_schema(
@@ -526,7 +526,7 @@ COMMIT;
 >
 > - [x] Generated reviewable Python migration code via `pgm.render_python_migration()`
 > - [x] Applied versioned releases with `pgm.Migration`, `pgm.MigrationApp`, and `pgm.upgrade_schema()`
-> - [x] Preserved live guest data through a rename using `pgm.detect_potential_renames()` and `pgm.rename_column()`
+> - [x] Preserved live guest data through a rename using `pgm.detect_potential_renames()` and `pgm.RenameColumn(...)`
 > - [x] Verified tamper and missing-revision guards (`ChecksumMismatchError` and `HistoryDivergenceError`)
 
 > [!TIP]

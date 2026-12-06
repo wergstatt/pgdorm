@@ -14,6 +14,10 @@ See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md), [Pi
 ```python title="signature"
 class Pool(_WriteExecutor, ReadPool):
     def read_only(self) -> ReadPool: ...
+    async def create_database(self, name: str, *, template: str | None = None) -> None: ...
+    async def drop_database(
+        self, name: str, *, if_exists: bool = True, force: bool = False
+    ) -> None: ...
     async def create_schema(self, name: str, *, if_not_exists: bool = True) -> None: ...
     async def drop_schema(
         self, name: str, *, if_exists: bool = True, cascade: bool = False
@@ -145,7 +149,7 @@ Async PostgreSQL connection pool backed by Tokio. Supports `async with await Poo
 
 ### `ReadPool` {#ReadPool}
 
-<!-- dorm:sig pgdorm:ReadPool -->
+<!-- dorm:sig pgdorm.typing:ReadPool -->
 ```python title="signature"
 class ReadPool(_ReadExecutor):
     @classmethod
@@ -244,7 +248,7 @@ Connection pooling mode: `"direct"` (default, direct PostgreSQL or session poole
 
 ### `PoolStats` {#PoolStats}
 
-<!-- dorm:sig pgdorm:PoolStats -->
+<!-- dorm:sig pgdorm.typing:PoolStats -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PoolStats:
@@ -266,7 +270,7 @@ Point-in-time snapshot of pool capacity, active/idle connections, waiter queue d
 
 ### `Connection` {#Connection}
 
-<!-- dorm:sig pgdorm:Connection -->
+<!-- dorm:sig pgdorm.typing:Connection -->
 ```python title="signature"
 class Connection:
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]: ...
@@ -350,7 +354,7 @@ Active read-write transaction context returned by `async with pool.transaction()
 
 ### `ReadTransaction` {#ReadTransaction}
 
-<!-- dorm:sig pgdorm:ReadTransaction -->
+<!-- dorm:sig pgdorm.typing:ReadTransaction -->
 ```python title="signature"
 class ReadTransaction(_ReadExecutor):
     def compile(self, stmt: Executable[object]) -> CompiledQuery: ...
@@ -388,7 +392,7 @@ PostgreSQL transaction isolation level passed to `Pool.transaction(isolation=...
 
 ### `Pipeline` {#Pipeline}
 
-<!-- dorm:sig pgdorm:Pipeline -->
+<!-- dorm:sig pgdorm.typing:Pipeline -->
 ```python title="signature"
 class Pipeline:
     def add[RetT](self, stmt: Executable[RetT]) -> PipeHandle[RetT]: ...
@@ -422,7 +426,7 @@ Batches multiple statements into a single PostgreSQL v3 `Sync` flush (1 RTT). St
 
 ### `PipeHandle` {#PipeHandle}
 
-<!-- dorm:sig pgdorm:PipeHandle -->
+<!-- dorm:sig pgdorm.typing:PipeHandle -->
 ```python title="signature"
 class PipeHandle[RetT]:
     def all(self) -> list[RetT]: ...
@@ -440,7 +444,7 @@ Future-like result handle returned by `Pipeline.add(...)`. Read its hydrated row
 
 ### `RowStream` {#RowStream}
 
-<!-- dorm:sig pgdorm:RowStream -->
+<!-- dorm:sig pgdorm.typing:RowStream -->
 ```python title="signature"
 class RowStream[RetT](AsyncIterator[list[RetT]]):
     async def aclose(self) -> None: ...
@@ -451,7 +455,7 @@ Async iterator returned by `Pool.stream(...)`, fetching rows in server-side port
 
 ### `ArrowStream` {#ArrowStream}
 
-<!-- dorm:sig pgdorm:ArrowStream -->
+<!-- dorm:sig pgdorm.typing:ArrowStream -->
 ```python title="signature"
 class ArrowStream:
     @property
@@ -468,7 +472,7 @@ Zero-copy Arrow PyCapsule stream (`__arrow_c_stream__`) returned by `Pool.arrow(
 
 ### `SplitResult` {#SplitResult}
 
-<!-- dorm:sig pgdorm:SplitResult -->
+<!-- dorm:sig pgdorm.typing:SplitResult -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SplitResult[ParentT: Table]:
@@ -505,7 +509,7 @@ Descriptor defining a child relation for `Pool.split_load(...)`.
 
 ### `Listener` {#Listener}
 
-<!-- dorm:sig pgdorm:Listener -->
+<!-- dorm:sig pgdorm.typing:Listener -->
 ```python title="signature"
 class Listener:
     async def recv(self, *, timeout: float | None = None) -> Notification | None: ...
@@ -519,7 +523,7 @@ Dedicated PostgreSQL `LISTEN` session returned by `async with pool.listen(...) a
 
 ### `Notification` {#Notification}
 
-<!-- dorm:sig pgdorm:Notification -->
+<!-- dorm:sig pgdorm.typing:Notification -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Notification:
@@ -537,7 +541,7 @@ Payload delivered by PostgreSQL `NOTIFY` and yielded by `Listener`.
 
 ### `ExplainPlan` {#ExplainPlan}
 
-<!-- dorm:sig pgdorm:ExplainPlan -->
+<!-- dorm:sig pgdorm.typing:ExplainPlan -->
 ```python title="signature"
 class ExplainPlan:
     @property
@@ -557,7 +561,7 @@ Parsed PostgreSQL `EXPLAIN (FORMAT JSON)` plan returned by `Pool.explain(...)`. 
 
 ### `PlanNode` {#PlanNode}
 
-<!-- dorm:sig pgdorm:PlanNode -->
+<!-- dorm:sig pgdorm.typing:PlanNode -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PlanNode:
@@ -584,7 +588,7 @@ Typed node in an `ExplainPlan` tree.
 
 ### `Trace` {#Trace}
 
-<!-- dorm:sig pgdorm:Trace -->
+<!-- dorm:sig pgdorm.typing:Trace -->
 ```python title="signature"
 class Trace:
     @property
@@ -607,7 +611,7 @@ Wire-level execution trace captured by `async with pool.trace() as tr:`. Records
 
 ### `NPlusOnePattern` {#NPlusOnePattern}
 
-<!-- dorm:sig pgdorm:NPlusOnePattern -->
+<!-- dorm:sig pgdorm.typing:NPlusOnePattern -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class NPlusOnePattern:
@@ -622,7 +626,7 @@ Structured N+1 pattern entry returned by `Trace.n_plus_1_patterns()`.
 
 ### `WireFlushInfo` {#WireFlushInfo}
 
-<!-- dorm:sig pgdorm:WireFlushInfo -->
+<!-- dorm:sig pgdorm.typing:WireFlushInfo -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class WireFlushInfo:
@@ -642,7 +646,7 @@ Metadata for a single PostgreSQL wire `Sync` flush recorded inside `Trace.flushe
 
 ### `ExecutedStmtInfo` {#ExecutedStmtInfo}
 
-<!-- dorm:sig pgdorm:ExecutedStmtInfo -->
+<!-- dorm:sig pgdorm.typing:ExecutedStmtInfo -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ExecutedStmtInfo:
@@ -659,7 +663,7 @@ Per-statement execution metadata recorded inside `Trace.statements`.
 
 ### `TelemetryHook` {#TelemetryHook}
 
-<!-- dorm:sig pgdorm:TelemetryHook -->
+<!-- dorm:sig pgdorm.typing:TelemetryHook -->
 ```python title="signature"
 class TelemetryHook(Protocol):
     def on_flush(self, event: WireFlushInfo) -> None: ...

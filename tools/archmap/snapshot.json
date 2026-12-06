@@ -94,11 +94,11 @@
         16
       ],
       [
-        "pgdorm.migrate._plan._ops",
+        "pgdorm.query",
         13
       ],
       [
-        "pgdorm.query",
+        "pgdorm.query._compile",
         13
       ]
     ],
@@ -341,7 +341,7 @@
       [
         "pgdorm.migrate._plan",
         "pgdorm.migrate.enums",
-        10
+        9
       ],
       [
         "pgdorm.migrate._plan",
@@ -466,6 +466,11 @@
       [
         "pgdorm.testing",
         "pgdorm",
+        1
+      ],
+      [
+        "pgdorm.testing",
+        "pgdorm.typing",
         1
       ],
       [

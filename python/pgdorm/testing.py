@@ -12,16 +12,14 @@ lazy from testcontainers.community.postgres import PostgresContainer
 
 import pgdorm
 from pgdorm import (
-    CompiledQuery,
     Executable,
-    ExplainPlan,
     PgValue,
     Pool,
     Range,
     Table,
-    Trace,
 )
 from pgdorm import compile as compile_query
+from pgdorm.typing import CompiledQuery, ExplainPlan, Trace
 
 __all__ = [
     "PG18_IMAGE",

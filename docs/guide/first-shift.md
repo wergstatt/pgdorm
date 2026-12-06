@@ -25,6 +25,7 @@ import asyncio
 import os
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 
 
 class Guest(pg.Table, schema="public"):

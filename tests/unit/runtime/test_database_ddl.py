@@ -3,14 +3,15 @@ import inspect
 import pytest
 
 import pgdorm as pg
+import pgdorm.typing as pgt
 
 
 @pytest.mark.unit
 def test_database_ddl_is_pool_only_with_expected_signatures() -> None:
     assert hasattr(pg.Pool, "create_database")
     assert hasattr(pg.Pool, "drop_database")
-    assert not hasattr(pg.ReadPool, "create_database")
-    assert not hasattr(pg.ReadPool, "drop_database")
+    assert not hasattr(pgt.ReadPool, "create_database")
+    assert not hasattr(pgt.ReadPool, "drop_database")
     assert not hasattr(pg.Transaction, "create_database")
     assert not hasattr(pg.Transaction, "drop_database")
 

@@ -83,7 +83,7 @@ def create_app() -> FastAPI:
 
 ## 2. Observability (`TelemetryHook` & `pool.stats()`)
 
-`pgdorm` ships zero built-in OpenTelemetry or logging adapters so its core wheel stays lean. Implement the 1-method `pg.TelemetryHook` protocol (`on_flush(event: pg.WireFlushInfo)`) to forward every wire `Sync` — with duration, statement count, and `.tag("area.op")` labels — to `logging`, Prometheus, or OpenTelemetry:
+`pgdorm` ships zero built-in OpenTelemetry or logging adapters so its core wheel stays lean. Implement the 1-method `pgt.TelemetryHook` protocol (`on_flush(event: pgt.WireFlushInfo)`) to forward every wire `Sync` — with duration, statement count, and `.tag("area.op")` labels — to `logging`, Prometheus, or OpenTelemetry:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prod_telemetry_hook -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · prod_telemetry_hook"
@@ -91,9 +91,9 @@ _LOG = logging.getLogger("pgdorm.wire")
 
 
 class StructuredLogHook:
-    """Implements pg.TelemetryHook: emits one structured log record per wire Sync."""
+    """Implements pgt.TelemetryHook: emits one structured log record per wire Sync."""
 
-    def on_flush(self, event: pg.WireFlushInfo) -> None:
+    def on_flush(self, event: pgt.WireFlushInfo) -> None:
         tags = [s.op_tag for s in event.statements if s.op_tag]
         _LOG.info(
             "pg.flush stmts=%d wall_ms=%.2f tags=%s",
@@ -115,15 +115,15 @@ For pool saturation gauges, scrape `pool.stats()` (`connections_open`, `connecti
 
 ## 3. Read-Replica Routing (`Pool` + `ReadPool`)
 
-Route writes through `pg.Pool` and read-only endpoints through a dedicated `pg.ReadPool` pointed at your read replica. `ReadPool` enforces read-only queries at **both** static type-check time and the PostgreSQL wire layer (`BEGIN READ ONLY`):
+Route writes through `pg.Pool` and read-only endpoints through a dedicated `pgt.ReadPool` pointed at your read replica. `ReadPool` enforces read-only queries at **both** static type-check time and the PostgreSQL wire layer (`BEGIN READ ONLY`):
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prod_read_replica -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · prod_read_replica"
 async def connect_primary_and_replica(
     writer_dsn: str, replica_dsn: str
-) -> tuple[pg.Pool, pg.ReadPool]:
+) -> tuple[pg.Pool, pgt.ReadPool]:
     writer = await pg.Pool.connect(writer_dsn)
-    reader = await pg.ReadPool.connect(replica_dsn)
+    reader = await pgt.ReadPool.connect(replica_dsn)
     return writer, reader
 ```
 <!-- /dorm:test-code -->

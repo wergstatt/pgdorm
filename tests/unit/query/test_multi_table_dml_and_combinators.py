@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import pytest
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from pgdorm.query import compile_statement, hydration_target
 from tests.test_support.dorm import DoorEvent, GuestReview, GuestReviewArchive
 
@@ -70,14 +71,14 @@ def test_writable_ctes_and_with_query_typing() -> None:
         .where(GuestReview.title == "done")
         .returning(GuestReview.guest_id, GuestReview.title),
     )
-    assert isinstance(deleted, pg.WriteCte)
+    assert isinstance(deleted, pgt.WriteCte)
     archive_ins = pg.insert(GuestReviewArchive).from_select(
         pg.select(deleted).columns(deleted.col("guest_id", int), deleted.col("title", str)),
         columns=[GuestReviewArchive.guest_id, GuestReviewArchive.title],
     )
     wq = pg.with_(deleted, query=archive_ins)
-    assert isinstance(wq, pg.WriteWithQuery)
-    assert not isinstance(wq, pg.ReadQuery)
+    assert isinstance(wq, pgt.WriteWithQuery)
+    assert not isinstance(wq, pgt.ReadQuery)
     sql = pg.compile(wq).sql
     assert "WITH deleted AS (\n  DELETE FROM desk.guest_review" in sql
     assert "INSERT INTO desk.guest_review_archive" in sql
@@ -95,7 +96,7 @@ def test_writable_ctes_and_with_query_typing() -> None:
             pg.select(DoorEvent).columns(DoorEvent.badge_code),
         ),
     )
-    assert isinstance(set_cte, pg.Cte)
+    assert isinstance(set_cte, pgt.Cte)
     assert (
         "UNION ALL"
         in pg.compile(
@@ -194,7 +195,7 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
 
 @pytest.mark.unit
 def test_pipe_combinators_funcs_grouping_and_operators() -> None:
-    def only_granted(q: pg.Select[DoorEvent]) -> pg.Select[DoorEvent]:
+    def only_granted(q: pgt.Select[DoorEvent]) -> pgt.Select[DoorEvent]:
         return q.where(DoorEvent.granted.is_true())
 
     piped = pg.select(DoorEvent).pipe(only_granted).where(None).where(pg.and_(None, None))

@@ -9,7 +9,7 @@ function_cognitive = 15  # SonarSource default threshold
 [modules]
 "bench/adapters/django_adapter.py" = 473
 "bench/adapters/peewee_adapter.py" = 378
-"bench/adapters/pgdorm_adapter.py" = 430
+"bench/adapters/pgdorm_adapter.py" = 425
 "bench/adapters/piccolo_adapter.py" = 414
 "bench/adapters/tortoise_adapter.py" = 385
 "bench/orm_benchmarks/run.py" = 378
@@ -106,7 +106,7 @@ function_cognitive = 15  # SonarSource default threshold
 "tests/integration/migrations/test_online_ddl_and_hazards.py" = 10
 "tests/integration/migrations/test_sync_lifecycle.py" = 4
 "tests/integration/migrations/test_type_roundtrip.py" = 4
-"tests/integration/migrations/test_versioned_and_evolution.py" = 18
+"tests/integration/migrations/test_versioned_and_evolution.py" = 17
 "tests/integration/migrations/test_view_dependency_hazards.py" = 3
 "tests/integration/models/grid/schema.py" = 7
 "tests/integration/models/grid/test_grid.py" = 5

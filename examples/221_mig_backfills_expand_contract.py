@@ -135,7 +135,12 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     m_expand = pgm.Migration(
         version=pgm.new_migration_version(),
         title="add_phone_e164_col",
-        ops=(pgm.add_column(AfterExpand.Guest.phone_e164),),
+        ops=(
+            pgm.AddColumn(
+                table="guest",
+                column=pgm.ColumnSnapshot(name="phone_e164", pg_type="text", nullable=True),
+            ),
+        ),
     )
     m_backfill = pgm.Migration(
         version=pgm.new_migration_version(),
@@ -146,18 +151,22 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         version=pgm.new_migration_version(),
         title="enforce_phone_e164",
         ops=(
-            pgm.set_not_null(AfterExpand.Guest.phone_e164),
-            pgm.add_check(
-                AfterExpand.Guest,
-                pg.func("length", AfterExpand.Guest.phone_e164, returns=int) > 0,
-                name="guest_phone_e164_nonempty",
+            pgm.SetNotNull(table="guest", column="phone_e164"),
+            pgm.AddCheck(
+                table="guest",
+                check=pgm.CheckSnapshot(
+                    name="guest_phone_e164_nonempty",
+                    expr_sql="length(phone_e164) > 0",
+                ),
             ),
-            pgm.create_index(
-                AfterExpand.Guest,
-                AfterExpand.Guest.phone_e164,
-                name="idx_guest_phone_e164",
+            pgm.CreateIndex(
+                table="guest",
+                index=pgm.IndexSnapshot(
+                    name="idx_guest_phone_e164",
+                    columns=("phone_e164",),
+                ),
             ),
-            pgm.analyze_table(AfterExpand.Guest),
+            pgm.AnalyzeTable(table="guest"),
         ),
     )
     applied = await pgm.upgrade_schema(
@@ -170,7 +179,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     m_contract = pgm.Migration(
         version=pgm.new_migration_version(),
         title="drop_legacy_phone",
-        ops=(pgm.drop_column(Guest, Guest.phone),),
+        ops=(pgm.DropColumn(table="guest", column="phone"),),
     )
     contracted = await pgm.upgrade_schema(
         pool,
@@ -191,7 +200,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     # => rows=[('Jumbo', '+26771555010'), ('Bram', '+35191555020'), ('Pip', '+6089555030')]
 
     # Untracked targeted DDL helper (does not write a ledger revision) + 0-ms snapshot replay!
-    await pgm.apply_ddl(pool, pgm.analyze_table(AfterContract.Guest), schema="desk")
+    await pgm.apply_ddl(pool, pgm.AnalyzeTable(table="guest"), schema="desk")
     replayed = pgm.apply_ops(
         pgm.snapshot_from_tables(Guest, schema="desk"),
         (*m_expand.ops, *m_enforce.ops, *m_contract.ops),

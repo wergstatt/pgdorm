@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -100,10 +100,6 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
     nw_snap = pgm.snapshot_from_tables(NormWhere, schema="app").tables["norm_where"]
     assert nw_snap.indexes[0].where_sql == "now()"
     assert nw_snap.indexes[1].where_sql == "(a = 1) AND (b = 2)"
-    ci_typed = pgm.create_index(SampleEntity, SampleEntity.label, where=SampleEntity.label != "")
-    assert ci_typed.index.where_sql is not None
-    with pytest.raises(TypeError, match=r"pg\.Expr\[bool\]"):
-        pgm.create_index(SampleEntity, SampleEntity.label, where=cast(Any, "label <> ''"))
 
     class ChildSetNull(pg.Table, schema="public"):
         child_set_null_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -128,34 +124,48 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
     dr = pgm.DriftReport(schema="app", items=())
     assert pgm.DriftError("d", report=dr).report is dr
 
-    # Op constructors (both Table/Col and string forms)
-    assert pgm.drop_column(SampleEntity, SampleEntity.note).column == "note"
-    assert pgm.rename_column(SampleEntity, old=SampleEntity.note, new="memo").new_name == "memo"
-    assert pgm.rename_table(old=SampleEntity, new="sample_entity_v2").new_name == "sample_entity_v2"
-    assert pgm.set_not_null(SampleEntity.note).column == "note"
-    assert pgm.drop_not_null(SampleEntity.label).column == "label"
-    assert pgm.add_unique(SampleEntity, SampleEntity.label).unique.columns == ("label",)
+    # Op constructors (canonical PascalCase dataclasses)
+    assert pgm.DropColumn(table="sample_entity", column="note").column == "note"
     assert (
-        pgm.add_check(SampleEntity, SampleEntity.label != "", name="chk_lbl").table
+        pgm.RenameColumn(table="sample_entity", old_name="note", new_name="memo").new_name == "memo"
+    )
+    assert (
+        pgm.RenameTable(old_name="sample_entity", new_name="sample_entity_v2").new_name
+        == "sample_entity_v2"
+    )
+    assert pgm.SetNotNull(table="sample_entity", column="note").column == "note"
+    assert pgm.DropNotNull(table="sample_entity", column="label").column == "label"
+    assert pgm.AddUnique(
+        table="sample_entity",
+        unique=pgm.UniqueSnapshot(name="uq_lbl", columns=("label",)),
+    ).unique.columns == ("label",)
+    assert (
+        pgm.AddCheck(
+            table="sample_entity",
+            check=pgm.CheckSnapshot(name="chk_lbl", expr_sql="label <> ''"),
+        ).table
         == "sample_entity"
     )
-    assert pgm.create_schema("s1").schema == "s1"
-    assert pgm.drop_schema("s1", cascade=True).cascade is True
-    assert pgm.enable_rls(SampleEntity, force=True).force is True
+    assert pgm.CreateSchema(schema="s1").schema == "s1"
+    assert pgm.DropSchema(schema="s1", cascade=True).cascade is True
+    assert pgm.EnableRls(table="sample_entity", force=True).force is True
     assert (
-        pgm.create_policy(
-            SampleEntity,
+        pgm.CreatePolicy(
+            table="sample_entity",
             name="p1",
-            using=pg.lit(True),
-            with_check=SampleEntity.label != "",
+            using_sql="true",
+            with_check_sql="label <> ''",
         ).name
         == "p1"
     )
-    assert pgm.grant_schema("s1", role="app_role").role == "app_role"
-    assert pgm.analyze_table(SampleEntity).table == "sample_entity"
-    assert pgm.sync_type_table(TagEnumType).seeds == (("1", "one"), ("2", "two"))
-    with pytest.raises(ValueError, match=r"not a pg\.TypeTable"):
-        pgm.sync_type_table(SampleEntity)
+    assert pgm.GrantSchema(schema="s1", role="app_role").role == "app_role"
+    assert pgm.AnalyzeTable(table="sample_entity").table == "sample_entity"
+    assert pgm.SyncTypeTable(
+        table="tag_enum_type",
+        pk_column="tag_enum_type_id",
+        pk_pg_type="integer",
+        seeds=(("1", "one"), ("2", "two")),
+    ).seeds == (("1", "one"), ("2", "two"))
 
     # Immutable TypeTable (id, code) contract: updating an existing id's code is rejected
     tt_old = pgm.TableSnapshot(

@@ -2,6 +2,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm import Col, MaterializedView, SchemaLintError, UnsafeDmlError, View
+from pgdorm import typing as pgt
 from pgdorm.view import (
     compile_create_view,
     compile_drop_view,
@@ -79,7 +80,7 @@ def test_read_only_view_rejects_dml_and_updatable_allows() -> None:
         name: Col[str]
 
         @classmethod
-        def __query__(cls) -> pg.Select[object]:
+        def __query__(cls) -> pgt.Select[object]:
             return pg.select(Dormitory).columns(Dormitory.dormitory_id, Dormitory.name)
 
     assert UpdatableDormView.__pg_read_only__ is False
@@ -111,7 +112,7 @@ def test_abstract_view_schema_inheritance_and_all_table_cols_and_left_join() -> 
         parent_region_id: Col[int | None]
 
         @classmethod
-        def __query__(cls) -> pg.Select[object]:
+        def __query__(cls) -> pgt.Select[object]:
             return pg.select(Region)
 
     assert RegionMirror.__pg_schema__ == "desk"
@@ -123,7 +124,7 @@ def test_abstract_view_schema_inheritance_and_all_table_cols_and_left_join() -> 
         booking_id: Col[int | None]
 
         @classmethod
-        def __query__(cls) -> pg.Select[object]:
+        def __query__(cls) -> pgt.Select[object]:
             return (
                 pg.select(Guest)
                 .join(Booking, kind=pg.enums.JoinKind.LEFT, via=Booking.primary_guest_id)
@@ -137,7 +138,7 @@ def test_abstract_view_schema_inheritance_and_all_table_cols_and_left_join() -> 
         guest_id: Col[int]
 
         @classmethod
-        def __query__(cls) -> pg.Select[object]:
+        def __query__(cls) -> pgt.Select[object]:
             lat = pg.lateral(
                 pg.select(Booking)
                 .where(Booking.primary_guest_id == Guest.guest_id)
@@ -155,7 +156,7 @@ def test_materialized_view_with_no_data_and_concurrent_refresh_lint() -> None:
         dormitory_id: Col[int]
 
         @classmethod
-        def __query__(cls) -> pg.Select[object]:
+        def __query__(cls) -> pgt.Select[object]:
             return pg.select(Dormitory).columns(Dormitory.dormitory_id)
 
     ddls = compile_create_view(UnindexedMatView)
@@ -176,7 +177,7 @@ def test_view_schema_and_definition_lint_errors() -> None:
             dormitory_id: Col[int]
 
             @classmethod
-            def __query__(cls) -> pg.Select[object]:
+            def __query__(cls) -> pgt.Select[object]:
                 return pg.select(Dormitory).columns(Dormitory.dormitory_id)
 
     with pytest.raises(SchemaLintError, match="explicit `schema="):
@@ -185,7 +186,7 @@ def test_view_schema_and_definition_lint_errors() -> None:
             dormitory_id: Col[int]
 
             @classmethod
-            def __query__(cls) -> pg.Select[object]:
+            def __query__(cls) -> pgt.Select[object]:
                 return pg.select(Dormitory).columns(Dormitory.dormitory_id)
 
     with pytest.raises(SchemaLintError, match="_pgdorm"):
@@ -194,14 +195,14 @@ def test_view_schema_and_definition_lint_errors() -> None:
             dormitory_id: Col[int]
 
             @classmethod
-            def __query__(cls) -> pg.Select[object]:
+            def __query__(cls) -> pgt.Select[object]:
                 return pg.select(Dormitory).columns(Dormitory.dormitory_id)
 
     with pytest.raises(SchemaLintError, match="at least one Col"):
 
         class EmptyView(View, schema="desk"):
             @classmethod
-            def __query__(cls) -> pg.Select[object]:
+            def __query__(cls) -> pgt.Select[object]:
                 return pg.select(Dormitory).columns(Dormitory.dormitory_id)
 
     with pytest.raises(NotImplementedError, match="__query__"):
@@ -215,7 +216,7 @@ def test_view_schema_and_definition_lint_errors() -> None:
             dormitory_id: Col[int]
 
             @classmethod
-            def __query__(cls) -> pg.Select[object]:
+            def __query__(cls) -> pgt.Select[object]:
                 return "not a select"  # ty: ignore[invalid-explicit-return]
 
     with pytest.raises(SchemaLintError, match="always read-only"):
@@ -224,7 +225,7 @@ def test_view_schema_and_definition_lint_errors() -> None:
             dormitory_id: Col[int]
 
             @classmethod
-            def __query__(cls) -> pg.Select[object]:
+            def __query__(cls) -> pgt.Select[object]:
                 return pg.select(Dormitory).columns(Dormitory.dormitory_id)
 
     with pytest.raises(SchemaLintError, match=r"only pg\.Index constraints"):
@@ -233,7 +234,7 @@ def test_view_schema_and_definition_lint_errors() -> None:
             dormitory_id: Col[int]
 
             @classmethod
-            def __query__(cls) -> pg.Select[object]:
+            def __query__(cls) -> pgt.Select[object]:
                 return pg.select(Dormitory).columns(Dormitory.dormitory_id)
 
             @classmethod
@@ -248,7 +249,7 @@ def test_view_projection_lint_errors() -> None:
             wrong_col: Col[int]
 
             @classmethod
-            def __query__(cls) -> pg.Select[object]:
+            def __query__(cls) -> pgt.Select[object]:
                 return pg.select(Dormitory).columns(Dormitory.dormitory_id)
 
     with pytest.raises(SchemaLintError, match="declared type"):
@@ -257,7 +258,7 @@ def test_view_projection_lint_errors() -> None:
             dormitory_id: Col[str]
 
             @classmethod
-            def __query__(cls) -> pg.Select[object]:
+            def __query__(cls) -> pgt.Select[object]:
                 return pg.select(Dormitory).columns(Dormitory.dormitory_id)
 
     with pytest.raises(SchemaLintError, match="declared nullable"):
@@ -266,7 +267,7 @@ def test_view_projection_lint_errors() -> None:
             dormitory_id: Col[int | None]
 
             @classmethod
-            def __query__(cls) -> pg.Select[object]:
+            def __query__(cls) -> pgt.Select[object]:
                 return pg.select(Dormitory).columns(Dormitory.dormitory_id)
 
     with pytest.raises(SchemaLintError, match="has no column name"):
@@ -275,7 +276,7 @@ def test_view_projection_lint_errors() -> None:
             total: Col[int]
 
             @classmethod
-            def __query__(cls) -> pg.Select[object]:
+            def __query__(cls) -> pgt.Select[object]:
                 return pg.select(Booking).columns(pg.count(Booking.booking_id))
 
     with pytest.raises(SchemaLintError, match="must project explicit columns"):
@@ -284,7 +285,7 @@ def test_view_projection_lint_errors() -> None:
             val: Col[int]
 
             @classmethod
-            def __query__(cls) -> pg.Select[object]:
+            def __query__(cls) -> pgt.Select[object]:
                 return pg.select_expr(pg.lit(1).alias("val"))._retype(
                     projection=pg.query.AllTableCols()
                 )

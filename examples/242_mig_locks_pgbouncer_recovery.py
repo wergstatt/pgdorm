@@ -139,11 +139,13 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     try:
         await pgm.apply_ddl(
             pool,
-            pgm.create_index(
-                Booking,
-                Booking.primary_guest_id,
-                name="idx_booking_guest_bad",
-                unique=True,
+            pgm.CreateIndex(
+                table="booking",
+                index=pgm.IndexSnapshot(
+                    name="idx_booking_guest_bad",
+                    columns=("primary_guest_id",),
+                    unique=True,
+                ),
             ),
             online=True,
             schema="desk",
@@ -154,7 +156,7 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
 
     # Simulate a crash right after step 0 of NOT NULL NOT VALID (leaves convalidated = false).
     nn_plan = pgm.compile_plan(
-        [pgm.set_not_null(Guest.phone, constraint_name="guest_phone_not_null")],
+        [pgm.SetNotNull(table="guest", column="phone", constraint_name="guest_phone_not_null")],
         schema="desk",
         online=True,
     )

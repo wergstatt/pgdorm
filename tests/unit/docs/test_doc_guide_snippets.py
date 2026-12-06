@@ -13,6 +13,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm import typing as pgt
 from tests.test_support.dorm import (
     Booking,
     BookingGuest,
@@ -310,8 +311,8 @@ async def _story_03_naive_loop(pool: pg.Pool, herd: list[Guest]) -> None:
 
 async def _story_10_naive_tx(
     pool: pg.Pool,
-    insert_booking: pg.Insert[Guest],
-    insert_charge: pg.Insert[Guest],
+    insert_booking: pgt.Insert[Guest],
+    insert_charge: pgt.Insert[Guest],
 ) -> None:
     # --- doc:story10_panda_tx ---
     async with pool.transaction() as tx:  # RTT 1: BEGIN
@@ -530,7 +531,7 @@ async def kiosk_behind_rocco(dsn: str, email: str) -> Guest:
 
 
 # --- doc:prepared_decision_dynamic ---
-def build_optional_guest_search(*, email: str | None = None, limit: int = 50) -> pg.Select[Guest]:
+def build_optional_guest_search(*, email: str | None = None, limit: int = 50) -> pgt.Select[Guest]:
     # Optional filters change the SQL shape per request — keep dynamic queries ad-hoc.
     q = pg.select(Guest)
     if email is not None:
@@ -645,9 +646,9 @@ _LOG = logging.getLogger("pgdorm.wire")
 
 
 class StructuredLogHook:
-    """Implements pg.TelemetryHook: emits one structured log record per wire Sync."""
+    """Implements pgt.TelemetryHook: emits one structured log record per wire Sync."""
 
-    def on_flush(self, event: pg.WireFlushInfo) -> None:
+    def on_flush(self, event: pgt.WireFlushInfo) -> None:
         tags = [s.op_tag for s in event.statements if s.op_tag]
         _LOG.info(
             "pg.flush stmts=%d wall_ms=%.2f tags=%s",
@@ -666,9 +667,9 @@ class StructuredLogHook:
 # --- doc:prod_read_replica ---
 async def connect_primary_and_replica(
     writer_dsn: str, replica_dsn: str
-) -> tuple[pg.Pool, pg.ReadPool]:
+) -> tuple[pg.Pool, pgt.ReadPool]:
     writer = await pg.Pool.connect(writer_dsn)
-    reader = await pg.ReadPool.connect(replica_dsn)
+    reader = await pgt.ReadPool.connect(replica_dsn)
     return writer, reader
 
 
@@ -679,7 +680,7 @@ def test_production_app_guide_snippets() -> None:
     app = create_app()
     assert app.title == "FastAPI"
     hook = StructuredLogHook()
-    assert isinstance(hook, pg.TelemetryHook)
+    assert isinstance(hook, pgt.TelemetryHook)
     assert callable(connect_primary_and_replica)
 
 

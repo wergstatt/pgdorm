@@ -38,7 +38,7 @@ When `CREATE UNIQUE INDEX CONCURRENTLY` fails on duplicate data, PostgreSQL leav
 `pgm.check_drift()` surfaces both, and `pgm.plan_migration()` automatically schedules `drop_index` + `validate_constraint`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#recover_invalid_index_and_constraint -->
-```python title="examples/242_mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="64 77 79 84 89"
+```python title="examples/242_mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="66 79 81 86 91"
 async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     await pgm.sync_schema(pool, BASE_TABLES, title="init_bookings")
     (dorm_id,) = await pool.one(
@@ -91,11 +91,13 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     try:
         await pgm.apply_ddl(
             pool,
-            pgm.create_index(
-                Booking,
-                Booking.primary_guest_id,
-                name="idx_booking_guest_bad",
-                unique=True,
+            pgm.CreateIndex(
+                table="booking",
+                index=pgm.IndexSnapshot(
+                    name="idx_booking_guest_bad",
+                    columns=("primary_guest_id",),
+                    unique=True,
+                ),
             ),
             online=True,
             schema="desk",
@@ -106,7 +108,7 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
 
     # Simulate a crash right after step 0 of NOT NULL NOT VALID (leaves convalidated = false).
     nn_plan = pgm.compile_plan(
-        [pgm.set_not_null(Guest.phone, constraint_name="guest_phone_not_null")],
+        [pgm.SetNotNull(table="guest", column="phone", constraint_name="guest_phone_not_null")],
         schema="desk",
         online=True,
     )
@@ -278,7 +280,10 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
                 table="account",
                 column=pgm.ColumnSnapshot(name="good_col", pg_type="text", nullable=True),
             ),
-            pgm.create_index(Account, Account.full_name, name="idx_dup_fail", unique=True),
+            pgm.CreateIndex(
+                table="account",
+                index=pgm.IndexSnapshot(name="idx_dup_fail", columns=("full_name",), unique=True),
+            ),
         ),
     )
 
@@ -299,7 +304,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
     m_fixed = pgm.Migration(
         version=fail_ver,
         title="partial_fail",
-        ops=(pgm.analyze_table(Account),),
+        ops=(pgm.AnalyzeTable(table="account"),),
     )
     applied = await pgm.upgrade_schema(pg_db, [m_fixed])
     assert len(applied) == 1

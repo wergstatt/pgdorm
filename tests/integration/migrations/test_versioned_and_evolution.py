@@ -51,7 +51,7 @@ async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: 
         version=v2,
         title="rename_and_backfill",
         ops=(
-            pgm.rename_column(Account, old="full_name", new="display_name"),
+            pgm.RenameColumn(table="account", old_name="full_name", new_name="display_name"),
             pgm.RunPython(name="upper_display", fn=_backfill_display),
         ),
     )
@@ -76,7 +76,7 @@ async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: 
     m0002_tampered = pgm.Migration(
         version=v2,
         title="rename_and_backfill",
-        ops=(pgm.rename_column(Account, old="full_name", new="other_name"),),
+        ops=(pgm.RenameColumn(table="account", old_name="full_name", new_name="other_name"),),
     )
     with pytest.raises(pgm.ChecksumMismatchError):
         await pgm.upgrade_schema(pg_db, [m0001, m0002_tampered], allow_breaking=True)
@@ -159,10 +159,11 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
         "\n".join(
             [
                 "import pgdorm as pg",
+                "from pgdorm import typing as pgt",
                 "import pgdorm.migrate as pgm",
                 "from tests.integration.migrations.schema import Account",
                 "",
-                "async def bad(ro: pg.ReadPool) -> None:",
+                "async def bad(ro: pgt.ReadPool) -> None:",
                 "    await pgm.sync_schema(ro, (Account,), title='bad')",
                 "    await pgm.upgrade_schema(ro, ())",
             ]
@@ -196,7 +197,7 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
 
 async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB) -> None:
     ref_schema = f"{pg_db.schema}_ref"
-    await pgm.apply_ddl(pg_db, pgm.create_schema(ref_schema, if_not_exists=True))
+    await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema=ref_schema, if_not_exists=True))
     try:
 
         class RefTenant(pg.Table, schema=ref_schema):
@@ -270,7 +271,7 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
         )
         assert fks_by_cols[("fallback_owner_id",)].on_delete == "SET DEFAULT"
     finally:
-        await pgm.apply_ddl(pg_db, pgm.drop_schema(ref_schema, if_exists=True, cascade=True))
+        await pgm.apply_ddl(pg_db, pgm.DropSchema(schema=ref_schema, if_exists=True, cascade=True))
 
 
 async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -> None:
@@ -300,11 +301,6 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
                 )
 
     ProductV1 = V1.Product
-
-    # sync_type_table helper validation
-    assert pgm.sync_type_table(RegionType).pk_pg_type == "integer"
-    with pytest.raises(ValueError, match=r"not a pg\.TypeTable"):
-        pgm.sync_type_table(Account)
 
     # Initial sync with TypeTable
     await pgm.sync_schema(pg_db, (RegionType, ProductV1), title="init_product")
@@ -352,28 +348,26 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
         allow_destructive=True,
     )
 
-    # Exercise typed op helpers, DropTable(cascade=True), offline DDL, and ident hazard
-    class VHelper:
-        class Product(pg.Table, schema="public"):
-            product_id: pg.Col[int] = pg.pk(default=pg.identity())
-            notes: pg.Col[str | None] = pg.col(default=None)
-
-    ProductHelper = VHelper.Product
-
+    # Exercise typed op dataclasses, DropTable(cascade=True), offline DDL, and ident hazard
     m_helpers = pgm.Migration(
         version="20261203_aaaaac",
         title="helpers",
         ops=(
-            pgm.add_column(ProductHelper.notes),
-            pgm.SetColumnDefault(table="product", column="notes", default_sql="'n/a'"),
-            pgm.add_unique(ProductHelper, ProductHelper.notes, name="uq_product_notes"),
-            pgm.add_check(
-                ProductHelper,
-                pg.func("length", ProductHelper.notes, returns=int) < 200,
-                name="chk_notes_len",
+            pgm.AddColumn(
+                table="product",
+                column=pgm.ColumnSnapshot(name="notes", pg_type="text", nullable=True),
             ),
-            pgm.drop_not_null(ProductHelper.notes),
-            pgm.drop_column(ProductHelper, ProductHelper.notes),
+            pgm.SetColumnDefault(table="product", column="notes", default_sql="'n/a'"),
+            pgm.AddUnique(
+                table="product",
+                unique=pgm.UniqueSnapshot(name="uq_product_notes", columns=("notes",)),
+            ),
+            pgm.AddCheck(
+                table="product",
+                check=pgm.CheckSnapshot(name="chk_notes_len", expr_sql="length(notes) < 200"),
+            ),
+            pgm.DropNotNull(table="product", column="notes"),
+            pgm.DropColumn(table="product", column="notes"),
         ),
     )
     await pgm.upgrade_schema(
@@ -435,7 +429,7 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
         ),
     )
     all_ops: tuple[pgm.MigrationOp, ...] = (
-        pgm.create_schema("aux_schema"),
+        pgm.CreateSchema(schema="aux_schema"),
         pgm.CreateTable(table=tbl, defer_fks=()),
         pgm.AddColumn(
             table="item",
@@ -485,15 +479,17 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
             pk_pg_type="integer",
             seeds=(("1", "open"),),
         ),
-        pgm.analyze_table("item"),
-        pgm.enable_rls("item", force=True),
-        pgm.create_policy("item", name="p_tenant", using=pg.lit(True), with_check=pg.lit(True)),
-        pgm.grant_schema("aux_schema", role="app_role", scope=pgm.enums.GrantScope.SCHEMA_USAGE),
+        pgm.AnalyzeTable(table="item"),
+        pgm.EnableRls(table="item", force=True),
+        pgm.CreatePolicy(table="item", name="p_tenant", using_sql="true", with_check_sql="true"),
+        pgm.GrantSchema(
+            schema="aux_schema", role="app_role", scope=pgm.enums.GrantScope.SCHEMA_USAGE
+        ),
         pgm.RunPython(name="backfill_fn", fn=backfill_fn),
         pgm.DropColumn(table="item", column="title"),
         pgm.RenameTable(old_name="item", new_name="archived_item"),
         pgm.DropTable(table="archived_item", cascade=True),
-        pgm.drop_schema("aux_schema", if_exists=True, cascade=True),
+        pgm.DropSchema(schema="aux_schema", if_exists=True, cascade=True),
     )
 
     plan = pgm.compile_plan(

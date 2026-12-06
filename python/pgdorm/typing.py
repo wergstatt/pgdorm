@@ -22,32 +22,6 @@ from pgdorm.enums import (
     SearchOrder,
     SetOpKind,
 )
-from pgdorm.migrate import (
-    DriftReport,
-    HazardLevel,
-    Migration,
-    MigrationApp,
-    MigrationHazard,
-    MigrationOp,
-    MigrationPlan,
-    MigrationStep,
-    SchemaSnapshot,
-)
-from pgdorm.migrate import LockMode as DdlLockMode
-from pgdorm.migrate.enums import (
-    AdoptOutputFormat,
-    Confidence,
-    ConstraintKind,
-    DependencyState,
-    GrantScope,
-    OnboardingPhase,
-    PkStrategy,
-    RoutineKind,
-    RuleCategory,
-    ScaffoldMode,
-    SupportStatus,
-    SurrogatePkType,
-)
 from pgdorm.model import (
     Assign,
     BigInt,
@@ -93,21 +67,13 @@ from pgdorm.model import (
     ValueExpr,
     WindowFrame,
 )
-from pgdorm.plpgsql import (
-    AssignStmt,
-    Body,
-    IfStmt,
-    RaiseExceptionStmt,
-    RecordRef,
-    ReturnStmt,
-    Stmt,
-)
 from pgdorm.query import (
     BoundQuery,
     CompiledQuery,
     Cte,
     CteRef,
     CteTarget,
+    CurrvalRef,
     Delete,
     DmlStatement,
     Executable,
@@ -136,12 +102,47 @@ from pgdorm.query import (
     WriteCte,
     WriteWithQuery,
 )
-from pgdorm.routine import (
+lazy from pgdorm.migrate import (
+    DriftReport,
+    HazardLevel,
+    Migration,
+    MigrationApp,
+    MigrationHazard,
+    MigrationOp,
+    MigrationPlan,
+    MigrationStep,
+    SchemaSnapshot,
+)
+lazy from pgdorm.migrate import LockMode as DdlLockMode
+lazy from pgdorm.migrate.enums import (
+    AdoptOutputFormat,
+    Confidence,
+    ConstraintKind,
+    DependencyState,
+    GrantScope,
+    OnboardingPhase,
+    PkStrategy,
+    RoutineKind,
+    RuleCategory,
+    ScaffoldMode,
+    SupportStatus,
+    SurrogatePkType,
+)
+lazy from pgdorm.plpgsql import (
+    AssignStmt,
+    Body,
+    IfStmt,
+    RaiseExceptionStmt,
+    RecordRef,
+    ReturnStmt,
+    Stmt,
+)
+lazy from pgdorm.routine import (
     Arg,
     FunctionVariant,
     SqlFunction,
 )
-from pgdorm.runtime import (
+lazy from pgdorm.runtime import (
     ArrowStreamExportable,
     Connection,
     ExecutedStmtInfo,
@@ -164,12 +165,12 @@ from pgdorm.runtime import (
     Transaction,
     WireFlushInfo,
 )
-from pgdorm.trigger import (
+lazy from pgdorm.trigger import (
     Trigger,
     TriggerContext,
     TriggerFunction,
 )
-from pgdorm.view import (
+lazy from pgdorm.view import (
     MaterializedView,
     View,
 )
@@ -196,6 +197,7 @@ __all__ = [
     "Cte",
     "CteRef",
     "CteTarget",
+    "CurrvalRef",
     "CustomType",
     "DdlLockMode",
     "Delete",

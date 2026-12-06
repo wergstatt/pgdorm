@@ -6,6 +6,7 @@ import pytest
 from pydantic import BaseModel
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from pgdorm.model import CustomType
 from pgdorm.query import (
     compile_copy_from,
@@ -248,8 +249,8 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
 
     dml_query = pg.delete(Account).where(Account.account_id == 1)
     wwq = pg.with_(base_cte, query=dml_query)
-    assert isinstance(wwq, pg.WriteWithQuery)
-    assert not isinstance(wwq, pg.ReadQuery)
+    assert isinstance(wwq, pgt.WriteWithQuery)
+    assert not isinstance(wwq, pgt.ReadQuery)
     assert "DELETE FROM" in compile_statement(wwq).sql
 
     lat = (
