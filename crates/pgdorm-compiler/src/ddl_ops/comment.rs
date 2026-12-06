@@ -1,7 +1,36 @@
 //! `COMMENT ON TABLE / COLUMN / SCHEMA ... IS '...' | NULL` DDL compilation.
 
 use crate::ddl::{qualify_table, quote_ident};
-use crate::ddl_ops::ast::{CommentTarget, DdlStmt};
+use crate::ddl_ops::ast::DdlStmt;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommentTarget {
+    Schema {
+        schema: String,
+    },
+    Table {
+        schema: String,
+        table: String,
+    },
+    Column {
+        schema: String,
+        table: String,
+        column: String,
+    },
+    View {
+        schema: String,
+        view: String,
+    },
+    MaterializedView {
+        schema: String,
+        view: String,
+    },
+    Function {
+        schema: String,
+        name: String,
+        arg_types: Vec<String>,
+    },
+}
 
 fn quote_sql_literal(s: &str) -> String {
     let escaped = s.replace('\'', "''");
@@ -53,8 +82,8 @@ pub(super) fn compile_comment_ddl(stmt: &DdlStmt) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::compile_comment_ddl;
-    use crate::ddl_ops::ast::{CommentTarget, DdlStmt};
+    use super::{compile_comment_ddl, CommentTarget};
+    use crate::ddl_ops::ast::DdlStmt;
 
     #[test]
     fn emits_comments_for_all_targets_and_null() {

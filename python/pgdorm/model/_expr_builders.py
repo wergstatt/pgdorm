@@ -99,7 +99,7 @@ def cast[R: PgValue](
         case ColBase():
             return value.cast(pg_type) if returns is None else value.cast(pg_type, returns=returns)
         case ExprBase():
-            return value.cast(pg_type) if returns is None else value.cast(pg_type, returns=returns)
+            return Expr(RustExpr.cast(value._rust, pg_type), pg_type=pg_type)
         case _:
             lit_expr = make_lit_expr(value)
             return (

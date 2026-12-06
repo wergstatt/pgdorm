@@ -191,3 +191,57 @@ pub fn build_col_identity(
         }
     }
 }
+
+pub(crate) fn build_create_database(name: String, template: Option<String>) -> DdlStmt {
+    DdlStmt::CreateDatabase { name, template }
+}
+
+pub(crate) fn build_drop_database(name: String, if_exists: bool, force: bool) -> DdlStmt {
+    DdlStmt::DropDatabase {
+        name,
+        if_exists,
+        force,
+    }
+}
+
+pub(crate) fn build_rename_table(schema: String, old_name: String, new_name: String) -> DdlStmt {
+    DdlStmt::RenameTable {
+        schema,
+        old_name,
+        new_name,
+    }
+}
+
+pub(crate) fn build_add_column(
+    schema: String,
+    table: String,
+    column: crate::schema::PyDdlColSpec,
+) -> DdlStmt {
+    DdlStmt::AddColumn {
+        schema,
+        table,
+        column: column.into(),
+    }
+}
+
+pub(crate) fn build_drop_column(schema: String, table: String, column: String) -> DdlStmt {
+    DdlStmt::DropColumn {
+        schema,
+        table,
+        column,
+    }
+}
+
+pub(crate) fn build_rename_column(
+    schema: String,
+    table: String,
+    old_name: String,
+    new_name: String,
+) -> DdlStmt {
+    DdlStmt::RenameColumn {
+        schema,
+        table,
+        old_name,
+        new_name,
+    }
+}

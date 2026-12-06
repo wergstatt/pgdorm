@@ -120,18 +120,18 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate._plan` | 31 | `migrate._catalog`, `migrate.enums`, `runtime`, `trigger`, `view`, `routine`, `model`, `enums`, `_pgdorm` | 4 | 0.69 |
 | `migrate._catalog` | 18 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.50 |
 | `migrate.enums` | 1 | — | 5 | 0.00 |
-| `runtime` | 12 | `trigger`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 7 | 0.50 |
+| `runtime` | 14 | `trigger`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 7 | 0.50 |
 | `trigger` | 5 | `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.56 |
 | `view` | 4 | `query`, `model`, `enums`, `_pgdorm` | 4 | 0.50 |
 | `routine` | 3 | `query`, `model`, `enums`, `_pgdorm` | 4 | 0.50 |
 | `plpgsql` | 3 | `query`, `model`, `_pgdorm` | 3 | 0.50 |
 | `query` | 24 | `model`, `enums`, `_pgdorm` | 10 | 0.23 |
-| `model` | 34 | `enums`, `_pgdorm` | 13 | 0.13 |
+| `model` | 35 | `enums`, `_pgdorm` | 13 | 0.13 |
 | `enums` | 1 | — | 13 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (77), `pgdorm._pgdorm` (72), `pgdorm.migrate._catalog` (63), `pgdorm.enums` (55), `pgdorm.query` (30).
+**Most imported from other packages:** `pgdorm.model` (78), `pgdorm._pgdorm` (75), `pgdorm.migrate._catalog` (63), `pgdorm.enums` (57), `pgdorm.query` (31).
 
-**Widest importers:** `pgdorm.model` (23), `pgdorm.model._table` (17), `pgdorm.migrate._assimilate._runner` (16), `pgdorm.runtime._pool` (14), `pgdorm.migrate._plan._ops` (13).
+**Widest importers:** `pgdorm.model` (23), `pgdorm.model._table` (17), `pgdorm.migrate._assimilate._runner` (16), `pgdorm.migrate._plan._ops` (13), `pgdorm.query` (13).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -186,7 +186,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **File size:** 25 Python modules and 20 Rust files are over the 350-line budget.
+- **File size:** 23 Python modules and 15 Rust files are over the 350-line budget.
 - **Cognitive complexity:** 28 Python functions score over 15.
 
 <details markdown="1">
@@ -231,20 +231,13 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | File | Cap |
 | :--- | ---: |
 | `tools/docsgen/bench.py` | 962 |
-| `crates/pgdorm-wire/src/config.rs` | 710 |
 | `bench/worker.py` | 675 |
-| `crates/pgdorm-wire/src/conn/mod.rs` | 671 |
-| `python/pgdorm/runtime/_pool.py` | 666 |
-| `crates/pgdorm-wire/src/transport.rs` | 615 |
 | `tools/release.py` | 606 |
 | `tools/docsgen/assimilation_compare.py` | 589 |
 | `tools/docsgen/story.py` | 585 |
-| `python/pgdorm/model/_expr.py` | 565 |
-| `crates/pgdorm-compiler/src/compose.rs` | 540 |
-| `crates/pgdorm-compiler/src/emit/mod.rs` | 523 |
 | `crates/pgdorm-wire/src/conn/pipeline.rs` | 488 |
-| `crates/pgdorm-py/src/ddl.rs` | 486 |
 | `python/pgdorm/runtime/_executors.py` | 483 |
+| `crates/pgdorm-py/src/ddl.rs` | 481 |
 | `python/pgdorm/model/_table.py` | 478 |
 | `bench/adapters/django_adapter.py` | 473 |
 | `crates/pgdorm-wire/src/arrow/copy_in.rs` | 459 |
@@ -252,11 +245,11 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-py/src/query/compose.rs` | 441 |
 | `bench/adapters/pgdorm_adapter.py` | 430 |
 | `crates/pgdorm-wire/src/tx.rs` | 422 |
-| `crates/pgdorm-compiler/src/ddl_ops/ast.rs` | 415 |
 | `crates/pgdorm-py/src/ddl_objects.rs` | 415 |
 | `bench/adapters/piccolo_adapter.py` | 414 |
 | `python/pgdorm/migrate/_catalog/_from_pg.py` | 403 |
 | `python/pgdorm/query/_select.py` | 402 |
+| `crates/pgdorm-compiler/src/ddl_ops/ast.rs` | 396 |
 | `crates/pgdorm-wire/src/pool.rs` | 396 |
 | `python/pgdorm/migrate/_assimilate/_audit_pg.py` | 386 |
 | `bench/adapters/tortoise_adapter.py` | 385 |

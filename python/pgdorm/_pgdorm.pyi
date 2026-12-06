@@ -512,6 +512,12 @@ class RustCompiledDdl:
         table_spec: _TableIrSpecProto, default_schema: str | None = None
     ) -> list[RustCompiledDdl]: ...
     @staticmethod
+    def create_database(name: str, template: str | None = None) -> RustCompiledDdl: ...
+    @staticmethod
+    def drop_database(
+        name: str, if_exists: bool = True, force: bool = False
+    ) -> RustCompiledDdl: ...
+    @staticmethod
     def create_schema(schema: str, if_not_exists: bool = True) -> RustCompiledDdl: ...
     @staticmethod
     def drop_schema(
@@ -1150,12 +1156,6 @@ class RustSession:
     def execute_compiled(
         self, query: RustCompiledQuery, hydrate_cls: _HydrateTarget = None
     ) -> Awaitable[tuple[list[_HydrateRow], int]]: ...
-    def open_stream(
-        self,
-        query: RustCompiledQuery,
-        batch_size: int = 1000,
-        hydrate_cls: _HydrateTarget = None,
-    ) -> Awaitable[RustRowStream]: ...
 
 class _ConnectSpecProto(Protocol):
     @property

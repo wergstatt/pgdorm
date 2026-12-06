@@ -61,11 +61,11 @@
     "fan_in": [
       [
         "pgdorm.model",
-        77
+        78
       ],
       [
         "pgdorm._pgdorm",
-        72
+        75
       ],
       [
         "pgdorm.migrate._catalog",
@@ -73,11 +73,11 @@
       ],
       [
         "pgdorm.enums",
-        55
+        57
       ],
       [
         "pgdorm.query",
-        30
+        31
       ]
     ],
     "fan_out": [
@@ -94,11 +94,11 @@
         16
       ],
       [
-        "pgdorm.runtime._pool",
-        14
+        "pgdorm.migrate._plan._ops",
+        13
       ],
       [
-        "pgdorm.migrate._plan._ops",
+        "pgdorm.query",
         13
       ]
     ],
@@ -371,7 +371,7 @@
       [
         "pgdorm.model",
         "pgdorm._pgdorm",
-        12
+        13
       ],
       [
         "pgdorm.model",
@@ -431,22 +431,22 @@
       [
         "pgdorm.runtime",
         "pgdorm._pgdorm",
-        9
+        11
       ],
       [
         "pgdorm.runtime",
         "pgdorm.enums",
-        6
-      ],
-      [
-        "pgdorm.runtime",
-        "pgdorm.model",
         8
       ],
       [
         "pgdorm.runtime",
+        "pgdorm.model",
+        9
+      ],
+      [
+        "pgdorm.runtime",
         "pgdorm.query",
-        7
+        8
       ],
       [
         "pgdorm.runtime",
@@ -580,11 +580,11 @@
       "pgdorm.migrate._exec": 10,
       "pgdorm.migrate._plan": 31,
       "pgdorm.migrate.enums": 1,
-      "pgdorm.model": 34,
+      "pgdorm.model": 35,
       "pgdorm.plpgsql": 3,
       "pgdorm.query": 24,
       "pgdorm.routine": 3,
-      "pgdorm.runtime": 12,
+      "pgdorm.runtime": 14,
       "pgdorm.testing": 1,
       "pgdorm.trigger": 5,
       "pgdorm.typing": 1,
