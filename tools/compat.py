@@ -81,11 +81,30 @@ def api_breaks(tag: str) -> list[str]:
     return [ln for ln in (out.stdout + out.stderr).splitlines() if ": " in ln]
 
 
+def unused_api_waivers(accepted: frozendict[str, str], raw_breaks: list[str]) -> list[str]:
+    """Return `[api]` waiver keys that match no griffe break against the tag."""
+    return sorted(key for key in accepted if not any(key in brk for brk in raw_breaks))
+
+
+def unused_example_waivers(accepted: frozendict[str, str], exported_names: set[str]) -> list[str]:
+    """Return `[examples]` waiver keys whose normalized slug matches no exported example."""
+    exported_slugs = {normalize_example_name(name) for name in exported_names}
+    return sorted(name for name in accepted if normalize_example_name(name) not in exported_slugs)
+
+
 def cmd_api(tag: str) -> int:
     released = Version.parse(tag.removeprefix("v"))
     current = workspace_version()
     accepted = accepted_breaks().api
-    breaks = [b for b in api_breaks(tag) if not any(key in b for key in accepted)]
+    raw_breaks = api_breaks(tag)
+    if stale := unused_api_waivers(accepted, raw_breaks):
+        print(
+            f"compat api: {len(stale)} unused [api] waiver(s) in "
+            f"tests/compat/accepted_breaks.toml against {tag}:"
+        )
+        print("\n".join(f"  {key}" for key in stale))
+        return 1
+    breaks = [b for b in raw_breaks if not any(key in b for key in accepted)]
     if not breaks:
         print(f"compat api: no breaking public-API changes since {tag}")
         return 0
@@ -114,13 +133,20 @@ def cmd_old_examples(tag: str, pytest_args: list[str]) -> int:
     with tempfile.TemporaryDirectory(prefix=f"pgdorm-compat-{tag}-") as tmp:
         examples = export_examples(tag, Path(tmp))
         accepted = accepted_breaks().examples
-        accepted_slugs = {normalize_example_name(name) for name in accepted}
-        skipped = 0
-        for target in sorted(examples.glob("*.py")):
-            if normalize_example_name(target.name) in accepted_slugs:
-                target.unlink()
-                skipped += 1
-        env = {**os.environ, "PGDORM_COMPAT_EXAMPLES_DIR": str(examples)}
+        exported_names = {p.name for p in examples.glob("*.py")}
+        if stale := unused_example_waivers(accepted, exported_names):
+            print(
+                f"compat old-examples: {len(stale)} unused [examples] waiver(s) in "
+                f"tests/compat/accepted_breaks.toml against {tag}:"
+            )
+            print("\n".join(f"  {name}" for name in stale))
+            return 1
+        waived_slugs = sorted({normalize_example_name(name) for name in accepted})
+        env = {
+            **os.environ,
+            "PGDORM_COMPAT_EXAMPLES_DIR": str(examples),
+            "PGDORM_COMPAT_WAIVED_EXAMPLES": ",".join(waived_slugs),
+        }
         cmd = [
             sys.executable,
             "-m",
@@ -130,7 +156,7 @@ def cmd_old_examples(tag: str, pytest_args: list[str]) -> int:
             "no:cacheprovider",
             *pytest_args,
         ]
-        note = f" ({skipped} accepted break(s) skipped)" if skipped else ""
+        note = f" ({len(waived_slugs)} accepted break(s) strict-xfailed)" if waived_slugs else ""
         print(f"compat old-examples: running {tag} examples against HEAD{note}")
         return subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False).returncode
 

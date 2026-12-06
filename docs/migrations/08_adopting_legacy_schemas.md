@@ -255,7 +255,7 @@ async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_adopting_legacy_schemas -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 282 statements in 65 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 278 statements in 59 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -282,12 +282,17 @@ CREATE TABLE IF NOT EXISTS public.bunks (
     REFERENCES public.room_kinds (id) ON DELETE RESTRICT
 );
 
--- ── round trip 4 · 3 statements pipelined ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
+-- ── round trip 4 · 4 statements pipelined ──
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
+-- → 1 row
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 2 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
@@ -445,12 +450,17 @@ FROM pg_catalog.pg_depend
 WHERE objid = ANY($1) AND deptype = ANY($2);
 -- → 4 rows
 
--- ── round trip 12 · 3 statements pipelined ──
-SELECT pg_class.oid, pg_class.relname, pg_class.relnamespace, pg_class.relkind, pg_class.relpersistence, pg_class.relispartition, pg_class.relam, pg_class.relrowsecurity
+-- ── round trip 12 · 4 statements pipelined ──
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
+-- → 1 row
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_class.relname ASC;
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 2 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
@@ -505,7 +515,7 @@ JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
 -- → 188 rows
 
--- … 236 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
+-- … 230 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
 ```
 
 </details>

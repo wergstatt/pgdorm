@@ -102,11 +102,16 @@ async def prepared_readonly_and_streaming(pool: pg.Pool) -> None:
     # => early-break stream peeked: ['101', '102', '103']
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> tuple[int, int]:
     await pool.create_all(*ACT2_TABLES)
     dorm, _, guests = await seed_lisbon_dorm(pool)
-    await load_desk_in_one_rtt(pool, dorm.dormitory_id)
-    await book_and_bill_in_one_rtt(pool, dorm.dormitory_id, guests[0].guest_id)
+    return dorm.dormitory_id, guests[0].guest_id
+
+
+async def run(pool: pg.Pool, ctx: tuple[int, int]) -> None:
+    dorm_id, guest_id = ctx
+    await load_desk_in_one_rtt(pool, dorm_id)
+    await book_and_bill_in_one_rtt(pool, dorm_id, guest_id)
     await prepared_readonly_and_streaming(pool)
 
 
@@ -115,7 +120,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        ctx = await setup(pool)
+        await run(pool, ctx)
     finally:
         await pool.close()
 

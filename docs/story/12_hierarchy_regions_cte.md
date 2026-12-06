@@ -132,19 +132,16 @@ async def seed_european_regions(pool: pg.Pool) -> dict[str, Region]:
 Now traverse the entire empire without a single recursive Python call or raw SQL string:
 
 <!-- dorm:code hierarchy_regions_cte#traverse_regions_and_set_ops -->
-```python title="examples/hierarchy_regions_cte.py · traverse_regions_and_set_ops" hl_lines="12 40 49 62"
+```python title="examples/hierarchy_regions_cte.py · traverse_regions_and_set_ops" hl_lines="56 58 60 62"
 async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]) -> None:
     # 1. Typed self-join via `Region.alias("parent")` lists each region with its direct parent.
     parent = Region.alias("parent")
-    direct_parents = await pool.all(
+    direct_q = (
         pg.select(Region)
         .join(parent, kind=pg.enums.JoinKind.LEFT, via=Region.parent_region_id)
         .columns(Region.code, parent.code)
         .order_by(Region.region_id.asc())
     )
-    pairs = [f"{code}<-{pcode or 'ROOT'}" for code, pcode in direct_parents]
-    print("direct parents:", ", ".join(pairs))
-    # => direct parents: EU<-ROOT, IBER<-EU, PT<-IBER, ES<-IBER, PT-LIS<-PT, ES-MAD<-ES
 
     # 2. WITH RECURSIVE + SEARCH DEPTH FIRST + CYCLE protection (100% typed ORM).
     region_tree = pg.recursive_cte(
@@ -161,39 +158,42 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
         search=(pg.enums.SearchOrder.DEPTH, ("region_id",), "order_col"),
         cycle=(("region_id",), "is_cycle", "path"),
     )
-    tree_rows = await pool.all(
-        pg.with_(
-            region_tree,
-            query=(
-                pg.select(region_tree)
-                .columns(region_tree.col("code"), region_tree.col("is_cycle"))
-                .order_by(region_tree.col("order_col").asc())
-            ),
-        )
+    tree_q = pg.with_(
+        region_tree,
+        query=(
+            pg.select(region_tree)
+            .columns(region_tree.col("code"), region_tree.col("is_cycle"))
+            .order_by(region_tree.col("order_col").asc())
+        ),
     )
-    print("depth-first hierarchy:", [code for code, _ in tree_rows])
-    # => depth-first hierarchy: ['EU', 'IBER', 'PT', 'PT-LIS', 'ES', 'ES-MAD']
 
     # 3. Set operations (EXCEPT & UNION ALL) with automatic parameter renumbering.
     all_regions = pg.select(Region).columns(Region.code)
     hosted_regions = pg.select(Dormitory).join(Region, require_using=True).columns(Region.code)
-    empty_regions = await pool.all(
-        pg.except_(all_regions, hosted_regions).order_by(pg.col_ref("code").asc())
-    )
-    print("regions without a dormitory yet:", [code for (code,) in empty_regions])
-    # => regions without a dormitory yet: ['ES', 'EU', 'IBER', 'PT']
+    empty_q = pg.except_(all_regions, hosted_regions).order_by(pg.col_ref("code").asc())
+    capitals_q = pg.union_all(
+        pg.select(Region)
+        .columns(Region.name)
+        .where(Region.region_id == regions["PT-LIS"].region_id),
+        pg.select(Region)
+        .columns(Region.name)
+        .where(Region.region_id == regions["ES-MAD"].region_id),
+    ).order_by(pg.col_ref("name").asc())
 
-    both_capitals = await pool.all(
-        pg.union_all(
-            pg.select(Region)
-            .columns(Region.name)
-            .where(Region.region_id == regions["PT-LIS"].region_id),
-            pg.select(Region)
-            .columns(Region.name)
-            .where(Region.region_id == regions["ES-MAD"].region_id),
-        ).order_by(pg.col_ref("name").asc())
-    )
-    print("flagship hubs:", [name for (name,) in both_capitals])
+    async with pool.pipeline() as pipe:
+        h_direct = pipe.add(direct_q)
+        h_tree = pipe.add(tree_q)
+        h_empty = pipe.add(empty_q)
+        h_capitals = pipe.add(capitals_q)
+
+    pairs = [f"{code}<-{pcode or 'ROOT'}" for code, pcode in h_direct.all()]
+    print("direct parents:", ", ".join(pairs))
+    # => direct parents: EU<-ROOT, IBER<-EU, PT<-IBER, ES<-IBER, PT-LIS<-PT, ES-MAD<-ES
+    print("depth-first hierarchy:", [code for code, _ in h_tree.all()])
+    # => depth-first hierarchy: ['EU', 'IBER', 'PT', 'PT-LIS', 'ES', 'ES-MAD']
+    print("regions without a dormitory yet:", [code for (code,) in h_empty.all()])
+    # => regions without a dormitory yet: ['ES', 'EU', 'IBER', 'PT']
+    print("flagship hubs:", [name for (name,) in h_capitals.all()])
     # => flagship hubs: ['Lisbon Coast', 'Madrid']
 ```
 <!-- /dorm:code -->
@@ -237,203 +237,15 @@ ORDER BY order_col ASC;
 
 <!-- dorm:wire hierarchy_regions_cte -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 38 statements in 12 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 4 statements in 1 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 · 27 statements pipelined ──
-BEGIN;
-CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
-CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
-CREATE SCHEMA IF NOT EXISTS core;
-CREATE SCHEMA IF NOT EXISTS ops;
-CREATE SCHEMA IF NOT EXISTS desk;
-CREATE OR REPLACE FUNCTION desk.immutable_unaccent(value TEXT)
-RETURNS TEXT
-LANGUAGE sql
-IMMUTABLE
-PARALLEL SAFE
-STRICT
-RETURN public.unaccent('public.unaccent', value);
-COMMENT ON FUNCTION desk.immutable_unaccent(TEXT) IS 'unaccent dictionary is pinned to public.unaccent';
-CREATE TABLE IF NOT EXISTS core.species_type (
-  species_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
-
-  CONSTRAINT pk_vjlybvfa PRIMARY KEY (species_type_id),
-  CONSTRAINT uq_gctslywg UNIQUE (code)
-);
-INSERT INTO core.species_type (species_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT (species_type_id) DO NOTHING;
--- → 4 affected
-CREATE TABLE IF NOT EXISTS core.room_category_type (
-  room_category_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
-
-  CONSTRAINT pk_isqnmxfy PRIMARY KEY (room_category_type_id),
-  CONSTRAINT uq_wzwrddnw UNIQUE (code)
-);
-INSERT INTO core.room_category_type (room_category_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT (room_category_type_id) DO NOTHING;
--- → 4 affected
-CREATE TABLE IF NOT EXISTS core.loyalty_tier_type (
-  loyalty_tier_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
-
-  CONSTRAINT pk_moawehkq PRIMARY KEY (loyalty_tier_type_id),
-  CONSTRAINT uq_jharczyy UNIQUE (code)
-);
-INSERT INTO core.loyalty_tier_type (loyalty_tier_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT (loyalty_tier_type_id) DO NOTHING;
--- → 4 affected
-CREATE TABLE IF NOT EXISTS core.region (
-  region_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  code VARCHAR(8) NOT NULL,
-  name TEXT NOT NULL,
-  parent_region_id BIGINT,
-
-  CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id),
-  CONSTRAINT uq_mkyshoqo UNIQUE (code),
-  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id)
-    REFERENCES core.region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
-);
-CREATE INDEX IF NOT EXISTS ix_oplurktf
-  ON core.region (parent_region_id)
-  WHERE parent_region_id IS NOT NULL;
-CREATE TABLE IF NOT EXISTS core.dormitory (
-  dormitory_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  region_id BIGINT,
-  code VARCHAR(8) NOT NULL,
-  name TEXT NOT NULL,
-  city TEXT NOT NULL,
-  country VARCHAR(2) NOT NULL,
-  timezone TEXT NOT NULL,
-  check_in TIME NOT NULL,
-  check_out TIME NOT NULL,
-  city_tax NUMERIC(10, 2) NOT NULL DEFAULT 2.50,
-  opened_on DATE NOT NULL,
-
-  CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id),
-  CONSTRAINT uq_ivjxbpoj UNIQUE (code),
-  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id)
-    REFERENCES core.region (region_id) ON DELETE SET NULL
-);
-CREATE INDEX IF NOT EXISTS ix_injmsxfq
-  ON core.dormitory (region_id)
-  WHERE region_id IS NOT NULL;
-CREATE TABLE IF NOT EXISTS ops.room (
-  room_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  dormitory_id BIGINT NOT NULL,
-  number VARCHAR(8) NOT NULL,
-  floor SMALLINT NOT NULL,
-  room_category_type_id INTEGER NOT NULL,
-  max_weight_kg INTEGER NOT NULL DEFAULT 6000,
-  max_guests SMALLINT NOT NULL,
-  amenities TEXT[] NOT NULL,
-  out_of_service BOOLEAN NOT NULL DEFAULT false,
-
-  CONSTRAINT pk_firfkjph PRIMARY KEY (room_id),
-  CONSTRAINT uq_shlxfdur UNIQUE (dormitory_id, number),
-  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id)
-    REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id)
-    REFERENCES core.room_category_type (room_category_type_id) ON DELETE RESTRICT,
-  CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500),
-  CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8)
-);
-CREATE INDEX IF NOT EXISTS ix_cgjpzwul
-  ON ops.room (dormitory_id, room_category_type_id)
-  WHERE out_of_service IS FALSE;
-CREATE INDEX IF NOT EXISTS ix_hmmggazq
-  ON ops.room (room_category_type_id);
-CREATE TABLE IF NOT EXISTS desk.guest (
-  guest_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  public_id UUID NOT NULL DEFAULT uuidv7(),
-  email TEXT NOT NULL,
-  first_name TEXT NOT NULL,
-  last_name TEXT NOT NULL,
-  full_name TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL,
-  species_type_id INTEGER NOT NULL DEFAULT 1,
-  phone TEXT,
-  country VARCHAR(2),
-  birth_date DATE,
-  loyalty_tier_type_id INTEGER NOT NULL DEFAULT 1,
-  peanut_points BIGINT NOT NULL DEFAULT 0,
-  preferences JSONB NOT NULL,
-  marketing_opt_in BOOLEAN NOT NULL DEFAULT false,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-
-  CONSTRAINT pk_wseermiz PRIMARY KEY (guest_id),
-  CONSTRAINT uq_nrhxillz UNIQUE (public_id),
-  CONSTRAINT uq_euqhjqyj UNIQUE (email),
-  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id)
-    REFERENCES core.species_type (species_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id)
-    REFERENCES core.loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT
-);
-CREATE INDEX IF NOT EXISTS ix_hlopfaiy
-  ON desk.guest (last_name, guest_id);
-CREATE INDEX IF NOT EXISTS ix_rgcvnxex
-  ON desk.guest USING gin ((desk.immutable_unaccent(last_name)) gin_trgm_ops);
-CREATE INDEX IF NOT EXISTS ix_ebqgezgc
-  ON desk.guest (species_type_id);
-CREATE INDEX IF NOT EXISTS ix_zklspgrt
-  ON desk.guest (loyalty_tier_type_id);
-COMMIT;
-
--- ── round trip 2 ──
-INSERT INTO core.region (code, name, parent_region_id)
-VALUES ($1, $2, $3)
-RETURNING region_id, code, name, parent_region_id;
--- → 1 row
-
--- ── round trip 3 ──
-INSERT INTO core.region (code, name, parent_region_id)
-VALUES ($1, $2, $3)
-RETURNING region_id, code, name, parent_region_id;
--- → 1 row
-
--- ── round trip 4 ──
-INSERT INTO core.region (code, name, parent_region_id)
-VALUES ($1, $2, $3)
-RETURNING region_id, code, name, parent_region_id;
--- → 1 row
-
--- ── round trip 5 ──
-INSERT INTO core.region (code, name, parent_region_id)
-VALUES ($1, $2, $3)
-RETURNING region_id, code, name, parent_region_id;
--- → 1 row
-
--- ── round trip 6 ──
-INSERT INTO core.region (code, name, parent_region_id)
-VALUES ($1, $2, $3)
-RETURNING region_id, code, name, parent_region_id;
--- → 1 row
-
--- ── round trip 7 ──
-INSERT INTO core.region (code, name, parent_region_id)
-VALUES ($1, $2, $3)
-RETURNING region_id, code, name, parent_region_id;
--- → 1 row
-
--- ── round trip 8 ──
-INSERT INTO core.dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
-SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9
-FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, ord)
-ORDER BY u.ord;
--- → 2 affected
-
--- ── round trip 9 ──
+-- ── round trip 1 · 4 statements pipelined ──
 SELECT region.code, parent.code
 FROM core.region
 LEFT JOIN core.region AS parent ON region.parent_region_id = parent.region_id
 ORDER BY region.region_id ASC;
 -- → 6 rows
-
--- ── round trip 10 ──
 WITH RECURSIVE region_tree (region_id, code, name, parent_region_id) AS (
   SELECT region_id, code, name, parent_region_id
   FROM core.region
@@ -449,8 +261,6 @@ SELECT code, is_cycle
 FROM region_tree
 ORDER BY order_col ASC;
 -- → 6 rows
-
--- ── round trip 11 ──
 (
   SELECT code
   FROM core.region
@@ -463,8 +273,6 @@ EXCEPT
 )
 ORDER BY code ASC;
 -- → 4 rows
-
--- ── round trip 12 ──
 (
   SELECT name
   FROM core.region

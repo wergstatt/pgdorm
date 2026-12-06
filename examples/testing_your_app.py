@@ -107,10 +107,14 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
         await test_db.drop_database(SCRATCH_DB, if_exists=True, force=True)
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> int:
     await pool.create_all(*ACT1_TABLES)
     dorm, _, _ = await seed_lisbon_dorm(pool)
-    await verify_app_invariants(pool, dorm.dormitory_id)
+    return dorm.dormitory_id
+
+
+async def run(pool: pg.Pool, dorm_id: int) -> None:
+    await verify_app_invariants(pool, dorm_id)
     await verify_testing_toolkit(pool)
 
 
@@ -119,7 +123,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        dorm_id = await setup(pool)
+        await run(pool, dorm_id)
     finally:
         await pool.close()
 

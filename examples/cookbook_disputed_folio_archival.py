@@ -173,12 +173,17 @@ async def archive_disputed_reviews(pool: pg.Pool, dorm: Dormitory, booking: Book
 
     # 4. Live View + CONCURRENTLY-refreshed MaterializedView confirm folio & FK integrity.
     await pool.refresh(DormitoryRevenue, concurrently=True)
-    headcount = await pool.one(
-        pg.select(DormitoryHeadcount).where(DormitoryHeadcount.dormitory_id == dorm.dormitory_id)
-    )
-    rev = await pool.one(
-        pg.select(DormitoryRevenue).where(DormitoryRevenue.dormitory_id == dorm.dormitory_id)
-    )
+    async with pool.pipeline() as pipe:
+        h_headcount = pipe.add(
+            pg.select(DormitoryHeadcount).where(
+                DormitoryHeadcount.dormitory_id == dorm.dormitory_id
+            )
+        )
+        h_rev = pipe.add(
+            pg.select(DormitoryRevenue).where(DormitoryRevenue.dormitory_id == dorm.dormitory_id)
+        )
+    headcount = h_headcount.one()
+    rev = h_rev.one()
     print(
         f"folio intact ref={booking.reference_code} "
         f"bookings={headcount.booking_count} revenue={rev.total_revenue}"
@@ -186,8 +191,13 @@ async def archive_disputed_reviews(pool: pg.Pool, dorm: Dormitory, booking: Book
     # => folio intact ref=LIS-DISP-001 bookings=1 revenue=240.00
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> tuple[Dormitory, Booking]:
     dorm, _, booking = await seed_disputed_folio(pool)
+    return dorm, booking
+
+
+async def run(pool: pg.Pool, ctx: tuple[Dormitory, Booking]) -> None:
+    dorm, booking = ctx
     await archive_disputed_reviews(pool, dorm, booking)
 
 
@@ -196,7 +206,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        ctx = await setup(pool)
+        await run(pool, ctx)
     finally:
         await pool.close()
 

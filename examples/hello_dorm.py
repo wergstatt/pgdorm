@@ -11,8 +11,6 @@ SCHEMA = "ex_hello_dorm"
 
 
 async def open_dormitory(pool: pg.Pool) -> Dormitory:
-    # create_all() creates tables in dependency order and seeds every TypeTable.
-    await pool.create_all(*ACT1_TABLES)
     dorm = await pool.one(
         pg.insert(Dormitory)
         .values(
@@ -56,8 +54,11 @@ async def check_in(pool: pg.Pool) -> Guest:
 
 
 async def look_up(pool: pg.Pool, guest_id: int) -> None:
-    found = await pool.one(pg.select(Guest).where(Guest.guest_id == guest_id))
-    missing = await pool.one_or_none(pg.select(Guest).where(Guest.email == "ghost@tundra.org"))
+    async with pool.pipeline() as pipe:
+        h_found = pipe.add(pg.select(Guest).where(Guest.guest_id == guest_id))
+        h_missing = pipe.add(pg.select(Guest).where(Guest.email == "ghost@tundra.org"))
+    found = h_found.one()
+    missing = next(iter(h_missing.all()), None)
     print(f"lookup: found={found.first_name}, missing={missing}")
     # => lookup: found=Jumbo, missing=None
 
@@ -80,6 +81,10 @@ async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
     # => checked out 1 guest
 
 
+async def setup(pool: pg.Pool) -> None:
+    await pool.create_all(*ACT1_TABLES)
+
+
 async def run(pool: pg.Pool) -> None:
     await open_dormitory(pool)
     jumbo = await check_in(pool)
@@ -92,6 +97,7 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
+        await setup(pool)
         await run(pool)
     finally:
         await pool.close()

@@ -175,13 +175,18 @@ async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: 
     # => one guest's keycards live in 1 of 2 hash partitions
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> tuple[int, list[int], list[int]]:
     await pool.create_all(*ACT4_TABLES)
     dorm, rooms, guests = await seed_lisbon_dorm(pool)
-    await setup_partitions_and_events(pool, dorm.dormitory_id, [r.room_id for r in rooms])
+    return dorm.dormitory_id, [r.room_id for r in rooms], [g.guest_id for g in guests]
+
+
+async def run(pool: pg.Pool, ctx: tuple[int, list[int], list[int]]) -> None:
+    dorm_id, room_ids, guest_ids = ctx
+    await setup_partitions_and_events(pool, dorm_id, room_ids)
     await verify_partition_pruning(pool)
     await night_auditor_reads_the_catch_all(pool)
-    await security_desk_partitions(pool, dorm.dormitory_id, [g.guest_id for g in guests])
+    await security_desk_partitions(pool, dorm_id, guest_ids)
 
 
 async def main() -> None:
@@ -189,7 +194,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        ctx = await setup(pool)
+        await run(pool, ctx)
     finally:
         await pool.close()
 

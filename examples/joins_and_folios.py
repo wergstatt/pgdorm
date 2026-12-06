@@ -115,10 +115,19 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
         .columns(Booking.reference_code, Guest.full_name)
         .order_by(Booking.reference_code.asc(), Guest.first_name.asc())
     )
+    primary_q = (
+        pg.select(Booking)
+        .join(Guest)
+        .columns(Booking.reference_code, Guest.full_name)
+        .order_by(Booking.reference_code.asc())
+    )
+    async with pool.pipeline() as pipe:
+        h_roster = pipe.add(using_q)
+        h_primary = pipe.add(primary_q)
+
     print(f"symmetric join uses USING: {'USING' in pool.compile(using_q).sql}")
     # => symmetric join uses USING: True
-    roster = await pool.all(using_q)
-    for ref, full_name in roster:
+    for ref, full_name in h_roster.all():
         print(f"  {ref} -> {full_name}")
         # =>   HERD-101 -> Jumbo Kalahari
         # =>   HERD-101 -> Nala Kalahari
@@ -133,13 +142,7 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
         print("role-named FK rejected by require_using=True (JoinLintError)")
         # => role-named FK rejected by require_using=True (JoinLintError)
 
-    primary_q = (
-        pg.select(Booking)
-        .join(Guest)
-        .columns(Booking.reference_code, Guest.full_name)
-        .order_by(Booking.reference_code.asc())
-    )
-    print("primary guests:", await pool.all(primary_q))
+    print("primary guests:", h_primary.all())
     # => primary guests: [('HERD-101', 'Jumbo Kalahari'), ('HERD-102', 'Bram Pleistocene')]
 
     # Load bookings + charges + co-travellers under REPEATABLE READ in 2 RTTs, zero Cartesian bloat.
@@ -186,10 +189,13 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
     # => charges: [('nightly_rate', '360.00'), ('peanut_bar', '30.00'), ('mud_spa', '85.00')]
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> None:
     await pool.create_all(*ACT2_TABLES)
     dorm, _, guests = await seed_lisbon_dorm(pool)
     await create_group_bookings(pool, dorm, guests)
+
+
+async def run(pool: pg.Pool) -> None:
     await demonstrate_joins_and_split_load(pool)
 
 
@@ -198,6 +204,7 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
+        await setup(pool)
         await run(pool)
     finally:
         await pool.close()

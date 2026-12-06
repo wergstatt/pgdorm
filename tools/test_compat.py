@@ -1,4 +1,10 @@
-from compat import AcceptedBreaks, break_allowed, normalize_example_name
+from compat import (
+    AcceptedBreaks,
+    break_allowed,
+    normalize_example_name,
+    unused_api_waivers,
+    unused_example_waivers,
+)
 from release import Version
 
 
@@ -24,3 +30,27 @@ def test_normalize_example_name_strips_legacy_loc_prefix() -> None:
     assert normalize_example_name("085_mig_internship.py") == "mig_internship.py"
     assert normalize_example_name("hello_dorm.py") == "hello_dorm.py"
     assert normalize_example_name("_seed.py") == "_seed.py"
+
+
+def test_unused_api_waivers_detects_stale_entries() -> None:
+    accepted = frozendict(
+        {
+            "Foo: Public object was removed": "removed",
+            "Bar: Public object was removed": "stale",
+        }
+    )
+    raw = ["python/pgdorm/__init__.py:1: Foo: Public object was removed"]
+    assert unused_api_waivers(accepted, raw) == ["Bar: Public object was removed"]
+    assert unused_api_waivers(frozendict({"Foo: Public object was removed": "ok"}), raw) == []
+
+
+def test_unused_example_waivers_detects_missing_slugs() -> None:
+    accepted = frozendict(
+        {
+            "mig_internship.py": "active",
+            "hall_of_shame.py": "deleted",
+        }
+    )
+    exported = {"085_mig_internship.py", "101_hello_dorm.py"}
+    assert unused_example_waivers(accepted, exported) == ["hall_of_shame.py"]
+    assert unused_example_waivers(frozendict({"mig_internship.py": "active"}), exported) == []

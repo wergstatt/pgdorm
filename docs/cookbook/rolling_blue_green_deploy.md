@@ -102,7 +102,7 @@ See the [CLI Reference](../reference/cli.md#objects-sync) for `--json` and `--no
 
 <!-- dorm:wire cookbook_rolling_blue_green_deploy -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 166 statements in 36 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 107 statements in 20 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -384,7 +384,7 @@ CREATE OR REPLACE TRIGGER tr_stamp_updated_at
   EXECUTE FUNCTION desk.stamp_updated_at_booking();
 COMMIT;
 
--- … 115 more statements in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
+-- … 56 more statements in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
 ```
 
 </details>

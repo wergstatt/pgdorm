@@ -1,6 +1,7 @@
 import contextlib
 import difflib
 import importlib.util
+import inspect
 import io
 import os
 import re
@@ -18,6 +19,11 @@ from pgdorm.testing import PgContainerInfo, TestDB, normalize_sql_for_docs
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # `tools/compat.py old-examples` points this at a released tag's examples: behaviour must hold.
 COMPAT_EXAMPLES = os.environ.get("PGDORM_COMPAT_EXAMPLES_DIR")
+COMPAT_WAIVED: frozenset[str] = frozenset(
+    slug.strip()
+    for slug in os.environ.get("PGDORM_COMPAT_WAIVED_EXAMPLES", "").split(",")
+    if slug.strip()
+)
 EXAMPLES_DIR = Path(COMPAT_EXAMPLES) if COMPAT_EXAMPLES else REPO_ROOT / "examples"
 if COMPAT_EXAMPLES:
     sys.path.insert(0, COMPAT_EXAMPLES)
@@ -128,11 +134,28 @@ def _guard_round_trip_budget(example_path: Path, snapshot: Path, flushes: list[w
         )
 
 
-@pytest.mark.parametrize(
-    "example_path",
-    _discover_example_paths(),
-    ids=lambda p: p.name,
-)
+def _discover_example_params() -> list[Any]:
+    params: list[Any] = []
+    for path in _discover_example_paths():
+        match = _EXAMPLE_FILE_RE.match(path.name)
+        normalized = f"{match.group(1)}.py" if match else path.name
+        if normalized in COMPAT_WAIVED:
+            params.append(
+                pytest.param(
+                    path,
+                    id=path.name,
+                    marks=pytest.mark.xfail(
+                        strict=True,
+                        reason="accepted compat break in tests/compat/accepted_breaks.toml",
+                    ),
+                )
+            )
+        else:
+            params.append(pytest.param(path, id=path.name))
+    return params
+
+
+@pytest.mark.parametrize("example_path", _discover_example_params())
 async def test_example_sqllogictest(
     example_path: Path,
     pg_db: TestDB,
@@ -156,13 +179,19 @@ async def test_example_sqllogictest(
         await pgm.ensure_pgdorm_schema(pg_db)
 
     recorder = _WireRecorder()
-    pg_db.set_telemetry(recorder)
     buf = io.StringIO()
     prev_dsn = os.environ.get("DATABASE_URL")
     os.environ["DATABASE_URL"] = pg_info.dsn
     try:
+        setup_fn = getattr(mod, "setup", None)
+        ctx: Any = await setup_fn(pg_db) if callable(setup_fn) else None
+
+        pg_db.set_telemetry(recorder)
         with contextlib.redirect_stdout(buf):
-            await run_fn(pg_db)
+            if ctx is not None or len(inspect.signature(run_fn).parameters) >= 2:
+                await run_fn(pg_db, ctx)
+            else:
+                await run_fn(pg_db)
     finally:
         pg_db.set_telemetry(None)
         if prev_dsn is None:

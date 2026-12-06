@@ -76,15 +76,12 @@ async def seed_european_regions(pool: pg.Pool) -> dict[str, Region]:
 async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]) -> None:
     # 1. Typed self-join via `Region.alias("parent")` lists each region with its direct parent.
     parent = Region.alias("parent")
-    direct_parents = await pool.all(
+    direct_q = (
         pg.select(Region)
         .join(parent, kind=pg.enums.JoinKind.LEFT, via=Region.parent_region_id)
         .columns(Region.code, parent.code)
         .order_by(Region.region_id.asc())
     )
-    pairs = [f"{code}<-{pcode or 'ROOT'}" for code, pcode in direct_parents]
-    print("direct parents:", ", ".join(pairs))
-    # => direct parents: EU<-ROOT, IBER<-EU, PT<-IBER, ES<-IBER, PT-LIS<-PT, ES-MAD<-ES
 
     # 2. WITH RECURSIVE + SEARCH DEPTH FIRST + CYCLE protection (100% typed ORM).
     region_tree = pg.recursive_cte(
@@ -101,45 +98,51 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
         search=(pg.enums.SearchOrder.DEPTH, ("region_id",), "order_col"),
         cycle=(("region_id",), "is_cycle", "path"),
     )
-    tree_rows = await pool.all(
-        pg.with_(
-            region_tree,
-            query=(
-                pg.select(region_tree)
-                .columns(region_tree.col("code"), region_tree.col("is_cycle"))
-                .order_by(region_tree.col("order_col").asc())
-            ),
-        )
+    tree_q = pg.with_(
+        region_tree,
+        query=(
+            pg.select(region_tree)
+            .columns(region_tree.col("code"), region_tree.col("is_cycle"))
+            .order_by(region_tree.col("order_col").asc())
+        ),
     )
-    print("depth-first hierarchy:", [code for code, _ in tree_rows])
-    # => depth-first hierarchy: ['EU', 'IBER', 'PT', 'PT-LIS', 'ES', 'ES-MAD']
 
     # 3. Set operations (EXCEPT & UNION ALL) with automatic parameter renumbering.
     all_regions = pg.select(Region).columns(Region.code)
     hosted_regions = pg.select(Dormitory).join(Region, require_using=True).columns(Region.code)
-    empty_regions = await pool.all(
-        pg.except_(all_regions, hosted_regions).order_by(pg.col_ref("code").asc())
-    )
-    print("regions without a dormitory yet:", [code for (code,) in empty_regions])
-    # => regions without a dormitory yet: ['ES', 'EU', 'IBER', 'PT']
+    empty_q = pg.except_(all_regions, hosted_regions).order_by(pg.col_ref("code").asc())
+    capitals_q = pg.union_all(
+        pg.select(Region)
+        .columns(Region.name)
+        .where(Region.region_id == regions["PT-LIS"].region_id),
+        pg.select(Region)
+        .columns(Region.name)
+        .where(Region.region_id == regions["ES-MAD"].region_id),
+    ).order_by(pg.col_ref("name").asc())
 
-    both_capitals = await pool.all(
-        pg.union_all(
-            pg.select(Region)
-            .columns(Region.name)
-            .where(Region.region_id == regions["PT-LIS"].region_id),
-            pg.select(Region)
-            .columns(Region.name)
-            .where(Region.region_id == regions["ES-MAD"].region_id),
-        ).order_by(pg.col_ref("name").asc())
-    )
-    print("flagship hubs:", [name for (name,) in both_capitals])
+    async with pool.pipeline() as pipe:
+        h_direct = pipe.add(direct_q)
+        h_tree = pipe.add(tree_q)
+        h_empty = pipe.add(empty_q)
+        h_capitals = pipe.add(capitals_q)
+
+    pairs = [f"{code}<-{pcode or 'ROOT'}" for code, pcode in h_direct.all()]
+    print("direct parents:", ", ".join(pairs))
+    # => direct parents: EU<-ROOT, IBER<-EU, PT<-IBER, ES<-IBER, PT-LIS<-PT, ES-MAD<-ES
+    print("depth-first hierarchy:", [code for code, _ in h_tree.all()])
+    # => depth-first hierarchy: ['EU', 'IBER', 'PT', 'PT-LIS', 'ES', 'ES-MAD']
+    print("regions without a dormitory yet:", [code for (code,) in h_empty.all()])
+    # => regions without a dormitory yet: ['ES', 'EU', 'IBER', 'PT']
+    print("flagship hubs:", [name for (name,) in h_capitals.all()])
     # => flagship hubs: ['Lisbon Coast', 'Madrid']
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> dict[str, Region]:
     await pool.create_all(*ACT1_TABLES)
-    regions = await seed_european_regions(pool)
+    return await seed_european_regions(pool)
+
+
+async def run(pool: pg.Pool, regions: dict[str, Region]) -> None:
     await traverse_regions_and_set_ops(pool, regions)
 
 
@@ -148,7 +151,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        regions = await setup(pool)
+        await run(pool, regions)
     finally:
         await pool.close()
 

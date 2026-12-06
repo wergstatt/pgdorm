@@ -195,17 +195,6 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
 ) -> None:
     await pgm.sync_schema(pg_db, (Account,), title="init_account")
 
-    class _VAdd:
-        class Account(pg.Table, schema="public"):
-            account_id: pg.Col[int] = pg.pk(default=pg.identity())
-            email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
-            full_name: pg.Col[str] = pg.col()
-            active: pg.Col[bool] = pg.col(default=True)
-            created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-            bio: pg.Col[str | None] = pg.col(default=None)
-
-    AccountAdd = _VAdd.Account
-
     blocker_pool = await pg.Pool.connect(
         pg_db.dsn, max_size=2, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
     )
@@ -215,7 +204,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
             with pytest.raises(pgm.MigrationLockError):
                 await pgm.sync_schema(
                     pg_db,
-                    (AccountAdd,),
+                    (AccountV2,),
                     title="blocked",
                     lock_timeout="50ms",
                     lock_retries=2,
@@ -241,7 +230,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
         rel_task = asyncio.create_task(_release_soon())
         rec = await pgm.sync_schema(
             pg_db,
-            (AccountAdd,),
+            (AccountV2,),
             title="retried",
             lock_timeout="50ms",
             lock_retries=5,
@@ -260,13 +249,14 @@ And if an autocommit step fails halfway through a multi-step `Migration`, `_pgdo
 <!-- dorm:test-code tests/integration/migrations/test_locks_and_recovery.py#test_partial_failure_step_audit_and_clean_retry -->
 ```python title="tests/integration/migrations/test_locks_and_recovery.py · test_partial_failure_step_audit_and_clean_retry"
 async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None:
-    await pgm.sync_schema(pg_db, (Account,), title="init_account")
+    await pg_db.create_schema("core")
+    await pgm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
     await pg_db.execute(
         pg.insert_many(
-            Account,
+            Region,
             [
-                Account(email="dup1@example.com", full_name="Dup"),
-                Account(email="dup2@example.com", full_name="Dup"),
+                Region(code="R1", name="Dup"),
+                Region(code="R2", name="Dup"),
             ],
         )
     )
@@ -277,20 +267,20 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
         title="partial_fail",
         ops=(
             pgm.AddColumn(
-                table="account",
+                table="region",
                 column=pgm.ColumnSnapshot(name="good_col", pg_type="text", nullable=True),
             ),
             pgm.CreateIndex(
-                table="account",
-                index=pgm.IndexSnapshot(name="idx_dup_fail", columns=("full_name",), unique=True),
+                table="region",
+                index=pgm.IndexSnapshot(name="idx_dup_fail", columns=("name",), unique=True),
             ),
         ),
     )
 
     with pytest.raises(pg.PostgresError):
-        await pgm.upgrade_schema(pg_db, [m_fail])
+        await pgm.upgrade_schema(pg_db, [m_fail], schema="core")
 
-    hist = await pgm.migration_history(pg_db)
+    hist = await pgm.migration_history(pg_db, schema="core")
     failed = hist[-1]
     assert failed.migration_status_type_id is pgm.MigrationStatus.FAILED
     assert failed.error_detail is not None
@@ -304,9 +294,9 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
     m_fixed = pgm.Migration(
         version=fail_ver,
         title="partial_fail",
-        ops=(pgm.AnalyzeTable(table="account"),),
+        ops=(pgm.AnalyzeTable(table="region"),),
     )
-    applied = await pgm.upgrade_schema(pg_db, [m_fixed])
+    applied = await pgm.upgrade_schema(pg_db, [m_fixed], schema="core")
     assert len(applied) == 1
     assert applied[0].migration_status_type_id is pgm.MigrationStatus.APPLIED
 ```
@@ -316,14 +306,27 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
 
 <!-- dorm:wire mig_locks_pgbouncer_recovery -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 543 statements in 122 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 317 statements in 57 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 ──
+-- ── round trip 1 · 4 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC;
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
+SELECT objid, refobjid
+FROM pg_catalog.pg_depend
+WHERE deptype = $1;
+-- → 348 rows
+SELECT oid, extname
+FROM pg_catalog.pg_extension
+ORDER BY extname ASC;
+-- → 4 rows
 
 -- ── round trip 2 ──
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
@@ -332,83 +335,7 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3;
 
--- ── round trip 3 ──
-SELECT nspname
-FROM pg_catalog.pg_namespace
-WHERE nspname = ANY($1)
-ORDER BY nspname ASC;
-
--- ── round trip 4 · 4 statements pipelined ──
-BEGIN;
-CREATE TEMP TABLE _pgdorm_canon_0 (
-  dormitory_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  region_id BIGINT,
-  code CHARACTER VARYING(8) NOT NULL,
-  name TEXT NOT NULL,
-  city TEXT NOT NULL,
-  country CHARACTER VARYING(2) NOT NULL,
-  timezone TEXT NOT NULL,
-  check_in TIME WITHOUT TIME ZONE NOT NULL,
-  check_out TIME WITHOUT TIME ZONE NOT NULL,
-  city_tax NUMERIC(10,2) NOT NULL DEFAULT 2.50,
-  opened_on DATE NOT NULL
-) ON COMMIT DROP;
-CREATE TEMP TABLE _pgdorm_canon_1 (
-  guest_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  public_id UUID NOT NULL DEFAULT uuidv7(),
-  email TEXT NOT NULL,
-  first_name TEXT NOT NULL,
-  last_name TEXT NOT NULL,
-  full_name TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL,
-  species_type_id INTEGER NOT NULL DEFAULT 1,
-  phone TEXT,
-  country CHARACTER VARYING(2),
-  birth_date DATE,
-  loyalty_tier_type_id INTEGER NOT NULL DEFAULT 1,
-  peanut_points BIGINT NOT NULL DEFAULT 0,
-  preferences JSONB NOT NULL,
-  marketing_opt_in BOOLEAN NOT NULL DEFAULT false,
-  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
-) ON COMMIT DROP;
-CREATE TEMP TABLE _pgdorm_canon_2 (
-  booking_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  dormitory_id BIGINT NOT NULL,
-  primary_guest_id BIGINT NOT NULL,
-  booking_status_type_id INTEGER NOT NULL DEFAULT 2,
-  booking_channel_type_id INTEGER NOT NULL DEFAULT 1,
-  stay DATERANGE NOT NULL,
-  reference_code TEXT NOT NULL,
-  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
-  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
-) ON COMMIT DROP;
-
--- ── round trip 5 · 3 statements pipelined ──
-SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
-FROM pg_catalog.pg_attribute
-JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2;
--- → 35 rows
-SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
-FROM pg_catalog.pg_attrdef
-JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1);
--- → 12 rows
-SELECT pg_class.relname, pg_constraint.conname, pg_catalog.pg_get_constraintdef(pg_constraint.oid)
-FROM pg_catalog.pg_constraint
-JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2;
-
--- ── round trip 6 ──
-ROLLBACK;
-
--- ── round trip 7 ──
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_id DESC
-LIMIT $3;
-
--- ── round trip 8 · 3 statements pipelined ──
+-- ── round trip 3 · 3 statements pipelined ──
 UPDATE _pgdorm.migration
 SET
   migration_status_type_id = $1,
@@ -423,7 +350,7 @@ INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4);
 -- → 1 affected
 
--- ── round trip 9 · 95 statements pipelined ──
+-- ── round trip 4 · 95 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
@@ -769,7 +696,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- … 433 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
+-- … 214 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
 ```
 
 </details>

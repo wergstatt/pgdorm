@@ -85,7 +85,7 @@ Notice that `pg.discriminator(PaymentMethodType)` references the `TypeTable` dir
 ## 2. Single-table payments with polymorphic hydration
 
 <!-- dorm:code inheritance_payments_tasks#polymorphic_payments_sti -->
-```python title="examples/inheritance_payments_tasks.py · polymorphic_payments_sti" hl_lines="48 53 63"
+```python title="examples/inheritance_payments_tasks.py · polymorphic_payments_sti" hl_lines="58 60 62"
 async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest) -> None:
     booking = await pool.one(
         pg.insert(Booking)
@@ -102,52 +102,51 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
 
     # All three variants share one `payment` table guarded by an INT4 TypeTable discriminator
     # and auto-generated disjoint CHECK constraints (no string discriminators allowed).
-    await pool.execute(
-        pg.insert(CardPayment).values(
-            CardPayment(
-                booking_id=booking.booking_id,
-                amount=Decimal("180.00"),
-                card_last4="4242",
+    async with pool.pipeline() as pipe:
+        pipe.add(
+            pg.insert(CardPayment).values(
+                CardPayment(
+                    booking_id=booking.booking_id,
+                    amount=Decimal("180.00"),
+                    card_last4="4242",
+                )
             )
         )
-    )
-    await pool.execute(
-        pg.insert(BankTransfer).values(
-            BankTransfer(
-                booking_id=booking.booking_id,
-                amount=Decimal("240.00"),
-                iban="PT50000201231234567890154",
+        pipe.add(
+            pg.insert(BankTransfer).values(
+                BankTransfer(
+                    booking_id=booking.booking_id,
+                    amount=Decimal("240.00"),
+                    iban="PT50000201231234567890154",
+                )
             )
         )
-    )
-    await pool.execute(
-        pg.insert(VoucherPayment).values(
-            VoucherPayment(
-                booking_id=booking.booking_id,
-                amount=Decimal("50.00"),
-                voucher_code="PEANUT-VIP",
+        pipe.add(
+            pg.insert(VoucherPayment).values(
+                VoucherPayment(
+                    booking_id=booking.booking_id,
+                    amount=Decimal("50.00"),
+                    voucher_code="PEANUT-VIP",
+                )
             )
         )
-    )
 
-    # Querying the root `Payment` hydrates exact Python subclasses polymorphically!
-    all_payments = await pool.all(pg.select(Payment).order_by(Payment.payment_id.asc()))
-    print("polymorphic types:", [type(p).__name__ for p in all_payments])
+    # Querying the root `Payment` hydrates exact Python subclasses polymorphically;
+    # querying a variant auto-injects `WHERE "payment_method_type_id" = $1`.
+    async with pool.pipeline() as pipe:
+        h_all = pipe.add(pg.select(Payment).order_by(Payment.payment_id.asc()))
+        h_cards = pipe.add(pg.select(CardPayment))
+        h_summary = pipe.add(
+            pg.select(Payment)
+            .join(PaymentMethodType)
+            .columns(PaymentMethodType.code, Payment.amount)
+            .order_by(Payment.payment_id.asc())
+        )
+    print("polymorphic types:", [type(p).__name__ for p in h_all.all()])
     # => polymorphic types: ['CardPayment', 'BankTransfer', 'VoucherPayment']
-
-    # Querying a variant auto-injects `WHERE "payment_method_type_id" = $1`.
-    cards = await pool.all(pg.select(CardPayment))
-    print("card payments:", [(c.card_last4, str(c.amount)) for c in cards])
+    print("card payments:", [(c.card_last4, str(c.amount)) for c in h_cards.all()])
     # => card payments: [('4242', '180.00')]
-
-    # Join against PaymentMethodType to expose human-readable lookup codes.
-    summary = await pool.all(
-        pg.select(Payment)
-        .join(PaymentMethodType)
-        .columns(PaymentMethodType.code, Payment.amount)
-        .order_by(Payment.payment_id.asc())
-    )
-    print("payment ledger:", [(code, str(amt)) for code, amt in summary])
+    print("payment ledger:", [(code, str(amt)) for code, amt in h_summary.all()])
     # => payment ledger: [('card', '180.00'), ('transfer', '240.00'), ('voucher', '50.00')]
 ```
 <!-- /dorm:code -->
@@ -164,7 +163,7 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
 When subtypes carry distinct columns and defaults (`extra_towels` and `peanut_refill_kg` vs `requires_welder` and `parts_cost`), `joined=True` puts shared columns in `task` and subtype columns in `cleaning_task` and `maintenance_task` sharing the same `task_id` primary key:
 
 <!-- dorm:code inheritance_payments_tasks#joined_tasks_cti -->
-```python title="examples/inheritance_payments_tasks.py · joined_tasks_cti" hl_lines="30 32 34 41 47 48"
+```python title="examples/inheritance_payments_tasks.py · joined_tasks_cti" hl_lines="30 32 34 44 48 49"
 async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
     # Class-table inheritance (`joined=True`) inserts into both `task` and the subtype table
     # atomically in 1 RTT via a writable CTE (`WITH _pgdorm_cti_0 AS (...) INSERT INTO ...`).
@@ -200,16 +199,17 @@ async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
     print(f"maintenance #{maint.task_id}: welder={maint.requires_welder} cost={maint.parts_cost}")
     # => maintenance #2: welder=True cost=145.50
 
-    # Querying `MaintenanceTask` auto-joins `task` + `maintenance_task` and returns full models.
-    welding = await pool.all(
-        pg.select(MaintenanceTask).where(MaintenanceTask.requires_welder.is_true())
-    )
-    print("welding jobs:", [j.summary for j in welding])
+    # Querying `MaintenanceTask` auto-joins `task` + `maintenance_task` and returns full models;
+    # querying base `Task` lists the unified work queue without touching subtype tables.
+    async with pool.pipeline() as pipe:
+        h_welding = pipe.add(
+            pg.select(MaintenanceTask).where(MaintenanceTask.requires_welder.is_true())
+        )
+        h_queue = pipe.add(pg.select(Task).order_by(Task.task_id.asc()))
+    print("welding jobs:", [j.summary for j in h_welding.all()])
     # => welding jobs: ['Weld mammoth bunk ladder in 104']
 
-    # Querying base `Task` lists the unified work queue without touching subtype tables.
-    queue = await pool.all(pg.select(Task).order_by(Task.task_id.asc()))
-    for task in queue:
+    for task in h_queue.all():
         print(f"queue [{task.task_kind_type_id.name}]: {task.summary}")
         # => queue [CLEANING]: Restock bamboo pillows in 101
         # => queue [MAINTENANCE]: Weld mammoth bunk ladder in 104
@@ -277,7 +277,7 @@ class TrunkShower(RoomFixture, joined=True):
 <!-- /dorm:schema -->
 
 <!-- dorm:code inheritance_payments_tasks#fixtures_open_cti -->
-```python title="examples/inheritance_payments_tasks.py · fixtures_open_cti" hl_lines="18 34 38 44"
+```python title="examples/inheritance_payments_tasks.py · fixtures_open_cti" hl_lines="18 36 38 44"
 async def fixtures_open_cti(pool: pg.Pool, rooms: list[Room]) -> None:
     # Open CTI without a discriminator, three levels deep: room_fixture -> bath -> mud_bath.
     # One writable-CTE INSERT fills all three tables in 1 RTT.
@@ -304,17 +304,17 @@ async def fixtures_open_cti(pool: pg.Pool, rooms: list[Room]) -> None:
 
     # An aliased subtype joins each ancestor as `<alias>__<ancestor>`; filters may use any level.
     hot = MudBath.alias("hot")
-    warm_spas = await pool.all(
-        pg.select(Room)
-        .join(hot)
-        .columns(Room.number, hot.capacity_liters, hot.mud_temp_c)
-        .where(hot.mud_temp_c >= 40)
-    )
-    print("warm spas:", warm_spas)
+    async with pool.pipeline() as pipe:
+        h_warm_spas = pipe.add(
+            pg.select(Room)
+            .join(hot)
+            .columns(Room.number, hot.capacity_liters, hot.mud_temp_c)
+            .where(hot.mud_temp_c >= 40)
+        )
+        h_showers = pipe.add(pg.select(TrunkShower).columns(TrunkShower.room_id))
+    print("warm spas:", h_warm_spas.all())
     # => warm spas: [('101', 900, 41)]
-
-    showers = await pool.all(pg.select(TrunkShower).columns(TrunkShower.room_id))
-    print("trunk showers in rooms:", [room_id for (room_id,) in showers])
+    print("trunk showers in rooms:", [room_id for (room_id,) in h_showers.all()])
     # => trunk showers in rooms: [1]
 
     # Deleting a subtype deletes its root row, so every role of that fixture goes with it.
@@ -336,485 +336,133 @@ async def fixtures_open_cti(pool: pg.Pool, rooms: list[Room]) -> None:
 
 <!-- dorm:wire inheritance_payments_tasks -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 101 statements in 22 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 17 statements in 11 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 · 79 statements pipelined ──
-BEGIN;
-CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
-CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
-CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
-CREATE SCHEMA IF NOT EXISTS core;
-CREATE SCHEMA IF NOT EXISTS ops;
-CREATE SCHEMA IF NOT EXISTS desk;
-CREATE OR REPLACE FUNCTION desk.immutable_unaccent(value TEXT)
-RETURNS TEXT
-LANGUAGE sql
-IMMUTABLE
-PARALLEL SAFE
-STRICT
-RETURN public.unaccent('public.unaccent', value);
-COMMENT ON FUNCTION desk.immutable_unaccent(TEXT) IS 'unaccent dictionary is pinned to public.unaccent';
-CREATE TABLE IF NOT EXISTS core.species_type (
-  species_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
+-- ── round trip 1 ──
+INSERT INTO desk.booking (dormitory_id, primary_guest_id, booking_status_type_id, booking_channel_type_id, stay, reference_code)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING booking_id, dormitory_id, primary_guest_id, booking_status_type_id, booking_channel_type_id, stay, reference_code, created_at, updated_at;
+-- → 1 row
 
-  CONSTRAINT pk_vjlybvfa PRIMARY KEY (species_type_id),
-  CONSTRAINT uq_gctslywg UNIQUE (code)
-);
-INSERT INTO core.species_type (species_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT (species_type_id) DO NOTHING;
--- → 4 affected
-CREATE TABLE IF NOT EXISTS core.room_category_type (
-  room_category_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
+-- ── round trip 2 · 3 statements pipelined ──
+INSERT INTO desk.payment (payment_method_type_id, booking_id, amount, card_last4)
+VALUES ($1, $2, $3, $4);
+-- → 1 affected
+INSERT INTO desk.payment (payment_method_type_id, booking_id, amount, iban)
+VALUES ($1, $2, $3, $4);
+-- → 1 affected
+INSERT INTO desk.payment (payment_method_type_id, booking_id, amount, voucher_code)
+VALUES ($1, $2, $3, $4);
+-- → 1 affected
 
-  CONSTRAINT pk_isqnmxfy PRIMARY KEY (room_category_type_id),
-  CONSTRAINT uq_wzwrddnw UNIQUE (code)
-);
-INSERT INTO core.room_category_type (room_category_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT (room_category_type_id) DO NOTHING;
--- → 4 affected
-CREATE TABLE IF NOT EXISTS core.loyalty_tier_type (
-  loyalty_tier_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
+-- ── round trip 3 · 3 statements pipelined ──
+SELECT payment_id, payment_method_type_id, booking_id, amount, paid_at, card_last4, iban, voucher_code
+FROM desk.payment
+ORDER BY payment_id ASC;
+-- → 3 rows
+SELECT payment_id, payment_method_type_id, booking_id, amount, paid_at, card_last4
+FROM desk.payment
+WHERE payment_method_type_id = $1;
+-- → 1 row
+SELECT payment_method_type.code, payment.amount
+FROM desk.payment
+JOIN core.payment_method_type USING (payment_method_type_id)
+ORDER BY payment.payment_id ASC;
+-- → 3 rows
 
-  CONSTRAINT pk_moawehkq PRIMARY KEY (loyalty_tier_type_id),
-  CONSTRAINT uq_jharczyy UNIQUE (code)
-);
-INSERT INTO core.loyalty_tier_type (loyalty_tier_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT (loyalty_tier_type_id) DO NOTHING;
--- → 4 affected
-CREATE TABLE IF NOT EXISTS core.region (
-  region_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  code VARCHAR(8) NOT NULL,
-  name TEXT NOT NULL,
-  parent_region_id BIGINT,
+-- ── round trip 4 ──
+WITH _pgdorm_cti_0 AS (
+  INSERT INTO ops.task (task_kind_type_id, room_id, summary, claimed_by, done)
+  VALUES ($1, $2, $3, $4, $5)
+  RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done
+), _pgdorm_cti_1 AS (
+  INSERT INTO ops.cleaning_task (task_id, task_kind_type_id, extra_towels, peanut_refill_kg)
+  SELECT task_id, task_kind_type_id, $6, $7
+  FROM _pgdorm_cti_0
+  RETURNING task_id, task_kind_type_id, extra_towels, peanut_refill_kg
+)
+SELECT _pgdorm_cti_1.task_id, _pgdorm_cti_1.task_kind_type_id, _pgdorm_cti_0.room_id, _pgdorm_cti_0.summary, _pgdorm_cti_0.claimed_by, _pgdorm_cti_0.done, _pgdorm_cti_1.extra_towels, _pgdorm_cti_1.peanut_refill_kg
+FROM _pgdorm_cti_0
+JOIN _pgdorm_cti_1 USING (task_id);
+-- → 1 row
 
-  CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id),
-  CONSTRAINT uq_mkyshoqo UNIQUE (code),
-  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id)
-    REFERENCES core.region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
-);
-CREATE INDEX IF NOT EXISTS ix_oplurktf
-  ON core.region (parent_region_id)
-  WHERE parent_region_id IS NOT NULL;
-CREATE TABLE IF NOT EXISTS core.dormitory (
-  dormitory_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  region_id BIGINT,
-  code VARCHAR(8) NOT NULL,
-  name TEXT NOT NULL,
-  city TEXT NOT NULL,
-  country VARCHAR(2) NOT NULL,
-  timezone TEXT NOT NULL,
-  check_in TIME NOT NULL,
-  check_out TIME NOT NULL,
-  city_tax NUMERIC(10, 2) NOT NULL DEFAULT 2.50,
-  opened_on DATE NOT NULL,
+-- ── round trip 5 ──
+WITH _pgdorm_cti_0 AS (
+  INSERT INTO ops.task (task_kind_type_id, room_id, summary, claimed_by, done)
+  VALUES ($1, $2, $3, $4, $5)
+  RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done
+), _pgdorm_cti_1 AS (
+  INSERT INTO ops.maintenance_task (task_id, task_kind_type_id, requires_welder, parts_cost)
+  SELECT task_id, task_kind_type_id, $6, $7
+  FROM _pgdorm_cti_0
+  RETURNING task_id, task_kind_type_id, requires_welder, parts_cost
+)
+SELECT _pgdorm_cti_1.task_id, _pgdorm_cti_1.task_kind_type_id, _pgdorm_cti_0.room_id, _pgdorm_cti_0.summary, _pgdorm_cti_0.claimed_by, _pgdorm_cti_0.done, _pgdorm_cti_1.requires_welder, _pgdorm_cti_1.parts_cost
+FROM _pgdorm_cti_0
+JOIN _pgdorm_cti_1 USING (task_id);
+-- → 1 row
 
-  CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id),
-  CONSTRAINT uq_ivjxbpoj UNIQUE (code),
-  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id)
-    REFERENCES core.region (region_id) ON DELETE SET NULL
-);
-CREATE INDEX IF NOT EXISTS ix_injmsxfq
-  ON core.dormitory (region_id)
-  WHERE region_id IS NOT NULL;
-CREATE TABLE IF NOT EXISTS ops.room (
-  room_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  dormitory_id BIGINT NOT NULL,
-  number VARCHAR(8) NOT NULL,
-  floor SMALLINT NOT NULL,
-  room_category_type_id INTEGER NOT NULL,
-  max_weight_kg INTEGER NOT NULL DEFAULT 6000,
-  max_guests SMALLINT NOT NULL,
-  amenities TEXT[] NOT NULL,
-  out_of_service BOOLEAN NOT NULL DEFAULT false,
+-- ── round trip 6 · 2 statements pipelined ──
+SELECT maintenance_task.task_id, maintenance_task.task_kind_type_id, task.room_id, task.summary, task.claimed_by, task.done, maintenance_task.requires_welder, maintenance_task.parts_cost
+FROM ops.maintenance_task
+JOIN ops.task USING (task_id)
+WHERE maintenance_task.requires_welder IS TRUE;
+-- → 1 row
+SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
+FROM ops.task
+ORDER BY task_id ASC;
+-- → 2 rows
 
-  CONSTRAINT pk_firfkjph PRIMARY KEY (room_id),
-  CONSTRAINT uq_shlxfdur UNIQUE (dormitory_id, number),
-  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id)
-    REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id)
-    REFERENCES core.room_category_type (room_category_type_id) ON DELETE RESTRICT,
-  CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500),
-  CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8)
-);
-CREATE INDEX IF NOT EXISTS ix_cgjpzwul
-  ON ops.room (dormitory_id, room_category_type_id)
-  WHERE out_of_service IS FALSE;
-CREATE INDEX IF NOT EXISTS ix_hmmggazq
-  ON ops.room (room_category_type_id);
-CREATE TABLE IF NOT EXISTS desk.guest (
-  guest_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  public_id UUID NOT NULL DEFAULT uuidv7(),
-  email TEXT NOT NULL,
-  first_name TEXT NOT NULL,
-  last_name TEXT NOT NULL,
-  full_name TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL,
-  species_type_id INTEGER NOT NULL DEFAULT 1,
-  phone TEXT,
-  country VARCHAR(2),
-  birth_date DATE,
-  loyalty_tier_type_id INTEGER NOT NULL DEFAULT 1,
-  peanut_points BIGINT NOT NULL DEFAULT 0,
-  preferences JSONB NOT NULL,
-  marketing_opt_in BOOLEAN NOT NULL DEFAULT false,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+-- ── round trip 7 ──
+WITH _pgdorm_cti_0 AS (
+  INSERT INTO ops.room_fixture (room_id, installed_on)
+  VALUES ($1, $2)
+  RETURNING room_fixture_id, room_id, installed_on
+), _pgdorm_cti_1 AS (
+  INSERT INTO ops.bath (room_fixture_id, capacity_liters)
+  SELECT room_fixture_id, $3
+  FROM _pgdorm_cti_0
+  RETURNING room_fixture_id, capacity_liters
+), _pgdorm_cti_2 AS (
+  INSERT INTO ops.mud_bath (room_fixture_id, mud_temp_c)
+  SELECT room_fixture_id, $4
+  FROM _pgdorm_cti_1
+  RETURNING room_fixture_id, mud_temp_c
+)
+SELECT _pgdorm_cti_2.room_fixture_id, _pgdorm_cti_0.room_id, _pgdorm_cti_0.installed_on, _pgdorm_cti_1.capacity_liters, _pgdorm_cti_2.mud_temp_c
+FROM _pgdorm_cti_0
+JOIN _pgdorm_cti_1 USING (room_fixture_id)
+JOIN _pgdorm_cti_2 USING (room_fixture_id);
+-- → 1 row
 
-  CONSTRAINT pk_wseermiz PRIMARY KEY (guest_id),
-  CONSTRAINT uq_nrhxillz UNIQUE (public_id),
-  CONSTRAINT uq_euqhjqyj UNIQUE (email),
-  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id)
-    REFERENCES core.species_type (species_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id)
-    REFERENCES core.loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT
-);
-CREATE INDEX IF NOT EXISTS ix_hlopfaiy
-  ON desk.guest (last_name, guest_id);
-CREATE INDEX IF NOT EXISTS ix_rgcvnxex
-  ON desk.guest USING gin ((desk.immutable_unaccent(last_name)) gin_trgm_ops);
-CREATE INDEX IF NOT EXISTS ix_ebqgezgc
-  ON desk.guest (species_type_id);
-CREATE INDEX IF NOT EXISTS ix_zklspgrt
-  ON desk.guest (loyalty_tier_type_id);
-CREATE TABLE IF NOT EXISTS core.booking_status_type (
-  booking_status_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
+-- ── round trip 8 ──
+INSERT INTO ops.trunk_shower (room_fixture_id, nozzle_count)
+VALUES ($1, $2);
+-- → 1 affected
 
-  CONSTRAINT pk_tvoondlt PRIMARY KEY (booking_status_type_id),
-  CONSTRAINT uq_dqtlqyuy UNIQUE (code)
-);
-INSERT INTO core.booking_status_type (booking_status_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8), ($9, $10)
-ON CONFLICT (booking_status_type_id) DO NOTHING;
--- → 5 affected
-CREATE TABLE IF NOT EXISTS core.booking_channel_type (
-  booking_channel_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
+-- ── round trip 9 · 2 statements pipelined ──
+SELECT room.number, hot__bath.capacity_liters, hot.mud_temp_c
+FROM ops.room
+JOIN ops.room_fixture AS hot__room_fixture ON room.room_id = hot__room_fixture.room_id
+JOIN ops.mud_bath AS hot ON hot__room_fixture.room_fixture_id = hot.room_fixture_id
+JOIN ops.bath AS hot__bath ON hot.room_fixture_id = hot__bath.room_fixture_id
+WHERE hot.mud_temp_c >= $1;
+-- → 1 row
+SELECT room_fixture.room_id
+FROM ops.trunk_shower
+JOIN ops.room_fixture USING (room_fixture_id);
+-- → 1 row
 
-  CONSTRAINT pk_syomxykx PRIMARY KEY (booking_channel_type_id),
-  CONSTRAINT uq_ejhlwkrw UNIQUE (code)
-);
-INSERT INTO core.booking_channel_type (booking_channel_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT (booking_channel_type_id) DO NOTHING;
--- → 3 affected
-CREATE TABLE IF NOT EXISTS core.charge_kind_type (
-  charge_kind_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
+-- ── round trip 10 ──
+DELETE FROM ops.room_fixture
+USING ops.mud_bath, ops.bath
+WHERE bath.room_fixture_id = mud_bath.room_fixture_id AND room_fixture.room_fixture_id = mud_bath.room_fixture_id AND room_fixture.installed_on < $1;
+-- → 1 affected
 
-  CONSTRAINT pk_wumoiojt PRIMARY KEY (charge_kind_type_id),
-  CONSTRAINT uq_goztnivt UNIQUE (code)
-);
-INSERT INTO core.charge_kind_type (charge_kind_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT (charge_kind_type_id) DO NOTHING;
--- → 4 affected
-CREATE TABLE IF NOT EXISTS core.payment_method_type (
-  payment_method_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
-
-  CONSTRAINT pk_glwwving PRIMARY KEY (payment_method_type_id),
-  CONSTRAINT uq_wvevhspk UNIQUE (code)
-);
-INSERT INTO core.payment_method_type (payment_method_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT (payment_method_type_id) DO NOTHING;
--- → 3 affected
-CREATE TABLE IF NOT EXISTS core.task_kind_type (
-  task_kind_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
-
-  CONSTRAINT pk_umkvyitr PRIMARY KEY (task_kind_type_id),
-  CONSTRAINT uq_saqyhgcl UNIQUE (code)
-);
-INSERT INTO core.task_kind_type (task_kind_type_id, code)
-VALUES ($1, $2), ($3, $4)
-ON CONFLICT (task_kind_type_id) DO NOTHING;
--- → 2 affected
-CREATE TABLE IF NOT EXISTS desk.booking (
-  booking_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  dormitory_id BIGINT NOT NULL,
-  primary_guest_id BIGINT NOT NULL,
-  booking_status_type_id INTEGER NOT NULL DEFAULT 2,
-  booking_channel_type_id INTEGER NOT NULL DEFAULT 1,
-  stay DATERANGE NOT NULL,
-  reference_code TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-
-  CONSTRAINT pk_pqoixbdn PRIMARY KEY (booking_id),
-  CONSTRAINT uq_jdwdrdoy UNIQUE (reference_code),
-  CONSTRAINT fk_kmdrxfhm FOREIGN KEY (dormitory_id)
-    REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_txdzmfwe FOREIGN KEY (primary_guest_id)
-    REFERENCES desk.guest (guest_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_ehvcwbxj FOREIGN KEY (booking_status_type_id)
-    REFERENCES core.booking_status_type (booking_status_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_yvntgxmo FOREIGN KEY (booking_channel_type_id)
-    REFERENCES core.booking_channel_type (booking_channel_type_id) ON DELETE RESTRICT
-);
-CREATE INDEX IF NOT EXISTS ix_ypybwupj
-  ON desk.booking (dormitory_id);
-CREATE INDEX IF NOT EXISTS ix_anoydxhl
-  ON desk.booking (primary_guest_id);
-CREATE INDEX IF NOT EXISTS ix_mlojkudg
-  ON desk.booking (booking_status_type_id);
-CREATE INDEX IF NOT EXISTS ix_tzapozhe
-  ON desk.booking (booking_channel_type_id);
-CREATE TABLE IF NOT EXISTS desk.booking_guest (
-  booking_guest_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  booking_id BIGINT NOT NULL,
-  guest_id BIGINT NOT NULL,
-
-  CONSTRAINT pk_hpkocowq PRIMARY KEY (booking_guest_id),
-  CONSTRAINT uq_shpxujmv UNIQUE (booking_id, guest_id),
-  CONSTRAINT fk_owzaamxo FOREIGN KEY (booking_id)
-    REFERENCES desk.booking (booking_id) ON DELETE CASCADE,
-  CONSTRAINT fk_kmscejts FOREIGN KEY (guest_id)
-    REFERENCES desk.guest (guest_id) ON DELETE RESTRICT
-);
-CREATE INDEX IF NOT EXISTS ix_tkafqkqu
-  ON desk.booking_guest (guest_id);
-CREATE TABLE IF NOT EXISTS desk.charge (
-  charge_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  booking_id BIGINT NOT NULL,
-  charge_kind_type_id INTEGER NOT NULL,
-  description TEXT NOT NULL,
-  quantity SMALLINT NOT NULL DEFAULT 1,
-  unit_price NUMERIC(10, 2) NOT NULL,
-  amount NUMERIC(10, 2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL,
-
-  CONSTRAINT pk_supbyifk PRIMARY KEY (charge_id),
-  CONSTRAINT fk_jlslsoah FOREIGN KEY (booking_id)
-    REFERENCES desk.booking (booking_id) ON DELETE CASCADE,
-  CONSTRAINT fk_jfqpchoa FOREIGN KEY (charge_kind_type_id)
-    REFERENCES core.charge_kind_type (charge_kind_type_id) ON DELETE RESTRICT
-);
-CREATE INDEX IF NOT EXISTS ix_ncwhvopn
-  ON desk.charge (booking_id);
-CREATE INDEX IF NOT EXISTS ix_mbrvrehx
-  ON desk.charge (charge_kind_type_id);
-CREATE TABLE IF NOT EXISTS desk.room_assignment (
-  room_id BIGINT NOT NULL,
-  stay DATERANGE NOT NULL,
-  booking_id BIGINT NOT NULL,
-
-  CONSTRAINT tp_wzmntgpa PRIMARY KEY (room_id, stay WITHOUT OVERLAPS),
-  CONSTRAINT fk_dqbvthyd FOREIGN KEY (room_id)
-    REFERENCES ops.room (room_id) ON DELETE CASCADE,
-  CONSTRAINT fk_ihznyawr FOREIGN KEY (booking_id)
-    REFERENCES desk.booking (booking_id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS ix_xenndxug
-  ON desk.room_assignment (room_id);
-CREATE INDEX IF NOT EXISTS ix_jlmokwcq
-  ON desk.room_assignment (booking_id);
-CREATE TABLE IF NOT EXISTS desk.rate (
-  rate_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  dormitory_id BIGINT NOT NULL,
-  room_category_type_id INTEGER NOT NULL,
-  valid_during DATERANGE NOT NULL,
-  nightly_price NUMERIC(10, 2) NOT NULL,
-
-  CONSTRAINT pk_kxdoprrl PRIMARY KEY (rate_id),
-  CONSTRAINT tu_wvgwespn UNIQUE (dormitory_id, room_category_type_id, valid_during WITHOUT OVERLAPS),
-  CONSTRAINT fk_btvqvwgh FOREIGN KEY (dormitory_id)
-    REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_etpolqpn FOREIGN KEY (room_category_type_id)
-    REFERENCES core.room_category_type (room_category_type_id) ON DELETE RESTRICT
-);
-CREATE INDEX IF NOT EXISTS ix_peqsrvxp
-  ON desk.rate (dormitory_id);
-CREATE INDEX IF NOT EXISTS ix_miunbiwb
-  ON desk.rate (room_category_type_id);
-CREATE TABLE IF NOT EXISTS desk.payment (
-  payment_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  payment_method_type_id INTEGER NOT NULL,
-  booking_id BIGINT NOT NULL,
-  amount NUMERIC(10, 2) NOT NULL,
-  paid_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  card_last4 TEXT,
-  iban TEXT,
-  voucher_code TEXT,
-
-  CONSTRAINT pk_xhzdjgew PRIMARY KEY (payment_id),
-  CONSTRAINT fk_ecitomuj FOREIGN KEY (payment_method_type_id)
-    REFERENCES core.payment_method_type (payment_method_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_glkhjuul FOREIGN KEY (booking_id)
-    REFERENCES desk.booking (booking_id) ON DELETE CASCADE,
-  CONSTRAINT ck_yyagstqt CHECK ("payment_method_type_id" <> 1 OR ("card_last4" IS NOT NULL AND "iban" IS NULL AND "voucher_code" IS NULL)),
-  CONSTRAINT ck_ryntgacf CHECK ("payment_method_type_id" <> 2 OR ("iban" IS NOT NULL AND "card_last4" IS NULL AND "voucher_code" IS NULL)),
-  CONSTRAINT ck_lzbeeoik CHECK ("payment_method_type_id" <> 3 OR ("voucher_code" IS NOT NULL AND "card_last4" IS NULL AND "iban" IS NULL)),
-  CONSTRAINT ck_atygaxke CHECK ("payment_method_type_id" IN (1, 2, 3))
-);
-CREATE INDEX IF NOT EXISTS ix_wiytzcyc
-  ON desk.payment (payment_method_type_id);
-CREATE INDEX IF NOT EXISTS ix_jxncxkqt
-  ON desk.payment (booking_id);
-CREATE TABLE IF NOT EXISTS ops.task (
-  task_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  task_kind_type_id INTEGER NOT NULL,
-  room_id BIGINT NOT NULL,
-  summary TEXT NOT NULL,
-  claimed_by TEXT,
-  done BOOLEAN NOT NULL DEFAULT false,
-
-  CONSTRAINT pk_gjebsfgw PRIMARY KEY (task_id),
-  CONSTRAINT uq_zeycthav UNIQUE (task_id, task_kind_type_id),
-  CONSTRAINT fk_mkqjrtgu FOREIGN KEY (task_kind_type_id)
-    REFERENCES core.task_kind_type (task_kind_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_fhiwczny FOREIGN KEY (room_id)
-    REFERENCES ops.room (room_id) ON DELETE CASCADE,
-  CONSTRAINT ck_uriyjvsi CHECK ("task_kind_type_id" IN (1, 2))
-);
-CREATE INDEX IF NOT EXISTS ix_htrdtxsl
-  ON ops.task (task_kind_type_id);
-CREATE INDEX IF NOT EXISTS ix_aedcgeqy
-  ON ops.task (room_id);
-CREATE TABLE IF NOT EXISTS ops.cleaning_task (
-  task_id BIGINT NOT NULL,
-  task_kind_type_id INTEGER NOT NULL DEFAULT 1,
-  extra_towels SMALLINT NOT NULL DEFAULT 2,
-  peanut_refill_kg SMALLINT NOT NULL DEFAULT 5,
-
-  CONSTRAINT pk_hbyqsjbo PRIMARY KEY (task_id),
-  CONSTRAINT fk_raxruhzq FOREIGN KEY (task_id, task_kind_type_id)
-    REFERENCES ops.task (task_id, task_kind_type_id) ON DELETE CASCADE,
-  CONSTRAINT ck_diblexrr CHECK ("task_kind_type_id" = 1)
-);
-CREATE TABLE IF NOT EXISTS ops.maintenance_task (
-  task_id BIGINT NOT NULL,
-  task_kind_type_id INTEGER NOT NULL DEFAULT 2,
-  requires_welder BOOLEAN NOT NULL DEFAULT false,
-  parts_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
-
-  CONSTRAINT pk_slfxspyd PRIMARY KEY (task_id),
-  CONSTRAINT fk_hdzbrrqh FOREIGN KEY (task_id, task_kind_type_id)
-    REFERENCES ops.task (task_id, task_kind_type_id) ON DELETE CASCADE,
-  CONSTRAINT ck_zfbkqsie CHECK ("task_kind_type_id" = 2)
-);
-CREATE TABLE IF NOT EXISTS ops.front_desk_note (
-  front_desk_note_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  dormitory_id BIGINT NOT NULL,
-  room_id BIGINT,
-  message TEXT NOT NULL,
-
-  CONSTRAINT pk_tqjhzfev PRIMARY KEY (front_desk_note_id),
-  CONSTRAINT fk_nxfxutbe FOREIGN KEY (dormitory_id)
-    REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_vaarujcd FOREIGN KEY (room_id)
-    REFERENCES ops.room (room_id) ON DELETE SET NULL
-);
-CREATE INDEX IF NOT EXISTS ix_bjarnyne
-  ON ops.front_desk_note (dormitory_id, room_id);
-CREATE INDEX IF NOT EXISTS ix_mapetmqh
-  ON ops.front_desk_note (room_id)
-  WHERE room_id IS NOT NULL;
-CREATE TABLE IF NOT EXISTS desk.rate_plan (
-  rate_plan_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  dormitory_id BIGINT NOT NULL,
-  name TEXT NOT NULL,
-
-  CONSTRAINT pk_abnjqshx PRIMARY KEY (rate_plan_id),
-  CONSTRAINT uq_awnvhyfg UNIQUE (dormitory_id, rate_plan_id),
-  CONSTRAINT fk_elvzrytw FOREIGN KEY (dormitory_id)
-    REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE
-);
-CREATE TABLE IF NOT EXISTS desk.stay_quote (
-  stay_quote_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  dormitory_id BIGINT NOT NULL,
-  guest_id BIGINT NOT NULL,
-  rate_plan_id BIGINT,
-  nightly_price NUMERIC(10, 2) NOT NULL,
-
-  CONSTRAINT pk_bmyvcygw PRIMARY KEY (stay_quote_id),
-  CONSTRAINT fk_jqmecpex FOREIGN KEY (dormitory_id)
-    REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_xoroudcc FOREIGN KEY (guest_id)
-    REFERENCES desk.guest (guest_id) ON DELETE CASCADE,
-  CONSTRAINT fk_hrktuvvc FOREIGN KEY (dormitory_id, rate_plan_id)
-    REFERENCES desk.rate_plan (dormitory_id, rate_plan_id) ON DELETE SET NULL (rate_plan_id)
-);
-CREATE INDEX IF NOT EXISTS ix_ydtaiehl
-  ON desk.stay_quote (dormitory_id);
-CREATE INDEX IF NOT EXISTS ix_tfcotxaw
-  ON desk.stay_quote (guest_id);
-CREATE INDEX IF NOT EXISTS ix_lokjjkid
-  ON desk.stay_quote (dormitory_id, rate_plan_id);
-CREATE TABLE IF NOT EXISTS ops.room_fixture (
-  room_fixture_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  room_id BIGINT NOT NULL,
-  installed_on DATE NOT NULL,
-
-  CONSTRAINT pk_hzkuvfiz PRIMARY KEY (room_fixture_id),
-  CONSTRAINT fk_nklxioli FOREIGN KEY (room_id)
-    REFERENCES ops.room (room_id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS ix_hdookahg
-  ON ops.room_fixture (room_id);
-CREATE TABLE IF NOT EXISTS ops.bath (
-  room_fixture_id BIGINT NOT NULL,
-  capacity_liters INTEGER NOT NULL,
-
-  CONSTRAINT pk_bmipkvya PRIMARY KEY (room_fixture_id),
-  CONSTRAINT fk_aqeeuzqz FOREIGN KEY (room_fixture_id)
-    REFERENCES ops.room_fixture (room_fixture_id) ON DELETE CASCADE
-);
-CREATE TABLE IF NOT EXISTS ops.mud_bath (
-  room_fixture_id BIGINT NOT NULL,
-  mud_temp_c SMALLINT NOT NULL,
-
-  CONSTRAINT pk_cwvjowwn PRIMARY KEY (room_fixture_id),
-  CONSTRAINT fk_mgvrgcea FOREIGN KEY (room_fixture_id)
-    REFERENCES ops.bath (room_fixture_id) ON DELETE CASCADE
-);
-CREATE TABLE IF NOT EXISTS ops.trunk_shower (
-  room_fixture_id BIGINT NOT NULL,
-  nozzle_count SMALLINT NOT NULL,
-
-  CONSTRAINT pk_yxcwxdua PRIMARY KEY (room_fixture_id),
-  CONSTRAINT fk_wsbjlsvk FOREIGN KEY (room_fixture_id)
-    REFERENCES ops.room_fixture (room_fixture_id) ON DELETE CASCADE
-);
-CREATE OR REPLACE FUNCTION desk.immutable_reference_code_created_at_booking()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $$
-BEGIN
-  IF NEW.reference_code IS DISTINCT FROM OLD.reference_code THEN
-    RAISE EXCEPTION 'column ''reference_code'' is immutable' USING ERRCODE = 'restrict_violation';
-  END IF;
-  IF NEW.created_at IS DISTINCT FROM OLD.created_at THEN
-    RAISE EXCEPTION 'column ''created_at'' is immutable' USING ERRCODE = 'restrict_violation';
-  END IF;
-  RETURN NEW;
-END;
-$$;
-CREATE OR REPLACE TRIGGER tr_immutable_reference_code_created_at
-  BEFORE UPDATE ON desk.booking
-  FOR EACH ROW
-  EXECUTE FUNCTION desk.immutable_reference_code_created_at_booking();
-CREATE OR REPLACE FUNCTION desk.stamp_updated_at_booking()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $$
-BEGIN
-  NEW.updated_at := now();
-  RETURN NEW;
-END;
-$$;
-CREATE OR REPLACE TRIGGER tr_stamp_updated_at
-  BEFORE INSERT OR UPDATE ON desk.booking
-  FOR EACH ROW
-  EXECUTE FUNCTION desk.stamp_updated_at_booking();
-COMMIT;
-
--- … 22 more statements in examples/__wire__/inheritance_payments_tasks.sql
+-- ── round trip 11 ──
+SELECT room_fixture_id, room_id, installed_on
+FROM ops.room_fixture;
 ```
 
 </details>

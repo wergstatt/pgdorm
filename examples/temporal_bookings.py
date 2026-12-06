@@ -56,17 +56,22 @@ async def guard_room_assignments(
         ).returning(Booking)
     )
 
-    await pool.execute(
-        pg.insert(RoomAssignment).values(
-            RoomAssignment(room_id=penthouse.room_id, stay=july_10_to_13, booking_id=b1.booking_id)
-        )
-    )
     # Adjacent stay starting on July 13 succeeds because [10, 13) and [13, 16) do not overlap.
-    await pool.execute(
-        pg.insert(RoomAssignment).values(
-            RoomAssignment(room_id=penthouse.room_id, stay=july_13_to_16, booking_id=b2.booking_id)
+    async with pool.pipeline() as pipe:
+        pipe.add(
+            pg.insert(RoomAssignment).values(
+                RoomAssignment(
+                    room_id=penthouse.room_id, stay=july_10_to_13, booking_id=b1.booking_id
+                )
+            )
         )
-    )
+        pipe.add(
+            pg.insert(RoomAssignment).values(
+                RoomAssignment(
+                    room_id=penthouse.room_id, stay=july_13_to_16, booking_id=b2.booking_id
+                )
+            )
+        )
     print(f"room {penthouse.number} booked back-to-back: [Jul 10, Jul 13) and [Jul 13, Jul 16)")
     # => room 304 booked back-to-back: [Jul 10, Jul 13) and [Jul 13, Jul 16)
 
@@ -163,10 +168,15 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
         # => overlapping seasonal rate blocked: 23P01
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> tuple[Dormitory, Room, list[Guest]]:
     await pool.create_all(*ACT2_TABLES)
     dorm, rooms, guests = await seed_lisbon_dorm(pool)
     penthouse = next(r for r in rooms if r.number == "304")
+    return dorm, penthouse, guests
+
+
+async def run(pool: pg.Pool, ctx: tuple[Dormitory, Room, list[Guest]]) -> None:
+    dorm, penthouse, guests = ctx
     await guard_room_assignments(pool, dorm, penthouse, guests)
     await guard_seasonal_rates(pool, dorm)
 
@@ -176,7 +186,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        ctx = await setup(pool)
+        await run(pool, ctx)
     finally:
         await pool.close()
 

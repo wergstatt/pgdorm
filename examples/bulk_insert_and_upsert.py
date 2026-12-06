@@ -140,8 +140,11 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
         # => synced Pip Kinabatangan [CALF] phone=None
 
 
-async def run(pool: pg.Pool) -> None:
+async def setup(pool: pg.Pool) -> None:
     await pool.create_all(*ACT1_TABLES)
+
+
+async def run(pool: pg.Pool) -> None:
     await outfit_dormitory(pool)
     await import_and_sync_herd(pool)
 
@@ -151,6 +154,7 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
+        await setup(pool)
         await run(pool)
     finally:
         await pool.close()

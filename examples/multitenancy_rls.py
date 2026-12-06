@@ -128,20 +128,23 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
 async def tenant_safe_rate_plans(pool: pg.Pool, lis_id: int, opo_id: int) -> None:
     # A quote cites a plan through the composite FK (dormitory_id, rate_plan_id) -> rate_plan,
     # so Lisbon can only ever quote Lisbon's own plans.
-    lis_plan, opo_plan = await pool.all(
-        pg.insert_many(
-            RatePlan,
-            [
-                RatePlan(dormitory_id=lis_id, name="Lisbon Summer"),
-                RatePlan(dormitory_id=opo_id, name="Porto Winter"),
-            ],
-        ).returning(RatePlan)
-    )
-    jumbo = await pool.one(
-        pg.insert(Guest)
-        .values(Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Savanna"))
-        .returning(Guest)
-    )
+    async with pool.pipeline() as pipe:
+        h_plans = pipe.add(
+            pg.insert_many(
+                RatePlan,
+                [
+                    RatePlan(dormitory_id=lis_id, name="Lisbon Summer"),
+                    RatePlan(dormitory_id=opo_id, name="Porto Winter"),
+                ],
+            ).returning(RatePlan)
+        )
+        h_jumbo = pipe.add(
+            pg.insert(Guest)
+            .values(Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Savanna"))
+            .returning(Guest)
+        )
+    lis_plan, opo_plan = h_plans.all()
+    jumbo = h_jumbo.one()
 
     def quote(plan: RatePlan) -> StayQuote:
         return StayQuote(
@@ -168,8 +171,12 @@ async def tenant_safe_rate_plans(pool: pg.Pool, lis_id: int, opo_id: int) -> Non
     # => quote kept for dormitory 1, plan now None
 
 
-async def run(pool: pg.Pool) -> None:
-    lis_id, opo_id = await configure_rls(pool)
+async def setup(pool: pg.Pool) -> tuple[int, int]:
+    return await configure_rls(pool)
+
+
+async def run(pool: pg.Pool, ctx: tuple[int, int]) -> None:
+    lis_id, opo_id = ctx
     await exercise_tenant_isolation(pool, lis_id, opo_id)
     await tenant_safe_rate_plans(pool, lis_id, opo_id)
 
@@ -179,7 +186,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        ctx = await setup(pool)
+        await run(pool, ctx)
     finally:
         await pool.close()
 
