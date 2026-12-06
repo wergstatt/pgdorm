@@ -13,6 +13,7 @@ from random import choice, randint, randrange
 from typing import Any
 
 import pgdorm as pg
+from bench.metrics import ensure_release_pgdorm
 
 LEVEL_CHOICE = [10, 20, 30, 40, 50]
 _DEFAULT_TEXT = "Moo,Foo,Baa,Waa,Moo,Foo,Baa,Waa,Moo,Foo,Baa,Waa"
@@ -113,6 +114,7 @@ def _make_tables(
 
 
 async def run_pgdorm_suite() -> None:
+    ensure_release_pgdorm()
     test_num = int(os.environ.get("TEST", "1"))
     concurrents = int(os.environ.get("CONCURRENTS", "10"))
     iters = int(os.environ.get("ITERATIONS", "1000"))
