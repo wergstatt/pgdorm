@@ -42,6 +42,7 @@ TOOL_TESTS: tuple[str, ...] = (
     "tools/test_verify.py",
     "tools/test_archmap_local_tables.py",
     "tools/test_rust_cov_check.py",
+    "tools/test_rust_cov_ffi.py",
 )
 
 SHARED_PG_TASKS: frozenset[str] = frozenset(
@@ -136,7 +137,12 @@ def _cargo_tasks(deps: tuple[str, ...], *, include_cov: bool = False) -> list[Ta
 
 
 def _pytest_unit_task(
-    uv: tuple[str, ...], cov_dir: Path, deps: tuple[str, ...], *, full_cov: bool
+    uv: tuple[str, ...],
+    cov_dir: Path,
+    deps: tuple[str, ...],
+    *,
+    full_cov: bool,
+    extra_env: tuple[tuple[str, str], ...] = (),
 ) -> TaskSpec:
     cov_args = (
         ("--cov=pgdorm", "--cov-branch", "--cov-fail-under=0")
@@ -148,7 +154,7 @@ def _pytest_unit_task(
         cmd=(*uv, "pytest", "-m", "unit or architecture or typing", "--check-readmes", *cov_args),
         deps=deps,
         weight=2,
-        env_overrides=(("COVERAGE_FILE", str(cov_dir / "unit.cov")),),
+        env_overrides=(("COVERAGE_FILE", str(cov_dir / "unit.cov")), *extra_env),
     )
 
 
@@ -207,7 +213,12 @@ def build_tasks(
         return tuple(tasks)
 
     maturin_dep = ("maturin-develop",)
+    cov_py_deps = ("maturin-develop", "rust-cov-prepare")
     pg_env = _pg_env(shared_pg_dsn, shared_pg_container_id)
+    rust_prof_env: tuple[tuple[str, str], ...] = (
+        ("PYTHONPATH", str(cov_dir / "site-packages")),
+        ("LLVM_PROFILE_FILE", str(cov_dir / "rust-prof" / "py-%p-%m.profraw")),
+    )
     combine_cmd = (
         f"uv run --no-sync coverage combine"
         f" {cov_dir / 'unit.cov'} {cov_dir / 'docs.cov'} {cov_dir / 'integration.cov'}"
@@ -231,9 +242,24 @@ def build_tasks(
                 lock_group="cargo",
                 rust_path=True,
             ),
+            TaskSpec(
+                name="rust-cov-prepare",
+                cmd=(
+                    *uv,
+                    "python",
+                    "tools/rust_cov_ffi.py",
+                    "prepare",
+                    "--work-dir",
+                    str(cov_dir),
+                ),
+                deps=maturin_dep,
+                weight=2,
+                lock_group="cargo",
+                rust_path=True,
+            ),
             *_cargo_tasks(maturin_dep, include_cov=True),
             _wheel_smoke_task(maturin_dep),
-            _pytest_unit_task(uv, cov_dir, maturin_dep, full_cov=True),
+            _pytest_unit_task(uv, cov_dir, cov_py_deps, full_cov=True, extra_env=rust_prof_env),
             TaskSpec(
                 name="docs-a11y",
                 cmd=(
@@ -262,9 +288,13 @@ def build_tasks(
                     "--cov-branch",
                     "--cov-fail-under=0",
                 ),
-                deps=maturin_dep,
+                deps=cov_py_deps,
                 weight=3,
-                env_overrides=(*pg_env, ("COVERAGE_FILE", str(cov_dir / "integration.cov"))),
+                env_overrides=(
+                    *pg_env,
+                    *rust_prof_env,
+                    ("COVERAGE_FILE", str(cov_dir / "integration.cov")),
+                ),
             ),
             TaskSpec(
                 name="pytest-pgbouncer",
@@ -293,9 +323,13 @@ def build_tasks(
                     "--cov-branch",
                     "--cov-fail-under=0",
                 ),
-                deps=maturin_dep,
+                deps=cov_py_deps,
                 weight=2,
-                env_overrides=(*pg_env, ("COVERAGE_FILE", str(cov_dir / "docs.cov"))),
+                env_overrides=(
+                    *pg_env,
+                    *rust_prof_env,
+                    ("COVERAGE_FILE", str(cov_dir / "docs.cov")),
+                ),
             ),
             TaskSpec(
                 name="coverage-combine",
@@ -303,6 +337,20 @@ def build_tasks(
                 deps=("pytest-unit", "pytest-docs", "pytest-integration"),
                 weight=1,
                 env_overrides=(("COVERAGE_FILE", str(cov_dir / "combined.cov")),),
+            ),
+            TaskSpec(
+                name="rust-coverage-combine",
+                cmd=(
+                    *uv,
+                    "python",
+                    "tools/rust_cov_ffi.py",
+                    "combine",
+                    "--work-dir",
+                    str(cov_dir),
+                ),
+                deps=("rust-cov-prepare", "pytest-unit", "pytest-docs", "pytest-integration"),
+                weight=1,
+                rust_path=True,
             ),
             TaskSpec(
                 name="bench-regression",

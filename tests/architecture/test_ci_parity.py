@@ -349,3 +349,6 @@ def test_ci_and_pre_push_rust_cov_parity() -> None:
 
     ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
     assert "python3 tools/rust_cov_check.py --cobertura rust-coverage.xml" in ci_text
+    assert '"rust-coverage-combine"' in verify_text
+    assert '"tools/rust_cov_ffi.py"' in verify_text
+    assert "python3 tools/rust_cov_ffi.py combine-ci" in ci_text

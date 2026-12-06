@@ -32,6 +32,7 @@ VERIFY_JOBS: tuple[str, ...] = (
     "integration-pg18",
     "docs-examples",
     "coverage-combine",
+    "rust-coverage-combine",
     "integration-pgbouncer",
     "bench-regression",
 )
@@ -48,6 +49,7 @@ COVERAGE_JOBS: frozenset[str] = frozenset(
         "docs-examples",
         "integration-pg18",
         "coverage-combine",
+        "rust-coverage-combine",
     }
 )
 
@@ -57,6 +59,7 @@ WHEEL_CONSUMERS: frozenset[str] = frozenset(
         "wheel-smoke-test",
         "integration-pg18",
         "docs-examples",
+        "rust-coverage-combine",
         "integration-pgbouncer",
         "bench-regression",
     }
@@ -162,7 +165,7 @@ def select_remaining_jobs(succeeded: AbstractSet[str]) -> tuple[str, ...]:
         if not (succeeded & satisfiers):
             remaining.add(job)
 
-    if "coverage-combine" in remaining:
+    if remaining & {"coverage-combine", "rust-coverage-combine"}:
         remaining.update(COVERAGE_JOBS)
 
     if not remaining:

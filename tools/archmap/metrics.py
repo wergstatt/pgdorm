@@ -29,6 +29,8 @@ class Budget:
     unreferenced_public_api: frozendict[str, tuple[str, ...]]
     rust_coverage_lines: frozendict[str, float]
     rust_coverage_regions: frozendict[str, float]
+    rust_coverage_combined_lines: frozendict[str, float]
+    rust_coverage_combined_regions: frozendict[str, float]
 
     @property
     def function_args(self) -> int:
@@ -139,6 +141,7 @@ def load_budget(path: Path = BUDGET_TOML) -> Budget:
     raw_limits = data["limits"]
     raw_unref = data.get("unreferenced_public_api", {})
     raw_rust_cov = data.get("rust_coverage", {})
+    raw_rust_comb = data.get("rust_coverage_combined", {})
     return Budget(
         limits=BudgetLimits(
             function_args=int(raw_limits["function_args"]),
@@ -161,6 +164,12 @@ def load_budget(path: Path = BUDGET_TOML) -> Budget:
         ),
         rust_coverage_regions=frozendict(
             {str(k): float(v) for k, v in raw_rust_cov.get("regions", {}).items()}
+        ),
+        rust_coverage_combined_lines=frozendict(
+            {str(k): float(v) for k, v in raw_rust_comb.get("lines", {}).items()}
+        ),
+        rust_coverage_combined_regions=frozendict(
+            {str(k): float(v) for k, v in raw_rust_comb.get("regions", {}).items()}
         ),
     )
 
@@ -293,6 +302,14 @@ def render_budget(budget: Budget, *, accept_new_debt: bool) -> str:
         "",
         "[rust_coverage.regions]",
         *(f'"{k}" = {v:.1f}' for k, v in sorted(budget.rust_coverage_regions.items())),
+        "",
+        "# Per-crate cross-FFI combined (`cargo test` + `pytest` PG 18) coverage floors (%).",
+        "# Enforced by `tools/rust_cov_ffi.py` in `pre-push` and CI (`rust-coverage-combine`).",
+        "[rust_coverage_combined.lines]",
+        *(f'"{k}" = {v:.1f}' for k, v in sorted(budget.rust_coverage_combined_lines.items())),
+        "",
+        "[rust_coverage_combined.regions]",
+        *(f'"{k}" = {v:.1f}' for k, v in sorted(budget.rust_coverage_combined_regions.items())),
         "",
     ]
     return "\n".join(lines)

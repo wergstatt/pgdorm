@@ -22,6 +22,7 @@ ALLOWED_BINARIES: frozenset[str] = frozenset(
         "jj",
         "uv",
         "cargo",
+        "rustc",
         "ty",
         "griffe",
         "dot",
