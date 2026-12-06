@@ -44,7 +44,7 @@ from pgdorm.migrate._catalog import (
     introspect_schemas,
 )
 from pgdorm.migrate._plan import sync_object_mirror
-from pgdorm.migrate.enums import RoutineKind as _RK
+from pgdorm.migrate.enums import RoutineKind
 from pgdorm.query import ResultRow, func, lit, select
 from pgdorm.runtime import Pipeline, Pool, Transaction
 
@@ -162,8 +162,13 @@ def parse_attrs_and_serials(
 
 _FALSE = False
 
-_PROKIND_MAP: frozendict[str, _RK] = frozendict(
-    {"f": _RK.FUNCTION, "p": _RK.PROCEDURE, "a": _RK.AGGREGATE, "w": _RK.WINDOW}
+_PROKIND_MAP: frozendict[str, RoutineKind] = frozendict(
+    {
+        "f": RoutineKind.FUNCTION,
+        "p": RoutineKind.PROCEDURE,
+        "a": RoutineKind.AGGREGATE,
+        "w": RoutineKind.WINDOW,
+    }
 )
 
 
@@ -340,7 +345,7 @@ def _build_extras(
     routines = tuple(
         RoutineInfo(
             name=str(r[1]),
-            kind=_PROKIND_MAP.get(str(r[2]), _RK.FUNCTION),
+            kind=_PROKIND_MAP.get(str(r[2]), RoutineKind.FUNCTION),
             identity_args=str(r[4] or ""),
             source=str(r[3] or ""),
             definition=proc_def_by_oid.get(as_int(r[0])) if include_definitions else None,

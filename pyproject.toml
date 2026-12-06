@@ -153,7 +153,6 @@ ignore = [
     "FBT001",   # Positional booleans are idiomatic in SQL expr helpers and PyO3 FFI.
     "FBT003",
     # Temporary ignores — enabled and fixed one rule family per commit:
-    "N",
     "A",
     "PERF403",
 ]
@@ -168,13 +167,13 @@ max-args = 8
 "python/pgdorm/migrate/_cli/_app.py" = ["T201"]
 "examples/**" = ["PT", "T201", "INP001"]
 "examples/transactions_locks_queue.py" = ["TRY301"]
-"bench/**" = ["PT", "T201", "INP001", "DJ", "PLC0415", "PLR0913", "PLR0915", "PLW0603", "S105", "S106", "S311", "S603", "S607", "S608"]
+"bench/**" = ["PT", "T201", "INP001", "DJ", "N806", "PLC0415", "PLR0913", "PLR0915", "PLW0603", "S105", "S106", "S311", "S603", "S607", "S608"]
 "tools/**" = ["T201", "INP001", "S106", "S108", "S310", "S314", "S603", "S607"]
 "tools/docsgen/**" = ["PT", "PLR0913"]
 "tools/archmap/**" = ["PT"]
 "tools/test_*.py" = ["PLC0415", "PLR0915"]
 "tools/release.py" = ["PLR0911"]
-"tests/**" = ["ARG001", "DTZ001", "T201", "INP001", "PLC0415", "PLR0912", "PLR0915", "S102", "S105", "S106", "S108", "S603", "S607", "S608"]
+"tests/**" = ["ARG001", "DTZ001", "N806", "T201", "INP001", "PLC0415", "PLR0912", "PLR0915", "S102", "S105", "S106", "S108", "S603", "S607", "S608"]
 "tests/unit/docs/test_doc_guide_snippets.py" = ["ERA001"]
 
 [tool.ruff.lint.isort]

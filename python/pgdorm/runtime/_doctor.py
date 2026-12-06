@@ -87,7 +87,7 @@ class PgdormDoctorStage(Table, temp=True, on_commit=OnCommit.DROP):
     val: Col[int] = col()
 
 
-class _RollbackProbe(Exception):
+class _RollbackProbeError(Exception):
     """Sentinel used to cleanly roll back write probes without leaving catalog state."""
 
 
@@ -294,8 +294,8 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
                 select_expr(func("has_database_privilege", func("current_database"), "CREATE"))
             )
             can_create_schema = bool(can_create_raw)
-            raise _RollbackProbe  # noqa: TRY301 — intentional rollback of doctor probe tx
-    except _RollbackProbe:
+            raise _RollbackProbeError  # noqa: TRY301 — intentional rollback of doctor probe tx
+    except _RollbackProbeError:
         pass
     return [
         DoctorCheck(
