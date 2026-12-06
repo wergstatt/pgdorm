@@ -2,11 +2,12 @@
 import sys
 from pathlib import Path
 
-_REPO_ROOT = str(Path(__file__).resolve().parents[2])
-if _REPO_ROOT not in sys.path:
-    sys.path.insert(0, _REPO_ROOT)
+_EXAMPLES_DIR = str(Path(__file__).resolve().parent.parent)
+if _EXAMPLES_DIR not in sys.path:
+    sys.path.insert(0, _EXAMPLES_DIR)
 
-from examples.schema._types import (
+import pgdorm as pg
+from schema._types import (
     DATABASE_URL,
     BookingChannel,
     BookingChannelType,
@@ -35,8 +36,8 @@ from examples.schema._types import (
     TaskKind,
     TaskKindType,
 )
-from examples.schema.core import Dormitory, Region
-from examples.schema.desk import (
+from schema.core import Dormitory, Region
+from schema.desk import (
     BankTransfer,
     Booking,
     BookingGuest,
@@ -57,7 +58,7 @@ from examples.schema.desk import (
     immutable_unaccent,
     nightly_price,
 )
-from examples.schema.ops import (
+from schema.ops import (
     Bath,
     CleaningTask,
     FrontDeskNote,
@@ -69,7 +70,7 @@ from examples.schema.ops import (
     Task,
     TrunkShower,
 )
-from examples.schema.security import (
+from schema.security import (
     DoorEvent,
     DoorEventDefault,
     KeycardIssue,
@@ -78,8 +79,6 @@ from examples.schema.security import (
     SecurityShift,
     closed_shift_guard,
 )
-
-import pgdorm as pg
 
 # ── Per-Schema Table Slices ────────────────────────────────────────────────────────────────
 
@@ -189,6 +188,9 @@ ALL_TABLES: tuple[pg.AnyTable, ...] = (
 
 TEMP_TABLES: tuple[type[pg.Table], ...] = (StageGuestFeed,)
 
+# Ephemeral unlogged cache tables (created on demand, never in `ALL_TABLES`).
+UNLOGGED_TABLES: tuple[type[pg.Table], ...] = (RoomAvailability,)
+
 # Read-only models over relations PostgreSQL creates for us (never in `create_all`).
 READ_ONLY_TABLES: tuple[type[pg.Table], ...] = (DoorEventDefault,)
 
@@ -250,6 +252,7 @@ __all__ = [
     "READ_ONLY_TABLES",
     "SECURITY_TABLES",
     "TEMP_TABLES",
+    "UNLOGGED_TABLES",
     "BankTransfer",
     "Bath",
     "Booking",

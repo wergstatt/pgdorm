@@ -107,6 +107,7 @@ async def test_whole_dormitory_schema_is_created_and_dropped_in_one_round_trip(
 
 
 @pytest.mark.integration
+@pytest.mark.pool_mode("direct")
 async def test_pool_create_and_drop_database_in_one_rtt(pg_db: TestDB) -> None:
     db_name = f"dorm_tmp_{pg_db.schema}"
     clone_name = f"dorm_tpl_{pg_db.schema}"

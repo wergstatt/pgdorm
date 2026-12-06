@@ -109,3 +109,56 @@ def test_usage_index_and_coverage_report() -> None:
     assert "Reference & Tutorial Coverage Report" in proc.stdout
     assert "pgdorm.migrate:" in proc.stdout
     assert "CLI subcommands:" in proc.stdout
+
+
+def test_unified_sync_plan_order_and_dry_run() -> None:
+    sys.path.insert(0, str(REPO_ROOT / "tools"))
+    import sync as sync_tool
+
+    fast = sync_tool.build_plan(live=False, python="python")
+    assert [step.name for step in fast] == [
+        "gen-erds",
+        "docsgen-sync",
+        "tests-readme",
+        "archmap-update",
+    ]
+    assert fast[0].cmd == ("python", "examples/_tools.py", "gen-erds")
+    assert fast[1].cmd == ("python", "tools/docsgen", "sync")
+    assert "--update-readmes" in fast[2].cmd
+    assert fast[3].cmd == ("python", "tools/archmap", "update")
+
+    live = sync_tool.build_plan(live=True, python="python")
+    assert [step.name for step in live] == [
+        "update-examples",
+        "update-plans",
+        "update-onboarding",
+        "gen-erds",
+        "docsgen-sync",
+        "tests-readme",
+        "archmap-update",
+    ]
+    assert "--update-examples" in live[0].cmd
+    assert "--snapshot-update" in live[1].cmd
+    assert "--update-onboarding" in live[2].cmd
+
+    proc = subprocess.run(
+        [sys.executable, "tools/sync.py", "--dry-run"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "[1/4] gen-erds:" in proc.stdout
+    assert "[4/4] archmap-update:" in proc.stdout
+
+    proc_live = subprocess.run(
+        [sys.executable, "tools/sync.py", "--live", "--dry-run"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_live.returncode == 0, proc_live.stderr
+    assert "[1/7] update-examples:" in proc_live.stdout
+    assert "[7/7] archmap-update:" in proc_live.stdout

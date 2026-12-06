@@ -2,7 +2,10 @@ from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
-from examples.schema._types import (
+import pgdorm as pg
+from pgdorm import Col, Range
+from pgdorm import typing as pgt
+from schema._types import (
     BookingChannel,
     BookingStatus,
     ChargeKind,
@@ -16,12 +19,8 @@ from examples.schema._types import (
     Species,
     StayPreferences,
 )
-from examples.schema.core import Dormitory
-from examples.schema.ops import Room
-
-import pgdorm as pg
-from pgdorm import Col, Range
-from pgdorm import typing as pgt
+from schema.core import Dormitory
+from schema.ops import Room
 
 
 @pg.function(

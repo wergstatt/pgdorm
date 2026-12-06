@@ -5,7 +5,7 @@
 
 `__arrow_c_stream__` · `ETL / EtLT` · `Reverse ETL` · `DuckDB & Parquet`
 
-▶ Run it yourself: [`examples/157_arrow_duckdb_lakehouse.py`](../../examples/157_arrow_duckdb_lakehouse.py)
+▶ Run it yourself: [`examples/arrow_duckdb_lakehouse.py`](../../examples/arrow_duckdb_lakehouse.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=arctic -->
@@ -42,7 +42,7 @@ In this chapter, Maya wires up a complete **ETL + analytical extract + Parquet a
 First, an **ETL / EtLT ingest** step prepares a typed Polars DataFrame (`Datetime("us", "UTC")`, `Decimal(10, 2)`, `list[str]`) and loads it into PostgreSQL's `door_event_2026_07` partition via `copy_from_arrow()`:
 
 <!-- dorm:code arrow_duckdb_lakehouse#etl_ingest_from_polars -->
-```python title="examples/157_arrow_duckdb_lakehouse.py · etl_ingest_from_polars" hl_lines="44"
+```python title="examples/arrow_duckdb_lakehouse.py · etl_ingest_from_polars" hl_lines="44"
 async def etl_ingest_from_polars(pool: pg.Pool, dormitory_id: int, room_ids: list[int]) -> None:
     await pool.create_partition(
         DoorEvent,
@@ -95,7 +95,7 @@ async def etl_ingest_from_polars(pool: pg.Pool, dormitory_id: int, room_ids: lis
 Next, Maya extracts the partitioned table from PostgreSQL into DuckDB, runs analytical SQL, writes a Parquet snapshot (verified in Polars), and executes a **Reverse ETL** write-back straight from DuckDB into PostgreSQL — preserving `Decimal(10, 2)`, UTC timestamps, and `TEXT[]` tag arrays end to end:
 
 <!-- dorm:code arrow_duckdb_lakehouse#lakehouse_audit_and_reverse_etl -->
-```python title="examples/157_arrow_duckdb_lakehouse.py · lakehouse_audit_and_reverse_etl" hl_lines="26 30 31 32 33 46 70"
+```python title="examples/arrow_duckdb_lakehouse.py · lakehouse_audit_and_reverse_etl" hl_lines="26 30 31 32 33 46 70"
 async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int, room_id: int) -> None:
     # 1. Extract (PostgreSQL -> Arrow -> DuckDB): decode COPY BINARY in Rust with zero Python
     #    row objects, hand off the Arrow C Stream zero-copy, and register it in DuckDB.

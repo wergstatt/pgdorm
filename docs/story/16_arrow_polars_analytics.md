@@ -5,7 +5,7 @@
 
 `copy_from_arrow()` · `on_error="ignore"` · `pool.arrow()` · `copy_to_arrow()`
 
-▶ Run it yourself: [`examples/168_arrow_polars_analytics.py`](../../examples/168_arrow_polars_analytics.py)
+▶ Run it yourself: [`examples/arrow_polars_analytics.py`](../../examples/arrow_polars_analytics.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=arctic -->
@@ -35,7 +35,7 @@ Moving analytical datasets between PostgreSQL and Polars through Python dicts or
 First, prepare May and June partitions on `DoorEvent`:
 
 <!-- dorm:code arrow_polars_analytics#create_monthly_partitions -->
-```python title="examples/168_arrow_polars_analytics.py · create_monthly_partitions"
+```python title="examples/arrow_polars_analytics.py · create_monthly_partitions"
 async def create_monthly_partitions(pool: pg.Pool) -> None:
     await pool.create_partition(
         DoorEvent,
@@ -55,7 +55,7 @@ async def create_monthly_partitions(pool: pg.Pool) -> None:
 `pool.copy_from_arrow(DoorEvent, scans_df)` consumes any Arrow-compatible producer (`polars.DataFrame`, `pyarrow.Table`, DuckDB relation) over the Arrow C Data Interface and streams PostgreSQL binary `COPY` directly from Rust:
 
 <!-- dorm:code arrow_polars_analytics#ingest_door_scans -->
-```python title="examples/168_arrow_polars_analytics.py · ingest_door_scans" hl_lines="53 72"
+```python title="examples/arrow_polars_analytics.py · ingest_door_scans" hl_lines="53 72"
 async def ingest_door_scans(pool: pg.Pool, dormitory_id: int, room_ids: list[int]) -> None:
     # Columnar ingest directly from Polars via PostgreSQL COPY FROM STDIN (FORMAT binary).
     scans_df = pl.DataFrame(
@@ -141,7 +141,7 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int, room_ids: list[int
 Reading back into Polars works two ways: `pool.arrow(query)` for parameterized queries (1 RTT over the extended query protocol), and `pool.copy_to_arrow(query, batch_size=...)` for bulk exports over `COPY TO STDOUT (FORMAT binary)` (decoded in Rust into fixed-size Arrow batches with zero Python row objects):
 
 <!-- dorm:code arrow_polars_analytics#analyze_with_polars -->
-```python title="examples/168_arrow_polars_analytics.py · analyze_with_polars" hl_lines="22 26 27 28 39 43"
+```python title="examples/arrow_polars_analytics.py · analyze_with_polars" hl_lines="22 26 27 28 39 43"
 async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
     # Parameterized Extended Query -> zero-copy Arrow C Stream (__arrow_c_stream__) -> Polars.
     june_granted = (

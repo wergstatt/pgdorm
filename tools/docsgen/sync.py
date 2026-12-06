@@ -138,9 +138,10 @@ def render_examples_readme() -> str:
     lines = [
         "# `pgdorm` Examples — The Elephant Dormitory",
         "",
-        "Every numbered file in this folder is a standalone, runnable PostgreSQL program, "
-        "prefixed with its **exact zero-padded line count (`<NNN>_<slug>.py`)** so the folder "
-        "reads naturally from trivial CRUD up to partitioned Arrow/Polars pipelines.",
+        "Every non-underscored file in this folder is a standalone, runnable PostgreSQL program "
+        "with a stable slug filename (`<slug>.py`, matching `__wire__/<slug>.sql` 1-to-1). "
+        "The index below sorts them by live line count from trivial CRUD up to partitioned "
+        "Arrow/Polars pipelines.",
         "",
         "Examples share the canonical Dormitory schema in [schema.py](./schema.py) — with "
         "explicitly registered companion tables (migration states, legacy schemas, "
@@ -191,8 +192,8 @@ def render_examples_readme() -> str:
         )
     lines += [
         "",
-        "> Keep line-count prefixes, this index and the book in sync after edits with "
-        "`uv run --no-sync python examples/_tools.py sync-names`.",
+        "> Keep this index, ERDs, and the book in sync after edits with "
+        "`uv run --no-sync python tools/sync.py`.",
         "",
     ]
     return "\n".join(lines)

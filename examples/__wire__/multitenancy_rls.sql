@@ -258,7 +258,7 @@ ALTER TABLE ops.front_desk_note
 
 -- flush 8 · 1 RTT
 -- [1]
-CREATE POLICY dorm_isolation ON ops.front_desk_note USING (dormitory_id = cast(current_setting('app.dormitory_id', TRUE) AS BIGINT)) WITH CHECK (dormitory_id = cast(current_setting('app.dormitory_id', TRUE) AS BIGINT))
+CREATE POLICY dorm_isolation ON ops.front_desk_note USING (dormitory_id = cast(current_setting('app.dormitory_id', true) AS bigint)) WITH CHECK (dormitory_id = cast(current_setting('app.dormitory_id', true) AS bigint))
 
 -- flush 9 · 1 RTT
 -- [1]

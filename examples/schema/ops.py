@@ -1,11 +1,10 @@
 from datetime import date
 from decimal import Decimal
 
-from examples.schema._types import Code, Money, OpsTable, RoomCategory, TaskKindType
-from examples.schema.core import Dormitory
-
 import pgdorm as pg
 from pgdorm import Col
+from schema._types import Code, Money, OpsTable, RoomCategory, TaskKindType
+from schema.core import Dormitory
 
 
 class Room(OpsTable):

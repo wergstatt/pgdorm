@@ -5,7 +5,7 @@
 
 `audit_schema()` · `scaffold_from_db()` · `AdoptionMap` · `plan_adoption()` · `split_plan_phases()`
 
-▶ Run it yourself: [`examples/213_mig_adopting_legacy_schemas.py`](../../examples/213_mig_adopting_legacy_schemas.py)
+▶ Run it yourself: [`examples/mig_adopting_legacy_schemas.py`](../../examples/mig_adopting_legacy_schemas.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=launch -->
@@ -35,7 +35,7 @@ Greenfield databases are easy — real teams inherit production PostgreSQL schem
 The acquired hostel has plural tables (`room_kinds`, `bunks`), bare `id` PKs, and an unindexed foreign key, whereas `Assimilated.RoomKind` and `Assimilated.Bunk` obey every `pgdorm` convention so `JOIN ... USING (room_kind_id)` works automatically:
 
 <!-- dorm:code mig_adopting_legacy_schemas#_seed_legacy_hostel -->
-```python title="examples/213_mig_adopting_legacy_schemas.py · _seed_legacy_hostel"
+```python title="examples/mig_adopting_legacy_schemas.py · _seed_legacy_hostel"
 async def _seed_legacy_hostel(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
@@ -77,7 +77,7 @@ async def _seed_legacy_hostel(pool: pg.Pool) -> None:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#Assimilated -->
-```python title="examples/213_mig_adopting_legacy_schemas.py · Assimilated"
+```python title="examples/mig_adopting_legacy_schemas.py · Assimilated"
 class Assimilated:
     class RoomKind(pg.Table, schema="public"):
         room_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -86,7 +86,7 @@ class Assimilated:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#AssimilatedBunk -->
-```python title="examples/213_mig_adopting_legacy_schemas.py · AssimilatedBunk"
+```python title="examples/mig_adopting_legacy_schemas.py · AssimilatedBunk"
 class AssimilatedBunk:
     class Bunk(pg.Table, schema="public"):
         bunk_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -100,7 +100,7 @@ class AssimilatedBunk:
 ## 2. Auditing & scaffolding with `scaffold_from_db()`
 
 <!-- dorm:code mig_adopting_legacy_schemas#audit_and_compare_scaffold_modes -->
-```python title="examples/213_mig_adopting_legacy_schemas.py · audit_and_compare_scaffold_modes" hl_lines="9 11 16"
+```python title="examples/mig_adopting_legacy_schemas.py · audit_and_compare_scaffold_modes" hl_lines="9 11 16"
 async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
     # 1. Seed the acquired hostel's legacy schema (plural names, bare `id` PKs, unindexed FK).
     await _seed_legacy_hostel(pool)
@@ -125,7 +125,7 @@ async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
 `pgm.plan_adoption()` compiles table/column renames into Phase 2 (atomic transactional DDL) and online `CREATE INDEX CONCURRENTLY` into Phase 4 (autocommit post-commit steps). When unmanaged SQL views or triggers reference renamed tables, `pgm.execute_plan_tx()` + `pgm.finalize_external()` let you wrap Phase 1 (`DROP VIEW`), Phase 2 (`execute_plan_tx`), and Phase 3 (`CREATE VIEW`) inside one atomic external transaction before running Phase 4 online steps and recording the `_pgdorm` snapshot:
 
 <!-- dorm:code mig_adopting_legacy_schemas#plan_and_execute_adoption -->
-```python title="examples/213_mig_adopting_legacy_schemas.py · plan_and_execute_adoption" hl_lines="25 56 58"
+```python title="examples/mig_adopting_legacy_schemas.py · plan_and_execute_adoption" hl_lines="25 56 58"
 async def plan_and_execute_adoption(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
@@ -194,7 +194,7 @@ Real legacy schemas often carry opaque SQL `CHECK` constraints, partial-index `W
 And when a legacy framework concatenated table names (like Peewee's `ordertag` → `order_tag`), name the target in `pgm.TableMapping` and run `pgm.detect_rename_impacts()` first to surface any unmanaged views, triggers, or routines referencing the old name (see also [Canonical Constraint Renaming & `.matches()`](../assimilation/field-patterns.md#canonical-constraint-renaming-matches)):
 
 <!-- dorm:code mig_adopting_legacy_schemas#LegacyTariff -->
-```python title="examples/213_mig_adopting_legacy_schemas.py · LegacyTariff"
+```python title="examples/mig_adopting_legacy_schemas.py · LegacyTariff"
 class LegacyTariff(pg.Table, schema="public"):
     """Brownfield escape hatches for legacy SQL predicates that predate typed Expr[bool]."""
 
@@ -217,7 +217,7 @@ class LegacyTariff(pg.Table, schema="public"):
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#brownfield_escape_hatches_and_rename_impacts -->
-```python title="examples/213_mig_adopting_legacy_schemas.py · brownfield_escape_hatches_and_rename_impacts" hl_lines="13 30"
+```python title="examples/mig_adopting_legacy_schemas.py · brownfield_escape_hatches_and_rename_impacts" hl_lines="13 30"
 async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
     # 1. Brownfield escape hatches let you adopt existing SQL checks/partials/generated cols
     #    with zero drift until you rewrite them as typed pg.Check / pg.Index(where=...) Exprs.

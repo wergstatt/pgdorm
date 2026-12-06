@@ -5,7 +5,7 @@
 
 `TemporalPrimaryKey` · `WITHOUT OVERLAPS` · `Range[date]` · `ExclusionViolationError`
 
-▶ Run it yourself: [`examples/185_temporal_bookings.py`](../../examples/185_temporal_bookings.py)
+▶ Run it yourself: [`examples/temporal_bookings.py`](../../examples/temporal_bookings.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=desk -->
@@ -68,7 +68,7 @@ class Rate(DeskTable):
 `pg.TemporalPrimaryKey(room_id, stay)` compiles to PostgreSQL's native `PRIMARY KEY ("room_id", "stay" WITHOUT OVERLAPS)`, backed automatically by a GiST index. `pg.TemporalUnique(...)` does the same for `UNIQUE (... WITHOUT OVERLAPS)` on `Rate`.
 
 <!-- dorm:code temporal_bookings#guard_room_assignments -->
-```python title="examples/185_temporal_bookings.py · guard_room_assignments" hl_lines="48 63 75 90 97"
+```python title="examples/temporal_bookings.py · guard_room_assignments" hl_lines="48 63 75 90 97"
 async def guard_room_assignments(
     pool: pg.Pool, dorm: Dormitory, penthouse: Room, guests: list[Guest]
 ) -> None:
@@ -181,7 +181,7 @@ async def guard_room_assignments(
 The same temporal engine guards pricing tables so a room category can never have two active prices on the same night:
 
 <!-- dorm:code temporal_bookings#guard_seasonal_rates -->
-```python title="examples/185_temporal_bookings.py · guard_seasonal_rates" hl_lines="26 41"
+```python title="examples/temporal_bookings.py · guard_seasonal_rates" hl_lines="26 41"
 async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
     summer = pg.Range(lower=date(2026, 6, 1), upper=date(2026, 9, 1))
     autumn = pg.Range(lower=date(2026, 9, 1), upper=date(2026, 12, 1))

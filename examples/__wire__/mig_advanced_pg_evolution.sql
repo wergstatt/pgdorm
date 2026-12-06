@@ -1825,7 +1825,7 @@ ALTER TABLE ops.front_desk_note
 ALTER TABLE ops.front_desk_note
   FORCE ROW LEVEL SECURITY
 -- [7]
-CREATE POLICY front_desk_note_dorm_iso ON ops.front_desk_note USING (cast(dormitory_id AS TEXT) = current_setting('app.dormitory_id', TRUE))
+CREATE POLICY front_desk_note_dorm_iso ON ops.front_desk_note USING (cast(dormitory_id AS text) = current_setting('app.dormitory_id', true))
 -- [8] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)

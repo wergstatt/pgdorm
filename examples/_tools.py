@@ -20,7 +20,6 @@ if str(EXAMPLES_DIR) not in sys.path:
 
 from _companions import COMPANIONS, CompanionCategory, CompanionEntry  # noqa: E402
 from docsgen import lint as docs_lint  # noqa: E402
-from docsgen import sync as docs_sync  # noqa: E402
 from docsgen.examples import discover_examples  # noqa: E402
 from docsgen.paths import ERD_DIR  # noqa: E402
 lazy import pgdorm as pg  # noqa: E402
@@ -47,19 +46,6 @@ _TABLE_BASE_NAMES = frozenset(
         "SecurityDeskLog",
     }
 )
-
-
-def sync_names() -> int:
-    renamed = 0
-    for ex in discover_examples():
-        expected_name = f"{ex.actual_loc:03d}_{ex.slug}.py"
-        if ex.path.name != expected_name:
-            ex.path.rename(ex.path.with_name(expected_name))
-            print(f"renamed {ex.path.name} -> {expected_name}")
-            renamed += 1
-    for path in docs_sync.sync():
-        print(f"synced {path}")
-    return renamed
 
 
 def _shop_erd_tables() -> tuple[pg.AnyTable, ...]:
@@ -177,6 +163,7 @@ def check_schema_dead_tables() -> list[str]:
         for t in (
             *dorm_schema.ALL_TABLES,
             *dorm_schema.TEMP_TABLES,
+            *dorm_schema.UNLOGGED_TABLES,
             *dorm_schema.READ_ONLY_TABLES,
         )
     }
@@ -186,6 +173,7 @@ def check_schema_dead_tables() -> list[str]:
         for name, obj in vars(dorm_schema).items()
         if isinstance(obj, type)
         and issubclass(obj, pg.Table)
+        and not issubclass(obj, (pg.View, pg.MaterializedView))
         and obj not in {pg.Table, pg.TypeTable}
         and (
             obj.__module__ == dorm_schema.__name__
@@ -229,12 +217,11 @@ def check_example_companions(
     companions: Sequence[CompanionEntry] = COMPANIONS,
 ) -> list[str]:
     found: set[tuple[str, str]] = set()
-    for path in sorted(examples_dir.glob("[0-9]*.py")):
-        slug = path.stem.partition("_")[2]
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for ex in discover_examples(examples_dir):
+        tree = ast.parse(ex.path.read_text(encoding="utf-8"), filename=str(ex.path))
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef) and _is_table_subclass(node):
-                found.add((slug, node.name))
+                found.add((ex.slug, node.name))
     errors: list[str] = []
     registered: set[tuple[str, str]] = set()
     valid_categories = set(CompanionCategory)
@@ -248,7 +235,7 @@ def check_example_companions(
             )
         registered.add(key)
     errors.extend(
-        f"examples/*_{slug}.py: unregistered local table {cls_name!r} "
+        f"examples/{slug}.py: unregistered local table {cls_name!r} "
         "(import from schema.py or register in examples/_companions.py)"
         for slug, cls_name in sorted(found - registered)
     )
@@ -325,19 +312,13 @@ def _check_public_api_imports() -> list[str]:
 def check_all() -> list[str]:
     examples = discover_examples()
     if not examples:
-        return ["No <NNN>_<slug>.py example scripts found in examples/"]
+        return ["No <slug>.py example scripts found in examples/"]
     errors: list[str] = []
     seen: set[str] = set()
     for ex in examples:
         if ex.slug in seen:
             errors.append(f"Duplicate example slug {ex.slug!r}")
         seen.add(ex.slug)
-        if ex.prefix_loc != ex.actual_loc:
-            errors.append(
-                f"{ex.path.name}: line count is {ex.actual_loc:03d}, expected "
-                f"{ex.actual_loc:03d}_{ex.slug}.py "
-                "(run `uv run --no-sync python examples/_tools.py sync-names`)"
-            )
     try:
         errors.extend(check_schema_dead_tables())
         errors.extend(check_schema_table_groups())
@@ -358,9 +339,6 @@ def check_all() -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     cmd = args[0] if args else "check"
-    if cmd == "sync-names":
-        sync_names()
-        return 0
     if cmd == "gen-erds":
         gen_erds()
         return 0
@@ -370,9 +348,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ERROR: {err}", file=sys.stderr)
         if errors:
             return 1
-        print(f"OK: {len(discover_examples())} examples verified (LOC prefixes, imports, book).")
+        print(f"OK: {len(discover_examples())} examples verified (imports, companions, book).")
         return 0
-    print(f"Unknown command: {cmd!r} (expected: check | sync-names | gen-erds)", file=sys.stderr)
+    print(f"Unknown command: {cmd!r} (expected: check | gen-erds)", file=sys.stderr)
     return 2
 
 

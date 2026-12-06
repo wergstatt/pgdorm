@@ -252,7 +252,7 @@ def test_lint_catches_markdown_and_svg_defects(tmp_path: Path) -> None:
     assert any("legacy" in e for e in errors)
     assert any("unclosed region marker" in e for e in errors)
     assert any("unknown region kind" in e for e in errors)
-    assert any("hardcoded example filename" in e for e in errors)
+    assert any("hardcoded numbered example filename" in e for e in errors)
     assert any("image without alt text" in e for e in errors)
     assert any("<img> without alt attribute" in e for e in errors)
     assert any("broken link nope.md" in e for e in errors)

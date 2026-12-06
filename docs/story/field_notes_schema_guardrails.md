@@ -5,7 +5,7 @@
 
 `UniqueNulls` · `on_delete` · `Multi-role TypeTable FKs` · `Topological create_all/drop_all` · `Default-only INSERT`
 
-▶ Run it yourself: [`examples/117_schema_guardrails.py`](../../examples/117_schema_guardrails.py)
+▶ Run it yourself: [`examples/schema_guardrails.py`](../../examples/schema_guardrails.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -26,7 +26,7 @@ Look at how a single model declaration combines five guardrails with zero boiler
 5. Every table and column name avoids PostgreSQL reserved/type/column keywords, so compiled SQL stays cleanly unquoted.
 
 <!-- dorm:code schema_guardrails#create_and_insert_defaults -->
-```python title="examples/117_schema_guardrails.py · create_and_insert_defaults" hl_lines="8 28"
+```python title="examples/schema_guardrails.py · create_and_insert_defaults" hl_lines="8 28"
 async def create_and_insert_defaults(pool: pg.Pool) -> None:
     # Arbitrary table order: create_all() sorts topologically (parents & TypeTables first).
     await pool.create_all(Keycard, KeycardBatch, AccessZoneType)
@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS ops.keycard (
 PostgreSQL and `pgdorm` enforce every guardrail end-to-end: duplicate `NULL`s hit `UniqueViolationError` (`23505`), direct `DELETE` on a read-only `TypeTable` hits `UnsafeDmlError` at query-build time (and retiring an in-use member via migration hits `RestrictViolationError` / `23001`), and `pool.drop_all(...)` drops children before parents automatically:
 
 <!-- dorm:code schema_guardrails#enforce_null_safe_uniqueness_and_drop -->
-```python title="examples/117_schema_guardrails.py · enforce_null_safe_uniqueness_and_drop" hl_lines="11 20 29 34"
+```python title="examples/schema_guardrails.py · enforce_null_safe_uniqueness_and_drop" hl_lines="11 20 29 34"
 async def enforce_null_safe_uniqueness_and_drop(pool: pg.Pool) -> None:
     # 1. Second NULL in `nfc_uid` (UNIQUE NULLS NOT DISTINCT) is rejected by PostgreSQL.
     try:

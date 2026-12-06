@@ -5,7 +5,7 @@
 
 `Table.alias()` · `recursive_cte()` · `SEARCH DEPTH FIRST` · `CYCLE` · `except_() / union_all()`
 
-▶ Run it yourself: [`examples/157_hierarchy_regions_cte.py`](../../examples/157_hierarchy_regions_cte.py)
+▶ Run it yourself: [`examples/hierarchy_regions_cte.py`](../../examples/hierarchy_regions_cte.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=office -->
@@ -61,7 +61,7 @@ class Region(CoreTable):
 First, seed the 6-node European tree and assign Lisbon and Madrid dormitories to their leaf regions:
 
 <!-- dorm:code hierarchy_regions_cte#seed_european_regions -->
-```python title="examples/157_hierarchy_regions_cte.py · seed_european_regions"
+```python title="examples/hierarchy_regions_cte.py · seed_european_regions"
 async def seed_european_regions(pool: pg.Pool) -> dict[str, Region]:
     europe = await pool.one(
         pg.insert(Region).values(Region(code="EU", name="Europe")).returning(Region)
@@ -132,7 +132,7 @@ async def seed_european_regions(pool: pg.Pool) -> dict[str, Region]:
 Now traverse the entire empire without a single recursive Python call or raw SQL string:
 
 <!-- dorm:code hierarchy_regions_cte#traverse_regions_and_set_ops -->
-```python title="examples/157_hierarchy_regions_cte.py · traverse_regions_and_set_ops" hl_lines="12 40 49 62"
+```python title="examples/hierarchy_regions_cte.py · traverse_regions_and_set_ops" hl_lines="12 40 49 62"
 async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]) -> None:
     # 1. Typed self-join via `Region.alias("parent")` lists each region with its direct parent.
     parent = Region.alias("parent")

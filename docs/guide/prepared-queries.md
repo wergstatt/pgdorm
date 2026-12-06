@@ -42,7 +42,7 @@ Hoisting `pg.prepare(...)` to module scope turns that work into a one-time impor
 - **`lambda` shorthand** — compact for one-liners and the idiomatic way to parameterize `pg.insert(Model).values(Model(...))` constructors.
 
 <!-- dorm:code prepared_queries#kiosk_lookup_prepared -->
-```python title="examples/144_prepared_queries.py · kiosk_lookup_prepared" hl_lines="8 9"
+```python title="examples/prepared_queries.py · kiosk_lookup_prepared" hl_lines="8 9"
 async def kiosk_lookup_prepared(pool: pg.Pool) -> None:
     # Bind positionally or by keyword; zero Python AST or Rust SQL compilation per call.
     jumbo = await pool.one(GUEST_BY_EMAIL_FN.bind("jumbo@savanna.org"))
@@ -68,7 +68,7 @@ async def kiosk_lookup_prepared(pool: pg.Pool) -> None:
 Where `pg.prepare()` really shines is a multi-step check-in workflow. Hoist each `INSERT`, `UPDATE`, or `DELETE` at module scope, wire child inserts to the parent primary key with `pg.currval(...)`, and bind them inside a single `tx.pipeline(commit=True)`:
 
 <!-- dorm:code prepared_queries#prepared_dml_pipeline -->
-```python title="examples/144_prepared_queries.py · prepared_dml_pipeline" hl_lines="30"
+```python title="examples/prepared_queries.py · prepared_dml_pipeline" hl_lines="30"
 async def prepared_dml_pipeline(pool: pg.Pool, dorm_id: int, guest_id: int) -> None:
     # BEGIN + INSERT booking + INSERT charge (currval) + UPDATE guest + COMMIT = 1 RTT!
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
@@ -117,7 +117,7 @@ async def prepared_dml_pipeline(pool: pg.Pool, dorm_id: int, guest_id: int) -> N
 - `pg.prepare(pg.insert(...) | pg.update(...) | pg.delete(...) | pg.merge(...))` returns **`PreparedQuery[RetT]`**, whose `.bind(...)` returns **`BoundQuery[RetT]`** — **statically rejected** if you ever try to pass it to a read replica!
 
 <!-- dorm:code prepared_queries#read_pool_type_safety -->
-```python title="examples/144_prepared_queries.py · read_pool_type_safety" hl_lines="8"
+```python title="examples/prepared_queries.py · read_pool_type_safety" hl_lines="8"
 async def read_pool_type_safety(pool: pg.Pool) -> None:
     # pg.prepare(pg.select(...)) yields ReadPreparedQuery -> ReadBoundQuery, accepted by ReadPool.
     ro = pool.read_only()

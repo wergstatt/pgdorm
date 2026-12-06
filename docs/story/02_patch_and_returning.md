@@ -5,7 +5,7 @@
 
 `pg.UNSET` · `RETURNING OLD/NEW` · `UnsafeDmlError` · `UniqueViolationError`
 
-▶ Run it yourself: [`examples/158_patch_and_returning.py`](../../examples/158_patch_and_returning.py)
+▶ Run it yourself: [`examples/patch_and_returning.py`](../../examples/patch_and_returning.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
@@ -44,7 +44,7 @@ pgdorm gives every field **three states**, which is exactly what an HTTP `PATCH`
 | A value | Overwrites the column. |
 
 <!-- dorm:code patch_and_returning#patch_guest -->
-```python title="examples/158_patch_and_returning.py · patch_guest"
+```python title="examples/patch_and_returning.py · patch_guest"
 async def patch_guest(
     pool: pg.Pool,
     guest_id: int,
@@ -66,7 +66,7 @@ async def patch_guest(
 Here it is in action. Pip opts in, and her phone number survives. Later she asks to remove the phone number, and only that changes:
 
 <!-- dorm:code patch_and_returning#run -->
-```python title="examples/158_patch_and_returning.py · run" hl_lines="6 10"
+```python title="examples/patch_and_returning.py · run" hl_lines="6 10"
 async def run(pool: pg.Pool) -> None:
     dorm, pip = await check_in_pip(pool)
 
@@ -94,7 +94,7 @@ async def run(pool: pg.Pool) -> None:
 Loyalty points are where lost updates hide. Instead of reading the balance into Python, Maya lets PostgreSQL do the addition, and asks for the value **before and after** in the same statement:
 
 <!-- dorm:code patch_and_returning#credit_points -->
-```python title="examples/158_patch_and_returning.py · credit_points" hl_lines="11"
+```python title="examples/patch_and_returning.py · credit_points" hl_lines="11"
 async def credit_points(pool: pg.Pool, guest_id: int) -> None:
     # Server-side arithmetic prevents lost updates; RETURNING OLD/NEW reports both in 1 RTT.
     async with pool.trace() as tr:
@@ -119,7 +119,7 @@ async def credit_points(pool: pg.Pool, guest_id: int) -> None:
 Constraints are the database's way of saying no. pgdorm turns each "no" into a specific Python exception that carries the constraint's name, so you never parse error strings:
 
 <!-- dorm:code patch_and_returning#reject_bad_writes -->
-```python title="examples/158_patch_and_returning.py · reject_bad_writes" hl_lines="16 32 48 55"
+```python title="examples/patch_and_returning.py · reject_bad_writes" hl_lines="16 32 48 55"
 async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
     room_101 = Room(
         dormitory_id=dorm.dormitory_id,

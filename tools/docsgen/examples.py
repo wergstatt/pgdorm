@@ -6,14 +6,13 @@ from pathlib import Path
 
 from docsgen.paths import EXAMPLES_DIR
 
-EXAMPLE_FILE_RE = re.compile(r"^(\d{3})_([a-z][a-z0-9_]*)\.py$")
+EXAMPLE_FILE_RE = re.compile(r"^([a-z][a-z0-9_]*)\.py$")
 EXPECT_RE = re.compile(r"^\s*# =>")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ExampleMeta:
     path: Path
-    prefix_loc: int
     actual_loc: int
     slug: str
     headline: str
@@ -43,9 +42,8 @@ def discover_examples(examples_dir: Path = EXAMPLES_DIR) -> list[ExampleMeta]:
         items.append(
             ExampleMeta(
                 path=path,
-                prefix_loc=int(match.group(1)),
                 actual_loc=count_lines(path),
-                slug=match.group(2),
+                slug=match.group(1),
                 headline=first_comment_headline(path),
             )
         )

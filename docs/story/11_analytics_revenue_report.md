@@ -5,7 +5,7 @@
 
 `FILTER (WHERE …)` · `ROLLUP` · `grouping()` · `window frames` · `qualify()`
 
-▶ Run it yourself: [`examples/173_analytics_revenue_report.py`](../../examples/173_analytics_revenue_report.py)
+▶ Run it yourself: [`examples/analytics_revenue_report.py`](../../examples/analytics_revenue_report.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=office -->
@@ -34,7 +34,7 @@ Pulling raw financial ledgers across the wire just to group, sum, and rank them 
 First, our example adds Porto alongside Lisbon with a mix of room nights, peanut bar tabs, and a Douro river mud bath:
 
 <!-- dorm:code analytics_revenue_report#seed_multi_city_folios -->
-```python title="examples/173_analytics_revenue_report.py · seed_multi_city_folios"
+```python title="examples/analytics_revenue_report.py · seed_multi_city_folios"
 async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[Guest]) -> None:
     porto = await pool.one(
         pg.insert(Dormitory)
@@ -112,7 +112,7 @@ async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[
 Now both reports run directly on PostgreSQL in two crisp typed queries — zero raw SQL strings:
 
 <!-- dorm:code analytics_revenue_report#run_revenue_reports -->
-```python title="examples/173_analytics_revenue_report.py · run_revenue_reports" hl_lines="22 26 27 28 64 67 68"
+```python title="examples/analytics_revenue_report.py · run_revenue_reports" hl_lines="22 26 27 28 64 67 68"
 async def run_revenue_reports(pool: pg.Pool) -> None:
     # 1. ROLLUP + GROUPING + FILTER (WHERE ...) computes city subtotals and grand total in 1 query.
     peanut_rev = (

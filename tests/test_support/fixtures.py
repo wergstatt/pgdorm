@@ -134,10 +134,16 @@ async def create_test_database(
 @pytest.fixture(scope="session")
 async def admin_pool(pg_info: PgContainerInfo) -> AsyncIterator[pg.Pool]:
     """Session-scoped wire pool on `postgres` for 1-RTT native CREATE/DROP DATABASE."""
+    if pg_info.admin_dsn is not None:
+        admin_dsn = pg_info.admin_dsn
+        admin_mode = pg.enums.PoolMode.DIRECT
+    else:
+        admin_dsn = worker_db_dsn(pg_info, "postgres")
+        admin_mode = pg_info.pool_mode
     pool = await pg.Pool.connect(
-        worker_db_dsn(pg_info, "postgres"),
+        admin_dsn,
         max_size=2,
-        pool_mode=pg_info.pool_mode,
+        pool_mode=admin_mode,
     )
     try:
         yield pool

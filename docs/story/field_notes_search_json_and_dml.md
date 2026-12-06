@@ -5,7 +5,7 @@
 
 `ts_match() & ts_rank()` · `jsonb_path_exists()` · `LATERAL & QUALIFY` · `WITHIN GROUP percentiles` · `Data-modifying CTEs` · `DEFERRABLE FKs`
 
-▶ Run it yourself: [`examples/293_fts_jsonpath_and_dml.py`](../../examples/293_fts_jsonpath_and_dml.py)
+▶ Run it yourself: [`examples/fts_jsonpath_and_dml.py`](../../examples/fts_jsonpath_and_dml.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -20,7 +20,7 @@
 Build `tsvector` expressions with `pg.to_tsvector(...)`, parse user queries with `pg.websearch_to_tsquery`, `pg.plainto_tsquery`, or `pg.phraseto_tsquery`, match with `.ts_match(...)` (`@@`), and score with `pg.ts_rank` or cover-density `pg.ts_rank_cd`:
 
 <!-- dorm:code fts_jsonpath_and_dml#full_text_search -->
-```python title="examples/293_fts_jsonpath_and_dml.py · full_text_search" hl_lines="20"
+```python title="examples/fts_jsonpath_and_dml.py · full_text_search" hl_lines="20"
 async def full_text_search(pool: pg.Pool) -> None:
     vec = pg.to_tsvector(GuestReview.body, config="english")
     q_web = pg.websearch_to_tsquery("mud spa OR roasted peanuts", config="english")
@@ -51,7 +51,7 @@ async def full_text_search(pool: pg.Pool) -> None:
 Combine PostgreSQL's SQL/JSON path functions (`pg.jsonb_path_exists`, `pg.jsonb_path_match`, `pg.jsonb_path_query_first`, `pg.jsonb_path_query_array`) with typed JSONB operators (`.json_path_text(...)` for `#>>`, `.json_has_all_keys(...)` for `?&`, `.json_has_any_key(...)` for `?|`, and `.json_delete_path(...)` for `#-`):
 
 <!-- dorm:code fts_jsonpath_and_dml#jsonpath_and_jsonb_ops -->
-```python title="examples/293_fts_jsonpath_and_dml.py · jsonpath_and_jsonb_ops" hl_lines="25"
+```python title="examples/fts_jsonpath_and_dml.py · jsonpath_and_jsonb_ops" hl_lines="25"
 async def jsonpath_and_jsonb_ops(pool: pg.Pool) -> None:
     async with pool.trace() as tr:
         rows = await pool.all(
@@ -89,7 +89,7 @@ async def jsonpath_and_jsonb_ops(pool: pg.Pool) -> None:
 - `Select.pipe(fn)` composes reusable query filters without subclassing.
 
 <!-- dorm:code fts_jsonpath_and_dml#lateral_qualify_and_pipe -->
-```python title="examples/293_fts_jsonpath_and_dml.py · lateral_qualify_and_pipe" hl_lines="28 45"
+```python title="examples/fts_jsonpath_and_dml.py · lateral_qualify_and_pipe" hl_lines="28 45"
 async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
     top_note = pg.lateral(
         pg.select(GuestReview)
@@ -145,7 +145,7 @@ async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
 Pass `order_by=[...]` to `pg.string_agg(...)` for deterministic concatenation, and use `pg.percentile_cont(0.95, order_by=...)` for PostgreSQL `WITHIN GROUP (ORDER BY ...)` percentiles:
 
 <!-- dorm:code fts_jsonpath_and_dml#ordered_and_percentile_aggregates -->
-```python title="examples/293_fts_jsonpath_and_dml.py · ordered_and_percentile_aggregates" hl_lines="16"
+```python title="examples/fts_jsonpath_and_dml.py · ordered_and_percentile_aggregates" hl_lines="16"
 async def ordered_and_percentile_aggregates(pool: pg.Pool) -> None:
     async with pool.trace() as tr:
         row = await pool.one(
@@ -176,7 +176,7 @@ Move and mutate data set-at-a-time in 1 RTT:
 - `pg.cte("purged", pg.delete(Target).using(Other)...returning(...))` paired with `pg.with_(purged, query=pg.insert(Archive).from_select(...))` atomically deletes and archives in a single statement.
 
 <!-- dorm:code fts_jsonpath_and_dml#multi_table_dml_and_write_cte -->
-```python title="examples/293_fts_jsonpath_and_dml.py · multi_table_dml_and_write_cte" hl_lines="78"
+```python title="examples/fts_jsonpath_and_dml.py · multi_table_dml_and_write_cte" hl_lines="78"
 async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
     # 1. INSERT ... SELECT into canonical GuestReviewArchive
     src = (
@@ -265,7 +265,7 @@ async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
 When two rows reference each other (or a self-referencing pair swaps pointers), declare `pg.ForeignKey(..., deferrable=True, initially_deferred=True)` so PostgreSQL validates the constraint at `COMMIT` rather than per statement:
 
 <!-- dorm:code fts_jsonpath_and_dml#deferrable_foreign_keys -->
-```python title="examples/293_fts_jsonpath_and_dml.py · deferrable_foreign_keys" hl_lines="21"
+```python title="examples/fts_jsonpath_and_dml.py · deferrable_foreign_keys" hl_lines="21"
 async def deferrable_foreign_keys(pool: pg.Pool) -> None:
     # Self-referencing Region pair inserted in a single transaction: INITIALLY DEFERRED
     # validates the circular FK at COMMIT rather than per-statement.

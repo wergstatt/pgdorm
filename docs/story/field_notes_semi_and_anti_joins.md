@@ -5,7 +5,7 @@
 
 `Select.semi_join()` · `Select.anti_join()` · `NULL-safe NOT EXISTS` · `Self-join Table.alias()` · `EXPLAIN Anti Join`
 
-▶ Run it yourself: [`examples/155_semi_and_anti_joins.py`](../../examples/155_semi_and_anti_joins.py)
+▶ Run it yourself: [`examples/semi_and_anti_joins.py`](../../examples/semi_and_anti_joins.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -24,7 +24,7 @@ When you only care whether a matching row exists in another table (and don't wan
 `Select.anti_join(target, *, via=None, on=None, where=None)` compiles to `NOT EXISTS (SELECT 1 FROM ...)`, which PostgreSQL flattens into a native **Hash / Merge / Nested Loop Anti Join** and which is **strictly `NULL`-safe** — unlike `NOT IN (SELECT nullable_col ...)`, which silently returns zero rows whenever the subquery yields a single `NULL`.
 
 <!-- dorm:code semi_and_anti_joins#query_semi_and_anti_joins -->
-```python title="examples/155_semi_and_anti_joins.py · query_semi_and_anti_joins" hl_lines="9 16 27 33"
+```python title="examples/semi_and_anti_joins.py · query_semi_and_anti_joins" hl_lines="9 16 27 33"
 async def query_semi_and_anti_joins(pool: pg.Pool) -> None:
     # 1. semi_join: Dumbo appears once even with two checked-in bookings (no DISTINCT hack).
     checked_in_guests = await pool.all(

@@ -186,41 +186,32 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **File size:** 23 Python modules and 15 Rust files are over the 350-line budget.
-- **Cognitive complexity:** 28 Python functions score over 15.
+- **File size:** 20 Python modules and 15 Rust files are over the 350-line budget.
+- **Cognitive complexity:** 19 Python functions score over 15.
 
 <details markdown="1">
 <summary>Grandfathered functions (cognitive-complexity caps)</summary>
 
 | Function | Cap |
 | :--- | ---: |
-| `tools/docsgen/bench.py::chart_files` | 103 |
-| `tools/docsgen/assimilation_compare.py::_parse_adoption_map` | 68 |
-| `tools/docsgen/bench.py::_render_scenario_table` | 63 |
-| `tools/docsgen/assimilation_compare.py::_class_tablename` | 50 |
-| `tools/docsgen/assimilation_compare.py::_split_sql_statements` | 37 |
 | `bench/proxy.py::PgWireProxy::_parse_frontend_frames` | 36 |
-| `tools/docsgen/assimilation_compare.py::_parse_scaffold` | 36 |
 | `bench/orm_benchmarks/pgdorm_bench.py::run_pgdorm_suite` | 32 |
 | `pgdorm/query/_cti.py::compile_cti_insert` | 31 |
 | `pgdorm/migrate/_assimilate/_external.py::render_phased_sql` | 24 |
-| `tools/docsgen/bench.py::render_value` | 24 |
 | `tools/docsgen/bench_code.py::_extract_adapter_snippets` | 24 |
 | `pgdorm/query/_compile.py::_result_formats_for_stmt` | 23 |
 | `tools/docsgen/assimilation.py::render_case_part` | 23 |
-| `tools/docsgen/assimilation_compare.py::_parse_py_source` | 22 |
 | `tools/release.py::_cmd_pre_push` | 22 |
 | `pgdorm/migrate/_plan/_order.py::_defer_cross_op_fks` | 21 |
 | `pgdorm/query/_cti.py::compile_insert_subtype` | 21 |
 | `tools/archmap/dot.py::modules_dot` | 20 |
 | `pgdorm/model/_table.py::Table::_finalize_table_columns` | 19 |
 | `bench/metrics.py::measure_work` | 18 |
-| `tools/docsgen/assimilation_compare.py::render_compare` | 18 |
-| `tools/docsgen/lint.py::check_markdown` | 18 |
 | `tools/docsgen/wire.py::render_book_sql` | 18 |
 | `pgdorm/query/_joins.py::resolve_join` | 17 |
 | `tools/docsgen/art.py::_eyes` | 17 |
 | `pgdorm/migrate/_plan/_objects.py::_plan_views` | 16 |
+| `tools/docsgen/lint.py::check_markdown` | 16 |
 | `tools/docsgen/lint.py::check_registry` | 16 |
 
 </details>
@@ -230,11 +221,8 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 | File | Cap |
 | :--- | ---: |
-| `tools/docsgen/bench.py` | 962 |
 | `bench/worker.py` | 675 |
 | `tools/release.py` | 606 |
-| `tools/docsgen/assimilation_compare.py` | 589 |
-| `tools/docsgen/story.py` | 585 |
 | `crates/pgdorm-wire/src/conn/pipeline.rs` | 488 |
 | `python/pgdorm/runtime/_executors.py` | 483 |
 | `crates/pgdorm-py/src/ddl.rs` | 481 |

@@ -3,7 +3,7 @@
 Uses an existing PostgreSQL 18 server (`--dsn` / `PGDORM_TEST_DSN`) or spins up a plain
 `postgres:18-alpine` container, applies ONLY the SQL documented in `docs/guide/first-shift.md`
 (`CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;`; pgdorm installs extensions such as
-`btree_gist` itself), and executes every `examples/<NNN>_*.py` script against its own clean
+`btree_gist` itself), and executes every `examples/<slug>.py` script against its own clean
 `template0` database created over the native wire protocol.
 """
 
@@ -21,7 +21,7 @@ from pgdorm.testing import postgres_container
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES_DIR = REPO_ROOT / "examples"
-_EXAMPLE_RE = re.compile(r"^\d{3}_[a-z][a-z0-9_]*\.py$")
+_EXAMPLE_RE = re.compile(r"^[a-z][a-z0-9_]*\.py$")
 
 
 def discover_examples() -> list[Path]:

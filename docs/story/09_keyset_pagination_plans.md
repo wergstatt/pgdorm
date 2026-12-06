@@ -5,7 +5,7 @@
 
 `pg.tuple_()` · `keyset pagination` · `explain()` · `lateral_jsonb()`
 
-▶ Run it yourself: [`examples/121_keyset_pagination_plans.py`](../../examples/121_keyset_pagination_plans.py)
+▶ Run it yourself: [`examples/keyset_pagination_plans.py`](../../examples/keyset_pagination_plans.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=desk -->
@@ -37,7 +37,7 @@ A growing guest directory exposes two silent performance killers: `OFFSET` pagin
 In [`examples/schema/__init__.py`](../../examples/schema/__init__.py), `Guest` declares a composite index matching the sort order: `pg.Index("last_name", "guest_id")` (named deterministically via `ix_<8-char-hash>`). Adding `guest_id` as a tie-breaker guarantees a strict total order even when two elephants share a last name (like Pip and Dumbo Kinabatangan).
 
 <!-- dorm:code keyset_pagination_plans#paginate_guest_directory -->
-```python title="examples/121_keyset_pagination_plans.py · paginate_guest_directory" hl_lines="33 47 57 65"
+```python title="examples/keyset_pagination_plans.py · paginate_guest_directory" hl_lines="33 47 57 65"
 async def paginate_guest_directory(pool: pg.Pool) -> None:
     await pool.execute(
         pg.insert_many(
@@ -119,7 +119,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
 When an API endpoint wants a dormitory alongside an ordered JSON array of its rooms in a single query without row duplication, `pg.lateral_jsonb()` builds a correlated `LEFT JOIN LATERAL (...)` that aggregates child rows inside PostgreSQL:
 
 <!-- dorm:code keyset_pagination_plans#nested_rooms_with_lateral_jsonb -->
-```python title="examples/121_keyset_pagination_plans.py · nested_rooms_with_lateral_jsonb" hl_lines="21"
+```python title="examples/keyset_pagination_plans.py · nested_rooms_with_lateral_jsonb" hl_lines="21"
 async def nested_rooms_with_lateral_jsonb(pool: pg.Pool) -> None:
     # LATERAL JSONB aggregates child rooms directly in PostgreSQL without Cartesian bloat.
     q_lat = (

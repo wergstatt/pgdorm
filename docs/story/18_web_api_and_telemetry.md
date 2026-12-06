@@ -5,7 +5,7 @@
 
 `pg.Create[T]` · `pg.Patch[T]` · `pool.json()` · `pool.stats()` · `.tag()`
 
-▶ Run it yourself: [`examples/206_web_api_and_telemetry.py`](../../examples/206_web_api_and_telemetry.py)
+▶ Run it yourself: [`examples/web_api_and_telemetry.py`](../../examples/web_api_and_telemetry.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=launch -->
@@ -34,7 +34,7 @@ Glue code between an ORM and a web framework is where subtle drift hides: add a 
 First, a tiny response shape for the `PATCH` route so we can inspect which fields were actually touched:
 
 <!-- dorm:code web_api_and_telemetry#PatchGuestOut -->
-```python title="examples/206_web_api_and_telemetry.py · PatchGuestOut"
+```python title="examples/web_api_and_telemetry.py · PatchGuestOut"
 class PatchGuestOut(BaseModel):
     full_name: str
     phone: str | None
@@ -45,7 +45,7 @@ class PatchGuestOut(BaseModel):
 Now build the three routes — notice `Guest` itself is both the database table **and** the FastAPI response model:
 
 <!-- dorm:code web_api_and_telemetry#build_app -->
-```python title="examples/206_web_api_and_telemetry.py · build_app"
+```python title="examples/web_api_and_telemetry.py · build_app"
 def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -118,7 +118,7 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
 Using `httpx.ASGITransport`, Maya exercises all three routes in-process and checks live pool telemetry:
 
 <!-- dorm:code web_api_and_telemetry#exercise_desk_api -->
-```python title="examples/206_web_api_and_telemetry.py · exercise_desk_api" hl_lines="24 30 39 47 53 59 74 79"
+```python title="examples/web_api_and_telemetry.py · exercise_desk_api" hl_lines="24 30 39 47 53 59 74 79"
 async def exercise_desk_api(pool: pg.Pool) -> None:
     app = build_app(pool=pool)
     transport = httpx.ASGITransport(app=app)
@@ -222,7 +222,7 @@ Before cutting over traffic, Maya wires two built-in production safeguards into 
 - **`tr.n_plus_1_patterns(threshold=3)`**: groups repeated identical `ShapeHash` queries inside `pool.trace()` into structured `NPlusOnePattern` alerts so accidental N+1 loops fail CI before reaching production.
 
 <!-- dorm:code web_api_and_telemetry#preflight_doctor_and_n_plus_one -->
-```python title="examples/206_web_api_and_telemetry.py · preflight_doctor_and_n_plus_one" hl_lines="6 15"
+```python title="examples/web_api_and_telemetry.py · preflight_doctor_and_n_plus_one" hl_lines="6 15"
 async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
     # 1. Pre-flight check: verify PG engine baseline, protocol, and rolled-back write probes.
     report = await pg.doctor(pool, write_probe=True)

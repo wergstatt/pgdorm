@@ -24,7 +24,8 @@ if COMPAT_EXAMPLES:
     for _shared in ("schema", "_seed", "_tools"):
         sys.modules.pop(_shared, None)
 
-_EXAMPLE_FILE_RE = re.compile(r"^(\d{3})_([a-z][a-z0-9_]*)\.py$")
+# Accept both current `<slug>.py` and historical `<NNN>_<slug>.py` (from compat tags).
+_EXAMPLE_FILE_RE = re.compile(r"^(?:\d{3}_)?([a-z][a-z0-9_]*)\.py$")
 _EXPECT_LINE_RE = re.compile(r"^(\s*)# => (.*)$")
 _EXPECT_EMPTY_RE = re.compile(r"^(\s*)# =>\s*$")
 _UUIDV7_RE = re.compile(
@@ -61,7 +62,9 @@ class _WireRecorder:
 
 def _discover_example_paths() -> list[Path]:
     return sorted(
-        p for p in EXAMPLES_DIR.glob("*.py") if _EXAMPLE_FILE_RE.match(p.name) is not None
+        p
+        for p in EXAMPLES_DIR.glob("*.py")
+        if p.name != "schema.py" and _EXAMPLE_FILE_RE.match(p.name) is not None
     )
 
 
@@ -142,7 +145,7 @@ async def test_example_sqllogictest(
 
     slug_match = _EXAMPLE_FILE_RE.match(example_path.name)
     assert slug_match is not None
-    slug_name = slug_match.group(2)
+    slug_name = slug_match.group(1)
     # Pre-initialize the shared `_pgdorm` ledger outside the wire trace so migration wire
     # transcripts are deterministic regardless of whether `tests/migrations/` ran earlier.
     if slug_name in {"online_migrations", "assimilating_legacy_hostel"} or slug_name.startswith(

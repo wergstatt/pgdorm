@@ -143,7 +143,7 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 # `PT` (flake8-pytest-style) targets pytest suites (`tests/`, `tools/test_*.py`), not
-# non-test narrowing assertions (and `examples/<NNN>_*.py` must preserve exact LOC prefixes).
+# non-test narrowing assertions in runtime, examples, or tool modules.
 "python/**" = ["PT"]
 "examples/**" = ["PT"]
 "bench/**" = ["PT"]

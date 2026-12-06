@@ -125,10 +125,12 @@ def _resolve_external_dsn(config: pytest.Config) -> str | None:
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     if "pg_version" in metafunc.fixturenames:
-        if _resolve_external_dsn(metafunc.config):
-            metafunc.parametrize("pg_version", [0], scope="session", ids=["external"])
-            return
         raw = str(metafunc.config.getoption("--pg"))
+        if _resolve_external_dsn(metafunc.config):
+            metafunc.parametrize(
+                "pg_version", [0], scope="session", ids=[f"pg{raw.split(',')[0].strip()}"]
+            )
+            return
         versions = [int(v.strip()) for v in raw.split(",") if v.strip()]
         metafunc.parametrize(
             "pg_version", versions, scope="session", ids=[f"pg{v}" for v in versions]
@@ -232,6 +234,8 @@ def _start_pg_container(
             .waiting_for(LogMessageWaitStrategy("process up"))
         )
         bouncer.start()
+        direct_host = container.get_container_host_ip()
+        direct_port = int(container.get_exposed_port(5432))
         info = PgContainerInfo(
             major_version=pg_version,
             host=bouncer.get_container_host_ip(),
@@ -241,6 +245,9 @@ def _start_pg_container(
             database="pgdorm",
             pgbouncer=True,
             container_id=pg_container_id,
+            admin_dsn=(
+                f"postgresql://postgres:pgdorm_test_password@{direct_host}:{direct_port}/postgres"
+            ),
         )
     else:
         info = PgContainerInfo(
@@ -340,6 +347,7 @@ def pg_info(
                             "database": info.database,
                             "pgbouncer": info.pgbouncer,
                             "container_id": info.container_id,
+                            "admin_dsn": info.admin_dsn,
                         },
                     }
                 )

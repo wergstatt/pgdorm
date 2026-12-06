@@ -5,7 +5,7 @@
 
 `LockMode` · `HazardLevel` · `UnsafeMigrationError` · `NOT NULL NOT VALID` · `view_dependency`
 
-▶ Run it yourself: [`examples/235_mig_online_ddl_and_hazards.py`](../../examples/235_mig_online_ddl_and_hazards.py)
+▶ Run it yourself: [`examples/mig_online_ddl_and_hazards.py`](../../examples/mig_online_ddl_and_hazards.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
@@ -90,7 +90,7 @@ Edit `Room` in place to widen `number` from `Code` (`VARCHAR(8)`) to `str` (`TEX
 When `online=True` (the default), `plan_migration()` automatically splits the diff into autocommit and separate-transaction phases:
 
 <!-- dorm:code mig_online_ddl_and_hazards#online_choreography_and_widenings -->
-```python title="examples/235_mig_online_ddl_and_hazards.py · online_choreography_and_widenings" hl_lines="34 40 52 57"
+```python title="examples/mig_online_ddl_and_hazards.py · online_choreography_and_widenings" hl_lines="34 40 52 57"
 async def online_choreography_and_widenings(pool: pg.Pool) -> None:
     await pgm.sync_schema(pool, BASE_TABLES, title="init_rooms")
     (dorm_id,) = await pool.one(
@@ -206,7 +206,7 @@ Adding a volatile default (`pg.uuidv7()`), a `STORED` generated column, widening
 <!-- /dorm:schema-diff -->
 
 <!-- dorm:code mig_online_ddl_and_hazards#hazard_guardrails_and_opt_ins -->
-```python title="examples/235_mig_online_ddl_and_hazards.py · hazard_guardrails_and_opt_ins" hl_lines="8 16 29"
+```python title="examples/mig_online_ddl_and_hazards.py · hazard_guardrails_and_opt_ins" hl_lines="8 16 29"
 async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     # Volatile defaults (uuidv7) and STORED generated columns force a full table rewrite.
     try:
