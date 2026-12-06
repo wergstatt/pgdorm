@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Compressed wheel download footprint across 8 Python ORMs (MiB, lower is better): pgdorm 2.00 MiB required install (ORM with built-in driver)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Compressed wheel download footprint across 8 Python ORMs (MiB, lower is better): pgdorm 2.12 MiB required install (ORM with built-in driver)">
 <title>Compressed Wheel Footprint — Required Install (MiB, lower is better)</title>
 <desc>ORM + PG driver + required deps (pgdorm&#x27;s driver is built into its wheel)</desc>
 <style>
@@ -43,11 +43,11 @@
 <text x="438" y="85.0" class="b-val">1.19 MiB<tspan class="b-sub">  (asyncpg · 7 packages)</tspan></text>
 </g>
 <g class="b-row">
-<title>pgdorm (built-in Rust wire): 2.00 MiB — ORM 2.00 MiB + Driver 0.00 MiB + Deps 0.00 MiB (1 package)</title>
+<title>pgdorm (built-in Rust wire): 2.12 MiB — ORM 2.12 MiB + Driver 0.00 MiB + Deps 0.00 MiB (1 package)</title>
 <text x="152" y="115.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
 <rect x="162" y="102" width="266" height="18" rx="4" class="b-track"/>
-<rect x="162" y="102" width="43.5" height="18" rx="4" class="b-pgdorm"/>
-<text x="438" y="115.0" class="b-val">2.00 MiB<tspan class="b-sub">  (built-in Rust wire · 1 package)</tspan></text>
+<rect x="162" y="102" width="46.0" height="18" rx="4" class="b-pgdorm"/>
+<text x="438" y="115.0" class="b-val">2.12 MiB<tspan class="b-sub">  (built-in Rust wire · 1 package)</tspan></text>
 </g>
 <g class="b-row">
 <title>SQLAlchemy 2 (asyncpg): 3.35 MiB — ORM 2.37 MiB + Driver 0.66 MiB + Deps 0.33 MiB (4 packages)</title>

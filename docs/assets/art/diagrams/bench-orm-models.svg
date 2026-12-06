@@ -12,94 +12,94 @@
 <text x="468" y="79" class="b-sh">Test 3: Wide (35 cols + JSONB)</text>
 <text x="142" y="105.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
 <g class="b-row">
-<title>pgdorm: 141k/s</title>
+<title>pgdorm: 147k/s</title>
 <rect x="152" y="92" width="200" height="18" rx="4" class="b-track"/>
 <rect x="152" y="92" width="200.0" height="18" rx="4" class="b-fast"/>
-<text x="358" y="105.0" class="b-val">141k/s</text>
+<text x="358" y="105.0" class="b-val">147k/s</text>
 </g>
 <g class="b-row">
-<title>pgdorm: 60.9k/s</title>
+<title>pgdorm: 64.6k/s</title>
 <rect x="468" y="92" width="200" height="18" rx="4" class="b-track"/>
 <rect x="468" y="92" width="200.0" height="18" rx="4" class="b-fast"/>
-<text x="674" y="105.0" class="b-val">60.9k/s</text>
+<text x="674" y="105.0" class="b-val">64.6k/s</text>
 </g>
-<text x="142" y="135.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<text x="142" y="135.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <g class="b-row">
-<title>Piccolo ORM: 36.1k/s</title>
+<title>Tortoise ORM: 39.6k/s</title>
 <rect x="152" y="122" width="200" height="18" rx="4" class="b-track"/>
-<rect x="152" y="122" width="51.0" height="18" rx="4" class="b-peer"/>
-<text x="358" y="135.0" class="b-val">36.1k/s</text>
+<rect x="152" y="122" width="53.7" height="18" rx="4" class="b-peer"/>
+<text x="358" y="135.0" class="b-val">39.6k/s</text>
 </g>
 <g class="b-row">
-<title>Piccolo ORM: 14.4k/s</title>
+<title>Tortoise ORM: 18.5k/s</title>
 <rect x="468" y="122" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="122" width="47.2" height="18" rx="4" class="b-peer"/>
-<text x="674" y="135.0" class="b-val">14.4k/s</text>
+<rect x="468" y="122" width="57.4" height="18" rx="4" class="b-peer"/>
+<text x="674" y="135.0" class="b-val">18.5k/s</text>
 </g>
-<text x="142" y="165.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
+<text x="142" y="165.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <g class="b-row">
-<title>Tortoise ORM: 34.7k/s</title>
+<title>Piccolo ORM: 38.4k/s</title>
 <rect x="152" y="152" width="200" height="18" rx="4" class="b-track"/>
-<rect x="152" y="152" width="49.1" height="18" rx="4" class="b-peer"/>
-<text x="358" y="165.0" class="b-val">34.7k/s</text>
+<rect x="152" y="152" width="52.1" height="18" rx="4" class="b-peer"/>
+<text x="358" y="165.0" class="b-val">38.4k/s</text>
 </g>
 <g class="b-row">
-<title>Tortoise ORM: 18.3k/s</title>
+<title>Piccolo ORM: 15.2k/s</title>
 <rect x="468" y="152" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="152" width="59.9" height="18" rx="4" class="b-peer"/>
-<text x="674" y="165.0" class="b-val">18.3k/s</text>
+<rect x="468" y="152" width="47.0" height="18" rx="4" class="b-peer"/>
+<text x="674" y="165.0" class="b-val">15.2k/s</text>
 </g>
 <text x="142" y="195.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <g class="b-row">
-<title>SQLAlchemy 2: 21.3k/s</title>
+<title>SQLAlchemy 2: 22.9k/s</title>
 <rect x="152" y="182" width="200" height="18" rx="4" class="b-track"/>
-<rect x="152" y="182" width="30.2" height="18" rx="4" class="b-peer"/>
-<text x="358" y="195.0" class="b-val">21.3k/s</text>
+<rect x="152" y="182" width="31.1" height="18" rx="4" class="b-peer"/>
+<text x="358" y="195.0" class="b-val">22.9k/s</text>
 </g>
 <g class="b-row">
-<title>SQLAlchemy 2: 11.9k/s</title>
+<title>SQLAlchemy 2: 12.8k/s</title>
 <rect x="468" y="182" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="182" width="39.0" height="18" rx="4" class="b-peer"/>
-<text x="674" y="195.0" class="b-val">11.9k/s</text>
+<rect x="468" y="182" width="39.7" height="18" rx="4" class="b-peer"/>
+<text x="674" y="195.0" class="b-val">12.8k/s</text>
 </g>
-<text x="142" y="225.0" text-anchor="end" class="b-lbl">Peewee</text>
+<text x="142" y="225.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <g class="b-row">
-<title>Peewee: 16.5k/s</title>
+<title>SQLModel: 18.3k/s</title>
 <rect x="152" y="212" width="200" height="18" rx="4" class="b-track"/>
-<rect x="152" y="212" width="23.3" height="18" rx="4" class="b-peer"/>
-<text x="358" y="225.0" class="b-val">16.5k/s</text>
+<rect x="152" y="212" width="24.8" height="18" rx="4" class="b-peer"/>
+<text x="358" y="225.0" class="b-val">18.3k/s</text>
 </g>
 <g class="b-row">
-<title>Peewee: 6,868/s</title>
+<title>SQLModel: 9,694/s</title>
 <rect x="468" y="212" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="212" width="22.5" height="18" rx="4" class="b-peer"/>
-<text x="674" y="225.0" class="b-val">6,868/s</text>
+<rect x="468" y="212" width="30.0" height="18" rx="4" class="b-peer"/>
+<text x="674" y="225.0" class="b-val">9,694/s</text>
 </g>
-<text x="142" y="255.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<text x="142" y="255.0" text-anchor="end" class="b-lbl">Peewee</text>
 <g class="b-row">
-<title>SQLModel: 15.1k/s</title>
+<title>Peewee: 17.3k/s</title>
 <rect x="152" y="242" width="200" height="18" rx="4" class="b-track"/>
-<rect x="152" y="242" width="21.3" height="18" rx="4" class="b-peer"/>
-<text x="358" y="255.0" class="b-val">15.1k/s</text>
+<rect x="152" y="242" width="23.5" height="18" rx="4" class="b-peer"/>
+<text x="358" y="255.0" class="b-val">17.3k/s</text>
 </g>
 <g class="b-row">
-<title>SQLModel: 8,452/s</title>
+<title>Peewee: 7,042/s</title>
 <rect x="468" y="242" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="242" width="27.7" height="18" rx="4" class="b-peer"/>
-<text x="674" y="255.0" class="b-val">8,452/s</text>
+<rect x="468" y="242" width="21.8" height="18" rx="4" class="b-peer"/>
+<text x="674" y="255.0" class="b-val">7,042/s</text>
 </g>
 <text x="142" y="285.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <g class="b-row">
-<title>Django ORM: 11.9k/s</title>
+<title>Django ORM: 12.1k/s</title>
 <rect x="152" y="272" width="200" height="18" rx="4" class="b-track"/>
-<rect x="152" y="272" width="16.8" height="18" rx="4" class="b-peer"/>
-<text x="358" y="285.0" class="b-val">11.9k/s</text>
+<rect x="152" y="272" width="16.5" height="18" rx="4" class="b-peer"/>
+<text x="358" y="285.0" class="b-val">12.1k/s</text>
 </g>
 <g class="b-row">
-<title>Django ORM: 5,970/s</title>
+<title>Django ORM: 5,937/s</title>
 <rect x="468" y="272" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="272" width="19.6" height="18" rx="4" class="b-peer"/>
-<text x="674" y="285.0" class="b-val">5,970/s</text>
+<rect x="468" y="272" width="18.4" height="18" rx="4" class="b-peer"/>
+<text x="674" y="285.0" class="b-val">5,937/s</text>
 </g>
 <text x="20" y="326" class="b-s">Metric: rows/sec (higher is better) · upstream tortoise/orm-benchmarks (6a5b4eb) · ITERATIONS=1000, CONCURRENTS=10, PG 18</text>
 </svg>

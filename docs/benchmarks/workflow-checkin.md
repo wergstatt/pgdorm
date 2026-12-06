@@ -17,14 +17,14 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 <!-- dorm:bench workflow_checkin -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| **pgdorm** | **4.8M** (1.5M + 3.3M) | 2 | 0.32 ms | 2.42 ms |
-| SQLDataclass | **12.6M** (5.1M + 7.5M) | 9 | 0.32 ms | 5.35 ms |
-| Peewee | **13.7M** (6.1M + 7.7M) | 9 | 0.30 ms | 6.52 ms |
-| Tortoise ORM | **13.7M** (6.2M + 7.5M) | 10 | 0.33 ms | 5.11 ms |
-| Django ORM | **15.2M** (7.2M + 8.0M) | 9 | 0.24 ms | 5.67 ms |
-| SQLAlchemy 2 | **16.4M** (8.5M + 7.9M) | 9 | 0.38 ms | 8.25 ms |
-| SQLModel | **17.0M** (9.5M + 7.5M) | 9 | 0.32 ms | 6.48 ms |
-| Piccolo ORM | **17.9M** (10.1M + 7.9M) | 10 | 0.30 ms | 5.87 ms |
+| **pgdorm** | **5.4M** (1.5M + 3.9M) | 2 | 0.81 ms | 3.72 ms |
+| SQLDataclass | **12.7M** (5.1M + 7.5M) | 9 | 0.32 ms | 5.29 ms |
+| Peewee | **13.3M** (6.0M + 7.3M) | 9 | 0.30 ms | 5.61 ms |
+| Tortoise ORM | **13.5M** (6.2M + 7.3M) | 10 | 0.32 ms | 5.13 ms |
+| Django ORM | **15.3M** (7.2M + 8.1M) | 9 | 0.25 ms | 5.84 ms |
+| SQLAlchemy 2 | **15.7M** (8.6M + 7.1M) | 9 | 0.31 ms | 6.71 ms |
+| SQLModel | **17.1M** (9.4M + 7.7M) | 9 | 0.30 ms | 6.58 ms |
+| Piccolo ORM | **17.9M** (10.1M + 7.8M) | 10 | 0.31 ms | 5.75 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -43,7 +43,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.14.0` (pgdorm-wire (Rust)) · **2 RTTs** · **5.2M** instr · 2.66 ms · [`pgdorm_adapter.py`](../../bench/adapters/workflow_pgdorm.py)
+**pgdorm** `0.94.0` (pgdorm-wire (Rust)) · **2 RTTs** · **5.8M** instr · 3.00 ms · [`pgdorm_adapter.py`](../../bench/adapters/workflow_pgdorm.py)
 
 ```python title="bench/adapters/workflow_pgdorm.py"
 _PREP_WF_GUEST = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))
@@ -213,7 +213,7 @@ async def workflow_checkin_prepared(
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **9 RTTs** · **8.5M** instr · 8.25 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/workflow_sa.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **9 RTTs** · **8.6M** instr · 6.71 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/workflow_sa.py)
 
 ```python title="bench/adapters/workflow_sa.py"
 async def workflow_checkin(
@@ -270,7 +270,7 @@ async def workflow_checkin(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **9 RTTs** · **9.5M** instr · 6.48 ms · [`sqlmodel_adapter.py`](../../bench/adapters/workflow_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **9 RTTs** · **9.4M** instr · 6.58 ms · [`sqlmodel_adapter.py`](../../bench/adapters/workflow_sqlmodel.py)
 
 ```python title="bench/adapters/workflow_sqlmodel.py"
 async def workflow_checkin(
@@ -332,7 +332,7 @@ async def workflow_checkin(
 <details class="contender" data-label="SQLDataclass" markdown="1">
 <summary>SQLDataclass</summary>
 
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **9 RTTs** · **5.1M** instr · 5.35 ms · [`sqldataclass_adapter.py`](../../bench/adapters/workflow_sqldataclass.py)
+**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **9 RTTs** · **5.1M** instr · 5.29 ms · [`sqldataclass_adapter.py`](../../bench/adapters/workflow_sqldataclass.py)
 
 ```python title="bench/adapters/workflow_sqldataclass.py"
 async def workflow_checkin(
@@ -401,7 +401,7 @@ async def workflow_checkin(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **9 RTTs** · **7.2M** instr · 5.67 ms · [`django_adapter.py`](../../bench/adapters/workflow_django.py)
+**Django ORM** `6.1.3` (psycopg3) · **9 RTTs** · **7.2M** instr · 5.84 ms · [`django_adapter.py`](../../bench/adapters/workflow_django.py)
 
 ```python title="bench/adapters/workflow_django.py"
 async def workflow_checkin(
@@ -442,7 +442,7 @@ async def workflow_checkin(
 <details class="contender" data-label="Tortoise ORM" markdown="1">
 <summary>Tortoise ORM</summary>
 
-**Tortoise ORM** `1.1.9` (asyncpg) · **10 RTTs** · **6.2M** instr · 5.11 ms · [`tortoise_adapter.py`](../../bench/adapters/workflow_tortoise.py)
+**Tortoise ORM** `1.1.9` (asyncpg) · **10 RTTs** · **6.2M** instr · 5.13 ms · [`tortoise_adapter.py`](../../bench/adapters/workflow_tortoise.py)
 
 ```python title="bench/adapters/workflow_tortoise.py"
 async def workflow_checkin(
@@ -489,7 +489,7 @@ async def workflow_checkin(
 <details class="contender" data-label="Piccolo ORM" markdown="1">
 <summary>Piccolo ORM</summary>
 
-**Piccolo ORM** `1.39.0` (asyncpg) · **10 RTTs** · **10.1M** instr · 5.87 ms · [`piccolo_adapter.py`](../../bench/adapters/workflow_piccolo.py)
+**Piccolo ORM** `1.39.0` (asyncpg) · **10 RTTs** · **10.1M** instr · 5.75 ms · [`piccolo_adapter.py`](../../bench/adapters/workflow_piccolo.py)
 
 ```python title="bench/adapters/workflow_piccolo.py"
 async def workflow_checkin(
@@ -539,7 +539,7 @@ async def workflow_checkin(
 <details class="contender" data-label="Peewee" markdown="1">
 <summary>Peewee</summary>
 
-**Peewee** `4.5.3` (psycopg3) · **9 RTTs** · **6.1M** instr · 6.52 ms · [`peewee_adapter.py`](../../bench/adapters/workflow_peewee.py)
+**Peewee** `4.5.3` (psycopg3) · **9 RTTs** · **6.0M** instr · 5.61 ms · [`peewee_adapter.py`](../../bench/adapters/workflow_peewee.py)
 
 ```python title="bench/adapters/workflow_peewee.py"
 async def workflow_checkin(
