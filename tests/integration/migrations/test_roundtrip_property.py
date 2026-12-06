@@ -1,5 +1,6 @@
 """Live-PG 18 Hypothesis property tests for bind-mode scaffold & sync_schema round-trips."""
 
+import tempfile
 import uuid
 from dataclasses import dataclass
 
@@ -158,13 +159,18 @@ async def test_messy_pg18_schema_bind_and_sync_roundtrip(
         ],
     )
     try:
-        async with await pg.Pool.connect(pg_db.dsn, search_path=src_schema, max_size=2) as src_pool:
-            res = await pgm.scaffold_from_db(src_pool, schema=src_schema)
+        async with await pg.Pool.connect(
+            pg_db.dsn, search_path=src_schema, max_size=2, pool_mode=pg_info.pool_mode
+        ) as src_pool:
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                res = await pgm.scaffold_from_db(
+                    src_pool, schema=src_schema, migrations_dir=tmp_dir
+                )
             app = _exec_migration_app(res.code, f"<assimilate_{suffix}>")
             if spec.has_view:
-                assert len(app.views) >= 1
+                assert any("views" in p.parts for p in res.recovered_objects)
             if spec.has_sql_function or spec.has_trigger:
-                assert len(app.routines) >= 1
+                assert any("functions" in p.parts for p in res.recovered_objects)
 
             # Invariant A: scaffold() + plan_adoption compiles cleanly against the messy schema.
             adopted = await pgm.plan_adoption(
@@ -182,7 +188,7 @@ async def test_messy_pg18_schema_bind_and_sync_roundtrip(
         )
         fresh_app = _exec_migration_app(fresh_code, f"<fresh_{suffix}>")
         async with await pg.Pool.connect(
-            pg_db.dsn, search_path=fresh_schema, max_size=2
+            pg_db.dsn, search_path=fresh_schema, max_size=2, pool_mode=pg_info.pool_mode
         ) as fresh_pool:
             first = await pgm.sync_schema(
                 fresh_pool, fresh_app.tables, title="init_roundtrip", schema=fresh_schema

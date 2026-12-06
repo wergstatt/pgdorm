@@ -29,7 +29,7 @@ Instead of repeating the same boilerplate across seven stacks, the Assimilation 
 | **[Framework Differences](differences.md)** | Concept-grouped differential guide isolating where **Pure SQL**, **SQLAlchemy 2**, **SQLModel**, **Django ORM**, **Tortoise ORM**, **Piccolo ORM**, and **Peewee** genuinely differ from `pgdorm` (explicit schemas, PKs/M2M tables, Enums vs `TypeTable`, defaults/timestamps, and legacy migration ledgers). |
 | **[Field-Tested Patterns](field-patterns.md)** | Real-world PostgreSQL edge cases: `serial` → `IDENTITY` + sequence sync, non-`public` schemas & `--assimilate-enums`, PostGIS / `pg_depend` extension filtering, views/functions/triggers & `pgm.legacy_routines`, `UNLOGGED` tables, custom function defaults, canonical constraint renaming & `.matches()`, and rectangular N-D arrays. |
 | **[Porting Existing Apps](../guide/porting-existing-apps.md)** | Async-only bridging, `StrEnum` migration, slotted models, and zero-downtime cutover. |
-| **[Deal Breakers & Support Matrix](deal-breakers.md)** | Live `BLOCKER` findings (`INHERITS`, FDW, non-temporal `EXCLUDE`, multi-dim arrays, composite types) and exit-code `3` isolation strategies. |
+| **[Deal Breakers & Support Matrix](deal-breakers.md)** | Live `BLOCKER` findings (`INHERITS`, FDW, composite types, reserved `_pgdorm` schema) and exit-code `3` isolation strategies. |
 
 ---
 
@@ -145,7 +145,7 @@ async def apply_adoption(
 | **Missing FK indexes & `NOT VALID` constraints** | Auto-planned online (`CREATE INDEX CONCURRENTLY`, `VALIDATE CONSTRAINT`) in Phase 4 without blocking reads/writes. |
 | **Legacy migration tables** | Left completely untouched via `--ignore-table` / `MigrationApp(ignore_tables=...)` (`alembic_version`, `django_migrations`, `django_content_type`). |
 | **Views, matviews, triggers, routines, GIN/GiST/expression/`INCLUDE` indexes** | **Unmanaged** — never dropped, altered, or versioned in `_pgdorm`. Live SQL definitions are exported in `audit-schema --json`, and impact warnings flag every rename dependency. |
-| **Deal breakers (`INHERITS`, FDW, `EXCLUDE`, multi-dim arrays, composite types)** | Hard `BLOCKER` findings (`migratable=false`, exit code `3`) — see [Deal Breakers & Support Matrix](deal-breakers.md). |
+| **Deal breakers (`INHERITS`, FDW, composite types, `_pgdorm` schema)** | Hard `BLOCKER` findings (`migratable=false`, exit code `3`) — see [Deal Breakers & Support Matrix](deal-breakers.md). |
 
 <!-- dorm:nav -->
 ---

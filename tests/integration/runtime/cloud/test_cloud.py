@@ -179,9 +179,7 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
     tmp_path: Path,
     pg_info: PgContainerInfo,
 ) -> None:
-    if pg_info.is_external:
-        pytest.skip("Spins up a local TLS-enforcing PG 18 container")
-
+    _ = pg_info
     pki = _generate_ephemeral_pki(tmp_path)
     pg_hba = (
         "local all all trust\n"

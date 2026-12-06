@@ -251,7 +251,7 @@ def build_tasks(
                     "--pg=18",
                     "--pgbouncer",
                     "-m",
-                    "not docs",
+                    "integration",
                     "--check-readmes",
                 ),
                 deps=maturin_dep,

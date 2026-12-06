@@ -281,6 +281,8 @@ All remaining symbols in `pgdorm.typing.__all__` are direct re-exports of public
 ```python title="signature"
 PG18_IMAGE = "postgres:18-alpine"
 ```
+
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Default Docker image tag used by `postgres_container(...)`.
@@ -323,6 +325,8 @@ Recursive type of values formatted by the `pgdorm` Syrupy snapshot serializer.
 ```python title="signature"
 class TestDB(Pool): ...
 ```
+
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Test-scoped `Pool` subclass pinned to an isolated PostgreSQL schema (`search_path=schema`).
@@ -341,6 +345,8 @@ def assert_compiles(
     requires_pg19: bool | None = None,
 ) -> CompiledQuery: ...
 ```
+
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Compile `stmt` without a database connection and assert exact canonical SQL plus optional `param_types`, `cacheable`, and `requires_pg19` metadata.
@@ -355,6 +361,8 @@ def compile(
     search_path: str | None = None,
 ) -> CompiledQuery: ...
 ```
+
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Re-export of `pgdorm.compile` for pure-unit compilation tests.
@@ -365,6 +373,8 @@ Re-export of `pgdorm.compile` for pure-unit compilation tests.
 ```python title="signature"
 def make_syrupy_extension() -> type[_SnapshotExtensionProto]: ...
 ```
+
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Build a `syrupy` `AmberSnapshotExtension` subclass that deterministically serializes `Table`, `Range`, `Enum`, `UUID`, `datetime`, `ExplainPlan`, and `Trace` values and strips ephemeral schema prefixes.
@@ -375,6 +385,8 @@ Build a `syrupy` `AmberSnapshotExtension` subclass that deterministically serial
 ```python title="signature"
 def normalize_sql_for_docs(sql: str) -> str: ...
 ```
+
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Strip ephemeral per-test schema prefixes (`"t_<hex>".` and `"dorm_ro_...".`) from compiled SQL for stable snapshots and documentation.
@@ -392,6 +404,8 @@ def postgres_container(
     command: str | None = None,
 ) -> PostgresContainer: ...
 ```
+
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Construct a configured `testcontainers` PostgreSQL container (`driver=None`, defaulting to `PG18_IMAGE`).

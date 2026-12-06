@@ -7,15 +7,18 @@ lazy import complexipy
 
 from archmap.local_tables import local_table_counts
 from archmap.paths import BENCH_DIR, BUDGET_TOML, CRATES_DIR, PKG_ROOT, TOOLS_DIR, rel
+from docsgen.usage_index import UNREFERENCED_API_SECTIONS, collect_unreferenced_public_api
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Budget:
     module_loc: int
     function_cognitive: int
+    docs_branch_cov: float
     modules: dict[str, int]
     functions: dict[str, int]
     test_local_tables: dict[str, int]
+    unreferenced_public_api: dict[str, tuple[str, ...]]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -69,12 +72,17 @@ def file_complexity() -> dict[str, int]:
 def load_budget(path: Path = BUDGET_TOML) -> Budget:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     limits = data["limits"]
+    raw_unref = data.get("unreferenced_public_api", {})
     return Budget(
         module_loc=int(limits["module_loc"]),
         function_cognitive=int(limits["function_cognitive"]),
+        docs_branch_cov=float(limits.get("docs_branch_cov", 70.0)),
         modules={str(k): int(v) for k, v in data.get("modules", {}).items()},
         functions={str(k): int(v) for k, v in data.get("functions", {}).items()},
         test_local_tables={str(k): int(v) for k, v in data.get("test_local_tables", {}).items()},
+        unreferenced_public_api={
+            str(k): tuple(sorted(str(s) for s in v)) for k, v in raw_unref.items()
+        },
     )
 
 
@@ -87,6 +95,22 @@ def _overruns(values: dict[str, int], limit: int, caps: dict[str, int]) -> list[
     return out
 
 
+def unreferenced_api_violations(
+    grandfathered: dict[str, tuple[str, ...]],
+    current: dict[str, tuple[str, ...]] | None = None,
+) -> list[str]:
+    live = current if current is not None else collect_unreferenced_public_api()
+    out: list[str] = []
+    for section in UNREFERENCED_API_SECTIONS:
+        allowed = set(grandfathered.get(section, ()))
+        for sym in sorted(set(live.get(section, ())) - allowed):
+            out.append(
+                f"unreferenced public API `{section}:{sym}` has no live example "
+                "(add an example or run `archmap update --accept-new-debt`)"
+            )
+    return out
+
+
 def budget_violations(budget: Budget) -> list[str]:
     loc_over = _overruns(module_sizes(), budget.module_loc, budget.modules)
     cc_over = _overruns(function_complexity(), budget.function_cognitive, budget.functions)
@@ -95,6 +119,7 @@ def budget_violations(budget: Budget) -> list[str]:
         [o.describe("lines") for o in loc_over]
         + [o.describe("cognitive complexity") for o in cc_over]
         + [o.describe("local tables (use the Dormitory)") for o in tables_over]
+        + unreferenced_api_violations(budget.unreferenced_public_api)
     )
 
 
@@ -111,12 +136,40 @@ def _debt(values: dict[str, int], limit: int, caps: dict[str, int], accept: bool
     return debt
 
 
+def _tighten_unreferenced(
+    current: dict[str, tuple[str, ...]],
+    grandfathered: dict[str, tuple[str, ...]],
+    accept: bool,
+) -> dict[str, tuple[str, ...]]:
+    out: dict[str, tuple[str, ...]] = {}
+    for section in UNREFERENCED_API_SECTIONS:
+        live = set(current.get(section, ()))
+        if accept:
+            out[section] = tuple(sorted(live))
+        else:
+            allowed = set(grandfathered.get(section, ()))
+            out[section] = tuple(sorted(live & allowed))
+    return out
+
+
+def _format_toml_str_array(key: str, items: tuple[str, ...]) -> list[str]:
+    if not items:
+        return [f'"{key}" = []']
+    return [f'"{key}" = [', *(f'  "{s}",' for s in items), "]"]
+
+
 def render_budget(budget: Budget, *, accept_new_debt: bool) -> str:
     modules = _debt(module_sizes(), budget.module_loc, budget.modules, accept_new_debt)
     functions = _debt(
         function_complexity(), budget.function_cognitive, budget.functions, accept_new_debt
     )
     tables = _debt(local_table_counts(), 0, budget.test_local_tables, accept_new_debt)
+    unreferenced = _tighten_unreferenced(
+        collect_unreferenced_public_api(), budget.unreferenced_public_api, accept_new_debt
+    )
+    unref_lines: list[str] = []
+    for section in UNREFERENCED_API_SECTIONS:
+        unref_lines.extend(_format_toml_str_array(section, unreferenced[section]))
     lines = [
         "# Size & complexity ratchet, checked by tests/architecture/test_archmap.py.",
         "# `python tools/archmap update` only tightens caps; adding debt needs --accept-new-debt.",
@@ -124,6 +177,7 @@ def render_budget(budget: Budget, *, accept_new_debt: bool) -> str:
         "[limits]",
         f"module_loc = {budget.module_loc}  # AGENTS.md: focused modules of ~150-350 lines",
         f"function_cognitive = {budget.function_cognitive}  # SonarSource default threshold",
+        f"docs_branch_cov = {budget.docs_branch_cov}  # Docs example branch coverage floor (%)",
         "",
         "# Grandfathered modules over `module_loc`: path = line cap.",
         "[modules]",
@@ -138,6 +192,12 @@ def render_budget(budget: Budget, *, accept_new_debt: bool) -> str:
         "# `with pytest.raises(...)` (negative schema-rule tests) are not counted.",
         "[test_local_tables]",
         *(f'"{k}" = {v}' for k, v in tables.items()),
+        "",
+        "# Grandfathered public API symbols and CLI subcommands not yet used in live examples/",
+        "# (excludes pgdorm.typing pure annotation aliases). Enforced by `docsgen check` and",
+        "# automatically shrunk by `tools/archmap update` as tutorials cover more symbols.",
+        "[unreferenced_public_api]",
+        *unref_lines,
         "",
     ]
     return "\n".join(lines)

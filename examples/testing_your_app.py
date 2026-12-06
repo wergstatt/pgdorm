@@ -1,12 +1,22 @@
-# Testing your pgdorm app: RTT budgets, EXPLAIN index assertions, SQL checks, and live ERDs.
+# Testing your pgdorm app: pgdorm.testing helpers, RTT budgets, EXPLAIN proofs, and template DBs.
 
 import asyncio
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
+from pgdorm.testing import (
+    PG18_IMAGE,
+    TestDB,
+    assert_compiles,
+    compile_query,
+    make_syrupy_extension,
+    normalize_sql_for_docs,
+    postgres_container,
+)
 from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room
 
 SCHEMA = "ex_testing_your_app"
+SCRATCH_DB = "ex_testing_lab_clone"
 
 
 async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
@@ -58,10 +68,50 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     # => ERD generated from 7 tables (valid_svg=True)
 
 
+async def verify_testing_toolkit(pool: pg.Pool) -> None:
+    # 5. Offline SQL compilation & assertions with pgdorm.testing (zero DB needed).
+    probe_q = (
+        pg.select(Dormitory)
+        .columns(Dormitory.code)
+        .where(Dormitory.country == "PT")
+        .order_by(Dormitory.code.asc())
+    )
+    compiled = compile_query(probe_q)
+    assert_compiles(
+        probe_q,
+        compiled.sql,
+        param_types=("VARCHAR(2)",),
+        cacheable=True,
+    )
+    normalized = normalize_sql_for_docs('SELECT code FROM "t_abcdef012345".dormitory')
+    assert normalized == "SELECT code FROM dormitory"
+    print(f"offline compile verified: {compiled.param_types} ({normalized})")
+    # => offline compile verified: ('VARCHAR(2)',) (SELECT code FROM dormitory)
+
+    # 6. Typed Syrupy snapshot extension & single-source PostgreSQL 18 container helper.
+    snapshot_ext = make_syrupy_extension()
+    container = postgres_container(image=PG18_IMAGE)
+    assert container.image == PG18_IMAGE
+    print(f"testing helpers ready: {snapshot_ext.__name__} / {container.image}")
+    # => testing helpers ready: PgdormSnapshotExtension / postgres:18-alpine
+
+    # 7. Wrap a Pool in TestDB and clone/drop an isolated template database over native wire DDL.
+    test_db = TestDB(pool, schema=SCHEMA)
+    assert test_db.schema == SCHEMA
+    await test_db.drop_database(SCRATCH_DB, if_exists=True, force=True)
+    await test_db.create_database(SCRATCH_DB, template="template0")
+    try:
+        print(f"template DB cloned: {SCRATCH_DB} (schema={test_db.schema})")
+        # => template DB cloned: ex_testing_lab_clone (schema=ex_testing_your_app)
+    finally:
+        await test_db.drop_database(SCRATCH_DB, if_exists=True, force=True)
+
+
 async def run(pool: pg.Pool) -> None:
     await pool.create_all(*ACT1_TABLES)
     dorm, _, _ = await seed_lisbon_dorm(pool)
     await verify_app_invariants(pool, dorm.dormitory_id)
+    await verify_testing_toolkit(pool)
 
 
 async def main() -> None:

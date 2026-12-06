@@ -677,7 +677,7 @@ coverage-combine:
 integration-pgbouncer:
   extends: .integration-base
   script:
-    - uv run --no-sync pytest -n 4 --pg=18 --pgbouncer -m "not docs" --check-readmes --junitxml=junit-pgbouncer.xml -v
+    - uv run --no-sync pytest -n 4 --pg=18 --pgbouncer -m integration --check-readmes --junitxml=junit-pgbouncer.xml -v
   artifacts:
     when: always
     expire_in: 1 week

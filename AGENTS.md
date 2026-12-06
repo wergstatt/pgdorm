@@ -17,13 +17,17 @@ Python user code (model/, query/, runtime/)
 | `python/pgdorm/` | Strictly layered facades: `_pgdorm` <- `model/` <- `query/` <- `runtime/` <- `migrate/` <- `typing` <- `pgdorm` <- `testing` |
 | `crates/` | `pgdorm-ir` (schema/types/ERD/errors), `pgdorm-compiler` (`SqlWriter`, AST, DDL/DML/SELECT), `pgdorm-wire` (Tokio PG v3), `pgdorm-py` (PyO3 `abi3t-py315`) |
 | `tests/` | 4-tier pyramid (0-mock): `unit/`, `integration/` (live PG 18/19 & PgBouncer), `docs/`, `typing/`, `architecture/` |
-| `tools/` & `bench/` | `docsgen/`, `archmap/` (architecture maps + budget ratchet), `release.py`, `repo_hygiene.py`, 7-ORM benchmark & regression suite |
-| `examples/` & `docs/` | Executable *Elephant Dormitory* tutorials (`examples/<NNN>_<slug>.py` + `__wire__/`) and MkDocs site |
+| `tools/` & `bench/` | `docsgen/`, `archmap/` (architecture maps + budget ratchet), `sync.py`, `repo_lint.py`, `release.py`, `repo_hygiene.py`, 8-ORM benchmark & regression suite |
+| `examples/` & `docs/` | Executable *Elephant Dormitory* tutorials (`examples/<slug>.py` + `__wire__/`), `docs/cookbook/` recipes, and MkDocs site |
 
 **Fast local commands (0 Docker, ~5s):**
 - Rebuild the editable Rust extension (Homebrew `rustup` before `~/.cargo/bin`):
   `PATH="/opt/homebrew/opt/rustup/bin:$PATH" uv run --no-sync maturin develop`
 - Always pass `--no-sync` to `uv run` after `maturin develop` so `uv` does not replace the editable extension.
+- Sync generated artifacts in topological order:
+  `uv run --no-sync python tools/sync.py` (`--fast` default, 0 Docker: `gen-erds` -> `docsgen sync` -> `tests/README.md` -> `archmap update`; pass `--live` to refresh PG 18 examples/plans/onboarding snapshots first).
+- Run single-pass AST repo lint (subprocess allowlist & Python 3.15 invariants, ~0.8s):
+  `uv run --no-sync python tools/repo_lint.py`
 - Run fast unit, typing, and architecture checks (`--snapshot-warn-unused` avoids syrupy failing on unselected integration snapshots):
   `uv run --no-sync pytest -m "unit or typing or architecture" --snapshot-warn-unused`
 - Run Ruff only on code directories (`python tests examples tools bench`) — bare `ruff format` touches fenced code inside `docs/**/*.md` and trips `docsgen check`.
@@ -90,7 +94,7 @@ Python user code (model/, query/, runtime/)
   - When a test needs something the Dormitory lacks, grow the Dormitory through the story: a table with a story reason in a chapter or field note, plus a `FEATURES` ledger owner (`examples/_features.py`). Its ERDs, `dorm:` docs regions and wire transcripts then regenerate, so a coverage gap refreshes tests and docs together.
   - Legacy local tables are counted per file in `[test_local_tables]` of `tools/archmap/budget.toml` (checked by `tests/architecture/test_archmap.py`). The count only shrinks; never pass `--accept-new-debt` to grow it.
 - **Single-source container & Domain fixtures (`tests/test_support/`)**:
-  - Use `pgdorm.testing.postgres_container(...)` / `PG18_IMAGE` (lazy PEP 810 `testcontainers` import) instead of duplicating `PostgresContainer("postgres:18-alpine", ...)` in new harnesses.
+  - Use `pgdorm.testing.postgres_container(...)` / `PG18_IMAGE` (lazy PEP 810 `testcontainers` import) instead of duplicating `PostgresContainer("postgres:18-alpine", ...)` in new harnesses, and use native wire DDL (`Pool.create_database(..., template=)` / `Pool.drop_database(..., force=True)`) instead of `psql` subprocesses for scratch database cloning and teardown.
   - Never put test-only hacks in `examples/schema.py`; a Dormitory table needs a story reason. Re-export through `tests/test_support/dorm.py`.
   - Fixtures: `dorm_seeded` (worker read-only), `dorm_db` (worker writable with 1-RTT pipelined `DELETE` reset), `pg_db` (per-test `t_<hex>` schema).
   - Markers: `@pytest.mark.pg("==18" | ">=19")`, `@pytest.mark.pool_mode("direct" | "transaction")`. Default local runs target `--pg=18`; pass `--pg=18,19` and `--pgbouncer` for full matrix.
@@ -102,9 +106,9 @@ Python user code (model/, query/, runtime/)
   - `test_typing_invariants.py`: `_pgdorm.pyi` no-`Any`/no-dead-stubs/`*IrSpec` parity, `# typing-boundary:` on `Any`/`cast`, `# ty: ignore` parity, sorted `__all__` & pure-type `pgdorm.typing`.
   - `test_ci_parity.py`: zero `from __future__ import annotations`, `.gitlab-ci.yml` `python-typecheck` / `.pre-commit-config.yaml` root parity.
   - `test_readme.py`: `tests/README.md` generator & verification.
-- **Coverage gates**:
+- **Coverage gates (Docs-First `coverage combine == 100%`)**:
   - Pure unit gate: `pytest -m unit --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100`
-  - Core gate: `pytest -n 4 -m "not docs" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=100`
+  - Docs-anchored combined gate: run `pytest -m docs` (ratcheted by `[limits].docs_branch_cov` in `tools/archmap/budget.toml`) + `pytest -n 4 -m "not docs"` with `--cov=pgdorm --cov-branch`, then `coverage combine` + `coverage report --fail-under=100`.
   - Rust: `cargo llvm-cov --workspace --exclude pgdorm-py --fail-under-lines 62`
 
 ---
@@ -112,8 +116,8 @@ Python user code (model/, query/, runtime/)
 ## Documentation, Architecture Maps & Benchmarks
 
 - **Root `README.md` is strictly human-written**: Agents and `tools/docsgen` must **never** overwrite, expand, or auto-sync `README.md` unless explicitly instructed by the user.
-- **The Elephant Dormitory (`docs/`, `tools/docsgen/`, `examples/`)**: `tools/docsgen/story.py` is the single source of truth for `mkdocs.yml` nav, story tables, and `examples/README.md`. Use `<!-- dorm:... -->` / `<!-- /dorm:... -->` sync regions (`uv run --no-sync python tools/docsgen sync`), `examples/_tools.py gen-erds` / `sync-names`, and verify with `docsgen check` + `mkdocs build --strict`.
-- **Architecture Maps (`tools/archmap/`, `docs/backstage/architecture.md`)**: `tools/archmap update` renders theme-aware SVGs (`grimp`, `cargo-modules`, `cargo metadata`, Graphviz `tred`+`dot`) and updates `snapshot.json` + `budget.toml` without needing Graphviz in CI (`archmap check --rust` pre-push).
+- **The Elephant Dormitory (`docs/`, `docs/cookbook/`, `tools/docsgen/`, `examples/`)**: `tools/docsgen/story.py` is the single source of truth for `mkdocs.yml` nav, story tables, and `examples/README.md`, with stable `examples/<slug>.py` filenames (no numeric prefixes) and standalone recipes in `docs/cookbook/`. Use `<!-- dorm:... -->` / `<!-- /dorm:... -->` sync regions (`uv run --no-sync python tools/sync.py`), and verify with `docsgen check` (which also enforces `[unreferenced_public_api]` from `tools/archmap/budget.toml` and prose truthfulness lints) + `mkdocs build --strict`.
+- **Architecture Maps (`tools/archmap/`, `docs/backstage/architecture.md`)**: `tools/archmap update` renders theme-aware SVGs (`grimp`, `cargo-modules`, `cargo metadata`, Graphviz `tred`+`dot`) and updates `snapshot.json` + `budget.toml` (auto-shrinking `[unreferenced_public_api]` as tutorials cover more symbols) without needing Graphviz in CI (`archmap check --rust` pre-push).
 - **Benchmarks (`bench/`, `docs/benchmarks/index.md`)**: 7-ORM x 7-workload subprocess/wire-proxy suite (`[dependency-groups] bench` only) plus 0-flakiness `bench/check.py` regression gate in `pre-push` (`__slots__ <= 450 B/row`, 1-RTT/O(1) SQL, zero-copy Arrow Python heap `<= 64 KiB`). Sync charts via `bench/results.json`.
 
 ---

@@ -11,6 +11,8 @@ from pgdorm.testing import (
     TestDB,
 )
 from tests.test_support.dorm import Dormitory, RatePlan, Region
+from tests.test_support.factories import create_dorm_schema
+from tests.test_support.pg_catalog import PgDatabase
 
 
 def _dorm(code: str, name: str, *, country: str = "DE") -> Dormitory:
@@ -248,40 +250,49 @@ async def test_savepoints_subxact_guardrail_and_retry_transaction(dorm_db: TestD
 
 
 async def test_pg_stat_statements_o1_queryid_and_readme(
-    dorm_db: TestDB,
+    pg_db: TestDB,
     pg_snapshot: Any,
     pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
-    dorm = await dorm_db.one(
+    await create_dorm_schema(pg_db)
+    dorm = await pg_db.one(
         pg.insert(Dormitory).values(_dorm("STAT-1", "Stats")).returning(Dormitory)
     )
 
     inserted_ids: list[Any] = []
     for batch_size in (1, 10, 50):
         batch = [Region(code=f"S{batch_size}_{i}", name=f"ev_{i}") for i in range(batch_size)]
-        rows = await dorm_db.all(
+        rows = await pg_db.all(
             pg.insert_many(Region, batch).returning(Region).tag("pipelining.o1_insert_many")
         )
         inserted_ids.extend(r.region_id for r in rows)
 
-        found = await dorm_db.all(
+        found = await pg_db.all(
             pg.select(Region)
             .where(Region.region_id.in_any(inserted_ids[:batch_size]))
             .tag("pipelining.o1_in_any")
         )
         assert len(found) == batch_size
 
+    (current_dbid,) = await pg_db.one(
+        pg.select(PgDatabase)
+        .columns(PgDatabase.oid)
+        .where(PgDatabase.datname == pg.func("current_database"))
+    )
+
     class PgStatStatements(pg.Table, schema="public", read_only=True):
+        dbid: pg.Col[int] = pg.col()
         queryid: pg.Col[int] = pg.col()
         calls: pg.Col[int] = pg.col()
         query: pg.Col[str] = pg.col()
 
-    ins_stats = await dorm_db.all(
+    ins_stats = await pg_db.all(
         pg.select(PgStatStatements)
         .columns(PgStatStatements.queryid, PgStatStatements.calls, PgStatStatements.query)
         .where(
-            PgStatStatements.query.like("%core.region%")
+            (PgStatStatements.dbid == current_dbid)
+            & PgStatStatements.query.like("%core.region%")
             & PgStatStatements.query.like("%/* op:pipelining.o1_insert_many */%")
             & PgStatStatements.query.not_like("%pg_stat_statements%")
         )
@@ -289,11 +300,12 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
     assert len(ins_stats) == 1, f"Expected O(1) queryid for UNNEST insert_many, got {ins_stats}"
     assert ins_stats[0][1] >= 3
 
-    sel_stats = await dorm_db.all(
+    sel_stats = await pg_db.all(
         pg.select(PgStatStatements)
         .columns(PgStatStatements.queryid, PgStatStatements.calls, PgStatStatements.query)
         .where(
-            PgStatStatements.query.like("%core.region%")
+            (PgStatStatements.dbid == current_dbid)
+            & PgStatStatements.query.like("%core.region%")
             & PgStatStatements.query.like("%/* op:pipelining.o1_in_any */%")
             & PgStatStatements.query.not_like("%pg_stat_statements%")
         )
@@ -309,7 +321,7 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
     )
     from pgdorm.migrate import snapshot_from_tables
 
-    plan_fk = await dorm_db.explain(q_fk, disable_seqscan=True)
+    plan_fk = await pg_db.explain(q_fk, disable_seqscan=True)
     plan_fk.assert_no_seq_scan()
     rp_snap = snapshot_from_tables(RatePlan, schema="desk").tables["rate_plan"]
     fk_idx = next(u.name for u in rp_snap.unique_constraints if u.columns[0] == "dormitory_id")
@@ -320,7 +332,7 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
         .where(Region.region_id.in_any(inserted_ids[:10]))
         .tag("pipelining.o1_in_any")
     )
-    plan_any = await dorm_db.explain(q_any, disable_seqscan=True)
+    plan_any = await pg_db.explain(q_any, disable_seqscan=True)
     plan_any.assert_no_seq_scan()
     assert any(name.startswith("pk_") for name in plan_any.index_names)
 
