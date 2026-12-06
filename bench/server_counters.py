@@ -42,7 +42,7 @@ def _discover_native_pg_pids(dsn: str) -> tuple[int, ...]:
                 return ()
             cur.execute("SELECT pid FROM pg_stat_activity WHERE pid IS NOT NULL")
             pids = {int(r[0]) for r in cur.fetchall()}
-    except Exception:
+    except Exception:  # noqa: BLE001 — optional best-effort probe
         return ()
 
     # Include postmaster parent and any auxiliary children sharing the same postmaster.
@@ -140,7 +140,7 @@ class ServerTimeReader:
                 cur.execute("SELECT COALESCE(SUM(total_exec_time), 0) FROM pg_stat_statements")
                 cur.fetchone()
             self._conn = conn
-        except Exception:
+        except Exception:  # noqa: BLE001 — optional pg_stat_statements probe
             self._conn = None
 
     def read_ms(self) -> float | None:
@@ -155,7 +155,7 @@ class ServerTimeReader:
                 )
                 row = cur.fetchone()
                 return float(row[0]) if row and row[0] is not None else None
-        except Exception:
+        except Exception:  # noqa: BLE001 — optional pg_stat_statements probe
             return None
 
     def close(self) -> None:
