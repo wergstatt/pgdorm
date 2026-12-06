@@ -153,9 +153,6 @@ ignore = [
     "FBT001",   # Positional booleans are idiomatic in SQL expr helpers and PyO3 FFI.
     "FBT003",
     # Temporary ignores — enabled and fixed one rule family per commit:
-    "TRY004",
-    "TRY300",
-    "TRY301",
     "ANN001",
     "ANN202",
     "S105",
@@ -177,6 +174,7 @@ max-args = 8
 "python/**" = ["PT"]
 "python/pgdorm/migrate/_cli/_app.py" = ["T201"]
 "examples/**" = ["PT", "T201", "INP001"]
+"examples/transactions_locks_queue.py" = ["TRY301"]
 "bench/**" = ["PT", "T201", "INP001", "DJ", "PLC0415", "PLR0913", "PLR0915", "PLW0603", "S105", "S106", "S311", "S603", "S607", "S608"]
 "tools/**" = ["T201", "INP001", "S106", "S108", "S310", "S314", "S603", "S607"]
 "tools/docsgen/**" = ["PT", "PLR0913"]

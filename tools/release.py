@@ -132,7 +132,7 @@ def read_cargo_version(root: Path = REPO_ROOT) -> Version:
     data = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     raw = data["workspace"]["package"]["version"]
     if not isinstance(raw, str):
-        raise ValueError("Cargo.toml [workspace.package].version must be a string.")
+        raise ValueError("Cargo.toml [workspace.package].version must be a string.")  # noqa: TRY004
     return Version.parse(raw)
 
 
@@ -220,7 +220,7 @@ def read_cargo_version_at_ref(ref: str, *, root: Path = REPO_ROOT) -> Version:
     data = tomllib.loads(res.stdout)
     raw = data["workspace"]["package"]["version"]
     if not isinstance(raw, str):
-        raise ValueError(f"{ref}:Cargo.toml [workspace.package].version must be a string.")
+        raise ValueError(f"{ref}:Cargo.toml [workspace.package].version must be a string.")  # noqa: TRY004
     return Version.parse(raw)
 
 

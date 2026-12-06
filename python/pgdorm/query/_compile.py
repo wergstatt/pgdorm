@@ -145,7 +145,7 @@ def compile_copy_to(
                     "use db.arrow(stmt) for parameterized queries."
                 )
             if not isinstance(source._source, TableSource):
-                raise ValueError("copy_to_arrow requires a Table-backed Select")
+                raise ValueError("copy_to_arrow requires a Table-backed Select")  # noqa: TRY004
             tbl = source._source.table
             match source._projection:
                 case SelectedCols(cols=cols):

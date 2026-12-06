@@ -294,7 +294,7 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
                 select_expr(func("has_database_privilege", func("current_database"), "CREATE"))
             )
             can_create_schema = bool(can_create_raw)
-            raise _RollbackProbe
+            raise _RollbackProbe  # noqa: TRY301 — intentional rollback of doctor probe tx
     except _RollbackProbe:
         pass
     return [

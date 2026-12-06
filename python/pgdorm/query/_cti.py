@@ -192,7 +192,7 @@ def compile_insert_subtype[T: Table](
     cls = stmt._table
     info = cls.__pg_inheritance__
     if not isinstance(info, CtiSubtypeInfo):  # pragma: no cover - guarded by pg.insert_subtype()
-        raise ValueError(f"{cls.__name__} is not a joined=True CTI subtype")
+        raise ValueError(f"{cls.__name__} is not a joined=True CTI subtype")  # noqa: TRY004
 
     values_map = dict(stmt._values)
     if info.disjoint is not None and info.disjoint.discriminator_col not in values_map:

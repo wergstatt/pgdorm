@@ -165,7 +165,6 @@ async def _run_tx_group(
                     ddl_lock_key=f"pgdorm_ddl:{target_schema}",
                     ledger=group_ledger_rows(migration_id, group),
                 )
-            return
         except PostgresError as exc:
             if exc.sqlstate == _LOCK_NOT_AVAILABLE_SQLSTATE:
                 if attempt < attempts:
@@ -193,6 +192,8 @@ async def _run_tx_group(
                 pool, migration_id, failed_idx, failed_step, elapsed_ms, str(exc)
             )
             raise
+        else:
+            return
 
 
 async def _run_non_tx_step(
@@ -279,7 +280,6 @@ async def execute_plan(
             duration_ms=total_ms,
             detail=f"Completed {len(plan.steps)} step(s)",
         )
-        return rec, live_after
     except BaseException as exc:
         total_ms = int((time.monotonic() - started) * 1000)
         await fail_migration(
@@ -289,3 +289,5 @@ async def execute_plan(
             error_detail=str(exc),
         )
         raise
+    else:
+        return rec, live_after
