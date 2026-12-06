@@ -33,6 +33,7 @@ fn test_fk(
         auto_index: true,
         deferrable: false,
         initially_deferred: false,
+        enforced: true,
     }
 }
 

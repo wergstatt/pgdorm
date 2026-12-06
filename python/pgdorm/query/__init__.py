@@ -88,6 +88,7 @@ from pgdorm.query._funcs import (
     percentile_disc,
     string_agg,
 )
+from pgdorm.query._into import compile_pydantic_tuple_validator
 from pgdorm.query._joins import CteTarget, JoinLintError
 from pgdorm.query._lateral import LateralSubquery, lateral
 from pgdorm.query._merge import Merge, merge
@@ -182,6 +183,7 @@ __all__ = [
     "compile_copy_from",
     "compile_copy_to",
     "compile_create_partition",
+    "compile_pydantic_tuple_validator",
     "compile_stage_batch",
     "compile_statement",
     "compile_type_table_seed",

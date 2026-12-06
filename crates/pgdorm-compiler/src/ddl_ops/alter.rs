@@ -190,6 +190,56 @@ pub(super) fn compile_column_attr_ddl(stmt: &DdlStmt) -> String {
     }
 }
 
+fn compile_add_fk(
+    schema: &str,
+    table: &str,
+    fk: &super::DdlFk,
+    not_valid: bool,
+    enforced: bool,
+) -> String {
+    let eff_enforced = fk.enforced && enforced;
+    let clause = format_fk_clause(&FkClauseSpec {
+        name: Some(&fk.name),
+        cols: &fk.columns,
+        ref_schema: Some(fk.ref_schema.as_deref().unwrap_or(schema)),
+        ref_table: &fk.ref_table,
+        ref_cols: &fk.ref_columns,
+        on_delete: fk.on_delete.as_deref(),
+        deferrable: fk.deferrable,
+        initially_deferred: fk.initially_deferred,
+        enforced: eff_enforced,
+    });
+    let nv = if not_valid && eff_enforced {
+        " NOT VALID"
+    } else {
+        ""
+    };
+    alter_table(schema, table, format_args!("ADD {clause}{nv}"))
+}
+
+fn compile_add_check(
+    schema: &str,
+    table: &str,
+    name: &str,
+    expr_sql: &str,
+    not_valid: bool,
+    enforced: bool,
+) -> String {
+    let nv = if not_valid && enforced {
+        " NOT VALID"
+    } else {
+        ""
+    };
+    alter_table(
+        schema,
+        table,
+        format_args!(
+            "ADD {}{nv}",
+            format_check_clause(Some(name), expr_sql, enforced)
+        ),
+    )
+}
+
 pub(super) fn compile_constraint_ddl(stmt: &DdlStmt) -> String {
     match stmt {
         DdlStmt::AddTemporalConstraint {
@@ -212,34 +262,16 @@ pub(super) fn compile_constraint_ddl(stmt: &DdlStmt) -> String {
             table,
             fk,
             not_valid,
-        } => {
-            let clause = format_fk_clause(&FkClauseSpec {
-                name: Some(&fk.name),
-                cols: &fk.columns,
-                ref_schema: Some(fk.ref_schema.as_deref().unwrap_or(schema)),
-                ref_table: &fk.ref_table,
-                ref_cols: &fk.ref_columns,
-                on_delete: fk.on_delete.as_deref(),
-                deferrable: fk.deferrable,
-                initially_deferred: fk.initially_deferred,
-            });
-            let nv = if *not_valid { " NOT VALID" } else { "" };
-            alter_table(schema, table, format_args!("ADD {clause}{nv}"))
-        }
+            enforced,
+        } => compile_add_fk(schema, table, fk, *not_valid, *enforced),
         DdlStmt::AddCheck {
             schema,
             table,
             name,
             expr_sql,
             not_valid,
-        } => {
-            let nv = if *not_valid { " NOT VALID" } else { "" };
-            alter_table(
-                schema,
-                table,
-                format_args!("ADD {}{nv}", format_check_clause(Some(name), expr_sql)),
-            )
-        }
+            enforced,
+        } => compile_add_check(schema, table, name, expr_sql, *not_valid, *enforced),
         DdlStmt::AddUnique {
             schema,
             table,
@@ -282,6 +314,23 @@ pub(super) fn compile_constraint_ddl(stmt: &DdlStmt) -> String {
                 format_ident_list(columns)
             ),
         ),
+        DdlStmt::AlterConstraintEnforced {
+            schema,
+            table,
+            name,
+            enforced,
+        } => {
+            let mode = if *enforced {
+                "ENFORCED"
+            } else {
+                "NOT ENFORCED"
+            };
+            alter_table(
+                schema,
+                table,
+                format_args!("ALTER CONSTRAINT {} {mode}", quote_ident(name)),
+            )
+        }
         _ => unreachable!("non-constraint variant"),
     }
 }

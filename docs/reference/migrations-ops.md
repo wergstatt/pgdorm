@@ -148,6 +148,23 @@ class AlterColumnType(_TableOp):
 
 AlterColumnType(*, table: str, column: str, old_type: str | None = None, new_type: str, using_sql: str | None = None)
 
+### `AlterConstraintEnforced` {#AlterConstraintEnforced}
+
+<!-- dorm:sig pgdorm.migrate:AlterConstraintEnforced -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AlterConstraintEnforced(_TableOp):
+    op_kind: ClassVar[str] = "alter_constraint_enforced"
+    table: str
+    name: str
+    enforced: bool
+```
+
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+<!-- /dorm:sig -->
+
+AlterConstraintEnforced(*, table: str, name: str, enforced: bool)
+
 ### `AnalyzeTable` {#AnalyzeTable}
 
 <!-- dorm:sig pgdorm.migrate:AnalyzeTable -->
@@ -487,6 +504,7 @@ type MigrationOp = (
     | AddCheck
     | AddUnique
     | AddPrimaryKey
+    | AlterConstraintEnforced
     | RestartIdentity
     | DropConstraint
     | RenameConstraint

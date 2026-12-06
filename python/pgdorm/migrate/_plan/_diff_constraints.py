@@ -13,6 +13,7 @@ from pgdorm.migrate._plan._ops import (
     AddPrimaryKey,
     AddTemporalConstraint,
     AddUnique,
+    AlterConstraintEnforced,
     DropConstraint,
     MigrationOp,
     RenameConstraint,
@@ -49,12 +50,20 @@ def _temporal_sig(tc: TemporalSnapshot) -> tuple[tuple[str, ...], str, bool]:
 
 
 def _rename_and_validate(
-    tname: str, old_name: str, new_name: str, *, validated: bool
+    tname: str,
+    old_name: str,
+    new_name: str,
+    *,
+    validated: bool,
+    cur_enforced: bool = True,
+    des_enforced: bool = True,
 ) -> list[MigrationOp]:
     ops: list[MigrationOp] = []
     if old_name != new_name:
         ops.append(RenameConstraint(table=tname, old_name=old_name, new_name=new_name))
-    if not validated:
+    if cur_enforced != des_enforced:
+        ops.append(AlterConstraintEnforced(table=tname, name=new_name, enforced=des_enforced))
+    elif des_enforced and not validated:
         ops.append(ValidateConstraint(table=tname, name=new_name))
     return ops
 
@@ -95,9 +104,15 @@ def _diff_foreign_keys(
     des_fk_by_sig = {_fk_sig(f, schema): f for f in des.foreign_keys}
     for fk_sig, fk in cur_fk_by_sig.items():
         if fk_sig in des_fk_by_sig:
+            des_fk = des_fk_by_sig[fk_sig]
             ops.extend(
                 _rename_and_validate(
-                    tname, fk.name, des_fk_by_sig[fk_sig].name, validated=fk.validated
+                    tname,
+                    fk.name,
+                    des_fk.name,
+                    validated=fk.validated,
+                    cur_enforced=fk.enforced,
+                    des_enforced=des_fk.enforced,
                 )
             )
         elif fk.name not in preserved:
@@ -148,10 +163,12 @@ def _diff_named_checks(
         cmp_chk = canon_chk_by_name[name]
         matched_cur.add(name)
         matched_des.add(name)
-        if _check_sig(cur_chk) not in (_check_sig(des_chk), _check_sig(cmp_chk)):
+        if _check_sig(cur_chk) not in (_check_sig(des_chk), _check_sig(cmp_chk)) or (
+            cur_chk.enforced != des_chk.enforced
+        ):
             ops.append(DropConstraint(table=tname, name=name, constraint_kind=_CK.CHECK))
             ops.append(AddCheck(table=tname, check=des_chk))
-        elif not cur_chk.validated:
+        elif des_chk.enforced and not cur_chk.validated:
             ops.append(ValidateConstraint(table=tname, name=name))
     return ops, matched_cur, matched_des
 
@@ -181,11 +198,21 @@ def _diff_checks(
     for chk in rem_cur:
         sig = _check_sig(chk)
         if sig in rem_des_by_sig:
-            ops.extend(
-                _rename_and_validate(
-                    tname, chk.name, rem_des_by_sig[sig].name, validated=chk.validated
+            des_chk = rem_des_by_sig[sig]
+            if chk.enforced != des_chk.enforced:
+                ops.append(DropConstraint(table=tname, name=chk.name, constraint_kind=_CK.CHECK))
+                ops.append(AddCheck(table=tname, check=des_chk))
+            else:
+                ops.extend(
+                    _rename_and_validate(
+                        tname,
+                        chk.name,
+                        des_chk.name,
+                        validated=chk.validated,
+                        cur_enforced=chk.enforced,
+                        des_enforced=des_chk.enforced,
+                    )
                 )
-            )
         elif chk.name not in preserved:
             ops.append(DropConstraint(table=tname, name=chk.name, constraint_kind=_CK.CHECK))
     for chk in rem_des:

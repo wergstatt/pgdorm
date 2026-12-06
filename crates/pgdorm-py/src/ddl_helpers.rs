@@ -2,12 +2,77 @@
 
 use pgdorm_compiler::{
     ddl::{format_create_index_sql, qualify_table, CreateIndexSqlSpec},
-    DdlStmt, GrantScope,
+    DdlColumn, DdlFk, DdlStmt, GrantScope,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-use crate::schema::PyCreateTableSpec;
+#[derive(FromPyObject)]
+pub(crate) struct PyDdlColSpec(
+    String,
+    String,
+    bool,
+    bool,
+    Option<String>,
+    Option<String>,
+    bool,
+);
+
+#[derive(FromPyObject)]
+pub(crate) struct PyDdlFkSpec(
+    String,
+    Vec<String>,
+    Option<String>,
+    String,
+    Vec<String>,
+    Option<String>,
+    bool,
+    bool,
+    bool,
+);
+
+impl From<PyDdlColSpec> for DdlColumn {
+    fn from(s: PyDdlColSpec) -> Self {
+        Self {
+            name: s.0,
+            pg_type: s.1,
+            nullable: s.2,
+            identity: s.3,
+            default_sql: s.4,
+            generated_expr: s.5,
+            generated_stored: s.6,
+        }
+    }
+}
+
+impl From<PyDdlFkSpec> for DdlFk {
+    fn from(s: PyDdlFkSpec) -> Self {
+        Self {
+            name: s.0,
+            columns: s.1,
+            ref_schema: s.2,
+            ref_table: s.3,
+            ref_columns: s.4,
+            on_delete: s.5,
+            deferrable: s.6,
+            initially_deferred: s.7,
+            enforced: s.8,
+        }
+    }
+}
+
+#[derive(FromPyObject)]
+pub(crate) struct PyCreateTableSpec {
+    pub(crate) schema: String,
+    pub(crate) name: String,
+    pub(crate) columns: Vec<PyDdlColSpec>,
+    pub(crate) pk_columns: Vec<String>,
+    pub(crate) uniques: Vec<(String, Vec<String>, bool)>,
+    pub(crate) temporals: Vec<(String, Vec<String>, String, bool)>,
+    pub(crate) fks: Vec<PyDdlFkSpec>,
+    pub(crate) checks: Vec<(String, String, bool)>,
+    pub(crate) partition_by: Option<(String, Vec<String>)>,
+}
 
 pub(crate) fn build_create_table(spec: PyCreateTableSpec) -> DdlStmt {
     DdlStmt::CreateTable {
@@ -138,7 +203,7 @@ pub fn build_alter_column_type(
 
 pub fn build_temp_scratch(
     name: String,
-    columns: Vec<crate::schema::PyDdlColSpec>,
+    columns: Vec<PyDdlColSpec>,
     checks: Vec<(String, String)>,
 ) -> DdlStmt {
     DdlStmt::CreateTempScratch {
@@ -212,11 +277,7 @@ pub(crate) fn build_rename_table(schema: String, old_name: String, new_name: Str
     }
 }
 
-pub(crate) fn build_add_column(
-    schema: String,
-    table: String,
-    column: crate::schema::PyDdlColSpec,
-) -> DdlStmt {
+pub(crate) fn build_add_column(schema: String, table: String, column: PyDdlColSpec) -> DdlStmt {
     DdlStmt::AddColumn {
         schema,
         table,

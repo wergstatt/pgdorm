@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -11,7 +12,15 @@ from pgdorm.testing import (
     TestDB,
 )
 from tests.integration.features.pg18.schema import ShopOrder
-from tests.test_support.dorm import Rate, RoomAssignment, RoomCategory
+from tests.test_support.dorm import (
+    Dormitory,
+    Rate,
+    Region,
+    Room,
+    RoomAssignment,
+    RoomCategory,
+    RoomCategoryType,
+)
 from tests.test_support.factories import seed_full_dorm
 
 
@@ -237,3 +246,183 @@ async def test_rate_temporal_unique_rejects_overlapping_prices(dorm_db: TestDB) 
         .order_by(Rate.valid_during.asc())
     )
     assert prices == [(Decimal("240.00"),), (Decimal("260.00"),)]
+
+
+async def test_not_enforced_constraints_ddl_introspect_and_alter_roundtrip(pg_db: TestDB) -> None:
+    await pg_db.create_all(Region, Dormitory, RoomCategoryType)
+    await pg_db.create_schema("ops")
+
+    ops_base = pgm.snapshot_from_tables(Room, schema="ops")
+    room_tbl = ops_base.tables["room"]
+    dorm_fk = next(f for f in room_tbl.foreign_keys if f.columns == ("dormitory_id",))
+    weight_ck = next(c for c in room_tbl.checks if "max_weight_kg" in c.expr_sql)
+
+    # 1. Create ops.room with NOT ENFORCED CHECK + cross-schema FK via migration on live PG 18.
+    un_room = replace(
+        room_tbl,
+        foreign_keys=tuple(
+            replace(f, enforced=False, validated=False) if f.name == dorm_fk.name else f
+            for f in room_tbl.foreign_keys
+        ),
+        checks=tuple(
+            replace(c, enforced=False, validated=False) if c.name == weight_ck.name else c
+            for c in room_tbl.checks
+        ),
+    )
+    snap_un = pgm.SchemaSnapshot(schema="ops", tables={"room": un_room})
+    empty = pgm.SchemaSnapshot(schema="ops", tables={})
+    m_init = pgm.Migration(
+        version="20261206_aaaaaa",
+        title="init_not_enforced",
+        ops=pgm.diff_snapshots(empty, snap_un),
+    )
+    await pgm.upgrade_schema(pg_db, (m_init,), schema="ops", schemas=("core", "ops"))
+
+    # Live introspection reads conenforced=False with zero drift.
+    live_un = await pgm.introspect_schema(pg_db, "ops")
+    live_fk = next(f for f in live_un.tables["room"].foreign_keys if f.name == dorm_fk.name)
+    live_ck = next(c for c in live_un.tables["room"].checks if c.name == weight_ck.name)
+    assert live_fk.enforced is False
+    assert live_ck.enforced is False
+    canon_un = await pgm.canonicalize_snapshot_with_pg(pg_db, snap_un)
+    assert pgm.diff_snapshots(live_un, snap_un, canonical_desired=canon_un) == ()
+
+    # Violating both NOT ENFORCED FK (dormitory_id=999999) and CHECK (max_weight_kg=10) succeeds!
+    (bad_id,) = await pg_db.one(
+        pg.insert(Room)
+        .values(
+            Room(
+                dormitory_id=999_999,
+                room_category_type_id=RoomCategory.BUNK,
+                number="UN-1",
+                floor=1,
+                max_weight_kg=10,
+                max_guests=2,
+            )
+        )
+        .returning(Room.room_id)
+    )
+    await pg_db.execute(pg.delete(Room).where(Room.room_id == bad_id))
+
+    # Seed a valid parent Region + Dormitory + Room before enabling enforcement.
+    (reg_id,) = await pg_db.one(
+        pg.insert(Region).values(Region(code="EU", name="Europe")).returning(Region.region_id)
+    )
+    (dorm_id,) = await pg_db.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                region_id=reg_id,
+                code="LIS",
+                name="Lisbon",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2025, 1, 1),
+            )
+        )
+        .returning(Dormitory.dormitory_id)
+    )
+    await pg_db.execute(
+        pg.insert(Room).values(
+            Room(
+                dormitory_id=dorm_id,
+                room_category_type_id=RoomCategory.BUNK,
+                number="OK-1",
+                floor=1,
+                max_weight_kg=1000,
+                max_guests=2,
+            )
+        )
+    )
+
+    # 2. Flip NOT ENFORCED -> ENFORCED via diff_snapshots + AlterConstraintEnforced.
+    snap_en = pgm.SchemaSnapshot(
+        schema="ops",
+        tables={
+            "room": replace(
+                un_room,
+                foreign_keys=tuple(
+                    replace(f, enforced=True, validated=True) if f.name == dorm_fk.name else f
+                    for f in un_room.foreign_keys
+                ),
+                checks=tuple(
+                    replace(c, enforced=True, validated=True) if c.name == weight_ck.name else c
+                    for c in un_room.checks
+                ),
+            )
+        },
+    )
+    canon_en = await pgm.canonicalize_snapshot_with_pg(pg_db, snap_en)
+    ops_en = pgm.diff_snapshots(live_un, snap_en, canonical_desired=canon_en)
+    assert ops_en == (
+        pgm.AlterConstraintEnforced(table="room", name=dorm_fk.name, enforced=True),
+        pgm.DropConstraint(
+            table="room", name=weight_ck.name, constraint_kind=pgm.enums.ConstraintKind.CHECK
+        ),
+        pgm.AddCheck(table="room", check=replace(weight_ck, enforced=True, validated=True)),
+    )
+    m_en = pgm.Migration(version="20261206_aaaaab", title="enforce_room_constraints", ops=ops_en)
+    await pgm.upgrade_schema(pg_db, (m_init, m_en), schema="ops", schemas=("core", "ops"))
+
+    live_en = await pgm.introspect_schema(pg_db, "ops")
+    assert pgm.diff_snapshots(live_en, snap_en, canonical_desired=canon_en) == ()
+    with pytest.raises(pg.CheckViolationError):
+        await pg_db.execute(
+            pg.insert(Room).values(
+                Room(
+                    dormitory_id=dorm_id,
+                    room_category_type_id=RoomCategory.BUNK,
+                    number="BAD-CK",
+                    floor=1,
+                    max_weight_kg=10,
+                    max_guests=2,
+                )
+            )
+        )
+    with pytest.raises(pg.ForeignKeyViolationError):
+        await pg_db.execute(
+            pg.insert(Room).values(
+                Room(
+                    dormitory_id=999_999,
+                    room_category_type_id=RoomCategory.BUNK,
+                    number="BAD-FK",
+                    floor=1,
+                    max_weight_kg=1000,
+                    max_guests=2,
+                )
+            )
+        )
+
+    # 3. Flip FK ENFORCED -> NOT ENFORCED + AddCheck(..., enforced=False) online=True.
+    extra_ck = pgm.CheckSnapshot(
+        name="ck_room_floor_soft", expr_sql="floor >= 0", validated=False, enforced=False
+    )
+    m_off = pgm.Migration(
+        version="20261206_aaaaac",
+        title="relax_fk_and_add_soft_floor",
+        ops=(
+            pgm.AlterConstraintEnforced(table="room", name=dorm_fk.name, enforced=False),
+            pgm.AddCheck(table="room", check=extra_ck),
+        ),
+    )
+    await pgm.upgrade_schema(
+        pg_db, (m_init, m_en, m_off), schema="ops", schemas=("core", "ops"), online=True
+    )
+    live_relaxed = await pgm.introspect_schema(pg_db, "ops")
+    fks = {f.name: f for f in live_relaxed.tables["room"].foreign_keys}
+    cks = {c.name: c for c in live_relaxed.tables["room"].checks}
+    assert fks[dorm_fk.name].enforced is False
+    assert cks["ck_room_floor_soft"].enforced is False
+    await pg_db.execute(
+        pg.insert(Room).values(
+            Room(
+                dormitory_id=999_999,
+                room_category_type_id=RoomCategory.BUNK,
+                number="SOFT-1",
+                floor=-1,
+                max_weight_kg=1000,
+                max_guests=2,
+            )
+        )
+    )

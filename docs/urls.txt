@@ -960,6 +960,7 @@
 /reference/migrations-ops/#addunique-addunique
 /reference/migrations-ops/#altercolumnexpression-altercolumnexpression
 /reference/migrations-ops/#altercolumntype-altercolumntype
+/reference/migrations-ops/#alterconstraintenforced-alterconstraintenforced
 /reference/migrations-ops/#analyzetable-analyzetable
 /reference/migrations-ops/#createindex-createindex
 /reference/migrations-ops/#createpolicy-createpolicy

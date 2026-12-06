@@ -1,3 +1,4 @@
+from collections import defaultdict
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
 
@@ -214,3 +215,31 @@ def decode_confdeltype(
         )
         return f"SET NULL ({names})"
     return _FK_ACTIONS.get(code)
+
+
+type IndexedConstraints = tuple[
+    dict[int, tuple[int, ...]],
+    dict[int, str],
+    dict[tuple[int, int], tuple[str, bool]],
+    dict[int, list[ResultRow]],
+    set[int],
+]
+
+
+def index_constraints(con_rows: Sequence[ResultRow]) -> IndexedConstraints:
+    pk_order: dict[int, tuple[int, ...]] = {}
+    pk_name_by_rel: dict[int, str] = {}
+    nn_by_col: dict[tuple[int, int], tuple[str, bool]] = {}
+    cons_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
+    con_idx_oids: set[int] = set()
+    for row in con_rows:
+        relid, conname, contype = as_int(row[0]), str(row[1]), str(row[2])
+        conkey, conindid = as_int_list(row[4]), as_int(row[9])
+        if conindid > 0:
+            con_idx_oids.add(conindid)
+        if contype == "p":
+            pk_order[relid], pk_name_by_rel[relid] = tuple(conkey), conname
+        elif contype == "n" and len(conkey) == 1:
+            nn_by_col[(relid, conkey[0])] = (conname, bool(row[3]))
+        cons_by_rel[relid].append(row)
+    return pk_order, pk_name_by_rel, nn_by_col, cons_by_rel, con_idx_oids

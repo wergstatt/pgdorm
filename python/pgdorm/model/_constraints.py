@@ -77,8 +77,9 @@ __all__ = [
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Check:
     expr_sql: str
+    enforced: bool = True
 
-    def __init__(self, predicate: Expr[bool]) -> None:
+    def __init__(self, predicate: Expr[bool], *, enforced: bool = True) -> None:
         if not isinstance(predicate, ExprBase):
             raise TypeError(
                 f"pg.Check(...) expects a typed pg.Expr[bool] predicate, got "
@@ -86,15 +87,17 @@ class Check:
                 "column expressions such as `pg.Check(cls.retries >= 0)`."
             )
         object.__setattr__(self, "expr_sql", predicate._rust.to_ddl_sql())
+        object.__setattr__(self, "enforced", enforced)
 
 
-def make_legacy_check(expr_sql: str) -> Check:
+def make_legacy_check(expr_sql: str, *, enforced: bool = True) -> Check:
     """Internal helper for `pgdorm.migrate.legacy_check` (never exposed on root `pg`)."""
     stripped = expr_sql.strip()
     if not stripped:
         raise ValueError("pgm.legacy_check(...) requires a non-empty SQL predicate")
     inst = object.__new__(Check)
     object.__setattr__(inst, "expr_sql", stripped)
+    object.__setattr__(inst, "enforced", enforced)
     return inst
 
 
@@ -154,6 +157,7 @@ class ForeignKey:
     auto_index: bool = True
     deferrable: bool = False
     initially_deferred: bool = False
+    enforced: bool = True
 
     def __init__(
         self,
@@ -164,6 +168,7 @@ class ForeignKey:
         auto_index: bool = True,
         deferrable: bool = False,
         initially_deferred: bool = False,
+        enforced: bool = True,
     ) -> None:
         if not isinstance(on_delete, SetNull):
             _require_enum(on_delete, OnDelete, param="on_delete")
@@ -177,6 +182,7 @@ class ForeignKey:
         object.__setattr__(self, "auto_index", auto_index)
         object.__setattr__(self, "deferrable", deferrable)
         object.__setattr__(self, "initially_deferred", initially_deferred)
+        object.__setattr__(self, "enforced", enforced)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

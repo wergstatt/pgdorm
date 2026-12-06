@@ -86,6 +86,7 @@ pub struct ForeignKeyDef {
     pub auto_index: bool,
     pub deferrable: bool,
     pub initially_deferred: bool,
+    pub enforced: bool,
 }
 
 /// PostgreSQL index access method (`USING <method>`).
@@ -148,6 +149,7 @@ pub enum TempMode {
 pub struct CheckConstraint {
     pub name: Option<String>,
     pub expr_sql: String,
+    pub enforced: bool,
 }
 
 /// Table-level `UNIQUE (col1, col2, ...)` constraint.

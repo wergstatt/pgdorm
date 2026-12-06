@@ -309,8 +309,9 @@ fn ddl_compiler_produces_balanced_sql_250_cases() {
                     on_delete: Some("CASCADE".into()),
                     deferrable: false,
                     initially_deferred: false,
+                    enforced: true,
                 }],
-                checks: vec![(format!("chk_{idx}"), "\"id\" > 0".into())],
+                checks: vec![(format!("chk_{idx}"), "\"id\" > 0".into(), true)],
                 partition_by: None,
             },
             1 => DdlStmt::AddColumn {

@@ -134,6 +134,7 @@ def _resolve_foreign_key_constraint(
         auto_index=constraint.auto_index,
         deferrable=constraint.deferrable,
         initially_deferred=constraint.initially_deferred,
+        enforced=constraint.enforced,
     )
 
 
@@ -287,10 +288,12 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
                         cls, constraint, columns, _resolve_ref, seen_index_names
                     )
                 )
-            case Check(expr_sql=expr_sql):
+            case Check(expr_sql=expr_sql, enforced=enforced):
                 chk_name = auto_ck_ident(cls.__pg_table__, expr_sql)
                 _register_constraint_name(cls, chk_name, seen_constraint_names)
-                cls.__pg_resolved_checks__.append(ResolvedCheck(name=chk_name, expr_sql=expr_sql))
+                cls.__pg_resolved_checks__.append(
+                    ResolvedCheck(name=chk_name, expr_sql=expr_sql, enforced=enforced)
+                )
             case ForeignKey():
                 rfk = _resolve_foreign_key_constraint(cls, constraint, _resolve_ref)
                 assert rfk.name is not None

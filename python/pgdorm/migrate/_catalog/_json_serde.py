@@ -42,6 +42,7 @@ def dataclass_to_json_dict(obj: _DataclassProto) -> JsonObject:
         for f in fields(obj)
         if not (f.name in _SPARSE_DEFAULTS and not getattr(obj, f.name))
         and not (f.name == "using" and getattr(obj, f.name) == "btree")
+        and not (f.name == "enforced" and f.default is True and getattr(obj, f.name) is True)
     }
 
 

@@ -208,6 +208,7 @@ def collect_inline_fks(
             auto_index=c.fk.auto_index,
             deferrable=c.fk.deferrable,
             initially_deferred=c.fk.initially_deferred,
+            enforced=c.fk.enforced,
         )
         for col_name in order
         if (c := columns[col_name]).fk is not None
@@ -282,6 +283,7 @@ def resolve_self_fks(
             auto_index=sfk.auto_index,
             deferrable=sfk.deferrable,
             initially_deferred=sfk.initially_deferred,
+            enforced=sfk.enforced,
         )
         fk_name = auto_fk_ident(table_name, (c.name,), table_name, (ref_col,))
         register_constraint_name(cls_name, table_name, fk_name, seen_constraint_names)
@@ -296,6 +298,7 @@ def resolve_self_fks(
                 auto_index=sfk.auto_index,
                 deferrable=sfk.deferrable,
                 initially_deferred=sfk.initially_deferred,
+                enforced=sfk.enforced,
             )
         )
     return out

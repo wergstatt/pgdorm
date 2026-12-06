@@ -140,9 +140,10 @@ def _build_fks_and_indexes(
                 ref_table=fk_spec.ref_table,
                 ref_columns=fk_spec.ref_columns,
                 on_delete=_canonical_on_delete(fk_spec.on_delete, fk_spec.on_delete_columns),
-                validated=True,
+                validated=fk_spec.enforced,
                 deferrable=fk_spec.deferrable,
                 initially_deferred=fk_spec.initially_deferred,
+                enforced=fk_spec.enforced,
             )
         )
     return tuple(sorted(fks, key=lambda f: f.name)), tuple(sorted(indexes, key=lambda i: i.name))
@@ -180,7 +181,8 @@ def _snapshot_one_table(tbl: AnyTable, schema: str) -> TableSnapshot:
                 CheckSnapshot(
                     name=chk.name or auto_ck_ident(spec.name, chk.expr_sql),
                     expr_sql=normalize_sql_expr(chk.expr_sql) or chk.expr_sql,
-                    validated=True,
+                    validated=chk.enforced,
+                    enforced=chk.enforced,
                 )
                 for chk in spec.checks
             ),

@@ -2,6 +2,7 @@
 
 use crate::ddl_ops::comment::CommentTarget;
 use crate::ddl_ops::plpgsql::PlpgsqlStmt;
+use crate::ddl_ops::routine::{FunctionArg, FunctionBody, FunctionParallel, FunctionVolatility};
 use crate::ddl_ops::trigger::CreateTriggerSpec;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +26,7 @@ pub struct DdlFk {
     pub on_delete: Option<String>,
     pub deferrable: bool,
     pub initially_deferred: bool,
+    pub enforced: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,32 +44,6 @@ pub struct IdentitySeqOptions {
     pub max_value: Option<i64>,
     pub cache: Option<i64>,
     pub cycle: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FunctionArg {
-    pub name: String,
-    pub pg_type: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FunctionVolatility {
-    Immutable,
-    Stable,
-    Volatile,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FunctionParallel {
-    Safe,
-    Restricted,
-    Unsafe,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FunctionBody {
-    ReturnExpr(String),
-    BeginAtomic(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,7 +74,7 @@ pub enum DdlStmt {
         uniques: Vec<(String, Vec<String>, bool)>,
         temporals: Vec<(String, Vec<String>, String, bool)>,
         fks: Vec<DdlFk>,
-        checks: Vec<(String, String)>,
+        checks: Vec<(String, String, bool)>,
         partition_by: Option<(String, Vec<String>)>,
     },
     CreateTempScratch {
@@ -203,6 +179,7 @@ pub enum DdlStmt {
         table: String,
         fk: DdlFk,
         not_valid: bool,
+        enforced: bool,
     },
     AddCheck {
         schema: String,
@@ -210,6 +187,7 @@ pub enum DdlStmt {
         name: String,
         expr_sql: String,
         not_valid: bool,
+        enforced: bool,
     },
     AddUnique {
         schema: String,
@@ -251,6 +229,12 @@ pub enum DdlStmt {
         schema: String,
         table: String,
         name: String,
+    },
+    AlterConstraintEnforced {
+        schema: String,
+        table: String,
+        name: String,
+        enforced: bool,
     },
     CreateIndex {
         schema: String,

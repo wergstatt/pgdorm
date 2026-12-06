@@ -39,8 +39,8 @@ class CreateTableDdlSpec:
     pk_columns: list[str]
     uniques: list[tuple[str, list[str], bool]]
     temporals: list[tuple[str, list[str], str, bool]]
-    fks: list[tuple[str, list[str], str | None, str, list[str], str | None, bool, bool]]
-    checks: list[tuple[str, str]]
+    fks: list[tuple[str, list[str], str | None, str, list[str], str | None, bool, bool, bool]]
+    checks: list[tuple[str, str, bool]]
     partition_by: tuple[str, list[str]] | None = None
 
 
@@ -179,7 +179,7 @@ class CreateTable(_BaseOp):
                         for t in tbl.temporal_constraints
                     ],
                     fks=[fk_spec(fk) for fk in tbl.foreign_keys if fk.name not in defer],
-                    checks=[(c.name, c.expr_sql) for c in tbl.checks],
+                    checks=[(c.name, c.expr_sql, c.enforced) for c in tbl.checks],
                     partition_by=part,
                 )
             ),
