@@ -21,13 +21,13 @@ from pgdorm.migrate._plan._op_base import (
     CreateIndexDdlSpec,
     OperationDependency,
     _TableOp,
-    cols_key,
     dep,
     dep_absent,
     expr_referenced_columns,
     fk_spec,
     ident_len_hazards,
     require_table,
+    uq_cols_key,
     with_table,
 )
 from pgdorm.migrate.enums import ConstraintKind, DependencyState
@@ -62,7 +62,7 @@ class AddForeignKey(_TableOp):
             dep("table", eff, self.table),
             dep("table", rs, fk.ref_table),
             dep_absent("constraint", eff, self.table, fk.name),
-            dep("unique", rs, fk.ref_table, cols_key(fk.ref_columns)),
+            dep("unique", rs, fk.ref_table, uq_cols_key(fk.ref_columns)),
             dep_absent("pk", rs, fk.ref_table),
         }
         req.update(dep("col", eff, self.table, c) for c in fk.columns)
@@ -177,7 +177,7 @@ class AddUnique(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        return frozenset({dep("unique", schema, self.table, cols_key(self.unique.columns))})
+        return frozenset({dep("unique", schema, self.table, uq_cols_key(self.unique.columns))})
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
@@ -259,7 +259,7 @@ class AddPrimaryKey(_TableOp):
     ) -> frozenset[OperationDependency]:
         return frozenset(
             {
-                dep("unique", schema, self.table, cols_key(self.columns)),
+                dep("unique", schema, self.table, uq_cols_key(self.columns)),
                 dep("pk", schema, self.table),
             }
         )

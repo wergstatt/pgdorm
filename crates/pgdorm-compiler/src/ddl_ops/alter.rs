@@ -6,7 +6,8 @@ use crate::ddl::{
 };
 
 use super::{
-    alter_col, alter_table, format_column_ddl, format_pg_type_sql, DdlStmt, IdentitySeqOptions,
+    alter_col, alter_table, format_column_ddl, format_pg_type_sql, BackfillEnumFkSpec, DdlStmt,
+    IdentitySeqOptions,
 };
 
 fn format_identity_options(opts: &IdentitySeqOptions) -> Option<String> {
@@ -412,10 +413,50 @@ pub(super) fn compile_comment_ddl(stmt: &DdlStmt) -> String {
     }
 }
 
+pub(super) fn compile_backfill_enum_fk(spec: &BackfillEnumFkSpec) -> String {
+    let target = qualify_table(Some(&spec.schema), &spec.table);
+    let type_tbl = qualify_table(Some(&spec.type_schema), &spec.type_table);
+    let mut w = crate::writer::SqlWriter::new(None);
+    w.push_str("UPDATE ");
+    w.push_str(&target);
+    w.push_str("\nSET ");
+    w.push_str(&quote_ident(&spec.fk_col));
+    w.push_str(" = _tt.");
+    w.push_str(&quote_ident(&spec.type_pk));
+    w.push_str("\nFROM ");
+    w.push_str(&type_tbl);
+    w.push_str(" AS _tt\nWHERE ");
+    w.push_str(&target);
+    w.push_str(".");
+    w.push_str(&quote_ident(&spec.old_col));
+    w.push_str("::TEXT = _tt.code");
+    w.sql
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{compile_comment_ddl, CommentTarget};
-    use crate::ddl_ops::ast::DdlStmt;
+    use super::{compile_backfill_enum_fk, compile_comment_ddl, CommentTarget};
+    use crate::ddl_ops::ast::{BackfillEnumFkSpec, DdlStmt};
+
+    #[test]
+    fn emits_backfill_enum_fk_update_with_quoting() {
+        let sql = compile_backfill_enum_fk(&BackfillEnumFkSpec {
+            schema: "public".into(),
+            table: "user".into(),
+            fk_col: "role_type_id".into(),
+            old_col: "role".into(),
+            type_schema: "public".into(),
+            type_table: "role_type".into(),
+            type_pk: "role_type_id".into(),
+        });
+        assert_eq!(
+            sql,
+            "UPDATE public.\"user\"\n\
+             SET role_type_id = _tt.role_type_id\n\
+             FROM public.role_type AS _tt\n\
+             WHERE public.\"user\".role::TEXT = _tt.code"
+        );
+    }
 
     #[test]
     fn emits_comments_for_all_targets_and_null() {

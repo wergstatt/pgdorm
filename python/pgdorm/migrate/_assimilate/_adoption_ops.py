@@ -1,7 +1,12 @@
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
-from pgdorm.migrate._assimilate._adoption import AdoptionImpactWarning, AdoptionMap, TableMapping
+from pgdorm.migrate._assimilate._adoption import (
+    AdoptionImpactWarning,
+    AdoptionMap,
+    TableMapping,
+    assimilate_table_name,
+)
 from pgdorm.migrate._assimilate._audit import CatalogExtras
 from pgdorm.migrate._catalog import (
     AdoptionTargetError,
@@ -11,13 +16,16 @@ from pgdorm.migrate._catalog import (
     normalize_pg_type,
 )
 from pgdorm.migrate._plan import (
+    AddColumn,
     AddForeignKey,
     AddUnique,
     AlterColumnType,
+    BackfillEnumFk,
     DropConstraint,
     MigrationOp,
     RenameColumn,
     RenameTable,
+    SetNotNull,
     apply_ops,
     diff_snapshots,
     expr_referenced_columns,
@@ -391,10 +399,10 @@ def _rebind_table_fks(
     proj_tables: dict[str, TableSnapshot],
     demoted_pk_targets: dict[str, tuple[str, ...]],
     schema: str,
-) -> tuple[list[MigrationOp], list[AddForeignKey], set[tuple[str, tuple[str, ...]]]]:
+) -> tuple[list[MigrationOp], list[AddForeignKey], set[tuple[str, frozenset[str]]]]:
     drops: list[MigrationOp] = []
     adds: list[AddForeignKey] = []
-    tx_uq: set[tuple[str, tuple[str, ...]]] = set()
+    tx_uq: set[tuple[str, frozenset[str]]] = set()
     child_schema = child_tbl.schema or schema
     remaining_fks = []
     for fk in child_tbl.foreign_keys:
@@ -412,7 +420,7 @@ def _rebind_table_fks(
                 )
             )
             adds.append(AddForeignKey(table=child_name, fk=fk, schema=child_schema))
-            tx_uq.add((fk.ref_table, demoted_cols))
+            tx_uq.add((fk.ref_table, frozenset(demoted_cols)))
         else:
             remaining_fks.append(fk)
     if len(remaining_fks) != len(child_tbl.foreign_keys):
@@ -424,10 +432,10 @@ def _rebind_demoted_pk_fks(
     proj_tables: dict[str, TableSnapshot],
     demoted_pk_targets: dict[str, tuple[str, ...]],
     schema: str,
-) -> tuple[list[MigrationOp], list[AddForeignKey], set[tuple[str, tuple[str, ...]]]]:
+) -> tuple[list[MigrationOp], list[AddForeignKey], set[tuple[str, frozenset[str]]]]:
     drops: list[MigrationOp] = []
     adds: list[AddForeignKey] = []
-    tx_uq_targets: set[tuple[str, tuple[str, ...]]] = set()
+    tx_uq_targets: set[tuple[str, frozenset[str]]] = set()
     if not demoted_pk_targets:
         return drops, adds, tx_uq_targets
     for child_name, child_tbl in sorted(proj_tables.items()):
@@ -438,6 +446,111 @@ def _rebind_demoted_pk_fks(
         adds.extend(t_adds)
         tx_uq_targets.update(t_uq)
     return drops, adds, tx_uq_targets
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _EnumBackfillPlan:
+    table: str
+    fk_col: str
+    old_col: str
+    type_schema: str
+    type_table: str
+    type_pk: str
+    needs_not_null: bool
+    not_null_constraint: str | None
+
+
+def _enum_type_table_map(
+    adoption: AdoptionMap, desired: SchemaSnapshot
+) -> dict[str, TableSnapshot]:
+    mapping: dict[str, TableSnapshot] = {}
+    for enum_name in sorted(adoption.enum_types):
+        norm = normalize_pg_type(enum_name)
+        short = norm.rsplit(".", 1)[-1]
+        base_target = assimilate_table_name(short, as_type_table=True)
+        tt = desired.tables.get(base_target)
+        if tt is None:
+            stem = f"{base_target.removesuffix('_type')}_v"
+            tt = next(
+                (
+                    t
+                    for tname, t in sorted(desired.tables.items())
+                    if tname.startswith(stem) and tname.endswith("_type") and t.type_seeds
+                ),
+                None,
+            )
+        if tt is not None:
+            mapping[norm] = tt
+            mapping.setdefault(short, tt)
+    return mapping
+
+
+def _plan_table_enum_backfills(
+    tname: str,
+    cur_tbl: TableSnapshot,
+    des_tbl: TableSnapshot,
+    enum_tt_map: Mapping[str, TableSnapshot],
+    default_schema: str,
+) -> list[_EnumBackfillPlan]:
+    cur_cols, des_cols = cur_tbl.column_map(), des_tbl.column_map()
+    used_fk_cols: set[str] = set()
+    plans: list[_EnumBackfillPlan] = []
+    for col in cur_tbl.columns:
+        if col.name in des_cols:
+            continue
+        norm_ty = normalize_pg_type(col.pg_type)
+        tt = enum_tt_map.get(norm_ty) or enum_tt_map.get(norm_ty.rsplit(".", 1)[-1])
+        if tt is None:
+            continue
+        fk = next(
+            (
+                f
+                for f in des_tbl.foreign_keys
+                if len(f.columns) == 1
+                and len(f.ref_columns) == 1
+                and f.ref_table == tt.name
+                and f.columns[0] not in cur_cols
+                and f.columns[0] not in used_fk_cols
+            ),
+            None,
+        )
+        if fk is None:
+            continue
+        fk_col_name = fk.columns[0]
+        des_col = des_cols.get(fk_col_name)
+        if des_col is None:  # pragma: no cover - FK column always exists in desired table
+            continue
+        used_fk_cols.add(fk_col_name)
+        plans.append(
+            _EnumBackfillPlan(
+                table=tname,
+                fk_col=fk_col_name,
+                old_col=col.name,
+                type_schema=fk.ref_schema or tt.schema or default_schema,
+                type_table=tt.name,
+                type_pk=fk.ref_columns[0],
+                needs_not_null=not des_col.nullable,
+                not_null_constraint=des_col.not_null_constraint,
+            )
+        )
+    return plans
+
+
+def _collect_enum_backfills(
+    projected: SchemaSnapshot, desired: SchemaSnapshot, adoption: AdoptionMap
+) -> dict[tuple[str, str], _EnumBackfillPlan]:
+    if not adoption.enum_types:
+        return {}
+    enum_tt_map = _enum_type_table_map(adoption, desired)
+    if not enum_tt_map:
+        return {}
+    plans: dict[tuple[str, str], _EnumBackfillPlan] = {}
+    for tname in sorted(set(projected.tables) & set(desired.tables)):
+        for plan in _plan_table_enum_backfills(
+            tname, projected.tables[tname], desired.tables[tname], enum_tt_map, desired.schema
+        ):
+            plans[(plan.table, plan.fk_col)] = plan
+    return plans
 
 
 def _is_cosmetic_varchar_to_text(old_type: str, new_type: str) -> bool:
@@ -468,13 +581,35 @@ def _view_dependent_target_cols(
 def _stamp_op_schema(
     op: MigrationOp, table_schemas: Mapping[str, str], default_schema: str
 ) -> MigrationOp:
-    if isinstance(op, (DropConstraint, AddForeignKey, RenameColumn)) and op.schema is None:
+    if (
+        isinstance(op, (DropConstraint, AddForeignKey, RenameColumn, BackfillEnumFk))
+        and op.schema is None
+    ):
         return replace(op, schema=table_schemas.get(op.table, default_schema))
     if (
         isinstance(op, RenameTable) and op.schema is None
     ):  # pragma: no cover - schema stamped on build
         return replace(op, schema=table_schemas.get(op.old_name, default_schema))
     return op
+
+
+def _expand_enum_backfill(op: AddColumn, bf: _EnumBackfillPlan) -> list[MigrationOp]:
+    expanded: list[MigrationOp] = [
+        replace(op, column=replace(op.column, nullable=True, not_null_constraint=None)),
+        BackfillEnumFk(
+            table=bf.table,
+            fk_col=bf.fk_col,
+            old_col=bf.old_col,
+            type_table=bf.type_table,
+            type_pk=bf.type_pk,
+            type_schema=bf.type_schema,
+        ),
+    ]
+    if bf.needs_not_null:
+        expanded.append(
+            SetNotNull(table=bf.table, column=bf.fk_col, constraint_name=bf.not_null_constraint)
+        )
+    return expanded
 
 
 def build_adoption_ops(
@@ -504,6 +639,7 @@ def build_adoption_ops(
         canonical_desired=canonical_desired,
     )
     view_dep_cols = _view_dependent_target_cols(live, adoption)
+    enum_backfills = _collect_enum_backfills(projected, desired, adoption)
     diff_ops: list[MigrationOp] = []
     for op in raw_diff:
         if (
@@ -513,7 +649,14 @@ def build_adoption_ops(
             and ((op.table, op.column) in view_dep_cols or (op.table, "") in view_dep_cols)
         ):
             continue
-        if isinstance(op, AddUnique) and (op.table, op.unique.columns) in tx_uq_targets:
+        if (
+            isinstance(op, AddColumn)
+            and (bf := enum_backfills.get((op.table, op.column.name))) is not None
+        ):
+            diff_ops.extend(_expand_enum_backfill(op, bf))
+        elif (
+            isinstance(op, AddUnique) and (op.table, frozenset(op.unique.columns)) in tx_uq_targets
+        ):
             diff_ops.append(replace(op, transactional_only=True))
         else:
             diff_ops.append(op)

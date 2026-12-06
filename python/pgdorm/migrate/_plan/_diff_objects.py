@@ -191,8 +191,11 @@ type _IdxSig = tuple[
 def _index_sig(idx: IndexSnapshot) -> _IdxSig:
     w = (normalize_sql_expr(idx.where_sql) or "").lower() or None
     exprs = tuple((normalize_sql_expr(e) or "").lower() or None for e in idx.exprs)
+    cols = tuple(
+        "" if (i < len(exprs) and exprs[i] is not None) else c for i, c in enumerate(idx.columns)
+    )
     return (
-        idx.columns,
+        cols,
         idx.column_orders,
         idx.unique,
         idx.nulls_not_distinct,
@@ -291,10 +294,13 @@ def diff_table_indexes(
     *,
     dropped_col_names: set[str],
     is_part: bool,
+    canon_des: TableSnapshot | None = None,
 ) -> list[MigrationOp]:
     ops: list[MigrationOp] = []
+    des_by_name = {i.name: i for i in des.indexes}
+    cmp_indexes = canon_des.indexes if canon_des is not None else des.indexes
     cur_idx_by_sig = {_index_sig(i): i for i in cur_valid_indexes}
-    des_idx_by_sig = {_index_sig(i): i for i in des.indexes}
+    des_idx_by_sig = {_index_sig(i): des_by_name.get(i.name, i) for i in cmp_indexes}
     for sig, idx in cur_idx_by_sig.items():
         if sig not in des_idx_by_sig:
             if not (set(idx.columns) & dropped_col_names):

@@ -168,14 +168,26 @@ def _diff_column_nullability(
     return ops
 
 
+_DEFAULT_TEMPORAL_PRECISION: frozendict[str, str] = frozendict(
+    {
+        "timestamp(6) with time zone": "timestamp with time zone",
+        "timestamp(6) without time zone": "timestamp without time zone",
+        "time(6) without time zone": "time without time zone",
+        "time(6) with time zone": "time with time zone",
+    }
+)
+
+
 def _pg_types_equal(old_ty: str, new_ty: str, *, schema: str) -> bool:
     if old_ty == new_ty:
         return True
     old_arr, new_arr = old_ty.endswith("[]"), new_ty.endswith("[]")
     if old_arr != new_arr:
         return False
-    old_base = old_ty.removesuffix("[]")
-    new_base = new_ty.removesuffix("[]")
+    raw_old = old_ty.removesuffix("[]")
+    raw_new = new_ty.removesuffix("[]")
+    old_base = _DEFAULT_TEMPORAL_PRECISION.get(raw_old, raw_old)
+    new_base = _DEFAULT_TEMPORAL_PRECISION.get(raw_new, raw_new)
     old_q = old_base if "." in old_base else f"{schema}.{old_base}"
     new_q = new_base if "." in new_base else f"{schema}.{new_base}"
     return old_q == new_q
@@ -544,6 +556,7 @@ def _diff_existing_table(
             des,
             dropped_col_names=dropped_col_names,
             is_part=is_part,
+            canon_des=canon_des,
         )
     )
     for col in cur.columns:

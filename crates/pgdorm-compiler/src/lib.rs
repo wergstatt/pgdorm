@@ -36,8 +36,8 @@ pub use compose::{
 pub use ddl::compile_create_table;
 pub use ddl_expr::{compile_ddl_expr, compile_plpgsql_expr};
 pub use ddl_ops::{
-    compile_create_extension, compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope,
-    IdentitySeqOptions, SequenceDataType,
+    compile_create_extension, compile_ddl, BackfillEnumFkSpec, DdlColumn, DdlFk, DdlStmt,
+    GrantScope, IdentitySeqOptions, SequenceDataType,
 };
 pub use emit::{
     compile_delete, compile_explain, compile_insert, compile_insert_from_select,
