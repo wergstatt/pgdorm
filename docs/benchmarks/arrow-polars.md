@@ -36,7 +36,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · Export **92.3M** (1 RTT) · Ingest **103.3M** (2 RTTs) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.96.0` (pgdorm-wire (Rust)) · Export **92.3M** (1 RTT) · Ingest **103.3M** (2 RTTs) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def export_events_to_polars(self) -> pl.DataFrame:

@@ -37,7 +37,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **1 RTT** · **2.3M** instr · 1.35 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.96.0` (pgdorm-wire (Rust)) · **1 RTT** · **2.3M** instr · 1.35 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:

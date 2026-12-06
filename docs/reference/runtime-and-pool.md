@@ -130,6 +130,15 @@ class Pool(_WriteExecutor, ReadPool):
     def compile(self, stmt: Executable[object]) -> CompiledQuery: ...
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
+    async def nested_json(
+        self,
+        parent: ReadQuery[object],
+        child: ReadQuery[object],
+        *,
+        on: tuple[ColBase, ColBase],
+        alias: str,
+        omit_child_fk: bool = True,
+    ) -> bytes: ...
     async def copy_to_arrow(
         self,
         source: type[Table] | Select[QueryRow],
@@ -222,6 +231,15 @@ class ReadPool(_ReadExecutor):
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
     async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes: ...
     async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes: ...
+    async def nested_json(
+        self,
+        parent: ReadQuery[object],
+        child: ReadQuery[object],
+        *,
+        on: tuple[ColBase, ColBase],
+        alias: str,
+        omit_child_fk: bool = True,
+    ) -> bytes: ...
     async def arrow(self, stmt: ReadQuery[object]) -> ArrowStream: ...
     async def copy_to_arrow(
         self,
@@ -339,6 +357,15 @@ class Transaction(_WriteExecutor, ReadTransaction):
     def compile(self, stmt: Executable[object]) -> CompiledQuery: ...
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
+    async def nested_json(
+        self,
+        parent: ReadQuery[object],
+        child: ReadQuery[object],
+        *,
+        on: tuple[ColBase, ColBase],
+        alias: str,
+        omit_child_fk: bool = True,
+    ) -> bytes: ...
     async def copy_to_arrow(
         self,
         source: type[Table] | Select[QueryRow],
@@ -365,6 +392,15 @@ class ReadTransaction(_ReadExecutor):
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
     async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes: ...
     async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes: ...
+    async def nested_json(
+        self,
+        parent: ReadQuery[object],
+        child: ReadQuery[object],
+        *,
+        on: tuple[ColBase, ColBase],
+        alias: str,
+        omit_child_fk: bool = True,
+    ) -> bytes: ...
     async def arrow(self, stmt: ReadQuery[object]) -> ArrowStream: ...
     async def copy_to_arrow(
         self,

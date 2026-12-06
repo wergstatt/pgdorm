@@ -232,6 +232,7 @@ class LateralJsonbCompileSpec:
     order_by: Sequence[OrderSpec] | None = None
     limit: int | None = None
     tag: str | None = None
+    use_json: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

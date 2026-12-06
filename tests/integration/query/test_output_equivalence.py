@@ -28,6 +28,7 @@ from tests.test_support.dorm import (
     SecurityShift,
     Species,
 )
+from tests.test_support.factories import DormSeededEnv
 
 _NIL_UUID = UUID("00000000-0000-0000-0000-000000000000")
 _MAX_UUID = UUID("ffffffff-ffff-ffff-ffff-ffffffffffff")
@@ -537,3 +538,37 @@ async def test_cross_output_path_equivalence_matrix(dorm_db: TestDB) -> None:
         assert [_from_guest(r) for r in await tx_pool.all(q)] == expected
         assert _parse_json_guests(await tx_pool.json(q, mode=pg.enums.JsonMode.CLIENT)) == expected
         assert _parse_json_guests(await tx_pool.json(q, mode=pg.enums.JsonMode.SERVER)) == expected
+
+
+async def test_nested_json_matches_lateral_json(dorm_seeded: DormSeededEnv) -> None:
+    pool = dorm_seeded.pool
+    parents = (
+        pg.select(Dormitory)
+        .columns(Dormitory.dormitory_id, Dormitory.code)
+        .order_by(Dormitory.dormitory_id.asc())
+    )
+    children = (
+        pg.select(Room)
+        .columns(Room.room_id, Room.dormitory_id, Room.number)
+        .order_by(Room.room_id.asc())
+    )
+    rust_bytes = await pool.nested_json(
+        parents, children, on=(Dormitory.dormitory_id, Room.dormitory_id), alias="rooms"
+    )
+    pg_bytes = await pool.json(
+        pg.lateral_json(
+            Dormitory,
+            Room,
+            on=(Dormitory.dormitory_id, Room.dormitory_id),
+            fields=[Room.room_id, Room.number],
+            alias="rooms",
+            parent_cols=(Dormitory.dormitory_id, Dormitory.code),
+            child_order_by=(Room.room_id.asc(),),
+        ).order_by(Dormitory.dormitory_id.asc())
+    )
+    assert json.loads(rust_bytes) == json.loads(pg_bytes)
+    async with pool.read_transaction() as tx:
+        tx_bytes = await tx.nested_json(
+            parents, children, on=(Dormitory.dormitory_id, Room.dormitory_id), alias="rooms"
+        )
+    assert json.loads(tx_bytes) == json.loads(pg_bytes)

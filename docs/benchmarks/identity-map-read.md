@@ -39,7 +39,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.95.0` (pgdorm-wire (Rust)) · **91 RTTs** · **118.4M** instr · 45.70 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.96.0` (pgdorm-wire (Rust)) · **91 RTTs** · **118.4M** instr · 45.70 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:

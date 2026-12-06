@@ -266,9 +266,10 @@ class LateralJsonb(_WhereOrderLimitMixin, ReadQuery[ResultRow]):
     _json_fields: tuple[tuple[str, str], ...]
     _alias: str
     _child_order_by: tuple[OrderSpec, ...] = ()
+    _use_json: bool = False
 
 
-def lateral_jsonb(
+def _build_lateral_json(
     parent: type[Table],
     child: type[Table],
     *,
@@ -277,8 +278,8 @@ def lateral_jsonb(
     alias: str,
     parent_cols: Sequence[ColBase] | None = None,
     child_order_by: Sequence[OrderSpec] = (),
+    use_json: bool,
 ) -> LateralJsonb:
-    """Build a 1-query `LEFT JOIN LATERAL` JSONB array load (auto-chunked at 50 fields)."""
     parent_key, child_fk = on
     pcols = (
         tuple(parent_cols)
@@ -303,4 +304,51 @@ def lateral_jsonb(
         _json_fields=tuple(field_pairs),
         _alias=alias,
         _child_order_by=tuple(child_order_by),
+        _use_json=use_json,
+    )
+
+
+def lateral_jsonb(
+    parent: type[Table],
+    child: type[Table],
+    *,
+    on: tuple[ColBase, ColBase],
+    fields: Sequence[ColBase | tuple[str, str]],
+    alias: str,
+    parent_cols: Sequence[ColBase] | None = None,
+    child_order_by: Sequence[OrderSpec] = (),
+) -> LateralJsonb:
+    """Build a 1-query `LEFT JOIN LATERAL` JSONB array load (auto-chunked at 50 fields)."""
+    return _build_lateral_json(
+        parent,
+        child,
+        on=on,
+        fields=fields,
+        alias=alias,
+        parent_cols=parent_cols,
+        child_order_by=child_order_by,
+        use_json=False,
+    )
+
+
+def lateral_json(
+    parent: type[Table],
+    child: type[Table],
+    *,
+    on: tuple[ColBase, ColBase],
+    fields: Sequence[ColBase | tuple[str, str]],
+    alias: str,
+    parent_cols: Sequence[ColBase] | None = None,
+    child_order_by: Sequence[OrderSpec] = (),
+) -> LateralJsonb:
+    """Build a 1-query `LEFT JOIN LATERAL` plain JSON array load (`json_agg`)."""
+    return _build_lateral_json(
+        parent,
+        child,
+        on=on,
+        fields=fields,
+        alias=alias,
+        parent_cols=parent_cols,
+        child_order_by=child_order_by,
+        use_json=True,
     )

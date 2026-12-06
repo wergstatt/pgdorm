@@ -82,6 +82,19 @@ async def nested_rooms_with_lateral_jsonb(pool: pg.Pool) -> None:
     first_three = [r["number"] for r in rooms_list[:3] if isinstance(r, dict)]
     print(f"lateral_jsonb nested {len(rooms_list)} rooms (first 3: {first_three})")
     # => lateral_jsonb nested 12 rooms (first 3: ['101', '102', '103'])
+    # Use pg.lateral_json() for streaming plain JSON (json_agg) when JSONB indexing is unneeded.
+    assert (
+        "json_agg("
+        in pg.compile(
+            pg.lateral_json(
+                Dormitory,
+                Room,
+                on=(Dormitory.dormitory_id, Room.dormitory_id),
+                fields=[("number", "number")],
+                alias="rooms_json",
+            )
+        ).sql
+    )
 
 
 async def setup(pool: pg.Pool) -> None:

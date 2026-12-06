@@ -338,10 +338,17 @@ fn golden_set_op_recursive_cte_lateral_nested_and_explain() {
         order_by: vec![],
         limit: Some(5),
         tag: None,
+        use_json: false,
     };
     let c_lat = compile_lateral_jsonb(&lat);
     assert!(c_lat.sql.contains("LEFT JOIN LATERAL"));
     assert!(c_lat.sql.contains("jsonb_agg("));
+
+    let mut lat_json = lat;
+    lat_json.use_json = true;
+    let c_lat_json = compile_lateral_jsonb(&lat_json);
+    assert!(c_lat_json.sql.contains("json_agg(json_build_object("));
+    assert!(c_lat_json.sql.contains("'[]'::json"));
 
     let explained = compile_explain(&c_set, true, true);
     assert!(explained
