@@ -7,6 +7,7 @@ from pgdorm.model import (
     ColBase,
     ExprBase,
     PgValue,
+    QueryBuildError,
     Table,
     TypeTable,
     UnsetType,
@@ -56,6 +57,7 @@ from pgdorm.query._select_cols import (
     quote_ident,
     row_model_fields,
 )
+from pgdorm.query._unnest import UnnestSource
 
 __all__ = [
     "AllTableCols",
@@ -246,10 +248,22 @@ def select[T: Table](table: type[T]) -> Select[T]: ...
 @overload
 def select[TT: TypeTable](table: type[TT]) -> Select[TT]: ...
 @overload
-def select(table: CteTarget) -> Select[ResultRow]: ...
-def select(table: AnyTable | CteTarget) -> Select[QueryRow]:
+def select(table: CteTarget | UnnestSource) -> Select[ResultRow]: ...
+def select(table: AnyTable | CteTarget | UnnestSource) -> Select[QueryRow]:
     if isinstance(table, CteTarget):
-        return Select(_source=CteSource(name=table.name))
+        return Select(_source=CteSource(name=table.name, target=table))
+    if isinstance(table, UnnestSource):
+        return Select(_source=table)
+    if isinstance(table, ColBase):
+        owner = table.owner.__name__
+        raise QueryBuildError(
+            f"pg.select(...) expects a Table, Cte, or UnnestSource, got column "
+            f"{owner}.{table.name}; use pg.select({owner}).columns({owner}.{table.name}) instead"
+        )
+    if not hasattr(table, "__pg_table__"):
+        raise QueryBuildError(
+            f"pg.select(...) expects a Table, Cte, or UnnestSource, got {type(table).__name__}"
+        )
     base_table, table_alias = unwrap_table_alias(table)
     return Select(
         _source=TableSource(table=base_table, alias=table_alias),

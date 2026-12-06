@@ -2,20 +2,23 @@
 
 use pgdorm_compiler::{
     compile_delete, compile_update, DeleteStmt, FromTable, GroupByItem, JoinClause, JoinCondition,
-    JoinKind, QueryAst, UpdateStmt,
+    JoinKind, QueryAst, UnnestTable, UpdateStmt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyList;
 
+use crate::convert::extract_pg_type;
 use crate::expr::PyExpr;
+use crate::pg_type::py_to_value_ctx;
 use crate::query::compose::{parse_returning_items, parse_update_sets};
-use crate::query::specs::{PyGroupBySpec, PyReturningSpec, PyUpdateSpec};
+use crate::query::specs::{PyGroupBySpec, PyReturningSpec, PyUnnestSpec, PyUpdateSpec};
 use crate::query::PyCompiledQuery;
 
 pub(super) type PyFromTableSpec = (Option<String>, String, Option<String>, bool);
 
 #[derive(FromPyObject)]
-pub(super) struct PyJoinSpec {
+pub(super) struct PyJoinSpec<'py> {
     pub(super) kind: String,
     pub(super) schema: Option<String>,
     pub(super) table: String,
@@ -25,6 +28,41 @@ pub(super) struct PyJoinSpec {
     pub(super) on_expr: Option<PyExpr>,
     pub(super) extra_filter: Option<PyExpr>,
     pub(super) lateral_subquery: Option<PyCompiledQuery>,
+    #[pyo3(default)]
+    pub(super) unnest: Option<PyUnnestSpec<'py>>,
+}
+
+pub(super) fn parse_unnest_table(spec: PyUnnestSpec<'_>) -> PyResult<UnnestTable> {
+    if spec.columns.len() != spec.column_types.len()
+        || spec.columns.len() != spec.column_arrays.len()
+    {
+        return Err(PyValueError::new_err(
+            "unnest columns/types/arrays length mismatch",
+        ));
+    }
+    let mut column_types = Vec::with_capacity(spec.columns.len());
+    let mut column_arrays = Vec::with_capacity(spec.columns.len());
+    for ((col, ty_obj), arr_obj) in spec
+        .columns
+        .iter()
+        .zip(spec.column_types.iter())
+        .zip(spec.column_arrays.iter())
+    {
+        let ty = extract_pg_type(&ty_obj)?;
+        let arr_list: Bound<'_, PyList> = arr_obj.cast_into()?;
+        let mut vals = Vec::with_capacity(arr_list.len());
+        for (row_idx, item) in arr_list.iter().enumerate() {
+            vals.push(py_to_value_ctx(&item, &ty, &spec.alias, col, Some(row_idx))?);
+        }
+        column_types.push(ty);
+        column_arrays.push(vals);
+    }
+    Ok(UnnestTable {
+        alias: spec.alias,
+        columns: spec.columns,
+        column_types,
+        column_arrays,
+    })
 }
 
 fn parse_join_kind(kind_str: &str) -> PyResult<JoinKind> {
@@ -51,7 +89,9 @@ pub(super) fn parse_from_tables(tables: Option<Vec<PyFromTableSpec>>) -> Vec<Fro
         .collect()
 }
 
-pub(super) fn parse_join_clauses(joins: Option<Vec<PyJoinSpec>>) -> PyResult<Vec<JoinClause>> {
+pub(super) fn parse_join_clauses(
+    joins: Option<Vec<PyJoinSpec<'_>>>,
+) -> PyResult<Vec<JoinClause>> {
     let mut clauses = Vec::new();
     for j in joins.unwrap_or_default() {
         let kind = parse_join_kind(&j.kind)?;
@@ -79,6 +119,7 @@ pub(super) fn parse_join_clauses(joins: Option<Vec<PyJoinSpec>>) -> PyResult<Vec
                 "join requires using_cols, on_pairs, or on_expr",
             ));
         };
+        let unnest = j.unnest.map(parse_unnest_table).transpose()?;
         clauses.push(JoinClause {
             kind,
             schema: j.schema,
@@ -87,6 +128,7 @@ pub(super) fn parse_join_clauses(joins: Option<Vec<PyJoinSpec>>) -> PyResult<Vec
             condition,
             extra_filter: j.extra_filter.map(|e| e.inner),
             lateral_subquery,
+            unnest,
         });
     }
     Ok(clauses)

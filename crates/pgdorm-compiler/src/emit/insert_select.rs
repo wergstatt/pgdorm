@@ -43,6 +43,7 @@ mod tests {
             table: "src".into(),
             table_alias: None,
             is_cte_ref: false,
+            unnest_from: None,
             items: vec![
                 SelectItem::Column(SelectColumn {
                     table: None,
@@ -70,6 +71,7 @@ mod tests {
             qualify: None,
             order_by: vec![],
             limit: None,
+            offset: None,
             for_lock: None,
             tag: None,
         };

@@ -12,6 +12,7 @@ from pgdorm.query._compile_select import (
 )
 from pgdorm.query._compile_specs import LateralJsonbCompileSpec
 from pgdorm.query._compose import Cte, LateralJsonb, SetOpBase, WithQuery, WriteCte, WriteWithQuery
+from pgdorm.query._cte_hoist import collect_unbound_ctes
 from pgdorm.query._insert_select import InsertSourceQuery
 from pgdorm.query._select import (
     AllTableCols,
@@ -175,12 +176,33 @@ def _compile_cte_spec(
     )
 
 
+def _collect_extra_ctes(
+    stmt: WithQuery[object] | WriteWithQuery[object],
+) -> tuple[Cte, ...]:
+    explicit = frozenset(c.name for c in stmt._ctes)
+    extra: list[Cte] = []
+    seen_extra: set[str] = set()
+    roots: list[object] = []
+    for c in stmt._ctes:
+        roots.append(c.base)
+        if isinstance(c, Cte) and c.recursive_step is not None:
+            roots.append(c.recursive_step[1])
+    roots.append(stmt._main)
+    for root in roots:
+        for h in collect_unbound_ctes(root, bound=explicit):
+            if h.name not in seen_extra:
+                seen_extra.add(h.name)
+                extra.append(h)
+    return tuple(extra)
+
+
 def compile_with_query[RetT](
     stmt: WithQuery[RetT] | WriteWithQuery[RetT],
     *,
     search_path: str | None,
     compile_body: Callable[[Executable[object] | SetOpBase], RustCompiledQuery] | None = None,
 ) -> RustCompiledQuery:
+    extra = _collect_extra_ctes(stmt)
     body_fn = compile_body or (
         lambda q: (
             compile_subquery(q, search_path=search_path)
@@ -188,15 +210,20 @@ def compile_with_query[RetT](
             else (_ for _ in ()).throw(TypeError(f"Unsupported CTE body: {type(q).__name__}"))
         )
     )
+    all_ctes: tuple[Cte | WriteCte, ...] = (*extra, *stmt._ctes)
     cte_specs: list[_CteWireSpec] = [
-        _compile_cte_spec(c, search_path=search_path, compile_body=body_fn) for c in stmt._ctes
+        _compile_cte_spec(c, search_path=search_path, compile_body=body_fn) for c in all_ctes
     ]
     return RustCompiledQuery.compile_with_ctes(cte_specs, body_fn(stmt._main), tag=stmt._tag)
 
 
-def compile_insert_source(q: InsertSourceQuery, *, search_path: str | None) -> RustCompiledQuery:
+def compile_insert_source(
+    q: InsertSourceQuery, *, search_path: str | None, hoist: bool = True
+) -> RustCompiledQuery:
     if isinstance(q, WithQuery):
         return compile_with_query(q, search_path=search_path)
+    if hoist and (hoisted := collect_unbound_ctes(q)):
+        return compile_with_query(WithQuery(_ctes=hoisted, _main=q), search_path=search_path)
     return compile_subquery(q, search_path=search_path)
 
 

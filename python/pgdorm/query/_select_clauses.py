@@ -4,9 +4,15 @@ from typing import Self, assert_never, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind
-from pgdorm.model import AnyTable, ColBase, Expr, ExprBase
+from pgdorm.model import AnyTable, ColBase, Expr, ExprBase, QueryBuildError
 from pgdorm.query._agg import GroupBySpec
-from pgdorm.query._joins import CteTarget, SemiJoinSpec
+from pgdorm.query._joins import (
+    CrossJoin,
+    CteTarget,
+    JoinSpec,
+    OnExprJoin,
+    SemiJoinSpec,
+)
 from pgdorm.query._lateral import (
     LateralSubquery,
     build_cte_join,
@@ -16,6 +22,7 @@ from pgdorm.query._lateral import (
 )
 from pgdorm.query._select_cols import CteJoinCol, CteJoinKey
 from pgdorm.query._temporal_joins import JoinSugarMixin
+from pgdorm.query._unnest import UnnestSource
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -26,16 +33,30 @@ class SelectClausesMixin(JoinSugarMixin):
     _qualify: Expr[bool] | None = None
     _allow_seq_scan_reason: str | None = None
     _distinct: tuple[RustExpr, ...] | None = None
+    _offset: int | None = None
+    _offset_reason: str | None = None
 
     def join(
         self,
-        target: AnyTable,
+        target: AnyTable | UnnestSource,
         *,
         kind: JoinKind = JoinKind.INNER,
         via: ColBase | tuple[ColBase, ...] | None = None,
         on: Expr[bool] | None = None,
         require_using: bool = False,
     ) -> Self:
+        if isinstance(target, UnnestSource):
+            if via is not None or require_using:
+                raise QueryBuildError(
+                    "Joining an UnnestSource does not support via= or require_using="
+                )
+            if on is None and kind is not JoinKind.CROSS:
+                raise QueryBuildError(
+                    "Joining an UnnestSource requires on=<predicate> or kind=JoinKind.CROSS"
+                )
+            pred = OnExprJoin(expr=on) if on is not None else CrossJoin()
+            spec = JoinSpec(kind=kind, target=target, predicate=pred)
+            return replace(self, _joins=(*self._joins, spec))
         specs = build_table_joins(
             self._source,
             self._joins,
@@ -46,6 +67,16 @@ class SelectClausesMixin(JoinSugarMixin):
             require_using=require_using,
         )
         return replace(self, _joins=(*self._joins, *specs))
+
+    def left_join(
+        self,
+        target: AnyTable | UnnestSource,
+        *,
+        via: ColBase | tuple[ColBase, ...] | None = None,
+        on: Expr[bool] | None = None,
+        require_using: bool = False,
+    ) -> Self:
+        return self.join(target, kind=JoinKind.LEFT, via=via, on=on, require_using=require_using)
 
     def semi_join(
         self,
@@ -145,3 +176,10 @@ class SelectClausesMixin(JoinSugarMixin):
         if not reason.strip():
             raise ValueError("allow_seq_scan requires a non-empty reason")
         return replace(self, _allow_seq_scan_reason=reason)
+
+    def offset(self, n: int, *, reason: str) -> Self:
+        if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+            raise QueryBuildError(f"Select.offset(n) requires a non-negative integer, got {n!r}")
+        if not reason.strip():
+            raise QueryBuildError("Select.offset(...) requires a non-empty reason")
+        return replace(self, _offset=n, _offset_reason=reason)

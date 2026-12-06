@@ -18,7 +18,7 @@ from pgdorm.query._compile_helpers import (
     relation_filter,
     resolve_schema,
 )
-from pgdorm.query._compile_specs import JoinCompileSpec, SelectCompileSpec
+from pgdorm.query._compile_specs import JoinCompileSpec, SelectCompileSpec, UnnestCompileSpec
 from pgdorm.query._cti_scope import column_qualifier, cti_parent_joins
 from pgdorm.query._joins import (
     AsofLateralSpec,
@@ -40,6 +40,7 @@ from pgdorm.query._select import (
     SelectedCols,
     SelectedExprs,
 )
+from pgdorm.query._unnest import UnnestSource
 
 __all__ = [
     "ScalarExpr",
@@ -142,6 +143,8 @@ def _compile_join_spec(
             else:
                 raise TypeError(f"pg.lateral() expects a Select query, got {type(sub).__name__}")
             spec = replace(spec, alias=lat_alias, lateral_subquery=compiled_lat)
+        case UnnestSource() as u:
+            spec = replace(spec, alias=u.alias, unnest=u._to_compile_spec())
         case _:
             assert_never(j.target)
     match j.predicate:
@@ -194,35 +197,52 @@ def _apply_semi_joins(
     return eff_filter
 
 
-def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> RustCompiledQuery:
-    _check_join_lint(stmt)
-
-    use_user_filters = stmt._unfiltered_reason is None
-    eff_filter = stmt._filter
-    tbl: AnyTable | None = None
+def _resolve_select_source(
+    stmt: Select[object],
+    *,
+    search_path: str | None,
+    use_user_filters: bool,
+) -> tuple[
+    AnyTable | None,
+    str | None,
+    str,
+    str | None,
+    Expr[bool] | None,
+    UnnestCompileSpec | None,
+]:
     match stmt._source:
         case TableSource(table=src_tbl, alias=table_alias):
-            tbl = src_tbl
-            schema = resolve_schema(tbl, search_path)
-            table_name = tbl.__pg_table__
             eff_filter = and_filter(
-                relation_filter(tbl, qualifier=table_alias, include_user_filters=use_user_filters),
+                relation_filter(
+                    src_tbl, qualifier=table_alias, include_user_filters=use_user_filters
+                ),
+                stmt._filter,
+            )
+            return (
+                src_tbl,
+                resolve_schema(src_tbl, search_path),
+                src_tbl.__pg_table__,
+                table_alias,
                 eff_filter,
+                None,
             )
         case CteSource(name=cte_name):
-            schema = None
-            table_name = cte_name
-            table_alias = None
+            return None, None, cte_name, None, stmt._filter, None
+        case UnnestSource() as u:
+            return None, None, "", None, stmt._filter, u._to_compile_spec()
         case ScalarSource():
-            schema = None
-            table_name = ""
-            table_alias = None
+            return None, None, "", None, stmt._filter, None
         case _:
             assert_never(stmt._source)
 
-    eff_filter = _apply_semi_joins(stmt, eff_filter, search_path=search_path)
+
+def _resolve_projection(
+    stmt: Select[object], tbl: AnyTable | None, table_alias: str | None
+) -> tuple[list[tuple[str | None, str]], list[tuple[RustExpr, str | None]] | None]:
     match stmt._projection:
         case AllTableCols():
+            if isinstance(stmt._source, UnnestSource):
+                return [(stmt._source.alias, c) for c in stmt._source.columns], None
             cols: list[tuple[str | None, str]] = (
                 [(column_qualifier(tbl, table_alias, c), c) for c in tbl.__pg_column_order__]
                 if tbl is not None
@@ -230,16 +250,24 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
             )
             if tbl is not None and tbl.__pg_optimistic_lock__:
                 cols.append((table_alias or tbl.__pg_table__, "xmin"))
-            select_exprs: list[tuple[RustExpr, str | None]] | None = None
+            return cols, None
         case SelectedCols(cols=proj_cols):
-            cols = list(proj_cols)
-            select_exprs = None
+            return list(proj_cols), None
         case SelectedExprs(exprs=proj_exprs):
-            cols = []
-            select_exprs = list(proj_exprs)
+            return [], list(proj_exprs)
         case _:
             assert_never(stmt._projection)
 
+
+def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> RustCompiledQuery:
+    _check_join_lint(stmt)
+
+    use_user_filters = stmt._unfiltered_reason is None
+    tbl, schema, table_name, table_alias, eff_filter, unnest_from = _resolve_select_source(
+        stmt, search_path=search_path, use_user_filters=use_user_filters
+    )
+    eff_filter = _apply_semi_joins(stmt, eff_filter, search_path=search_path)
+    cols, select_exprs = _resolve_projection(stmt, tbl, table_alias)
     joins_spec = (
         [
             _compile_join_spec(j, search_path=search_path, include_user_filters=use_user_filters)
@@ -257,6 +285,7 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
             filter=eff_filter._rust if eff_filter is not None else None,
             order_by=stmt._order_by or None,
             limit=stmt._limit,
+            offset=stmt._offset,
             tag=stmt._tag,
             table_alias=table_alias,
             select_exprs=select_exprs,
@@ -265,6 +294,7 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
             qualify=stmt._qualify._rust if stmt._qualify is not None else None,
             for_lock=stmt._for_lock,
             is_cte_ref=isinstance(stmt._source, CteSource),
+            unnest_from=unnest_from,
             distinct=_distinct_spec(stmt._distinct),
         )
     )

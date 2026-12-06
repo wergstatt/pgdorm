@@ -81,6 +81,7 @@ fn write_filtered_parent_cte(
         table: parent_table.to_string(),
         table_alias: None,
         is_cte_ref: false,
+        unnest_from: None,
         items: cte_cols
             .into_iter()
             .map(|name| {
@@ -97,6 +98,7 @@ fn write_filtered_parent_cte(
         qualify: None,
         order_by: Vec::new(),
         limit: None,
+        offset: None,
         for_lock: None,
         tag: None,
     };

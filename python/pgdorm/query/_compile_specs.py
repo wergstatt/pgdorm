@@ -6,6 +6,7 @@ from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType
 from pgdorm.model import OrderSpec, PgValue
 from pgdorm.query._agg import GroupBySpec
 from pgdorm.query._select import ReturningRefBase, RowLockSpec
+from pgdorm.query._unnest import UnnestCompileSpec as UnnestCompileSpec
 
 type FromTableSpec = tuple[str | None, str, str | None, bool]
 type InsertParam = PgValue | tuple[str | None, str, str] | tuple[str, RustPgType]
@@ -48,6 +49,7 @@ class JoinCompileSpec:
     on_expr: RustExpr | None = None
     extra_filter: RustExpr | None = None
     lateral_subquery: RustCompiledQuery | None = None
+    unnest: UnnestCompileSpec | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -60,6 +62,7 @@ class SelectCompileSpec:
     filter: RustExpr | None = None
     order_by: Sequence[OrderSpec] | None = None
     limit: int | None = None
+    offset: int | None = None
     tag: str | None = None
     table_alias: str | None = None
     select_exprs: list[tuple[RustExpr, str | None]] | None = None
@@ -68,6 +71,7 @@ class SelectCompileSpec:
     qualify: RustExpr | None = None
     for_lock: RowLockSpec | None = None
     is_cte_ref: bool = False
+    unnest_from: UnnestCompileSpec | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

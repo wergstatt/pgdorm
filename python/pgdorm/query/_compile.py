@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, Protocol, overload, runtime_checkable
 
 from pgdorm._pgdorm import RustCompiledQuery
@@ -24,6 +24,7 @@ from pgdorm.query._compile_select import (
     resolve_schema,
 )
 from pgdorm.query._compose import LateralJsonb, SetOp, SetOpBase, WithQuery, WriteWithQuery
+from pgdorm.query._cte_hoist import collect_unbound_ctes
 from pgdorm.query._cti import compile_insert_subtype
 from pgdorm.query._dml import (
     Delete,
@@ -273,7 +274,9 @@ def _attach_custom_result_formats(
     return compiled
 
 
-def _compile_inner(inner: Executable[object] | _TaggableMixin, sp: str | None) -> RustCompiledQuery:
+def _compile_raw(
+    inner: Executable[object] | _TaggableMixin, sp: str | None, *, hoist_insert_source: bool = True
+) -> RustCompiledQuery:
     match inner:
         case Select():
             return compile_select(inner, search_path=sp)
@@ -286,7 +289,11 @@ def _compile_inner(inner: Executable[object] | _TaggableMixin, sp: str | None) -
                 compile_body=lambda q: (
                     compile_set_op(q, search_path=sp)
                     if isinstance(q, SetOpBase)
-                    else compile_statement(q, search_path=sp)
+                    else _compile_raw(
+                        q._stmt if isinstance(q, Returning) else q,
+                        sp,
+                        hoist_insert_source=False,
+                    )
                 ),
             )
         case LateralJsonb():
@@ -297,7 +304,9 @@ def _compile_inner(inner: Executable[object] | _TaggableMixin, sp: str | None) -
             return compile_insert_from_select(
                 inner,
                 schema=resolve_schema(inner._table, sp),
-                compile_source=lambda q: compile_insert_source(q, search_path=sp),
+                compile_source=lambda q: compile_insert_source(
+                    q, search_path=sp, hoist=hoist_insert_source
+                ),
                 compile_on_conflict=_compile_on_conflict,
             )
         case InsertSubtype():
@@ -312,6 +321,20 @@ def _compile_inner(inner: Executable[object] | _TaggableMixin, sp: str | None) -
             return compile_merge(inner, search_path=sp)
         case _:
             raise TypeError(f"Unsupported statement type: {type(inner).__name__}")
+
+
+def _compile_inner(inner: Executable[object] | _TaggableMixin, sp: str | None) -> RustCompiledQuery:
+    if isinstance(inner, (Select, SetOp, Update, Delete)) and (
+        hoisted := collect_unbound_ctes(inner)
+    ):
+        untagged = replace(inner, _tag=None)
+        wrapped: WithQuery[object] | WriteWithQuery[object] = (
+            WithQuery(_ctes=hoisted, _main=untagged, _tag=inner._tag)
+            if isinstance(untagged, (Select, SetOp))
+            else WriteWithQuery(_ctes=hoisted, _main=untagged, _tag=inner._tag)
+        )
+        return _compile_raw(wrapped, sp)
+    return _compile_raw(inner, sp)
 
 
 def compile_statement(

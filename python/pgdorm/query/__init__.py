@@ -120,6 +120,7 @@ from pgdorm.query._select import (
     select,
     select_expr,
 )
+from pgdorm.query._unnest import UnnestSource, unnest
 
 type DmlStatement[T: Table = Table, S: Table = Table] = (
     Insert[T]
@@ -167,6 +168,7 @@ __all__ = [
     "SelectedExprs",
     "SetOp",
     "Statement",
+    "UnnestSource",
     "UnsafeDmlError",
     "Update",
     "WithQuery",
@@ -242,6 +244,7 @@ __all__ = [
     "tuple_",
     "union",
     "union_all",
+    "unnest",
     "update",
     "with_",
 ]

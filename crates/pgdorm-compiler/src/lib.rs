@@ -29,7 +29,7 @@ pub use ast::{
     InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition,
     JoinKind, LockMode, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt,
     OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait, SelectColumn,
-    SelectItem, SelectStmt, UpdateStmt, UpdateValue, WindowFrame, WindowSpec,
+    SelectItem, SelectStmt, UnnestTable, UpdateStmt, UpdateValue, WindowFrame, WindowSpec,
 };
 pub use compose::{
     compile_cti_insert, compile_insert_subtype, compile_lateral_jsonb, compile_set_op,

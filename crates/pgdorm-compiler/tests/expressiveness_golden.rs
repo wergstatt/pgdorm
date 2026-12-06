@@ -36,6 +36,7 @@ fn base_select(table: &str, cols: &[&str]) -> SelectStmt {
         table: table.into(),
         table_alias: None,
         is_cte_ref: false,
+        unnest_from: None,
         items: cols
             .iter()
             .map(|c| {
@@ -52,6 +53,7 @@ fn base_select(table: &str, cols: &[&str]) -> SelectStmt {
         qualify: None,
         order_by: vec![],
         limit: None,
+        offset: None,
         for_lock: None,
         tag: None,
     }
@@ -229,6 +231,7 @@ fn golden_lateral_and_general_joins() {
         condition: JoinCondition::None,
         extra_filter: None,
         lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(lat)))),
+        unnest: None,
     });
     stmt.joins.push(JoinClause {
         kind: JoinKind::Cross,
@@ -238,6 +241,7 @@ fn golden_lateral_and_general_joins() {
         condition: JoinCondition::None,
         extra_filter: None,
         lateral_subquery: None,
+        unnest: None,
     });
     stmt.joins.push(JoinClause {
         kind: JoinKind::Full,
@@ -251,6 +255,7 @@ fn golden_lateral_and_general_joins() {
         }),
         extra_filter: None,
         lateral_subquery: None,
+        unnest: None,
     });
     stmt.filter = Some(Expr::Binary {
         left: Box::new(col(Some("customer"), "active")),

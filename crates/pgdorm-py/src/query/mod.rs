@@ -17,7 +17,10 @@ use insert_select::{
     build_temp_index, build_type_table_prune, build_type_table_seed, parse_insert_values,
     wrap_query_server_json, PyInsertFromSelectSpec,
 };
-use joins::{build_delete, build_update, parse_group_by, parse_join_clauses, PyFromTableSpec};
+use joins::{
+    build_delete, build_update, parse_group_by, parse_join_clauses, parse_unnest_table,
+    PyFromTableSpec,
+};
 use pgdorm_compiler::{
     compile_insert, compile_select, CompiledQuery, InsertStmt, QueryAst, SelectColumn, SelectItem,
     SelectStmt,
@@ -81,7 +84,7 @@ impl PyCompiledQuery {
     }
 
     #[staticmethod]
-    fn compile_select(spec: PySelectSpec) -> PyResult<Self> {
+    fn compile_select<'py>(spec: PySelectSpec<'py>) -> PyResult<Self> {
         let mut items: Vec<SelectItem> = spec
             .distinct
             .into_iter()
@@ -103,6 +106,7 @@ impl PyCompiledQuery {
             table: spec.table,
             table_alias: spec.table_alias,
             is_cte_ref: spec.is_cte_ref,
+            unnest_from: spec.unnest_from.map(parse_unnest_table).transpose()?,
             items,
             joins: parse_join_clauses(spec.joins)?,
             filter: spec.filter.map(|e| e.inner),
@@ -111,6 +115,7 @@ impl PyCompiledQuery {
             qualify: spec.qualify.map(|e| e.inner),
             order_by: map_order_by(spec.order_by),
             limit: spec.limit,
+            offset: spec.offset,
             for_lock: parse_row_lock(spec.for_lock)?,
             tag: spec.tag,
         };

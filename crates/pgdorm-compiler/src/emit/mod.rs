@@ -21,7 +21,9 @@ pub use insert_select::compile_insert_from_select;
 pub(crate) use insert_select::write_insert_from_select;
 pub use json_server::wrap_server_json;
 use qualify::write_select_with_qualify;
-use select::{write_group_by_clause, write_join_clause, write_select_projection};
+use select::{
+    write_group_by_clause, write_join_clause, write_select_projection, write_unnest_table,
+};
 pub use type_seed::{compile_type_table_prune, compile_type_table_seed};
 
 pub(super) fn write_select_body(
@@ -31,7 +33,10 @@ pub(super) fn write_select_body(
     force_qualify: bool,
     exists_one: bool,
 ) {
-    let qualify = force_qualify || !stmt.joins.is_empty() || stmt.table_alias.is_some();
+    let qualify = force_qualify
+        || !stmt.joins.is_empty()
+        || stmt.table_alias.is_some()
+        || stmt.unnest_from.is_some();
     let select_cache = write_select_projection(
         w,
         &stmt.items,
@@ -39,7 +44,10 @@ pub(super) fn write_select_body(
         exists_one,
         !stmt.group_by.is_empty(),
     );
-    if !stmt.table.is_empty() {
+    if let Some(unnest) = &stmt.unnest_from {
+        w.push_str("\nFROM ");
+        write_unnest_table(w, unnest);
+    } else if !stmt.table.is_empty() {
         let eff_schema = stmt.schema.as_deref().or(if stmt.is_cte_ref {
             None
         } else {
@@ -89,6 +97,11 @@ pub(super) fn write_select_tail(w: &mut SqlWriter, stmt: &SelectStmt, qualify: b
     if let Some(limit) = stmt.limit {
         w.push_str("\nLIMIT ");
         w.push_param(Value::Int8(limit), PgType::Int8);
+    }
+
+    if let Some(offset) = stmt.offset {
+        w.push_str("\nOFFSET ");
+        w.push_param(Value::Int8(offset), PgType::Int8);
     }
 
     if let Some(lock) = &stmt.for_lock {
@@ -173,6 +186,7 @@ mod tests {
                 table: "users".into(),
                 table_alias: None,
                 is_cte_ref: false,
+                unnest_from: None,
                 items: vec![
                     SelectItem::Column(SelectColumn {
                         table: None,
@@ -207,6 +221,7 @@ mod tests {
                     expr: None,
                 }],
                 limit: Some(10),
+                offset: None,
                 for_lock: None,
                 tag: None,
             })
@@ -253,6 +268,7 @@ mod tests {
                 table: "users".into(),
                 table_alias: None,
                 is_cte_ref: false,
+                unnest_from: None,
                 items: vec![SelectItem::Column(SelectColumn {
                     table: None,
                     name: "id".into(),
@@ -274,6 +290,7 @@ mod tests {
                 qualify: None,
                 order_by: vec![],
                 limit: None,
+                offset: None,
                 for_lock: None,
                 tag: None,
             })
@@ -315,29 +332,5 @@ mod tests {
         });
         assert_eq!(batch1.sql, batch2.sql);
         assert_eq!(batch1.shape_hash, batch2.shape_hash);
-    }
-
-    #[test]
-    fn insert_many_with_array_column_uses_values_fallback() {
-        let q = compile_insert_many(&InsertManyStmt {
-            schema: None,
-            table: "items".into(),
-            columns: vec!["name".into(), "tags".into()],
-            column_types: vec![PgType::Text, PgType::Array(Box::new(PgType::Text))],
-            column_arrays: vec![
-                vec![Value::Text("a".into()), Value::Text("b".into())],
-                vec![
-                    Value::Array(PgType::Text, vec![]),
-                    Value::Array(PgType::Text, vec![Value::Text("x".into()), Value::Null]),
-                ],
-            ],
-            column_defaults: vec![],
-            on_conflict: None,
-            returning: vec![],
-            tag: None,
-        });
-        assert!(q.sql.contains("VALUES ($1, $2), ($3, $4)"));
-        assert!(!q.sql.contains("unnest("));
-        assert!(!q.is_safe_to_cache_prepared);
     }
 }

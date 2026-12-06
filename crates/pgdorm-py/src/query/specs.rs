@@ -1,6 +1,8 @@
 //! `#[derive(FromPyObject)]` FFI specification structs for `RustCompiledQuery`.
 
-use pgdorm_compiler::{LockMode, OrderBy, ReturningItem, RowLock, RowLockWait};
+use pgdorm_compiler::{
+    LockMode, MergeReturningItem, OrderBy, ReturningItem, RowLock, RowLockWait,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
@@ -70,6 +72,10 @@ pub(super) struct PyReturningSpec {
     pub(super) column: String,
     #[pyo3(default)]
     pub(super) table: Option<String>,
+    #[pyo3(default)]
+    pub(super) expr: Option<PyExpr>,
+    #[pyo3(default)]
+    pub(super) alias: Option<String>,
 }
 
 impl PyReturningSpec {
@@ -83,15 +89,25 @@ impl PyReturningSpec {
 }
 
 #[derive(FromPyObject)]
-pub(super) struct PySelectSpec {
+pub(super) struct PyUnnestSpec<'py> {
+    pub(super) alias: String,
+    pub(super) columns: Vec<String>,
+    pub(super) column_types: Bound<'py, PyList>,
+    pub(super) column_arrays: Bound<'py, PyList>,
+}
+
+#[derive(FromPyObject)]
+pub(super) struct PySelectSpec<'py> {
     pub(super) schema: Option<String>,
     pub(super) table: String,
     pub(super) columns: Vec<(Option<String>, String)>,
     pub(super) distinct: Option<Vec<PyExpr>>,
-    pub(super) joins: Option<Vec<PyJoinSpec>>,
+    pub(super) joins: Option<Vec<PyJoinSpec<'py>>>,
     pub(super) filter: Option<PyExpr>,
     pub(super) order_by: Option<Vec<PyOrderBySpec>>,
     pub(super) limit: Option<i64>,
+    #[pyo3(default)]
+    pub(super) offset: Option<i64>,
     pub(super) tag: Option<String>,
     pub(super) table_alias: Option<String>,
     pub(super) select_exprs: Option<Vec<(PyExpr, Option<String>)>>,
@@ -100,6 +116,8 @@ pub(super) struct PySelectSpec {
     pub(super) qualify: Option<PyExpr>,
     pub(super) for_lock: Option<PyRowLockSpec>,
     pub(super) is_cte_ref: bool,
+    #[pyo3(default)]
+    pub(super) unnest_from: Option<PyUnnestSpec<'py>>,
 }
 
 #[derive(FromPyObject)]
@@ -197,6 +215,32 @@ pub(super) struct PyInsertSubtypeSpec<'py> {
     pub(super) hydrate_table: bool,
     pub(super) returning: Vec<(String, String)>,
     pub(super) tag: Option<String>,
+}
+
+pub(super) fn parse_merge_returning(
+    items: Vec<PyReturningSpec>,
+) -> PyResult<Vec<MergeReturningItem>> {
+    items
+        .into_iter()
+        .map(|r| match r.kind.as_str() {
+            "merge_action" => Ok(MergeReturningItem::MergeAction),
+            "col" => Ok(MergeReturningItem::TargetCol(r.column)),
+            "old" => Ok(MergeReturningItem::Old(r.column)),
+            "new" => Ok(MergeReturningItem::New(r.column)),
+            "expr" => {
+                let expr = r
+                    .expr
+                    .ok_or_else(|| PyValueError::new_err("returning expr missing inner expr"))?;
+                Ok(MergeReturningItem::Expr {
+                    expr: expr.inner,
+                    alias: r.alias,
+                })
+            }
+            other => Err(PyValueError::new_err(format!(
+                "unknown merge returning kind: {other}"
+            ))),
+        })
+        .collect()
 }
 
 pub(super) fn parse_row_lock(lock: Option<PyRowLockSpec>) -> PyResult<Option<RowLock>> {

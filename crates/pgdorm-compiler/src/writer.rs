@@ -283,6 +283,13 @@ impl SqlWriter {
                 w.push_str("NEW.");
                 w.sql.push_str(&quote_ident(c));
             }
+            ReturningItem::Expr { expr, alias } => {
+                w.write_expr(expr, 0, false);
+                if let Some(a) = alias {
+                    w.push_str(" AS ");
+                    w.sql.push_str(&quote_ident(a));
+                }
+            }
         });
     }
 

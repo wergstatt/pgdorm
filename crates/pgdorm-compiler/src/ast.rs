@@ -217,6 +217,14 @@ pub enum GroupByItem {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct UnnestTable {
+    pub alias: String,
+    pub columns: Vec<String>,
+    pub column_types: Vec<PgType>,
+    pub column_arrays: Vec<Vec<Value>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct JoinClause {
     pub kind: JoinKind,
     pub schema: Option<String>,
@@ -225,6 +233,7 @@ pub struct JoinClause {
     pub condition: JoinCondition,
     pub extra_filter: Option<Expr>,
     pub lateral_subquery: Option<Box<crate::compose_dml::QueryAst>>,
+    pub unnest: Option<UnnestTable>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -245,6 +254,7 @@ pub struct SelectStmt {
     pub table: String,
     pub table_alias: Option<String>,
     pub is_cte_ref: bool,
+    pub unnest_from: Option<UnnestTable>,
     pub items: Vec<SelectItem>,
     pub joins: Vec<JoinClause>,
     pub filter: Option<Expr>,
@@ -253,6 +263,7 @@ pub struct SelectStmt {
     pub qualify: Option<Expr>,
     pub order_by: Vec<OrderBy>,
     pub limit: Option<i64>,
+    pub offset: Option<i64>,
     pub for_lock: Option<RowLock>,
     pub tag: Option<String>,
 }

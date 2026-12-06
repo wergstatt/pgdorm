@@ -94,8 +94,9 @@ class _OrderLimitMixin(_TaggableMixin):
     _order_by: tuple[OrderSpec, ...] = ()
     _limit: int | None = None
 
-    def order_by(self, *specs: OrderSpec) -> Self:
-        return replace(self, _order_by=(*self._order_by, *specs))
+    def order_by(self, *specs: OrderSpec | ColBase) -> Self:
+        norm = tuple(s.asc() if isinstance(s, ColBase) else s for s in specs)
+        return replace(self, _order_by=(*self._order_by, *norm))
 
     def limit(self, n: int) -> Self:
         return replace(self, _limit=n)
@@ -186,7 +187,9 @@ class _ReturningMixin[T: Table](_TaggableMixin):
     ) -> Returning[tuple[T1, T2, T3, T4]]: ...
 
     @overload
-    def returning(self, *targets: ColBase | ReturningRefBase) -> Returning[ResultRow]: ...
+    def returning(
+        self, *targets: ColBase | ReturningRefBase | ExprBase
+    ) -> Returning[ResultRow]: ...
 
     def returning(self, *targets: ReturningTarget) -> Returning[T | ResultRow]:
         hydrate_table, refs = normalize_returning(self._table, targets)
@@ -207,9 +210,11 @@ class _FilterableReturningMixin[T: Table](_ReturningMixin[T]):
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ReturningRefBase:
-    kind: Literal["col", "old", "new", "merge_action"]
-    column: str
+    kind: Literal["col", "old", "new", "merge_action", "expr"]
+    column: str = ""
     table: str | None = None
+    expr: RustExpr | None = None
+    alias: str | None = None
 
 
 class ReturningRef[T = PgValue](ReturningRefBase):
@@ -219,10 +224,8 @@ class ReturningRef[T = PgValue](ReturningRefBase):
 def old[T: PgValue](col: Col[T]) -> ReturningRef[T]:
     return ReturningRef(kind="old", column=col.name)
 
-
 def new[T: PgValue](col: Col[T]) -> ReturningRef[T]:
     return ReturningRef(kind="new", column=col.name)
-
 
 def merge_action() -> ReturningRef[str]:
     return ReturningRef(kind="merge_action", column="")
@@ -239,9 +242,9 @@ def currval(col: Col[int]) -> int:
     return cast(int, CurrvalRef(table=col.owner, column=col.name))
 
 
-type ReturningExpr[T: PgValue] = Col[T] | ReturningRef[T]
+type ReturningExpr[T: PgValue] = Col[T] | ReturningRef[T] | Expr[T]
 type ProjectableExpr[T: PgValue] = Col[T] | Expr[T]
-type ReturningTarget = type[Table] | ColBase | ReturningRefBase
+type ReturningTarget = type[Table] | ColBase | ReturningRefBase | ExprBase
 
 
 def normalize_returning(
@@ -263,6 +266,8 @@ def normalize_returning(
                 refs.append(item)
             case ColBase():
                 refs.append(ReturningRef(kind="col", column=item.name))
+            case ExprBase():
+                refs.append(ReturningRef(kind="expr", expr=item._rust, alias=item._alias))
             case _:
                 raise TypeError(f"Invalid RETURNING target: {item!r}")
     return False, tuple(refs)
@@ -309,9 +314,7 @@ def _extract_cte_join_col(
 
 
 def _to_col_seq(val: CteJoinKey) -> tuple[CteJoinCol, ...]:
-    if isinstance(val, (ColBase, ExprBase, str)):
-        return (val,)
-    return tuple(val)
+    return (val,) if isinstance(val, (ColBase, ExprBase, str)) else tuple(val)
 
 
 def normalize_cte_join_pairs(
