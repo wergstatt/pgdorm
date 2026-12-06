@@ -198,6 +198,7 @@ def fk(
     nulls: UniqueNulls | None = None,
     deferrable: bool = False,
     initially_deferred: bool = False,
+    enforced: bool = True,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> Any: ...
 ```
@@ -220,6 +221,7 @@ def self_fk(
     nulls: UniqueNulls | None = None,
     deferrable: bool = False,
     initially_deferred: bool = False,
+    enforced: bool = True,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> Any: ...
 ```
@@ -415,6 +417,7 @@ class ForeignKey:
     auto_index: bool = True
     deferrable: bool = False
     initially_deferred: bool = False
+    enforced: bool = True
 ```
 <!-- /dorm:sig -->
 
@@ -442,6 +445,7 @@ Declares a `UNIQUE` constraint across one or more columns.
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Check:
     expr_sql: str
+    enforced: bool = True
 ```
 
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md) · +1 more

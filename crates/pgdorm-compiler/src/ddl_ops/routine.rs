@@ -1,11 +1,35 @@
 //! SQL-standard PostgreSQL 18+ `CREATE FUNCTION` / `DROP FUNCTION` DDL compilation.
 
 use crate::ddl::{qualify_table, quote_ident};
-use crate::ddl_ops::ast::{
-    DdlStmt, FunctionArg, FunctionBody, FunctionParallel, FunctionVolatility,
-};
+use crate::ddl_ops::ast::DdlStmt;
 use crate::ddl_ops::format_pg_type_sql;
 use crate::layout::indent_continuations;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FunctionArg {
+    pub name: String,
+    pub pg_type: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FunctionVolatility {
+    Immutable,
+    Stable,
+    Volatile,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FunctionParallel {
+    Safe,
+    Restricted,
+    Unsafe,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FunctionBody {
+    ReturnExpr(String),
+    BeginAtomic(String),
+}
 
 fn format_args(args: &[FunctionArg]) -> String {
     args.iter()

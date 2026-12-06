@@ -1,8 +1,6 @@
 //! Helper constructors for `PyCompiledDdl` constraint, policy, sequence, and admin statements.
 
-use pgdorm_compiler::ddl_ops::{
-    CommentTarget, FunctionArg, FunctionBody, FunctionParallel, FunctionVolatility,
-};
+use pgdorm_compiler::ddl_ops::CommentTarget;
 use pgdorm_compiler::DdlStmt;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -77,20 +75,21 @@ pub(crate) fn ddl_set_comment(
 }
 
 use crate::ddl::PyCompiledDdl;
-use crate::ddl_helpers::parse_grant_scope;
-use crate::schema::PyDdlFkSpec;
+use crate::ddl_helpers::{parse_grant_scope, PyDdlFkSpec};
 
 pub(crate) fn ddl_add_fk(
     schema: String,
     table: String,
     fk: PyDdlFkSpec,
     not_valid: bool,
+    enforced: bool,
 ) -> PyCompiledDdl {
     PyCompiledDdl::from_stmt(&DdlStmt::AddForeignKey {
         schema,
         table,
         fk: fk.into(),
         not_valid,
+        enforced,
     })
 }
 
@@ -100,6 +99,7 @@ pub(crate) fn ddl_add_check(
     name: String,
     expr_sql: String,
     not_valid: bool,
+    enforced: bool,
 ) -> PyCompiledDdl {
     PyCompiledDdl::from_stmt(&DdlStmt::AddCheck {
         schema,
@@ -107,6 +107,21 @@ pub(crate) fn ddl_add_check(
         name,
         expr_sql,
         not_valid,
+        enforced,
+    })
+}
+
+pub(crate) fn ddl_alter_constraint_enforced(
+    schema: String,
+    table: String,
+    name: String,
+    enforced: bool,
+) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::AlterConstraintEnforced {
+        schema,
+        table,
+        name,
+        enforced,
     })
 }
 
@@ -304,112 +319,68 @@ pub(crate) fn ddl_drop_schema(schema: String, if_exists: bool, cascade: bool) ->
     })
 }
 
-#[derive(FromPyObject)]
-pub(crate) struct PyCreateFunctionSpec {
-    pub schema: String,
-    pub name: String,
-    pub args: Vec<(String, String)>,
-    pub returns: String,
-    pub volatility: String,
-    pub parallel: String,
-    pub strict: bool,
-    pub body_kind: String,
-    pub body_sql: String,
-    pub or_replace: bool,
-}
-
-fn parse_volatility(raw: &str) -> PyResult<FunctionVolatility> {
-    match raw {
-        "immutable" => Ok(FunctionVolatility::Immutable),
-        "stable" => Ok(FunctionVolatility::Stable),
-        "volatile" => Ok(FunctionVolatility::Volatile),
-        other => Err(PyValueError::new_err(format!(
-            "unknown function volatility: {other}"
-        ))),
-    }
-}
-
-fn parse_parallel(raw: &str) -> PyResult<FunctionParallel> {
-    match raw {
-        "safe" => Ok(FunctionParallel::Safe),
-        "restricted" => Ok(FunctionParallel::Restricted),
-        "unsafe" => Ok(FunctionParallel::Unsafe),
-        other => Err(PyValueError::new_err(format!(
-            "unknown function parallel mode: {other}"
-        ))),
-    }
-}
-
-pub(crate) fn ddl_create_function(spec: PyCreateFunctionSpec) -> PyResult<PyCompiledDdl> {
-    let volatility = parse_volatility(&spec.volatility)?;
-    let parallel = parse_parallel(&spec.parallel)?;
-    let body = match spec.body_kind.as_str() {
-        "return" => FunctionBody::ReturnExpr(spec.body_sql),
-        "atomic" => FunctionBody::BeginAtomic(spec.body_sql),
-        other => {
-            return Err(PyValueError::new_err(format!(
-                "unknown function body_kind: {other}"
-            )))
-        }
-    };
-    let args = spec
-        .args
-        .into_iter()
-        .map(|(name, pg_type)| FunctionArg { name, pg_type })
-        .collect();
-    Ok(PyCompiledDdl::from_stmt(&DdlStmt::CreateFunction {
-        schema: spec.schema,
-        name: spec.name,
-        args,
-        returns: spec.returns,
-        volatility,
-        parallel,
-        strict: spec.strict,
-        body,
-        or_replace: spec.or_replace,
-    }))
-}
-
-pub(crate) fn ddl_drop_function(
+pub(crate) fn ddl_alter_column_expr(
     schema: String,
-    name: String,
-    arg_types: Vec<String>,
-    if_exists: bool,
-    cascade: bool,
+    table: String,
+    column: String,
+    expr_sql: String,
 ) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::DropFunction {
+    PyCompiledDdl::from_stmt(&DdlStmt::AlterColumnExpression {
         schema,
-        name,
-        arg_types,
-        if_exists,
-        cascade,
+        table,
+        column,
+        expr_sql,
     })
 }
 
-pub(crate) fn ddl_set_function_comment(
+pub(crate) fn ddl_set_col_default(
     schema: String,
-    name: String,
-    arg_types: Vec<String>,
-    comment: Option<String>,
+    table: String,
+    column: String,
+    default_sql: String,
 ) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::SetComment {
-        target: CommentTarget::Function {
-            schema,
-            name,
-            arg_types,
-        },
-        comment,
+    PyCompiledDdl::from_stmt(&DdlStmt::SetColumnDefault {
+        schema,
+        table,
+        column,
+        default_sql,
     })
 }
 
-pub(crate) fn ddl_legacy_routine(sql: String) -> PyResult<PyCompiledDdl> {
-    let trimmed = sql.trim();
-    if trimmed.is_empty() {
-        return Err(PyValueError::new_err(
-            "legacy_routine SQL must be non-empty",
-        ));
-    }
-    Ok(PyCompiledDdl {
-        sql: trimmed.to_owned(),
+pub(crate) fn ddl_drop_col_default(schema: String, table: String, column: String) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::DropColumnDefault {
+        schema,
+        table,
+        column,
+    })
+}
+
+pub(crate) fn ddl_add_not_null_nv(
+    schema: String,
+    table: String,
+    column: String,
+    constraint_name: String,
+) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::AddNotNullNotValid {
+        schema,
+        table,
+        column,
+        constraint_name,
+    })
+}
+
+pub(crate) fn ddl_set_not_null(schema: String, table: String, column: String) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::SetNotNull {
+        schema,
+        table,
+        column,
+    })
+}
+
+pub(crate) fn ddl_drop_not_null(schema: String, table: String, column: String) -> PyCompiledDdl {
+    PyCompiledDdl::from_stmt(&DdlStmt::DropNotNull {
+        schema,
+        table,
+        column,
     })
 }

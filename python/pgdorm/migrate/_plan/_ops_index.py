@@ -185,6 +185,57 @@ class ValidateConstraint(_TableOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class AlterConstraintEnforced(_TableOp):
+    op_kind: ClassVar[str] = "alter_constraint_enforced"
+    table: str
+    name: str
+    enforced: bool
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        tbl = require_table(snapshot, self.table, self.op_kind)
+        found = any(f.name == self.name for f in tbl.foreign_keys) or any(
+            c.name == self.name for c in tbl.checks
+        )
+        if not found:
+            raise MigrationError(
+                f"Cannot apply alter_constraint_enforced: constraint {self.name!r} "
+                f"not found on {self.table!r}"
+            )
+        fks = tuple(
+            replace(f, enforced=self.enforced, validated=self.enforced)
+            if f.name == self.name
+            else f
+            for f in tbl.foreign_keys
+        )
+        chks = tuple(
+            replace(c, enforced=self.enforced, validated=self.enforced)
+            if c.name == self.name
+            else c
+            for c in tbl.checks
+        )
+        return with_table(snapshot, replace(tbl, foreign_keys=fks, checks=chks))
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        return frozenset({dep("table", schema, self.table)})
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        ddl = RustCompiledDdl.alter_constraint_enforced(
+            ctx.schema, self.table, self.name, self.enforced
+        )
+        mode = "ENFORCED" if self.enforced else "NOT ENFORCED"
+        return (
+            self._step(
+                ddl,
+                f"Alter constraint {self.name} on {self.table} to {mode}",
+                hazard=HazardLevel.LOCK_SENSITIVE,
+                retry=True,
+            ),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class CreateIndex(_TableOp):
     op_kind: ClassVar[str] = "create_index"
     table: str

@@ -430,7 +430,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 27 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -501,7 +501,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 21 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -575,7 +575,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 14 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -673,7 +673,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 27 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -744,7 +744,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 21 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -818,7 +818,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 14 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -967,7 +967,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 27 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -1038,7 +1038,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 21 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -1112,7 +1112,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 14 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -1201,7 +1201,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 27 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -1272,7 +1272,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 21 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -1346,7 +1346,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 14 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -1541,7 +1541,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 27 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -1612,7 +1612,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 21 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -1686,7 +1686,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 14 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -1889,7 +1889,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 27 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -1952,7 +1952,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 21 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -2026,7 +2026,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 14 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -2128,7 +2128,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 14 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -2274,7 +2274,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 27 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -2337,7 +2337,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 21 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -2411,7 +2411,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 14 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -2509,7 +2509,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 27 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -2580,7 +2580,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 21 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -2654,7 +2654,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 14 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -2907,7 +2907,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 27 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -2978,7 +2978,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 9 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -3052,7 +3052,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 21 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
@@ -3126,7 +3126,7 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [5] → 14 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC

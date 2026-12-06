@@ -26,7 +26,7 @@ fn create_table_check_keeps_multiline_literal() {
         uniques: vec![],
         temporals: vec![],
         fks: vec![],
-        checks: vec![("ck_note".into(), format!("message <> {NOTE}"))],
+        checks: vec![("ck_note".into(), format!("message <> {NOTE}"), true)],
         partition_by: None,
     });
     assert!(sql.contains(NOTE), "{sql}");
@@ -40,6 +40,7 @@ fn alter_table_actions_keep_multiline_literals() {
         name: "ck_note".into(),
         expr_sql: format!("message <> {NOTE}"),
         not_valid: false,
+        enforced: true,
     });
     assert!(add_check.contains(NOTE), "{add_check}");
 
@@ -67,6 +68,7 @@ fn quoted_identifiers_with_newlines_are_not_reindented() {
         name: "ck_quoted".into(),
         expr_sql: "\"odd\ncol\" <> ''".into(),
         not_valid: false,
+        enforced: true,
     });
     assert!(sql.contains("\"odd\ncol\""), "{sql}");
 }

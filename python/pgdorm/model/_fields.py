@@ -162,6 +162,7 @@ def fk(
     nulls: UniqueNulls | None = None,
     deferrable: bool = False,
     initially_deferred: bool = False,
+    enforced: bool = True,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     _require_enum(on_delete, OnDelete, param="on_delete")
@@ -175,6 +176,7 @@ def fk(
         auto_index=auto_index,
         deferrable=deferrable,
         initially_deferred=initially_deferred,
+        enforced=enforced,
         ref_type_table=ref_tt,
     )
     if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
@@ -198,6 +200,7 @@ def self_fk(
     nulls: UniqueNulls | None = None,
     deferrable: bool = False,
     initially_deferred: bool = False,
+    enforced: bool = True,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     _require_enum(on_delete, OnDelete, param="on_delete")
@@ -208,6 +211,7 @@ def self_fk(
         auto_index=auto_index,
         deferrable=deferrable,
         initially_deferred=initially_deferred,
+        enforced=enforced,
     )
     if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
         return _FieldSpec(

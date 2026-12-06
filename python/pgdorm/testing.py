@@ -287,17 +287,45 @@ def postgres_container(
     dbname: str = "pgdorm",
     command: str | None = None,
 ) -> PostgresContainer:
-    """Build a configured `testcontainers` PostgreSQL container (`driver=None`, `PG18_IMAGE`)."""
-    container = PostgresContainer(
-        image=image,
-        username=username,
-        password=password,
-        dbname=dbname,
-        driver=None,
-    )
-    if command is not None:
-        container = container.with_command(command)
-    return container
+    """Build a configured `testcontainers` PostgreSQL container (`driver=None`, `PG18_IMAGE`).
+
+    Defers connecting to the Docker daemon until `get_docker_client()` / `start()` is invoked,
+    so callers can construct and inspect the container config even when no daemon is reachable.
+    """
+    from testcontainers.core.config import testcontainers_config
+    from testcontainers.core.docker_client import DockerClient
+
+    class _LazyPostgresContainer(PostgresContainer):
+        _lazy_docker: DockerClient | None = None
+
+        def __init__(self) -> None:
+            self.env = {}
+            self.ports = {}
+            self.volumes = {}
+            self.tmpfs = {}
+            self.image = testcontainers_config.hub_image_name_prefix + image
+            self._container = None
+            self._command = command
+            self._name = None
+            self._network = None
+            self._network_aliases = None
+            self._kwargs = {}
+            self._wait_strategy = None
+            self._cached_container_info = None
+            self._transferable_specs = []
+            self.username = username
+            self.password = password
+            self.dbname = dbname
+            self.port = 5432
+            self.driver = ""
+            self.with_exposed_ports(self.port)
+
+        def get_docker_client(self) -> DockerClient:
+            if self._lazy_docker is None:
+                self._lazy_docker = DockerClient()
+            return self._lazy_docker
+
+    return _LazyPostgresContainer()
 
 
 def write_or_check_readme(readme_path: Path, content: str, *, update: bool, check: bool) -> None:

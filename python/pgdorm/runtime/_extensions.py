@@ -55,8 +55,11 @@ def _build_deferred_fk_ddls(  # pragma: no cover - cyclic FK deferral path
             str(fk.on_delete) if fk.on_delete is not None else None,
             fk.deferrable,
             fk.initially_deferred,
+            fk.enforced,
         )
-        ddl = RustCompiledDdl.add_foreign_key(schema, tbl.__pg_table__, fk_tuple, not_valid=False)
+        ddl = RustCompiledDdl.add_foreign_key(
+            schema, tbl.__pg_table__, fk_tuple, not_valid=False, enforced=fk.enforced
+        )
         out.append((tbl, ddl))
     return out
 

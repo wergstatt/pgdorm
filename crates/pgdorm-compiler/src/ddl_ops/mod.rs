@@ -11,12 +11,10 @@ pub(crate) mod table;
 pub mod trigger;
 mod view;
 
-pub use ast::{
-    DdlColumn, DdlFk, DdlStmt, FunctionArg, FunctionBody, FunctionParallel, FunctionVolatility,
-    GrantScope, IdentitySeqOptions,
-};
+pub use ast::{DdlColumn, DdlFk, DdlStmt, GrantScope, IdentitySeqOptions};
 pub use comment::CommentTarget;
 pub use plpgsql::PlpgsqlStmt;
+pub use routine::{FunctionArg, FunctionBody, FunctionParallel, FunctionVolatility};
 pub use table::compile_create_extension;
 pub use trigger::{CreateTriggerSpec, TriggerEvent, TriggerLevel, TriggerTiming};
 
@@ -136,7 +134,8 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::AddCheck { .. }
         | DdlStmt::AddUnique { .. }
         | DdlStmt::AddUniqueUsingIndex { .. }
-        | DdlStmt::AddPrimaryKey { .. } => alter::compile_constraint_ddl(stmt),
+        | DdlStmt::AddPrimaryKey { .. }
+        | DdlStmt::AlterConstraintEnforced { .. } => alter::compile_constraint_ddl(stmt),
         DdlStmt::CreateSequence { .. }
         | DdlStmt::AlterSequenceOwnedBy { .. }
         | DdlStmt::DropSequence { .. } => sequence::compile_sequence_ddl(stmt),

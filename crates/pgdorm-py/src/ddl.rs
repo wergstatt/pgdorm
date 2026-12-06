@@ -5,7 +5,8 @@ use pyo3::prelude::*;
 
 use crate::ddl_helpers::*;
 use crate::ddl_objects::*;
-use crate::schema::{parse_table_def, PyCreateTableSpec, PyDdlColSpec, PyDdlFkSpec, PyTableIrSpec};
+use crate::ddl_routine::*;
+use crate::schema::{parse_table_def, PyTableIrSpec};
 
 #[pyclass(name = "RustCompiledDdl", frozen, from_py_object)]
 #[derive(Clone)]
@@ -52,12 +53,7 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     fn alter_column_expression(s: String, t: String, c: String, expr_sql: String) -> Self {
-        Self::from_stmt(&DdlStmt::AlterColumnExpression {
-            schema: s,
-            table: t,
-            column: c,
-            expr_sql,
-        })
+        ddl_alter_column_expr(s, t, c, expr_sql)
     }
 
     #[staticmethod]
@@ -186,61 +182,62 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     fn set_column_default(s: String, t: String, c: String, default_sql: String) -> Self {
-        Self::from_stmt(&DdlStmt::SetColumnDefault {
-            schema: s,
-            table: t,
-            column: c,
-            default_sql,
-        })
+        ddl_set_col_default(s, t, c, default_sql)
     }
 
     #[staticmethod]
     fn drop_column_default(schema: String, table: String, column: String) -> Self {
-        Self::from_stmt(&DdlStmt::DropColumnDefault {
-            schema,
-            table,
-            column,
-        })
+        ddl_drop_col_default(schema, table, column)
     }
 
     #[staticmethod]
     fn add_not_null_not_valid(s: String, t: String, c: String, constraint_name: String) -> Self {
-        Self::from_stmt(&DdlStmt::AddNotNullNotValid {
-            schema: s,
-            table: t,
-            column: c,
-            constraint_name,
-        })
+        ddl_add_not_null_nv(s, t, c, constraint_name)
     }
 
     #[staticmethod]
     fn set_not_null(s: String, t: String, column: String) -> Self {
-        Self::from_stmt(&DdlStmt::SetNotNull {
-            schema: s,
-            table: t,
-            column,
-        })
+        ddl_set_not_null(s, t, column)
     }
 
     #[staticmethod]
     fn drop_not_null(s: String, t: String, column: String) -> Self {
-        Self::from_stmt(&DdlStmt::DropNotNull {
-            schema: s,
-            table: t,
-            column,
-        })
+        ddl_drop_not_null(s, t, column)
     }
 
     #[staticmethod]
-    #[pyo3(signature = (schema, table, fk, not_valid=false))]
-    fn add_foreign_key(schema: String, table: String, fk: PyDdlFkSpec, not_valid: bool) -> Self {
-        ddl_add_fk(schema, table, fk, not_valid)
+    #[pyo3(signature = (schema, table, fk, not_valid=false, enforced=true))]
+    fn add_foreign_key(
+        schema: String,
+        table: String,
+        fk: PyDdlFkSpec,
+        not_valid: bool,
+        enforced: bool,
+    ) -> Self {
+        ddl_add_fk(schema, table, fk, not_valid, enforced)
     }
 
     #[staticmethod]
-    #[pyo3(signature = (s, t, n, expr, not_valid=false))]
-    fn add_check(s: String, t: String, n: String, expr: String, not_valid: bool) -> Self {
-        ddl_add_check(s, t, n, expr, not_valid)
+    #[pyo3(signature = (s, t, n, expr, not_valid=false, enforced=true))]
+    fn add_check(
+        s: String,
+        t: String,
+        n: String,
+        expr: String,
+        not_valid: bool,
+        enforced: bool,
+    ) -> Self {
+        ddl_add_check(s, t, n, expr, not_valid, enforced)
+    }
+
+    #[staticmethod]
+    fn alter_constraint_enforced(
+        schema: String,
+        table: String,
+        name: String,
+        enforced: bool,
+    ) -> Self {
+        ddl_alter_constraint_enforced(schema, table, name, enforced)
     }
 
     #[staticmethod]

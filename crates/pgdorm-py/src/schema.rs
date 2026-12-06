@@ -1,6 +1,5 @@
 //! Python `TableIrSpec` dataclass -> Rust `TableDef` parser and SVG ERD entrypoint.
 
-use pgdorm_compiler::{DdlColumn, DdlFk};
 use pgdorm_ir::{
     to_svg_erd_focus, CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef,
     PartitionSpec, PartitionStrategy, ReferentialAction, TableDef, TempMode, TemporalConstraint,
@@ -44,6 +43,8 @@ struct PyForeignKeyIrSpec {
     auto_index: bool,
     deferrable: bool,
     initially_deferred: bool,
+    #[pyo3(default = true)]
+    enforced: bool,
 }
 
 #[derive(FromPyObject)]
@@ -84,6 +85,8 @@ struct PyTemporalIrSpec {
 struct PyCheckIrSpec {
     name: Option<String>,
     expr_sql: String,
+    #[pyo3(default = true)]
+    enforced: bool,
 }
 
 #[derive(FromPyObject)]
@@ -160,6 +163,7 @@ fn parse_foreign_key(fk: PyForeignKeyIrSpec) -> PyResult<ForeignKeyDef> {
         auto_index: fk.auto_index,
         deferrable: fk.deferrable,
         initially_deferred: fk.initially_deferred,
+        enforced: fk.enforced,
     })
 }
 
@@ -261,6 +265,7 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
         .map(|chk| CheckConstraint {
             name: chk.name,
             expr_sql: chk.expr_sql,
+            enforced: chk.enforced,
         })
         .collect();
 
@@ -278,69 +283,4 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
         temp_mode: parse_temp_mode(spec.temp_mode.as_deref())?,
         unlogged: spec.unlogged,
     })
-}
-
-#[derive(FromPyObject)]
-pub(crate) struct PyDdlColSpec(
-    String,
-    String,
-    bool,
-    bool,
-    Option<String>,
-    Option<String>,
-    bool,
-);
-
-#[derive(FromPyObject)]
-pub(crate) struct PyDdlFkSpec(
-    String,
-    Vec<String>,
-    Option<String>,
-    String,
-    Vec<String>,
-    Option<String>,
-    bool,
-    bool,
-);
-
-impl From<PyDdlColSpec> for DdlColumn {
-    fn from(s: PyDdlColSpec) -> Self {
-        Self {
-            name: s.0,
-            pg_type: s.1,
-            nullable: s.2,
-            identity: s.3,
-            default_sql: s.4,
-            generated_expr: s.5,
-            generated_stored: s.6,
-        }
-    }
-}
-
-impl From<PyDdlFkSpec> for DdlFk {
-    fn from(s: PyDdlFkSpec) -> Self {
-        Self {
-            name: s.0,
-            columns: s.1,
-            ref_schema: s.2,
-            ref_table: s.3,
-            ref_columns: s.4,
-            on_delete: s.5,
-            deferrable: s.6,
-            initially_deferred: s.7,
-        }
-    }
-}
-
-#[derive(FromPyObject)]
-pub(crate) struct PyCreateTableSpec {
-    pub(crate) schema: String,
-    pub(crate) name: String,
-    pub(crate) columns: Vec<PyDdlColSpec>,
-    pub(crate) pk_columns: Vec<String>,
-    pub(crate) uniques: Vec<(String, Vec<String>, bool)>,
-    pub(crate) temporals: Vec<(String, Vec<String>, String, bool)>,
-    pub(crate) fks: Vec<PyDdlFkSpec>,
-    pub(crate) checks: Vec<(String, String)>,
-    pub(crate) partition_by: Option<(String, Vec<String>)>,
 }

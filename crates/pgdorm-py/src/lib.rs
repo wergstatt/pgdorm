@@ -14,6 +14,7 @@ mod ddl;
 mod ddl_ext;
 mod ddl_helpers;
 mod ddl_objects;
+mod ddl_routine;
 mod ddl_trigger;
 mod ddl_view;
 mod decode_py;

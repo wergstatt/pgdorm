@@ -112,7 +112,7 @@ def test_explain_plan_structure_summary_and_snapshot_serializer() -> None:
     assert '"t_0123456789ab"' not in rendered
 
 
-def test_postgres_container_helper_and_lazy_import() -> None:
+def test_postgres_container_helper_and_lazy_import(monkeypatch: pytest.MonkeyPatch) -> None:
     res = subprocess.run(
         [
             sys.executable,
@@ -126,3 +126,7 @@ def test_postgres_container_helper_and_lazy_import() -> None:
     assert res.returncode == 0, res.stderr
     assert PG18_IMAGE == "postgres:18-alpine"
     assert callable(postgres_container)
+    monkeypatch.setenv("DOCKER_HOST", "tcp://127.0.0.1:9")
+    ctr = postgres_container(command="postgres -c fsync=off")
+    assert ctr.image == PG18_IMAGE
+    assert ctr._command == "postgres -c fsync=off"

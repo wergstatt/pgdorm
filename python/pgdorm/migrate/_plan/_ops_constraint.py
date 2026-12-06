@@ -40,7 +40,10 @@ class AddForeignKey(_TableOp):
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
         fks = tuple(
-            sorted((*tbl.foreign_keys, replace(self.fk, validated=True)), key=lambda f: f.name)
+            sorted(
+                (*tbl.foreign_keys, replace(self.fk, validated=self.fk.enforced)),
+                key=lambda f: f.name,
+            )
         )
         return with_table(snapshot, replace(tbl, foreign_keys=fks))
 
@@ -65,19 +68,19 @@ class AddForeignKey(_TableOp):
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff_schema = self.schema or ctx.schema
-        if ctx.online and not ctx.is_new_table:
+        if ctx.online and not ctx.is_new_table and self.fk.enforced:
             return self._two_phase(
                 replace(ctx, schema=eff_schema),
                 self.fk.name,
                 RustCompiledDdl.add_foreign_key(
-                    eff_schema, self.table, fk_spec(self.fk), not_valid=True
+                    eff_schema, self.table, fk_spec(self.fk), not_valid=True, enforced=True
                 ),
                 f"Add NOT VALID FK {self.fk.name} on {self.table}",
                 f"Validate FK {self.fk.name} on {self.table}",
                 lock=LockMode.SHARE_ROW_EXCLUSIVE,
             )
         ddl = RustCompiledDdl.add_foreign_key(
-            eff_schema, self.table, fk_spec(self.fk), not_valid=False
+            eff_schema, self.table, fk_spec(self.fk), not_valid=False, enforced=self.fk.enforced
         )
         return (
             self._step(
@@ -95,7 +98,10 @@ class AddCheck(_TableOp):
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
         chks = tuple(
-            sorted((*tbl.checks, replace(self.check, validated=True)), key=lambda c: c.name)
+            sorted(
+                (*tbl.checks, replace(self.check, validated=self.check.enforced)),
+                key=lambda c: c.name,
+            )
         )
         return with_table(snapshot, replace(tbl, checks=chks))
 
@@ -117,19 +123,29 @@ class AddCheck(_TableOp):
         return frozenset(req)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        if ctx.online and not ctx.is_new_table:
+        if ctx.online and not ctx.is_new_table and self.check.enforced:
             return self._two_phase(
                 ctx,
                 self.check.name,
                 RustCompiledDdl.add_check(
-                    ctx.schema, self.table, self.check.name, self.check.expr_sql, not_valid=True
+                    ctx.schema,
+                    self.table,
+                    self.check.name,
+                    self.check.expr_sql,
+                    not_valid=True,
+                    enforced=True,
                 ),
                 f"Add NOT VALID CHECK {self.check.name} on {self.table}",
                 f"Validate CHECK {self.check.name} on {self.table}",
                 lock=LockMode.SHARE_ROW_EXCLUSIVE,
             )
         ddl = RustCompiledDdl.add_check(
-            ctx.schema, self.table, self.check.name, self.check.expr_sql, not_valid=False
+            ctx.schema,
+            self.table,
+            self.check.name,
+            self.check.expr_sql,
+            not_valid=False,
+            enforced=self.check.enforced,
         )
         return (
             self._step(

@@ -53,8 +53,6 @@ variables:
   # Bump to drop every per-job Rust cache (stale dependency artifacts pile up across upgrades).
   RUST_CACHE_EPOCH: "1"
   UV_CACHE_DIR: "${CI_PROJECT_DIR}/.uv-cache"
-  DOCKER_HOST: "tcp://docker:2375"
-  DOCKER_TLS_CERTDIR: ""
   TESTCONTAINERS_RYUK_DISABLED: "true"
 
 # ---------------------------------------------------------------------------
@@ -117,6 +115,9 @@ variables:
   services:
     - name: docker:28-dind
       alias: docker
+  variables:
+    DOCKER_HOST: "tcp://docker:2375"
+    DOCKER_TLS_CERTDIR: ""
   cache:
     - key:
         files:

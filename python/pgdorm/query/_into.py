@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from pgdorm.enums import JoinKind
 from pgdorm.model import AnyTable, ColBase, QueryBuildError, Table
 from pgdorm.query._cti_scope import column_qualifier
+from pgdorm.query._into_pydantic import (
+    compile_pydantic_tuple_validator as compile_pydantic_tuple_validator,
+)
 from pgdorm.query._joins import JoinSpec, TableSource
 
 type _PlanField = tuple[str, int] | tuple[str, _PlanNode]

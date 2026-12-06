@@ -133,10 +133,27 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     )
 
 
+def verify_not_enforced_constraint_plan() -> None:
+    dorm_fk = Room.__pg_resolved_fks__[0].name
+    assert dorm_fk is not None
+    plan = pgm.compile_plan(
+        (
+            pgm.AlterConstraintEnforced(table=Room.__pg_table__, name=dorm_fk, enforced=False),
+            pgm.AlterConstraintEnforced(table=Room.__pg_table__, name=dorm_fk, enforced=True),
+        ),
+        schema="ops",
+    )
+    assert [s.sql for s in plan.steps] == [
+        f"ALTER TABLE ops.room\n  ALTER CONSTRAINT {dorm_fk} NOT ENFORCED",
+        f"ALTER TABLE ops.room\n  ALTER CONSTRAINT {dorm_fk} ENFORCED",
+    ]
+
+
 async def run(pool: pg.Pool) -> None:
     await evolve_type_tables_lock_free(pool)
     await deferrable_fk_and_rls_migrations(pool)
     await extensions_explicit_and_inferred(pool)
+    verify_not_enforced_constraint_plan()
 
 
 async def main() -> None:

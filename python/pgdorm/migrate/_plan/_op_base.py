@@ -190,7 +190,7 @@ def col_spec(col: ColumnSnapshot) -> tuple[str, str, bool, bool, str | None, str
 
 def fk_spec(
     fk: FkSnapshot,
-) -> tuple[str, list[str], str | None, str, list[str], str | None, bool, bool]:
+) -> tuple[str, list[str], str | None, str, list[str], str | None, bool, bool, bool]:
     return (
         fk.name,
         list(fk.columns),
@@ -200,6 +200,7 @@ def fk_spec(
         fk.on_delete,
         fk.deferrable,
         fk.initially_deferred,
+        fk.enforced,
     )
 
 

@@ -101,6 +101,7 @@ pub(crate) struct FkClauseSpec<'a> {
     pub on_delete: Option<&'a str>,
     pub deferrable: bool,
     pub initially_deferred: bool,
+    pub enforced: bool,
 }
 
 pub(crate) fn format_fk_clause(spec: &FkClauseSpec<'_>) -> String {
@@ -122,14 +123,56 @@ pub(crate) fn format_fk_clause(spec: &FkClauseSpec<'_>) -> String {
             clause.push_str(" DEFERRABLE INITIALLY IMMEDIATE");
         }
     }
+    if !spec.enforced {
+        clause.push_str(" NOT ENFORCED");
+    }
     clause
 }
 
-pub(crate) fn format_check_clause(name: Option<&str>, expr_sql: &str) -> String {
-    format!("{}CHECK ({expr_sql})", constraint_prefix(name))
+pub(crate) fn format_check_clause(name: Option<&str>, expr_sql: &str, enforced: bool) -> String {
+    let suffix = if enforced { "" } else { " NOT ENFORCED" };
+    format!("{}CHECK ({expr_sql}){suffix}", constraint_prefix(name))
 }
 
 pub use crate::ddl_ops::index::{format_create_index_sql, CreateIndexSqlSpec};
+
+fn push_fk_and_check_defs(
+    table: &TableDef,
+    default_schema: Option<&str>,
+    constraints: &mut Vec<String>,
+) {
+    for fk in &table.foreign_keys {
+        let cols_ref: Vec<&str> = fk.columns.iter().map(String::as_str).collect();
+        let rcols_ref: Vec<&str> = fk.ref_columns.iter().map(String::as_str).collect();
+        let fk_name = fk.name.as_deref().map_or_else(
+            || auto_fk_ident(&table.name, &cols_ref, &fk.ref_table, &rcols_ref),
+            str::to_owned,
+        );
+        let on_del = fk.on_delete.as_ref().map(|a| a.to_sql());
+        constraints.push(format_fk_clause(&FkClauseSpec {
+            name: Some(&fk_name),
+            cols: &fk.columns,
+            ref_schema: fk.ref_schema.as_deref().or(default_schema),
+            ref_table: &fk.ref_table,
+            ref_cols: &fk.ref_columns,
+            on_delete: on_del.as_deref(),
+            deferrable: fk.deferrable,
+            initially_deferred: fk.initially_deferred,
+            enforced: fk.enforced,
+        }));
+    }
+    for chk in &table.checks {
+        let chk_name = chk
+            .name
+            .as_deref()
+            .map_or_else(|| auto_ck_ident(&table.name, &chk.expr_sql), str::to_owned);
+        constraints.push(format_check_clause(
+            Some(&chk_name),
+            &chk.expr_sql,
+            chk.enforced,
+        ));
+    }
+}
 
 fn collect_table_defs(
     table: &TableDef,
@@ -208,32 +251,7 @@ fn collect_table_defs(
             tc.is_primary_key,
         ));
     }
-    for fk in &table.foreign_keys {
-        let cols_ref: Vec<&str> = fk.columns.iter().map(String::as_str).collect();
-        let rcols_ref: Vec<&str> = fk.ref_columns.iter().map(String::as_str).collect();
-        let fk_name = fk.name.as_deref().map_or_else(
-            || auto_fk_ident(&table.name, &cols_ref, &fk.ref_table, &rcols_ref),
-            str::to_owned,
-        );
-        let on_del = fk.on_delete.as_ref().map(|a| a.to_sql());
-        constraints.push(format_fk_clause(&FkClauseSpec {
-            name: Some(&fk_name),
-            cols: &fk.columns,
-            ref_schema: fk.ref_schema.as_deref().or(default_schema),
-            ref_table: &fk.ref_table,
-            ref_cols: &fk.ref_columns,
-            on_delete: on_del.as_deref(),
-            deferrable: fk.deferrable,
-            initially_deferred: fk.initially_deferred,
-        }));
-    }
-    for chk in &table.checks {
-        let chk_name = chk
-            .name
-            .as_deref()
-            .map_or_else(|| auto_ck_ident(&table.name, &chk.expr_sql), str::to_owned);
-        constraints.push(format_check_clause(Some(&chk_name), &chk.expr_sql));
-    }
+    push_fk_and_check_defs(table, default_schema, &mut constraints);
     (cols, constraints)
 }
 

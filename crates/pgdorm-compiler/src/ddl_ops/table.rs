@@ -88,9 +88,14 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
             on_delete: fk.on_delete.as_deref(),
             deferrable: fk.deferrable,
             initially_deferred: fk.initially_deferred,
+            enforced: fk.enforced,
         })
     }));
-    con_defs.extend(checks.iter().map(|(n, e)| format_check_clause(Some(n), e)));
+    con_defs.extend(
+        checks
+            .iter()
+            .map(|(n, e, enf)| format_check_clause(Some(n), e, *enf)),
+    );
     let part_sql = partition_by.as_ref().map_or_else(String::new, |(s, c)| {
         format!(" PARTITION BY {s} ({})", format_ident_list(c))
     });
@@ -138,7 +143,7 @@ pub(super) fn compile_schema_and_table_ddl(stmt: &DdlStmt) -> String {
             let col_defs: Vec<String> = columns.iter().map(format_column_ddl).collect();
             let con_defs: Vec<String> = checks
                 .iter()
-                .map(|(n, e)| format_check_clause(Some(n), e))
+                .map(|(n, e)| format_check_clause(Some(n), e, true))
                 .collect();
             format!(
                 "CREATE TEMP TABLE {} ({}) ON COMMIT DROP",

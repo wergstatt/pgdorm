@@ -31,6 +31,7 @@ from pgdorm.migrate._plan._ops_function import (
     DropTrigger,
 )
 from pgdorm.migrate._plan._ops_index import (
+    AlterConstraintEnforced,
     CreateIndex,
     DropConstraint,
     DropIndex,
@@ -67,7 +68,8 @@ from pgdorm.model import JsonObject
 __all__ = [
     "AddCheck", "AddColumn", "AddColumnIdentity", "AddForeignKey", "AddPrimaryKey",
     "AddTemporalConstraint", "AddUnique", "AlterColumnExpression", "AlterColumnType",
-    "AnalyzeTable", "CreateExtension", "CreateIndex", "CreateMaterializedView",
+    "AlterConstraintEnforced", "AnalyzeTable", "CreateExtension", "CreateIndex",
+    "CreateMaterializedView",
     "CreateOrReplaceFunction", "CreateOrReplaceTrigger", "CreateOrReplaceView", "CreatePolicy",
     "CreateSchema", "CreateTable", "DropColumn", "DropColumnDefault", "DropColumnIdentity",
     "DropConstraint", "DropFunction", "DropIndex", "DropMaterializedView", "DropNotNull",
@@ -106,6 +108,7 @@ type MigrationOp = (
     | AddCheck
     | AddUnique
     | AddPrimaryKey
+    | AlterConstraintEnforced
     | RestartIdentity
     | DropConstraint
     | RenameConstraint

@@ -133,6 +133,8 @@ class _ForeignKeyIrSpecProto(Protocol):
     def deferrable(self) -> bool: ...
     @property
     def initially_deferred(self) -> bool: ...
+    @property
+    def enforced(self) -> bool: ...
 
 class _UniqueIrSpecProto(Protocol):
     @property
@@ -177,6 +179,8 @@ class _CheckIrSpecProto(Protocol):
     def name(self) -> str | None: ...
     @property
     def expr_sql(self) -> str: ...
+    @property
+    def enforced(self) -> bool: ...
 
 class _PartitionByProto(Protocol):
     @property
@@ -450,9 +454,9 @@ class _CreateTableDdlSpecProto(Protocol):
     @property
     def fks(
         self,
-    ) -> list[tuple[str, list[str], str | None, str, list[str], str | None, bool, bool]]: ...
+    ) -> list[tuple[str, list[str], str | None, str, list[str], str | None, bool, bool, bool]]: ...
     @property
-    def checks(self) -> list[tuple[str, str]]: ...
+    def checks(self) -> list[tuple[str, str, bool]]: ...
     @property
     def partition_by(self) -> tuple[str, list[str]] | None: ...
 
@@ -612,8 +616,9 @@ class RustCompiledDdl:
     def add_foreign_key(
         schema: str,
         table: str,
-        fk: tuple[str, list[str], str | None, str, list[str], str | None, bool, bool],
+        fk: tuple[str, list[str], str | None, str, list[str], str | None, bool, bool, bool],
         not_valid: bool = False,
+        enforced: bool = True,
     ) -> RustCompiledDdl: ...
     @staticmethod
     def add_check(
@@ -622,6 +627,11 @@ class RustCompiledDdl:
         name: str,
         expr_sql: str,
         not_valid: bool = False,
+        enforced: bool = True,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def alter_constraint_enforced(
+        schema: str, table: str, name: str, enforced: bool
     ) -> RustCompiledDdl: ...
     @staticmethod
     def add_unique(

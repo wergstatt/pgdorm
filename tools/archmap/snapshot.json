@@ -95,7 +95,7 @@
       ],
       [
         "pgdorm.query",
-        13
+        14
       ],
       [
         "pgdorm.query._compile",
@@ -587,7 +587,7 @@
       "pgdorm.migrate.enums": 1,
       "pgdorm.model": 35,
       "pgdorm.plpgsql": 3,
-      "pgdorm.query": 24,
+      "pgdorm.query": 25,
       "pgdorm.routine": 3,
       "pgdorm.runtime": 14,
       "pgdorm.testing": 1,

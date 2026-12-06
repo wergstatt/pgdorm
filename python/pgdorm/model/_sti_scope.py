@@ -30,7 +30,11 @@ def scoped_variant_constraints[TableClsT: TableRef](
     checks = []
     for ck in variant_cls.__pg_resolved_checks__:
         expr_sql = f"{disc} <> {lit} OR ({ck.expr_sql})"
-        checks.append(ResolvedCheck(name=auto_ck_ident(table, expr_sql), expr_sql=expr_sql))
+        checks.append(
+            ResolvedCheck(
+                name=auto_ck_ident(table, expr_sql), expr_sql=expr_sql, enforced=ck.enforced
+            )
+        )
 
     where_sql = f"{disc} = {lit}"
     unique_sets: list[tuple[tuple[str, ...], bool]] = [

@@ -37,13 +37,16 @@ from pgdorm.migrate._catalog._pooler import (
     catalog_pipeline,
     decode_confdeltype,
     extract_comments,
+    index_constraints,
 )
 from pgdorm.migrate._catalog._view_deps import build_view_deps_query, parse_view_deps
 from pgdorm.model import AnyTable
 from pgdorm.query import ResultRow, func, lit, select
 from pgdorm.runtime import PipeHandle, Pool, Transaction
 
-_CHECK_WRAP_RE = re.compile(r"^CHECK\s*\((.*)\)(?:\s+NOT\s+VALID)?$", re.IGNORECASE | re.DOTALL)
+_CHECK_WRAP_RE = re.compile(
+    r"^CHECK\s*\((.*)\)(?:\s+NOT\s+(?:VALID|ENFORCED))?$", re.IGNORECASE | re.DOTALL
+)
 _WITHOUT_OVERLAPS_RE = re.compile(r"WITHOUT\s+OVERLAPS", re.IGNORECASE)
 _FALSE = False
 _PART_STRATEGIES = frozendict({"r": "RANGE", "l": "LIST", "h": "HASH"})
@@ -87,38 +90,12 @@ async def _resolve_external_fk_targets(
         attname_by_rel[ext_relid][ext_attnum] = ext_attname
 
 
-type _IndexedConstraints = tuple[
-    dict[int, tuple[int, ...]],
-    dict[int, str],
-    dict[tuple[int, int], tuple[str, bool]],
-    dict[int, list[ResultRow]],
-    set[int],
-]
 type _TableConstraints = tuple[
     tuple[FkSnapshot, ...],
     tuple[UniqueSnapshot, ...],
     tuple[TemporalSnapshot, ...],
     tuple[CheckSnapshot, ...],
 ]
-
-
-def _index_constraints(con_rows: Sequence[ResultRow]) -> _IndexedConstraints:
-    pk_order: dict[int, tuple[int, ...]] = {}
-    pk_name_by_rel: dict[int, str] = {}
-    nn_by_col: dict[tuple[int, int], tuple[str, bool]] = {}
-    cons_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
-    con_idx_oids: set[int] = set()
-    for row in con_rows:
-        relid, conname, contype = as_int(row[0]), str(row[1]), str(row[2])
-        conkey, conindid = as_int_list(row[4]), as_int(row[9])
-        if conindid > 0:
-            con_idx_oids.add(conindid)
-        if contype == "p":
-            pk_order[relid], pk_name_by_rel[relid] = tuple(conkey), conname
-        elif contype == "n" and len(conkey) == 1:
-            nn_by_col[(relid, conkey[0])] = (conname, bool(row[3]))
-        cons_by_rel[relid].append(row)
-    return pk_order, pk_name_by_rel, nn_by_col, cons_by_rel, con_idx_oids
 
 
 def _build_table_constraints(
@@ -134,6 +111,7 @@ def _build_table_constraints(
     checks: list[CheckSnapshot] = []
     for row in con_rows:
         conname, contype, convalidated = str(row[1]), str(row[2]), bool(row[3])
+        conenforced = bool(row[13])
         key_cols = tuple(col_map[n] for n in as_int_list(row[4]) if n in col_map)
         if contype == "f":
             ref_oid = as_int(row[5])
@@ -152,6 +130,7 @@ def _build_table_constraints(
                     validated=convalidated,
                     deferrable=bool(row[11]),
                     initially_deferred=bool(row[12]),
+                    enforced=conenforced,
                 )
             )
         elif contype in ("u", "p"):
@@ -172,7 +151,10 @@ def _build_table_constraints(
         elif contype == "c":
             checks.append(
                 CheckSnapshot(
-                    name=conname, expr_sql=strip_check_wrapper(str(row[10])), validated=convalidated
+                    name=conname,
+                    expr_sql=strip_check_wrapper(str(row[10])),
+                    validated=convalidated,
+                    enforced=conenforced,
                 )
             )
     return (
@@ -262,6 +244,7 @@ async def introspect_schema(
                 func("pg_catalog.pg_get_constraintdef", PgConstraint.oid),
                 PgConstraint.condeferrable,
                 PgConstraint.condeferred,
+                PgConstraint.conenforced,
             )
             .where(
                 PgConstraint.conrelid.in_any(table_oids)
@@ -332,7 +315,7 @@ async def introspect_schema(
         attrs_by_rel[relid].append(row)
     await _resolve_external_fk_targets(conn, con_rows, rel_name_by_oid, attname_by_rel)
 
-    pk_order, pk_names, nn_by_col, cons_by_rel, con_idx_oids = _index_constraints(con_rows)
+    pk_order, pk_names, nn_by_col, cons_by_rel, con_idx_oids = index_constraints(con_rows)
     idxs_by_rel, nnd_by_idx_oid = index_rows_by_rel(h_idxs.all(), con_idx_oids, ext_owned_oids)
     part_by_rel = {relid: (strat, list(attrs)) for relid, strat, attrs in h_parts.all()}
     live_seeds = {

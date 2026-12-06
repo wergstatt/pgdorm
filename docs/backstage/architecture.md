@@ -125,13 +125,13 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `view` | 4 | `query`, `model`, `enums`, `_pgdorm` | 4 | 0.50 |
 | `routine` | 3 | `query`, `model`, `enums`, `_pgdorm` | 4 | 0.50 |
 | `plpgsql` | 3 | `query`, `model`, `_pgdorm` | 3 | 0.50 |
-| `query` | 24 | `model`, `enums`, `_pgdorm` | 10 | 0.23 |
+| `query` | 25 | `model`, `enums`, `_pgdorm` | 10 | 0.23 |
 | `model` | 35 | `enums`, `_pgdorm` | 13 | 0.13 |
 | `enums` | 1 | — | 13 | 0.00 |
 
 **Most imported from other packages:** `pgdorm.model` (78), `pgdorm._pgdorm` (75), `pgdorm.migrate._catalog` (63), `pgdorm.enums` (57), `pgdorm.query` (31).
 
-**Widest importers:** `pgdorm.model` (23), `pgdorm.model._table` (17), `pgdorm.migrate._assimilate._runner` (16), `pgdorm.query` (13), `pgdorm.query._compile` (13).
+**Widest importers:** `pgdorm.model` (23), `pgdorm.model._table` (17), `pgdorm.migrate._assimilate._runner` (16), `pgdorm.query` (14), `pgdorm.query._compile` (13).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -225,7 +225,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `tools/release.py` | 606 |
 | `crates/pgdorm-wire/src/conn/pipeline.rs` | 488 |
 | `python/pgdorm/runtime/_executors.py` | 483 |
-| `crates/pgdorm-py/src/ddl.rs` | 481 |
+| `crates/pgdorm-py/src/ddl.rs` | 478 |
 | `python/pgdorm/model/_table.py` | 478 |
 | `bench/adapters/django_adapter.py` | 473 |
 | `crates/pgdorm-wire/src/arrow/copy_in.rs` | 459 |
@@ -233,15 +233,15 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-py/src/query/compose.rs` | 441 |
 | `bench/adapters/pgdorm_adapter.py` | 425 |
 | `crates/pgdorm-wire/src/tx.rs` | 422 |
-| `crates/pgdorm-py/src/ddl_objects.rs` | 415 |
 | `bench/adapters/piccolo_adapter.py` | 414 |
-| `python/pgdorm/migrate/_catalog/_from_pg.py` | 403 |
 | `python/pgdorm/query/_select.py` | 402 |
-| `crates/pgdorm-compiler/src/ddl_ops/ast.rs` | 396 |
 | `crates/pgdorm-wire/src/pool.rs` | 396 |
+| `crates/pgdorm-py/src/ddl_objects.rs` | 386 |
 | `python/pgdorm/migrate/_assimilate/_audit_pg.py` | 386 |
+| `python/pgdorm/migrate/_catalog/_from_pg.py` | 386 |
 | `bench/adapters/tortoise_adapter.py` | 385 |
 | `crates/pgdorm-wire/src/codec/mod.rs` | 385 |
+| `crates/pgdorm-compiler/src/ddl_ops/ast.rs` | 380 |
 | `bench/adapters/peewee_adapter.py` | 378 |
 | `bench/orm_benchmarks/run.py` | 378 |
 | `crates/pgdorm-wire/src/copy.rs` | 378 |

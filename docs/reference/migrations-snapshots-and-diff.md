@@ -64,7 +64,7 @@ def compile_plan(
 ) -> MigrationPlan: ...
 ```
 
-Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
+Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 Compile typed `MigrationOp`s into online lock-safe `MigrationStep`s + hazards.
@@ -151,6 +151,7 @@ class CheckSnapshot(_ToDictMixin):
     name: str
     expr_sql: str
     validated: bool = True
+    enforced: bool = True
 ```
 
 Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
@@ -228,6 +229,7 @@ class FkSnapshot:
     validated: bool = True
     deferrable: bool = False
     initially_deferred: bool = False
+    enforced: bool = True
 ```
 
 Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)

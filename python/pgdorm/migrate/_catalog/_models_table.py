@@ -60,6 +60,7 @@ class FkSnapshot:
     validated: bool = True
     deferrable: bool = False
     initially_deferred: bool = False
+    enforced: bool = True
 
     def to_dict(self) -> JsonObject:
         return dataclass_to_json_dict(self)
@@ -76,6 +77,7 @@ class FkSnapshot:
             validated=bool(data.get("validated", True)),
             deferrable=bool(data.get("deferrable", False)),
             initially_deferred=bool(data.get("initially_deferred", False)),
+            enforced=bool(data.get("enforced", True)),
         )
 
 
@@ -99,6 +101,7 @@ class CheckSnapshot(_ToDictMixin):
     name: str
     expr_sql: str
     validated: bool = True
+    enforced: bool = True
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> CheckSnapshot:
@@ -106,6 +109,7 @@ class CheckSnapshot(_ToDictMixin):
             name=str(data["name"]),
             expr_sql=str(data["expr_sql"]),
             validated=bool(data.get("validated", True)),
+            enforced=bool(data.get("enforced", True)),
         )
 
 

@@ -53,6 +53,7 @@ class ResolvedForeignKey:
     auto_index: bool = True
     deferrable: bool = False
     initially_deferred: bool = False
+    enforced: bool = True
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -74,6 +75,7 @@ class ResolvedTemporal:
 class ResolvedCheck:
     name: str | None = None
     expr_sql: str
+    enforced: bool = True
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
