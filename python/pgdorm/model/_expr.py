@@ -142,6 +142,10 @@ type CmpOp = Literal[
     "!~",
     "!~*",
     "<@",
+    "<<",
+    "<<=",
+    ">>",
+    ">>=",
 ]
 
 type JsonOp = Literal[
@@ -509,6 +513,10 @@ class _ExprOpsMixin[T]:
     def not_regex(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("!~", p)
     def not_iregex(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("!~*", p)
     def contained_by(self, other: ExprArg) -> Expr[bool]: return self._cmp("<@", other)
+    def inet_contained_by(self, other: ExprArg) -> Expr[bool]: return self._cmp("<<", other)
+    def inet_contained_by_or_eq(self, other: ExprArg) -> Expr[bool]: return self._cmp("<<=", other)
+    def inet_contains(self, other: ExprArg) -> Expr[bool]: return self._cmp(">>", other)
+    def inet_contains_or_eq(self, other: ExprArg) -> Expr[bool]: return self._cmp(">>=", other)
     def json_path_text(self, *p: str) -> Expr[str | None]: return self._jarr("#>>", p, "text")
     def json_has_any_key(self, ks: _Strs) -> Expr[bool]: return self._jarr("?|", ks)
     def json_has_all_keys(self, ks: _Strs) -> Expr[bool]: return self._jarr("?&", ks)

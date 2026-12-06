@@ -4,6 +4,7 @@ Every discrete choice in the ORM API uses a dedicated `StrEnum` rather than raw 
 enforced both statically (`ty`) and at runtime via `_require_enum`.
 """
 
+from datetime import date
 from enum import StrEnum
 
 __all__ = [
@@ -27,6 +28,7 @@ __all__ = [
     "OnDelete",
     "Parallel",
     "PartitionStrategy",
+    "PgInfinity",
     "PoolMode",
     "RoutineCheck",
     "RowLockMode",
@@ -250,6 +252,41 @@ class GrantScope(StrEnum):
     SCHEMA_USAGE = "schema_usage"
     ALL_TABLES = "all_tables"
     ALL_SEQUENCES = "all_sequences"
+
+
+class PgInfinity(StrEnum):
+    """Lossless PostgreSQL `'infinity'` / `'-infinity'` sentinel for DATE/TIMESTAMP/TIMESTAMPTZ."""
+
+    POSITIVE = "infinity"
+    NEGATIVE = "-infinity"
+
+    def __lt__(self, other: object) -> bool:
+        if isinstance(other, PgInfinity):
+            return self is PgInfinity.NEGATIVE and other is PgInfinity.POSITIVE
+        if isinstance(other, date):
+            return self is PgInfinity.NEGATIVE
+        return NotImplemented
+
+    def __le__(self, other: object) -> bool:
+        if isinstance(other, PgInfinity):
+            return self is PgInfinity.NEGATIVE or other is PgInfinity.POSITIVE
+        if isinstance(other, date):
+            return self is PgInfinity.NEGATIVE
+        return NotImplemented
+
+    def __gt__(self, other: object) -> bool:
+        if isinstance(other, PgInfinity):
+            return self is PgInfinity.POSITIVE and other is PgInfinity.NEGATIVE
+        if isinstance(other, date):
+            return self is PgInfinity.POSITIVE
+        return NotImplemented
+
+    def __ge__(self, other: object) -> bool:
+        if isinstance(other, PgInfinity):
+            return self is PgInfinity.POSITIVE or other is PgInfinity.NEGATIVE
+        if isinstance(other, date):
+            return self is PgInfinity.POSITIVE
+        return NotImplemented
 
 
 def _require_enum[E: StrEnum](value: E, enum_cls: type[E], *, param: str) -> E:

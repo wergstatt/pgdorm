@@ -167,8 +167,15 @@ impl TableDef {
             };
 
             let fk_cols_ref: Vec<&str> = fk.columns.iter().map(String::as_str).collect();
-            let idx_name =
-                auto_ix_ident(&self.name, &fk_cols_ref, &[], false, where_sql.as_deref());
+            let idx_name = auto_ix_ident(
+                &self.name,
+                &fk_cols_ref,
+                &[],
+                false,
+                where_sql.as_deref(),
+                None,
+                None,
+            );
             out.push(IndexDef {
                 name: idx_name,
                 columns: fk.columns.clone(),

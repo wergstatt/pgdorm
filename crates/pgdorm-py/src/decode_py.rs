@@ -136,6 +136,12 @@ fn decode_temporal_to_py(
     match pg_oid {
         oid::DATE => {
             let days = i32::from_be_bytes(fixed_bytes(slice, "date")?);
+            if days == i32::MAX {
+                return Ok(cache.pg_inf_pos.clone_ref(py));
+            }
+            if days == i32::MIN {
+                return Ok(cache.pg_inf_neg.clone_ref(py));
+            }
             let (y, m, d, ..) = civil_from_pg_micros(i64::from(days) * 86_400 * 1_000_000)
                 .ok_or_else(|| PyValueError::new_err("PostgreSQL DATE out of Python date range"))?;
             vectorcall_datetime_like(
@@ -158,9 +164,15 @@ fn decode_temporal_to_py(
         }
         oid::TIMESTAMP | oid::TIMESTAMPTZ => {
             let pg_us = i64::from_be_bytes(fixed_bytes(slice, "timestamp")?);
+            if pg_us == i64::MAX {
+                return Ok(cache.pg_inf_pos.clone_ref(py));
+            }
+            if pg_us == i64::MIN {
+                return Ok(cache.pg_inf_neg.clone_ref(py));
+            }
             let (y, mo, d, h, mi, s, us) = civil_from_pg_micros(pg_us).ok_or_else(|| {
                 PyValueError::new_err(
-                    "PostgreSQL TIMESTAMP/TIMESTAMPTZ 'infinity' or out-of-range value \
+                    "PostgreSQL TIMESTAMP/TIMESTAMPTZ out-of-range value \
                      cannot be represented as Python datetime",
                 )
             })?;

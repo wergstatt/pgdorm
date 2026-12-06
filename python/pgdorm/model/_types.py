@@ -3,7 +3,14 @@ from dataclasses import dataclass, is_dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum, IntEnum
-from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
+from ipaddress import (
+    IPv4Address,
+    IPv4Interface,
+    IPv4Network,
+    IPv6Address,
+    IPv6Interface,
+    IPv6Network,
+)
 from types import UnionType
 from typing import (
     Annotated,
@@ -18,7 +25,7 @@ from typing import (
 )
 from uuid import UUID
 
-from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits, _require_enum
+from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits, PgInfinity, _require_enum
 
 type JsonScalar = bool | int | float | str | None
 
@@ -32,9 +39,9 @@ type TypeFormLike = TypeForm[Any]  # typing-boundary: PEP 747 TypeForm accepts a
 
 class _RangeLike(Protocol):
     @property
-    def lower(self) -> int | date | datetime | None: ...
+    def lower(self) -> int | date | datetime | PgInfinity | None: ...
     @property
-    def upper(self) -> int | date | datetime | None: ...
+    def upper(self) -> int | date | datetime | PgInfinity | None: ...
     @property
     def lower_inc(self) -> bool: ...
     @property
@@ -61,7 +68,8 @@ class _DataclassLike(Protocol):
 # fmt: off
 type PgScalar = (
     bool | int | float | str | bytes | bytearray | UUID | date | time | datetime | timedelta
-    | Decimal | IPv4Address | IPv6Address | IPv4Interface | IPv6Interface | Enum
+    | Decimal | IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
+    | IPv4Network | IPv6Network | PgInfinity | Enum
     | _RangeLike | _ModelDumpable | _DataclassLike | None
 )
 
@@ -152,6 +160,10 @@ type TsVector = Annotated[str, _PgTypeHint(pg_type="tsvector")]
 type TsQuery = Annotated[str, _PgTypeHint(pg_type="tsquery")]
 
 type JsonPath = Annotated[str, _PgTypeHint(pg_type="jsonpath")]
+
+type Cidr = IPv4Network | IPv6Network
+
+type Inet = IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
 
 
 type Json[T] = Annotated[T, _PgTypeHint(pg_type="json")]
@@ -279,6 +291,8 @@ SCALAR_PG_TYPES: frozendict[object, str] = frozendict(
         IPv6Address: "inet",
         IPv4Interface: "inet",
         IPv6Interface: "inet",
+        IPv4Network: "cidr",
+        IPv6Network: "cidr",
     }
 )
 
@@ -355,10 +369,23 @@ def _resolve_enum(annotation: type[Enum]) -> ResolvedColType:
 
 
 def _resolve_union(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
-    union_args = [a for a in get_args(annotation) if a is not type(None)]
-    if len(union_args) != 1:
-        raise TypeError(f"Unsupported union type for PG column: {annotation!r}")
-    return replace(resolve_pg_type(union_args[0], col_origin=col_origin), nullable=True)
+    raw_args = get_args(annotation)
+    has_none = type(None) in raw_args
+    flat: list[TypeFormLike] = []
+    for raw_arg in raw_args:
+        if raw_arg is type(None):
+            continue
+        arg = _unwrap_type_alias(raw_arg)
+        if get_type_origin(arg) in (Union, UnionType):
+            flat.extend(a for a in get_args(arg) if a is not type(None))
+        else:
+            flat.append(arg)
+    if len(flat) == 1:
+        return replace(resolve_pg_type(flat[0], col_origin=col_origin), nullable=has_none)
+    pg_types = {SCALAR_PG_TYPES.get(a) for a in flat}
+    if len(pg_types) == 1 and (shared := next(iter(pg_types))) is not None:
+        return ResolvedColType(pg_type=shared, nullable=has_none, py_type=annotation)
+    raise TypeError(f"Unsupported union type for PG column: {annotation!r}")
 
 
 def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:

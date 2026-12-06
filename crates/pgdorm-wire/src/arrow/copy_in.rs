@@ -65,7 +65,8 @@ pub fn arrow_cell_to_value(
         PgType::Timestamptz => Ok(Value::TimestamptzMicros(
             extract_timestamp_us(array, row_idx)?.saturating_sub(PG_EPOCH_UNIX_US),
         )),
-        PgType::Inet => parse_inet_value(&extract_str(array, row_idx)?),
+        PgType::Inet => parse_inet_value(&extract_str(array, row_idx)?, false),
+        PgType::Cidr => parse_inet_value(&extract_str(array, row_idx)?, true),
         PgType::Numeric { .. } => extract_numeric_value(array, row_idx),
         PgType::Array(inner) => extract_array_value(array, row_idx, inner),
         PgType::Range(_) | PgType::Interval | PgType::Xid | PgType::Record => {
@@ -199,7 +200,7 @@ fn extract_timestamp_us(array: &dyn Array, row_idx: usize) -> Result<i64, WireEr
     }
 }
 
-fn parse_inet_value(raw: &str) -> Result<Value, WireError> {
+fn parse_inet_value(raw: &str, is_cidr: bool) -> Result<Value, WireError> {
     let (ip_part, prefix_opt) = match raw.split_once('/') {
         Some((ip, p)) => (ip, Some(p)),
         None => (raw, None),
@@ -217,7 +218,11 @@ fn parse_inet_value(raw: &str) -> Result<Value, WireError> {
             .map_err(|e| WireError::Codec(format!("invalid INET prefix '{raw}': {e}")))?,
         None => default_bits,
     };
-    Ok(Value::Inet { family, bits, addr })
+    if is_cidr {
+        Ok(Value::Cidr { family, bits, addr })
+    } else {
+        Ok(Value::Inet { family, bits, addr })
+    }
 }
 
 fn extract_i64(array: &dyn Array, row_idx: usize) -> Result<i64, WireError> {
@@ -343,6 +348,28 @@ pub fn encode_batch_copy_text(
     Ok(())
 }
 
+fn format_inet_text(family: u8, bits: u8, addr: &[u8], is_cidr: bool) -> Result<String, WireError> {
+    if family == 2 && addr.len() == 4 {
+        let ip = std::net::Ipv4Addr::new(addr[0], addr[1], addr[2], addr[3]);
+        return Ok(if !is_cidr && bits == 32 {
+            ip.to_string()
+        } else {
+            format!("{ip}/{bits}")
+        });
+    }
+    if family == 3 && addr.len() == 16 {
+        let mut octets = [0u8; 16];
+        octets.copy_from_slice(addr);
+        let ip = std::net::Ipv6Addr::from(octets);
+        return Ok(if !is_cidr && bits == 128 {
+            ip.to_string()
+        } else {
+            format!("{ip}/{bits}")
+        });
+    }
+    Err(WireError::Codec("invalid INET/CIDR address".into()))
+}
+
 fn value_to_pg_text(val: &Value) -> Result<String, WireError> {
     match val {
         Value::Null => Ok("\\N".to_owned()),
@@ -353,28 +380,8 @@ fn value_to_pg_text(val: &Value) -> Result<String, WireError> {
         Value::Float4(v) => Ok(v.to_string()),
         Value::Float8(v) => Ok(v.to_string()),
         Value::Text(s) | Value::Json(s) | Value::Jsonb(s) => Ok(s.clone()),
-        Value::Inet { family, bits, addr } => {
-            let ip_str = if *family == 2 && addr.len() == 4 {
-                let ip = std::net::Ipv4Addr::new(addr[0], addr[1], addr[2], addr[3]);
-                if *bits == 32 {
-                    ip.to_string()
-                } else {
-                    format!("{ip}/{bits}")
-                }
-            } else if *family == 3 && addr.len() == 16 {
-                let mut octets = [0u8; 16];
-                octets.copy_from_slice(addr);
-                let ip = std::net::Ipv6Addr::from(octets);
-                if *bits == 128 {
-                    ip.to_string()
-                } else {
-                    format!("{ip}/{bits}")
-                }
-            } else {
-                return Err(WireError::Codec("invalid INET address".into()));
-            };
-            Ok(ip_str)
-        }
+        Value::Inet { family, bits, addr } => format_inet_text(*family, *bits, addr, false),
+        Value::Cidr { family, bits, addr } => format_inet_text(*family, *bits, addr, true),
         Value::Uuid(u) => Ok(u.to_string()),
         Value::Numeric(d) => Ok(d.to_string()),
         Value::Bytea(b) => {
@@ -386,6 +393,12 @@ fn value_to_pg_text(val: &Value) -> Result<String, WireError> {
             Ok(s)
         }
         Value::DateDays(days) => {
+            if *days == i32::MAX {
+                return Ok("infinity".to_owned());
+            }
+            if *days == i32::MIN {
+                return Ok("-infinity".to_owned());
+            }
             let pg_us = i64::from(*days) * 86_400_000_000;
             let (y, m, d, _, _, _, _) = crate::json::civil_from_pg_micros(pg_us)
                 .ok_or_else(|| WireError::Codec("DATE out of range".into()))?;
@@ -400,6 +413,12 @@ fn value_to_pg_text(val: &Value) -> Result<String, WireError> {
             Ok(format!("{h:02}:{m:02}:{s:02}.{rem_us:06}"))
         }
         Value::TimestampMicros(pg_us) => {
+            if *pg_us == i64::MAX {
+                return Ok("infinity".to_owned());
+            }
+            if *pg_us == i64::MIN {
+                return Ok("-infinity".to_owned());
+            }
             let (y, mo, d, h, m, s, rem_us) = crate::json::civil_from_pg_micros(*pg_us)
                 .ok_or_else(|| WireError::Codec("TIMESTAMP out of range".into()))?;
             Ok(format!(

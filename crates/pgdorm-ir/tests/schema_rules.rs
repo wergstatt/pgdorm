@@ -87,7 +87,9 @@ fn auto_index_fk_skips_pk_leftmost_prefix_and_indexes_others() {
             &["tenant_id", "project_id"],
             &[],
             false,
-            None
+            None,
+            None,
+            None,
         )
     );
     assert_eq!(
@@ -97,7 +99,9 @@ fn auto_index_fk_skips_pk_leftmost_prefix_and_indexes_others() {
             &["tenant_id", "role_id"],
             &[],
             false,
-            None
+            None,
+            None,
+            None,
         )
     );
 }
@@ -150,7 +154,9 @@ fn auto_index_fk_skips_table_unique_leftmost_prefix() {
             &["tenant_id", "project_id"],
             &[],
             false,
-            None
+            None,
+            None,
+            None,
         )
     );
 }

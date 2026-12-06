@@ -6,7 +6,14 @@ from dataclasses import asdict, is_dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
 from enum import Enum
-from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
+from ipaddress import (
+    IPv4Address,
+    IPv4Interface,
+    IPv4Network,
+    IPv6Address,
+    IPv6Interface,
+    IPv6Network,
+)
 from typing import assert_never, overload
 from uuid import UUID
 
@@ -99,7 +106,19 @@ def case(
 def _json_default(obj: object) -> JsonValue:
     if isinstance(obj, (datetime, date, time)):
         return obj.isoformat()
-    if isinstance(obj, (UUID, Decimal, IPv4Address, IPv6Address, IPv4Interface, IPv6Interface)):
+    if isinstance(
+        obj,
+        (
+            UUID,
+            Decimal,
+            IPv4Address,
+            IPv6Address,
+            IPv4Interface,
+            IPv6Interface,
+            IPv4Network,
+            IPv6Network,
+        ),
+    ):
         return str(obj)
     if isinstance(obj, Enum):
         val: object = obj.value

@@ -63,6 +63,7 @@ pub const fn is_binary_supported_oid(pg_oid: u32) -> bool {
             | oid::JSON_ARRAY
             | oid::JSONB_ARRAY
             | oid::INET_ARRAY
+            | oid::CIDR_ARRAY
             | oid::INT4RANGE_ARRAY
             | oid::INT8RANGE_ARRAY
             | oid::TSTZRANGE_ARRAY
@@ -151,6 +152,14 @@ pub fn encode_value(value: &Value, buf: &mut BytesMut) -> Result<IsNull, WireErr
             buf.put_slice(addr);
             Ok(IsNull::No)
         }
+        Value::Cidr { family, bits, addr } => {
+            buf.put_u8(*family);
+            buf.put_u8(*bits);
+            buf.put_u8(1); // is_cidr = 1
+            buf.put_u8(addr.len() as u8);
+            buf.put_slice(addr);
+            Ok(IsNull::No)
+        }
         Value::Range(_, range) => {
             encode_range(range, buf)?;
             Ok(IsNull::No)
@@ -194,7 +203,7 @@ fn decode_jsonb(bytes: &[u8]) -> Result<Value, WireError> {
     Ok(Value::Jsonb(decode_utf8(&bytes[1..], "jsonb")?))
 }
 
-fn decode_inet(bytes: &[u8]) -> Result<Value, WireError> {
+fn decode_inet(bytes: &[u8], is_cidr: bool) -> Result<Value, WireError> {
     if bytes.len() < 4 {
         return Err(WireError::Codec("inet header truncated".into()));
     }
@@ -204,11 +213,12 @@ fn decode_inet(bytes: &[u8]) -> Result<Value, WireError> {
     if bytes.len() != 4 + addr_len || (addr_len != 4 && addr_len != 16) {
         return Err(WireError::Codec("invalid inet address length".into()));
     }
-    Ok(Value::Inet {
-        family,
-        bits,
-        addr: bytes[4..].to_vec(),
-    })
+    let addr = bytes[4..].to_vec();
+    if is_cidr {
+        Ok(Value::Cidr { family, bits, addr })
+    } else {
+        Ok(Value::Inet { family, bits, addr })
+    }
 }
 
 fn decode_pg_char(bytes: &[u8]) -> Result<Value, WireError> {
@@ -261,7 +271,8 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
         oid::INTERVAL => decode_interval(bytes),
         oid::NUMERIC => decode_numeric(bytes).map(Value::Numeric),
         oid::JSONB => decode_jsonb(bytes),
-        oid::INET | oid::CIDR => decode_inet(bytes),
+        oid::INET => decode_inet(bytes, false),
+        oid::CIDR => decode_inet(bytes, true),
         oid::INT4RANGE => decode_range(bytes, RangeSubType::Int4),
         oid::INT8RANGE => decode_range(bytes, RangeSubType::Int8),
         oid::TSTZRANGE => decode_range(bytes, RangeSubType::Timestamptz),
@@ -286,6 +297,7 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
         | oid::JSON_ARRAY
         | oid::JSONB_ARRAY
         | oid::INET_ARRAY
+        | oid::CIDR_ARRAY
         | oid::INT4RANGE_ARRAY
         | oid::INT8RANGE_ARRAY
         | oid::TSTZRANGE_ARRAY

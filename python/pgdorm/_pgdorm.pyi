@@ -2,7 +2,14 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
-from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
+from ipaddress import (
+    IPv4Address,
+    IPv4Interface,
+    IPv4Network,
+    IPv6Address,
+    IPv6Interface,
+    IPv6Network,
+)
 from typing import ClassVar, Literal, Protocol
 from uuid import UUID
 
@@ -22,6 +29,7 @@ from pgdorm.enums import (
     OnDelete,
     Parallel,
     PartitionStrategy,
+    PgInfinity,
     PoolMode,
     RowLockMode,
     RowLockWait,
@@ -63,6 +71,10 @@ type _BinOp = Literal[
     "&&",
     "@>",
     "<@",
+    "<<",
+    "<<=",
+    ">>",
+    ">>=",
     "||",
     "->",
     "->>",
@@ -95,9 +107,9 @@ type _FrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
 
 class _RangeLike(Protocol):
     @property
-    def lower(self) -> int | date | datetime | None: ...
+    def lower(self) -> int | date | datetime | PgInfinity | None: ...
     @property
-    def upper(self) -> int | date | datetime | None: ...
+    def upper(self) -> int | date | datetime | PgInfinity | None: ...
     @property
     def lower_inc(self) -> bool: ...
     @property
@@ -136,6 +148,9 @@ type _PgScalar = (
     | IPv6Address
     | IPv4Interface
     | IPv6Interface
+    | IPv4Network
+    | IPv6Network
+    | PgInfinity
     | Enum
     | _RangeLike
     | _ModelDumpable

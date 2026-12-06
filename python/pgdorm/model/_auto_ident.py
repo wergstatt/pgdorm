@@ -22,6 +22,8 @@ def auto_ix_ident(
     *,
     unique: bool = False,
     where_sql: str | None = None,
+    using: str | None = None,
+    opclass: str | None = None,
 ) -> str:
     parts = [
         *cols,
@@ -32,6 +34,14 @@ def auto_ix_ident(
         "|",
         where_sql.strip() if where_sql is not None else "",
     ]
+    if using is not None:
+        using_norm = using.strip().lower()
+        if using_norm and using_norm != "btree":
+            parts.extend(("|u:", using_norm))
+    if opclass is not None:
+        oc_norm = opclass.strip()
+        if oc_norm:
+            parts.extend(("|oc:", oc_norm))
     return auto_pg_ident("ix", table, parts)
 
 

@@ -426,8 +426,14 @@ fn write_numeric(s: &str, out: &mut String) {
 fn write_ddl_extended_value(val: &Value, out: &mut String) -> Result<(), IrError> {
     match val {
         Value::DateDays(d) => {
-            let (y, m, day) = civil_from_pg_days(*d);
-            let _ = write!(out, "'{y:04}-{m:02}-{day:02}'::date");
+            if *d == i32::MAX {
+                out.push_str("'infinity'::date");
+            } else if *d == i32::MIN {
+                out.push_str("'-infinity'::date");
+            } else {
+                let (y, m, day) = civil_from_pg_days(*d);
+                let _ = write!(out, "'{y:04}-{m:02}-{day:02}'::date");
+            }
         }
         Value::TimeMicros(us) => {
             out.push('\'');
@@ -435,15 +441,26 @@ fn write_ddl_extended_value(val: &Value, out: &mut String) -> Result<(), IrError
             out.push_str("'::time");
         }
         Value::TimestampMicros(us) | Value::TimestamptzMicros(us) => {
-            let days = us.div_euclid(86_400_000_000) as i32;
-            let rem = us.rem_euclid(86_400_000_000);
-            let (y, m, day) = civil_from_pg_days(days);
-            let _ = write!(out, "'{y:04}-{m:02}-{day:02} ");
-            write_time_micros(rem, out);
-            if matches!(val, Value::TimestamptzMicros(_)) {
-                out.push_str("+00'::timestamptz");
+            let suffix = if matches!(val, Value::TimestamptzMicros(_)) {
+                "timestamptz"
             } else {
-                out.push_str("'::timestamp");
+                "timestamp"
+            };
+            if *us == i64::MAX {
+                let _ = write!(out, "'infinity'::{suffix}");
+            } else if *us == i64::MIN {
+                let _ = write!(out, "'-infinity'::{suffix}");
+            } else {
+                let days = us.div_euclid(86_400_000_000) as i32;
+                let rem = us.rem_euclid(86_400_000_000);
+                let (y, m, day) = civil_from_pg_days(days);
+                let _ = write!(out, "'{y:04}-{m:02}-{day:02} ");
+                write_time_micros(rem, out);
+                if matches!(val, Value::TimestamptzMicros(_)) {
+                    out.push_str("+00'::timestamptz");
+                } else {
+                    out.push_str("'::timestamp");
+                }
             }
         }
         Value::Interval {
@@ -453,7 +470,8 @@ fn write_ddl_extended_value(val: &Value, out: &mut String) -> Result<(), IrError
         } => {
             let _ = write!(out, "'{months} mon {days} day {micros} us'::interval");
         }
-        Value::Inet { family, bits, addr } => write_inet(*family, *bits, addr, out)?,
+        Value::Inet { family, bits, addr } => write_inet(*family, *bits, addr, "inet", out)?,
+        Value::Cidr { family, bits, addr } => write_inet(*family, *bits, addr, "cidr", out)?,
         Value::Range(sub, r) => write_range(*sub, r, out)?,
         _ => unreachable!("handled in write_ddl_value"),
     }
@@ -484,21 +502,27 @@ fn write_time_micros(us: i64, out: &mut String) {
     }
 }
 
-fn write_inet(family: u8, bits: u8, addr: &[u8], out: &mut String) -> Result<(), IrError> {
+fn write_inet(
+    family: u8,
+    bits: u8,
+    addr: &[u8],
+    pg_type: &str,
+    out: &mut String,
+) -> Result<(), IrError> {
     match (family, addr.len()) {
         (2, 4) => {
             let ip = Ipv4Addr::new(addr[0], addr[1], addr[2], addr[3]);
-            let _ = write!(out, "'{ip}/{bits}'::inet");
+            let _ = write!(out, "'{ip}/{bits}'::{pg_type}");
             Ok(())
         }
         (3, 16) => {
             let mut octets = [0u8; 16];
             octets.copy_from_slice(addr);
             let ip = Ipv6Addr::from(octets);
-            let _ = write!(out, "'{ip}/{bits}'::inet");
+            let _ = write!(out, "'{ip}/{bits}'::{pg_type}");
             Ok(())
         }
-        _ => Err(ddl_err("invalid INET address family or length")),
+        _ => Err(ddl_err("invalid INET/CIDR address family or length")),
     }
 }
 
