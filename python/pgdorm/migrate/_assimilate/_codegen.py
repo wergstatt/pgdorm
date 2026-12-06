@@ -1,5 +1,5 @@
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from pgdorm.enums import _require_enum
@@ -23,6 +23,7 @@ from pgdorm.migrate._assimilate._codegen_expr import render_table_generated
 from pgdorm.migrate._assimilate._codegen_project import (
     ScaffoldProjection,
     build_scaffold_projection,
+    rewrite_table_enum_cols,
     snake_to_pascal,
 )
 from pgdorm.migrate._assimilate._codegen_types import (
@@ -149,15 +150,32 @@ def _render_table_block(
                 "        )",
             ]
         )
+    enum_col_renames = {
+        c.name: enum_info.pk_col_name
+        for c in tbl.columns
+        if (enum_info := enum_info_by_type.get(normalize_pg_type(c.pg_type))) is not None
+        and c.name != enum_info.pk_col_name
+    }
+    constraints_tbl = rewrite_table_enum_cols(tbl, enum_col_renames)
+    constraints_hints = (
+        replace(
+            hints,
+            unique_cols=frozenset(enum_col_renames.get(c, c) for c in hints.unique_cols),
+            index_cols=frozenset(enum_col_renames.get(c, c) for c in hints.index_cols),
+        )
+        if enum_col_renames
+        else hints
+    )
+    constraints_pk = tuple(enum_col_renames.get(c, c) for c in pk_cols_list)
     constraints = render_table_constraints(
-        tbl,
+        constraints_tbl,
         target=target,
         is_tt=False,
         multi_pk=multi_pk,
-        pk_cols_list=pk_cols_list,
+        pk_cols_list=constraints_pk,
         demoted_pk=proj.demoted_pks.get(target),
         classified=classified,
-        hints=hints,
+        hints=constraints_hints,
         cls_by_target=proj.cls_by_target,
         imports=imports,
         legacy_flag=legacy_flag,
@@ -189,11 +207,13 @@ def _assemble_scaffold_code(
     required_extensions: tuple[str, ...] = (),
 ) -> str:
     header_lines: list[str] = []
-    if imports:
-        header_lines.extend(sorted(imports))
+    has_pgm_import = "import pgdorm.migrate as pgm" in imports
+    std_imports = sorted(i for i in imports if i != "import pgdorm.migrate as pgm")
+    if std_imports:
+        header_lines.extend(std_imports)
         header_lines.append("")
     header_lines.append("import pgdorm as pg")
-    if emit_app or needs_pgm:
+    if emit_app or needs_pgm or has_pgm_import:
         header_lines.append("import pgdorm.migrate as pgm")
 
     sections = ["\n".join(header_lines), *blocks]

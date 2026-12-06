@@ -17,7 +17,13 @@ from pgdorm.migrate._assimilate._adoption_models import (
 )
 from pgdorm.migrate._assimilate._adoption_ops import build_adoption_ops, validate_adoption_map
 from pgdorm.migrate._assimilate._audit import TypeTableCandidate, is_legacy_migration_table
-from pgdorm.migrate._catalog import FkSnapshot, SchemaSnapshot, TableSnapshot
+from pgdorm.migrate._catalog import (
+    PG_MAX_IDENT_BYTES,
+    FkSnapshot,
+    SchemaSnapshot,
+    TableSnapshot,
+    clamp_pg_ident,
+)
 from pgdorm.migrate.enums import PkStrategy, ScaffoldMode, SurrogatePkType
 
 __all__ = [
@@ -37,18 +43,29 @@ __all__ = [
 
 
 def _unique_target_name(src: str, *, is_tt: bool, used_targets: set[str]) -> str:
-    base_target = assimilate_table_name(src, as_type_table=is_tt)
+    base_target = clamp_pg_ident(assimilate_table_name(src, as_type_table=is_tt))
     target = base_target
     suffix = 2
     while target in used_targets:
-        target = (
+        raw = (
             f"{base_target.removesuffix('_type')}_{suffix}_type"
             if is_tt
             else f"{base_target}_{suffix}"
         )
+        target = clamp_pg_ident(raw)
         suffix += 1
     used_targets.add(target)
     return target
+
+
+def _disambiguate_legacy_col(pk_target: str, taken: set[str]) -> str:
+    cand = clamp_pg_ident(f"legacy_{pk_target}")
+    suffix = 2
+    while cand in taken:
+        cand = clamp_pg_ident(f"legacy_{pk_target}_{suffix}")
+        suffix += 1
+    taken.add(cand)
+    return cand
 
 
 def _suggest_column_renames(
@@ -58,11 +75,24 @@ def _suggest_column_renames(
     strat: PkStrategy,
     code_column: str | None,
 ) -> dict[str, str]:
+    pk_target = clamp_pg_ident(f"{target}_id")
+    pk_will_claim = (
+        strat is PkStrategy.RENAME
+        and any(c.primary_key and c.name != pk_target for c in tbl.columns)
+    ) or (
+        strat is PkStrategy.ADD_SURROGATE
+        and any(assimilate_column_name(c.name) == pk_target for c in tbl.columns)
+    )
+    taken = {assimilate_column_name(c.name) for c in tbl.columns}
+    if pk_will_claim:
+        taken.add(pk_target)
     cmap: dict[str, str] = {}
     for col in tbl.columns:
         new_c = assimilate_column_name(col.name)
         if strat is PkStrategy.RENAME and col.primary_key:
-            new_c = f"{target}_id"
+            new_c = pk_target
+        elif pk_will_claim and not col.primary_key and new_c == pk_target:
+            new_c = _disambiguate_legacy_col(pk_target, taken)
         elif code_column is not None and col.name == code_column:
             new_c = "code"
         if new_c != col.name:
@@ -76,6 +106,33 @@ def _is_direct_fk_match(fk_col: str, ref_table: str) -> bool:
 
 def _fk_sort_key(fk: FkSnapshot) -> int:
     return 0 if len(fk.columns) == 1 and _is_direct_fk_match(fk.columns[0], fk.ref_table) else 1
+
+
+def _dedup_fk_role(role: str, proj_ref_col: str) -> str:
+    if not role:
+        return ""
+    ref_stem = proj_ref_col.removesuffix("_id") if proj_ref_col.endswith("_id") else proj_ref_col
+    role_tokens = role.split("_")
+    ref_tokens = ref_stem.split("_")
+    for k in range(min(len(role_tokens), len(ref_tokens)), 0, -1):
+        suffix_part = "_".join(role_tokens[-k:])
+        prefix_part = "_".join(ref_tokens[:k])
+        if suffix_part == prefix_part or singularize_ident(suffix_part) == prefix_part:
+            return "_".join(role_tokens[:-k])
+    return role
+
+
+def _clamp_fk_ident(role: str, proj_ref_col: str) -> str:
+    desired = f"{role}_{proj_ref_col}" if role else proj_ref_col
+    if len(desired.encode("utf-8")) <= PG_MAX_IDENT_BYTES:
+        return desired
+    suffix_bytes = len(f"_{proj_ref_col}".encode())
+    max_role = PG_MAX_IDENT_BYTES - suffix_bytes
+    if max_role > 0:
+        trimmed = role.encode("utf-8")[:max_role].decode("utf-8", errors="ignore").rstrip("_")
+        if trimmed:
+            return f"{trimmed}_{proj_ref_col}"
+    return clamp_pg_ident(desired)
 
 
 def _suggest_fk_col_name(
@@ -92,8 +149,9 @@ def _suggest_fk_col_name(
         return None
     if (is_type_table or _is_direct_fk_match(fk_col, ref_src)) and proj_ref_col not in taken:
         return proj_ref_col
-    role = (cur_col.removesuffix("_id") if proj_ref_col.endswith("_id") else cur_col).strip("_")
-    desired = f"{role}_{proj_ref_col}" if role else proj_ref_col
+    raw_role = (cur_col.removesuffix("_id") if proj_ref_col.endswith("_id") else cur_col).strip("_")
+    role = _dedup_fk_role(raw_role, proj_ref_col)
+    desired = _clamp_fk_ident(role, proj_ref_col)
     return None if desired in taken else desired
 
 

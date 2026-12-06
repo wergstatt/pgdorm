@@ -90,18 +90,12 @@ def _build_workflow_steps(
     return tuple(steps)
 
 
-LEGACY_MIGRATION_TABLES: frozenset[str] = frozenset(
-    {
-        "alembic_version",
-        "ar_internal_metadata",
-        "django_migrations",
-        "flyway_schema_history",
-        "knex_migrations",
-        "knex_migrations_lock",
-        "_prisma_migrations",
-        "schema_migrations",
-    }
-)
+# fmt: off
+LEGACY_MIGRATION_TABLES: frozenset[str] = frozenset((
+    "alembic_version", "ar_internal_metadata", "django_migrations", "flyway_schema_history",
+    "knex_migrations", "knex_migrations_lock", "_prisma_migrations", "schema_migrations",
+))
+# fmt: on
 
 
 def is_legacy_migration_table(table_name: str) -> bool:
@@ -239,16 +233,17 @@ def _check_unmanaged_objects(
         )
     for trg in ext.triggers:
         if trg.table not in auto_ignored:
+            msg = (
+                f"Trigger {trg.name!r} on {trg.table!r} -> {trg.function_name}() "
+                "is unmanaged by pgdorm.migrate."
+            )
             findings.append(
                 make_finding(
                     "TRIGGER_PRESENT",
                     object_kind="trigger",
                     object_name=trg.name,
                     table=trg.table,
-                    message=(
-                        f"Trigger {trg.name!r} on {trg.table!r} -> {trg.function_name}() "
-                        "is unmanaged by pgdorm.migrate."
-                    ),
+                    message=msg,
                 )
             )
     for pol_table, pol_name in ext.rls_policies:
@@ -323,17 +318,19 @@ def analyze_onboarding(
     _check_unmanaged_objects(snapshot.schema, ext, auto_ignored, findings)
     _check_ext_tables(ext, findings)
 
-    candidates = detect_type_table_candidates(snapshot, auto_ignored)
-    for cand in candidates:
-        findings.append(
-            make_finding(
-                "TYPE_TABLE_CANDIDATE",
-                object_kind="table",
-                object_name=cand.table,
-                table=cand.table,
-                message=f"Table {cand.table!r} looks like a lookup table ({cand.reason})",
-            )
+    candidates = detect_type_table_candidates(
+        snapshot, auto_ignored, row_estimates=ext.table_row_estimates
+    )
+    findings.extend(
+        make_finding(
+            "TYPE_TABLE_CANDIDATE",
+            object_kind="table",
+            object_name=cand.table,
+            table=cand.table,
+            message=f"Table {cand.table!r} looks like a lookup table ({cand.reason})",
         )
+        for cand in candidates
+    )
 
     findings.sort(
         key=lambda f: (-int(f.severity), f.category, f.table or "", f.object_name, f.code)

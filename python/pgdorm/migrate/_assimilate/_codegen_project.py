@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pgdorm.migrate._assimilate._adoption import AdoptionMap, TableMapping
 from pgdorm.migrate._catalog import (
@@ -296,4 +296,48 @@ def build_scaffold_projection(
         demoted_pks=demoted_pks,
         ordered_targets=ordered_targets,
         cls_by_target={t: snake_to_pascal(t) for t in ordered_targets},
+    )
+
+
+def rewrite_table_enum_cols(
+    tbl: TableSnapshot, enum_col_renames: Mapping[str, str]
+) -> TableSnapshot:
+    """Rewrite table constraints and columns to use assimilated enum FK column names."""
+    if not enum_col_renames:
+        return tbl
+    rn = enum_col_renames
+    r_tuple = lambda cols: tuple(rn.get(c, c) for c in cols)  # noqa: E731
+    rw = lambda s: rewrite_table_column_refs(s, rn, table_names=(tbl.name,))  # noqa: E731
+    return replace(
+        tbl,
+        columns=tuple(replace(c, name=rn.get(c.name, c.name)) for c in tbl.columns),
+        primary_key_columns=r_tuple(tbl.pk_columns()),
+        unique_constraints=tuple(
+            replace(u, columns=r_tuple(u.columns)) for u in tbl.unique_constraints
+        ),
+        indexes=tuple(
+            replace(
+                idx,
+                columns=r_tuple(idx.columns),
+                where_sql=rw(idx.where_sql) if idx.where_sql is not None else None,
+            )
+            for idx in tbl.indexes
+        ),
+        checks=tuple(CheckSnapshot(name=ck.name, expr_sql=rw(ck.expr_sql)) for ck in tbl.checks),
+        temporal_constraints=tuple(
+            TemporalSnapshot(
+                name=tc.name,
+                columns=r_tuple(tc.columns),
+                range_column=rn.get(tc.range_column, tc.range_column),
+                is_primary_key=tc.is_primary_key,
+            )
+            for tc in tbl.temporal_constraints
+        ),
+        partition_by=(
+            PartitionSnapshot(
+                strategy=tbl.partition_by.strategy, columns=r_tuple(tbl.partition_by.columns)
+            )
+            if tbl.partition_by is not None
+            else None
+        ),
     )

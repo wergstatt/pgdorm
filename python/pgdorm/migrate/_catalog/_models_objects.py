@@ -103,6 +103,7 @@ _TIMESTAMP_PREC_RE = re.compile(
     re.IGNORECASE,
 )
 _ARRAY_RE = re.compile(r"^(.+)\[\]$")
+_EMPTY_ARRAY_CAST_RE = re.compile(r"^array\[\s*\]::", re.IGNORECASE)
 _CAST_SUFFIX_RE = re.compile(
     r"::(?:text|character varying(?:\(\d+\))?|varchar(?:\(\d+\))?|integer|bigint|smallint"
     r"|numeric(?:\(\d+(?:,\s*\d+)?\))?|double precision|real|boolean|jsonb|json|uuid"
@@ -159,7 +160,8 @@ def normalize_sql_expr(expr: str | None) -> str | None:
     s = collapse_ws_outside_quotes(expr)
     while s.startswith("(") and s.endswith(")") and _balanced_outer_parens(s):
         s = s[1:-1].strip()
-    s = _CAST_SUFFIX_RE.sub("", s).strip()
+    if not _EMPTY_ARRAY_CAST_RE.match(s):
+        s = _CAST_SUFFIX_RE.sub("", s).strip()
     while s.startswith("(") and s.endswith(")") and _balanced_outer_parens(s):
         s = s[1:-1].strip()
     s = unquote_simple_idents(s)

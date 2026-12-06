@@ -111,7 +111,9 @@ def _render_plain_col_rhs(
     def_arg = render_default_arg(
         col, migrate_serial_to_identity=mapping.migrate_serial_to_identity, imports=imports
     )
-    if def_arg:
+    if def_arg == SERVER_MANAGED_DEFAULT:
+        col_args.append("server_managed=True")
+    elif def_arg:
         col_args.append(f"default={def_arg}")
     elif col.nullable:
         col_args.append("default=None")

@@ -23,6 +23,7 @@ class RelInventory:
     view_seed: tuple[tuple[int, str, bool], ...]
     foreign_tables: tuple[str, ...]
     non_part_table_oids: list[int]
+    table_row_estimates: dict[str, int]
 
 
 def classify_relations(rel_rows: Sequence[ResultRow]) -> RelInventory:
@@ -32,11 +33,15 @@ def classify_relations(rel_rows: Sequence[ResultRow]) -> RelInventory:
     view_seed: list[tuple[int, str, bool]] = []
     foreign_tables: list[str] = []
     non_part_oids: list[int] = []
-    for oid_raw, name_raw, kind_raw, is_part_raw in rel_rows:
+    row_estimates: dict[str, int] = {}
+    for row in rel_rows:
+        oid_raw, name_raw, kind_raw, is_part_raw = row[0], row[1], row[2], row[3]
         oid_i, name_s, kind_s = as_int(oid_raw), str(name_raw), str(kind_raw)
         if kind_s in ("r", "p") and not bool(is_part_raw):
             table_oids.append(oid_i)
             table_name_by_oid[oid_i] = name_s
+            if len(row) > 4 and isinstance(row[4], (int, float)) and row[4] >= 0:
+                row_estimates[name_s] = int(row[4])
             if kind_s == "r":
                 non_part_oids.append(oid_i)
         elif kind_s in ("v", "m"):
@@ -51,6 +56,7 @@ def classify_relations(rel_rows: Sequence[ResultRow]) -> RelInventory:
         view_seed=tuple(view_seed),
         foreign_tables=tuple(sorted(foreign_tables)),
         non_part_table_oids=sorted(non_part_oids),
+        table_row_estimates=row_estimates,
     )
 
 

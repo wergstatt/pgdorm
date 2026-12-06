@@ -60,7 +60,7 @@ def render_assimilated_enums(
     """Emit `IntEnum` + `pg.TypeTable` blocks for assimilated PG enums."""
     info_by_enum: dict[str, AssimilatedEnumInfo] = {}
     emitted_cls_names: list[str] = []
-    used = set(existing_targets)
+    used = set(existing_targets) | {normalize_pg_type(n).rsplit(".", 1)[-1] for n in enum_types}
     for enum_name, labels in sorted(enum_types.items()):
         short_name = enum_name.rsplit(".", 1)[-1]
         base_target = assimilate_table_name(short_name, as_type_table=True)
