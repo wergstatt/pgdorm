@@ -217,6 +217,28 @@ def render_cli_usage_region(ctx: object, region: object) -> str:
     return format_used_in_links(pages, src=getattr(ctx, "src", REFERENCE_DIR / "cli.md"))
 
 
+UNREFERENCED_API_SECTIONS: tuple[str, ...] = (
+    "pgdorm",
+    "pgdorm.migrate",
+    "pgdorm.testing",
+    "cli",
+)
+
+
+def collect_unreferenced_public_api() -> dict[str, tuple[str, ...]]:
+    """Return sorted unreferenced public symbols per package (excluding `pgdorm.typing`) + CLI."""
+    exports = collect_public_exports()
+    usage = build_symbol_usage_index()
+    out: dict[str, tuple[str, ...]] = {}
+    for mod in ("pgdorm", "pgdorm.migrate", "pgdorm.testing"):
+        syms = sorted(exports.get(mod, ()))
+        out[mod] = tuple(s for s in syms if (mod, s) not in usage)
+    cli_subs, _ = collect_cli_surface()
+    cli_usage = build_cli_usage_index()
+    out["cli"] = tuple(sorted(s for s in cli_subs if s not in cli_usage))
+    return out
+
+
 def format_coverage_report() -> str:
     """Return a human-readable report of documented/used vs unreferenced public symbols."""
     exports, anchors = collect_public_exports(), collect_reference_anchors(REFERENCE_DIR)

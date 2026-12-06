@@ -369,6 +369,7 @@
 /story/20_testing_your_app/#the-mission
 /story/20_testing_your_app/#1-per-test-schema-isolation-in-one-container
 /story/20_testing_your_app/#2-four-invariants-every-production-app-should-assert
+/story/20_testing_your_app/#3-the-pgdormtesting-toolkit-template-databases
 /story/20_testing_your_app/#what-postgresql-actually-received
 /story/epilogue/
 /story/epilogue/#epilogue-sunrise-over-the-tagus

@@ -23,7 +23,7 @@ Tests that need PostgreSQL start a throwaway container on their own.
 | [`tests/compat/`](./compat/) | `unit` | no | Older release snapshots still load and diff | 1 |
 | [`tests/typing/`](./typing/) | `typing` | no | Correct code type-checks; wrong code is rejected | 2 |
 | [`tests/architecture/`](./architecture/) | `architecture` | no | Layering, size budgets and repository-wide rules hold | 9 |
-| [`tests/test_support/`](./test_support/) | `—` | — | Shared fixtures, seed data and database helpers (no tests) | 7 |
+| [`tests/test_support/`](./test_support/) | `—` | — | Shared fixtures, seed data and database helpers (no tests) | 8 |
 
 ## Where the code lives
 
@@ -99,7 +99,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | [`runtime/cloud/`](./integration/runtime/cloud/) | `test_cloud`, `test_doctor` | `test_support.dorm`, `test_support.factories` |
 | [`runtime/listen/`](./integration/runtime/listen/) | `test_listen` | `test_support.dorm` |
 | [`runtime/pgbouncer/`](./integration/runtime/pgbouncer/) | `schema`, `test_pgbouncer` | `test_support.dorm`, `test_support.onboarding` |
-| [`runtime/pipelining/`](./integration/runtime/pipelining/) | `test_pipelining`, `typecheck` | `test_support.dorm` |
+| [`runtime/pipelining/`](./integration/runtime/pipelining/) | `test_pipelining`, `typecheck` | `test_support.dorm`, `test_support.factories`, `test_support.pg_catalog` |
 | [`runtime/telemetry/`](./integration/runtime/telemetry/) | `test_telemetry`, `typecheck` | `test_support.dorm` |
 | [`runtime/web/`](./integration/runtime/web/) | `test_web`, `typecheck` | `test_support.dorm` |
 | [`runtime/wire/`](./integration/runtime/wire/) | `schema`, `test_resilience_and_ergonomics`, `test_wire`, `typecheck` | `test_support.dorm` |
@@ -146,13 +146,13 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 </details>
 
 <details>
-<summary><strong><code>tests/test_support/</code></strong> — 2 scopes · 7 modules</summary>
+<summary><strong><code>tests/test_support/</code></strong> — 2 scopes · 8 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
 | [`tests/` (root)](./) | `conftest` | — |
-| [`tests/test_support/`](./test_support/) | `__init__`, `dorm`, `factories`, `fixtures`, `ladder`, `onboarding` | — |
+| [`tests/test_support/`](./test_support/) | `__init__`, `dorm`, `factories`, `fixtures`, `ladder`, `onboarding`, `pg_catalog` | — |
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (179 test modules across 49 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (180 test modules across 49 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.

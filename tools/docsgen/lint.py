@@ -7,6 +7,12 @@ from docsgen.code_fence_check import check_no_unlinked_python
 from docsgen.examples import discover_examples
 from docsgen.paths import ART_DIR, ASSETS_DIR, DOCS_DIR, MKDOCS_YML, REPO_ROOT
 from docsgen.prose_api_check import check_hazard_suggestions, check_prose_api_names
+from docsgen.prose_truth_check import (
+    check_fenced_pgdorm_imports,
+    check_onboarding_rule_claims,
+    check_stale_count_phrases,
+    check_unreferenced_public_api,
+)
 from docsgen.reference_check import check_reference
 from docsgen.regions import REGION_KINDS, find_regions, strip_regions, unclosed_markers
 from docsgen.renovation_pages import RENOVATION_ACTS
@@ -250,6 +256,16 @@ def check_no_rasters(docs_dir: Path = DOCS_DIR, site_dir: Path | None = None) ->
     return errors
 
 
+def _check_prose_truth(src: Path, text: str) -> list[str]:
+    rel = _rel(src)
+    errors = check_stale_count_phrases(src, text)
+    if rel.startswith("docs/assimilation/"):
+        errors += check_onboarding_rule_claims(src, text)
+    if rel.startswith(("docs/guide/", "docs/story/", "docs/migrations/")):
+        errors += check_fenced_pgdorm_imports(src, text)
+    return errors
+
+
 def check_all() -> list[str]:
     errors = check_registry()
     texts = {src: src.read_text(encoding="utf-8") for src in markdown_sources()}
@@ -258,11 +274,13 @@ def check_all() -> list[str]:
         errors += timeless_errors(src, text)
         errors += check_no_unlinked_python(src, text)
         errors += check_prose_api_names(src, text)
+        errors += _check_prose_truth(src, text)
     errors += check_assets(texts)
     errors += check_no_rasters()
     errors += check_token_contrast()
     errors += check_hazard_suggestions()
     errors += check_reference()
+    errors += check_unreferenced_public_api()
     if not errors:
         errors += check_freshness()
     return errors

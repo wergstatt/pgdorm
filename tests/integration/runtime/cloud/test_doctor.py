@@ -4,7 +4,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
-from pgdorm.testing import PgContainerInfo, TestDB
+from pgdorm.testing import PgContainerInfo, TestDB, postgres_container
 
 
 async def test_doctor_api_modes_and_formatting(
@@ -105,6 +105,21 @@ def test_pg_container_info_external_dsn_and_doctor_report_dataclasses() -> None:
     assert ext.is_external is True
     assert ext.dsn == "postgresql://u:p@cloud.example:5432/db?sslmode=require"
     assert ext.pool_mode is pg.enums.PoolMode.TRANSACTION
+
+    local = PgContainerInfo(
+        major_version=18,
+        host="127.0.0.1",
+        port=5432,
+        user="postgres",
+        password="secret",
+        database="pgdorm",
+    )
+    assert local.is_external is False
+    assert local.dsn == "postgresql://postgres:secret@127.0.0.1:5432/pgdorm"
+    assert local.pool_mode is pg.enums.PoolMode.DIRECT
+
+    custom_cmd = postgres_container(command="postgres -c fsync=off")
+    assert custom_cmd._command == "postgres -c fsync=off"
 
     failing = pg.DoctorReport(
         server_version="18.3",

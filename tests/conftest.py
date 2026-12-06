@@ -126,12 +126,9 @@ def _resolve_external_dsn(config: pytest.Config) -> str | None:
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     if "pg_version" in metafunc.fixturenames:
         raw = str(metafunc.config.getoption("--pg"))
-        if _resolve_external_dsn(metafunc.config):
-            metafunc.parametrize(
-                "pg_version", [0], scope="session", ids=[f"pg{raw.split(',')[0].strip()}"]
-            )
-            return
         versions = [int(v.strip()) for v in raw.split(",") if v.strip()]
+        if _resolve_external_dsn(metafunc.config):
+            versions = versions[:1] or [18]
         metafunc.parametrize(
             "pg_version", versions, scope="session", ids=[f"pg{v}" for v in versions]
         )

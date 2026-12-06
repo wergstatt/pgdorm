@@ -20,7 +20,6 @@ Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` c
 
 | Lines | Script | Story Chapter | Summary |
 | :---: | :--- | :--- | :--- |
-| `078` | [`testing_your_app.py`](./testing_your_app.py) | [Ch. 20 — Moby's Test Lab](../docs/story/20_testing_your_app.md) | Testing your pgdorm app: RTT budgets, EXPLAIN index assertions, SQL checks, and live ERDs. |
 | `080` | [`staging_and_merge_import.py`](./staging_and_merge_import.py) | [Ch. 13 — The Nightly Feed](../docs/story/13_staging_and_merge_import.md) | Ephemeral pg_temp staging (ON COMMIT DROP) fused with MERGE ... RETURNING in 1 RTT. |
 | `085` | [`mig_internship.py`](./mig_internship.py) | [Path 1 Ch. 0 — The Internship](../docs/migrations/00_internship.md) | The Internship: grow the Elephant Dormitory schema from its first table, one migration per step. |
 | `097` | [`mig_cli_and_ci_gates.py`](./mig_cli_and_ci_gates.py) | [Path 1 Ch. 7 — The Foreman's Toolkit](../docs/migrations/07_cli_and_ci_gates.md) | Operational pgdorm CLI & CI gates: doctor, plan, render, sync, status, history, drift & --json. |
@@ -29,6 +28,7 @@ Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` c
 | `121` | [`keyset_pagination_plans.py`](./keyset_pagination_plans.py) | [Ch. 9 — The Endless Guest List](../docs/story/09_keyset_pagination_plans.md) | Row-value keyset pagination, index-verified EXPLAIN plans, and LATERAL JSONB nesting. |
 | `124` | [`cookbook_rolling_blue_green_deploy.py`](./cookbook_rolling_blue_green_deploy.py) | [Rolling Blue/Green Deploy](../docs/cookbook/rolling_blue_green_deploy.md) | Cookbook: Zero-downtime rolling blue/green deploy with canonical SQL object mirror checks. |
 | `124` | [`pipelining_prepared_stream.py`](./pipelining_prepared_stream.py) | [Ch. 10 — Harbour Wi-Fi](../docs/story/10_pipelining_prepared_stream.md) | 1-RTT pipelines, currval, compile-once pg.prepare() (E7), ReadPool, and row streaming (E6). |
+| `128` | [`testing_your_app.py`](./testing_your_app.py) | [Ch. 20 — Moby's Test Lab](../docs/story/20_testing_your_app.md) | Testing your pgdorm app: pgdorm.testing helpers, RTT budgets, EXPLAIN proofs, and template DBs. |
 | `132` | [`online_migrations.py`](./online_migrations.py) | [Path 1 Ch. 19 — Renovating While Open](../docs/story/19_online_migrations.md) | Zero-downtime online schema evolution with plan_migration, hazards, sync_schema, and drift checks. |
 | `144` | [`prepared_queries.py`](./prepared_queries.py) | [Production Guides · Prepared Queries](../docs/guide/prepared-queries.md) | Compile-once pg.prepare(), typed pg.param(), prepared DML pipelines, and ReadPool safety. |
 | `154` | [`mig_advanced_pg_evolution.py`](./mig_advanced_pg_evolution.py) | [Path 1 Ch. 6 — Wings, Policies & Living Lookups](../docs/migrations/06_advanced_pg_evolution.md) | Advanced PG evolution: SyncTypeTable, self-FK, RLS policies, partitions & extensions. |

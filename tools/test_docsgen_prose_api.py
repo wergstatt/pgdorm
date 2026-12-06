@@ -1,8 +1,17 @@
+from pathlib import Path
+
 from docsgen.paths import REPO_ROOT
 from docsgen.prose_api_check import check_prose_api_names
+from docsgen.prose_truth_check import (
+    check_fenced_pgdorm_imports,
+    check_onboarding_rule_claims,
+    check_stale_count_phrases,
+    check_unreferenced_public_api,
+)
 from docsgen.sig_sync import render_symbol_code
 
 _FAKE_DOC = REPO_ROOT / "docs" / "guide" / "_sample.md"
+_FAKE_ASSIM_DOC = REPO_ROOT / "docs" / "assimilation" / "_sample.md"
 
 
 def test_accepts_real_public_apis_and_documented_forbidden_examples() -> None:
@@ -47,3 +56,95 @@ def test_sig_sync_renders_inherited_executor_methods_on_pool_and_tx() -> None:
     read_sig = render_symbol_code("pgdorm.typing", "ReadPool")
     assert "async def one[RetT](" in read_sig
     assert "async def update_versioned" not in read_sig
+
+
+def test_onboarding_rule_claims_catches_stale_blocker_and_allows_accurate_prose() -> None:
+    stale = (
+        "- Multi-dim arrays are flagged as a `BLOCKER` (`MULTIDIM_ARRAY_TYPE`).\n"
+        "- Exclusion constraints (`EXCLUSION_CONSTRAINT`) are `unsupported`.\n"
+    )
+    errors = check_onboarding_rule_claims(_FAKE_ASSIM_DOC, stale)
+    joined = "\n".join(errors)
+    assert "MULTIDIM_ARRAY_TYPE" in joined
+    assert "BLOCKER" in joined
+    assert "EXCLUSION_CONSTRAINT" in joined
+    assert "UNSUPPORTED" in joined
+
+    accurate = (
+        "- Multi-dim arrays (`MULTIDIM_ARRAY_TYPE`) are `info` (`supported`).\n"
+        "- Exclusion (`EXCLUSION_CONSTRAINT` — preserved, not a blocker) stays `unmanaged`.\n"
+        "- Classical `INHERITS` (`PG_TABLE_INHERITANCE`) is a `BLOCKER`.\n"
+    )
+    assert check_onboarding_rule_claims(_FAKE_ASSIM_DOC, accurate) == []
+
+
+def test_fenced_pgdorm_imports_checks_deduplicated_exports() -> None:
+    bad = (
+        "```python\n"
+        "from pgdorm import NonExistentSymbol, ReadPool\n"
+        "from pgdorm.testing import GhostHelper\n"
+        "from pgdorm.migrate import PhantomOp\n"
+        "```\n"
+    )
+    errors = check_fenced_pgdorm_imports(_FAKE_DOC, bad)
+    joined = "\n".join(errors)
+    assert "`NonExistentSymbol` from `pgdorm`" in joined
+    assert "`ReadPool` from `pgdorm`" in joined
+    assert "`GhostHelper` from `pgdorm.testing`" in joined
+    assert "`PhantomOp` from `pgdorm.migrate`" in joined
+
+    good = (
+        '```python title="app.py"\n'
+        "from pgdorm import Pool, select, typing as pgt\n"
+        "from pgdorm.typing import ReadPool\n"
+        "from pgdorm.testing import TestDB, assert_compiles\n"
+        "from pgdorm.migrate import Migration\n"
+        "```\n"
+    )
+    assert check_fenced_pgdorm_imports(_FAKE_DOC, good) == []
+
+
+def test_stale_count_phrases_flags_outside_regions_only() -> None:
+    text = (
+        "<!-- dorm:hero -->\n"
+        "10-minute read across 8 ORMs.\n"
+        "<!-- /dorm:hero -->\n"
+        "This 10-minute read compares all 8 ORMs.\n"
+    )
+    errors = check_stale_count_phrases(_FAKE_DOC, text, live_orm_count=7)
+    assert len(errors) == 2
+    assert "10-minute read" in errors[0]
+    assert "8 ORMs" in errors[1]
+
+    ok = "All 7 ORMs execute against PostgreSQL 18.\n"
+    assert check_stale_count_phrases(_FAKE_DOC, ok, live_orm_count=7) == []
+
+
+def test_unreferenced_public_api_ratchet_catches_new_symbols(tmp_path: Path) -> None:
+    budget = tmp_path / "budget.toml"
+    budget.write_text(
+        "[unreferenced_public_api]\n"
+        '"pgdorm" = ["OldGap"]\n'
+        '"pgdorm.migrate" = []\n'
+        '"pgdorm.testing" = []\n'
+        '"cli" = ["objects-check"]\n',
+        encoding="utf-8",
+    )
+    current = {
+        "pgdorm": ("OldGap", "BrandNewApi"),
+        "pgdorm.migrate": (),
+        "pgdorm.testing": (),
+        "cli": ("objects-check", "new-cmd"),
+    }
+    errors = check_unreferenced_public_api(budget, current=current)
+    assert len(errors) == 2
+    assert "`pgdorm:BrandNewApi`" in errors[0]
+    assert "`cli:new-cmd`" in errors[1]
+
+    shrunk = {
+        "pgdorm": (),
+        "pgdorm.migrate": (),
+        "pgdorm.testing": (),
+        "cli": ("objects-check",),
+    }
+    assert check_unreferenced_public_api(budget, current=shrunk) == []

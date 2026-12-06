@@ -1,7 +1,7 @@
 # Chapter 20 — Moby's Test Lab
 
 <!-- dorm:hero -->
-**Path 5 · Chapter 20** · 🕛 Launch Day · 18:00 · ⏱ 6 min read · 🥜🥜◌◌◌
+**Path 5 · Chapter 20** · 🕛 Launch Day · 18:00 · ⏱ 8 min read · 🥜🥜◌◌◌
 
 `pool.trace()` · `tr.rtts` · `assert_uses_index()` · `compile()` · `to_svg_erd()`
 
@@ -129,11 +129,64 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 >
 > Snapshotting SQL strings is great for catching unexpected query changes, but never hide your performance invariants *only* inside a snapshot file! Always keep explicit `assert tr.rtts == 1` and `plan.assert_uses_index(...)` assertions right in your test bodies so a reviewer sees immediately what cannot regress.
 
+## 3. The `pgdorm.testing` toolkit & template databases
+
+Beyond live traces and `EXPLAIN` proofs, `pgdorm.testing` ships first-class helpers for offline SQL assertions, deterministic snapshot normalization, single-source PostgreSQL containers, and native wire-protocol template database cloning (`Pool.create_database(..., template=)` / `Pool.drop_database(..., force=True)`):
+
+<!-- dorm:code testing_your_app#verify_testing_toolkit -->
+```python title="examples/testing_your_app.py · verify_testing_toolkit" hl_lines="19 26 35"
+async def verify_testing_toolkit(pool: pg.Pool) -> None:
+    # 5. Offline SQL compilation & assertions with pgdorm.testing (zero DB needed).
+    probe_q = (
+        pg.select(Dormitory)
+        .columns(Dormitory.code)
+        .where(Dormitory.country == "PT")
+        .order_by(Dormitory.code.asc())
+    )
+    compiled = compile_query(probe_q)
+    assert_compiles(
+        probe_q,
+        compiled.sql,
+        param_types=("VARCHAR(2)",),
+        cacheable=True,
+    )
+    normalized = normalize_sql_for_docs('SELECT code FROM "t_abcdef012345".dormitory')
+    assert normalized == "SELECT code FROM dormitory"
+    print(f"offline compile verified: {compiled.param_types} ({normalized})")
+    # => offline compile verified: ('VARCHAR(2)',) (SELECT code FROM dormitory)
+
+    # 6. Typed Syrupy snapshot extension & single-source PostgreSQL 18 container helper.
+    snapshot_ext = make_syrupy_extension()
+    container = postgres_container(image=PG18_IMAGE)
+    assert container.image == PG18_IMAGE
+    print(f"testing helpers ready: {snapshot_ext.__name__} / {container.image}")
+    # => testing helpers ready: PgdormSnapshotExtension / postgres:18-alpine
+
+    # 7. Wrap a Pool in TestDB and clone/drop an isolated template database over native wire DDL.
+    test_db = TestDB(pool, schema=SCHEMA)
+    assert test_db.schema == SCHEMA
+    await test_db.drop_database(SCRATCH_DB, if_exists=True, force=True)
+    await test_db.create_database(SCRATCH_DB, template="template0")
+    try:
+        print(f"template DB cloned: {SCRATCH_DB} (schema={test_db.schema})")
+        # => template DB cloned: ex_testing_lab_clone (schema=ex_testing_your_app)
+    finally:
+        await test_db.drop_database(SCRATCH_DB, if_exists=True, force=True)
+```
+<!-- /dorm:code -->
+
+**What just happened**
+
+- `compile_query()` and `assert_compiles()` compile queries locally in Rust and verify exact SQL, parameter OID types, and prepared-statement cacheability with zero database connection.
+- `normalize_sql_for_docs()` strips ephemeral `t_<hex>` schema prefixes so snapshots and docs stay deterministic across parallel workers, while `make_syrupy_extension()` teaches Syrupy to format typed `Table` rows, `Trace` waves, and `ExplainPlan` trees cleanly.
+- `postgres_container(image=PG18_IMAGE)` constructs a consistent PostgreSQL test container without duplicating image strings or driver flags across test suites.
+- `TestDB` wraps a `Pool` pinned to an isolated schema, and `create_database(..., template="template0")` / `drop_database(..., force=True)` clone and tear down full scratch databases over the native wire protocol — zero `psql` subprocesses required.
+
 ## What PostgreSQL actually received
 
 <!-- dorm:wire testing_your_app -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 35 statements in 6 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 38 statements in 9 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 27 statements pipelined ──
@@ -318,6 +371,15 @@ WHERE email = ANY($1)
 ORDER BY last_name ASC, guest_id ASC
 /* op:desk.lookup_herd */;
 -- → 2 rows
+
+-- ── round trip 7 ──
+DROP DATABASE IF EXISTS ex_testing_lab_clone WITH (FORCE);
+
+-- ── round trip 8 ──
+CREATE DATABASE ex_testing_lab_clone TEMPLATE template0;
+
+-- ── round trip 9 ──
+DROP DATABASE IF EXISTS ex_testing_lab_clone WITH (FORCE);
 ```
 
 </details>

@@ -80,7 +80,7 @@ Legacy databases often carry hand-named or framework-generated constraint names 
 PostgreSQL allows declaring multi-dimensional array columns (`INTEGER[][]`, `DOUBLE PRECISION[][]`), though PostgreSQL itself does not enforce rectangularity at the type level.
 
 - **1-D arrays (`list[T]`)**: Fully supported natively in `pgdorm` (`Col[list[int]]`, `Col[list[str]]`, etc.).
-- **Multi-dimensional (N-D) arrays**: Flagged as a `BLOCKER` by `audit-schema` (`MULTI_DIM_ARRAY`) because Python `list[list[T]]` cannot guarantee PostgreSQL's rectangular N-D array invariants safely across binary wire codecs. Either isolate the table via `--ignore-table`, store structured matrices in `pg.Jsonb[T]`, or normalize into a child table before assimilating. See [Deal Breakers & Support Matrix](deal-breakers.md).
+- **Multi-dimensional (N-D) arrays**: Reported as `info` (`supported`) by `audit-schema` (`MULTIDIM_ARRAY_TYPE`) — rectangular N-D arrays map directly to nested `list[list[T]]` columns with an `array_ndims(...)` `CHECK` constraint, and `scaffold` emits the nested type automatically. See [Deal Breakers & Support Matrix](deal-breakers.md).
 
 <!-- dorm:nav -->
 ---
