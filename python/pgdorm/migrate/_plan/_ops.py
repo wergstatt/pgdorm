@@ -31,6 +31,7 @@ from pgdorm.migrate._plan._ops_constraint import (
 )
 from pgdorm.migrate._plan._ops_misc import (
     AnalyzeTable,
+    BackfillEnumFk,
     CreateExtension,
     CreatePolicy,
     DropSequence,
@@ -100,6 +101,7 @@ type MigrationOp = (
     | DropIndex
     | RenameIndex
     | SyncTypeTable
+    | BackfillEnumFk
     | AnalyzeTable
     | EnableRls
     | CreatePolicy

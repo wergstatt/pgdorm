@@ -82,6 +82,18 @@ class SyncTypeTable(_TableOp):
         check_type_table_immutability(self.table, tbl.type_seeds, self.seeds)
         return with_table(snapshot, replace(tbl, type_seeds=tuple(sorted(self.seeds))))
 
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        eff = self.schema or schema
+        return frozenset({dep("type_seeds", eff, self.table)})
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        eff = self.schema or schema
+        return frozenset({dep("table", eff, self.table)})
+
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         if not self.seeds:
             return ()
@@ -118,6 +130,85 @@ class SyncTypeTable(_TableOp):
                 )
             )
         return tuple(steps)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class BackfillEnumFkSpec:
+    schema: str
+    table: str
+    fk_col: str
+    old_col: str
+    type_schema: str
+    type_table: str
+    type_pk: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class BackfillEnumFk(_TableOp):
+    """Backfill a new TypeTable FK column from a legacy PG enum column before dropping it."""
+
+    op_kind: ClassVar[str] = "backfill_enum_fk"
+    table: str
+    fk_col: str
+    old_col: str
+    type_table: str
+    type_pk: str
+    schema: str | None = None
+    type_schema: str | None = None
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        require_table(snapshot, self.table, self.op_kind)
+        return snapshot
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        return ()
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        eff = self.schema or schema
+        return frozenset(
+            {
+                dep("backfill", eff, self.table, self.fk_col),
+                dep_absent("col_dep", eff, self.table, self.old_col),
+            }
+        )
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        eff = self.schema or schema
+        t_eff = self.type_schema or eff
+        return frozenset(
+            {
+                dep("table", eff, self.table),
+                dep("col", eff, self.table, self.fk_col),
+                dep("table", t_eff, self.type_table),
+                dep("type_seeds", t_eff, self.type_table),
+            }
+        )
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff_schema = self.schema or ctx.schema
+        eff_type_schema = self.type_schema or eff_schema
+        ddl = RustCompiledDdl.backfill_enum_fk(
+            BackfillEnumFkSpec(
+                schema=eff_schema,
+                table=self.table,
+                fk_col=self.fk_col,
+                old_col=self.old_col,
+                type_schema=eff_type_schema,
+                type_table=self.type_table,
+                type_pk=self.type_pk,
+            )
+        )
+        return (
+            self._step(
+                ddl,
+                f"Backfill {self.table}.{self.fk_col} from {self.old_col} via {self.type_table}",
+                lock=LockMode.NONE,
+            ),
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

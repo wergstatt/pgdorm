@@ -2,7 +2,7 @@
 
 use pgdorm_compiler::{
     ddl::{format_create_index_sql, CreateIndexSqlSpec},
-    DdlColumn, DdlFk, DdlStmt, GrantScope,
+    BackfillEnumFkSpec, DdlColumn, DdlFk, DdlStmt, GrantScope,
 };
 use pgdorm_ir::{IndexColumnOrder, PartitionSpec, PartitionStrategy, ReferentialAction};
 use pyo3::exceptions::PyValueError;
@@ -364,6 +364,31 @@ pub(crate) fn build_drop_column(schema: String, table: String, column: String) -
         schema,
         table,
         column,
+    }
+}
+
+#[derive(FromPyObject)]
+pub(crate) struct PyBackfillEnumFkSpec {
+    pub(crate) schema: String,
+    pub(crate) table: String,
+    pub(crate) fk_col: String,
+    pub(crate) old_col: String,
+    pub(crate) type_schema: String,
+    pub(crate) type_table: String,
+    pub(crate) type_pk: String,
+}
+
+pub(crate) fn build_backfill_enum_fk(spec: PyBackfillEnumFkSpec) -> DdlStmt {
+    DdlStmt::BackfillEnumFk {
+        spec: BackfillEnumFkSpec {
+            schema: spec.schema,
+            table: spec.table,
+            fk_col: spec.fk_col,
+            old_col: spec.old_col,
+            type_schema: spec.type_schema,
+            type_table: spec.type_table,
+            type_pk: spec.type_pk,
+        },
     }
 }
 

@@ -174,8 +174,8 @@ def dep_absent(kind: str, schema: str, table: str, name: str = "") -> OperationD
     )
 
 
-def cols_key(cols: tuple[str, ...]) -> str:
-    return ",".join(cols)
+def uq_cols_key(cols: tuple[str, ...]) -> str:
+    return ",".join(sorted(cols))
 
 
 def expr_referenced_columns(expr_sql: str, known_columns: set[str]) -> frozenset[str]:

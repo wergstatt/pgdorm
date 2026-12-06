@@ -8,7 +8,7 @@ pub(crate) mod sequence;
 pub(crate) mod table;
 
 pub use alter::CommentTarget;
-pub use ast::{DdlColumn, DdlFk, DdlStmt, GrantScope, IdentitySeqOptions};
+pub use ast::{BackfillEnumFkSpec, DdlColumn, DdlFk, DdlStmt, GrantScope, IdentitySeqOptions};
 pub use objects::{CreateTriggerSpec, TriggerEvent, TriggerLevel, TriggerTiming};
 pub use objects::{FunctionArg, FunctionBody, FunctionParallel, FunctionVolatility};
 pub use plpgsql::PlpgsqlStmt;
@@ -210,6 +210,7 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
             if_exists,
             cascade,
         } => objects::compile_drop_trigger(schema, table, name, *if_exists, *cascade),
+        DdlStmt::BackfillEnumFk { spec } => alter::compile_backfill_enum_fk(spec),
     }
 }
 

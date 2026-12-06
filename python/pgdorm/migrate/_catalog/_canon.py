@@ -1,8 +1,9 @@
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from pgdorm._pgdorm import RustCompiledDdl, ddl_as_query
+from pgdorm.enums import IndexMethod, IndexOrder
 from pgdorm.migrate._catalog._from_pg import strip_check_wrapper
 from pgdorm.migrate._catalog._models import TableSnapshot, normalize_sql_expr
 from pgdorm.migrate._catalog._pg_catalog import (
@@ -10,10 +11,16 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgAttribute,
     PgClass,
     PgConstraint,
+    PgIndex,
     PgNamespace,
     PgProc,
 )
-from pgdorm.migrate._catalog._pooler import as_int, pooler_search_path
+from pgdorm.migrate._catalog._pooler import (
+    as_int,
+    as_int_list,
+    parse_indexdef_keys,
+    pooler_search_path,
+)
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
 from pgdorm.model import SchemaLintError
 from pgdorm.query import ResultRow, func, select
@@ -43,15 +50,34 @@ _VOLATILITY_LABELS: Mapping[str, str] = frozendict(
 
 type _ColDdlKey = tuple[str, str, bool, bool, bool, str | None, str | None, bool]
 type _ChkDdlKey = tuple[str, str]
-type _TableDdlKey = tuple[tuple[_ColDdlKey, ...], tuple[_ChkDdlKey, ...]]
+type _IdxDdlKey = tuple[str, tuple[str, ...], str | None, tuple[str | None, ...]]
+type _TableDdlKey = tuple[tuple[_ColDdlKey, ...], tuple[_ChkDdlKey, ...], tuple[_IdxDdlKey, ...]]
 type _CanonCacheKey = tuple[int, str, str, _TableDdlKey]
 type _PkFuncCheck = tuple[str, str, tuple[tuple[str | None, str], ...]]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _ScratchIndexDdlSpec:
+    schema: str
+    table: str
+    name: str
+    columns: list[str]
+    unique: bool = False
+    nulls_not_distinct: bool = False
+    concurrently: bool = False
+    where_sql: str | None = None
+    column_orders: Sequence[IndexOrder] | None = None
+    using: IndexMethod | None = None
+    opclass: str | None = None
+    exprs: list[str | None] = field(default_factory=list)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _CanonTableResult:
     defaults: frozendict[str, str]
     checks: frozendict[str, str]
+    index_wheres: frozendict[str, str] = frozendict()
+    index_exprs: frozendict[str, tuple[str | None, ...]] = frozendict()
 
 
 _MAX_CANON_CACHE = 4096
@@ -77,12 +103,63 @@ def _table_ddl_key(tbl: TableSnapshot) -> _TableDdlKey:
         for c in tbl.columns
     )
     chks = tuple((chk.name, chk.expr_sql) for chk in tbl.checks)
-    return (cols, chks)
+    idxs = tuple((idx.name, idx.columns, idx.where_sql, idx.exprs) for idx in tbl.indexes)
+    return (cols, chks, idxs)
 
 
 def _scratch_ddl(scratch_name: str, tbl: TableSnapshot) -> RustCompiledDdl:
     chk_specs = [(chk.name, chk.expr_sql) for chk in tbl.checks]
     return RustCompiledDdl.create_temp_scratch(scratch_name, list(tbl.columns), chk_specs)
+
+
+def _scratch_index_ddls(
+    uncached: Sequence[tuple[str, TableSnapshot, _CanonCacheKey]],
+) -> tuple[list[RustCompiledDdl], dict[str, tuple[str, str]]]:
+    ddls: list[RustCompiledDdl] = []
+    cix_to_target: dict[str, tuple[str, str]] = {}
+    for tbl_idx, (tname, tbl, _) in enumerate(uncached):
+        scratch = f"_pgdorm_canon_{tbl_idx}"
+        for idx_pos, idx in enumerate(tbl.indexes):
+            if idx.where_sql is None and not any(idx.exprs):
+                continue
+            cix_name = f"_pgdorm_cix_{tbl_idx}_{idx_pos}"
+            cix_to_target[cix_name] = (tname, idx.name)
+            ddls.append(
+                RustCompiledDdl.create_index(
+                    _ScratchIndexDdlSpec(
+                        schema="pg_temp",
+                        table=scratch,
+                        name=cix_name,
+                        columns=list(idx.columns),
+                        where_sql=idx.where_sql,
+                        exprs=list(idx.exprs),
+                    )
+                )
+            )
+    return ddls, cix_to_target
+
+
+def _parse_canon_index_rows(
+    rows: Sequence[ResultRow],
+    cix_to_target: Mapping[str, tuple[str, str]],
+    col_map_by_rel: Mapping[str, dict[int, str]],
+    wheres_by_table: dict[str, dict[str, str]],
+    exprs_by_table: dict[str, dict[str, tuple[str | None, ...]]],
+) -> None:
+    for rel, cix_name, raw_indkey, raw_nkey, raw_pred, raw_indexdef in rows:
+        tname, orig_idx_name = cix_to_target[str(cix_name)]
+        if raw_pred is not None:
+            norm_where = normalize_sql_expr(str(raw_pred))
+            if norm_where is not None:  # pragma: no branch
+                wheres_by_table[tname][orig_idx_name] = norm_where
+        key_attnums = as_int_list(raw_indkey)[: as_int(raw_nkey)]
+        _, raw_exprs, _ = parse_indexdef_keys(
+            str(raw_indexdef), key_attnums, col_map_by_rel.get(str(rel), {})
+        )
+        if raw_exprs:
+            exprs_by_table[tname][orig_idx_name] = tuple(
+                normalize_sql_expr(e) if e is not None else None for e in raw_exprs
+            )
 
 
 def _collect_pk_func_checks(tables: Iterable[TableSnapshot]) -> tuple[list[_PkFuncCheck], set[str]]:
@@ -151,7 +228,15 @@ def _apply_canon_results(
         new_checks = tuple(
             replace(chk, expr_sql=res.checks.get(chk.name, chk.expr_sql)) for chk in tbl.checks
         )
-        new_tables[tname] = replace(tbl, columns=new_cols, checks=new_checks)
+        new_indexes = tuple(
+            replace(
+                idx,
+                where_sql=res.index_wheres.get(idx.name, idx.where_sql),
+                exprs=res.index_exprs.get(idx.name, idx.exprs),
+            )
+            for idx in tbl.indexes
+        )
+        new_tables[tname] = replace(tbl, columns=new_cols, checks=new_checks, indexes=new_indexes)
     return replace(desired, tables=new_tables)
 
 
@@ -162,9 +247,10 @@ async def _fetch_uncached_canon(
 ) -> dict[str, _CanonTableResult]:
     pk_checks, all_names = _collect_pk_func_checks(tbl for _, tbl, _ in uncached)
     scratch_to_orig = {f"_pgdorm_canon_{idx}": tname for idx, (tname, _, _) in enumerate(uncached)}
+    idx_ddls, cix_to_target = _scratch_index_ddls(uncached)
 
     # Single 1-RTT fused pipeline: BEGIN + optional search_path + optional pg_proc lookup +
-    # CREATE TEMP TABLE ... ON COMMIT DROP + catalog SELECTs + COMMIT (drops all scratch tables).
+    # CREATE TEMP TABLE ... ON COMMIT DROP + scratch indexes + catalog SELECTs + COMMIT.
     async with (
         pool.transaction(local_settings=pooler_search_path(pool)) as tx,
         tx.pipeline(commit=True) as pipe,
@@ -182,6 +268,8 @@ async def _fetch_uncached_canon(
         )
         for scratch, (_, tbl, _) in zip(scratch_to_orig, uncached, strict=True):
             pipe._add_compiled(ddl_as_query(_scratch_ddl(scratch, tbl)))
+        for idx_ddl in idx_ddls:
+            pipe._add_compiled(ddl_as_query(idx_ddl))
         scratch_rel = (PgClass.relnamespace == func("pg_catalog.pg_my_temp_schema")) & (
             PgClass.relname.in_any(list(scratch_to_orig))
         )
@@ -214,13 +302,42 @@ async def _fetch_uncached_canon(
             .where(scratch_rel & (PgConstraint.contype == "c"))
             .allow_seq_scan(reason="catalog lookup of freshly created temp tables")
         )
+        idx_cls = PgClass.alias("idx_cls")
+        idxs_handle = (
+            pipe.add(
+                select(PgIndex)
+                .join(PgClass, via=PgIndex.indrelid)
+                .join(idx_cls, via=PgIndex.indexrelid)
+                .columns(
+                    PgClass.relname,
+                    idx_cls.relname,
+                    PgIndex.indkey,
+                    PgIndex.indnkeyatts,
+                    func("pg_catalog.pg_get_expr", PgIndex.indpred, PgIndex.indrelid),
+                    func("pg_catalog.pg_get_indexdef", PgIndex.indexrelid),
+                )
+                .where(scratch_rel & idx_cls.relname.in_any(list(cix_to_target)))
+                .allow_seq_scan(reason="catalog lookup of freshly created temp scratch indexes")
+            )
+            if cix_to_target
+            else None
+        )
 
     if proc_handle is not None:
         _verify_proc_volatilities(proc_handle.all(), pk_checks, schema)
 
-    attname = {(str(rel), as_int(num)): str(name) for rel, num, name in attrs.all()}
+    attname: dict[tuple[str, int], str] = {}
+    col_map_by_rel: dict[str, dict[int, str]] = {}
+    for rel, num, name in attrs.all():
+        rel_s, num_i, name_s = str(rel), as_int(num), str(name)
+        attname[(rel_s, num_i)] = name_s
+        col_map_by_rel.setdefault(rel_s, {})[num_i] = name_s
     defs_by_table: dict[str, dict[str, str]] = {tname: {} for tname, _, _ in uncached}
     checks_by_table: dict[str, dict[str, str]] = {tname: {} for tname, _, _ in uncached}
+    wheres_by_table: dict[str, dict[str, str]] = {tname: {} for tname, _, _ in uncached}
+    exprs_by_table: dict[str, dict[str, tuple[str | None, ...]]] = {
+        tname: {} for tname, _, _ in uncached
+    }
     for rel, num, expr in defaults.all():
         norm = normalize_sql_expr(str(expr))
         if norm is not None:  # pragma: no branch
@@ -229,12 +346,18 @@ async def _fetch_uncached_canon(
     for rel, conname, condef in checks.all():
         tname = scratch_to_orig[str(rel)]
         checks_by_table[tname][str(conname)] = strip_check_wrapper(str(condef))
+    if idxs_handle is not None:
+        _parse_canon_index_rows(
+            idxs_handle.all(), cix_to_target, col_map_by_rel, wheres_by_table, exprs_by_table
+        )
 
     fetched: dict[str, _CanonTableResult] = {}
     for tname, _, cache_key in uncached:
         table_res = _CanonTableResult(
             defaults=frozendict(defs_by_table[tname]),
             checks=frozendict(checks_by_table[tname]),
+            index_wheres=frozendict(wheres_by_table[tname]),
+            index_exprs=frozendict(exprs_by_table[tname]),
         )
         _store_canon_cache(cache_key, table_res)
         fetched[tname] = table_res
@@ -242,12 +365,13 @@ async def _fetch_uncached_canon(
 
 
 async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> SchemaSnapshot:
-    """Canonicalize CHECK/DEFAULT/generated expressions on the server in 1 RTT (0 RTT cached)."""
+    """Canonicalize CHECK/DEFAULT/generated/index expressions on the server in 1 RTT."""
     targets = [
         (tname, tbl)
         for tname, tbl in desired.tables.items()
         if tbl.checks
         or any(c.default_sql is not None or c.generated_expr is not None for c in tbl.columns)
+        or any(idx.where_sql is not None or any(idx.exprs) for idx in tbl.indexes)
     ]
     if not targets:
         return desired

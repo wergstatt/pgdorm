@@ -448,6 +448,11 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
+    fn backfill_enum_fk(spec: PyBackfillEnumFkSpec) -> Self {
+        Self::from_stmt(&build_backfill_enum_fk(spec))
+    }
+
+    #[staticmethod]
     fn deallocate_all() -> Self {
         Self::from_stmt(&DdlStmt::DeallocateAll)
     }

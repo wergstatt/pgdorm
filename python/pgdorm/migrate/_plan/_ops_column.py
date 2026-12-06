@@ -470,7 +470,11 @@ class SetNotNull(_TableOp):
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         return frozenset(
-            {dep("table", schema, self.table), dep("col", schema, self.table, self.column)}
+            {
+                dep("table", schema, self.table),
+                dep("col", schema, self.table, self.column),
+                dep("backfill", schema, self.table, self.column),
+            }
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:

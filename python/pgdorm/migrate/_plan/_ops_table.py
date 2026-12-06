@@ -25,7 +25,6 @@ from pgdorm.migrate._plan._op_base import (
     _BaseOp,
     _TableOp,
     col_spec,
-    cols_key,
     dep,
     dep_absent,
     fk_spec,
@@ -34,6 +33,7 @@ from pgdorm.migrate._plan._op_base import (
     rename_in_tuple,
     require_table,
     sequence_ddls_for_columns,
+    uq_cols_key,
     with_table,
 )
 from pgdorm.migrate.enums import DependencyState
@@ -134,9 +134,9 @@ class CreateTable(_BaseOp):
         out.update(dep("col", eff, tbl.name, c.name) for c in tbl.columns)
         pk_cols = tuple(c.name for c in tbl.columns if c.primary_key)
         if pk_cols:
-            out.add(dep("unique", eff, tbl.name, cols_key(pk_cols)))
+            out.add(dep("unique", eff, tbl.name, uq_cols_key(pk_cols)))
         out.update(
-            dep("unique", eff, tbl.name, cols_key(u.columns)) for u in tbl.unique_constraints
+            dep("unique", eff, tbl.name, uq_cols_key(u.columns)) for u in tbl.unique_constraints
         )
         return frozenset(out)
 
@@ -155,7 +155,7 @@ class CreateTable(_BaseOp):
                 continue
             req.add(dep("table", rs, fk.ref_table))
             req.update(dep("col", rs, fk.ref_table, rc) for rc in fk.ref_columns)
-            req.add(dep("unique", rs, fk.ref_table, cols_key(fk.ref_columns)))
+            req.add(dep("unique", rs, fk.ref_table, uq_cols_key(fk.ref_columns)))
         return frozenset(req)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:

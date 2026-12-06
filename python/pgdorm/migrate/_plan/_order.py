@@ -32,7 +32,7 @@ def _defer_table_fks(
     *,
     schema: str,
     added_cols: set[tuple[str, str, str]],
-    added_uniques: set[tuple[str, str, tuple[str, ...]]],
+    added_uniques: set[tuple[str, str, frozenset[str]]],
 ) -> tuple[CreateTable, list[AddForeignKey]]:
     defer_set = set(op.defer_fks)
     newly_deferred: list[str] = []
@@ -42,7 +42,7 @@ def _defer_table_fks(
             continue
         rs = fk.ref_schema or schema
         hits_added_col = any((rs, fk.ref_table, rc) in added_cols for rc in fk.ref_columns)
-        hits_added_uq = (rs, fk.ref_table, fk.ref_columns) in added_uniques
+        hits_added_uq = (rs, fk.ref_table, frozenset(fk.ref_columns)) in added_uniques
         if hits_added_col or hits_added_uq:
             newly_deferred.append(fk.name)
             extra_fks.append(AddForeignKey(table=op.table.name, fk=fk))
@@ -56,7 +56,7 @@ def _defer_cross_op_fks(ops: list[MigrationOp], *, schema: str) -> list[Migratio
     """Defer inline FKs on new tables that target columns/UNIQUEs added to existing tables."""
     added_cols = {(schema, op.table, op.column.name) for op in ops if isinstance(op, AddColumn)}
     added_uniques = {
-        (schema, op.table, op.unique.columns) for op in ops if isinstance(op, AddUnique)
+        (schema, op.table, frozenset(op.unique.columns)) for op in ops if isinstance(op, AddUnique)
     }
     if not added_cols and not added_uniques:
         return ops

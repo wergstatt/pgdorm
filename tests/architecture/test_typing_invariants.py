@@ -277,6 +277,7 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("IdentitySeqOptions", "_IdentitySeqOptionsProto"),
         ("CreateTableDdlSpec", "_CreateTableDdlSpecProto"),
         ("CreateIndexDdlSpec", "_CreateIndexDdlSpecProto"),
+        ("BackfillEnumFkSpec", "_BackfillEnumFkSpecProto"),
         ("_CreateFunctionDdlSpec", "_CreateFunctionDdlSpecProto"),
         ("PlpgsqlStmtSpec", "_PlpgsqlStmtSpecProto"),
         ("CreateTriggerFunctionSpec", "_CreateTriggerFunctionSpecProto"),

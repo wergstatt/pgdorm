@@ -47,6 +47,17 @@ pub struct IdentitySeqOptions {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackfillEnumFkSpec {
+    pub schema: String,
+    pub table: String,
+    pub fk_col: String,
+    pub old_col: String,
+    pub type_schema: String,
+    pub type_table: String,
+    pub type_pk: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DdlStmt {
     CreateDatabase {
         name: String,
@@ -375,6 +386,9 @@ pub enum DdlStmt {
         name: String,
         if_exists: bool,
         cascade: bool,
+    },
+    BackfillEnumFk {
+        spec: BackfillEnumFkSpec,
     },
     DeallocateAll,
 }
