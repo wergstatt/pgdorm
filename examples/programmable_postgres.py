@@ -49,6 +49,7 @@ PROG_TABLES: tuple[pg.AnyTable, ...] = (
 
 
 async def seed_estate(pool: pg.Pool) -> tuple[Dormitory, Guest, Booking]:
+    # Create tables, SQL functions, default alert partition, and seed a Lisbon booking.
     await pool.create_all(*PROG_TABLES)
     async with pool.transaction() as tx:
         for ddl in nightly_price.to_ddl():

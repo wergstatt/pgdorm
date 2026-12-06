@@ -60,7 +60,7 @@ class Table(metaclass=TableMeta):
     def alias(cls, name: str) -> type[Self]: ...
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +8 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +10 more
 <!-- /dorm:sig -->
 
 Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name strictly in singular `snake_case` from the class name (explicit `name="..."` overrides raise `SchemaLintError`). Enforces own-PK hygiene (`<table_name>_id`), disjoint `TypeTable` naming, and `__slots__` layout. Supports class keyword options such as `schema=`, `temp=`, `on_commit=`, `partition_by=`, and `inherits=` / `discriminator_value=` for class-table inheritance.
@@ -139,7 +139,7 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     def at_time_zone(self, tz: str | Expr[str]) -> Expr[datetime]: ...
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +8 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +10 more
 <!-- /dorm:sig -->
 
 Typed column descriptor bound to a `Table` class attribute. Accessing `MyTable.column_name` returns a `Col[T]` that supports typed comparison, arithmetic, ordering (`.asc()`, `.desc()`), JSONB, and full-text operators; accessing the same attribute on an instance returns the hydrated Python value `T`.
@@ -164,7 +164,7 @@ def col(
 ) -> Any: ...
 ```
 
-Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 16 — The Polar Bears Arrive](../story/16_arrow_polars_analytics.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · +10 more
+Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 16 — The Polar Bears Arrive](../story/16_arrow_polars_analytics.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · +12 more
 <!-- /dorm:sig -->
 
 Declares column metadata on a `Table` field: uniqueness (`unique`), server-populated values (`server_managed`), redaction in `repr`/logs (`secret`), and literal, server-side, or client-side defaults.
@@ -180,7 +180,7 @@ def pk(
 ) -> Any: ...
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +8 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +10 more
 <!-- /dorm:sig -->
 
 Marks a field as the table's primary key (`<table_name>_id`). Entity `int` PKs default to `BIGINT` (`int8`); `TypeTable` PKs default to `INTEGER` (`int4`). Pair with `identity()` or `uuidv7()`.
@@ -203,7 +203,7 @@ def fk(
 ) -> Any: ...
 ```
 
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +4 more
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +6 more
 <!-- /dorm:sig -->
 
 Declares a single-column foreign key referencing `target` (either a `Table` class or an explicit `Table.column`). Automatically generates a supporting B-tree index (`auto_index=True`, deduplicated against leftmost-prefix indexes) and supports `unique=True` and `DEFERRABLE` / `INITIALLY DEFERRED` constraints.
@@ -236,7 +236,7 @@ Declares an inline self-referential foreign key pointing to the table's own prim
 def identity() -> ServerDefault: ...
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +8 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +10 more
 <!-- /dorm:sig -->
 
 Returns a PostgreSQL `GENERATED BY DEFAULT AS IDENTITY` server default for `pk(default=identity())`.
@@ -338,7 +338,7 @@ type TableConstraint = (
 )
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +5 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +6 more
 <!-- /dorm:sig -->
 
 Union of all table-level constraint and partitioning descriptors returned from `@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]`.
@@ -385,6 +385,8 @@ Declares an `IntEnum`/`TypeTable`-backed discriminator column for Class-Table In
 ```python title="signature"
 def xmin(table: TableRef) -> Col[int]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Returns a typed `Col[int]` descriptor for PostgreSQL's `xmin` system column on `table`, used for optimistic concurrency control.
@@ -448,7 +450,7 @@ class Check:
     enforced: bool = True
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md) · +1 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · +2 more
 <!-- /dorm:sig -->
 
 Declares a `CHECK (<expr_sql>)` constraint on a `Table`.
@@ -533,6 +535,8 @@ class Registry:
     def register(self, *tables: AnyTable) -> Self: ...
     def freeze(self) -> FrozenRegistry: ...
 ```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Mutable collector for a set of `Table` classes. Calling `.freeze()` validates schema-set uniqueness (`SchemaLintError` on duplicate physical tables, index names, `TypeTable` enum mappings, constraint names, or CTI parent collisions) and returns an immutable `FrozenRegistry`.
@@ -584,7 +588,7 @@ class Patch[T: Table = Table](_DtoBase[T]):
     def target(self) -> type[T]: ...
 ```
 
-Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
+Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md) · [1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
 <!-- /dorm:sig -->
 
 Typed partial-update DTO distinguishing omitted fields (`UNSET`) from explicit `None` (`NULL`) values. Used with `Update.patch(...)` and `Pool.update_versioned(...)`.
@@ -627,6 +631,8 @@ class TypeDecorator[PyT, WireT: PgValue]:
     def process_result_value(self, value: WireT) -> PyT: ...
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType: ...
 ```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Base class for user-defined Python-to-PostgreSQL value codecs. Subclass and attach via `Annotated[PyT, MyDecorator()]`.
@@ -639,6 +645,8 @@ Base class for user-defined Python-to-PostgreSQL value codecs. Subclass and atta
 class CustomType:
     pg_type: str
 ```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 `Annotated` metadata marker that maps a Python field to an arbitrary PostgreSQL type name (e.g., `Annotated[str, CustomType("citext")]`).
@@ -737,7 +745,7 @@ class Range[T]:
     empty: bool = False
 ```
 
-Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · +10 more
+Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · +11 more
 <!-- /dorm:sig -->
 
 Immutable representation of PostgreSQL range types (`int4range`, `int8range`, `numrange`, `daterange`, `tsrange`, `tstzrange`). See [Temporal Bookings](../story/06_temporal_bookings.md).

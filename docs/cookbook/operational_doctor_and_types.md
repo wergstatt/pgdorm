@@ -1,0 +1,222 @@
+# Production Readiness: Doctor, Custom Types & Errors
+
+**Problem:** Before promoting a service to production, you need to verify that the live PostgreSQL cluster supports pipelining, prepared statements, transaction-local RLS GUCs, and `pg_temp` staging; bind custom application and PostgreSQL wire types cleanly; freeze the schema registry against accidental late mutation; and handle database and query errors through typed exception contracts.
+
+---
+
+## Architecture at a glance
+
+- **`pg.doctor(pool, write_probe=True)`** returns a typed **`DoctorReport`** of **`DoctorCheck`** probes covering server version, TLS, 1-RTT pipelining, prepared statement caching, RLS `set_config`, `uuidv7()`, `pg_catalog` access, and `pg_temp` staging.
+- **`pg.TypeDecorator`** normalizes values at the Python/wire boundary (`UpperBadgeCode`), while **`pg.CustomType`** binds native or extension PostgreSQL types (`macaddr`) without boilerplate.
+- **`pg.Registry.freeze()`** validates and locks the schema set against late subtype mutation.
+- **Typed error hierarchy** distinguishes `NotNullViolationError` (a subclass of `IntegrityError`), `MultipleResultsError`, `QueryBuildError`, and `SchemaLintError`.
+
+---
+
+## 1. Run live PostgreSQL readiness probes with `pg.doctor`
+
+<!-- dorm:code cookbook_operational_doctor_and_types#run_production_doctor -->
+```python title="examples/cookbook_operational_doctor_and_types.py · run_production_doctor" hl_lines="8"
+async def run_production_doctor(pool: pg.Pool) -> None:
+    # Execute pg.doctor with write_probe=True to verify PG 18 wire, RLS, and staging readiness.
+    report: pg.DoctorReport = await pg.doctor(pool, write_probe=True)
+    assert isinstance(report, pg.DoctorReport)
+    assert all(isinstance(chk, pg.DoctorCheck) for chk in report.checks)
+    failed = [c.name for c in report.checks if c.status is pg.enums.CheckStatus.FAIL]
+    print(f"doctor ok={report.ok} checks={len(report.checks)} failed={failed}")
+    # => doctor ok=True checks=13 failed=[]
+```
+<!-- /dorm:code -->
+
+---
+
+## 2. Freeze the schema `Registry` and persist `TypeDecorator` & `CustomType`
+
+<!-- dorm:code cookbook_operational_doctor_and_types#verify_custom_types_and_registry -->
+```python title="examples/cookbook_operational_doctor_and_types.py · verify_custom_types_and_registry" hl_lines="7 22"
+async def verify_custom_types_and_registry(pool: pg.Pool, dorm: Dormitory) -> None:
+    # Freeze the operational table set in pg.Registry so late schema mutations fail fast.
+    registry = pg.Registry(*ACT1_TABLES, DoorGateway)
+    frozen = registry.freeze()
+    assert frozen.get("door_gateway", schema="ops") is DoorGateway
+    print(f"frozen registry tables={len(frozen.tables)}")
+    # => frozen registry tables=8
+
+    # Persist and hydrate a DoorGateway using TypeDecorator and CustomType(macaddr).
+    gw = await pool.one(
+        pg.insert(DoorGateway)
+        .values(
+            DoorGateway(
+                dormitory_id=dorm.dormitory_id,
+                badge_code="  lis-gate-01 ",
+                mac_address="08:00:2b:01:02:03",
+            )
+        )
+        .returning(DoorGateway)
+    )
+    print(f"gateway hydrated: code={gw.badge_code!r} mac={gw.mac_address!r}")
+    # => gateway hydrated: code='LIS-GATE-01' mac='08:00:2b:01:02:03'
+```
+<!-- /dorm:code -->
+
+---
+
+## 3. Handle typed database, cardinality, query, and schema errors
+
+<!-- dorm:code cookbook_operational_doctor_and_types#demonstrate_typed_error_contracts -->
+```python title="examples/cookbook_operational_doctor_and_types.py · demonstrate_typed_error_contracts" hl_lines="16 23 30 38"
+async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> None:
+    # 1. NotNullViolationError (subclass of IntegrityError) on NULL required column.
+    try:
+        await pool.execute(
+            pg.insert(DoorGateway).values(
+                DoorGateway(
+                    dormitory_id=dorm.dormitory_id,
+                    badge_code="LIS-GATE-02",
+                    mac_address=None,  # ty: ignore[invalid-argument-type]
+                )
+            )
+        )
+    except pg.NotNullViolationError as exc:
+        assert isinstance(exc, pg.IntegrityError)
+        print(f"not-null caught: {type(exc).__name__} ({exc.sqlstate})")
+        # => not-null caught: NotNullViolationError (23502)
+
+    # 2. MultipleResultsError when .one() receives more than one row.
+    try:
+        await pool.one(pg.select(Room).order_by(Room.room_id.asc()))
+    except pg.MultipleResultsError:
+        print("cardinality caught: MultipleResultsError")
+        # => cardinality caught: MultipleResultsError
+
+    # 3. QueryBuildError when an invalid query shape is constructed before touching the wire.
+    try:
+        pg.grouping_sets()
+    except pg.QueryBuildError:
+        print("query build caught: QueryBuildError")
+        # => query build caught: QueryBuildError
+
+    # 4. SchemaLintError when registering an invalid class or mutating a frozen Registry.
+    try:
+        pg.Registry(Guest).freeze()
+        pg.Registry(pg.Table)
+    except pg.SchemaLintError:
+        print("schema lint caught: SchemaLintError")
+        # => schema lint caught: SchemaLintError
+```
+<!-- /dorm:code -->
+
+**Key takeaways**
+
+- Running `pg.doctor(pool, write_probe=True)` during startup or deploy smoke tests catches pooler misconfigurations (e.g., disabled prepared statements or missing `CREATE` privileges) before traffic arrives.
+- Catching specific subclasses (`NotNullViolationError`, `MultipleResultsError`, `QueryBuildError`, `SchemaLintError`) keeps error handling explicit without string-matching SQLSTATE codes.
+
+---
+
+## Live wire transcript
+
+<!-- dorm:wire cookbook_operational_doctor_and_types -->
+<details class="wire" markdown="1">
+<summary>🔭 What PostgreSQL received: 23 statements in 16 round trips (captured live on PostgreSQL)</summary>
+
+```sql
+-- ── round trip 1 ──
+SELECT current_setting($1), current_setting($2);
+-- → 1 row
+
+-- ── round trip 2 · 4 statements pipelined ──
+BEGIN READ ONLY;
+SELECT $1;
+-- → 1 row
+SELECT $1;
+-- → 1 row
+COMMIT;
+
+-- ── round trip 3 ──
+SELECT $1;
+-- → 1 row
+
+-- ── round trip 4 ──
+SELECT $1;
+-- → 1 row
+
+-- ── round trip 5 · 3 statements pipelined ──
+BEGIN READ ONLY;
+SELECT set_config($1, $2, true);
+-- → 1 row
+SELECT current_setting($1, $2);
+-- → 1 row
+
+-- ── round trip 6 ──
+COMMIT;
+
+-- ── round trip 7 ──
+SELECT uuidv7();
+-- → 1 row
+
+-- ── round trip 8 ──
+SELECT oid, nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = $1;
+-- → 1 row
+
+-- ── round trip 9 ──
+SELECT extname, extversion
+FROM pg_catalog.pg_extension
+WHERE extname = ANY($1);
+-- → 2 rows
+
+-- ── round trip 10 · 3 statements pipelined ──
+BEGIN;
+CREATE TEMP TABLE IF NOT EXISTS pgdorm_doctor_stage (
+  code TEXT NOT NULL,
+  val BIGINT NOT NULL
+) ON COMMIT DROP;
+INSERT INTO pg_temp.pgdorm_doctor_stage (code, val)
+SELECT u.c0, u.c1
+FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
+ORDER BY u.ord;
+-- → 2 affected
+
+-- ── round trip 11 ──
+UPDATE pg_temp.pgdorm_doctor_stage
+SET val = $1
+WHERE code = $2
+RETURNING OLD.val, NEW.val;
+-- → 1 row
+
+-- ── round trip 12 ──
+SELECT has_database_privilege(current_database(), $1);
+-- → 1 row
+
+-- ── round trip 13 ──
+ROLLBACK;
+
+-- ── round trip 14 ──
+INSERT INTO ops.door_gateway (dormitory_id, badge_code, mac_address)
+VALUES ($1, $2, $3)
+RETURNING door_gateway_id, dormitory_id, badge_code, mac_address;
+-- → 1 row
+
+-- ── round trip 15 ──
+INSERT INTO ops.door_gateway (dormitory_id, badge_code, mac_address)
+VALUES ($1, $2, $3);
+-- ✗ PostgreSQL rejected this round trip: SQLSTATE 23502
+
+-- ── round trip 16 ──
+SELECT room_id, dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service
+FROM ops.room
+ORDER BY room_id ASC;
+-- → 12 rows
+```
+
+</details>
+<!-- /dorm:wire -->
+
+<!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Optimistic Concurrency & Algebra](optimistic_concurrency_and_algebra.md) | [Assimilation →](../assimilation/index.md) |
+<!-- /dorm:nav -->

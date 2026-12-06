@@ -152,5 +152,5 @@ async def apply_adoption(
 
 | Previous | Next |
 | :--- | ---: |
-| [← Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) | [Framework Differences →](differences.md) |
+| [← Operational Doctor & Types](../cookbook/operational_doctor_and_types.md) | [Framework Differences →](differences.md) |
 <!-- /dorm:nav -->

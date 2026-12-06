@@ -11,6 +11,7 @@ SCHEMA = "ex_hello_dorm"
 
 
 async def open_dormitory(pool: pg.Pool) -> Dormitory:
+    # Insert the flagship Lisbon dormitory and hydrate the created row via RETURNING.
     dorm = await pool.one(
         pg.insert(Dormitory)
         .values(
@@ -32,6 +33,7 @@ async def open_dormitory(pool: pg.Pool) -> Dormitory:
 
 
 async def check_in(pool: pg.Pool) -> Guest:
+    # Check in a savanna elephant guest; PostgreSQL populates defaults and VIRTUAL full_name.
     jumbo = await pool.one(
         pg.insert(Guest)
         .values(
@@ -54,6 +56,7 @@ async def check_in(pool: pg.Pool) -> Guest:
 
 
 async def look_up(pool: pg.Pool, guest_id: int) -> None:
+    # Pipeline two guest lookups (one hit, one miss) in a single round trip.
     async with pool.pipeline() as pipe:
         h_found = pipe.add(pg.select(Guest).where(Guest.guest_id == guest_id))
         h_missing = pipe.add(pg.select(Guest).where(Guest.email == "ghost@tundra.org"))
@@ -64,6 +67,7 @@ async def look_up(pool: pg.Pool, guest_id: int) -> None:
 
 
 async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
+    # Upgrade loyalty tier and peanut points with RETURNING, then delete the checked-out guest.
     upgraded = await pool.one(
         pg.update(Guest)
         .set(loyalty_tier_type_id=LoyaltyTier.SILVER, peanut_points=500)

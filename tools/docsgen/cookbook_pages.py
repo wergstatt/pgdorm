@@ -53,4 +53,43 @@ COOKBOOK_PAGES: tuple[Page, ...] = (
             "in 1 RTT with lag, lead, dense_rank, range_between, and percentile_disc."
         ),
     ),
+    Page(
+        path="cookbook/bulk_reconciliation_staging.md",
+        title="1-RTT Bulk Reconciliation, Staging & NOT ENFORCED",
+        nav="Bulk Reconciliation & Staging",
+        kind="guide",
+        section="Cookbook",
+        example="cookbook_bulk_reconciliation_staging",
+        wire=True,
+        description=(
+            "Reconcile inbound partner feeds in 1 RTT using pg_temp staging, MERGE ... RETURNING "
+            "hydrated into Pydantic models, Assign/excluded/least/greatest, and PG 18 NOT ENFORCED."
+        ),
+    ),
+    Page(
+        path="cookbook/optimistic_concurrency_and_algebra.md",
+        title="Optimistic Concurrency & Relational Set Algebra",
+        nav="Optimistic Concurrency & Algebra",
+        kind="guide",
+        section="Cookbook",
+        example="cookbook_optimistic_concurrency_and_algebra",
+        wire=True,
+        description=(
+            "Guard concurrent front-desk edits with xmin optimistic locking, screen candidate "
+            "rooms via EXISTS/IN/UNION/INTERSECT, and rank fleet capacity in 1 RTT."
+        ),
+    ),
+    Page(
+        path="cookbook/operational_doctor_and_types.md",
+        title="Production Readiness: Doctor, Custom Types & Errors",
+        nav="Operational Doctor & Types",
+        kind="guide",
+        section="Cookbook",
+        example="cookbook_operational_doctor_and_types",
+        wire=True,
+        description=(
+            "Verify PostgreSQL 18+ production readiness with pg.doctor, bind TypeDecorator and "
+            "CustomType columns, freeze schemas with Registry, and handle typed error contracts."
+        ),
+    ),
 )

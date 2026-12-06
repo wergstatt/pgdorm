@@ -12,6 +12,7 @@ SCHEMA = "ex_analytics_revenue_report"
 
 
 async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[Guest]) -> None:
+    # Seed a second dormitory in Porto plus paired bookings and itemized charges across both cities.
     porto = await pool.one(
         pg.insert(Dormitory)
         .values(

@@ -114,7 +114,7 @@ Declares a named bind parameter placeholder for `prepare(...)`.
 def lit[T: PgValue](value: T, pg_type: str | None = None) -> Expr[T]: ...
 ```
 
-Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) · [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md) · [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Wraps a Python value as a bound SQL expression parameter.
@@ -323,6 +323,8 @@ Emits `nullif(a, b)`.
 ```python title="signature"
 def greatest[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]: ...
 ```
+
+Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md)
 <!-- /dorm:sig -->
 
 Emits `greatest(arg1, arg2, ...)`.
@@ -333,6 +335,8 @@ Emits `greatest(arg1, arg2, ...)`.
 ```python title="signature"
 def least[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]: ...
 ```
+
+Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md)
 <!-- /dorm:sig -->
 
 Emits `least(arg1, arg2, ...)`.
@@ -381,6 +385,8 @@ Emits `sum([DISTINCT] <col>)`.
 ```python title="signature"
 def avg(col: ColBase | ExprBase, *, distinct: bool = False) -> Expr[Decimal | None]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Emits `avg([DISTINCT] <col>)`.
@@ -391,6 +397,8 @@ Emits `avg([DISTINCT] <col>)`.
 ```python title="signature"
 def min[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Emits `min(<col>)`.
@@ -401,6 +409,8 @@ Emits `min(<col>)`.
 ```python title="signature"
 def max[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Emits `max(<col>)`.
@@ -464,6 +474,8 @@ def bool_and(
     expr: ValueExpr[bool] | ValueExpr[bool | None], *, filter: Expr[bool] | None = None
 ) -> Expr[bool | None]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Emits `bool_and(<expr>) [FILTER (WHERE ...)]`.
@@ -476,6 +488,8 @@ def bool_or(
     expr: ValueExpr[bool] | ValueExpr[bool | None], *, filter: Expr[bool] | None = None
 ) -> Expr[bool | None]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Emits `bool_or(<expr>) [FILTER (WHERE ...)]`.
@@ -540,6 +554,8 @@ Produces a `CUBE(...)` grouping specification for `Select.group_by(...)`.
 ```python title="signature"
 def grouping_sets(*sets: Sequence[ColBase | ExprBase]) -> GroupBySpec: ...
 ```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Produces a `GROUPING SETS ((...), ...)` specification for `Select.group_by(...)`.
@@ -591,6 +607,8 @@ Emits `row_number()`. Chain with `.over(...)`.
 ```python title="signature"
 def rank() -> Expr[int]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Emits `rank()`. Chain with `.over(...)`.
@@ -645,6 +663,8 @@ Emits `lead(<expr>, <offset>, <default>)`. Chain with `.over(...)`.
 ```python title="signature"
 def first_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Emits `first_value(<expr>)`. Chain with `.over(...)`.
@@ -655,6 +675,8 @@ Emits `first_value(<expr>)`. Chain with `.over(...)`.
 ```python title="signature"
 def last_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]: ...
 ```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Emits `last_value(<expr>)`. Chain with `.over(...)`.
@@ -703,7 +725,7 @@ Start or end boundary of a `WindowFrame`.
 def rows_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame: ...
 ```
 
-Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Constructs a `ROWS BETWEEN <start> AND <end>` window frame.

@@ -12,6 +12,7 @@ SCHEMA = "ex_fts_jsonpath_and_dml"
 
 
 async def full_text_search(pool: pg.Pool) -> None:
+    # Rank guest reviews using English tsvector, websearch/plain/phrase tsquery, and ts_rank_cd.
     vec = pg.to_tsvector(GuestReview.body, config="english")
     q_web = pg.websearch_to_tsquery("mud spa OR roasted peanuts", config="english")
     q_plain = pg.plainto_tsquery("mud bath", config="english")
@@ -34,6 +35,7 @@ async def full_text_search(pool: pg.Pool) -> None:
 
 
 async def jsonpath_and_jsonb_ops(pool: pg.Pool) -> None:
+    # Filter and project JSONB metadata with SQL/JSON path predicates and key-existence operators.
     async with pool.trace() as tr:
         rows = await pool.all(
             pg.select(GuestReview)
@@ -61,6 +63,7 @@ async def jsonpath_and_jsonb_ops(pool: pg.Pool) -> None:
 
 
 async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
+    # Correlate each guest's top review via LEFT JOIN LATERAL and reusable .pipe() filter.
     top_note = pg.lateral(
         pg.select(GuestReview)
         .columns(GuestReview.title, GuestReview.score)
@@ -89,6 +92,7 @@ async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
     print(f"lateral ({tr_lat.rtts} RTT): {[(n, t) for n, t, _s in lat_rows]}")
     # => lateral (1 RTT): []
 
+    # Pick the single highest-scoring review per guest with QUALIFY over row_number().
     async with pool.trace() as tr_qual:
         best_per_guest = await pool.all(
             pg.select(GuestReview)
@@ -108,6 +112,7 @@ async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
 
 
 async def ordered_and_percentile_aggregates(pool: pg.Pool) -> None:
+    # Compute ordered string_agg and continuous P95 review score in 1 RTT.
     async with pool.trace() as tr:
         row = await pool.one(
             pg.select(GuestReview).columns(

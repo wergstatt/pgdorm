@@ -44,8 +44,9 @@ Two jobs before the herd reaches the door:
 ## 1. Outfit twelve rooms in one transaction
 
 <!-- dorm:code bulk_insert_and_upsert#outfit_dormitory -->
-```python title="examples/bulk_insert_and_upsert.py · outfit_dormitory" hl_lines="31"
+```python title="examples/bulk_insert_and_upsert.py · outfit_dormitory" hl_lines="32"
 async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
+    # Create the Lisbon dormitory and bulk-insert all 12 rooms via UNNEST in one transaction.
     async with pool.transaction() as tx:
         dorm = await tx.one(
             pg.insert(Dormitory)

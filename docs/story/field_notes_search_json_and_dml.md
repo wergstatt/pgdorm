@@ -20,8 +20,9 @@
 Build `tsvector` expressions with `pg.to_tsvector(...)`, parse user queries with `pg.websearch_to_tsquery`, `pg.plainto_tsquery`, or `pg.phraseto_tsquery`, match with `.ts_match(...)` (`@@`), and score with `pg.ts_rank` or cover-density `pg.ts_rank_cd`:
 
 <!-- dorm:code fts_jsonpath_and_dml#full_text_search -->
-```python title="examples/fts_jsonpath_and_dml.py · full_text_search" hl_lines="20"
+```python title="examples/fts_jsonpath_and_dml.py · full_text_search" hl_lines="21"
 async def full_text_search(pool: pg.Pool) -> None:
+    # Rank guest reviews using English tsvector, websearch/plain/phrase tsquery, and ts_rank_cd.
     vec = pg.to_tsvector(GuestReview.body, config="english")
     q_web = pg.websearch_to_tsquery("mud spa OR roasted peanuts", config="english")
     q_plain = pg.plainto_tsquery("mud bath", config="english")
@@ -51,8 +52,9 @@ async def full_text_search(pool: pg.Pool) -> None:
 Combine PostgreSQL's SQL/JSON path functions (`pg.jsonb_path_exists`, `pg.jsonb_path_match`, `pg.jsonb_path_query_first`, `pg.jsonb_path_query_array`) with typed JSONB operators (`.json_path_text(...)` for `#>>`, `.json_has_all_keys(...)` for `?&`, `.json_has_any_key(...)` for `?|`, and `.json_delete_path(...)` for `#-`):
 
 <!-- dorm:code fts_jsonpath_and_dml#jsonpath_and_jsonb_ops -->
-```python title="examples/fts_jsonpath_and_dml.py · jsonpath_and_jsonb_ops" hl_lines="25"
+```python title="examples/fts_jsonpath_and_dml.py · jsonpath_and_jsonb_ops" hl_lines="26"
 async def jsonpath_and_jsonb_ops(pool: pg.Pool) -> None:
+    # Filter and project JSONB metadata with SQL/JSON path predicates and key-existence operators.
     async with pool.trace() as tr:
         rows = await pool.all(
             pg.select(GuestReview)
@@ -89,8 +91,9 @@ async def jsonpath_and_jsonb_ops(pool: pg.Pool) -> None:
 - `Select.pipe(fn)` composes reusable query filters without subclassing.
 
 <!-- dorm:code fts_jsonpath_and_dml#lateral_qualify_and_pipe -->
-```python title="examples/fts_jsonpath_and_dml.py · lateral_qualify_and_pipe" hl_lines="28 45"
+```python title="examples/fts_jsonpath_and_dml.py · lateral_qualify_and_pipe" hl_lines="29 47"
 async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
+    # Correlate each guest's top review via LEFT JOIN LATERAL and reusable .pipe() filter.
     top_note = pg.lateral(
         pg.select(GuestReview)
         .columns(GuestReview.title, GuestReview.score)
@@ -119,6 +122,7 @@ async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
     print(f"lateral ({tr_lat.rtts} RTT): {[(n, t) for n, t, _s in lat_rows]}")
     # => lateral (1 RTT): []
 
+    # Pick the single highest-scoring review per guest with QUALIFY over row_number().
     async with pool.trace() as tr_qual:
         best_per_guest = await pool.all(
             pg.select(GuestReview)
@@ -145,8 +149,9 @@ async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
 Pass `order_by=[...]` to `pg.string_agg(...)` for deterministic concatenation, and use `pg.percentile_cont(0.95, order_by=...)` for PostgreSQL `WITHIN GROUP (ORDER BY ...)` percentiles:
 
 <!-- dorm:code fts_jsonpath_and_dml#ordered_and_percentile_aggregates -->
-```python title="examples/fts_jsonpath_and_dml.py · ordered_and_percentile_aggregates" hl_lines="16"
+```python title="examples/fts_jsonpath_and_dml.py · ordered_and_percentile_aggregates" hl_lines="17"
 async def ordered_and_percentile_aggregates(pool: pg.Pool) -> None:
+    # Compute ordered string_agg and continuous P95 review score in 1 RTT.
     async with pool.trace() as tr:
         row = await pool.one(
             pg.select(GuestReview).columns(

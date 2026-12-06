@@ -134,6 +134,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
 
 
 def verify_not_enforced_constraint_plan() -> None:
+    # Compile PG 18 ALTER CONSTRAINT NOT ENFORCED / ENFORCED DDL offline for Room's FK.
     dorm_fk = Room.__pg_resolved_fks__[0].name
     assert dorm_fk is not None
     plan = pgm.compile_plan(

@@ -24,6 +24,7 @@ class PatchGuestOut(BaseModel):
 
 
 def get_pool(request: Request) -> pg.Pool:
+    # Extract the lifespan-managed pgdorm Pool from FastAPI application state.
     return request.app.state.pool
 
 

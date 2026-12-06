@@ -27,6 +27,7 @@ async def patch_guest(
 
 
 async def check_in_pip(pool: pg.Pool) -> tuple[Dormitory, Guest]:
+    # Provision Act 1 tables and seed Lisbon plus pygmy guest Pip for partial-patch demos.
     await pool.create_all(*ACT1_TABLES)
     dorm = await pool.one(
         pg.insert(Dormitory)

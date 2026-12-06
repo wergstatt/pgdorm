@@ -36,6 +36,7 @@ First, our example adds Porto alongside Lisbon with a mix of room nights, peanut
 <!-- dorm:code analytics_revenue_report#seed_multi_city_folios -->
 ```python title="examples/analytics_revenue_report.py · seed_multi_city_folios"
 async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[Guest]) -> None:
+    # Seed a second dormitory in Porto plus paired bookings and itemized charges across both cities.
     porto = await pool.one(
         pg.insert(Dormitory)
         .values(
