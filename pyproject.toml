@@ -124,29 +124,53 @@ target-version = "py315"
 src = ["python", "tests", "examples", "tools", "bench"]
 
 [tool.ruff.lint]
-select = [
-    "E",
-    "F",
-    "I",
-    "UP",
-    "B",
-    "SIM",
-    "RUF",
-    "PIE",
-    "C4",
-    "RSE",
-    "RET",
-    "PT",
-    "TID252",
-    "FURB",
-    "PGH",
-    "SLOT",
-    "PL",
-    "PYI",
-    "ARG",
-    "ASYNC",
+select = ["ALL"]
+ignore = [
+    # Formatter conflicts (ruff format handles these).
+    "COM812",
+    "ISC001",
+    # Docstrings & copyright headers (AGENTS.md: minimal comments, no boilerplate).
+    "D",
+    "CPY",
+    # Architecture conflicts: zero `if TYPE_CHECKING:` (test_layers.py), zero
+    # `from __future__ import annotations` (test_ci_parity.py), and `complexipy`
+    # cognitive complexity replaces McCabe `C901`.
+    "TC",
+    "FA",
+    "C901",
+    # Opinionated / high-noise style rules.
+    "TRY003",
+    "EM101",
+    "EM102",
+    "SLF001",
+    "ANN401",   # Any boundaries are enforced by test_typing_invariants.py (`# typing-boundary:`).
+    "S101",     # Narrowing assertions in runtime code and pytest assertions.
+    "PLR2004",
+    "ARG002",
+    "ASYNC109",
+    "PERF401",  # Prefer readable loops over forced multi-line list comprehensions.
+    "ISC004",   # Parenthesizing every multi-line string in collections bloats line counts.
+    "FBT001",   # Positional booleans are idiomatic in SQL expr helpers and PyO3 FFI.
+    "FBT003",
+    # Temporary ignores — enabled and fixed one rule family per commit:
+    "PTH201",
+    "FLY002",
+    "BLE001",
+    "ERA001",
+    "TRY004",
+    "TRY300",
+    "TRY301",
+    "ANN001",
+    "ANN202",
+    "S105",
+    "S107",
+    "S311",
+    "S506",
+    "DTZ001",
+    "N",
+    "A",
+    "PERF403",
 ]
-ignore = ["PLR2004", "ARG002", "ASYNC109"]
 
 [tool.ruff.lint.pylint]
 max-args = 8
@@ -155,13 +179,15 @@ max-args = 8
 # `PT` (flake8-pytest-style) targets pytest suites (`tests/`, `tools/test_*.py`), not
 # non-test narrowing assertions in runtime, examples, or tool modules.
 "python/**" = ["PT"]
-"examples/**" = ["PT"]
-"bench/**" = ["PT", "PLC0415", "PLR0913", "PLR0915", "PLW0603"]
+"python/pgdorm/migrate/_cli/_app.py" = ["T201"]
+"examples/**" = ["PT", "T201", "INP001"]
+"bench/**" = ["PT", "T201", "INP001", "DJ", "PLC0415", "PLR0913", "PLR0915", "PLW0603", "S105", "S106", "S311", "S603", "S607", "S608"]
+"tools/**" = ["T201", "INP001", "S106", "S108", "S310", "S314", "S603", "S607"]
 "tools/docsgen/**" = ["PT", "PLR0913"]
 "tools/archmap/**" = ["PT"]
 "tools/test_*.py" = ["PLC0415", "PLR0915"]
 "tools/release.py" = ["PLR0911"]
-"tests/**" = ["ARG001", "PLC0415", "PLR0912", "PLR0915"]
+"tests/**" = ["ARG001", "T201", "INP001", "PLC0415", "PLR0912", "PLR0915", "S102", "S105", "S106", "S108", "S603", "S607", "S608"]
 
 [tool.ruff.lint.isort]
 known-first-party = [
