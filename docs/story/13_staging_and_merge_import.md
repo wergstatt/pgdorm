@@ -5,7 +5,7 @@
 
 `temp=True tables` · `pipe.stage()` · `pg.merge()` · `merge_action()` · `MERGE … RETURNING`
 
-▶ Run it yourself: [`examples/080_staging_and_merge_import.py`](../../examples/080_staging_and_merge_import.py)
+▶ Run it yourself: [`examples/staging_and_merge_import.py`](../../examples/staging_and_merge_import.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -54,7 +54,7 @@ class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
 Now combine `pipe.stage(...)` with `pg.merge(Guest)` inside `tx.pipeline(commit=True)`:
 
 <!-- dorm:code staging_and_merge_import#sync_ota_feed -->
-```python title="examples/080_staging_and_merge_import.py · sync_ota_feed" hl_lines="19 22 23"
+```python title="examples/staging_and_merge_import.py · sync_ota_feed" hl_lines="19 22 23"
 async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
     merge_stmt = (
         pg.merge(Guest)

@@ -72,6 +72,7 @@ class PgContainerInfo:
     container_id: str | None = None
     dsn_override: str | None = None
     pool_mode_override: pgdorm.enums.PoolMode | None = None
+    admin_dsn: str | None = None
 
     @property
     def dsn(self) -> str:

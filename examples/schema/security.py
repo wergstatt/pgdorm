@@ -1,12 +1,11 @@
 from datetime import datetime
 
-from examples.schema._types import Code, Money, SecurityTable, Species
-from examples.schema.core import Dormitory
-from examples.schema.desk import Guest
-from examples.schema.ops import Room
-
 import pgdorm as pg
 from pgdorm import Col
+from schema._types import Code, Money, SecurityTable, Species
+from schema.core import Dormitory
+from schema.desk import Guest
+from schema.ops import Room
 
 
 class DoorEvent(SecurityTable):

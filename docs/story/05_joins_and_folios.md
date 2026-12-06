@@ -5,7 +5,7 @@
 
 `JOIN … USING` · `JoinLintError` · `link tables` · `split_load()`
 
-▶ Run it yourself: [`examples/207_joins_and_folios.py`](../../examples/207_joins_and_folios.py)
+▶ Run it yourself: [`examples/joins_and_folios.py`](../../examples/joins_and_folios.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=desk -->
@@ -38,7 +38,7 @@ A single guest checking into a single room was Act I. Now Maya has to model real
 Notice `BookingGuest` in [`examples/schema/__init__.py`](../../examples/schema/__init__.py): even a link table keeps its own `<table_name>_id` primary key (`booking_guest_id`) plus `pg.Unique(booking_id, guest_id)`. And `Charge.amount` is a `stored` generated column (`quantity * unit_price`), so a line item's subtotal can never drift out of sync with its quantity or unit price.
 
 <!-- dorm:code joins_and_folios#create_group_bookings -->
-```python title="examples/207_joins_and_folios.py · create_group_bookings"
+```python title="examples/joins_and_folios.py · create_group_bookings"
 async def create_group_bookings(
     pool: pg.Pool, dorm: Dormitory, guests: list[Guest]
 ) -> list[Booking]:
@@ -137,7 +137,7 @@ async def create_group_bookings(
 Because every table uses `<table_name>_id`, `BookingGuest.booking_id` and `Booking.booking_id` share the exact same name. pgdorm sees that symmetry and emits `JOIN … USING (booking_id)` automatically — and refuses to guess when a join is ambiguous or violates `require_using=True`:
 
 <!-- dorm:code joins_and_folios#demonstrate_joins_and_split_load -->
-```python title="examples/207_joins_and_folios.py · demonstrate_joins_and_split_load" hl_lines="11 15 16 17 18 26 35 57 68 69 78"
+```python title="examples/joins_and_folios.py · demonstrate_joins_and_split_load" hl_lines="11 15 16 17 18 26 35 57 68 69 78"
 async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
     # Symmetric FKs auto-emit `JOIN ... USING`; `via=` disambiguates multiple FKs to Guest.
     using_q = (

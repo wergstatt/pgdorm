@@ -5,7 +5,7 @@
 
 `enable_rls()` · `create_policy()` · `local_settings=` · `PgBouncer-safe`
 
-▶ Run it yourself: [`examples/188_multitenancy_rls.py`](../../examples/188_multitenancy_rls.py)
+▶ Run it yourself: [`examples/multitenancy_rls.py`](../../examples/multitenancy_rls.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=office -->
@@ -58,7 +58,7 @@ class FrontDeskNote(OpsTable, optimistic_lock=True):
 <!-- /dorm:schema -->
 
 <!-- dorm:code multitenancy_rls#configure_rls -->
-```python title="examples/188_multitenancy_rls.py · configure_rls"
+```python title="examples/multitenancy_rls.py · configure_rls"
 async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
     await pool.create_all(*ACT1_TABLES, FrontDeskNote, RatePlan, StayQuote)
     lis, opo = await pool.all(
@@ -118,7 +118,7 @@ async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
 Now Lisbon and Porto run the **exact same unfiltered `pg.select(FrontDeskNote)`** — and PostgreSQL guarantees each city only ever sees and writes its own rows:
 
 <!-- dorm:code multitenancy_rls#exercise_tenant_isolation -->
-```python title="examples/188_multitenancy_rls.py · exercise_tenant_isolation" hl_lines="15 33 41 55"
+```python title="examples/multitenancy_rls.py · exercise_tenant_isolation" hl_lines="15 33 41 55"
 async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None:
     # `local_settings` fuses `BEGIN` + `set_config(..., true)` + DML + `COMMIT` in 1 RTT
     # and stays 100% safe under PgBouncer transaction pooling (settings reset at COMMIT).
@@ -233,7 +233,7 @@ class StayQuote(DeskTable):
 <!-- /dorm:schema -->
 
 <!-- dorm:code multitenancy_rls#tenant_safe_rate_plans -->
-```python title="examples/188_multitenancy_rls.py · tenant_safe_rate_plans" hl_lines="32 41"
+```python title="examples/multitenancy_rls.py · tenant_safe_rate_plans" hl_lines="32 41"
 async def tenant_safe_rate_plans(pool: pg.Pool, lis_id: int, opo_id: int) -> None:
     # A quote cites a plan through the composite FK (dormitory_id, rate_plan_id) -> rate_plan,
     # so Lisbon can only ever quote Lisbon's own plans.

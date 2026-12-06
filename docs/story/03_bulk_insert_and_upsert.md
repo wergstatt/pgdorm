@@ -5,7 +5,7 @@
 
 `insert_many()` · `UNNEST WITH ORDINALITY` · `in_any() → = ANY($1)` · `on_conflict_do_update()`
 
-▶ Run it yourself: [`examples/160_bulk_insert_and_upsert.py`](../../examples/160_bulk_insert_and_upsert.py)
+▶ Run it yourself: [`examples/bulk_insert_and_upsert.py`](../../examples/bulk_insert_and_upsert.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
@@ -44,7 +44,7 @@ Two jobs before the herd reaches the door:
 ## 1. Outfit twelve rooms in one transaction
 
 <!-- dorm:code bulk_insert_and_upsert#outfit_dormitory -->
-```python title="examples/160_bulk_insert_and_upsert.py · outfit_dormitory" hl_lines="31"
+```python title="examples/bulk_insert_and_upsert.py · outfit_dormitory" hl_lines="31"
 async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
     async with pool.transaction() as tx:
         dorm = await tx.one(
@@ -89,7 +89,7 @@ async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
 ## 2. Import, look up and sync the herd
 
 <!-- dorm:code bulk_insert_and_upsert#import_and_sync_herd -->
-```python title="examples/160_bulk_insert_and_upsert.py · import_and_sync_herd" hl_lines="34 45 78 79"
+```python title="examples/bulk_insert_and_upsert.py · import_and_sync_herd" hl_lines="34 45 78 79"
 async def import_and_sync_herd(pool: pg.Pool) -> None:
     # insert_many binds one array per column via UNNEST WITH ORDINALITY, so 3 guests or 3,000
     # share one SQL text and one prepared-statement entry in pg_stat_statements.

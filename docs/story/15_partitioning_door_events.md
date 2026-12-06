@@ -5,7 +5,7 @@
 
 `PartitionBy.range()` · `create_partition()` · `default partition` · `partition pruning`
 
-▶ Run it yourself: [`examples/198_partitioning_door_events.py`](../../examples/198_partitioning_door_events.py)
+▶ Run it yourself: [`examples/partitioning_door_events.py`](../../examples/partitioning_door_events.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -59,7 +59,7 @@ class DoorEvent(SecurityTable):
 Now create the monthly partitions, add a catch-all default partition, and insert events spanning May, June, and August:
 
 <!-- dorm:code partitioning_door_events#setup_partitions_and_events -->
-```python title="examples/198_partitioning_door_events.py · setup_partitions_and_events" hl_lines="60"
+```python title="examples/partitioning_door_events.py · setup_partitions_and_events" hl_lines="60"
 async def setup_partitions_and_events(
     pool: pg.Pool, dormitory_id: int, room_ids: list[int]
 ) -> None:
@@ -134,7 +134,7 @@ async def setup_partitions_and_events(
 Let's query June scans and inspect the live PostgreSQL plan to confirm May is never even touched:
 
 <!-- dorm:code partitioning_door_events#verify_partition_pruning -->
-```python title="examples/198_partitioning_door_events.py · verify_partition_pruning" hl_lines="13 20"
+```python title="examples/partitioning_door_events.py · verify_partition_pruning" hl_lines="13 20"
 async def verify_partition_pruning(pool: pg.Pool) -> None:
     june_q = (
         pg.select(DoorEvent)
@@ -186,7 +186,7 @@ class DoorEventDefault(SecurityTable, read_only=True):
 <!-- /dorm:schema -->
 
 <!-- dorm:code partitioning_door_events#night_auditor_reads_the_catch_all -->
-```python title="examples/198_partitioning_door_events.py · night_auditor_reads_the_catch_all" hl_lines="10"
+```python title="examples/partitioning_door_events.py · night_auditor_reads_the_catch_all" hl_lines="10"
 async def night_auditor_reads_the_catch_all(pool: pg.Pool) -> None:
     # The catch-all partition is a real table. A read-only model lets the night auditor scan
     # just the scans that fell outside every planned month, without touching May or June.
@@ -254,7 +254,7 @@ class KeycardIssue(SecurityDeskLog):
 <!-- /dorm:schema -->
 
 <!-- dorm:code partitioning_door_events#security_desk_partitions -->
-```python title="examples/198_partitioning_door_events.py · security_desk_partitions" hl_lines="39 58"
+```python title="examples/partitioning_door_events.py · security_desk_partitions" hl_lines="39 58"
 async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: list[int]) -> None:
     # Alerts are LIST-partitioned by wing; keycards are HASH-partitioned by guest to spread
     # busy guests. Both share the abstract `SecurityDeskLog` columns (logged_by, shift_code).

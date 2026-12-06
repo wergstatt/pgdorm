@@ -5,7 +5,7 @@
 
 `TypeTable` · `SyncTypeTable` · `LockMode.NONE` · `RESTRICT 23001` · `assimilate_enums`
 
-▶ Run it yourself: [`examples/210_type_table_evolution.py`](../../examples/210_type_table_evolution.py)
+▶ Run it yourself: [`examples/type_table_evolution.py`](../../examples/type_table_evolution.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -35,7 +35,7 @@ PostgreSQL's native `CREATE TYPE ... AS ENUM` looks tempting at first glance, un
 When Management adds `SUITE` on canonical `RoomCategoryType` + `Room`, `pgm.plan_migration()` emits a single `SyncTypeTable` step with `LockMode.NONE`. Because it is plain DML, you can insert `SUITE` and immediately book a room with it inside the **exact same transaction** — no `55P04` error — while `room` keeps its compact `INT4` foreign key untouched:
 
 <!-- dorm:code type_table_evolution#add_category_lock_free -->
-```python title="examples/210_type_table_evolution.py · add_category_lock_free" hl_lines="52 71 82"
+```python title="examples/type_table_evolution.py · add_category_lock_free" hl_lines="52 71 82"
 async def add_category_lock_free(pool: pg.Pool) -> None:
     # 1. Seed canonical V1 categories and three active rooms in Lisbon.
     await pool.create_all(Region, Dormitory, RoomCategoryType, Room)
@@ -146,7 +146,7 @@ ALTER TYPE suite_tier_new RENAME TO suite_tier;
 With a `pg.TypeTable`, PostgreSQL's own Foreign Key protects you from leaving orphaned rows (`SQLSTATE 23503`), and retiring `HAMMOCK_LOFT` is a 1-RTT pipelined `UPDATE` + `DELETE`:
 
 <!-- dorm:code type_table_evolution#retire_category_safely -->
-```python title="examples/210_type_table_evolution.py · retire_category_safely" hl_lines="11 29"
+```python title="examples/type_table_evolution.py · retire_category_safely" hl_lines="11 29"
 async def retire_category_safely(pool: pg.Pool) -> None:
     # 1. PostgreSQL's Foreign Key blocks retiring POD while room 201 still references it.
     try:

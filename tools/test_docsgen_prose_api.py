@@ -44,6 +44,6 @@ def test_sig_sync_renders_inherited_executor_methods_on_pool_and_tx() -> None:
         "async def notify(",
     ):
         assert method in pool_sig, f"missing {method} from Pool signature"
-    read_sig = render_symbol_code("pgdorm", "ReadPool")
+    read_sig = render_symbol_code("pgdorm.typing", "ReadPool")
     assert "async def one[RetT](" in read_sig
     assert "async def update_versioned" not in read_sig

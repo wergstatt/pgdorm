@@ -4,7 +4,7 @@ from pathlib import Path
 from docsgen import comics, wire
 from docsgen.cast import CAST, character
 from docsgen.code_fence_check import check_no_unlinked_python
-from docsgen.examples import EXAMPLE_FILE_RE, discover_examples
+from docsgen.examples import discover_examples
 from docsgen.paths import ART_DIR, ASSETS_DIR, DOCS_DIR, MKDOCS_YML, REPO_ROOT
 from docsgen.prose_api_check import check_hazard_suggestions, check_prose_api_names
 from docsgen.reference_check import check_reference
@@ -146,8 +146,9 @@ def check_markdown(src: Path, text: str) -> list[str]:
     ]
     outside_regions = strip_regions(text, REGION_KINDS)
     for hit in sorted(set(_HARDCODED_EXAMPLE_RE.findall(outside_regions))):
-        if EXAMPLE_FILE_RE.match(hit):
-            errors.append(f"{rel}: hardcoded example filename {hit} (use a region or the slug)")
+        errors.append(
+            f"{rel}: hardcoded numbered example filename {hit} (use a region or the slug)"
+        )
     if _EMPTY_ALT_MD_RE.search(text):
         errors.append(f"{rel}: image without alt text")
     for tag in _IMG_TAG_RE.findall(text):

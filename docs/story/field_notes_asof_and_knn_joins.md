@@ -5,7 +5,7 @@
 
 `Select.asof_join()` · `Select.knn_join(k=...)` · `Composite B-tree JoinLintError` · `2-way UNION ALL lateral` · `EXPLAIN zero-Sort proof`
 
-▶ Run it yourself: [`examples/193_asof_and_knn_joins.py`](../../examples/193_asof_and_knn_joins.py)
+▶ Run it yourself: [`examples/asof_and_knn_joins.py`](../../examples/asof_and_knn_joins.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -20,7 +20,7 @@
 Both methods check `target`'s schema at compile time for a non-partial B-tree index, unique constraint, or primary key whose leading columns cover `(*eq_cols_in_any_order, order_col)`. A single-column FK index on `dormitory_id` alone is **not** enough — without `effective_at` right behind it, PostgreSQL would have to fetch and sort every historical quote per dormitory on every outer row.
 
 <!-- dorm:code asof_and_knn_joins#query_asof_and_knn -->
-```python title="examples/193_asof_and_knn_joins.py · query_asof_and_knn" hl_lines="15 31 44 55"
+```python title="examples/asof_and_knn_joins.py · query_asof_and_knn" hl_lines="15 31 44 55"
 async def query_asof_and_knn(pool: pg.Pool) -> None:
     # 1. asof_join: latest tariff effective at or before Booking.created_at (1 B-tree seek).
     asof_q = (

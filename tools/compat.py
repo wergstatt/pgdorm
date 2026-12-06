@@ -10,6 +10,7 @@ announced with a `BREAKING CHANGE:` footer in the commit that introduces them.
 import argparse
 import io
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -21,6 +22,12 @@ from release import Version
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ACCEPTED = REPO_ROOT / "tests" / "compat" / "accepted_breaks.toml"
+_LOC_PREFIX_RE = re.compile(r"^\d{3}_")
+
+
+def normalize_example_name(name: str) -> str:
+    """Strip legacy `<NNN>_` LOC prefixes so compat matching works across renames."""
+    return _LOC_PREFIX_RE.sub("", name)
 
 
 def latest_tag() -> str:
@@ -97,10 +104,10 @@ def cmd_old_examples(tag: str, pytest_args: list[str]) -> int:
     with tempfile.TemporaryDirectory(prefix=f"pgdorm-compat-{tag}-") as tmp:
         examples = export_examples(tag, Path(tmp))
         accepted = accepted_breaks().get("examples", {})
+        accepted_slugs = {normalize_example_name(name) for name in accepted}
         skipped = 0
-        for name in accepted:
-            target = examples / name
-            if target.is_file():
+        for target in sorted(examples.glob("*.py")):
+            if normalize_example_name(target.name) in accepted_slugs:
                 target.unlink()
                 skipped += 1
         env = {**os.environ, "PGDORM_COMPAT_EXAMPLES_DIR": str(examples)}

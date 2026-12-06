@@ -5,7 +5,7 @@
 
 `plan_migration()` · `sync_schema()` · `migration_history()` · `to_svg_erd(focus=…)`
 
-▶ Run it yourself: [`examples/085_mig_internship.py`](../../examples/085_mig_internship.py)
+▶ Run it yourself: [`examples/mig_internship.py`](../../examples/mig_internship.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=office -->
@@ -56,7 +56,7 @@ class Region(CoreTable):
 Plan it, read the plan, then apply it:
 
 <!-- dorm:code mig_internship#first_table -->
-```python title="examples/085_mig_internship.py · first_table" hl_lines="6 9 10 11 16"
+```python title="examples/mig_internship.py · first_table" hl_lines="6 9 10 11 16"
 async def first_table(pool: pg.Pool) -> None:
     # Step 1: one table. Ask for a plan first, read it, then apply it.
     title, tables = INTERNSHIP_STEPS[0]

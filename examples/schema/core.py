@@ -1,10 +1,9 @@
 from datetime import date, time
 from decimal import Decimal
 
-from examples.schema._types import Code, CoreTable, Country, Money
-
 import pgdorm as pg
 from pgdorm import Col
+from schema._types import Code, CoreTable, Country, Money
 
 
 class Region(CoreTable):

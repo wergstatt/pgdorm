@@ -40,7 +40,7 @@ def test_example_companions_guard_catches_unregistered_and_stale(tmp_path: Path)
     entry_cls = tools.CompanionEntry
     category = tools.CompanionCategory
 
-    (tmp_path / "010_valid_demo.py").write_text(
+    (tmp_path / "valid_demo.py").write_text(
         "import pgdorm as pg\n\n"
         "class AllowedCompanion(pg.Table):\n"
         "    allowed_companion_id: pg.Col[int] = pg.col(pk=True)\n\n"
@@ -188,7 +188,8 @@ def test_feature_ledger_owners_exist_and_are_exercised() -> None:
     }
     example_sources = {
         p.name: p.read_text(encoding="utf-8")
-        for p in sorted(examples_dir.glob("[0-9][0-9][0-9]_*.py"))
+        for p in sorted(examples_dir.glob("*.py"))
+        if not p.name.startswith("_")
     }
     integration_sources = [
         p.read_text(encoding="utf-8")
@@ -202,7 +203,7 @@ def test_feature_ledger_owners_exist_and_are_exercised() -> None:
                 f"Feature {feat!r} references unknown column {owner.table}.{owner.column}"
             )
         assert any(owner.table in src for src in example_sources.values()), (
-            f"Feature {feat!r} owner {owner.table} is not referenced by any numbered example"
+            f"Feature {feat!r} owner {owner.table} is not referenced by any example"
         )
         # Dormitory first: the owner is also exercised against PostgreSQL by an integration test.
         assert any(re.search(rf"\b{owner.table}\b", src) for src in integration_sources), (

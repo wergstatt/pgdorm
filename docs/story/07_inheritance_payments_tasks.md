@@ -5,7 +5,7 @@
 
 `discriminator()` · `single-table inheritance` · `class-table inheritance` · `polymorphic loads`
 
-▶ Run it yourself: [`examples/212_inheritance_payments_tasks.py`](../../examples/212_inheritance_payments_tasks.py)
+▶ Run it yourself: [`examples/inheritance_payments_tasks.py`](../../examples/inheritance_payments_tasks.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=closet -->
@@ -85,7 +85,7 @@ Notice that `pg.discriminator(PaymentMethodType)` references the `TypeTable` dir
 ## 2. Single-table payments with polymorphic hydration
 
 <!-- dorm:code inheritance_payments_tasks#polymorphic_payments_sti -->
-```python title="examples/212_inheritance_payments_tasks.py · polymorphic_payments_sti" hl_lines="48 53 63"
+```python title="examples/inheritance_payments_tasks.py · polymorphic_payments_sti" hl_lines="48 53 63"
 async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest) -> None:
     booking = await pool.one(
         pg.insert(Booking)
@@ -164,7 +164,7 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
 When subtypes carry distinct columns and defaults (`extra_towels` and `peanut_refill_kg` vs `requires_welder` and `parts_cost`), `joined=True` puts shared columns in `task` and subtype columns in `cleaning_task` and `maintenance_task` sharing the same `task_id` primary key:
 
 <!-- dorm:code inheritance_payments_tasks#joined_tasks_cti -->
-```python title="examples/212_inheritance_payments_tasks.py · joined_tasks_cti" hl_lines="30 32 34 41 47 48"
+```python title="examples/inheritance_payments_tasks.py · joined_tasks_cti" hl_lines="30 32 34 41 47 48"
 async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
     # Class-table inheritance (`joined=True`) inserts into both `task` and the subtype table
     # atomically in 1 RTT via a writable CTE (`WITH _pgdorm_cti_0 AS (...) INSERT INTO ...`).
@@ -277,7 +277,7 @@ class TrunkShower(RoomFixture, joined=True):
 <!-- /dorm:schema -->
 
 <!-- dorm:code inheritance_payments_tasks#fixtures_open_cti -->
-```python title="examples/212_inheritance_payments_tasks.py · fixtures_open_cti" hl_lines="18 34 38 44"
+```python title="examples/inheritance_payments_tasks.py · fixtures_open_cti" hl_lines="18 34 38 44"
 async def fixtures_open_cti(pool: pg.Pool, rooms: list[Room]) -> None:
     # Open CTI without a discriminator, three levels deep: room_fixture -> bath -> mud_bath.
     # One writable-CTE INSERT fills all three tables in 1 RTT.

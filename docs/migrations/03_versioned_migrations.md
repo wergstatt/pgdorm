@@ -5,7 +5,7 @@
 
 `Migration` · `MigrationApp` · `upgrade_schema()` · `render_python_migration()` · `ChecksumMismatchError`
 
-▶ Run it yourself: [`examples/178_mig_versioned_migrations.py`](../../examples/178_mig_versioned_migrations.py)
+▶ Run it yourself: [`examples/mig_versioned_migrations.py`](../../examples/mig_versioned_migrations.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=desk -->
@@ -79,7 +79,7 @@ Rename `phone` to `contact_phone` on `Guest` in `models.py`:
 `pgm.render_python_migration(plan)` formats any `MigrationPlan` into a clean, self-contained Python `pgm.Migration(...)` value indexed automatically by UTC millisecond (`YYYYMMDD_<6-char a-z>`, paired with a bounded 40-char title slug `YYYYMMDD_<6-char>_<slug>`) that you can commit into Git and review in a pull request:
 
 <!-- dorm:code mig_versioned_migrations#render_and_apply_versioned -->
-```python title="examples/178_mig_versioned_migrations.py · render_and_apply_versioned" hl_lines="7 12"
+```python title="examples/mig_versioned_migrations.py · render_and_apply_versioned" hl_lines="7 12"
 async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
     # 1. Dry-run the initial schema and render a reviewable Python Migration constant for Git.
     plan1 = await pgm.plan_migration(pool, BASE_TABLES, title="init_guests")
@@ -114,7 +114,7 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
 A pure structural diff cannot know whether removing `phone` and adding `contact_phone` is a drop+add or a rename. `pgm.detect_potential_renames()` flags same-table drop/add pairs of compatible types so you can write an explicit `pgm.RenameColumn(...)` (or `pgm.RenameTable(...)`) inside `Migration` and bundle it into your `pgm.MigrationApp`:
 
 <!-- dorm:code mig_versioned_migrations#detect_and_apply_explicit_rename -->
-```python title="examples/178_mig_versioned_migrations.py · detect_and_apply_explicit_rename" hl_lines="11 36"
+```python title="examples/mig_versioned_migrations.py · detect_and_apply_explicit_rename" hl_lines="11 36"
 async def detect_and_apply_explicit_rename(
     pool: pg.Pool, migrations: list[pgm.Migration]
 ) -> list[pgm.Migration]:
@@ -160,7 +160,7 @@ async def detect_and_apply_explicit_rename(
 Every applied `Migration` stores a deterministic 128-bit MD5 `UUID` `checksum` of `(version, ops)` in `_pgdorm.migration` (so fixing a typo in `title` never breaks deploys, while tampering with `ops` halts immediately). `MigrationApp` and `upgrade_schema()` also enforce strictly increasing UTC version order with zero duplicate or retroactive insertions:
 
 <!-- dorm:code mig_versioned_migrations#checksum_and_divergence_guards -->
-```python title="examples/178_mig_versioned_migrations.py · checksum_and_divergence_guards" hl_lines="20 27 32"
+```python title="examples/mig_versioned_migrations.py · checksum_and_divergence_guards" hl_lines="20 27 32"
 async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Migration]) -> None:
     m_init, m_rename = migrations
 

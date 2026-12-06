@@ -5,7 +5,7 @@
 
 `Patch[T]` · `RETURNING OLD/NEW` · `currval() 1-RTT` · `by_name=True` · `__slots__`
 
-▶ Run it yourself: [`examples/193_uow_and_identity_map.py`](../../examples/193_uow_and_identity_map.py)
+▶ Run it yourself: [`examples/uow_and_identity_map.py`](../../examples/uow_and_identity_map.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -35,7 +35,7 @@ Pip stops by the front desk asking for a redacted receipt (`p***@borneo.org`) fo
 **In `pgdorm` (stateless · explicit `Patch[T]`):**
 
 <!-- dorm:code uow_and_identity_map#masked_receipt_without_silent_write -->
-```python title="examples/193_uow_and_identity_map.py · masked_receipt_without_silent_write" hl_lines="11 20"
+```python title="examples/uow_and_identity_map.py · masked_receipt_without_silent_write" hl_lines="11 20"
 async def masked_receipt_without_silent_write(pool: pg.Pool, guest_id: int) -> None:
     # 1. Hydrated models are detached __slots__ values: formatting or mutating a local
     #    display copy never schedules a hidden UPDATE on commit.
@@ -103,7 +103,7 @@ In an Identity Map, loading primary key `1` twice inside a `Session` returns the
 **In `pgdorm` (value objects · 1-RTT `RETURNING OLD/NEW`):**
 
 <!-- dorm:code uow_and_identity_map#atomic_points_and_generated_truth -->
-```python title="examples/193_uow_and_identity_map.py · atomic_points_and_generated_truth" hl_lines="7 22"
+```python title="examples/uow_and_identity_map.py · atomic_points_and_generated_truth" hl_lines="7 22"
 async def atomic_points_and_generated_truth(pool: pg.Pool, guest_id: int) -> None:
     # No Identity Map: two lookups yield equal, independent value objects (never aliased).
     desk_a = await pool.get(Guest, guest_id)
@@ -180,7 +180,7 @@ Bram checks in for three nights and immediately adds three opening charges (pent
 **In `pgdorm` (explicit pipeline · 1 RTT):**
 
 <!-- dorm:code uow_and_identity_map#checkin_and_charges_in_one_rtt -->
-```python title="examples/193_uow_and_identity_map.py · checkin_and_charges_in_one_rtt" hl_lines="53"
+```python title="examples/uow_and_identity_map.py · checkin_and_charges_in_one_rtt" hl_lines="53"
 async def checkin_and_charges_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: int) -> None:
     opening = [
         OpeningCharge(
@@ -271,7 +271,7 @@ When a partner feed arrives with updates for existing guests and brand-new arriv
 In `pgdorm`, rows are pure `__slots__` objects (`hasattr(g, "__dict__") == False`, ~354 B/row in our [OLTP Read benchmark](../benchmarks/bulk-read-oltp.md)), and bulk reconciliation stays set-based in **1 RTT**:
 
 <!-- dorm:code uow_and_identity_map#set_based_upsert_and_slotted_rows -->
-```python title="examples/193_uow_and_identity_map.py · set_based_upsert_and_slotted_rows" hl_lines="37"
+```python title="examples/uow_and_identity_map.py · set_based_upsert_and_slotted_rows" hl_lines="37"
 async def set_based_upsert_and_slotted_rows(pool: pg.Pool) -> None:
     # Set-based upsert in 1 RTT (no Identity Map preload/diff), preserving Jumbo's loyalty state.
     async with pool.trace() as tr:

@@ -5,7 +5,7 @@
 
 `baseline_schema()` · `plan_migration()` · `sync_schema()` · `check_drift()` · `PgClass / _pgdorm`
 
-▶ Run it yourself: [`examples/245_mig_blueprints_and_sync.py`](../../examples/245_mig_blueprints_and_sync.py)
+▶ Run it yourself: [`examples/mig_blueprints_and_sync.py`](../../examples/mig_blueprints_and_sync.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=office -->
@@ -88,7 +88,7 @@ Edit `Dormitory` in place to add `quiet_hours`, and add a new `MaintenanceNote` 
 <!-- /dorm:schema-diff -->
 
 <!-- dorm:code mig_blueprints_and_sync#MaintenanceNote -->
-```python title="examples/245_mig_blueprints_and_sync.py · MaintenanceNote"
+```python title="examples/mig_blueprints_and_sync.py · MaintenanceNote"
 class MaintenanceNote(pg.Table, schema="ops"):
     maintenance_note_id: pg.Col[int] = pg.pk(default=pg.identity())
     room_id: pg.Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
@@ -106,7 +106,7 @@ pgdorm sync --title "add_quiet_hours"
 Programmatic / test API (live-verified):
 
 <!-- dorm:code mig_blueprints_and_sync#add_column_and_table -->
-```python title="examples/245_mig_blueprints_and_sync.py · add_column_and_table" hl_lines="5 14"
+```python title="examples/mig_blueprints_and_sync.py · add_column_and_table" hl_lines="5 14"
 async def add_column_and_table(pool: pg.Pool) -> None:
     # Dry-run plan (`pgdorm plan`), then apply (`pgdorm sync --title "add_quiet_hours"`).
     plan = await pgm.plan_migration(pool, AFTER_ADD, title="add_quiet_hours")
@@ -161,7 +161,7 @@ pgdorm sync --title "widen_code_and_tax"
 Programmatic / test API:
 
 <!-- dorm:code mig_blueprints_and_sync#update_columns -->
-```python title="examples/245_mig_blueprints_and_sync.py · update_columns" hl_lines="5 10"
+```python title="examples/mig_blueprints_and_sync.py · update_columns" hl_lines="5 10"
 async def update_columns(pool: pg.Pool) -> None:
     # Widen VARCHAR(8) -> TEXT and update city_tax default (both metadata-only in PostgreSQL).
     plan = await pgm.plan_migration(pool, AFTER_UPDATE, title="widen_code_and_tax")
@@ -200,7 +200,7 @@ pgdorm sync --title "drop_quiet_hours" --allow-destructive # applies explicitly
 Programmatic / test API:
 
 <!-- dorm:code mig_blueprints_and_sync#delete_column -->
-```python title="examples/245_mig_blueprints_and_sync.py · delete_column" hl_lines="6 12 17"
+```python title="examples/mig_blueprints_and_sync.py · delete_column" hl_lines="6 12 17"
 async def delete_column(pool: pg.Pool) -> None:
     # Removing a column fails closed until you pass --allow-destructive / allow_destructive=True.
     plan = await pgm.plan_migration(pool, AFTER_DROP, title="drop_quiet_hours")
@@ -233,7 +233,7 @@ pgdorm history
 Programmatic / test API (baseline adoption + typed `pg_catalog` & `_pgdorm` inspection):
 
 <!-- dorm:code mig_blueprints_and_sync#adopt_existing_schema -->
-```python title="examples/245_mig_blueprints_and_sync.py · adopt_existing_schema" hl_lines="26"
+```python title="examples/mig_blueprints_and_sync.py · adopt_existing_schema" hl_lines="26"
 async def adopt_existing_schema(pool: pg.Pool) -> None:
     # Existing app created its tables with pool.create_all() before turning on migrations.
     await pool.create_all(*BASE_TABLES)
@@ -264,7 +264,7 @@ async def adopt_existing_schema(pool: pg.Pool) -> None:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_blueprints_and_sync#inspect_catalog_and_ledger -->
-```python title="examples/245_mig_blueprints_and_sync.py · inspect_catalog_and_ledger" hl_lines="13 20 22"
+```python title="examples/mig_blueprints_and_sync.py · inspect_catalog_and_ledger" hl_lines="13 20 22"
 async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
     # Read PostgreSQL's own pg_catalog with typed ORM models on a ReadPool (zero raw SQL!).
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
@@ -309,7 +309,7 @@ pgdorm sync --title "drop_scratch" --allow-drift --allow-destructive   # reconci
 Programmatic / test API:
 
 <!-- dorm:code mig_blueprints_and_sync#detect_and_resolve_drift -->
-```python title="examples/245_mig_blueprints_and_sync.py · detect_and_resolve_drift" hl_lines="8 15 22 35"
+```python title="examples/mig_blueprints_and_sync.py · detect_and_resolve_drift" hl_lines="8 15 22 35"
 async def detect_and_resolve_drift(pool: pg.Pool) -> None:
     # Someone creates an out-of-band table directly in the schema behind the ledger's back!
     await pool.create_all(ScratchTempLog)

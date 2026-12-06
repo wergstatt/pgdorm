@@ -5,7 +5,7 @@
 
 `Select.into()` · `LEFT JOIN SubDto | None` · `split_load()` · `pool.json()` · `__slots__`
 
-▶ Run it yourself: [`examples/234_nested_hydration_and_graphs.py`](../../examples/234_nested_hydration_and_graphs.py)
+▶ Run it yourself: [`examples/nested_hydration_and_graphs.py`](../../examples/nested_hydration_and_graphs.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -30,7 +30,7 @@ Many ORMs hide multi-table loading behind `selectinload()` / `joinedload()` meta
 ## 1. Multi-hop `Select.into(NestedDto)` in 1 RTT
 
 <!-- dorm:code nested_hydration_and_graphs#nested_into_multi_hop_board -->
-```python title="examples/234_nested_hydration_and_graphs.py · nested_into_multi_hop_board" hl_lines="22"
+```python title="examples/nested_hydration_and_graphs.py · nested_into_multi_hop_board" hl_lines="22"
 async def nested_into_multi_hop_board(pool: pg.Pool) -> None:
     # Explicit multi-hop JOIN + LEFT JOIN hydrated into nested __slots__ dataclasses in 1 RTT.
     # Zero implicit auto-joins, zero global state, and NULL-safe SubDto | None handling.
@@ -74,7 +74,7 @@ async def nested_into_multi_hop_board(pool: pg.Pool) -> None:
 Instead, `pool.split_load()` fetches the parent bookings in RTT 1 and pipelines independent `= ANY($1)` child queries for `Charge` and `Payment` in RTT 2 (**2 RTTs total**, constant SQL shape, zero Cartesian duplication). And when an API endpoint only needs JSON, `pool.json()` serializes directly inside PostgreSQL in **1 RTT**:
 
 <!-- dorm:code nested_hydration_and_graphs#split_load_vs_cartesian_trap -->
-```python title="examples/234_nested_hydration_and_graphs.py · split_load_vs_cartesian_trap" hl_lines="11 39 49"
+```python title="examples/nested_hydration_and_graphs.py · split_load_vs_cartesian_trap" hl_lines="11 39 49"
 async def split_load_vs_cartesian_trap(pool: pg.Pool) -> None:
     # 1. Naive multi-1:N JOIN multiplies M charges x N payments (3 x 2 = 6 rows for 1 booking!).
     naive_rows = await pool.all(
