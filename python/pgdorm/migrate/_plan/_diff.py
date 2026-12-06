@@ -53,8 +53,7 @@ from pgdorm.migrate._plan._ops import (
 )
 from pgdorm.migrate._plan._ops_misc import extension_ops
 from pgdorm.migrate._plan._order import expr_referenced_columns, order_ops_by_dependencies
-from pgdorm.migrate.enums import CommentPolicy
-from pgdorm.migrate.enums import ConstraintKind as _CK
+from pgdorm.migrate.enums import CommentPolicy, ConstraintKind
 from pgdorm.model import auto_pk_ident
 
 
@@ -326,7 +325,7 @@ def _diff_primary_key(
     if cur_pk:
         pk_name = cur.primary_key_name or clamp_pg_ident(f"{tname}_pkey")
         if pk_name not in preserved:
-            ops.append(DropConstraint(table=tname, name=pk_name, constraint_kind=_CK.PK))
+            ops.append(DropConstraint(table=tname, name=pk_name, constraint_kind=ConstraintKind.PK))
     if des_pk:
         new_pk_name = des.primary_key_name or auto_pk_ident(tname, des_pk)
         ops.append(AddPrimaryKey(table=tname, name=new_pk_name, columns=des_pk))
@@ -357,7 +356,7 @@ def _diff_foreign_keys(
                 )
             )
         elif fk.name not in preserved:
-            ops.append(DropConstraint(table=tname, name=fk.name, constraint_kind=_CK.FK))
+            ops.append(DropConstraint(table=tname, name=fk.name, constraint_kind=ConstraintKind.FK))
     for fk_sig, fk in des_fk_by_sig.items():
         if fk_sig not in cur_fk_by_sig:
             ops.append(AddForeignKey(table=tname, fk=fk))
@@ -381,7 +380,9 @@ def _diff_uniques(
             if uq.name != des_uq.name:
                 ops.append(RenameConstraint(table=tname, old_name=uq.name, new_name=des_uq.name))
         elif uq.name not in preserved:
-            ops.append(DropConstraint(table=tname, name=uq.name, constraint_kind=_CK.UNIQUE))
+            ops.append(
+                DropConstraint(table=tname, name=uq.name, constraint_kind=ConstraintKind.UNIQUE)
+            )
     for uq_sig, uq in des_uq_by_sig.items():
         if uq_sig not in cur_uq_by_sig:
             ops.append(AddUnique(table=tname, unique=uq, transactional_only=is_part))
@@ -407,7 +408,7 @@ def _diff_named_checks(
         if _check_sig(cur_chk) not in (_check_sig(des_chk), _check_sig(cmp_chk)) or (
             cur_chk.enforced != des_chk.enforced
         ):
-            ops.append(DropConstraint(table=tname, name=name, constraint_kind=_CK.CHECK))
+            ops.append(DropConstraint(table=tname, name=name, constraint_kind=ConstraintKind.CHECK))
             ops.append(AddCheck(table=tname, check=des_chk))
         elif des_chk.enforced and not cur_chk.validated:
             ops.append(ValidateConstraint(table=tname, name=name))
@@ -441,7 +442,9 @@ def _diff_checks(
         if sig in rem_des_by_sig:
             des_chk = rem_des_by_sig[sig]
             if chk.enforced != des_chk.enforced:
-                ops.append(DropConstraint(table=tname, name=chk.name, constraint_kind=_CK.CHECK))
+                ops.append(
+                    DropConstraint(table=tname, name=chk.name, constraint_kind=ConstraintKind.CHECK)
+                )
                 ops.append(AddCheck(table=tname, check=des_chk))
             else:
                 ops.extend(
@@ -455,7 +458,9 @@ def _diff_checks(
                     )
                 )
         elif chk.name not in preserved:
-            ops.append(DropConstraint(table=tname, name=chk.name, constraint_kind=_CK.CHECK))
+            ops.append(
+                DropConstraint(table=tname, name=chk.name, constraint_kind=ConstraintKind.CHECK)
+            )
     for chk in rem_des:
         if not ({_check_sig(chk), _check_sig(canon_chk_by_name[chk.name])} & rem_cur_sigs):
             ops.append(AddCheck(table=tname, check=chk))
@@ -474,7 +479,9 @@ def _diff_temporals(
             if tc.name != des_tc.name:
                 ops.append(RenameConstraint(table=tname, old_name=tc.name, new_name=des_tc.name))
         elif tc.name not in preserved:
-            ops.append(DropConstraint(table=tname, name=tc.name, constraint_kind=_CK.TEMPORAL))
+            ops.append(
+                DropConstraint(table=tname, name=tc.name, constraint_kind=ConstraintKind.TEMPORAL)
+            )
     for tc_sig, tc in des_tc_by_sig.items():
         if tc_sig not in cur_tc_by_sig:
             ops.append(AddTemporalConstraint(table=tname, temporal=tc))
