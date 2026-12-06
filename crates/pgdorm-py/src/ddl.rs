@@ -1,12 +1,14 @@
 //! Sealed PyO3 DDL handle (`RustCompiledDdl`) — Python cannot pass raw SQL strings to `execute_ddl`.
 
-use pgdorm_compiler::{compile_create_table, compile_ddl, DdlStmt};
+use pgdorm_compiler::{compile_ddl, DdlStmt};
 use pyo3::prelude::*;
 
+use crate::ddl_ext::*;
 use crate::ddl_helpers::*;
 use crate::ddl_objects::*;
 use crate::ddl_routine::*;
-use crate::schema::{parse_table_def, PyTableIrSpec};
+use crate::ddl_trigger::*;
+use crate::schema::PyTableIrSpec;
 
 #[pyclass(name = "RustCompiledDdl", frozen, from_py_object)]
 #[derive(Clone)]
@@ -35,11 +37,7 @@ impl PyCompiledDdl {
         table_spec: PyTableIrSpec,
         default_schema: Option<String>,
     ) -> PyResult<Vec<Self>> {
-        let table = parse_table_def(table_spec)?;
-        Ok(compile_create_table(&table, default_schema.as_deref())
-            .into_iter()
-            .map(|sql| Self { sql })
-            .collect())
+        ddl_create_table_from_ir(table_spec, default_schema)
     }
 
     #[staticmethod]
@@ -122,8 +120,8 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    fn create_table(spec: PyCreateTableSpec) -> Self {
-        Self::from_stmt(&build_create_table(spec))
+    fn create_table(spec: PyCreateTableSpec) -> PyResult<Self> {
+        build_create_table(spec).map(|s| Self::from_stmt(&s))
     }
 
     #[staticmethod]
@@ -135,9 +133,8 @@ impl PyCompiledDdl {
         for_values: Option<String>,
         is_default: bool,
     ) -> PyResult<Self> {
-        Ok(Self::from_stmt(&build_create_partition(
-            schema, parent, name, for_values, is_default,
-        )?))
+        build_create_partition(schema, parent, name, for_values, is_default)
+            .map(|s| Self::from_stmt(&s))
     }
 
     #[staticmethod]
@@ -213,7 +210,7 @@ impl PyCompiledDdl {
         fk: PyDdlFkSpec,
         not_valid: bool,
         enforced: bool,
-    ) -> Self {
+    ) -> PyResult<Self> {
         ddl_add_fk(schema, table, fk, not_valid, enforced)
     }
 
@@ -274,12 +271,12 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     fn rename_constraint(s: String, t: String, old_name: String, new_name: String) -> Self {
-        crate::ddl_objects::ddl_rename_constraint(s, t, old_name, new_name)
+        ddl_rename_constraint(s, t, old_name, new_name)
     }
 
     #[staticmethod]
     fn rename_index(s: String, old_name: String, new_name: String) -> Self {
-        crate::ddl_objects::ddl_rename_index(s, old_name, new_name)
+        ddl_rename_index(s, old_name, new_name)
     }
 
     #[staticmethod]
@@ -288,10 +285,10 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    fn create_index(spec: PyCreateIndexSpec) -> Self {
-        Self {
-            sql: compile_create_index_sql(spec),
-        }
+    fn create_index(spec: PyCreateIndexSpec) -> PyResult<Self> {
+        Ok(Self {
+            sql: compile_create_index_sql(spec)?,
+        })
     }
 
     #[staticmethod]
@@ -330,7 +327,12 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     #[pyo3(signature = (schema, name, data_type="bigint", if_not_exists=true))]
-    fn create_sequence(schema: String, name: String, data_type: &str, if_not_exists: bool) -> Self {
+    fn create_sequence(
+        schema: String,
+        name: String,
+        data_type: &str,
+        if_not_exists: bool,
+    ) -> PyResult<Self> {
         ddl_create_sequence(schema, name, data_type, if_not_exists)
     }
 
@@ -347,7 +349,7 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     fn set_table_persistence(s: String, t: String, unlogged: bool) -> Self {
-        crate::ddl_objects::ddl_set_table_persistence(s, t, unlogged)
+        ddl_set_table_persistence(s, t, unlogged)
     }
 
     #[staticmethod]
@@ -359,7 +361,7 @@ impl PyCompiledDdl {
         col: Option<String>,
         comment: Option<String>,
     ) -> PyResult<Self> {
-        crate::ddl_objects::ddl_set_comment(kind, s, t, col, comment)
+        ddl_set_comment(kind, s, t, col, comment)
     }
 
     #[staticmethod]
@@ -447,21 +449,19 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    fn create_trigger_function(
-        spec: crate::ddl_trigger::PyCreateTriggerFunctionSpec,
-    ) -> PyResult<Self> {
-        crate::ddl_trigger::ddl_create_trigger_function(spec)
+    fn create_trigger_function(spec: PyCreateTriggerFunctionSpec) -> PyResult<Self> {
+        ddl_create_trigger_function(spec)
     }
 
     #[staticmethod]
     #[pyo3(signature = (schema, name, if_exists=true, cascade=false))]
     fn drop_trigger_function(schema: String, name: String, if_exists: bool, cascade: bool) -> Self {
-        crate::ddl_trigger::ddl_drop_trigger_function(schema, name, if_exists, cascade)
+        ddl_drop_trigger_function(schema, name, if_exists, cascade)
     }
 
     #[staticmethod]
-    fn create_trigger(spec: crate::ddl_trigger::PyCreateTriggerSpec) -> PyResult<Self> {
-        crate::ddl_trigger::ddl_create_trigger(spec)
+    fn create_trigger(spec: PyCreateTriggerSpec) -> PyResult<Self> {
+        ddl_create_trigger(spec)
     }
 
     #[staticmethod]
@@ -473,6 +473,6 @@ impl PyCompiledDdl {
         if_exists: bool,
         cascade: bool,
     ) -> Self {
-        crate::ddl_trigger::ddl_drop_trigger(schema, table, name, if_exists, cascade)
+        ddl_drop_trigger(schema, table, name, if_exists, cascade)
     }
 }

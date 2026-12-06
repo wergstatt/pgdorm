@@ -98,7 +98,7 @@ pub(super) fn parse_on_conflict(
             let sets = parse_update_sets(table, set_cols, &set_vals, &set_types)?;
             OnConflictAction::DoUpdate {
                 sets,
-                where_clause: where_expr.map(|e| e.inner),
+                where_clause: where_expr.map(|e| Box::new(e.inner)),
             }
         }
         "do_select" => {

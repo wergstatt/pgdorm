@@ -1,94 +1,25 @@
 //! Single-pass PostgreSQL binary wire slice -> Python object decoders (`abi3`-compatible).
 
-use std::ffi::{c_char, c_long, c_ulong, c_void};
+use std::ffi::{c_char, c_long};
 
 use pgdorm_ir::types::oid;
 use pgdorm_wire::{civil_from_pg_micros, write_pg_numeric_ascii, write_pg_numeric_buf, PgRow};
 use pyo3::exceptions::PyValueError;
 use pyo3::ffi;
 use pyo3::prelude::*;
-use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyBytes, PyString};
+use pyo3::types::PyString;
 
 use crate::convert::{value_to_py, PyTypeCache};
+pub use crate::decode_uuid::uuid_bytes_to_py;
 use crate::errors::wire_err_to_py;
 
-struct UuidFastCtor {
-    uuid_cls: *mut ffi::PyTypeObject,
-    tp_alloc: ffi::allocfunc,
-    int_descr: Py<PyAny>,
-    int_set: ffi::descrsetfunc,
-    is_safe_descr: Py<PyAny>,
-    is_safe_set: ffi::descrsetfunc,
-    safe_unknown: Py<PyAny>,
-}
-
-unsafe impl Send for UuidFastCtor {}
-unsafe impl Sync for UuidFastCtor {}
-
-static UUID_FAST_CTOR: PyOnceLock<Option<UuidFastCtor>> = PyOnceLock::new();
-
-fn resolve_uuid_descr(
-    cls: &Bound<'_, PyAny>,
-    attr: &str,
-) -> Option<(Py<PyAny>, ffi::descrsetfunc)> {
-    let descr = cls.getattr(attr).ok()?;
-    unsafe {
-        let dtype = ffi::Py_TYPE(descr.as_ptr());
-        if dtype.is_null() {
-            return None;
-        }
-        let raw: *mut c_void = ffi::PyType_GetSlot(dtype, ffi::Py_tp_descr_set);
-        if raw.is_null() {
-            return None;
-        }
-        Some((
-            descr.unbind(),
-            std::mem::transmute::<*mut c_void, ffi::descrsetfunc>(raw),
-        ))
-    }
-}
-
-fn uuid_fast_ctor(py: Python<'_>, cache: &PyTypeCache) -> Option<&'static UuidFastCtor> {
-    UUID_FAST_CTOR
-        .get_or_init(py, || {
-            let cls = cache.uuid_cls.bind(py);
-            let cls_ptr = cls.as_ptr();
-            if unsafe { ffi::PyType_Check(cls_ptr) } == 0 {
-                return None;
-            }
-            let raw_alloc: *mut c_void =
-                unsafe { ffi::PyType_GetSlot(cls_ptr as *mut ffi::PyTypeObject, ffi::Py_tp_alloc) };
-            if raw_alloc.is_null() {
-                return None;
-            }
-            let tp_alloc = unsafe { std::mem::transmute::<*mut c_void, ffi::allocfunc>(raw_alloc) };
-            let (int_descr, int_set) = resolve_uuid_descr(cls, "int")?;
-            let (is_safe_descr, is_safe_set) = resolve_uuid_descr(cls, "is_safe")?;
-            let safe_unknown = py
-                .import("uuid")
-                .ok()?
-                .getattr("SafeUUID")
-                .ok()?
-                .getattr("unknown")
-                .ok()?
-                .unbind();
-            Some(UuidFastCtor {
-                uuid_cls: cls_ptr as *mut ffi::PyTypeObject,
-                tp_alloc,
-                int_descr,
-                int_set,
-                is_safe_descr,
-                is_safe_set,
-                safe_unknown,
-            })
-        })
-        .as_ref()
-}
-
 #[inline]
-unsafe fn owned_from_ptr(py: Python<'_>, ptr: *mut ffi::PyObject) -> PyResult<Py<PyAny>> {
-    Bound::from_owned_ptr_or_err(py, ptr).map(Bound::unbind)
+pub(crate) unsafe fn owned_from_ptr(
+    py: Python<'_>,
+    ptr: *mut ffi::PyObject,
+) -> PyResult<Py<PyAny>> {
+    // SAFETY: Caller guarantees `ptr` is a newly owned Python reference (or null with error set).
+    unsafe { Bound::from_owned_ptr_or_err(py, ptr).map(Bound::unbind) }
 }
 
 #[inline]
@@ -98,19 +29,55 @@ fn vectorcall_one(
     arg: *mut ffi::PyObject,
 ) -> PyResult<Py<PyAny>> {
     let args = [arg];
-    let res = unsafe { ffi::PyObject_Vectorcall(callable, args.as_ptr(), 1, std::ptr::null_mut()) };
-    unsafe { owned_from_ptr(py, res) }
+    // SAFETY: `callable` and `arg` are valid Python pointers under `Python<'_>`; `res` is owned or null.
+    unsafe {
+        let res = ffi::PyObject_Vectorcall(callable, args.as_ptr(), 1, std::ptr::null_mut());
+        owned_from_ptr(py, res)
+    }
 }
 
 #[inline]
 fn py_str_from_bytes(py: Python<'_>, slice: &[u8]) -> PyResult<Py<PyAny>> {
-    let ptr = unsafe {
-        ffi::PyUnicode_FromStringAndSize(
+    // SAFETY: `slice` is valid for `slice.len()` bytes; CPython returns an owned ref or null.
+    unsafe {
+        let ptr = ffi::PyUnicode_FromStringAndSize(
             slice.as_ptr() as *const c_char,
             slice.len() as ffi::Py_ssize_t,
+        );
+        owned_from_ptr(py, ptr)
+    }
+}
+
+#[inline]
+fn py_bool(py: Python<'_>, val: bool) -> PyResult<Py<PyAny>> {
+    // SAFETY: `PyBool_FromLong` returns a new owned reference under `Python<'_>`.
+    unsafe { owned_from_ptr(py, ffi::PyBool_FromLong(c_long::from(val))) }
+}
+
+#[inline]
+fn py_int(py: Python<'_>, val: i64) -> PyResult<Py<PyAny>> {
+    // SAFETY: `PyLong_FromLongLong` returns a new owned reference or null under `Python<'_>`.
+    unsafe { owned_from_ptr(py, ffi::PyLong_FromLongLong(val)) }
+}
+
+#[inline]
+fn py_float(py: Python<'_>, val: f64) -> PyResult<Py<PyAny>> {
+    // SAFETY: `PyFloat_FromDouble` returns a new owned reference or null under `Python<'_>`.
+    unsafe { owned_from_ptr(py, ffi::PyFloat_FromDouble(val)) }
+}
+
+#[inline]
+fn py_bytes(py: Python<'_>, slice: &[u8]) -> PyResult<Py<PyAny>> {
+    // SAFETY: `slice` is valid for `slice.len()` bytes; `PyBytes_FromStringAndSize` returns an owned ref or null.
+    unsafe {
+        owned_from_ptr(
+            py,
+            ffi::PyBytes_FromStringAndSize(
+                slice.as_ptr() as *const c_char,
+                slice.len() as ffi::Py_ssize_t,
+            ),
         )
-    };
-    unsafe { owned_from_ptr(py, ptr) }
+    }
 }
 
 #[inline]
@@ -118,36 +85,6 @@ fn fixed_bytes<const N: usize>(slice: &[u8], label: &str) -> PyResult<[u8; N]> {
     slice
         .try_into()
         .map_err(|_| PyValueError::new_err(format!("invalid {label} length")))
-}
-
-/// Construct a `uuid.UUID` directly from 16 big-endian bytes without calling Python `UUID.__init__`.
-pub fn uuid_bytes_to_py(
-    py: Python<'_>,
-    bytes: &[u8; 16],
-    cache: &PyTypeCache,
-) -> PyResult<Py<PyAny>> {
-    if let Some(ctor) = uuid_fast_ctor(py, cache) {
-        let int_obj = u128::from_be_bytes(*bytes).into_pyobject(py)?;
-        unsafe {
-            let inst = owned_from_ptr(py, (ctor.tp_alloc)(ctor.uuid_cls, 0))?;
-            let inst_ptr = inst.as_ptr();
-            if (ctor.int_set)(ctor.int_descr.as_ptr(), inst_ptr, int_obj.as_ptr()) < 0
-                || (ctor.is_safe_set)(
-                    ctor.is_safe_descr.as_ptr(),
-                    inst_ptr,
-                    ctor.safe_unknown.as_ptr(),
-                ) < 0
-            {
-                return Err(PyErr::fetch(py));
-            }
-            return Ok(inst);
-        }
-    }
-    Ok(cache
-        .uuid_cls
-        .bind(py)
-        .call1((py.None(), PyBytes::new(py, bytes)))?
-        .unbind())
 }
 
 fn decode_numeric_to_py(py: Python<'_>, slice: &[u8], cache: &PyTypeCache) -> PyResult<Py<PyAny>> {
@@ -172,7 +109,7 @@ fn vectorcall_datetime_like(
     let mut owned: [Option<Py<PyAny>>; 7] = [None, None, None, None, None, None, None];
     let mut raw_ptrs: [*mut ffi::PyObject; 8] = [std::ptr::null_mut(); 8];
     for (i, &val) in int_args.iter().enumerate() {
-        let obj = unsafe { owned_from_ptr(py, ffi::PyLong_FromLongLong(val))? };
+        let obj = py_int(py, val)?;
         raw_ptrs[i] = obj.as_ptr();
         owned[i] = Some(obj);
     }
@@ -181,10 +118,12 @@ fn vectorcall_datetime_like(
         raw_ptrs[nargs] = tz_ptr;
         nargs += 1;
     }
+    // SAFETY: `cls_ptr` and `raw_ptrs[..nargs]` are valid Python pointers kept alive by `owned`/`cache`.
     let res = unsafe {
         ffi::PyObject_Vectorcall(cls_ptr, raw_ptrs.as_ptr(), nargs, std::ptr::null_mut())
     };
     drop(owned);
+    // SAFETY: `res` is a newly owned Python reference (or null with Python error set).
     unsafe { owned_from_ptr(py, res) }
 }
 
@@ -252,43 +191,28 @@ fn decode_scalar_to_py(
     cache: &PyTypeCache,
 ) -> Option<PyResult<Py<PyAny>>> {
     match pg_oid {
-        oid::BOOL => Some(fixed_bytes::<1>(slice, "bool").and_then(|[b]| unsafe {
-            owned_from_ptr(py, ffi::PyBool_FromLong(c_long::from(b != 0)))
-        })),
+        oid::BOOL => Some(fixed_bytes::<1>(slice, "bool").and_then(|[b]| py_bool(py, b != 0))),
         2278 /* VOID */ => Some(Ok(py.None())),
-        oid::INT2 => Some(fixed_bytes::<2>(slice, "int2").and_then(|a| unsafe {
-            owned_from_ptr(py, ffi::PyLong_FromLong(c_long::from(i16::from_be_bytes(a))))
-        })),
-        oid::INT4 => Some(fixed_bytes::<4>(slice, "int4").and_then(|a| unsafe {
-            owned_from_ptr(py, ffi::PyLong_FromLong(c_long::from(i32::from_be_bytes(a))))
-        })),
-        26 /* OID */ | oid::XID | oid::CID => Some(fixed_bytes::<4>(slice, "oid/xid").and_then(|a| unsafe {
-            owned_from_ptr(
-                py,
-                ffi::PyLong_FromUnsignedLong(c_ulong::from(u32::from_be_bytes(a))),
-            )
-        })),
-        oid::INT8 => Some(fixed_bytes::<8>(slice, "int8").and_then(|a| unsafe {
-            owned_from_ptr(py, ffi::PyLong_FromLongLong(i64::from_be_bytes(a)))
-        })),
-        oid::FLOAT4 => Some(fixed_bytes::<4>(slice, "float4").and_then(|a| unsafe {
-            owned_from_ptr(py, ffi::PyFloat_FromDouble(f64::from(f32::from_be_bytes(a))))
-        })),
-        oid::FLOAT8 => Some(fixed_bytes::<8>(slice, "float8").and_then(|a| unsafe {
-            owned_from_ptr(py, ffi::PyFloat_FromDouble(f64::from_be_bytes(a)))
-        })),
+        oid::INT2 => {
+            Some(fixed_bytes::<2>(slice, "int2").and_then(|a| py_int(py, i64::from(i16::from_be_bytes(a)))))
+        }
+        oid::INT4 => {
+            Some(fixed_bytes::<4>(slice, "int4").and_then(|a| py_int(py, i64::from(i32::from_be_bytes(a)))))
+        }
+        26 /* OID */ | oid::XID | oid::CID => {
+            Some(fixed_bytes::<4>(slice, "oid/xid").and_then(|a| py_int(py, i64::from(u32::from_be_bytes(a)))))
+        }
+        oid::INT8 => Some(fixed_bytes::<8>(slice, "int8").and_then(|a| py_int(py, i64::from_be_bytes(a)))),
+        oid::FLOAT4 => {
+            Some(fixed_bytes::<4>(slice, "float4").and_then(|a| py_float(py, f64::from(f32::from_be_bytes(a)))))
+        }
+        oid::FLOAT8 => {
+            Some(fixed_bytes::<8>(slice, "float8").and_then(|a| py_float(py, f64::from_be_bytes(a))))
+        }
         oid::TEXT | 19 /* NAME */ | 1042 /* BPCHAR */ | 1043 /* VARCHAR */ => {
             Some(py_str_from_bytes(py, slice))
         }
-        oid::BYTEA => Some(unsafe {
-            owned_from_ptr(
-                py,
-                ffi::PyBytes_FromStringAndSize(
-                    slice.as_ptr() as *const c_char,
-                    slice.len() as ffi::Py_ssize_t,
-                ),
-            )
-        }),
+        oid::BYTEA => Some(py_bytes(py, slice)),
         oid::UUID => Some(
             fixed_bytes::<16>(slice, "uuid").and_then(|a| uuid_bytes_to_py(py, &a, cache)),
         ),

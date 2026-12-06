@@ -12,6 +12,7 @@ homepage.workspace = true
 itoa.workspace = true
 pgdorm-ir.workspace = true
 siphasher.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

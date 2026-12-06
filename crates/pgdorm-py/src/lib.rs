@@ -1,12 +1,4 @@
 //! PyO3 native extension module (`pgdorm._pgdorm`).
-#![cfg_attr(
-    test,
-    allow(
-        clippy::unwrap_used,
-        clippy::cognitive_complexity,
-        clippy::too_many_lines
-    )
-)]
 
 mod arrow;
 mod convert;
@@ -18,6 +10,7 @@ mod ddl_routine;
 mod ddl_trigger;
 mod ddl_view;
 mod decode_py;
+mod decode_uuid;
 mod errors;
 mod expr;
 mod expr_window;
@@ -103,9 +96,12 @@ fn clamp_pg_ident(name: &str) -> String {
 }
 
 #[pyfunction]
-fn auto_pg_ident(kind: &str, table: &str, parts: Vec<String>) -> String {
+fn auto_pg_ident(kind: &str, table: &str, parts: Vec<String>) -> PyResult<String> {
+    let kind: pgdorm_ir::ConstraintKind = kind
+        .parse()
+        .map_err(|e: pgdorm_ir::IrError| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     let refs: Vec<&str> = parts.iter().map(String::as_str).collect();
-    pgdorm_ir::auto_pg_ident(kind, table, &refs)
+    Ok(pgdorm_ir::auto_pg_ident(kind, table, &refs))
 }
 
 #[pyfunction]

@@ -81,37 +81,3 @@ pub(crate) fn parse_window_frame(
     let end = end_raw.map(parse_frame_bound).transpose()?;
     Ok(WindowFrame { units, start, end })
 }
-
-pub(crate) fn validate_extract_field(field: &str) -> PyResult<String> {
-    let up = field.trim().to_ascii_uppercase();
-    if !matches!(
-        up.as_str(),
-        "CENTURY"
-            | "DAY"
-            | "DECADE"
-            | "DOW"
-            | "DOY"
-            | "EPOCH"
-            | "HOUR"
-            | "ISODOW"
-            | "ISOYEAR"
-            | "JULIAN"
-            | "MICROSECONDS"
-            | "MILLENNIUM"
-            | "MILLISECONDS"
-            | "MINUTE"
-            | "MONTH"
-            | "QUARTER"
-            | "SECOND"
-            | "TIMEZONE"
-            | "TIMEZONE_HOUR"
-            | "TIMEZONE_MINUTE"
-            | "WEEK"
-            | "YEAR"
-    ) {
-        return Err(PyValueError::new_err(format!(
-            "invalid EXTRACT field: {field:?}"
-        )));
-    }
-    Ok(up)
-}

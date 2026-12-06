@@ -3,6 +3,7 @@ import inspect
 import pytest
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 import pgdorm.typing as pgt
 
 
@@ -26,3 +27,37 @@ def test_database_ddl_is_pool_only_with_expected_signatures() -> None:
     assert drop_sig.parameters["if_exists"].default is True
     assert drop_sig.parameters["force"].kind is inspect.Parameter.KEYWORD_ONLY
     assert drop_sig.parameters["force"].default is False
+
+
+@pytest.mark.unit
+def test_add_foreign_key_ddl_canonicalizes_on_delete_actions() -> None:
+    fk_snake = pgm.FkSnapshot(
+        name="fk_room_dorm_cycle",
+        columns=("dormitory_id",),
+        ref_schema="dorm",
+        ref_table="dormitory",
+        ref_columns=("dormitory_id",),
+        on_delete="set_null",
+    )
+    fk_cols = pgm.FkSnapshot(
+        name="fk_room_dorm_partial",
+        columns=("dormitory_id",),
+        ref_schema="dorm",
+        ref_table="dormitory",
+        ref_columns=("dormitory_id",),
+        on_delete="SET NULL (dormitory_id)",
+    )
+    plan = pgm.compile_plan(
+        (
+            pgm.AddForeignKey(table="room", fk=fk_snake, schema="dorm"),
+            pgm.AddForeignKey(table="room", fk=fk_cols, schema="dorm"),
+        ),
+        schema="dorm",
+        online=False,
+    )
+    assert len(plan.steps) == 2
+    plain_sql = plan.steps[0].sql
+    cols_sql = plan.steps[1].sql
+    assert "ON DELETE SET NULL" in plain_sql
+    assert "ON DELETE set_null" not in plain_sql
+    assert "ON DELETE SET NULL (dormitory_id)" in cols_sql

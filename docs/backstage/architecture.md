@@ -141,7 +141,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 <!-- dorm:arch crates -->
 | Crate | Workspace crates used | External dependencies |
 | :--- | :--- | :--- |
-| `pgdorm-compiler` | `pgdorm-ir` | `itoa`, `siphasher` |
+| `pgdorm-compiler` | `pgdorm-ir` | `itoa`, `siphasher`, `thiserror` |
 | `pgdorm-ir` | — | `sha2`, `thiserror`, `uuid` |
 | `pgdorm-py` | `pgdorm-compiler`, `pgdorm-ir`, `pgdorm-wire` | `arrow`, `parking_lot`, `pyo3`, `tokio`, `uuid` |
 | `pgdorm-wire` | `pgdorm-compiler`, `pgdorm-ir` | `arrow`, `bytes`, `fallible-iterator`, `itoa`, `lru`, `parking_lot`, `postgres-protocol`, `rustls`, `ryu`, `sha2`, `thiserror`, `tokio`, `uuid` |
@@ -225,7 +225,6 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-py/src/query/compose.rs` | 421 |
 | `bench/adapters/piccolo_adapter.py` | 414 |
 | `crates/pgdorm-wire/src/pool.rs` | 396 |
-| `crates/pgdorm-py/src/ddl_objects.rs` | 386 |
 | `bench/adapters/tortoise_adapter.py` | 385 |
 | `crates/pgdorm-wire/src/codec/mod.rs` | 385 |
 | `crates/pgdorm-compiler/src/ddl_ops/ast.rs` | 380 |
@@ -236,6 +235,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-py/src/convert.rs` | 367 |
 | `crates/pgdorm-ir/src/numeric.rs` | 363 |
 | `tools/docsgen/bench_orm.py` | 363 |
+| `crates/pgdorm-py/src/ddl_objects.rs` | 351 |
 | `tools/docsgen/bench_code.py` | 351 |
 
 </details>

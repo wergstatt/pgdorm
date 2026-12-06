@@ -87,7 +87,7 @@ mod tests {
                         "label".into(),
                         UpdateValue::Expr(Expr::Excluded("label".into())),
                     )],
-                    where_clause: Some(Expr::Binary {
+                    where_clause: Some(Box::new(Expr::Binary {
                         left: Box::new(Expr::Column {
                             table: Some("dst".into()),
                             name: "label".into(),
@@ -97,7 +97,7 @@ mod tests {
                             value: Value::Text("locked".into()),
                             pg_type: PgType::Text,
                         }),
-                    }),
+                    })),
                 },
             }),
             returning: vec![ReturningItem::Column("dst_id".into())],

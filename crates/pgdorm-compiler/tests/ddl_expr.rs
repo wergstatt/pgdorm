@@ -73,15 +73,15 @@ fn compiles_text_escaping_and_any_all_and_funcs() {
         r#"status = ANY (ARRAY['open', 'closed']::TEXT[])"#
     );
 
-    let lower = Expr::Func {
-        name: "lower".to_string(),
+    let lower = Expr::Func(Box::new(pgdorm_compiler::FuncExpr {
+        name: pgdorm_compiler::FuncName::parse("lower").unwrap(),
         args: vec![col("resident", "email")],
         distinct: false,
         order_by: vec![],
         within_group: vec![],
         filter: None,
         over: None,
-    };
+    }));
     assert_eq!(compile_ddl_expr(&lower).unwrap(), r#"lower(email)"#);
 }
 
@@ -157,8 +157,8 @@ fn rejects_non_ddl_expressions() {
         Err(IrError::InvalidDdlExpression { .. })
     ));
 
-    let win = Expr::Func {
-        name: "row_number".to_string(),
+    let win = Expr::Func(Box::new(pgdorm_compiler::FuncExpr {
+        name: pgdorm_compiler::FuncName::parse("row_number").unwrap(),
         args: vec![],
         distinct: false,
         order_by: vec![],
@@ -169,7 +169,7 @@ fn rejects_non_ddl_expressions() {
             order_by: vec![],
             frame: None,
         }),
-    };
+    }));
     assert!(matches!(
         compile_ddl_expr(&win),
         Err(IrError::InvalidDdlExpression { .. })

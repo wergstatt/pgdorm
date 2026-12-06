@@ -1,10 +1,10 @@
 //! `CREATE [UNIQUE] INDEX ... USING <method> (...)` SQL formatting.
 
-use crate::ddl::quote_ident;
+use crate::ddl::{qualify_table, quote_ident};
 
 pub(crate) fn format_index_col_list(
     cols: &[String],
-    orders: &[String],
+    orders: &[pgdorm_ir::IndexColumnOrder],
     exprs: &[Option<String>],
     opclass: Option<&str>,
 ) -> String {
@@ -20,7 +20,7 @@ pub(crate) fn format_index_col_list(
                 key.push(' ');
                 key.push_str(oc);
             }
-            if let Some(ord) = orders.get(i).map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            if let Some(ord) = orders.get(i).map(|o| o.as_sql()).filter(|s| !s.is_empty()) {
                 key.push(' ');
                 key.push_str(ord);
             }
@@ -35,9 +35,10 @@ pub struct CreateIndexSqlSpec<'a> {
     pub nulls_not_distinct: bool,
     pub concurrently: bool,
     pub name: &'a str,
-    pub target_table: &'a str,
+    pub schema: Option<&'a str>,
+    pub table: &'a str,
     pub cols: &'a [String],
-    pub column_orders: &'a [String],
+    pub column_orders: &'a [pgdorm_ir::IndexColumnOrder],
     pub where_sql: Option<&'a str>,
     pub method: pgdorm_ir::IndexMethod,
     pub opclass: Option<&'a str>,
@@ -58,7 +59,7 @@ pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
     let mut sql = format!(
         "CREATE {uniq}INDEX {conc}IF NOT EXISTS {}\n  ON {}{using} ({})",
         quote_ident(spec.name),
-        spec.target_table,
+        qualify_table(spec.schema, spec.table),
         format_index_col_list(spec.cols, spec.column_orders, spec.exprs, spec.opclass)
     );
     if spec.unique && spec.nulls_not_distinct {

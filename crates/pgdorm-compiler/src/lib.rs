@@ -20,16 +20,18 @@ pub mod ddl_expr;
 mod ddl_literal;
 pub mod ddl_ops;
 pub mod emit;
+pub mod error;
 mod expr;
 mod layout;
 pub mod writer;
 
 pub use ast::{
-    validate_func_name, BinOp, DeleteStmt, Expr, FrameBound, FrameUnits, FromTable, GroupByItem,
-    InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition,
-    JoinKind, LockMode, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt,
-    OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait, SelectColumn,
-    SelectItem, SelectStmt, UnnestTable, UpdateStmt, UpdateValue, WindowFrame, WindowSpec,
+    validate_func_name, BinOp, DeleteStmt, Expr, ExtractField, FrameBound, FrameUnits, FromTable,
+    FuncExpr, FuncName, GroupByItem, InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue,
+    JoinClause, JoinCondition, JoinKind, LockMode, MergeAction, MergeClause, MergeReturningItem,
+    MergeSource, MergeStmt, OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLock,
+    RowLockWait, SelectColumn, SelectItem, SelectStmt, UnnestTable, UpdateStmt, UpdateValue,
+    WindowFrame, WindowSpec,
 };
 pub use compose::{
     compile_cti_insert, compile_insert_subtype, compile_lateral_jsonb, compile_set_op,
@@ -41,20 +43,22 @@ pub use ddl::compile_create_table;
 pub use ddl_expr::{compile_ddl_expr, compile_plpgsql_expr};
 pub use ddl_ops::{
     compile_create_extension, compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope,
-    IdentitySeqOptions,
+    IdentitySeqOptions, SequenceDataType,
 };
 pub use emit::{
     compile_delete, compile_explain, compile_insert, compile_insert_from_select,
     compile_insert_many, compile_merge, compile_raw, compile_select, compile_type_table_prune,
     compile_type_table_seed, compile_update, wrap_server_json,
 };
+pub use error::CompileError;
 pub use writer::CompiledQuery;
 
 #[cfg(test)]
 mod writer_tests {
     use pgdorm_ir::PgType;
 
-    use crate::writer::{compute_shape_hash, SqlWriter};
+    use crate::writer::compute_shape_hash;
+    use crate::{CompileError, FuncName};
 
     #[test]
     fn shape_hash_is_deterministic_and_type_sensitive() {
@@ -73,18 +77,14 @@ mod writer_tests {
     }
 
     #[test]
-    #[should_panic(expected = "invalid func name")]
-    fn write_expr_rejects_invalid_func_name_at_runtime() {
-        let mut w = SqlWriter::new(None);
-        let bad = crate::ast::Expr::Func {
-            name: "bad; DROP TABLE users".into(),
-            args: vec![],
-            distinct: false,
-            order_by: vec![],
-            within_group: vec![],
-            filter: None,
-            over: None,
-        };
-        w.write_expr(&bad, 0, false);
+    fn func_name_rejects_invalid_identifiers_at_construction() {
+        assert!(matches!(
+            FuncName::parse("bad; DROP TABLE users"),
+            Err(CompileError::InvalidFuncName { .. })
+        ));
+        assert!(matches!(
+            FuncName::parse(""),
+            Err(CompileError::EmptyFuncName)
+        ));
     }
 }

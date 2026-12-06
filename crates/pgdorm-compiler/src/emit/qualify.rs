@@ -1,14 +1,14 @@
 //! `QUALIFY` clause window-function hoisting so inline `OVER (...)` predicates are evaluated in
 //! the inner `SELECT` list without leaking synthetic `"_q_w*"` columns to the outer projection.
 
-use crate::ast::{Expr, SelectItem, SelectStmt};
+use crate::ast::{Expr, FuncExpr, SelectItem, SelectStmt};
 use crate::ddl::quote_ident;
 use crate::emit::{write_select_body, write_select_tail};
 use crate::writer::SqlWriter;
 
 fn hoist_windows(expr: &Expr, hoisted: &mut Vec<(String, Expr)>) -> Expr {
     match expr {
-        Expr::Func { over: Some(_), .. } => {
+        Expr::Func(f) if f.over.is_some() => {
             let alias = format!("_q_w{}", hoisted.len());
             hoisted.push((alias.clone(), expr.clone()));
             Expr::Column {
@@ -85,7 +85,7 @@ fn hoist_windows(expr: &Expr, hoisted: &mut Vec<(String, Expr)>) -> Expr {
         | Expr::Tuple(_)
         | Expr::Cast { .. }
         | Expr::Extract { .. }
-        | Expr::Func { over: None, .. } => hoist_windows_misc(expr, hoisted),
+        | Expr::Func(_) => hoist_windows_misc(expr, hoisted),
         _ => expr.clone(),
     }
 }
@@ -111,26 +111,25 @@ fn hoist_windows_misc(expr: &Expr, hoisted: &mut Vec<(String, Expr)>) -> Expr {
             pg_type: pg_type.clone(),
         },
         Expr::Extract { field, source } => Expr::Extract {
-            field: field.clone(),
+            field: *field,
             source: Box::new(hoist_windows(source, hoisted)),
         },
-        Expr::Func {
-            name,
-            args,
-            distinct,
-            order_by,
-            within_group,
-            filter,
+        Expr::Func(func) if func.over.is_none() => Expr::Func(Box::new(FuncExpr {
+            name: func.name.clone(),
+            args: func
+                .args
+                .iter()
+                .map(|a| hoist_windows(a, hoisted))
+                .collect(),
+            distinct: func.distinct,
+            order_by: func.order_by.clone(),
+            within_group: func.within_group.clone(),
+            filter: func
+                .filter
+                .as_ref()
+                .map(|f| Box::new(hoist_windows(f, hoisted))),
             over: None,
-        } => Expr::Func {
-            name: name.clone(),
-            args: args.iter().map(|a| hoist_windows(a, hoisted)).collect(),
-            distinct: *distinct,
-            order_by: order_by.clone(),
-            within_group: within_group.clone(),
-            filter: filter.as_ref().map(|f| Box::new(hoist_windows(f, hoisted))),
-            over: None,
-        },
+        })),
         _ => expr.clone(),
     }
 }

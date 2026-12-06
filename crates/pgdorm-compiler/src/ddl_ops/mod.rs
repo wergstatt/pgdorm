@@ -18,6 +18,39 @@ pub use routine::{FunctionArg, FunctionBody, FunctionParallel, FunctionVolatilit
 pub use table::compile_create_extension;
 pub use trigger::{CreateTriggerSpec, TriggerEvent, TriggerLevel, TriggerTiming};
 
+/// Closed set of PostgreSQL `CREATE SEQUENCE ... AS <data_type>` integer types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SequenceDataType {
+    Smallint,
+    Integer,
+    Bigint,
+}
+
+impl SequenceDataType {
+    pub const fn as_sql(self) -> &'static str {
+        match self {
+            Self::Smallint => "SMALLINT",
+            Self::Integer => "INTEGER",
+            Self::Bigint => "BIGINT",
+        }
+    }
+}
+
+impl std::str::FromStr for SequenceDataType {
+    type Err = crate::error::CompileError;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "smallint" | "int2" => Ok(Self::Smallint),
+            "integer" | "int4" | "int" => Ok(Self::Integer),
+            "bigint" | "int8" => Ok(Self::Bigint),
+            _ => Err(crate::error::CompileError::InvalidSequenceDataType {
+                raw: raw.to_owned(),
+            }),
+        }
+    }
+}
+
 use std::fmt::Arguments;
 
 use crate::ddl::{format_column_def, qualify_table, quote_ident, ColumnDdlSpec};

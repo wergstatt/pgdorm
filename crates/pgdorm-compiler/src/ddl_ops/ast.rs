@@ -23,7 +23,7 @@ pub struct DdlFk {
     pub ref_schema: Option<String>,
     pub ref_table: String,
     pub ref_columns: Vec<String>,
-    pub on_delete: Option<String>,
+    pub on_delete: Option<pgdorm_ir::ReferentialAction>,
     pub deferrable: bool,
     pub initially_deferred: bool,
     pub enforced: bool,
@@ -75,7 +75,7 @@ pub enum DdlStmt {
         temporals: Vec<(String, Vec<String>, String, bool)>,
         fks: Vec<DdlFk>,
         checks: Vec<(String, String, bool)>,
-        partition_by: Option<(String, Vec<String>)>,
+        partition_by: Option<pgdorm_ir::PartitionSpec>,
     },
     CreateTempScratch {
         name: String,
@@ -280,7 +280,7 @@ pub enum DdlStmt {
     CreateSequence {
         schema: String,
         name: String,
-        data_type: String,
+        data_type: super::SequenceDataType,
         if_not_exists: bool,
     },
     AlterSequenceOwnedBy {

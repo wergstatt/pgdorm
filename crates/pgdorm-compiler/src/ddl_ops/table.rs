@@ -85,7 +85,7 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
             ref_schema: Some(fk.ref_schema.as_deref().unwrap_or(schema)),
             ref_table: &fk.ref_table,
             ref_cols: &fk.ref_columns,
-            on_delete: fk.on_delete.as_deref(),
+            on_delete: fk.on_delete.as_ref(),
             deferrable: fk.deferrable,
             initially_deferred: fk.initially_deferred,
             enforced: fk.enforced,
@@ -96,8 +96,12 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
             .iter()
             .map(|(n, e, enf)| format_check_clause(Some(n), e, *enf)),
     );
-    let part_sql = partition_by.as_ref().map_or_else(String::new, |(s, c)| {
-        format!(" PARTITION BY {s} ({})", format_ident_list(c))
+    let part_sql = partition_by.as_ref().map_or_else(String::new, |p| {
+        format!(
+            " PARTITION BY {} ({})",
+            p.strategy.as_sql(),
+            format_ident_list(&p.columns)
+        )
     });
     format!(
         "CREATE TABLE IF NOT EXISTS {} ({}){part_sql}",
@@ -272,7 +276,8 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
             nulls_not_distinct: *nulls_not_distinct,
             concurrently: *concurrently,
             name,
-            target_table: &qualify_table(Some(schema), table),
+            schema: Some(schema),
+            table,
             cols: columns,
             column_orders: &[],
             where_sql: where_sql.as_deref(),

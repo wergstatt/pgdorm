@@ -6,6 +6,7 @@ pub mod ident;
 pub mod keywords;
 pub mod numeric;
 pub mod schema;
+mod schema_enums;
 pub mod types;
 pub mod value;
 
@@ -13,15 +14,16 @@ pub use erd::{to_svg_erd, to_svg_erd_focus};
 pub use ident::{
     auto_ck_ident, auto_fk_ident, auto_ix_ident, auto_nn_ident, auto_pg_ident, auto_pk_ident,
     auto_temporal_ident, auto_uq_ident, clamp_pg_ident, push_quoted_ident, quote_ident,
-    PG_MAX_IDENT_BYTES,
+    ConstraintKind, PG_MAX_IDENT_BYTES,
 };
 pub use keywords::{
     is_pg_keyword, is_safe_unquoted_ident, is_valid_pgdorm_ident, PG18_RESTRICTED_KEYWORDS,
 };
 pub use numeric::{PgNumeric, NUMERIC_NAN, NUMERIC_NEG, NUMERIC_NINF, NUMERIC_PINF, NUMERIC_POS};
 pub use schema::{
-    CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, IndexMethod, PartitionSpec,
-    PartitionStrategy, ReferentialAction, TableDef, TempMode, TemporalConstraint, UniqueConstraint,
+    CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexColumnOrder, IndexDef,
+    IndexMethod, PartitionSpec, PartitionStrategy, ReferentialAction, TableDef, TempMode,
+    TemporalConstraint, UniqueConstraint,
 };
 pub use types::{PgType, RangeSubType};
 pub use value::{PgRange, Value};
@@ -57,6 +59,18 @@ pub enum IrError {
 
     #[error("invalid DDL expression: {reason}")]
     InvalidDdlExpression { reason: String },
+
+    #[error("invalid index column order: {raw:?}")]
+    InvalidIndexColumnOrder { raw: String },
+
+    #[error("invalid constraint kind: {raw:?}")]
+    InvalidConstraintKind { raw: String },
+
+    #[error("invalid referential action: {raw:?}")]
+    InvalidReferentialAction { raw: String },
+
+    #[error("invalid partition strategy: {raw:?}")]
+    InvalidPartitionStrategy { raw: String },
 }
 
 /// Server version capabilities negotiated during PostgreSQL startup handshake.

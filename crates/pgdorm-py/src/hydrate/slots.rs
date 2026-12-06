@@ -9,34 +9,39 @@ use pyo3::types::PyString;
 /// Check whether `cls` is a heap/builtin `type` using `object`'s default `tp_setattro`
 /// (i.e., does not override `__setattr__`).
 pub(super) fn cls_uses_default_setattr(py: Python<'_>, cls: &Bound<'_, PyAny>) -> bool {
-    unsafe {
-        let cls_ptr = cls.as_ptr();
-        if ffi::PyType_Check(cls_ptr) == 0 {
-            return false;
-        }
-        let Ok(builtins) = py.import("builtins") else {
-            return false;
-        };
-        let Ok(obj_cls) = builtins.getattr("object") else {
-            return false;
-        };
-        let cls_setattro =
-            ffi::PyType_GetSlot(cls_ptr as *mut ffi::PyTypeObject, ffi::Py_tp_setattro);
-        let obj_setattro = ffi::PyType_GetSlot(
-            obj_cls.as_ptr() as *mut ffi::PyTypeObject,
-            ffi::Py_tp_setattro,
-        );
-        !cls_setattro.is_null() && cls_setattro == obj_setattro
+    let cls_ptr = cls.as_ptr();
+    // SAFETY: `cls_ptr` is a valid borrowed Python object pointer held under `Python<'_>`.
+    if unsafe { ffi::PyType_Check(cls_ptr) } == 0 {
+        return false;
     }
+    let Ok(builtins) = py.import("builtins") else {
+        return false;
+    };
+    let Ok(obj_cls) = builtins.getattr("object") else {
+        return false;
+    };
+    // SAFETY: `cls_ptr` passed `PyType_Check` and `builtins.object` is a CPython `type`.
+    let (cls_setattro, obj_setattro) = unsafe {
+        (
+            ffi::PyType_GetSlot(cls_ptr as *mut ffi::PyTypeObject, ffi::Py_tp_setattro),
+            ffi::PyType_GetSlot(
+                obj_cls.as_ptr() as *mut ffi::PyTypeObject,
+                ffi::Py_tp_setattro,
+            ),
+        )
+    };
+    !cls_setattro.is_null() && cls_setattro == obj_setattro
 }
 
 /// Extract `tp_alloc` from a Python `type` object via `PyType_GetSlot` (`abi3`-safe).
 pub(super) fn extract_tp_alloc(cls: &Bound<'_, PyAny>) -> Option<ffi::allocfunc> {
+    let cls_ptr = cls.as_ptr();
+    // SAFETY: `cls_ptr` is a valid borrowed Python object pointer held under `Python<'_>`.
+    if unsafe { ffi::PyType_Check(cls_ptr) } == 0 {
+        return None;
+    }
+    // SAFETY: `cls_ptr` passed `PyType_Check`; `Py_tp_alloc` slot returns an `allocfunc` pointer.
     unsafe {
-        let cls_ptr = cls.as_ptr();
-        if ffi::PyType_Check(cls_ptr) == 0 {
-            return None;
-        }
         let raw: *mut c_void =
             ffi::PyType_GetSlot(cls_ptr as *mut ffi::PyTypeObject, ffi::Py_tp_alloc);
         if raw.is_null() {
@@ -54,8 +59,9 @@ pub(super) struct SlotTarget {
     descr_set: Option<ffi::descrsetfunc>,
 }
 
-// `Py<PyAny>` and function pointers are safe to share across threads when accessed with `Python<'_>`.
+// SAFETY: `Py<PyAny>` and CPython `descrsetfunc` pointers are only accessed under `Python<'_>`.
 unsafe impl Send for SlotTarget {}
+// SAFETY: `SlotTarget` is immutable after construction and only dereferenced under `Python<'_>`.
 unsafe impl Sync for SlotTarget {}
 
 impl SlotTarget {
@@ -87,8 +93,10 @@ impl SlotTarget {
         val_ptr: *mut ffi::PyObject,
     ) -> PyResult<()> {
         let rc = if let (Some(descr), Some(setter)) = (&self.descr, self.descr_set) {
+            // SAFETY: `setter` is `descr`'s `tp_descr_set`; `inst_ptr` and `val_ptr` are valid under `Python<'_>`.
             unsafe { setter(descr.as_ptr(), inst_ptr, val_ptr) }
         } else {
+            // SAFETY: `inst_ptr`, `self.name`, and `val_ptr` are valid Python object pointers under `Python<'_>`.
             unsafe { ffi::PyObject_SetAttr(inst_ptr, self.name.as_ptr(), val_ptr) }
         };
         if rc < 0 {
@@ -105,6 +113,7 @@ pub(super) fn resolve_descr_set(
     let Ok(descr) = cls.getattr(attr_name) else {
         return (None, None);
     };
+    // SAFETY: `descr` is a live Python object under `Python<'_>`; `Py_tp_descr_set` yields a `descrsetfunc`.
     unsafe {
         let descr_type = ffi::Py_TYPE(descr.as_ptr());
         if descr_type.is_null() {
@@ -128,7 +137,9 @@ pub(super) struct ClassSlotPlan {
     pub(super) allow_direct_descr: bool,
 }
 
+// SAFETY: `ClassSlotPlan` holds `Py<PyAny>` and CPython `allocfunc` pointers used only under `Python<'_>`.
 unsafe impl Send for ClassSlotPlan {}
+// SAFETY: `ClassSlotPlan` is immutable after construction and only accessed under `Python<'_>`.
 unsafe impl Sync for ClassSlotPlan {}
 
 impl ClassSlotPlan {
@@ -156,7 +167,9 @@ impl ClassSlotPlan {
         xmin_ptr: *mut ffi::PyObject,
     ) -> PyResult<Py<PyAny>> {
         let inst: Py<PyAny> = if let Some(alloc_fn) = self.tp_alloc {
+            // SAFETY: `self.cls` is a verified `PyTypeObject` whose `tp_alloc` returns a new owned ref or null.
             let ptr = unsafe { alloc_fn(self.cls.as_ptr() as *mut ffi::PyTypeObject, 0) };
+            // SAFETY: `ptr` is a newly allocated owned reference (or null with Python error set).
             unsafe { Bound::from_owned_ptr_or_err(py, ptr)? }.unbind()
         } else {
             obj_new.call1((self.cls.bind(py),))?.unbind()

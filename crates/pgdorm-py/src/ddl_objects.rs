@@ -1,9 +1,11 @@
 //! Helper constructors for `PyCompiledDdl` constraint, policy, sequence, and admin statements.
 
-use pgdorm_compiler::ddl_ops::CommentTarget;
-use pgdorm_compiler::DdlStmt;
+use pgdorm_compiler::{ddl_ops::CommentTarget, DdlStmt};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+
+use crate::ddl::PyCompiledDdl;
+use crate::ddl_helpers::{parse_grant_scope, PyDdlFkSpec};
 
 pub(crate) fn ddl_create_schema(schema: String, if_not_exists: bool) -> PyCompiledDdl {
     PyCompiledDdl::from_stmt(&DdlStmt::CreateSchema {
@@ -36,6 +38,10 @@ pub(crate) fn ddl_set_table_persistence(
     })
 }
 
+fn req_name(val: Option<String>, what: &str) -> PyResult<String> {
+    val.ok_or_else(|| PyValueError::new_err(format!("{what} name required")))
+}
+
 pub(crate) fn ddl_set_comment(
     kind: &str,
     schema: String,
@@ -47,20 +53,20 @@ pub(crate) fn ddl_set_comment(
         "schema" => CommentTarget::Schema { schema },
         "table" => CommentTarget::Table {
             schema,
-            table: table.ok_or_else(|| PyValueError::new_err("table name required"))?,
+            table: req_name(table, "table")?,
         },
         "column" => CommentTarget::Column {
             schema,
-            table: table.ok_or_else(|| PyValueError::new_err("table name required"))?,
-            column: column.ok_or_else(|| PyValueError::new_err("column name required"))?,
+            table: req_name(table, "table")?,
+            column: req_name(column, "column")?,
         },
         "view" => CommentTarget::View {
             schema,
-            view: table.ok_or_else(|| PyValueError::new_err("view name required"))?,
+            view: req_name(table, "view")?,
         },
         "materialized_view" => CommentTarget::MaterializedView {
             schema,
-            view: table.ok_or_else(|| PyValueError::new_err("materialized view name required"))?,
+            view: req_name(table, "materialized view")?,
         },
         other => {
             return Err(PyValueError::new_err(format!(
@@ -74,23 +80,20 @@ pub(crate) fn ddl_set_comment(
     }))
 }
 
-use crate::ddl::PyCompiledDdl;
-use crate::ddl_helpers::{parse_grant_scope, PyDdlFkSpec};
-
 pub(crate) fn ddl_add_fk(
     schema: String,
     table: String,
     fk: PyDdlFkSpec,
     not_valid: bool,
     enforced: bool,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::AddForeignKey {
+) -> PyResult<PyCompiledDdl> {
+    Ok(PyCompiledDdl::from_stmt(&DdlStmt::AddForeignKey {
         schema,
         table,
-        fk: fk.into(),
+        fk: fk.try_into()?,
         not_valid,
         enforced,
-    })
+    }))
 }
 
 pub(crate) fn ddl_add_check(
@@ -235,44 +238,6 @@ pub(crate) fn ddl_grant_schema(
         role,
         scope: parse_grant_scope(scope)?,
     }))
-}
-
-pub(crate) fn ddl_create_sequence(
-    schema: String,
-    name: String,
-    data_type: &str,
-    if_not_exists: bool,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::CreateSequence {
-        schema,
-        name,
-        data_type: data_type.to_owned(),
-        if_not_exists,
-    })
-}
-
-pub(crate) fn ddl_alter_sequence_owned_by(
-    schema: String,
-    name: String,
-    table_schema: String,
-    table: String,
-    column: String,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::AlterSequenceOwnedBy {
-        schema,
-        name,
-        table_schema,
-        table,
-        column,
-    })
-}
-
-pub(crate) fn ddl_drop_sequence(schema: String, name: String, if_exists: bool) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::DropSequence {
-        schema,
-        name,
-        if_exists,
-    })
 }
 
 pub(crate) fn ddl_drop_constraint(schema: String, table: String, name: String) -> PyCompiledDdl {

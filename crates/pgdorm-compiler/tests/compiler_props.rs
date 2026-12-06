@@ -104,8 +104,11 @@ fn gen_expr(rng: &mut SplitMix64, depth: usize, value_salt: i64) -> Expr {
             )],
             else_expr: Some(Box::new(gen_expr(rng, 0, value_salt))),
         },
-        _ => Expr::Func {
-            name: "coalesce".into(),
+        _ => Expr::Func(Box::new(pgdorm_compiler::FuncExpr {
+            name: match pgdorm_compiler::FuncName::parse("coalesce") {
+                Ok(n) => n,
+                Err(e) => panic!("invalid test func name: {e}"),
+            },
             args: vec![
                 gen_expr(rng, depth - 1, value_salt),
                 gen_expr(rng, 0, value_salt),
@@ -115,7 +118,7 @@ fn gen_expr(rng: &mut SplitMix64, depth: usize, value_salt: i64) -> Expr {
             within_group: vec![],
             filter: None,
             over: None,
-        },
+        })),
     }
 }
 
@@ -308,7 +311,7 @@ fn ddl_compiler_produces_balanced_sql_250_cases() {
                     ref_schema: Some("public".into()),
                     ref_table: "parent".into(),
                     ref_columns: vec!["parent_id".into()],
-                    on_delete: Some("CASCADE".into()),
+                    on_delete: Some(pgdorm_ir::ReferentialAction::Cascade),
                     deferrable: false,
                     initially_deferred: false,
                     enforced: true,

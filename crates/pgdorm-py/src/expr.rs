@@ -1,8 +1,8 @@
 //! PyO3 expression AST handle (`RustExpr`).
 
 use pgdorm_compiler::{
-    compile_ddl_expr, compile_plpgsql_expr, validate_func_name, Expr, OrderBy, SelectStmt,
-    WindowSpec,
+    compile_ddl_expr, compile_plpgsql_expr, CompileError, Expr, ExtractField, FuncExpr, FuncName,
+    OrderBy, SelectStmt, WindowSpec,
 };
 use pgdorm_ir::{PgType, Value};
 use pyo3::exceptions::PyValueError;
@@ -10,7 +10,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyList;
 
 use crate::convert::{extract_pg_type, py_to_value};
-use crate::expr_window::{parse_bin_op, parse_window_frame, validate_extract_field, PyFrameSpec};
+use crate::expr_window::{parse_bin_op, parse_window_frame, PyFrameSpec};
 use crate::query::specs::PyOrderBySpec;
 use crate::query::PyCompiledQuery;
 
@@ -259,8 +259,11 @@ impl PyExpr {
 
     #[staticmethod]
     fn extract(field: &str, source: &PyExpr) -> PyResult<Self> {
+        let field: ExtractField = field
+            .parse()
+            .map_err(|e: CompileError| PyValueError::new_err(e.to_string()))?;
         Ok(Self::wrap(Expr::Extract {
-            field: validate_extract_field(field)?,
+            field,
             source: Box::new(source.inner.clone()),
         }))
     }
@@ -274,7 +277,7 @@ impl PyExpr {
         filter: Option<PyExpr>,
         window: Option<PyWindowSpec>,
     ) -> PyResult<Self> {
-        validate_func_name(&name).map_err(PyValueError::new_err)?;
+        let name = FuncName::parse(name).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let (partition_by, order_by, frame, agg_order_by, within_group) = match window {
             Some(w) => (
                 w.partition_by,
@@ -302,7 +305,7 @@ impl PyExpr {
                     frame: parsed_frame,
                 }
             });
-        Ok(Self::wrap(Expr::Func {
+        Ok(Self::wrap(Expr::Func(Box::new(FuncExpr {
             name,
             args: args.into_iter().map(|e| e.inner).collect(),
             distinct,
@@ -318,7 +321,7 @@ impl PyExpr {
                 .collect(),
             filter: filter.map(|f| Box::new(f.inner)),
             over,
-        }))
+        }))))
     }
 
     fn to_ddl_sql(&self) -> PyResult<String> {

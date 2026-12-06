@@ -26,7 +26,7 @@ macro_rules! sql_enum {
 }
 pub(crate) use sql_enum;
 
-pub use crate::ast_ops::{validate_func_name, BinOp};
+pub use crate::ast_ops::{validate_func_name, BinOp, ExtractField, FuncName};
 
 sql_enum! {
     /// Window frame unit (`ROWS` | `RANGE` | `GROUPS`).
@@ -61,6 +61,18 @@ pub struct WindowSpec {
     pub partition_by: Vec<Expr>,
     pub order_by: Vec<OrderBy>,
     pub frame: Option<WindowFrame>,
+}
+
+/// PostgreSQL function / aggregate / window function call expression.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FuncExpr {
+    pub name: FuncName,
+    pub args: Vec<Expr>,
+    pub distinct: bool,
+    pub order_by: Vec<OrderBy>,
+    pub within_group: Vec<OrderBy>,
+    pub filter: Option<Box<Expr>>,
+    pub over: Option<WindowSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -144,20 +156,12 @@ pub enum Expr {
         pg_type: PgType,
     },
     Extract {
-        field: String,
+        field: ExtractField,
         source: Box<Expr>,
     },
     Excluded(String),
     TableRow(String),
-    Func {
-        name: String,
-        args: Vec<Expr>,
-        distinct: bool,
-        order_by: Vec<OrderBy>,
-        within_group: Vec<OrderBy>,
-        filter: Option<Box<Expr>>,
-        over: Option<WindowSpec>,
-    },
+    Func(Box<FuncExpr>),
 }
 
 pub use crate::ast_dml::{

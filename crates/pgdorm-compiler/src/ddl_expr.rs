@@ -2,7 +2,7 @@
 
 use pgdorm_ir::{push_quoted_ident, IrError};
 
-use crate::ast::{validate_func_name, BinOp, Expr, SelectStmt};
+use crate::ast::{BinOp, Expr, SelectStmt};
 use crate::ddl::qualify_table;
 use crate::ddl_literal::{ddl_err, write_ddl_array, write_ddl_value};
 
@@ -106,28 +106,19 @@ fn write_expr_inner(
         }
         Expr::Case { whens, else_expr } => write_ddl_case(whens, else_expr.as_deref(), out),
         Expr::Tuple(items) => with_parens(true, out, |out| write_sep(items, out)),
-        Expr::Func {
-            name,
-            args,
-            distinct,
-            order_by,
-            within_group,
-            filter,
-            over,
-        } => {
-            if *distinct
-                || !order_by.is_empty()
-                || !within_group.is_empty()
-                || filter.is_some()
-                || over.is_some()
+        Expr::Func(func) => {
+            if func.distinct
+                || !func.order_by.is_empty()
+                || !func.within_group.is_empty()
+                || func.filter.is_some()
+                || func.over.is_some()
             {
                 return Err(ddl_err(
                     "window and aggregate clauses are not valid in DDL expressions",
                 ));
             }
-            validate_func_name(name).map_err(ddl_err)?;
-            out.push_str(name);
-            with_parens(true, out, |out| write_sep(args, out))
+            out.push_str(func.name.as_str());
+            with_parens(true, out, |out| write_sep(&func.args, out))
         }
         Expr::ParamSlot { .. } | Expr::EqAnySlot { .. } => Err(ddl_err(
             "parameter slots ($N) are not valid in DDL expressions",
@@ -220,7 +211,7 @@ fn write_ddl_predicate(expr: &Expr, parent_prec: u8, out: &mut String) -> Result
         }
         Expr::Extract { field, source } => {
             out.push_str("extract(");
-            out.push_str(field);
+            out.push_str(field.as_sql());
             out.push_str(" FROM ");
             write_ddl_expr(source, 0, out)?;
             out.push(')');
@@ -233,7 +224,7 @@ fn write_ddl_predicate(expr: &Expr, parent_prec: u8, out: &mut String) -> Result
 fn needs_bool_operand_parens(expr: &Expr) -> bool {
     !matches!(
         expr,
-        Expr::Column { .. } | Expr::Param { .. } | Expr::Func { .. }
+        Expr::Column { .. } | Expr::Param { .. } | Expr::Func(_)
     )
 }
 
