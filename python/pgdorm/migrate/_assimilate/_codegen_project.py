@@ -99,7 +99,7 @@ def _project_columns(
         else ()
     )
     part_col_set = set(part_cols)
-    demoted = () if part_col_set else old_pk
+    demoted = old_pk
     surrogate = _make_surrogate_column(mapping.target, mapping.surrogate_pk)
     projected_cols = [surrogate]
     for c in tbl.columns:
@@ -183,7 +183,7 @@ def project_table(
             valid=idx.valid,
             using=idx.using,
             opclass=idx.opclass,
-            exprs=idx.exprs,
+            exprs=tuple(_rewrite_expr(e, tbl.name, mapping) for e in idx.exprs),
         )
         for idx in tbl.indexes
     )
@@ -320,6 +320,7 @@ def rewrite_table_enum_cols(
                 idx,
                 columns=r_tuple(idx.columns),
                 where_sql=rw(idx.where_sql) if idx.where_sql is not None else None,
+                exprs=tuple(rw(e) if e is not None else None for e in idx.exprs),
             )
             for idx in tbl.indexes
         ),
@@ -402,7 +403,7 @@ def render_assimilated_enums(
         target = base_target
         suffix = 2
         while target in used:
-            target = f"{base_target.removesuffix('_type')}_{suffix}_type"
+            target = f"{base_target.removesuffix('_type')}_v{suffix}_type"
             suffix += 1
         used.add(target)
         cls_name = snake_to_pascal(target)

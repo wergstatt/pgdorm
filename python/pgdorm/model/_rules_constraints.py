@@ -21,6 +21,7 @@ from pgdorm.model._constraints import (
     Index,
     IndexColArg,
     InheritanceInfo,
+    LegacyIndexExpr,
     PartitionBy,
     PrimaryKey,
     SetNull,
@@ -462,6 +463,10 @@ def _resolve_index_col(
             ),
             None,
         )
+    if isinstance(item, LegacyIndexExpr):
+        expr_sql = item.expr_sql
+        slug = f"expr_{hashlib.blake2b(expr_sql.encode(), digest_size=4).hexdigest()}"
+        return (slug, IndexOrder.ASC, expr_sql)
     if isinstance(item, ExprBase) and not isinstance(item, ColBase):
         expr_sql = item._rust.to_ddl_sql()
         slug = f"expr_{hashlib.blake2b(expr_sql.encode(), digest_size=4).hexdigest()}"

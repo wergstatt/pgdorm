@@ -20,6 +20,8 @@ _NUMERIC_RE = re.compile(r"^numeric\((\d+)(?:,(\d+))?\)$")
 
 _INTERVAL_RE = re.compile(r"^interval(?:\s+[a-z]+(?:\s+to\s+[a-z]+)?)?(?:\s*\(\d+\))?$")
 
+_TEMPORAL_PREC_RE = re.compile(r"^(timestamp|time)\(\d+\)( (?:with|without) time zone)$")
+
 _STR_LIT_RE = re.compile(r"^'((?:[^']|'')*)'(?:::[a-zA-Z0-9_.\"\s\[\]()]+)?$")
 
 _INT_LIT_RE = re.compile(r"^\(?(-?\d+)\)?(?:::[a-zA-Z0-9_.\s]+)?$")
@@ -40,21 +42,21 @@ _SCALAR_TYPE_MAP: frozendict[str, tuple[str, tuple[str, ...]]] = frozendict(
         "text": ("str", ()),
         "character varying": ("str", ()),
         "bytea": ("bytes", ()),
-        "uuid": ("UUID", ("from uuid import UUID",)),
-        "date": ("date", ("from datetime import date",)),
-        "time without time zone": ("time", ("from datetime import time",)),
-        "timestamp with time zone": ("datetime", ("from datetime import datetime",)),
+        "uuid": ("_uuid.UUID", ("import uuid as _uuid",)),
+        "date": ("_dt.date", ("import datetime as _dt",)),
+        "time without time zone": ("_dt.time", ("import datetime as _dt",)),
+        "timestamp with time zone": ("_dt.datetime", ("import datetime as _dt",)),
         "timestamp without time zone": ("pg.Timestamp", ()),
-        "interval": ("timedelta", ("from datetime import timedelta",)),
-        "numeric": ("Decimal", ("from decimal import Decimal",)),
+        "interval": ("_dt.timedelta", ("import datetime as _dt",)),
+        "numeric": ("_decimal.Decimal", ("import decimal as _decimal",)),
         "json": ("pg.Json[pg.JsonValue]", ()),
         "jsonb": ("pg.Jsonb[pg.JsonValue]", ()),
-        "inet": ("IPv4Address", ("from ipaddress import IPv4Address",)),
-        "cidr": ("IPv4Address", ("from ipaddress import IPv4Address",)),
-        "int4range": ("pg.Range[int]", ()),
+        "inet": ("pg.Inet", ()),
+        "cidr": ("pg.Cidr", ()),
+        "int4range": ("pg.Range[pg.Int4]", ()),
         "int8range": ("pg.Range[int]", ()),
-        "daterange": ("pg.Range[date]", ("from datetime import date",)),
-        "tstzrange": ("pg.Range[datetime]", ("from datetime import datetime",)),
+        "daterange": ("pg.Range[_dt.date]", ("import datetime as _dt",)),
+        "tstzrange": ("pg.Range[_dt.datetime]", ("import datetime as _dt",)),
         "tsvector": ("pg.TsVector", ()),
     }
 )
@@ -104,8 +106,14 @@ def map_pg_type(
         imports.update(req_imports)
         return py_ty
     if _INTERVAL_RE.match(norm):
-        imports.add("from datetime import timedelta")
-        return "timedelta"
+        imports.add("import datetime as _dt")
+        return "_dt.timedelta"
+    if m := _TEMPORAL_PREC_RE.match(norm):
+        base_temporal = f"{m.group(1)}{m.group(2)}"
+        if base_temporal in _SCALAR_TYPE_MAP:
+            py_ty, req_imports = _SCALAR_TYPE_MAP[base_temporal]
+            imports.update(req_imports)
+            return py_ty
     return _map_parametric_or_custom_type(norm, pg_type, imports, warnings, col_label)
 
 
@@ -123,14 +131,14 @@ def map_col_type_and_mods(
         if m := _VARCHAR_RE.match(norm):
             return "str", (f"max_len={m.group(1)}",)
         if m := _NUMERIC_RE.match(norm):
-            imports.add("from decimal import Decimal")
+            imports.add("import decimal as _decimal")
             scale = m.group(2)
             mods = (
                 (f"precision={m.group(1)}", f"scale={scale}")
                 if scale and scale != "0"
                 else (f"precision={m.group(1)}",)
             )
-            return "Decimal", mods
+            return "_decimal.Decimal", mods
     return map_pg_type(pg_type, imports, warnings, col_label), ()
 
 
@@ -147,11 +155,11 @@ def _map_parametric_or_custom_type(
     if m := _CHAR_RE.match(norm):
         return f"Annotated[str, pg.CustomType(pg_type='character({m.group(1)})')]"
     if m := _NUMERIC_RE.match(norm):
-        imports.add("from decimal import Decimal")
+        imports.add("import decimal as _decimal")
         scale = m.group(2)
         if scale and scale != "0":
-            return f"Annotated[Decimal, pg.Numeric({m.group(1)}, {scale})]"
-        return f"Annotated[Decimal, pg.Numeric({m.group(1)})]"
+            return f"Annotated[_decimal.Decimal, pg.Numeric({m.group(1)}, {scale})]"
+        return f"Annotated[_decimal.Decimal, pg.Numeric({m.group(1)})]"
     warnings.append(
         f"Column {col_label} uses custom/unmapped PostgreSQL type {raw_pg_type!r}; "
         "emitted Annotated[str, pg.CustomType(...)]."
@@ -172,15 +180,20 @@ def _render_str_literal_default(unescaped: str, norm_ty: str, imports: set[str])
     if norm_ty in _INT_TYPES and _SIGNED_INT_RE.match(unescaped):
         return str(int(unescaped))
     if norm_ty.startswith("numeric") and _SIGNED_DEC_RE.match(unescaped):
-        imports.add("from decimal import Decimal")
-        return f"Decimal({unescaped!r})"
+        imports.add("import decimal as _decimal")
+        return f"_decimal.Decimal({unescaped!r})"
     if norm_ty in _FLOAT_TYPES and _SIGNED_DEC_RE.match(unescaped):
         return repr(float(unescaped))
+    if norm_ty == "bytea":
+        decoded = (
+            bytes.fromhex(unescaped[2:])
+            if unescaped.startswith("\\x")
+            else unescaped.encode("utf-8")
+        )
+        return repr(decoded)
     if norm_ty in ("json", "jsonb") and unescaped in ("{}", "[]"):
         return unescaped
-    if norm_ty.endswith("[]") and unescaped == "{}":
-        return "[]"
-    return repr(unescaped)
+    return "[]" if (norm_ty.endswith("[]") and unescaped == "{}") else repr(unescaped)
 
 
 def _render_literal_default(raw: str, pg_type: str, imports: set[str]) -> str:
@@ -189,8 +202,8 @@ def _render_literal_default(raw: str, pg_type: str, imports: set[str]) -> str:
         return str(int(m.group(1)))
     if m := _FLOAT_LIT_RE.match(raw):
         if norm_ty.startswith("numeric"):
-            imports.add("from decimal import Decimal")
-            return f"Decimal({m.group(1)!r})"
+            imports.add("import decimal as _decimal")
+            return f"_decimal.Decimal({m.group(1)!r})"
         return repr(float(m.group(1)))
     if m := _STR_LIT_RE.match(raw):
         return _render_str_literal_default(m.group(1).replace("''", "'"), norm_ty, imports)
@@ -408,8 +421,8 @@ def _render_rhs_literal(raw: str, lhs_ty: str, imports: set[str]) -> str | None:
     if lhs_ty in _INT_TYPES and (m := _INT_LIT_RE.match(s)):
         return str(int(m.group(1)))
     if _is_numeric_type(lhs_ty) and (m := _DEC_LIT_RE.match(s)):
-        imports.add("from decimal import Decimal")
-        return f"Decimal({m.group(1)!r})"
+        imports.add("import decimal as _decimal")
+        return f"_decimal.Decimal({m.group(1)!r})"
     if lhs_ty == "boolean" and s.lower() in ("true", "false"):
         return "True" if s.lower() == "true" else "False"
     if _is_str_type(lhs_ty) and (m := _STR_LIT_RE.match(s)):
