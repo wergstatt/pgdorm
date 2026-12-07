@@ -433,6 +433,46 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
         "ANALYZE dorm.room"
     );
     assert_eq!(
+        compile_ddl(&DdlStmt::RepackTable {
+            schema: "dorm".into(),
+            table: "room".into(),
+            using_index: None,
+            concurrently: false,
+            analyze: false,
+        }),
+        "REPACK dorm.room"
+    );
+    assert_eq!(
+        compile_ddl(&DdlStmt::RepackTable {
+            schema: "dorm".into(),
+            table: "room".into(),
+            using_index: None,
+            concurrently: false,
+            analyze: true,
+        }),
+        "REPACK (ANALYZE) dorm.room"
+    );
+    assert_eq!(
+        compile_ddl(&DdlStmt::RepackTable {
+            schema: "dorm".into(),
+            table: "room".into(),
+            using_index: None,
+            concurrently: true,
+            analyze: false,
+        }),
+        "REPACK (CONCURRENTLY) dorm.room"
+    );
+    assert_eq!(
+        compile_ddl(&DdlStmt::RepackTable {
+            schema: "dorm".into(),
+            table: "room".into(),
+            using_index: Some("ix_room_code".into()),
+            concurrently: true,
+            analyze: true,
+        }),
+        "REPACK (CONCURRENTLY, ANALYZE) dorm.room USING INDEX ix_room_code"
+    );
+    assert_eq!(
         compile_ddl(&DdlStmt::EnableRls {
             schema: "dorm".into(),
             table: "booking".into(),

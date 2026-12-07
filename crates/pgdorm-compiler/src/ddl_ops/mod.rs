@@ -179,6 +179,7 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::CreateIndex { .. }
         | DdlStmt::DropIndex { .. }
         | DdlStmt::AnalyzeTable { .. }
+        | DdlStmt::RepackTable { .. }
         | DdlStmt::EnableRls { .. }
         | DdlStmt::CreatePolicy { .. }
         | DdlStmt::GrantSchema { .. }

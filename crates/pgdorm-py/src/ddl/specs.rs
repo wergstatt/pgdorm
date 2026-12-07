@@ -9,6 +9,15 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 #[derive(FromPyObject)]
+pub(crate) struct PyRepackTableSpec {
+    pub(crate) schema: String,
+    pub(crate) table: String,
+    pub(crate) using_index: Option<String>,
+    pub(crate) concurrently: bool,
+    pub(crate) analyze: bool,
+}
+
+#[derive(FromPyObject)]
 pub(crate) struct PyDdlColSpec {
     pub(crate) name: String,
     pub(crate) pg_type: String,

@@ -226,6 +226,89 @@ class AnalyzeTable(_TableOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class RepackTableDdlSpec:
+    schema: str
+    table: str
+    using_index: str | None = None
+    concurrently: bool = True
+    analyze: bool = True
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RepackTable(_TableOp):
+    """PostgreSQL 19+ `REPACK` table compaction (`CONCURRENTLY` by default)."""
+
+    op_kind: ClassVar[str] = "repack_table"
+    table: str
+    concurrently: bool = True
+    using_index: str | None = None
+    analyze: bool = True
+    schema: str | None = None
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        require_table(snapshot, self.table, self.op_kind, schema=self.schema)
+        return snapshot
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        if self.concurrently:
+            return (
+                MigrationHazard(
+                    level=HazardLevel.LOCK_SENSITIVE,
+                    code="repack_table_concurrently",
+                    table=self.table,
+                    message=(
+                        f"REPACK (CONCURRENTLY) on {self.table!r} requires PostgreSQL 19+, "
+                        "logical decoding, a free replication slot, and a brief exclusive swap."
+                    ),
+                    suggestion=(
+                        "Verify `pgdorm doctor` reports REPACK (CONCURRENTLY) ready "
+                        "in `server_version` before running."
+                    ),
+                ),
+            )
+        return (
+            MigrationHazard(
+                level=HazardLevel.LOCK_SENSITIVE,
+                code="repack_table_exclusive",
+                table=self.table,
+                message=(
+                    f"Non-concurrent REPACK on {self.table!r} holds ACCESS EXCLUSIVE "
+                    "for the full table rewrite, blocking all reads and writes."
+                ),
+                suggestion="Use concurrently=True (the default) for online compaction.",
+            ),
+        )
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff_schema = self.schema or ctx.schema
+        ddl = RustCompiledDdl.repack_table(
+            RepackTableDdlSpec(
+                schema=eff_schema,
+                table=self.table,
+                using_index=self.using_index,
+                concurrently=self.concurrently,
+                analyze=self.analyze,
+            )
+        )
+        mode = " (CONCURRENTLY)" if self.concurrently else ""
+        # PG 19 forbids both REPACK (CONCURRENTLY) and REPACK (ANALYZE) inside a TX block.
+        return (
+            self._step(
+                ddl,
+                f"Repack{mode} {self.table}",
+                lock=(
+                    LockMode.SHARE_UPDATE_EXCLUSIVE
+                    if self.concurrently
+                    else LockMode.ACCESS_EXCLUSIVE
+                ),
+                hazard=HazardLevel.LOCK_SENSITIVE,
+                transactional=not (self.concurrently or self.analyze),
+                retry=True,
+            ),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class EnableRls(_TableOp):
     op_kind: ClassVar[str] = "enable_rls"
     table: str

@@ -253,6 +253,13 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
             seeds=(),
         ),
         pgm.AnalyzeTable(table="existing"),
+        pgm.RepackTable(table="existing"),
+        pgm.RepackTable(
+            table="existing",
+            concurrently=False,
+            using_index="ix_existing_name",
+            analyze=False,
+        ),
         pgm.EnableRls(table="existing", force=True),
         pgm.CreatePolicy(table="existing", name="pol_" + "x" * 70, using_sql="true"),
         pgm.GrantSchema(schema="app", role="app_role", scope=pgm.enums.GrantScope.SCHEMA_USAGE),
@@ -468,3 +475,34 @@ def test_snapshot_from_tables_covers_all_table_shapes() -> None:
         i.columns == ("dormitory_id", "room_category_type_id") and i.where_sql is not None
         for i in snap.tables["ops.room"].indexes
     )
+
+
+def test_repack_table_op_replay_hazards_and_sql() -> None:
+    snap = pgm.SchemaSnapshot(
+        schema="app",
+        tables={
+            "guest": pgm.TableSnapshot(
+                name="guest",
+                columns=(pgm.ColumnSnapshot(name="guest_id", pg_type="bigint", primary_key=True),),
+            )
+        },
+    )
+    op_online = pgm.RepackTable(table="guest")
+    assert pgm.apply_op(snap, op_online) == snap
+    plan_online = pgm.compile_plan((op_online,), schema="app")
+    assert len(plan_online.steps) == 1
+    step = plan_online.steps[0]
+    assert step.sql == "REPACK (CONCURRENTLY, ANALYZE) app.guest"
+    assert step.transactional is False
+    assert any(h.code == "repack_table_concurrently" for h in plan_online.hazards)
+
+    op_plain = pgm.RepackTable(
+        table="guest", concurrently=False, using_index="ix_guest_email", analyze=False
+    )
+    plan_plain = pgm.compile_plan((op_plain,), schema="app")
+    assert plan_plain.steps[0].sql == "REPACK app.guest USING INDEX ix_guest_email"
+    assert plan_plain.steps[0].transactional is True
+    assert any(h.code == "repack_table_exclusive" for h in plan_plain.hazards)
+
+    rendered = pgm.render_python_migration(plan_online)
+    assert "pgm.RepackTable(" in rendered

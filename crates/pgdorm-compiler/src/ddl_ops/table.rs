@@ -298,6 +298,19 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
         DdlStmt::AnalyzeTable { schema, table } => {
             format!("ANALYZE {}", qualify_table(Some(schema), table))
         }
+        DdlStmt::RepackTable {
+            schema,
+            table,
+            using_index,
+            concurrently,
+            analyze,
+        } => format_repack_table_sql(
+            schema,
+            table,
+            using_index.as_deref(),
+            *concurrently,
+            *analyze,
+        ),
         DdlStmt::EnableRls {
             schema,
             table,
@@ -312,34 +325,68 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
             name,
             using_sql,
             with_check_sql,
-        } => {
-            let wc = with_check_sql
-                .as_deref()
-                .map_or_else(String::new, |c| format!(" WITH CHECK ({c})"));
-            format!(
-                "CREATE POLICY {} ON {} USING ({using_sql}){wc}",
-                quote_ident(name),
-                qualify_table(Some(schema), table)
-            )
-        }
+        } => format_create_policy_sql(schema, table, name, using_sql, with_check_sql.as_deref()),
         DdlStmt::GrantSchema {
             schema,
             role,
             scope,
-        } => {
-            let (qschema, qrole) = (quote_ident(schema), quote_ident(role));
-            match scope {
-                GrantScope::SchemaUsage => format!("GRANT USAGE ON SCHEMA {qschema} TO {qrole}"),
-                GrantScope::AllTables => {
-                    format!("GRANT ALL ON ALL TABLES IN SCHEMA {qschema} TO {qrole}")
-                }
-                GrantScope::AllSequences => {
-                    format!("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {qschema} TO {qrole}")
-                }
-            }
-        }
+        } => format_grant_schema_sql(schema, role, *scope),
         DdlStmt::DeallocateAll => "DEALLOCATE ALL".to_string(),
         _ => unreachable!("non-admin variant routed to compile_index_and_admin_ddl"),
+    }
+}
+
+fn format_repack_table_sql(
+    schema: &str,
+    table: &str,
+    using_index: Option<&str>,
+    concurrently: bool,
+    analyze: bool,
+) -> String {
+    let mut opts = Vec::with_capacity(2);
+    if concurrently {
+        opts.push("CONCURRENTLY");
+    }
+    if analyze {
+        opts.push("ANALYZE");
+    }
+    let opt_clause = if opts.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", opts.join(", "))
+    };
+    let idx_clause = using_index.map_or_else(String::new, |idx| {
+        format!(" USING INDEX {}", quote_ident(idx))
+    });
+    format!(
+        "REPACK{opt_clause} {}{idx_clause}",
+        qualify_table(Some(schema), table)
+    )
+}
+
+fn format_create_policy_sql(
+    schema: &str,
+    table: &str,
+    name: &str,
+    using_sql: &str,
+    with_check_sql: Option<&str>,
+) -> String {
+    let wc = with_check_sql.map_or_else(String::new, |c| format!(" WITH CHECK ({c})"));
+    format!(
+        "CREATE POLICY {} ON {} USING ({using_sql}){wc}",
+        quote_ident(name),
+        qualify_table(Some(schema), table)
+    )
+}
+
+fn format_grant_schema_sql(schema: &str, role: &str, scope: GrantScope) -> String {
+    let (qschema, qrole) = (quote_ident(schema), quote_ident(role));
+    match scope {
+        GrantScope::SchemaUsage => format!("GRANT USAGE ON SCHEMA {qschema} TO {qrole}"),
+        GrantScope::AllTables => format!("GRANT ALL ON ALL TABLES IN SCHEMA {qschema} TO {qrole}"),
+        GrantScope::AllSequences => {
+            format!("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {qschema} TO {qrole}")
+        }
     }
 }
 

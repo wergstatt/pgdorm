@@ -307,6 +307,17 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
+    fn repack_table(spec: PyRepackTableSpec) -> Self {
+        Self::from_stmt(&DdlStmt::RepackTable {
+            schema: spec.schema,
+            table: spec.table,
+            using_index: spec.using_index,
+            concurrently: spec.concurrently,
+            analyze: spec.analyze,
+        })
+    }
+
+    #[staticmethod]
     #[pyo3(signature = (schema, table, force=false))]
     fn enable_rls(schema: String, table: String, force: bool) -> Self {
         ddl_enable_rls(schema, table, force)

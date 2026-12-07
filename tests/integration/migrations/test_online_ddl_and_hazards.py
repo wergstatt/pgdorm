@@ -313,6 +313,61 @@ async def test_chained_ops_new_table_index_and_rename_chain(pg_db: TestDB) -> No
     assert "title" in snap.tables["gadget"].column_map()
 
 
+@pytest.mark.pg("==18")
+async def test_repack_table_fails_natively_on_pg18(pg_db: TestDB) -> None:
+    snap = pgm.TableSnapshot(
+        name="repack_target",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="repack_target_id", pg_type="bigint", primary_key=True, identity=True
+            ),
+            pgm.ColumnSnapshot(name="payload", pg_type="text"),
+        ),
+    )
+    m1 = pgm.Migration(
+        version="20261207_000001", title="create", ops=(pgm.CreateTable(table=snap),)
+    )
+    await pgm.upgrade_schema(pg_db, [m1])
+
+    m2 = pgm.Migration(
+        version="20261207_000002",
+        title="repack",
+        ops=(pgm.RepackTable(table="repack_target"),),
+    )
+    with pytest.raises(pg.PostgresError):
+        await pgm.upgrade_schema(pg_db, [m1, m2])
+
+    rep = await pg.doctor(pg_db)
+    sv_chk = next(c for c in rep.checks if c.name == "server_version")
+    assert "REPACK" not in sv_chk.detail
+
+
+@pytest.mark.pg(">=19")
+async def test_repack_table_concurrently_on_pg19(pg_db: TestDB) -> None:
+    snap = pgm.TableSnapshot(
+        name="repack_target",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="repack_target_id", pg_type="bigint", primary_key=True, identity=True
+            ),
+            pgm.ColumnSnapshot(name="payload", pg_type="text"),
+        ),
+    )
+    m1 = pgm.Migration(
+        version="20261207_000001", title="create", ops=(pgm.CreateTable(table=snap),)
+    )
+    m2 = pgm.Migration(
+        version="20261207_000002",
+        title="repack_online",
+        ops=(pgm.RepackTable(table="repack_target", concurrently=True, analyze=True),),
+    )
+    applied = await pgm.upgrade_schema(pg_db, [m1, m2])
+    assert len(applied) == 2
+    rep = await pg.doctor(pg_db)
+    sv_chk = next(c for c in rep.checks if c.name == "server_version")
+    assert "REPACK (CONCURRENTLY)" in sv_chk.detail
+
+
 # ---------------------------------------------------------------------------
 # Scenarios 14, 15, 16 & 17: Drift, lock_timeout 55P03 + retry, lease lock, partial failure
 # ---------------------------------------------------------------------------

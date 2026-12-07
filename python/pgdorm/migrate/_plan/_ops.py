@@ -37,6 +37,7 @@ from pgdorm.migrate._plan._ops_misc import (
     DropSequence,
     EnableRls,
     GrantSchema,
+    RepackTable,
     RunPython,
     SetComment,
     SetTablePersistence,
@@ -103,6 +104,7 @@ type MigrationOp = (
     | SyncTypeTable
     | BackfillEnumFk
     | AnalyzeTable
+    | RepackTable
     | EnableRls
     | CreatePolicy
     | GrantSchema
