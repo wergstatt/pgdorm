@@ -514,6 +514,7 @@ type MigrationOp = (
     | SyncTypeTable
     | BackfillEnumFk
     | AnalyzeTable
+    | RepackTable
     | EnableRls
     | CreatePolicy
     | GrantSchema
@@ -584,6 +585,25 @@ class RenameTable(_BaseOp):
 <!-- /dorm:sig -->
 
 RenameTable(*, old_name: str, new_name: str)
+
+### `RepackTable` {#RepackTable}
+
+<!-- dorm:sig pgdorm.migrate:RepackTable -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RepackTable(_TableOp):
+    op_kind: ClassVar[str] = "repack_table"
+    table: str
+    concurrently: bool = True
+    using_index: str | None = None
+    analyze: bool = True
+    schema: str | None = None
+```
+
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md)
+<!-- /dorm:sig -->
+
+Online table repack (`REPACK [(CONCURRENTLY, ANALYZE)] <table> [USING INDEX <idx>]`). Both `concurrently=True` and `analyze=True` run outside a transaction block; `pg.doctor()` reports `REPACK (CONCURRENTLY)` readiness in `server_version`.
 
 ### `RestartIdentity` {#RestartIdentity}
 

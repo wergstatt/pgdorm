@@ -6,6 +6,22 @@ See [Patch & Returning](../story/02_patch_and_returning.md), [Bulk Insert & Upse
 
 ---
 
+## Agent Quick-Reference Cheat Sheet
+
+| Need | Exact `pgdorm` API |
+| :--- | :--- |
+| **Select columns** | `pg.select(T).columns(T.a, T.b)` returns typed `tuple[A, B]` (1–8 cols) or `ResultRow` (9+); add `.into(MyDataclass)` for named hydration. |
+| **Aggregates & SQL funcs** | Use built-ins `pg.count()`, `pg.sum(x)`, `pg.avg(x)`, `pg.min(x)`, `pg.max(x)` or `pg.func("date_trunc", "day", T.ts)`. |
+| **Type casts** | `pg.cast(expr, "numeric")` or `expr.cast("text", returns=str)`. |
+| **CTEs & joins** | `c = pg.cte("c", q)`, reference columns with `c.col("id")` (never `c.c.id` / `c["id"]`), run via `pg.with_(c, query=pg.select(c).columns(...))` or `.join_cte(c, on=...)`. |
+| **Pagination** | Prefer keyset pagination; bounded offsets work directly via `.offset(n)` (optional `reason="..."`). |
+| **`ltree` paths** | `col.ltree_ancestor_of(p)` (`@>`), `col.ltree_descendant_of(p)` (`<@`), `col.ltree_match(pat)` (`~`), `col.ltree_concat(p)` (`||`). |
+| **Transactions & locks** | `async with pool.transaction() as tx:` auto-commits or rolls back on error; `await tx.execute(...) -> int`; `await tx.lock(T, mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout="2s")`. |
+| **1-RTT pipelines** | `async with pool.pipeline() as pipe: h = pipe.add(stmt)` then read `h.all()` / `h.one()` *after* the block exits. |
+| **Arrow export** | `import pyarrow as pa; tbl = pa.table(await pool.arrow(query))`. |
+
+---
+
 ## SELECT Builders
 
 ### `select` {#select}
@@ -211,7 +227,7 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
     def having(self, predicate: Expr[bool]) -> Self: ...
     def qualify(self, predicate: Expr[bool]) -> Self: ...
     def allow_seq_scan(self, *, reason: str) -> Self: ...
-    def offset(self, n: int, *, reason: str) -> Self: ...
+    def offset(self, n: int, *, reason: str | None = None) -> Self: ...
     def asof_join(
         self,
         target: AnyTable,
@@ -880,7 +896,7 @@ class Cte(_CteColMixin):
 ```
 <!-- /dorm:sig -->
 
-Read-only CTE definition. Access columns via `my_cte.c.col_name` or `my_cte["col_name"]`.
+Read-only CTE definition. Access columns via `my_cte.col("col_name")`. Pass the CTE to `pg.with_(my_cte, query=...)` and specify explicit `.columns(...)` when selecting from it (`pg.select(my_cte).columns(my_cte.col("col_name"))`).
 
 ### `WriteCte` {#WriteCte}
 

@@ -1,7 +1,7 @@
 # Chapter 2 — Knocking Down Walls Safely
 
 <!-- dorm:hero -->
-**Path 1 · Chapter 2** · 🕛 Year 2 · Spring · 14:10 · ⏱ 12 min read · 🥜🥜🥜◌◌
+**Path 1 · Chapter 2** · 🕛 Year 2 · Spring · 14:10 · ⏱ 13 min read · 🥜🥜🥜◌◌
 
 `LockMode` · `HazardLevel` · `UnsafeMigrationError` · `NOT NULL NOT VALID` · `view_dependency`
 
@@ -317,6 +317,25 @@ async def test_view_and_matview_dependencies_block_drop_and_retype_preflight(
     assert "materialized view 'invoice_totals_mv'" in tbl_vh[0].message
 ```
 <!-- /dorm:test-code -->
+
+## 4. Online Table Repacking (`RepackTable`)
+
+`pgm.RepackTable(..., concurrently=True, analyze=True)` compiles non-transactional `REPACK (CONCURRENTLY, ANALYZE)` maintenance steps (running outside a transaction block, with `pg.doctor()` reporting `REPACK (CONCURRENTLY)` readiness in `server_version`):
+
+<!-- dorm:code mig_online_ddl_and_hazards#plan_pg19_online_repack -->
+```python title="examples/mig_online_ddl_and_hazards.py · plan_pg19_online_repack" hl_lines="10"
+def plan_pg19_online_repack() -> None:
+    # Plan a PostgreSQL 19+ online REPACK (CONCURRENTLY, ANALYZE) maintenance step.
+    repack_plan = pgm.compile_plan(
+        (pgm.RepackTable(table="room", concurrently=True, analyze=True),),
+        schema="ops",
+        title="repack_rooms_online",
+    )
+    step = repack_plan.steps[0]
+    print(f"repack sql={step.sql} transactional={step.transactional}")
+    # => repack sql=REPACK (CONCURRENTLY, ANALYZE) ops.room transactional=False
+```
+<!-- /dorm:code -->
 
 ## What PostgreSQL actually received
 

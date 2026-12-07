@@ -16,10 +16,11 @@ pgdorm [--app MODULE:ATTR] [--config PATH] [--dsn DSN] [--schema SCHEMA]
 
 | Flag | Type / Values | Default | Description |
 | :--- | :--- | :--- | :--- |
+| `-V`, `--version` | flag | — | Print the installed `pgdorm` version and exit. |
 | `--app` | `module.path:attr` | `[tool.pgdorm].app` | Dotted Python target pointing to a `pgm.MigrationApp` (not required for `doctor`, `audit-schema`, `scaffold`). |
 | `--config` | `PATH` | `./pyproject.toml` | Path to `pyproject.toml` containing `[tool.pgdorm]`. |
 | `--dsn` | `str` | `$DATABASE_URL` or `[tool.pgdorm].dsn` | PostgreSQL connection DSN. |
-| `--schema` | `str` | App schema / `public` | Override the target PostgreSQL schema. |
+| `--schema` | `str` (repeatable) | App schema / `public` | Target PostgreSQL schema(s). Pass multiple times (`--schema public --schema analytics`) for multi-schema `audit-schema` and `scaffold`. |
 | `--ignore-table` | `str` (repeatable) | `[]` | Table name to leave untouched during introspection and diffing. Merged with `app.ignore_tables` and `[tool.pgdorm].ignore_tables`. |
 | `--pool-mode` | `direct` \| `transaction` | `direct` | Connection pool mode. Use `transaction` behind PgBouncer transaction pooling. |
 | `--json` | flag | `false` | Emit machine-readable JSON output. |

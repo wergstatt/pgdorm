@@ -176,6 +176,18 @@ async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Roo
         # => optimistic retry succeeded: Extra peanuts + fresh hay; quiet floor
 
 
+async def table_locks_with_timeout(pool: pg.Pool, guest: Guest) -> None:
+    # Acquire a deterministic, timeout-guarded table lock fused with the query + COMMIT in 1 RTT.
+    async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        pipe.lock(Guest, mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout="2s")
+        h_pts = pipe.add(
+            pg.select(Guest).columns(Guest.peanut_points).where(Guest.guest_id == guest.guest_id)
+        )
+    (pts,) = h_pts.one()
+    print(f"pipelined table lock verified peanut_points: {pts}")
+    # => pipelined table lock verified peanut_points: 250
+
+
 async def setup(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[Guest]]:
     await pool.create_all(*ACT2_TABLES)
     return await seed_lisbon_dorm(pool)
@@ -186,6 +198,7 @@ async def run(pool: pg.Pool, ctx: tuple[Dormitory, list[Room], list[Guest]]) -> 
     await savepoints_and_advisory_lock(pool, guests[0])
     await housekeeping_queue_and_notify(pool, rooms)
     await optimistic_locking_with_xmin(pool, dorm, rooms[0])
+    await table_locks_with_timeout(pool, guests[0])
 
 
 async def main() -> None:
