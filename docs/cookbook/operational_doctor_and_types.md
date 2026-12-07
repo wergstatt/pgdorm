@@ -129,7 +129,7 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
 
 ```sql
 -- ── round trip 1 ──
-SELECT current_setting($1), current_setting($2);
+SELECT current_setting($1), current_setting($2), current_setting($3), current_setting($4);
 -- → 1 row
 
 -- ── round trip 2 · 4 statements pipelined ──

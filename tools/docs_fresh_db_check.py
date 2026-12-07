@@ -1,7 +1,7 @@
 """Fresh-database onboarding verifier: proves every example works following `first-shift.md` only.
 
-Uses an existing PostgreSQL 18 server (`--dsn` / `PGDORM_TEST_DSN`) or spins up a plain
-`postgres:18-alpine` container, applies ONLY the SQL documented in `docs/guide/first-shift.md`
+Uses an existing PostgreSQL 19 server (`--dsn` / `PGDORM_TEST_DSN`) or spins up a plain
+`postgres:19-alpine` container, applies ONLY the SQL documented in `docs/guide/first-shift.md`
 (`CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;`; pgdorm installs extensions such as
 `btree_gist` itself), and executes every `examples/<slug>.py` script against its own clean
 `template0` database created over the native wire protocol.
@@ -87,8 +87,8 @@ async def _run_all(examples: list[Path], base_dsn: str) -> list[str]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Verify all examples on a fresh PG 18 DB.")
-    parser.add_argument("--dsn", type=str, default=None, help="Existing PG 18 DSN.")
+    parser = argparse.ArgumentParser(description="Verify all examples on a fresh PG 19 DB.")
+    parser.add_argument("--dsn", type=str, default=None, help="Existing PG 19 DSN.")
     args = parser.parse_args(argv)
 
     examples = discover_examples()
@@ -101,6 +101,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         failures = asyncio.run(_run_all(examples, external_dsn))
     else:
         with postgres_container(
+            image="postgres:19-alpine",
             password="dorm",
             dbname="postgres",
             command="postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off",
@@ -133,7 +134,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if failures:
         print(
-            f"FAIL: {len(failures)}/{len(examples)} examples failed on a fresh PG 18 DB:",
+            f"FAIL: {len(failures)}/{len(examples)} examples failed on a fresh PG 19 DB:",
             file=sys.stderr,
         )
         for msg in failures:
@@ -141,7 +142,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     print(
-        f"OK: all {len(examples)} examples passed on a fresh PG 18 DB (first-shift.md setup only)."
+        f"OK: all {len(examples)} examples passed on a fresh PG 19 DB (first-shift.md setup only)."
     )
     return 0
 

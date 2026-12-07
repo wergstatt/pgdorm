@@ -10,7 +10,7 @@ from assimilating_legacy_hostel import BunkStayV1, BunkStayV2
 from pgdorm.testing import TestDB
 
 
-@pytest.mark.pg("==18")
+@pytest.mark.pg(">=18")
 async def test_field_note_legacy_assimilation_invariants(pg_db: TestDB) -> None:
     await pg_db.create_all(BunkStayV1.BunkStay)
 

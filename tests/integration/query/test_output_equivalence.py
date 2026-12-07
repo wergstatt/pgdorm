@@ -466,7 +466,7 @@ async def _assert_extended_dorm_types(pool: pg.Pool, guest_id: int) -> None:
     ] == exp_sh
 
 
-@pytest.mark.pg("==18")
+@pytest.mark.pg(">=18")
 async def test_cross_output_path_equivalence_matrix(dorm_db: TestDB) -> None:
     corpus = _guest_corpus()
     inserted = await dorm_db.insert_many(corpus)

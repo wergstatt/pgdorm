@@ -47,7 +47,7 @@ class _StayBoardDto:
     dormitory: _DormDto
 
 
-@pytest.mark.pg("==18")
+@pytest.mark.pg(">=18")
 async def test_field_note_nested_hydration_and_split_load(dorm_db: TestDB) -> None:
     iberia = await dorm_db.one(
         pg.insert(Region).values(Region(code="IBE", name="Iberia")).returning(Region)

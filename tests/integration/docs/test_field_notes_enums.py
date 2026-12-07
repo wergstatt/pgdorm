@@ -11,7 +11,7 @@ from tests.test_support.dorm import Dormitory, Region, Room, RoomCategory, RoomC
 from type_table_evolution import V2, V3, V2Tables, V3Tables
 
 
-@pytest.mark.pg("==18")
+@pytest.mark.pg(">=18")
 async def test_field_note_type_table_lock_free_evolution(pg_db: TestDB) -> None:
     await pg_db.create_all(Region, Dormitory, RoomCategoryType, Room)
     dorm = await pg_db.one(
