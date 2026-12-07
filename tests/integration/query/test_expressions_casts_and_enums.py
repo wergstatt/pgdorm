@@ -5,6 +5,7 @@ from typing import Annotated
 import pytest
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from pgdorm import Col, CustomType, Table
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Guest, Region
@@ -147,3 +148,30 @@ async def test_select_except_live_execution(dorm_db: TestDB) -> None:
         .order_by(Region.code.asc())
     )
     assert rows == [("N1", "North Wing"), ("S1", "South Wing")]
+
+
+async def test_ltree_operators_live_execution(pg_db: TestDB) -> None:
+    await pgm.upgrade_schema(
+        pg_db,
+        [
+            pgm.Migration(
+                version=pgm.new_migration_version(),
+                title="enable_ltree",
+                ops=(pgm.CreateExtension(name="ltree"),),
+            )
+        ],
+    )
+    root = pg.cast(pg.lit("Top.Science"), "ltree")
+    leaf = pg.cast(pg.lit("Top.Science.Astronomy"), "ltree")
+    anc, desc, matched, joined = await pg_db.one(
+        pg.select_expr(
+            root.ltree_ancestor_of("Top.Science.Astronomy"),
+            leaf.ltree_descendant_of("Top.Science"),
+            leaf.ltree_match("*.Science.*"),
+            pg.cast(root.ltree_concat("Physics"), "text"),
+        )
+    )
+    assert anc is True
+    assert desc is True
+    assert matched is True
+    assert joined == "Top.Science.Physics"

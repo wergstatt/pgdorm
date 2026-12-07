@@ -232,6 +232,13 @@ def _ts_match_rhs(query: object) -> RustExpr:
     return RustExpr.param(query, "tsquery")  # ty: ignore[invalid-argument-type]
 
 
+def _ltree_rhs(other: object, pg_type: str) -> RustExpr:
+    if isinstance(other, _ToRustValue):
+        return other._to_rust_value()
+    # typing-boundary: non-_ToRustValue ltree/lquery operand is a str path or pattern
+    return RustExpr.param(other, pg_type)  # ty: ignore[invalid-argument-type]
+
+
 type _M[X] = _ExprOpsMixin[X]
 
 type _MOpt[X] = _ExprOpsMixin[X] | _ExprOpsMixin[X | None]
@@ -517,6 +524,19 @@ class _ExprOpsMixin[T]:
     def inet_contained_by_or_eq(self, other: ExprArg) -> Expr[bool]: return self._cmp("<<=", other)
     def inet_contains(self, other: ExprArg) -> Expr[bool]: return self._cmp(">>", other)
     def inet_contains_or_eq(self, other: ExprArg) -> Expr[bool]: return self._cmp(">>=", other)
+    def _ltree[R](
+        self, op: Literal["@>", "<@", "~", "||"], other: ExprArg, rhs_ty: str, out_ty: str
+    ) -> Expr[R]:
+        rhs = _ltree_rhs(other, rhs_ty)
+        return Expr(RustExpr.binary(self._lhs_rust(), op, rhs), pg_type=out_ty)
+    def ltree_ancestor_of(self, other: ExprArg) -> Expr[bool]:
+        return self._ltree("@>", other, "ltree", "bool")
+    def ltree_descendant_of(self, other: ExprArg) -> Expr[bool]:
+        return self._ltree("<@", other, "ltree", "bool")
+    def ltree_match(self, pattern: ExprArg) -> Expr[bool]:
+        return self._ltree("~", pattern, "lquery", "bool")
+    def ltree_concat(self, other: ExprArg) -> Expr[str]:
+        return self._ltree("||", other, "ltree", "ltree")
     def json_path_text(self, *p: str) -> Expr[str | None]: return self._jarr("#>>", p, "text")
     def json_has_any_key(self, ks: _Strs) -> Expr[bool]: return self._jarr("?|", ks)
     def json_has_all_keys(self, ks: _Strs) -> Expr[bool]: return self._jarr("?&", ks)

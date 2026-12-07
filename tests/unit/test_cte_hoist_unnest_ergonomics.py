@@ -151,6 +151,9 @@ def test_left_join_order_by_bare_col_and_offset() -> None:
     assert "ORDER BY room.number ASC, room.max_weight_kg DESC" in q.sql
     assert "\nLIMIT $1\nOFFSET $2" in q.sql
 
+    q_plain_offset = pg.compile(pg.select(Room).order_by(Room.room_id).limit(10).offset(20))
+    assert "\nLIMIT $1\nOFFSET $2" in q_plain_offset.sql
+
     with pytest.raises(QueryBuildError, match="non-negative integer"):
         pg.select(Room).offset(-1, reason="bad")
     with pytest.raises(QueryBuildError, match="non-negative integer"):

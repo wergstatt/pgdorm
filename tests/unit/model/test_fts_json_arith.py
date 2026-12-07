@@ -190,3 +190,24 @@ def test_tsvector_and_jsonpath_type_annotations_compile_in_ddl() -> None:
     assert Article.__pg_columns__["saved_path"].pg_type == "jsonpath"
     with pytest.raises(TypeError, match=r"Cannot compare|Comparing Expr"):
         _ = pg.lit(1) == None  # noqa: E711
+
+
+def test_ltree_expression_operators_compile_cleanly() -> None:
+    path = pg.cast(Article.title, "ltree")
+    other = pg.cast(pg.lit("Top.Science"), "ltree")
+    q = pg.compile(
+        pg.select(Article)
+        .columns(
+            path.ltree_ancestor_of("Top.Science.Astronomy"),
+            path.ltree_descendant_of(other),
+            path.ltree_match("*.Science.*"),
+            path.ltree_concat("Sub.Branch"),
+            path.ltree_concat(other),
+        )
+        .where(path.ltree_ancestor_of("Top"))
+    )
+    assert "@> $1" in q.sql
+    assert "<@ cast(" in q.sql
+    assert "~ $3" in q.sql
+    assert "|| $4" in q.sql
+    assert "|| cast(" in q.sql
