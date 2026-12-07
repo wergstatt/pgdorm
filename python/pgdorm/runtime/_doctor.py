@@ -101,8 +101,8 @@ def _build_snippet(pool: ReadPool) -> str:
     return f"pool = await pg.Pool.connect(\n    {joined},\n)"
 
 
-def _check_transport_and_version(pool: ReadPool) -> list[DoctorCheck]:
-    pg19_note = " (PG 19+ additive features enabled)" if pool.is_pg19 else ""
+def _check_transport_and_version(pool: ReadPool, *, repack_note: str = "") -> list[DoctorCheck]:
+    pg19_note = f" (PG 19+ additive features enabled{repack_note})" if pool.is_pg19 else ""
     if pool.channel_binding:
         cb = DoctorCheck(
             name="channel_binding",
@@ -142,14 +142,24 @@ def _check_transport_and_version(pool: ReadPool) -> list[DoctorCheck]:
     ]
 
 
-async def _probe_encoding_and_pipeline(pool: ReadPool) -> list[DoctorCheck]:
-    [(enc, tz)] = await pool.all(
+async def _probe_encoding_and_pipeline(pool: ReadPool) -> tuple[list[DoctorCheck], str]:
+    [(enc, tz, wal_level, slots_raw)] = await pool.all(
         select_expr(
             func("current_setting", "client_encoding"),
             func("current_setting", "TimeZone"),
+            func("current_setting", "wal_level"),
+            func("current_setting", "max_replication_slots"),
         )
     )
     enc_ok = str(enc).upper() == "UTF8" and str(tz).upper() in {"UTC", "GMT", "ETC/UTC"}
+    wal = str(wal_level).lower()
+    slots = int(str(slots_raw))
+    repack_ready = wal != "minimal" and slots > 0
+    repack_note = (
+        f"; REPACK (CONCURRENTLY) ready (wal_level={wal}, slots={slots})"
+        if repack_ready
+        else f"; REPACK (CONCURRENTLY) needs logical decoding (wal_level={wal}, slots={slots})"
+    )
 
     c1, c2 = pool._compile(select_expr(lit(1))), pool._compile(select_expr(lit(2)))
     async with pool.trace() as tr_pipe:
@@ -175,7 +185,7 @@ async def _probe_encoding_and_pipeline(pool: ReadPool) -> list[DoctorCheck]:
                 None if pipe_ok else "Verify proxy supports PG v3 Extended Query pipelining."
             ),
         ),
-    ]
+    ], repack_note
 
 
 async def _probe_prepared_and_rls(pool: ReadPool) -> list[DoctorCheck]:
@@ -325,8 +335,9 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
 
 async def doctor(pool: ReadPool, *, write_probe: bool = False) -> DoctorReport:
     """Run live PostgreSQL 18+ compatibility checks (read-only unless `write_probe=True`)."""
-    checks = _check_transport_and_version(pool)
-    checks.extend(await _probe_encoding_and_pipeline(pool))
+    enc_checks, repack_note = await _probe_encoding_and_pipeline(pool)
+    checks = _check_transport_and_version(pool, repack_note=repack_note)
+    checks.extend(enc_checks)
     checks.extend(await _probe_prepared_and_rls(pool))
     checks.extend(await _probe_pg18_and_catalog(pool))
     if write_probe:

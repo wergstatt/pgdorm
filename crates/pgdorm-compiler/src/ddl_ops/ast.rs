@@ -271,6 +271,13 @@ pub enum DdlStmt {
         schema: String,
         table: String,
     },
+    RepackTable {
+        schema: String,
+        table: String,
+        using_index: Option<String>,
+        concurrently: bool,
+        analyze: bool,
+    },
     EnableRls {
         schema: String,
         table: String,

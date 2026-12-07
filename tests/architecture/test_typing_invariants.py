@@ -310,6 +310,7 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("LateralJsonbCompileSpec", "_LateralJsonbCompileSpecProto"),
         ("CtiInsertCompileSpec", "_CtiInsertCompileSpecProto"),
         ("InsertSubtypeCompileSpec", "_InsertSubtypeCompileSpecProto"),
+        ("RepackTableDdlSpec", "_RepackTableDdlSpecProto"),
         ("ConnectSpec", "_ConnectSpecProto"),
     )
     registered_protos = {proto_name for _, proto_name in pairs}
@@ -478,8 +479,8 @@ def test_facade_dunder_all_hygiene_and_pure_typing_facade() -> None:
     )
 
     migrate_mod = importlib.import_module("pgdorm.migrate")
-    assert len(migrate_mod.__all__) <= 149, (
-        f"pgdorm.migrate.__all__ grew to {len(migrate_mod.__all__)} (cap: <= 149)"
+    assert len(migrate_mod.__all__) <= 150, (
+        f"pgdorm.migrate.__all__ grew to {len(migrate_mod.__all__)} (cap: <= 150)"
     )
 
     typing_mod = importlib.import_module("pgdorm.typing")
