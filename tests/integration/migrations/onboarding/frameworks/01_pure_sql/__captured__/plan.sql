@@ -171,6 +171,11 @@ ALTER TABLE public.room_category_type
 -- [50] (ACCESS EXCLUSIVE) Rename constraint room_categories_code_key to uq_wzwrddnw on room_category_type
 ALTER TABLE public.room_category_type
   RENAME CONSTRAINT room_categories_code_key TO uq_wzwrddnw;
+-- [51] (NONE) Seed new TypeTable rows for room_category_type
+-- (Parameterized query executed automatically by pgm.finalize_external())
+INSERT INTO public.room_category_type (room_category_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6)
+ON CONFLICT (room_category_type_id) DO NOTHING;
 
 -- ===========================================================================
 -- PHASE 3 (POST-DDL): Recreate adjusted views, matviews, and routines here
@@ -199,8 +204,3 @@ ALTER TABLE public.room_amenity
 -- [post-5] (SHARE UPDATE EXCLUSIVE) Create index ix_eadqxiwf on room_amenity
 CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_eadqxiwf
   ON public.room_amenity (amenity_id);
--- [post-6] (NONE) Seed new TypeTable rows for room_category_type
--- (Parameterized query executed automatically by pgm.finalize_external())
-INSERT INTO public.room_category_type (room_category_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT (room_category_type_id) DO NOTHING;

@@ -194,8 +194,9 @@ async def test_copy_from_arrow_into_temp_table_and_pg19_on_error(
     # COPY BINARY error guardrails (parameterized, non-table, expressions, non-temp stage)
     with pytest.raises(ValueError, match="parameter-free Select"):
         await dorm_db.copy_to_arrow(pg.select(DoorEvent).where(DoorEvent.badge_code == "api"))
+    c_de = pg.cte("c_de", pg.select(DoorEvent))
     with pytest.raises(ValueError, match="Table-backed Select"):
-        await dorm_db.copy_to_arrow(pg.select(pg.cte("c_de", pg.select(DoorEvent))))
+        await dorm_db.copy_to_arrow(pg.select(c_de).columns(c_de.col("badge_code")))
     with pytest.raises(ValueError, match="column projections"):
         await dorm_db.copy_to_arrow(pg.select(DoorEvent).columns(pg.count()))
     with pytest.raises(ValueError, match="No writable columns"):

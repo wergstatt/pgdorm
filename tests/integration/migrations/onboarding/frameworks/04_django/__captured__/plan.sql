@@ -130,6 +130,11 @@ ALTER TABLE public.dorm_roomcategory_type
 -- [40] (ACCESS EXCLUSIVE) Rename constraint dorm_roomcategory_code_key to uq_ojaiwwhx on dorm_roomcategory_type
 ALTER TABLE public.dorm_roomcategory_type
   RENAME CONSTRAINT dorm_roomcategory_code_key TO uq_ojaiwwhx;
+-- [41] (NONE) Seed new TypeTable rows for dorm_roomcategory_type
+-- (Parameterized query executed automatically by pgm.finalize_external())
+INSERT INTO public.dorm_roomcategory_type (dorm_roomcategory_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6)
+ON CONFLICT (dorm_roomcategory_type_id) DO NOTHING;
 
 COMMIT;
 
@@ -137,8 +142,4 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (NONE) Seed new TypeTable rows for dorm_roomcategory_type
--- (Parameterized query executed automatically by pgm.finalize_external())
-INSERT INTO public.dorm_roomcategory_type (dorm_roomcategory_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT (dorm_roomcategory_type_id) DO NOTHING;
+-- (No post-commit online steps required)

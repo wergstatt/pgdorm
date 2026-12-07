@@ -156,6 +156,36 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
         compile_statement(pg.select(FilteredAccount).columns(FilteredAccount.badge)).sql is not None
     )
     assert compile_statement(pg.select(FilteredAccount).unfiltered(reason="audit")).sql is not None
+    asof_filtered = compile_statement(
+        pg.select(Guest)
+        .asof_join(
+            FilteredAccount,
+            on_at=(Guest.created_at, FilteredAccount.created_at),
+        )
+        .allow_seq_scan(reason="test")
+    ).sql
+    assert "filtered_account.active =" in asof_filtered
+    asof_unfiltered = compile_statement(
+        pg.select(Guest)
+        .asof_join(
+            FilteredAccount,
+            on_at=(Guest.created_at, FilteredAccount.created_at),
+        )
+        .unfiltered(reason="audit")
+        .allow_seq_scan(reason="test")
+    ).sql
+    assert "filtered_account.active =" not in asof_unfiltered
+    knn_unfiltered = compile_statement(
+        pg.select(Guest)
+        .knn_join(
+            FilteredAccount,
+            on_at=(Guest.created_at, FilteredAccount.created_at),
+            k=2,
+        )
+        .unfiltered(reason="audit")
+        .allow_seq_scan(reason="test")
+    ).sql
+    assert "filtered_account.active =" not in knn_unfiltered
 
 
 def test_into_row_models_set_ops_ctes_and_lateral() -> None:
@@ -388,8 +418,9 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     assert "COPY (" in copy_sel_cols
     with pytest.raises(ValueError, match="parameter-free Select"):
         compile_copy_to(pg.select(Guest).where(Guest.guest_id == 1))
+    c_copy = pg.cte("c1", pg.select(Guest))
     with pytest.raises(ValueError, match="Table-backed Select"):
-        compile_copy_to(pg.select(pg.cte("c1", pg.select(Guest))))
+        compile_copy_to(pg.select(c_copy).columns(c_copy.col("guest_id")))
     with pytest.raises(ValueError, match="column projections"):
         compile_copy_to(pg.select(Guest).columns(pg.count()))
 

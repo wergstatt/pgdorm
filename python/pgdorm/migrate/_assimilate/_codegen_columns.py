@@ -88,6 +88,21 @@ def _can_inline_fk(
     )
 
 
+def _fk_target_key(
+    fk: FkSnapshot,
+    *,
+    schema: str,
+    cls_by_target: Mapping[str, str],
+) -> str | None:
+    ref_schema = fk.ref_schema or schema
+    qual = f"{ref_schema}.{fk.ref_table}"
+    if qual in cls_by_target:
+        return qual
+    if (not schema or ref_schema == schema) and fk.ref_table in cls_by_target:
+        return fk.ref_table
+    return None
+
+
 def _preserved_fk_notice(
     fk: FkSnapshot,
     *,
@@ -98,15 +113,17 @@ def _preserved_fk_notice(
     cls_by_target: Mapping[str, str],
 ) -> tuple[str, str] | None:
     cols_s = ", ".join(fk.ref_columns)
-    if (fk.ref_schema or schema) != schema:
+    ref_key = _fk_target_key(fk, schema=schema, cls_by_target=cls_by_target)
+    if ref_key is None and (fk.ref_schema or schema) != schema:
         return (
             f"Table {cls_name} FK {fk.name!r} targets external schema "
             f"{fk.ref_schema!r}.{fk.ref_table!r}; preserved untouched in DB.",
             f"# Preserved external FK {fk.name!r}: {fk.columns} -> "
             f"{fk.ref_schema}.{fk.ref_table}({cols_s})",
         )
-    if fk.ref_table not in emitted_so_far and fk.ref_table != target:
-        ref_lbl = cls_by_target.get(fk.ref_table, fk.ref_table)
+    eff_key = ref_key or fk.ref_table
+    if eff_key not in emitted_so_far and eff_key != target:
+        ref_lbl = cls_by_target.get(eff_key, fk.ref_table)
         return (
             f"Table {cls_name} FK {fk.name!r} closes an FK cycle to "
             f"{ref_lbl}; preserved untouched in DB.",
@@ -250,10 +267,11 @@ def collect_inline_column_hints(
 
 
 def _render_table_fk_constraint(
-    fk: FkSnapshot, *, target: str, cls_by_target: Mapping[str, str]
+    fk: FkSnapshot, *, target: str, schema: str, cls_by_target: Mapping[str, str]
 ) -> str:
     lrefs_t = format_tuple_literal([f"cls.{c}" for c in fk.columns])
-    ref_pfx = "cls" if fk.ref_table == target else cls_by_target[fk.ref_table]
+    ref_key = _fk_target_key(fk, schema=schema, cls_by_target=cls_by_target) or fk.ref_table
+    ref_pfx = "cls" if ref_key == target else cls_by_target[ref_key]
     on_del = (ON_DELETE_MAP.get(fk.on_delete or "") or "no_action").upper()
     fk_parts = [
         lrefs_t,
@@ -294,6 +312,15 @@ def _render_unique_constraints(
     return out
 
 
+_ORDER_METHOD_SUFFIX: frozendict[str, str] = frozendict(
+    {
+        "DESC": ".desc()",
+        "DESC NULLS LAST": ".desc(nulls_last=True)",
+        "ASC NULLS FIRST": ".asc(nulls_first=True)",
+    }
+)
+
+
 def _render_index_key(
     idx: IndexSnapshot,
     i: int,
@@ -301,10 +328,11 @@ def _render_index_key(
     legacy_flag: list[bool],
 ) -> str:
     expr = idx.exprs[i] if i < len(idx.exprs) else None
+    order = idx.column_orders[i] if i < len(idx.column_orders) else ""
     if expr is not None:
         legacy_flag.append(True)
-        return f"pgm.legacy_index_expr({expr!r})"
-    order = idx.column_orders[i] if i < len(idx.column_orders) else ""
+        suffix = _ORDER_METHOD_SUFFIX.get(order, "")
+        return f"pgm.legacy_index_expr({expr!r}){suffix}"
     return render_index_col(col, order)
 
 
@@ -337,6 +365,44 @@ def _render_index_constraint(
     return f"pg.Index({', '.join(i_parts)})"
 
 
+def _render_table_indexes(
+    ctx: _TableRenderCtx,
+    col_types: Mapping[str, str],
+    nullable_cols: frozenset[str],
+) -> list[str]:
+    out: list[str] = []
+    seen_sigs: set[tuple[object, ...]] = set()
+    col_map = ctx.tbl.column_map()
+    for idx in ctx.tbl.indexes:
+        if (
+            not idx.columns
+            or _is_plain_fk_index(idx, ctx.classified, col_map)
+            or (_is_inlinable_plain_index(idx) and idx.columns[0] in ctx.hints.index_cols)
+        ):
+            continue
+        sig = (
+            idx.columns,
+            idx.exprs,
+            idx.column_orders,
+            (idx.using or "btree").lower(),
+            idx.opclass,
+            idx.unique,
+            idx.where_sql,
+            idx.nulls_not_distinct,
+        )
+        if sig in seen_sigs:
+            ctx.warnings.append(
+                f"Table {ctx.cls_name} skipped duplicate identical index {idx.name!r} "
+                f"on ({', '.join(idx.columns)})."
+            )
+            continue
+        seen_sigs.add(sig)
+        out.append(
+            _render_index_constraint(idx, col_types, nullable_cols, ctx.imports, ctx.legacy_flag)
+        )
+    return out
+
+
 def render_table_constraints(ctx: _TableRenderCtx, *, is_tt: bool = False) -> list[str]:
     tbl = ctx.tbl
     col_types = {c.name: normalize_pg_type(c.pg_type) for c in tbl.columns}
@@ -354,7 +420,12 @@ def render_table_constraints(ctx: _TableRenderCtx, *, is_tt: bool = False) -> li
         )
     )
     constraints.extend(
-        _render_table_fk_constraint(fk, target=ctx.target, cls_by_target=ctx.proj.cls_by_target)
+        _render_table_fk_constraint(
+            fk,
+            target=ctx.target,
+            schema=tbl.schema or "",
+            cls_by_target=ctx.proj.cls_by_target,
+        )
         for fk in ctx.classified.table_fks
     )
     for tc in tbl.temporal_constraints:
@@ -369,18 +440,7 @@ def render_table_constraints(ctx: _TableRenderCtx, *, is_tt: bool = False) -> li
         else:
             ctx.legacy_flag.append(True)
             constraints.append(f"pgm.legacy_check({ck.expr_sql!r})")
-    for idx in tbl.indexes:
-        skip = (
-            not idx.columns
-            or _is_plain_fk_index(idx, ctx.classified, tbl.column_map())
-            or (_is_inlinable_plain_index(idx) and idx.columns[0] in ctx.hints.index_cols)
-        )
-        if not skip:
-            constraints.append(
-                _render_index_constraint(
-                    idx, col_types, nullable_cols, ctx.imports, ctx.legacy_flag
-                )
-            )
+    constraints.extend(_render_table_indexes(ctx, col_types, nullable_cols))
     if tbl.partition_by is not None:
         pcols = ", ".join(f"cls.{c}" for c in tbl.partition_by.columns)
         constraints.append(f"pg.PartitionBy.{tbl.partition_by.strategy.lower()}({pcols})")
@@ -395,11 +455,14 @@ def _inline_fk_head(
     target: str,
     projected: Mapping[str, TableSnapshot],
 ) -> tuple[str, list[str]]:
-    if fk.ref_table == target:
+    ref_key = (
+        _fk_target_key(fk, schema=tbl.schema or "", cls_by_target=cls_by_target) or fk.ref_table
+    )
+    if ref_key == target:
         args = [] if fk.ref_columns == tbl.pk_columns() else [repr(fk.ref_columns[0])]
         return "pg.self_fk", args
-    ref_tbl = projected.get(fk.ref_table)
-    ref_cls = cls_by_target[fk.ref_table]
+    ref_tbl = projected.get(ref_key)
+    ref_cls = cls_by_target[ref_key]
     ref_expr = (
         ref_cls
         if ref_tbl is not None and ref_tbl.pk_columns() == fk.ref_columns

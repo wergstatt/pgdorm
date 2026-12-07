@@ -91,13 +91,18 @@ ALTER TABLE public.room_category_type
 -- [27] (ACCESS EXCLUSIVE) Rename constraint room_categories_slug_key to uq_wzwrddnw on room_category_type
 ALTER TABLE public.room_category_type
   RENAME CONSTRAINT room_categories_slug_key TO uq_wzwrddnw;
--- [28] (ACCESS EXCLUSIVE) Rename constraint room_type_id_not_null to nn_kkbaiovq on room_kind
+-- [28] (NONE) Seed new TypeTable rows for room_category_type
+-- (Parameterized query executed automatically by pgm.finalize_external())
+INSERT INTO public.room_category_type (room_category_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6)
+ON CONFLICT (room_category_type_id) DO NOTHING;
+-- [29] (ACCESS EXCLUSIVE) Rename constraint room_type_id_not_null to nn_kkbaiovq on room_kind
 ALTER TABLE public.room_kind
   RENAME CONSTRAINT room_type_id_not_null TO nn_kkbaiovq;
--- [29] (ACCESS EXCLUSIVE) Rename constraint room_type_title_not_null to nn_mwwmnmki on room_kind
+-- [30] (ACCESS EXCLUSIVE) Rename constraint room_type_title_not_null to nn_mwwmnmki on room_kind
 ALTER TABLE public.room_kind
   RENAME CONSTRAINT room_type_title_not_null TO nn_mwwmnmki;
--- [30] (ACCESS EXCLUSIVE) Rename constraint room_type_pkey to pk_qawcnklx on room_kind
+-- [31] (ACCESS EXCLUSIVE) Rename constraint room_type_pkey to pk_qawcnklx on room_kind
 ALTER TABLE public.room_kind
   RENAME CONSTRAINT room_type_pkey TO pk_qawcnklx;
 
@@ -117,8 +122,3 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_gxlaxxty
 -- [post-3] (SHARE UPDATE EXCLUSIVE) Create index ix_hmmggazq on room
 CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_hmmggazq
   ON public.room (room_category_type_id);
--- [post-4] (NONE) Seed new TypeTable rows for room_category_type
--- (Parameterized query executed automatically by pgm.finalize_external())
-INSERT INTO public.room_category_type (room_category_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT (room_category_type_id) DO NOTHING;

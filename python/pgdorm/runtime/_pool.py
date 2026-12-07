@@ -89,12 +89,15 @@ class Pool(_WriteExecutor, ReadPool):
         reltuples: float,
     ) -> None:
         """Inject synthetic planner statistics via `pg_restore_relation_stats`."""
-        schema = table.__pg_schema__ or self._search_path or "public"
+        explicit_schema = table.__pg_schema__ or (
+            self._search_path.split(",", 1)[0].strip() if self._search_path else None
+        )
+        schema_arg = lit(explicit_schema) if explicit_schema else func("current_schema")
         stmt = select_expr(
             func(
                 "pg_restore_relation_stats",
                 lit("schemaname"),
-                lit(schema),
+                schema_arg,
                 lit("relname"),
                 lit(table.__pg_table__),
                 lit("relpages"),

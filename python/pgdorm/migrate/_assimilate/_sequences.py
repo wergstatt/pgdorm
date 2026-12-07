@@ -297,8 +297,8 @@ async def _fetch_sequence_state(tx: Transaction, seq_schema: str, seq_name: str)
 
 def _serial_targets(
     live: SchemaSnapshot, adoption: AdoptionMap
-) -> list[tuple[str, TableMapping, str, str, str, str, str]]:
-    targets: list[tuple[str, TableMapping, str, str, str, str, str]] = []
+) -> list[tuple[str, str, TableMapping, str, str, str, str, str]]:
+    targets: list[tuple[str, str, TableMapping, str, str, str, str, str]] = []
     for src, tm in sorted(adoption.tables.items()):
         if not tm.migrate_serial_to_identity and tm.migrate_serial_to is None:
             continue
@@ -308,12 +308,24 @@ def _serial_targets(
         pks = [c for c in tbl.columns if c.primary_key]
         if len(pks) != 1 or pks[0].identity:  # pragma: no cover - defensive guard
             continue
-        parsed = parse_nextval_ref(pks[0].default_sql, live.schema)
+        tbl_schema = tbl.schema or live.schema
+        parsed = parse_nextval_ref(pks[0].default_sql, tbl_schema)
         if parsed is None:  # pragma: no cover - defensive guard
             continue
         seq_schema, seq_name = parsed
         target_col = tm.columns.get(pks[0].name, pks[0].name)
-        targets.append((src, tm, pks[0].name, target_col, pks[0].pg_type, seq_schema, seq_name))
+        targets.append(
+            (
+                tbl_schema,
+                tbl.name,
+                tm,
+                pks[0].name,
+                target_col,
+                pks[0].pg_type,
+                seq_schema,
+                seq_name,
+            )
+        )
     return targets
 
 
@@ -326,18 +338,20 @@ async def introspect_serial_conversions(
         return ()
     specs: list[SerialConversionSpec] = []
     async with pool.transaction(local_settings=pooler_search_path(pool)) as tx:
-        for src, tm, src_col, tgt_col, pk_type, seq_schema, seq_name in targets:
+        for tbl_schema, tbl_name, tm, src_col, tgt_col, pk_type, seq_schema, seq_name in targets:
             owners = await _fetch_owned_sequence_owners(tx, seq_schema, seq_name)
             check_unshared_sequence(seq_schema, seq_name, live, owners)
             seq_state = await _fetch_sequence_state(tx, seq_schema, seq_name)
-            max_pk = await _query_max_pk(tx, live.schema, src, src_col, pk_type)
+            max_pk = await _query_max_pk(tx, tbl_schema, tbl_name, src_col, pk_type)
             target_def = tm.migrate_serial_to.sql if tm.migrate_serial_to is not None else None
             if target_def is not None:
-                await _verify_serial_default_gt_max(tx, src, src_col, pk_type, target_def, max_pk)
+                await _verify_serial_default_gt_max(
+                    tx, tbl_name, src_col, pk_type, target_def, max_pk
+                )
             specs.append(
                 SerialConversionSpec(
-                    source_table=src,
-                    target_table=tm.target,
+                    source_table=tbl_name,
+                    target_table=tm.target.rsplit(".", 1)[-1],
                     source_column=src_col,
                     target_column=tgt_col,
                     sequence=seq_state,

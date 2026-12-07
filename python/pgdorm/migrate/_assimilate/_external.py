@@ -182,9 +182,24 @@ def _append_phase4_post(lines: list[str], phases: ExternalPlanPhases) -> None:
     lines.append("")
 
 
+def _split_render_phases(plan: MigrationPlan) -> ExternalPlanPhases:
+    """Split steps for human/agent SQL blueprints, keeping transactional QueryActions in Phase 2."""
+    tx_steps: list[MigrationStep] = []
+    post_steps: list[MigrationStep] = []
+    for step in plan.steps:
+        if not step.transactional or step.separate_tx:
+            post_steps.append(step)
+        else:
+            tx_steps.append(step)
+    return ExternalPlanPhases(
+        transactional_steps=tuple(tx_steps),
+        post_commit_steps=tuple(post_steps),
+    )
+
+
 def render_phased_sql(adoption_plan: AdoptionPlan) -> str:
     """Render a reviewable 4-phase SQL blueprint for DBAs and AI agents."""
-    phases = split_plan_phases(adoption_plan.plan)
+    phases = _split_render_phases(adoption_plan.plan)
     lines: list[str] = [
         f"-- pgdorm Assimilation Plan: {adoption_plan.plan.slug} ({adoption_plan.plan.title})",
         f"-- Checksum: {adoption_plan.plan.checksum}",

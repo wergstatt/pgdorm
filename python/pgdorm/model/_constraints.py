@@ -35,6 +35,19 @@ class LegacyIndexExpr:
     """Migrate-only wrapper for legacy PostgreSQL functional index expressions."""
 
     expr_sql: str
+    order: IndexOrder = IndexOrder.ASC
+
+    def asc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> LegacyIndexExpr:
+        return LegacyIndexExpr(
+            expr_sql=self.expr_sql,
+            order=canonical_index_order(desc=False, nulls_first=nulls_first, nulls_last=nulls_last),
+        )
+
+    def desc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> LegacyIndexExpr:
+        return LegacyIndexExpr(
+            expr_sql=self.expr_sql,
+            order=canonical_index_order(desc=True, nulls_first=nulls_first, nulls_last=nulls_last),
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

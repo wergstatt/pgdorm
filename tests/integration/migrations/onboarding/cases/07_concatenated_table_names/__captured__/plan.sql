@@ -168,6 +168,11 @@ ALTER TABLE public.room_category_type
 -- [54] (ACCESS EXCLUSIVE) Rename constraint roomcategory_code_key to uq_wzwrddnw on room_category_type
 ALTER TABLE public.room_category_type
   RENAME CONSTRAINT roomcategory_code_key TO uq_wzwrddnw;
+-- [55] (NONE) Seed new TypeTable rows for room_category_type
+-- (Parameterized query executed automatically by pgm.finalize_external())
+INSERT INTO public.room_category_type (room_category_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6)
+ON CONFLICT (room_category_type_id) DO NOTHING;
 
 COMMIT;
 
@@ -183,8 +188,3 @@ ALTER TABLE public.room_amenity
   ADD CONSTRAINT uq_wqgooyto UNIQUE USING INDEX uq_wqgooyto;
 -- [post-3] (SHARE UPDATE EXCLUSIVE) Drop index roomamenity_room_id
 DROP INDEX CONCURRENTLY IF EXISTS public.roomamenity_room_id;
--- [post-4] (NONE) Seed new TypeTable rows for room_category_type
--- (Parameterized query executed automatically by pgm.finalize_external())
-INSERT INTO public.room_category_type (room_category_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT (room_category_type_id) DO NOTHING;

@@ -372,6 +372,27 @@ def _ancestor_fk_candidates(left: AnyTable, target: AnyTable) -> list[_FkCandida
     return out
 
 
+def _via_parent_hint(
+    candidates: list[_FkCandidate], via_qual: str, via_names: tuple[str, ...]
+) -> str:
+    hits = [
+        c
+        for c in candidates
+        if (
+            (c.target_table == via_qual and c.target_cols == via_names)
+            if c.fk_owner_qual == c.left_table
+            else (c.left_table == via_qual and c.left_cols == via_names)
+        )
+    ]
+    if not hits:
+        return ""
+    owner_opts = ", ".join(
+        f"{c.fk_owner_qual}.{c.fk_local_cols[0]}" for c in hits if len(c.fk_local_cols) == 1
+    )
+    suffix = f"; try omitting via= or passing via={owner_opts}" if owner_opts else ""
+    return f" (via= expects the child FK column, not the referenced PK{suffix})"
+
+
 def _filter_via_candidates(
     candidates: list[_FkCandidate],
     via: ColBase | tuple[ColBase, ...],
@@ -390,9 +411,10 @@ def _filter_via_candidates(
         c for c in candidates if c.fk_owner_qual == via_qual and c.fk_local_cols == via_names
     ]
     if not matched:
+        hint = _via_parent_hint(candidates, via_qual, via_names)
         raise JoinLintError(
             f"No foreign key matching via={via_qual}({', '.join(via_names)}) found between "
-            f"{[_qualifier_of(t) for t in existing_tables]} and {target_qual!r}"
+            f"{[_qualifier_of(t) for t in existing_tables]} and {target_qual!r}{hint}"
         )
     return matched
 

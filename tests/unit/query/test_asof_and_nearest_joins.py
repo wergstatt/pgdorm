@@ -152,7 +152,9 @@ def test_asof_join_auto_fk_cte_and_validation_guards() -> None:
     q_cte = pg.compile(
         pg.with_(
             cte,
-            query=pg.select(cte).asof_join(
+            query=pg.select(cte)
+            .columns(cte.col("created_at", datetime))
+            .asof_join(
                 AsofTariff, on_at=(cte.col("created_at", datetime), AsofTariff.effective_at)
             ),
         )

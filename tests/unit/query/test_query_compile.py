@@ -482,6 +482,18 @@ _BAD_TBL_AS_CTE: Any = Region
             "Cannot join a Table",
             id="select-cte-join-table",
         ),
+        pytest.param(
+            lambda: pg.compile(pg.with_(_CTE_REGION, query=pg.select(_CTE_REGION))),
+            pg.QueryBuildError,
+            r"requires \.columns\(",
+            id="select-cte-requires-columns",
+        ),
+        pytest.param(
+            lambda: pg.select(Dormitory).join(Region, via=Region.region_id),
+            pg.JoinLintError,
+            r"expects the child FK column.*try omitting via= or passing via=dormitory\.region_id",
+            id="via-parent-pk-hint",
+        ),
     ],
 )
 def test_join_and_cte_guardrails(

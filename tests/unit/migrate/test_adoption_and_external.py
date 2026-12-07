@@ -517,3 +517,139 @@ def test_detect_rename_impacts_and_external_phased_sql() -> None:
     empty_sql = pgm.render_phased_sql(pgm.AdoptionPlan(plan=empty_plan, adoption=pgm.AdoptionMap()))
     assert "(No transactional DDL steps required)" in empty_sql
     assert "(No post-commit online steps required)" in empty_sql
+
+    # Transactional SyncTypeTable renders inside Phase 2 (before COMMIT), not Phase 4.
+    commit_pos = sql_script.index("COMMIT;")
+    seed_pos = sql_script.index("Seed new TypeTable rows")
+    assert seed_pos < commit_pos
+
+
+def test_multischema_audit_scaffold_and_apply_ops() -> None:
+    img = pgm.TableSnapshot(
+        name="images",
+        schema="public",
+        columns=(
+            pgm.ColumnSnapshot(name="id", pg_type="bigint", nullable=False, primary_key=True),
+            pgm.ColumnSnapshot(name="url", pg_type="text", nullable=False),
+        ),
+    )
+    emb = pgm.TableSnapshot(
+        name="image_embeddings",
+        schema="embedding",
+        columns=(
+            pgm.ColumnSnapshot(name="id", pg_type="bigint", nullable=False, primary_key=True),
+            pgm.ColumnSnapshot(name="image_id", pg_type="bigint", nullable=False),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="image_embeddings_image_id_fkey",
+                columns=("image_id",),
+                ref_schema="public",
+                ref_table="images",
+                ref_columns=("id",),
+                on_delete="CASCADE",
+            ),
+        ),
+    )
+    pub_shared = pgm.TableSnapshot(
+        name="audit_entry",
+        schema="public",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="audit_entry_id", pg_type="bigint", nullable=False, primary_key=True
+            ),
+        ),
+    )
+    emb_shared = pgm.TableSnapshot(
+        name="audit_entry",
+        schema="embedding",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="audit_entry_id", pg_type="bigint", nullable=False, primary_key=True
+            ),
+        ),
+    )
+    snap = pgm.SchemaSnapshot(
+        schema="public",
+        schemas=("embedding", "public"),
+        tables={
+            "public.images": img,
+            "embedding.image_embeddings": emb,
+            "public.audit_entry": pub_shared,
+            "embedding.audit_entry": emb_shared,
+        },
+    )
+    rep = pgm.analyze_onboarding(snap)
+    assert rep.migratable is True
+    assert not any(f.code == "TABLE_NAME_NON_SNAKE" for f in rep.findings)
+
+    adoption = pgm.suggest_adoption_map(snap)
+    assert adoption.tables["public.images"].target == "public.image"
+    assert adoption.tables["embedding.image_embeddings"].target == "embedding.image_embedding"
+
+    scaf = pgm.scaffold_models(snap, adoption=adoption)
+    assert "class Image(pg.Table, schema='public'):" in scaf.code
+    assert "class ImageEmbedding(pg.Table, schema='embedding'):" in scaf.code
+    assert "class PublicAuditEntry(pg.Table, schema='public'):" in scaf.code
+    assert "class EmbeddingAuditEntry(pg.Table, schema='embedding'):" in scaf.code
+    assert "pg.fk(Image, on_delete=pg.enums.OnDelete.CASCADE)" in scaf.code
+    assert "schemas=('public', 'embedding')" in scaf.code
+    assert not any("closes an FK cycle" in w for w in scaf.warnings)
+
+    renamed = pgm.apply_ops(
+        snap,
+        (
+            pgm.RenameTable(old_name="images", new_name="image", schema="public"),
+            pgm.RenameColumn(table="image", old_name="id", new_name="image_id", schema="public"),
+        ),
+    )
+    assert "public.image" in renamed.tables
+    assert renamed.tables["embedding.image_embeddings"].foreign_keys[0].ref_table == "image"
+    assert renamed.tables["embedding.image_embeddings"].foreign_keys[0].ref_columns == ("image_id",)
+
+
+def test_legacy_index_expr_desc_and_duplicate_index_dedup() -> None:
+    le = pgm.legacy_index_expr("lower(name)")
+    assert le.desc().order is pg.enums.IndexOrder.DESC
+    assert le.desc(nulls_last=True).order is pg.enums.IndexOrder.DESC_NULLS_LAST
+    assert le.asc(nulls_first=True).order is pg.enums.IndexOrder.ASC_NULLS_FIRST
+
+    tbl = pgm.TableSnapshot(
+        name="notification",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="notification_id", pg_type="bigint", nullable=False, primary_key=True
+            ),
+            pgm.ColumnSnapshot(name="high_priority", pg_type="boolean", nullable=False),
+            pgm.ColumnSnapshot(name="deleted_by_id", pg_type="bigint", nullable=True),
+        ),
+        indexes=(
+            pgm.IndexSnapshot(
+                name="ix_expr_desc",
+                columns=("expr_abcd1234",),
+                exprs=("(high_priority)",),
+                column_orders=("DESC",),
+            ),
+            pgm.IndexSnapshot(
+                name="ix_dup_a",
+                columns=("deleted_by_id",),
+                where_sql="deleted_by_id IS NOT NULL",
+            ),
+            pgm.IndexSnapshot(
+                name="ix_dup_b",
+                columns=("deleted_by_id",),
+                where_sql="deleted_by_id IS NOT NULL",
+            ),
+        ),
+    )
+    res = pgm.scaffold_models(pgm.SchemaSnapshot(schema="public", tables={"notification": tbl}))
+    assert "pgm.legacy_index_expr('(high_priority)').desc()" in res.code
+    assert res.code.count("cls.deleted_by_id, where=cls.deleted_by_id.is_not_null()") == 1
+    assert any("skipped duplicate identical index 'ix_dup_b'" in w for w in res.warnings)
+
+
+async def test_cli_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        await pgm.run_cli(["--version"])
+    assert exc.value.code == 0
+    assert capsys.readouterr().out.startswith("pgdorm ")

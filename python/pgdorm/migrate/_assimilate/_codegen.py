@@ -97,6 +97,7 @@ def _render_table_block(
     emitted_so_far: set[str],
 ) -> _RenderedTable:
     tbl = proj.projected[target]
+    tbl_schema = tbl.schema or env.schema
     mapping = proj.mapping_by_target[target]
     cls_name = proj.cls_by_target[target]
     local_warnings: list[str] = []
@@ -107,7 +108,7 @@ def _render_table_block(
             env.type_table_rows.get(src_name, ()),
             local_warnings,
             src_name,
-            schema=env.schema,
+            schema=tbl_schema,
         )
         return _RenderedTable(block=block, warnings=tuple(local_warnings), tt_enum_name=cls_name)
 
@@ -117,13 +118,13 @@ def _render_table_block(
         tbl,
         target=target,
         cls_name=cls_name,
-        schema=env.schema,
+        schema=tbl_schema,
         emitted_so_far=emitted_so_far,
         cls_by_target=proj.cls_by_target,
         warnings=local_warnings,
     )
     header_line = _build_class_header(
-        cls_name, schema=env.schema, preserved_constraints=classified.preserved_constraints
+        cls_name, schema=tbl_schema, preserved_constraints=classified.preserved_constraints
     )
     cls_lines = [header_line, *(f"    {cmt}" for cmt in classified.deferred_comments)]
 
@@ -299,7 +300,10 @@ def scaffold_models(
     enum_schemas = {t.split(".", 1)[0] for t in ref_enums if "." in t} | (
         {"public"} if any("." not in t for t in ref_enums) else set()
     )
-    app_schemas = (snapshot.schema, *sorted(enum_schemas - {snapshot.schema}))
+    table_schemas = {tbl.schema or snapshot.schema for tbl in proj.projected.values()} | set(
+        snapshot.schemas
+    )
+    app_schemas = (snapshot.schema, *sorted((table_schemas | enum_schemas) - {snapshot.schema}))
     code = _assemble_scaffold_code(
         imports,
         blocks,

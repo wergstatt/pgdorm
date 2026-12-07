@@ -61,11 +61,12 @@ def _rewrite_expr(
 ) -> str | None:
     if expr is None:
         return None
-    t_rename = (tbl_name, mapping.target) if tbl_name != mapping.target else None
+    target_bare = mapping.target.rsplit(".", 1)[-1]
+    t_rename = (tbl_name, target_bare) if tbl_name != target_bare else None
     return rewrite_table_column_refs(
         expr,
         mapping.columns,
-        table_names=(tbl_name, mapping.target),
+        table_names=(tbl_name, target_bare),
         table_rename=t_rename,
     )
 
@@ -100,7 +101,7 @@ def _project_columns(
     )
     part_col_set = set(part_cols)
     demoted = old_pk
-    surrogate = _make_surrogate_column(mapping.target, mapping.surrogate_pk)
+    surrogate = _make_surrogate_column(mapping.target.rsplit(".", 1)[-1], mapping.surrogate_pk)
     projected_cols = [surrogate]
     for c in tbl.columns:
         renamed_c = c_map.get(c.name, c.name)
@@ -126,13 +127,18 @@ def _project_fks(
     table_renames: Mapping[str, str],
     col_renames: Mapping[str, Mapping[str, str]],
     schema: str,
+    *,
+    is_multi: bool = False,
 ) -> tuple[FkSnapshot, ...]:
     fks: list[FkSnapshot] = []
+    tbl_schema = tbl.schema or schema
     for fk in tbl.foreign_keys:
         local_cols = tuple(c_map.get(c, c) for c in fk.columns)
-        if (fk.ref_schema or schema) == schema and fk.ref_table in table_renames:
-            ref_tbl = table_renames[fk.ref_table]
-            ref_cmap = col_renames.get(fk.ref_table, {})
+        ref_schema = fk.ref_schema or tbl_schema
+        ref_key = f"{ref_schema}.{fk.ref_table}" if is_multi else fk.ref_table
+        if (is_multi or ref_schema == tbl_schema) and ref_key in table_renames:
+            ref_tbl = table_renames[ref_key].rsplit(".", 1)[-1]
+            ref_cmap = col_renames.get(ref_key, {})
             ref_cols = tuple(ref_cmap.get(c, c) for c in fk.ref_columns)
         else:
             ref_tbl = fk.ref_table
@@ -159,11 +165,13 @@ def project_table(
     table_renames: Mapping[str, str],
     col_renames: Mapping[str, Mapping[str, str]],
     schema: str,
+    *,
+    is_multi: bool = False,
 ) -> tuple[TableSnapshot, tuple[str, ...]]:
     """Project a live `TableSnapshot` into its target assimilated naming & PK layout."""
     c_map = mapping.columns
     cols, proj_pk_order, demoted_pk_cols = _project_columns(tbl, mapping)
-    fks = _project_fks(tbl, c_map, table_renames, col_renames, schema)
+    fks = _project_fks(tbl, c_map, table_renames, col_renames, schema, is_multi=is_multi)
     uniques = tuple(
         UniqueSnapshot(
             name=u.name,
@@ -210,7 +218,8 @@ def project_table(
     )
     return (
         TableSnapshot(
-            name=mapping.target,
+            name=mapping.target.rsplit(".", 1)[-1],
+            schema=tbl.schema,
             columns=cols,
             primary_key_columns=proj_pk_order,
             primary_key_name=tbl.primary_key_name,
@@ -225,16 +234,29 @@ def project_table(
     )
 
 
+def _projected_fk_ref(
+    fk: FkSnapshot, tbl_schema: str, projected: Mapping[str, TableSnapshot]
+) -> str | None:
+    ref_schema = fk.ref_schema or tbl_schema
+    qual = f"{ref_schema}.{fk.ref_table}"
+    if qual in projected:
+        return qual
+    if ref_schema == tbl_schema and fk.ref_table in projected:
+        return fk.ref_table
+    return None
+
+
 def _same_schema_deps(
     projected: Mapping[str, TableSnapshot],
     schema: str,
 ) -> dict[str, set[str]]:
     deps: dict[str, set[str]] = {t: set() for t in projected}
     for tname, tbl in projected.items():
+        tbl_schema = tbl.schema or schema
         for fk in tbl.foreign_keys:
-            is_local = (fk.ref_schema or schema) == schema
-            if is_local and fk.ref_table in projected and fk.ref_table != tname:
-                deps[tname].add(fk.ref_table)
+            ref_key = _projected_fk_ref(fk, tbl_schema, projected)
+            if ref_key is not None and ref_key != tname:
+                deps[tname].add(ref_key)
     return deps
 
 
@@ -275,6 +297,7 @@ def build_scaffold_projection(
         src_by_target[m.target] = src
         mapping_by_target[m.target] = m
 
+    is_multi = len(snapshot.schemas) > 1 or any("." in k for k in snapshot.tables)
     projected: dict[str, TableSnapshot] = {}
     demoted_pks: dict[str, tuple[str, ...]] = {}
     for src, target in table_renames.items():
@@ -284,6 +307,7 @@ def build_scaffold_projection(
             table_renames,
             col_renames,
             snapshot.schema,
+            is_multi=is_multi,
         )
         projected[target] = proj_tbl
         if demoted:
@@ -291,13 +315,25 @@ def build_scaffold_projection(
 
     tt_targets = frozenset(t for t, m in mapping_by_target.items() if m.as_type_table)
     ordered_targets = topo_order_tables(projected, tt_targets, snapshot.schema)
+    bare_counts: dict[str, int] = {}
+    for t in ordered_targets:
+        bare = t.rsplit(".", 1)[-1]
+        bare_counts[bare] = bare_counts.get(bare, 0) + 1
+    cls_by_target: dict[str, str] = {}
+    for t in ordered_targets:
+        bare = t.rsplit(".", 1)[-1]
+        if bare_counts[bare] > 1 and "." in t:
+            sch = t.split(".", 1)[0]
+            cls_by_target[t] = f"{snake_to_pascal(sch)}{snake_to_pascal(bare)}"
+        else:
+            cls_by_target[t] = snake_to_pascal(bare)
     return ScaffoldProjection(
         src_by_target=src_by_target,
         mapping_by_target=mapping_by_target,
         projected=projected,
         demoted_pks=demoted_pks,
         ordered_targets=ordered_targets,
-        cls_by_target={t: snake_to_pascal(t) for t in ordered_targets},
+        cls_by_target=cls_by_target,
     )
 
 

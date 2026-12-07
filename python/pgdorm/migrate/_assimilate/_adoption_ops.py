@@ -364,13 +364,20 @@ def _build_rename_ops(adoption: AdoptionMap, live: SchemaSnapshot) -> list[Migra
     for old_t, new_t in _sequence_renames(table_renames):
         t_schema = schema_by_name.get(old_t, live.schema)
         schema_by_name[new_t] = t_schema
-        rename_ops.append(RenameTable(old_name=old_t, new_name=new_t, schema=t_schema))
+        rename_ops.append(
+            RenameTable(
+                old_name=old_t.rsplit(".", 1)[-1],
+                new_name=new_t.rsplit(".", 1)[-1],
+                schema=t_schema,
+            )
+        )
     for src, tm in sorted(adoption.tables.items()):
         t_schema = live.tables[src].schema or live.schema
+        target_bare = tm.target.rsplit(".", 1)[-1]
         col_renames = {old: new for old, new in tm.columns.items() if old != new}
         for old_c, new_c in _sequence_renames(col_renames):
             rename_ops.append(
-                RenameColumn(table=tm.target, old_name=old_c, new_name=new_c, schema=t_schema)
+                RenameColumn(table=target_bare, old_name=old_c, new_name=new_c, schema=t_schema)
             )
     return rename_ops
 
@@ -670,10 +677,11 @@ def build_adoption_ops(
         for op in fk_adds
         if (op.table, op.fk.columns, op.fk.ref_table, op.fk.ref_columns) not in diff_add_fk_keys
     ]
-    table_schemas = {
-        **{t: (tbl.schema or live.schema) for t, tbl in projected.tables.items()},
-        **{t: (tbl.schema or desired.schema) for t, tbl in desired.tables.items()},
-    }
+    table_schemas: dict[str, str] = {}
+    for t, tbl in (*projected.tables.items(), *desired.tables.items()):
+        eff_sch = tbl.schema or desired.schema
+        table_schemas[t] = eff_sch
+        table_schemas[tbl.name] = eff_sch
     post_rename = order_ops_by_dependencies(
         [
             _stamp_op_schema(op, table_schemas, desired.schema)

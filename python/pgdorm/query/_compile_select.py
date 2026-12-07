@@ -10,6 +10,7 @@ from pgdorm.model import (
     ExprBase,
     OrderSpec,
     PgValue,
+    QueryBuildError,
     StiVariantInfo,
     Table,
 )
@@ -114,6 +115,7 @@ def _compile_nearest_arm(
     *,
     descending: bool,
     search_path: str | None,
+    unfiltered_reason: str | None = None,
 ) -> RustCompiledQuery:
     tbl, alias = sub.target.table, sub.target.alias
     exprs = (
@@ -131,11 +133,14 @@ def _compile_nearest_arm(
         _filter=pred,
         _order_by=(OrderSpec(table=order_qual, column=sub.order_col, descending=descending),),
         _limit=sub.k,
+        _unfiltered_reason=unfiltered_reason,
     )
     return compile_select(arm, search_path=search_path)
 
 
-def _compile_lateral_subquery(sub: object, *, search_path: str | None) -> RustCompiledQuery:
+def _compile_lateral_subquery(
+    sub: object, *, search_path: str | None, unfiltered_reason: str | None = None
+) -> RustCompiledQuery:
     if isinstance(sub, AsofLateralSpec):
         ob = OrderSpec(
             table=column_qualifier(sub.target.table, sub.target.alias, sub.order_col),
@@ -148,14 +153,25 @@ def _compile_lateral_subquery(sub: object, *, search_path: str | None) -> RustCo
             _filter=sub.predicate,
             _order_by=(ob,),
             _limit=1,
+            _unfiltered_reason=unfiltered_reason,
         )
         return compile_select(asof_sel, search_path=search_path)
     if isinstance(sub, NearestLateralSpec):
         le_arm = _compile_nearest_arm(
-            sub, sub.le_predicate, sub.le_dist, descending=True, search_path=search_path
+            sub,
+            sub.le_predicate,
+            sub.le_dist,
+            descending=True,
+            search_path=search_path,
+            unfiltered_reason=unfiltered_reason,
         )
         gt_arm = _compile_nearest_arm(
-            sub, sub.gt_predicate, sub.gt_dist, descending=False, search_path=search_path
+            sub,
+            sub.gt_predicate,
+            sub.gt_dist,
+            descending=False,
+            search_path=search_path,
+            unfiltered_reason=unfiltered_reason,
         )
         return RustCompiledQuery.compile_set_op(
             SetOpKind.UNION_ALL,
@@ -174,7 +190,11 @@ def _compile_lateral_subquery(sub: object, *, search_path: str | None) -> RustCo
 
 
 def _compile_join_spec(
-    j: JoinSpec, *, search_path: str | None, include_user_filters: bool = True
+    j: JoinSpec,
+    *,
+    search_path: str | None,
+    include_user_filters: bool = True,
+    unfiltered_reason: str | None = None,
 ) -> JoinCompileSpec:
     spec = JoinCompileSpec(kind=j.kind)
     match j.target:
@@ -192,7 +212,9 @@ def _compile_join_spec(
         case CteSource(name=cte_name):
             spec = replace(spec, table=cte_name)
         case LateralSource(subquery=sub, alias=lat_alias):
-            compiled_lat = _compile_lateral_subquery(sub, search_path=search_path)
+            compiled_lat = _compile_lateral_subquery(
+                sub, search_path=search_path, unfiltered_reason=unfiltered_reason
+            )
             spec = replace(spec, alias=lat_alias, lateral_subquery=compiled_lat)
         case UnnestSource() as u:
             spec = replace(spec, alias=u.alias, unnest=u._to_compile_spec())
@@ -288,6 +310,12 @@ def _resolve_projection(
 ) -> tuple[list[tuple[str | None, str]], list[tuple[RustExpr, str | None]] | None]:
     match stmt._projection:
         case AllTableCols():
+            if isinstance(stmt._source, CteSource):
+                name = stmt._source.name
+                raise QueryBuildError(
+                    f"pg.select({name}) requires .columns({name}.col(...), ...) "
+                    "to specify the projected CTE columns."
+                )
             if isinstance(stmt._source, UnnestSource):
                 return [(stmt._source.alias, c) for c in stmt._source.columns], None
             cols: list[tuple[str | None, str]] = (
@@ -317,7 +345,12 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
     cols, select_exprs = _resolve_projection(stmt, tbl, table_alias)
     joins_spec = (
         [
-            _compile_join_spec(j, search_path=search_path, include_user_filters=use_user_filters)
+            _compile_join_spec(
+                j,
+                search_path=search_path,
+                include_user_filters=use_user_filters,
+                unfiltered_reason=stmt._unfiltered_reason,
+            )
             for j in stmt._joins
         ]
         if stmt._joins
