@@ -195,6 +195,7 @@
 /migrations/02_online_ddl_and_hazards/#2-online-choreography-metadata-only-widenings
 /migrations/02_online_ddl_and_hazards/#3-hazard-guardrails-unsafemigrationerror-explicit-opt-in
 /migrations/02_online_ddl_and_hazards/#4-preflight-view-materialized-view-dependency-guards
+/migrations/02_online_ddl_and_hazards/#4-online-table-repacking-repacktable
 /migrations/02_online_ddl_and_hazards/#what-postgresql-actually-received
 /migrations/03_versioned_migrations/
 /migrations/03_versioned_migrations/#chapter-3-signed-work-orders
@@ -290,6 +291,7 @@
 /story/08_transactions_locks_queue/#1-advisory-locks-savepoints-and-serializable-retries
 /story/08_transactions_locks_queue/#2-a-transactional-work-queue-with-skip-locked-and-listennotify
 /story/08_transactions_locks_queue/#3-optimistic-concurrency-with-postgresql-xmin-optimisticlockerror
+/story/08_transactions_locks_queue/#4-transaction-scoped-table-locks-txlock-pipelock
 /story/08_transactions_locks_queue/#what-postgresql-actually-received
 /story/act3/
 /story/act3/#act-iii-the-wi-fi-era
@@ -429,6 +431,7 @@
 /assimilation/#the-legacy-elephant-dormitory-slice
 /assimilation/#pathway-a-framework-differences-field-patterns
 /assimilation/#agent-playbook-copy-paste-protocol
+/assimilation/#agent-quick-reference-porting-queries-after-assimilation
 /assimilation/#quick-rule-check-what-changes-vs-what-stays-untouched
 /assimilation/differences/
 /assimilation/differences/#framework-differences-differential-translation-guide
@@ -685,6 +688,7 @@
 /reference/models-and-types/#plpgsql-plpgsql
 /reference/queries-and-dml/
 /reference/queries-and-dml/#queries-dml
+/reference/queries-and-dml/#agent-quick-reference-cheat-sheet
 /reference/queries-and-dml/#select-builders
 /reference/queries-and-dml/#select-select
 /reference/queries-and-dml/#select_expr-select_expr
@@ -836,6 +840,7 @@
 /reference/runtime-and-pool/#transaction-transaction
 /reference/runtime-and-pool/#readtransaction-readtransaction
 /reference/runtime-and-pool/#isolationlevel-isolationlevel
+/reference/runtime-and-pool/#tablelockmode-tablelockmode
 /reference/runtime-and-pool/#pipeline-pipeline
 /reference/runtime-and-pool/#pipehandle-pipehandle
 /reference/runtime-and-pool/#streaming-arrow-split-loading
@@ -1010,6 +1015,7 @@
 /reference/migrations-ops/#migrationplan-migrationplan
 /reference/migrations-ops/#renamecolumn-renamecolumn
 /reference/migrations-ops/#renametable-renametable
+/reference/migrations-ops/#repacktable-repacktable
 /reference/migrations-ops/#restartidentity-restartidentity
 /reference/migrations-ops/#runpython-runpython
 /reference/migrations-ops/#setcolumndefault-setcolumndefault

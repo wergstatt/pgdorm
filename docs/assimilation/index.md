@@ -38,8 +38,8 @@ Instead of repeating the same boilerplate across seven stacks, the Assimilation 
 Give this 5-step loop to any coding agent (or run it yourself) against a staging copy of your PostgreSQL database:
 
 ```bash
-# 1. Inspect the live catalog (read-only, no --app required).
-#    Exit 0 = migratable, Exit 3 = blockers present.
+# 1. Inspect the live catalog (read-only, no --app required; repeat --schema for multi-schema DBs).
+#    Exit 0 = migratable, Exit 3 = blockers present. Check version with `pgdorm --version`.
 #    Note: global flags (--dsn, --schema, --ignore-table, --json) precede the subcommand;
 #    subcommand flags (--type-table, --out, --adoption, --format) follow it.
 pgdorm --dsn "$DATABASE_URL" --schema public \
@@ -130,7 +130,19 @@ async def apply_adoption(
 > **Critical invariant for external transactions:** Always call `plan_adoption(pool, APP.tables, adoption=ADOPTION_MAP, schema=...)` **once before** executing Phase 2 renames, and pass that **same** `ap.plan` to `finalize_external()`. Never re-run `plan_adoption()` after tables have already been renamed — otherwise Phase 4 post-commit steps (`CREATE INDEX CONCURRENTLY`, `UNIQUE USING INDEX`, `SyncTypeTable`) will be skipped! Always run `pgdorm ... status` afterward to verify `pending_ops == 0` in addition to `drift`.
 
 > [!TIP]
-> **Why `pgdorm` stays 100% raw-SQL-free even during complex assimilations:** `pgdorm` intentionally exposes no raw SQL execution API (`pg.Pool.connect(dsn, search_path=...)` only accepts typed queries). When unmanaged views or PL/pgSQL functions need custom SQL adjustments alongside table renames, `execute_plan_tx()` feeds `pgdorm`'s compiled transactional DDL into your external driver (`psycopg` or `psql --single-transaction`), and `finalize_external()` runs online `CONCURRENTLY` / `VALIDATE` / `SyncTypeTable` steps afterward and records the verified snapshot in `_pgdorm`. Note that `TypeTable` `code` values preserve exact enum seed casing (e.g. `'paid'`), so verify `WHERE s.code = '...'` predicates when recreating views.
+> **Why `pgdorm` stays 100% raw-SQL-free even during complex assimilations:** `pgdorm` intentionally exposes no raw SQL execution API (`pg.Pool.connect(dsn, search_path=...)` only accepts typed queries). When unmanaged views or PL/pgSQL functions need custom SQL adjustments alongside table renames, `execute_plan_tx()` feeds `pgdorm`'s compiled transactional DDL into your external driver (`psycopg` or `psql --single-transaction`), and `finalize_external()` runs online `CONCURRENTLY` / `VALIDATE` / `SyncTypeTable` steps afterward and records the verified snapshot in `_pgdorm`. Note that `TypeTable` `code` values preserve exact enum seed casing (e.g. `'paid'`), so verify `WHERE s.code = '...'` predicates when recreating views. When using `--assimilate-enums` to replace legacy PostgreSQL `ENUM` types with `TypeTable` lookups, pass `--allow-destructive` alongside `--allow-breaking` if the plan drops the superseded `ENUM` types.
+
+---
+
+## Agent Quick-Reference (Porting Queries After Assimilation)
+
+| Need | Exact `pgdorm` API |
+| :--- | :--- |
+| **Multi-column SELECT** | `pg.select(T).columns(T.a, T.b)` → typed `tuple[A, B]` (1–8 cols) or `ResultRow` (9+); add `.into(MyRow)` for named dataclasses. |
+| **SQL functions & casts** | `pg.count()`, `pg.sum(x)`, `pg.func("coalesce", a, b)`, `pg.cast(expr, "numeric")`. |
+| **CTEs** | `c = pg.cte("c", q)` → reference via `c.col("name")` (never `.c` or `["..."]`); execute via `pg.with_(c, query=pg.select(c).columns(...))` or `.join_cte(c, on=...)`. |
+| **Transactions & pipelines** | `async with pool.transaction() as tx:` (`await tx.execute(...) -> int`, `await tx.lock(...)`, auto-rollback on error); `async with pool.pipeline() as pipe: h = pipe.add(q)` then read `h.all()` after exiting. |
+| **Offsets & Arrow** | `.offset(n)` works directly (prefer keyset pagination on large tables); convert Arrow streams via `pyarrow.table(await pool.arrow(q))`. |
 
 
 

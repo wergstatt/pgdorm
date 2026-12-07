@@ -236,11 +236,30 @@ async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Roo
 - Oskar's `update_versioned` succeeded and advanced the row's PostgreSQL `xmin`.
 - Maya's stale `update_versioned` matched zero rows and raised `pg.OptimisticLockError` instead of silently overwriting Oskar's edit — so Maya reloaded the fresh row, merged her change, and retried cleanly.
 
+## 4. Transaction-scoped table locks (`tx.lock` / `pipe.lock`)
+
+When a batch job needs a deterministic table-level lock without risking unbounded lock waits or AB-BA lock-order deadlocks, `tx.lock(...)` and `pipe.lock(...)` sort target tables deterministically, require an explicit `timeout=` or `nowait=True`, and fuse `set_config('lock_timeout', ..., true)` with `LOCK TABLE ...` into a single 1-RTT pipeline:
+
+<!-- dorm:code transactions_locks_queue#table_locks_with_timeout -->
+```python title="examples/transactions_locks_queue.py · table_locks_with_timeout" hl_lines="10"
+async def table_locks_with_timeout(pool: pg.Pool, guest: Guest) -> None:
+    # Acquire a deterministic, timeout-guarded table lock fused with the query + COMMIT in 1 RTT.
+    async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        pipe.lock(Guest, mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout="2s")
+        h_pts = pipe.add(
+            pg.select(Guest).columns(Guest.peanut_points).where(Guest.guest_id == guest.guest_id)
+        )
+    (pts,) = h_pts.one()
+    print(f"pipelined table lock verified peanut_points: {pts}")
+    # => pipelined table lock verified peanut_points: 250
+```
+<!-- /dorm:code -->
+
 ## What PostgreSQL actually received
 
 <!-- dorm:wire transactions_locks_queue -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 36 statements in 28 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 41 statements in 29 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 2 statements pipelined ──
@@ -424,6 +443,17 @@ SET message = $1
 WHERE xmin = $2 AND front_desk_note_id = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
 -- → 1 row
+
+-- ── round trip 29 · 5 statements pipelined ──
+BEGIN;
+SELECT set_config($1, $2, $3);
+-- → 1 row
+LOCK TABLE desk.guest IN SHARE ROW EXCLUSIVE MODE;
+SELECT peanut_points
+FROM desk.guest
+WHERE guest_id = $1;
+-- → 1 row
+COMMIT;
 ```
 
 </details>

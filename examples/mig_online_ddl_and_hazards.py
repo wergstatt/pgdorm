@@ -215,9 +215,22 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     # => opted-in migration=<UTC_VER>_drop_legacy_and_widen_int8 in_sync=True
 
 
+def plan_pg19_online_repack() -> None:
+    # Plan a PostgreSQL 19+ online REPACK (CONCURRENTLY, ANALYZE) maintenance step.
+    repack_plan = pgm.compile_plan(
+        (pgm.RepackTable(table="room", concurrently=True, analyze=True),),
+        schema="ops",
+        title="repack_rooms_online",
+    )
+    step = repack_plan.steps[0]
+    print(f"repack sql={step.sql} transactional={step.transactional}")
+    # => repack sql=REPACK (CONCURRENTLY, ANALYZE) ops.room transactional=False
+
+
 async def run(pool: pg.Pool) -> None:
     await online_choreography_and_widenings(pool)
     await hazard_guardrails_and_opt_ins(pool)
+    plan_pg19_online_repack()
 
 
 async def main() -> None:

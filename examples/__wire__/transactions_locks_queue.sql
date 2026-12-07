@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `transactions_locks_queue`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 28
+-- round trips: 29
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -201,3 +201,17 @@ UPDATE ops.front_desk_note
 SET message = $1
 WHERE xmin = $2 AND front_desk_note_id = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin
+
+-- flush 29 · 1 RTT
+-- [1]
+BEGIN
+-- [2] → 1 row
+SELECT set_config($1, $2, $3)
+-- [3]
+LOCK TABLE desk.guest IN SHARE ROW EXCLUSIVE MODE
+-- [4] → 1 row
+SELECT peanut_points
+FROM desk.guest
+WHERE guest_id = $1
+-- [5]
+COMMIT

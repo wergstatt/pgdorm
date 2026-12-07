@@ -310,6 +310,14 @@ Dedicated session wrapper passed to `Pool.connect(..., after_connect=...)` for p
 class Transaction(_WriteExecutor, ReadTransaction):
     def on_commit(self, callback: Callable[[], object]) -> None: ...
     async def advisory_xact_lock(self, key: str) -> None: ...
+    async def lock(
+        self,
+        *tables: type[Table],
+        mode: TableLockMode,
+        timeout: str | timedelta | None = None,
+        nowait: bool = False,
+        reason: str | None = None,
+    ) -> None: ...
     @overload
     async def stage[T: Table](
         self,
@@ -426,12 +434,38 @@ class IsolationLevel(StrEnum):
 
 PostgreSQL transaction isolation level passed to `Pool.transaction(isolation=...)` and `Pool.retry_transaction(isolation=...)`.
 
+### `TableLockMode` {#TableLockMode}
+
+<!-- dorm:sig pgdorm.typing:TableLockMode -->
+```python title="signature"
+class TableLockMode(StrEnum):
+    ACCESS_SHARE = "access_share"
+    ROW_SHARE = "row_share"
+    ROW_EXCLUSIVE = "row_exclusive"
+    SHARE_UPDATE_EXCLUSIVE = "share_update_exclusive"
+    SHARE = "share"
+    SHARE_ROW_EXCLUSIVE = "share_row_exclusive"
+    EXCLUSIVE = "exclusive"
+    ACCESS_EXCLUSIVE = "access_exclusive"
+```
+<!-- /dorm:sig -->
+
+PostgreSQL table lock mode passed to `Transaction.lock(...)` and `Pipeline.lock(...)`. Always pair with `timeout=` or `nowait=True`; `ACCESS_EXCLUSIVE` also requires `reason=...`.
+
 ### `Pipeline` {#Pipeline}
 
 <!-- dorm:sig pgdorm.typing:Pipeline -->
 ```python title="signature"
 class Pipeline:
     def add[RetT](self, stmt: Executable[RetT]) -> PipeHandle[RetT]: ...
+    def lock(
+        self,
+        *tables: type[Table],
+        mode: TableLockMode,
+        timeout: str | timedelta | None = None,
+        nowait: bool = False,
+        reason: str | None = None,
+    ) -> None: ...
     @overload
     def stage[T: Table](
         self,
