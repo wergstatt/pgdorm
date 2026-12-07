@@ -48,25 +48,26 @@ async def test_onboarding_cli_end_to_end(
 
     # Missing DSN returns 1 for standalone onboarding commands.
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    assert await pgm.run_cli(["--schema", pg_db.schema, "audit-schema"]) == 1
-    assert await pgm.run_cli(["--schema", pg_db.schema, "scaffold"]) == 1
+    assert await pgm.run_cli(["adopt", "audit", "--schema", pg_db.schema]) == 1
+    assert await pgm.run_cli(["adopt", "scaffold", "--schema", pg_db.schema]) == 1
     capsys.readouterr()
 
-    # audit-schema text & JSON (with and without live SQL definitions).
-    rc = await pgm.run_cli(["--dsn", pg_db.dsn, "--schema", pg_db.schema, "audit-schema"])
+    # adopt audit text & JSON (with and without live SQL definitions).
+    rc = await pgm.run_cli(["adopt", "audit", "--dsn", pg_db.dsn, "--schema", pg_db.schema])
     assert rc == 0
     out_text = capsys.readouterr().out
     assert "MIGRATABLE" in out_text
 
     rc_json = await pgm.run_cli(
         [
+            "adopt",
+            "audit",
+            "--no-definitions",
             "--dsn",
             pg_db.dsn,
             "--schema",
             pg_db.schema,
             "--json",
-            "audit-schema",
-            "--no-definitions",
         ]
     )
     assert rc_json == 0
@@ -74,16 +75,17 @@ async def test_onboarding_cli_end_to_end(
     assert payload["migratable"] is True
     assert payload["unmanaged_objects"]["rls_policies"]
 
-    # scaffold -> stdout, --json, and --out file.
+    # adopt scaffold -> stdout, --json, and --out file.
     rc_scaf_stdout = await pgm.run_cli(
         [
+            "adopt",
+            "scaffold",
+            "--type-table",
+            "order_statuses",
             "--dsn",
             pg_db.dsn,
             "--schema",
             pg_db.schema,
-            "scaffold",
-            "--type-table",
-            "order_statuses",
         ]
     )
     assert rc_scaf_stdout == 0
@@ -91,14 +93,15 @@ async def test_onboarding_cli_end_to_end(
 
     rc_scaf_json = await pgm.run_cli(
         [
+            "adopt",
+            "scaffold",
+            "--type-table",
+            "order_statuses",
             "--dsn",
             pg_db.dsn,
             "--schema",
             pg_db.schema,
             "--json",
-            "scaffold",
-            "--type-table",
-            "order_statuses",
         ]
     )
     assert rc_scaf_json == 0
@@ -108,36 +111,38 @@ async def test_onboarding_cli_end_to_end(
     models_file = tmp_path / f"onboard_mod_{pg_db.schema}.py"
     rc_scaf_out = await pgm.run_cli(
         [
-            "--dsn",
-            pg_db.dsn,
-            "--schema",
-            pg_db.schema,
+            "adopt",
             "scaffold",
             "--type-table",
             "order_statuses",
             "--out",
             str(models_file),
+            "--dsn",
+            pg_db.dsn,
+            "--schema",
+            pg_db.schema,
         ]
     )
     assert rc_scaf_out == 0
     assert models_file.is_file()
     capsys.readouterr()
 
-    # Load scaffolded module and exercise adopt-plan (text, json, sql).
+    # Load scaffolded module and exercise adopt plan (text, json, sql).
     monkeypatch.syspath_prepend(str(tmp_path))
     mod_name = models_file.stem
     try:
         rc_ap_text = await pgm.run_cli(
             [
+                "adopt",
+                "plan",
+                "--adoption",
+                f"{mod_name}:ADOPTION_MAP",
                 "--dsn",
                 pg_db.dsn,
                 "--schema",
                 pg_db.schema,
                 "--app",
                 f"{mod_name}:APP",
-                "adopt-plan",
-                "--adoption",
-                f"{mod_name}:ADOPTION_MAP",
             ]
         )
         assert rc_ap_text == 0
@@ -146,17 +151,18 @@ async def test_onboarding_cli_end_to_end(
 
         rc_ap_json = await pgm.run_cli(
             [
+                "adopt",
+                "plan",
+                "--adoption",
+                f"{mod_name}:ADOPTION_MAP",
+                "--format",
+                "json",
                 "--dsn",
                 pg_db.dsn,
                 "--schema",
                 pg_db.schema,
                 "--app",
                 f"{mod_name}:APP",
-                "adopt-plan",
-                "--adoption",
-                f"{mod_name}:ADOPTION_MAP",
-                "--format",
-                "json",
             ]
         )
         assert rc_ap_json == 0
@@ -165,17 +171,18 @@ async def test_onboarding_cli_end_to_end(
 
         rc_ap_sql = await pgm.run_cli(
             [
+                "adopt",
+                "plan",
+                "--adoption",
+                f"{mod_name}:ADOPTION_MAP",
+                "--format",
+                "sql",
                 "--dsn",
                 pg_db.dsn,
                 "--schema",
                 pg_db.schema,
                 "--app",
                 f"{mod_name}:APP",
-                "adopt-plan",
-                "--adoption",
-                f"{mod_name}:ADOPTION_MAP",
-                "--format",
-                "sql",
             ]
         )
         assert rc_ap_sql == 0
@@ -206,7 +213,7 @@ async def test_onboarding_cli_blocker_exit_code_and_runner_edges(
             """
         ),
     )
-    rc = await pgm.run_cli(["--dsn", pg_db.dsn, "--schema", pg_db.schema, "audit-schema"])
+    rc = await pgm.run_cli(["adopt", "audit", "--dsn", pg_db.dsn, "--schema", pg_db.schema])
     assert rc == 3
     assert "BLOCKER" in capsys.readouterr().out
 
@@ -317,16 +324,17 @@ async def test_onboarding_catalog_and_cli_remaining_branches(
     assert "DEFERRABLE_CONSTRAINT" in codes
     assert "pos_int" in rep.extras.pg_domains
 
-    # 3. `scaffold` prints warnings to stderr for custom enum column.
+    # 3. `adopt scaffold` prints warnings to stderr for custom enum column.
     rc_scaf = await pgm.run_cli(
         [
+            "adopt",
+            "scaffold",
             "--dsn",
             pg_db.dsn,
             "--schema",
             pg_db.schema,
             "--ignore-table",
             "ext_ft",
-            "scaffold",
         ]
     )
     assert rc_scaf == 0
@@ -354,15 +362,16 @@ async def test_onboarding_catalog_and_cli_remaining_branches(
     try:
         rc_clean = await pgm.run_cli(
             [
+                "adopt",
+                "plan",
+                "--adoption",
+                f"{mod_name}:ADOPTION_MAP",
                 "--dsn",
                 pg_db.dsn,
                 "--schema",
                 pg_db.schema,
                 "--app",
                 f"{mod_name}:APP",
-                "adopt-plan",
-                "--adoption",
-                f"{mod_name}:ADOPTION_MAP",
             ]
         )
         assert rc_clean == 0
@@ -371,28 +380,30 @@ async def test_onboarding_catalog_and_cli_remaining_branches(
         with pytest.raises(ValueError, match="Invalid adoption target"):
             await pgm.run_cli(
                 [
+                    "adopt",
+                    "plan",
+                    "--adoption",
+                    "missing_colon",
                     "--dsn",
                     pg_db.dsn,
                     "--schema",
                     pg_db.schema,
                     "--app",
                     f"{mod_name}:APP",
-                    "adopt-plan",
-                    "--adoption",
-                    "missing_colon",
                 ]
             )
         with pytest.raises(TypeError, match=r"expected pgm\.AdoptionMap"):
             await pgm.run_cli(
                 [
+                    "adopt",
+                    "plan",
+                    "--adoption",
+                    f"{mod_name}:APP",
                     "--dsn",
                     pg_db.dsn,
                     "--schema",
                     pg_db.schema,
                     "--app",
-                    f"{mod_name}:APP",
-                    "adopt-plan",
-                    "--adoption",
                     f"{mod_name}:APP",
                 ]
             )
@@ -466,16 +477,17 @@ async def test_onboarding_modernize_and_uuidv7_surrogate_live(
     out_file = tmp_path / "modern_models.py"
     rc = await pgm.run_cli(
         [
-            "--dsn",
-            pg_db.dsn,
-            "--schema",
-            pg_db.schema,
+            "adopt",
             "scaffold",
             "--modernize",
             "--surrogate-pk",
             "uuidv7",
             "--out",
             str(out_file),
+            "--dsn",
+            pg_db.dsn,
+            "--schema",
+            pg_db.schema,
         ]
     )
     assert rc == 0

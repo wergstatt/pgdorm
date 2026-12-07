@@ -266,12 +266,13 @@ def render_onboarding_matrix(ctx: Ctx, region: Region) -> str:
         (
             "supported",
             "Supported out of the box",
-            "Handled natively by `pgdorm` models and `pgdorm scaffold` without schema rewrites.",
+            "Handled natively by `pgdorm` models and `pgdorm adopt scaffold` "
+            "without schema rewrites.",
         ),
         (
             "migratable",
             "Auto-migratable during assimilation",
-            "Flagged by `pgdorm audit-schema` and automatically planned by `AdoptionMap` + "
+            "Flagged by `pgdorm adopt audit` and automatically planned by `AdoptionMap` + "
             "`plan_adoption()`.",
         ),
         (

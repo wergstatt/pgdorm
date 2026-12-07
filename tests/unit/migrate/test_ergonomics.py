@@ -59,52 +59,61 @@ async def test_cli_init_new_offline_plan_render_and_renames(
     assert await pgm.run_cli(["init", "--package", "mydorm", "--dir", str(tmp_path)]) == 0
     assert "Nothing to create" in capsys.readouterr().out
 
-    # 2. pgdorm new (stdout + --out-dir)
-    assert await pgm.run_cli(["new", "--title", "backfill_phones"]) == 0
+    # 2. pgdorm migration new (stdout + --out-dir)
+    assert await pgm.run_cli(["migration", "new", "--title", "backfill_phones"]) == 0
     assert "MIGRATION = pgm.Migration(" in capsys.readouterr().out
     migs_dir = tmp_path / "mydorm" / "migrations"
-    assert await pgm.run_cli(["new", "--title", "backfill_phones", "--out-dir", str(migs_dir)]) == 0
+    assert (
+        await pgm.run_cli(
+            ["migration", "new", "--title", "backfill_phones", "--out-dir", str(migs_dir)]
+        )
+        == 0
+    )
     assert "Wrote " in capsys.readouterr().out
 
-    # 3. pgdorm plan --offline & render --offline (stdout + --out-dir + --json + --ignore-table)
+    # 3. pgdorm plan --offline & migration render --offline
     monkeypatch.syspath_prepend(str(tmp_path))
     for name in ("mydorm", "mydorm.db", "mydorm.models", "mydorm.migrations"):
         sys.modules.pop(name, None)
-    assert await pgm.run_cli(["--app", "mydorm.db:APP", "plan", "--offline"]) == 0
+    assert await pgm.run_cli(["plan", "--offline", "--app", "mydorm.db:APP"]) == 0
     assert "region" in capsys.readouterr().out
-    assert await pgm.run_cli(["--app", "mydorm.db:APP", "--json", "plan", "--offline"]) == 0
+    assert await pgm.run_cli(["plan", "--offline", "--app", "mydorm.db:APP", "--json"]) == 0
     assert '"steps"' in capsys.readouterr().out
     assert (
         await pgm.run_cli(
             [
+                "plan",
+                "--offline",
                 "--app",
                 "mydorm.db:APP",
                 "--ignore-table",
                 "region",
                 "--ignore-table",
                 "dormitory",
-                "plan",
-                "--offline",
             ]
         )
         == 0
     )
     assert "0 steps" in capsys.readouterr().out
     assert (
-        await pgm.run_cli(["--app", "mydorm.db:APP", "render", "--offline", "--title", "init"]) == 0
+        await pgm.run_cli(
+            ["migration", "render", "--offline", "--title", "init", "--app", "mydorm.db:APP"]
+        )
+        == 0
     )
     assert "= pgm.Migration(" in capsys.readouterr().out
     assert (
         await pgm.run_cli(
             [
-                "--app",
-                "mydorm.db:APP",
+                "migration",
                 "render",
                 "--offline",
                 "--title",
                 "init",
                 "--out-dir",
                 str(migs_dir),
+                "--app",
+                "mydorm.db:APP",
             ]
         )
         == 0
@@ -129,13 +138,12 @@ async def test_cli_init_new_offline_plan_render_and_renames(
     for name in list(sys.modules):
         if name == "mydorm" or name.startswith("mydorm."):
             sys.modules.pop(name, None)
-    assert await pgm.run_cli(["--app", "mydorm.db:APP", "plan", "--offline"]) == 0
+    assert await pgm.run_cli(["plan", "--offline", "--app", "mydorm.db:APP"]) == 0
     assert "region.name -> region.label" in capsys.readouterr().out
     assert (
         await pgm.run_cli(
             [
-                "--app",
-                "mydorm.db:APP",
+                "migration",
                 "render",
                 "--offline",
                 "--title",
@@ -148,6 +156,8 @@ async def test_cli_init_new_offline_plan_render_and_renames(
                 "dormitory=hostel",
                 "--rename-table",
                 "nope=other",
+                "--app",
+                "mydorm.db:APP",
             ]
         )
         == 0
@@ -166,13 +176,14 @@ async def test_cli_init_new_offline_plan_render_and_renames(
         with pytest.raises(ValueError, match="Invalid --rename"):
             await pgm.run_cli(
                 [
-                    "--app",
-                    "mydorm.db:APP",
+                    "migration",
                     "render",
                     "--offline",
                     "--title",
                     "bad",
                     bad_flag,
                     bad_val,
+                    "--app",
+                    "mydorm.db:APP",
                 ]
             )

@@ -2,7 +2,7 @@
 
 [← Assimilation hub](index.md) · **Live test fixture:** [`cases/06_unsupported_blockers/`](../../tests/integration/migrations/onboarding/cases/06_unsupported_blockers/schema.sql)
 
-Honesty matters most when evaluating a migration tool. Certain PostgreSQL schema constructs require a one-time preparation step before `pgdorm` can manage them cleanly — and rather than silently dropping constraints or corrupting data, **`pgdorm audit-schema` flags them up front with `BLOCKER` findings (`migratable: false`, exit code `3`)**.
+Honesty matters most when evaluating a migration tool. Certain PostgreSQL schema constructs require a one-time preparation step before `pgdorm` can manage them cleanly — and rather than silently dropping constraints or corrupting data, **`pgdorm adopt audit` flags them up front with `BLOCKER` findings (`migratable: false`, exit code `3`)**.
 
 Every `BLOCKER` has a concrete path forward: either **prepare the table in PostgreSQL** using one of the copy-pasteable recipes below, or **isolate it with `--ignore-table <name>`** so `pgdorm` assimilates the rest of your database immediately while leaving that table untouched.
 
@@ -205,13 +205,13 @@ CREATE TABLE bookings (
       "summary": "Resolve unsupported schema blockers"
     },
     {
-      "detail": "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
+      "detail": "Run `pgdorm adopt scaffold` and `pgdorm adopt plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
       "order": 2,
       "phase": "ddl",
       "summary": "Scaffold models, review AdoptionMap, and execute transactional DDL"
     },
     {
-      "detail": "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
+      "detail": "Run `finalize_external()` or `pgdorm migration upgrade`, then verify `pgdorm drift`.",
       "order": 3,
       "phase": "post_commit",
       "summary": "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger"
@@ -227,7 +227,7 @@ CREATE TABLE bookings (
 
 ## Pre-Assimilation Preparation Recipes
 
-Use the copy-pasteable PostgreSQL recipes below to prepare an existing database before running `pgdorm assimilate` (or `pgdorm adopt-plan`). Every recipe can be applied incrementally in a staging branch and verified immediately by re-running `pgdorm audit-schema`.
+Use the copy-pasteable PostgreSQL recipes below to prepare an existing database before running `pgdorm adopt scaffold` (or `pgdorm adopt plan`). Every recipe can be applied incrementally in a staging branch and verified immediately by re-running `pgdorm adopt audit`.
 
 ### 1. Classical table inheritance (`PG_TABLE_INHERITANCE`)
 
@@ -275,8 +275,8 @@ Foreign tables (`relkind = 'f'`) live on a remote server and cannot receive loca
 
 ```bash
 # Exclude the foreign table from migration management while assimilating all local tables
-pgdorm audit-schema --dsn "$DATABASE_URL" --ignore-table legacy_fdw_orders
-pgdorm adopt-plan   --dsn "$DATABASE_URL" --ignore-table legacy_fdw_orders
+pgdorm adopt audit --dsn "$DATABASE_URL" --ignore-table legacy_fdw_orders
+pgdorm adopt plan  --dsn "$DATABASE_URL" --ignore-table legacy_fdw_orders
 ```
 
 ```sql
@@ -374,12 +374,12 @@ ALTER TABLE session_cache SET LOGGED;
 
 ## Complete Compatibility & Support Matrix
 
-This matrix is generated directly from `pgdorm.migrate.ONBOARDING_RULES` — the exact same rule registry executed by `pgdorm audit-schema`.
+This matrix is generated directly from `pgdorm.migrate.ONBOARDING_RULES` — the exact same rule registry executed by `pgdorm adopt audit`.
 
 <!-- dorm:onboarding-matrix -->
 ### Supported out of the box
 
-Handled natively by `pgdorm` models and `pgdorm scaffold` without schema rewrites.
+Handled natively by `pgdorm` models and `pgdorm adopt scaffold` without schema rewrites.
 
 | Rule code | Severity | Feature / pattern | Recommended action |
 | :--- | :---: | :--- | :--- |
@@ -390,7 +390,7 @@ Handled natively by `pgdorm` models and `pgdorm scaffold` without schema rewrite
 
 ### Auto-migratable during assimilation
 
-Flagged by `pgdorm audit-schema` and automatically planned by `AdoptionMap` + `plan_adoption()`.
+Flagged by `pgdorm adopt audit` and automatically planned by `AdoptionMap` + `plan_adoption()`.
 
 | Rule code | Severity | Feature / pattern | Recommended action |
 | :--- | :---: | :--- | :--- |
@@ -441,7 +441,7 @@ Detected as `BLOCKER` findings (`migratable=false`, CLI exit code `3`). Resolve 
 
 ## Reporting an assimilation bug (schema-first TDD)
 
-Hit a PostgreSQL schema that `audit-schema`, `scaffold`, or `plan_adoption` handles poorly? You don't need to share application code — attach a minimal `.sql` reproducer modeled on `tests/integration/migrations/onboarding/cases/`:
+Hit a PostgreSQL schema that `pgdorm adopt audit`, `pgdorm adopt scaffold`, or `plan_adoption` handles poorly? You don't need to share application code — attach a minimal `.sql` reproducer modeled on `tests/integration/migrations/onboarding/cases/`:
 
 ```sql
 -- schema.sql: minimal PostgreSQL DDL reproducing the issue

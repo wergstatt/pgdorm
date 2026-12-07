@@ -14,13 +14,13 @@ Because `pgdorm-wire` speaks the PostgreSQL v3 binary protocol directly in Rust,
 Before migrating any application code, point `pgdorm doctor` at your cloud database (read-only by default; add `--write-probe` to also test `pg_temp`, `UNNEST`, and `RETURNING OLD/NEW` inside an immediately rolled-back transaction):
 
 ```bash
-pgdorm --dsn "$DATABASE_URL" doctor --write-probe
+pgdorm doctor --write-probe --dsn "$DATABASE_URL"
 ```
 
 Behind a transaction pooler (Neon `-pooler`, Supabase Supavisor, AWS RDS Proxy, Azure PgBouncer):
 
 ```bash
-pgdorm --dsn "$DATABASE_URL" --pool-mode transaction doctor --write-probe
+pgdorm doctor --write-probe --dsn "$DATABASE_URL" --pool-mode transaction
 ```
 
 *(If running from a source clone of this repository, prefix commands with `uv run --no-sync`.)*

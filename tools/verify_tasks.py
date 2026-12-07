@@ -166,9 +166,14 @@ def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
         ' && uv run --no-sync python tools/dist_smoke_check.py --dist-dir "$tmp/dist" --mode dev'
         ' && uv venv "$tmp/venv" --python 3.15'
         ' && uv pip install --python "$tmp/venv/bin/python" "$tmp"/dist/pgdorm-*.whl'
-        ' && "$tmp/venv/bin/python" -c "import pathlib, sys, pgdorm; '
+        ' && "$tmp/venv/bin/python" -c "import pathlib, sys, pgdorm, pgdorm.migrate; '
         "assert 'pydantic' not in sys.modules; "
+        "assert 'cyclopts' not in sys.modules; "
         "assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()\""
+        ' && (out=$("$tmp/venv/bin/pgdorm" --help 2>&1); rc=$?; '
+        'test "$rc" -eq 1 && echo "$out" | grep -q "pgdorm\\[cli\\]")'
+        ' && whl=$(echo "$tmp"/dist/pgdorm-*.whl)'
+        ' && uv pip install --python "$tmp/venv/bin/python" "${whl}[cli]"'
         ' && "$tmp/venv/bin/pgdorm" --help > /dev/null'
         ' && if uv python find 3.15t >/dev/null 2>&1; then uv venv "$tmp/ft" --python 3.15t'
         ' && uv pip install --python "$tmp/ft/bin/python" "$tmp"/dist/pgdorm-*.whl'
@@ -264,6 +269,8 @@ def build_tasks(
                 name="docs-a11y",
                 cmd=(
                     "uvx",
+                    "--with",
+                    "cyclopts",
                     "--with",
                     "playwright",
                     "--with",

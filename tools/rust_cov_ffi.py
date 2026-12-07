@@ -8,7 +8,6 @@ Stdlib-only and Python 3.11+ compatible so local `tools/verify.py` and GitLab CI
 (`rust:1-slim-bookworm`) execute the exact same code path.
 """
 
-import argparse
 import json
 import os
 import shutil
@@ -19,6 +18,9 @@ import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
+
+from cyclopts import App, Parameter
 
 from rust_cov_check import (
     DEFAULT_BUDGET,
@@ -325,40 +327,55 @@ def _cmd_combine_ci(
     return _evaluate_combined(report, budget_path=budget_path, update_budget=update_budget)
 
 
-def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Cross-FFI 4-crate Rust LLVM coverage harness.")
-    sub = parser.add_subparsers(dest="cmd", required=True)
+_APP = App(
+    name="rust_cov_ffi.py",
+    help="Cross-FFI 4-crate Rust LLVM coverage harness.",
+)
 
-    p_prep = sub.add_parser("prepare", help="Build instrumented wheel overlay & run cargo tests.")
-    p_prep.add_argument("--work-dir", type=Path, required=True)
 
-    p_comb = sub.add_parser("combine", help="Merge cargo + pytest profraws and check floors.")
-    p_comb.add_argument("--work-dir", type=Path, required=True)
-    p_comb.add_argument("--budget", type=Path, default=DEFAULT_BUDGET)
-    p_comb.add_argument("--update-budget", action="store_true")
+@_APP.command(name="prepare", help="Build instrumented wheel overlay & run cargo tests.")
+def _cli_prepare(
+    *,
+    work_dir: Annotated[Path, Parameter(help="Working directory for instrumented artifacts.")],
+) -> int:
+    return _cmd_prepare(work_dir)
 
-    p_ci = sub.add_parser("combine-ci", help="Merge CI wheel + profraw artifacts with cargo tests.")
-    p_ci.add_argument("--cov-wheel-dir", type=Path, required=True)
-    p_ci.add_argument("--profraw-dir", type=Path, required=True)
-    p_ci.add_argument("--budget", type=Path, default=DEFAULT_BUDGET)
-    p_ci.add_argument("--update-budget", action="store_true")
 
-    return parser.parse_args(argv)
+@_APP.command(name="combine", help="Merge cargo + pytest profraws and check floors.")
+def _cli_combine(
+    *,
+    work_dir: Annotated[Path, Parameter(help="Working directory containing rust-prof + manifest.")],
+    budget: Annotated[Path, Parameter(help="Path to budget.toml.")] = DEFAULT_BUDGET,
+    update_budget: Annotated[
+        bool, Parameter(negative="", help="Ratchet budget floors to current coverage.")
+    ] = False,
+) -> int:
+    ratchet = update_budget or os.environ.get("PGDORM_UPDATE_RUST_COV_BUDGET") == "1"
+    return _cmd_combine(work_dir, budget_path=budget, update_budget=ratchet)
+
+
+@_APP.command(name="combine-ci", help="Merge CI wheel + profraw artifacts with cargo tests.")
+def _cli_combine_ci(
+    *,
+    cov_wheel_dir: Annotated[Path, Parameter(help="Directory containing instrumented wheel.")],
+    profraw_dir: Annotated[Path, Parameter(help="Directory containing pytest .profraw files.")],
+    budget: Annotated[Path, Parameter(help="Path to budget.toml.")] = DEFAULT_BUDGET,
+    update_budget: Annotated[
+        bool, Parameter(negative="", help="Ratchet budget floors to current coverage.")
+    ] = False,
+) -> int:
+    ratchet = update_budget or os.environ.get("PGDORM_UPDATE_RUST_COV_BUDGET") == "1"
+    return _cmd_combine_ci(
+        cov_wheel_dir,
+        profraw_dir,
+        budget_path=budget,
+        update_budget=ratchet,
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _parse_args(argv)
-    if args.cmd == "prepare":
-        return _cmd_prepare(args.work_dir)
-    update_budget = args.update_budget or os.environ.get("PGDORM_UPDATE_RUST_COV_BUDGET") == "1"
-    if args.cmd == "combine":
-        return _cmd_combine(args.work_dir, budget_path=args.budget, update_budget=update_budget)
-    return _cmd_combine_ci(
-        args.cov_wheel_dir,
-        args.profraw_dir,
-        budget_path=args.budget,
-        update_budget=update_budget,
-    )
+    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
+    return res if isinstance(res, int) else 0
 
 
 if __name__ == "__main__":

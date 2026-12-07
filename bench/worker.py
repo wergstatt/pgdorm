@@ -1,12 +1,14 @@
 """Isolated per-ORM subprocess worker for clean CPU, memory, and wire-RTT measurement."""
 
-import argparse
 import asyncio
 import json
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
 from urllib.parse import urlparse
+
+from cyclopts import App, Parameter
 
 from bench.adapters import load_adapter
 from bench.base import (
@@ -653,22 +655,33 @@ async def run_worker(
         await adapter.close()
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Isolated per-ORM benchmark worker.")
-    parser.add_argument("--adapter", required=True)
-    parser.add_argument("--dsn", required=True)
-    parser.add_argument("--scale", choices=tuple(SCALES), default="full")
-    parser.add_argument("--scenarios", required=True, help="Comma-separated scenario slugs.")
-    parser.add_argument("--repeats", type=int, default=None)
-    parser.add_argument("--warmup", type=int, default=None)
-    parser.add_argument("--out", required=True, help="Output JSON path for this worker.")
-    parser.add_argument("--allow-debug", action="store_true")
-    args = parser.parse_args()
-    if args.adapter == "pgdorm":
-        ensure_release_pgdorm(allow_debug=args.allow_debug)
-    scenarios = [s.strip() for s in args.scenarios.split(",") if s.strip()]
-    coro = run_worker(args.adapter, args.dsn, args.scale, scenarios, args.repeats, args.warmup)
-    Path(args.out).write_text(json.dumps(asyncio.run(coro), indent=2) + "\n", encoding="utf-8")
+_APP = App(
+    name="python -m bench.worker",
+    help="Isolated per-ORM benchmark worker.",
+)
+
+
+@_APP.default
+def _run_cli(
+    *,
+    adapter: Annotated[str, Parameter(help="ORM adapter slug.")],
+    dsn: Annotated[str, Parameter(help="PostgreSQL DSN.")],
+    scenarios: Annotated[str, Parameter(help="Comma-separated scenario slugs.")],
+    out: Annotated[Path, Parameter(help="Output JSON path for this worker.")],
+    scale: Annotated[Literal["quick", "full"], Parameter(help="Dataset scale.")] = "full",
+    repeats: Annotated[int | None, Parameter(help="Override repeat count.")] = None,
+    warmup: Annotated[int | None, Parameter(help="Override warmup count.")] = None,
+    allow_debug: Annotated[bool, Parameter(negative="", help="Allow debug _pgdorm build.")] = False,
+) -> None:
+    if adapter == "pgdorm":
+        ensure_release_pgdorm(allow_debug=allow_debug)
+    scenario_list = [s.strip() for s in scenarios.split(",") if s.strip()]
+    coro = run_worker(adapter, dsn, scale, scenario_list, repeats, warmup)
+    out.write_text(json.dumps(asyncio.run(coro), indent=2) + "\n", encoding="utf-8")
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    _APP(list(argv) if argv is not None else None, result_action="return_value")
 
 
 if __name__ == "__main__":

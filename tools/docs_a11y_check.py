@@ -5,10 +5,10 @@ Runs headless Chrome (system Chrome channel via Playwright) + axe-core across ev
 workers, plus targeted layout and night-shift code-theme assertions.
 
 Usage:
-    uvx --with playwright --with axe-playwright-python python tools/docs_a11y_check.py
+    uvx --with cyclopts --with playwright --with axe-playwright-python \
+        python tools/docs_a11y_check.py
 """
 
-import argparse
 import functools
 import http.server
 import importlib
@@ -21,8 +21,10 @@ from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import urlparse
+
+from cyclopts import App, Parameter
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SITE_DIR = REPO_ROOT / "site"
@@ -289,16 +291,22 @@ def _select_paths(all_paths: list[str], *, full: bool) -> list[str]:
     return chosen or all_paths
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Docs a11y & responsive DOM audit.")
-    parser.add_argument("--all", action="store_true", help="Audit every page in sitemap.xml.")
-    args = parser.parse_args(argv)
+_APP = App(name="docs_a11y_check.py", help="Docs a11y & responsive DOM audit.")
 
+
+@_APP.default
+def _run_cli(
+    *,
+    audit_all: Annotated[
+        bool,
+        Parameter(name="--all", negative="", help="Audit every page in sitemap.xml."),
+    ] = False,
+) -> int:
     if not (SITE_DIR / "index.html").is_file():
         print("FAIL: site/index.html missing; run `mkdocs build --strict` first.", file=sys.stderr)
         return 1
     all_paths = _discover_paths(SITE_DIR)
-    full_audit = bool(args.all) or _theme_or_layout_changed()
+    full_audit = audit_all or _theme_or_layout_changed()
     paths = _select_paths(all_paths, full=full_audit)
     server, port = _start_server(SITE_DIR)
     try:
@@ -319,6 +327,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"OK: {len(paths)} {scope} pages x 3 modes passed axe-core + layout + night-shift checks."
     )
     return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
+    return res if isinstance(res, int) else 0
 
 
 if __name__ == "__main__":

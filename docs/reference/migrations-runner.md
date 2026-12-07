@@ -408,7 +408,7 @@ class AdoptOutputFormat(StrEnum):
 ```
 <!-- /dorm:sig -->
 
-CLI output format for `adopt-plan` (`TEXT`, `JSON`, `SQL`).
+CLI output format for `pgdorm adopt plan` (`TEXT`, `JSON`, `SQL`).
 
 ### `Confidence` {#Confidence}
 

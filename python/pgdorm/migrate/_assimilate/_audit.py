@@ -445,7 +445,7 @@ def _build_workflow_steps(
     _add(
         OnboardingPhase.DDL,
         "Scaffold models, review AdoptionMap, and execute transactional DDL",
-        "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a "
+        "Run `pgdorm adopt scaffold` and `pgdorm adopt plan` (use `execute_plan_tx` inside a "
         "psycopg3 transaction when recreating views/functions atomically).",
     )
     if extras.views or extras.routines:
@@ -458,7 +458,7 @@ def _build_workflow_steps(
     _add(
         OnboardingPhase.POST_COMMIT,
         "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger",
-        "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
+        "Run `finalize_external()` or `pgdorm migration upgrade`, then verify `pgdorm drift`.",
     )
     return tuple(steps)
 

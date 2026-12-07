@@ -285,7 +285,7 @@ async def test_drift_without_tables_and_adopt_apply_cli(pg_db: TestDB, tmp_path:
     # Scaffold into a directory path (trailing slash) creates the dir and writes models.py.
     out_dir = tmp_path / "scaffold_dir"
     rc_scaf = await pgm.run_cli(
-        ["--dsn", pg_db.dsn, "--schema", schema, "scaffold", "--out", f"{out_dir}/"]
+        ["adopt", "scaffold", "--out", f"{out_dir}/", "--dsn", pg_db.dsn, "--schema", schema]
     )
     assert rc_scaf == 0
     assert (out_dir / "models.py").is_file()
@@ -306,17 +306,18 @@ async def test_drift_without_tables_and_adopt_apply_cli(pg_db: TestDB, tmp_path:
     sys.path.insert(0, str(tmp_path))
     try:
         base_args = [
+            "adopt",
+            "apply",
+            "--adoption",
+            "adopt_cli_app:ADOPTION",
+            "--title",
+            "adopt_cat",
             "--dsn",
             pg_db.dsn,
             "--app",
             "adopt_cli_app:APP",
             "--schema",
             "core",
-            "adopt-apply",
-            "--adoption",
-            "adopt_cli_app:ADOPTION",
-            "--title",
-            "adopt_cat",
         ]
         assert await pgm.run_cli(base_args) == 0
         assert await pgm.run_cli(base_args) == 0

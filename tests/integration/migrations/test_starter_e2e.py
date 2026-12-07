@@ -26,16 +26,17 @@ async def test_starter_project_cli_end_to_end(
     assert (
         await pgm.run_cli(
             [
-                "--app",
-                "dorm.db:APP",
-                "--schema",
-                pg_db.schema,
+                "migration",
                 "render",
                 "--offline",
                 "--title",
                 "initial_schema",
                 "--out-dir",
                 str(migs_dir),
+                "--app",
+                "dorm.db:APP",
+                "--schema",
+                pg_db.schema,
             ]
         )
         == 0
@@ -58,17 +59,18 @@ async def test_starter_project_cli_end_to_end(
     assert (
         await pgm.run_cli(
             [
+                "migration",
+                "render",
+                "--title",
+                "live_rename_noop",
+                "--rename",
+                "guest.phone=contact_phone",
                 "--app",
                 "dorm.db:APP",
                 "--dsn",
                 pg_info.dsn,
                 "--schema",
                 pg_db.schema,
-                "render",
-                "--title",
-                "live_rename_noop",
-                "--rename",
-                "guest.phone=contact_phone",
             ]
         )
         == 0

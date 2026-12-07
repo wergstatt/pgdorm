@@ -19,13 +19,9 @@ from pgdorm.migrate._assimilate import (
 )
 from pgdorm.migrate._catalog import MigrationError, introspect_schema, introspect_schemas
 from pgdorm.migrate._cli._commands import run_app_command, run_init_command, run_new_command
+from pgdorm.migrate._cli._config import import_migration_app, load_pyproject_config
 from pgdorm.migrate._cli._format import format_plan
 from pgdorm.migrate._cli._offline import format_rename_hints, plan_offline
-from pgdorm.migrate._cli._parser import (
-    import_migration_app,
-    load_pyproject_config,
-    parse_cli_args,
-)
 from pgdorm.migrate._cli._types import (
     AppCmd,
     AppContext,
@@ -44,6 +40,7 @@ from pgdorm.migrate._cli._types import (
 )
 from pgdorm.migrate._plan import MigrationApp, render_python_migration
 from pgdorm.runtime import Pool, doctor
+lazy from pgdorm.migrate._cli._parser import parse_cli_args
 
 
 def _effective_ignore_tables(
@@ -183,7 +180,7 @@ async def _run_scaffold(common: CommonOptions, cmd: ScaffoldCmd, dsn: str) -> in
         out_path = resolve_scaffold_out_path(cmd.out, is_dir=cmd.out_is_dir)
         out_path.write_text(scaf.code, encoding="utf-8")
         print(f"Wrote {len(scaf.table_names)} table(s) to {out_path}")
-        print(f"Next: pgdorm --app {module_hint_for_path(out_path)}:APP adopt-plan")
+        print(f"Next: pgdorm adopt plan --app {module_hint_for_path(out_path)}:APP")
     elif common.as_json:
         payload = {
             "table_names": list(scaf.table_names),
@@ -321,8 +318,20 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
 
 
 async def run_cli(argv: Sequence[str]) -> int:
-    common, cmd = parse_cli_args(list(argv))
-    return await _dispatch(common, cmd)
+    try:
+        parsed = parse_cli_args(list(argv))
+    except ModuleNotFoundError as exc:  # pragma: no cover - verified without [cli] in wheel smoke
+        if exc.name == "cyclopts":
+            print(
+                "Error: the `pgdorm` CLI requires the optional 'cli' extra.\n"
+                'Install it with: uv add "pgdorm[cli]" (or pip install "pgdorm[cli]").',
+                file=sys.stderr,
+            )
+            return 1
+        raise
+    if parsed is None:
+        return 0
+    return await _dispatch(parsed.common, parsed.cmd)
 
 
 def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - console entrypoint

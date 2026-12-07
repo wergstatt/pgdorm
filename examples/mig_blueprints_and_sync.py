@@ -174,7 +174,7 @@ async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
     print(f"catalog tables: {[r.relname for r in rel_rows]}")
     # => catalog tables: []
 
-    # Inspect the self-hosted _pgdorm ledger (`pgdorm history`).
+    # Inspect the self-hosted _pgdorm ledger (`pgdorm migration history`).
     history = await pgm.migration_history(pool)
     steps = await pgm.migration_steps(pool, migration_id=history[-1].migration_id)
     events = await pgm.migration_events(pool, migration_id=history[-1].migration_id)

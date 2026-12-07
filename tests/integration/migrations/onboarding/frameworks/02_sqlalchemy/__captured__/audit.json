@@ -324,13 +324,13 @@
   },
   "workflow_steps": [
     {
-      "detail": "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
+      "detail": "Run `pgdorm adopt scaffold` and `pgdorm adopt plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
       "order": 1,
       "phase": "ddl",
       "summary": "Scaffold models, review AdoptionMap, and execute transactional DDL"
     },
     {
-      "detail": "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
+      "detail": "Run `finalize_external()` or `pgdorm migration upgrade`, then verify `pgdorm drift`.",
       "order": 2,
       "phase": "post_commit",
       "summary": "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger"

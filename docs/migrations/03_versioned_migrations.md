@@ -21,8 +21,8 @@
 
 Declarative `sync_schema()` (Mode A) is unbeatable for local development and simple services, but multi-environment production teams want **immutable, code-reviewed releases** committed to version control. Mode B gives you plain typed Python `pgm.Migration` dataclasses bundled in a `pgm.MigrationApp` — no magic folder scanner, no template files, no raw SQL:
 
-1. render a Python `pgm.Migration` constant straight from a live plan with `pgm.render_python_migration()` (`pgdorm render --title ...`),
-2. apply versioned releases with `pgm.upgrade_schema()` (`pgdorm upgrade`, `mode=VERSIONED`),
+1. render a Python `pgm.Migration` constant straight from a live plan with `pgm.render_python_migration()` (`pgdorm migration render --title ...`),
+2. apply versioned releases with `pgm.upgrade_schema()` (`pgdorm migration upgrade`, `mode=VERSIONED`),
 3. catch an accidental drop+recreate rename with `pgm.detect_potential_renames()` and author an explicit `pgm.RenameColumn(...)` inside `MigrationApp` so live data survives untouched,
 4. verify tamper-proof history via `pgm.ChecksumMismatchError` and `pgm.HistoryDivergenceError`.
 
@@ -210,7 +210,7 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
 | Situation | Recommended Mode | Why |
 | :--- | :--- | :--- |
 | Local dev, prototypes, test schemas, ephemeral review apps | **Mode A (`pgdorm sync --title ...`)** | Zero migration files; diffs live `pg_catalog` against `models.py` directly |
-| Production services, multi-step expand-contract, data backfills, column renames | **Mode B (`pgdorm upgrade`)** | Reviewed, immutable, MD5-UUID-checksummed `pgm.Migration` history |
+| Production services, multi-step expand-contract, data backfills, column renames | **Mode B (`pgdorm migration upgrade`)** | Reviewed, immutable, MD5-UUID-checksummed `pgm.Migration` history |
 
 ### Recommended directory layout (Mode B)
 
@@ -219,7 +219,7 @@ app/
 ├── models.py                              # Single live source of truth (current pg.Table classes)
 └── migrations/
     ├── __init__.py                        # Exports `APP = pgm.MigrationApp(schemas=(...), tables=..., migrations=(...))`
-    ├── 20261203_fxkrmq_initial.py         # Generated via `pgdorm render --title initial --out-dir app/migrations`
+    ├── 20261203_fxkrmq_initial.py         # Generated via `pgdorm migration render --title initial --out-dir app/migrations`
     └── 20261204_bkmqpt_add_loyalty.py     # Self-contained ops — never imports mutable classes from app/models.py
 ```
 
@@ -236,14 +236,14 @@ app = "myapp.db:APP"
 > **Why committed Mode B migrations should be self-contained:**
 > The runnable script keeps stage snapshots in memory only so one short script can run end-to-end. In a real repository with a single `app/models.py`, **never** reference live `models.py` classes inside old migrations — if a later PR renames or drops a column on `models.py`, every historical migration referencing that class would break or change its MD5 `UUID` checksum (`ChecksumMismatchError`).
 >
-> Instead, generate each revision with `pgdorm render --title "..." --out-dir app/migrations`: it stamps a monotonic UTC version automatically and emits **self-contained** ops (`pgm.TableSnapshot.from_dict(...)`, literal table/column names) whose checksum never drifts when `app/models.py` moves on.
+> Instead, generate each revision with `pgdorm migration render --title "..." --out-dir app/migrations`: it stamps a monotonic UTC version automatically and emits **self-contained** ops (`pgm.TableSnapshot.from_dict(...)`, literal table/column names) whose checksum never drifts when `app/models.py` moves on.
 
 ### Running upgrades in CI / deploy & multi-replica startup
 
-Run `pgdorm upgrade` as a dedicated **pre-deploy release step** (Kubernetes `Job`, GitLab CI deploy stage, or Fly/Render `release_command`) rather than inside every web worker's startup:
+Run `pgdorm migration upgrade` as a dedicated **pre-deploy release step** (Kubernetes `Job`, GitLab CI deploy stage, or Fly/Render `release_command`) rather than inside every web worker's startup:
 
 ```bash
-pgdorm --dsn "$DATABASE_URL" upgrade
+pgdorm migration upgrade --dsn "$DATABASE_URL"
 ```
 
 Configure lock timeouts and retries directly on `MigrationApp(lock_timeout="2s", lock_retries=3)` (or `upgrade_schema(..., lock_policy=LockPolicy(...))`). If multiple replicas *do* invoke `upgrade_schema()` concurrently, `_pgdorm.migration` acquires a database-backed lease (`MigrationLockError` on contention, configurable via `LockPolicy(lease_seconds=...)`) so two runners never double-apply the same revision.

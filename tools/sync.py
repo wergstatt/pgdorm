@@ -13,12 +13,14 @@ Default `--fast` (~3s, 0 Docker) runs in strict topological order:
   4. All `--fast` steps in topological order.
 """
 
-import argparse
 import subprocess
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
+
+from cyclopts import App, Parameter
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -90,31 +92,41 @@ def run_plan(steps: Sequence[SyncStep], *, dry_run: bool = False, cwd: Path = RE
     return 0
 
 
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="tools/sync.py", description=__doc__)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument(
-        "--fast",
-        action="store_true",
-        help="Run fast 0-Docker sync steps only (default).",
-    )
-    mode.add_argument(
-        "--live",
-        action="store_true",
-        help="Run live PG 18 snapshot updates before the fast sync steps.",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Print the planned commands in order without executing them.",
-    )
-    return parser.parse_args(argv)
+_APP = App(name="tools/sync.py", help=__doc__)
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = parse_args(argv)
-    plan = build_plan(live=bool(args.live))
-    return run_plan(plan, dry_run=bool(args.dry_run))
+@_APP.default
+def _run_cli(
+    *,
+    fast: Annotated[
+        bool,
+        Parameter(negative="", help="Run fast 0-Docker sync steps only (default)."),
+    ] = False,
+    live: Annotated[
+        bool,
+        Parameter(
+            negative="",
+            help="Run live PG 19 snapshot updates before the fast sync steps.",
+        ),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        Parameter(
+            negative="",
+            help="Print the planned commands in order without executing them.",
+        ),
+    ] = False,
+) -> int:
+    if fast and live:
+        print("Error: --fast and --live are mutually exclusive.", file=sys.stderr)
+        return 2
+    plan = build_plan(live=live)
+    return run_plan(plan, dry_run=dry_run)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
+    return res if isinstance(res, int) else 0
 
 
 if __name__ == "__main__":

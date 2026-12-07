@@ -277,7 +277,7 @@ verify-release:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
   script:
     - git fetch --tags || true
-    - uv run --no-project --with packaging python3 tools/release.py verify --check-unique --check-pypi --write-notes release_notes.md --write-dotenv release.env --write-verify-suite verify-suite.yml
+    - uv run --no-project --with packaging --with cyclopts python3 tools/release.py verify --check-unique --check-pypi --write-notes release_notes.md --write-dotenv release.env --write-verify-suite verify-suite.yml
     - cat release.env
     - cat release_notes.md
   artifacts:
@@ -318,6 +318,10 @@ run-verify-suite:
         curl -LsSf https://github.com/taiki-e/cargo-llvm-cov/releases/latest/download/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz \
           | tar -xzf - -C /usr/local/bin
       fi
+    - |
+      if ! command -v uv >/dev/null 2>&1; then
+        curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+      fi
   script:
     - cargo fmt --all -- --check
     - cargo clippy --locked --workspace --exclude pgdorm-py --all-targets -- -D warnings
@@ -325,9 +329,9 @@ run-verify-suite:
     - |
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
         git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --depth=50 || true
-        python3 tools/rust_cov_check.py --cobertura rust-coverage.xml --diff-base "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" --check-base-ratchet "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
+        uv run --no-project --with cyclopts python3 tools/rust_cov_check.py --cobertura rust-coverage.xml --diff-base "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" --check-base-ratchet "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
       else
-        python3 tools/rust_cov_check.py --cobertura rust-coverage.xml
+        uv run --no-project --with cyclopts python3 tools/rust_cov_check.py --cobertura rust-coverage.xml
       fi
   artifacts:
     when: always
@@ -525,11 +529,14 @@ wheel-smoke-test:
     - job: build-dev-wheel
       artifacts: true
   script:
-    - python3 tools/dist_smoke_check.py --dist-dir dist --mode dev
+    - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode dev
     - uv venv /tmp/smoke --python 3.15
     - uv pip install --python /tmp/smoke/bin/python dist/pgdorm-*.whl
-    - /tmp/smoke/bin/python -c "import pathlib, sys, pgdorm; print('pgdorm', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
+    - /tmp/smoke/bin/python -c "import pathlib, sys, pgdorm, pgdorm.migrate; print('pgdorm', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
+    - 'out=$(/tmp/smoke/bin/pgdorm --help 2>&1) && exit 1 || echo "$out" | grep -q "pgdorm\[cli\]"'
+    - whl=$(echo dist/pgdorm-*.whl) && uv pip install --python /tmp/smoke/bin/python "${whl}[cli]"
     - /tmp/smoke/bin/pgdorm --help
+    - /tmp/smoke/bin/python -c "import sys, pgdorm, cyclopts; assert 'pydantic' not in sys.modules"
     - uv venv /tmp/smoke-ft --python 3.15t
     - uv pip install --python /tmp/smoke-ft/bin/python dist/pgdorm-*.whl
     - /tmp/smoke-ft/bin/python -c "import sys, pgdorm; assert sys._is_gil_enabled() is False; print('pgdorm 3.15t free-threaded OK:', pgdorm.__version__)"
@@ -551,10 +558,11 @@ release-smoke-test:
     - job: build-wheel-linux-aarch64
       artifacts: true
   script:
-    - python3 tools/dist_smoke_check.py --dist-dir dist --mode release
+    - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode release
     - uv venv /tmp/rel-smoke --python 3.15
     - uv pip install --python /tmp/rel-smoke/bin/python dist/pgdorm-*x86_64.whl
-    - /tmp/rel-smoke/bin/python -c "import os, sys, pgdorm; expected = os.environ['RELEASE_VERSION']; assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules"
+    - /tmp/rel-smoke/bin/python -c "import os, sys, pgdorm, pgdorm.migrate; expected = os.environ['RELEASE_VERSION']; assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules"
+    - whl=$(echo dist/pgdorm-*x86_64.whl) && uv pip install --python /tmp/rel-smoke/bin/python "${whl}[cli]"
     - /tmp/rel-smoke/bin/pgdorm --help
     - uv venv /tmp/rel-smoke-ft --python 3.15t
     - uv pip install --python /tmp/rel-smoke-ft/bin/python dist/pgdorm-*x86_64.whl
@@ -665,10 +673,14 @@ rust-coverage-combine:
       artifacts: true
   before_script:
     - !reference [.rust-toolchain, before_script]
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends python3
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates python3
     - rustup component add llvm-tools-preview
+    - |
+      if ! command -v uv >/dev/null 2>&1; then
+        curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+      fi
   script:
-    - python3 tools/rust_cov_ffi.py combine-ci --cov-wheel-dir dist-cov --profraw-dir rust-prof
+    - uv run --no-project --with cyclopts python3 tools/rust_cov_ffi.py combine-ci --cov-wheel-dir dist-cov --profraw-dir rust-prof
   rules:
     - *is-mr
     - *is-web-or-schedule

@@ -9,7 +9,6 @@ Usage:
     uv run --no-sync python -m bench.orm_benchmarks.run --iterations 1000 --concurrents 10
 """
 
-import argparse
 import json
 import math
 import os
@@ -18,11 +17,13 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import psycopg
+from cyclopts import App, Parameter
 
 from bench.run import cpu_model, pg_server_version, ram_gb, vcs_revision
 from pgdorm.testing import postgres_container
@@ -335,36 +336,43 @@ def _run_suite(
     }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Run upstream tortoise/orm-benchmarks verbatim alongside pgdorm on PG 18."
-    )
-    parser.add_argument(
-        "--upstream-dir",
-        type=Path,
-        default=None,
-        help="Optional local clone of tortoise/orm-benchmarks (clones fresh if omitted).",
-    )
-    parser.add_argument("--contenders", help="Comma-separated contender subset.")
-    parser.add_argument("--iterations", type=int, default=1000)
-    parser.add_argument("--concurrents", type=int, default=10)
-    parser.add_argument("--output", default=str(DEFAULT_OUTPUT))
-    args = parser.parse_args()
+_APP = App(
+    name="python -m bench.orm_benchmarks.run",
+    help="Run upstream tortoise/orm-benchmarks verbatim alongside pgdorm on PG 18+.",
+)
 
-    contenders = (
-        [c.strip() for c in args.contenders.split(",") if c.strip()]
-        if args.contenders
+
+@_APP.default
+def _run_cli(
+    *,
+    upstream_dir: Annotated[
+        Path | None,
+        Parameter(
+            help="Optional local clone of tortoise/orm-benchmarks (clones fresh if omitted)."
+        ),
+    ] = None,
+    contenders: Annotated[str | None, Parameter(help="Comma-separated contender subset.")] = None,
+    iterations: Annotated[int, Parameter(help="Benchmark iteration count.")] = 1000,
+    concurrents: Annotated[int, Parameter(help="Concurrency level.")] = 10,
+    output: Annotated[Path, Parameter(help="Output JSON path.")] = DEFAULT_OUTPUT,
+) -> None:
+    contender_list = (
+        [c.strip() for c in contenders.split(",") if c.strip()]
+        if contenders
         else list(CONTENDER_ORDER)
     )
     payload = _run_suite(
-        args.upstream_dir,
-        contenders,
-        iterations=args.iterations,
-        concurrents=args.concurrents,
+        upstream_dir,
+        contender_list,
+        iterations=iterations,
+        concurrents=concurrents,
     )
-    out_path = Path(args.output)
-    out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    print(f"\nWrote {out_path}")
+    output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    print(f"\nWrote {output}")
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    _APP(list(argv) if argv is not None else None, result_action="return_value")
 
 
 if __name__ == "__main__":

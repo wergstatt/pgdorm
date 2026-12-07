@@ -11,19 +11,19 @@
 <!-- dorm:comic scene=lab -->
 > *Year 2 · Autumn, 15:00. Moby's test lab is humming with fresh containers. Maya wants every deploy pipeline — and every AI coding agent — to drive migrations from a single deterministic CLI.*
 >
-> **🐳 Moby (happy):** Give me a `[tool.pgdorm]` section in `pyproject.toml`, and CI will run `doctor`, `plan --json`, `upgrade`, and a `drift` alarm automatically on every commit!
+> **🐳 Moby (happy):** Give me a `[tool.pgdorm]` section in `pyproject.toml`, and CI will run `doctor`, `plan --json`, `migration upgrade`, and a `drift` alarm automatically on every commit!
 >
 > **👩‍💻 Maya (happy):** Wait — what exit code does `pgdorm drift` return when someone edits production behind our back?
 >
-> **🦀 Ferris (smug):** Exit code `2` — distinct from `0` (clean), `1` (error), and `3` (`audit-schema` blockers), and every single subcommand speaks `--json`!
+> **🦀 Ferris (smug):** Exit code `2` — distinct from `0` (clean), `1` (error), and `3` (`adopt audit` blockers), and every single subcommand speaks `--json`!
 
 ## The mission
 
-Interactive Python helpers are great inside scripts and tests, while production CI/CD pipelines and AI coding agents want a scriptable command-line interface with deterministic exit codes and `--json` output. In this renovation, Maya wires up the full `pgdorm` CLI lifecycle:
+Interactive Python helpers are great inside scripts and tests, while production CI/CD pipelines and AI coding agents want a scriptable command-line interface with deterministic exit codes and `--json` output (installed via the optional `pgdorm[cli]` extra). In this renovation, Maya wires up the full `pgdorm` CLI lifecycle:
 
 1. configure `[tool.pgdorm]` in `pyproject.toml` once (`app`, `dsn`, `ignore_tables`),
 2. run `pgdorm doctor --write-probe --json` to verify PostgreSQL wire & write capabilities before deploying,
-3. preview diffs (`plan --json`), generate code-defined migrations (`render`), apply (`sync` / `upgrade`), and inspect `_pgdorm` (`status`, `history`),
+3. preview diffs (`plan --json`), generate code-defined migrations (`migration render`), apply (`sync` / `migration upgrade`), and inspect `_pgdorm` (`status`, `migration history`),
 4. enforce CI drift gates with `pgdorm drift` (exit `0` clean, exit `2` drifted, exit `0` when isolated with `--ignore-table`),
 5. lock out accidental `ReadPool` migrations at type-check time.
 
@@ -66,38 +66,38 @@ app = "myapp.db:APP"
 ignore_tables = ["unmanaged_note"]
 ```
 
-## 2. Live CLI lifecycle (`doctor` → `plan` → `render` → `sync` → `status` → `drift`)
+## 2. Live CLI lifecycle (`doctor` → `plan` → `migration render` → `sync` → `status` → `drift`)
 
-Every `pgdorm` CLI command is also callable in-process via `await pgm.run_cli(argv)` (powering `python -m pgdorm` and the `pgdorm` console entry point). Global flags (`--dsn`, `--schema`, `--app`, `--config`, `--ignore-table`, `--pool-mode`, `--json`) precede the subcommand; subcommand flags follow it:
+Every `pgdorm` CLI command is also callable in-process via `await pgm.run_cli(argv)` (powering `python -m pgdorm` and the `pgdorm` console entry point when `pgdorm[cli]` is installed). All options — including shared connection and project flags (`--dsn`, `--schema`, `--app`, `--config`, `--ignore-table`, `--pool-mode`, `--json`) — follow the leaf subcommand:
 
 <!-- dorm:code mig_cli_and_ci_gates#run_cli_lifecycle -->
-```python title="examples/mig_cli_and_ci_gates.py · run_cli_lifecycle" hl_lines="9 19 34 47 55"
+```python title="examples/mig_cli_and_ci_gates.py · run_cli_lifecycle" hl_lines="9 19 34 48 56"
 async def run_cli_lifecycle(pool: pg.Pool) -> None:
     dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
     common = ("--dsn", dsn, "--app", f"{__name__}:APP")
 
     # 1. Preflight PostgreSQL capability probe (works without --app!).
-    rc_doc, out_doc = await _cli("--dsn", dsn, "--json", "doctor", "--write-probe")
+    rc_doc, out_doc = await _cli("doctor", "--write-probe", "--dsn", dsn, "--json")
     doc = json.loads(out_doc)
     print(f"doctor rc={rc_doc} ok={doc['ok']} major>={doc['server_version_num'] // 10000}")
     # => doctor rc=0 ok=True major>=19
 
     # 2. Dry-run JSON plan + render a reviewable Python Migration constant.
-    rc_plan, out_plan = await _cli(*common, "--json", "plan", "--title", "init_act1")
+    rc_plan, out_plan = await _cli("plan", "--title", "init_act1", *common, "--json")
     plan_json = json.loads(out_plan)
     rc_ren, out_ren = await _cli(
-        *common, "render", "--title", "init_act1", "--var-name", "M_INIT_ACT1"
+        "migration", "render", "--title", "init_act1", "--var-name", "M_INIT_ACT1", *common
     )
     ren_head = next(ln for ln in out_ren.splitlines() if ln.startswith("M_INIT_ACT1"))
     print(f"plan rc={rc_plan} steps={len(plan_json['steps'])} | render rc={rc_ren} ({ren_head})")
     # => plan rc=0 steps=27 | render rc=0 (M_INIT_ACT1 = pgm.Migration()
 
     # 3. Sync via CLI, then inspect status + history in --json mode.
-    rc_sync, out_sync = await _cli(*common, "--json", "sync", "--title", "init_act1")
+    rc_sync, out_sync = await _cli("sync", "--title", "init_act1", *common, "--json")
     sync_json = json.loads(out_sync)
-    rc_stat, out_stat = await _cli(*common, "--json", "status")
+    rc_stat, out_stat = await _cli("status", *common, "--json")
     stat_json = json.loads(out_stat)
-    rc_hist, out_hist = await _cli(*common, "--json", "history")
+    rc_hist, out_hist = await _cli("migration", "history", *common, "--json")
     hist_json = json.loads(out_hist)
     assert rc_stat == 0 and rc_hist == 0
     print(
@@ -107,24 +107,25 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     )
     # => sync rc=0 status=APPLIED | in_sync=True pending=2 | history=1
 
-    # 4. Dry-run `adopt-apply` validates an AdoptionMap against live schema state.
+    # 4. Dry-run `adopt apply` validates an AdoptionMap against live schema state.
     rc_adopt, out_adopt = await _cli(
-        *common,
-        "--json",
-        "adopt-apply",
+        "adopt",
+        "apply",
         "--adoption",
         f"{__name__}:ADOPTION",
         "--dry-run",
+        *common,
+        "--json",
     )
     adopt_json = json.loads(out_adopt)
-    print(f"adopt-apply dry-run rc={rc_adopt} steps={len(adopt_json['steps'])}")
-    # => adopt-apply dry-run rc=0 steps=9
+    print(f"adopt apply dry-run rc={rc_adopt} steps={len(adopt_json['steps'])}")
+    # => adopt apply dry-run rc=0 steps=9
 
     # 5. CI drift gate: exit 0 when clean, exit 2 the instant out-of-band DDL appears!
-    rc_clean, _ = await _cli(*common, "drift")
+    rc_clean, _ = await _cli("drift", *common)
     await pool.create_all(UnmanagedNote)
-    rc_drifted, _ = await _cli(*common, "drift")
-    rc_ignored, _ = await _cli(*common, "--ignore-table", "unmanaged_note", "drift")
+    rc_drifted, _ = await _cli("drift", *common)
+    rc_ignored, _ = await _cli("drift", *common, "--ignore-table", "unmanaged_note")
     print(f"drift exit codes: clean={rc_clean} drifted={rc_drifted} ignored={rc_ignored}")
     # => drift exit codes: clean=0 drifted=2 ignored=0
 ```
@@ -134,10 +135,10 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
 
 | Exit code | Meaning |
 | :---: | :--- |
-| `0` | Clean / succeeded (no drift, or `audit-schema` found zero blockers) |
-| `1` | Configuration error, missing DSN/`--app`, failed `doctor` probe, or `MigrationError` |
+| `0` | Clean / succeeded (no drift, or `adopt audit` found zero blockers) |
+| `1` | Configuration error, missing `[cli]` extra or DSN/`--app`, failed `doctor` probe, or `MigrationError` |
 | `2` | `pgdorm drift` detected live `pg_catalog` divergence from `_pgdorm` |
-| `3` | `pgdorm audit-schema` found blocking legacy patterns (`migratable == false`) |
+| `3` | `pgdorm adopt audit` found blocking legacy patterns (`migratable == false`) |
 
 ## 3. Static safety in CI: `ReadPool` rejected before tests even run
 
@@ -196,14 +197,14 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
 > **📋 Shift report**
 >
 > - [x] Probed live PostgreSQL wire & write capabilities with `pgdorm doctor --write-probe --json`
-> - [x] Executed `plan`, `render`, `sync`, `status`, and `history` in machine-readable `--json` mode
+> - [x] Executed `plan`, `migration render`, `sync`, `status`, and `migration history` in machine-readable `--json` mode
 > - [x] Enforced CI drift gates (`exit 0` clean, `exit 2` drifted, `--ignore-table` isolation)
 > - [x] Verified the type checker rejects `ReadPool` in migration APIs
 
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Run `uv run --no-sync pgdorm --dsn "$DATABASE_URL" --pool-mode transaction --json doctor --write-probe` against PgBouncer — notice `--pool-mode transaction` skips session startup options cleanly! See the full flag table in the [CLI Reference](../reference/cli.md).
+> Run `uv run --no-sync pgdorm doctor --write-probe --dsn "$DATABASE_URL" --pool-mode transaction --json` against PgBouncer — notice `--pool-mode transaction` skips session startup options cleanly! See the full flag table in the [CLI Reference](../reference/cli.md).
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_cli.py`](../../tests/integration/migrations/test_cli.py) · [`tests/integration/migrations/test_versioned_and_evolution.py`](../../tests/integration/migrations/test_versioned_and_evolution.py) (live PostgreSQL test suites & snapshots)

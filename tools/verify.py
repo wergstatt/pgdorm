@@ -6,7 +6,6 @@ Usage:
     uv run --no-sync python tools/verify.py --stage pre-push --jobs 16 --only pytest-core,docs-a11y
 """
 
-import argparse
 import contextlib
 import os
 import subprocess
@@ -17,7 +16,9 @@ from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
+
+from cyclopts import App, Parameter
 
 from verify_tasks import SHARED_PG_TASKS, TaskSpec, build_tasks, filter_tasks, xdist_workers
 lazy from pgdorm.testing import postgres_container
@@ -229,16 +230,7 @@ def _print_summary(results: Sequence[TaskResult], wall_s: float) -> int:
     return 0
 
 
-def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Parallel fail-slow DAG verifier for pgdorm.")
-    parser.add_argument("--stage", choices=("pre-commit", "pre-push"), default="pre-push")
-    parser.add_argument("-j", "--jobs", type=int, default=0, help="Weight budget (default: CPUs).")
-    parser.add_argument(
-        "--fail-fast", action="store_true", help="Stop launching new tasks on fail."
-    )
-    parser.add_argument("--only", default="", help="Comma-separated task names (pulls in deps).")
-    parser.add_argument("--skip", default="", help="Comma-separated task names to omit.")
-    return parser.parse_args(argv)
+_APP = App(name="tools/verify.py", help="Parallel fail-slow DAG verifier for pgdorm.")
 
 
 _SHARED_PG_BOOTSTRAP = """
@@ -296,39 +288,57 @@ def _shared_pg_server(needed: bool) -> Generator[tuple[str | None, str | None]]:
         yield dsn, str(ctr.get_wrapped_container().id)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    args = _parse_args(argv)
-    cpus = args.jobs if args.jobs > 0 else (os.cpu_count() or 4)
-    only = {s.strip() for s in args.only.split(",") if s.strip()} or None
-    skip = {s.strip() for s in args.skip.split(",") if s.strip()} or None
+@_APP.default
+def _run_cli(
+    *,
+    stage: Annotated[
+        Literal["pre-commit", "pre-push"], Parameter(help="Verification stage to run.")
+    ] = "pre-push",
+    jobs: Annotated[
+        int, Parameter(name=("-j", "--jobs"), help="Weight budget (default: CPUs).")
+    ] = 0,
+    fail_fast: Annotated[
+        bool, Parameter(negative="", help="Stop launching new tasks on fail.")
+    ] = False,
+    only: Annotated[str, Parameter(help="Comma-separated task names (pulls in deps).")] = "",
+    skip: Annotated[str, Parameter(help="Comma-separated task names to omit.")] = "",
+) -> int:
+    cpus = jobs if jobs > 0 else (os.cpu_count() or 4)
+    only_set = {s.strip() for s in only.split(",") if s.strip()} or None
+    skip_set = {s.strip() for s in skip.split(",") if s.strip()} or None
     with tempfile.TemporaryDirectory(prefix="pgdorm-verify-cov-") as tmp:
         cov_dir = Path(tmp)
         probe = filter_tasks(
-            build_tasks(stage=args.stage, cpus=cpus, cov_dir=cov_dir), only=only, skip=skip
+            build_tasks(stage=stage, cpus=cpus, cov_dir=cov_dir), only=only_set, skip=skip_set
         )
-        need_pg = args.stage == "pre-push" and any(t.name in SHARED_PG_TASKS for t in probe)
+        need_pg = stage == "pre-push" and any(t.name in SHARED_PG_TASKS for t in probe)
         with _shared_pg_server(need_pg) as (pg_dsn, pg_cid):
             tasks = filter_tasks(
                 build_tasks(
-                    stage=args.stage,
+                    stage=stage,
                     cpus=cpus,
                     cov_dir=cov_dir,
                     shared_pg_dsn=pg_dsn,
                     shared_pg_container_id=pg_cid,
                 ),
-                only=only,
-                skip=skip,
+                only=only_set,
+                skip=skip_set,
             )
             print(
-                f"Running {len(tasks)} {args.stage} task(s) in parallel DAG (budget={cpus} cores, "
-                f"xdist=-n {xdist_workers(cpus)}, fail-slow={not args.fail_fast})...",
+                f"Running {len(tasks)} {stage} task(s) in parallel DAG (budget={cpus} cores, "
+                f"xdist=-n {xdist_workers(cpus)}, fail-slow={not fail_fast})...",
                 flush=True,
             )
             t0 = time.monotonic()
             results = run_dag(
-                tasks, max_weight=max(3, cpus), fail_fast=args.fail_fast, on_result=_print_result
+                tasks, max_weight=max(3, cpus), fail_fast=fail_fast, on_result=_print_result
             )
             return _print_summary(results, time.monotonic() - t0)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
+    return res if isinstance(res, int) else 0
 
 
 if __name__ == "__main__":

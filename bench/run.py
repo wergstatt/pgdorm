@@ -5,7 +5,6 @@ Usage:
     uv run --no-sync python -m bench.run --scale full --output bench/results.json
 """
 
-import argparse
 import importlib
 import json
 import os
@@ -13,9 +12,12 @@ import platform
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
+
+from cyclopts import App, Parameter
 
 from bench.adapters import ADAPTER_ORDER
 from bench.base import RLS_ROLE
@@ -284,35 +286,36 @@ def _print_adapter_summary(data: dict[str, Any]) -> None:
             )
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Run opinionated PostgreSQL 18 ORM benchmarks.")
-    parser.add_argument("--scale", choices=tuple(SCALES), default="full")
-    parser.add_argument(
-        "--adapters",
-        default=",".join(ADAPTER_ORDER),
-        help="Comma-separated adapters to run.",
-    )
-    parser.add_argument(
-        "--scenarios",
-        default=",".join(ALL_SCENARIOS),
-        help="Comma-separated scenario slugs.",
-    )
-    parser.add_argument("--repeats", type=int, default=None)
-    parser.add_argument("--warmup", type=int, default=None)
-    parser.add_argument("--dsn", type=str, default=None, help="Existing PostgreSQL 18 DSN.")
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--allow-debug", action="store_true", help="Allow debug _pgdorm build.")
-    args = parser.parse_args()
+_APP = App(
+    name="python -m bench.run",
+    help="Run opinionated PostgreSQL 18+ ORM benchmarks.",
+)
 
-    adapters = [a.strip() for a in args.adapters.split(",") if a.strip()]
-    scenarios = [s.strip() for s in args.scenarios.split(",") if s.strip()]
-    if "pgdorm" in adapters:
-        ensure_release_pgdorm(allow_debug=args.allow_debug)
 
-    run_kw = {"allow_debug": args.allow_debug}
-    if args.dsn:
+@_APP.default
+def _run_cli(
+    *,
+    scale: Annotated[Literal["quick", "full"], Parameter(help="Benchmark dataset scale.")] = "full",
+    adapters: Annotated[str, Parameter(help="Comma-separated adapters to run.")] = ",".join(
+        ADAPTER_ORDER
+    ),
+    scenarios: Annotated[str, Parameter(help="Comma-separated scenario slugs.")] = ",".join(
+        ALL_SCENARIOS
+    ),
+    repeats: Annotated[int | None, Parameter(help="Override repeat count.")] = None,
+    warmup: Annotated[int | None, Parameter(help="Override warmup count.")] = None,
+    dsn: Annotated[str | None, Parameter(help="Existing PostgreSQL 18+ DSN.")] = None,
+    output: Annotated[Path, Parameter(help="Output JSON report path.")] = DEFAULT_OUTPUT,
+    allow_debug: Annotated[bool, Parameter(negative="", help="Allow debug _pgdorm build.")] = False,
+) -> None:
+    adapter_list = [a.strip() for a in adapters.split(",") if a.strip()]
+    scenario_list = [s.strip() for s in scenarios.split(",") if s.strip()]
+    if "pgdorm" in adapter_list:
+        ensure_release_pgdorm(allow_debug=allow_debug)
+
+    if dsn:
         report = _run_suite(
-            args.dsn, adapters, scenarios, args.scale, args.repeats, args.warmup, **run_kw
+            dsn, adapter_list, scenario_list, scale, repeats, warmup, allow_debug=allow_debug
         )
     else:
         with postgres_container(
@@ -322,19 +325,29 @@ def main() -> None:
                 "-c pg_stat_statements.track=all"
             ),
         ) as pg_ctr:
-            dsn = (
+            container_dsn = (
                 f"postgresql://postgres:pgdorm_bench_password@"
                 f"{pg_ctr.get_container_host_ip()}:{pg_ctr.get_exposed_port(5432)}/pgdorm"
             )
-            with _psycopg().connect(dsn, autocommit=True) as conn:
+            with _psycopg().connect(container_dsn, autocommit=True) as conn:
                 conn.execute("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
             report = _run_suite(
-                dsn, adapters, scenarios, args.scale, args.repeats, args.warmup, **run_kw
+                container_dsn,
+                adapter_list,
+                scenario_list,
+                scale,
+                repeats,
+                warmup,
+                allow_debug=allow_debug,
             )
 
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(f"\nWrote {args.output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"\nWrote {output}")
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    _APP(list(argv) if argv is not None else None, result_action="return_value")
 
 
 if __name__ == "__main__":

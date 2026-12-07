@@ -107,7 +107,7 @@ def test_usage_index_and_coverage_report() -> None:
 
     cli_idx = usage_index.build_cli_usage_index()
     assert "sync" in cli_idx
-    assert "audit-schema" in cli_idx
+    assert "adopt audit" in cli_idx
 
     proc = subprocess.run(
         [sys.executable, "tools/docsgen", "coverage-report"],

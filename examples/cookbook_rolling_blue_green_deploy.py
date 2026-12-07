@@ -91,18 +91,18 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
         )
         buf_sync = io.StringIO()
         with contextlib.redirect_stdout(buf_sync):
-            rc_sync = await pgm.run_cli([*common, "objects-sync"])
+            rc_sync = await pgm.run_cli(["objects", "sync", *common])
         sync_payload = json.loads(buf_sync.getvalue())
 
         buf_chk = io.StringIO()
         with contextlib.redirect_stdout(buf_chk):
-            rc_chk = await pgm.run_cli([*common, "objects-check"])
+            rc_chk = await pgm.run_cli(["objects", "check", *common])
         chk_payload = json.loads(buf_chk.getvalue())
         print(
-            f"cli objects-sync rc={rc_sync} written={len(sync_payload['written'])} | "
-            f"objects-check rc={rc_chk} in_sync={chk_payload['in_sync']}"
+            f"cli objects sync rc={rc_sync} written={len(sync_payload['written'])} | "
+            f"objects check rc={rc_chk} in_sync={chk_payload['in_sync']}"
         )
-        # => cli objects-sync rc=0 written=7 | objects-check rc=0 in_sync=True
+        # => cli objects sync rc=0 written=7 | objects check rc=0 in_sync=True
 
 
 async def run(pool: pg.Pool) -> None:

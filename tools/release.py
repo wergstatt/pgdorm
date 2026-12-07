@@ -1,4 +1,3 @@
-import argparse
 import json
 import re
 import subprocess
@@ -9,7 +8,9 @@ import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
 
+from cyclopts import App, Parameter
 from packaging.version import InvalidVersion
 from packaging.version import Version as PackagingVersion
 
@@ -413,8 +414,20 @@ def bump_version_files(target: Version, *, root: Path = REPO_ROOT) -> None:
     cargo_path.write_text(updated_cargo, encoding="utf-8")
 
 
-def _cmd_check_commits(args: argparse.Namespace) -> int:
-    rev_range = args.range
+_APP = App(
+    name="release.py",
+    help="SemVer & Conventional Commits verifier and release bumper for pgdorm.",
+)
+
+
+@_APP.command(name="check-commits", help="Validate Conventional Commits in a git range.")
+def _cmd_check_commits(
+    *,
+    rev_range: Annotated[
+        str | None,
+        Parameter(name="--range", help="Git range (default: last v* tag..HEAD)."),
+    ] = None,
+) -> int:
     if not rev_range:
         prev_tag = find_previous_tag()
         rev_range = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
@@ -429,9 +442,16 @@ def _cmd_check_commits(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_next_version(args: argparse.Namespace) -> int:
+@_APP.command(name="next-version", help="Compute minimum SemVer bump since last v* tag.")
+def _cmd_next_version(
+    *,
+    since: Annotated[str | None, Parameter(help="Base tag (default: latest reachable v*).")] = None,
+    promote_stable: Annotated[
+        bool, Parameter(negative="", help="Promote 0.x breaking -> 1.0.")
+    ] = False,
+) -> int:
     current = read_cargo_version()
-    prev_tag = args.since or find_previous_tag()
+    prev_tag = since or find_previous_tag()
     rev_range = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
     messages = read_commit_messages(rev_range)
     bump, invalid = compute_required_bump(messages)
@@ -440,7 +460,7 @@ def _cmd_next_version(args: argparse.Namespace) -> int:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
     base = Version.from_tag(prev_tag) if prev_tag else current
-    suggested = base.bump(bump, promote_stable=args.promote_stable) if prev_tag else current
+    suggested = base.bump(bump, promote_stable=promote_stable) if prev_tag else current
     print(f"Current Cargo.toml version : {current}")
     print(f"Previous reachable tag     : {prev_tag or '(none — initial release)'}")
     print(f"Commits analyzed           : {len(messages)} ({rev_range})")
@@ -449,9 +469,13 @@ def _cmd_next_version(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_check_mr(args: argparse.Namespace) -> int:
+@_APP.command(name="check-mr", help="Enforce Conventional Commits and SemVer bump on MRs.")
+def _cmd_check_mr(
+    *,
+    base_ref: Annotated[str, Parameter(help="Target branch ref (e.g. origin/main).")],
+) -> int:
     try:
-        ver, bump = check_mr(base_ref=args.base_ref)
+        ver, bump = check_mr(base_ref=base_ref)
     except (ValueError, RuntimeError) as exc:
         print(f"MR SemVer check failed: {exc}", file=sys.stderr)
         return 1
@@ -459,22 +483,31 @@ def _cmd_check_mr(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_verify(args: argparse.Namespace) -> int:
-    tag = args.tag or f"v{read_cargo_version()}"
+@_APP.command(name="verify", help="Verify tag/Cargo/SemVer/signature parity.")
+def _cmd_verify(
+    *,
+    tag: Annotated[str | None, Parameter(help="Target tag (default: v<Cargo.toml>).")] = None,
+    check_signature: Annotated[bool, Parameter(negative="", help="Verify SSH signature.")] = False,
+    check_unique: Annotated[bool, Parameter(negative="", help="Fail if tag exists.")] = False,
+    check_pypi: Annotated[bool, Parameter(negative="", help="Fail if version is on PyPI.")] = False,
+    skip_commits: Annotated[bool, Parameter(negative="", help="Skip commit SemVer check.")] = False,
+    write_notes: Annotated[Path | None, Parameter(help="Write generated notes to path.")] = None,
+    write_dotenv: Annotated[Path | None, Parameter(help="Write RELEASE_* dotenv file.")] = None,
+    write_verify_suite: Annotated[Path | None, Parameter(help="Write child CI YAML path.")] = None,
+) -> int:
+    resolved_tag = tag or f"v{read_cargo_version()}"
     try:
         ver = verify_release(
-            tag=tag,
-            check_signature=args.check_signature,
-            check_commits=not args.skip_commits,
-            check_unique=args.check_unique,
-            check_pypi=args.check_pypi,
-            write_notes=Path(args.write_notes) if args.write_notes else None,
-            write_dotenv=Path(args.write_dotenv) if args.write_dotenv else None,
+            tag=resolved_tag,
+            check_signature=check_signature,
+            check_commits=not skip_commits,
+            check_unique=check_unique,
+            check_pypi=check_pypi,
+            write_notes=write_notes,
+            write_dotenv=write_dotenv,
         )
-        if args.write_verify_suite:
-            write_verify_suite_file(
-                Path(args.write_verify_suite), ci_path=REPO_ROOT / ".gitlab-ci.yml"
-            )
+        if write_verify_suite:
+            write_verify_suite_file(write_verify_suite, ci_path=REPO_ROOT / ".gitlab-ci.yml")
     except ValueError as exc:
         print(f"Release verification failed: {exc}", file=sys.stderr)
         return 1
@@ -482,18 +515,30 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_notes(args: argparse.Namespace) -> int:
-    ver = Version.parse(args.version) if args.version else read_cargo_version()
-    prev_tag = args.since or find_previous_tag(exclude_tag=f"v{ver}")
+@_APP.command(name="notes", help="Render release notes from Conventional Commits.")
+def _cmd_notes(
+    *,
+    since: Annotated[str | None, Parameter(help="Base tag (default: latest reachable v*).")] = None,
+    version: Annotated[str | None, Parameter(help="Target version (default: Cargo.toml).")] = None,
+) -> int:
+    ver = Version.parse(version) if version else read_cargo_version()
+    prev_tag = since or find_previous_tag(exclude_tag=f"v{ver}")
     rev_range = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
     messages = read_commit_messages(rev_range)
     print(generate_release_notes(ver, messages, prev_tag=prev_tag))
     return 0
 
 
-def _cmd_bump(args: argparse.Namespace) -> int:
+@_APP.command(name="bump", help="Bump Cargo.toml version.")
+def _cmd_bump(
+    version: Annotated[str, Parameter(help="Target version (e.g. 0.2.0, 1.0.0) or 'auto'.")],
+    *,
+    promote_stable: Annotated[
+        bool, Parameter(negative="", help="Promote 0.x breaking -> 1.0.")
+    ] = False,
+) -> int:
     current = read_cargo_version()
-    if args.version == "auto":
+    if version == "auto":
         prev_tag = find_previous_tag()
         rev_range = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
         bump, invalid = compute_required_bump(read_commit_messages(rev_range))
@@ -504,9 +549,9 @@ def _cmd_bump(args: argparse.Namespace) -> int:
         if bump is BumpLevel.NONE:
             print("No feat/fix/perf/breaking commits found; nothing to bump.")
             return 0
-        target = current.bump(bump, promote_stable=args.promote_stable)
+        target = current.bump(bump, promote_stable=promote_stable)
     else:
-        target = Version.parse(args.version)
+        target = Version.parse(version)
 
     bump_version_files(target)
     print(f"Bumped Cargo.toml: {current} -> {target}")
@@ -517,12 +562,13 @@ def _cmd_bump(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_pre_push(_args: argparse.Namespace) -> int:
+@_APP.command(name="pre-push", help="Git pre-push validator for commits and v* tags.")
+def _cmd_pre_push() -> int:
     # Git passes lines of: <local_ref> <local_sha> <remote_ref> <remote_sha>
     zero_sha = "0" * 40
     lines = [line.strip() for line in sys.stdin.read().splitlines() if line.strip()]
     if not lines:
-        return _cmd_check_commits(argparse.Namespace(range=None))
+        return _cmd_check_commits(rev_range=None)
 
     for line in lines:
         parts = line.split()
@@ -551,51 +597,8 @@ def _cmd_pre_push(_args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="release.py",
-        description="SemVer & Conventional Commits verifier and release bumper for pgdorm.",
-    )
-    sub = parser.add_subparsers(dest="command", required=True)
-
-    p_check = sub.add_parser("check-commits", help="Validate Conventional Commits in a git range.")
-    p_check.add_argument("--range", default=None, help="Git range (default: last v* tag..HEAD).")
-    p_check.set_defaults(func=_cmd_check_commits)
-
-    p_mr = sub.add_parser("check-mr", help="Enforce Conventional Commits and SemVer bump on MRs.")
-    p_mr.add_argument("--base-ref", required=True, help="Target branch ref (e.g. origin/main).")
-    p_mr.set_defaults(func=_cmd_check_mr)
-
-    p_next = sub.add_parser("next-version", help="Compute minimum SemVer bump since last v* tag.")
-    p_next.add_argument("--since", default=None, help="Base tag (default: latest reachable v*).")
-    p_next.add_argument("--promote-stable", action="store_true", help="Promote 0.x breaking -> 1.0")
-    p_next.set_defaults(func=_cmd_next_version)
-
-    p_verify = sub.add_parser("verify", help="Verify tag/Cargo/SemVer/signature parity.")
-    p_verify.add_argument("--tag", default=None, help="Target tag (default: v<Cargo.toml>).")
-    p_verify.add_argument("--check-signature", action="store_true", help="Verify SSH signature.")
-    p_verify.add_argument("--check-unique", action="store_true", help="Fail if tag exists.")
-    p_verify.add_argument("--check-pypi", action="store_true", help="Fail if version is on PyPI.")
-    p_verify.add_argument("--skip-commits", action="store_true", help="Skip commit SemVer check.")
-    p_verify.add_argument("--write-notes", default=None, help="Write generated notes to path.")
-    p_verify.add_argument("--write-dotenv", default=None, help="Write RELEASE_* dotenv file.")
-    p_verify.add_argument("--write-verify-suite", default=None, help="Write child CI YAML path.")
-    p_verify.set_defaults(func=_cmd_verify)
-
-    p_notes = sub.add_parser("notes", help="Render release notes from Conventional Commits.")
-    p_notes.add_argument("--since", default=None, help="Base tag (default: latest reachable v*).")
-    p_notes.add_argument("--version", default=None, help="Target version (default: Cargo.toml).")
-    p_notes.set_defaults(func=_cmd_notes)
-
-    p_bump = sub.add_parser("bump", help="Bump Cargo.toml version.")
-    p_bump.add_argument("version", help="Target version (e.g. 0.2.0, 1.0.0) or 'auto'.")
-    p_bump.add_argument("--promote-stable", action="store_true")
-    p_bump.set_defaults(func=_cmd_bump)
-
-    p_prepush = sub.add_parser("pre-push", help="Git pre-push validator for commits and v* tags.")
-    p_prepush.set_defaults(func=_cmd_pre_push)
-
-    args = parser.parse_args(argv)
-    return int(args.func(args))
+    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
+    return res if isinstance(res, int) else 0
 
 
 if __name__ == "__main__":

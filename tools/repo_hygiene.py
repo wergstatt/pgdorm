@@ -1,9 +1,11 @@
-import argparse
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Annotated
+
+from cyclopts import App, Parameter
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -157,18 +159,24 @@ def list_tracked_and_staged_files(root: Path = REPO_ROOT) -> list[Path]:
     return [Path(p.decode("utf-8")) for p in res.stdout.split(b"\x00") if p]
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="repo_hygiene.py",
-        description="Enforce file-type allowlist, size caps, and SVG hygiene on pgdorm.",
-    )
-    parser.add_argument(
-        "paths",
-        nargs="*",
-        help="Optional relative file paths to check (defaults to all tracked/non-ignored files).",
-    )
-    args = parser.parse_args(argv)
-    targets = [Path(p) for p in args.paths] if args.paths else list_tracked_and_staged_files()
+_APP = App(
+    name="repo_hygiene.py",
+    help="Enforce file-type allowlist, size caps, and SVG hygiene on pgdorm.",
+)
+
+
+@_APP.default
+def _run_cli(
+    *paths: Annotated[
+        str,
+        Parameter(
+            help=(
+                "Optional relative file paths to check (defaults to all tracked/non-ignored files)."
+            )
+        ),
+    ],
+) -> int:
+    targets = [Path(p) for p in paths] if paths else list_tracked_and_staged_files()
     errors = check_files(targets)
     if errors:
         print(f"Repo hygiene failed ({len(errors)} issue(s)):", file=sys.stderr)
@@ -180,6 +188,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     print(f"OK: {len(targets)} file(s) passed repo hygiene ({total_kb:.1f} KiB total).")
     return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
+    return res if isinstance(res, int) else 0
 
 
 if __name__ == "__main__":
