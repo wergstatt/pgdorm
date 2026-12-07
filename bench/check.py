@@ -9,12 +9,14 @@ Usage:
     uv run --no-sync python -m bench.check --check-cpu   # run after `maturin develop --release`
 """
 
-import argparse
 import asyncio
 import json
 import os
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+from cyclopts import App, Parameter
 
 from bench.base import RLS_ROLE
 from bench.metrics import ensure_release_pgdorm
@@ -211,23 +213,30 @@ def _run_check(dsn: str, *, check_cpu: bool) -> int:
     return 0
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Verify pgdorm benchmark architectural invariants."
-    )
-    parser.add_argument(
-        "--dsn", type=str, default=None, help="Optional existing PostgreSQL 18 DSN."
-    )
-    parser.add_argument(
-        "--check-cpu",
-        action="store_true",
-        help="Also enforce hardware CPU instruction ratchet against bench/results.json (release).",
-    )
-    args = parser.parse_args()
+_APP = App(
+    name="python -m bench.check",
+    help="Verify pgdorm benchmark architectural invariants.",
+)
 
-    dsn = args.dsn or os.environ.get("PGDORM_TEST_DSN")
-    if dsn:
-        raise SystemExit(_run_check(dsn, check_cpu=args.check_cpu))
+
+@_APP.default
+def _run_cli(
+    *,
+    dsn: Annotated[str | None, Parameter(help="Optional existing PostgreSQL 18+ DSN.")] = None,
+    check_cpu: Annotated[
+        bool,
+        Parameter(
+            negative="",
+            help=(
+                "Also enforce hardware CPU instruction ratchet against "
+                "bench/results.json (release)."
+            ),
+        ),
+    ] = False,
+) -> int:
+    target_dsn = dsn or os.environ.get("PGDORM_TEST_DSN")
+    if target_dsn:
+        return _run_check(target_dsn, check_cpu=check_cpu)
 
     with postgres_container(
         password="pgdorm_bench_password",
@@ -244,12 +253,17 @@ def main() -> None:
                 f"CREATE ROLE {RLS_ROLE} NOLOGIN NOBYPASSRLS;",
             ]
         )
-        dsn = (
+        container_dsn = (
             f"postgresql://postgres:pgdorm_bench_password@"
             f"{pg_ctr.get_container_host_ip()}:{pg_ctr.get_exposed_port(5432)}/pgdorm"
         )
-        raise SystemExit(_run_check(dsn, check_cpu=args.check_cpu))
+        return _run_check(container_dsn, check_cpu=check_cpu)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
+    return res if isinstance(res, int) else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

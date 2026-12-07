@@ -9,12 +9,12 @@ Copy-paste recipes for every common PostgreSQL schema change on canonical `Dormi
 PostgreSQL adds nullable columns and columns with non-volatile `DEFAULT` values as metadata-only operations (brief `ACCESS EXCLUSIVE` lock, zero table rewrite).
 
 ```bash
-pgdorm render --offline --title "add_quiet_hours" --out-dir dorm/migrations
-pgdorm --dsn "$DATABASE_URL" upgrade
+pgdorm migration render --offline --title "add_quiet_hours" --out-dir dorm/migrations
+pgdorm migration upgrade --dsn "$DATABASE_URL"
 ```
 
 - **Hazard:** None (`SAFE`).
-- **Deploy ordering:** Run `pgdorm upgrade` before deploying app code that reads the column.
+- **Deploy ordering:** Run `pgdorm migration upgrade` before deploying app code that reads the column.
 
 ---
 
@@ -23,7 +23,7 @@ pgdorm --dsn "$DATABASE_URL" upgrade
 Adding `NOT NULL` without a `DEFAULT` raises `add_not_null_without_default` (`BREAKING`). Split it into three safe steps:
 
 1. Add the column as nullable (`Col[str | None] = pg.col(default=None)`), render, and `upgrade`.
-2. Create a data backfill with `pgdorm new --title "backfill_phone_e164" --out-dir dorm/migrations` using `pgm.RunPython`.
+2. Create a data backfill with `pgdorm migration new --title "backfill_phone_e164" --out-dir dorm/migrations` using `pgm.RunPython`.
 3. Change the column to `Col[str]` (non-null) and render — `pgdorm` emits `pgm.SetNotNull(...)` using `CHECK (...) NOT VALID` + `VALIDATE CONSTRAINT` (online `SHARE UPDATE EXCLUSIVE` scan).
 
 ---
@@ -34,7 +34,7 @@ Widening `varchar(16)` → `text` or changing a column `DEFAULT` is metadata-onl
 
 ```bash
 pgdorm plan --offline
-pgdorm render --offline --title "widen_dormitory_code" --out-dir dorm/migrations
+pgdorm migration render --offline --title "widen_dormitory_code" --out-dir dorm/migrations
 ```
 
 ---
@@ -43,7 +43,7 @@ pgdorm render --offline --title "widen_dormitory_code" --out-dir dorm/migrations
 
 Narrowing a type triggers a table rewrite under `ACCESS EXCLUSIVE` (`BREAKING`). Either:
 - Expand-contract with a new column + `RunPython` backfill + drop old column, or
-- During a maintenance window, pass `--allow-breaking` to `pgdorm upgrade`.
+- During a maintenance window, pass `--allow-breaking` to `pgdorm migration upgrade`.
 
 ---
 
@@ -52,18 +52,18 @@ Narrowing a type triggers a table rewrite under `ACCESS EXCLUSIVE` (`BREAKING`).
 1. **Deploy 1 (app):** Remove all reads/writes to the column and deploy.
 2. **Deploy 2 (migration):** Delete the field from `models.py`, render, and run:
    ```bash
-   pgdorm render --offline --title "drop_legacy_column" --out-dir dorm/migrations
-   pgdorm --dsn "$DATABASE_URL" upgrade --allow-destructive
+   pgdorm migration render --offline --title "drop_legacy_column" --out-dir dorm/migrations
+   pgdorm migration upgrade --allow-destructive --dsn "$DATABASE_URL"
    ```
 
 ---
 
 ## 6. Rename a column without data loss
 
-`pgdorm plan --offline` detects potential renames and prints a hint. Pass `--rename` to `render` so `pgdorm` emits `pgm.RenameColumn(...)` instead of `DropColumn` + `AddColumn`:
+`pgdorm plan --offline` detects potential renames and prints a hint. Pass `--rename` to `migration render` so `pgdorm` emits `pgm.RenameColumn(...)` instead of `DropColumn` + `AddColumn`:
 
 ```bash
-pgdorm render --offline --title "rename_guest_phone" \
+pgdorm migration render --offline --title "rename_guest_phone" \
   --rename guest.phone=contact_phone \
   --out-dir dorm/migrations
 ```
@@ -72,10 +72,10 @@ pgdorm render --offline --title "rename_guest_phone" \
 
 ## 7. Rename a table
 
-Pass `--rename-table old=new` to `pgdorm render` to emit `pgm.RenameTable(...)`:
+Pass `--rename-table old=new` to `pgdorm migration render` to emit `pgm.RenameTable(...)`:
 
 ```bash
-pgdorm render --offline --title "rename_dorm_note" \
+pgdorm migration render --offline --title "rename_dorm_note" \
   --rename-table front_desk_note=desk_note \
   --out-dir dorm/migrations
 ```
@@ -87,8 +87,8 @@ pgdorm render --offline --title "rename_dorm_note" \
 Remove the table from `TABLES` in `models.py`, verify no app code or foreign keys reference it, render, and apply with `--allow-destructive`:
 
 ```bash
-pgdorm render --offline --title "drop_old_table" --out-dir dorm/migrations
-pgdorm --dsn "$DATABASE_URL" upgrade --allow-destructive
+pgdorm migration render --offline --title "drop_old_table" --out-dir dorm/migrations
+pgdorm migration upgrade --allow-destructive --dsn "$DATABASE_URL"
 ```
 
 ---
@@ -116,7 +116,7 @@ Add or rename a member on the backing `IntEnum` (e.g. `RoomCategory.SUITE = 5`) 
 Scaffold an empty migration skeleton without touching `models.py`:
 
 ```bash
-pgdorm new --title "backfill_guest_phones" --out-dir dorm/migrations
+pgdorm migration new --title "backfill_guest_phones" --out-dir dorm/migrations
 ```
 
 Uncomment the `pgm.RunPython(name="backfill", fn=backfill)` stub and implement your idempotent batch update.
@@ -145,16 +145,17 @@ async def test_starter_project_cli_end_to_end(
     assert (
         await pgm.run_cli(
             [
-                "--app",
-                "dorm.db:APP",
-                "--schema",
-                pg_db.schema,
+                "migration",
                 "render",
                 "--offline",
                 "--title",
                 "initial_schema",
                 "--out-dir",
                 str(migs_dir),
+                "--app",
+                "dorm.db:APP",
+                "--schema",
+                pg_db.schema,
             ]
         )
         == 0
@@ -177,17 +178,18 @@ async def test_starter_project_cli_end_to_end(
     assert (
         await pgm.run_cli(
             [
+                "migration",
+                "render",
+                "--title",
+                "live_rename_noop",
+                "--rename",
+                "guest.phone=contact_phone",
                 "--app",
                 "dorm.db:APP",
                 "--dsn",
                 pg_info.dsn,
                 "--schema",
                 pg_db.schema,
-                "render",
-                "--title",
-                "live_rename_noop",
-                "--rename",
-                "guest.phone=contact_phone",
             ]
         )
         == 0

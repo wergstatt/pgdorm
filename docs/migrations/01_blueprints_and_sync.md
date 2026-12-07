@@ -23,7 +23,7 @@ Real projects keep **one** `models.py` — you never duplicate classes into `V1`
 
 1. walk through the everyday schema loop — **add a column**, **update a column**, and **delete a column** (seeing `UnsafeMigrationError` block drops until `--allow-destructive` / `allow_destructive=True`),
 2. adopt an existing `create_all()` schema cleanly via `pgdorm baseline` (`pgm.baseline_schema()`),
-3. query PostgreSQL's live `pg_catalog` via typed read-only ORM models (`pgm.PgClass`, `pgm.PgNamespace`) and inspect the self-hosted `_pgdorm` ledger (`pgdorm history` / `pgm.migration_history()`),
+3. query PostgreSQL's live `pg_catalog` via typed read-only ORM models (`pgm.PgClass`, `pgm.PgNamespace`) and inspect the self-hosted `_pgdorm` ledger (`pgdorm migration history` / `pgm.migration_history()`),
 4. catch an out-of-band table change with `pgdorm drift` (`pgm.check_drift()` / `pgm.DriftError`), then isolate it with `--ignore-table` or reconcile it explicitly with `--allow-drift`.
 
 > [!WARNING]
@@ -227,7 +227,7 @@ Apps often start with `pool.create_all()` during prototyping and later graduate 
 
 ```bash
 pgdorm baseline --title "adopt_existing"
-pgdorm history
+pgdorm migration history
 ```
 
 Programmatic / test API (baseline adoption + typed `pg_catalog` & `_pgdorm` inspection):
@@ -279,7 +279,7 @@ async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
     print(f"catalog tables: {[r.relname for r in rel_rows]}")
     # => catalog tables: []
 
-    # Inspect the self-hosted _pgdorm ledger (`pgdorm history`).
+    # Inspect the self-hosted _pgdorm ledger (`pgdorm migration history`).
     history = await pgm.migration_history(pool)
     steps = await pgm.migration_steps(pool, migration_id=history[-1].migration_id)
     events = await pgm.migration_events(pool, migration_id=history[-1].migration_id)
@@ -302,7 +302,7 @@ async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
 
 ```bash
 pgdorm drift                                                           # exit 2: scratch_temp_log
-pgdorm --ignore-table scratch_temp_log drift                           # exit 0: isolated
+pgdorm drift --ignore-table scratch_temp_log                           # exit 0: isolated
 pgdorm sync --title "drop_scratch" --allow-drift --allow-destructive   # reconciled
 ```
 
@@ -599,7 +599,7 @@ COMMIT;
 >
 > - [x] Added a column (`quiet_hours`) and table (`MaintenanceNote`), updated column type/default (`code`, `city_tax`), and dropped a column with the `--allow-destructive` guardrail
 > - [x] Adopted an existing `create_all()` schema cleanly with `pgdorm baseline` (`pgm.baseline_schema()`)
-> - [x] Queried `pg_catalog` via typed read-only `PgClass` / `PgNamespace` models and audited `_pgdorm` via `pgdorm history`
+> - [x] Queried `pg_catalog` via typed read-only `PgClass` / `PgNamespace` models and audited `_pgdorm` via `pgdorm migration history`
 > - [x] Caught out-of-band DDL with `pgdorm drift` (`DriftError`) and resolved via `--ignore-table` and `--allow-drift`
 
 > [!TIP]

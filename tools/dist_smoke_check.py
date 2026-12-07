@@ -1,10 +1,13 @@
 """Shared sdist and wheel smoke validator used by local `verify.py` and GitLab CI."""
 
-import argparse
 import sys
 import tarfile
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Annotated, Literal
+
+from cyclopts import App, Parameter
 
 MAX_SDIST_KIB = 650.0
 MAX_DEV_WHEEL_MIB = 40.0
@@ -81,14 +84,23 @@ def check_wheels(dist_dir: Path, *, mode: str) -> list[Path]:
     return wheels
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dist-dir", type=Path, required=True)
-    parser.add_argument("--mode", choices=("dev", "release"), required=True)
-    args = parser.parse_args(argv)
-    check_sdist(args.dist_dir)
-    check_wheels(args.dist_dir, mode=args.mode)
+_APP = App(name="dist_smoke_check.py", help=__doc__)
+
+
+@_APP.default
+def _run_cli(
+    *,
+    dist_dir: Annotated[Path, Parameter(help="Directory containing built sdist and wheel(s).")],
+    mode: Annotated[Literal["dev", "release"], Parameter(help="Wheel validation mode.")],
+) -> int:
+    check_sdist(dist_dir)
+    check_wheels(dist_dir, mode=mode)
     return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
+    return res if isinstance(res, int) else 0
 
 
 if __name__ == "__main__":

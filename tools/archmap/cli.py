@@ -1,5 +1,8 @@
-import argparse
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Annotated
+
+from cyclopts import App, Parameter
 
 from archmap.history import hotspots
 from archmap.loc_chart import LOC_CHART_SVG, write_loc_chart
@@ -31,7 +34,19 @@ def _write(path: Path, text: str) -> None:
         print(f"archmap: updated {rel(path)}")
 
 
-def _update(args: argparse.Namespace) -> int:
+_APP = App(
+    name="archmap",
+    help="Architecture maps, size & complexity ratchet, hotspots.",
+)
+
+
+@_APP.command(name="update", help="Re-render stale diagrams and tighten the budget.")
+def _update(
+    *,
+    accept_new_debt: Annotated[
+        bool, Parameter(negative="", help="Grandfather new overruns.")
+    ] = False,
+) -> int:
     if not graphviz_available() or not cargo_available():
         print("archmap: update needs Graphviz (`brew install graphviz`) and cargo")
         return 1
@@ -46,7 +61,7 @@ def _update(args: argparse.Namespace) -> int:
         d.path.write_text(render(dot_text, title=d.title), encoding="utf-8")
         print(f"archmap: rendered {rel(d.path)}")
     _write(SNAPSHOT_JSON, dump(build()))
-    _write(BUDGET_TOML, render_budget(load_budget(), accept_new_debt=args.accept_new_debt))
+    _write(BUDGET_TOML, render_budget(load_budget(), accept_new_debt=accept_new_debt))
     write_loc_chart()
     print(f"archmap: rendered {rel(LOC_CHART_SVG)}")
     for synced in sync():  # re-render the `dorm:arch` tables from the new snapshot
@@ -57,9 +72,15 @@ def _update(args: argparse.Namespace) -> int:
     return 1 if problems else 0
 
 
-def _check(args: argparse.Namespace) -> int:
-    rust = bool(args.rust) and cargo_modules_available()
-    problems = [f"stale diagram: {p}" for p in stale_diagrams(rust_modules=rust)]
+@_APP.command(name="check", help="Fail on stale diagrams or budget overruns.")
+def _check(
+    *,
+    rust: Annotated[
+        bool, Parameter(negative="", help="Also check cargo-modules maps (slow).")
+    ] = False,
+) -> int:
+    with_rust = rust and cargo_modules_available()
+    problems = [f"stale diagram: {p}" for p in stale_diagrams(rust_modules=with_rust)]
     problems += [f"stale snapshot section: {s}" for s in drift()]
     problems += [f"over budget: {p}" for p in budget_violations(load_budget())]
     for p in problems:
@@ -69,10 +90,14 @@ def _check(args: argparse.Namespace) -> int:
     return 1 if problems else 0
 
 
-def _hotspots(args: argparse.Namespace) -> int:
+@_APP.command(name="hotspots", help="Rank files by change frequency x complexity.")
+def _hotspots(
+    *,
+    limit: Annotated[int, Parameter(help="Maximum rows per language.")] = 12,
+) -> int:
     spots = hotspots(limit=10_000)
     for lang, suffix, metric in (("Python", ".py", "cognitive"), ("Rust", ".rs", "lines")):
-        rows = [h for h in spots if h.path.endswith(suffix)][: args.limit]
+        rows = [h for h in spots if h.path.endswith(suffix)][:limit]
         print(f"\n{lang} hotspots (commits x {metric})")
         print(f"{'score':>7} {'commits':>7} {'lines':>6} {'cogn.':>6}  path")
         for h in rows:
@@ -81,28 +106,13 @@ def _hotspots(args: argparse.Namespace) -> int:
     return 0
 
 
-def _loc_chart(_args: argparse.Namespace) -> int:
+@_APP.command(name="loc-chart", help="Render the codebase SLOC sunburst SVG.")
+def _loc_chart() -> int:
     write_loc_chart()
     print(f"archmap: rendered {rel(LOC_CHART_SVG)}")
     return 0
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        prog="archmap", description="Architecture maps, size & complexity ratchet, hotspots."
-    )
-    sub = parser.add_subparsers(dest="cmd", required=True)
-    up = sub.add_parser("update", help="re-render stale diagrams and tighten the budget")
-    up.add_argument("--accept-new-debt", action="store_true", help="grandfather new overruns")
-    up.set_defaults(fn=_update)
-    ck = sub.add_parser("check", help="fail on stale diagrams or budget overruns")
-    ck.add_argument("--rust", action="store_true", help="also check cargo-modules maps (slow)")
-    ck.set_defaults(fn=_check)
-    hs = sub.add_parser("hotspots", help="rank files by change frequency x complexity")
-    hs.add_argument("--limit", type=int, default=12)
-    hs.set_defaults(fn=_hotspots)
-    lc = sub.add_parser("loc-chart", help="render the codebase SLOC sunburst SVG")
-    lc.set_defaults(fn=_loc_chart)
-    args = parser.parse_args()
-    result: int = args.fn(args)
-    return result
+def main(argv: Sequence[str] | None = None) -> int:
+    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
+    return res if isinstance(res, int) else 0

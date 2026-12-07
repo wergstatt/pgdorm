@@ -4,7 +4,6 @@ Stdlib-only and Python 3.11+ compatible so the exact same script runs in local
 Python 3.15 (`pre-commit` / `tools/verify.py`) and GitLab CI (`rust:1-slim-bookworm`).
 """
 
-import argparse
 import json
 import math
 import os
@@ -16,6 +15,9 @@ import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
+
+from cyclopts import App, Parameter
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BUDGET = REPO_ROOT / "tools" / "archmap" / "budget.toml"
@@ -424,79 +426,90 @@ def _print_diff_misses(summary: DiffSummary) -> None:
         print(f"  missed {rel}: lines {preview}{suffix}", file=sys.stderr)
 
 
-def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Check Rust per-crate coverage ratchets and diff coverage."
-    )
-    parser.add_argument("--budget", type=Path, default=DEFAULT_BUDGET)
-    parser.add_argument("--section", default="rust_coverage")
-    parser.add_argument("--json-path", type=Path, default=None)
-    parser.add_argument("--cobertura", type=Path, default=None)
-    parser.add_argument("--diff-base", default=None)
-    parser.add_argument("--check-base-ratchet", default=None)
-    parser.add_argument("--min-diff-cov", type=float, default=None)
-    parser.add_argument("--update-budget", action="store_true")
-    return parser.parse_args(argv)
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _CovCheckOptions:
+    budget: Path = DEFAULT_BUDGET
+    section: str = "rust_coverage"
+    json_path: Path | None = None
+    cobertura: Path | None = None
+    diff_base: str | None = None
+    check_base_ratchet: str | None = None
+    min_diff_cov: float | None = None
+    update_budget: Annotated[bool, Parameter(negative="")] = False
+
+
+_APP = App(
+    name="rust_cov_check.py",
+    help="Check Rust per-crate coverage ratchets and diff coverage.",
+)
 
 
 def _run_diff_and_ratchet_checks(
-    args: argparse.Namespace,
+    opts: _CovCheckOptions,
     report: CoverageReport,
     budget: RustCovBudget,
     errors: list[str],
 ) -> None:
-    if args.diff_base:
-        diff = _collect_git_diff(args.diff_base)
-        min_cov = args.min_diff_cov if args.min_diff_cov is not None else budget.diff_floor
+    if opts.diff_base:
+        diff = _collect_git_diff(opts.diff_base)
+        min_cov = opts.min_diff_cov if opts.min_diff_cov is not None else budget.diff_floor
         summary, diff_errors = check_diff_coverage(
             report, diff, min_diff_cov=min_cov, measured_crates=frozenset(report.crates)
         )
         if summary.executable:
             print(
-                f"Rust diff coverage vs {args.diff_base}: "
+                f"Rust diff coverage vs {opts.diff_base}: "
                 f"{summary.percent:.1f}% ({summary.covered}/{summary.executable} executable lines, "
                 f"floor {min_cov:.1f}%)"
             )
         else:
-            print(f"Rust diff coverage vs {args.diff_base}: no changed executable lines.")
+            print(f"Rust diff coverage vs {opts.diff_base}: no changed executable lines.")
         if diff_errors:
             _print_diff_misses(summary)
         errors.extend(diff_errors)
 
-    if args.check_base_ratchet:
-        rel_budget = args.budget.resolve().relative_to(REPO_ROOT).as_posix()
-        base_toml = _run_checked(["git", "show", f"{args.check_base_ratchet}:{rel_budget}"])
-        cur_toml = args.budget.read_text(encoding="utf-8")
-        for sec in (args.section, "rust_coverage_combined"):
+    if opts.check_base_ratchet:
+        rel_budget = opts.budget.resolve().relative_to(REPO_ROOT).as_posix()
+        base_toml = _run_checked(["git", "show", f"{opts.check_base_ratchet}:{rel_budget}"])
+        cur_toml = opts.budget.read_text(encoding="utf-8")
+        for sec in (opts.section, "rust_coverage_combined"):
             errors.extend(check_budget_not_lowered(cur_toml, base_toml, section=sec))
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    args = _parse_args(argv)
-    budget = load_rust_cov_budget(args.budget, section=args.section)
-    if args.json_path is not None:
-        payload = json.loads(args.json_path.read_text(encoding="utf-8"))
+@_APP.default
+def _run_cli(
+    *,
+    opts: Annotated[_CovCheckOptions, Parameter(name="*")] = _CovCheckOptions(),
+) -> int:
+    budget = load_rust_cov_budget(opts.budget, section=opts.section)
+    if opts.json_path is not None:
+        payload = json.loads(opts.json_path.read_text(encoding="utf-8"))
         report = parse_llvm_cov_json(payload)
     else:
-        report = collect_llvm_cov_report(cobertura_path=args.cobertura)
+        report = collect_llvm_cov_report(cobertura_path=opts.cobertura)
 
     _print_summary(report, budget)
-    if args.update_budget:
+    if opts.update_budget:
         updated = ratchet_budget_text(
-            args.budget.read_text(encoding="utf-8"), report, section=args.section
+            opts.budget.read_text(encoding="utf-8"), report, section=opts.section
         )
-        args.budget.write_text(updated, encoding="utf-8")
-        print(f"Ratcheted [{args.section}] floors in {args.budget}.")
+        opts.budget.write_text(updated, encoding="utf-8")
+        print(f"Ratcheted [{opts.section}] floors in {opts.budget}.")
         return 0
 
     errors = check_crate_floors(report, budget)
-    _run_diff_and_ratchet_checks(args, report, budget, errors)
+    _run_diff_and_ratchet_checks(opts, report, budget, errors)
     if errors:
         print("\nRust coverage check FAILED:", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
     return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
+    return res if isinstance(res, int) else 0
 
 
 if __name__ == "__main__":

@@ -113,7 +113,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm` | 1 | `runtime`, `trigger`, `view`, `routine`, `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.90 |
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `trigger`, `view`, `routine`, `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.92 |
 | `migrate` | 2 | `migrate._cli`, `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 1 | 0.86 |
-| `migrate._cli` | 7 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 1 | 0.90 |
+| `migrate._cli` | 8 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 1 | 0.90 |
 | `migrate._assimilate` | 16 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.82 |
 | `migrate._exec` | 7 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.70 |
 | `migrate._plan` | 16 | `migrate._catalog`, `migrate.enums`, `runtime`, `trigger`, `view`, `routine`, `model`, `enums`, `_pgdorm` | 4 | 0.69 |

@@ -7,14 +7,16 @@ Uses an existing PostgreSQL 19 server (`--dsn` / `PGDORM_TEST_DSN`) or spins up 
 `template0` database created over the native wire protocol.
 """
 
-import argparse
 import asyncio
 import os
 import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlsplit, urlunsplit
+
+from cyclopts import App, Parameter
 
 import pgdorm as pg
 from pgdorm.testing import postgres_container
@@ -86,17 +88,20 @@ async def _run_all(examples: list[Path], base_dsn: str) -> list[str]:
     return failures
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Verify all examples on a fresh PG 19 DB.")
-    parser.add_argument("--dsn", type=str, default=None, help="Existing PG 19 DSN.")
-    args = parser.parse_args(argv)
+_APP = App(name="docs_fresh_db_check.py", help="Verify all examples on a fresh PG 19 DB.")
 
+
+@_APP.default
+def _run_cli(
+    *,
+    dsn: Annotated[str | None, Parameter(help="Existing PG 19 DSN.")] = None,
+) -> int:
     examples = discover_examples()
     if not examples:
         print("FAIL: no example scripts found in examples/", file=sys.stderr)
         return 1
 
-    external_dsn = args.dsn or os.environ.get("PGDORM_TEST_DSN")
+    external_dsn = dsn or os.environ.get("PGDORM_TEST_DSN")
     if external_dsn:
         failures = asyncio.run(_run_all(examples, external_dsn))
     else:
@@ -145,6 +150,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"OK: all {len(examples)} examples passed on a fresh PG 19 DB (first-shift.md setup only)."
     )
     return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
+    return res if isinstance(res, int) else 0
 
 
 if __name__ == "__main__":

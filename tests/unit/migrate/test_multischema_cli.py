@@ -35,11 +35,12 @@ pytestmark = pytest.mark.unit
 @pytest.mark.parametrize(
     "subcmd",
     [
-        ["audit-schema"],
-        ["scaffold", "--out", "out_dir/"],
-        ["adopt-plan", "--adoption", "pkg:MAP"],
+        ["adopt", "audit"],
+        ["adopt", "scaffold", "--out", "out_dir/"],
+        ["adopt", "plan", "--adoption", "pkg:MAP"],
         [
-            "adopt-apply",
+            "adopt",
+            "apply",
             "--adoption",
             "pkg:MAP",
             "--title",
@@ -59,9 +60,9 @@ async def test_cli_repeatable_and_comma_schema_and_adopt_apply(
 ) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
     rc = await pgm.run_cli(
-        ["--schema", "public,auth", "--schema", "auth", "--schema", "billing", *subcmd]
+        [*subcmd, "--schema", "public,auth", "--schema", "auth", "--schema", "billing"]
     )
-    # Exits 1 on missing --dsn/--app rather than argparse error (2)
+    # Exits 1 on missing --dsn/--app rather than parser error (2)
     assert rc == 1
     assert "Error:" in capsys.readouterr().err
 
@@ -75,7 +76,7 @@ async def test_import_migration_app_prepends_cwd_to_sys_path(
     try:
         sys.path[:] = [p for p in sys.path if p != cwd_str]
         with pytest.raises(ModuleNotFoundError):
-            await pgm.run_cli(["--app", "_nonexistent_pgdorm_cli_mod:APP", "plan", "--offline"])
+            await pgm.run_cli(["plan", "--offline", "--app", "_nonexistent_pgdorm_cli_mod:APP"])
         assert sys.path[0] == cwd_str
     finally:
         sys.path[:] = orig_path
@@ -213,21 +214,22 @@ def test_partition_key_exempt_from_pk_func_volatility() -> None:
     )
 
 
-async def test_cli_schema_normalization_skips_empty_parts(tmp_path: Path) -> None:
-    rc = await pgm.run_cli(
-        ["--schema", "core, , desk", "--schema", "  ", "init", "--dir", str(tmp_path / "m")]
-    )
-    assert rc == 0
+async def test_cli_schema_normalization_skips_empty_parts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    rc = await pgm.run_cli(["doctor", "--schema", "core, , desk", "--schema", "  "])
+    assert rc == 1
 
 
-async def test_cli_global_flags_work_before_and_after_subcommands(
+async def test_cli_leaf_flags_and_init(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
 
-    # Post-subcommand global flags on `doctor` (missing DSN -> rc 1, not argparse exit 2).
+    # Leaf flags on `doctor` (missing DSN -> rc 1, not parser exit 2).
     rc_doc = await pgm.run_cli(
         [
             "doctor",
@@ -242,16 +244,14 @@ async def test_cli_global_flags_work_before_and_after_subcommands(
     assert rc_doc == 1
     assert "no DSN configured" in capsys.readouterr().err
 
-    # Mixed before + after repeatable flags on `status` and post-subcommand `--json` on `init`.
+    # Repeatable flags on `status` and standalone `init`.
     rc_status = await pgm.run_cli(
-        ["--schema", "a", "--ignore-table", "t1", "status", "--schema", "b", "--ignore-table", "t2"]
+        ["status", "--schema", "a", "--schema", "b", "--ignore-table", "t1", "--ignore-table", "t2"]
     )
     assert rc_status == 1
     assert "no app configured" in capsys.readouterr().err
 
-    rc_init = await pgm.run_cli(
-        ["init", "--package", "demo", "--dir", str(tmp_path / "proj"), "--json"]
-    )
+    rc_init = await pgm.run_cli(["init", "--package", "demo", "--dir", str(tmp_path / "proj")])
     assert rc_init == 0
     assert (tmp_path / "proj" / "demo" / "models.py").is_file()
 
@@ -265,6 +265,7 @@ async def test_cli_scaffold_strip_prefix_and_optional_adoption_flags(
 
     rc_scaf = await pgm.run_cli(
         [
+            "adopt",
             "scaffold",
             "--strip-prefix",
             "auth_",
@@ -279,12 +280,12 @@ async def test_cli_scaffold_strip_prefix_and_optional_adoption_flags(
     assert rc_scaf == 1
     assert "no DSN configured" in capsys.readouterr().err
 
-    # `--adoption` is optional on both `adopt-plan` and `adopt-apply` when `--app` is passed.
-    rc_plan = await pgm.run_cli(["adopt-plan", "--app", "myproj.models:APP"])
+    # `--adoption` is optional on both `adopt plan` and `adopt apply` when `--app` is passed.
+    rc_plan = await pgm.run_cli(["adopt", "plan", "--app", "myproj.models:APP"])
     assert rc_plan == 1
     assert "no DSN configured" in capsys.readouterr().err
 
-    rc_apply = await pgm.run_cli(["adopt-apply", "--app", "myproj.models:APP", "--dry-run"])
+    rc_apply = await pgm.run_cli(["adopt", "apply", "--app", "myproj.models:APP", "--dry-run"])
     assert rc_apply == 1
     assert "no DSN configured" in capsys.readouterr().err
 

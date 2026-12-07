@@ -39,27 +39,27 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     common = ("--dsn", dsn, "--app", f"{__name__}:APP")
 
     # 1. Preflight PostgreSQL capability probe (works without --app!).
-    rc_doc, out_doc = await _cli("--dsn", dsn, "--json", "doctor", "--write-probe")
+    rc_doc, out_doc = await _cli("doctor", "--write-probe", "--dsn", dsn, "--json")
     doc = json.loads(out_doc)
     print(f"doctor rc={rc_doc} ok={doc['ok']} major>={doc['server_version_num'] // 10000}")
     # => doctor rc=0 ok=True major>=19
 
     # 2. Dry-run JSON plan + render a reviewable Python Migration constant.
-    rc_plan, out_plan = await _cli(*common, "--json", "plan", "--title", "init_act1")
+    rc_plan, out_plan = await _cli("plan", "--title", "init_act1", *common, "--json")
     plan_json = json.loads(out_plan)
     rc_ren, out_ren = await _cli(
-        *common, "render", "--title", "init_act1", "--var-name", "M_INIT_ACT1"
+        "migration", "render", "--title", "init_act1", "--var-name", "M_INIT_ACT1", *common
     )
     ren_head = next(ln for ln in out_ren.splitlines() if ln.startswith("M_INIT_ACT1"))
     print(f"plan rc={rc_plan} steps={len(plan_json['steps'])} | render rc={rc_ren} ({ren_head})")
     # => plan rc=0 steps=27 | render rc=0 (M_INIT_ACT1 = pgm.Migration()
 
     # 3. Sync via CLI, then inspect status + history in --json mode.
-    rc_sync, out_sync = await _cli(*common, "--json", "sync", "--title", "init_act1")
+    rc_sync, out_sync = await _cli("sync", "--title", "init_act1", *common, "--json")
     sync_json = json.loads(out_sync)
-    rc_stat, out_stat = await _cli(*common, "--json", "status")
+    rc_stat, out_stat = await _cli("status", *common, "--json")
     stat_json = json.loads(out_stat)
-    rc_hist, out_hist = await _cli(*common, "--json", "history")
+    rc_hist, out_hist = await _cli("migration", "history", *common, "--json")
     hist_json = json.loads(out_hist)
     assert rc_stat == 0 and rc_hist == 0
     print(
@@ -69,24 +69,25 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     )
     # => sync rc=0 status=APPLIED | in_sync=True pending=2 | history=1
 
-    # 4. Dry-run `adopt-apply` validates an AdoptionMap against live schema state.
+    # 4. Dry-run `adopt apply` validates an AdoptionMap against live schema state.
     rc_adopt, out_adopt = await _cli(
-        *common,
-        "--json",
-        "adopt-apply",
+        "adopt",
+        "apply",
         "--adoption",
         f"{__name__}:ADOPTION",
         "--dry-run",
+        *common,
+        "--json",
     )
     adopt_json = json.loads(out_adopt)
-    print(f"adopt-apply dry-run rc={rc_adopt} steps={len(adopt_json['steps'])}")
-    # => adopt-apply dry-run rc=0 steps=9
+    print(f"adopt apply dry-run rc={rc_adopt} steps={len(adopt_json['steps'])}")
+    # => adopt apply dry-run rc=0 steps=9
 
     # 5. CI drift gate: exit 0 when clean, exit 2 the instant out-of-band DDL appears!
-    rc_clean, _ = await _cli(*common, "drift")
+    rc_clean, _ = await _cli("drift", *common)
     await pool.create_all(UnmanagedNote)
-    rc_drifted, _ = await _cli(*common, "drift")
-    rc_ignored, _ = await _cli(*common, "--ignore-table", "unmanaged_note", "drift")
+    rc_drifted, _ = await _cli("drift", *common)
+    rc_ignored, _ = await _cli("drift", *common, "--ignore-table", "unmanaged_note")
     print(f"drift exit codes: clean={rc_clean} drifted={rc_drifted} ignored={rc_ignored}")
     # => drift exit codes: clean=0 drifted=2 ignored=0
 

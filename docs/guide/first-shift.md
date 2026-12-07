@@ -11,7 +11,7 @@ Sixty seconds from now you'll have a live PostgreSQL 18 container running on loc
 ```bash
 uv python install 3.15
 uv init my-pgdorm-app --python 3.15 && cd my-pgdorm-app
-uv add pgdorm  # extras: [pydantic] validation (FastAPI, dataclass JSON), [arrow] Arrow results, [all] both
+uv add pgdorm  # extras: [cli] migration CLI, [pydantic] FastAPI/JSON validation, [arrow] Arrow results, [all] everything
 
 docker run -d --name dorm-pg -e POSTGRES_PASSWORD=dorm -p 5432:5432 postgres:18-alpine
 export DATABASE_URL="postgresql://postgres:dorm@localhost:5432/postgres"
@@ -70,13 +70,14 @@ Need the full column type table (`int → BIGINT`, `datetime → TIMESTAMPTZ`, `
 
 ### 3. Initialize versioned migrations (`pgdorm init`)
 
-Ready to evolve your schema with lock-safe, multi-schema migrations? Scaffold a `migrations/` directory and `pgdorm.toml` in one command:
+Ready to evolve your schema with lock-safe, multi-schema migrations? Install the optional `cli` extra (or run via `uvx`) and scaffold a starter project in one command:
 
 ```bash
+uv add --dev "pgdorm[cli]"
 uv run pgdorm init
 ```
 
-See **[Migrations Quickstart](migrations-quickstart.md)** for the full `plan` → `upgrade` → `drift` loop, or **[House Rules & Error Fixes](house-rules-and-errors.md)** whenever a schema or join linter fires.
+See **[Migrations Quickstart](migrations-quickstart.md)** for the full `plan` → `migration upgrade` → `drift` loop, or **[House Rules & Error Fixes](house-rules-and-errors.md)** whenever a schema or join linter fires.
 
 ---
 

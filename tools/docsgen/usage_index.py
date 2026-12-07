@@ -28,7 +28,7 @@ _BUILTIN_METHOD_NAMES = frozenset({
 # fmt: on
 _CLI_INVOCATION_RE = re.compile(
     r"(?:^|[\s`\"'])(?:python\s+-m\s+)?pgdorm(?:\s+--[a-z0-9-]+(?:\s+[^\s`\"']+)?)*\s+"
-    r"(?P<sub>[a-z][a-z0-9-]+)\b"
+    r"(?P<sub1>[a-z][a-z0-9-]+)(?:\s+(?P<sub2>[a-z][a-z0-9-]+))?"
 )
 
 
@@ -161,11 +161,27 @@ def _scan_example_cli_subcommands(path: Path, known: set[str]) -> set[str]:
         arg0 = node.args[0]
         if not isinstance(arg0, ast.List | ast.Tuple):
             continue
-        found.update(
+        strs = [
             elt.value
             for elt in arg0.elts
-            if isinstance(elt, ast.Constant) and isinstance(elt.value, str) and elt.value in known
-        )
+            if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+        ]
+        for idx, tok in enumerate(strs):
+            if idx + 1 < len(strs) and (pair := f"{tok} {strs[idx + 1]}") in known:
+                found.add(pair)
+            elif tok in known:
+                found.add(tok)
+    return found
+
+
+def _scan_doc_cli_subcommands(text: str, subcommands: set[str]) -> set[str]:
+    found: set[str] = set()
+    for m in _CLI_INVOCATION_RE.finditer(text):
+        sub1, sub2 = m.group("sub1"), m.group("sub2")
+        if sub2 and (pair := f"{sub1} {sub2}") in subcommands:
+            found.add(pair)
+        elif sub1 in subcommands:
+            found.add(sub1)
     return found
 
 
@@ -175,22 +191,15 @@ def build_cli_usage_index() -> frozendict[str, tuple[Page, ...]]:
     subcommands, _ = collect_cli_surface()
     by_sub: dict[str, list[Page]] = {}
     for ex in discover_examples():
-        page = chapter_for_example(ex.slug)
-        if page is None:
-            continue
-        for sub in _scan_example_cli_subcommands(ex.path, subcommands):
-            by_sub.setdefault(sub, []).append(page)
-    for page in PAGES:
-        if page.path.startswith("reference/"):
-            continue
-        doc_path = DOCS_DIR / page.path
-        if not doc_path.is_file():
-            continue
-        text = doc_path.read_text(encoding="utf-8")
-        for m in _CLI_INVOCATION_RE.finditer(text):
-            sub = m.group("sub")
-            if sub in subcommands:
+        if (page := chapter_for_example(ex.slug)) is not None:
+            for sub in _scan_example_cli_subcommands(ex.path, subcommands):
                 by_sub.setdefault(sub, []).append(page)
+    for page in PAGES:
+        doc_path = DOCS_DIR / page.path
+        if page.path.startswith("reference/") or not doc_path.is_file():
+            continue
+        for sub in _scan_doc_cli_subcommands(doc_path.read_text(encoding="utf-8"), subcommands):
+            by_sub.setdefault(sub, []).append(page)
     return _sort_pages(by_sub)
 
 
@@ -213,7 +222,8 @@ def render_cli_usage_region(ctx: object, region: object) -> str:
     pos = getattr(region, "positional", ())
     if not pos:
         raise ValueError("dorm:cli-usage requires `<subcommand>` argument")
-    pages = build_cli_usage_index().get(str(pos[0]), ())
+    subcmd = " ".join(str(p) for p in pos)
+    pages = build_cli_usage_index().get(subcmd, ())
     return format_used_in_links(pages, src=getattr(ctx, "src", REFERENCE_DIR / "cli.md"))
 
 

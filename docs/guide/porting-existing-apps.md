@@ -80,7 +80,7 @@ async def load_guests_with_reviews(pool: pg.Pool) -> list[GuestWithReviews]:
 
 Phase 2 assimilation renames (`accounts` → `account`, `id` → `account_id`) immediately break any legacy app still querying the old names. Follow this safe sequence:
 
-1. **Audit & scaffold**: run `pgdorm audit-schema --json` followed by `pgdorm scaffold --out app/models.py` to generate opinionated `pgdorm` models and an `ADOPTION_MAP`.
+1. **Audit & scaffold**: run `pgdorm adopt audit --json` followed by `pgdorm adopt scaffold --out app/models.py` to generate opinionated `pgdorm` models and an `ADOPTION_MAP`.
 2. **Port application code incrementally**: switch endpoints/workers over to `pgdorm` (see [Coming From Another ORM?](coming-from-other-orms.md) for QuerySet/Session translations).
 3. **Retire legacy migration ownership**:
    - Keep `--ignore-table alembic_version` / `--ignore-table django_migrations` in `MigrationApp(ignore_tables=...)`.

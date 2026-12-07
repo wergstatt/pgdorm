@@ -7,7 +7,6 @@ Accepted behaviour changes go in `tests/compat/accepted_breaks.toml` with a reas
 announced with a `BREAKING CHANGE:` footer in the commit that introduces them.
 """
 
-import argparse
 import io
 import os
 import re
@@ -16,8 +15,12 @@ import sys
 import tarfile
 import tempfile
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
+
+from cyclopts import App, Parameter
 
 from release import Version
 
@@ -161,15 +164,34 @@ def cmd_old_examples(tag: str, pytest_args: list[str]) -> int:
         return subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False).returncode
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="tools/compat.py", description=__doc__)
-    parser.add_argument("cmd", choices=("api", "old-examples"))
-    parser.add_argument("--tag", default=None, help="release tag (default: latest v* tag)")
-    args, rest = parser.parse_known_args(argv)
-    tag = args.tag or latest_tag()
-    if args.cmd == "api":
-        return cmd_api(tag)
-    return cmd_old_examples(tag, rest)
+_APP = App(name="tools/compat.py", help=__doc__)
+
+
+@_APP.command(name="api", help="Run griffe public-API diff against a release tag.")
+def _cli_api(
+    *,
+    tag: Annotated[str | None, Parameter(help="Release tag (default: latest v* tag).")] = None,
+) -> int:
+    return cmd_api(tag or latest_tag())
+
+
+@_APP.command(
+    name="old-examples",
+    help="Run a release tag's executable examples against HEAD.",
+)
+def _cli_old_examples(
+    *pytest_args: Annotated[
+        str,
+        Parameter(allow_leading_hyphen=True, help="Extra arguments forwarded to pytest."),
+    ],
+    tag: Annotated[str | None, Parameter(help="Release tag (default: latest v* tag).")] = None,
+) -> int:
+    return cmd_old_examples(tag or latest_tag(), list(pytest_args))
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
+    return res if isinstance(res, int) else 0
 
 
 if __name__ == "__main__":

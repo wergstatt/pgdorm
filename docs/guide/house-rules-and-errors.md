@@ -23,7 +23,7 @@ Raised when a `pg.Table` or `pg.TypeTable` violates `pgdorm`'s schema hygiene ru
 
 ### 1. Explicit `name="..."` override (and plural-name convention)
 
-Explicit `name="..."` overrides raise `SchemaLintError` at class definition; singular `snake_case` naming is also audited on legacy databases by `pgdorm audit-schema` (`TABLE_NAME_PLURAL`).
+Explicit `name="..."` overrides raise `SchemaLintError` at class definition; singular `snake_case` naming is also audited on legacy databases by `pgdorm adopt audit` (`TABLE_NAME_PLURAL`).
 
 **What your AI agent wrote:**
 
@@ -62,7 +62,7 @@ class _Guest(pg.Table, schema="public"):
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** Declare `<table_name>_id` (the Dormitory's `Region` owns `region_id`) so joins emit `JOIN ... USING (region_id)` cleanly. For legacy tables with bare `id` primary keys, normalize them atomically with `pgdorm scaffold` + `adopt-plan` (see the [Assimilation Handbook](../assimilation/index.md)):
+**Idiomatic `pgdorm` fix:** Declare `<table_name>_id` (the Dormitory's `Region` owns `region_id`) so joins emit `JOIN ... USING (region_id)` cleanly. For legacy tables with bare `id` primary keys, normalize them atomically with `pgdorm adopt scaffold` + `pgdorm adopt plan` (see the [Assimilation Handbook](../assimilation/index.md)):
 
 <!-- dorm:schema Region -->
 ```python title="examples/schema/ · Region"

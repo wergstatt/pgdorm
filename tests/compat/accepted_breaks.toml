@@ -6,3 +6,5 @@
 [api]
 
 [examples]
+"mig_cli_and_ci_gates.py" = "CLI restructured into nested cyclopts subcommands (`migration`, `objects`, `adopt`) with leaf-level options"
+"cookbook_rolling_blue_green_deploy.py" = "CLI restructured into nested cyclopts subcommands (`objects sync`, `objects check`) with leaf-level options"

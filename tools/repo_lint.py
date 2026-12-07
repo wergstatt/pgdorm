@@ -4,13 +4,15 @@ Usage:
     uv run --no-sync python tools/repo_lint.py
 """
 
-import argparse
 import ast
 import re
 import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Annotated
+
+from cyclopts import App, Parameter
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCAN_DIRS: tuple[str, ...] = ("python", "tests", "examples", "tools", "bench")
@@ -274,15 +276,18 @@ def lint_repo(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS) -> tup
     return len(files), errors
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="repo_lint.py",
-        description="Single-pass AST linter for subprocess allowlist and Python 3.15 invariants.",
-    )
-    parser.add_argument("dirs", nargs="*", help="Optional subdirectories to scan.")
-    args = parser.parse_args(argv)
+_APP = App(
+    name="repo_lint.py",
+    help="Single-pass AST linter for subprocess allowlist and Python 3.15 invariants.",
+)
+
+
+@_APP.default
+def _run_cli(
+    *dirs: Annotated[str, Parameter(help="Optional subdirectories to scan.")],
+) -> int:
     t0 = time.monotonic()
-    count, errors = lint_repo(dirs=tuple(args.dirs) if args.dirs else SCAN_DIRS)
+    count, errors = lint_repo(dirs=dirs or SCAN_DIRS)
     elapsed = time.monotonic() - t0
     if errors:
         print(f"Repo lint failed ({len(errors)} issue(s) across {count} files):", file=sys.stderr)
@@ -291,6 +296,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     print(f"OK: {count} Python file(s) passed repo_lint in {elapsed:.2f}s.")
     return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
+    return res if isinstance(res, int) else 0
 
 
 if __name__ == "__main__":

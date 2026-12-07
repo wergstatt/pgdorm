@@ -83,21 +83,103 @@ def collect_public_exports(
     return {mod_name: _parse_dunder_all(_module_source_path(mod_name)) for mod_name in modules}
 
 
-def _collect_call_cli_items(node: ast.Call, subcommands: set[str], flags: set[str]) -> None:
-    if not isinstance(node.func, ast.Attribute):
+def _str_literals(expr: ast.expr) -> list[str]:
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+        return [expr.value]
+    if isinstance(expr, ast.Tuple | ast.List):
+        return [
+            elt.value
+            for elt in expr.elts
+            if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+        ]
+    return []
+
+
+def _parameter_call(ann: ast.expr | None) -> ast.Call | None:
+    if not isinstance(ann, ast.Subscript) or not isinstance(ann.slice, ast.Tuple):
+        return None
+    for elt in ann.slice.elts[1:]:
+        if (
+            isinstance(elt, ast.Call)
+            and isinstance(elt.func, ast.Name)
+            and elt.func.id == "Parameter"
+        ):
+            return elt
+    return None
+
+
+def _collect_param_flags(param_name: str, ann: ast.expr | None, flags: set[str]) -> None:
+    call = _parameter_call(ann)
+    kw = {k.arg: k.value for k in call.keywords if k.arg} if call else {}
+    explicit_names = _str_literals(kw["name"]) if "name" in kw else None
+    if explicit_names == ["*"]:
         return
-    if node.func.attr == "add_parser" and node.args:
-        arg0 = node.args[0]
-        if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
-            subcommands.add(arg0.value)
-    elif node.func.attr == "add_argument":
-        for arg in node.args:
-            if (
-                isinstance(arg, ast.Constant)
-                and isinstance(arg.value, str)
-                and arg.value.startswith("--")
-            ):
-                flags.add(arg.value)
+    if explicit_names is not None:
+        flags.update(n for n in explicit_names if n.startswith("--"))
+    else:
+        flags.add(f"--{param_name.replace('_', '-')}")
+    if "negative" in kw:
+        flags.update(n for n in _str_literals(kw["negative"]) if n.startswith("--"))
+
+
+def _kw_str(call: ast.Call, key: str) -> str | None:
+    val = next((k.value for k in call.keywords if k.arg == key), None)
+    return val.value if isinstance(val, ast.Constant) and isinstance(val.value, str) else None
+
+
+def _collect_app_prefixes(tree: ast.Module) -> dict[str, str]:
+    prefixes: dict[str, str] = {}
+    for stmt in tree.body:
+        if not isinstance(stmt, ast.Assign) or not isinstance(stmt.value, ast.Call):
+            continue
+        if not (isinstance(stmt.value.func, ast.Name) and stmt.value.func.id == "App"):
+            continue
+        app_name = _kw_str(stmt.value, "name") or ""
+        prefix = "" if app_name == "pgdorm" else app_name
+        for tgt in stmt.targets:
+            if isinstance(tgt, ast.Name):
+                prefixes[tgt.id] = prefix
+    return prefixes
+
+
+def _collect_version_flags(stmt: ast.Assign, flags: set[str]) -> None:
+    if not isinstance(stmt.value, ast.Call):
+        return
+    for kw in stmt.value.keywords:
+        if kw.arg == "version_flags":
+            flags.update(f for f in _str_literals(kw.value) if f.startswith("--"))
+
+
+def _collect_option_class_flags(cls_def: ast.ClassDef, flags: set[str]) -> None:
+    if cls_def.name not in {"DbOptions", "AppOptions"}:
+        return
+    for body_stmt in cls_def.body:
+        if isinstance(body_stmt, ast.AnnAssign) and isinstance(body_stmt.target, ast.Name):
+            _collect_param_flags(body_stmt.target.id, body_stmt.annotation, flags)
+
+
+def _command_prefix(dec: ast.expr, prefixes: dict[str, str]) -> str | None:
+    if not isinstance(dec, ast.Call) or not isinstance(dec.func, ast.Attribute):
+        return None
+    if dec.func.attr != "command" or not isinstance(dec.func.value, ast.Name):
+        return None
+    return prefixes.get(dec.func.value.id)
+
+
+def _collect_command_fn(
+    fn_def: ast.FunctionDef,
+    prefixes: dict[str, str],
+    subcommands: set[str],
+    flags: set[str],
+) -> None:
+    for dec in fn_def.decorator_list:
+        prefix = _command_prefix(dec, prefixes)
+        if prefix is None or not isinstance(dec, ast.Call):
+            continue
+        cmd_name = _kw_str(dec, "name") or fn_def.name.replace("_", "-")
+        subcommands.add(f"{prefix} {cmd_name}".strip())
+        for arg in (*fn_def.args.args, *fn_def.args.kwonlyargs):
+            _collect_param_flags(arg.arg, arg.annotation, flags)
 
 
 def collect_cli_surface(parser_path: Path = CLI_PARSER_PATH) -> tuple[set[str], set[str]]:
@@ -105,11 +187,16 @@ def collect_cli_surface(parser_path: Path = CLI_PARSER_PATH) -> tuple[set[str], 
     if not parser_path.is_file():
         return set(), set()
     tree = ast.parse(parser_path.read_text(encoding="utf-8"), filename=str(parser_path))
+    prefixes = _collect_app_prefixes(tree)
     subcommands: set[str] = set()
     flags: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            _collect_call_cli_items(node, subcommands, flags)
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign):
+            _collect_version_flags(stmt, flags)
+        elif isinstance(stmt, ast.ClassDef):
+            _collect_option_class_flags(stmt, flags)
+        elif isinstance(stmt, ast.FunctionDef):
+            _collect_command_fn(stmt, prefixes, subcommands, flags)
     return subcommands, flags
 
 

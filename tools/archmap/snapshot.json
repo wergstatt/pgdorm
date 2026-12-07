@@ -592,7 +592,7 @@
       "pgdorm.migrate": 2,
       "pgdorm.migrate._assimilate": 16,
       "pgdorm.migrate._catalog": 13,
-      "pgdorm.migrate._cli": 7,
+      "pgdorm.migrate._cli": 8,
       "pgdorm.migrate._exec": 7,
       "pgdorm.migrate._plan": 16,
       "pgdorm.migrate.enums": 1,

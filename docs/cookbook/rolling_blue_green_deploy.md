@@ -8,7 +8,7 @@
 
 - **`MigrationApp(schemas=(...), tables=..., views=..., migrations_dir=...)`** binds your managed schemas, tables, views, and migration directory into one deployable unit.
 - **`upgrade_schema(..., allow_newer_migrations=True)`** permits older blue pods to boot cleanly when PostgreSQL already has newer applied migrations (`m2`), while still rejecting divergent or tampered histories.
-- **`sync_object_mirror` & `check_object_mirror`** (and the matching `pgdorm objects-sync` / `pgdorm objects-check` CLI subcommands) keep `<migrations_dir>/objects/<schema>/{functions,views,triggers}/` in deterministic sync with live PostgreSQL.
+- **`sync_object_mirror` & `check_object_mirror`** (and the matching `pgdorm objects sync` / `pgdorm objects check` CLI subcommands) keep `<migrations_dir>/objects/<schema>/{functions,views,triggers}/` in deterministic sync with live PostgreSQL.
 
 ---
 
@@ -65,18 +65,18 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
         )
         buf_sync = io.StringIO()
         with contextlib.redirect_stdout(buf_sync):
-            rc_sync = await pgm.run_cli([*common, "objects-sync"])
+            rc_sync = await pgm.run_cli(["objects", "sync", *common])
         sync_payload = json.loads(buf_sync.getvalue())
 
         buf_chk = io.StringIO()
         with contextlib.redirect_stdout(buf_chk):
-            rc_chk = await pgm.run_cli([*common, "objects-check"])
+            rc_chk = await pgm.run_cli(["objects", "check", *common])
         chk_payload = json.loads(buf_chk.getvalue())
         print(
-            f"cli objects-sync rc={rc_sync} written={len(sync_payload['written'])} | "
-            f"objects-check rc={rc_chk} in_sync={chk_payload['in_sync']}"
+            f"cli objects sync rc={rc_sync} written={len(sync_payload['written'])} | "
+            f"objects check rc={rc_chk} in_sync={chk_payload['in_sync']}"
         )
-        # => cli objects-sync rc=0 written=7 | objects-check rc=0 in_sync=True
+        # => cli objects sync rc=0 written=7 | objects check rc=0 in_sync=True
 ```
 <!-- /dorm:code -->
 
@@ -88,10 +88,10 @@ In CI and deployment pipelines, run the mirror commands directly via the `pgdorm
 
 ```bash
 # Refresh the canonical SQL object mirror after applying migrations
-pgdorm --dsn "$DATABASE_URL" --app my_app.migrations:APP --dir migrations objects-sync
+pgdorm objects sync --dsn "$DATABASE_URL" --app my_app.migrations:APP --dir migrations
 
 # Fail the build (exit code 2) if live views, functions, or triggers drift from Git
-pgdorm --dsn "$DATABASE_URL" --app my_app.migrations:APP --dir migrations objects-check
+pgdorm objects check --dsn "$DATABASE_URL" --app my_app.migrations:APP --dir migrations
 ```
 
 See the [CLI Reference](../reference/cli.md#objects-sync) for `--json` and `--no-prune` flags.

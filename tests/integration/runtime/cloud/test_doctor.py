@@ -63,7 +63,7 @@ async def test_doctor_cli_standalone_text_json_and_errors(
 ) -> None:
     # Works without --app or pyproject.toml
     rc = await pgm.run_cli(
-        ["--dsn", pg_info.dsn, "--pool-mode", pg_info.pool_mode, "doctor", "--write-probe"]
+        ["doctor", "--write-probe", "--dsn", pg_info.dsn, "--pool-mode", pg_info.pool_mode]
     )
     assert rc == 0
     out = capsys.readouterr().out
@@ -74,13 +74,13 @@ async def test_doctor_cli_standalone_text_json_and_errors(
     # Machine-readable --json + --no-prepared-statements
     rc_json = await pgm.run_cli(
         [
+            "doctor",
+            "--no-prepared-statements",
             "--dsn",
             pg_info.dsn,
             "--pool-mode",
             pg_info.pool_mode,
             "--json",
-            "doctor",
-            "--no-prepared-statements",
         ]
     )
     assert rc_json == 0

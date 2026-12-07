@@ -23,7 +23,7 @@
 `pgdorm.migrate` lets you pick the workflow that matches your project stage without switching tools:
 
 - **Mode A — Zero-file declarative sync (`pgm.sync_schema()` / `pgdorm sync`):** Diff your Python `pg.Table` models directly against live `pg_catalog`, review hazards, execute lock-safe online DDL, and record the resulting snapshot in `_pgdorm`.
-- **Mode B — Code-defined versioned releases (`pgm.Migration` + `pgm.MigrationApp` / `pgdorm upgrade`):** Commit explicit, code-reviewed, MD5-UUID-checksummed Python `Migration` values (generated with `pgm.render_python_migration()` / `pgdorm render --title ...`, indexed automatically by UTC millisecond) for deterministic staging → production rollouts, explicit renames, and `RunPython` zero-raw-SQL data backfills.
+- **Mode B — Code-defined versioned releases (`pgm.Migration` + `pgm.MigrationApp` / `pgdorm migration upgrade`):** Commit explicit, code-reviewed, MD5-UUID-checksummed Python `Migration` values (generated with `pgm.render_python_migration()` / `pgdorm migration render --title ...`, indexed automatically by UTC millisecond) for deterministic staging → production rollouts, explicit renames, and `RunPython` zero-raw-SQL data backfills.
 
 <!-- dorm:chapters migrations -->
 | Ch. | Renovation | What you'll get | Superpowers |

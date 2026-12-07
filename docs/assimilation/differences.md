@@ -13,7 +13,7 @@ Every ORM and hand-written SQL schema shares 90% of the same PostgreSQL foundati
 | Source Stack | Typical Source Convention | Assimilation Behavior in `pgdorm` |
 | :--- | :--- | :--- |
 | **Pure SQL** | Plural tables in `public` or domain schemas (`orders`, `billing.invoices`) | Plural tables rename to singular (`order_record` / `invoice`) via `AdoptionMap`; non-`public` schemas are preserved 1-to-1 with `--schema <name>` or multi-schema `MigrationApp`. |
-| **SQLAlchemy 2 / SQLModel** | `__tablename__ = "users"` (plural) and optional `__table_args__ = {"schema": "..."}` | `pgdorm scaffold` drops `__tablename__` overrides, emits explicit `schema="..."`, and records renames in `ADOPTION_MAP`. Slotted `pg.Table` models replace Pydantic/SQLModel runtime overhead on DB reads. |
+| **SQLAlchemy 2 / SQLModel** | `__tablename__ = "users"` (plural) and optional `__table_args__ = {"schema": "..."}` | `pgdorm adopt scaffold` drops `__tablename__` overrides, emits explicit `schema="..."`, and records renames in `ADOPTION_MAP`. Slotted `pg.Table` models replace Pydantic/SQLModel runtime overhead on DB reads. |
 | **Django ORM** | App-prefixed tables in `public` (`billing_invoice`, `auth_user`) | Keep the prefix as part of the class name (`BillingInvoice`) or move tables into dedicated PostgreSQL schemas (`schema="billing"`) during assimilation. Always `--ignore-table django_migrations --ignore-table django_content_type`. |
 | **Tortoise ORM** | Plural or custom `Meta.table`, default `public` | Plural tables normalize to singular `snake_case`; `aerich` ledger stays untouched via `--ignore-table aerich`. |
 | **Piccolo ORM** | Already singular `snake_case` tables (`room`, `dormitory`) | Zero entity table renames required; only PK/FK naming and missing FK indexes are normalized. |
@@ -39,9 +39,9 @@ Every ORM and hand-written SQL schema shares 90% of the same PostgreSQL foundati
 
 `pgdorm` reserves the `*_type` table namespace exclusively for immutable `IntEnum`-backed `pg.TypeTable` lookup tables (`INTEGER` PK + unique `code`).
 
-- **Existing lookup tables (`room_categories`, `order_statuses`)**: Stay regular `pg.Table` models by default. Pass `--type-table room_categories` to `pgdorm scaffold` to promote them into `pg.TypeTable` subclasses (`RoomCategoryType`) with `ON DELETE RESTRICT` auto-FKs.
+- **Existing lookup tables (`room_categories`, `order_statuses`)**: Stay regular `pg.Table` models by default. Pass `--type-table room_categories` to `pgdorm adopt scaffold` to promote them into `pg.TypeTable` subclasses (`RoomCategoryType`) with `ON DELETE RESTRICT` auto-FKs.
 - **Colliding `*_type` entity tables (e.g. `django_content_type`, `room_type`)**: Isolate framework tables with `--ignore-table django_content_type`. Regular domain tables ending in `_type` are automatically renamed (e.g. `room_type` → `room_kind`) in `ADOPTION_MAP`.
-- **PostgreSQL native `CREATE TYPE ... AS ENUM` (Pure SQL, SQLAlchemy `Enum`, Django `PostgresEnum`)**: Bound cleanly via `pg.CustomType` (zero data rewrite) or converted to `pg.TypeTable` with `pgdorm scaffold --assimilate-enums` (see [Field-Tested Patterns](field-patterns.md#non-public-schemas-and-assimilate-enums)).
+- **PostgreSQL native `CREATE TYPE ... AS ENUM` (Pure SQL, SQLAlchemy `Enum`, Django `PostgresEnum`)**: Bound cleanly via `pg.CustomType` (zero data rewrite) or converted to `pg.TypeTable` with `pgdorm adopt scaffold --assimilate-enums` (see [Field-Tested Patterns](field-patterns.md#non-public-schemas-and-assimilate-enums)).
 - **String `Enum` / `TextChoices` / `CharField(choices=...)` (Django, SQLAlchemy, SQLModel, Tortoise)**: `pgdorm` forbids `Col[StrEnum]` and string discriminators (`SchemaLintError`). Promote fixed vocabularies to `pg.TypeTable` or keep open-ended strings as `Col[str]` with a `pg.Check(...)` constraint.
 
 ---
@@ -50,7 +50,7 @@ Every ORM and hand-written SQL schema shares 90% of the same PostgreSQL foundati
 
 - **Timezone-aware vs. naive timestamps**: `pgdorm` maps `Col[datetime]` to `TIMESTAMPTZ`. Stacks that emit naive `TIMESTAMP WITHOUT TIME ZONE` by default (**Piccolo**, **Peewee**, older **Pure SQL** / **SQLAlchemy**) are scaffolded as `pg.Timestamp` so assimilation never triggers a silent timezone rewrite.
 - **ORM-managed timestamps (`auto_now_add` / `auto_now` / `server_default=func.now()`)**: Replace with opt-in `pg.created_at()` and `pg.updated_at()`. Both emit server `DEFAULT now()`; `pgdorm` also re-stamps `updated_at` on every `UPDATE`, upsert, and `MERGE`.
-- **Legacy UUID defaults (`gen_random_uuid()`, `uuid_generate_v4()`)**: Pass `--modernize` to `pgdorm scaffold` to upgrade PK defaults to `pg.uuidv7()` with zero table rewrite (and `--surrogate-pk uuidv7` for newly added surrogate PKs).
+- **Legacy UUID defaults (`gen_random_uuid()`, `uuid_generate_v4()`)**: Pass `--modernize` to `pgdorm adopt scaffold` to upgrade PK defaults to `pg.uuidv7()` with zero table rewrite (and `--surrogate-pk uuidv7` for newly added surrogate PKs).
 - **`VARCHAR(n)` & `COMMENT ON`**: Bounded `VARCHAR(n)` columns (Django `CharField`, SQLModel, Tortoise) are preserved or widened to `TEXT` (zero-rewrite in PostgreSQL). Table and column comments are preserved via `comment="..."`.
 
 ---
@@ -66,7 +66,7 @@ Every ORM and hand-written SQL schema shares 90% of the same PostgreSQL foundati
 | **Peewee** | `migratehistory` | `--ignore-table migratehistory` |
 | **Pure SQL** | Flyway / Sqitch / Goose / custom ledger | `--ignore-table <ledger_table>` |
 
-- **Unmanaged procedural objects (views, materialized views, triggers, PL/pgSQL functions, GIN/GiST/expression/`INCLUDE` indexes)**: `pgdorm` never drops or alters them. `audit-schema --json` exports their live SQL definitions, `adopt-plan` flags any rename dependencies (`impact_warnings`), and `pgm.legacy_routines` + the external-transaction bridge (`execute_plan_tx` + `finalize_external`) let you coordinate view/trigger updates atomically.
+- **Unmanaged procedural objects (views, materialized views, triggers, PL/pgSQL functions, GIN/GiST/expression/`INCLUDE` indexes)**: `pgdorm` never drops or alters them. `pgdorm adopt audit --json` exports their live SQL definitions, `pgdorm adopt plan` flags any rename dependencies (`impact_warnings`), and `pgm.legacy_routines` + the external-transaction bridge (`execute_plan_tx` + `finalize_external`) let you coordinate view/trigger updates atomically.
 
 <!-- dorm:nav -->
 ---

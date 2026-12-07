@@ -3,7 +3,7 @@
 Coming from **Pure SQL**, **SQLAlchemy**, **SQLModel**, **Django**, **Tortoise**, **Piccolo**, or **Peewee**? Switching stacks usually fails in one of two places: translating your mental model for queries, or migrating an existing production schema without breaking live views, sequences, or indexes.
 
 - **Translating your mental model first?** Start with the 5-minute [Coming From Another ORM?](../guide/coming-from-other-orms.md) vocabulary map (`Session` → `Pool`, `selectinload` → `split_load`, `in_` → `in_any`, Alembic → `pgdorm.migrate`).
-- **Ready to normalize an existing database onto `pgdorm` conventions?** Run **Full Assimilation (`pgdorm scaffold`)**: it audits your live catalog, scaffolds compliant Python models plus an exact `AdoptionMap`, compiles atomic transactional DDL + online `CONCURRENTLY` steps, coordinates unmanaged views/triggers/routines atomically, and verifies zero drift and zero FK loss.
+- **Ready to normalize an existing database onto `pgdorm` conventions?** Run **Full Assimilation (`pgdorm adopt scaffold`)**: it audits your live catalog, scaffolds compliant Python models plus an exact `AdoptionMap`, compiles atomic transactional DDL + online `CONCURRENTLY` steps, coordinates unmanaged views/triggers/routines atomically, and verifies zero drift and zero FK loss.
 
 > [!IMPORTANT]
 > **Built for AI coding agents and DBAs alike.** Nobody wants to hand-translate 60 tables and rewrite every view by memory. Every command below supports `--json` and deterministic 4-phase SQL blueprints so a coding agent can inspect the gap, plan exact renames, wrap view updates in an atomic transaction, and verify `check_drift().in_sync == True` without guesswork.
@@ -40,11 +40,10 @@ Give this 5-step loop to any coding agent (or run it yourself) against a staging
 ```bash
 # 1. Inspect the live catalog (read-only, no --app required; repeat --schema for multi-schema DBs).
 #    Exit 0 = migratable, Exit 3 = blockers present. Check version with `pgdorm --version`.
-#    Note: global flags (--dsn, --schema, --ignore-table, --json) precede the subcommand;
-#    subcommand flags (--type-table, --out, --adoption, --format) follow it.
-pgdorm --dsn "$DATABASE_URL" --schema public \
+#    Note: all options follow the leaf subcommand.
+pgdorm adopt audit --dsn "$DATABASE_URL" --schema public \
   --ignore-table alembic_version --ignore-table django_migrations \
-  --json audit-schema > audit.json
+  --json > audit.json
 
 # 2. Check audit.json:
 #    - If migratable == false, resolve or isolate every BLOCKER finding first.
@@ -52,20 +51,20 @@ pgdorm --dsn "$DATABASE_URL" --schema public \
 #    - Inspect unmanaged_objects (views, matviews, triggers, routines, special indexes).
 
 # 3. Scaffold Python models + APP + ADOPTION_MAP directly from PostgreSQL.
-#    Repeat the same --ignore-table flags you passed to audit-schema.
+#    Repeat the same --ignore-table flags you passed to `adopt audit`.
 #    Normalizes plural tables, bare id PKs, PG 18 keyword names, TypeTables, and missing FK indexes.
 #    Optional zero-rewrite cleanup flags:
 #      --modernize              Upgrade legacy UUID PK defaults (gen_random_uuid() / uuid_generate_v4()) -> pg.uuidv7()
 #      --surrogate-pk uuidv7    Use UUID DEFAULT uuidv7() (instead of BIGINT IDENTITY) for newly added surrogate PKs
-pgdorm --dsn "$DATABASE_URL" --schema public \
+pgdorm adopt scaffold --dsn "$DATABASE_URL" --schema public \
   --ignore-table alembic_version --ignore-table django_migrations \
-  scaffold --type-table room_categories --modernize --out app/models.py
+  --type-table room_categories --modernize --out app/models.py
 
 # 4. Preview the exact 4-phase SQL plan + rename impact warnings (read-only).
 #    Include PYTHONPATH=. when app/models.py is not installed as a package yet.
-#    (adopt-plan reads ignore_tables directly from ADOPTION_MAP.)
-PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public \
-  --app app.models:APP adopt-plan \
+#    (`adopt plan` reads ignore_tables directly from ADOPTION_MAP.)
+PYTHONPATH=. pgdorm adopt plan --dsn "$DATABASE_URL" --schema public \
+  --app app.models:APP \
   --adoption app.models:ADOPTION_MAP \
   --format sql > assimilation.sql
 
@@ -74,7 +73,7 @@ PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public \
 #      `allow_destructive=True` blindly: table/column renames and constraint swaps
 #      require `allow_breaking=True`; only enable `allow_destructive=True` if you
 #      explicitly intend to drop a table or column.
-#    - Zero impact warnings? Apply directly with `pgdorm adopt-apply --adoption app.models:ADOPTION_MAP --allow-breaking`
+#    - Zero impact warnings? Apply directly with `pgdorm adopt apply --adoption app.models:ADOPTION_MAP --allow-breaking`
 #      (add `--dry-run` to preview first), or wrap `ap.plan.ops` in `pgm.Migration(...)` and call
 #      `pgm.upgrade_schema(pool, (mig,), tables=APP.tables, allow_breaking=True,
 #      ignore_tables=APP.ignore_tables)`.
@@ -84,8 +83,8 @@ PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public \
 #      transaction (`psycopg` or `psql --single-transaction`), then pass that SAME
 #      `ap.plan` into `finalize_external(pool, ap.plan, tables=APP.tables, ...)`.
 #    - Finally assert BOTH zero drift (`drift`) AND zero pending ops (`status`):
-PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public --app app.models:APP drift
-PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public --app app.models:APP status
+PYTHONPATH=. pgdorm drift --dsn "$DATABASE_URL" --schema public --app app.models:APP
+PYTHONPATH=. pgdorm status --dsn "$DATABASE_URL" --schema public --app app.models:APP
 ```
 
 Ready-to-adapt `apply_adoption.py` template for Step 5 (when there are no view/trigger rename impacts; see [Porting Existing Apps](../guide/porting-existing-apps.md) for the full zero-downtime cutover and app-code migration guide):
@@ -157,7 +156,7 @@ async def apply_adoption(
 | **Serials, UUIDs & defaults** | Renamed `SERIAL`/`BIGSERIAL` PKs auto-upgrade to `pg.pk(default=pg.identity())` + `sync_identity_from_max()` with zero table rewrites (`migrate_serial_to_identity=True`). Pass `--modernize` to also upgrade legacy UUID PK defaults (`gen_random_uuid()` / `uuid_generate_v4()`) → `pg.uuidv7()`, and `--surrogate-pk uuidv7` to emit `UUID DEFAULT uuidv7()` on newly added surrogate PKs. |
 | **Missing FK indexes & `NOT VALID` constraints** | Auto-planned online (`CREATE INDEX CONCURRENTLY`, `VALIDATE CONSTRAINT`) in Phase 4 without blocking reads/writes. |
 | **Legacy migration tables** | Left completely untouched via `--ignore-table` / `MigrationApp(ignore_tables=...)` (`alembic_version`, `django_migrations`, `django_content_type`). |
-| **Views, matviews, triggers, routines, GIN/GiST/expression/`INCLUDE` indexes** | **Unmanaged** — never dropped, altered, or versioned in `_pgdorm`. Live SQL definitions are exported in `audit-schema --json`, and impact warnings flag every rename dependency. |
+| **Views, matviews, triggers, routines, GIN/GiST/expression/`INCLUDE` indexes** | **Unmanaged** — never dropped, altered, or versioned in `_pgdorm`. Live SQL definitions are exported in `pgdorm adopt audit --json`, and impact warnings flag every rename dependency. |
 | **Deal breakers (`INHERITS`, FDW, composite types, `_pgdorm` schema)** | Hard `BLOCKER` findings (`migratable=false`, exit code `3`) — see [Deal Breakers & Support Matrix](deal-breakers.md). |
 
 <!-- dorm:nav -->
