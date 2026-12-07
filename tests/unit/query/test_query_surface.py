@@ -460,3 +460,55 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
         pq_stmt.bind(1, gid=2)
     with pytest.raises(TypeError, match="does not support \\*args"):
         pg.prepare(lambda *_args: pg.select(Guest))
+
+
+def test_compile_lock_table_batch_rules_and_ordering() -> None:
+    from datetime import timedelta
+
+    from pgdorm.query import compile_lock_table_batch
+    from tests.test_support.dorm import Booking, CardPayment, Room, SecurityDeskLog
+
+    qs = compile_lock_table_batch(
+        (Room, Booking, CardPayment),
+        mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE,
+        timeout="2s",
+    )
+    assert len(qs) == 2
+    assert "set_config($1, $2, $3)" in qs[0].sql
+    assert qs[1].sql == (
+        "LOCK TABLE desk.booking, desk.payment, ops.room IN SHARE ROW EXCLUSIVE MODE"
+    )
+
+    qs_td = compile_lock_table_batch(
+        (Booking, Room),
+        mode=pg.enums.TableLockMode.EXCLUSIVE,
+        timeout=timedelta(milliseconds=250),
+    )
+    assert len(qs_td) == 2
+    assert qs_td[1].sql == "LOCK TABLE desk.booking, ops.room IN EXCLUSIVE MODE"
+
+    qs_nw = compile_lock_table_batch(
+        (Room,),
+        mode=pg.enums.TableLockMode.ACCESS_EXCLUSIVE,
+        nowait=True,
+        reason="cut over staging swap",
+    )
+    assert len(qs_nw) == 1
+    assert qs_nw[0].sql == "LOCK TABLE ops.room IN ACCESS EXCLUSIVE MODE NOWAIT"
+
+    with pytest.raises(ValueError, match="at least one"):
+        compile_lock_table_batch((), mode=pg.enums.TableLockMode.SHARE, nowait=True)
+    with pytest.raises(TypeError, match=r"concrete pg\.Table"):
+        compile_lock_table_batch((SecurityDeskLog,), mode=pg.enums.TableLockMode.SHARE, nowait=True)
+    with pytest.raises(ValueError, match="cannot combine timeout= with nowait=True"):
+        compile_lock_table_batch(
+            (Room,), mode=pg.enums.TableLockMode.SHARE, timeout="1s", nowait=True
+        )
+    with pytest.raises(ValueError, match=r"requires either timeout=.* or nowait=True"):
+        compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.SHARE)
+    with pytest.raises(ValueError, match="ACCESS_EXCLUSIVE requires a non-empty reason"):
+        compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.ACCESS_EXCLUSIVE, nowait=True)
+    with pytest.raises(ValueError, match="> 0ms"):
+        compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.SHARE, timeout=timedelta(0))
+    with pytest.raises(ValueError, match="non-empty PostgreSQL duration"):
+        compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.SHARE, timeout="   ")

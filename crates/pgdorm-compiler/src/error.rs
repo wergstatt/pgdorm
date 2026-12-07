@@ -19,4 +19,10 @@ pub enum CompileError {
 
     #[error("json(mode='server') requires a SELECT query or DML statement with .returning(...)")]
     ServerJsonRequiresReturning,
+
+    #[error("unknown table lock mode: {raw:?}")]
+    InvalidTableLockMode { raw: String },
+
+    #[error("LOCK TABLE requires at least one table")]
+    EmptyLockTables,
 }

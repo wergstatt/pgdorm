@@ -1,10 +1,11 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from typing import Literal, Protocol, assert_never, overload, runtime_checkable
 
-from pgdorm._pgdorm import RustCompiledQuery, RustPgType, qualify_table, quote_ident
-from pgdorm.enums import CopyOnError, OnCommit, PoolMode, _require_enum
-from pgdorm.model import AnyTable, ColBase, QueryBuildError, Table
+from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType, qualify_table, quote_ident
+from pgdorm.enums import CopyOnError, OnCommit, PoolMode, TableLockMode, _require_enum
+from pgdorm.model import AnyTable, ColBase, Expr, QueryBuildError, StiVariantInfo, Table
 from pgdorm.query._compile_dml import (
     _compile_on_conflict,
     compile_delete,
@@ -50,7 +51,7 @@ from pgdorm.query._insert_select import (
     compile_insert_from_select,
 )
 from pgdorm.query._joins import CteSource, LateralSource, TableSource
-from pgdorm.query._select import AllTableCols, QueryRow, Select, SelectedCols
+from pgdorm.query._select import AllTableCols, QueryRow, Select, SelectedCols, select_expr
 from pgdorm.query._select_cols import Executable, Returning, SelectedExprs, _TaggableMixin
 
 
@@ -411,6 +412,82 @@ def _validate_stage_args(
         raise QueryBuildError("stage(exclude=...) requires by_name=True")
     if isinstance(exclude, str):
         raise QueryBuildError("stage(exclude=...) expects a sequence, not a bare str")
+
+
+def _normalize_lock_timeout(timeout: str | timedelta) -> str:
+    if isinstance(timeout, timedelta):
+        ms = int(timeout.total_seconds() * 1000)
+        if ms <= 0:
+            raise ValueError("Transaction.lock(timeout=...) must be > 0ms")
+        return f"{ms}ms"
+    text = timeout.strip()
+    if not text:
+        raise ValueError("Transaction.lock(timeout=...) must be a non-empty PostgreSQL duration")
+    return text
+
+
+def _resolve_lock_targets(
+    tables: Sequence[type[Table]], search_path: str | None
+) -> list[tuple[str | None, str]]:
+    if not tables:
+        raise ValueError("Transaction.lock() requires at least one pg.Table class")
+    targets: list[tuple[str | None, str]] = []
+    for tbl in tables:
+        if not (isinstance(tbl, type) and issubclass(tbl, Table)) or tbl.__pg_abstract__:
+            raise TypeError(f"Transaction.lock() expects concrete pg.Table classes, got {tbl!r}")
+        root = (
+            tbl.__pg_inheritance__.root
+            if isinstance(tbl.__pg_inheritance__, StiVariantInfo)
+            else tbl
+        )
+        targets.append((resolve_schema(root, search_path), root.__pg_table__))
+    return targets
+
+
+def compile_lock_table_batch(
+    tables: Sequence[type[Table]],
+    *,
+    mode: TableLockMode,
+    timeout: str | timedelta | None = None,
+    nowait: bool = False,
+    reason: str | None = None,
+    search_path: str | None = None,
+) -> list[RustCompiledQuery]:
+    """Validate and compile 1-RTT `set_config('lock_timeout', ..., true)` + `LOCK TABLE`."""
+    _require_enum(mode, TableLockMode, param="mode")
+    targets = _resolve_lock_targets(tables, search_path)
+    if timeout is not None and nowait:
+        raise ValueError("Transaction.lock() cannot combine timeout= with nowait=True")
+    if timeout is None and not nowait:
+        raise ValueError(
+            "Transaction.lock() requires either timeout=... or nowait=True "
+            "(unbounded lock waits are disallowed)"
+        )
+    if mode is TableLockMode.ACCESS_EXCLUSIVE and (reason is None or not reason.strip()):
+        raise ValueError(
+            "TableLockMode.ACCESS_EXCLUSIVE requires a non-empty reason=... explaining why "
+            "blocking all readers and writers is necessary"
+        )
+    lock_q = RustCompiledQuery.compile_lock_table(targets, mode, nowait=nowait)
+    if timeout is None:
+        return [lock_q]
+    timeout_str = _normalize_lock_timeout(timeout)
+    set_q = compile_statement(
+        select_expr(
+            Expr(
+                RustExpr.func(
+                    "set_config",
+                    [
+                        RustExpr.param("lock_timeout", "text"),
+                        RustExpr.param(timeout_str, "text"),
+                        RustExpr.param(True, "bool"),
+                    ],
+                )
+            )
+        ),
+        search_path=search_path,
+    )
+    return [set_q, lock_q]
 
 
 @overload

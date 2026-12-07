@@ -35,6 +35,7 @@ __all__ = [
     "RowLockWait",
     "SearchOrder",
     "SetOpKind",
+    "TableLockMode",
     "TriggerEvent",
     "TriggerLevel",
     "TriggerTiming",
@@ -109,6 +110,19 @@ class RowLockWait(StrEnum):
     WAIT = "wait"
     NOWAIT = "nowait"
     SKIP_LOCKED = "skip_locked"
+
+
+class TableLockMode(StrEnum):
+    """PostgreSQL `LOCK TABLE ... IN <MODE> MODE` lock levels for `Transaction.lock()`."""
+
+    ACCESS_SHARE = "access_share"
+    ROW_SHARE = "row_share"
+    ROW_EXCLUSIVE = "row_exclusive"
+    SHARE_UPDATE_EXCLUSIVE = "share_update_exclusive"
+    SHARE = "share"
+    SHARE_ROW_EXCLUSIVE = "share_row_exclusive"
+    EXCLUSIVE = "exclusive"
+    ACCESS_EXCLUSIVE = "access_exclusive"
 
 
 class CopyOnError(StrEnum):

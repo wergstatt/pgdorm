@@ -35,6 +35,7 @@ from pgdorm.enums import (
     RowLockWait,
     SearchOrder,
     SetOpKind,
+    TableLockMode,
     TriggerEvent,
     TriggerLevel,
     TriggerTiming,
@@ -1552,6 +1553,12 @@ class RustCompiledQuery:
     ) -> RustCompiledQuery: ...
     @staticmethod
     def compile_temp_analyze(table: _PgIdent) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_lock_table(
+        tables: list[tuple[_PgIdent | None, _PgIdent]],
+        mode: TableLockMode,
+        nowait: bool = False,
+    ) -> RustCompiledQuery: ...
     @staticmethod
     def compile_temp_ddl(
         table_spec: _TableIrSpecProto,

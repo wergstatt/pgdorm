@@ -41,8 +41,9 @@ pub use ddl_ops::{
 };
 pub use emit::{
     compile_delete, compile_explain, compile_insert, compile_insert_from_select,
-    compile_insert_many, compile_merge, compile_raw, compile_select, compile_type_table_prune,
-    compile_type_table_seed, compile_update, wrap_server_json,
+    compile_insert_many, compile_lock_table, compile_merge, compile_raw, compile_select,
+    compile_type_table_prune, compile_type_table_seed, compile_update, wrap_server_json,
+    TableLockMode,
 };
 pub use error::CompileError;
 pub use writer::CompiledQuery;

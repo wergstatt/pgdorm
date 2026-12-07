@@ -215,3 +215,62 @@ async def test_on_conflict_do_update_concurrent_counter_no_lost_updates(dorm_db:
     await asyncio.gather(*(increment() for _ in range(workers)))
     row = await dorm_db.one(pg.select(Guest).where(Guest.email == "api@dorm.test"))
     assert row.peanut_points == workers
+
+
+async def test_transaction_lock_modes_timeout_nowait_and_1rtt_pipeline(dorm_db: TestDB) -> None:
+    from tests.test_support.dorm import Room
+
+    await dorm_db.insert(_guest("lock@dorm.test"))
+
+    # 1. Pipeline.lock() + first SELECT ride in 1 RTT (lazy BEGIN + set_config + LOCK + SELECT).
+    async with dorm_db.trace() as tr, dorm_db.transaction() as tx:
+        async with tx.pipeline() as pipe:
+            pipe.lock(
+                Room,
+                Guest,
+                mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE,
+                timeout="2s",
+            )
+            h = pipe.add(pg.select(Guest).columns(pg.count()))
+        assert h.one() == (1,)
+    # 1 RTT for BEGIN + set_config + LOCK + SELECT, 1 RTT for COMMIT.
+    assert tr.rtts == 2
+
+    # 2. Pool.pipeline().lock() is refused (must be inside a transaction).
+    with pytest.raises(RuntimeError, match="requires a transaction pipeline"):
+        async with dorm_db.pipeline() as pipe:
+            pipe.lock(Guest, mode=pg.enums.TableLockMode.SHARE, nowait=True)
+
+    # 3. EXCLUSIVE blocks concurrent NOWAIT and timed-out writers, while plain SELECT still reads.
+    locked = asyncio.Event()
+    release = asyncio.Event()
+
+    async def holder() -> None:
+        async with dorm_db.transaction() as tx:
+            await tx.lock(Guest, mode=pg.enums.TableLockMode.EXCLUSIVE, timeout="2s")
+            locked.set()
+            await release.wait()
+
+    holder_task = asyncio.create_task(holder())
+    await locked.wait()
+    try:
+        # Plain SELECT succeeds concurrently under EXCLUSIVE.
+        cnt = await dorm_db.one(pg.select(Guest).columns(pg.count()))
+        assert cnt == (1,)
+
+        # NOWAIT raises LockNotAvailableError (SQLSTATE 55P03) immediately.
+        with pytest.raises(pg.LockNotAvailableError) as nw_exc:
+            async with dorm_db.transaction() as tx2:
+                await tx2.lock(Guest, mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, nowait=True)
+        assert nw_exc.value.sqlstate == "55P03"
+
+        # Bounded timeout raises LockNotAvailableError (55P03) when lock is held.
+        with pytest.raises(pg.LockNotAvailableError) as to_exc:
+            async with dorm_db.transaction() as tx3:
+                await tx3.lock(
+                    Guest, mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout="50ms"
+                )
+        assert to_exc.value.sqlstate == "55P03"
+    finally:
+        release.set()
+        await holder_task
