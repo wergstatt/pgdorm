@@ -104,7 +104,7 @@ repos:
 
       # ── Full parallel fail-slow DAG verification (pre-push / before advancing main) ──
       - id: verify-pre-push
-        name: parallel DAG pre-push verification (lint, Rust, PG 18 core 100% cov, PgBouncer, docs, bench, compat, a11y)
+        name: parallel DAG pre-push verification (lint, Rust, PG 19 core 100% cov, PgBouncer, docs, bench, compat, a11y)
         entry: uv run --no-sync python tools/verify.py --stage pre-push
         language: system
         pass_filenames: false

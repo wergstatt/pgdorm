@@ -64,7 +64,8 @@ def test_ci_dedup_tier0_only_hit_runs_wheel_integration_and_coverage() -> None:
         "build-dev-wheel",
         "unit-and-architecture",
         "wheel-smoke-test",
-        "integration-pg18",
+        "integration-pg19",
+        "integration-pg18-smoke",
         "docs-examples",
         "coverage-combine",
         "rust-coverage-combine",
@@ -88,8 +89,8 @@ def test_ci_dedup_tier0_only_hit_runs_wheel_integration_and_coverage() -> None:
 
 
 def test_ci_dedup_coverage_combine_retains_cov_producers_and_wheel_gating() -> None:
-    # Missing coverage-combine + integration-pg18 must retain unit + docs-examples too.
-    partial = (set(VERIFY_JOBS) - {"integration-pg18", "coverage-combine"}) | {"rust-checks"}
+    # Missing coverage-combine + integration-pg19 must retain unit + docs-examples too.
+    partial = (set(VERIFY_JOBS) - {"integration-pg19", "coverage-combine"}) | {"rust-checks"}
     remaining = set(select_remaining_jobs(partial))
     assert remaining >= COVERAGE_JOBS
     assert "build-dev-wheel" in remaining

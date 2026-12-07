@@ -277,7 +277,7 @@ def _shared_pg_server(needed: bool) -> Generator[tuple[str | None, str | None]]:
         "-c pg_stat_statements.track=all -c pg_stat_statements.max=20000 "
         "-c fsync=off -c synchronous_commit=off -c full_page_writes=off"
     )
-    with postgres_container(command=cmd) as ctr:
+    with postgres_container(image="postgres:19-alpine", command=cmd) as ctr:
         for db, sql in (
             ("pgdorm", _SHARED_PG_BOOTSTRAP),
             ("postgres", "CREATE DATABASE pgdorm_template;"),

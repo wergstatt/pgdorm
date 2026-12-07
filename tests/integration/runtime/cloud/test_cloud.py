@@ -628,7 +628,7 @@ async def test_cloud_conformance_smoke(
     report = await pg.doctor(pg_db, write_probe=True)
     assert report.ok is True
 
-    if pg_info.major_version == 18 and not pg_info.is_external:
+    if pg_info.major_version >= 18 and not pg_info.is_external:
         from pgdorm.migrate import snapshot_from_tables
 
         plan_lookup = await pg_db.explain(q_lookup, disable_seqscan=True)

@@ -63,7 +63,7 @@ async def _seed_dorm_and_guests(db: TestDB) -> tuple[Dormitory, Guest, Guest]:
     return dorm, pip, jumbo
 
 
-@pytest.mark.pg("==18")
+@pytest.mark.pg(">=18")
 async def test_field_note_uow_pgdorm_invariants(dorm_db: TestDB) -> None:
     dorm, pip, jumbo = await _seed_dorm_and_guests(dorm_db)
 
@@ -188,7 +188,7 @@ async def test_field_note_uow_pgdorm_invariants(dorm_db: TestDB) -> None:
     assert by_email["koko@congo.org"].loyalty_tier_type_id is LoyaltyTier.CALF
 
 
-@pytest.mark.pg("==18")
+@pytest.mark.pg(">=18")
 async def test_field_note_uow_sqlalchemy_comparison(
     dorm_db: TestDB, pg_info: PgContainerInfo
 ) -> None:

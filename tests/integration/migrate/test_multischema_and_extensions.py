@@ -11,7 +11,7 @@ from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Dormitory, Region, Room, RoomCategoryType
 from tests.test_support.onboarding import load_sql_schema
 
-pytestmark = [pytest.mark.integration, pytest.mark.pg("==18")]
+pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
 async def test_multischema_sync_creates_schemas_and_stays_in_sync(pg_db: pg.Pool) -> None:

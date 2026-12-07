@@ -134,14 +134,14 @@ variables:
     - *is-mr
     - *is-web-or-schedule
 
-.pg18-service-base:
+.pg19-service-base:
   image: "${UV_IMAGE}"
   stage: test
   needs:
     - job: build-dev-wheel
       artifacts: true
   services:
-    - name: postgres:18-alpine
+    - name: postgres:19-alpine
       alias: postgres
       command:
         - postgres
@@ -562,22 +562,31 @@ release-smoke-test:
   rules:
     - *is-default-or-release-branch
 
-integration-pg18:
+integration-pg19:
   extends: .integration-base
   script:
     - uv pip install --python .venv/bin/python --reinstall --no-deps dist-cov/pgdorm-*.whl
     - mkdir -p rust-prof
-    - COVERAGE_FILE=integration.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/integration-%p-%m.profraw" uv run --no-sync pytest -n 4 --pg=18 -m integration --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --junitxml=junit-pg18.xml -v
+    - COVERAGE_FILE=integration.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/integration-%p-%m.profraw" uv run --no-sync pytest -n 4 --pg=19 -m integration --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --junitxml=junit-pg19.xml -v
   artifacts:
     when: always
     paths:
       - integration.cov
       - rust-prof/*.profraw
     reports:
-      junit: junit-pg18.xml
+      junit: junit-pg19.xml
+
+integration-pg18-smoke:
+  extends: .integration-base
+  script:
+    - uv run --no-sync pytest -n 4 --pg=18 tests/integration/migrations/test_online_ddl_and_hazards.py tests/integration/runtime/test_concurrency_anomalies.py tests/integration/query/test_expressions_casts_and_enums.py tests/integration/migrations/test_cli.py --junitxml=junit-pg18-smoke.xml -v
+  artifacts:
+    when: always
+    reports:
+      junit: junit-pg18-smoke.xml
 
 docs-examples:
-  extends: .pg18-service-base
+  extends: .pg19-service-base
   variables:
     GIT_DEPTH: 0
   before_script:
@@ -624,7 +633,7 @@ coverage-combine:
       artifacts: true
     - job: docs-examples
       artifacts: true
-    - job: integration-pg18
+    - job: integration-pg19
       artifacts: true
   script:
     - uv run --no-sync coverage combine unit.cov docs.cov integration.cov
@@ -652,7 +661,7 @@ rust-coverage-combine:
       artifacts: true
     - job: docs-examples
       artifacts: true
-    - job: integration-pg18
+    - job: integration-pg19
       artifacts: true
   before_script:
     - !reference [.rust-toolchain, before_script]
@@ -667,14 +676,14 @@ rust-coverage-combine:
 integration-pgbouncer:
   extends: .integration-base
   script:
-    - uv run --no-sync pytest -n 4 --pg=18 --pgbouncer -m integration --check-readmes --junitxml=junit-pgbouncer.xml -v
+    - uv run --no-sync pytest -n 4 --pg=19 --pgbouncer -m integration --check-readmes --junitxml=junit-pgbouncer.xml -v
   artifacts:
     when: always
     reports:
       junit: junit-pgbouncer.xml
 
 bench-regression:
-  extends: .pg18-service-base
+  extends: .pg19-service-base
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client
     - psql "${PGDORM_TEST_DSN}" -v ON_ERROR_STOP=1 -c "CREATE ROLE bench_rls_user NOLOGIN NOBYPASSRLS;"

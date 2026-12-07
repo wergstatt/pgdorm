@@ -25,7 +25,7 @@ Python user code (model/, query/, runtime/)
   `PATH="/opt/homebrew/opt/rustup/bin:$PATH" uv run --no-sync maturin develop`
 - Always pass `--no-sync` to `uv run` after `maturin develop` so `uv` does not replace the editable extension.
 - Sync generated artifacts in topological order:
-  `uv run --no-sync python tools/sync.py` (`--fast` default, 0 Docker: `gen-erds` -> `docsgen sync` -> `tests/README.md` -> `archmap update`; pass `--live` to refresh PG 18 examples/plans/onboarding snapshots first).
+  `uv run --no-sync python tools/sync.py` (`--fast` default, 0 Docker: `gen-erds` -> `docsgen sync` -> `tests/README.md` -> `archmap update`; pass `--live` to refresh PG 19 examples/plans/onboarding snapshots first).
 - Run single-pass AST repo lint (subprocess allowlist & Python 3.15 invariants, ~0.8s):
   `uv run --no-sync python tools/repo_lint.py`
 - Run fast unit, typing, and architecture checks (`--snapshot-warn-unused` avoids syrupy failing on unselected integration snapshots):
@@ -98,8 +98,8 @@ Python user code (model/, query/, runtime/)
   - Use `pgdorm.testing.postgres_container(...)` / `PG18_IMAGE` (lazy PEP 810 `testcontainers` import) instead of duplicating `PostgresContainer("postgres:18-alpine", ...)` in new harnesses, and use native wire DDL (`Pool.create_database(..., template=)` / `Pool.drop_database(..., force=True)`) instead of `psql` subprocesses for scratch database cloning and teardown.
   - Never put test-only hacks in `examples/schema.py`; a Dormitory table needs a story reason. Re-export through `tests/test_support/dorm.py`.
   - Fixtures: `dorm_seeded` (worker read-only), `dorm_db` (worker writable with 1-RTT pipelined `DELETE` reset), `pg_db` (per-test `t_<hex>` schema).
-  - Markers: `@pytest.mark.pg("==18" | ">=19")`, `@pytest.mark.pool_mode("direct" | "transaction")`. Default local runs target `--pg=18`; pass `--pg=18,19` and `--pgbouncer` for full matrix.
-- **Planner proofs & README map**: Pin canonical PG 18 `EXPLAIN` snapshots in `tests/integration/plans/test_plans.py` + `.ambr`, keep explicit `assert tr.rtts == 1` budgets, and maintain only `tests/README.md` (`--update-readmes` / `--check-readmes`).
+  - Markers: `@pytest.mark.pg("==18" | ">=19" | "==19")`, `@pytest.mark.pool_mode("direct" | "transaction")`. Default local runs and `pre-push` target `--pg=19` (while CI also runs a lightweight `integration-pg18-smoke` job); pass `--pg=18,19` and `--pgbouncer` for full matrix.
+- **Planner proofs & README map**: Pin canonical PG 19 `EXPLAIN` snapshots in `tests/integration/plans/test_plans.py` + `.ambr`, keep explicit `assert tr.rtts == 1` budgets, and maintain only `tests/README.md` (`--update-readmes` / `--check-readmes`).
 - **Architecture test modules (`tests/architecture/`)**:
   - `test_archmap.py`: `import-linter` contracts, `budget.toml` size/complexity ratchet, snapshot/diagram freshness.
   - `test_layers.py`: subpackage `_`-prefix layout, acyclic imports, zero `if TYPE_CHECKING:`, test-tree isolation.
@@ -111,7 +111,7 @@ Python user code (model/, query/, runtime/)
   - Pure Python unit gate: `pytest -m unit --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100`
   - Docs-anchored combined Python gate: run `pytest -m docs` (ratcheted by `[limits].docs_branch_cov` in `tools/archmap/budget.toml`) + `pytest -n 4 -m "not docs"` with `--cov=pgdorm --cov-branch`, then `coverage combine` + `coverage report --fail-under=100`.
   - Pure Rust gate (pre-commit, pre-push, CI): `uv run --no-sync python tools/rust_cov_check.py --diff-base auto` enforces `[rust_coverage.{lines,regions}]` per-crate floors in `tools/archmap/budget.toml`, `>= 90%` executable-line coverage on added/modified Rust lines (`[limits].rust_diff_cov`), zero newly added 0%-covered Rust source files, and non-lowering of floors in MRs. Use `insta` full-SQL snapshots (`crates/pgdorm-compiler/tests/snapshots/*.snap`, update via `INSTA_UPDATE=always cargo test`) instead of partial `.contains(...)` checks, `proptest` for codec/IR invariants, and `protocol_faults.rs` loopback TCP fault injection for wire state machines.
-  - Cross-FFI 4-crate Rust gate (`pre-push`, CI `rust-coverage-combine`): `tools/rust_cov_ffi.py` builds an isolated `-C instrument-coverage` wheel in `target/llvm-cov-ffi`, merges `cargo test` and live-PG 18 `pytest` `.profraw` profiles via `llvm-profdata` + `llvm-cov`, and enforces `[rust_coverage_combined.{lines,regions}]` across all 4 crates (`pgdorm-ir`, `pgdorm-compiler`, `pgdorm-wire`, `pgdorm-py`) without mocking or affecting benchmark/release builds.
+  - Cross-FFI 4-crate Rust gate (`pre-push`, CI `rust-coverage-combine`): `tools/rust_cov_ffi.py` builds an isolated `-C instrument-coverage` wheel in `target/llvm-cov-ffi`, merges `cargo test` and live-PG 19 `pytest` `.profraw` profiles via `llvm-profdata` + `llvm-cov`, and enforces `[rust_coverage_combined.{lines,regions}]` across all 4 crates (`pgdorm-ir`, `pgdorm-compiler`, `pgdorm-wire`, `pgdorm-py`) without mocking or affecting benchmark/release builds.
 
 ---
 
@@ -129,6 +129,6 @@ Python user code (model/, query/, runtime/)
 - **Stacked Conventional Commits** in `jj`; keep `main` aligned with the latest clean commit.
 - **2-tier `.pre-commit-config.yaml` gates**:
   - **Pre-commit (`pre-commit run --all-files`, ~5s, 0 Docker)**: `ruff check/format`, `ty --error unused-ignore-comment`, `repo_hygiene`, `pytest tools/`, `docsgen check`, `mkdocs build --strict`, `cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `rust-cov-check` (per-crate + diff coverage), `pytest-unit` (100% pure-layer branch coverage).
-  - **Pre-push (`pre-commit run --hook-stage pre-push --all-files`)**: All fast gates plus `maturin develop`, `rust-cov-prepare` + `rust-coverage-combine` (4-crate cross-FFI LLVM coverage), `pytest-core` (live PG 18 + 100% branch cov), `pytest-docs`, `archmap check --rust`, `bench.check`, `docs-fresh-db`, and `docs-a11y`.
+  - **Pre-push (`pre-commit run --hook-stage pre-push --all-files`)**: All fast gates plus `maturin develop`, `rust-cov-prepare` + `rust-coverage-combine` (4-crate cross-FFI LLVM coverage), `pytest-core` (live PG 19 + 100% branch cov), `pytest-docs`, `archmap check --rust`, `bench.check`, `docs-fresh-db`, and `docs-a11y`.
 - **Mandatory Post-Rebase Rule**: `jj` does not run `.git/hooks/pre-commit` or `pre-push` automatically. Never advance `main` or push after a `jj rebase` / `jj duplicate` stack without running the full `pre-push` battery on the rebased commit.
 - **Issue & MR tracker**: GitLab (`wergstatt/pgdorm`) via the `glab` CLI.

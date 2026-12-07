@@ -80,7 +80,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     rc_doc, out_doc = await _cli("--dsn", dsn, "--json", "doctor", "--write-probe")
     doc = json.loads(out_doc)
     print(f"doctor rc={rc_doc} ok={doc['ok']} major>={doc['server_version_num'] // 10000}")
-    # => doctor rc=0 ok=True major>=18
+    # => doctor rc=0 ok=True major>=19
 
     # 2. Dry-run JSON plan + render a reviewable Python Migration constant.
     rc_plan, out_plan = await _cli(*common, "--json", "plan", "--title", "init_act1")

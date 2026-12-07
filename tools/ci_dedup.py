@@ -29,7 +29,8 @@ VERIFY_JOBS: tuple[str, ...] = (
     "rust-checks-release",
     "unit-and-architecture",
     "wheel-smoke-test",
-    "integration-pg18",
+    "integration-pg19",
+    "integration-pg18-smoke",
     "docs-examples",
     "coverage-combine",
     "rust-coverage-combine",
@@ -47,7 +48,7 @@ COVERAGE_JOBS: frozenset[str] = frozenset(
     {
         "unit-and-architecture",
         "docs-examples",
-        "integration-pg18",
+        "integration-pg19",
         "coverage-combine",
         "rust-coverage-combine",
     }
@@ -57,7 +58,8 @@ WHEEL_CONSUMERS: frozenset[str] = frozenset(
     {
         "unit-and-architecture",
         "wheel-smoke-test",
-        "integration-pg18",
+        "integration-pg19",
+        "integration-pg18-smoke",
         "docs-examples",
         "rust-coverage-combine",
         "integration-pgbouncer",
@@ -71,7 +73,7 @@ _CHILD_TEMPLATES: tuple[str, ...] = (
     ".rust-toolchain",
     ".uv-python-base",
     ".integration-base",
-    ".pg18-service-base",
+    ".pg19-service-base",
     ".rust-checks-base",
 )
 

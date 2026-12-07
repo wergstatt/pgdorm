@@ -293,7 +293,7 @@ ORDER BY guest_id ASC
 -- → 1 row
 
 -- ── round trip 7 ──
-SELECT current_setting($1), current_setting($2);
+SELECT current_setting($1), current_setting($2), current_setting($3), current_setting($4);
 -- → 1 row
 
 -- ── round trip 8 · 4 statements pipelined ──

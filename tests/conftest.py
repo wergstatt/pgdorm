@@ -57,8 +57,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--pg",
         action="store",
-        default="18",
-        help="Comma-separated PostgreSQL major versions to test against (e.g. '18' or '18,19').",
+        default="19",
+        help="Comma-separated PostgreSQL major versions to test against (e.g. '19' or '18,19').",
     )
     parser.addoption(
         "--pgbouncer",

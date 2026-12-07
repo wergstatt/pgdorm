@@ -39,6 +39,7 @@ _UUIDV7_RE = re.compile(
     re.IGNORECASE,
 )
 _UTC_MIG_VER_RE = re.compile(r"\b\d{8}_[a-z]{6}(?=_|\b)")
+_PG_MAJOR_RE = re.compile(r"\bmajor>=\d+")
 
 
 class _WireRecorder:
@@ -203,12 +204,12 @@ async def test_example_sqllogictest(
     expected = _parse_expected_lines(example_path)
     assert expected, f"{example_path.name} must declare at least one inline `# => ...` expectation"
 
-    # Wire snapshots are canonical for PG 18 over a direct connection only: PG 19 capability
-    # gates and PgBouncer's unnamed statements legitimately change the SQL that goes out.
+    # Wire snapshots are canonical for PG 19 over a direct connection only: older servers
+    # and PgBouncer's unnamed statements may legitimately differ in the SQL that goes out.
     transcript = wire.format_transcript(slug_name, recorder.flushes)
     snapshot = wire.wire_path(slug_name)
     # Released examples prove behaviour (`# =>` output); their SQL may legitimately improve.
-    canonical_wire = pg_info.major_version == 18 and not pg_info.pgbouncer and not COMPAT_EXAMPLES
+    canonical_wire = pg_info.major_version == 19 and not pg_info.pgbouncer and not COMPAT_EXAMPLES
 
     if bool(request.config.getoption("--update-examples")):
         _rewrite_expected_lines(example_path, actual)
@@ -234,6 +235,10 @@ async def test_example_sqllogictest(
                 f"Wire transcript drift in {example_path.name} "
                 f"(run `uv run --no-sync pytest tests/test_examples.py --update-examples`):\n{diff}"
             )
+
+    if COMPAT_EXAMPLES:
+        expected = [_PG_MAJOR_RE.sub("major>=<PG>", line) for line in expected]
+        actual = [_PG_MAJOR_RE.sub("major>=<PG>", line) for line in actual]
 
     if actual != expected:
         diff = "\n".join(

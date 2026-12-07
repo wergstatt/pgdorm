@@ -28,7 +28,7 @@ from tests.test_support.dorm import (
 from tests.test_support.factories import DormSeededEnv
 
 
-@pytest.mark.pg("==18")
+@pytest.mark.pg("==19")
 async def test_keyset_pagination_uses_guest_directory_index(
     dorm_seeded: DormSeededEnv, pg_snapshot: Any
 ) -> None:
@@ -47,7 +47,7 @@ async def test_keyset_pagination_uses_guest_directory_index(
     assert plan == pg_snapshot
 
 
-@pytest.mark.pg("==18")
+@pytest.mark.pg("==19")
 async def test_partial_index_used_for_available_rooms(
     dorm_seeded: DormSeededEnv, pg_snapshot: Any
 ) -> None:
@@ -64,7 +64,7 @@ async def test_partial_index_used_for_available_rooms(
     assert plan == pg_snapshot
 
 
-@pytest.mark.pg("==18")
+@pytest.mark.pg("==19")
 async def test_fk_using_join_uses_auto_fk_index(
     dorm_seeded: DormSeededEnv, pg_snapshot: Any
 ) -> None:
@@ -79,7 +79,7 @@ async def test_fk_using_join_uses_auto_fk_index(
     assert plan == pg_snapshot
 
 
-@pytest.mark.pg("==18")
+@pytest.mark.pg("==19")
 async def test_temporal_primary_key_index_lookup(
     dorm_seeded: DormSeededEnv, pg_snapshot: Any
 ) -> None:
@@ -90,7 +90,7 @@ async def test_temporal_primary_key_index_lookup(
     assert plan == pg_snapshot
 
 
-@pytest.mark.pg("==18")
+@pytest.mark.pg("==19")
 async def test_sti_and_cti_subtype_plans(dorm_seeded: DormSeededEnv, pg_snapshot: Any) -> None:
     b1 = dorm_seeded.seed.bookings[0]
     plan_sti = await dorm_seeded.pool.explain(
@@ -108,7 +108,7 @@ async def test_sti_and_cti_subtype_plans(dorm_seeded: DormSeededEnv, pg_snapshot
     assert plan_cti == pg_snapshot(name="cti_cleaning_task")
 
 
-@pytest.mark.pg("==18")
+@pytest.mark.pg("==19")
 async def test_door_event_partition_pruning(pg_db: TestDB, pg_snapshot: Any) -> None:
     await pg_db.create_all(SpeciesType, Region, Dormitory, RoomCategoryType, Room, DoorEvent)
     await pg_db.create_partition(

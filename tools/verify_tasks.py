@@ -303,7 +303,7 @@ def build_tasks(
                     "pytest",
                     "-n",
                     n_xdist,
-                    "--pg=18",
+                    "--pg=19",
                     "--pgbouncer",
                     "-m",
                     "integration",

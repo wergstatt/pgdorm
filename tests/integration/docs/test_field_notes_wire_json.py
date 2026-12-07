@@ -17,7 +17,7 @@ from tests.test_support.dorm import (
 )
 
 
-@pytest.mark.pg("==18")
+@pytest.mark.pg(">=18")
 async def test_field_note_wire_slots_json_modes_and_concierge_search(pg_db: TestDB) -> None:
     await pg_db.create_all(SpeciesType, LoyaltyTierType, Guest, GuestReview, GuestReviewArchive)
     jumbo, pip = await pg_db.all(
