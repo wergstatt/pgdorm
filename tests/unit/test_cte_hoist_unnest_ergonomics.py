@@ -233,6 +233,12 @@ def test_select_col_and_invalid_on_conflict_target_raise_query_build_error() -> 
     c1 = pg.cte("c1", pg.select(shared).columns(shared.col("room_id")))
     c2 = pg.cte("c2", pg.select(shared).columns(shared.col("room_id")))
     dedup = pg.compile(
-        pg.with_(c1, c2, query=pg.select(c1).join_cte(c2, c1.col("room_id"), c2.col("room_id")))
+        pg.with_(
+            c1,
+            c2,
+            query=pg.select(c1)
+            .columns(c1.col("room_id"))
+            .join_cte(c2, c1.col("room_id"), c2.col("room_id")),
+        )
     )
     assert dedup.sql.count("shared_r AS (") == 1

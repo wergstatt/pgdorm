@@ -245,15 +245,33 @@ def ident_len_hazards(name: str, table: str) -> tuple[MigrationHazard, ...]:
     )
 
 
-def require_table(snap: SchemaSnapshot, table: str, op_kind: str) -> TableSnapshot:
-    tbl = snap.tables.get(table)
+def resolve_table_key(snap: SchemaSnapshot, table: str, schema: str | None = None) -> str:
+    if table in snap.tables:
+        return table
+    eff_schema = schema or snap.schema
+    qualified = f"{eff_schema}.{table}"
+    if qualified in snap.tables:
+        return qualified
+    return table
+
+
+def require_table(
+    snap: SchemaSnapshot, table: str, op_kind: str, *, schema: str | None = None
+) -> TableSnapshot:
+    key = resolve_table_key(snap, table, schema)
+    tbl = snap.tables.get(key)
     if tbl is None:
         raise MigrationError(f"Cannot apply {op_kind}: table {table!r} does not exist")
     return tbl
 
 
 def with_table(snap: SchemaSnapshot, tbl: TableSnapshot) -> SchemaSnapshot:
-    return replace(snap, tables={**snap.tables, tbl.name: tbl})
+    key = (
+        f"{tbl.schema}.{tbl.name}"
+        if tbl.schema and (len(snap.schemas) > 1 or f"{tbl.schema}.{tbl.name}" in snap.tables)
+        else tbl.name
+    )
+    return replace(snap, tables={**snap.tables, key: tbl})
 
 
 def rename_in_tuple(items: tuple[str, ...], old: str, new: str) -> tuple[str, ...]:

@@ -111,20 +111,21 @@ _BUILTIN_NAMES: frozenset[str] = frozenset(dir(builtins))
 
 
 def check_table_naming(tname: str, findings: list[OnboardingFinding]) -> None:
-    pascal = "".join(p.capitalize() for p in tname.split("_") if p)
-    if not SNAKE_RE.match(tname):
+    bare = tname.rsplit(".", 1)[-1]
+    pascal = "".join(p.capitalize() for p in bare.split("_") if p)
+    if not SNAKE_RE.match(bare):
         code = "TABLE_NAME_NON_SNAKE"
         msg = f"Table {tname!r} is not snake_case; assimilate via AdoptionMap."
-    elif keyword.iskeyword(tname) or tname == "type":
+    elif keyword.iskeyword(bare) or bare == "type":
         code = "TABLE_NAME_RESERVED"
         msg = f"Table {tname!r} collides with a Python keyword or reserved name."
     elif pascal in _BUILTIN_NAMES:
         code = "TABLE_NAME_BUILTIN_COLLISION"
         msg = f"Table {tname!r} shadows builtin {pascal!r}; assimilate via AdoptionMap."
-    elif tname.endswith("_type"):
+    elif bare.endswith("_type"):
         code = "NON_TYPE_TABLE_ENDS_WITH_TYPE"
         msg = f"Table {tname!r} ends with `_type` (reserved for pg.TypeTable)."
-    elif is_likely_plural(tname):
+    elif is_likely_plural(bare):
         code = "TABLE_NAME_PLURAL"
         msg = f"Table {tname!r} appears plural; assimilate to singular snake_case."
     else:
@@ -153,7 +154,7 @@ def check_table_primary_key(
     if any(tc.is_primary_key for tc in tbl.temporal_constraints):
         return
     pk_cols = [c for c in tbl.columns if c.primary_key]
-    expected_pk = f"{tname}_id"
+    expected_pk = f"{tname.rsplit('.', 1)[-1]}_id"
     if not pk_cols:
         _append_finding(
             findings,

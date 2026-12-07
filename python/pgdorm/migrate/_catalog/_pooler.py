@@ -109,9 +109,38 @@ def _extract_indexdef_body(indexdef: str) -> str | None:
     return None  # pragma: no cover - pg_get_indexdef has balanced parens
 
 
+_TRAILING_ORDER_SUFFIXES: tuple[str, ...] = (
+    " nulls first",
+    " nulls last",
+    " desc",
+    " asc",
+)
+
+
+def _strip_expr_order_suffix(raw: str) -> str:
+    s = raw.strip()
+    while True:
+        low = s.lower()
+        matched = next((suf for suf in _TRAILING_ORDER_SUFFIXES if low.endswith(suf)), None)
+        if matched is None:
+            return s
+        s = s[: -len(matched)].rstrip()
+
+
+def _has_balanced_outer_parens(s: str) -> bool:
+    if not (s.startswith("(") and s.endswith(")")):
+        return False
+    depth = 0
+    for i, ch in enumerate(s):
+        depth += (ch == "(") - (ch == ")")
+        if depth == 0 and i < len(s) - 1:  # pragma: no cover - pg_get_indexdef wraps compound exprs
+            return False
+    return depth == 0
+
+
 def _parse_expr_key(raw_k: str) -> tuple[str, str]:
-    expr_txt = raw_k.strip()
-    if expr_txt.startswith("(") and expr_txt.endswith(")"):  # pragma: no cover
+    expr_txt = _strip_expr_order_suffix(raw_k)
+    if _has_balanced_outer_parens(expr_txt):  # pragma: no branch
         expr_txt = expr_txt[1:-1].strip()
     slug = f"expr_{hashlib.blake2b(expr_txt.encode(), digest_size=4).hexdigest()}"
     return slug, expr_txt

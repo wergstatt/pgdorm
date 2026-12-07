@@ -56,9 +56,9 @@ def test_semi_join_reverse_direction_via_on_multihop_composite_and_alias() -> No
     q_cte = pg.compile(
         pg.with_(
             room_cte,
-            query=pg.select(room_cte).semi_join(
-                Task, on=Task.room_id == room_cte.col("room_id", int)
-            ),
+            query=pg.select(room_cte)
+            .columns(room_cte.col("room_id", int))
+            .semi_join(Task, on=Task.room_id == room_cte.col("room_id", int)),
         )
     )
     assert "EXISTS (\n    SELECT 1\n    FROM ops.task" in q_cte.sql or (

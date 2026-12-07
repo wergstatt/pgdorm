@@ -444,8 +444,11 @@ def _align_table_fks(
     target_by_src: dict[str, str],
     type_tables: frozenset[str],
     strat: PkStrategy,
+    *,
+    is_multi: bool = False,
 ) -> bool:
     changed = False
+    tbl_schema = tbl.schema or schema
     locked_pks = (
         frozenset(c.name for c in tbl.columns if c.primary_key)
         if strat is PkStrategy.RENAME
@@ -454,14 +457,16 @@ def _align_table_fks(
     taken = {cmap.get(c.name, c.name) for c in tbl.columns}
     # Prefer exact/singular name matches before fallback renames when multiple FKs exist.
     for fk in sorted(tbl.foreign_keys, key=_fk_sort_key):
-        if (fk.ref_schema or schema) != schema or fk.ref_table not in target_by_src:
+        ref_schema = fk.ref_schema or tbl_schema
+        ref_key = f"{ref_schema}.{fk.ref_table}" if is_multi else fk.ref_table
+        if (not is_multi and ref_schema != tbl_schema) or ref_key not in target_by_src:
             continue
         if _align_single_fk(
             fk,
             cmap,
-            col_maps[fk.ref_table],
+            col_maps[ref_key],
             locked_pks=locked_pks,
-            is_type_table=(fk.ref_table in type_tables and len(fk.columns) == 1),
+            is_type_table=(ref_key in type_tables and len(fk.columns) == 1),
             taken=taken,
         ):
             changed = True
@@ -508,6 +513,8 @@ def _align_all_table_fks(
     target_by_src: dict[str, str],
     type_tables: frozenset[str],
     pk_strategy_by_src: Mapping[str, PkStrategy],
+    *,
+    is_multi: bool = False,
 ) -> None:
     """Iteratively align FK columns until chained composite FKs converge."""
     for _ in range(len(target_by_src) + 1):
@@ -521,6 +528,7 @@ def _align_all_table_fks(
                 target_by_src,
                 type_tables,
                 pk_strategy_by_src[src],
+                is_multi=is_multi,
             ):
                 changed = True
         if not changed:
@@ -542,6 +550,19 @@ class SuggestOptions:
     strip_prefixes: Sequence[str] = ()
 
 
+def _effective_type_tables(snapshot: SchemaSnapshot, opts: SuggestOptions) -> frozenset[str]:
+    eff = set(opts.type_tables)
+    if opts.promote_type_tables:
+        eff.update(
+            c.table
+            for c in opts.candidates
+            if c.table.rsplit(".", 1)[-1].endswith(("_type", "_types"))
+            and c.table in snapshot.tables
+            and len(snapshot.tables[c.table].columns) <= 4
+        )
+    return frozenset(eff)
+
+
 def suggest_adoption_with_options(
     snapshot: SchemaSnapshot,
     options: SuggestOptions | None = None,
@@ -551,20 +572,12 @@ def suggest_adoption_with_options(
     _require_enum(opts.surrogate_pk, SurrogatePkType, param="surrogate_pk")
     _require_enum(opts.mode, ScaffoldMode, param="mode")
     auto_ignore = set(opts.ignore_tables) | {
-        t for t in snapshot.tables if is_legacy_migration_table(t)
+        t for t in snapshot.tables if is_legacy_migration_table(t.rsplit(".", 1)[-1])
     }
-
+    is_multi = len(snapshot.schemas) > 1 or any("." in k for k in snapshot.tables)
     cand_by_table = {c.table: c for c in opts.candidates}
-    effective_type_tables = set(opts.type_tables)
-    if opts.promote_type_tables:
-        effective_type_tables.update(
-            c.table
-            for c in opts.candidates
-            if c.table.endswith(("_type", "_types"))
-            and c.table in snapshot.tables
-            and len(snapshot.tables[c.table].columns) <= 4
-        )
-    used_targets: set[str] = set()
+    frozen_type_tables = _effective_type_tables(snapshot, opts)
+    used_targets_by_schema: dict[str, set[str]] = {}
     target_by_src: dict[str, str] = {}
     pk_strategy_by_src: dict[str, PkStrategy] = {}
     col_maps: dict[str, dict[str, str]] = {}
@@ -572,21 +585,29 @@ def suggest_adoption_with_options(
     for src in sorted(snapshot.tables):
         if src in auto_ignore:
             continue
-        is_tt = src in effective_type_tables
-        target = _unique_target_name(
-            src, is_tt=is_tt, used_targets=used_targets, strip_prefixes=opts.strip_prefixes
-        )
-        target_by_src[src] = target
         tbl = snapshot.tables[src]
-        strat = choose_pk_strategy(tbl, target)
+        tbl_schema = tbl.schema or snapshot.schema
+        is_tt = src in frozen_type_tables
+        used_targets = used_targets_by_schema.setdefault(tbl_schema, set())
+        target_bare = _unique_target_name(
+            tbl.name, is_tt=is_tt, used_targets=used_targets, strip_prefixes=opts.strip_prefixes
+        )
+        target_by_src[src] = f"{tbl_schema}.{target_bare}" if is_multi else target_bare
+        strat = choose_pk_strategy(tbl, target_bare)
         pk_strategy_by_src[src] = strat
         code_col = cand_by_table[src].code_column if (is_tt and src in cand_by_table) else None
         col_maps[src] = _suggest_column_renames(
-            tbl, target=target, strat=strat, code_column=code_col
+            tbl, target=target_bare, strat=strat, code_column=code_col
         )
 
-    frozen_type_tables = frozenset(effective_type_tables)
-    _align_all_table_fks(snapshot, col_maps, target_by_src, frozen_type_tables, pk_strategy_by_src)
+    _align_all_table_fks(
+        snapshot,
+        col_maps,
+        target_by_src,
+        frozen_type_tables,
+        pk_strategy_by_src,
+        is_multi=is_multi,
+    )
 
     mappings: dict[str, TableMapping] = {}
     for src, target in target_by_src.items():

@@ -1,5 +1,6 @@
 import argparse
 import importlib
+import importlib.metadata
 import os
 import sys
 import tomllib
@@ -284,10 +285,23 @@ def _add_assimilation_subcommands(
     )
 
 
+def _pgdorm_version() -> str:
+    try:
+        return importlib.metadata.version("pgdorm")
+    except importlib.metadata.PackageNotFoundError:  # pragma: no cover - uninstalled source tree
+        return "0.0.0+dev"
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pgdorm",
         description="PostgreSQL self-hosted (_pgdorm) migration CLI for pgdorm.",
+    )
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"%(prog)s {_pgdorm_version()}",
     )
     _add_global_options(parser, suppress=False, include_dir=True)
 

@@ -7,6 +7,7 @@ from pgdorm.enums import IndexMethod, IndexOrder, PartitionStrategy
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
     DdlColSpec,
+    FkSnapshot,
     HazardLevel,
     LockMode,
     MigrationError,
@@ -256,6 +257,39 @@ class DropTable(_TableOp):
         )
 
 
+def _rewrite_renamed_table_snapshot(
+    tbl: TableSnapshot, old_name: str, new_name: str, new_fks: tuple[FkSnapshot, ...]
+) -> TableSnapshot:
+    t_rename = (old_name, new_name)
+    rewritten_cols = tuple(
+        replace(
+            c,
+            generated_expr=rewrite_table_column_refs(c.generated_expr, {}, table_rename=t_rename),
+        )
+        if c.generated_expr is not None
+        else c
+        for c in tbl.columns
+    )
+    rewritten_chks = tuple(
+        replace(ck, expr_sql=rewrite_table_column_refs(ck.expr_sql, {}, table_rename=t_rename))
+        for ck in tbl.checks
+    )
+    rewritten_idxs = tuple(
+        replace(i, where_sql=rewrite_table_column_refs(i.where_sql, {}, table_rename=t_rename))
+        if i.where_sql is not None
+        else i
+        for i in tbl.indexes
+    )
+    return replace(
+        tbl,
+        name=new_name,
+        columns=rewritten_cols,
+        checks=rewritten_chks,
+        indexes=rewritten_idxs,
+        foreign_keys=new_fks,
+    )
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameTable(_BaseOp):
     op_kind: ClassVar[str] = "rename_table"
@@ -268,56 +302,31 @@ class RenameTable(_BaseOp):
         return self.old_name
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.old_name, self.op_kind)
-        if self.new_name in snapshot.tables:
+        eff_schema = self.schema or snapshot.schema
+        old_key = (
+            f"{eff_schema}.{self.old_name}"
+            if self.old_name not in snapshot.tables
+            and f"{eff_schema}.{self.old_name}" in snapshot.tables
+            else self.old_name
+        )
+        new_key = f"{eff_schema}.{self.new_name}" if "." in old_key else self.new_name
+        tbl = require_table(snapshot, self.old_name, self.op_kind, schema=self.schema)
+        if new_key in snapshot.tables:
             raise MigrationError(
                 f"Cannot apply rename_table: target {self.new_name!r} already exists"
             )
         tables: dict[str, TableSnapshot] = {}
         for tname, cur in snapshot.tables.items():
+            cur_schema = cur.schema or snapshot.schema
             new_fks = tuple(
                 replace(fk, ref_table=self.new_name)
-                if (fk.ref_schema or snapshot.schema) == snapshot.schema
-                and fk.ref_table == self.old_name
+                if (fk.ref_schema or cur_schema) == eff_schema and fk.ref_table == self.old_name
                 else fk
                 for fk in cur.foreign_keys
             )
-            if tname == self.old_name:
-                t_rename = (self.old_name, self.new_name)
-                rewritten_cols = tuple(
-                    replace(
-                        c,
-                        generated_expr=rewrite_table_column_refs(
-                            c.generated_expr, {}, table_rename=t_rename
-                        ),
-                    )
-                    if c.generated_expr is not None
-                    else c
-                    for c in tbl.columns
-                )
-                rewritten_chks = tuple(
-                    replace(
-                        ck,
-                        expr_sql=rewrite_table_column_refs(ck.expr_sql, {}, table_rename=t_rename),
-                    )
-                    for ck in tbl.checks
-                )
-                rewritten_idxs = tuple(
-                    replace(
-                        i,
-                        where_sql=rewrite_table_column_refs(i.where_sql, {}, table_rename=t_rename),
-                    )
-                    if i.where_sql is not None
-                    else i
-                    for i in tbl.indexes
-                )
-                tables[self.new_name] = replace(
-                    tbl,
-                    name=self.new_name,
-                    columns=rewritten_cols,
-                    checks=rewritten_chks,
-                    indexes=rewritten_idxs,
-                    foreign_keys=new_fks,
+            if tname == old_key:
+                tables[new_key] = _rewrite_renamed_table_snapshot(
+                    tbl, self.old_name, self.new_name, new_fks
                 )
             else:
                 tables[tname] = replace(cur, foreign_keys=new_fks)
@@ -563,7 +572,13 @@ class RenameColumn(_TableOp):
     schema: str | None = None
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
+        eff_schema = self.schema or snapshot.schema
+        target_key = (
+            f"{eff_schema}.{self.table}"
+            if self.table not in snapshot.tables and f"{eff_schema}.{self.table}" in snapshot.tables
+            else self.table
+        )
+        tbl = require_table(snapshot, self.table, self.op_kind, schema=self.schema)
         col_map = tbl.column_map()
         if self.old_name not in col_map:
             raise MigrationError(
@@ -576,18 +591,19 @@ class RenameColumn(_TableOp):
         renamed = _rename_table_column_refs(tbl, self.old_name, self.new_name)
         tables: dict[str, TableSnapshot] = {}
         for tname, cur in snapshot.tables.items():
-            base = renamed if tname == self.table else cur
+            base = renamed if tname == target_key else cur
+            cur_schema = cur.schema or snapshot.schema
             updated_fks = tuple(
                 replace(
                     fk,
                     columns=(
                         rename_in_tuple(fk.columns, self.old_name, self.new_name)
-                        if tname == self.table
+                        if tname == target_key
                         else fk.columns
                     ),
                     ref_columns=(
                         rename_in_tuple(fk.ref_columns, self.old_name, self.new_name)
-                        if (fk.ref_schema or snapshot.schema) == snapshot.schema
+                        if (fk.ref_schema or cur_schema) == eff_schema
                         and fk.ref_table == self.table
                         else fk.ref_columns
                     ),
