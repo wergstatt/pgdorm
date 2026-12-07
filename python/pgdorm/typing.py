@@ -22,6 +22,7 @@ from pgdorm.enums import (
     RowLockWait,
     SearchOrder,
     SetOpKind,
+    TableLockMode,
 )
 from pgdorm.model import (
     Assign,
@@ -319,6 +320,7 @@ __all__ = [
     "SurrogatePkType",
     "Table",
     "TableConstraint",
+    "TableLockMode",
     "TableMeta",
     "TableRef",
     "TelemetryHook",

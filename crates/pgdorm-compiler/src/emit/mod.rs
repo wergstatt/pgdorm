@@ -10,7 +10,10 @@ mod dml;
 mod insert;
 mod json_server;
 mod select;
-pub use dml::{compile_delete, compile_explain, compile_merge, compile_update};
+pub use dml::{
+    compile_delete, compile_explain, compile_lock_table, compile_merge, compile_update,
+    TableLockMode,
+};
 pub(crate) use dml::{write_delete, write_update};
 pub use insert::compile_insert_from_select;
 pub(crate) use insert::write_insert_from_select;

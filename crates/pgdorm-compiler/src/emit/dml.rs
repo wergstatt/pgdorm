@@ -251,3 +251,139 @@ pub fn compile_explain(query: &CompiledQuery, analyze: bool, buffers: bool) -> C
         statement_timeout_ms: query.statement_timeout_ms,
     }
 }
+
+/// PostgreSQL table lock mode for `LOCK TABLE ... IN <mode> MODE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableLockMode {
+    AccessShare,
+    RowShare,
+    RowExclusive,
+    ShareUpdateExclusive,
+    Share,
+    ShareRowExclusive,
+    Exclusive,
+    AccessExclusive,
+}
+
+impl TableLockMode {
+    pub const fn as_sql(self) -> &'static str {
+        match self {
+            Self::AccessShare => "ACCESS SHARE",
+            Self::RowShare => "ROW SHARE",
+            Self::RowExclusive => "ROW EXCLUSIVE",
+            Self::ShareUpdateExclusive => "SHARE UPDATE EXCLUSIVE",
+            Self::Share => "SHARE",
+            Self::ShareRowExclusive => "SHARE ROW EXCLUSIVE",
+            Self::Exclusive => "EXCLUSIVE",
+            Self::AccessExclusive => "ACCESS EXCLUSIVE",
+        }
+    }
+}
+
+impl std::str::FromStr for TableLockMode {
+    type Err = crate::CompileError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "access_share" => Ok(Self::AccessShare),
+            "row_share" => Ok(Self::RowShare),
+            "row_exclusive" => Ok(Self::RowExclusive),
+            "share_update_exclusive" => Ok(Self::ShareUpdateExclusive),
+            "share" => Ok(Self::Share),
+            "share_row_exclusive" => Ok(Self::ShareRowExclusive),
+            "exclusive" => Ok(Self::Exclusive),
+            "access_exclusive" => Ok(Self::AccessExclusive),
+            other => Err(crate::CompileError::InvalidTableLockMode {
+                raw: other.to_string(),
+            }),
+        }
+    }
+}
+
+/// Compile a deterministic `LOCK TABLE ... IN <MODE> MODE [NOWAIT]` statement.
+/// Tables are sorted by `(schema, table)` and deduplicated to prevent AB-BA lock-order deadlocks.
+pub fn compile_lock_table(
+    tables: &[(Option<String>, String)],
+    mode: TableLockMode,
+    nowait: bool,
+) -> Result<CompiledQuery, crate::CompileError> {
+    if tables.is_empty() {
+        return Err(crate::CompileError::EmptyLockTables);
+    }
+    let mut sorted: Vec<(Option<&str>, &str)> = tables
+        .iter()
+        .map(|(s, t)| (s.as_deref(), t.as_str()))
+        .collect();
+    sorted.sort_unstable_by(|a, b| a.0.unwrap_or("").cmp(b.0.unwrap_or("")).then(a.1.cmp(b.1)));
+    sorted.dedup();
+    let targets = sorted
+        .into_iter()
+        .map(|(s, t)| qualify_table(s, t))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let nw = if nowait { " NOWAIT" } else { "" };
+    let sql = format!("LOCK TABLE {targets} IN {} MODE{nw}", mode.as_sql());
+    let shape_hash = crate::writer::compute_shape_hash(&sql, &[]);
+    Ok(CompiledQuery {
+        sql,
+        shape_hash,
+        param_types: Vec::new(),
+        params: Vec::new(),
+        param_slots: Vec::new(),
+        is_safe_to_cache_prepared: false,
+        requires_pg19: false,
+        temp_init_key: None,
+        op_tag: None,
+        result_formats: Vec::new(),
+        statement_timeout_ms: None,
+    })
+}
+
+#[cfg(test)]
+mod lock_table_tests {
+    use super::{compile_lock_table, TableLockMode};
+
+    #[test]
+    fn emits_all_table_lock_modes_deterministically() {
+        let modes = [
+            ("access_share", "ACCESS SHARE"),
+            ("row_share", "ROW SHARE"),
+            ("row_exclusive", "ROW EXCLUSIVE"),
+            ("share_update_exclusive", "SHARE UPDATE EXCLUSIVE"),
+            ("share", "SHARE"),
+            ("share_row_exclusive", "SHARE ROW EXCLUSIVE"),
+            ("exclusive", "EXCLUSIVE"),
+            ("access_exclusive", "ACCESS EXCLUSIVE"),
+        ];
+        for (raw, expected) in modes {
+            let mode: TableLockMode = raw.parse().unwrap();
+            let q = compile_lock_table(
+                &[
+                    (Some("ops".into()), "room".into()),
+                    (Some("desk".into()), "booking".into()),
+                    (Some("desk".into()), "booking".into()),
+                ],
+                mode,
+                false,
+            )
+            .unwrap();
+            assert_eq!(
+                q.sql,
+                format!("LOCK TABLE desk.booking, ops.room IN {expected} MODE")
+            );
+            assert!(!q.is_safe_to_cache_prepared);
+        }
+        let nw = compile_lock_table(
+            &[(None, "order".into())],
+            TableLockMode::ShareRowExclusive,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            nw.sql,
+            "LOCK TABLE \"order\" IN SHARE ROW EXCLUSIVE MODE NOWAIT"
+        );
+        assert!(compile_lock_table(&[], TableLockMode::Share, false).is_err());
+        assert!("bogus".parse::<TableLockMode>().is_err());
+    }
+}

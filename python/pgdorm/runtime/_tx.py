@@ -1,14 +1,16 @@
 import inspect
 from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from datetime import timedelta
 from types import TracebackType
 from typing import Literal, cast, overload
 
 from pgdorm._pgdorm import RustExpr, RustPool, RustSession, RustTx
-from pgdorm.enums import IsolationLevel, PoolMode, _require_opt_enum
+from pgdorm.enums import IsolationLevel, PoolMode, TableLockMode, _require_opt_enum
 from pgdorm.model import ColBase, Expr, Table
 from pgdorm.query import (
     Executable,
+    compile_lock_table_batch,
     compile_stage_batch,
     compile_statement,
     func,
@@ -94,6 +96,25 @@ class Transaction(_WriteExecutor, ReadTransaction):
         """Acquire a transaction-scoped PostgreSQL advisory lock (PgBouncer-safe)."""
         compiled = self._compile(select_expr(func("pg_advisory_xact_lock", func("hashtext", key))))
         await self._rust.execute_compiled(compiled)
+
+    async def lock(
+        self,
+        *tables: type[Table],
+        mode: TableLockMode,
+        timeout: str | timedelta | None = None,
+        nowait: bool = False,
+        reason: str | None = None,
+    ) -> None:
+        """Acquire deterministic transaction-scoped table lock(s) with bounded wait (1 RTT)."""
+        queries = compile_lock_table_batch(
+            tables,
+            mode=mode,
+            timeout=timeout,
+            nowait=nowait,
+            reason=reason,
+            search_path=self._search_path,
+        )
+        await self._rust.execute_pipeline(queries, commit=False)
 
     @overload
     async def stage[T: Table](

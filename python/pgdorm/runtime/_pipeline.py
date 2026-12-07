@@ -1,13 +1,15 @@
 from collections.abc import Callable, Sequence
+from datetime import timedelta
 from typing import Literal, Protocol, cast, overload
 
 from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustTx
-from pgdorm.enums import PoolMode
+from pgdorm.enums import PoolMode, TableLockMode
 from pgdorm.model import ColBase, MultipleResultsError, NoResultError, Table
 from pgdorm.query import (
     Executable,
     HydrationTarget,
     ResultRow,
+    compile_lock_table_batch,
     compile_stage_batch,
     compile_statement,
     hydration_target,
@@ -79,6 +81,31 @@ class Pipeline:
 
     def _add_compiled(self, query: RustCompiledQuery) -> None:
         self._entries.append((query, PipeHandle[ResultRow](None)))
+
+    def lock(
+        self,
+        *tables: type[Table],
+        mode: TableLockMode,
+        timeout: str | timedelta | None = None,
+        nowait: bool = False,
+        reason: str | None = None,
+    ) -> None:
+        """Queue deterministic `LOCK TABLE` (with `lock_timeout`) inside a transaction pipeline."""
+        in_tx = isinstance(self._rust_exec, RustTx)
+        if not in_tx:
+            raise RuntimeError(
+                "Pipeline.lock() requires a transaction pipeline "
+                "(use `async with pool.transaction() as tx: async with tx.pipeline() as pipe:`)"
+            )
+        for q in compile_lock_table_batch(
+            tables,
+            mode=mode,
+            timeout=timeout,
+            nowait=nowait,
+            reason=reason,
+            search_path=self._search_path,
+        ):
+            self._add_compiled(q)
 
     @overload
     def stage[T: Table](

@@ -209,6 +209,21 @@ impl PyCompiledQuery {
     }
 
     #[staticmethod]
+    #[pyo3(signature = (tables, mode, nowait=false))]
+    fn compile_lock_table(
+        tables: Vec<(Option<String>, String)>,
+        mode: &str,
+        nowait: bool,
+    ) -> PyResult<Self> {
+        let parsed: pgdorm_compiler::TableLockMode = mode
+            .parse()
+            .map_err(|e: pgdorm_compiler::CompileError| PyValueError::new_err(e.to_string()))?;
+        let compiled = pgdorm_compiler::compile_lock_table(&tables, parsed, nowait)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self::from_compiled(compiled))
+    }
+
+    #[staticmethod]
     #[pyo3(signature = (table_spec, temp_init_key=None))]
     fn compile_temp_ddl(
         table_spec: PyTableIrSpec,
