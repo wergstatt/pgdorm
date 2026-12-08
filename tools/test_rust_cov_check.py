@@ -1,8 +1,11 @@
 """Unit tests for `tools/rust_cov_check.py`."""
 
+import subprocess
 from pathlib import Path
 
 from rust_cov_check import (
+    LLVM_COV_CLEAN_CMD,
+    LLVM_COV_RUN_CMD,
     CoverageReport,
     CrateCoverage,
     MetricTotals,
@@ -14,6 +17,7 @@ from rust_cov_check import (
     parse_llvm_cov_json,
     parse_unified_diff,
     ratchet_budget_text,
+    resolve_diff_base,
 )
 
 
@@ -152,3 +156,53 @@ def test_budget_ratchet_tightens_upward_and_blocks_downgrade(tmp_path: Path) -> 
     downgrade_errors = check_budget_not_lowered(lowered, base)
     assert len(downgrade_errors) == 1
     assert "lowered from 45.0% to 40.0%" in downgrade_errors[0]
+
+
+def _git(repo: Path, *args: str) -> str:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return proc.stdout.strip()
+
+
+def test_llvm_cov_cleans_stale_workspace_artifacts_and_resolves_auto_diff_base(
+    tmp_path: Path,
+) -> None:
+    assert LLVM_COV_CLEAN_CMD == ("cargo", "llvm-cov", "clean", "--locked", "--workspace")
+    assert "--no-report" in LLVM_COV_RUN_CMD
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.email", "test@pgdorm.dev")
+    _git(repo, "config", "user.name", "Test")
+
+    src = repo / "crates" / "pgdorm-ir" / "src" / "lib.rs"
+    src.parent.mkdir(parents=True)
+    src.write_text("pub fn a() -> i32 { 1 }\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    base_sha = _git(repo, "rev-parse", "HEAD")
+
+    # Without origin/main ref, clean working tree falls back to HEAD~1.
+    assert resolve_diff_base("origin/main", repo_root=repo) == "origin/main"
+    assert resolve_diff_base("auto", repo_root=repo) == "HEAD~1"
+
+    # Point refs/remotes/origin/main at base; HEAD == origin/main still falls back to HEAD~1.
+    _git(repo, "update-ref", "refs/remotes/origin/main", base_sha)
+    assert resolve_diff_base("auto", repo_root=repo) == "HEAD~1"
+
+    # Multi-commit branch ahead of origin/main resolves auto to merge-base (full-stack diff).
+    for idx in (2, 3):
+        src.write_text(f"pub fn a() -> i32 {{ {idx} }}\n", encoding="utf-8")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-m", f"commit {idx}")
+    assert resolve_diff_base("auto", repo_root=repo) == base_sha
+
+    # Uncommitted edits under crates/ diff against HEAD instead.
+    src.write_text("pub fn a() -> i32 { 4 }\n", encoding="utf-8")
+    assert resolve_diff_base("auto", repo_root=repo) == "HEAD"

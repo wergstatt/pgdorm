@@ -331,10 +331,27 @@ def _cargo_env() -> dict[str, str]:
     return env
 
 
-def _run_checked(cmd: Sequence[str], *, env: Mapping[str, str] | None = None) -> str:
+LLVM_COV_CLEAN_CMD: tuple[str, ...] = ("cargo", "llvm-cov", "clean", "--locked", "--workspace")
+LLVM_COV_RUN_CMD: tuple[str, ...] = (
+    "cargo",
+    "llvm-cov",
+    "--locked",
+    "--workspace",
+    "--exclude",
+    "pgdorm-py",
+    "--no-report",
+)
+
+
+def _run_checked(
+    cmd: Sequence[str],
+    *,
+    env: Mapping[str, str] | None = None,
+    cwd: Path = REPO_ROOT,
+) -> str:
     proc = subprocess.run(
         list(cmd),
-        cwd=REPO_ROOT,
+        cwd=cwd,
         env=dict(env) if env is not None else None,
         capture_output=True,
         text=True,
@@ -347,12 +364,23 @@ def _run_checked(cmd: Sequence[str], *, env: Mapping[str, str] | None = None) ->
     return proc.stdout
 
 
+def _try_git(args: Sequence[str], *, cwd: Path = REPO_ROOT) -> str | None:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.stdout.strip() if proc.returncode == 0 else None
+
+
 def collect_llvm_cov_report(*, cobertura_path: Path | None = None) -> CoverageReport:
     env = _cargo_env()
-    _run_checked(
-        ["cargo", "llvm-cov", "--locked", "--workspace", "--exclude", "pgdorm-py", "--no-report"],
-        env=env,
-    )
+    # Wipe stale workspace binaries (e.g. cached CI `target/` across commits) while preserving
+    # compiled third-party deps so `llvm-cov report` only inspects current workspace binaries.
+    _run_checked(LLVM_COV_CLEAN_CMD, env=env)
+    _run_checked(LLVM_COV_RUN_CMD, env=env)
     with tempfile.TemporaryDirectory(prefix="pgdorm-rust-cov-") as tmp:
         json_path = Path(tmp) / "cov.json"
         _run_checked(
@@ -375,20 +403,25 @@ def collect_llvm_cov_report(*, cobertura_path: Path | None = None) -> CoverageRe
     return parse_llvm_cov_json(payload)
 
 
-def _resolve_diff_base(diff_base: str) -> str:
+def resolve_diff_base(diff_base: str, *, repo_root: Path = REPO_ROOT) -> str:
     if diff_base != "auto":
         return diff_base
-    wt_diff = _run_checked(["git", "diff", "-U0", "HEAD", "--", "crates/"])
+    wt_diff = _run_checked(["git", "diff", "-U0", "HEAD", "--", "crates/"], cwd=repo_root)
     untracked = _run_checked(
-        ["git", "ls-files", "--others", "--exclude-standard", "crates/"]
+        ["git", "ls-files", "--others", "--exclude-standard", "crates/"],
+        cwd=repo_root,
     ).strip()
     if wt_diff.strip() or untracked:
         return "HEAD"
+    merge_base = _try_git(("merge-base", "origin/main", "HEAD"), cwd=repo_root)
+    head = _try_git(("rev-parse", "HEAD"), cwd=repo_root)
+    if merge_base and head and merge_base != head:
+        return merge_base
     return "HEAD~1"
 
 
 def _collect_git_diff(diff_base: str) -> DiffChanges:
-    resolved = _resolve_diff_base(diff_base)
+    resolved = resolve_diff_base(diff_base)
     diff_text = _run_checked(["git", "diff", "-U0", resolved, "--", "crates/"])
     parsed = parse_unified_diff(diff_text)
     untracked_out = _run_checked(["git", "ls-files", "--others", "--exclude-standard", "crates/"])

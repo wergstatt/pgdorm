@@ -158,6 +158,18 @@ def _pytest_unit_task(
     )
 
 
+def _origin_main_ancestry_task() -> TaskSpec:
+    cmd = (
+        "git fetch origin main --tags --quiet 2>/dev/null || true;"
+        " if git rev-parse --verify origin/main >/dev/null 2>&1"
+        " && ! git merge-base --is-ancestor origin/main HEAD; then"
+        " echo 'ERROR: HEAD is behind origin/main — run `jj git fetch && jj rebase -d main`"
+        " before pushing.' >&2;"
+        " exit 1; fi"
+    )
+    return TaskSpec(name="origin-main-ancestry", cmd=("sh", "-c", cmd))
+
+
 def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
     smoke_cmd = (
         'tmp=$(mktemp -d) && trap "rm -rf \\"$tmp\\"" EXIT'
@@ -231,6 +243,7 @@ def build_tasks(
     )
     tasks.extend(
         [
+            _origin_main_ancestry_task(),
             TaskSpec(name="semver-pre-push", cmd=(*uv, "python", "tools/release.py", "pre-push")),
             TaskSpec(name="compat-api", cmd=(*uv, "python", "tools/compat.py", "api")),
             TaskSpec(
