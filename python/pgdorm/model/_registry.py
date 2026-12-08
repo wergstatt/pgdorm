@@ -27,6 +27,17 @@ class FrozenRegistry:
         return to_svg_erd(*(t for t in self.tables if not t.__pg_read_only__))
 
 
+def _freeze_table_hierarchy(root: type[Table]) -> None:
+    stack: list[type[Table]] = [
+        b for b in root.__mro__ if issubclass(b, Table) and b is not Table and not b.__pg_abstract__
+    ]
+    while stack:
+        cur = stack.pop()
+        if not cur.__pg_frozen__:
+            cur.__pg_frozen__ = True
+            stack.extend(s for s in cur.__subclasses__() if not s.__pg_abstract__)
+
+
 class Registry:
     """Explicit table registry whose `.freeze()` locks schema IR against late subtype mutation."""
 
@@ -68,9 +79,8 @@ class Registry:
         ir_specs: list[TableIrSpec] = []
         for tbl in self._tables:
             by_key[(tbl.__pg_schema__, tbl.__pg_table__)] = tbl
-            for base in tbl.__mro__:
-                if issubclass(base, Table) and base is not Table and not base.__pg_abstract__:
-                    base.__pg_frozen__ = True
+            if issubclass(tbl, Table):
+                _freeze_table_hierarchy(tbl)
             if not tbl.__pg_read_only__:
                 ir_specs.append(tbl._to_ir_spec())
         self._frozen = True

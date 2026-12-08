@@ -214,3 +214,34 @@ def test_legacy_routines_checksum_and_dependencies(tmp_path: Path) -> None:
     empty_file.write_text("   \n", encoding="utf-8")
     with pytest.raises(ValueError, match="non-empty SQL file"):
         pgm.legacy_routines(empty_file)
+
+
+@pytest.mark.unit
+def test_function_overloads_custom_type_and_reserved_schema() -> None:
+    with pytest.raises(pg.SchemaLintError, match="_pgdorm"):
+
+        @pg.function(schema="_pgdorm")
+        def _reserved_fn(x: pg.Arg[int]) -> int:
+            return x + 1  # ty: ignore[invalid-explicit-return]
+
+    @pg.function(schema="core", volatility=pg.enums.Volatility.IMMUTABLE)
+    def fmt_overloaded(x: pg.Arg[int]) -> int:
+        return x + 1  # ty: ignore[invalid-explicit-return]
+
+    @fmt_overloaded.overload()
+    def fmt_overloaded_str(x: pg.Arg[str]) -> str:
+        return pg.func("upper", x)  # ty: ignore[invalid-explicit-return]
+
+    assert fmt_overloaded(pg.lit("abc"))._pg_type == "text"
+    assert fmt_overloaded(Guest.first_name)._pg_type == "text"
+    assert fmt_overloaded("raw")._pg_type == "int8"
+
+    from typing import Annotated
+
+    type CustomText = Annotated[str, pg.CustomType(pg_type="text")]
+
+    @pg.function(schema="core", volatility=pg.enums.Volatility.IMMUTABLE)
+    def echo_custom(val: pg.Arg[CustomText]) -> CustomText:
+        return val  # ty: ignore[invalid-explicit-return]
+
+    assert "custom:" not in echo_custom.to_ddl()[0].sql.lower()

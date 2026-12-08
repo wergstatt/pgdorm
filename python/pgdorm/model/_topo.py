@@ -38,13 +38,14 @@ def _table_dep_indices(
     index_by_key: dict[tuple[str | None, str], int],
     default_schema: str | None,
 ) -> set[int]:
-    deps: set[int] = set()
-    for fk in tbl.__pg_resolved_fks__:
-        ref_idx = index_by_key.get((fk.ref_schema or default_schema, fk.ref_table))
-        if ref_idx is not None and ref_idx != idx:
-            deps.add(ref_idx)
-    inh = tbl.__pg_inheritance__
-    if isinstance(inh, CtiSubtypeInfo):
+    deps = {
+        ref_idx
+        for fk in tbl.__pg_resolved_fks__
+        if (ref_idx := index_by_key.get((fk.ref_schema or default_schema, fk.ref_table)))
+        is not None
+        and ref_idx != idx
+    }
+    if isinstance(inh := tbl.__pg_inheritance__, CtiSubtypeInfo):
         parent_idx = index_by_key.get(_table_key(inh.parent, default_schema))
         if parent_idx is not None and parent_idx != idx:  # pragma: no branch
             deps.add(parent_idx)

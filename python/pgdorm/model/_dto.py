@@ -1,4 +1,6 @@
 from collections.abc import Mapping
+from enum import Enum
+from functools import cache
 from typing import Self, cast, get_args, overload
 
 from pgdorm.model._columns import Col, ColBase
@@ -19,72 +21,85 @@ from pgdorm.model._types import (
 
 
 def _discriminator_info(target: type[Table]) -> tuple[str | None, bool]:
-    """Return `(discriminator_col, is_fixed_variant)` for a Table."""
     inh = target.__pg_inheritance__
-    fv = fixed_variant(inh)
-    if fv is not None:
+    if (fv := fixed_variant(inh)) is not None:
         return (fv[0], True)
     if isinstance(inh, DiscriminatedRootInfo):
         return (inh.discriminator_col, False)
     return (None, False)
 
 
-def _compute_create_fields(target: type[Table]) -> tuple[str, ...]:
+@cache
+def _cached_create_fields(target: type[Table], col_order: tuple[str, ...]) -> tuple[str, ...]:
     if target.__pg_abstract__:
         raise TypeError(f"Cannot build Create[...] for abstract mixin {target.__name__!r}")
     disc_col, is_variant = _discriminator_info(target)
-    fields: list[str] = []
-    for name in target.__pg_column_order__:
-        c = target.__pg_columns__[name]
-        if c.identity or c.generated is not None or c.server_managed:
-            continue
-        if c.primary_key and (c.default_sql is not None or c.default_factory is not None):
-            continue
-        if is_variant and name == disc_col:
-            continue
-        fields.append(name)
-    return tuple(fields)
+    cols = target.__pg_columns__
+    return tuple(
+        name
+        for name in col_order
+        if not (
+            (c := cols[name]).identity
+            or c.generated is not None
+            or c.server_managed
+            or (c.primary_key and (c.default_sql is not None or c.default_factory is not None))
+            or (is_variant and name == disc_col)
+        )
+    )
 
 
-def _compute_patch_fields(target: type[Table]) -> tuple[str, ...]:
+@cache
+def _cached_patch_meta(
+    target: type[Table], col_order: tuple[str, ...]
+) -> tuple[tuple[str, ...], dict[str, int]]:
     if target.__pg_abstract__:
         raise TypeError(f"Cannot build Patch[...] for abstract mixin {target.__name__!r}")
     disc_col, _ = _discriminator_info(target)
-    fields: list[str] = []
-    for name in target.__pg_column_order__:
-        c = target.__pg_columns__[name]
-        if c.primary_key or c.generated is not None or c.server_managed or name == disc_col:
-            continue
-        fields.append(name)
-    return tuple(fields)
-
-
-_CREATE_FIELDS_CACHE: dict[tuple[type[Table], tuple[str, ...]], tuple[str, ...]] = {}
-_PATCH_META_CACHE: dict[
-    tuple[type[Table], tuple[str, ...]], tuple[tuple[str, ...], dict[str, int]]
-] = {}
+    cols = target.__pg_columns__
+    fields = tuple(
+        name
+        for name in col_order
+        if not (
+            (c := cols[name]).primary_key
+            or c.generated is not None
+            or c.server_managed
+            or name == disc_col
+        )
+    )
+    return fields, {name: idx for idx, name in enumerate(col_order)}
 
 
 def _create_fields_for(target: type[Table]) -> tuple[str, ...]:
-    key = (target, target.__pg_column_order__)
-    cached = _CREATE_FIELDS_CACHE.get(key)
-    if cached is not None:
-        return cached
-    fields = _compute_create_fields(target)
-    _CREATE_FIELDS_CACHE[key] = fields
-    return fields
+    return _cached_create_fields(target, target.__pg_column_order__)
 
 
 def _patch_meta_for(target: type[Table]) -> tuple[tuple[str, ...], dict[str, int]]:
-    key = (target, target.__pg_column_order__)
-    cached = _PATCH_META_CACHE.get(key)
-    if cached is not None:
-        return cached
-    fields = _compute_patch_fields(target)
-    ordinals = {name: idx for idx, name in enumerate(target.__pg_column_order__)}
-    meta = (fields, ordinals)
-    _PATCH_META_CACHE[key] = meta
-    return meta
+    return _cached_patch_meta(target, target.__pg_column_order__)
+
+
+def _clean_dto_values(
+    target: type[Table],
+    kind: str,
+    err_label: str,
+    fields: tuple[str, ...],
+    values: Mapping[str, PgValue | UnsetType],
+) -> dict[str, PgValue]:
+    unknown = set(values) - set(fields)
+    if unknown:
+        raise AttributeError(
+            f"Invalid or {err_label} for {kind}[{target.__name__}]: {sorted(unknown)}"
+        )
+    cols = target.__pg_columns__
+    cleaned: dict[str, PgValue] = {}
+    for name in fields:
+        if name not in values or isinstance((val := values[name]), UnsetType):
+            continue
+        if val is None and not cols[name].nullable:
+            raise TypeError(
+                f"{kind}[{target.__name__}]: column {name!r} is NOT NULL and cannot be None"
+            )
+        cleaned[name] = val
+    return cleaned
 
 
 class _DtoBase[T: Table = Table]:
@@ -99,6 +114,13 @@ class _DtoBase[T: Table = Table]:
         if not args or not (isinstance(args[0], type) and issubclass(args[0], Table)):
             raise TypeError(f"{kind} must be parameterized with a pg.Table subclass: {kind}[T]")
         return args[0]
+
+    def _init_base(
+        self, target: type[T], fields: tuple[str, ...], values: dict[str, PgValue]
+    ) -> None:
+        object.__setattr__(self, "_target", target)
+        object.__setattr__(self, "_fields", fields)
+        object.__setattr__(self, "_values", values)
 
     @property
     def target(self) -> type[T]:
@@ -125,33 +147,15 @@ class Create[T: Table = Table](_DtoBase[T]):
 
     def __init__(self, target: type[T], **values: PgValue) -> None:
         fields = _create_fields_for(target)
-        unknown = set(values) - set(fields)
-        if unknown:
-            raise AttributeError(
-                f"Invalid or server-managed columns for Create[{target.__name__}]: "
-                f"{sorted(unknown)}"
-            )
-        cleaned: dict[str, PgValue] = {}
-        for name in fields:
-            if name in values:
-                val = values[name]
-                if val is None and not target.__pg_columns__[name].nullable:
-                    raise TypeError(
-                        f"Create[{target.__name__}]: column {name!r} is NOT NULL and cannot be None"
-                    )
-                cleaned[name] = val
-        object.__setattr__(self, "_target", target)
-        object.__setattr__(self, "_fields", fields)
-        object.__setattr__(self, "_values", cleaned)
+        cleaned = _clean_dto_values(target, "Create", "server-managed columns", fields, values)
+        self._init_base(target, fields, cleaned)
 
     @staticmethod
     def _from_validated(
         target: type[Table], fields: tuple[str, ...], values: dict[str, PgValue]
     ) -> Create[Table]:
         inst: Create[Table] = object.__new__(Create)
-        object.__setattr__(inst, "_target", target)
-        object.__setattr__(inst, "_fields", fields)
-        object.__setattr__(inst, "_values", values)
+        inst._init_base(target, fields, values)
         return inst
 
     @classmethod
@@ -173,6 +177,15 @@ class Create[T: Table = Table](_DtoBase[T]):
 
     def to_model(self, **overrides: PgValue | UnsetType) -> T:
         merged: dict[str, PgValue | UnsetType] = {**self._values, **overrides}
+        inh = self._target.__pg_inheritance__
+        if (
+            isinstance(inh, DiscriminatedRootInfo)
+            and isinstance(disc_val := merged.get(inh.discriminator_col), Enum)
+            and (var_cls := self._target.__pg_variants__.get(disc_val)) is not None
+        ):
+            return var_cls(  # ty: ignore[invalid-explicit-return]
+                **{k: v for k, v in merged.items() if k in var_cls.__pg_columns__}
+            )
         return self._target(**merged)
 
     def __repr__(self) -> str:
@@ -194,27 +207,23 @@ class Patch[T: Table = Table](_DtoBase[T]):
 
     def __init__(self, target: type[T], **values: PgValue | UnsetType) -> None:
         fields, ordinals = _patch_meta_for(target)
-        unknown = set(values) - set(fields)
-        if unknown:
-            raise AttributeError(
-                f"Invalid or read-only columns for Patch[{target.__name__}]: {sorted(unknown)}"
-            )
-        cleaned: dict[str, PgValue] = {}
-        mask = 0
-        for name in fields:
-            if name not in values or isinstance((val := values[name]), UnsetType):
-                continue
-            if val is None and not target.__pg_columns__[name].nullable:
-                raise TypeError(
-                    f"Patch[{target.__name__}]: column {name!r} is NOT NULL and cannot be set to "
-                    "None"
-                )
-            cleaned[name] = val
-            mask |= 1 << ordinals[name]
-        object.__setattr__(self, "_target", target)
-        object.__setattr__(self, "_fields", fields)
+        cleaned = _clean_dto_values(target, "Patch", "read-only columns", fields, values)
+        self._init_patch(target, fields, ordinals, cleaned)
+
+    def _init_patch(
+        self,
+        target: type[T],
+        fields: tuple[str, ...],
+        ordinals: dict[str, int],
+        values: dict[str, PgValue],
+        mask: int | None = None,
+    ) -> None:
+        if mask is None:
+            mask = 0
+            for name in values:
+                mask |= 1 << ordinals[name]
+        self._init_base(target, fields, values)
         object.__setattr__(self, "_ordinals", ordinals)
-        object.__setattr__(self, "_values", cleaned)
         object.__setattr__(self, "_dirty_mask", mask)
 
     @staticmethod
@@ -223,16 +232,10 @@ class Patch[T: Table = Table](_DtoBase[T]):
         fields: tuple[str, ...],
         ordinals: dict[str, int],
         values: dict[str, PgValue],
+        mask: int | None = None,
     ) -> Patch[Table]:
-        mask = 0
-        for name in values:
-            mask |= 1 << ordinals[name]
         inst: Patch[Table] = object.__new__(Patch)
-        object.__setattr__(inst, "_target", target)
-        object.__setattr__(inst, "_fields", fields)
-        object.__setattr__(inst, "_ordinals", ordinals)
-        object.__setattr__(inst, "_values", values)
-        object.__setattr__(inst, "_dirty_mask", mask)
+        inst._init_patch(target, fields, ordinals, values, mask)
         return inst
 
     @classmethod
@@ -276,17 +279,11 @@ class Patch[T: Table = Table](_DtoBase[T]):
                 f"Patch[{self._target.__name__}]: column {column.name!r} is NOT NULL and cannot "
                 "be set to None"
             )
-        next_vals = dict(self._values)
-        next_vals[column.name] = value
-        inst = object.__new__(type(self))
-        object.__setattr__(inst, "_target", self._target)
-        object.__setattr__(inst, "_fields", self._fields)
-        object.__setattr__(inst, "_ordinals", self._ordinals)
-        object.__setattr__(inst, "_values", next_vals)
-        object.__setattr__(
-            inst, "_dirty_mask", self._dirty_mask | (1 << self._ordinals[column.name])
+        next_vals = {**self._values, column.name: value}
+        mask = self._dirty_mask | (1 << self._ordinals[column.name])
+        return self._from_validated(  # ty: ignore[invalid-explicit-return]
+            self._target, self._fields, self._ordinals, next_vals, mask
         )
-        return inst
 
     def get[V: PgValue](self, column: Col[V]) -> V | UnsetType:
         ordinal = self._ordinals.get(column.name)
@@ -303,11 +300,7 @@ class Patch[T: Table = Table](_DtoBase[T]):
         )
 
     def to_values(self) -> dict[str, PgValue]:
-        return {
-            name: self._values[name]
-            for name in self._target.__pg_column_order__
-            if self._dirty_mask & (1 << self._ordinals[name])
-        }
+        return {name: self._values[name] for name in self.dirty_fields()}
 
     def __bool__(self) -> bool:
         return self._dirty_mask != 0

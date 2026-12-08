@@ -9,6 +9,7 @@ from pgdorm.plpgsql._ast import (
     RaiseExceptionStmt,
     RecordRef,
     Stmt,
+    validate_record_qualifier,
 )
 
 
@@ -35,34 +36,36 @@ class CreateTriggerFunctionSpec:
 
 
 def _stmt_to_spec(stmt: Stmt) -> PlpgsqlStmtSpec:
-    if isinstance(stmt, IfStmt):
-        return PlpgsqlStmtSpec(
-            kind="if",
-            cond_sql=stmt.cond._rust.to_plpgsql_sql(),
-            then_stmts=tuple(_stmt_to_spec(s) for s in stmt.then_stmts),
-            else_stmts=tuple(_stmt_to_spec(s) for s in stmt.else_stmts),
-        )
-    if isinstance(stmt, RaiseExceptionStmt):
-        return PlpgsqlStmtSpec(
-            kind="raise_exception",
-            message=stmt.message,
-            args_sql=tuple(a._rust.to_plpgsql_sql() for a in stmt.args),
-            errcode=stmt.errcode,
-        )
-    if isinstance(stmt, AssignStmt):
-        return PlpgsqlStmtSpec(
-            kind="assign",
-            target=stmt.target._rust.to_plpgsql_sql(),
-            expr_sql=stmt.expr._rust.to_plpgsql_sql(),
-        )
-    expr = stmt.expr
-    if expr is None:
-        expr_sql = None
-    elif isinstance(expr, RecordRef):
-        expr_sql = expr.qualifier
-    else:
-        expr_sql = expr._rust.to_plpgsql_sql()
-    return PlpgsqlStmtSpec(kind="return", expr_sql=expr_sql)
+    match stmt:
+        case IfStmt(cond=cond, then_stmts=then_s, else_stmts=else_s):
+            return PlpgsqlStmtSpec(
+                kind="if",
+                cond_sql=cond._rust.to_plpgsql_sql(),
+                then_stmts=tuple(_stmt_to_spec(s) for s in then_s),
+                else_stmts=tuple(_stmt_to_spec(s) for s in else_s),
+            )
+        case RaiseExceptionStmt(message=msg, args=args, errcode=code):
+            return PlpgsqlStmtSpec(
+                kind="raise_exception",
+                message=msg,
+                args_sql=tuple(a._rust.to_plpgsql_sql() for a in args),
+                errcode=code,
+            )
+        case AssignStmt(target=target, expr=expr):
+            return PlpgsqlStmtSpec(
+                kind="assign",
+                target=target._rust.to_plpgsql_sql(),
+                expr_sql=expr._rust.to_plpgsql_sql(),
+            )
+        case _:
+            expr = stmt.expr
+            if expr is None:
+                expr_sql = None
+            elif isinstance(expr, RecordRef):
+                expr_sql = validate_record_qualifier(expr.qualifier)
+            else:
+                expr_sql = expr._rust.to_plpgsql_sql()
+            return PlpgsqlStmtSpec(kind="return", expr_sql=expr_sql)
 
 
 def compile_trigger_function(

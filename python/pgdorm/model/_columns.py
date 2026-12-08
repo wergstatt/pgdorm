@@ -1,3 +1,4 @@
+import copy
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -131,21 +132,9 @@ class ColBase:
         return cast(PgValue, value)
 
     def _with_alias(self, alias: str) -> ColBase:
-        spec = _FieldSpec(
-            primary_key=self.primary_key,
-            identity=self.identity,
-            unique=self.unique,
-            server_managed=self.server_managed,
-            secret=self.secret,
-            default=self.default,
-            default_factory=self.default_factory,
-            default_sql=self.default_sql,
-            fk=self.fk,
-            generated=self.generated,
-            discriminator=self.discriminator,
-            stamp=self.stamp,
-        )
-        return self._clone(owner=self.owner, spec=spec, table_alias=alias)
+        cloned = copy.copy(self)
+        cloned.table_alias = alias
+        return cloned
 
     def _rust_col(self) -> RustExpr:
         return RustExpr.column(self.name, self.qualifier)
@@ -190,35 +179,20 @@ class ColBase:
         bound = [self._bind_value(v) for v in values]
         return Expr(RustExpr.eq_any(self._rust_col(), bound, self.rust_pg_type))
 
-    @overload
-    def cast[R: PgValue](self, pg_type: str, *, returns: type[R]) -> Expr[R]: ...
-
-    @overload
-    def cast(self, pg_type: str, *, returns: None = None) -> Expr[PgValue]: ...
-
-    def cast[R: PgValue](
-        self, pg_type: str, *, returns: type[R] | None = None
-    ) -> Expr[R] | Expr[PgValue]:
-        _ = returns
-        return Expr(RustExpr.cast(self._rust_col(), pg_type), pg_type=pg_type)
+    def _order_spec(self, *, descending: bool, nulls_first: bool, nulls_last: bool) -> OrderSpec:
+        return OrderSpec(
+            column=self.name,
+            descending=descending,
+            nulls_first=nulls_first,
+            nulls_last=nulls_last,
+            table=self.qualifier,
+        )
 
     def asc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec:
-        return OrderSpec(
-            column=self.name,
-            descending=False,
-            nulls_first=nulls_first,
-            nulls_last=nulls_last,
-            table=self.qualifier,
-        )
+        return self._order_spec(descending=False, nulls_first=nulls_first, nulls_last=nulls_last)
 
     def desc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec:
-        return OrderSpec(
-            column=self.name,
-            descending=True,
-            nulls_first=nulls_first,
-            nulls_last=nulls_last,
-            table=self.qualifier,
-        )
+        return self._order_spec(descending=True, nulls_first=nulls_first, nulls_last=nulls_last)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

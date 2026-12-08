@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any, Literal
 
 from pgdorm.enums import GeneratedMode, OnDelete, UniqueNulls, _require_enum, _require_opt_enum
@@ -67,6 +68,21 @@ def _validate_col_modifiers(
         raise SchemaLintError("pg.col(...) cannot combine max_len= with precision=")
 
 
+def _with_default(
+    spec: _FieldSpec,
+    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType,
+    default_factory: Callable[[], PgValue] | None = None,
+) -> _FieldSpec:
+    if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
+        return replace(
+            spec,
+            identity=default.is_identity,
+            default_sql=default.sql,
+            default_factory=default.client_factory,
+        )
+    return replace(spec, default=default, default_factory=default_factory)
+
+
 def col(  # noqa: PLR0913
     *,
     unique: bool = False,
@@ -83,8 +99,8 @@ def col(  # noqa: PLR0913
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     _require_opt_enum(nulls, UniqueNulls, param="nulls")
     _validate_col_modifiers(max_len=max_len, precision=precision, scale=scale)
-    if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
-        return _FieldSpec(
+    return _with_default(
+        _FieldSpec(
             unique=unique,
             nulls=nulls,
             index=index,
@@ -93,23 +109,10 @@ def col(  # noqa: PLR0913
             numeric_scale=scale,
             server_managed=server_managed,
             secret=secret,
-            identity=default.is_identity,
-            default_sql=default.sql,
-            default_factory=default.client_factory,
             comment=comment,
-        )
-    return _FieldSpec(
-        unique=unique,
-        nulls=nulls,
-        index=index,
-        max_length=max_len,
-        numeric_precision=precision,
-        numeric_scale=scale,
-        server_managed=server_managed,
-        secret=secret,
-        default=default,
-        default_factory=default_factory,
-        comment=comment,
+        ),
+        default,
+        default_factory,
     )
 
 
@@ -118,19 +121,8 @@ def pk(
     default: ServerDefault | UnsetType = UNSET,
     server_managed: bool = False,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
-    if isinstance(default, ServerDefault):
-        if not default.is_pk_mode:
-            raise SchemaLintError(
-                "pg.pk(default=...) only accepts pg.identity(), pg.uuidv4(), pg.uuidv7(), "
-                "or no default."
-            )
-        return _FieldSpec(
-            primary_key=True,
-            identity=default.is_identity,
-            server_managed=server_managed,
-            default_sql=default.sql,
-            default_factory=default.client_factory,
-        )
+    if isinstance(default, ServerDefault) and default.is_pk_mode:
+        return _with_default(_FieldSpec(primary_key=True, server_managed=server_managed), default)
     if default is not UNSET:
         raise SchemaLintError(
             "pg.pk(default=...) only accepts pg.identity(), pg.uuidv4(), pg.uuidv7(), "
@@ -141,17 +133,17 @@ def pk(
 
 def _resolve_fk_target(target: ColBase | TableRef) -> tuple[str | None, str, str, TableRef | None]:
     if isinstance(target, ColBase):
-        owner = target.owner
-        ref_tt = owner if getattr(owner, "__pg_is_type_table__", False) else None
-        return owner.__pg_schema__, owner.__pg_table__, target.name, ref_tt
-    pk_order: tuple[str, ...] = getattr(target, "__pg_pk_order__", ())
-    if len(pk_order) != 1:
-        raise SchemaLintError(
-            f"pg.fk({target.__name__}) requires a single-column primary key; "
-            "pass an explicit column or use pg.ForeignKey(...)."
-        )
-    ref_tt = target if getattr(target, "__pg_is_type_table__", False) else None
-    return target.__pg_schema__, target.__pg_table__, pk_order[0], ref_tt
+        owner, col_name = target.owner, target.name
+    else:
+        pk_order: tuple[str, ...] = getattr(target, "__pg_pk_order__", ())
+        if len(pk_order) != 1:
+            raise SchemaLintError(
+                f"pg.fk({target.__name__}) requires a single-column primary key; "
+                "pass an explicit column or use pg.ForeignKey(...)."
+            )
+        owner, col_name = target, pk_order[0]
+    ref_tt = owner if getattr(owner, "__pg_is_type_table__", False) else None
+    return owner.__pg_schema__, owner.__pg_table__, col_name, ref_tt
 
 
 def fk(  # noqa: PLR0913
@@ -180,16 +172,7 @@ def fk(  # noqa: PLR0913
         enforced=enforced,
         ref_type_table=ref_tt,
     )
-    if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
-        return _FieldSpec(
-            unique=unique,
-            nulls=nulls,
-            identity=default.is_identity,
-            default_sql=default.sql,
-            default_factory=default.client_factory,
-            fk=fk_spec,
-        )
-    return _FieldSpec(unique=unique, nulls=nulls, default=default, fk=fk_spec)
+    return _with_default(_FieldSpec(unique=unique, nulls=nulls, fk=fk_spec), default)
 
 
 def self_fk(  # noqa: PLR0913
@@ -214,16 +197,7 @@ def self_fk(  # noqa: PLR0913
         initially_deferred=initially_deferred,
         enforced=enforced,
     )
-    if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
-        return _FieldSpec(
-            unique=unique,
-            nulls=nulls,
-            identity=default.is_identity,
-            default_sql=default.sql,
-            default_factory=default.client_factory,
-            self_fk=sfk,
-        )
-    return _FieldSpec(unique=unique, nulls=nulls, default=default, self_fk=sfk)
+    return _with_default(_FieldSpec(unique=unique, nulls=nulls, self_fk=sfk), default)
 
 
 def discriminator(

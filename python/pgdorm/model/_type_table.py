@@ -14,16 +14,21 @@ from pgdorm.model._constraints import (
 from pgdorm.model._defaults import _FieldSpec
 from pgdorm.model._expr import Expr
 from pgdorm.model._ir_specs import (
-    ColumnIrSpec,
     ResolvedCheck,
     ResolvedForeignKey,
     ResolvedIndex,
     ResolvedTemporal,
     ResolvedUnique,
     TableIrSpec,
+    build_table_ir_spec,
 )
 from pgdorm.model._meta import extract_class_annotations
-from pgdorm.model._rules import camel_to_snake, validate_required_schema, validate_table_naming
+from pgdorm.model._rules import (
+    camel_to_snake,
+    validate_required_schema,
+    validate_reserved_schema,
+    validate_table_naming,
+)
 from pgdorm.model._types import ResolvedColType, SchemaLintError, TableRef
 
 
@@ -34,14 +39,10 @@ def _resolve_one_code[E: IntEnum](
     codes: Mapping[int | str, str] | None,
     code_fn: Callable[[E], str] | None,
 ) -> str:
-    if codes is not None and member.name in codes:
-        raw_code: object = codes[member.name]
-    elif codes is not None and member.value in codes:
-        raw_code = codes[member.value]
-    elif code_fn is not None:
-        raw_code = code_fn(member)
+    if codes is not None and (member.name in codes or member.value in codes):
+        raw_code: object = codes[member.name] if member.name in codes else codes[member.value]
     else:
-        raw_code = member.name.lower()
+        raw_code = code_fn(member) if code_fn is not None else member.name.lower()
     if not isinstance(raw_code, str) or not raw_code.strip():
         raise SchemaLintError(
             f"TypeTable {cls_name!r} produced empty/invalid code for {member!r}: {raw_code!r}"
@@ -96,8 +97,7 @@ def _validate_type_table_args(
             "TypeTable subclasses IntEnum directly — declare members on the class body."
         )
     validate_required_schema(cls_name, schema)
-    if schema == "_pgdorm" and module_name != "pgdorm.migrate._exec._schema":
-        raise SchemaLintError(f"{cls_name}: schema '_pgdorm' is reserved for pgdorm.")
+    validate_reserved_schema(cls_name, schema, module=module_name)
     own_anns = extract_class_annotations(classdict)
     if own_anns:
         bad = ", ".join(sorted(own_anns))
@@ -139,36 +139,16 @@ def _init_type_table_class(
         owner=cls,
         spec=_FieldSpec(unique=True),
     )
-    cls.__pg_schema__ = schema
-    cls.__pg_table__ = table_name
-    cls.__pg_temp_mode__ = None
-    cls.__pg_abstract__ = False
-    cls.__pg_read_only__ = False
-    cls.__pg_optimistic_lock__ = False
-    cls.__pg_frozen__ = False
-    cls.__pg_is_type_table__ = True
-    cls.__pg_type_enum__ = cls
-    cls.__pg_type_seeds__ = seeds
+    cls.__pg_schema__, cls.__pg_table__ = schema, table_name
+    cls.__pg_type_enum__, cls.__pg_type_seeds__ = cls, seeds
     cls.__pg_code_map__ = frozendict(seeds)
-    cls.__pg_pk_col__ = pk_col
-    cls.__pg_code_col__ = code_col
+    cls.__pg_pk_col__, cls.__pg_code_col__ = pk_col, code_col
     cls.__pg_columns__ = {pk_name: pk_col, "code": code_col}
-    cls.__pg_column_order__ = (pk_name, "code")
-    cls.__pg_own_columns__ = (pk_name, "code")
+    cls.__pg_column_order__ = cls.__pg_own_columns__ = (pk_name, "code")
     cls.__pg_pk_order__ = (pk_name,)
-    cls.__pg_inheritance__ = PLAIN_INHERITANCE
-    cls.__pg_variants__ = {}
-    cls.__pg_cti_variants__ = {}
-    cls.__pg_variant_own_cols__ = {}
-    cls.__pg_variant_required_cols__ = {}
-    cls.__pg_preserved_constraints__ = ()
-    cls.__pg_resolved_fks__ = ()
-    cls.__pg_resolved_uniques__ = ()
-    cls.__pg_resolved_indexes__ = ()
-    cls.__pg_resolved_temporal__ = ()
+    cls.__pg_variants__, cls.__pg_cti_variants__ = {}, {}
+    cls.__pg_variant_own_cols__, cls.__pg_variant_required_cols__ = {}, {}
     cls.__pg_resolved_checks__ = []
-    cls.__pg_partition_by__ = None
-    cls.__pg_filters__ = ()
 
 
 class _TypeTablePkDescriptor:
@@ -179,10 +159,10 @@ class _TypeTablePkDescriptor:
     def __get__[T: TypeTable](self, obj: T, owner: type[T] | None = None) -> T: ...
 
     def __get__[T: TypeTable](self, obj: T | None, owner: type[T] | None = None) -> Col[T] | T:
-        if obj is None:
-            assert owner is not None
-            return owner.__pg_pk_col__
-        return obj
+        if obj is not None:
+            return obj
+        assert owner is not None
+        return owner.__pg_pk_col__
 
 
 class _TypeTableCodeDescriptor:
@@ -195,10 +175,10 @@ class _TypeTableCodeDescriptor:
     def __get__(
         self, obj: TypeTable | None, owner: type[TypeTable] | None = None
     ) -> Col[str] | str:
-        if obj is None:
-            assert owner is not None
-            return owner.__pg_code_col__
-        return type(obj).__pg_code_map__[obj]
+        if obj is not None:
+            return type(obj).__pg_code_map__[obj]
+        assert owner is not None
+        return owner.__pg_code_col__
 
 
 class TypeTableMeta(EnumType):
@@ -265,6 +245,7 @@ class _TypeTableBase:
     __pg_resolved_temporal__: ClassVar[tuple[ResolvedTemporal, ...]] = ()
     __pg_resolved_checks__: ClassVar[list[ResolvedCheck]] = []
     __pg_partition_by__: ClassVar[PartitionBy | None] = None
+    __pg_unlogged__: ClassVar[bool] = False
     __pg_filters__: ClassVar[tuple[Callable[[TableRef], Expr[bool] | None], ...]] = ()
 
     @classmethod
@@ -277,35 +258,7 @@ class _TypeTableBase:
 
     @classmethod
     def _to_ir_spec(cls) -> TableIrSpec:
-        cols_spec = tuple(
-            ColumnIrSpec(
-                name=c.name,
-                pg_type=c.pg_type,
-                nullable=c.nullable,
-                primary_key=c.primary_key,
-                unique=c.unique,
-                identity=False,
-                is_discriminator=False,
-                default_sql=None,
-                generated=None,
-            )
-            for name in cls.__pg_own_columns__
-            for c in (cls.__pg_columns__[name],)
-        )
-        return TableIrSpec(
-            schema=cls.__pg_schema__,
-            name=cls.__pg_table__,
-            columns=cols_spec,
-            pk_order=cls.__pg_pk_order__,
-            foreign_keys=(),
-            unique_constraints=(),
-            indexes=(),
-            temporal_constraints=(),
-            checks=(),
-            preserved_constraints=(),
-            partition_by=None,
-            temp_mode=None,
-        )
+        return build_table_ir_spec(cls, None, ())
 
     @classmethod
     def alias(cls, name: str) -> type[Self]:

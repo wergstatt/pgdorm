@@ -1,6 +1,6 @@
 import dataclasses
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum, IntEnum
 from typing import Annotated, Any, ClassVar, cast
@@ -28,6 +28,7 @@ from tests.test_support.dorm import (
     PaymentMethodType,
     Region,
     Room,
+    RoomAssignment,
     RoomCategoryType,
     RoomFixture,
     SecurityDeskLog,
@@ -1253,3 +1254,162 @@ def test_explicit_schema_required_on_concrete_tables_and_type_tables() -> None:
 
     assert Region.__pg_schema__ == "core"
     assert StageGuestFeed.__pg_schema__ is None
+
+
+def test_schema_validation_guardrails_and_sti_dispatch() -> None:
+    @dataclasses.dataclass
+    class _MutBox:
+        items: list[int]
+
+    with pytest.raises(pg.SchemaLintError, match="TemporalPrimaryKey"):
+        pg.TemporalPrimaryKey(RoomAssignment.stay)
+
+    with pytest.raises(pg.SchemaLintError, match="opclass"):
+        pg.Index(Region.code, opclass="text_pattern_ops) WHERE (1=1")
+
+    with pytest.raises(pg.SchemaLintError, match="secret=True"):
+
+        class SecDef(pg.Table, schema="public"):
+            sec_def_id: pg.Col[int] = pg.pk()
+            tok: pg.Col[str] = pg.col(secret=True, default="plain")
+
+    with pytest.raises(pg.SchemaLintError, match="Mutable default"):
+
+        class MutDef(pg.Table, schema="public"):
+            mut_def_id: pg.Col[int] = pg.pk()
+            buf: pg.Col[bytes] = pg.col(default=bytearray(b"x"))
+
+    with pytest.raises(pg.SchemaLintError, match="Mutable default"):
+
+        class MutDcDef(pg.Table, schema="public"):
+            mut_dc_def_id: pg.Col[int] = pg.pk()
+            box: pg.Col[pg.Jsonb[_MutBox]] = pg.col(default=_MutBox(items=[]))
+
+    with pytest.raises(pg.SchemaLintError, match="at least one column"):
+
+        class EmptyPart(pg.Table, schema="public"):
+            empty_part_id: pg.Col[int] = pg.pk()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.PartitionBy.range(),)
+
+    with pytest.raises(pg.SchemaLintError, match="single table"):
+
+        class CrossFk(pg.Table, schema="public"):
+            cross_fk_id: pg.Col[int] = pg.pk()
+            region_id: pg.Col[int]
+            guest_id: pg.Col[int]
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (
+                    pg.ForeignKey(
+                        (cls.region_id, cls.guest_id),
+                        (Region.region_id, Guest.guest_id),
+                        on_delete=pg.enums.OnDelete.CASCADE,
+                    ),
+                )
+
+    with pytest.raises(pg.SchemaLintError, match="63-byte"):
+
+        class LongCol(pg.Table, schema="public"):
+            long_col_id: pg.Col[int] = pg.pk()
+            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one: pg.Col[str]
+            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: pg.Col[str]
+
+    with pytest.raises(pg.SchemaLintError, match="Duplicate constraint name"):
+
+        class LongArr(pg.Table, schema="public"):
+            long_arr_id: pg.Col[int] = pg.pk()
+            matrix_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one: pg.Col[list[list[int]]]
+            matrix_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: pg.Col[list[list[int]]]
+
+    with pytest.raises(pg.SchemaLintError, match="nullable"):
+
+        class NullPk(pg.Table, schema="public"):
+            null_pk_id: pg.Col[int | None] = pg.pk()
+
+    with pytest.raises(pg.SchemaLintError, match="TemporalPrimaryKey"):
+
+        class DualPk(pg.Table, schema="public"):
+            dual_pk_id: pg.Col[int] = pg.pk()
+            room_id: pg.Col[int]
+            stay: pg.Col[pg.Range[date]]
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.TemporalPrimaryKey(cls.room_id, cls.stay),)
+
+    with pytest.raises(pg.SchemaLintError, match=r"more than one pg\.discriminator"):
+
+        class DualDisc(pg.Table, schema="public"):
+            dual_disc_id: pg.Col[int] = pg.pk()
+            species_type_id: pg.Col[SpeciesType] = pg.discriminator(SpeciesType)
+            payment_method_type_id: pg.Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
+
+    with pytest.raises(pg.SchemaLintError, match="joined=True"):
+
+        class TempCti(Task, joined=True, temp=True):
+            extra: pg.Col[str]
+
+    with pytest.raises(ValueError, match="requires payment_method_type_id"):
+        CardPayment(
+            booking_id=1,
+            amount=Decimal("5.00"),
+            card_last4="4242",
+            payment_method_type_id=PaymentMethodType.VOUCHER,  # ty: ignore[unknown-argument]
+        )
+
+    # STI root Create.to_model() dispatches to concrete variant subclass
+    sti_model = pg.Create(
+        Payment,
+        booking_id=1,
+        amount=Decimal("10.00"),
+        payment_method_type_id=PaymentMethodType.CARD,
+        card_last4="4242",
+    ).to_model()
+    assert isinstance(sti_model, CardPayment)
+    assert sti_model.card_last4 == "4242"
+
+    # STI variant unique pg.Index propagation (both plain and partial)
+    with pytest.raises(pg.SchemaLintError, match="Duplicate"):  # noqa: PT012
+
+        class StiUniqRoot(pg.Table, schema="public"):
+            sti_uniq_root_id: pg.Col[int] = pg.pk()
+            species_type_id: pg.Col[SpeciesType] = pg.discriminator(SpeciesType)
+
+        class StiUniqVar(StiUniqRoot, variant=SpeciesType.SAVANNA):
+            tag: pg.Col[str]
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (
+                    pg.Index(cls.tag, unique=True),
+                    pg.Index(cls.tag, unique=True, where=cls.tag != ""),
+                )
+
+        assert any(ix.unique and ix.where_sql for ix in StiUniqRoot.__pg_resolved_indexes__)
+        raise pg.SchemaLintError("Duplicate")
+
+    # Static SELECT SQL compilation with WHERE, HAVING, GROUP BY, ORDER BY, LIMIT, OFFSET
+    q_full = (
+        pg.select(Region)
+        .columns(Region.code, pg.count(Region.region_id).alias("n"))
+        .where(Region.code != "EU")
+        .group_by(Region.code)
+        .having(pg.count(Region.region_id) > 0)
+        .order_by(Region.code.asc())
+        .limit(5)
+        .offset(1, reason="unit")
+    )
+    sql_full = pg.model.compile_static_select_sql(q_full, pg.compile)
+    assert "WHERE region.code <> 'EU'" in sql_full
+    assert "HAVING count(" in sql_full
+    assert "region_id) > 0" in sql_full
+    assert "\nLIMIT 5\nOFFSET 1" in sql_full
+    sql_sti = pg.model.compile_static_select_sql(
+        pg.select(CardPayment).where(CardPayment.amount > Decimal("1.00")), pg.compile
+    )
+    assert "AND (payment.amount > 1.00)" in sql_sti
+    assert "\nLIMIT 1" in pg.model.compile_static_select_sql(pg.select(Region).limit(1), pg.compile)

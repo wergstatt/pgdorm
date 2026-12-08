@@ -12,15 +12,21 @@ from pgdorm.enums import (
 from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._defaults import (
     DiscriminatorSpec,
+    validate_fk_deferrable,
 )
 from pgdorm.model._expr import Expr, ExprBase
 from pgdorm.model._expr_ops import OrderSpec, ValueExpr
 from pgdorm.model._ir_specs import (
     PartitionBy,
 )
-from pgdorm.model._types import PgValue, SchemaLintError
+from pgdorm.model._types import PgValue, SchemaLintError, validate_qual_ident
 
 type ColRefArg = ColBase
+
+
+def _set_attrs(obj: object, **attrs: object) -> None:
+    for k, v in attrs.items():
+        object.__setattr__(obj, k, v)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -37,17 +43,15 @@ class LegacyIndexExpr:
     expr_sql: str
     order: IndexOrder = IndexOrder.ASC
 
+    def _ordered(self, *, desc: bool, nulls_first: bool, nulls_last: bool) -> LegacyIndexExpr:
+        order = canonical_index_order(desc=desc, nulls_first=nulls_first, nulls_last=nulls_last)
+        return LegacyIndexExpr(expr_sql=self.expr_sql, order=order)
+
     def asc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> LegacyIndexExpr:
-        return LegacyIndexExpr(
-            expr_sql=self.expr_sql,
-            order=canonical_index_order(desc=False, nulls_first=nulls_first, nulls_last=nulls_last),
-        )
+        return self._ordered(desc=False, nulls_first=nulls_first, nulls_last=nulls_last)
 
     def desc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> LegacyIndexExpr:
-        return LegacyIndexExpr(
-            expr_sql=self.expr_sql,
-            order=canonical_index_order(desc=True, nulls_first=nulls_first, nulls_last=nulls_last),
-        )
+        return self._ordered(desc=True, nulls_first=nulls_first, nulls_last=nulls_last)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -92,23 +96,27 @@ class Index:
     ) -> None:
         _require_opt_enum(nulls, UniqueNulls, param="nulls")
         _require_enum(using, IndexMethod, param="using")
-        if where is None:
-            where_sql: str | None = None
-        elif isinstance(where, LegacyWhere):
-            where_sql = where.expr_sql
-        elif isinstance(where, ExprBase):
-            where_sql = where._rust.to_ddl_sql()
-        else:
-            raise TypeError(
-                "pg.Index(..., where=...) expects a typed pg.Expr[bool], "
-                f"got {type(where).__name__}."
-            )
-        object.__setattr__(self, "col_refs", (first, *rest))
-        object.__setattr__(self, "unique", unique)
-        object.__setattr__(self, "nulls", nulls)
-        object.__setattr__(self, "where_sql", where_sql)
-        object.__setattr__(self, "using", using)
-        object.__setattr__(self, "opclass", opclass)
+        match where:
+            case None:
+                where_sql: str | None = None
+            case LegacyWhere(expr_sql=sql):
+                where_sql = sql
+            case ExprBase():
+                where_sql = where._rust.to_ddl_sql()
+            case _:
+                raise TypeError(
+                    "pg.Index(..., where=...) expects a typed pg.Expr[bool], "
+                    f"got {type(where).__name__}."
+                )
+        _set_attrs(
+            self,
+            col_refs=(first, *rest),
+            unique=unique,
+            nulls=nulls,
+            where_sql=where_sql,
+            using=using,
+            opclass=validate_qual_ident("opclass", opclass) if opclass is not None else None,
+        )
 
     @staticmethod
     def asc(col: ColRefArg, *, nulls_first: bool = False, nulls_last: bool = False) -> _IndexOrder:
@@ -158,14 +166,16 @@ class Generated:
             raise TypeError(
                 f"pg.Generated(col, expr) expects a Col descriptor, got {type(col).__name__}"
             )
-        if isinstance(expr, ColBase):
-            sql = expr._rust_col().to_ddl_sql()
-        elif isinstance(expr, ExprBase):
-            sql = expr._rust.to_ddl_sql()
-        else:
-            raise TypeError(
-                f"pg.Generated(col, expr) expects a typed pg.Expr or Col, got {type(expr).__name__}"
-            )
+        match expr:
+            case ColBase():
+                sql = expr._rust_col().to_ddl_sql()
+            case ExprBase():
+                sql = expr._rust.to_ddl_sql()
+            case _:
+                raise TypeError(
+                    f"pg.Generated(col, expr) expects a typed pg.Expr or Col, got "
+                    f"{type(expr).__name__}"
+                )
         object.__setattr__(self, "col", col)
         object.__setattr__(self, "expr_sql", sql)
 
@@ -217,54 +227,57 @@ class ForeignKey:
     ) -> None:
         if not isinstance(on_delete, SetNull):
             _require_enum(on_delete, OnDelete, param="on_delete")
-        if initially_deferred and not deferrable:
-            raise SchemaLintError(
-                "ForeignKey with initially_deferred=True must also set deferrable=True."
-            )
-        object.__setattr__(self, "local_refs", local_refs)
-        object.__setattr__(self, "ref_cols", ref_cols)
-        object.__setattr__(self, "on_delete", on_delete)
-        object.__setattr__(self, "auto_index", auto_index)
-        object.__setattr__(self, "deferrable", deferrable)
-        object.__setattr__(self, "initially_deferred", initially_deferred)
-        object.__setattr__(self, "enforced", enforced)
+        validate_fk_deferrable(None, deferrable=deferrable, initially_deferred=initially_deferred)
+        _set_attrs(
+            self,
+            local_refs=local_refs,
+            ref_cols=ref_cols,
+            on_delete=on_delete,
+            auto_index=auto_index,
+            deferrable=deferrable,
+            initially_deferred=initially_deferred,
+            enforced=enforced,
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class PrimaryKey:
+class _ColRefsConstraint:
     col_refs: tuple[ColRefArg, ...]
 
     def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None:
         object.__setattr__(self, "col_refs", (first, *rest))
 
 
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class PrimaryKey(_ColRefsConstraint):
+    pass
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Unique:
-    col_refs: tuple[ColRefArg, ...]
+class Unique(_ColRefsConstraint):
     nulls: UniqueNulls | None = None
 
     def __init__(
         self, first: ColRefArg, *rest: ColRefArg, nulls: UniqueNulls | None = None
     ) -> None:
         _require_opt_enum(nulls, UniqueNulls, param="nulls")
-        object.__setattr__(self, "col_refs", (first, *rest))
+        super().__init__(first, *rest)
         object.__setattr__(self, "nulls", nulls)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalPrimaryKey:
-    col_refs: tuple[ColRefArg, ...]
-
+class TemporalPrimaryKey(_ColRefsConstraint):
     def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None:
-        object.__setattr__(self, "col_refs", (first, *rest))
+        if not rest:
+            raise SchemaLintError(
+                "TemporalPrimaryKey requires at least one key column plus a range column."
+            )
+        super().__init__(first, *rest)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalUnique:
-    col_refs: tuple[ColRefArg, ...]
-
-    def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None:
-        object.__setattr__(self, "col_refs", (first, *rest))
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class TemporalUnique(_ColRefsConstraint):
+    pass
 
 
 type TableConstraint = (

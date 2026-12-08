@@ -194,6 +194,10 @@ class Table(metaclass=TableMeta):
             return
 
         if joined:
+            if temp:
+                raise SchemaLintError(
+                    f"{cls.__name__}: `joined=True` cannot be combined with `temp=True`."
+                )
             info, cti_parent, cti_variant = build_joined_subtype_info(
                 cls,
                 cls.__mro__,
@@ -206,6 +210,8 @@ class Table(metaclass=TableMeta):
             cls.__pg_inheritance__ = info
             if cti_variant is not None:
                 cti_parent.__pg_cti_variants__[cti_variant] = cls
+            validate_default_filters(cls, cls.__pg_filters__)
+            cls.__pg_triggers__ = collect_table_triggers(cls, Table)
             return
 
         concrete_parent = find_concrete_parent(cls.__mro__, Table)
@@ -318,14 +324,10 @@ class Table(metaclass=TableMeta):
         return alias_table(cls, name)
 
     @classmethod
-    def _construct_from_dict(cls, target_cls: type[Table], data: dict[str, PgValue]) -> Table:
-        return target_cls(**data)
-
-    @classmethod
     def __get_pydantic_core_schema__(
         cls, source_type: TypeFormLike, handler: PydanticSchemaHandler
     ) -> PydanticCoreSchema:
-        return build_table_core_schema(cls, cls, handler, construct=cls._construct_from_dict)
+        return build_table_core_schema(cls, cls, handler, construct=lambda t, d: t(**d))
 
     def __repr__(self) -> str:
         return format_table_repr(self, self.__pg_columns__, self.__pg_column_order__)
@@ -349,19 +351,13 @@ def to_svg_erd(*tables: AnyTable, focus: Sequence[AnyTable] = ()) -> str:
 EXTENSION_SCHEMA = "public"
 
 
-def _gist_needs_btree_gist(pg_type: str) -> bool:
-    # Ranges and multiranges have native GiST operator classes; scalars need `btree_gist`.
-    return not pg_type.lower().endswith("range")
-
-
 def required_extensions(tables: Iterable[AnyTable]) -> tuple[str, ...]:
     """Extensions `tables` need (`btree_gist` for temporal keys, `pg_trgm` for trigram ops)."""
     exts: list[str] = []
     for tbl in tables:
-        temporals = tbl.__pg_resolved_temporal__
-        if temporals and "btree_gist" not in exts:
+        if (temporals := tbl.__pg_resolved_temporal__) and "btree_gist" not in exts:
             types = {c.name: c.pg_type for c in tbl._to_ir_spec().columns}
-            if any(_gist_needs_btree_gist(types[c]) for tc in temporals for c in tc.columns):
+            if any(not types[c].lower().endswith("range") for tc in temporals for c in tc.columns):
                 exts.append("btree_gist")
         if "pg_trgm" not in exts and any(
             idx.opclass in ("gin_trgm_ops", "gist_trgm_ops") for idx in tbl.__pg_resolved_indexes__

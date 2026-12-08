@@ -42,6 +42,7 @@ from pgdorm.model._constraints import (
 )
 from pgdorm.model._defaults import (
     ServerDefault,
+    compile_static_select_sql,
     current_date,
     identity,
     make_legacy_default,
@@ -111,7 +112,12 @@ from pgdorm.model._ir_specs import (
 )
 from pgdorm.model._meta import TableMeta, extract_class_annotations
 from pgdorm.model._registry import FrozenRegistry, Registry
-from pgdorm.model._rules import camel_to_snake, resolve_constraints, validate_schema_set
+from pgdorm.model._rules import (
+    camel_to_snake,
+    resolve_constraints,
+    validate_reserved_schema,
+    validate_schema_set,
+)
 from pgdorm.model._table import EXTENSION_SCHEMA, AnyTable, Table, required_extensions, to_svg_erd
 from pgdorm.model._topo import order_tables_for_ddl
 from pgdorm.model._type_table import TypeTable
@@ -249,6 +255,7 @@ __all__ = [
     "cast",
     "coalesce",
     "col",
+    "compile_static_select_sql",
     "created_at",
     "cti_qualifier",
     "current_date",
@@ -303,6 +310,7 @@ __all__ = [
     "updated_at",
     "uuidv4",
     "uuidv7",
+    "validate_reserved_schema",
     "validate_schema_set",
     "websearch_to_tsquery",
     "xmin",

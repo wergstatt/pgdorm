@@ -9,6 +9,12 @@ from pgdorm.query import lit
 type Stmt = IfStmt | RaiseExceptionStmt | AssignStmt | ReturnStmt
 
 
+def validate_record_qualifier(qualifier: str) -> str:
+    if qualifier not in ("NEW", "OLD"):
+        raise QueryBuildError(f"RecordRef.qualifier must be 'NEW' or 'OLD', got {qualifier!r}")
+    return qualifier
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RecordRef[M]:
     """Typed proxy for `NEW` or `OLD` trigger record columns."""
@@ -21,13 +27,13 @@ class RecordRef[M]:
             raise AttributeError(name)
         if self.accessed_cols is not None:
             self.accessed_cols.add(name)
-        return Expr(RustExpr.column(name, self.qualifier))
+        return Expr(RustExpr.column(name, validate_record_qualifier(self.qualifier)))
 
     def col(self, column: ColBase | str) -> Expr[Any]:  # typing-boundary: untyped col_ref
         col_name = column.name if isinstance(column, ColBase) else column
         if self.accessed_cols is not None:
             self.accessed_cols.add(col_name)
-        return Expr(RustExpr.column(col_name, self.qualifier))
+        return Expr(RustExpr.column(col_name, validate_record_qualifier(self.qualifier)))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

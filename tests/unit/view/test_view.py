@@ -289,3 +289,17 @@ def test_view_projection_lint_errors() -> None:
                 return pg.select_expr(pg.lit(1).alias("val"))._retype(
                     projection=pg.query.AllTableCols()
                 )
+
+    with pytest.raises(SchemaLintError, match="nullable"):
+
+        class RightJoinBadView(View, schema="core"):
+            dormitory_id: Col[int]
+            region_id: Col[int]
+
+            @classmethod
+            def __query__(cls) -> pgt.Select[object]:
+                return (
+                    pg.select(Dormitory)
+                    .join(Region, kind=pg.enums.JoinKind.RIGHT)
+                    .columns(Dormitory.dormitory_id, Region.region_id)
+                )

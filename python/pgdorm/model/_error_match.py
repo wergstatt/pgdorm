@@ -21,61 +21,59 @@ def _col_names(cols: tuple[object, ...]) -> list[str]:
 
 
 def _match_unique(exc: UniqueViolationError, target: object) -> bool:
-    cname = getattr(exc, "constraint_name", None)
-    if not isinstance(cname, str):
+    if not isinstance(cname := getattr(exc, "constraint_name", None), str):
         return False
-    if isinstance(target, str):
-        return cname == target
     tname: str | None = getattr(exc, "table_name", None)
-    if isinstance(target, Unique):
-        tbl = _col_table(target.col_refs[0], tname)
-        return tbl is not None and cname == auto_uq_ident(tbl, _col_names(target.col_refs))
-    if isinstance(target, ColBase):
-        tbl = _col_table(target, tname)
-        if tbl is None:  # pragma: no cover - ColBase on Table always has owner
+    match target:
+        case str():
+            return cname == target
+        case Unique(col_refs=refs):
+            tbl = _col_table(refs[0], tname)
+            return tbl is not None and cname == auto_uq_ident(tbl, _col_names(refs))
+        case ColBase():
+            tbl = _col_table(target, tname)
+            return tbl is not None and (
+                (target.primary_key and cname == auto_pk_ident(tbl, (target.name,)))
+                or cname == auto_uq_ident(tbl, (target.name,))
+            )
+        case _:
             return False
-        return (target.primary_key and cname == auto_pk_ident(tbl, (target.name,))) or (
-            cname == auto_uq_ident(tbl, (target.name,))
-        )
-    return False
 
 
 def _match_check(exc: CheckViolationError, target: object) -> bool:
-    cname = getattr(exc, "constraint_name", None)
-    if not isinstance(cname, str):
+    if not isinstance(cname := getattr(exc, "constraint_name", None), str):
         return False
-    if isinstance(target, str):
-        return cname == target
-    if isinstance(target, Check):
-        tname: str | None = getattr(exc, "table_name", None)
-        return tname is not None and cname == auto_ck_ident(tname, target.expr_sql)
-    return False
+    match target:
+        case str():
+            return cname == target
+        case Check(expr_sql=sql):
+            tname: str | None = getattr(exc, "table_name", None)
+            return tname is not None and cname == auto_ck_ident(tname, sql)
+        case _:
+            return False
 
 
 def _match_fk(exc: ForeignKeyViolationError, target: object) -> bool:
-    cname = getattr(exc, "constraint_name", None)
-    if not isinstance(cname, str):
+    if not isinstance(cname := getattr(exc, "constraint_name", None), str):
         return False
-    if isinstance(target, str):
-        return cname == target
-    tname: str | None = getattr(exc, "table_name", None)
-    if isinstance(target, ForeignKey):
-        tbl = _col_table(target.local_refs[0], tname)
-        ref_tbl = _col_table(target.ref_cols[0], None)
-        return (
-            tbl is not None
-            and ref_tbl is not None
-            and cname
-            == auto_fk_ident(
-                tbl, _col_names(target.local_refs), ref_tbl, _col_names(target.ref_cols)
+    match target:
+        case str():
+            return cname == target
+        case ForeignKey(local_refs=lrefs, ref_cols=rcols):
+            tbl = _col_table(lrefs[0], getattr(exc, "table_name", None))
+            ref_tbl = _col_table(rcols[0], None)
+            return (
+                tbl is not None
+                and ref_tbl is not None
+                and cname == auto_fk_ident(tbl, _col_names(lrefs), ref_tbl, _col_names(rcols))
             )
-        )
-    if isinstance(target, ColBase) and target.owner is not None:
-        return any(
-            fk.columns == (target.name,) and fk.name == cname
-            for fk in getattr(target.owner, "__pg_resolved_fks__", ())
-        )
-    return False
+        case ColBase() if target.owner is not None:
+            return any(
+                fk.columns == (target.name,) and fk.name == cname
+                for fk in getattr(target.owner, "__pg_resolved_fks__", ())
+            )
+        case _:
+            return False
 
 
 def install_violation_matchers() -> None:

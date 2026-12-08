@@ -2,7 +2,7 @@ from enum import Enum
 
 from pgdorm.enums import OnDelete
 from pgdorm.model._auto_ident import auto_ck_ident, auto_fk_ident, auto_uq_ident
-from pgdorm.model._columns import Col, ColBase
+from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
     CtiDisjointSpec,
     CtiSubtypeInfo,
@@ -15,6 +15,7 @@ from pgdorm.model._ir_specs import ResolvedCheck, ResolvedForeignKey, ResolvedUn
 from pgdorm.model._meta import iter_own_field_specs
 from pgdorm.model._rules import (
     InheritanceTableCls,
+    build_and_attach_col,
     camel_to_snake,
     format_sql_literal,
     resolve_constraints,
@@ -27,7 +28,6 @@ from pgdorm.model._types import (
     SchemaLintError,
     TableRef,
     TypeFormLike,
-    resolve_pg_type,
 )
 
 
@@ -149,31 +149,23 @@ def _attach_cti_parent_fk[TableClsT: TableRef](
     disjoint: CtiDisjointSpec | None,
 ) -> None:
     if disjoint is not None:
-        uq_cols = (pk_name, disjoint.discriminator_col)
-        if not any(u.columns == uq_cols for u in parent.__pg_resolved_uniques__):
+        fk_cols: tuple[str, ...] = (pk_name, disjoint.discriminator_col)
+        if not any(u.columns == fk_cols for u in parent.__pg_resolved_uniques__):
             parent.__pg_resolved_uniques__ = (
                 *parent.__pg_resolved_uniques__,
-                ResolvedUnique(name=auto_uq_ident(parent.__pg_table__, uq_cols), columns=uq_cols),
+                ResolvedUnique(name=auto_uq_ident(parent.__pg_table__, fk_cols), columns=fk_cols),
             )
-        sub_fk = ResolvedForeignKey(
-            name=auto_fk_ident(cls.__pg_table__, uq_cols, parent.__pg_table__, uq_cols),
-            columns=uq_cols,
-            ref_schema=parent.__pg_schema__,
-            ref_table=parent.__pg_table__,
-            ref_columns=uq_cols,
-            on_delete=OnDelete.CASCADE,
-            auto_index=False,
-        )
     else:
-        sub_fk = ResolvedForeignKey(
-            name=auto_fk_ident(cls.__pg_table__, (pk_name,), parent.__pg_table__, (pk_name,)),
-            columns=(pk_name,),
-            ref_schema=parent.__pg_schema__,
-            ref_table=parent.__pg_table__,
-            ref_columns=(pk_name,),
-            on_delete=OnDelete.CASCADE,
-            auto_index=True,
-        )
+        fk_cols = (pk_name,)
+    sub_fk = ResolvedForeignKey(
+        name=auto_fk_ident(cls.__pg_table__, fk_cols, parent.__pg_table__, fk_cols),
+        columns=fk_cols,
+        ref_schema=parent.__pg_schema__,
+        ref_table=parent.__pg_table__,
+        ref_columns=fk_cols,
+        on_delete=OnDelete.CASCADE,
+        auto_index=disjoint is None,
+    )
     cls.__pg_resolved_fks__ = (sub_fk, *cls.__pg_resolved_fks__)
 
 
@@ -211,13 +203,7 @@ def init_cti_subclass[TableClsT: TableRef](
                 f"CTI subtype {cls.__name__!r} shares parent primary key {pk_name!r} "
                 f"and cannot declare another PK column {field_name!r}"
             )
-        descriptor: ColBase = Col.from_resolved(
-            name=field_name,
-            resolved=resolve_pg_type(ann, col_origin=Col),
-            owner=cls,
-            spec=spec,
-        )
-        setattr(cls, field_name, descriptor)
+        descriptor, _ = build_and_attach_col(cls, field_name, ann, spec)
         columns[field_name] = descriptor
         order.append(field_name)
         own_order.append(field_name)

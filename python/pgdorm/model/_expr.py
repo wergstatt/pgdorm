@@ -34,7 +34,7 @@ type ExprArg = ExprBase | _ToRustValue | ParamRefBase | PgValue
 
 @disjoint_base
 class ExprBase:
-    __slots__ = ("_alias", "_col_ref", "_func", "_pg_type", "_rust", "_tuple_types")
+    __slots__ = ("_alias", "_col_ref", "_func", "_is_null_lit", "_pg_type", "_rust", "_tuple_types")
 
     def __init__(
         self,
@@ -45,6 +45,7 @@ class ExprBase:
         col_ref: tuple[str | None, str] | None = None,
         tuple_types: tuple[str, ...] | None = None,
         func: _FuncCallSpec | None = None,
+        is_null_lit: bool = False,
     ) -> None:
         self._rust = rust_expr
         self._pg_type = pg_type
@@ -52,9 +53,20 @@ class ExprBase:
         self._col_ref = col_ref
         self._tuple_types = tuple_types
         self._func = func
+        self._is_null_lit = is_null_lit
 
     def _cmp_lhs(self) -> RustExpr:
-        return RustExpr.column(self._alias, None) if self._alias is not None else self._rust
+        if (
+            self._alias is not None
+            and self._func is not None
+            and (
+                self._func.partition_by is not None
+                or self._func.order_by is not None
+                or self._func.frame is not None
+            )
+        ):
+            return RustExpr.column(self._alias, None)
+        return self._rust
 
     def _to_rust_value(self) -> RustExpr:
         return self._rust
@@ -225,17 +237,10 @@ def _build_in_any_rust(
     return RustExpr.eq_any(lhs, vals, elem_ty)
 
 
-def _ts_match_rhs(query: object) -> RustExpr:
-    if isinstance(query, _ToRustValue):
-        return query._to_rust_value()
-    # typing-boundary: non-_ToRustValue query is str tsquery literal
-    return RustExpr.param(query, "tsquery")  # ty: ignore[invalid-argument-type]
-
-
-def _ltree_rhs(other: object, pg_type: str) -> RustExpr:
+def _to_rust_or_param(other: object, pg_type: str) -> RustExpr:
     if isinstance(other, _ToRustValue):
         return other._to_rust_value()
-    # typing-boundary: non-_ToRustValue ltree/lquery operand is a str path or pattern
+    # typing-boundary: non-_ToRustValue operand is a scalar literal for the given PG type
     return RustExpr.param(other, pg_type)  # ty: ignore[invalid-argument-type]
 
 
@@ -280,7 +285,7 @@ class _ExprOpsMixin[T]:
     @overload
     def __eq__(self, other: TypedOperand[T] | _VE[T | None]) -> Expr[bool]: ...
     def __eq__(self, other: object) -> Expr[bool]:  # ty: ignore[incompatible-method-override]
-        if other is None:
+        if other is None or (isinstance(other, ExprBase) and other._is_null_lit):
             raise self._null_cmp_error("==")
         return self._cmp("=", other)
     @overload
@@ -288,7 +293,7 @@ class _ExprOpsMixin[T]:
     @overload
     def __ne__(self, other: TypedOperand[T] | _VE[T | None]) -> Expr[bool]: ...
     def __ne__(self, other: object) -> Expr[bool]:  # ty: ignore[incompatible-method-override]
-        if other is None:
+        if other is None or (isinstance(other, ExprBase) and other._is_null_lit):
             raise self._null_cmp_error("!=")
         return self._cmp("<>", other)
     @overload
@@ -527,8 +532,9 @@ class _ExprOpsMixin[T]:
     def _ltree[R](
         self, op: Literal["@>", "<@", "~", "||"], other: ExprArg, rhs_ty: str, out_ty: str
     ) -> Expr[R]:
-        rhs = _ltree_rhs(other, rhs_ty)
-        return Expr(RustExpr.binary(self._lhs_rust(), op, rhs), pg_type=out_ty)
+        return Expr(
+            RustExpr.binary(self._lhs_rust(), op, _to_rust_or_param(other, rhs_ty)), pg_type=out_ty
+        )
     def ltree_ancestor_of(self, other: ExprArg) -> Expr[bool]:
         return self._ltree("@>", other, "ltree", "bool")
     def ltree_descendant_of(self, other: ExprArg) -> Expr[bool]:
@@ -543,12 +549,24 @@ class _ExprOpsMixin[T]:
     def json_delete(self, k: str | int) -> Expr[_JV]: return self._jkey("json_minus", k, "jsonb")
     def json_delete_path(self, p: _Strs) -> Expr[_JV]: return self._jarr("#-", p, "jsonb")
     def ts_match(self, q: str | ValueExpr[str] | ValueExpr[str | None]) -> Expr[bool]:
-        return Expr(RustExpr.binary(self._lhs_rust(), "@@", _ts_match_rhs(q)), pg_type="bool")
+        return Expr(
+            RustExpr.binary(self._lhs_rust(), "@@", _to_rust_or_param(q, "tsquery")),
+            pg_type="bool",
+        )
     def collate(self, collation: str) -> Expr[T]:
         return Expr(RustExpr.collate(self._lhs_rust(), collation), pg_type=self._expr_pg_type())
     def at_time_zone(self, tz: str | Expr[str]) -> Expr[datetime]:
         rhs = tz._rust if isinstance(tz, ExprBase) else RustExpr.param(tz, "text")
         return Expr(RustExpr.at_time_zone(self._lhs_rust(), rhs))
+    @overload
+    def cast[R: PgValue](self, pg_type: str, *, returns: type[R]) -> Expr[R]: ...
+    @overload
+    def cast(self, pg_type: str, *, returns: None = None) -> Expr[PgValue]: ...
+    def cast[R: PgValue](
+        self, pg_type: str, *, returns: type[R] | None = None
+    ) -> Expr[R] | Expr[PgValue]:
+        _ = returns
+        return Expr(RustExpr.cast(self._lhs_rust(), pg_type), pg_type=pg_type)
 
     # fmt: on
 
@@ -561,13 +579,6 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
         return self._coerce_rhs(cast(ExprArg, other))
 
     # fmt: off
-    @overload
-    def cast[R: PgValue](self, pg_type: str, *, returns: type[R]) -> Expr[R]: ...
-    @overload
-    def cast(self, pg_type: str, *, returns: None = None) -> Expr[PgValue]: ...
-    def cast[R: PgValue](self, pg_type: str, *, returns: type[R] | None = None) -> ExprBase:
-        _ = returns
-        return Expr(RustExpr.cast(self._rust, pg_type), pg_type=pg_type)
     def alias(self, name: str) -> Self:
         return type(self)(self._rust, pg_type=self._pg_type, alias=name,
             col_ref=self._col_ref, tuple_types=self._tuple_types, func=self._func)
@@ -593,6 +604,18 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
     # fmt: on
 
 
+def _combine_bool(
+    exprs: Sequence[Expr[bool] | None], op: Literal["AND", "OR"]
+) -> Expr[bool] | None:
+    present = [e for e in exprs if e is not None]
+    if not present:
+        return None
+    acc: Expr[bool] = present[0]
+    for e in present[1:]:
+        acc = Expr(RustExpr.binary(acc._rust, op, e._rust))
+    return acc
+
+
 @overload
 def and_(first: Expr[bool], /, *rest: Expr[bool] | None) -> Expr[bool]: ...
 
@@ -603,13 +626,7 @@ def and_(*exprs: Expr[bool] | None) -> Expr[bool] | None: ...
 
 def and_(*exprs: Expr[bool] | None) -> Expr[bool] | None:
     """Combine non-`None` boolean predicates with SQL `AND`, returning `None` if all are `None`."""
-    present = [e for e in exprs if e is not None]
-    if not present:
-        return None
-    acc = present[0]
-    for e in present[1:]:
-        acc = acc & e
-    return acc
+    return _combine_bool(exprs, "AND")
 
 
 @overload
@@ -622,10 +639,4 @@ def or_(*exprs: Expr[bool] | None) -> Expr[bool] | None: ...
 
 def or_(*exprs: Expr[bool] | None) -> Expr[bool] | None:
     """Combine non-`None` boolean predicates with SQL `OR`, returning `None` if all are `None`."""
-    present = [e for e in exprs if e is not None]
-    if not present:
-        return None
-    acc = present[0]
-    for e in present[1:]:
-        acc = acc | e
-    return acc
+    return _combine_bool(exprs, "OR")

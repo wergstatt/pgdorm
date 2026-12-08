@@ -170,3 +170,39 @@ def test_presets_and_dormitory_triggers() -> None:
     assert len(KeycardIssue.__pg_triggers__) == 1
     assert closed_shift_guard.schema == "security"
     assert closed_shift_guard.resolve_schema() == "security"
+
+
+def test_trigger_and_plpgsql_validation_guardrails() -> None:
+    with pytest.raises(pg.QueryBuildError, match=r"RecordRef\.qualifier"):
+        compile_trigger_function(
+            schema="core",
+            name="fn_bad_qual",
+            body=block(return_(RecordRef(qualifier="NEW; DROP TABLE x"))),
+        )
+
+    with pytest.raises(pg.SchemaLintError, match="_pgdorm"):
+
+        @pg.trigger_function(schema="_pgdorm")
+        def _bad_trig(tg: TriggerContext[Booking]) -> pg.plpgsql.Body:
+            return block(return_(tg.new))
+
+    @pg.trigger_function(schema="core")
+    def _noop_trig(tg: TriggerContext[Booking]) -> pg.plpgsql.Body:
+        return block(return_(tg.new))
+
+    with pytest.raises(pg.SchemaLintError, match="TRUNCATE"):
+        Trigger(
+            fn=_noop_trig,
+            timing=TriggerTiming.BEFORE,
+            events=(TriggerEvent.TRUNCATE,),
+            for_each=TriggerLevel.ROW,
+        )
+
+    tr_trunc = pg.triggers.forbid(TriggerEvent.TRUNCATE)
+    assert tr_trunc.for_each is TriggerLevel.STATEMENT
+
+    bad_when = pg.Expr(pg._pgdorm.RustExpr.column("no_such_col", "NEW")).is_not_null()
+    with pytest.raises(pg.SchemaLintError, match="no_such_col"):
+        make_trigger(_noop_trig, events=[TriggerEvent.INSERT], when=bad_when).validate_for_table(
+            Booking
+        )

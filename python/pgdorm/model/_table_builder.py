@@ -1,10 +1,9 @@
 from collections.abc import Callable, Mapping
-from dataclasses import replace
 from enum import Enum
 
-from pgdorm.enums import OnCommit, OnDelete
+from pgdorm.enums import OnCommit
 from pgdorm.model._auto_ident import auto_ck_ident, auto_ix_ident
-from pgdorm.model._columns import Col, ColBase
+from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
     CtiSubtypeInfo,
     DiscriminatedRootInfo,
@@ -12,7 +11,7 @@ from pgdorm.model._constraints import (
     StiVariantInfo,
     fixed_variant,
 )
-from pgdorm.model._defaults import ForeignKeySpec, _FieldSpec
+from pgdorm.model._defaults import _FieldSpec
 from pgdorm.model._expr import Expr
 from pgdorm.model._inheritance import build_inheritance_checks, init_cti_subclass
 from pgdorm.model._ir_specs import (
@@ -25,26 +24,21 @@ from pgdorm.model._ir_specs import (
 from pgdorm.model._meta import iter_own_field_specs
 from pgdorm.model._rules import (
     InheritanceTableCls,
+    build_and_attach_col,
     camel_to_snake,
     format_sql_literal,
-    resolve_discriminator_pg_type,
-    validate_fk_column_name,
-    validate_identifier,
     validate_required_schema,
+    validate_reserved_schema,
     validate_table_naming,
-    validate_type_table_fk,
-    validate_unique_nulls,
     validate_variant_member,
 )
 from pgdorm.model._types import (
     UNSET,
     PgValue,
-    ResolvedColType,
     SchemaLintError,
     TableRef,
     TypeFormLike,
     UnsetType,
-    resolve_pg_type,
 )
 
 
@@ -61,41 +55,57 @@ def scoped_variant_constraints[TableClsT: TableRef](
     variant_cls: InheritanceTableCls[TableClsT],
     info: StiVariantInfo[TableClsT],
 ) -> tuple[list[ResolvedCheck], list[ResolvedIndex]]:
-    """Scope a variant's CHECKs and UNIQUEs to its own rows of the shared single table.
-
-    Sibling variants live in the same physical table, so an unscoped rule would also bind their
-    rows: checks become `disc <> v OR (...)` and uniques partial unique indexes `WHERE disc = v`.
-    """
+    """Scope a variant's CHECKs and UNIQUEs to its own rows of the shared single table."""
     disc, lit = _variant_literal(sti_root, info)
     table = sti_root.__pg_table__
-    checks = []
-    for ck in variant_cls.__pg_resolved_checks__:
-        expr_sql = f"{disc} <> {lit} OR ({ck.expr_sql})"
-        checks.append(
-            ResolvedCheck(
-                name=auto_ck_ident(table, expr_sql), expr_sql=expr_sql, enforced=ck.enforced
-            )
-        )
-
-    where_sql = f"{disc} = {lit}"
-    unique_sets: list[tuple[tuple[str, ...], bool]] = [
-        (uq.columns, uq.nulls_not_distinct) for uq in variant_cls.__pg_resolved_uniques__
+    checks = [
+        ResolvedCheck(name=auto_ck_ident(table, expr_sql), expr_sql=expr_sql, enforced=ck.enforced)
+        for ck in variant_cls.__pg_resolved_checks__
+        for expr_sql in (f"{disc} <> {lit} OR ({ck.expr_sql})",)
     ]
+    where_sql = f"{disc} = {lit}"
     own_cols = sti_root.__pg_variant_own_cols__.get(info.variant, ())
-    unique_sets.extend(
-        ((c,), variant_cls.__pg_columns__[c].nulls_not_distinct)
-        for c in own_cols
-        if variant_cls.__pg_columns__[c].unique
+    raw_uniques = (
+        [
+            ResolvedIndex(
+                name="", columns=uq.columns, unique=True, nulls_not_distinct=uq.nulls_not_distinct
+            )
+            for uq in variant_cls.__pg_resolved_uniques__
+        ]
+        + [
+            ResolvedIndex(
+                name="",
+                columns=(c,),
+                unique=True,
+                nulls_not_distinct=variant_cls.__pg_columns__[c].nulls_not_distinct,
+            )
+            for c in own_cols
+            if variant_cls.__pg_columns__[c].unique
+        ]
+        + [ix for ix in variant_cls.__pg_resolved_indexes__ if ix.unique]
     )
     indexes = [
         ResolvedIndex(
-            name=auto_ix_ident(table, cols, unique=True, where_sql=where_sql),
-            columns=cols,
+            name=auto_ix_ident(
+                table,
+                ix.columns,
+                ix.column_orders,
+                unique=True,
+                where_sql=sw,
+                using=ix.using,
+                opclass=ix.opclass,
+            ),
+            columns=ix.columns,
+            column_orders=ix.column_orders,
             unique=True,
-            nulls_not_distinct=nnd,
-            where_sql=where_sql,
+            nulls_not_distinct=ix.nulls_not_distinct,
+            where_sql=sw,
+            using=ix.using,
+            opclass=ix.opclass,
+            exprs=ix.exprs,
         )
-        for cols, nnd in unique_sets
+        for ix in raw_uniques
+        for sw in (f"({where_sql}) AND ({ix.where_sql})" if ix.where_sql else where_sql,)
     ]
     return checks, indexes
 
@@ -116,24 +126,37 @@ def _bind_default_filter(fn: Callable[..., object]) -> TableFilter:
     return _call
 
 
+def _iter_table_bases(
+    mro: tuple[type[object], ...],
+    table_base: type[object],
+    *,
+    abstract: bool,
+    reverse: bool = False,
+) -> list[type[object]]:
+    seq = reversed(mro[1:]) if reverse else mro[1:]
+    return [
+        b
+        for b in seq
+        if issubclass(b, table_base)
+        and b is not table_base
+        and bool(getattr(b, "__pg_abstract__", False)) is abstract
+    ]
+
+
 def find_abstract_schema(mro: tuple[type, ...], table_base: type) -> str | None:
-    for base in mro[1:]:
-        if issubclass(base, table_base) and getattr(base, "__pg_abstract__", False):
-            schema: str | None = getattr(base, "__pg_schema__", None)
-            if schema is not None:
-                return schema
-    return None
+    return next(
+        (
+            sch
+            for b in _iter_table_bases(mro, table_base, abstract=True)
+            if (sch := getattr(b, "__pg_schema__", None)) is not None
+        ),
+        None,
+    )
 
 
 def find_concrete_parent[T](mro: tuple[type, ...], table_base: type[T]) -> type[T] | None:
-    for base in mro[1:]:
-        if (
-            issubclass(base, table_base)
-            and base is not table_base
-            and not getattr(base, "__pg_abstract__", False)
-        ):
-            return base
-    return None
+    # typing-boundary: _iter_table_bases filters by issubclass(b, table_base)
+    return next(iter(_iter_table_bases(mro, table_base, abstract=False)), None)  # ty: ignore[invalid-explicit-return]
 
 
 def collect_default_filters(
@@ -143,9 +166,11 @@ def collect_default_filters(
 ) -> tuple[TableFilter, ...]:
     collected: list[TableFilter] = []
     for base in reversed(mro):
-        if not issubclass(base, table_base) or base is table_base:
-            continue
-        if "__default_filter__" not in base.__dict__:
+        if (
+            not issubclass(base, table_base)
+            or base is table_base
+            or "__default_filter__" not in base.__dict__
+        ):
             continue
         raw = base.__dict__["__default_filter__"]
         if not isinstance(raw, classmethod):
@@ -198,57 +223,32 @@ def configure_sti_or_physical_identity[TableClsT: TableRef](
     return None
 
 
+def _col_conflict_sig(c: ColBase) -> tuple[object, ...]:
+    return (c.pg_type, c.max_length, c.numeric_precision, c.numeric_scale, c.enum_type)
+
+
 def _propagate_sti_variant_column[TableClsT: TableRef](
     cls: InheritanceTableCls[TableClsT],
     sti_root: InheritanceTableCls[TableClsT],
-    field_name: str,
-    resolved: ResolvedColType,
+    descriptor: ColBase,
     spec: _FieldSpec,
-    pg_ty: str,
-    py_ty: TypeFormLike | None,
-    enum_ty: type[Enum] | None,
 ) -> None:
+    field_name = descriptor.name
     existing = sti_root.__pg_columns__.get(field_name)
     if existing is None:
-        # Uniqueness is scoped to the declaring variant's rows (see `_sti_scope`), never root-wide.
-        root_spec = _FieldSpec(
-            default=None,
-            index=spec.index,
-            fk=spec.fk,
-            self_fk=spec.self_fk,
+        # Uniqueness is scoped to the declaring variant's rows (see `scoped_variant_constraints`).
+        root_spec = _FieldSpec(default=None, index=spec.index, fk=spec.fk, self_fk=spec.self_fk)
+        sti_root.__pg_columns__[field_name] = descriptor._clone(
+            owner=sti_root, nullable=True, spec=root_spec
         )
-        root_desc: ColBase = Col.from_resolved(
-            name=field_name,
-            resolved=resolved,
-            owner=sti_root,
-            spec=root_spec,
-            pg_type=pg_ty,
-            nullable=True,
-            py_type=py_ty,
-            enum_type=enum_ty,
-        )
-        sti_root.__pg_columns__[field_name] = root_desc
+        setattr(sti_root, f"_col_{field_name}", None)
         sti_root.__pg_column_order__ = (*sti_root.__pg_column_order__, field_name)
         sti_root.__pg_own_columns__ = sti_root.__pg_column_order__
         return
-    existing_sig = (
-        existing.pg_type,
-        existing.max_length,
-        existing.numeric_precision,
-        existing.numeric_scale,
-        existing.enum_type,
-    )
-    new_sig = (
-        pg_ty,
-        resolved.max_length,
-        resolved.numeric_precision,
-        resolved.numeric_scale,
-        enum_ty,
-    )
-    if existing_sig != new_sig:
+    if _col_conflict_sig(existing) != _col_conflict_sig(descriptor):
         raise SchemaLintError(
             f"STI variant {cls.__name__!r} redeclares column {field_name!r} with "
-            f"conflicting type {pg_ty!r} (existing on {sti_root.__name__!r}: "
+            f"conflicting type {descriptor.pg_type!r} (existing on {sti_root.__name__!r}: "
             f"{existing.pg_type!r})"
         )
     if spec.fk is not None:
@@ -272,14 +272,11 @@ def propagate_sti_variant_constraints[TableClsT: TableRef](
     variant_cls: InheritanceTableCls[TableClsT],
 ) -> None:
     """Merge a variant's FKs, indexes, CHECKs, and UNIQUEs onto its physical root table."""
-    existing_fks = {fk.name: fk for fk in sti_root.__pg_resolved_fks__}
-    merged_fks = list(sti_root.__pg_resolved_fks__)
-    for fk in variant_cls.__pg_resolved_fks__:
-        if fk.name not in existing_fks:
-            existing_fks[fk.name] = fk
-            merged_fks.append(fk)
-    sti_root.__pg_resolved_fks__ = tuple(merged_fks)
-
+    existing_fks = {fk.name for fk in sti_root.__pg_resolved_fks__}
+    sti_root.__pg_resolved_fks__ = (
+        *sti_root.__pg_resolved_fks__,
+        *(fk for fk in variant_cls.__pg_resolved_fks__ if fk.name not in existing_fks),
+    )
     info = variant_cls.__pg_inheritance__
     assert isinstance(info, StiVariantInfo)
     scoped_checks, scoped_uniques = scoped_variant_constraints(sti_root, variant_cls, info)
@@ -295,74 +292,6 @@ def propagate_sti_variant_constraints[TableClsT: TableRef](
     sti_root.__pg_resolved_indexes__ = tuple(merged_ix)
 
 
-def _maybe_auto_type_table_fk[TableClsT: TableRef](
-    cls: InheritanceTableCls[TableClsT],
-    resolved: ResolvedColType,
-    spec: _FieldSpec,
-) -> _FieldSpec:
-    if (
-        cls.__pg_temp_mode__ is not None
-        or cls.__pg_read_only__
-        or spec.fk is not None
-        or spec.self_fk is not None
-        or spec.discriminator is not None
-        or spec.primary_key
-        or resolved.enum_type is None
-        or not getattr(resolved.enum_type, "__pg_is_type_table__", False)
-    ):
-        return spec
-    # typing-boundary: TypeTable subclasses satisfy TableRef at runtime
-    auto_tt: TableRef = resolved.enum_type  # ty: ignore[invalid-assignment]
-    return replace(
-        spec,
-        fk=ForeignKeySpec(
-            ref_table=auto_tt.__pg_table__,
-            ref_column=f"{auto_tt.__pg_table__}_id",
-            ref_schema=auto_tt.__pg_schema__,
-            on_delete=OnDelete.RESTRICT,
-            ref_type_table=auto_tt,
-        ),
-    )
-
-
-def _resolve_and_validate_col[TableClsT: TableRef](
-    cls: InheritanceTableCls[TableClsT],
-    field_name: str,
-    resolved: ResolvedColType,
-    spec: _FieldSpec,
-) -> tuple[str, type[Enum] | None, TypeFormLike | None]:
-    pg_ty, enum_ty, py_ty = resolved.pg_type, resolved.enum_type, resolved.py_type
-    if spec.discriminator is not None:
-        pg_ty, enum_ty = resolve_discriminator_pg_type(
-            cls.__name__, field_name, resolved, spec.discriminator
-        )
-        py_ty = enum_ty
-        cls.__pg_inheritance__ = DiscriminatedRootInfo(
-            discriminator_col=field_name, discriminator_spec=spec.discriminator
-        )
-    elif spec.fk is not None and spec.fk.ref_type_table is not None:
-        pg_ty, enum_ty = validate_type_table_fk(
-            cls.__name__, field_name, resolved, spec.fk.ref_type_table, spec.fk.ref_column
-        )
-    elif spec.fk is not None and not cls.__pg_read_only__ and cls.__pg_temp_mode__ is None:
-        validate_fk_column_name(cls.__name__, field_name, spec.fk.ref_table, spec.fk.ref_column)
-    if spec.stamp is not None and (pg_ty != "timestamptz" or resolved.nullable):
-        raise SchemaLintError(
-            f"{cls.__name__}.{field_name}: pg.{spec.stamp}_at() requires `Col[datetime]` "
-            f"(timestamptz NOT NULL), got {pg_ty!r}{' NULL' if resolved.nullable else ''}."
-        )
-    if not cls.__pg_read_only__:
-        validate_identifier("Column", f"{cls.__name__}.{field_name}", field_name)
-        validate_unique_nulls(
-            cls.__name__,
-            field_name,
-            unique=spec.unique,
-            nullable=resolved.nullable,
-            nulls=spec.nulls,
-        )
-    return pg_ty, enum_ty, py_ty
-
-
 def collect_table_own_columns[TableClsT: TableRef](
     cls: InheritanceTableCls[TableClsT],
     *,
@@ -375,29 +304,15 @@ def collect_table_own_columns[TableClsT: TableRef](
     own_variant_cols: list[str] = []
     own_variant_required_cols: list[str] = []
     for field_name, ann, raw_spec in iter_own_field_specs(cls.__dict__, own_anns, all_hints):
-        resolved = resolve_pg_type(ann, col_origin=Col)
-        spec = _maybe_auto_type_table_fk(cls, resolved, raw_spec)
-        pg_ty, enum_ty, py_ty = _resolve_and_validate_col(cls, field_name, resolved, spec)
-        descriptor: ColBase = Col.from_resolved(
-            name=field_name,
-            resolved=resolved,
-            owner=cls,
-            spec=spec,
-            pg_type=pg_ty,
-            py_type=py_ty,
-            enum_type=enum_ty,
-        )
-        setattr(cls, field_name, descriptor)
+        descriptor, spec = build_and_attach_col(cls, field_name, ann, raw_spec)
         columns[field_name] = descriptor
         if field_name not in order:
             order.append(field_name)
         if sti_root is not None:
             own_variant_cols.append(field_name)
-            if not resolved.nullable:
+            if not descriptor.nullable:
                 own_variant_required_cols.append(field_name)
-            _propagate_sti_variant_column(
-                cls, sti_root, field_name, resolved, spec, pg_ty, py_ty, enum_ty
-            )
+            _propagate_sti_variant_column(cls, sti_root, descriptor, spec)
     return own_variant_cols, own_variant_required_cols
 
 
@@ -406,33 +321,25 @@ def validate_default_filters(cls: TableRef, filters: tuple[TableFilter, ...]) ->
         fn(cls)
 
 
-def apply_abstract_mixins(
-    cls: TableRef,
+def apply_abstract_mixins[TableClsT: TableRef](
+    cls: InheritanceTableCls[TableClsT],
     mro: tuple[type[object], ...],
     table_base: type[object],
     columns: dict[str, ColBase],
     order: list[str],
     own_anns: Mapping[str, TypeFormLike],
 ) -> None:
-    for base in reversed(mro[1:]):
-        if issubclass(base, table_base) and getattr(base, "__pg_abstract__", False):
-            mixin_order: tuple[str, ...] = getattr(base, "__pg_mixin_order__", ())
-            mixin_specs: Mapping[str, tuple[TypeFormLike, _FieldSpec]] = getattr(
-                base, "__pg_mixin_specs__", {}
-            )
-            for m_name in mixin_order:
-                if m_name in columns or m_name in own_anns:
-                    continue
-                m_ann, m_spec = mixin_specs[m_name]
-                desc: ColBase = Col.from_resolved(
-                    name=m_name,
-                    resolved=resolve_pg_type(m_ann, col_origin=Col),
-                    owner=cls,
-                    spec=m_spec,
-                )
-                setattr(cls, m_name, desc)
-                columns[m_name] = desc
-                order.append(m_name)
+    for base in _iter_table_bases(mro, table_base, abstract=True, reverse=True):
+        mixin_specs: Mapping[str, tuple[TypeFormLike, _FieldSpec]] = getattr(
+            base, "__pg_mixin_specs__", {}
+        )
+        for m_name in getattr(base, "__pg_mixin_order__", ()):
+            if m_name in columns or m_name in own_anns:
+                continue
+            m_ann, m_spec = mixin_specs[m_name]
+            desc, _ = build_and_attach_col(cls, m_name, m_ann, m_spec)
+            columns[m_name] = desc
+            order.append(m_name)
 
 
 def register_mixin_specs(
@@ -444,16 +351,14 @@ def register_mixin_specs(
 ) -> tuple[dict[str, tuple[TypeFormLike, _FieldSpec]], tuple[str, ...]]:
     mixin_specs: dict[str, tuple[TypeFormLike, _FieldSpec]] = {}
     mixin_order: list[str] = []
-    for base in reversed(mro[1:]):
-        if issubclass(base, table_base) and getattr(base, "__pg_abstract__", False):
-            base_order: tuple[str, ...] = getattr(base, "__pg_mixin_order__", ())
-            base_specs: Mapping[str, tuple[TypeFormLike, _FieldSpec]] = getattr(
-                base, "__pg_mixin_specs__", {}
-            )
-            for m_name in base_order:
-                if m_name not in mixin_specs:
-                    mixin_specs[m_name] = base_specs[m_name]
-                    mixin_order.append(m_name)
+    for base in _iter_table_bases(mro, table_base, abstract=True, reverse=True):
+        base_specs: Mapping[str, tuple[TypeFormLike, _FieldSpec]] = getattr(
+            base, "__pg_mixin_specs__", {}
+        )
+        for m_name in getattr(base, "__pg_mixin_order__", ()):
+            if m_name not in mixin_specs:
+                mixin_specs[m_name] = base_specs[m_name]
+                mixin_order.append(m_name)
     for field_name, ann, spec in iter_own_field_specs(cls_dict, own_anns, all_hints):
         mixin_specs[field_name] = (ann, spec)
         if field_name not in mixin_order:
@@ -486,8 +391,8 @@ def build_joined_subtype_info[T](
     return info, cti_parent, cti_variant
 
 
-def seed_inherited_columns(
-    cls: TableRef,
+def seed_inherited_columns[TableClsT: TableRef](
+    cls: InheritanceTableCls[TableClsT],
     mro: tuple[type[object], ...],
     table_base: type[object],
     columns: dict[str, ColBase],
@@ -534,17 +439,11 @@ def find_sti_root_in_mro[T](
     table_base: type[T],
     variant: Enum | PgValue,
 ) -> tuple[type[T], DiscriminatedRootInfo]:
-    for base in mro[1:]:
-        if (
-            issubclass(base, table_base)
-            and base is not table_base
-            and not getattr(base, "__pg_abstract__", False)
-        ):
-            inh: object = getattr(base, "__pg_inheritance__", None)
-            root: type[T] = inh.root if isinstance(inh, StiVariantInfo) else base
-            root_inh: object = getattr(root, "__pg_inheritance__", None)
-            if isinstance(root_inh, DiscriminatedRootInfo):
-                return root, root_inh
+    for base in _iter_table_bases(mro, table_base, abstract=False):
+        inh: object = getattr(base, "__pg_inheritance__", None)
+        root: type[T] = inh.root if isinstance(inh, StiVariantInfo) else base  # ty: ignore[invalid-assignment]
+        if isinstance(root_inh := getattr(root, "__pg_inheritance__", None), DiscriminatedRootInfo):
+            return root, root_inh
     raise SchemaLintError(
         f"{cls_name}(variant={variant!r}) must inherit from a Table "
         "declaring a TypeTable-backed `pg.discriminator(...)` column"
@@ -563,6 +462,17 @@ def collect_table_triggers(cls: type[object], table_base: type[object]) -> tuple
     return tuple(collected)
 
 
+def _apply_fixed_variant[T](
+    cls_name: str, inheritance: InheritanceInfo[T], kwargs: dict[str, PgValue | UnsetType]
+) -> None:
+    if (fv := fixed_variant(inheritance)) is None:
+        return
+    disc_col, expected = fv
+    if disc_col in kwargs and kwargs[disc_col] != expected:
+        raise ValueError(f"{cls_name}() requires {disc_col}={expected!r}, got {kwargs[disc_col]!r}")
+    kwargs[disc_col] = expected
+
+
 def init_table_instance[T](
     inst: object,
     cls_name: str,
@@ -575,9 +485,7 @@ def init_table_instance[T](
     if unknown:
         bad = ", ".join(repr(k) for k in sorted(unknown))
         raise TypeError(f"{cls_name}() got unexpected keyword argument(s): {bad}")
-    fv = fixed_variant(inheritance)
-    if fv is not None and fv[0] not in kwargs:
-        kwargs[fv[0]] = fv[1]
+    _apply_fixed_variant(cls_name, inheritance, kwargs)
     omitted_mask = 0
     for idx, name in enumerate(column_order):
         c = columns[name]
@@ -635,5 +543,4 @@ def validate_table_subclass_kwargs(
             f"{cls_name}: `enum=`, `code_fn=`, and `codes=` are only valid on "
             "pg.TypeTable subclasses."
         )
-    if resolved_schema == "_pgdorm" and cls_module != "pgdorm.migrate._exec._schema":
-        raise SchemaLintError(f"{cls_name}: schema '_pgdorm' is reserved for pgdorm.")
+    validate_reserved_schema(cls_name, resolved_schema, module=cls_module)

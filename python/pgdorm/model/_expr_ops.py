@@ -59,54 +59,28 @@ def _rhs_pg_type(rhs: object) -> str | None:
     return None
 
 
-def _resolve_date_arith(
-    left_pg: str | None, right_pg: str | None, op: str, *, rev: bool
+def _resolve_date_ts(
+    left: str | None, right: str | None, op: str, *, rev: bool
 ) -> tuple[str | None, str | None] | None:
-    if left_pg == "date" and op == "-" and right_pg == "date":
+    if left == "date" and op == "-" and right == "date":
         return "int4", "date"
-    if left_pg == "date" and op in ("+", "-") and right_pg in _INT_TYPES:
+    if left == "date" and op in ("+", "-") and right in _INT_TYPES:
         return "date", ("date" if rev else "int4")
+    if left in _TS_TYPES and op == "-" and right in _TS_TYPES:
+        return "interval", left
+    if left in _TS_TYPES and op in ("+", "-") and right == "interval":
+        return left, (left if rev else "interval")
     return None
 
 
-def _resolve_ts_arith(
-    left_pg: str | None, right_pg: str | None, op: str, *, rev: bool
-) -> tuple[str | None, str | None] | None:
-    if left_pg in _TS_TYPES and op == "-" and right_pg in _TS_TYPES:
-        return "interval", left_pg
-    if left_pg in _TS_TYPES and op in ("+", "-") and right_pg == "interval":
-        return left_pg, (left_pg if rev else "interval")
-    return None
-
-
-def _resolve_interval_arith(
-    left_pg: str | None, right_pg: str | None, op: str, *, rev: bool
+def _resolve_interval(
+    left: str | None, right: str | None, op: str, *, rev: bool
 ) -> tuple[str | None, str | None] | None:
     scalars = _INT_TYPES | _FLOAT_TYPES
-    if left_pg == "interval" and op in ("*", "/") and right_pg in scalars:
-        return "interval", ("interval" if rev else right_pg)
-    if right_pg == "interval" and op == "*" and left_pg in scalars:
-        return "interval", (left_pg if rev else "interval")
-    return None
-
-
-def _resolve_temporal(
-    left_pg: str | None, right_pg: str | None, op: str, *, rev: bool
-) -> tuple[str | None, str | None] | None:
-    return (
-        _resolve_date_arith(left_pg, right_pg, op, rev=rev)
-        or _resolve_ts_arith(left_pg, right_pg, op, rev=rev)
-        or _resolve_interval_arith(left_pg, right_pg, op, rev=rev)
-    )
-
-
-def _resolve_numeric(
-    left_pg: str | None, right_pg: str | None, rhs_pg: str | None
-) -> tuple[str | None, str | None] | None:
-    if _is_numeric(left_pg) or _is_numeric(right_pg):
-        return "numeric", rhs_pg
-    if left_pg in _FLOAT_TYPES or right_pg in _FLOAT_TYPES:
-        return "float8", rhs_pg
+    if left == "interval" and op in ("*", "/") and right in scalars:
+        return "interval", ("interval" if rev else right)
+    if right == "interval" and op == "*" and left in scalars:
+        return "interval", (left if rev else "interval")
     return None
 
 
@@ -115,11 +89,15 @@ def resolve_arith_pg_types(
 ) -> tuple[str | None, str | None]:
     """Return `(result_pg_type, other_param_pg_type)` for temporal/numeric promotion."""
     rhs_pg = _rhs_pg_type(rhs)
-    left_pg, right_pg = (rhs_pg, lhs_pg) if rev else (lhs_pg, rhs_pg)
-    if (temp := _resolve_temporal(left_pg, right_pg, op, rev=rev)) is not None:
+    left, right = (rhs_pg, lhs_pg) if rev else (lhs_pg, rhs_pg)
+    if temp := _resolve_date_ts(left, right, op, rev=rev) or _resolve_interval(
+        left, right, op, rev=rev
+    ):
         return temp
-    if (num := _resolve_numeric(left_pg, right_pg, rhs_pg)) is not None:
-        return num
+    if _is_numeric(left) or _is_numeric(right):
+        return "numeric", rhs_pg
+    if left in _FLOAT_TYPES or right in _FLOAT_TYPES:
+        return "float8", rhs_pg
     return lhs_pg, None
 
 
@@ -248,28 +226,19 @@ class _FuncCallSpec:
 
     def to_rust(self) -> RustExpr:
         if self.within_group:
-            return RustExpr.func(
-                self.name,
-                list(self.args),
-                distinct=self.distinct,
-                filter=self.filter_expr,
-                window=WindowCompileSpec(within_group=list(self.within_group)),
+            window: WindowCompileSpec | None = WindowCompileSpec(
+                within_group=list(self.within_group)
             )
-        if self.agg_order_by:
-            return RustExpr.func(
-                self.name,
-                list(self.args),
-                distinct=self.distinct,
-                filter=self.filter_expr,
-                window=WindowCompileSpec(agg_order_by=list(self.agg_order_by)),
+        elif self.agg_order_by:
+            window = WindowCompileSpec(agg_order_by=list(self.agg_order_by))
+        elif self.partition_by is not None or self.order_by is not None or self.frame is not None:
+            window = WindowCompileSpec(
+                partition_by=list(self.partition_by) if self.partition_by is not None else None,
+                order_by=list(self.order_by) if self.order_by is not None else None,
+                frame=self.frame,
             )
-        order_list = list(self.order_by) if self.order_by is not None else None
-        part_list = list(self.partition_by) if self.partition_by is not None else None
-        window = (
-            WindowCompileSpec(partition_by=part_list, order_by=order_list, frame=self.frame)
-            if part_list is not None or order_list is not None or self.frame is not None
-            else None
-        )
+        else:
+            window = None
         return RustExpr.func(
             self.name,
             list(self.args),
@@ -295,27 +264,16 @@ def _check_session_safe_func(name: str, args: Sequence[object]) -> None:
 
 
 type VE[X] = ValueExpr[X]
-
 type Val[X] = X | ValueExpr[X]
-
 type _NumScalar = int | float | Decimal
-
 type _NumExpr = ValueExpr[int] | ValueExpr[float] | ValueExpr[Decimal]
-
 type _NumNullExpr = ValueExpr[int | None] | ValueExpr[float | None] | ValueExpr[Decimal | None]
-
 type NumAny = _NumScalar | _NumExpr | _NumNullExpr | UntypedParamRef
-
 type Td = timedelta | ValueExpr[timedelta]
-
 type Dt = datetime | ValueExpr[datetime]
-
 type Date = date | ValueExpr[date]
-
 type Int = int | ValueExpr[int]
-
 type IntOpt = Int | ValueExpr[int | None]
-
 type OptOp[U] = TypedOperand[U] | ValueExpr[U | None]
 
 
