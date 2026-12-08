@@ -334,7 +334,7 @@ async def test_repack_table_fails_natively_on_pg18(pg_db: TestDB) -> None:
         title="repack",
         ops=(pgm.RepackTable(table="repack_target"),),
     )
-    with pytest.raises(pg.PostgresError):
+    with pytest.raises(RuntimeError, match="PostgreSQL 19"):
         await pgm.upgrade_schema(pg_db, [m1, m2])
 
     rep = await pg.doctor(pg_db)

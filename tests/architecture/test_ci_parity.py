@@ -293,6 +293,7 @@ def test_pre_push_includes_coverage_combine_and_wheel_smoke(tmp_path: Path) -> N
     """`pre-push` enforces docs-anchored `coverage combine == 100%`, `wheel-smoke`, `repo-lint`."""
     tasks = {t.name: t for t in build_tasks(stage="pre-push", cpus=8, cov_dir=tmp_path)}
     expected = {
+        "origin-main-ancestry",
         "pytest-unit",
         "pytest-docs",
         "pytest-integration",

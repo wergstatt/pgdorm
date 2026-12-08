@@ -1,5 +1,6 @@
 """Unit tests for the parallel fail-slow DAG verifier (`tools/verify.py`)."""
 
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -95,12 +96,17 @@ def test_dag_rejects_cycles_and_filter_pulls_deps() -> None:
     selected = filter_tasks(tasks, only={"docs-a11y"})
     assert [t.name for t in selected] == ["mkdocs-build", "docs-a11y"]
     assert "coverage-combine" in by_name
+    assert "origin-main-ancestry" in by_name
     assert "cargo-llvm-cov" in by_name
     assert "rust-cov-prepare" in by_name
     assert "rust-coverage-combine" in by_name
     assert "wheel-smoke" in by_name
     assert "repo-lint" in by_name
     assert by_name["archmap-fresh"].lock_group == "cargo"
+    pre_commit_names = {
+        t.name for t in build_tasks(stage="pre-commit", cpus=16, cov_dir=Path("/tmp"))
+    }
+    assert "origin-main-ancestry" not in pre_commit_names
     for pg_task in (
         "pytest-docs",
         "pytest-integration",
@@ -114,3 +120,49 @@ def test_dag_rejects_cycles_and_filter_pulls_deps() -> None:
     assert xdist_workers(4) == 2
     assert xdist_workers(8) == 4
     assert xdist_workers(32) == 8
+
+
+def _git(repo: Path, *args: str) -> str:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return proc.stdout.strip()
+
+
+def test_origin_main_ancestry_task_detects_stale_branch(tmp_path: Path) -> None:
+    tasks = {t.name: t for t in build_tasks(stage="pre-push", cpus=4, cov_dir=tmp_path)}
+    ancestry_cmd = tasks["origin-main-ancestry"].cmd
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.email", "test@pgdorm.dev")
+    _git(repo, "config", "user.name", "Test")
+    (repo / "a.txt").write_text("v1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "c1")
+    c1 = _git(repo, "rev-parse", "HEAD")
+
+    # Without origin/main, ancestry check passes cleanly.
+    res_no_ref = subprocess.run(ancestry_cmd, cwd=repo, capture_output=True, text=True, check=False)
+    assert res_no_ref.returncode == 0
+
+    # Branch ahead of origin/main passes.
+    _git(repo, "update-ref", "refs/remotes/origin/main", c1)
+    (repo / "a.txt").write_text("v2\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "c2")
+    c2 = _git(repo, "rev-parse", "HEAD")
+    res_ahead = subprocess.run(ancestry_cmd, cwd=repo, capture_output=True, text=True, check=False)
+    assert res_ahead.returncode == 0
+
+    # Diverged/behind HEAD fails fast with a jj rebase hint.
+    _git(repo, "checkout", "-q", c1)
+    _git(repo, "update-ref", "refs/remotes/origin/main", c2)
+    res_behind = subprocess.run(ancestry_cmd, cwd=repo, capture_output=True, text=True, check=False)
+    assert res_behind.returncode == 1
+    assert "jj rebase" in res_behind.stderr
