@@ -7,29 +7,32 @@ from dataclasses import Field, dataclass, fields, is_dataclass
 from enum import IntEnum
 from typing import ClassVar, Protocol
 
-from pgdorm.migrate._catalog._ident_norm import collapse_ws_outside_quotes, unquote_simple_idents
+from pgdorm.migrate._catalog._ident_norm import (
+    collapse_ws_outside_quotes,
+    lowercase_outside_quotes,
+    unquote_simple_idents,
+)
 from pgdorm.model import JsonObject, JsonValue, PgdormError
 
 PGDORM_SCHEMA = "_pgdorm"
 PG_MAX_IDENT_BYTES = 63
 
-_SPARSE_DEFAULTS = (
-    "column_orders",
-    "view_dependencies",
-    "deferrable",
-    "initially_deferred",
-    "server_managed",
-    "nulls_not_distinct",
-    "comment",
-    "unlogged",
-    "opclass",
-    "exprs",
-    "schema_comment",
-)
+# fmt: off
+_SPARSE_DEFAULTS = frozenset({
+    "column_orders", "view_dependencies", "deferrable", "initially_deferred",
+    "server_managed", "nulls_not_distinct", "comment", "unlogged", "opclass",
+    "exprs", "schema_comment", "rls_enabled", "rls_forced", "policies",
+})
+# fmt: on
 
 
 class _DataclassProto(Protocol):
     __dataclass_fields__: ClassVar[dict[str, Field[object]]]
+
+
+class _FromDictProto[T](Protocol):
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> T: ...
 
 
 # typing-boundary: stdlib dataclasses.is_dataclass/fields accepts arbitrary dataclass instances
@@ -59,6 +62,12 @@ def _opt_str(val: JsonValue) -> str | None:
     return None if val is None else str(val)
 
 
+def _as_seq(val: JsonValue, field_name: str) -> Sequence[JsonValue]:
+    if isinstance(val, Sequence) and not isinstance(val, (str, bytes)):
+        return val
+    raise TypeError(f"Expected sequence for {field_name!r}, got {type(val).__name__}")
+
+
 def _str_tuple(val: JsonValue) -> tuple[str, ...]:
     if isinstance(val, Sequence) and not isinstance(val, (str, bytes)):
         return tuple(str(x) for x in val)
@@ -72,19 +81,22 @@ def _as_mapping(val: JsonValue, field_name: str) -> Mapping[str, JsonValue]:
 
 
 def _as_mapping_seq(val: JsonValue, field_name: str) -> tuple[Mapping[str, JsonValue], ...]:
-    if not isinstance(val, Sequence) or isinstance(val, (str, bytes)):
-        raise TypeError(f"Expected sequence for {field_name!r}, got {type(val).__name__}")
-    return tuple(_as_mapping(item, field_name) for item in val)
+    return tuple(_as_mapping(item, field_name) for item in _as_seq(val, field_name))
+
+
+def _from_seq[T](
+    data: Mapping[str, JsonValue], key: str, cls: type[_FromDictProto[T]]
+) -> tuple[T, ...]:
+    return tuple(cls.from_dict(d) for d in _as_mapping_seq(data.get(key, ()), key))
 
 
 def _as_str_pairs(val: JsonValue, field_name: str) -> tuple[tuple[str, str], ...]:
-    if not isinstance(val, Sequence) or isinstance(val, (str, bytes)):
-        raise TypeError(f"Expected sequence for {field_name!r}, got {type(val).__name__}")
     pairs: list[tuple[str, str]] = []
-    for item in val:
-        if not isinstance(item, Sequence) or isinstance(item, (str, bytes)) or len(item) != 2:
+    for item in _as_seq(val, field_name):
+        seq = _as_seq(item, field_name)
+        if len(seq) != 2:
             raise TypeError(f"Expected 2-item pair in {field_name!r}, got {item!r}")
-        pairs.append((str(item[0]), str(item[1])))
+        pairs.append((str(seq[0]), str(seq[1])))
     return tuple(pairs)
 
 
@@ -201,27 +213,20 @@ _CAST_SUFFIX_RE = re.compile(
     r"|\"?[a-z_][a-z0-9_]*\"?\[\])$",
     re.IGNORECASE,
 )
-
-
-def _lowercase_outside_quotes(raw: str) -> str:
-    if '"' not in raw:
-        return raw.lower()
-    out: list[str] = []
-    in_quotes = False
-    for ch in raw:
-        if ch == '"':
-            in_quotes = not in_quotes
-            out.append(ch)
-        elif in_quotes:
-            out.append(ch)
-        else:
-            out.append(ch.lower())
-    return "".join(out)
+_SQL_CANON_LITERALS: frozendict[str, str] = frozendict(
+    {
+        "current_timestamp": "now()",
+        "now()": "now()",
+        "current_date": "CURRENT_DATE",
+        "true": "true",
+        "false": "false",
+    }
+)
 
 
 def normalize_pg_type(raw: str) -> str:
     """Normalize PostgreSQL type aliases into the canonical `format_type()` spelling."""
-    s = " ".join(_lowercase_outside_quotes(raw.strip()).split())
+    s = " ".join(lowercase_outside_quotes(raw.strip()).split())
     if s.startswith("custom:"):
         s = s.removeprefix("custom:").strip()
     if m := _ARRAY_RE.match(s):
@@ -233,54 +238,92 @@ def normalize_pg_type(raw: str) -> str:
     elif m := _CHAR_RE.match(s):
         out = f"character({m.group(1)})"
     elif m := _NUMERIC_RE.match(s):
-        scale = m.group(2) if m.group(2) is not None else "0"
-        out = f"numeric({m.group(1)},{scale})"
+        out = f"numeric({m.group(1)},{m.group(2) if m.group(2) is not None else '0'})"
     elif m := _TIMESTAMP_PREC_RE.match(s):
         base, tz_flag, prec, tz_clause = m.group(1).lower(), m.group(2), m.group(3), m.group(4)
         with_tz = bool(tz_flag) or (tz_clause is not None and tz_clause.lower() == "with")
-        suffix = "with time zone" if with_tz else "without time zone"
-        out = f"{base}({prec}) {suffix}"
+        out = f"{base}({prec}) {'with' if with_tz else 'without'} time zone"
     else:
         out = s
     return out
+
+
+def _balanced_outer_parens(s: str) -> bool:
+    depth, in_single = 0, False
+    for i, ch in enumerate(s):
+        if ch == "'":
+            in_single = not in_single
+        elif not in_single and ch in "()":
+            depth += 1 if ch == "(" else -1
+            if depth == 0 and i < len(s) - 1:
+                return False
+    return depth == 0
+
+
+def _strip_outer_parens(s: str) -> str:
+    while s.startswith("(") and s.endswith(")") and _balanced_outer_parens(s):
+        s = s[1:-1].strip()
+    return s
 
 
 def normalize_sql_expr(expr: str | None) -> str | None:
     """Canonicalize PG default/check/index expressions so live introspection matches IR."""
     if expr is None:
         return None
-    s = collapse_ws_outside_quotes(expr)
-    while s.startswith("(") and s.endswith(")") and _balanced_outer_parens(s):
-        s = s[1:-1].strip()
+    s = _strip_outer_parens(collapse_ws_outside_quotes(expr))
     if not _EMPTY_ARRAY_CAST_RE.match(s):
-        s = _CAST_SUFFIX_RE.sub("", s).strip()
-    while s.startswith("(") and s.endswith(")") and _balanced_outer_parens(s):
-        s = s[1:-1].strip()
+        s = _strip_outer_parens(_CAST_SUFFIX_RE.sub("", s).strip())
     s = unquote_simple_idents(s)
-    low = s.lower()
-    if low in ("current_timestamp", "now()"):
-        return "now()"
-    if low == "current_date":
-        return "CURRENT_DATE"
-    if low in ("true", "false"):
-        return low
-    return s
+    return _SQL_CANON_LITERALS.get(s.lower(), s)
 
 
-def _balanced_outer_parens(s: str) -> bool:
+_OPCLASS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?$")
+
+
+def validate_opclass(opclass: str | None) -> None:
+    if opclass is not None and not _OPCLASS_RE.match(opclass):
+        raise ValueError(f"Invalid index opclass {opclass!r}: expected a PostgreSQL identifier")
+
+
+def _strip_quoted(expr: str) -> str:
+    out: list[str] = []
+    quote = ""
+    for ch in expr:
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        else:
+            out.append(ch)
+    if quote:
+        raise ValueError("unclosed SQL quote")
+    return "".join(out)
+
+
+def validate_sql_fragment(expr: str | None, *, label: str) -> None:
+    if not expr:
+        return
+    try:
+        unquoted = _strip_quoted(expr)
+    except ValueError as exc:
+        raise ValueError(f"Invalid {label}: {exc}") from None
+    if ";" in unquoted:
+        raise ValueError(f"Invalid {label}: multiple SQL statements are forbidden")
     depth = 0
-    in_single = False
-    for i, ch in enumerate(s):
-        if ch == "'":
-            in_single = not in_single
-        elif not in_single:
-            if ch == "(":
-                depth += 1
-            elif ch == ")":
-                depth -= 1
-                if depth == 0 and i < len(s) - 1:
-                    return False
-    return depth == 0
+    for ch in unquoted:
+        if ch in "()":
+            depth += 1 if ch == "(" else -1
+            if depth < 0:
+                raise ValueError(f"Invalid {label}: unbalanced parentheses")
+    if depth != 0:
+        raise ValueError(f"Invalid {label}: unbalanced parentheses")
+
+
+def normalize_sql_sig(expr: str | None) -> str | None:
+    """Canonicalize a SQL expression for equality comparison while preserving literal case."""
+    s = normalize_sql_expr(expr)
+    return lowercase_outside_quotes(s) if s else None
 
 
 def normalize_sql_body(sql: str) -> str:
@@ -306,6 +349,16 @@ class _ToDictMixin:
         return dataclass_to_json_dict(self)
 
 
+class _SqlBodyMixin(_ToDictMixin):
+    __slots__ = ()
+    definition: str
+    body_sha256: str
+
+    def __post_init__(self) -> None:
+        if not self.body_sha256 and self.definition:
+            object.__setattr__(self, "body_sha256", sql_body_sha256(self.definition))
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DdlColSpec:
     name: str
@@ -325,7 +378,7 @@ class DdlCheckSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ColumnSnapshot:
+class ColumnSnapshot(_ToDictMixin):
     name: str
     pg_type: str
     nullable: bool = False
@@ -338,9 +391,6 @@ class ColumnSnapshot:
     generated_stored: bool = False
     server_managed: bool = False
     comment: str | None = None
-
-    def to_dict(self) -> JsonObject:
-        return dataclass_to_json_dict(self)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> ColumnSnapshot:
@@ -361,7 +411,7 @@ class ColumnSnapshot:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class FkSnapshot:
+class FkSnapshot(_ToDictMixin):
     name: str
     columns: tuple[str, ...]
     ref_schema: str | None = None
@@ -372,9 +422,6 @@ class FkSnapshot:
     deferrable: bool = False
     initially_deferred: bool = False
     enforced: bool = True
-
-    def to_dict(self) -> JsonObject:
-        return dataclass_to_json_dict(self)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> FkSnapshot:
@@ -456,16 +503,12 @@ class IndexSnapshot(_ToDictMixin):
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> IndexSnapshot:
-        raw_exprs = data.get("exprs")
-        exprs = (
-            tuple(_opt_str(e) for e in raw_exprs)
-            if isinstance(raw_exprs, Sequence) and not isinstance(raw_exprs, (str, bytes))
-            else ()
-        )
+        raw_exprs = data.get("exprs", ())
+        exprs = tuple(_opt_str(e) for e in _as_seq(raw_exprs, "exprs")) if raw_exprs else ()
         return cls(
             name=str(data["name"]),
             columns=_str_tuple(data["columns"]),
-            column_orders=_str_tuple(data["column_orders"]) if "column_orders" in data else (),
+            column_orders=_str_tuple(data.get("column_orders", ())),
             unique=bool(data.get("unique", False)),
             nulls_not_distinct=bool(data.get("nulls_not_distinct", False)),
             where_sql=_opt_str(data.get("where_sql")),
@@ -496,12 +539,9 @@ class UnmanagedIndexSnapshot(_ToDictMixin):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class PartitionSnapshot:
+class PartitionSnapshot(_ToDictMixin):
     strategy: str
     columns: tuple[str, ...]
-
-    def to_dict(self) -> JsonObject:
-        return dataclass_to_json_dict(self)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> PartitionSnapshot:
@@ -509,7 +549,7 @@ class PartitionSnapshot:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TableSnapshot:
+class TableSnapshot(_ToDictMixin):
     name: str
     schema: str | None = None
     columns: tuple[ColumnSnapshot, ...]
@@ -526,6 +566,9 @@ class TableSnapshot:
     type_seeds: tuple[tuple[str, str], ...] = ()
     unlogged: bool = False
     comment: str | None = None
+    rls_enabled: bool = False
+    rls_forced: bool = False
+    policies: tuple[str, ...] = ()
 
     def pk_columns(self) -> tuple[str, ...]:
         return self.primary_key_columns or tuple(c.name for c in self.columns if c.primary_key)
@@ -533,62 +576,48 @@ class TableSnapshot:
     def column_map(self) -> frozendict[str, ColumnSnapshot]:
         return frozendict({c.name: c for c in self.columns})
 
-    def to_dict(self) -> JsonObject:
-        return dataclass_to_json_dict(self)
-
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> TableSnapshot:
         part_val = data.get("partition_by")
-        raw_cols = _as_mapping_seq(data.get("columns", ()), "columns")
-        raw_fks = _as_mapping_seq(data.get("foreign_keys", ()), "foreign_keys")
-        raw_uqs = _as_mapping_seq(data.get("unique_constraints", ()), "unique_constraints")
-        raw_chks = _as_mapping_seq(data.get("checks", ()), "checks")
-        raw_tcs = _as_mapping_seq(data.get("temporal_constraints", ()), "temporal_constraints")
-        raw_idxs = _as_mapping_seq(data.get("indexes", ()), "indexes")
-        raw_unmanaged = _as_mapping_seq(data.get("unmanaged_indexes", ()), "unmanaged_indexes")
-        seeds = _as_str_pairs(data.get("type_seeds", ()), "type_seeds")
-        cols = tuple(ColumnSnapshot.from_dict(c) for c in raw_cols)
+        cols = _from_seq(data, "columns", ColumnSnapshot)
         raw_pk_cols = data.get("primary_key_columns")
         pk_cols = (
             _str_tuple(raw_pk_cols)
             if raw_pk_cols is not None
             else tuple(c.name for c in cols if c.primary_key)
         )
-        raw_preserved = data.get("preserved_constraints")
-        preserved = _str_tuple(raw_preserved) if raw_preserved is not None else ()
         return cls(
             name=str(data["name"]),
             schema=_opt_str(data.get("schema")),
             columns=cols,
             primary_key_columns=pk_cols,
             primary_key_name=_opt_str(data.get("primary_key_name")),
-            foreign_keys=tuple(FkSnapshot.from_dict(f) for f in raw_fks),
-            unique_constraints=tuple(UniqueSnapshot.from_dict(u) for u in raw_uqs),
-            checks=tuple(CheckSnapshot.from_dict(c) for c in raw_chks),
-            temporal_constraints=tuple(TemporalSnapshot.from_dict(t) for t in raw_tcs),
-            indexes=tuple(IndexSnapshot.from_dict(i) for i in raw_idxs),
-            unmanaged_indexes=tuple(UnmanagedIndexSnapshot.from_dict(u) for u in raw_unmanaged),
-            preserved_constraints=preserved,
+            foreign_keys=_from_seq(data, "foreign_keys", FkSnapshot),
+            unique_constraints=_from_seq(data, "unique_constraints", UniqueSnapshot),
+            checks=_from_seq(data, "checks", CheckSnapshot),
+            temporal_constraints=_from_seq(data, "temporal_constraints", TemporalSnapshot),
+            indexes=_from_seq(data, "indexes", IndexSnapshot),
+            unmanaged_indexes=_from_seq(data, "unmanaged_indexes", UnmanagedIndexSnapshot),
+            preserved_constraints=_str_tuple(data.get("preserved_constraints", ())),
             partition_by=PartitionSnapshot.from_dict(_as_mapping(part_val, "partition_by"))
             if part_val
             else None,
-            type_seeds=seeds,
+            type_seeds=_as_str_pairs(data.get("type_seeds", ()), "type_seeds"),
             unlogged=bool(data.get("unlogged", False)),
             comment=_opt_str(data.get("comment")),
+            rls_enabled=bool(data.get("rls_enabled", False)),
+            rls_forced=bool(data.get("rls_forced", False)),
+            policies=_str_tuple(data.get("policies", ())),
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class FunctionSnapshot(_ToDictMixin):
+class FunctionSnapshot(_SqlBodyMixin):
     schema: str
     name: str
     identity_args: str = ""
     definition: str = ""
     body_sha256: str = ""
-
-    def __post_init__(self) -> None:
-        if not self.body_sha256 and self.definition:
-            object.__setattr__(self, "body_sha256", sql_body_sha256(self.definition))
 
     @property
     def key(self) -> tuple[str, str, str]:
@@ -606,16 +635,12 @@ class FunctionSnapshot(_ToDictMixin):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ViewSnapshot(_ToDictMixin):
+class ViewSnapshot(_SqlBodyMixin):
     schema: str
     name: str
     definition: str = ""
     materialized: bool = False
     body_sha256: str = ""
-
-    def __post_init__(self) -> None:
-        if not self.body_sha256 and self.definition:
-            object.__setattr__(self, "body_sha256", sql_body_sha256(self.definition))
 
     @property
     def key(self) -> tuple[str, str]:
@@ -633,16 +658,12 @@ class ViewSnapshot(_ToDictMixin):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TriggerSnapshot(_ToDictMixin):
+class TriggerSnapshot(_SqlBodyMixin):
     schema: str
     table: str
     name: str
     definition: str = ""
     body_sha256: str = ""
-
-    def __post_init__(self) -> None:
-        if not self.body_sha256 and self.definition:
-            object.__setattr__(self, "body_sha256", sql_body_sha256(self.definition))
 
     @property
     def key(self) -> tuple[str, str, str]:
@@ -670,14 +691,12 @@ class SequenceSnapshot(_ToDictMixin):
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> SequenceSnapshot:
-        sv = data.get("start_value", 1)
-        inc = data.get("increment_by", 1)
         return cls(
             schema=str(data.get("schema", "public")),
             name=str(data["name"]),
             data_type=str(data.get("data_type", "bigint")),
-            start_value=sv if isinstance(sv, int) else int(str(sv)),
-            increment_by=inc if isinstance(inc, int) else int(str(inc)),
+            start_value=int(str(data.get("start_value", 1))),
+            increment_by=int(str(data.get("increment_by", 1))),
             cycle=bool(data.get("cycle", False)),
         )
 

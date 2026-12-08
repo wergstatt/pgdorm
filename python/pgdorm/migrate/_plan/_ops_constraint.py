@@ -2,9 +2,10 @@ from dataclasses import dataclass, replace
 from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl
-from pgdorm.enums import IndexMethod, IndexOrder, _require_enum
+from pgdorm.enums import _require_enum
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
+    CreateIndexDdlSpec,
     FkSnapshot,
     HazardLevel,
     IndexSnapshot,
@@ -15,22 +16,26 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
+    validate_sql_fragment,
 )
 from pgdorm.migrate._plan._op_base import (
     CompileContext,
-    CreateIndexDdlSpec,
     OperationDependency,
     _TableOp,
     dep,
     dep_absent,
     expr_referenced_columns,
     fk_spec,
+    hazard,
     ident_len_hazards,
+    index_ddl_spec,
     require_table,
+    resolve_table_key,
+    split_table,
     uq_cols_key,
     with_table,
 )
-from pgdorm.migrate.enums import ConstraintKind, DependencyState
+from pgdorm.migrate.enums import ConstraintKind
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -41,7 +46,7 @@ class AddForeignKey(_TableOp):
     schema: str | None = None
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
+        tbl = require_table(snapshot, self.table, self.op_kind, schema=self.schema)
         fks = tuple(
             sorted(
                 (*tbl.foreign_keys, replace(self.fk, validated=self.fk.enforced)),
@@ -56,39 +61,38 @@ class AddForeignKey(_TableOp):
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff = self.schema or schema
+        eff, bare = split_table(self.table, schema, self.schema)
         fk, rs = self.fk, self.fk.ref_schema or eff
-        req = {
-            dep("table", eff, self.table),
-            dep("table", rs, fk.ref_table),
-            dep_absent("constraint", eff, self.table, fk.name),
-            dep("unique", rs, fk.ref_table, uq_cols_key(fk.ref_columns)),
-            dep_absent("pk", rs, fk.ref_table),
-        }
-        req.update(dep("col", eff, self.table, c) for c in fk.columns)
-        req.update(dep("col", rs, fk.ref_table, rc) for rc in fk.ref_columns)
-        return frozenset(req)
+        return frozenset(
+            {
+                dep("table", eff, bare),
+                dep("table", rs, fk.ref_table),
+                dep_absent("constraint", eff, bare, fk.name),
+                dep("unique", rs, fk.ref_table, uq_cols_key(fk.ref_columns)),
+                dep_absent("pk", rs, fk.ref_table),
+                *(dep("col", eff, bare, c) for c in fk.columns),
+                *(dep("col", rs, fk.ref_table, rc) for rc in fk.ref_columns),
+            }
+        )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff_schema = self.schema or ctx.schema
+        eff, bare = split_table(self.table, ctx.schema, self.schema)
         if ctx.online and not ctx.is_new_table and self.fk.enforced:
             return self._two_phase(
-                replace(ctx, schema=eff_schema),
+                eff,
                 self.fk.name,
                 RustCompiledDdl.add_foreign_key(
-                    eff_schema, self.table, fk_spec(self.fk), not_valid=True, enforced=True
+                    eff, bare, fk_spec(self.fk), not_valid=True, enforced=True
                 ),
-                f"Add NOT VALID FK {self.fk.name} on {self.table}",
-                f"Validate FK {self.fk.name} on {self.table}",
+                f"Add NOT VALID FK {self.fk.name} on {bare}",
+                f"Validate FK {self.fk.name} on {bare}",
                 lock=LockMode.SHARE_ROW_EXCLUSIVE,
             )
         ddl = RustCompiledDdl.add_foreign_key(
-            eff_schema, self.table, fk_spec(self.fk), not_valid=False, enforced=self.fk.enforced
+            eff, bare, fk_spec(self.fk), not_valid=False, enforced=self.fk.enforced
         )
         return (
-            self._step(
-                ddl, f"Add FK {self.fk.name} on {self.table}", lock=LockMode.SHARE_ROW_EXCLUSIVE
-            ),
+            self._step(ddl, f"Add FK {self.fk.name} on {bare}", lock=LockMode.SHARE_ROW_EXCLUSIVE),
         )
 
 
@@ -114,37 +118,36 @@ class AddCheck(_TableOp):
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        req = {
-            dep("table", schema, self.table),
-            dep_absent("constraint", schema, self.table, self.check.name),
-        }
-        known = known_cols_by_table.get(self.table, set())
-        req.update(
-            dep("col", schema, self.table, c)
-            for c in expr_referenced_columns(self.check.expr_sql, known)
+        eff, bare = split_table(self.table, schema)
+        known = known_cols_by_table.get(self.table) or known_cols_by_table.get(bare, set())
+        return frozenset(
+            {
+                dep("table", eff, bare),
+                dep_absent("constraint", eff, bare, self.check.name),
+                *(
+                    dep("col", eff, bare, c)
+                    for c in expr_referenced_columns(self.check.expr_sql, known)
+                ),
+            }
         )
-        return frozenset(req)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        validate_sql_fragment(self.check.expr_sql, label=f"CHECK {self.check.name!r}")
+        eff, bare = split_table(self.table, ctx.schema)
         if ctx.online and not ctx.is_new_table and self.check.enforced:
             return self._two_phase(
-                ctx,
+                eff,
                 self.check.name,
                 RustCompiledDdl.add_check(
-                    ctx.schema,
-                    self.table,
-                    self.check.name,
-                    self.check.expr_sql,
-                    not_valid=True,
-                    enforced=True,
+                    eff, bare, self.check.name, self.check.expr_sql, not_valid=True, enforced=True
                 ),
-                f"Add NOT VALID CHECK {self.check.name} on {self.table}",
-                f"Validate CHECK {self.check.name} on {self.table}",
+                f"Add NOT VALID CHECK {self.check.name} on {bare}",
+                f"Validate CHECK {self.check.name} on {bare}",
                 lock=LockMode.SHARE_ROW_EXCLUSIVE,
             )
         ddl = RustCompiledDdl.add_check(
-            ctx.schema,
-            self.table,
+            eff,
+            bare,
             self.check.name,
             self.check.expr_sql,
             not_valid=False,
@@ -152,9 +155,7 @@ class AddCheck(_TableOp):
         )
         return (
             self._step(
-                ddl,
-                f"Add CHECK {self.check.name} on {self.table}",
-                lock=LockMode.SHARE_ROW_EXCLUSIVE,
+                ddl, f"Add CHECK {self.check.name} on {bare}", lock=LockMode.SHARE_ROW_EXCLUSIVE
             ),
         )
 
@@ -177,27 +178,31 @@ class AddUnique(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        return frozenset({dep("unique", schema, self.table, uq_cols_key(self.unique.columns))})
+        eff, bare = split_table(self.table, schema)
+        return frozenset({dep("unique", eff, bare, uq_cols_key(self.unique.columns))})
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        req = {
-            dep("table", schema, self.table),
-            dep_absent("constraint", schema, self.table, self.unique.name),
-        }
-        req.update(dep("col", schema, self.table, c) for c in self.unique.columns)
-        return frozenset(req)
+        eff, bare = split_table(self.table, schema)
+        return frozenset(
+            {
+                dep("table", eff, bare),
+                dep_absent("constraint", eff, bare, self.unique.name),
+                *(dep("col", eff, bare, c) for c in self.unique.columns),
+            }
+        )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff, bare = split_table(self.table, ctx.schema)
         uq = self.unique
         if ctx.online and not ctx.is_new_table and not self.transactional_only:
             return (
                 self._step(
                     RustCompiledDdl.create_index(
                         CreateIndexDdlSpec(
-                            schema=ctx.schema,
-                            table=self.table,
+                            schema=eff,
+                            table=bare,
                             name=uq.name,
                             columns=list(uq.columns),
                             unique=True,
@@ -211,9 +216,7 @@ class AddUnique(_TableOp):
                     lock=LockMode.SHARE_UPDATE_EXCLUSIVE,
                 ),
                 self._step(
-                    RustCompiledDdl.add_unique_using_index(
-                        ctx.schema, self.table, uq.name, uq.name
-                    ),
+                    RustCompiledDdl.add_unique_using_index(eff, bare, uq.name, uq.name),
                     f"Attach UNIQUE constraint {uq.name} via index",
                     separate_tx=True,
                     hazard=HazardLevel.LOCK_SENSITIVE,
@@ -221,11 +224,7 @@ class AddUnique(_TableOp):
                 ),
             )
         ddl = RustCompiledDdl.add_unique(
-            ctx.schema,
-            self.table,
-            uq.name,
-            list(uq.columns),
-            nulls_not_distinct=uq.nulls_not_distinct,
+            eff, bare, uq.name, list(uq.columns), nulls_not_distinct=uq.nulls_not_distinct
         )
         return (self._step(ddl, f"Add UNIQUE constraint {uq.name}"),)
 
@@ -240,8 +239,7 @@ class AddPrimaryKey(_TableOp):
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
         col_set = set(self.columns)
-        missing = col_set - set(tbl.column_map())
-        if missing:
+        if missing := col_set - set(tbl.column_map()):
             raise MigrationError(
                 f"Cannot apply add_primary_key on {self.table}: missing columns {sorted(missing)}"
             )
@@ -257,30 +255,31 @@ class AddPrimaryKey(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
+        eff, bare = split_table(self.table, schema)
         return frozenset(
-            {
-                dep("unique", schema, self.table, uq_cols_key(self.columns)),
-                dep("pk", schema, self.table),
-            }
+            {dep("unique", eff, bare, uq_cols_key(self.columns)), dep("pk", eff, bare)}
         )
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        req = {
-            dep("table", schema, self.table),
-            dep_absent("pk", schema, self.table),
-            dep_absent("constraint", schema, self.table, self.name),
-        }
-        req.update(dep("col", schema, self.table, c) for c in self.columns)
-        return frozenset(req)
+        eff, bare = split_table(self.table, schema)
+        return frozenset(
+            {
+                dep("table", eff, bare),
+                dep_absent("pk", eff, bare),
+                dep_absent("constraint", eff, bare, self.name),
+                *(dep("col", eff, bare, c) for c in self.columns),
+            }
+        )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        ddl = RustCompiledDdl.add_primary_key(ctx.schema, self.table, self.name, list(self.columns))
+        eff, bare = split_table(self.table, ctx.schema)
+        ddl = RustCompiledDdl.add_primary_key(eff, bare, self.name, list(self.columns))
         return (
             self._step(
                 ddl,
-                f"Add PRIMARY KEY {self.name} on {self.table}",
+                f"Add PRIMARY KEY {self.name} on {bare}",
                 hazard=HazardLevel.LOCK_SENSITIVE,
                 retry=not ctx.is_new_table,
             ),
@@ -304,20 +303,23 @@ class AddTemporalConstraint(_TableOp):
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
+        eff, bare = split_table(self.table, schema)
         tc = self.temporal
-        req = {
-            dep("table", schema, self.table),
-            dep_absent("constraint", schema, self.table, tc.name),
-        }
-        req.update(dep("col", schema, self.table, c) for c in (*tc.columns, tc.range_column))
-        return frozenset(req)
+        return frozenset(
+            {
+                dep("table", eff, bare),
+                dep_absent("constraint", eff, bare, tc.name),
+                *(dep("col", eff, bare, c) for c in (*tc.columns, tc.range_column)),
+            }
+        )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff, bare = split_table(self.table, ctx.schema)
         tc = self.temporal
         ddl = RustCompiledDdl.add_temporal_constraint(
-            ctx.schema, self.table, tc.name, list(tc.columns), tc.range_column, tc.is_primary_key
+            eff, bare, tc.name, list(tc.columns), tc.range_column, tc.is_primary_key
         )
-        return (self._step(ddl, f"Add temporal constraint {tc.name} on {self.table}", retry=True),)
+        return (self._step(ddl, f"Add temporal constraint {tc.name} on {bare}", retry=True),)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -331,119 +333,89 @@ class DropConstraint(_TableOp):
     def __post_init__(self) -> None:
         _require_enum(self.constraint_kind, ConstraintKind, param="constraint_kind")
 
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
-        fks = tuple(f for f in tbl.foreign_keys if f.name != self.name)
-        uqs = tuple(u for u in tbl.unique_constraints if u.name != self.name)
-        chks = tuple(c for c in tbl.checks if c.name != self.name)
-        tcs = tuple(t for t in tbl.temporal_constraints if t.name != self.name)
-        matched = (
-            len(fks) < len(tbl.foreign_keys)
-            or len(uqs) < len(tbl.unique_constraints)
-            or len(chks) < len(tbl.checks)
-            or len(tcs) < len(tbl.temporal_constraints)
-        )
-        cols = tbl.columns
-        is_pk_drop = (
+    def _is_pk_name(self, pk_name: str | None) -> bool:
+        return (
             self.constraint_kind is ConstraintKind.PK
-            or tbl.primary_key_name == self.name
+            or pk_name == self.name
             or self.name.endswith("_pkey")
         )
-        pk_cols = tbl.primary_key_columns
-        pk_name = tbl.primary_key_name
-        if not matched and is_pk_drop and any(c.primary_key for c in cols):
-            cols = tuple(replace(c, primary_key=False) for c in cols)
-            pk_cols = ()
-            pk_name = None
-            matched = True
-        if not matched:
-            raise MigrationError(
-                f"Cannot apply drop_constraint: constraint {self.name!r} not found on "
-                f"{self.table!r}"
-            )
-        return with_table(
-            snapshot,
-            replace(
-                tbl,
-                columns=cols,
-                primary_key_columns=pk_cols,
-                primary_key_name=pk_name,
-                foreign_keys=fks,
-                unique_constraints=uqs,
-                checks=chks,
-                temporal_constraints=tcs,
-            ),
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        tbl = require_table(snapshot, self.table, self.op_kind, schema=self.schema)
+        updated = replace(
+            tbl,
+            foreign_keys=tuple(f for f in tbl.foreign_keys if f.name != self.name),
+            unique_constraints=tuple(u for u in tbl.unique_constraints if u.name != self.name),
+            checks=tuple(c for c in tbl.checks if c.name != self.name),
+            temporal_constraints=tuple(t for t in tbl.temporal_constraints if t.name != self.name),
         )
+        if updated == tbl:
+            if self._is_pk_name(tbl.primary_key_name) and any(c.primary_key for c in tbl.columns):
+                updated = replace(
+                    tbl,
+                    columns=tuple(replace(c, primary_key=False) for c in tbl.columns),
+                    primary_key_columns=(),
+                    primary_key_name=None,
+                )
+            else:
+                raise MigrationError(
+                    f"Cannot apply drop_constraint: constraint {self.name!r} not found on "
+                    f"{self.table!r}"
+                )
+        return with_table(snapshot, updated)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        if self.constraint_kind not in (
-            ConstraintKind.FK,
-            ConstraintKind.PK,
-            ConstraintKind.UNIQUE,
-            ConstraintKind.TEMPORAL,
-        ):
-            return ()
         return (
-            MigrationHazard(
-                level=HazardLevel.BREAKING,
-                code="drop_constraint",
-                table=self.table,
-                message=(
-                    f"Dropping {self.constraint_kind.upper()} constraint {self.name!r} on "
-                    f"{self.table!r} removes database-enforced integrity."
-                ),
-                suggestion=(
-                    "Verify no consumers rely on this constraint or pass allow_breaking=True."
-                ),
+            hazard(
+                HazardLevel.BREAKING,
+                "drop_constraint",
+                self.table,
+                f"Dropping {self.constraint_kind.upper()} constraint {self.name!r} on "
+                f"{self.table!r} removes database-enforced integrity.",
+                "Verify no consumers rely on this constraint or pass allow_breaking=True.",
             ),
         )
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        out = {dep("constraint", schema, self.table, self.name, state=DependencyState.ABSENT)}
-        if current is None or self.table not in current.tables:
+        eff, bare = split_table(self.table, schema, self.schema)
+        out = {dep_absent("constraint", eff, bare, self.name)}
+        if current is None:
             return frozenset(out)
-        tbl = current.tables[self.table]
+        tbl = current.tables.get(resolve_table_key(current, self.table, self.schema))
+        if tbl is None:
+            return frozenset(out)
         for fk in tbl.foreign_keys:
             if fk.name == self.name:
-                out.add(
-                    dep(
-                        "incoming_fk",
-                        fk.ref_schema or schema,
-                        fk.ref_table,
-                        state=DependencyState.ABSENT,
-                    )
-                )
-                out.update(
-                    dep("col_dep", schema, self.table, c, state=DependencyState.ABSENT)
-                    for c in fk.columns
-                )
+                out.add(dep_absent("incoming_fk", fk.ref_schema or eff, fk.ref_table))
+                out.update(dep_absent("col_dep", eff, bare, c) for c in fk.columns)
         for uq in tbl.unique_constraints:
             if uq.name == self.name:
-                out.update(
-                    dep("col_dep", schema, self.table, c, state=DependencyState.ABSENT)
-                    for c in uq.columns
-                )
-        if (
-            self.constraint_kind is ConstraintKind.PK
-            or tbl.primary_key_name == self.name
-            or self.name.endswith("_pkey")
-        ):
-            out.add(dep("pk", schema, self.table, state=DependencyState.ABSENT))
+                out.update(dep_absent("col_dep", eff, bare, c) for c in uq.columns)
+        if self._is_pk_name(tbl.primary_key_name):
+            out.add(dep_absent("pk", eff, bare))
         return frozenset(out)
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        if self.constraint_kind is ConstraintKind.PK or self.name.endswith("_pkey"):
-            return frozenset({dep("incoming_fk", schema, self.table, state=DependencyState.ABSENT)})
+        if self._is_pk_name(None):
+            eff, bare = split_table(self.table, schema, self.schema)
+            return frozenset({dep_absent("incoming_fk", eff, bare)})
         return frozenset()
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        ddl = RustCompiledDdl.drop_constraint(self.schema or ctx.schema, self.table, self.name)
-        desc = f"Drop constraint {self.name} on {self.table}"
-        return (self._step(ddl, desc, hazard=HazardLevel.LOCK_SENSITIVE, retry=True),)
+        eff, bare = split_table(self.table, ctx.schema, self.schema)
+        ddl = RustCompiledDdl.drop_constraint(eff, bare, self.name)
+        return (
+            self._step(
+                ddl,
+                f"Drop constraint {self.name} on {bare}",
+                hazard=HazardLevel.LOCK_SENSITIVE,
+                retry=True,
+            ),
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -454,26 +426,31 @@ class ValidateConstraint(_TableOp):
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
-        new_cols = tuple(
-            replace(c, not_null_validated=True) if c.not_null_constraint == self.name else c
-            for c in tbl.columns
-        )
-        new_fks = tuple(
-            replace(f, validated=True) if f.name == self.name else f for f in tbl.foreign_keys
-        )
-        new_chks = tuple(
-            replace(c, validated=True) if c.name == self.name else c for c in tbl.checks
-        )
         return with_table(
-            snapshot, replace(tbl, columns=new_cols, foreign_keys=new_fks, checks=new_chks)
+            snapshot,
+            replace(
+                tbl,
+                columns=tuple(
+                    replace(c, not_null_validated=True) if c.not_null_constraint == self.name else c
+                    for c in tbl.columns
+                ),
+                foreign_keys=tuple(
+                    replace(f, validated=True) if f.name == self.name else f
+                    for f in tbl.foreign_keys
+                ),
+                checks=tuple(
+                    replace(c, validated=True) if c.name == self.name else c for c in tbl.checks
+                ),
+            ),
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        ddl = RustCompiledDdl.validate_constraint(ctx.schema, self.table, self.name)
+        eff, bare = split_table(self.table, ctx.schema)
+        ddl = RustCompiledDdl.validate_constraint(eff, bare, self.name)
         return (
             self._step(
                 ddl,
-                f"Validate constraint {self.name} on {self.table}",
+                f"Validate constraint {self.name} on {bare}",
                 separate_tx=True,
                 lock=LockMode.SHARE_UPDATE_EXCLUSIVE,
             ),
@@ -489,43 +466,59 @@ class AlterConstraintEnforced(_TableOp):
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
-        found = any(f.name == self.name for f in tbl.foreign_keys) or any(
-            c.name == self.name for c in tbl.checks
-        )
-        if not found:
+        if not any(c.name == self.name for c in (*tbl.foreign_keys, *tbl.checks)):
             raise MigrationError(
                 f"Cannot apply alter_constraint_enforced: constraint {self.name!r} "
                 f"not found on {self.table!r}"
             )
-        fks = tuple(
-            replace(f, enforced=self.enforced, validated=self.enforced)
-            if f.name == self.name
-            else f
-            for f in tbl.foreign_keys
+        return with_table(
+            snapshot,
+            replace(
+                tbl,
+                foreign_keys=tuple(
+                    replace(f, enforced=self.enforced, validated=self.enforced)
+                    if f.name == self.name
+                    else f
+                    for f in tbl.foreign_keys
+                ),
+                checks=tuple(
+                    replace(c, enforced=self.enforced, validated=self.enforced)
+                    if c.name == self.name
+                    else c
+                    for c in tbl.checks
+                ),
+            ),
         )
-        chks = tuple(
-            replace(c, enforced=self.enforced, validated=self.enforced)
-            if c.name == self.name
-            else c
-            for c in tbl.checks
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        if self.enforced:
+            return ()
+        return (
+            hazard(
+                HazardLevel.BREAKING,
+                "disable_constraint_enforcement",
+                self.table,
+                f"Altering constraint {self.name!r} on {self.table!r} to NOT ENFORCED "
+                "disables database-enforced integrity.",
+                "Pass allow_breaking=True if unenforced metadata-only constraints are intended.",
+            ),
         )
-        return with_table(snapshot, replace(tbl, foreign_keys=fks, checks=chks))
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        return frozenset({dep("table", schema, self.table)})
+        eff, bare = split_table(self.table, schema)
+        return frozenset({dep("table", eff, bare)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        ddl = RustCompiledDdl.alter_constraint_enforced(
-            ctx.schema, self.table, self.name, self.enforced
-        )
+        eff, bare = split_table(self.table, ctx.schema)
+        ddl = RustCompiledDdl.alter_constraint_enforced(eff, bare, self.name, self.enforced)
         mode = "ENFORCED" if self.enforced else "NOT ENFORCED"
         return (
             self._step(
                 ddl,
-                f"Alter constraint {self.name} on {self.table} to {mode}",
-                hazard=HazardLevel.LOCK_SENSITIVE,
+                f"Alter constraint {self.name} on {bare} to {mode}",
+                hazard=HazardLevel.LOCK_SENSITIVE if self.enforced else HazardLevel.BREAKING,
                 retry=True,
             ),
         )
@@ -549,39 +542,29 @@ class CreateIndex(_TableOp):
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        req = {
-            dep("table", schema, self.table),
-            dep("index", schema, self.table, self.index.name, state=DependencyState.ABSENT),
-        }
-        req.update(
-            dep("col", schema, self.table, c)
-            for i, c in enumerate(self.index.columns)
-            if i >= len(self.index.exprs) or self.index.exprs[i] is None
+        eff, bare = split_table(self.table, schema)
+        return frozenset(
+            {
+                dep("table", eff, bare),
+                dep_absent("index", eff, bare, self.index.name),
+                *(
+                    dep("col", eff, bare, c)
+                    for i, c in enumerate(self.index.columns)
+                    if i >= len(self.index.exprs) or self.index.exprs[i] is None
+                ),
+            }
         )
-        return frozenset(req)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff, bare = split_table(self.table, ctx.schema)
         use_concurrent = ctx.online and not ctx.is_new_table and not self.partitioned
         ddl = RustCompiledDdl.create_index(
-            CreateIndexDdlSpec(
-                schema=ctx.schema,
-                table=self.table,
-                name=self.index.name,
-                columns=list(self.index.columns),
-                unique=self.index.unique,
-                nulls_not_distinct=self.index.nulls_not_distinct,
-                concurrently=use_concurrent,
-                where_sql=self.index.where_sql,
-                column_orders=[IndexOrder(o) for o in self.index.column_orders] or None,
-                using=IndexMethod(self.index.using.lower()),
-                opclass=self.index.opclass,
-                exprs=list(self.index.exprs),
-            )
+            index_ddl_spec(eff, bare, self.index, concurrently=use_concurrent)
         )
         return (
             self._step(
                 ddl,
-                f"Create index {self.index.name} on {self.table}",
+                f"Create index {self.index.name} on {bare}",
                 transactional=not use_concurrent,
                 lock=LockMode.SHARE_UPDATE_EXCLUSIVE if use_concurrent else LockMode.SHARE,
             ),
@@ -607,19 +590,20 @@ class DropIndex(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        out = {dep("index", schema, self.table, self.name, state=DependencyState.ABSENT)}
-        if current is not None and self.table in current.tables:
-            for idx in current.tables[self.table].indexes:
+        eff, bare = split_table(self.table, schema)
+        out = {dep_absent("index", eff, bare, self.name)}
+        if current is not None and (
+            tbl := current.tables.get(resolve_table_key(current, self.table))
+        ):
+            for idx in tbl.indexes:
                 if idx.name == self.name:
-                    out.update(
-                        dep("col_dep", schema, self.table, c, state=DependencyState.ABSENT)
-                        for c in idx.columns
-                    )
+                    out.update(dep_absent("col_dep", eff, bare, c) for c in idx.columns)
         return frozenset(out)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff, _ = split_table(self.table, ctx.schema)
         use_concurrent = ctx.online and not self.partitioned
-        ddl = RustCompiledDdl.drop_index(ctx.schema, self.name, concurrently=use_concurrent)
+        ddl = RustCompiledDdl.drop_index(eff, self.name, concurrently=use_concurrent)
         return (
             self._step(
                 ddl,

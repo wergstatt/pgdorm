@@ -1,15 +1,16 @@
 """Round-trip-lean execution: pipeline consecutive migration steps and batch ledger writes."""
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import assert_never
 
-from pgdorm._pgdorm import RustCompiledQuery, ddl_as_query
+from pgdorm._pgdorm import PostgresError, RustCompiledQuery, ddl_as_query
 from pgdorm.enums import ExtractField
 from pgdorm.migrate._catalog import (
     DdlAction,
     MigrationEventTypeEnum,
+    MigrationLockError,
     MigrationStatusEnum,
     MigrationStep,
     PythonAction,
@@ -31,10 +32,12 @@ from pgdorm.migrate._exec._schema import (
     MigrationStepRecord,
 )
 from pgdorm.migrate._plan import MigrationPlan, compile_plan, diff_snapshots
-from pgdorm.model import AnyTable, Expr
+from pgdorm.model import AnyTable, Expr, case
 from pgdorm.query import (
     Executable,
     InsertFromSelect,
+    ResultRow,
+    Select,
     cast,
     extract,
     func,
@@ -45,35 +48,71 @@ from pgdorm.query import (
 from pgdorm.runtime import Pool, Transaction
 
 
+def type_tables(tables: Sequence[AnyTable]) -> tuple[AnyTable, ...]:
+    return tuple(
+        t
+        for t in tables
+        if t.__pg_is_type_table__ and not t.__pg_abstract__ and not t.__pg_read_only__
+    )
+
+
+_MULTI_LOCK_SENTINEL = "pgdorm_lock_busy"
+
+
+def _schema_lock_query(ddl_lock_key: str, lock_schemas: Sequence[str]) -> Select[ResultRow]:
+    multi_keys = sorted(set(lock_schemas))
+    if len(multi_keys) <= 1:
+        return select_expr(func("pg_advisory_xact_lock", func("hashtext", ddl_lock_key)))
+    locks = [
+        func("pg_try_advisory_xact_lock", func("hashtext", f"pgdorm_ddl:{s}"), returns=bool)
+        for s in multi_keys
+    ]
+    all_locked = locks[0]
+    for lk in locks[1:]:
+        all_locked = all_locked & lk
+    return select_expr(
+        cast(case((all_locked, lit("1")), else_=lit(_MULTI_LOCK_SENTINEL)), "int4", returns=int)
+    )
+
+
 async def run_steps_committed(
     tx: Transaction,
     steps: Sequence[MigrationStep],
     *,
     ddl_lock_key: str,
+    lock_schemas: Sequence[str] = (),
     ledger: Sequence[Executable[object]] = (),
+    pre_commit: Callable[[Transaction], Awaitable[None]] | None = None,
 ) -> None:
-    """Run `steps` in `tx` and commit, sharing one pipeline between consecutive SQL steps.
-
-    The DDL advisory lock, every DDL/query step, the `ledger` rows and `COMMIT` ride a single
-    Sync; a Python action flushes the statements queued before it and runs against the open
-    transaction.
-    """
-    lock = select_expr(func("pg_advisory_xact_lock", func("hashtext", ddl_lock_key)))
-    batch: list[RustCompiledQuery] = [tx._compile(lock)]
-    for step in steps:
-        match step.action:
-            case DdlAction(ddl=ddl):
-                batch.append(ddl_as_query(ddl))
-            case QueryAction(query=query):
-                batch.append(query)
-            case PythonAction(fn=fn):
-                await tx._rust.execute_pipeline(batch, commit=False)
-                batch = []
-                await fn(tx)
-            case _:
-                assert_never(step.action)
-    batch.extend(tx._compile(row) for row in ledger)
-    await tx._rust.execute_pipeline(batch, commit=True)
+    """Run `steps` in `tx` and commit, sharing one pipeline between consecutive SQL steps."""
+    batch: list[RustCompiledQuery] = [tx._compile(_schema_lock_query(ddl_lock_key, lock_schemas))]
+    try:
+        for step in steps:
+            match step.action:
+                case DdlAction(ddl=ddl):
+                    batch.append(ddl_as_query(ddl))
+                case QueryAction(query=query):
+                    batch.append(query)
+                case PythonAction(fn=fn):
+                    await tx._rust.execute_pipeline(batch, commit=False)
+                    batch = []
+                    await fn(tx)
+                case _:
+                    assert_never(step.action)
+        batch.extend(tx._compile(row) for row in ledger)
+        if pre_commit is not None:
+            await tx._rust.execute_pipeline(batch, commit=False)
+            await pre_commit(tx)
+            await tx._rust.commit()
+        else:
+            await tx._rust.execute_pipeline(batch, commit=True)
+    except PostgresError as exc:
+        if _MULTI_LOCK_SENTINEL in str(exc):
+            raise MigrationLockError(
+                f"Another migration is currently running on overlapping schema(s) "
+                f"{sorted(set(lock_schemas))!r}"
+            ) from exc
+        raise
     tx._committed = True
 
 
@@ -148,7 +187,7 @@ def _app_schemas(tables: Sequence[AnyTable], default_schema: str) -> tuple[str, 
 
 
 async def introspect_for_tables(
-    pool: Pool,
+    conn: Pool | Transaction,
     target_schema: str,
     tables: Sequence[AnyTable],
     ignore_tables: frozenset[str],
@@ -159,18 +198,18 @@ async def introspect_for_tables(
     eff_schemas = tuple(dict.fromkeys(schemas)) if schemas else _app_schemas(tables, target_schema)
     if len(eff_schemas) > 1:
         return await introspect_schemas(
-            pool,
+            conn,
             eff_schemas,
             default_schema=target_schema,
             ignore_tables=ignore_tables,
             type_tables=tts,
         )
     sch = eff_schemas[0]
-    snap = await introspect_schema(pool, sch, ignore_tables=ignore_tables, type_tables=tts)
-    if sch not in {target_schema, "public"}:
-        existing = await fetch_existing_schemas(pool, (sch,))
-        if existing:
-            return replace(snap, schemas=existing)
+    snap = await introspect_schema(conn, sch, ignore_tables=ignore_tables, type_tables=tts)
+    if sch not in {target_schema, "public"} and (
+        existing := await fetch_existing_schemas(conn, (sch,))
+    ):
+        return replace(snap, schemas=existing)
     return snap
 
 
@@ -189,11 +228,7 @@ class ManagedScope:
 
     @property
     def type_tables(self) -> tuple[AnyTable, ...]:
-        return tuple(
-            t
-            for t in self.tables
-            if t.__pg_is_type_table__ and not t.__pg_abstract__ and not t.__pg_read_only__
-        )
+        return type_tables(self.tables)
 
 
 async def plan_with_snapshot(
@@ -225,7 +260,8 @@ async def plan_with_snapshot(
         skip_live_check=(not live.tables and not scope.ignore_tables),
     )
     canon_desired = await canonicalize_snapshot_with_pg(pool, raw_desired)
-    ops = diff_snapshots(live, raw_desired, canonical_desired=canon_desired)
+    # Declarative table planning manages only tables; leave unmanaged views untouched.
+    ops = diff_snapshots(replace(live, views=()), raw_desired, canonical_desired=canon_desired)
     after_snap = replace(
         canon_desired,
         extensions=tuple(sorted(set(live.extensions) | set(canon_desired.extensions))),

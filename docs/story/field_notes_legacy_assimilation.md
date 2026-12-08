@@ -144,23 +144,29 @@ async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
 
 <!-- dorm:wire assimilating_legacy_hostel -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 150 statements in 36 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 160 statements in 36 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/assimilating_legacy_hostel.sql
 
--- ── round trip 1 · 4 statements pipelined ──
+-- ── round trip 1 · 5 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC;
 -- → 1 row
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 1 row
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
+-- → 2 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
@@ -170,7 +176,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 2 · 9 statements pipelined ──
+-- ── round trip 2 · 10 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -213,6 +219,10 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
 -- → 186 rows
+SELECT polrelid, polname
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC;
 
 -- ── round trip 3 · 5 statements pipelined ──
 SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition, pg_class.reltuples
@@ -316,18 +326,24 @@ FROM pg_catalog.pg_depend
 WHERE objid = ANY($1) AND deptype = ANY($2);
 -- → 4 rows
 
--- ── round trip 9 · 4 statements pipelined ──
+-- ── round trip 9 · 5 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC;
 -- → 1 row
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 1 row
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
+-- → 2 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
@@ -337,7 +353,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 10 · 9 statements pipelined ──
+-- ── round trip 10 · 10 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -380,8 +396,12 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
 -- → 186 rows
+SELECT polrelid, polname
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC;
 
--- … 105 more statements in examples/__wire__/assimilating_legacy_hostel.sql
+-- … 111 more statements in examples/__wire__/assimilating_legacy_hostel.sql
 ```
 
 </details>

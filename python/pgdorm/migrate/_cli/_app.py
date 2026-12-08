@@ -18,7 +18,12 @@ from pgdorm.migrate._assimilate import (
     suggest_adoption_with_options,
 )
 from pgdorm.migrate._catalog import MigrationError, introspect_schema, introspect_schemas
-from pgdorm.migrate._cli._commands import run_app_command, run_init_command, run_new_command
+from pgdorm.migrate._cli._commands import (
+    run_app_command,
+    run_init_command,
+    run_new_command,
+    write_migration_file,
+)
 from pgdorm.migrate._cli._config import import_migration_app, load_pyproject_config
 from pgdorm.migrate._cli._format import format_plan
 from pgdorm.migrate._cli._offline import format_rename_hints, plan_offline
@@ -49,24 +54,17 @@ def _effective_ignore_tables(
     return app.ignore_tables | frozenset(cfg.ignore_tables) | frozenset(common.ignore_tables)
 
 
-def _effective_schemas(app: MigrationApp, common: CommonOptions) -> tuple[str, ...] | None:
+def _effective_schemas(app: MigrationApp, common: CommonOptions) -> tuple[str, ...]:
     if len(common.schemas) > 1:  # pragma: no cover - explicit multi-schema CLI override
         return common.schemas
-    if len(common.schemas) == 1:
-        only = common.schemas[0]
-        table_schemas = {t.__pg_schema__ or only for t in app.tables}
-        if table_schemas <= {only} and app.schemas is None:  # pragma: no cover - single-schema app
-            return common.schemas
-        return tuple(app.schemas) if app.schemas is not None else None
-    return tuple(app.schemas) if app.schemas is not None else None
+    return tuple(app.schemas)
 
 
 def _resolve_dsn(common: CommonOptions, cfg: PyprojectConfig) -> str | None:
-    raw = common.dsn or os.environ.get("DATABASE_URL") or cfg.dsn
-    if not raw:
-        print("Error: no DSN configured. Pass --dsn or set DATABASE_URL.", file=sys.stderr)
-        return None
-    return raw
+    if raw := (common.dsn or os.environ.get("DATABASE_URL") or cfg.dsn):
+        return raw
+    print("Error: no DSN configured. Pass --dsn or set DATABASE_URL.", file=sys.stderr)
+    return None
 
 
 async def _run_doctor(common: CommonOptions, cmd: DoctorCmd, dsn: str) -> int:
@@ -94,10 +92,11 @@ async def _run_audit_schema(common: CommonOptions, cmd: AuditSchemaCmd, dsn: str
             ignore_tables=frozenset(common.ignore_tables),
             include_definitions=cmd.include_definitions,
         )
-    if common.as_json:
-        print(json.dumps(rep.to_dict(include_definitions=cmd.include_definitions), indent=2))
-    else:
-        print(rep.format_text())
+    print(
+        json.dumps(rep.to_dict(include_definitions=cmd.include_definitions), indent=2)
+        if common.as_json
+        else rep.format_text()
+    )
     return 0 if rep.migratable else 3
 
 
@@ -118,10 +117,7 @@ def module_hint_for_path(out_path: Path) -> str:
 
 
 async def _build_strip_prefix_adoption(
-    pool: Pool,
-    target_schema: str,
-    common: CommonOptions,
-    cmd: ScaffoldCmd,
+    pool: Pool, target_schema: str, common: CommonOptions, cmd: ScaffoldCmd
 ) -> AdoptionMap:
     managed = tuple(dict.fromkeys(common.schemas)) if common.schemas else (target_schema,)
     live = (
@@ -182,12 +178,16 @@ async def _run_scaffold(common: CommonOptions, cmd: ScaffoldCmd, dsn: str) -> in
         print(f"Wrote {len(scaf.table_names)} table(s) to {out_path}")
         print(f"Next: pgdorm adopt plan --app {module_hint_for_path(out_path)}:APP")
     elif common.as_json:
-        payload = {
-            "table_names": list(scaf.table_names),
-            "warnings": list(scaf.warnings),
-            "code": scaf.code,
-        }
-        print(json.dumps(payload, indent=2))
+        print(
+            json.dumps(
+                {
+                    "table_names": list(scaf.table_names),
+                    "warnings": list(scaf.warnings),
+                    "code": scaf.code,
+                },
+                indent=2,
+            )
+        )
     else:
         print(scaf.code, end="")
     for w in scaf.warnings:
@@ -219,19 +219,16 @@ def _emit_result(res: CmdResult) -> int:
 
 
 def _run_offline_app(
-    app: MigrationApp,
-    common: CommonOptions,
-    cfg: PyprojectConfig,
-    cmd: PlanCmd | RenderCmd,
+    app: MigrationApp, common: CommonOptions, cfg: PyprojectConfig, cmd: PlanCmd | RenderCmd
 ) -> int:
     target_schema = common.schema or app.schema
     ignore_tables = _effective_ignore_tables(app, common, cfg)
     if isinstance(cmd, PlanCmd):
         plan = plan_offline(app, schema=target_schema, title=cmd.title, ignore_tables=ignore_tables)
         out = format_plan(plan, as_json=common.as_json)
-        if not common.as_json:
-            out += format_rename_hints(plan.ops)
-        return _emit_result(CmdResult(output=out))
+        return _emit_result(
+            CmdResult(output=out if common.as_json else out + format_rename_hints(plan.ops))
+        )
     plan = plan_offline(
         app,
         schema=target_schema,
@@ -241,12 +238,9 @@ def _run_offline_app(
         rename_tables=cmd.rename_tables,
     )
     rendered = render_python_migration(plan, var_name=cmd.var_name)
-    if cmd.out_dir is not None:
-        cmd.out_dir.mkdir(parents=True, exist_ok=True)
-        out_path = cmd.out_dir / f"{plan.slug}.py"
-        out_path.write_text(rendered, encoding="utf-8")
-        return _emit_result(CmdResult(output=f"Wrote {out_path}{format_rename_hints(plan.ops)}"))
-    return _emit_result(CmdResult(output=rendered, trailing_newline=False))
+    return _emit_result(
+        write_migration_file(cmd.out_dir, plan.slug, rendered, suffix=format_rename_hints(plan.ops))
+    )
 
 
 async def _run_online_app(
@@ -292,8 +286,7 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
         dsn = _resolve_dsn(common, cfg)
         return 1 if dsn is None else await _run_standalone(common, cmd, dsn)
 
-    app_target = common.app or cfg.app
-    if not app_target:
+    if not (app_target := common.app or cfg.app):
         print(
             "Error: no app configured. Pass --app module:attr or set "
             "[tool.pgdorm].app in pyproject.toml.",
@@ -329,14 +322,11 @@ async def run_cli(argv: Sequence[str]) -> int:
             )
             return 1
         raise
-    if parsed is None:
-        return 0
-    return await _dispatch(parsed.common, parsed.cmd)
+    return 0 if parsed is None else await _dispatch(parsed.common, parsed.cmd)
 
 
 def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - console entrypoint
-    raw_argv = list(argv) if argv is not None else sys.argv[1:]
-    return asyncio.run(run_cli(raw_argv))
+    return asyncio.run(run_cli(list(argv) if argv is not None else sys.argv[1:]))
 
 
 if __name__ == "__main__":

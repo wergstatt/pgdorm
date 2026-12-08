@@ -10,16 +10,22 @@ FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC
 -- [2]
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 348 rows
+-- [3]
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
+-- [4] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [4] → 4 rows
+-- [5] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -253,16 +259,22 @@ FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC
 -- [2] → 3 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 354 rows
+-- [3]
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
+-- [4] → 354 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [4] → 5 rows
+-- [5] → 5 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -309,11 +321,16 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
--- [9] → 4 rows
+-- [9]
+SELECT polrelid, polname
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC
+-- [10] → 4 rows
 SELECT species_type_id, code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [10] → 4 rows
+-- [11] → 4 rows
 SELECT loyalty_tier_type_id, code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
@@ -342,16 +359,22 @@ FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC
 -- [2] → 3 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 354 rows
+-- [3]
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
+-- [4] → 354 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [4] → 5 rows
+-- [5] → 5 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -398,11 +421,16 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
--- [9] → 4 rows
+-- [9]
+SELECT polrelid, polname
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC
+-- [10] → 4 rows
 SELECT species_type_id, code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [10] → 4 rows
+-- [11] → 4 rows
 SELECT loyalty_tier_type_id, code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
@@ -436,16 +464,22 @@ FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC
 -- [2] → 3 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 354 rows
+-- [3]
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
+-- [4] → 354 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [4] → 5 rows
+-- [5] → 5 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -492,11 +526,16 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
--- [9] → 4 rows
+-- [9]
+SELECT polrelid, polname
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC
+-- [10] → 4 rows
 SELECT species_type_id, code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [10] → 4 rows
+-- [11] → 4 rows
 SELECT loyalty_tier_type_id, code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
@@ -513,16 +552,22 @@ FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC
 -- [2] → 3 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 354 rows
+-- [3]
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
+-- [4] → 354 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [4] → 5 rows
+-- [5] → 5 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -569,11 +614,16 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
--- [9] → 4 rows
+-- [9]
+SELECT polrelid, polname
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC
+-- [10] → 4 rows
 SELECT species_type_id, code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [10] → 4 rows
+-- [11] → 4 rows
 SELECT loyalty_tier_type_id, code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
@@ -642,16 +692,22 @@ FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC
 -- [2] → 3 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 354 rows
+-- [3]
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
+-- [4] → 354 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [4] → 5 rows
+-- [5] → 5 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -698,11 +754,16 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
--- [9] → 4 rows
+-- [9]
+SELECT polrelid, polname
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC
+-- [10] → 4 rows
 SELECT species_type_id, code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [10] → 4 rows
+-- [11] → 4 rows
 SELECT loyalty_tier_type_id, code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
@@ -858,16 +919,22 @@ FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC
 -- [2] → 3 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 354 rows
+-- [3]
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
+-- [4] → 354 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [4] → 5 rows
+-- [5] → 5 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -914,11 +981,16 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
--- [9] → 4 rows
+-- [9]
+SELECT polrelid, polname
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC
+-- [10] → 4 rows
 SELECT species_type_id, code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [10] → 4 rows
+-- [11] → 4 rows
 SELECT loyalty_tier_type_id, code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
@@ -955,16 +1027,22 @@ FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC
 -- [2] → 3 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 354 rows
+-- [3]
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
+-- [4] → 354 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [4] → 5 rows
+-- [5] → 5 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1011,11 +1089,16 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
--- [9] → 4 rows
+-- [9]
+SELECT polrelid, polname
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC
+-- [10] → 4 rows
 SELECT species_type_id, code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [10] → 4 rows
+-- [11] → 4 rows
 SELECT loyalty_tier_type_id, code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC

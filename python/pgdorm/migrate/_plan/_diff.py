@@ -1,4 +1,7 @@
+from collections import Counter
+from collections.abc import Callable, Sequence
 from dataclasses import replace
+from typing import Protocol
 
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
@@ -9,10 +12,8 @@ from pgdorm.migrate._catalog import (
     IndexSnapshot,
     SchemaSnapshot,
     TableSnapshot,
-    TemporalSnapshot,
-    UniqueSnapshot,
     clamp_pg_ident,
-    normalize_sql_expr,
+    normalize_sql_sig,
 )
 from pgdorm.migrate._plan._diff_objects import (
     diff_new_tables,
@@ -112,13 +113,11 @@ def _diff_generated_column(
     altered_type_cols: set[str],
 ) -> tuple[list[MigrationOp], bool]:
     """Diff generated column expression/storage; returns `(ops, replaced_by_drop_add)`."""
-    old_gen_norm = (normalize_sql_expr(old.generated_expr) or "").lower() or None
-    des_gen_norm = (normalize_sql_expr(cmp_col.generated_expr) or "").lower() or None
     gen_depends_on_altered = old.generated_expr is not None and bool(
         expr_referenced_columns(old.generated_expr, cur_col_names) & altered_type_cols
     )
     if (
-        old_gen_norm == des_gen_norm
+        normalize_sql_sig(old.generated_expr) == normalize_sql_sig(cmp_col.generated_expr)
         and old.generated_stored == col.generated_stored
         and not gen_depends_on_altered
     ):
@@ -150,8 +149,7 @@ def _diff_column_nullability(
         return [DropNotNull(table=tname, column=col.name)]
     ops: list[MigrationOp] = []
     if not old.nullable and not col.nullable and old.not_null_constraint is not None:
-        bare_tname = tname.rsplit(".", 1)[-1]
-        raw_nn = f"{bare_tname}_{col.name}_not_null"
+        raw_nn = f"{tname.rsplit('.', 1)[-1]}_{col.name}_not_null"
         pg_default_nn = clamp_pg_ident(raw_nn)
         des_nn = col.not_null_constraint or pg_default_nn
         eff_name = old.not_null_constraint
@@ -181,16 +179,13 @@ _DEFAULT_TEMPORAL_PRECISION: frozendict[str, str] = frozendict(
 def _pg_types_equal(old_ty: str, new_ty: str, *, schema: str) -> bool:
     if old_ty == new_ty:
         return True
-    old_arr, new_arr = old_ty.endswith("[]"), new_ty.endswith("[]")
-    if old_arr != new_arr:
+    if old_ty.endswith("[]") != new_ty.endswith("[]"):
         return False
-    raw_old = old_ty.removesuffix("[]")
-    raw_new = new_ty.removesuffix("[]")
-    old_base = _DEFAULT_TEMPORAL_PRECISION.get(raw_old, raw_old)
-    new_base = _DEFAULT_TEMPORAL_PRECISION.get(raw_new, raw_new)
-    old_q = old_base if "." in old_base else f"{schema}.{old_base}"
-    new_q = new_base if "." in new_base else f"{schema}.{new_base}"
-    return old_q == new_q
+    old_base = _DEFAULT_TEMPORAL_PRECISION.get(old_ty.removesuffix("[]"), old_ty.removesuffix("[]"))
+    new_base = _DEFAULT_TEMPORAL_PRECISION.get(new_ty.removesuffix("[]"), new_ty.removesuffix("[]"))
+    return (old_base if "." in old_base else f"{schema}.{old_base}") == (
+        new_base if "." in new_base else f"{schema}.{new_base}"
+    )
 
 
 def _diff_existing_column(
@@ -254,22 +249,19 @@ def diff_table_columns(
     }
     cur_col_names = set(cur_cols)
     for col in des.columns:
-        old = cur_cols.get(col.name)
-        if old is None:
+        if (old := cur_cols.get(col.name)) is None:
             continue
-        cmp_col = canon_cols[col.name] if canon_cols is not None else col
         ops.extend(
             _diff_existing_column(
                 tname,
                 old,
                 col,
-                cmp_col,
+                canon_cols[col.name] if canon_cols is not None else col,
                 schema=schema,
                 cur_col_names=cur_col_names,
                 altered_type_cols=altered_type_cols,
             )
         )
-
     ops.extend(AddColumn(table=tname, column=col) for col in deferred_generated_cols)
     return ops
 
@@ -289,16 +281,8 @@ def _fk_sig(fk: FkSnapshot, default_schema: str) -> _FkSig:
     )
 
 
-def _unique_sig(uq: UniqueSnapshot) -> tuple[tuple[str, ...], bool]:
-    return (uq.columns, uq.nulls_not_distinct)
-
-
 def _check_sig(chk: CheckSnapshot) -> str:
-    return (normalize_sql_expr(chk.expr_sql) or chk.expr_sql).lower()
-
-
-def _temporal_sig(tc: TemporalSnapshot) -> tuple[tuple[str, ...], str, bool]:
-    return (tc.columns, tc.range_column, tc.is_primary_key)
+    return normalize_sql_sig(chk.expr_sql) or chk.expr_sql
 
 
 def _rename_and_validate(
@@ -327,7 +311,7 @@ def _diff_primary_key(
         return []
     cur_pk, des_pk = cur.pk_columns(), des.pk_columns()
     if cur_pk == des_pk:
-        des_pk_name = des.primary_key_name or (auto_pk_ident(tname, des_pk) if des_pk else None)
+        des_pk_name = des.primary_key_name or (auto_pk_ident(des.name, des_pk) if des_pk else None)
         if cur_pk and cur.primary_key_name and des_pk_name and cur.primary_key_name != des_pk_name:
             return [
                 RenameConstraint(table=tname, old_name=cur.primary_key_name, new_name=des_pk_name)
@@ -335,96 +319,81 @@ def _diff_primary_key(
         return []
     ops: list[MigrationOp] = []
     if cur_pk:
-        pk_name = cur.primary_key_name or clamp_pg_ident(f"{tname}_pkey")
+        pk_name = cur.primary_key_name or clamp_pg_ident(f"{cur.name}_pkey")
         if pk_name not in preserved:
             ops.append(DropConstraint(table=tname, name=pk_name, constraint_kind=ConstraintKind.PK))
     if des_pk:
-        new_pk_name = des.primary_key_name or auto_pk_ident(tname, des_pk)
-        ops.append(AddPrimaryKey(table=tname, name=new_pk_name, columns=des_pk))
-    return ops
-
-
-def _diff_foreign_keys(
-    tname: str,
-    cur: TableSnapshot,
-    des: TableSnapshot,
-    schema: str,
-    preserved: frozenset[str],
-) -> list[MigrationOp]:
-    ops: list[MigrationOp] = []
-    cur_fk_by_sig = {_fk_sig(f, schema): f for f in cur.foreign_keys}
-    des_fk_by_sig = {_fk_sig(f, schema): f for f in des.foreign_keys}
-    for fk_sig, fk in cur_fk_by_sig.items():
-        if fk_sig in des_fk_by_sig:
-            des_fk = des_fk_by_sig[fk_sig]
-            ops.extend(
-                _rename_and_validate(
-                    tname,
-                    fk.name,
-                    des_fk.name,
-                    validated=fk.validated,
-                    cur_enforced=fk.enforced,
-                    des_enforced=des_fk.enforced,
-                )
+        ops.append(
+            AddPrimaryKey(
+                table=tname,
+                name=des.primary_key_name or auto_pk_ident(des.name, des_pk),
+                columns=des_pk,
             )
-        elif fk.name not in preserved:
-            ops.append(DropConstraint(table=tname, name=fk.name, constraint_kind=ConstraintKind.FK))
-    for fk_sig, fk in des_fk_by_sig.items():
-        if fk_sig not in cur_fk_by_sig:
-            ops.append(AddForeignKey(table=tname, fk=fk))
+        )
     return ops
 
 
-def _diff_uniques(
+class _NamedSnapshot(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
+def _diff_by_sig[T: _NamedSnapshot, S](
     tname: str,
-    cur: TableSnapshot,
-    des: TableSnapshot,
-    preserved: frozenset[str],
+    cur_items: Sequence[T],
+    des_items: Sequence[T],
     *,
-    is_part: bool,
+    sig_fn: Callable[[T], S],
+    kind: ConstraintKind,
+    preserved: frozenset[str],
+    add_fn: Callable[[T], MigrationOp],
+    match_fn: Callable[[T, T], list[MigrationOp]],
 ) -> list[MigrationOp]:
+    cur_by_sig = {sig_fn(x): x for x in cur_items}
+    des_by_sig = {sig_fn(x): x for x in des_items}
     ops: list[MigrationOp] = []
-    cur_uq_by_sig = {_unique_sig(u): u for u in cur.unique_constraints}
-    des_uq_by_sig = {_unique_sig(u): u for u in des.unique_constraints}
-    for uq_sig, uq in cur_uq_by_sig.items():
-        if uq_sig in des_uq_by_sig:
-            des_uq = des_uq_by_sig[uq_sig]
-            if uq.name != des_uq.name:
-                ops.append(RenameConstraint(table=tname, old_name=uq.name, new_name=des_uq.name))
-        elif uq.name not in preserved:
-            ops.append(
-                DropConstraint(table=tname, name=uq.name, constraint_kind=ConstraintKind.UNIQUE)
-            )
-    for uq_sig, uq in des_uq_by_sig.items():
-        if uq_sig not in cur_uq_by_sig:
-            ops.append(AddUnique(table=tname, unique=uq, transactional_only=is_part))
+    for sig, cur_x in cur_by_sig.items():
+        if sig in des_by_sig:
+            ops.extend(match_fn(cur_x, des_by_sig[sig]))
+        elif cur_x.name not in preserved:
+            ops.append(DropConstraint(table=tname, name=cur_x.name, constraint_kind=kind))
+    ops.extend(add_fn(des_x) for sig, des_x in des_by_sig.items() if sig not in cur_by_sig)
     return ops
+
+
+def _rename_only(tname: str, old_name: str, new_name: str) -> list[MigrationOp]:
+    return (
+        [RenameConstraint(table=tname, old_name=old_name, new_name=new_name)]
+        if old_name != new_name
+        else []
+    )
 
 
 def _diff_named_checks(
     tname: str,
-    cur_chk_by_name: dict[str, CheckSnapshot],
-    des_chk_by_name: dict[str, CheckSnapshot],
-    canon_chk_by_name: dict[str, CheckSnapshot],
-) -> tuple[list[MigrationOp], set[str], set[str]]:
+    cur_by_name: dict[str, CheckSnapshot],
+    des_by_name: dict[str, CheckSnapshot],
+    canon_by_name: dict[str, CheckSnapshot],
+) -> tuple[list[MigrationOp], set[str]]:
     ops: list[MigrationOp] = []
-    matched_cur: set[str] = set()
-    matched_des: set[str] = set()
-    for name, cur_chk in cur_chk_by_name.items():
-        if name not in des_chk_by_name:
+    matched: set[str] = set()
+    for name, cur_chk in cur_by_name.items():
+        if name not in des_by_name:
             continue
-        des_chk = des_chk_by_name[name]
-        cmp_chk = canon_chk_by_name[name]
-        matched_cur.add(name)
-        matched_des.add(name)
-        if _check_sig(cur_chk) not in (_check_sig(des_chk), _check_sig(cmp_chk)) or (
+        des_chk = des_by_name[name]
+        matched.add(name)
+        if _check_sig(cur_chk) not in (_check_sig(des_chk), _check_sig(canon_by_name[name])) or (
             cur_chk.enforced != des_chk.enforced
         ):
-            ops.append(DropConstraint(table=tname, name=name, constraint_kind=ConstraintKind.CHECK))
-            ops.append(AddCheck(table=tname, check=des_chk))
+            ops.extend(
+                (
+                    DropConstraint(table=tname, name=name, constraint_kind=ConstraintKind.CHECK),
+                    AddCheck(table=tname, check=des_chk),
+                )
+            )
         elif des_chk.enforced and not cur_chk.validated:
             ops.append(ValidateConstraint(table=tname, name=name))
-    return ops, matched_cur, matched_des
+    return ops, matched
 
 
 def _diff_checks(
@@ -436,28 +405,28 @@ def _diff_checks(
 ) -> list[MigrationOp]:
     # Match CHECKs by name first so expression edits with a stable name (including STI
     # auto-generated `chk_<table>_<disc>_variants`) always emit DropConstraint + AddCheck.
-    cur_chk_by_name = {c.name: c for c in cur.checks}
-    des_chk_by_name = {c.name: c for c in des.checks}
-    canon_chk_by_name = {c.name: c for c in (canon_des or des).checks}
-    ops, matched_cur, matched_des = _diff_named_checks(
-        tname, cur_chk_by_name, des_chk_by_name, canon_chk_by_name
+    canon_by_name = {c.name: c for c in (canon_des or des).checks}
+    ops, matched = _diff_named_checks(
+        tname, {c.name: c for c in cur.checks}, {c.name: c for c in des.checks}, canon_by_name
     )
-    rem_cur = [c for c in cur.checks if c.name not in matched_cur]
-    rem_des = [c for c in des.checks if c.name not in matched_des]
+    rem_cur = [c for c in cur.checks if c.name not in matched]
+    rem_des = [c for c in des.checks if c.name not in matched]
     rem_des_by_sig: dict[str, CheckSnapshot] = {}
     for c in rem_des:
         rem_des_by_sig.setdefault(_check_sig(c), c)
-        rem_des_by_sig.setdefault(_check_sig(canon_chk_by_name[c.name]), c)
+        rem_des_by_sig.setdefault(_check_sig(canon_by_name[c.name]), c)
     rem_cur_sigs = {_check_sig(c) for c in rem_cur}
     for chk in rem_cur:
-        sig = _check_sig(chk)
-        if sig in rem_des_by_sig:
-            des_chk = rem_des_by_sig[sig]
+        if (des_chk := rem_des_by_sig.get(_check_sig(chk))) is not None:
             if chk.enforced != des_chk.enforced:
-                ops.append(
-                    DropConstraint(table=tname, name=chk.name, constraint_kind=ConstraintKind.CHECK)
+                ops.extend(
+                    (
+                        DropConstraint(
+                            table=tname, name=chk.name, constraint_kind=ConstraintKind.CHECK
+                        ),
+                        AddCheck(table=tname, check=des_chk),
+                    )
                 )
-                ops.append(AddCheck(table=tname, check=des_chk))
             else:
                 ops.extend(
                     _rename_and_validate(
@@ -473,30 +442,11 @@ def _diff_checks(
             ops.append(
                 DropConstraint(table=tname, name=chk.name, constraint_kind=ConstraintKind.CHECK)
             )
-    for chk in rem_des:
-        if not ({_check_sig(chk), _check_sig(canon_chk_by_name[chk.name])} & rem_cur_sigs):
-            ops.append(AddCheck(table=tname, check=chk))
-    return ops
-
-
-def _diff_temporals(
-    tname: str, cur: TableSnapshot, des: TableSnapshot, preserved: frozenset[str]
-) -> list[MigrationOp]:
-    ops: list[MigrationOp] = []
-    cur_tc_by_sig = {_temporal_sig(t): t for t in cur.temporal_constraints}
-    des_tc_by_sig = {_temporal_sig(t): t for t in des.temporal_constraints}
-    for tc_sig, tc in cur_tc_by_sig.items():
-        if tc_sig in des_tc_by_sig:
-            des_tc = des_tc_by_sig[tc_sig]
-            if tc.name != des_tc.name:
-                ops.append(RenameConstraint(table=tname, old_name=tc.name, new_name=des_tc.name))
-        elif tc.name not in preserved:
-            ops.append(
-                DropConstraint(table=tname, name=tc.name, constraint_kind=ConstraintKind.TEMPORAL)
-            )
-    for tc_sig, tc in des_tc_by_sig.items():
-        if tc_sig not in cur_tc_by_sig:
-            ops.append(AddTemporalConstraint(table=tname, temporal=tc))
+    ops.extend(
+        AddCheck(table=tname, check=chk)
+        for chk in rem_des
+        if not ({_check_sig(chk), _check_sig(canon_by_name[chk.name])} & rem_cur_sigs)
+    )
     return ops
 
 
@@ -512,10 +462,44 @@ def diff_table_constraints(
     preserved = frozenset(des.preserved_constraints)
     return [
         *_diff_primary_key(tname, cur, des, preserved),
-        *_diff_foreign_keys(tname, cur, des, schema, preserved),
-        *_diff_uniques(tname, cur, des, preserved, is_part=is_part),
+        *_diff_by_sig(
+            tname,
+            cur.foreign_keys,
+            des.foreign_keys,
+            sig_fn=lambda f: _fk_sig(f, schema),
+            kind=ConstraintKind.FK,
+            preserved=preserved,
+            add_fn=lambda f: AddForeignKey(table=tname, fk=f),
+            match_fn=lambda old, new: _rename_and_validate(
+                tname,
+                old.name,
+                new.name,
+                validated=old.validated,
+                cur_enforced=old.enforced,
+                des_enforced=new.enforced,
+            ),
+        ),
+        *_diff_by_sig(
+            tname,
+            cur.unique_constraints,
+            des.unique_constraints,
+            sig_fn=lambda u: (u.columns, u.nulls_not_distinct),
+            kind=ConstraintKind.UNIQUE,
+            preserved=preserved,
+            add_fn=lambda u: AddUnique(table=tname, unique=u, transactional_only=is_part),
+            match_fn=lambda old, new: _rename_only(tname, old.name, new.name),
+        ),
         *_diff_checks(tname, cur, des, canon_des, preserved),
-        *_diff_temporals(tname, cur, des, preserved),
+        *_diff_by_sig(
+            tname,
+            cur.temporal_constraints,
+            des.temporal_constraints,
+            sig_fn=lambda t: (t.columns, t.range_column, t.is_primary_key),
+            kind=ConstraintKind.TEMPORAL,
+            preserved=preserved,
+            add_fn=lambda t: AddTemporalConstraint(table=tname, temporal=t),
+            match_fn=lambda old, new: _rename_only(tname, old.name, new.name),
+        ),
     ]
 
 
@@ -559,9 +543,9 @@ def _diff_existing_table(
             canon_des=canon_des,
         )
     )
-    for col in cur.columns:
-        if col.name not in des_cols:
-            ops.append(DropColumn(table=tname, column=col.name))
+    ops.extend(
+        DropColumn(table=tname, column=c.name) for c in cur.columns if c.name not in des_cols
+    )
     ops.extend(diff_table_seeds(tname, cur, des))
     ops.extend(diff_table_comments(tname, cur, des, comment_policy=comment_policy))
     return ops
@@ -604,7 +588,7 @@ def diff_snapshots(
         cur, des = current.tables[tname], desired.tables[tname]
         ops.extend(
             _diff_existing_table(
-                des.name,
+                tname,
                 cur,
                 des,
                 schema=des.schema or schema,
@@ -629,14 +613,49 @@ def detect_drift(recorded: SchemaSnapshot, live: SchemaSnapshot) -> DriftReport:
     # Extensions are create-only: drift is a recorded extension missing live, never an extra one.
     tables_only = replace(live, extensions=recorded.extensions)
     ops = (*extension_ops(live, recorded), *diff_snapshots(recorded, tables_only))
-    items: list[DriftItem] = []
-    for op in ops:
-        if isinstance(op, ValidateConstraint) or (
-            isinstance(op, DropIndex) and (op.table, op.name) in live.invalid_indexes
-        ):
-            continue
-        detail = f"Live DB differs from last recorded snapshot ({op.op_kind})"
-        items.append(DriftItem(kind=op.op_kind, table=op_target_table(op) or "", detail=detail))
+    bare_counts = Counter(k.rsplit(".", 1)[-1] for k in set(recorded.tables) | set(live.tables))
+
+    def _drift_table(raw: str | None) -> str:
+        bare = (raw or "").rsplit(".", 1)[-1]
+        return raw if raw and bare_counts[bare] > 1 else bare
+
+    items = [
+        DriftItem(
+            kind=op.op_kind,
+            table=_drift_table(op_target_table(op)),
+            detail=f"Live DB differs from last recorded snapshot ({op.op_kind})",
+        )
+        for op in ops
+        if not isinstance(op, ValidateConstraint)
+        and not (isinstance(op, DropIndex) and (op.table, op.name) in live.invalid_indexes)
+    ]
+    for tname in sorted(set(recorded.tables) & set(live.tables)):
+        rec_t, live_t = recorded.tables[tname], live.tables[tname]
+        dtbl = _drift_table(tname)
+        if rec_t.type_seeds and not live_t.type_seeds:
+            items.append(
+                DriftItem(
+                    kind="sync_type_table",
+                    table=dtbl,
+                    detail="TypeTable rows differ from last recorded snapshot (all rows missing)",
+                )
+            )
+        if (rec_t.rls_enabled, rec_t.rls_forced) != (live_t.rls_enabled, live_t.rls_forced):
+            items.append(
+                DriftItem(
+                    kind="enable_rls",
+                    table=dtbl,
+                    detail="Row-level security state differs from last recorded snapshot",
+                )
+            )
+        if rec_t.policies != live_t.policies:
+            items.append(
+                DriftItem(
+                    kind="create_policy",
+                    table=dtbl,
+                    detail="Row-level security policies differ from last recorded snapshot",
+                )
+            )
     return DriftReport(
         schema=live.schema,
         items=tuple(items),

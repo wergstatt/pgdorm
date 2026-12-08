@@ -116,10 +116,7 @@ Compute ordered declarative `MigrationOp`s transforming `current` into `desired`
 <!-- dorm:sig pgdorm.migrate:order_ops_by_dependencies -->
 ```python title="signature"
 def order_ops_by_dependencies(
-    ops: Sequence[MigrationOp],
-    *,
-    schema: str,
-    current: SchemaSnapshot | None = None,
+    ops: Sequence[MigrationOp], *, schema: str, current: SchemaSnapshot | None = None
 ) -> list[MigrationOp]: ...
 ```
 <!-- /dorm:sig -->
@@ -164,7 +161,7 @@ CheckSnapshot(*, name: str, expr_sql: str, validated: bool = True)
 <!-- dorm:sig pgdorm.migrate:ColumnSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ColumnSnapshot:
+class ColumnSnapshot(_ToDictMixin):
     name: str
     pg_type: str
     nullable: bool = False
@@ -219,7 +216,7 @@ DriftReport(*, schema: str, items: tuple[pgdorm.migrate._catalog._models.DriftIt
 <!-- dorm:sig pgdorm.migrate:FkSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class FkSnapshot:
+class FkSnapshot(_ToDictMixin):
     name: str
     columns: tuple[str, ...]
     ref_schema: str | None = None
@@ -330,7 +327,7 @@ MigrationStep(*, action: StepAction, description: str, op_kind: str, target_tabl
 <!-- dorm:sig pgdorm.migrate:PartitionSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class PartitionSnapshot:
+class PartitionSnapshot(_ToDictMixin):
     strategy: str
     columns: tuple[str, ...]
 ```
@@ -351,6 +348,7 @@ class PgClass(Table, schema="pg_catalog", read_only=True):
     relispartition: Col[bool] = col()
     relam: Col[int] = fk(PgAm.oid, on_delete=OnDelete.RESTRICT)
     relrowsecurity: Col[bool] = col()
+    relforcerowsecurity: Col[bool] = col()
     reltuples: Col[Float4] = col()
 ```
 
@@ -400,7 +398,7 @@ SchemaSnapshot(*, schema: str, tables: collections.abc.Mapping[str, pgdorm.migra
 <!-- dorm:sig pgdorm.migrate:TableSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TableSnapshot:
+class TableSnapshot(_ToDictMixin):
     name: str
     schema: str | None = None
     columns: tuple[ColumnSnapshot, ...]
@@ -417,6 +415,9 @@ class TableSnapshot:
     type_seeds: tuple[tuple[str, str], ...] = ()
     unlogged: bool = False
     comment: str | None = None
+    rls_enabled: bool = False
+    rls_forced: bool = False
+    policies: tuple[str, ...] = ()
 ```
 
 Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
@@ -538,7 +539,7 @@ Foreign key crossing the closed-world managed-schema boundary (`outward` or `inw
 <!-- dorm:sig pgdorm.migrate:FunctionSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class FunctionSnapshot(_ToDictMixin):
+class FunctionSnapshot(_SqlBodyMixin):
     schema: str
     name: str
     identity_args: str = ""
@@ -554,7 +555,7 @@ Immutable snapshot of a PostgreSQL function, including `identity_args` and `body
 <!-- dorm:sig pgdorm.migrate:ViewSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ViewSnapshot(_ToDictMixin):
+class ViewSnapshot(_SqlBodyMixin):
     schema: str
     name: str
     definition: str = ""
@@ -570,7 +571,7 @@ Immutable snapshot of a PostgreSQL view or materialized view.
 <!-- dorm:sig pgdorm.migrate:TriggerSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TriggerSnapshot(_ToDictMixin):
+class TriggerSnapshot(_SqlBodyMixin):
     schema: str
     table: str
     name: str

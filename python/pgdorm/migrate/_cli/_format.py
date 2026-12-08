@@ -35,30 +35,29 @@ def format_plan(plan: MigrationPlan, *, as_json: bool) -> str:
         return "Schema is up to date (0 steps)."
     lines: list[str] = []
     for i, s in enumerate(plan.steps, start=1):
-        tx_tag = "tx" if s.transactional else "non-tx"
-        lines.append(f"[{i}] ({tx_tag}, {s.lock_mode.label}) {s.description}")
+        lines.append(
+            f"[{i}] ({'tx' if s.transactional else 'non-tx'}, {s.lock_mode.label}) {s.description}"
+        )
         if s.sql:  # pragma: no branch - declarative plan_migration emits SQL steps
             lines.append(f"    {s.sql};")
-    for h in plan.hazards:
-        lines.append(f"HAZARD [{h.level.label.upper()}] {h.code}: {h.message}")
+    lines.extend(f"HAZARD [{h.level.label.upper()}] {h.code}: {h.message}" for h in plan.hazards)
     return "\n".join(lines)
 
 
-def format_drift(
-    report: DriftReport,
-    target_schema: str,
-    *,
-    as_json: bool,
-) -> str:
+def format_drift(report: DriftReport, target_schema: str, *, as_json: bool) -> str:
     if as_json:
-        summary = {
-            "has_baseline": report.has_baseline,
-            "in_sync": report.in_sync,
-            "items": [{"kind": i.kind, "table": i.table, "detail": i.detail} for i in report.items],
-            "invalid_indexes": [list(x) for x in report.invalid_indexes],
-            "unvalidated_constraints": [list(x) for x in report.unvalidated_constraints],
-        }
-        return json.dumps(summary, indent=2)
+        return json.dumps(
+            {
+                "has_baseline": report.has_baseline,
+                "in_sync": report.in_sync,
+                "items": [
+                    {"kind": i.kind, "table": i.table, "detail": i.detail} for i in report.items
+                ],
+                "invalid_indexes": [list(x) for x in report.invalid_indexes],
+                "unvalidated_constraints": [list(x) for x in report.unvalidated_constraints],
+            },
+            indent=2,
+        )
     if not report.has_baseline:  # pragma: no cover - empty-ledger text branch
         return (
             f"No baseline recorded in schema {target_schema!r} "
@@ -67,35 +66,32 @@ def format_drift(
         )
     if report.in_sync:
         return f"Schema {target_schema!r} is in sync with recorded snapshot."
-    lines = [f"Drift detected in schema {target_schema!r}:"]
-    for item in report.items:
-        lines.append(f"  - {item.kind} ({item.table}): {item.detail}")
-    for tname, iname in report.invalid_indexes:  # pragma: no cover - interrupted CONCURRENTLY
-        lines.append(f"  - invalid_index ({tname}): {iname}")
-    for tname, cname in report.unvalidated_constraints:
-        lines.append(f"  - unvalidated_constraint ({tname}): {cname}")
+    lines = [
+        f"Drift detected in schema {target_schema!r}:",
+        *(f"  - {item.kind} ({item.table}): {item.detail}" for item in report.items),
+        *(f"  - invalid_index ({t}): {n}" for t, n in report.invalid_indexes),
+        *(f"  - unvalidated_constraint ({t}): {n}" for t, n in report.unvalidated_constraints),
+    ]
     return "\n".join(lines)
 
 
-def format_history(
-    hist: Sequence[MigrationRecord],
-    *,
-    as_json: bool,
-) -> str:
+def format_history(hist: Sequence[MigrationRecord], *, as_json: bool) -> str:
     if as_json:
-        rows_payload = [
-            {
-                "version": r.version,
-                "title": r.title,
-                "slug": r.slug,
-                "checksum": str(r.checksum),
-                "mode": r.migration_mode_type_id.name,
-                "status": r.migration_status_type_id.name,
-                "duration_ms": r.duration_ms,
-            }
-            for r in hist
-        ]
-        return json.dumps(rows_payload, indent=2)
+        return json.dumps(
+            [
+                {
+                    "version": r.version,
+                    "title": r.title,
+                    "slug": r.slug,
+                    "checksum": str(r.checksum),
+                    "mode": r.migration_mode_type_id.name,
+                    "status": r.migration_status_type_id.name,
+                    "duration_ms": r.duration_ms,
+                }
+                for r in hist
+            ],
+            indent=2,
+        )
     return "\n".join(
         f"{r.version}  {r.migration_mode_type_id.name:<9}  "
         f"{r.migration_status_type_id.name:<11}  {str(r.checksum)[:8]}  "

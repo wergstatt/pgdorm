@@ -59,8 +59,7 @@ class DbOptions:
     dsn: Annotated[
         str | None,
         Parameter(
-            group=_CONN_GROUP,
-            help="PostgreSQL DSN (default: $DATABASE_URL or [tool.pgdorm].dsn).",
+            group=_CONN_GROUP, help="PostgreSQL DSN (default: $DATABASE_URL or [tool.pgdorm].dsn)."
         ),
     ] = None
     schema: Annotated[
@@ -84,13 +83,11 @@ class DbOptions:
     pool_mode: Annotated[
         PoolMode,
         Parameter(
-            group=_CONN_GROUP,
-            help="Connection pool mode (use 'transaction' for PgBouncer).",
+            group=_CONN_GROUP, help="Connection pool mode (use 'transaction' for PgBouncer)."
         ),
     ] = PoolMode.DIRECT
     as_json: Annotated[
-        bool,
-        Parameter(name="--json", negative="", group=_CONN_GROUP, help="Emit JSON output."),
+        bool, Parameter(name="--json", negative="", group=_CONN_GROUP, help="Emit JSON output.")
     ] = False
     migrations_dir: Annotated[
         Path | None,
@@ -128,19 +125,23 @@ class AppOptions:
         return self.db.to_common(app=self.app)
 
 
-def _empty_common() -> CommonOptions:
-    return CommonOptions(
-        app=None,
-        config=None,
-        dsn=None,
-        schema=None,
-        schemas=(),
-        ignore_tables=(),
-        pool_mode=PoolMode.DIRECT,
-        as_json=False,
-        migrations_dir=None,
-    )
-
+type _AllowDestructive = Annotated[
+    bool, Parameter(negative="", help="Permit DESTRUCTIVE operations.")
+]
+type _AllowBreaking = Annotated[bool, Parameter(negative="", help="Permit BREAKING operations.")]
+type _OfflineFlag = Annotated[
+    bool,
+    Parameter(
+        negative="", help="Replay app.migrations in memory instead of connecting to PostgreSQL."
+    ),
+]
+type _AdoptionOpt = Annotated[
+    str | None,
+    Parameter(
+        help="Dotted Python target 'module:attr' for AdoptionMap "
+        "(default: <app_module>:ADOPTION_MAP)."
+    ),
+]
 
 _APP = App(
     name="pgdorm",
@@ -148,23 +149,19 @@ _APP = App(
     version=f"pgdorm {_pgdorm_version()}",
     version_flags=("-V", "--version"),
 )
-
 _MIGRATION_APP = App(
     name="migration",
     help="Versioned migration authoring, upgrades, and history.",
     group=_GROUPS_GROUP,
 )
 _OBJECTS_APP = App(
-    name="objects",
-    help="Canonical SQL object mirror sync and verification.",
-    group=_GROUPS_GROUP,
+    name="objects", help="Canonical SQL object mirror sync and verification.", group=_GROUPS_GROUP
 )
 _ADOPT_APP = App(
     name="adopt",
     help="Brownfield PostgreSQL schema audit, scaffolding, and assimilation.",
     group=_GROUPS_GROUP,
 )
-
 _APP.command(_MIGRATION_APP)
 _APP.command(_OBJECTS_APP)
 _APP.command(_ADOPT_APP)
@@ -180,7 +177,7 @@ def _cmd_init(
     package: Annotated[str, Parameter(help="Python package name (default: dorm).")] = "dorm",
     directory: Annotated[Path, Parameter(name="--dir", help="Target project directory.")] = Path(),
 ) -> ParsedCli:
-    return ParsedCli(common=_empty_common(), cmd=InitCmd(package=package, directory=directory))
+    return ParsedCli(common=CommonOptions(), cmd=InitCmd(package=package, directory=directory))
 
 
 @_APP.command(
@@ -218,10 +215,7 @@ def _cmd_doctor(
     group=_CORE_GROUP,
     help="Show latest applied migration, drift, and pending op count.",
 )
-def _cmd_status(
-    *,
-    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
-) -> ParsedCli:
+def _cmd_status(*, opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions()) -> ParsedCli:
     return ParsedCli(common=opts.to_common(), cmd=StatusCmd())
 
 
@@ -231,47 +225,30 @@ def _cmd_status(
     help="Compare last recorded _pgdorm snapshot against live pg_catalog "
     "(exit 2 on drift, 3 if no baseline; use 'plan' to compare against models).",
 )
-def _cmd_drift(
-    *,
-    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
-) -> ParsedCli:
+def _cmd_drift(*, opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions()) -> ParsedCli:
     return ParsedCli(common=opts.to_common(), cmd=DriftCmd())
 
 
 @_APP.command(
-    name="plan",
-    group=_CORE_GROUP,
-    help="Dry-run schema diff and print PostgreSQL compiled steps.",
+    name="plan", group=_CORE_GROUP, help="Dry-run schema diff and print PostgreSQL compiled steps."
 )
 def _cmd_plan(
     *,
     title: Annotated[str, Parameter(help="Human title for the dry-run plan.")] = "plan",
-    offline: Annotated[
-        bool,
-        Parameter(
-            negative="",
-            help="Replay app.migrations in memory instead of connecting to PostgreSQL.",
-        ),
-    ] = False,
+    offline: _OfflineFlag = False,
     opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
 ) -> ParsedCli:
     return ParsedCli(common=opts.to_common(), cmd=PlanCmd(title=title, offline=offline))
 
 
 @_APP.command(
-    name="sync",
-    group=_CORE_GROUP,
-    help="Zero-file declarative sync encoded directly in _pgdorm.",
+    name="sync", group=_CORE_GROUP, help="Zero-file declarative sync encoded directly in _pgdorm."
 )
 def _cmd_sync(
     *,
     title: Annotated[str, Parameter(help="Human title for the migration.")],
-    allow_destructive: Annotated[
-        bool, Parameter(negative="", help="Permit DESTRUCTIVE operations.")
-    ] = False,
-    allow_breaking: Annotated[
-        bool, Parameter(negative="", help="Permit BREAKING operations.")
-    ] = False,
+    allow_destructive: _AllowDestructive = False,
+    allow_breaking: _AllowBreaking = False,
     allow_drift: Annotated[
         bool, Parameter(negative="", help="Proceed despite live catalog drift.")
     ] = False,
@@ -288,18 +265,14 @@ def _cmd_sync(
     )
 
 
-@_APP.command(
-    name="baseline",
-    group=_CORE_GROUP,
-    help="Adopt an existing schema into _pgdorm.",
-)
+@_APP.command(name="baseline", group=_CORE_GROUP, help="Adopt an existing schema into _pgdorm.")
 def _cmd_baseline(
     *,
     title: Annotated[str, Parameter(help="Human title for the baseline entry.")] = "baseline",
     as_of: Annotated[
         str | None,
         Parameter(
-            help="Optional existing Migration version in app.migrations to mark as the baseline.",
+            help="Optional existing Migration version in app.migrations to mark as the baseline."
         ),
     ] = None,
     opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
@@ -308,8 +281,7 @@ def _cmd_baseline(
 
 
 @_MIGRATION_APP.command(
-    name="new",
-    help="Create an empty/data migration skeleton (no DB connection required).",
+    name="new", help="Create an empty/data migration skeleton (no DB connection required)."
 )
 def _cmd_migration_new(
     *,
@@ -318,12 +290,11 @@ def _cmd_migration_new(
         Path | None, Parameter(help="Directory to write `<version>_<slug>.py` into.")
     ] = None,
 ) -> ParsedCli:
-    return ParsedCli(common=_empty_common(), cmd=NewCmd(title=title, out_dir=out_dir))
+    return ParsedCli(common=CommonOptions(), cmd=NewCmd(title=title, out_dir=out_dir))
 
 
 @_MIGRATION_APP.command(
-    name="render",
-    help="Render a `pgm.Migration` Python value from current diff.",
+    name="render", help="Render a `pgm.Migration` Python value from current diff."
 )
 def _cmd_migration_render(
     *,
@@ -335,13 +306,7 @@ def _cmd_migration_render(
     var_name: Annotated[
         str | None, Parameter(help="Python variable name for the rendered migration.")
     ] = None,
-    offline: Annotated[
-        bool,
-        Parameter(
-            negative="",
-            help="Replay app.migrations in memory instead of connecting to PostgreSQL.",
-        ),
-    ] = False,
+    offline: _OfflineFlag = False,
     rename: Annotated[
         tuple[str, ...],
         Parameter(
@@ -373,18 +338,11 @@ def _cmd_migration_render(
     )
 
 
-@_MIGRATION_APP.command(
-    name="upgrade",
-    help="Apply code-defined `pgm.Migration` values.",
-)
+@_MIGRATION_APP.command(name="upgrade", help="Apply code-defined `pgm.Migration` values.")
 def _cmd_migration_upgrade(
     *,
-    allow_destructive: Annotated[
-        bool, Parameter(negative="", help="Permit DESTRUCTIVE operations.")
-    ] = False,
-    allow_breaking: Annotated[
-        bool, Parameter(negative="", help="Permit BREAKING operations.")
-    ] = False,
+    allow_destructive: _AllowDestructive = False,
+    allow_breaking: _AllowBreaking = False,
     allow_newer_migrations: Annotated[
         bool,
         Parameter(
@@ -404,21 +362,14 @@ def _cmd_migration_upgrade(
     )
 
 
-@_MIGRATION_APP.command(
-    name="history",
-    help="Print DB-stored migration history.",
-)
+@_MIGRATION_APP.command(name="history", help="Print DB-stored migration history.")
 def _cmd_migration_history(
-    *,
-    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
+    *, opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions()
 ) -> ParsedCli:
     return ParsedCli(common=opts.to_common(), cmd=HistoryCmd())
 
 
-@_OBJECTS_APP.command(
-    name="sync",
-    help="Sync canonical SQL object mirror to disk.",
-)
+@_OBJECTS_APP.command(name="sync", help="Sync canonical SQL object mirror to disk.")
 def _cmd_objects_sync(
     *,
     prune: Annotated[
@@ -434,21 +385,14 @@ def _cmd_objects_sync(
     return ParsedCli(common=opts.to_common(), cmd=ObjectsSyncCmd(prune=prune))
 
 
-@_OBJECTS_APP.command(
-    name="check",
-    help="Check canonical SQL object mirror against live catalog.",
-)
+@_OBJECTS_APP.command(name="check", help="Check canonical SQL object mirror against live catalog.")
 def _cmd_objects_check(
-    *,
-    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
+    *, opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions()
 ) -> ParsedCli:
     return ParsedCli(common=opts.to_common(), cmd=ObjectsCheckCmd())
 
 
-@_ADOPT_APP.command(
-    name="audit",
-    help="Audit a PostgreSQL schema for assimilation readiness.",
-)
+@_ADOPT_APP.command(name="audit", help="Audit a PostgreSQL schema for assimilation readiness.")
 def _cmd_adopt_audit(
     *,
     include_definitions: Annotated[
@@ -462,20 +406,15 @@ def _cmd_adopt_audit(
     db: Annotated[DbOptions, Parameter(name="*")] = DbOptions(),
 ) -> ParsedCli:
     return ParsedCli(
-        common=db.to_common(),
-        cmd=AuditSchemaCmd(include_definitions=include_definitions),
+        common=db.to_common(), cmd=AuditSchemaCmd(include_definitions=include_definitions)
     )
 
 
-@_ADOPT_APP.command(
-    name="scaffold",
-    help="Generate pgdorm models + AdoptionMap.",
-)
+@_ADOPT_APP.command(name="scaffold", help="Generate pgdorm models + AdoptionMap.")
 def _cmd_adopt_scaffold(
     *,
     mode: Annotated[
-        ScaffoldMode,
-        Parameter(help="Scaffolding mode (default: assimilate)."),
+        ScaffoldMode, Parameter(help="Scaffolding mode (default: assimilate).")
     ] = ScaffoldMode.ASSIMILATE,
     type_table: Annotated[
         tuple[str, ...],
@@ -512,14 +451,13 @@ def _cmd_adopt_scaffold(
         SurrogatePkType,
         Parameter(
             help="Surrogate PK type for tables lacking a compliant <table_name>_id key "
-            "(default: bigint).",
+            "(default: bigint)."
         ),
     ] = SurrogatePkType.BIGINT,
     out: Annotated[
         str | None,
         Parameter(
-            help="Output Python file path (or directory, writing <dir>/models.py); "
-            "default: stdout.",
+            help="Output Python file path (or directory, writing <dir>/models.py); default: stdout."
         ),
     ] = None,
     db: Annotated[DbOptions, Parameter(name="*")] = DbOptions(),
@@ -539,27 +477,17 @@ def _cmd_adopt_scaffold(
     )
 
 
-@_ADOPT_APP.command(
-    name="plan",
-    help="Validate AdoptionMap and dry-run plan + impacts.",
-)
+@_ADOPT_APP.command(name="plan", help="Validate AdoptionMap and dry-run plan + impacts.")
 def _cmd_adopt_plan(
     *,
-    adoption: Annotated[
-        str | None,
-        Parameter(
-            help="Dotted Python target 'module:attr' for AdoptionMap "
-            "(default: <app_module>:ADOPTION_MAP).",
-        ),
-    ] = None,
+    adoption: _AdoptionOpt = None,
     title: Annotated[
         str, Parameter(help="Human title for the planned adoption migration (default: assimilate).")
     ] = "assimilate",
     output_format: Annotated[
         AdoptOutputFormat,
         Parameter(
-            name="--format",
-            help="Output format for the plan and impact report (default: text).",
+            name="--format", help="Output format for the plan and impact report (default: text)."
         ),
     ] = AdoptOutputFormat.TEXT,
     opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
@@ -571,18 +499,11 @@ def _cmd_adopt_plan(
 
 
 @_ADOPT_APP.command(
-    name="apply",
-    help="Validate AdoptionMap, plan assimilation, and apply to PostgreSQL.",
+    name="apply", help="Validate AdoptionMap, plan assimilation, and apply to PostgreSQL."
 )
 def _cmd_adopt_apply(
     *,
-    adoption: Annotated[
-        str | None,
-        Parameter(
-            help="Dotted Python target 'module:attr' for AdoptionMap "
-            "(default: <app_module>:ADOPTION_MAP).",
-        ),
-    ] = None,
+    adoption: _AdoptionOpt = None,
     title: Annotated[
         str, Parameter(help="Human title for the applied adoption migration (default: assimilate).")
     ] = "assimilate",
@@ -590,18 +511,8 @@ def _cmd_adopt_apply(
         bool,
         Parameter(negative="", help="Print the planned SQL statements without executing them."),
     ] = False,
-    allow_destructive: Annotated[
-        bool,
-        Parameter(
-            negative="", help="Permit DESTRUCTIVE operations (DROP TABLE, DROP COLUMN, etc.)."
-        ),
-    ] = False,
-    allow_breaking: Annotated[
-        bool,
-        Parameter(
-            negative="", help="Permit BREAKING operations (type narrowing, unsafe rewrites)."
-        ),
-    ] = False,
+    allow_destructive: _AllowDestructive = False,
+    allow_breaking: _AllowBreaking = False,
     allow_unmapped_drops: Annotated[
         bool,
         Parameter(negative="", help="Permit dropping unmapped tables or columns during adoption."),

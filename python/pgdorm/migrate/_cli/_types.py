@@ -16,14 +16,14 @@ class PyprojectConfig:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CommonOptions:
-    app: str | None
-    config: Path | None
-    dsn: str | None
-    schema: str | None
+    app: str | None = None
+    config: Path | None = None
+    dsn: str | None = None
+    schema: str | None = None
     schemas: tuple[str, ...] = ()
-    ignore_tables: tuple[str, ...]
-    pool_mode: PoolMode
-    as_json: bool
+    ignore_tables: tuple[str, ...] = ()
+    pool_mode: PoolMode = PoolMode.DIRECT
+    as_json: bool = False
     migrations_dir: Path | None = None
 
 

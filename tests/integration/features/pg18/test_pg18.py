@@ -396,7 +396,9 @@ async def test_not_enforced_constraints_ddl_introspect_and_alter_roundtrip(pg_db
         pgm.AddCheck(table="room", check=replace(weight_ck, enforced=True, validated=True)),
     )
     m_en = pgm.Migration(version="20261206_aaaaab", title="enforce_room_constraints", ops=ops_en)
-    await pgm.upgrade_schema(pg_db, (m_init, m_en), schema="ops", schemas=("core", "ops"))
+    await pgm.upgrade_schema(
+        pg_db, (m_init, m_en), schema="ops", schemas=("core", "ops"), allow_breaking=True
+    )
 
     live_en = await pgm.introspect_schema(pg_db, "ops")
     assert pgm.diff_snapshots(live_en, snap_en, canonical_desired=canon_en) == ()
@@ -440,7 +442,12 @@ async def test_not_enforced_constraints_ddl_introspect_and_alter_roundtrip(pg_db
         ),
     )
     await pgm.upgrade_schema(
-        pg_db, (m_init, m_en, m_off), schema="ops", schemas=("core", "ops"), online=True
+        pg_db,
+        (m_init, m_en, m_off),
+        schema="ops",
+        schemas=("core", "ops"),
+        online=True,
+        allow_breaking=True,
     )
     live_relaxed = await pgm.introspect_schema(pg_db, "ops")
     fks = {f.name: f for f in live_relaxed.tables["room"].foreign_keys}

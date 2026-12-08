@@ -6,6 +6,7 @@ from pgdorm.migrate._catalog._models import (
     IndexSnapshot,
     MigrationError,
     UnmanagedIndexSnapshot,
+    ViewSnapshot,
     normalize_sql_expr,
 )
 from pgdorm.migrate._catalog._pg_catalog import (
@@ -24,7 +25,7 @@ from pgdorm.migrate._catalog._pooler import (
     unmanaged_index_reason,
 )
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
-from pgdorm.query import ResultRow, select
+from pgdorm.query import ResultRow, func, select
 from pgdorm.runtime import Pool, Transaction
 
 _FALSE = False
@@ -53,8 +54,7 @@ def filter_extension_rels(
             and not bool(is_part_raw)
         )
     )
-    user_rels = [r for r in raw_rels if as_int(r[0]) not in ext_owner_by_oid]
-    return user_rels, ext_owned_tables
+    return [r for r in raw_rels if as_int(r[0]) not in ext_owner_by_oid], ext_owned_tables
 
 
 async def fetch_existing_schemas(
@@ -76,16 +76,14 @@ type _ExtFkRef = tuple[str, str, str, str, str, tuple[str, ...]]
 
 def _collect_external_fk_refs(desired: SchemaSnapshot) -> list[_ExtFkRef]:
     internal = {(tbl.schema or desired.schema, tbl.name) for tbl in desired.tables.values()}
-    ext_refs: list[_ExtFkRef] = []
-    for tbl in desired.tables.values():
-        t_schema = tbl.schema or desired.schema
-        for fk in tbl.foreign_keys:
-            r_schema = fk.ref_schema or t_schema
-            if (r_schema, fk.ref_table) not in internal:
-                ext_refs.append(
-                    (t_schema, tbl.name, fk.name, r_schema, fk.ref_table, fk.ref_columns)
-                )
-    return ext_refs
+    return [
+        (t_schema, tbl.name, fk.name, r_schema, fk.ref_table, fk.ref_columns)
+        for tbl in desired.tables.values()
+        for t_schema in (tbl.schema or desired.schema,)
+        for fk in tbl.foreign_keys
+        for r_schema in (fk.ref_schema or t_schema,)
+        if (r_schema, fk.ref_table) not in internal
+    ]
 
 
 def _verify_external_fk_refs(
@@ -113,22 +111,19 @@ async def validate_external_fks(conn: Pool | Transaction, desired: SchemaSnapsho
     ext_refs = _collect_external_fk_refs(desired)
     if not ext_refs:
         return
-    ref_schemas = sorted({r[3] for r in ext_refs})
-    ref_tables = sorted({r[4] for r in ext_refs})
     rel_rows = await conn.all(
         select(PgClass)
         .columns(PgClass.oid, PgNamespace.nspname, PgClass.relname)
         .join(PgNamespace)
         .where(
-            PgNamespace.nspname.in_any(ref_schemas)
-            & PgClass.relname.in_any(ref_tables)
+            PgNamespace.nspname.in_any(sorted({r[3] for r in ext_refs}))
+            & PgClass.relname.in_any(sorted({r[4] for r in ext_refs}))
             & PgClass.relkind.in_any(["r", "p"])
         )
     )
     oid_by_key = {(str(r[1]), str(r[2])): as_int(r[0]) for r in rel_rows}
-    found_oids = sorted(oid_by_key.values())
     cols_by_oid: dict[int, set[str]] = defaultdict(set)
-    if found_oids:
+    if found_oids := sorted(oid_by_key.values()):
         attr_rows = await conn.all(
             select(PgAttribute)
             .columns(PgAttribute.attrelid, PgAttribute.attname)
@@ -149,12 +144,20 @@ class IntrospectedRel:
     schema: str
     relname: str
     relpersistence: str
+    rls_enabled: bool = False
+    rls_forced: bool = False
 
 
 async def fetch_schemas_rels_and_exts(
     conn: Pool | Transaction, schemas: Sequence[str]
-) -> tuple[tuple[str, ...], list[IntrospectedRel], dict[int, str], tuple[str, ...]]:
-    """Wave 1: fetch namespaces, tables, and extension owners across all target schemas in 1 RTT."""
+) -> tuple[
+    tuple[str, ...],
+    list[IntrospectedRel],
+    dict[int, str],
+    tuple[str, ...],
+    tuple[ViewSnapshot, ...],
+]:
+    """Wave 1: fetch namespaces, tables, views, and extension owners across all schemas in 1 RTT."""
     schema_list = list(dict.fromkeys(schemas))
     async with catalog_pipeline(conn) as pipe:
         h_ns = pipe.add(
@@ -165,13 +168,33 @@ async def fetch_schemas_rels_and_exts(
         )
         h_rels = pipe.add(
             select(PgClass)
-            .columns(PgClass.oid, PgNamespace.nspname, PgClass.relname, PgClass.relpersistence)
+            .columns(
+                PgClass.oid,
+                PgNamespace.nspname,
+                PgClass.relname,
+                PgClass.relpersistence,
+                PgClass.relrowsecurity,
+                PgClass.relforcerowsecurity,
+            )
             .join(PgNamespace)
             .where(
                 PgNamespace.nspname.in_any(schema_list)
                 & PgClass.relkind.in_any(["r", "p"])
                 & (PgClass.relispartition == _FALSE)
             )
+            .order_by(PgNamespace.nspname.asc(), PgClass.relname.asc())
+        )
+        h_views = pipe.add(
+            select(PgClass)
+            .columns(
+                PgClass.oid,
+                PgNamespace.nspname,
+                PgClass.relname,
+                PgClass.relkind,
+                func("pg_catalog.pg_get_viewdef", PgClass.oid),
+            )
+            .join(PgNamespace)
+            .where(PgNamespace.nspname.in_any(schema_list) & PgClass.relkind.in_any(["v", "m"]))
             .order_by(PgNamespace.nspname.asc(), PgClass.relname.asc())
         )
         h_ext_deps = pipe.add(
@@ -189,11 +212,26 @@ async def fetch_schemas_rels_and_exts(
     existing = tuple(str(r[0]) for r in h_ns.all())
     rels = [
         IntrospectedRel(
-            oid=as_int(r[0]), schema=str(r[1]), relname=str(r[2]), relpersistence=str(r[3])
+            oid=as_int(r[0]),
+            schema=str(r[1]),
+            relname=str(r[2]),
+            relpersistence=str(r[3]),
+            rls_enabled=bool(r[4]),
+            rls_forced=bool(r[5]),
         )
         for r in h_rels.all()
     ]
-    return existing, rels, ext_owners, tuple(str(r[1]) for r in ext_rows)
+    views = tuple(
+        ViewSnapshot(
+            schema=str(r[1]),
+            name=str(r[2]),
+            materialized=(str(r[3]) == "m"),
+            definition=str(r[4] or ""),
+        )
+        for r in h_views.all()
+        if as_int(r[0]) not in ext_owners
+    )
+    return existing, rels, ext_owners, tuple(str(r[1]) for r in ext_rows), views
 
 
 def classify_table_indexes(

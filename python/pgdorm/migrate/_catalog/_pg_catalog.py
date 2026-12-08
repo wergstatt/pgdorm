@@ -27,6 +27,7 @@ class PgClass(Table, schema="pg_catalog", read_only=True):
     relispartition: Col[bool] = col()
     relam: Col[int] = fk(PgAm.oid, on_delete=OnDelete.RESTRICT)
     relrowsecurity: Col[bool] = col()
+    relforcerowsecurity: Col[bool] = col()
     reltuples: Col[Float4] = col()
 
 

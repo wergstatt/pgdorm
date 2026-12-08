@@ -40,13 +40,6 @@ async def test_programmable_ops_reject_arbitrary_raw_sql_and_enforce_hazards(
     assert len(remaining) == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "apply_ddl executes multi-statement payloads via IndexSnapshot.opclass and "
-        "CheckSnapshot.expr_sql, deleting all rows from core.region"
-    ),
-)
 async def test_apply_ddl_rejects_multi_statement_payloads_in_index_opclass_and_check(
     pg_db: TestDB,
 ) -> None:
@@ -88,10 +81,6 @@ async def test_apply_ddl_rejects_multi_statement_payloads_in_index_opclass_and_c
     assert len(await pg_db.all(pg.select(Region))) == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="upgrade_schema accepts schema='_pgdorm' and alters _pgdorm.migration directly",
-)
 async def test_upgrade_schema_rejects_reserved_pgdorm_target_schema(pg_db: TestDB) -> None:
     await pg_db.create_schema("core", if_not_exists=True)
     await pgm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
@@ -114,13 +103,6 @@ async def test_upgrade_schema_rejects_reserved_pgdorm_target_schema(pg_db: TestD
     assert "extra_meta" not in col_names
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "diff_snapshots and compile_plan key table schemas by bare name, compiling "
-        "ALTER TABLE tenant_b.region DROP COLUMN instead of tenant_a.region"
-    ),
-)
 async def test_multi_schema_same_table_name_mutation_targets_only_intended_schema(
     pg_db: TestDB,
 ) -> None:
@@ -158,14 +140,6 @@ async def test_multi_schema_same_table_name_mutation_targets_only_intended_schem
     assert [c.name for c in snap_b.tables["region"].columns] == ["region_id", "code", "extra_note"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Default hazard gates allow DropConstraint (UNKNOWN/CHECK), "
-        "AlterConstraintEnforced(enforced=False), SyncTypeTable(prune=True), "
-        "and LOGGED->UNLOGGED table persistence downgrade"
-    ),
-)
 async def test_hazard_gates_block_integrity_and_durability_downgrades(pg_db: TestDB) -> None:
     await pg_db.create_schema("core", if_not_exists=True)
     await pgm.sync_schema(pg_db, (Region, Dormitory, RoomCategoryType), title="init", schema="core")

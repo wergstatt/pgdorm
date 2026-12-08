@@ -3,7 +3,7 @@ from dataclasses import dataclass, replace
 from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl
-from pgdorm.enums import IndexMethod, IndexOrder, PartitionStrategy
+from pgdorm.enums import PartitionStrategy
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
     DdlColSpec,
@@ -17,11 +17,11 @@ from pgdorm.migrate._catalog import (
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
+    validate_sql_fragment,
 )
 from pgdorm.migrate._plan._expr_rewrite import rewrite_table_column_refs
 from pgdorm.migrate._plan._op_base import (
     CompileContext,
-    CreateIndexDdlSpec,
     OperationDependency,
     _BaseOp,
     _TableOp,
@@ -29,11 +29,15 @@ from pgdorm.migrate._plan._op_base import (
     dep,
     dep_absent,
     fk_spec,
+    hazard,
     ident_len_hazards,
+    index_ddl_spec,
     index_function_ddls,
     rename_in_tuple,
     require_table,
+    resolve_table_key,
     sequence_ddls_for_columns,
+    split_table,
     uq_cols_key,
     with_table,
 )
@@ -79,12 +83,12 @@ class DropSchema(_BaseOp):
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return (
-            MigrationHazard(
-                level=HazardLevel.DESTRUCTIVE,
-                code="drop_schema",
-                table=None,
-                message=f"Dropping schema {self.schema!r} permanently deletes all objects in it.",
-                suggestion="Pass allow_destructive=True after verifying no active readers.",
+            hazard(
+                HazardLevel.DESTRUCTIVE,
+                "drop_schema",
+                None,
+                f"Dropping schema {self.schema!r} permanently deletes all objects in it.",
+                "Pass allow_destructive=True after verifying no active readers.",
             ),
         )
 
@@ -111,7 +115,7 @@ class CreateTable(_BaseOp):
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = self.table
-        if tbl.name in snapshot.tables:
+        if resolve_table_key(snapshot, tbl.name, tbl.schema) in snapshot.tables:
             raise MigrationError(f"Cannot apply create_table: {tbl.name!r} already exists")
         defer_set = set(self.defer_fks)
         created = (
@@ -131,14 +135,13 @@ class CreateTable(_BaseOp):
     ) -> frozenset[OperationDependency]:
         tbl = self.table
         eff = tbl.schema or schema
-        out: set[OperationDependency] = {dep("table", eff, tbl.name)}
-        out.update(dep("col", eff, tbl.name, c.name) for c in tbl.columns)
-        pk_cols = tuple(c.name for c in tbl.columns if c.primary_key)
-        if pk_cols:
+        out = {
+            dep("table", eff, tbl.name),
+            *(dep("col", eff, tbl.name, c.name) for c in tbl.columns),
+            *(dep("unique", eff, tbl.name, uq_cols_key(u.columns)) for u in tbl.unique_constraints),
+        }
+        if pk_cols := tuple(c.name for c in tbl.columns if c.primary_key):
             out.add(dep("unique", eff, tbl.name, uq_cols_key(pk_cols)))
-        out.update(
-            dep("unique", eff, tbl.name, uq_cols_key(u.columns)) for u in tbl.unique_constraints
-        )
         return frozenset(out)
 
     def requires(
@@ -146,10 +149,7 @@ class CreateTable(_BaseOp):
     ) -> frozenset[OperationDependency]:
         tbl, defer_set = self.table, set(self.defer_fks)
         eff = tbl.schema or schema
-        req: set[OperationDependency] = {
-            dep("schema", eff, ""),
-            dep_absent("table", eff, tbl.name),
-        }
+        req = {dep("schema", eff, ""), dep_absent("table", eff, tbl.name)}
         for fk in tbl.foreign_keys:
             rs = fk.ref_schema or eff
             if fk.name in defer_set or (rs == eff and fk.ref_table == tbl.name):
@@ -162,6 +162,8 @@ class CreateTable(_BaseOp):
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         tbl = self.table
         eff_schema, defer = tbl.schema or ctx.schema, frozenset(self.defer_fks)
+        for chk in tbl.checks:
+            validate_sql_fragment(chk.expr_sql, label=f"CHECK {chk.name!r}")
         part = (
             PartitionBy(
                 strategy=PartitionStrategy(tbl.partition_by.strategy.lower()),
@@ -173,9 +175,8 @@ class CreateTable(_BaseOp):
         seq_before, seq_after = sequence_ddls_for_columns(
             tbl.columns, table_schema=eff_schema, table_name=tbl.name
         )
-        fn_ddls = index_function_ddls(tbl)
         ddls = [
-            *fn_ddls,
+            *index_function_ddls(tbl),
             *seq_before,
             RustCompiledDdl.create_table(
                 CreateTableDdlSpec(
@@ -192,22 +193,7 @@ class CreateTable(_BaseOp):
             ),
             *seq_after,
             *(
-                RustCompiledDdl.create_index(
-                    CreateIndexDdlSpec(
-                        schema=eff_schema,
-                        table=tbl.name,
-                        name=i.name,
-                        columns=list(i.columns),
-                        unique=i.unique,
-                        nulls_not_distinct=i.nulls_not_distinct,
-                        concurrently=False,
-                        where_sql=i.where_sql,
-                        column_orders=[IndexOrder(o) for o in i.column_orders] or None,
-                        using=IndexMethod(i.using.lower()),
-                        opclass=i.opclass,
-                        exprs=list(i.exprs),
-                    )
-                )
+                RustCompiledDdl.create_index(index_ddl_spec(eff_schema, tbl.name, i))
                 for i in tbl.indexes
             ),
         ]
@@ -222,70 +208,67 @@ class DropTable(_TableOp):
     cascade: bool = False
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        require_table(snapshot, self.table, self.op_kind)
-        return replace(
-            snapshot, tables={k: v for k, v in snapshot.tables.items() if k != self.table}
-        )
+        require_table(snapshot, self.table, self.op_kind, schema=self.schema)
+        key = resolve_table_key(snapshot, self.table, self.schema)
+        return replace(snapshot, tables={k: v for k, v in snapshot.tables.items() if k != key})
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return (
-            MigrationHazard(
-                level=HazardLevel.DESTRUCTIVE,
-                code="drop_table",
-                table=self.table,
-                message=f"Dropping table {self.table!r} permanently deletes all rows.",
-                suggestion="Pass allow_destructive=True after verifying no active readers.",
+            hazard(
+                HazardLevel.DESTRUCTIVE,
+                "drop_table",
+                self.table,
+                f"Dropping table {self.table!r} permanently deletes all rows.",
+                "Pass allow_destructive=True after verifying no active readers.",
             ),
         )
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        return frozenset({dep_absent("table", schema, self.table)})
+        eff, bare = split_table(self.table, schema, self.schema)
+        return frozenset({dep_absent("table", eff, bare)})
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        return frozenset({dep_absent("incoming_fk", schema, self.table)})
+        eff, bare = split_table(self.table, schema, self.schema)
+        return frozenset({dep_absent("incoming_fk", eff, bare)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        ddl = RustCompiledDdl.drop_table(
-            self.schema or ctx.schema, self.table, cascade=self.cascade
-        )
-        return (
-            self._step(ddl, f"Drop table {self.table}", hazard=HazardLevel.DESTRUCTIVE, retry=True),
-        )
+        eff, bare = split_table(self.table, ctx.schema, self.schema)
+        ddl = RustCompiledDdl.drop_table(eff, bare, cascade=self.cascade)
+        return (self._step(ddl, f"Drop table {bare}", hazard=HazardLevel.DESTRUCTIVE, retry=True),)
 
 
 def _rewrite_renamed_table_snapshot(
     tbl: TableSnapshot, old_name: str, new_name: str, new_fks: tuple[FkSnapshot, ...]
 ) -> TableSnapshot:
     t_rename = (old_name, new_name)
-    rewritten_cols = tuple(
-        replace(
-            c,
-            generated_expr=rewrite_table_column_refs(c.generated_expr, {}, table_rename=t_rename),
-        )
-        if c.generated_expr is not None
-        else c
-        for c in tbl.columns
-    )
-    rewritten_chks = tuple(
-        replace(ck, expr_sql=rewrite_table_column_refs(ck.expr_sql, {}, table_rename=t_rename))
-        for ck in tbl.checks
-    )
-    rewritten_idxs = tuple(
-        replace(i, where_sql=rewrite_table_column_refs(i.where_sql, {}, table_rename=t_rename))
-        if i.where_sql is not None
-        else i
-        for i in tbl.indexes
-    )
     return replace(
         tbl,
         name=new_name,
-        columns=rewritten_cols,
-        checks=rewritten_chks,
-        indexes=rewritten_idxs,
+        columns=tuple(
+            replace(
+                c,
+                generated_expr=rewrite_table_column_refs(
+                    c.generated_expr, {}, table_rename=t_rename
+                ),
+            )
+            if c.generated_expr is not None
+            else c
+            for c in tbl.columns
+        ),
+        checks=tuple(
+            replace(ck, expr_sql=rewrite_table_column_refs(ck.expr_sql, {}, table_rename=t_rename))
+            for ck in tbl.checks
+        ),
+        indexes=tuple(
+            replace(i, where_sql=rewrite_table_column_refs(i.where_sql, {}, table_rename=t_rename))
+            if i.where_sql is not None
+            else i
+            for i in tbl.indexes
+        ),
         foreign_keys=new_fks,
     )
 
@@ -303,12 +286,7 @@ class RenameTable(_BaseOp):
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         eff_schema = self.schema or snapshot.schema
-        old_key = (
-            f"{eff_schema}.{self.old_name}"
-            if self.old_name not in snapshot.tables
-            and f"{eff_schema}.{self.old_name}" in snapshot.tables
-            else self.old_name
-        )
+        old_key = resolve_table_key(snapshot, self.old_name, self.schema)
         new_key = f"{eff_schema}.{self.new_name}" if "." in old_key else self.new_name
         tbl = require_table(snapshot, self.old_name, self.op_kind, schema=self.schema)
         if new_key in snapshot.tables:
@@ -335,15 +313,13 @@ class RenameTable(_BaseOp):
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return (
             *ident_len_hazards(self.new_name, self.old_name),
-            MigrationHazard(
-                level=HazardLevel.BREAKING,
-                code="rename_table",
-                table=self.old_name,
-                message=(
-                    f"Renaming table {self.old_name!r} -> {self.new_name!r} breaks older "
-                    "application replicas still querying the old table name."
-                ),
-                suggestion="Coordinate deploy or pass allow_breaking=True.",
+            hazard(
+                HazardLevel.BREAKING,
+                "rename_table",
+                self.old_name,
+                f"Renaming table {self.old_name!r} -> {self.new_name!r} breaks older "
+                "application replicas still querying the old table name.",
+                "Coordinate deploy or pass allow_breaking=True.",
             ),
         )
 
@@ -357,8 +333,14 @@ class RenameTable(_BaseOp):
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         ddl = RustCompiledDdl.rename_table(self.schema or ctx.schema, self.old_name, self.new_name)
-        desc = f"Rename table {self.old_name} -> {self.new_name}"
-        return (self._step(ddl, desc, hazard=HazardLevel.BREAKING, retry=True),)
+        return (
+            self._step(
+                ddl,
+                f"Rename table {self.old_name} -> {self.new_name}",
+                hazard=HazardLevel.BREAKING,
+                retry=True,
+            ),
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -370,57 +352,38 @@ class RenameConstraint(_TableOp):
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
-        matched = False
-        pk_name = tbl.primary_key_name
-        if pk_name == self.old_name:
-            pk_name = self.new_name
-            matched = True
-        fks = tuple(
-            replace(f, name=self.new_name) if f.name == self.old_name else f
-            for f in tbl.foreign_keys
+        pk_name = self.new_name if tbl.primary_key_name == self.old_name else tbl.primary_key_name
+        updated = replace(
+            tbl,
+            primary_key_name=pk_name,
+            foreign_keys=tuple(
+                replace(f, name=self.new_name) if f.name == self.old_name else f
+                for f in tbl.foreign_keys
+            ),
+            unique_constraints=tuple(
+                replace(u, name=self.new_name) if u.name == self.old_name else u
+                for u in tbl.unique_constraints
+            ),
+            checks=tuple(
+                replace(c, name=self.new_name) if c.name == self.old_name else c for c in tbl.checks
+            ),
+            temporal_constraints=tuple(
+                replace(t, name=self.new_name) if t.name == self.old_name else t
+                for t in tbl.temporal_constraints
+            ),
+            columns=tuple(
+                replace(c, not_null_constraint=self.new_name)
+                if c.not_null_constraint == self.old_name
+                else c
+                for c in tbl.columns
+            ),
         )
-        uqs = tuple(
-            replace(u, name=self.new_name) if u.name == self.old_name else u
-            for u in tbl.unique_constraints
-        )
-        chks = tuple(
-            replace(c, name=self.new_name) if c.name == self.old_name else c for c in tbl.checks
-        )
-        tcs = tuple(
-            replace(t, name=self.new_name) if t.name == self.old_name else t
-            for t in tbl.temporal_constraints
-        )
-        cols = tuple(
-            replace(c, not_null_constraint=self.new_name)
-            if c.not_null_constraint == self.old_name
-            else c
-            for c in tbl.columns
-        )
-        matched = (
-            matched
-            or fks != tbl.foreign_keys
-            or uqs != tbl.unique_constraints
-            or chks != tbl.checks
-            or tcs != tbl.temporal_constraints
-            or cols != tbl.columns
-        )
-        if not matched:
+        if updated == tbl and self.old_name != self.new_name:
             raise MigrationError(
                 f"Cannot apply rename_constraint: constraint {self.old_name!r} not found on "
                 f"{self.table!r}"
             )
-        return with_table(
-            snapshot,
-            replace(
-                tbl,
-                columns=cols,
-                primary_key_name=pk_name,
-                foreign_keys=fks,
-                unique_constraints=uqs,
-                checks=chks,
-                temporal_constraints=tcs,
-            ),
-        )
+        return with_table(snapshot, updated)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.new_name, self.table)
@@ -428,27 +391,27 @@ class RenameConstraint(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
+        eff, bare = split_table(self.table, schema)
         return frozenset(
             {
-                dep("constraint", schema, self.table, self.old_name, state=DependencyState.ABSENT),
-                dep("constraint", schema, self.table, self.new_name),
+                dep("constraint", eff, bare, self.old_name, state=DependencyState.ABSENT),
+                dep("constraint", eff, bare, self.new_name),
             }
         )
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        return frozenset({dep("table", schema, self.table)})
+        eff, bare = split_table(self.table, schema)
+        return frozenset({dep("table", eff, bare)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        ddl = RustCompiledDdl.rename_constraint(
-            ctx.schema, self.table, self.old_name, self.new_name
-        )
+        eff, bare = split_table(self.table, ctx.schema)
+        ddl = RustCompiledDdl.rename_constraint(eff, bare, self.old_name, self.new_name)
         return (
             self._step(
                 ddl,
-                f"Rename constraint {self.old_name} to {self.new_name} on {self.table}",
-                lock=LockMode.ACCESS_EXCLUSIVE,
+                f"Rename constraint {self.old_name} to {self.new_name} on {bare}",
                 hazard=HazardLevel.LOCK_SENSITIVE,
                 retry=True,
             ),
@@ -479,25 +442,24 @@ class RenameIndex(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
+        eff, bare = split_table(self.table, schema)
         return frozenset(
-            {
-                dep("index", schema, self.table, self.old_name, state=DependencyState.ABSENT),
-                dep("index", schema, self.table, self.new_name),
-            }
+            {dep_absent("index", eff, bare, self.old_name), dep("index", eff, bare, self.new_name)}
         )
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        return frozenset({dep("table", schema, self.table)})
+        eff, bare = split_table(self.table, schema)
+        return frozenset({dep("table", eff, bare)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        ddl = RustCompiledDdl.rename_index(ctx.schema, self.old_name, self.new_name)
+        eff, bare = split_table(self.table, ctx.schema)
+        ddl = RustCompiledDdl.rename_index(eff, self.old_name, self.new_name)
         return (
             self._step(
                 ddl,
-                f"Rename index {self.old_name} to {self.new_name} on {self.table}",
-                lock=LockMode.ACCESS_EXCLUSIVE,
+                f"Rename index {self.old_name} to {self.new_name} on {bare}",
                 hazard=HazardLevel.LOCK_SENSITIVE,
                 retry=True,
             ),
@@ -505,61 +467,56 @@ class RenameIndex(_TableOp):
 
 
 def _rename_table_column_refs(tbl: TableSnapshot, old: str, new: str) -> TableSnapshot:
-    col_map = {old: new}
-    t_names = (tbl.name,)
-    new_cols = tuple(
-        replace(
-            c,
-            name=new if c.name == old else c.name,
-            generated_expr=(
-                rewrite_table_column_refs(c.generated_expr, col_map, table_names=t_names)
-                if c.generated_expr is not None
-                else None
-            ),
-        )
-        for c in tbl.columns
-    )
-    new_uqs = tuple(
-        replace(u, columns=rename_in_tuple(u.columns, old, new)) for u in tbl.unique_constraints
-    )
-    new_chks = tuple(
-        replace(ck, expr_sql=rewrite_table_column_refs(ck.expr_sql, col_map, table_names=t_names))
-        for ck in tbl.checks
-    )
-    new_tcs = tuple(
-        replace(
-            tc,
-            columns=rename_in_tuple(tc.columns, old, new),
-            range_column=new if tc.range_column == old else tc.range_column,
-        )
-        for tc in tbl.temporal_constraints
-    )
-    new_idxs = tuple(
-        replace(
-            i,
-            columns=rename_in_tuple(i.columns, old, new),
-            where_sql=(
-                rewrite_table_column_refs(i.where_sql, col_map, table_names=t_names)
-                if i.where_sql is not None
-                else None
-            ),
-        )
-        for i in tbl.indexes
-    )
-    new_part = (
-        replace(tbl.partition_by, columns=rename_in_tuple(tbl.partition_by.columns, old, new))
-        if tbl.partition_by is not None
-        else None
-    )
+    col_map, t_names = {old: new}, (tbl.name,)
     return replace(
         tbl,
-        columns=new_cols,
+        columns=tuple(
+            replace(
+                c,
+                name=new if c.name == old else c.name,
+                generated_expr=(
+                    rewrite_table_column_refs(c.generated_expr, col_map, table_names=t_names)
+                    if c.generated_expr is not None
+                    else None
+                ),
+            )
+            for c in tbl.columns
+        ),
         primary_key_columns=rename_in_tuple(tbl.primary_key_columns, old, new),
-        unique_constraints=new_uqs,
-        checks=new_chks,
-        temporal_constraints=new_tcs,
-        indexes=new_idxs,
-        partition_by=new_part,
+        unique_constraints=tuple(
+            replace(u, columns=rename_in_tuple(u.columns, old, new)) for u in tbl.unique_constraints
+        ),
+        checks=tuple(
+            replace(
+                ck, expr_sql=rewrite_table_column_refs(ck.expr_sql, col_map, table_names=t_names)
+            )
+            for ck in tbl.checks
+        ),
+        temporal_constraints=tuple(
+            replace(
+                tc,
+                columns=rename_in_tuple(tc.columns, old, new),
+                range_column=new if tc.range_column == old else tc.range_column,
+            )
+            for tc in tbl.temporal_constraints
+        ),
+        indexes=tuple(
+            replace(
+                i,
+                columns=rename_in_tuple(i.columns, old, new),
+                where_sql=(
+                    rewrite_table_column_refs(i.where_sql, col_map, table_names=t_names)
+                    if i.where_sql is not None
+                    else None
+                ),
+            )
+            for i in tbl.indexes
+        ),
+        partition_by=(
+            replace(tbl.partition_by, columns=rename_in_tuple(tbl.partition_by.columns, old, new))
+            if tbl.partition_by is not None
+            else None
+        ),
     )
 
 
@@ -572,12 +529,8 @@ class RenameColumn(_TableOp):
     schema: str | None = None
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        eff_schema = self.schema or snapshot.schema
-        target_key = (
-            f"{eff_schema}.{self.table}"
-            if self.table not in snapshot.tables and f"{eff_schema}.{self.table}" in snapshot.tables
-            else self.table
-        )
+        eff_schema, bare = split_table(self.table, snapshot.schema, self.schema)
+        target_key = resolve_table_key(snapshot, self.table, self.schema)
         tbl = require_table(snapshot, self.table, self.op_kind, schema=self.schema)
         col_map = tbl.column_map()
         if self.old_name not in col_map:
@@ -603,8 +556,7 @@ class RenameColumn(_TableOp):
                     ),
                     ref_columns=(
                         rename_in_tuple(fk.ref_columns, self.old_name, self.new_name)
-                        if (fk.ref_schema or cur_schema) == eff_schema
-                        and fk.ref_table == self.table
+                        if (fk.ref_schema or cur_schema) == eff_schema and fk.ref_table == bare
                         else fk.ref_columns
                     ),
                 )
@@ -616,37 +568,31 @@ class RenameColumn(_TableOp):
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return (
             *ident_len_hazards(self.new_name, self.table),
-            MigrationHazard(
-                level=HazardLevel.BREAKING,
-                code="rename_column",
-                table=self.table,
-                message=(
-                    f"Renaming {self.table}.{self.old_name} -> {self.new_name} breaks older "
-                    "replicas still selecting the old column name."
-                ),
-                suggestion="Coordinate deploy or pass allow_breaking=True.",
+            hazard(
+                HazardLevel.BREAKING,
+                "rename_column",
+                self.table,
+                f"Renaming {self.table}.{self.old_name} -> {self.new_name} breaks older "
+                "replicas still selecting the old column name.",
+                "Coordinate deploy or pass allow_breaking=True.",
             ),
         )
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff = self.schema or schema
+        eff, bare = split_table(self.table, schema, self.schema)
         return frozenset(
-            {
-                dep_absent("col", eff, self.table, self.old_name),
-                dep("col", eff, self.table, self.new_name),
-            }
+            {dep_absent("col", eff, bare, self.old_name), dep("col", eff, bare, self.new_name)}
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        ddl = RustCompiledDdl.rename_column(
-            self.schema or ctx.schema, self.table, self.old_name, self.new_name
-        )
+        eff, bare = split_table(self.table, ctx.schema, self.schema)
+        ddl = RustCompiledDdl.rename_column(eff, bare, self.old_name, self.new_name)
         return (
             self._step(
                 ddl,
-                f"Rename column {self.table}.{self.old_name} -> {self.new_name}",
+                f"Rename column {bare}.{self.old_name} -> {self.new_name}",
                 hazard=HazardLevel.BREAKING,
                 retry=True,
             ),
