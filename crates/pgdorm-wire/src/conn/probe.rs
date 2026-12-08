@@ -396,8 +396,10 @@ impl PgConn {
                 continue;
             }
 
+            for idx in err_idx..slots.len() {
+                record_failed_visible_slot(&slots[idx], &flush.pending[idx], &mut metrics);
+            }
             if let Some(SlotKind::UserExec { user_idx }) = failed_kind {
-                record_failed_visible_slot(&slots[err_idx], &flush.pending[err_idx], &mut metrics);
                 if let WireError::Postgres(ref mut pg) = err {
                     pg.stmt_index = if items.len() > 1 {
                         Some(user_idx)
