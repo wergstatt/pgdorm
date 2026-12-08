@@ -2,6 +2,7 @@ import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import groupby
 from typing import Protocol, TypedDict, cast, runtime_checkable
 
 from pgdorm._pgdorm import RustExecutedStmt, RustPoolStats, RustTraceRecorder, RustWireFlush
@@ -61,21 +62,21 @@ class WireFlushInfo:
     error_message: str | None = None
 
 
-def _executed_stmt_from_raw(s: RustExecutedStmt) -> ExecutedStmtInfo:
-    return ExecutedStmtInfo(
-        sql=s.sql,
-        op_tag=s.op_tag,
-        shape_hash=s.shape_hash,
-        prepared_hit=s.prepared_hit,
-        rows=s.rows,
-        rows_affected=s.rows_affected,
-    )
-
-
 def wire_flush_from_raw(ev: RustWireFlush) -> WireFlushInfo:
+    raw_stmts: list[RustExecutedStmt] = ev.statements
     return WireFlushInfo(
         wave_index=ev.wave_index,
-        statements=tuple(_executed_stmt_from_raw(s) for s in ev.statements),
+        statements=tuple(
+            ExecutedStmtInfo(
+                sql=s.sql,
+                op_tag=s.op_tag,
+                shape_hash=s.shape_hash,
+                prepared_hit=s.prepared_hit,
+                rows=s.rows,
+                rows_affected=s.rows_affected,
+            )
+            for s in raw_stmts
+        ),
         sync_count=ev.sync_count,
         bytes_sent=ev.bytes_sent,
         bytes_recv=ev.bytes_recv,
@@ -171,29 +172,21 @@ class Trace:
         if threshold < 2:
             raise ValueError("threshold must be >= 2")
         patterns: list[NPlusOnePattern] = []
-        run_hash: int | None = None
-        run_count, run_tag, run_sql = 0, None, ""
-
-        def _flush_run() -> None:
-            if run_hash is not None and run_count >= threshold:
+        for shape, grp in groupby(
+            self._events,
+            key=lambda ev: (
+                ev.statements[0].shape_hash
+                if len(ev.statements) == 1 and ev.statements[0].shape_hash != 0
+                else None
+            ),
+        ):
+            if shape is not None and len(items := list(grp)) >= threshold:
+                first = items[0].statements[0]
                 patterns.append(
                     NPlusOnePattern(
-                        count=run_count, shape_hash=run_hash, op_tag=run_tag, sql=run_sql
+                        count=len(items), shape_hash=shape, op_tag=first.op_tag, sql=first.sql
                     )
                 )
-
-        for ev in self._events:
-            if len(ev.statements) == 1 and ev.statements[0].shape_hash != 0:
-                st = ev.statements[0]
-                if st.shape_hash == run_hash:
-                    run_count += 1
-                else:
-                    _flush_run()
-                    run_hash, run_count, run_tag, run_sql = st.shape_hash, 1, st.op_tag, st.sql
-            else:
-                _flush_run()
-                run_hash, run_count = None, 0
-        _flush_run()
         return patterns
 
     def assert_no_n_plus_1(self, *, threshold: int = 3) -> None:
@@ -212,14 +205,15 @@ class Trace:
             f"{self.rtts} RTTs, {total_us / 1000:.2f} ms) ──"
         ]
         for i, ev in enumerate(self._events, start=1):
-            hits = sum(1 for s in ev.statements if s.prepared_hit)
+            hits = sum(s.prepared_hit for s in ev.statements)
             lines.append(
                 f"Flush {i} ({ev.sync_count} RTT | {ev.bytes_sent} B sent / {ev.bytes_recv} B recv "
                 f"| prepared hits: {hits}/{len(ev.statements)})"
             )
             for j, st in enumerate(ev.statements, start=1):
-                lines.append(f"  [{j}] {st.sql}")
-                lines.append(f"      -> {st.rows} rows (affected: {st.rows_affected})")
+                lines.extend(
+                    (f"  [{j}] {st.sql}", f"      -> {st.rows} rows (affected: {st.rows_affected})")
+                )
         return "\n".join(lines)
 
 
@@ -228,39 +222,32 @@ def _norm_plan_text(text: str) -> str:
 
 
 def _format_plan_header(node: PlanNode, depth: int) -> str:
-    header = node.node_type
-    if node.operation is not None:
-        header += f" ({node.operation})"
-    elif node.join_type is not None:
-        header += f" ({node.join_type})"
+    parts = [node.node_type]
+    if (tag := node.operation or node.join_type) is not None:
+        parts.append(f"({tag})")
     if node.index_name is not None:
-        header += f" using {node.index_name}"
+        parts.append(f"using {node.index_name}")
     if node.relation_name is not None:
-        header += f" on {node.relation_name}"
+        parts.append(f"on {node.relation_name}")
     if node.scan_direction and node.scan_direction != "Forward":
-        header += f" [{node.scan_direction}]"
-    if node.parent_relationship and depth > 0:
-        header = f"[{node.parent_relationship}] {header}"
-    return header
+        parts.append(f"[{node.scan_direction}]")
+    header = " ".join(parts)
+    return (
+        f"[{node.parent_relationship}] {header}"
+        if node.parent_relationship and depth > 0
+        else header
+    )
 
 
 def _render_plan_node(node: PlanNode, depth: int) -> list[str]:
-    pad = "  " * depth
     prefix = "-> " if depth > 0 else ""
-    lines = [f"{pad}{prefix}{_format_plan_header(node, depth)}"]
+    lines = [f"{'  ' * depth}{prefix}{_format_plan_header(node, depth)}"]
     detail_pad = "  " * (depth + 1) + ("   " if depth > 0 else "")
     if node.sort_key:
         keys = ", ".join(_norm_plan_text(k) for k in node.sort_key)
         lines.append(f"{detail_pad}sort_key: [{keys}]")
-    for val, label in (
-        (node.index_cond, "index_cond"),
-        (node.recheck_cond, "recheck_cond"),
-        (node.hash_cond, "hash_cond"),
-        (node.merge_cond, "merge_cond"),
-        (node.join_filter, "join_filter"),
-        (node.filter, "filter"),
-    ):
-        if val is not None:
+    for label in ("index_cond", "recheck_cond", "hash_cond", "merge_cond", "join_filter", "filter"):
+        if (val := getattr(node, label)) is not None:
             lines.append(f"{detail_pad}{label}: {_norm_plan_text(val)}")
     for child in node.plans:
         lines.extend(_render_plan_node(child, depth + 1))
@@ -279,10 +266,7 @@ class ExplainPlan:
 
     def _walk(self, node: PlanNode | None = None) -> list[PlanNode]:
         cur = self.root if node is None else node
-        out = [cur]
-        for child in cur.plans:
-            out.extend(self._walk(child))
-        return out
+        return [cur, *(desc for child in cur.plans for desc in self._walk(child))]
 
     @property
     def node_types(self) -> list[str]:
@@ -297,15 +281,16 @@ class ExplainPlan:
         return self.root.total_cost
 
     def summary(self) -> str:
-        parts: list[str] = []
-        for n in self._walk():
-            if n.index_name is not None:
-                parts.append(f"{n.node_type} using {n.index_name}")
-            elif n.relation_name is not None:
-                parts.append(f"{n.node_type} on {n.relation_name}")
-            else:
-                parts.append(n.node_type)
-        return " -> ".join(parts)
+        return " -> ".join(
+            f"{n.node_type} using {n.index_name}"
+            if n.index_name is not None
+            else (
+                f"{n.node_type} on {n.relation_name}"
+                if n.relation_name is not None
+                else n.node_type
+            )
+            for n in self._walk()
+        )
 
     def assert_no_seq_scan(self, *, except_tables: Iterable[type[Table]] = ()) -> None:
         allowed = {t.__pg_table__ for t in except_tables}

@@ -150,7 +150,7 @@ class Pipeline:
             by_name=by_name,
             exclude=exclude,
         ):
-            self._entries.append((compiled, PipeHandle[ResultRow](None)))
+            self._add_compiled(compiled)
 
     def wave(self, builder: Callable[[Pipeline], None]) -> Callable[[Pipeline], None]:
         self._waves.append(builder)

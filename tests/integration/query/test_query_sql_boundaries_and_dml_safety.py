@@ -231,13 +231,6 @@ async def test_merge_using_rows_with_array_column_preserves_row_cardinality_and_
     assert [a[0] for a in actions] == ["UPDATE", "UPDATE"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "UPDATE ... FROM, DELETE ... USING, and MERGE ... USING omit STI variant discriminators "
-        "on source tables, mutating and deleting rows matched by non-CardPayment variants"
-    ),
-)
 async def test_dml_source_relations_enforce_sti_variant_discriminator(dorm_db: TestDB) -> None:
     await seed_full_dorm(dorm_db)
     card_payments = await dorm_db.all(pg.select(CardPayment))

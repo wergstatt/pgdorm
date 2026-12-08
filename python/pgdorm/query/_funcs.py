@@ -107,14 +107,16 @@ def avg(col: ColBase | ExprBase, *, distinct: bool = False) -> Expr[Decimal | No
     return make_func_expr("avg", [col], pg_type="numeric", distinct=distinct)
 
 
+def _col_pg_type(expr: object) -> str | None:
+    return expr.pg_type if isinstance(expr, ColBase) else None
+
+
 def min[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
-    pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr("min", [col], pg_type=pg_ty)
+    return make_func_expr("min", [col], pg_type=_col_pg_type(col))
 
 
 def max[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
-    pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr("max", [col], pg_type=pg_ty)
+    return make_func_expr("max", [col], pg_type=_col_pg_type(col))
 
 
 def grouping(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> Expr[int]:
@@ -151,8 +153,7 @@ def _offset_window_fn[T: PgValue](
         args.append(make_lit_expr(1 if offset is None else offset, pg_type="int4"))
     if default is not None:
         args.append(default)
-    pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr(fn_name, args, pg_type=pg_ty)
+    return make_func_expr(fn_name, args, pg_type=_col_pg_type(col))
 
 
 def lag[T: PgValue](
@@ -172,13 +173,11 @@ def lead[T: PgValue](
 
 
 def first_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
-    pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr("first_value", [col], pg_type=pg_ty)
+    return make_func_expr("first_value", [col], pg_type=_col_pg_type(col))
 
 
 def last_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
-    pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr("last_value", [col], pg_type=pg_ty)
+    return make_func_expr("last_value", [col], pg_type=_col_pg_type(col))
 
 
 def _normalize_order_by(
@@ -196,7 +195,7 @@ def array_agg[T: PgValue](
     filter: Expr[bool] | None = None,
 ) -> Expr[list[T] | None]:
     """Emit PostgreSQL `array_agg([DISTINCT] expr [ORDER BY ...]) [FILTER (WHERE ...)]`."""
-    in_ty = expr.pg_type if isinstance(expr, ColBase) else None
+    in_ty = _col_pg_type(expr)
     return make_func_expr(
         "array_agg",
         (expr,),
@@ -258,18 +257,19 @@ def bool_or(
     return make_func_expr("bool_or", (expr,), pg_type="bool", filter_expr=filter)
 
 
+def _percentile_arg(fraction: float | ValueExpr[float]) -> ExprArg:
+    return make_lit_expr(fraction, pg_type="float8") if isinstance(fraction, float) else fraction
+
+
 def percentile_cont(
     fraction: float | ValueExpr[float],
     *,
     order_by: OrderSpec | ColBase | Sequence[OrderSpec | ColBase],
 ) -> Expr[float | None]:
     """Emit PostgreSQL `percentile_cont(fraction) WITHIN GROUP (ORDER BY ...)`."""
-    arg: ExprArg = (
-        make_lit_expr(fraction, pg_type="float8") if isinstance(fraction, float) else fraction
-    )
     return make_func_expr(
         "percentile_cont",
-        (arg,),
+        (_percentile_arg(fraction),),
         pg_type="float8",
         within_group=_normalize_order_by(order_by),
     )
@@ -281,12 +281,9 @@ def percentile_disc[T: PgValue](
     order_by: OrderSpec | ColBase | Sequence[OrderSpec | ColBase],
 ) -> Expr[T | None]:
     """Emit PostgreSQL `percentile_disc(fraction) WITHIN GROUP (ORDER BY ...)`."""
-    arg: ExprArg = (
-        make_lit_expr(fraction, pg_type="float8") if isinstance(fraction, float) else fraction
-    )
     return make_func_expr(
         "percentile_disc",
-        (arg,),
+        (_percentile_arg(fraction),),
         within_group=_normalize_order_by(order_by),
     )
 

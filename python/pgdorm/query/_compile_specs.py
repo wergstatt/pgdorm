@@ -103,7 +103,7 @@ class CteCycleSpec:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CteCompileSpec:
     name: str
-    columns: list[str]
+    columns: list[str] = field(default_factory=list)
     recursive: bool = False
     materialized: bool | None = None
     base: RustCompiledQuery
@@ -127,6 +127,19 @@ class CtiStepCompileSpec:
     disc_name: str | None = None
     extra_cols: list[CtiColBindSpec]
     returning_cols: list[str]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _EmptyWindowSpec:
+    partition_by: list[RustExpr] = field(default_factory=list)
+    order_by: Sequence[OrderSpec] | None = None
+    frame: None = None
+    agg_order_by: Sequence[OrderSpec] | None = None
+    within_group: Sequence[OrderSpec] | None = None
+
+
+EMPTY_WINDOW_SPEC = _EmptyWindowSpec()
+INNER_JOIN = JoinKind.INNER
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

@@ -1,6 +1,6 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import Self
+from typing import Literal, Self
 
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.enums import RowLockMode, _require_opt_enum
@@ -15,6 +15,7 @@ from pgdorm.model import (
 from pgdorm.query._by_name import (
     apply_explicit_conflict_sets,
     auto_conflict_sets,
+    validate_writable_columns,
 )
 from pgdorm.query._compile_specs import InsertFromSelectCompileSpec, OnConflictCompileSpec
 from pgdorm.query._compose import SetOpBase, WithQuery
@@ -23,25 +24,15 @@ from pgdorm.query._select_cols import Executable, UpdateValue, _ReturningMixin
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class OnConflictDoNothing:
+class OnConflictSpec:
+    action: Literal["do_nothing", "do_update", "do_select"]
     target: tuple[str, ...]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class OnConflictDoUpdate:
-    target: tuple[str, ...]
-    sets: tuple[tuple[str, UpdateValue], ...]
+    sets: tuple[tuple[str, UpdateValue], ...] = ()
     where: Expr[bool] | None = None
+    lock: RowLockMode | None = None
     auto_cols: frozenset[str] = frozenset()
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class OnConflictDoSelect:
-    target: tuple[str, ...]
-    lock: RowLockMode | None = None
-
-
-type OnConflictSpec = OnConflictDoNothing | OnConflictDoUpdate | OnConflictDoSelect
 type InsertSourceQuery = Select[object] | SetOpBase | WithQuery[object]
 
 
@@ -61,7 +52,7 @@ def _build_on_conflict_do_update(
     table: type[Table],
     target: tuple[ColBase, ...],
     opts: _ConflictUpdateOpts,
-) -> OnConflictDoUpdate:
+) -> OnConflictSpec:
     if not target:
         raise QueryBuildError("on_conflict_do_update requires at least one conflict target column")
     seen_targets: set[str] = set()
@@ -95,22 +86,25 @@ def _build_on_conflict_do_update(
         assignments=opts.assignments,
         sets=opts.sets,
     )
-    if gen := [n for n in merged if table.__pg_columns__[n].generated is not None]:
-        raise QueryBuildError(f"Cannot UPDATE generated column {gen[0]!r} in on_conflict_do_update")
+    validate_writable_columns(table, merged, "on_conflict_do_update")
     if not merged:
         raise QueryBuildError(
             "on_conflict_do_update requires update_cols=... or at least one column assignment"
         )
     ordered = tuple((name, merged[name]) for name in table.__pg_column_order__ if name in merged)
-    return OnConflictDoUpdate(
-        target=target_names, sets=ordered, where=opts.where, auto_cols=frozenset(auto_cols)
+    return OnConflictSpec(
+        action="do_update",
+        target=target_names,
+        sets=ordered,
+        where=opts.where,
+        auto_cols=frozenset(auto_cols),
     )
 
 
 def _refine_on_conflict(
     table: type[Table], spec: OnConflictSpec | None, present_cols: frozenset[str]
 ) -> OnConflictSpec | None:
-    if not isinstance(spec, OnConflictDoUpdate) or not spec.auto_cols:
+    if spec is None or not spec.auto_cols:
         return spec
     kept = tuple((k, v) for k, v in spec.sets if k not in spec.auto_cols or k in present_cols)
     if not kept:
@@ -128,7 +122,10 @@ class _OnConflictMixin[T: Table](_ReturningMixin[T]):
         return None  # pragma: no cover
 
     def on_conflict_do_nothing(self, *target: ColBase) -> Self:
-        return replace(self, _on_conflict=OnConflictDoNothing(target=tuple(c.name for c in target)))
+        return replace(
+            self,
+            _on_conflict=OnConflictSpec(action="do_nothing", target=tuple(c.name for c in target)),
+        )
 
     def on_conflict_do_update(
         self,
@@ -159,7 +156,9 @@ class _OnConflictMixin[T: Table](_ReturningMixin[T]):
 
     def on_conflict_do_select(self, *target: ColBase, for_lock: RowLockMode | None = None) -> Self:
         _require_opt_enum(for_lock, RowLockMode, param="for_lock")
-        spec = OnConflictDoSelect(target=tuple(c.name for c in target), lock=for_lock)
+        spec = OnConflictSpec(
+            action="do_select", target=tuple(c.name for c in target), lock=for_lock
+        )
         return replace(self, _on_conflict=spec)
 
 

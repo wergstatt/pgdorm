@@ -49,6 +49,7 @@ from pgdorm.query._select_cols import (
     ReadQuery,
     ResultRow,
     SelectedCols,
+    _and_pred,
     row_model_fields,
 )
 from pgdorm.query._temporal_joins import JoinSugarMixin
@@ -194,12 +195,10 @@ class SelectClausesMixin(JoinSugarMixin):
         return replace(self, _group_by=(*self._group_by, *specs))
 
     def having(self, predicate: Expr[bool]) -> Self:
-        combined = predicate if self._having is None else (self._having & predicate)
-        return replace(self, _having=combined)
+        return replace(self, _having=_and_pred(self._having, predicate))
 
     def qualify(self, predicate: Expr[bool]) -> Self:
-        combined = predicate if self._qualify is None else (self._qualify & predicate)
-        return replace(self, _qualify=combined)
+        return replace(self, _qualify=_and_pred(self._qualify, predicate))
 
     def allow_seq_scan(self, *, reason: str) -> Self:
         if not reason.strip():
@@ -401,19 +400,21 @@ def select(table: AnyTable | CteTarget | UnnestSource, *extra: object) -> Select
             _projection=_ALL_TABLE_COLS,
             _joins=build_cti_joins(base_table, table_alias),
         )
-    if isinstance(table, CteTarget):
-        return Select(_source=CteSource(name=table.name, target=table))
-    if isinstance(table, UnnestSource):
-        return Select(_source=table)
-    if isinstance(table, ColBase):
-        owner = table.owner.__name__
-        raise QueryBuildError(
-            f"pg.select(...) expects a Table, Cte, or UnnestSource, got column "
-            f"{owner}.{table.name}; use pg.select({owner}).columns({owner}.{table.name}) instead"
-        )
-    raise QueryBuildError(
-        f"pg.select(...) expects a Table, Cte, or UnnestSource, got {type(table).__name__}"
-    )
+    match table:
+        case CteTarget():
+            return Select(_source=CteSource(name=table.name, target=table))
+        case UnnestSource():
+            return Select(_source=table)
+        case ColBase():
+            owner = table.owner.__name__
+            raise QueryBuildError(
+                f"pg.select(...) expects a Table, Cte, or UnnestSource, got column "
+                f"{owner}.{table.name}; use pg.select({owner}).columns({owner}.{table.name})"
+            )
+        case _:
+            raise QueryBuildError(
+                f"pg.select(...) expects a Table, Cte, or UnnestSource, got {type(table).__name__}"
+            )
 
 
 @overload

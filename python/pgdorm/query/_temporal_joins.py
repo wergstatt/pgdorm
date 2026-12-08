@@ -14,7 +14,7 @@ from pgdorm.model import (
     StiVariantInfo,
     unwrap_table_alias,
 )
-from pgdorm.query._cti_scope import cti_scope, lateral_cti_joins, physical_table
+from pgdorm.query._cti_scope import cti_scope, lateral_cti_joins, pairs_expr, physical_table
 from pgdorm.query._joins import (
     AsofLateralSpec,
     CrossJoin,
@@ -28,7 +28,7 @@ from pgdorm.query._joins import (
     has_fk_relation,
     resolve_join,
 )
-from pgdorm.query._lateral import RowLockMixin, _existing_table_qualifiers
+from pgdorm.query._lateral import RowLockMixin, _existing_table_qualifiers, existing_tables
 
 type TemporalByPair = tuple[ColBase, ColBase]
 type TemporalBy = TemporalByPair | Sequence[TemporalByPair]
@@ -92,15 +92,7 @@ def _resolve_fk_eq_pairs(
     target: AnyTable,
     via: ColBase | tuple[ColBase, ...] | None,
 ) -> tuple[tuple[tuple[str, str, str, str], ...], tuple[str, ...]]:
-    root_tbl = source.table if source.alias is None else source.table.alias(source.alias)
-    existing = (
-        root_tbl,
-        *(
-            j.target.table if j.target.alias is None else j.target.table.alias(j.target.alias)
-            for j in joins
-            if isinstance(j.target, TableSource)
-        ),
-    )
+    existing = existing_tables(source, joins)
     if via is None and not has_fk_relation(existing, target):
         return (), ()
     # Ambiguous FKs must surface (`via=` disambiguates) instead of silently dropping the keys.
@@ -174,12 +166,12 @@ def resolve_temporal_join(
     return TableSource(table=base, alias=target_qual), target_qual, eq_pairs, eq_cols, lint_msg
 
 
-def _eq_pairs_expr(pairs: tuple[tuple[str, str, str, str], ...]) -> Expr[bool] | None:
-    acc: Expr[bool] | None = None
-    for lt, lc, rt, rc in pairs:
-        eq = Expr[bool](RustExpr.binary(RustExpr.column(rc, rt), "=", RustExpr.column(lc, lt)))
-        acc = eq if acc is None else (acc & eq)
-    return acc
+def _left_operand(left_at: ColBase | ExprBase) -> tuple[RustExpr, str | None]:
+    return (
+        (left_at._rust_col(), left_at.pg_type)
+        if isinstance(left_at, ColBase)
+        else (left_at._rust, left_at._pg_type)
+    )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -189,6 +181,20 @@ class _TemporalJoinArgs:
     via: ColBase | tuple[ColBase, ...] | None = None
     where: Expr[bool] | None = None
     kind: LateralJoinKind = LateralJoinKind.LEFT
+
+
+def _wrap_temporal(
+    kind: LateralJoinKind,
+    spec: AsofLateralSpec | NearestLateralSpec,
+    target_qual: str,
+    lint_msg: str | None,
+) -> JoinSpec:
+    return JoinSpec(
+        kind=JoinKind(kind.value),
+        target=LateralSource(subquery=spec, alias=target_qual),
+        predicate=CrossJoin(),
+        lint_warning=lint_msg,
+    )
 
 
 def build_asof_join(
@@ -204,30 +210,24 @@ def build_asof_join(
     tbl_src, target_qual, eq_pairs, _, lint_msg = resolve_temporal_join(
         source, joins, target, on_at=args.on_at, by=args.by, via=args.via, kind=args.kind
     )
-    left_at, right_at = args.on_at
+    left_rust, left_pg_type = _left_operand(args.on_at[0])
+    right_at = args.on_at[1]
     op, descending, tol_op = _ASOF_OPS[direction]
-    left_rust = left_at._rust_col() if isinstance(left_at, ColBase) else left_at._rust
     right_rust = right_at._rust_col()
     pred = Expr[bool](RustExpr.binary(right_rust, op, left_rust))
-    eq_expr = _eq_pairs_expr(eq_pairs)
-    if eq_expr is not None:
-        pred = eq_expr & pred
+    if eq_pairs:
+        pred = pairs_expr(eq_pairs) & pred
     if tolerance is not None:
-        left_pg_type = left_at.pg_type if isinstance(left_at, ColBase) else left_at._pg_type
         bound_expr = Expr(left_rust, pg_type=left_pg_type)._arith_expr(tol_op, tolerance)
-        bound_op = ">=" if descending else "<="
-        pred = pred & Expr[bool](RustExpr.binary(right_rust, bound_op, bound_expr._rust))
+        pred = pred & Expr[bool](
+            RustExpr.binary(right_rust, ">=" if descending else "<=", bound_expr._rust)
+        )
     if args.where is not None:
         pred = pred & args.where
     spec = AsofLateralSpec(
         target=tbl_src, predicate=pred, order_col=right_at.name, descending=descending
     )
-    return JoinSpec(
-        kind=JoinKind(args.kind.value),
-        target=LateralSource(subquery=spec, alias=target_qual),
-        predicate=CrossJoin(),
-        lint_warning=lint_msg,
-    )
+    return _wrap_temporal(args.kind, spec, target_qual, lint_msg)
 
 
 def build_knn_join(
@@ -244,27 +244,24 @@ def build_knn_join(
     tbl_src, target_qual, eq_pairs, _, lint_msg = resolve_temporal_join(
         source, joins, target, on_at=args.on_at, by=args.by, via=args.via, kind=args.kind
     )
-    left_at, right_at = args.on_at
-    left_rust = left_at._rust_col() if isinstance(left_at, ColBase) else left_at._rust
+    left_rust, left_pg_type = _left_operand(args.on_at[0])
+    right_at = args.on_at[1]
     right_rust = right_at._rust_col()
-    eq_expr = _eq_pairs_expr(eq_pairs)
-
     le_pred = Expr[bool](RustExpr.binary(right_rust, "<=", left_rust))
     gt_pred = Expr[bool](RustExpr.binary(right_rust, ">", left_rust))
-    if eq_expr is not None:
-        le_pred = eq_expr & le_pred
-        gt_pred = eq_expr & gt_pred
+    if eq_pairs:
+        eq_expr = pairs_expr(eq_pairs)
+        le_pred, gt_pred = eq_expr & le_pred, eq_expr & gt_pred
     if max_distance is not None:
-        left_pg_type = left_at.pg_type if isinstance(left_at, ColBase) else left_at._pg_type
         left_expr = Expr(left_rust, pg_type=left_pg_type)
-        lo = left_expr._arith_expr("-", max_distance)._rust
-        hi = left_expr._arith_expr("+", max_distance)._rust
-        le_pred = le_pred & Expr[bool](RustExpr.binary(right_rust, ">=", lo))
-        gt_pred = gt_pred & Expr[bool](RustExpr.binary(right_rust, "<=", hi))
+        le_pred = le_pred & Expr[bool](
+            RustExpr.binary(right_rust, ">=", left_expr._arith_expr("-", max_distance)._rust)
+        )
+        gt_pred = gt_pred & Expr[bool](
+            RustExpr.binary(right_rust, "<=", left_expr._arith_expr("+", max_distance)._rust)
+        )
     if args.where is not None:
-        le_pred = le_pred & args.where
-        gt_pred = gt_pred & args.where
-
+        le_pred, gt_pred = le_pred & args.where, gt_pred & args.where
     spec = NearestLateralSpec(
         target=tbl_src,
         le_predicate=le_pred,
@@ -274,12 +271,7 @@ def build_knn_join(
         order_col=right_at.name,
         k=k,
     )
-    return JoinSpec(
-        kind=JoinKind(args.kind.value),
-        target=LateralSource(subquery=spec, alias=target_qual),
-        predicate=CrossJoin(),
-        lint_warning=lint_msg,
-    )
+    return _wrap_temporal(args.kind, spec, target_qual, lint_msg)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

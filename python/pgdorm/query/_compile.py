@@ -1,11 +1,11 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Literal, Protocol, assert_never, overload, runtime_checkable
+from typing import Literal, assert_never, overload
 
-from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType, qualify_table, quote_ident
+from pgdorm._pgdorm import RustCompiledQuery, RustPgType, qualify_table, quote_ident
 from pgdorm.enums import CopyOnError, OnCommit, PoolMode, TableLockMode, _require_enum
-from pgdorm.model import AnyTable, ColBase, Expr, QueryBuildError, StiVariantInfo, Table
+from pgdorm.model import AnyTable, ColBase, QueryBuildError, StiVariantInfo, Table, func
 from pgdorm.query._compile_dml import (
     _compile_on_conflict,
     compile_delete,
@@ -42,6 +42,7 @@ from pgdorm.query._dml import (
     InsertMany,
     InsertSubtype,
     Merge,
+    MergeSelectSource,
     Update,
     _build_insert_many,
 )
@@ -54,6 +55,18 @@ from pgdorm.query._joins import CteSource, LateralSource, TableSource
 from pgdorm.query._select import AllTableCols, QueryRow, Select, SelectedCols, select_expr
 from pgdorm.query._select_cols import Executable, Returning, SelectedExprs, _TaggableMixin
 
+_COPY_ON_ERROR_OPTS: frozendict[CopyOnError, tuple[str, bool, bool]] = frozendict(
+    {
+        CopyOnError.STOP: ("FORMAT binary", False, False),
+        CopyOnError.IGNORE: ("FORMAT text, ON_ERROR ignore", True, False),
+        CopyOnError.SET_NULL: ("FORMAT text, ON_ERROR set_null", True, True),
+    }
+)
+
+_TEXT_RESULT_PG_TYPES: frozenset[str] = frozenset({"tsvector", "tsquery", "jsonpath", "regconfig"})
+
+_SENTINEL = object()
+
 
 def _visit_target(
     target: object,
@@ -61,26 +74,24 @@ def _visit_target(
     seen: dict[str, Cte],
     order: list[Cte],
 ) -> None:
-    if isinstance(target, WriteCte):
-        if target.name not in bound:
+    match target:
+        case WriteCte(name=name) if name not in bound:
             raise QueryBuildError(
-                f"Writable CTE {target.name!r} is referenced without being attached; "
-                f"wrap the statement in pg.with_({target.name}, query=...)"
+                f"Writable CTE {name!r} is referenced without being attached; "
+                f"wrap the statement in pg.with_({name}, query=...)"
             )
-        return
-    if not isinstance(target, Cte) or target.name in bound:
-        return
-    existing = seen.get(target.name)
-    if existing is not None:
-        if existing is not target:
-            raise QueryBuildError(f"Duplicate CTE name {target.name!r} referenced in query")
-        return
-    inner_bound = bound | {target.name}
-    _visit_node(target.base, inner_bound, seen, order)
-    if target.recursive_step is not None:
-        _visit_node(target.recursive_step[1], inner_bound, seen, order)
-    seen[target.name] = target
-    order.append(target)
+        case Cte(name=name) if name not in bound:
+            existing = seen.get(name)
+            if existing is not None:
+                if existing is not target:
+                    raise QueryBuildError(f"Duplicate CTE name {name!r} referenced in query")
+                return
+            inner_bound = bound | {name}
+            _visit_node(target.base, inner_bound, seen, order)
+            if target.recursive_step is not None:
+                _visit_node(target.recursive_step[1], inner_bound, seen, order)
+            seen[name] = target
+            order.append(target)
 
 
 def _visit_select(
@@ -89,13 +100,14 @@ def _visit_select(
     seen: dict[str, Cte],
     order: list[Cte],
 ) -> None:
-    if isinstance(node._source, CteSource) and node._source.target is not None:
-        _visit_target(node._source.target, bound, seen, order)
-    for j in node._joins:
-        if isinstance(j.target, CteSource) and j.target.target is not None:
-            _visit_target(j.target.target, bound, seen, order)
-        elif isinstance(j.target, LateralSource) and isinstance(j.target.subquery, Select):
-            _visit_select(j.target.subquery, bound, seen, order)
+    for src in (node._source, *(j.target for j in node._joins)):
+        match src:
+            case CteSource(target=tgt) if tgt is not None:
+                _visit_target(tgt, bound, seen, order)
+            case LateralSource(subquery=Select() as sub):
+                _visit_select(sub, bound, seen, order)
+    for sub in getattr(node._filter, "_subqueries", ()):
+        _visit_select(sub, bound, seen, order)
 
 
 def _visit_node(
@@ -105,21 +117,20 @@ def _visit_node(
     order: list[Cte],
 ) -> None:
     match node:
-        case Returning():
-            _visit_node(node._stmt, bound, seen, order)
+        case Returning(_stmt=inner):
+            _visit_node(inner, bound, seen, order)
         case Select():
             _visit_select(node, bound, seen, order)
-        case SetOpBase():
-            _visit_node(node._left, bound, seen, order)
-            _visit_node(node._right, bound, seen, order)
-        case Update():
-            for src in node._from_tables:
+        case SetOpBase(_left=left, _right=right):
+            _visit_node(left, bound, seen, order)
+            _visit_node(right, bound, seen, order)
+        case Update(_from_tables=srcs) | Delete(_using_tables=srcs):
+            for src in srcs:
                 _visit_target(src, bound, seen, order)
-        case Delete():
-            for src in node._using_tables:
-                _visit_target(src, bound, seen, order)
-        case InsertFromSelect():
-            _visit_node(node._source, bound, seen, order)
+        case InsertFromSelect(_source=src):
+            _visit_node(src, bound, seen, order)
+        case Merge(_source=MergeSelectSource(stmt=sub)):
+            _visit_select(sub, bound, seen, order)
         case _:
             return
 
@@ -132,51 +143,47 @@ def collect_unbound_ctes(node: object, *, bound: frozenset[str] = frozenset()) -
     return tuple(order)
 
 
+def _table_col_specs(tbl: AnyTable) -> list[tuple[str, RustPgType]]:
+    return [(n, tbl.__pg_columns__[n].rust_pg_type) for n in tbl.__pg_column_order__]
+
+
 def compile_copy_to(
     source: type[Table] | Select[QueryRow],
     *,
     search_path: str | None = None,
 ) -> tuple[str, list[tuple[str, RustPgType]]]:
-    match source:
-        case Select():
-            compiled = compile_select(source, search_path=search_path)
-            if compiled.param_types:
-                raise ValueError(
-                    "copy_to_arrow requires a Table or parameter-free Select; "
-                    "use db.arrow(stmt) for parameterized queries."
-                )
-            if not isinstance(source._source, TableSource):
-                raise ValueError("copy_to_arrow requires a Table-backed Select")  # noqa: TRY004
-            tbl = source._source.table
-            match source._projection:
-                case SelectedCols(cols=cols):
-                    col_specs = [
-                        (col_name, tbl.__pg_columns__[col_name].rust_pg_type)
-                        for _, col_name in cols
-                    ]
-                case AllTableCols():
-                    col_specs = [
-                        (name, tbl.__pg_columns__[name].rust_pg_type)
-                        for name in tbl.__pg_column_order__
-                    ]
-                case SelectedExprs():
-                    raise ValueError(
-                        "copy_to_arrow requires column projections; "
-                        "use db.arrow(stmt) for expressions."
-                    )
-                case _:
-                    assert_never(source._projection)
-            sql_body = compiled.sql
-            return f"COPY ({sql_body}) TO STDOUT (FORMAT binary)", col_specs
-        case _:
-            tbl = source
-            schema = resolve_schema(tbl, search_path)
-            q_table = qualify_table(schema, tbl.__pg_table__)
+    if not isinstance(source, Select):
+        q_table = qualify_table(resolve_schema(source, search_path), source.__pg_table__)
+        col_specs = _table_col_specs(source)
+        cols_sql = ", ".join(quote_ident(n) for n, _ in col_specs)
+        return f"COPY {q_table} ({cols_sql}) TO STDOUT (FORMAT binary)", col_specs
+    compiled = compile_select(source, search_path=search_path)
+    if compiled.param_types:
+        raise ValueError(
+            "copy_to_arrow requires a Table or parameter-free Select; "
+            "use db.arrow(stmt) for parameterized queries."
+        )
+    if not isinstance(source._source, TableSource):
+        raise ValueError("copy_to_arrow requires a Table-backed Select")  # noqa: TRY004
+    tbl = source._source.table
+    match source._projection:
+        case SelectedCols(cols=cols):
             col_specs = [
-                (name, tbl.__pg_columns__[name].rust_pg_type) for name in tbl.__pg_column_order__
+                (cname, col.rust_pg_type)
+                for (_, cname), col in zip(
+                    cols, _selected_result_cols(source, tbl, cols), strict=True
+                )
+                if col is not None
             ]
-            cols_sql = ", ".join(quote_ident(n) for n, _ in col_specs)
-            return f"COPY {q_table} ({cols_sql}) TO STDOUT (FORMAT binary)", col_specs
+        case AllTableCols():
+            col_specs = _table_col_specs(tbl)
+        case SelectedExprs():
+            raise ValueError(
+                "copy_to_arrow requires column projections; use db.arrow(stmt) for expressions."
+            )
+        case _:
+            assert_never(source._projection)
+    return f"COPY ({compiled.sql}) TO STDOUT (FORMAT binary)", col_specs
 
 
 def compile_copy_from(
@@ -187,41 +194,35 @@ def compile_copy_from(
     search_path: str | None = None,
 ) -> tuple[str, list[RustPgType], bool, bool]:
     _require_enum(on_error, CopyOnError, param="on_error")
-    schema = resolve_schema(table, search_path)
-    q_table = qualify_table(schema, table.__pg_table__)
-    if columns is not None:
-        col_objs = list(columns)
-    else:
-        col_objs = [
-            table.__pg_columns__[name]
+    q_table = qualify_table(resolve_schema(table, search_path), table.__pg_table__)
+    col_objs = (
+        list(columns)
+        if columns is not None
+        else [
+            c
             for name in table.__pg_column_order__
-            if table.__pg_columns__[name].generated is None
-            and not table.__pg_columns__[name].identity
-            and not table.__pg_columns__[name].server_managed
+            if (c := table.__pg_columns__[name]).generated is None
+            and not c.identity
+            and not c.server_managed
         ]
+    )
     if not col_objs:
         raise ValueError(f"No writable columns selected for COPY INTO {table.__name__}")
     cols_sql = ", ".join(quote_ident(c.name) for c in col_objs)
-    col_types = [c.rust_pg_type for c in col_objs]
-    match on_error:
-        case CopyOnError.STOP:
-            opts, is_text, is_sn = "FORMAT binary", False, False
-        case CopyOnError.IGNORE:
-            opts, is_text, is_sn = "FORMAT text, ON_ERROR ignore", True, False
-        case CopyOnError.SET_NULL:
-            opts, is_text, is_sn = "FORMAT text, ON_ERROR set_null", True, True
-        case _:
-            assert_never(on_error)
-    return f"COPY {q_table} ({cols_sql}) FROM STDIN ({opts})", col_types, is_text, is_sn
+    opts, is_text, is_sn = _COPY_ON_ERROR_OPTS[on_error]
+    return (
+        f"COPY {q_table} ({cols_sql}) FROM STDIN ({opts})",
+        [c.rust_pg_type for c in col_objs],
+        is_text,
+        is_sn,
+    )
 
 
 def compile_set_op(stmt: SetOpBase, *, search_path: str | None) -> RustCompiledQuery:
-    left_q = compile_subquery(stmt._left, search_path=search_path)
-    right_q = compile_subquery(stmt._right, search_path=search_path)
     return RustCompiledQuery.compile_set_op(
         stmt._op,
-        left_q,
-        right_q,
+        compile_subquery(stmt._left, search_path=search_path),
+        compile_subquery(stmt._right, search_path=search_path),
         order_by=stmt._order_by or None,
         limit=stmt._limit,
         tag=stmt._tag,
@@ -253,48 +254,32 @@ def _compile_cte_spec(
             materialized=c.materialized,
             base=compile_body(c.base),
         )
+    rs, srch, cyc = c.recursive_step, c.search, c.cycle
     return CteCompileSpec(
         name=c.name,
         columns=list(c.columns),
         recursive=c.recursive,
         materialized=c.materialized,
         base=compile_subquery(c.base, search_path=search_path),
-        recursive_step=(
-            (c.recursive_step[0], compile_subquery(c.recursive_step[1], search_path=search_path))
-            if c.recursive_step is not None
-            else None
-        ),
-        search=(
-            CteSearchSpec(order=c.search[0], by_columns=list(c.search[1]), set_column=c.search[2])
-            if c.search is not None
-            else None
-        ),
-        cycle=(
-            CteCycleSpec(columns=list(c.cycle[0]), set_column=c.cycle[1], using_column=c.cycle[2])
-            if c.cycle is not None
-            else None
-        ),
+        recursive_step=(rs[0], compile_subquery(rs[1], search_path=search_path)) if rs else None,
+        search=CteSearchSpec(order=srch[0], by_columns=list(srch[1]), set_column=srch[2])
+        if srch
+        else None,
+        cycle=CteCycleSpec(columns=list(cyc[0]), set_column=cyc[1], using_column=cyc[2])
+        if cyc
+        else None,
     )
 
 
-def _collect_extra_ctes(
-    stmt: WithQuery[object] | WriteWithQuery[object],
-) -> tuple[Cte, ...]:
+def _collect_extra_ctes(stmt: WithQuery[object] | WriteWithQuery[object]) -> tuple[Cte, ...]:
     explicit = frozenset(c.name for c in stmt._ctes)
-    extra: list[Cte] = []
-    seen_extra: set[str] = set()
-    roots: list[object] = []
-    for c in stmt._ctes:
-        roots.append(c.base)
-        if isinstance(c, Cte) and c.recursive_step is not None:
-            roots.append(c.recursive_step[1])
-    roots.append(stmt._main)
+    roots: list[object] = [stmt._main, *(c.base for c in stmt._ctes)]
+    roots.extend(c.recursive_step[1] for c in stmt._ctes if isinstance(c, Cte) and c.recursive_step)
+    seen: dict[str, Cte] = {}
     for root in roots:
         for h in collect_unbound_ctes(root, bound=explicit):
-            if h.name not in seen_extra:
-                seen_extra.add(h.name)
-                extra.append(h)
-    return tuple(extra)
+            seen.setdefault(h.name, h)
+    return tuple(seen.values())
 
 
 def compile_with_query[RetT](
@@ -311,9 +296,9 @@ def compile_with_query[RetT](
             else (_ for _ in ()).throw(TypeError(f"Unsupported CTE body: {type(q).__name__}"))
         )
     )
-    all_ctes: tuple[Cte | WriteCte, ...] = (*extra, *stmt._ctes)
     cte_specs = [
-        _compile_cte_spec(c, search_path=search_path, compile_body=body_fn) for c in all_ctes
+        _compile_cte_spec(c, search_path=search_path, compile_body=body_fn)
+        for c in (*extra, *stmt._ctes)
     ]
     return RustCompiledQuery.compile_with_ctes(cte_specs, body_fn(stmt._main), tag=stmt._tag)
 
@@ -370,13 +355,6 @@ class CompiledQuery:
     cacheable: bool
     requires_pg19: bool
     op_tag: str | None = None
-
-
-@runtime_checkable
-class _BoundQueryProto(Protocol):
-    def _compile_bound(self, *, search_path: str | None) -> RustCompiledQuery: ...
-    @property
-    def _bound_hydrate_cls(self) -> HydrationTarget: ...
 
 
 def compile(
@@ -471,20 +449,8 @@ def compile_lock_table_batch(
     lock_q = RustCompiledQuery.compile_lock_table(targets, mode, nowait=nowait)
     if timeout is None:
         return [lock_q]
-    timeout_str = _normalize_lock_timeout(timeout)
     set_q = compile_statement(
-        select_expr(
-            Expr(
-                RustExpr.func(
-                    "set_config",
-                    [
-                        RustExpr.param("lock_timeout", "text"),
-                        RustExpr.param(timeout_str, "text"),
-                        RustExpr.param(True, "bool"),
-                    ],
-                )
-            )
-        ),
+        select_expr(func("set_config", "lock_timeout", _normalize_lock_timeout(timeout), True)),
         search_path=search_path,
     )
     return [set_q, lock_q]
@@ -517,6 +483,17 @@ def compile_stage_batch[T: Table](
 ) -> list[RustCompiledQuery]: ...
 
 
+def _compile_stage_index(
+    table: type[Table], index_on: Sequence[ColBase], init_key: str | None
+) -> RustCompiledQuery:
+    col_names = [c.name for c in index_on]
+    idx_name = f"idx_{table.__pg_table__}_{'_'.join(col_names)}"
+    idx_key = f"temp_idx:{table.__pg_table__}:{idx_name}" if init_key is not None else None
+    return RustCompiledQuery.compile_temp_index(
+        table.__pg_table__, idx_name, col_names, temp_init_key=idx_key
+    )
+
+
 def compile_stage_batch[T: Table](
     table: type[T],
     rows: Sequence[object],
@@ -534,58 +511,47 @@ def compile_stage_batch[T: Table](
     )
     batch = RustCompiledQuery.compile_temp_ddl(table._to_ir_spec(), temp_init_key=init_key)
     if rows:
-        stmt = _build_insert_many(table, rows, by_name=by_name, exclude=exclude)
-        batch.append(compile_statement(stmt, search_path=search_path))
-    if index_on:
-        col_names = [c.name for c in index_on]
-        idx_name = f"idx_{table.__pg_table__}_{'_'.join(col_names)}"
-        idx_key = f"temp_idx:{table.__pg_table__}:{idx_name}" if init_key is not None else None
         batch.append(
-            RustCompiledQuery.compile_temp_index(
-                table.__pg_table__, idx_name, col_names, temp_init_key=idx_key
+            compile_statement(
+                _build_insert_many(table, rows, by_name=by_name, exclude=exclude),
+                search_path=search_path,
             )
         )
+    if index_on:
+        batch.append(_compile_stage_index(table, index_on, init_key))
     if analyze:
         batch.append(RustCompiledQuery.compile_temp_analyze(table.__pg_table__))
     return batch
 
 
+_DML_CLASSES = (Insert, InsertFromSelect, InsertMany, InsertSubtype, Update, Delete, Merge)
+
+
 def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
     """Pure function returning the hydration target class or `None`."""
-    if isinstance(stmt, _BoundQueryProto):
-        return stmt._bound_hydrate_cls
-    if isinstance(stmt, Returning) and stmt._into is not None:
-        return stmt._into
-    target: Executable[object] | _TaggableMixin | SetOpBase = (
-        stmt._stmt if isinstance(stmt, Returning) else stmt
-    )
+    bound_cls: object = getattr(stmt, "_bound_hydrate_cls", _SENTINEL)
+    if bound_cls is None or isinstance(bound_cls, type):
+        return bound_cls
+    if isinstance(stmt, Returning):
+        if stmt._into is not None:
+            return stmt._into
+        target: Executable[object] | _TaggableMixin | SetOpBase = stmt._stmt
+    else:
+        target = stmt
+    if isinstance(into := getattr(target, "_into", None), type):
+        return into
     out: HydrationTarget
     match target:
-        case Select() if target._into is not None:
-            out = target._into
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
             out = tbl
-        case SetOpBase() if target._into is not None:
-            out = target._into
-        case SetOpBase():
-            left_h = hydration_target(target._left)
-            right_h = hydration_target(target._right)
-            out = left_h if left_h is not None and left_h == right_h else None
-        case WithQuery() | WriteWithQuery() if target._into is not None:
-            out = target._into
-        case WithQuery() | WriteWithQuery():
-            out = hydration_target(target._main)
+        case SetOpBase(_left=left, _right=right):
+            left_h = hydration_target(left)
+            out = left_h if left_h is not None and left_h == hydration_target(right) else None
+        case WithQuery(_main=main) | WriteWithQuery(_main=main):
+            out = hydration_target(main)
         case Select() | LateralJsonb():
             out = None
-        case (
-            Insert()
-            | InsertFromSelect()
-            | InsertMany()
-            | InsertSubtype()
-            | Update()
-            | Delete()
-            | Merge()
-        ):
+        case _ if isinstance(target, _DML_CLASSES):
             out = target._table if target._hydrate_table else None
         case _:
             raise TypeError(f"Unsupported statement type: {type(target).__name__}")
@@ -605,28 +571,16 @@ def _selected_result_cols(
     by_tbl: dict[str, AnyTable] = {tbl.__pg_table__: tbl}
     for j in stmt._joins:
         if isinstance(j.target, TableSource):
+            by_tbl[j.target.alias or j.target.table.__pg_table__] = j.target.table
             by_tbl[j.target.table.__pg_table__] = j.target.table
     return [
-        by_tbl[t].__pg_columns__.get(cname)
-        if t is not None and t in by_tbl
-        else tbl.__pg_columns__.get(cname)
+        (by_tbl.get(t, tbl) if t is not None else tbl).__pg_columns__.get(cname)
         for t, cname in sel_cols
     ]
 
 
-def _dml_result_cols[T: Table](
-    stmt: Insert[T]
-    | InsertFromSelect[T]
-    | InsertMany[T]
-    | InsertSubtype[T]
-    | Update[T]
-    | Delete[T],
-) -> list[ColBase | None] | None:
-    if stmt._hydrate_table:
-        return _table_all_cols(stmt._table)
-    if stmt._returning:
-        return [stmt._table.__pg_columns__.get(r.column) for r in stmt._returning]
-    return None
+def _is_text_result_pg_type(pg_type: str) -> bool:
+    return pg_type.startswith("custom:") or pg_type in _TEXT_RESULT_PG_TYPES
 
 
 def _result_formats_for_stmt(stmt: Executable[object] | _TaggableMixin) -> list[int] | None:
@@ -637,31 +591,18 @@ def _result_formats_for_stmt(stmt: Executable[object] | _TaggableMixin) -> list[
         case Select(_source=TableSource(table=tbl), _projection=SelectedCols(cols=sel_cols)):
             cols = _selected_result_cols(stmt, tbl, sel_cols)
         case Insert() | InsertFromSelect() | InsertMany() | InsertSubtype() | Update() | Delete():
-            cols = _dml_result_cols(stmt)
+            cols = (
+                _table_all_cols(stmt._table)
+                if stmt._hydrate_table
+                else [stmt._table.__pg_columns__.get(r.column) for r in stmt._returning]
+                if stmt._returning
+                else None
+            )
         case _:
             return None
     if cols is not None and any(c is not None and _is_text_result_pg_type(c.pg_type) for c in cols):
         return [0 if c is not None and _is_text_result_pg_type(c.pg_type) else 1 for c in cols]
     return None
-
-
-def _is_text_result_pg_type(pg_type: str) -> bool:
-    return pg_type.startswith("custom:") or pg_type in {
-        "tsvector",
-        "tsquery",
-        "jsonpath",
-        "regconfig",
-    }
-
-
-def _attach_custom_result_formats(
-    stmt: Executable[object] | _TaggableMixin,
-    compiled: RustCompiledQuery,
-) -> RustCompiledQuery:
-    formats = _result_formats_for_stmt(stmt)
-    if formats is not None:
-        return compiled.with_result_formats(formats)
-    return compiled
 
 
 def _compile_raw(
@@ -716,7 +657,7 @@ def _compile_raw(
 
 
 def _compile_inner(inner: Executable[object] | _TaggableMixin, sp: str | None) -> RustCompiledQuery:
-    if isinstance(inner, (Select, SetOp, Update, Delete)) and (
+    if isinstance(inner, (Select, SetOp, Update, Delete, Merge)) and (
         hoisted := collect_unbound_ctes(inner)
     ):
         untagged = replace(inner, _tag=None)
@@ -738,5 +679,7 @@ def compile_statement(
         return compile_bound(search_path=search_path)
     timeout_ms: int | None = getattr(stmt, "_timeout_ms", None)
     inner: Executable[object] | _TaggableMixin = stmt._stmt if isinstance(stmt, Returning) else stmt
-    compiled = _attach_custom_result_formats(inner, _compile_inner(inner, search_path))
+    compiled = _compile_inner(inner, search_path)
+    if (formats := _result_formats_for_stmt(inner)) is not None:
+        compiled = compiled.with_result_formats(formats)
     return compiled.with_statement_timeout(timeout_ms) if timeout_ms is not None else compiled

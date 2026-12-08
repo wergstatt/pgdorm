@@ -1018,3 +1018,61 @@ def test_multi_arg_select_raises_guided_query_build_error() -> None:
 
     with pytest.raises(pg.QueryBuildError, match=r"pg\.select_expr"):
         multi_select(Guest, Booking)
+
+
+def test_query_guardrails_cti_insert_many_copy_to_and_subquery_ctes() -> None:
+    from pgdorm.query import compile_copy_to
+
+    # Table and joined-Select compile_copy_to resolve joined columns cleanly.
+    copy_tbl_sql, tbl_specs = compile_copy_to(Room)
+    assert copy_tbl_sql.startswith("COPY ops.room (")
+    assert any(n == "room_id" for n, _ in tbl_specs)
+    copy_join_sql, join_specs = compile_copy_to(
+        pg.select(Room).join(Dormitory).columns(Room.room_id, Dormitory.code)
+    )
+    assert "COPY (SELECT" in copy_join_sql
+    assert [n for n, _ in join_specs] == ["room_id", "code"]
+
+    # CTI insert_many with disjoint discriminator (CleaningTask) and without (GenCtiChild).
+    task = CleaningTask(room_id=1, summary="sweep", extra_towels=2, peanut_refill_kg=3)
+    cti_ret = pg.compile(pg.insert_many(CleaningTask, [task]).returning(CleaningTask))
+    assert "WITH _pgdorm_cti_0 AS" in cti_ret.sql
+    assert "row_number() OVER () AS _ord" in cti_ret.sql
+    assert "JOIN _pgdorm_cti_1 USING (task_id)" in cti_ret.sql
+
+    cti_plain = pg.compile(pg.insert_many(GenCtiChild, [GenCtiChild(x=1, y=2)]))
+    assert "INSERT INTO public.gen_cti_child" in cti_plain.sql
+    with pytest.raises(ValueError, match="ON CONFLICT is not supported on multi-table CTI"):
+        pg.compile(
+            pg.insert_many(CleaningTask, [task]).on_conflict_do_nothing(CleaningTask.task_id)
+        )
+
+    # Merge with STI variant source filters the source relation cleanly.
+    merge_sti = pg.compile(
+        pg.merge(Booking)
+        .using(CardPayment)
+        .on((Booking.booking_id, CardPayment.booking_id))
+        .when_matched_update(Booking.reference_code.to(pg.lit("X")))
+    )
+    assert "USING (\nSELECT" in merge_sti.sql
+    assert "payment_method_type_id" in merge_sti.sql
+
+    # Explicit on= with require_using=True raises JoinLintError.
+    with pytest.raises(pg.JoinLintError, match=r"require_using=True"):
+        pg.select(Room).join(
+            Dormitory, on=Room.dormitory_id == Dormitory.dormitory_id, require_using=True
+        )
+
+    # Unbound read CTE inside EXISTS subquery is hoisted automatically.
+    vip = pg.cte("vip", pg.select(Guest).columns(Guest.guest_id).where(Guest.peanut_points > 10))
+    ex_sql = pg.compile(
+        pg.select(Booking).where(
+            pg.exists(
+                pg.select(vip)
+                .columns(vip.col("guest_id"))
+                .where(vip.col("guest_id") == Booking.primary_guest_id)
+            )
+        )
+    ).sql
+    assert ex_sql.startswith("WITH vip AS")
+    assert "EXISTS" in ex_sql

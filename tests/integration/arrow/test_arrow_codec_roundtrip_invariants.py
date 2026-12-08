@@ -245,13 +245,6 @@ async def test_arrow_export_preserves_high_scale_numeric_values(pg_db: TestDB) -
     assert exported["score"] == [tiny]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "compile_copy_to resolves projected column types only against source._source.table, "
-        "raising KeyError for columns projected from joined tables"
-    ),
-)
 async def test_copy_to_arrow_joined_select_resolves_joined_table_columns(pg_db: TestDB) -> None:
     await pg_db.create_all(SpeciesType, LoyaltyTierType, Guest, GuestReview)
     guest = await pg_db.one(

@@ -28,9 +28,8 @@ class _CteColMixin:
     def col(self, col_name: str, py_type: None = None) -> Expr[PgValue]: ...
 
     def col[R: PgValue](
-        self, col_name: str, py_type: type[R] | None = None
+        self, col_name: str, _py_type: type[R] | None = None
     ) -> Expr[R] | Expr[PgValue]:
-        _ = py_type
         return Expr(RustExpr.column(col_name, self.name), col_ref=(self.name, col_name))
 
 
@@ -101,15 +100,8 @@ def cte(
     materialized: bool | None = None,
     columns: Sequence[str] = (),
 ) -> Cte | WriteCte:
-    """Declare a Common Table Expression (`WITH ... AS (...)`) for SELECT, SetOp, or DML."""
     if isinstance(query, (Select, SetOpBase)):
-        return Cte(
-            name=name,
-            columns=tuple(columns),
-            recursive=False,
-            materialized=materialized,
-            base=query,
-        )
+        return Cte(name=name, columns=tuple(columns), materialized=materialized, base=query)
     inner = query._stmt if isinstance(query, Returning) else query
     if not isinstance(inner, _ReturningMixin) or type(inner).__name__ not in _WRITABLE_CTE_KINDS:
         raise QueryBuildError(f"pg.cte() does not support {type(query).__name__} queries")
@@ -118,12 +110,7 @@ def cte(
             f"Writable CTE {name!r} ({type(inner).__name__}) must include a non-empty "
             ".returning(...) clause"
         )
-    return WriteCte(
-        name=name,
-        columns=tuple(columns),
-        materialized=materialized,
-        base=query,
-    )
+    return WriteCte(name=name, columns=tuple(columns), materialized=materialized, base=query)
 
 
 def recursive_cte(
@@ -136,24 +123,22 @@ def recursive_cte(
     search: tuple[SearchOrder, Sequence[str], str] | None = None,
     cycle: tuple[Sequence[str], str, str] | None = None,
 ) -> Cte:
-    """Declare a SELECT-only `WITH RECURSIVE` CTE with optional `SEARCH` / `CYCLE`."""
     checked_base = _ensure_select_only(base, "pg.recursive_cte(base=...)")
-    ref = CteRef(name=name)
-    checked_step = _ensure_select_only(step(ref), "pg.recursive_cte(step=...)")
-    norm_search = (
-        (_require_enum(search[0], SearchOrder, param="search[0]"), tuple(search[1]), search[2])
-        if search is not None
-        else None
-    )
-    norm_cycle = (tuple(cycle[0]), cycle[1], cycle[2]) if cycle is not None else None
+    checked_step = _ensure_select_only(step(CteRef(name=name)), "pg.recursive_cte(step=...)")
     return Cte(
         name=name,
         columns=tuple(columns),
         recursive=True,
         base=checked_base,
         recursive_step=(union_all, checked_step),
-        search=norm_search,
-        cycle=norm_cycle,
+        search=(
+            _require_enum(search[0], SearchOrder, param="search[0]"),
+            tuple(search[1]),
+            search[2],
+        )
+        if search is not None
+        else None,
+        cycle=(tuple(cycle[0]), cycle[1], cycle[2]) if cycle is not None else None,
     )
 
 
@@ -248,8 +233,8 @@ def with_[RetT](
 ) -> WithQuery[RetT] | WriteWithQuery[RetT]:
     """Attach one or more CTEs to a SELECT, SetOp, or DML main query."""
     ctes = (first, *rest)
-    if all(isinstance(c, Cte) for c in ctes) and isinstance(query, (Select, SetOp)):
-        read_ctes = tuple(c for c in ctes if isinstance(c, Cte))
+    read_ctes = tuple(c for c in ctes if isinstance(c, Cte))
+    if len(read_ctes) == len(ctes) and isinstance(query, (Select, SetOp)):
         return WithQuery(_ctes=read_ctes, _main=query)
     return WriteWithQuery(_ctes=ctes, _main=query)
 
@@ -318,7 +303,6 @@ def lateral_jsonb(
     parent_cols: Sequence[ColBase] | None = None,
     child_order_by: Sequence[OrderSpec] = (),
 ) -> LateralJsonb:
-    """Build a 1-query `LEFT JOIN LATERAL` JSONB array load (auto-chunked at 50 fields)."""
     return _build_lateral_json(
         parent,
         child,
@@ -341,7 +325,6 @@ def lateral_json(
     parent_cols: Sequence[ColBase] | None = None,
     child_order_by: Sequence[OrderSpec] = (),
 ) -> LateralJsonb:
-    """Build a 1-query `LEFT JOIN LATERAL` plain JSON array load (`json_agg`)."""
     return _build_lateral_json(
         parent,
         child,

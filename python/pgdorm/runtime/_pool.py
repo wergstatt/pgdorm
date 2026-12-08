@@ -5,8 +5,8 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import ClassVar, Literal, cast, overload
 
 from pgdorm._pgdorm import RetryablePgError, RustCompiledDdl
-from pgdorm.enums import IsolationLevel
-from pgdorm.model import AnyTable, Table, validate_schema_set
+from pgdorm.enums import IsolationLevel, OnCommit, PoolMode
+from pgdorm.model import AnyTable, SchemaLintError, Table, validate_schema_set
 from pgdorm.query import cast as sql_cast
 from pgdorm.query import compile_create_partition, func, lit, select_expr
 from pgdorm.runtime._executors import _WriteExecutor, validate_retry_args
@@ -65,6 +65,14 @@ class Pool(_WriteExecutor, ReadPool):
 
     async def create_all(self, *tables: AnyTable) -> list[str]:
         validate_schema_set(tables)
+        if self._pool_mode is PoolMode.TRANSACTION and (
+            bad := next((t for t in tables if t.__pg_temp_mode__ is OnCommit.DELETE_ROWS), None)
+        ):
+            raise SchemaLintError(
+                f"{bad.__name__} uses on_commit=OnCommit.DELETE_ROWS, which is "
+                "incompatible with pool_mode=PoolMode.TRANSACTION; use "
+                "on_commit=OnCommit.DROP instead."
+            )
         async with self.transaction() as tx:
             return await create_all_tables(tx, tables, search_path=self._search_path)
 
@@ -140,26 +148,6 @@ class Pool(_WriteExecutor, ReadPool):
             Pipeline(self._rust, search_path=self._search_path, pool_mode=self._pool_mode)
         )
 
-    def _transaction_cm(
-        self,
-        *,
-        isolation: IsolationLevel | None = None,
-        read_only: bool = False,
-        deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
-        max_savepoints: int = 64,
-    ) -> AbstractAsyncContextManager[ReadTransaction]:
-        return _TxContext(
-            self._rust,
-            search_path=self._search_path,
-            pool_mode=self._pool_mode,
-            isolation=isolation,
-            read_only=read_only,
-            deferrable=deferrable,
-            local_settings=local_settings,
-            max_savepoints=max_savepoints,
-        )
-
     @overload
     def transaction(
         self,
@@ -202,7 +190,10 @@ class Pool(_WriteExecutor, ReadPool):
         local_settings: Mapping[str, str] | None = None,
         max_savepoints: int = 64,
     ) -> AbstractAsyncContextManager[ReadTransaction]:
-        return self._transaction_cm(
+        return _TxContext(
+            self._rust,
+            search_path=self._search_path,
+            pool_mode=self._pool_mode,
             isolation=isolation,
             read_only=read_only,
             deferrable=deferrable,
@@ -256,7 +247,7 @@ class Pool(_WriteExecutor, ReadPool):
         validate_retry_args(max_attempts, base_delay, max_delay)
         for attempt in range(1, max_attempts + 1):
             try:
-                async with self._transaction_cm(
+                async with self.transaction(
                     isolation=isolation,
                     read_only=read_only,
                     deferrable=deferrable,

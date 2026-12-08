@@ -15,12 +15,13 @@ from pgdorm.model import (
     unwrap_table_alias,
 )
 from pgdorm.query._compile_specs import FromTableCompileSpec
-from pgdorm.query._cti_scope import cti_parent_joins, expand_cti_join
+from pgdorm.query._cti_scope import cti_parent_joins, expand_cti_join, pairs_expr
 from pgdorm.query._joins import (
     CrossJoin,
     CteSource,
     CteTarget,
     FromSource,
+    JoinLintError,
     JoinPredicate,
     JoinSpec,
     LateralSource,
@@ -130,6 +131,14 @@ def lateral(subquery: SelectSubquery, *, alias: str) -> LateralSubquery:
     return LateralSubquery(subquery=subquery, alias=alias)
 
 
+def existing_tables(source: TableSource, joins: tuple[JoinSpec, ...]) -> tuple[AnyTable, ...]:
+    return tuple(
+        s.table if s.alias is None else s.table.alias(s.alias)
+        for s in (source, *(j.target for j in joins))
+        if isinstance(s, TableSource)
+    )
+
+
 def build_table_join(
     source: FromSource,
     joins: tuple[JoinSpec, ...],
@@ -149,42 +158,35 @@ def build_table_join(
     if isinstance(source, ScalarSource):
         raise TypeError("Cannot join a Table onto a table-less Select")
     _require_enum(kind, JoinKind, param="kind")
-    target_base, target_alias = unwrap_table_alias(target)
-    target_qual = target_alias or target_base.__pg_table__
+    base, alias = unwrap_table_alias(target)
+    target_qual = alias or base.__pg_table__
     if target_qual in _existing_table_qualifiers(source, joins):
         raise QueryBuildError(
             f"{target_qual!r} is already part of this query; join it again via Table.alias(...)"
         )
+    if require_using and (on is not None or kind is JoinKind.CROSS):
+        raise JoinLintError(
+            f"JoinLint(require_using=True): cannot use USING with on=/CROSS on {target_qual!r}"
+        )
     if kind is JoinKind.CROSS:
         if on is not None or via is not None:
             raise QueryBuildError("CROSS JOIN cannot specify on= or via=")
-        base, alias = unwrap_table_alias(target)
         return JoinSpec(
             kind=JoinKind.CROSS, target=TableSource(table=base, alias=alias), predicate=CrossJoin()
         )
     if on is not None:
         if via is not None:
             raise QueryBuildError("Cannot combine join(on=...) with join(via=...)")
-        base, alias = unwrap_table_alias(target)
         return JoinSpec(
             kind=kind, target=TableSource(table=base, alias=alias), predicate=OnExprJoin(expr=on)
         )
     if not isinstance(source, TableSource):
         raise TypeError("Cannot join a Table onto a CTE-rooted Select without explicit on=...")
-    root_tbl = source.table if source.alias is None else source.table.alias(source.alias)
-    existing = (
-        root_tbl,
-        *(
-            j.target.table if j.target.alias is None else j.target.table.alias(j.target.alias)
-            for j in joins
-            if isinstance(j.target, TableSource)
-        ),
-    )
     coalesced_using_cols = tuple(
         c for j in joins if isinstance(j.predicate, UsingJoin) for c in j.predicate.cols
     )
     return resolve_join(
-        existing,
+        existing_tables(source, joins),
         target,
         kind=kind,
         via=via,
@@ -213,13 +215,11 @@ def build_table_joins(
 
 def _existing_table_qualifiers(source: FromSource, joins: tuple[JoinSpec, ...]) -> set[str]:
     quals: set[str] = set()
-    if isinstance(source, TableSource):
-        quals.add(source.alias or source.table.__pg_table__)
-    for j in joins:
-        if isinstance(j.target, TableSource):
-            quals.add(j.target.alias or j.target.table.__pg_table__)
-        elif isinstance(j.target, LateralSource):
-            quals.add(j.target.alias)
+    for t in (source, *(j.target for j in joins)):
+        if isinstance(t, TableSource):
+            quals.add(t.alias or t.table.__pg_table__)
+        elif isinstance(t, LateralSource):
+            quals.add(t.alias)
     return quals
 
 
@@ -255,12 +255,7 @@ def build_semi_join(
         pred: Expr[bool] = spec.predicate.expr
     else:
         assert isinstance(spec.predicate, OnJoin)
-        pred_acc: Expr[bool] | None = None
-        for lt, lc, rt, rc in spec.predicate.pairs:
-            eq = Expr[bool](RustExpr.binary(RustExpr.column(rc, rt), "=", RustExpr.column(lc, lt)))
-            pred_acc = eq if pred_acc is None else (pred_acc & eq)
-        assert pred_acc is not None
-        pred = pred_acc
+        pred = pairs_expr(spec.predicate.pairs)
     if where is not None:
         pred = pred & where
     return SemiJoinSpec(
