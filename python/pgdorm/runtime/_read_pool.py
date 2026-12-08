@@ -184,19 +184,23 @@ class ReadPool(_ReadExecutor):
         *,
         batch_size: int,
         hydrate_cls: HydrationTarget,
+        on_open: Callable[[], None] | None = None,
     ) -> RowStream[RetT]:
         if not self._read_only_wrap:
             return _ReadExecutor._stream_compiled(
-                self, compiled, batch_size=batch_size, hydrate_cls=hydrate_cls
+                self, compiled, batch_size=batch_size, hydrate_cls=hydrate_cls, on_open=on_open
             )
         tx_box: list[RustTx] = []
 
         async def _open() -> RustRowStream:
             rust_tx = await self._rust.begin(read_only=True)
             tx_box.append(rust_tx)
-            return await rust_tx.open_stream(
+            stream = await rust_tx.open_stream(
                 compiled, batch_size=batch_size, hydrate_cls=hydrate_cls
             )
+            if on_open is not None:
+                on_open()
+            return stream
 
         async def _close() -> None:
             if tx_box:

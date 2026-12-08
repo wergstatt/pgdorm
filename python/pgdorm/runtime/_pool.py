@@ -114,7 +114,7 @@ class Pool(_WriteExecutor, ReadPool):
                 sql_cast(lit(float(reltuples)), "float4"),
             )
         )
-        await self.execute(stmt)
+        await self._rust.execute_compiled(self._compile(stmt))
 
     async def create_partition(
         self,

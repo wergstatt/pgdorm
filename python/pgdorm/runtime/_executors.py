@@ -46,6 +46,7 @@ from pgdorm.query import compile as compile_query
 from pgdorm.query import insert as build_insert
 from pgdorm.query import insert_many as build_insert_many
 from pgdorm.query import select as build_select
+from pgdorm.runtime._sql_cov import _STATE, finish_probe, prepare_query_probe
 
 _GET_TEMPLATE_CACHE: WeakKeyDictionary[
     type[Table], tuple[ColBase, dict[str | None, RustCompiledQuery]]
@@ -203,7 +204,13 @@ class _ReadExecutor:
 
     async def _exec_all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
         compiled = self._compile(stmt)
-        return await self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt))
+        pending = None
+        if _STATE.active:
+            compiled, pending = prepare_query_probe(stmt, compiled)
+        rows: list[RetT] = await self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt))
+        if pending is not None:
+            finish_probe(pending)
+        return rows
 
     async def _exec_one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None:
         rows = await self._exec_all(stmt)
@@ -214,18 +221,32 @@ class _ReadExecutor:
     async def _exec_json(
         self, stmt: Executable[object], *, single_object: bool, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes:
-        compiled, server_mode = prepare_json_query(
-            self._compile(stmt), single_object=single_object, mode=mode
-        )
+        compiled = self._compile(stmt)
+        pending = None
+        if _STATE.active:
+            compiled, pending = prepare_query_probe(stmt, compiled)
+        compiled, server_mode = prepare_json_query(compiled, single_object=single_object, mode=mode)
         try:
-            return await self._run_read_json(
+            out = await self._run_read_json(
                 compiled, single_object=single_object, server_mode=server_mode
             )
         except LookupError as exc:
+            if pending is not None:
+                finish_probe(pending)
             raise translate_json_lookup_error(exc) from exc
+        if pending is not None:
+            finish_probe(pending)
+        return out
 
     async def _exec_arrow(self, stmt: Executable[object]) -> ArrowStream:
-        return await self._run_read_arrow(self._compile(stmt))
+        compiled = self._compile(stmt)
+        pending = None
+        if _STATE.active:
+            compiled, pending = prepare_query_probe(stmt, compiled)
+        out = await self._run_read_arrow(compiled)
+        if pending is not None:
+            finish_probe(pending)
+        return out
 
     async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]:
         return await self._exec_all(stmt)
@@ -238,21 +259,44 @@ class _ReadExecutor:
 
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None:
         pk_col, tmpl = get_pk_template(table, self._search_path)
-        rows: list[T] = await self._fetch_compiled(
-            tmpl.bind_slots({"pk": pk_col._bind_value(pk_value)}), hydrate_cls=table
-        )
+        compiled = tmpl.bind_slots({"pk": pk_col._bind_value(pk_value)})
+        pending = None
+        if _STATE.active:
+            compiled, pending = prepare_query_probe(None, compiled, extra_tables=(table,))
+        rows: list[T] = await self._fetch_compiled(compiled, hydrate_cls=table)
+        if pending is not None:
+            finish_probe(pending)
         return rows[0] if rows else None
 
     def _stream_compiled[RetT](
-        self, compiled: RustCompiledQuery, *, batch_size: int, hydrate_cls: HydrationTarget
+        self,
+        compiled: RustCompiledQuery,
+        *,
+        batch_size: int,
+        hydrate_cls: HydrationTarget,
+        on_open: Callable[[], None] | None = None,
     ) -> RowStream[RetT]:
-        return RowStream(
-            lambda: self._rust.open_stream(compiled, batch_size=batch_size, hydrate_cls=hydrate_cls)
-        )
+        async def _open() -> RustRowStream:
+            stream = await self._rust.open_stream(
+                compiled, batch_size=batch_size, hydrate_cls=hydrate_cls
+            )
+            if on_open is not None:
+                on_open()
+            return stream
+
+        return RowStream(_open)
 
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]:
+        compiled = self._compile(stmt)
+        pending = None
+        if _STATE.active:
+            compiled, pending = prepare_query_probe(stmt, compiled)
+        on_open = (lambda: finish_probe(pending)) if pending is not None else None
         return self._stream_compiled(
-            self._compile(stmt), batch_size=batch_size, hydrate_cls=hydration_target(stmt)
+            compiled,
+            batch_size=batch_size,
+            hydrate_cls=hydration_target(stmt),
+            on_open=on_open,
         )
 
     async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
@@ -281,13 +325,23 @@ class _ReadExecutor:
         omit_child_fk: bool = True,
     ) -> bytes:
         parent_key, child_fk = on
-        return await self._run_nested_json(
-            self._compile(parent),
-            self._compile(child),
+        p_comp, c_comp = self._compile(parent), self._compile(child)
+        p_pend = c_pend = None
+        if _STATE.active:
+            p_comp, p_pend = prepare_query_probe(parent, p_comp)
+            c_comp, c_pend = prepare_query_probe(child, c_comp)
+        out = await self._run_nested_json(
+            p_comp,
+            c_comp,
             (parent_key.name, child_fk.name),
             alias,
             omit_child_fk,
         )
+        if p_pend is not None:
+            finish_probe(p_pend)
+        if c_pend is not None:
+            finish_probe(c_pend)
+        return out
 
     async def arrow(self, stmt: ReadQuery[object]) -> ArrowStream:
         return await self._exec_arrow(stmt)
@@ -333,7 +387,13 @@ class _WriteExecutor(_ReadExecutor):
         )
 
     async def execute(self, stmt: Executable[object]) -> int:
-        _, rows_affected = await self._rust.execute_compiled(self._compile(stmt))
+        compiled = self._compile(stmt)
+        pending = None
+        if _STATE.active:
+            compiled, pending = prepare_query_probe(stmt, compiled)
+        _, rows_affected = await self._rust.execute_compiled(compiled)
+        if pending is not None:
+            finish_probe(pending)
         return rows_affected
 
     async def insert[T: Table](self, row: T | Create[T]) -> T:

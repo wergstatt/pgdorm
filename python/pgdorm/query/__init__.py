@@ -9,7 +9,9 @@ from pgdorm.query._compile import (
     compile_lock_table_batch,
     compile_stage_batch,
     compile_statement,
+    extract_not_null_cols,
     hydration_target,
+    table_not_null_cols,
 )
 from pgdorm.query._compile_select import (
     ScalarExpr,
@@ -194,6 +196,7 @@ __all__ = [
     "excluded",
     "exists",
     "extract",
+    "extract_not_null_cols",
     "first_value",
     "func",
     "greatest",
@@ -237,6 +240,7 @@ __all__ = [
     "string_agg",
     "subquery",
     "sum",
+    "table_not_null_cols",
     "tuple_",
     "union",
     "union_all",
