@@ -16,7 +16,9 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use crate::codec::is_binary_supported_oid;
 use crate::config::{PgConfig, PoolMode};
 use crate::conn::pipeline::is_read_only_select_sql;
-use crate::conn::probe::{standalone_begin_sql, ProbedQuery, SlotKind, WireProbeOutcome};
+use crate::conn::probe::{
+    standalone_begin_sql, ProbedPipelineError, ProbedQuery, SlotKind, WireProbeOutcome,
+};
 use crate::conn::{
     apply_pooler_search_path, classify_simple_exec, pooler_search_path_guc,
     set_local_search_path_query, spawn_cancel_request, PgConn, SimpleExecMode,
@@ -578,34 +580,50 @@ impl PgPool {
         &self,
         guard: &mut PooledConn,
         items: &[ProbedQuery],
-    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, WireError> {
+    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError> {
         let hooks = self.flush_hooks(guard.take_wait_us());
         let sp = pooler_search_path_guc(self.config());
+        let any_timeout = items
+            .iter()
+            .any(|it| it.query.statement_timeout_ms.is_some());
         let conn = guard.conn_or_err()?;
 
+        let wrapper_kind = if sp.is_some() || any_timeout {
+            SlotKind::VisibleControl
+        } else {
+            SlotKind::WrapperControl
+        };
         let mut prefix = vec![(
             control_query(standalone_begin_sql(items).to_owned()),
-            SlotKind::WrapperControl,
+            wrapper_kind,
         )];
         if let Some(sp_guc) = sp {
             prefix.push((
                 set_local_search_path_query(sp_guc),
-                SlotKind::WrapperControl,
+                SlotKind::VisibleControl,
             ));
         }
-        let suffix = vec![(control_query("COMMIT".to_owned()), SlotKind::WrapperControl)];
+        let suffix = vec![(control_query("COMMIT".to_owned()), wrapper_kind)];
 
         let mut pairs = match conn
             .query_pipeline_with_probes(prefix.clone(), items, suffix.clone(), &hooks, true)
             .await
         {
             Ok(res) => res,
-            Err(err) if err.is_stale_plan() && conn.is_idle() => {
-                conn.stmt_cache.clear();
+            Err(pe) if pe.error.is_stale_plan() && conn.is_idle() => {
+                let (to_close, _, _) = conn.evict_stale_plan_entries(
+                    prefix
+                        .iter()
+                        .map(|(q, _)| q)
+                        .chain(items.iter().map(|it| &it.query))
+                        .chain(suffix.iter().map(|(q, _)| q)),
+                    &pe.error,
+                );
+                conn.close_evicted_statements(to_close).await;
                 conn.query_pipeline_with_probes(prefix, items, suffix, &hooks, true)
                     .await?
             }
-            Err(err) => return Err(err),
+            Err(pe) => return Err(pe),
         };
         retry_unknown_oid_selects(conn, items, &mut pairs).await?;
         Ok(pairs)
@@ -616,15 +634,31 @@ impl PgPool {
     pub async fn query_pipeline_with_probes(
         &self,
         items: &[ProbedQuery],
-    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, WireError> {
+    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError> {
         if items.is_empty() {
             return Ok(Vec::new());
         }
-        self.with_reused_retry(|mut guard| async move {
-            let res = self.exec_probed_on_guard(&mut guard, items).await;
-            (guard, res)
+        let partial = Arc::new(Mutex::new(Vec::new()));
+        let partial_ref = Arc::clone(&partial);
+        let res = self
+            .with_reused_retry(|mut guard| {
+                let partial_slot = Arc::clone(&partial_ref);
+                async move {
+                    let res = match self.exec_probed_on_guard(&mut guard, items).await {
+                        Ok(pairs) => Ok(pairs),
+                        Err(pe) => {
+                            *partial_slot.lock() = pe.completed_probes;
+                            Err(pe.error)
+                        }
+                    };
+                    (guard, res)
+                }
+            })
+            .await;
+        res.map_err(|error| ProbedPipelineError {
+            error,
+            completed_probes: std::mem::take(&mut *partial.lock()),
         })
-        .await
     }
 
     pub async fn explain_compiled(

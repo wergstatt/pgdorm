@@ -23,6 +23,18 @@ class _PipeEntry(Protocol):
     def _resolve(self, rows: Sequence[object], rows_affected: int) -> None: ...
 
 
+def _flush_completed_probes(
+    entries: Sequence[tuple[RustCompiledQuery, _PipeEntry, _PendingProbe | None]],
+) -> None:
+    for _, _, pending in entries:
+        if pending is None:
+            continue
+        hits, probe_error = pending.probe.take_result()
+        if hits is not None or probe_error is not None:
+            for rec, callsites in pending.targets:
+                rec._record_probe(pending, callsites, hits, probe_error)
+
+
 class PipeHandle[RetT]:
     __slots__ = ("_hydrate_cls", "_rows", "_rows_affected")
 
@@ -172,14 +184,18 @@ class Pipeline:
         entries = list(self._entries)
         self._entries.clear()
         hydrate_classes = [h._hydrate_cls for _, h, _ in entries]
-        if isinstance(self._rust_exec, RustTx):
-            results = await self._rust_exec.execute_pipeline(
-                queries, commit=commit, hydrate_classes=hydrate_classes
-            )
-        else:
-            results = await self._rust_exec.execute_pipeline(
-                queries, hydrate_classes=hydrate_classes
-            )
+        try:
+            if isinstance(self._rust_exec, RustTx):
+                results = await self._rust_exec.execute_pipeline(
+                    queries, commit=commit, hydrate_classes=hydrate_classes
+                )
+            else:
+                results = await self._rust_exec.execute_pipeline(
+                    queries, hydrate_classes=hydrate_classes
+                )
+        except Exception:
+            _flush_completed_probes(entries)
+            raise
         for (_, handle, pending), (rows, rows_affected) in zip(entries, results, strict=True):
             handle._resolve(rows, rows_affected)
             if pending is not None:

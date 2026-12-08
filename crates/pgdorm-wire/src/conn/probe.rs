@@ -47,6 +47,31 @@ pub enum WireProbeOutcome {
     Skipped,
 }
 
+/// Completed per-item coverage probe outcome salvaged before a later pipeline error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletedProbe {
+    pub user_idx: usize,
+    pub rows_affected: u64,
+    pub outcome: WireProbeOutcome,
+}
+
+/// Error from a probed pipeline carrying any earlier completed probe outcomes so callers can
+/// flush partial coverage before propagating the PostgreSQL or transport error.
+#[derive(Debug)]
+pub struct ProbedPipelineError {
+    pub error: WireError,
+    pub completed_probes: Vec<CompletedProbe>,
+}
+
+impl From<WireError> for ProbedPipelineError {
+    fn from(error: WireError) -> Self {
+        Self {
+            error,
+            completed_probes: Vec::new(),
+        }
+    }
+}
+
 /// Classification of every physical wire slot in an interleaved probed pipeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotKind {
@@ -119,16 +144,18 @@ pub(crate) fn decode_probe_result(
     })
 }
 
-/// Choose standalone wrapper `BEGIN` SQL: `REPEATABLE READ READ ONLY` for pure unlocked reads,
-/// plain `BEGIN` (`READ COMMITTED`) whenever the batch has DML or row locks.
+/// Choose standalone wrapper `BEGIN` SQL: `REPEATABLE READ READ ONLY` only when every item
+/// has a compiler-verified unlocked read-only probe, plain `BEGIN` (`READ COMMITTED`) whenever
+/// any item has DML, row locks, or no probe (unprobeable/branchless statements may lock or write).
 pub(crate) fn standalone_begin_sql(items: &[ProbedQuery]) -> &'static str {
-    let pure_read = items.iter().all(|item| {
-        let probe_ok = item
-            .probe
-            .as_ref()
-            .is_none_or(|p| p.timing == ProbeTiming::ReadOnly && !p.has_row_lock);
-        probe_ok && is_read_only_select_sql(&item.query.sql)
-    });
+    let pure_read = !items.is_empty()
+        && items.iter().all(|item| {
+            let probe_ok = item
+                .probe
+                .as_ref()
+                .is_some_and(|p| p.timing == ProbeTiming::ReadOnly && !p.has_row_lock);
+            probe_ok && is_read_only_select_sql(&item.query.sql)
+        });
     if pure_read {
         "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
     } else {
@@ -153,18 +180,21 @@ pub(crate) fn build_interleaved_slots(
         });
     }
     for (user_idx, item) in items.iter().enumerate().skip(start_idx) {
-        let active_probe = if skip_probe_for == Some(user_idx) {
+        let skipped_before_probe = skip_probe_for == Some(user_idx);
+        let active_probe = if skipped_before_probe {
             None
         } else {
             item.probe.as_ref()
         };
         let timeout_ms = item.query.statement_timeout_ms;
         if let Some(ms) = timeout_ms {
-            slots.push(WireSlot {
-                query: crate::tx::save_and_set_local_statement_timeout_query(ms),
-                kind: SlotKind::WrapperControl,
-                force_unnamed: false,
-            });
+            if !skipped_before_probe {
+                slots.push(WireSlot {
+                    query: crate::tx::save_and_set_local_statement_timeout_query(ms),
+                    kind: SlotKind::VisibleControl,
+                    force_unnamed: false,
+                });
+            }
         }
         match active_probe {
             Some(p) if p.timing == ProbeTiming::BeforeMain => {
@@ -194,7 +224,7 @@ pub(crate) fn build_interleaved_slots(
         if timeout_ms.is_some() {
             slots.push(WireSlot {
                 query: crate::tx::restore_local_statement_timeout_query(),
-                kind: SlotKind::WrapperControl,
+                kind: SlotKind::VisibleControl,
                 force_unnamed: false,
             });
         }
@@ -329,7 +359,7 @@ impl PgConn {
         suffix: Vec<(CompiledQuery, SlotKind)>,
         hooks: &FlushHooks,
         rollback_wrapper_on_err: bool,
-    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, WireError> {
+    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError> {
         if items.is_empty() && prefix.is_empty() && suffix.is_empty() {
             return Ok(Vec::new());
         }
@@ -387,32 +417,40 @@ impl PgConn {
                     start_idx = user_idx;
                     skip_probe_for = Some(user_idx);
                 } else {
+                    if items[user_idx].query.statement_timeout_ms.is_some() {
+                        cur_prefix.push((
+                            crate::tx::restore_local_statement_timeout_query(),
+                            SlotKind::VisibleControl,
+                        ));
+                    }
                     start_idx = user_idx + 1;
                     skip_probe_for = None;
                 }
-                if start_idx >= items.len() && suffix.is_empty() {
+                if start_idx >= items.len() && cur_prefix.is_empty() && suffix.is_empty() {
                     break;
                 }
                 continue;
             }
 
+            let visible_before_err = metrics.visible_stmt_count as usize;
             for idx in err_idx..slots.len() {
                 record_failed_visible_slot(&slots[idx], &flush.pending[idx], &mut metrics);
             }
-            if let Some(SlotKind::UserExec { user_idx }) = failed_kind {
-                if let WireError::Postgres(ref mut pg) = err {
-                    pg.stmt_index = if items.len() > 1 {
-                        Some(user_idx)
-                    } else {
-                        None
-                    };
-                }
-            }
+            remap_probed_error_index(
+                &mut err,
+                failed_kind,
+                items.len(),
+                visible_before_err,
+                metrics.visible_stmt_count as usize,
+            );
             if rollback_wrapper_on_err && (self.tx_status == b'E' || self.tx_status == b'T') {
                 let _ = self.execute_simple("ROLLBACK").await;
             }
             emit_probed_hooks(hooks, &metrics, Some(&err));
-            return Err(err);
+            return Err(ProbedPipelineError {
+                error: err,
+                completed_probes: collect_completed_probes(&user_results, probe_outcomes),
+            });
         }
 
         if items.iter().any(|it| is_drop_table_sql(&it.query.sql)) {
@@ -551,6 +589,48 @@ fn record_failed_visible_slot(slot: &WireSlot, prep: &PreparedBind, metrics: &mu
             rows_affected: 0,
         });
     }
+}
+
+fn remap_probed_error_index(
+    err: &mut WireError,
+    failed_kind: Option<SlotKind>,
+    items_len: usize,
+    visible_before_err: usize,
+    total_visible: usize,
+) {
+    let WireError::Postgres(ref mut pg) = err else {
+        return;
+    };
+    match failed_kind {
+        Some(SlotKind::UserExec { user_idx }) => {
+            pg.stmt_index = (items_len > 1).then_some(user_idx);
+        }
+        Some(SlotKind::VisibleControl) => {
+            pg.stmt_index = (total_visible > 1).then_some(visible_before_err);
+        }
+        Some(SlotKind::WrapperControl) => {
+            pg.stmt_index = None;
+        }
+        _ => {}
+    }
+}
+
+fn collect_completed_probes(
+    user_results: &[Option<QueryResult>],
+    probe_outcomes: Vec<WireProbeOutcome>,
+) -> Vec<CompletedProbe> {
+    user_results
+        .iter()
+        .zip(probe_outcomes)
+        .enumerate()
+        .filter_map(|(user_idx, (res, outcome))| {
+            res.as_ref().map(|r| CompletedProbe {
+                user_idx,
+                rows_affected: r.rows_affected,
+                outcome,
+            })
+        })
+        .collect()
 }
 
 fn emit_probed_hooks(hooks: &FlushHooks, metrics: &FlushMetrics, err: Option<&WireError>) {

@@ -29,7 +29,9 @@ pub use config::{
     ChannelBindingMode, PasswordProvider, PgConfig, PgHost, PoolMode, SslMode, SslNegotiation,
     SslRootCert, TargetSessionAttrs,
 };
-pub use conn::probe::{ProbeSpec, ProbedQuery, WireProbeOutcome};
+pub use conn::probe::{
+    CompletedProbe, ProbeSpec, ProbedPipelineError, ProbedQuery, WireProbeOutcome,
+};
 pub use conn::PgConn;
 pub use error::WireError;
 pub use json::{
