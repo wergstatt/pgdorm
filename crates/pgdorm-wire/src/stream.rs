@@ -8,6 +8,7 @@ use postgres_protocol::message::backend::Message;
 use postgres_protocol::message::frontend;
 
 use crate::conn::pipeline::{overlay_result_formats, BatchBufs};
+use crate::conn::probe::{ProbeSpec, WireProbeOutcome};
 use crate::conn::{
     parse_command_tag_rows, parse_pg_error, parse_row_description, pooler_search_path_guc,
     set_local_search_path_query, PgConn, PreparedEntry,
@@ -309,6 +310,65 @@ impl PgPool {
             in_implicit_tx,
         })
     }
+
+    /// Open a streaming query while running its read-only coverage probe inside the same snapshot.
+    pub async fn open_stream_with_probe(
+        &self,
+        query: &CompiledQuery,
+        probe: &ProbeSpec,
+        batch_size: usize,
+    ) -> Result<(PgRowStream, WireProbeOutcome), WireError> {
+        let mut guard = self.acquire().await?;
+        let hooks = self.flush_hooks(guard.take_wait_us());
+        let sp = pooler_search_path_guc(self.config());
+        let begin_sql = if probe.has_row_lock {
+            "BEGIN"
+        } else {
+            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
+        };
+        let mut preamble = vec![control_query(begin_sql.to_owned())];
+        if let Some(sp_guc) = sp {
+            preamble.push(set_local_search_path_query(sp_guc));
+        }
+        if let Some(ms) = query.statement_timeout_ms {
+            preamble.push(set_local_statement_timeout_query(ms));
+        }
+        if let Err(err) = guard
+            .conn_or_err()?
+            .query_pipeline(&preamble, &FlushHooks::default())
+            .await
+        {
+            PgRowStream::finish_implicit_tx(&mut guard, false).await;
+            guard.discard_if_transport_err(&err);
+            return Err(err);
+        }
+        let outcome = match guard.conn_or_err()?.run_silent_savepoint_probe(probe).await {
+            Ok(out) => out,
+            Err(err) => {
+                PgRowStream::finish_implicit_tx(&mut guard, false).await;
+                guard.discard_if_transport_err(&err);
+                return Err(err);
+            }
+        };
+        let state = match guard.conn_or_err()?.start_stream(query).await {
+            Ok(s) => s,
+            Err(err) => {
+                PgRowStream::finish_implicit_tx(&mut guard, false).await;
+                guard.discard_if_transport_err(&err);
+                return Err(err);
+            }
+        };
+        Ok((
+            PgRowStream {
+                guard: Some(guard),
+                state,
+                hooks,
+                batch_size: batch_size.max(1),
+                in_implicit_tx: true,
+            },
+            outcome,
+        ))
+    }
 }
 
 impl PgTx {
@@ -353,6 +413,19 @@ impl PgTx {
         state.restore_timeout = restore_timeout;
         self.active_stream = Some((Box::new(state), hooks));
         Ok(())
+    }
+
+    /// Start a streaming query inside this pinned transaction after running its silent coverage probe.
+    pub async fn start_stream_with_probe(
+        &mut self,
+        query: &CompiledQuery,
+        probe: &ProbeSpec,
+    ) -> Result<WireProbeOutcome, WireError> {
+        self.drain_active_stream().await?;
+        self.ensure_started().await?;
+        let outcome = self.conn_mut()?.run_silent_savepoint_probe(probe).await?;
+        self.start_stream(query).await?;
+        Ok(outcome)
     }
 
     pub async fn next_stream_batch(

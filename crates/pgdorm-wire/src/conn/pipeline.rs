@@ -31,10 +31,10 @@ pub(crate) struct PreparedBind {
     pub(crate) result_formats: Vec<i16>,
 }
 
-struct PipelineResponses {
-    results: Vec<QueryResult>,
-    newly_described: Vec<(String, Arc<Vec<ColumnMeta>>)>,
-    pg_err: Option<WireError>,
+pub(super) struct PipelineResponses {
+    pub(super) results: Vec<QueryResult>,
+    pub(super) newly_described: Vec<(String, Arc<Vec<ColumnMeta>>)>,
+    pub(super) pg_err: Option<WireError>,
 }
 
 pub(crate) struct BatchBufs {
@@ -334,7 +334,7 @@ impl PgConn {
         }
     }
 
-    async fn read_pipeline_responses(
+    pub(super) async fn read_pipeline_responses(
         &mut self,
         pending: &[PreparedBind],
     ) -> Result<PipelineResponses, WireError> {

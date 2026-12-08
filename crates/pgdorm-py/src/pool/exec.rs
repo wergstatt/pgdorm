@@ -5,7 +5,7 @@ use std::sync::Arc;
 use pgdorm_compiler::CompiledQuery;
 use pgdorm_wire::{
     nested_query_results_to_json_array, query_result_to_json_array, query_result_to_json_object,
-    query_result_to_record_batch, PgPool, PgTx, QueryResult,
+    query_result_to_record_batch, PgPool, PgTx, ProbedQuery, QueryResult, WireProbeOutcome,
 };
 use pyo3::exceptions::{PyLookupError, PyValueError};
 use pyo3::prelude::*;
@@ -18,7 +18,7 @@ use crate::ddl::PyCompiledDdl;
 use crate::errors::wire_err_to_py;
 use crate::hydrate::{hydrate_pipeline_results, hydrate_query_result};
 use crate::pool::tx::{PyRowStream, RowStreamBackend};
-use crate::query::PyCompiledQuery;
+use crate::query::{AttachedProbe, PyCompiledQuery};
 
 pub(super) enum ExecTarget {
     Pool(PgPool),
@@ -46,6 +46,82 @@ impl ExecTarget {
         .map_err(wire_err_to_py)
     }
 
+    async fn run_query(&self, query: &PyCompiledQuery) -> PyResult<QueryResult> {
+        let Some(attached) = &query.probe else {
+            return self.run_compiled(&query.inner).await;
+        };
+        if let Some(wire_probe) = attached.to_wire_probe() {
+            let item = ProbedQuery {
+                query: query.inner.clone(),
+                probe: Some(wire_probe),
+            };
+            let mut pairs = match self {
+                Self::Pool(pool) => pool.query_pipeline_with_probes(&[item]).await,
+                Self::Tx(tx) => {
+                    tx.lock()
+                        .await
+                        .query_pipeline_with_probes(&[item], false)
+                        .await
+                }
+            }
+            .map_err(wire_err_to_py)?;
+            let (res, outcome) = pairs.remove(0);
+            attached.record_outcome(outcome, res.rows_affected);
+            return Ok(res);
+        }
+        let res = self.run_compiled(&query.inner).await?;
+        attached.record_outcome(WireProbeOutcome::Skipped, res.rows_affected);
+        Ok(res)
+    }
+
+    async fn run_queries(
+        &self,
+        queries: &[PyCompiledQuery],
+        commit: bool,
+    ) -> PyResult<Vec<QueryResult>> {
+        let any_wire_probe = queries.iter().any(|q| {
+            q.probe
+                .as_ref()
+                .is_some_and(|p| p.to_wire_probe().is_some())
+        });
+        if any_wire_probe {
+            let items: Vec<ProbedQuery> = queries
+                .iter()
+                .map(|q| ProbedQuery {
+                    query: q.inner.clone(),
+                    probe: q.probe.as_ref().and_then(|p| p.to_wire_probe()),
+                })
+                .collect();
+            let pairs = match self {
+                Self::Pool(pool) => pool.query_pipeline_with_probes(&items).await,
+                Self::Tx(tx) => {
+                    tx.lock()
+                        .await
+                        .query_pipeline_with_probes(&items, commit)
+                        .await
+                }
+            }
+            .map_err(wire_err_to_py)?;
+            let mut out = Vec::with_capacity(pairs.len());
+            for (q, (res, outcome)) in queries.iter().zip(pairs) {
+                if let Some(attached) = &q.probe {
+                    attached.record_outcome(outcome, res.rows_affected);
+                }
+                out.push(res);
+            }
+            return Ok(out);
+        }
+
+        let compiled: Vec<CompiledQuery> = queries.iter().map(|q| q.inner.clone()).collect();
+        let results = self.run_pipeline(&compiled, commit).await?;
+        for (q, res) in queries.iter().zip(results.iter()) {
+            if let Some(attached) = &q.probe {
+                attached.record_outcome(WireProbeOutcome::Skipped, res.rows_affected);
+            }
+        }
+        Ok(results)
+    }
+
     pub(super) fn execute_compiled<'py>(
         self,
         py: Python<'py>,
@@ -53,7 +129,7 @@ impl ExecTarget {
         hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         crate::spawn_py_future(py, async move {
-            let res = self.run_compiled(&query.inner).await?;
+            let res = self.run_query(&query).await?;
             hydrate_query_result(res, hydrate_cls)
         })
     }
@@ -66,7 +142,7 @@ impl ExecTarget {
         server_mode: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
         crate::spawn_py_future(py, async move {
-            let res = self.run_compiled(&query.inner).await?;
+            let res = self.run_query(&query).await?;
             if server_mode {
                 extract_server_json_bytes(res, single_object)
             } else {
@@ -86,8 +162,8 @@ impl ExecTarget {
     ) -> PyResult<Bound<'py, PyAny>> {
         let (parent_key, child_fk) = on;
         crate::spawn_py_future(py, async move {
-            let compiled = [parent.inner, child.inner];
-            let mut results = self.run_pipeline(&compiled, false).await?;
+            let queries = [parent, child];
+            let mut results = self.run_queries(&queries, false).await?;
             let child_res = results.pop().ok_or_else(|| {
                 PyLookupError::new_err("nested_json: missing child pipeline result")
             })?;
@@ -113,7 +189,7 @@ impl ExecTarget {
         query: PyCompiledQuery,
     ) -> PyResult<Bound<'py, PyAny>> {
         crate::spawn_py_future(py, async move {
-            let res = self.run_compiled(&query.inner).await?;
+            let res = self.run_query(&query).await?;
             let batch = query_result_to_record_batch(&res).map_err(wire_err_to_py)?;
             Ok(PyArrowStream::from_single_batch(batch))
         })
@@ -193,9 +269,8 @@ impl ExecTarget {
         commit: bool,
         hydrate_classes: Option<Vec<Option<Py<PyAny>>>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let compiled: Vec<CompiledQuery> = queries.into_iter().map(|q| q.inner).collect();
         crate::spawn_py_future(py, async move {
-            let results = self.run_pipeline(&compiled, commit).await?;
+            let results = self.run_queries(&queries, commit).await?;
             hydrate_pipeline_results(results, hydrate_classes)
         })
     }
@@ -239,21 +314,46 @@ impl ExecTarget {
             return Err(PyValueError::new_err("batch_size must be >= 1"));
         }
         crate::spawn_py_future(py, async move {
+            let wire_probe: Option<(Arc<AttachedProbe>, pgdorm_wire::ProbeSpec)> = query
+                .probe
+                .as_ref()
+                .and_then(|a| a.to_wire_probe().map(|wp| (Arc::clone(a), wp)));
             let backend = match self {
-                Self::Pool(pool) => {
-                    let stream = pool
-                        .open_stream(&query.inner, batch_size)
-                        .await
-                        .map_err(wire_err_to_py)?;
-                    RowStreamBackend::Pool(Box::new(stream))
-                }
+                Self::Pool(pool) => match wire_probe {
+                    Some((attached, wp)) => {
+                        let (stream, outcome) = pool
+                            .open_stream_with_probe(&query.inner, &wp, batch_size)
+                            .await
+                            .map_err(wire_err_to_py)?;
+                        attached.record_outcome(outcome, 0);
+                        RowStreamBackend::Pool(Box::new(stream))
+                    }
+                    None => {
+                        let stream = pool
+                            .open_stream(&query.inner, batch_size)
+                            .await
+                            .map_err(wire_err_to_py)?;
+                        RowStreamBackend::Pool(Box::new(stream))
+                    }
+                },
                 Self::Tx(tx) => {
                     {
                         let mut guard = tx.lock().await;
-                        guard
-                            .start_stream(&query.inner)
-                            .await
-                            .map_err(wire_err_to_py)?;
+                        match wire_probe {
+                            Some((attached, wp)) => {
+                                let outcome = guard
+                                    .start_stream_with_probe(&query.inner, &wp)
+                                    .await
+                                    .map_err(wire_err_to_py)?;
+                                attached.record_outcome(outcome, 0);
+                            }
+                            None => {
+                                guard
+                                    .start_stream(&query.inner)
+                                    .await
+                                    .map_err(wire_err_to_py)?;
+                            }
+                        }
                     }
                     RowStreamBackend::Tx { tx, batch_size }
                 }

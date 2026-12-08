@@ -1,0 +1,21 @@
+---
+source: crates/pgdorm-compiler/tests/sql_coverage_golden.rs
+expression: p_ins_oc.probe_query.as_ref().unwrap().sql
+---
+WITH _cov_isrc_0 (room_id, name) AS (SELECT $1, $2),
+_cov_p0 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE NOT (room.room_id IS NOT NULL)) > 0,
+    count(*) FILTER (WHERE CASE WHEN room.room_id IS NOT NULL THEN (room.name <> s.name) IS TRUE ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN room.room_id IS NOT NULL THEN (room.name <> s.name) IS NOT TRUE ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN room.room_id IS NOT NULL THEN (room.name <> s.name) IS TRUE ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN room.room_id IS NOT NULL THEN (room.name <> s.name) IS FALSE ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN room.room_id IS NOT NULL THEN (room.name <> s.name) IS NULL ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN room.room_id IS NOT NULL THEN CASE WHEN (room.name <> s.name) IS TRUE THEN (s.name) IS NOT NULL ELSE false END ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN room.room_id IS NOT NULL THEN CASE WHEN (room.name <> s.name) IS TRUE THEN CASE WHEN (s.name) IS NULL THEN ($3) IS NOT NULL ELSE false END ELSE false END ELSE false END) > 0
+  ] AS b
+  FROM _cov_isrc_0 AS s
+  LEFT JOIN dorm.room AS room ON room.room_id = s.room_id
+)
+SELECT _cov_p0.b
+FROM _cov_p0

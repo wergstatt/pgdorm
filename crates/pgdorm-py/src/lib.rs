@@ -26,7 +26,7 @@ use crate::errors::register_exceptions;
 use crate::expr::PyExpr;
 use crate::listen::PyListener;
 use crate::pool::{PyPool, PyRowStream, PySession, PyTx};
-use crate::query::PyCompiledQuery;
+use crate::query::{PyBranchSpec, PyCompiledQuery, PyCoverageProbe};
 use crate::schema::{auto_fk_indexes, render_svg_erd};
 use crate::telemetry::{PyExecutedStmt, PyPoolStats, PyTraceRecorder, PyWireFlush};
 
@@ -133,6 +133,8 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPgType>()?;
     m.add_class::<PyCompiledDdl>()?;
     m.add_class::<PyCompiledQuery>()?;
+    m.add_class::<PyBranchSpec>()?;
+    m.add_class::<PyCoverageProbe>()?;
     m.add_class::<PyExecutedStmt>()?;
     m.add_class::<PyWireFlush>()?;
     m.add_class::<PyTraceRecorder>()?;

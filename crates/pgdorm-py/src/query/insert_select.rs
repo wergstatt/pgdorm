@@ -1,6 +1,6 @@
 //! PyO3 helpers for `INSERT ... SELECT`, server-side JSON wrapping, and temp table DDL.
 
-use pgdorm_compiler::{compile_insert_many, InsertManyStmt, InsertValue};
+use pgdorm_compiler::{compile_insert_many, InsertManyStmt, InsertValue, QueryAst};
 use pgdorm_ir::{PgType, Value};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -109,17 +109,20 @@ pub(super) fn build_insert_many(spec: PyInsertManySpec<'_>) -> PyResult<PyCompil
         &spec.column_arrays,
     )?;
     let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict)?;
-    Ok(PyCompiledQuery::from_compiled(compile_insert_many(
-        &InsertManyStmt {
-            schema: spec.schema,
-            table: spec.table,
-            columns: spec.columns,
-            column_types,
-            column_arrays,
-            column_defaults: spec.column_defaults.unwrap_or_default(),
-            on_conflict,
-            returning: parse_returning_items(spec.returning)?,
-            tag: spec.tag,
-        },
-    )))
+    let stmt = InsertManyStmt {
+        schema: spec.schema,
+        table: spec.table,
+        columns: spec.columns,
+        column_types,
+        column_arrays,
+        column_defaults: spec.column_defaults.unwrap_or_default(),
+        on_conflict,
+        returning: parse_returning_items(spec.returning)?,
+        tag: spec.tag,
+    };
+    let inner = compile_insert_many(&stmt);
+    Ok(PyCompiledQuery::from_ast(
+        inner,
+        QueryAst::InsertMany(Box::new(stmt)),
+    ))
 }

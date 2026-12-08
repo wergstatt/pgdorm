@@ -76,8 +76,10 @@ pub(super) fn parse_join_clauses(joins: Option<Vec<PyJoinSpec<'_>>>) -> PyResult
         let kind = JoinKind::from_key(&j.kind)
             .ok_or_else(|| PyValueError::new_err(format!("unknown join kind: {}", j.kind)))?;
         let lateral_subquery = match j.lateral_subquery {
-            Some(q) => match q.ast {
-                Some(ast @ (QueryAst::Select(_) | QueryAst::SetOp(_))) => Some(Box::new(ast)),
+            Some(q) => match q.ast.as_deref() {
+                Some(ast @ (QueryAst::Select(_) | QueryAst::SetOp(_))) => {
+                    Some(Box::new(ast.clone()))
+                }
                 _ => {
                     return Err(PyValueError::new_err(
                         "LATERAL join requires a SELECT or set-op subquery",

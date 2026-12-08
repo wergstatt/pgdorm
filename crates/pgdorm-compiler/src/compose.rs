@@ -4,13 +4,13 @@
 use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
-    sql_enum, DeleteStmt, Expr, InsertFromSelectStmt, InsertStmt, InsertValue, MergeStmt, OrderBy,
-    SelectColumn, SelectItem, SelectStmt, UpdateStmt,
+    sql_enum, DeleteStmt, Expr, InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue,
+    MergeStmt, OrderBy, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
 };
 use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::{
-    write_delete, write_insert, write_insert_from_select, write_insert_value, write_merge,
-    write_select, write_update,
+    write_delete, write_insert, write_insert_from_select, write_insert_many, write_insert_value,
+    write_merge, write_select, write_update,
 };
 use crate::writer::{CompiledQuery, OrderQualify, SqlWriter};
 
@@ -173,10 +173,12 @@ pub enum QueryAst {
     SetOp(Box<SetOpStmt>),
     With(Box<WithStmt>),
     Insert(Box<InsertStmt>),
+    InsertMany(Box<InsertManyStmt>),
     InsertFromSelect(Box<InsertFromSelectStmt>),
     Update(Box<UpdateStmt>),
     Delete(Box<DeleteStmt>),
     Merge(Box<MergeStmt>),
+    LateralJsonb(Box<LateralJsonbStmt>),
 }
 
 pub(crate) fn write_query_ast(w: &mut SqlWriter, ast: &QueryAst) {
@@ -185,10 +187,12 @@ pub(crate) fn write_query_ast(w: &mut SqlWriter, ast: &QueryAst) {
         QueryAst::SetOp(stmt) => write_set_op(w, stmt),
         QueryAst::With(stmt) => write_with_ctes(w, stmt),
         QueryAst::Insert(stmt) => write_insert(w, stmt),
+        QueryAst::InsertMany(stmt) => write_insert_many(w, stmt),
         QueryAst::InsertFromSelect(stmt) => write_insert_from_select(w, stmt),
         QueryAst::Update(stmt) => write_update(w, stmt),
         QueryAst::Delete(stmt) => write_delete(w, stmt),
         QueryAst::Merge(stmt) => write_merge(w, stmt),
+        QueryAst::LateralJsonb(stmt) => write_lateral_jsonb(w, stmt),
     }
 }
 
@@ -413,7 +417,7 @@ pub fn format_chunked_jsonb_object(table_alias: &str, fields: &[(String, String)
         .join(" || ")
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LateralJsonbStmt {
     pub parent_schema: Option<String>,
     pub parent_table: String,
@@ -519,9 +523,7 @@ fn format_json_object(table_alias: &str, fields: &[(String, String)]) -> String 
     format_json_kv_call("json_build_object", &quote_ident(table_alias), fields)
 }
 
-/// Compile a typed `LEFT JOIN LATERAL (... jsonb_agg/json_agg(...))` query directly via `SqlWriter`.
-pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
-    let mut w = SqlWriter::new(stmt.tag.as_deref());
+pub(crate) fn write_lateral_jsonb(w: &mut SqlWriter, stmt: &LateralJsonbStmt) {
     let p_rel = qualify_table(stmt.parent_schema.as_deref(), &stmt.parent_table);
     let c_rel = qualify_table(stmt.child_schema.as_deref(), &stmt.child_table);
     let lat_alias = quote_ident(&stmt.alias);
@@ -540,7 +542,7 @@ pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
     };
 
     if let Some(filter) = &stmt.parent_filter {
-        write_filtered_parent_cte(&mut w, stmt, filter);
+        write_filtered_parent_cte(w, stmt, filter);
     }
 
     w.push_str("SELECT ");
@@ -551,7 +553,7 @@ pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
     w.push_str(", _lat.");
     w.push_str(&lat_alias);
 
-    write_parent_from(&mut w, stmt.parent_filter.is_some(), &p_rel);
+    write_parent_from(w, stmt.parent_filter.is_some(), &p_rel);
     w.push_str("\nLEFT JOIN LATERAL (\n  SELECT coalesce(");
     w.push_str(agg_fn);
     w.push_str(&obj_sql);
@@ -574,7 +576,13 @@ pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
     }
     w.push_str("\n) AS _lat ON TRUE");
 
-    write_parent_order_limit(&mut w, &stmt.order_by, stmt.limit);
+    write_parent_order_limit(w, &stmt.order_by, stmt.limit);
+}
+
+/// Compile a typed `LEFT JOIN LATERAL (... jsonb_agg/json_agg(...))` query directly via `SqlWriter`.
+pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
+    let mut w = SqlWriter::new(stmt.tag.as_deref());
+    write_lateral_jsonb(&mut w, stmt);
     w.finish()
 }
 

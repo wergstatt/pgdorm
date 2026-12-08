@@ -14,19 +14,21 @@ pub use dml::{
     compile_delete, compile_explain, compile_lock_table, compile_merge, compile_update,
     TableLockMode,
 };
-pub(crate) use dml::{write_delete, write_merge, write_update};
+pub(crate) use dml::{
+    write_delete, write_from_tables, write_merge, write_merge_source, write_update,
+};
 pub use insert::compile_insert_from_select;
 pub(crate) use insert::write_insert_from_select;
 pub use insert::{compile_insert, compile_insert_many};
 pub use insert::{compile_type_table_prune, compile_type_table_seed};
-pub(crate) use insert::{write_insert, write_insert_value};
+pub(crate) use insert::{write_insert, write_insert_many, write_insert_value};
 pub use json_server::wrap_server_json;
-use select::write_select_with_qualify;
-use select::{
-    write_group_by_clause, write_join_clause, write_select_projection, write_unnest_table,
+pub(crate) use select::{
+    hoist_windows, write_group_by_clause, write_join_clause, write_unnest_table,
 };
+use select::{write_select_projection, write_select_with_qualify};
 
-pub(super) fn write_select_body(
+pub(crate) fn write_select_body(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
     include_tail: bool,

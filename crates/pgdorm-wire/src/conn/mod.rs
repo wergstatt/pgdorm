@@ -1,6 +1,7 @@
 //! Single PostgreSQL v3 binary connection with SCRAM-SHA-256, LRU cache, pipelining, and WireObserver.
 
 pub(crate) mod pipeline;
+pub mod probe;
 mod startup;
 
 use std::collections::{HashMap, HashSet};

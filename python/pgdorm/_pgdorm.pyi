@@ -104,6 +104,25 @@ type _InsertValueKind = Literal["param", "currval", "param_slot", "expr"]
 type _OnConflictAction = Literal["do_nothing", "do_update", "do_select"]
 type _MergeSourceKind = Literal["table", "select", "unnest"]
 type _MergeClauseAction = Literal["update", "insert", "delete", "do_nothing"]
+type _SqlBranchKind = Literal[
+    "where_clause",
+    "where_predicate",
+    "having_clause",
+    "having_predicate",
+    "qualify_clause",
+    "qualify_predicate",
+    "agg_filter_clause",
+    "agg_filter_predicate",
+    "case_arm",
+    "coalesce_arg",
+    "nullif_outcome",
+    "join_match",
+    "set_op_branch",
+    "recursive_cte",
+    "dml_match",
+    "on_conflict_outcome",
+    "merge_arm",
+]
 type _FrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
 
 class _RangeLike(Protocol):
@@ -1488,6 +1507,33 @@ class _InsertSubtypeCompileSpecProto(Protocol):
     @property
     def tag(self) -> _OpTag | None: ...
 
+class _CoverageSchemaSpecProto(Protocol):
+    @property
+    def not_null_cols(self) -> Sequence[tuple[_PgIdent, Sequence[_PgIdent]]]: ...
+    @property
+    def safe_funcs(self) -> Sequence[_PgIdent]: ...
+
+class RustBranchSpec:
+    @property
+    def index(self) -> int: ...
+    @property
+    def branch_id(self) -> _FreeText: ...
+    @property
+    def kind(self) -> _SqlBranchKind: ...
+    @property
+    def outcome(self) -> _FreeText: ...
+    @property
+    def sql_fragment(self) -> _SqlFragment: ...
+    @property
+    def description(self) -> _FreeText: ...
+
+class RustCoverageProbe:
+    @property
+    def branches(self) -> list[RustBranchSpec]: ...
+    @property
+    def unprobeable_reason(self) -> _FreeText | None: ...
+    def take_result(self) -> tuple[list[bool] | None, _FreeText | None]: ...
+
 class RustCompiledQuery:
     @property
     def sql(self) -> _SqlFragment: ...
@@ -1501,6 +1547,9 @@ class RustCompiledQuery:
     def requires_pg19(self) -> bool: ...
     def with_result_formats(self, formats: list[int]) -> RustCompiledQuery: ...
     def with_statement_timeout(self, timeout_ms: int) -> RustCompiledQuery: ...
+    def attach_coverage_probe(
+        self, schema: _CoverageSchemaSpecProto
+    ) -> tuple[RustCompiledQuery, RustCoverageProbe]: ...
     def wrap_server_json(self, single_object: bool) -> RustCompiledQuery: ...
     @property
     def param_slot_names(self) -> list[_PgIdent]: ...
