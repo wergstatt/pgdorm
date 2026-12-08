@@ -1,9 +1,11 @@
 //! Dedicated PostgreSQL v3 `LISTEN` / `NOTIFY` async listener connection.
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use pgdorm_ir::quote_ident;
-use postgres_protocol::message::backend::Message;
+use postgres_protocol::message::backend::{Message, NotificationResponseBody};
+use postgres_protocol::message::frontend;
 use tokio::time::timeout;
 
 use crate::config::{PgConfig, PoolMode};
@@ -18,9 +20,24 @@ pub struct PgNotification {
     pub payload: String,
 }
 
+fn parse_notification(body: &NotificationResponseBody) -> Result<PgNotification, WireError> {
+    Ok(PgNotification {
+        pid: body.process_id(),
+        channel: body
+            .channel()
+            .map_err(|e| WireError::Protocol(format!("invalid notify channel: {e}")))?
+            .to_owned(),
+        payload: body
+            .message()
+            .map_err(|e| WireError::Protocol(format!("invalid notify payload: {e}")))?
+            .to_owned(),
+    })
+}
+
 /// Dedicated session connection subscribed to one or more PostgreSQL `LISTEN` channels.
 pub struct PgListener {
     conn: PgConn,
+    buffered: VecDeque<PgNotification>,
 }
 
 impl PgListener {
@@ -30,23 +47,50 @@ impl PgListener {
                 "LISTEN requires pool_mode='direct'; transaction poolers (e.g. PgBouncer) cannot pin session listeners".into(),
             ));
         }
-        let mut conn = PgConn::connect(config).await?;
+        let conn = PgConn::connect(config).await?;
+        let mut listener = Self {
+            conn,
+            buffered: VecDeque::new(),
+        };
         for ch in channels {
-            let quoted = quote_ident(ch);
-            conn.execute_simple(&format!("LISTEN {quoted}")).await?;
+            listener.listen(ch).await?;
         }
-        Ok(Self { conn })
+        Ok(listener)
+    }
+
+    async fn exec_preserving_notifications(&mut self, sql: &str) -> Result<(), WireError> {
+        self.conn.write_buf.clear();
+        frontend::query(sql, &mut self.conn.write_buf)?;
+        self.conn.flush_write().await?;
+        let mut pg_err: Option<WireError> = None;
+        loop {
+            match self.conn.read_message().await? {
+                Message::NotificationResponse(body) => {
+                    self.buffered.push_back(parse_notification(&body)?);
+                }
+                Message::ReadyForQuery(rfq) => {
+                    self.conn.mark_ready(rfq.status());
+                    break;
+                }
+                Message::ErrorResponse(err) if pg_err.is_none() => {
+                    pg_err = Some(crate::conn::parse_pg_error(&err));
+                }
+                _ => {}
+            }
+        }
+        if let Some(err) = pg_err {
+            return Err(err);
+        }
+        Ok(())
     }
 
     pub async fn listen(&mut self, channel: &str) -> Result<(), WireError> {
-        let quoted = quote_ident(channel);
-        self.conn.execute_simple(&format!("LISTEN {quoted}")).await
+        self.exec_preserving_notifications(&format!("LISTEN {}", quote_ident(channel)))
+            .await
     }
 
     pub async fn unlisten(&mut self, channel: &str) -> Result<(), WireError> {
-        let quoted = quote_ident(channel);
-        self.conn
-            .execute_simple(&format!("UNLISTEN {quoted}"))
+        self.exec_preserving_notifications(&format!("UNLISTEN {}", quote_ident(channel)))
             .await
     }
 
@@ -55,6 +99,9 @@ impl PgListener {
         &mut self,
         timeout_ms: Option<u64>,
     ) -> Result<Option<PgNotification>, WireError> {
+        if let Some(note) = self.buffered.pop_front() {
+            return Ok(Some(note));
+        }
         let fut = self.recv_forever();
         match timeout_ms {
             None => fut.await.map(Some),
@@ -68,22 +115,7 @@ impl PgListener {
     async fn recv_forever(&mut self) -> Result<PgNotification, WireError> {
         loop {
             match self.conn.read_message().await? {
-                Message::NotificationResponse(body) => {
-                    let pid = body.process_id();
-                    let channel = body
-                        .channel()
-                        .map_err(|e| WireError::Protocol(format!("invalid notify channel: {e}")))?
-                        .to_owned();
-                    let payload = body
-                        .message()
-                        .map_err(|e| WireError::Protocol(format!("invalid notify payload: {e}")))?
-                        .to_owned();
-                    return Ok(PgNotification {
-                        pid,
-                        channel,
-                        payload,
-                    });
-                }
+                Message::NotificationResponse(body) => return parse_notification(&body),
                 Message::ErrorResponse(err) => return Err(crate::conn::parse_pg_error(&err)),
                 _ => {}
             }

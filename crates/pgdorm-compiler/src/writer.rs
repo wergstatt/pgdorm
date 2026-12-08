@@ -72,7 +72,7 @@ impl SqlWriter {
             params: Vec::new(),
             param_slots: Vec::new(),
             itoa_buf: itoa::Buffer::new(),
-            tag: tag.map(|t| t.replace("*/", "")),
+            tag: tag.map(sanitize_op_tag),
             cacheable: true,
             requires_pg19: false,
             default_schema: None,
@@ -323,13 +323,37 @@ impl SqlWriter {
 const SHAPE_HASH_K0: u64 = 0x7067_646f_726d_7631; // "pgdormv1"
 const SHAPE_HASH_K1: u64 = 0x5f73_6861_7065_6831; // "_shapeh1"
 
+fn sanitize_op_tag(raw: &str) -> String {
+    let mut out = raw.replace(['\r', '\n', '\0'], " ");
+    while out.contains("*/") || out.contains("/*") {
+        out = out.replace("*/", "").replace("/*", "");
+    }
+    out
+}
+
+fn hash_pg_type(hasher: &mut SipHasher24, ty: &PgType) {
+    hasher.write(&ty.pg_oid().to_le_bytes());
+    match ty {
+        PgType::Custom(name) => {
+            hasher.write_u8(0xC0);
+            hasher.write(&(name.len() as u64).to_le_bytes());
+            hasher.write(name.as_bytes());
+        }
+        PgType::Array(inner) => {
+            hasher.write_u8(0xA0);
+            hash_pg_type(hasher, inner);
+        }
+        _ => {}
+    }
+}
+
 pub(crate) fn compute_shape_hash(sql: &str, param_types: &[PgType]) -> u64 {
     let mut hasher = SipHasher24::new_with_keys(SHAPE_HASH_K0, SHAPE_HASH_K1);
     hasher.write(&(sql.len() as u64).to_le_bytes());
     hasher.write(sql.as_bytes());
     hasher.write(&(param_types.len() as u64).to_le_bytes());
     for ty in param_types {
-        hasher.write(&ty.pg_oid().to_le_bytes());
+        hash_pg_type(&mut hasher, ty);
     }
     hasher.finish()
 }

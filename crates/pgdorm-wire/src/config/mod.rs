@@ -156,6 +156,15 @@ impl fmt::Debug for PgConfig {
     }
 }
 
+macro_rules! config_setters {
+    ($(pub const fn $fn:ident($field:ident: $ty:ty);)*) => {
+        $(pub const fn $fn(mut self, val: $ty) -> Self {
+            self.$field = val;
+            self
+        })*
+    };
+}
+
 impl PgConfig {
     pub fn with_password(mut self, password: String) -> Self {
         self.password = password;
@@ -167,53 +176,8 @@ impl PgConfig {
         self
     }
 
-    pub const fn with_pool_mode(mut self, pool_mode: PoolMode) -> Self {
-        self.pool_mode = pool_mode;
-        self
-    }
-
-    pub const fn with_prepared_statements(mut self, enabled: bool) -> Self {
-        self.prepared_statements = enabled;
-        self
-    }
-
     pub const fn with_prepare_threshold(mut self, threshold: u32) -> Self {
         self.prepare_threshold = if threshold == 0 { 1 } else { threshold };
-        self
-    }
-
-    pub const fn with_connect_timeout(mut self, timeout: Option<Duration>) -> Self {
-        self.connect_timeout = timeout;
-        self
-    }
-
-    pub const fn with_acquire_timeout(mut self, timeout: Option<Duration>) -> Self {
-        self.acquire_timeout = timeout;
-        self
-    }
-
-    pub const fn with_max_waiting(mut self, max_waiting: Option<usize>) -> Self {
-        self.max_waiting = max_waiting;
-        self
-    }
-
-    pub const fn with_max_queries(mut self, max_queries: Option<u64>) -> Self {
-        self.max_queries = max_queries;
-        self
-    }
-
-    pub const fn with_max_lifetime(mut self, max_lifetime: Option<Duration>) -> Self {
-        self.max_lifetime = max_lifetime;
-        self
-    }
-
-    pub const fn with_idle_timeout(mut self, idle_timeout: Option<Duration>) -> Self {
-        self.idle_timeout = idle_timeout;
-        self
-    }
-
-    pub const fn with_test_before_acquire(mut self, enabled: bool) -> Self {
-        self.test_before_acquire = enabled;
         self
     }
 
@@ -222,6 +186,18 @@ impl PgConfig {
             self.application_name = Some(name);
         }
         self
+    }
+
+    config_setters! {
+        pub const fn with_pool_mode(pool_mode: PoolMode);
+        pub const fn with_prepared_statements(prepared_statements: bool);
+        pub const fn with_connect_timeout(connect_timeout: Option<Duration>);
+        pub const fn with_acquire_timeout(acquire_timeout: Option<Duration>);
+        pub const fn with_max_waiting(max_waiting: Option<usize>);
+        pub const fn with_max_queries(max_queries: Option<u64>);
+        pub const fn with_max_lifetime(max_lifetime: Option<Duration>);
+        pub const fn with_idle_timeout(idle_timeout: Option<Duration>);
+        pub const fn with_test_before_acquire(test_before_acquire: bool);
     }
 
     pub fn primary_addr(&self) -> String {

@@ -18,13 +18,6 @@ from tests.test_support.dorm import Region
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Pool.stream() and Pool.explain() omit transaction-local search_path under "
-        "PoolMode.TRANSACTION, executing against 'public' instead of the configured schema"
-    ),
-)
 async def test_transaction_pool_mode_stream_and_explain_enforce_search_path(
     dorm_db: TestDB,
 ) -> None:
@@ -55,13 +48,6 @@ async def test_transaction_pool_mode_stream_and_explain_enforce_search_path(
         await dorm_db.drop_schema(schema_name, if_exists=True, cascade=True)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Pool.pipeline() under PoolMode.TRANSACTION with search_path fails with 0A000 after "
-        "ALTER COLUMN TYPE instead of evicting the stale prepared plan and retrying"
-    ),
-)
 async def test_transaction_pool_mode_pipeline_recovers_from_stale_plan_0a000(
     pg_db: TestDB,
 ) -> None:
@@ -93,13 +79,6 @@ async def test_transaction_pool_mode_pipeline_recovers_from_stale_plan_0a000(
         await pool.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "CONCURRENTLY DDL executed via Pool._execute_ddl under PoolMode.TRANSACTION omits "
-        "search_path, failing with 42883 when referencing schema-local functions"
-    ),
-)
 async def test_transaction_pool_mode_concurrent_ddl_preserves_search_path(
     pg_db: TestDB,
 ) -> None:
@@ -142,13 +121,6 @@ async def test_transaction_pool_mode_concurrent_ddl_preserves_search_path(
         await pg_db.drop_schema(fn_schema, if_exists=True, cascade=True)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Pool.create_database under PoolMode.TRANSACTION with search_path wraps CREATE DATABASE "
-        "in BEGIN ... COMMIT, failing with 25001 cannot run inside a transaction block"
-    ),
-)
 async def test_transaction_pool_mode_create_database_avoids_transaction_block(
     dorm_db: TestDB,
 ) -> None:
@@ -167,13 +139,6 @@ async def test_transaction_pool_mode_create_database_avoids_transaction_block(
 
 
 @pytest.mark.pool_mode("direct")
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Pool.connect(search_path=...) in PoolMode.DIRECT does not escape spaces in startup "
-        "options, causing PostgreSQL to reject the connection with 22023"
-    ),
-)
 async def test_direct_pool_search_path_with_spaces_connects_cleanly(
     dorm_db: TestDB,
 ) -> None:

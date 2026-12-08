@@ -26,15 +26,42 @@ macro_rules! sql_enum {
             }
         }
     };
+    (
+        $(#[$meta:meta])*
+        pub enum $name:ident {
+            $($variant:ident => ($key:literal, $sql:literal)),* $(,)?
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum $name {
+            $($variant,)*
+        }
+
+        impl $name {
+            pub const fn as_sql(self) -> &'static str {
+                match self {
+                    $($name::$variant => $sql,)*
+                }
+            }
+
+            pub fn from_key(key: &str) -> Option<Self> {
+                match key {
+                    $($key => Some($name::$variant),)*
+                    _ => None,
+                }
+            }
+        }
+    };
 }
 pub(crate) use sql_enum;
 
 sql_enum! {
     /// Window frame unit (`ROWS` | `RANGE` | `GROUPS`).
     pub enum FrameUnits {
-        Rows => "ROWS",
-        Range => "RANGE",
-        Groups => "GROUPS",
+        Rows => ("rows", "ROWS"),
+        Range => ("range", "RANGE"),
+        Groups => ("groups", "GROUPS"),
     }
 }
 
@@ -176,11 +203,11 @@ pub struct OrderBy {
 }
 sql_enum! {
     pub enum JoinKind {
-        Inner => "JOIN",
-        Left => "LEFT JOIN",
-        Right => "RIGHT JOIN",
-        Full => "FULL JOIN",
-        Cross => "CROSS JOIN",
+        Inner => ("inner", "JOIN"),
+        Left => ("left", "LEFT JOIN"),
+        Right => ("right", "RIGHT JOIN"),
+        Full => ("full", "FULL JOIN"),
+        Cross => ("cross", "CROSS JOIN"),
     }
 }
 /// Join predicate: prefers PostgreSQL `USING ("col", ...)` for symmetric natural/composite keys.
@@ -270,28 +297,28 @@ pub struct SelectStmt {
 sql_enum! {
     /// Closed set of PostgreSQL `EXTRACT(<field> FROM ...)` keywords.
     pub enum ExtractField {
-        Century => "CENTURY",
-        Day => "DAY",
-        Decade => "DECADE",
-        Dow => "DOW",
-        Doy => "DOY",
-        Epoch => "EPOCH",
-        Hour => "HOUR",
-        Isodow => "ISODOW",
-        Isoyear => "ISOYEAR",
-        Julian => "JULIAN",
-        Microseconds => "MICROSECONDS",
-        Millennium => "MILLENNIUM",
-        Milliseconds => "MILLISECONDS",
-        Minute => "MINUTE",
-        Month => "MONTH",
-        Quarter => "QUARTER",
-        Second => "SECOND",
-        Timezone => "TIMEZONE",
-        TimezoneHour => "TIMEZONE_HOUR",
-        TimezoneMinute => "TIMEZONE_MINUTE",
-        Week => "WEEK",
-        Year => "YEAR",
+        Century => ("CENTURY", "CENTURY"),
+        Day => ("DAY", "DAY"),
+        Decade => ("DECADE", "DECADE"),
+        Dow => ("DOW", "DOW"),
+        Doy => ("DOY", "DOY"),
+        Epoch => ("EPOCH", "EPOCH"),
+        Hour => ("HOUR", "HOUR"),
+        Isodow => ("ISODOW", "ISODOW"),
+        Isoyear => ("ISOYEAR", "ISOYEAR"),
+        Julian => ("JULIAN", "JULIAN"),
+        Microseconds => ("MICROSECONDS", "MICROSECONDS"),
+        Millennium => ("MILLENNIUM", "MILLENNIUM"),
+        Milliseconds => ("MILLISECONDS", "MILLISECONDS"),
+        Minute => ("MINUTE", "MINUTE"),
+        Month => ("MONTH", "MONTH"),
+        Quarter => ("QUARTER", "QUARTER"),
+        Second => ("SECOND", "SECOND"),
+        Timezone => ("TIMEZONE", "TIMEZONE"),
+        TimezoneHour => ("TIMEZONE_HOUR", "TIMEZONE_HOUR"),
+        TimezoneMinute => ("TIMEZONE_MINUTE", "TIMEZONE_MINUTE"),
+        Week => ("WEEK", "WEEK"),
+        Year => ("YEAR", "YEAR"),
     }
 }
 
@@ -299,33 +326,11 @@ impl std::str::FromStr for ExtractField {
     type Err = CompileError;
 
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        match raw.trim().to_ascii_uppercase().as_str() {
-            "CENTURY" => Ok(Self::Century),
-            "DAY" => Ok(Self::Day),
-            "DECADE" => Ok(Self::Decade),
-            "DOW" => Ok(Self::Dow),
-            "DOY" => Ok(Self::Doy),
-            "EPOCH" => Ok(Self::Epoch),
-            "HOUR" => Ok(Self::Hour),
-            "ISODOW" => Ok(Self::Isodow),
-            "ISOYEAR" => Ok(Self::Isoyear),
-            "JULIAN" => Ok(Self::Julian),
-            "MICROSECONDS" => Ok(Self::Microseconds),
-            "MILLENNIUM" => Ok(Self::Millennium),
-            "MILLISECONDS" => Ok(Self::Milliseconds),
-            "MINUTE" => Ok(Self::Minute),
-            "MONTH" => Ok(Self::Month),
-            "QUARTER" => Ok(Self::Quarter),
-            "SECOND" => Ok(Self::Second),
-            "TIMEZONE" => Ok(Self::Timezone),
-            "TIMEZONE_HOUR" => Ok(Self::TimezoneHour),
-            "TIMEZONE_MINUTE" => Ok(Self::TimezoneMinute),
-            "WEEK" => Ok(Self::Week),
-            "YEAR" => Ok(Self::Year),
-            _ => Err(CompileError::InvalidExtractField {
+        Self::from_key(raw.trim().to_ascii_uppercase().as_str()).ok_or_else(|| {
+            CompileError::InvalidExtractField {
                 raw: raw.to_owned(),
-            }),
-        }
+            }
+        })
     }
 }
 
@@ -365,48 +370,48 @@ impl std::fmt::Display for FuncName {
 
 sql_enum! {
     pub enum BinOp {
-        Eq => "=",
-        Ne => "<>",
-        IsDistinctFrom => "IS DISTINCT FROM",
-        IsNotDistinctFrom => "IS NOT DISTINCT FROM",
-        Lt => "<",
-        Le => "<=",
-        Gt => ">",
-        Ge => ">=",
-        Like => "LIKE",
-        NotLike => "NOT LIKE",
-        ILike => "ILIKE",
-        NotILike => "NOT ILIKE",
-        Regex => "~",
-        IRegex => "~*",
-        NotRegex => "!~",
-        NotIRegex => "!~*",
-        And => "AND",
-        Or => "OR",
-        Overlaps => "&&",
-        Contains => "@>",
-        ContainedBy => "<@",
-        InetContainedBy => "<<",
-        InetContainedByOrEq => "<<=",
-        InetContains => ">>",
-        InetContainsOrEq => ">>=",
-        Concat => "||",
-        JsonGet => "->",
-        JsonText => "->>",
-        JsonPath => "#>",
-        JsonPathText => "#>>",
-        JsonHasKey => "?",
-        JsonHasAny => "?|",
-        JsonHasAll => "?&",
-        JsonMinus => "-",
-        JsonMinusPath => "#-",
-        JsonPathExists => "@?",
-        TsMatch => "@@",
-        Add => "+",
-        Sub => "-",
-        Mul => "*",
-        Div => "/",
-        Mod => "%",
+        Eq => ("=", "="),
+        Ne => ("<>", "<>"),
+        IsDistinctFrom => ("IS DISTINCT FROM", "IS DISTINCT FROM"),
+        IsNotDistinctFrom => ("IS NOT DISTINCT FROM", "IS NOT DISTINCT FROM"),
+        Lt => ("<", "<"),
+        Le => ("<=", "<="),
+        Gt => (">", ">"),
+        Ge => (">=", ">="),
+        Like => ("LIKE", "LIKE"),
+        NotLike => ("NOT LIKE", "NOT LIKE"),
+        ILike => ("ILIKE", "ILIKE"),
+        NotILike => ("NOT ILIKE", "NOT ILIKE"),
+        Regex => ("~", "~"),
+        IRegex => ("~*", "~*"),
+        NotRegex => ("!~", "!~"),
+        NotIRegex => ("!~*", "!~*"),
+        And => ("AND", "AND"),
+        Or => ("OR", "OR"),
+        Overlaps => ("&&", "&&"),
+        Contains => ("@>", "@>"),
+        ContainedBy => ("<@", "<@"),
+        InetContainedBy => ("<<", "<<"),
+        InetContainedByOrEq => ("<<=", "<<="),
+        InetContains => (">>", ">>"),
+        InetContainsOrEq => (">>=", ">>="),
+        Concat => ("||", "||"),
+        JsonGet => ("->", "->"),
+        JsonText => ("->>", "->>"),
+        JsonPath => ("#>", "#>"),
+        JsonPathText => ("#>>", "#>>"),
+        JsonHasKey => ("?", "?"),
+        JsonHasAny => ("?|", "?|"),
+        JsonHasAll => ("?&", "?&"),
+        JsonMinus => ("json_minus", "-"),
+        JsonMinusPath => ("#-", "#-"),
+        JsonPathExists => ("@?", "@?"),
+        TsMatch => ("@@", "@@"),
+        Add => ("+", "+"),
+        Sub => ("-", "-"),
+        Mul => ("*", "*"),
+        Div => ("/", "/"),
+        Mod => ("%", "%"),
     }
 }
 
@@ -515,10 +520,10 @@ pub enum ReturningItem {
 sql_enum! {
     /// Row locking clause for PG 19 `ON CONFLICT DO SELECT FOR ...`.
     pub enum LockMode {
-        ForUpdate => "FOR UPDATE",
-        ForNoKeyUpdate => "FOR NO KEY UPDATE",
-        ForShare => "FOR SHARE",
-        ForKeyShare => "FOR KEY SHARE",
+        ForUpdate => ("update", "FOR UPDATE"),
+        ForNoKeyUpdate => ("no_key_update", "FOR NO KEY UPDATE"),
+        ForShare => ("share", "FOR SHARE"),
+        ForKeyShare => ("key_share", "FOR KEY SHARE"),
     }
 }
 

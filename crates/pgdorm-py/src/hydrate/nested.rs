@@ -114,36 +114,35 @@ impl NestedNode {
             return Ok(py.None());
         }
 
+        let eval_field = |f: &NestedField| -> PyResult<Py<PyAny>> {
+            match &f.kind {
+                NestedFieldKind::Leaf(idx) => Ok(decoded[*idx].clone_ref(py)),
+                NestedFieldKind::Child(child) => child.hydrate(py, decoded),
+            }
+        };
         if self.tuple_validate.is_none() && (self.model_validate.is_some() || self.kw_only) {
             let kwargs = PyDict::new(py);
             for field in &self.fields {
-                let val = match &field.kind {
-                    NestedFieldKind::Leaf(idx) => decoded[*idx].clone_ref(py),
-                    NestedFieldKind::Child(child) => child.hydrate(py, decoded)?,
-                };
-                kwargs.set_item(field.name.bind(py), val)?;
+                kwargs.set_item(field.name.bind(py), eval_field(field)?)?;
             }
-            let inst = if let Some(ref validate_fn) = self.model_validate {
-                validate_fn.bind(py).call1((&kwargs,))?
-            } else {
-                self.cls.bind(py).call((), Some(&kwargs))?
+            let inst = match &self.model_validate {
+                Some(validate_fn) => validate_fn.bind(py).call1((&kwargs,))?,
+                None => self.cls.bind(py).call((), Some(&kwargs))?,
             };
             return Ok(inst.unbind());
         }
 
-        let mut args = Vec::with_capacity(self.fields.len());
-        for field in &self.fields {
-            let val = match &field.kind {
-                NestedFieldKind::Leaf(idx) => decoded[*idx].clone_ref(py),
-                NestedFieldKind::Child(child) => child.hydrate(py, decoded)?,
-            };
-            args.push(val);
-        }
+        let args = self
+            .fields
+            .iter()
+            .map(eval_field)
+            .collect::<PyResult<Vec<_>>>()?;
         let args_tup = PyTuple::new(py, args)?;
-        if let Some(ref validate_fn) = self.tuple_validate {
-            return Ok(validate_fn.bind(py).call1((args_tup,))?.unbind());
-        }
-        Ok(self.cls.bind(py).call1(args_tup)?.unbind())
+        let inst = match &self.tuple_validate {
+            Some(validate_fn) => validate_fn.bind(py).call1((args_tup,))?,
+            None => self.cls.bind(py).call1(args_tup)?,
+        };
+        Ok(inst.unbind())
     }
 }
 

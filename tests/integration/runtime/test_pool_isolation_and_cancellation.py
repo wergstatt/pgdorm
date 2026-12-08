@@ -10,14 +10,6 @@ from tests.test_support.dorm import Region
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Cancelled query inside Transaction leaves unread wire bytes on the pinned connection, "
-        "shifting subsequent query responses, swallowing COMMIT 40001 failure, and firing "
-        "on_commit callbacks for a rolled-back transaction"
-    ),
-)
 async def test_cancelled_query_in_transaction_cannot_shift_responses_or_swallow_failed_commit(
     dorm_db: TestDB,
 ) -> None:
@@ -59,14 +51,6 @@ async def test_cancelled_query_in_transaction_cannot_shift_responses_or_swallow_
 
 
 @pytest.mark.pool_mode("direct")
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Per-query .timeout(...) inside a transaction emits session-scoped RESET "
-        "statement_timeout, erasing after_connect session timeouts and transaction "
-        "local_settings timeouts to '0'"
-    ),
-)
 async def test_query_timeout_in_transaction_preserves_session_and_local_statement_timeout(
     dorm_db: TestDB,
 ) -> None:
@@ -100,13 +84,6 @@ async def test_query_timeout_in_transaction_preserves_session_and_local_statemen
         await pool.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Per-query .timeout(...) is ignored by Pool.pipeline(), Pool.stream(), and "
-        "Transaction.stream(), allowing slow statements to complete instead of raising 57014"
-    ),
-)
 async def test_query_timeout_enforced_in_pool_pipeline_and_streams(
     dorm_db: TestDB,
 ) -> None:

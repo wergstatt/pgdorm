@@ -98,6 +98,12 @@ pub(super) fn alter_col(schema: &str, table: &str, col: &str, action: Arguments<
     )
 }
 
+pub(super) fn drop_obj_sql(kind: &str, target: &str, if_exists: bool, cascade: bool) -> String {
+    let ie = if if_exists { "IF EXISTS " } else { "" };
+    let casc = if cascade { " CASCADE" } else { "" };
+    format!("DROP {kind} {ie}{target}{casc}")
+}
+
 fn compile_create_database(name: &str, template: Option<&str>) -> String {
     let mut out = String::from("CREATE DATABASE ");
     pgdorm_ir::push_quoted_ident(&mut out, name);

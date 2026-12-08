@@ -225,19 +225,21 @@ pub(super) fn parse_merge_returning(
         .collect()
 }
 
+#[derive(FromPyObject)]
+pub(super) struct PyInsertFromSelectSpec<'py> {
+    pub(super) schema: Option<String>,
+    pub(super) table: String,
+    pub(super) columns: Vec<String>,
+    pub(super) source: PyCompiledQuery,
+    pub(super) returning: Vec<PyReturningSpec>,
+    pub(super) on_conflict: Option<PyOnConflictSpec<'py>>,
+    pub(super) tag: Option<String>,
+}
+
 pub(super) fn parse_row_lock(lock: Option<PyRowLockSpec>) -> PyResult<Option<RowLock>> {
     let Some(lock) = lock else { return Ok(None) };
-    let mode = match lock.mode.as_str() {
-        "update" => LockMode::ForUpdate,
-        "no_key_update" => LockMode::ForNoKeyUpdate,
-        "share" => LockMode::ForShare,
-        "key_share" => LockMode::ForKeyShare,
-        other => {
-            return Err(PyValueError::new_err(format!(
-                "unknown row lock mode: {other}"
-            )))
-        }
-    };
+    let mode = LockMode::from_key(&lock.mode)
+        .ok_or_else(|| PyValueError::new_err(format!("unknown row lock mode: {}", lock.mode)))?;
     let wait = match lock.wait.as_str() {
         "wait" => RowLockWait::Wait,
         "nowait" => RowLockWait::Nowait,

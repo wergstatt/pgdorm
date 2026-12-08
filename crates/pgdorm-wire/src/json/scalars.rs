@@ -1,46 +1,13 @@
 //! Fast zero-allocation scalar formatters for JSON and Python wire decoding.
 
-use pgdorm_ir::value::PG_EPOCH_UNIX_SECS;
-use pgdorm_ir::{NUMERIC_NAN, NUMERIC_NEG, NUMERIC_NINF, NUMERIC_PINF, NUMERIC_POS};
+use pgdorm_ir::{
+    civil_from_pg_days, civil_from_pg_micros, NUMERIC_NAN, NUMERIC_NEG, NUMERIC_NINF, NUMERIC_PINF,
+    NUMERIC_POS,
+};
 
 use crate::error::WireError;
 
 const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// Convert PostgreSQL microseconds since `2000-01-01T00:00:00Z` into UTC civil components:
-/// `(year, month, day, hour, minute, second, microsecond)`.
-///
-/// Uses Howard Hinnant's civil-from-days algorithm (exact across the proleptic Gregorian
-/// calendar) and rejects PG `+/-infinity` (`i64::MAX` / `i64::MIN`).
-pub fn civil_from_pg_micros(pg_micros: i64) -> Option<(i32, u8, u8, u8, u8, u8, u32)> {
-    if pg_micros == i64::MAX || pg_micros == i64::MIN {
-        return None;
-    }
-    let unix_micros = pg_micros.checked_add(PG_EPOCH_UNIX_SECS * 1_000_000)?;
-    let total_secs = unix_micros.div_euclid(1_000_000);
-    let micros = unix_micros.rem_euclid(1_000_000) as u32;
-    let days = total_secs.div_euclid(86_400);
-    let secs_of_day = total_secs.rem_euclid(86_400) as u32;
-
-    let hour = (secs_of_day / 3_600) as u8;
-    let minute = ((secs_of_day % 3_600) / 60) as u8;
-    let second = (secs_of_day % 60) as u8;
-
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = (z - era * 146_097) as u32;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let mut year = (yoe as i64) + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u8;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u8;
-    if month <= 2 {
-        year += 1;
-    }
-    let year_i32 = i32::try_from(year).ok()?;
-    Some((year_i32, month, day, hour, minute, second, micros))
-}
 
 #[inline]
 fn push_2digits(val: u8, out: &mut [u8], pos: usize) {
@@ -66,9 +33,32 @@ fn push_6digits(val: u32, out: &mut [u8], pos: usize) {
     out[pos + 5] = b'0' + (val % 10) as u8;
 }
 
-/// Format a PostgreSQL `TIMESTAMPTZ` / `TIMESTAMP` microsecond value as a quoted ISO-8601 UTC
-/// string directly into `out` without `std::fmt` machinery.
+fn push_pg_year(year: i32, out: &mut Vec<u8>) -> bool {
+    let is_bc = year <= 0;
+    let display_year = if is_bc { 1 - year } else { year };
+    if (0..=9999).contains(&display_year) {
+        let mut buf = [0u8; 4];
+        push_4digits(display_year as u16, &mut buf, 0);
+        out.extend_from_slice(&buf);
+    } else {
+        let mut ibuf = itoa::Buffer::new();
+        out.extend_from_slice(ibuf.format(display_year).as_bytes());
+    }
+    is_bc
+}
+
+#[cfg(test)]
 pub(crate) fn write_json_timestamptz(pg_micros: i64, out: &mut Vec<u8>) -> Result<(), WireError> {
+    write_json_timestamp(pg_micros, true, out)
+}
+
+/// Format PostgreSQL `TIMESTAMPTZ` (`with_tz=true`, trailing `Z`) or naive `TIMESTAMP` (`with_tz=false`)
+/// as a quoted ISO-8601 string matching PostgreSQL `to_json(...)`.
+pub(crate) fn write_json_timestamp(
+    pg_micros: i64,
+    with_tz: bool,
+    out: &mut Vec<u8>,
+) -> Result<(), WireError> {
     if pg_micros == i64::MAX {
         out.extend_from_slice(b"\"infinity\"");
         return Ok(());
@@ -80,41 +70,12 @@ pub(crate) fn write_json_timestamptz(pg_micros: i64, out: &mut Vec<u8>) -> Resul
     let (year, month, day, hour, minute, second, micros) = civil_from_pg_micros(pg_micros)
         .ok_or_else(|| {
             WireError::Codec(
-                "PostgreSQL TIMESTAMPTZ out-of-range value cannot be represented as ISO-8601"
-                    .into(),
+                "PostgreSQL TIMESTAMP out-of-range value cannot be represented as ISO-8601".into(),
             )
         })?;
-    if (0..=9999).contains(&year) {
-        let mut buf = [0u8; 29];
-        buf[0] = b'"';
-        push_4digits(year as u16, &mut buf, 1);
-        buf[5] = b'-';
-        push_2digits(month, &mut buf, 6);
-        buf[8] = b'-';
-        push_2digits(day, &mut buf, 9);
-        buf[11] = b'T';
-        push_2digits(hour, &mut buf, 12);
-        buf[14] = b':';
-        push_2digits(minute, &mut buf, 15);
-        buf[17] = b':';
-        push_2digits(second, &mut buf, 18);
-        if micros == 0 {
-            buf[20] = b'Z';
-            buf[21] = b'"';
-            out.extend_from_slice(&buf[..22]);
-        } else {
-            buf[20] = b'.';
-            push_6digits(micros, &mut buf, 21);
-            buf[27] = b'Z';
-            buf[28] = b'"';
-            out.extend_from_slice(&buf);
-        }
-        return Ok(());
-    }
     out.push(b'"');
-    let mut ibuf = itoa::Buffer::new();
-    out.extend_from_slice(ibuf.format(year).as_bytes());
-    let mut tail = [0u8; 23];
+    let is_bc = push_pg_year(year, out);
+    let mut tail = [0u8; 22];
     tail[0] = b'-';
     push_2digits(month, &mut tail, 1);
     tail[3] = b'-';
@@ -126,16 +87,19 @@ pub(crate) fn write_json_timestamptz(pg_micros: i64, out: &mut Vec<u8>) -> Resul
     tail[12] = b':';
     push_2digits(second, &mut tail, 13);
     if micros == 0 {
-        tail[15] = b'Z';
-        tail[16] = b'"';
-        out.extend_from_slice(&tail[..17]);
+        out.extend_from_slice(&tail[..15]);
     } else {
         tail[15] = b'.';
         push_6digits(micros, &mut tail, 16);
-        tail[22] = b'Z';
         out.extend_from_slice(&tail);
-        out.push(b'"');
     }
+    if with_tz {
+        out.push(b'Z');
+    }
+    if is_bc {
+        out.extend_from_slice(b" BC");
+    }
+    out.push(b'"');
     Ok(())
 }
 
@@ -148,33 +112,19 @@ pub(crate) fn write_json_date(days: i32, out: &mut Vec<u8>) {
         out.extend_from_slice(b"\"-infinity\"");
         return;
     }
-    let pg_us = i64::from(days) * 86_400 * 1_000_000;
-    if let Some((year, month, day, ..)) = civil_from_pg_micros(pg_us) {
-        if (0..=9999).contains(&year) {
-            let mut buf = [0u8; 12];
-            buf[0] = b'"';
-            push_4digits(year as u16, &mut buf, 1);
-            buf[5] = b'-';
-            push_2digits(month, &mut buf, 6);
-            buf[8] = b'-';
-            push_2digits(day, &mut buf, 9);
-            buf[11] = b'"';
-            out.extend_from_slice(&buf);
-        } else {
-            out.push(b'"');
-            let mut ibuf = itoa::Buffer::new();
-            out.extend_from_slice(ibuf.format(year).as_bytes());
-            let mut tail = [0u8; 7];
-            tail[0] = b'-';
-            push_2digits(month, &mut tail, 1);
-            tail[3] = b'-';
-            push_2digits(day, &mut tail, 4);
-            tail[6] = b'"';
-            out.extend_from_slice(&tail);
-        }
-    } else {
-        out.extend_from_slice(b"\"infinity\"");
+    let (year, month, day) = civil_from_pg_days(days);
+    out.push(b'"');
+    let is_bc = push_pg_year(year, out);
+    let mut tail = [0u8; 6];
+    tail[0] = b'-';
+    push_2digits(month, &mut tail, 1);
+    tail[3] = b'-';
+    push_2digits(day, &mut tail, 4);
+    out.extend_from_slice(&tail);
+    if is_bc {
+        out.extend_from_slice(b" BC");
     }
+    out.push(b'"');
 }
 
 pub(crate) fn write_json_time(us: i64, out: &mut Vec<u8>) {

@@ -7,14 +7,6 @@ from tests.integration.runtime.pgbouncer.schema import StageDeleteRows
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18"), pytest.mark.pool_mode("direct")]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Rolling back a savepoint that staged an OnCommit.DELETE_ROWS temp table leaves stale "
-        "temp-init state on the pooled connection, causing subsequent transactions to fail "
-        "with 42P01"
-    ),
-)
 async def test_savepoint_rollback_does_not_poison_pooled_temp_table_cache(
     dorm_db: TestDB,
 ) -> None:
@@ -46,13 +38,6 @@ async def test_savepoint_rollback_does_not_poison_pooled_temp_table_cache(
         await pool.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Pool.drop_all on an OnCommit.DELETE_ROWS temp table does not invalidate the pooled "
-        "connection's temp-init cache, causing subsequent tx.stage calls to fail with 42P01"
-    ),
-)
 async def test_drop_all_temp_table_clears_pooled_temp_table_cache(
     dorm_db: TestDB,
 ) -> None:

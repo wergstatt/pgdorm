@@ -9,13 +9,6 @@ from tests.test_support.dorm import Region
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Cold prepare text-format retry matches WITH statements and re-executes data-modifying "
-        "CTEs returning non-binary OIDs twice, silently duplicating persisted writes"
-    ),
-)
 async def test_write_cte_returning_non_binary_oid_executes_once_on_cold_prepare(
     dorm_db: TestDB,
 ) -> None:
@@ -48,14 +41,6 @@ async def test_write_cte_returning_non_binary_oid_executes_once_on_cold_prepare(
         await pool.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Cold non-binary OID fallback is skipped when pipeline length > 1 (transaction first "
-        "query [BEGIN, q] or multi-query pipeline), decoding raw macaddr and tsvector binary "
-        "wire bytes as corrupted UTF-8 strings"
-    ),
-)
 async def test_non_binary_oid_in_transaction_first_query_and_pipeline_decodes_accurately(
     dorm_db: TestDB,
 ) -> None:
@@ -75,13 +60,6 @@ async def test_non_binary_oid_in_transaction_first_query_and_pipeline_decodes_ac
         await pool.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Transaction.savepoint() and Transaction.copy_to_arrow() do not drain an active "
-        "tx.stream(), causing wire protocol framing errors on subsequent reads"
-    ),
-)
 async def test_active_tx_stream_drains_before_savepoint_and_copy_to_arrow(
     dorm_db: TestDB,
 ) -> None:
@@ -104,13 +82,6 @@ async def test_active_tx_stream_drains_before_savepoint_and_copy_to_arrow(
         assert arrow_stream is not None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "LRU eviction inside a 257-statement transaction pipeline emits Close(S) for statement 0's "
-        "prepared statement before statement 0's Bind(S), aborting the transaction with 26000"
-    ),
-)
 async def test_tx_pipeline_lru_eviction_does_not_close_in_batch_statement(
     dorm_db: TestDB,
 ) -> None:
@@ -131,13 +102,6 @@ async def test_tx_pipeline_lru_eviction_does_not_close_in_batch_statement(
 
 
 @pytest.mark.pool_mode("direct")
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Listener.listen() and Listener.unlisten() execute simple queries whose read loop "
-        "discards buffered NotificationResponse messages received before ReadyForQuery"
-    ),
-)
 async def test_listener_listen_and_unlisten_preserve_buffered_notifications(
     dorm_db: TestDB,
 ) -> None:

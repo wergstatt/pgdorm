@@ -163,7 +163,7 @@ impl PgRow {
 }
 
 /// Result of executing a compiled statement.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct QueryResult {
     pub columns: Arc<Vec<ColumnMeta>>,
     pub rows: Vec<PgRow>,

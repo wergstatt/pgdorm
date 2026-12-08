@@ -89,6 +89,39 @@ pub(crate) fn set_local_statement_timeout_query(ms: u64) -> CompiledQuery {
     }
 }
 
+pub(crate) fn save_and_set_local_statement_timeout_query(ms: u64) -> CompiledQuery {
+    CompiledQuery {
+        sql: "SELECT set_config('pgdorm._prev_st', current_setting('statement_timeout'), true), set_config('statement_timeout', $1, true)".to_string(),
+        shape_hash: 0x5E7_71AE_0070_0002,
+        param_types: vec![PgType::Text],
+        params: vec![Value::Text(format!("{ms}ms"))],
+        param_slots: Vec::new(),
+        is_safe_to_cache_prepared: true,
+        requires_pg19: false,
+        temp_init_key: None,
+        op_tag: None,
+        result_formats: Vec::new(),
+        statement_timeout_ms: None,
+    }
+}
+
+pub(crate) fn restore_local_statement_timeout_query() -> CompiledQuery {
+    CompiledQuery {
+        sql: "SELECT set_config('statement_timeout', current_setting('pgdorm._prev_st'), true)"
+            .to_string(),
+        shape_hash: 0x5E7_71AE_0070_0003,
+        param_types: Vec::new(),
+        params: Vec::new(),
+        param_slots: Vec::new(),
+        is_safe_to_cache_prepared: true,
+        requires_pg19: false,
+        temp_init_key: None,
+        op_tag: None,
+        result_formats: Vec::new(),
+        statement_timeout_ms: None,
+    }
+}
+
 /// Active PostgreSQL transaction pinned to a single physical `PgConn`.
 pub struct PgTx {
     conn: Option<PooledConn>,
@@ -99,6 +132,8 @@ pub struct PgTx {
     savepoint_counter: usize,
     /// Temp table init keys created inside this tx; committed to `PgConn` only on `COMMIT`.
     pending_temp_inits: HashSet<String>,
+    /// Snapshots of `pending_temp_inits` at each active `SAVEPOINT` for rollback hygiene.
+    savepoint_temp_stack: Vec<(String, HashSet<String>)>,
     /// Active incremental stream (`E6`) on this tx; auto-drained before any subsequent command.
     pub(crate) active_stream: Option<(Box<crate::stream::PgStreamState>, FlushHooks)>,
 }
@@ -113,6 +148,7 @@ impl PgTx {
             finished: false,
             savepoint_counter: 0,
             pending_temp_inits: HashSet::new(),
+            savepoint_temp_stack: Vec::new(),
             active_stream: None,
         }
     }
@@ -228,9 +264,9 @@ impl PgTx {
                     batch_temp_inits.push(key.clone());
                 }
                 if let Some(ms) = q.statement_timeout_ms {
-                    combined.push(set_local_statement_timeout_query(ms));
+                    combined.push(save_and_set_local_statement_timeout_query(ms));
                     combined.push(q.clone());
-                    combined.push(control_query("RESET statement_timeout".to_string()));
+                    combined.push(restore_local_statement_timeout_query());
                     slots.push(Slot::Exec { has_timeout: true });
                 } else {
                     combined.push(q.clone());
@@ -250,10 +286,13 @@ impl PgTx {
         }
         let mut exec_iter = raw_results.split_off(preamble_len).into_iter();
 
-        for key in batch_temp_inits {
-            self.pending_temp_inits.insert(key);
+        self.pending_temp_inits.extend(batch_temp_inits);
+        if queries
+            .iter()
+            .any(|q| crate::conn::pipeline::is_drop_table_sql(&q.sql))
+        {
+            self.pending_temp_inits.clear();
         }
-
         if commit {
             let keys: Vec<String> = self.pending_temp_inits.drain().collect();
             if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
@@ -268,22 +307,16 @@ impl PgTx {
         let mut out = Vec::with_capacity(queries.len());
         for slot in slots {
             match slot {
-                Slot::Skipped => {
-                    out.push(QueryResult {
-                        columns: Arc::new(Vec::new()),
-                        rows: Vec::new(),
-                        rows_affected: 0,
-                    });
-                }
+                Slot::Skipped => out.push(QueryResult::default()),
                 Slot::Exec { has_timeout } => {
                     if has_timeout {
-                        let _ = exec_iter.next(); // set_config('statement_timeout', ...)
+                        let _ = exec_iter.next();
                     }
                     if let Some(r) = exec_iter.next() {
                         out.push(r);
                     }
                     if has_timeout {
-                        let _ = exec_iter.next(); // RESET statement_timeout
+                        let _ = exec_iter.next();
                     }
                 }
             }
@@ -310,6 +343,7 @@ impl PgTx {
         columns: &[(String, PgType)],
         batch_size: usize,
     ) -> Result<(Arc<Schema>, Vec<RecordBatch>), WireError> {
+        self.drain_active_stream().await?;
         self.ensure_started().await?;
         let conn = self.conn_mut()?;
         conn.copy_to_arrow(copy_sql, columns, batch_size).await
@@ -324,6 +358,7 @@ impl PgTx {
         text_format: bool,
         requires_pg19: bool,
     ) -> Result<u64, WireError> {
+        self.drain_active_stream().await?;
         self.ensure_started().await?;
         let conn = self.conn_mut()?;
         conn.copy_from_arrow(copy_sql, col_types, batches, text_format, requires_pg19)
@@ -339,6 +374,7 @@ impl PgTx {
 
     /// Create a deterministic `SAVEPOINT sp_N`, enforcing the 64-SubXact guardrail.
     pub async fn savepoint(&mut self) -> Result<String, WireError> {
+        self.drain_active_stream().await?;
         if self.savepoint_counter >= self.options.max_savepoints {
             return Err(WireError::SubtransactionLimit {
                 limit: self.options.max_savepoints,
@@ -351,18 +387,29 @@ impl PgTx {
         let q = control_query(format!("SAVEPOINT {name}"));
         let conn = self.conn_mut()?;
         conn.query_pipeline(&[q], &hooks).await?;
+        self.savepoint_temp_stack
+            .push((name.clone(), self.pending_temp_inits.clone()));
         Ok(name)
     }
 
     pub async fn release_savepoint(&mut self, name: &str) -> Result<(), WireError> {
+        self.drain_active_stream().await?;
         let hooks = self.take_hooks();
         let q = control_query(format!("RELEASE SAVEPOINT {name}"));
         let conn = self.conn_mut()?;
         conn.query_pipeline(&[q], &hooks).await?;
+        if let Some(pos) = self
+            .savepoint_temp_stack
+            .iter()
+            .rposition(|(n, _)| n == name)
+        {
+            self.savepoint_temp_stack.truncate(pos);
+        }
         Ok(())
     }
 
     pub async fn rollback_to_savepoint(&mut self, name: &str) -> Result<(), WireError> {
+        self.drain_active_stream().await?;
         let hooks = self.take_hooks();
         let batch = [
             control_query(format!("ROLLBACK TO SAVEPOINT {name}")),
@@ -370,6 +417,14 @@ impl PgTx {
         ];
         let conn = self.conn_mut()?;
         conn.query_pipeline(&batch, &hooks).await?;
+        if let Some(pos) = self
+            .savepoint_temp_stack
+            .iter()
+            .rposition(|(n, _)| n == name)
+        {
+            self.pending_temp_inits = self.savepoint_temp_stack[pos].1.clone();
+            self.savepoint_temp_stack.truncate(pos);
+        }
         Ok(())
     }
 

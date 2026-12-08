@@ -75,11 +75,12 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
     assert "published_on + $3" in q3.sql
     assert "duration * $5" in q3.sql
 
-    # Untyped expr arithmetic and non-numeric fallback
+    # Untyped expr arithmetic and non-numeric fallback (bool rejected as integer parameter)
+    with pytest.raises(TypeError, match="boolean"):
+        _ = Article.views + True
     q_rev = pg.compile(
         pg.select(Article).columns(
             pg.func("coalesce", Article.views, 0) + 1,
-            Article.views + True,
             Article.title + "!",
         )
     )

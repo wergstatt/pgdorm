@@ -1,11 +1,13 @@
 //! Compile typed `Expr` ASTs to canonical, unqualified PostgreSQL DDL SQL literals.
 
 use std::fmt::Write;
-use std::net::{Ipv4Addr, Ipv6Addr};
 
-use pgdorm_ir::{push_quoted_ident, IrError, PgRange, PgType, RangeSubType, Value};
+use pgdorm_ir::{
+    civil_from_pg_days, format_inet_addr, push_quoted_ident, IrError, PgRange, PgType,
+    RangeSubType, Value,
+};
 
-use crate::ast::{BinOp, Expr, SelectStmt};
+use crate::ast::{BinOp, Expr, JoinCondition, JoinKind, SelectStmt};
 use crate::ddl::qualify_table;
 
 /// Compile a pure scalar/predicate `Expr` into canonical unqualified SQL for DDL contexts
@@ -22,10 +24,6 @@ pub fn compile_plpgsql_expr(expr: &Expr) -> Result<String, IrError> {
     let mut out = String::with_capacity(64);
     write_expr_inner(expr, 0, true, &mut out)?;
     Ok(out)
-}
-
-fn write_ddl_expr(expr: &Expr, parent_prec: u8, out: &mut String) -> Result<(), IrError> {
-    write_expr_inner(expr, parent_prec, false, out)
 }
 
 fn with_parens(
@@ -99,15 +97,17 @@ fn write_expr_inner(
                 " = ANY ("
             };
             with_parens(4 < parent_prec, out, |out| {
-                write_ddl_expr(inner, 5, out)?;
+                write_expr_inner(inner, 5, plpgsql, out)?;
                 out.push_str(op);
                 write_ddl_array(elem_type, values, out)?;
                 out.push(')');
                 Ok(())
             })
         }
-        Expr::Case { whens, else_expr } => write_ddl_case(whens, else_expr.as_deref(), out),
-        Expr::Tuple(items) => with_parens(true, out, |out| write_sep(items, out)),
+        Expr::Case { whens, else_expr } => {
+            write_ddl_case(whens, else_expr.as_deref(), plpgsql, out)
+        }
+        Expr::Tuple(items) => with_parens(true, out, |out| write_sep(items, plpgsql, out)),
         Expr::Func(func) => {
             if func.distinct
                 || !func.order_by.is_empty()
@@ -120,7 +120,7 @@ fn write_expr_inner(
                 ));
             }
             out.push_str(func.name.as_str());
-            with_parens(true, out, |out| write_sep(&func.args, out))
+            with_parens(true, out, |out| write_sep(&func.args, plpgsql, out))
         }
         Expr::ParamSlot { .. } | Expr::EqAnySlot { .. } => Err(ddl_err(
             "parameter slots ($N) are not valid in DDL expressions",
@@ -143,11 +143,16 @@ fn write_expr_inner(
         Expr::Exists { .. } | Expr::InSubquery { .. } | Expr::ScalarSubquery(_) => {
             Err(ddl_err("subqueries are not valid in DDL expressions"))
         }
-        _ => write_ddl_predicate(expr, parent_prec, out),
+        _ => write_ddl_predicate(expr, parent_prec, plpgsql, out),
     }
 }
 
-fn write_ddl_predicate(expr: &Expr, parent_prec: u8, out: &mut String) -> Result<(), IrError> {
+fn write_ddl_predicate(
+    expr: &Expr,
+    parent_prec: u8,
+    plpgsql: bool,
+    out: &mut String,
+) -> Result<(), IrError> {
     match expr {
         Expr::Between {
             expr,
@@ -155,22 +160,22 @@ fn write_ddl_predicate(expr: &Expr, parent_prec: u8, out: &mut String) -> Result
             high,
             negated,
         } => with_parens(5 < parent_prec, out, |out| {
-            write_ddl_expr(expr, 6, out)?;
+            write_expr_inner(expr, 6, plpgsql, out)?;
             out.push_str(if *negated {
                 " NOT BETWEEN "
             } else {
                 " BETWEEN "
             });
-            write_ddl_expr(low, 6, out)?;
+            write_expr_inner(low, 6, plpgsql, out)?;
             out.push_str(" AND ");
-            write_ddl_expr(high, 6, out)
+            write_expr_inner(high, 6, plpgsql, out)
         }),
         Expr::IsBool {
             expr,
             expected,
             negated,
         } => with_parens(3 < parent_prec, out, |out| {
-            write_ddl_expr(expr, 4, out)?;
+            write_expr_inner(expr, 4, plpgsql, out)?;
             out.push_str(match (expected, negated) {
                 (true, false) => " IS TRUE",
                 (false, false) => " IS FALSE",
@@ -180,18 +185,18 @@ fn write_ddl_predicate(expr: &Expr, parent_prec: u8, out: &mut String) -> Result
             Ok(())
         }),
         Expr::Collate { expr, collation } => with_parens(9 < parent_prec, out, |out| {
-            write_ddl_expr(expr, 9, out)?;
+            write_expr_inner(expr, 9, plpgsql, out)?;
             out.push_str(" COLLATE ");
             push_quoted_ident(out, collation);
             Ok(())
         }),
         Expr::AtTimeZone { expr, tz } => with_parens(9 < parent_prec, out, |out| {
-            write_ddl_expr(expr, 9, out)?;
+            write_expr_inner(expr, 9, plpgsql, out)?;
             out.push_str(" AT TIME ZONE ");
-            write_ddl_expr(tz, 9, out)
+            write_expr_inner(tz, 9, plpgsql, out)
         }),
         Expr::IsNull(inner) | Expr::IsNotNull(inner) => {
-            write_ddl_expr(inner, 4, out)?;
+            write_expr_inner(inner, 4, plpgsql, out)?;
             out.push_str(if matches!(expr, Expr::IsNull(_)) {
                 " IS NULL"
             } else {
@@ -201,11 +206,11 @@ fn write_ddl_predicate(expr: &Expr, parent_prec: u8, out: &mut String) -> Result
         }
         Expr::Not(inner) => {
             out.push_str("NOT ");
-            with_parens(true, out, |out| write_ddl_expr(inner, 0, out))
+            with_parens(true, out, |out| write_expr_inner(inner, 0, plpgsql, out))
         }
         Expr::Cast { expr, pg_type } => {
             out.push_str("cast(");
-            write_ddl_expr(expr, 0, out)?;
+            write_expr_inner(expr, 0, plpgsql, out)?;
             out.push_str(" AS ");
             out.push_str(&pg_type.sql_name());
             out.push(')');
@@ -215,11 +220,11 @@ fn write_ddl_predicate(expr: &Expr, parent_prec: u8, out: &mut String) -> Result
             out.push_str("extract(");
             out.push_str(field.as_sql());
             out.push_str(" FROM ");
-            write_ddl_expr(source, 0, out)?;
+            write_expr_inner(source, 0, plpgsql, out)?;
             out.push(')');
             Ok(())
         }
-        _ => unreachable!("handled in write_ddl_expr"),
+        _ => unreachable!("handled in write_expr_inner"),
     }
 }
 
@@ -278,6 +283,71 @@ fn write_plpgsql_subquery(subquery: &SelectStmt, out: &mut String) -> Result<(),
         out.push_str(" AS ");
         push_quoted_ident(out, alias);
     }
+    for j in &subquery.joins {
+        out.push(' ');
+        out.push_str(
+            if matches!(j.kind, JoinKind::Cross) && j.extra_filter.is_some() {
+                "JOIN"
+            } else {
+                j.kind.as_sql()
+            },
+        );
+        out.push(' ');
+        out.push_str(&qualify_table(
+            j.schema.as_deref().or(subquery.schema.as_deref()),
+            &j.table,
+        ));
+        if let Some(alias) = &j.alias {
+            out.push_str(" AS ");
+            push_quoted_ident(out, alias);
+        }
+        match &j.condition {
+            JoinCondition::Using(cols) => {
+                out.push_str(" USING (");
+                for (i, c) in cols.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    push_quoted_ident(out, c);
+                }
+                out.push(')');
+            }
+            JoinCondition::On(pairs) => {
+                out.push_str(" ON ");
+                for (i, (lt, lc, rt, rc)) in pairs.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(" AND ");
+                    }
+                    push_quoted_ident(out, lt);
+                    out.push('.');
+                    push_quoted_ident(out, lc);
+                    out.push_str(" = ");
+                    push_quoted_ident(out, rt);
+                    out.push('.');
+                    push_quoted_ident(out, rc);
+                }
+                if let Some(extra) = &j.extra_filter {
+                    out.push_str(" AND ");
+                    write_expr_inner(extra, 2, true, out)?;
+                }
+            }
+            JoinCondition::OnExpr(expr) => {
+                out.push_str(" ON ");
+                let prec = if j.extra_filter.is_some() { 2 } else { 0 };
+                write_expr_inner(expr, prec, true, out)?;
+                if let Some(extra) = &j.extra_filter {
+                    out.push_str(" AND ");
+                    write_expr_inner(extra, 2, true, out)?;
+                }
+            }
+            JoinCondition::None => {
+                if let Some(extra) = &j.extra_filter {
+                    out.push_str(" ON ");
+                    write_expr_inner(extra, 0, true, out)?;
+                }
+            }
+        }
+    }
     if let Some(pred) = &subquery.filter {
         out.push_str(" WHERE ");
         write_expr_inner(pred, 0, true, out)?;
@@ -288,29 +358,30 @@ fn write_plpgsql_subquery(subquery: &SelectStmt, out: &mut String) -> Result<(),
 fn write_ddl_case(
     whens: &[(Expr, Expr)],
     else_expr: Option<&Expr>,
+    plpgsql: bool,
     out: &mut String,
 ) -> Result<(), IrError> {
     out.push_str("CASE");
     for (cond, res) in whens {
         out.push_str(" WHEN ");
-        write_ddl_expr(cond, 0, out)?;
+        write_expr_inner(cond, 0, plpgsql, out)?;
         out.push_str(" THEN ");
-        write_ddl_expr(res, 0, out)?;
+        write_expr_inner(res, 0, plpgsql, out)?;
     }
     if let Some(el) = else_expr {
         out.push_str(" ELSE ");
-        write_ddl_expr(el, 0, out)?;
+        write_expr_inner(el, 0, plpgsql, out)?;
     }
     out.push_str(" END");
     Ok(())
 }
 
-fn write_sep(items: &[Expr], out: &mut String) -> Result<(), IrError> {
+fn write_sep(items: &[Expr], plpgsql: bool, out: &mut String) -> Result<(), IrError> {
     for (idx, item) in items.iter().enumerate() {
         if idx > 0 {
             out.push_str(", ");
         }
-        write_ddl_expr(item, 0, out)?;
+        write_expr_inner(item, 0, plpgsql, out)?;
     }
     Ok(())
 }
@@ -423,17 +494,40 @@ fn write_numeric(s: &str, out: &mut String) {
     }
 }
 
+fn write_pg_date_body(d: i32, out: &mut String) {
+    if d == i32::MAX {
+        out.push_str("infinity");
+    } else if d == i32::MIN {
+        out.push_str("-infinity");
+    } else {
+        let (y, m, day) = civil_from_pg_days(d);
+        let _ = write!(out, "{y:04}-{m:02}-{day:02}");
+    }
+}
+
+fn write_pg_ts_body(us: i64, tz: bool, out: &mut String) {
+    if us == i64::MAX {
+        out.push_str("infinity");
+    } else if us == i64::MIN {
+        out.push_str("-infinity");
+    } else {
+        let days = us.div_euclid(86_400_000_000) as i32;
+        let rem = us.rem_euclid(86_400_000_000);
+        let (y, m, day) = civil_from_pg_days(days);
+        let _ = write!(out, "{y:04}-{m:02}-{day:02} ");
+        write_time_micros(rem, out);
+        if tz {
+            out.push_str("+00");
+        }
+    }
+}
+
 fn write_ddl_extended_value(val: &Value, out: &mut String) -> Result<(), IrError> {
     match val {
         Value::DateDays(d) => {
-            if *d == i32::MAX {
-                out.push_str("'infinity'::date");
-            } else if *d == i32::MIN {
-                out.push_str("'-infinity'::date");
-            } else {
-                let (y, m, day) = civil_from_pg_days(*d);
-                let _ = write!(out, "'{y:04}-{m:02}-{day:02}'::date");
-            }
+            out.push('\'');
+            write_pg_date_body(*d, out);
+            out.push_str("'::date");
         }
         Value::TimeMicros(us) => {
             out.push('\'');
@@ -441,27 +535,14 @@ fn write_ddl_extended_value(val: &Value, out: &mut String) -> Result<(), IrError
             out.push_str("'::time");
         }
         Value::TimestampMicros(us) | Value::TimestamptzMicros(us) => {
-            let suffix = if matches!(val, Value::TimestamptzMicros(_)) {
-                "timestamptz"
+            let is_tz = matches!(val, Value::TimestamptzMicros(_));
+            out.push('\'');
+            write_pg_ts_body(*us, is_tz, out);
+            out.push_str(if is_tz {
+                "'::timestamptz"
             } else {
-                "timestamp"
-            };
-            if *us == i64::MAX {
-                let _ = write!(out, "'infinity'::{suffix}");
-            } else if *us == i64::MIN {
-                let _ = write!(out, "'-infinity'::{suffix}");
-            } else {
-                let days = us.div_euclid(86_400_000_000) as i32;
-                let rem = us.rem_euclid(86_400_000_000);
-                let (y, m, day) = civil_from_pg_days(days);
-                let _ = write!(out, "'{y:04}-{m:02}-{day:02} ");
-                write_time_micros(rem, out);
-                if matches!(val, Value::TimestamptzMicros(_)) {
-                    out.push_str("+00'::timestamptz");
-                } else {
-                    out.push_str("'::timestamp");
-                }
-            }
+                "'::timestamp"
+            });
         }
         Value::Interval {
             micros,
@@ -470,26 +551,20 @@ fn write_ddl_extended_value(val: &Value, out: &mut String) -> Result<(), IrError
         } => {
             let _ = write!(out, "'{months} mon {days} day {micros} us'::interval");
         }
-        Value::Inet { family, bits, addr } => write_inet(*family, *bits, addr, "inet", out)?,
-        Value::Cidr { family, bits, addr } => write_inet(*family, *bits, addr, "cidr", out)?,
+        Value::Inet { family, bits, addr } | Value::Cidr { family, bits, addr } => {
+            let pg_type = if matches!(val, Value::Cidr { .. }) {
+                "cidr"
+            } else {
+                "inet"
+            };
+            let formatted = format_inet_addr(*family, *bits, addr, true)
+                .ok_or_else(|| ddl_err("invalid INET/CIDR address family or length"))?;
+            let _ = write!(out, "'{formatted}'::{pg_type}");
+        }
         Value::Range(sub, r) => write_range(*sub, r, out)?,
         _ => unreachable!("handled in write_ddl_value"),
     }
     Ok(())
-}
-
-fn civil_from_pg_days(pg_days: i32) -> (i32, u32, u32) {
-    // PG epoch 2000-01-01 is 10_957 days after 1970-01-01; shift to civil era (0000-03-01).
-    let z = i64::from(pg_days) + 10_957 + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    ((y + i64::from(m <= 2)) as i32, m as u32, d as u32)
 }
 
 fn write_time_micros(us: i64, out: &mut String) {
@@ -499,30 +574,6 @@ fn write_time_micros(us: i64, out: &mut String) {
     let _ = write!(out, "{h:02}:{m:02}:{s:02}");
     if frac != 0 {
         let _ = write!(out, ".{frac:06}");
-    }
-}
-
-fn write_inet(
-    family: u8,
-    bits: u8,
-    addr: &[u8],
-    pg_type: &str,
-    out: &mut String,
-) -> Result<(), IrError> {
-    match (family, addr.len()) {
-        (2, 4) => {
-            let ip = Ipv4Addr::new(addr[0], addr[1], addr[2], addr[3]);
-            let _ = write!(out, "'{ip}/{bits}'::{pg_type}");
-            Ok(())
-        }
-        (3, 16) => {
-            let mut octets = [0u8; 16];
-            octets.copy_from_slice(addr);
-            let ip = Ipv6Addr::from(octets);
-            let _ = write!(out, "'{ip}/{bits}'::{pg_type}");
-            Ok(())
-        }
-        _ => Err(ddl_err("invalid INET/CIDR address family or length")),
     }
 }
 
@@ -556,18 +607,8 @@ fn write_range_bound(val: &Value, out: &mut String) -> Result<(), IrError> {
         Value::Int8(n) => {
             let _ = write!(out, "{n}");
         }
-        Value::DateDays(d) => {
-            let (y, m, day) = civil_from_pg_days(*d);
-            let _ = write!(out, "{y:04}-{m:02}-{day:02}");
-        }
-        Value::TimestamptzMicros(us) => {
-            let days = us.div_euclid(86_400_000_000) as i32;
-            let rem = us.rem_euclid(86_400_000_000);
-            let (y, m, day) = civil_from_pg_days(days);
-            let _ = write!(out, "{y:04}-{m:02}-{day:02} ");
-            write_time_micros(rem, out);
-            out.push_str("+00");
-        }
+        Value::DateDays(d) => write_pg_date_body(*d, out),
+        Value::TimestamptzMicros(us) => write_pg_ts_body(*us, true, out),
         _ => return Err(ddl_err("unsupported range bound value in DDL expression")),
     }
     Ok(())

@@ -86,18 +86,15 @@ pub(super) fn parse_on_conflict(
             }
         }
         "do_select" => {
-            let lock = match oc_spec.lock.as_deref() {
-                None => None,
-                Some("update") => Some(LockMode::ForUpdate),
-                Some("no_key_update") => Some(LockMode::ForNoKeyUpdate),
-                Some("share") => Some(LockMode::ForShare),
-                Some("key_share") => Some(LockMode::ForKeyShare),
-                Some(other) => {
-                    return Err(PyValueError::new_err(format!(
-                        "unknown lock mode for DO SELECT: {other}"
-                    )))
-                }
-            };
+            let lock = oc_spec
+                .lock
+                .as_deref()
+                .map(|m| {
+                    LockMode::from_key(m).ok_or_else(|| {
+                        PyValueError::new_err(format!("unknown lock mode for DO SELECT: {m}"))
+                    })
+                })
+                .transpose()?;
             OnConflictAction::DoSelect { lock }
         }
         other => {
@@ -138,22 +135,21 @@ fn now_merge_value() -> MergeValue {
     })))
 }
 
-pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
-    let src = spec.source;
-    let parsed_source = match src.kind.as_str() {
-        "table" => {
-            let table = src
+fn parse_merge_source(
+    target_table: &str,
+    src: crate::query::specs::PyMergeSourceSpec<'_>,
+) -> PyResult<MergeSource> {
+    match src.kind.as_str() {
+        "table" => Ok(MergeSource::Table {
+            schema: src.schema,
+            table: src
                 .table
-                .ok_or_else(|| PyValueError::new_err("MERGE USING table requires table name"))?;
-            MergeSource::Table {
-                schema: src.schema,
-                table,
-                is_temp: src.is_temp,
-            }
-        }
+                .ok_or_else(|| PyValueError::new_err("MERGE USING table requires table name"))?,
+            is_temp: src.is_temp,
+        }),
         "unnest" => {
-            let mut parsed_types = Vec::with_capacity(src.column_types.len());
-            let mut parsed_arrays = Vec::with_capacity(src.column_arrays.len());
+            let mut column_types = Vec::with_capacity(src.column_types.len());
+            let mut column_arrays = Vec::with_capacity(src.column_arrays.len());
             for (col_idx, (ty_obj, py_list)) in src
                 .column_types
                 .iter()
@@ -162,43 +158,41 @@ pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
             {
                 let ty = extract_pg_type(ty_obj)?;
                 let col_name = src.columns.get(col_idx).map(String::as_str).unwrap_or("?");
-                let mut vals = Vec::with_capacity(py_list.len());
-                for (row_idx, item) in py_list.iter().enumerate() {
-                    vals.push(py_to_value_ctx(
-                        &item,
-                        &ty,
-                        &spec.target_table,
-                        col_name,
-                        Some(row_idx),
-                    )?);
-                }
-                parsed_types.push(ty);
-                parsed_arrays.push(vals);
+                let vals = py_list
+                    .iter()
+                    .enumerate()
+                    .map(|(row_idx, item)| {
+                        py_to_value_ctx(&item, &ty, target_table, col_name, Some(row_idx))
+                    })
+                    .collect::<PyResult<Vec<_>>>()?;
+                column_types.push(ty);
+                column_arrays.push(vals);
             }
-            MergeSource::Unnest {
+            Ok(MergeSource::Unnest {
                 table: src.table,
                 columns: src.columns,
-                column_types: parsed_types,
-                column_arrays: parsed_arrays,
-            }
+                column_types,
+                column_arrays,
+            })
         }
-        "select" => {
-            let sub = src
-                .select_query
-                .ok_or_else(|| PyValueError::new_err("MERGE USING select requires select_query"))?;
-            let Some(QueryAst::Select(sel)) = sub.ast else {
-                return Err(PyValueError::new_err(
-                    "MERGE USING select requires a SELECT query",
-                ));
-            };
-            MergeSource::Select(sel)
-        }
-        other => {
-            return Err(PyValueError::new_err(format!(
-                "unknown merge source kind: {other}"
-            )))
-        }
-    };
+        "select" => match src
+            .select_query
+            .ok_or_else(|| PyValueError::new_err("MERGE USING select requires select_query"))?
+            .ast
+        {
+            Some(QueryAst::Select(sel)) => Ok(MergeSource::Select(sel)),
+            _ => Err(PyValueError::new_err(
+                "MERGE USING select requires a SELECT query",
+            )),
+        },
+        other => Err(PyValueError::new_err(format!(
+            "unknown merge source kind: {other}"
+        ))),
+    }
+}
+
+pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
+    let parsed_source = parse_merge_source(&spec.target_table, spec.source)?;
     let mut parsed_clauses = Vec::with_capacity(spec.clauses.len());
     for clause in spec.clauses {
         let action = match clause.action.as_str() {
@@ -231,7 +225,7 @@ pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
 
     let parsed_ret = parse_merge_returning(spec.returning)?;
 
-    Ok(PyCompiledQuery::from_compiled(compile_merge(&MergeStmt {
+    let stmt = MergeStmt {
         target_schema: spec.target_schema,
         target_table: spec.target_table,
         source: parsed_source,
@@ -240,7 +234,12 @@ pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
         clauses: parsed_clauses,
         returning: parsed_ret,
         tag: spec.tag,
-    })))
+    };
+    let inner = compile_merge(&stmt);
+    Ok(PyCompiledQuery {
+        inner,
+        ast: Some(QueryAst::Merge(Box::new(stmt))),
+    })
 }
 
 pub(super) fn build_set_op(

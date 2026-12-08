@@ -10,17 +10,19 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use pgdorm_ir::types::oid;
-use pgdorm_ir::{PgRange, Value};
+use pgdorm_ir::{format_inet_addr, PgRange, Value};
 use uuid::Uuid;
 
 use crate::codec::decode_value;
 use crate::error::WireError;
 use crate::row::{PgRow, QueryResult};
 
-pub use scalars::civil_from_pg_micros;
+pub use pgdorm_ir::civil_from_pg_micros;
+#[cfg(test)]
+use scalars::write_json_timestamptz;
 use scalars::{
     write_json_base64, write_json_date, write_json_f64, write_json_str, write_json_time,
-    write_json_timestamptz,
+    write_json_timestamp,
 };
 pub use scalars::{write_pg_numeric_ascii, write_pg_numeric_buf};
 
@@ -200,72 +202,32 @@ fn write_row_object(
     out.push(b'{');
     for (i, prefix) in key_prefixes.iter().enumerate() {
         out.extend_from_slice(prefix);
-        match row.raw_col_with_format(i)? {
-            None => out.extend_from_slice(b"null"),
-            Some(col) => {
-                if col.format == 0 {
-                    let s = std::str::from_utf8(col.bytes)
-                        .map_err(|e| WireError::Codec(format!("invalid UTF-8 text: {e}")))?;
-                    write_json_str(s, out);
-                } else {
-                    write_raw_pg_value(col.bytes, col.pg_oid, out)?;
-                }
-            }
-        }
+        write_cell_json(row, i, out)?;
     }
     out.push(b'}');
     Ok(())
 }
 
+fn fixed_slice<const N: usize>(slice: &[u8], label: &str) -> Result<[u8; N], WireError> {
+    slice
+        .try_into()
+        .map_err(|_| WireError::Codec(format!("invalid {label} length")))
+}
+
 fn write_raw_int_or_float(slice: &[u8], pg_oid: u32, out: &mut Vec<u8>) -> Result<bool, WireError> {
+    let mut ibuf = itoa::Buffer::new();
     match pg_oid {
         oid::BOOL => {
-            if slice.len() != 1 {
-                return Err(WireError::Codec("invalid bool length".into()));
-            }
-            out.extend_from_slice(if slice[0] != 0 { b"true" } else { b"false" });
+            let [b] = fixed_slice::<1>(slice, "bool")?;
+            out.extend_from_slice(if b != 0 { b"true" } else { b"false" });
         }
         2278 /* VOID */ => out.extend_from_slice(b"null"),
-        oid::INT2 => {
-            let arr: [u8; 2] = slice
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid int2 length".into()))?;
-            let mut buf = itoa::Buffer::new();
-            out.extend_from_slice(buf.format(i16::from_be_bytes(arr)).as_bytes());
-        }
-        oid::INT4 => {
-            let arr: [u8; 4] = slice
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid int4 length".into()))?;
-            let mut buf = itoa::Buffer::new();
-            out.extend_from_slice(buf.format(i32::from_be_bytes(arr)).as_bytes());
-        }
-        26 /* OID */ => {
-            let arr: [u8; 4] = slice
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid oid length".into()))?;
-            let mut buf = itoa::Buffer::new();
-            out.extend_from_slice(buf.format(u32::from_be_bytes(arr)).as_bytes());
-        }
-        oid::INT8 => {
-            let arr: [u8; 8] = slice
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid int8 length".into()))?;
-            let mut buf = itoa::Buffer::new();
-            out.extend_from_slice(buf.format(i64::from_be_bytes(arr)).as_bytes());
-        }
-        oid::FLOAT4 => {
-            let arr: [u8; 4] = slice
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid float4 length".into()))?;
-            write_json_f64(f64::from(f32::from_be_bytes(arr)), out);
-        }
-        oid::FLOAT8 => {
-            let arr: [u8; 8] = slice
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid float8 length".into()))?;
-            write_json_f64(f64::from_be_bytes(arr), out);
-        }
+        oid::INT2 => out.extend_from_slice(ibuf.format(i16::from_be_bytes(fixed_slice(slice, "int2")?)).as_bytes()),
+        oid::INT4 => out.extend_from_slice(ibuf.format(i32::from_be_bytes(fixed_slice(slice, "int4")?)).as_bytes()),
+        26 /* OID */ => out.extend_from_slice(ibuf.format(u32::from_be_bytes(fixed_slice(slice, "oid")?)).as_bytes()),
+        oid::INT8 => out.extend_from_slice(ibuf.format(i64::from_be_bytes(fixed_slice(slice, "int8")?)).as_bytes()),
+        oid::FLOAT4 => write_json_f64(f64::from(f32::from_be_bytes(fixed_slice(slice, "float4")?)), out),
+        oid::FLOAT8 => write_json_f64(f64::from_be_bytes(fixed_slice(slice, "float8")?), out),
         _ => return Ok(false),
     }
     Ok(true)
@@ -320,23 +282,14 @@ fn write_raw_pg_value(slice: &[u8], pg_oid: u32, out: &mut Vec<u8>) -> Result<()
             write_pg_numeric_ascii(slice, out)?;
             out.push(b'"');
         }
-        oid::DATE => {
-            let arr: [u8; 4] = slice
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid date length".into()))?;
-            write_json_date(i32::from_be_bytes(arr), out);
-        }
-        oid::TIME => {
-            let arr: [u8; 8] = slice
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid time length".into()))?;
-            write_json_time(i64::from_be_bytes(arr), out);
-        }
+        oid::DATE => write_json_date(i32::from_be_bytes(fixed_slice(slice, "date")?), out),
+        oid::TIME => write_json_time(i64::from_be_bytes(fixed_slice(slice, "time")?), out),
         oid::TIMESTAMP | oid::TIMESTAMPTZ => {
-            let arr: [u8; 8] = slice
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid timestamptz length".into()))?;
-            write_json_timestamptz(i64::from_be_bytes(arr), out)?;
+            write_json_timestamp(
+                i64::from_be_bytes(fixed_slice(slice, "timestamp")?),
+                pg_oid == oid::TIMESTAMPTZ,
+                out,
+            )?;
         }
         oid::BYTEA => write_json_base64(slice, out),
         _ => {
@@ -367,9 +320,8 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
         }
         Value::DateDays(d) => write_json_date(*d, out),
         Value::TimeMicros(us) => write_json_time(*us, out),
-        Value::TimestampMicros(us) | Value::TimestamptzMicros(us) => {
-            write_json_timestamptz(*us, out)?;
-        }
+        Value::TimestampMicros(us) => write_json_timestamp(*us, false, out)?,
+        Value::TimestamptzMicros(us) => write_json_timestamp(*us, true, out)?,
         Value::Interval {
             micros,
             days,
@@ -386,12 +338,9 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
             out.push(b'"');
         }
         Value::Json(s) | Value::Jsonb(s) => out.extend_from_slice(s.as_bytes()),
-        Value::Inet { family, bits, addr } => {
-            let ip_str = format_inet(*family, *bits, addr, false);
-            write_json_str(&ip_str, out);
-        }
-        Value::Cidr { family, bits, addr } => {
-            let ip_str = format_inet(*family, *bits, addr, true);
+        Value::Inet { family, bits, addr } | Value::Cidr { family, bits, addr } => {
+            let is_cidr = matches!(val, Value::Cidr { .. });
+            let ip_str = format_inet_addr(*family, *bits, addr, is_cidr).unwrap_or_default();
             write_json_str(&ip_str, out);
         }
         Value::Range(_, range) => write_json_range(range, out)?,
@@ -407,31 +356,6 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
         }
     }
     Ok(())
-}
-
-fn format_inet(family: u8, bits: u8, addr: &[u8], is_cidr: bool) -> String {
-    match (family, addr.len()) {
-        (2, 4) => {
-            let ip = std::net::Ipv4Addr::new(addr[0], addr[1], addr[2], addr[3]);
-            if !is_cidr && bits == 32 {
-                ip.to_string()
-            } else {
-                format!("{ip}/{bits}")
-            }
-        }
-        (3, 16) => {
-            let Ok(arr) = <[u8; 16]>::try_from(addr) else {
-                return String::new();
-            };
-            let ip = std::net::Ipv6Addr::from(arr);
-            if !is_cidr && bits == 128 {
-                ip.to_string()
-            } else {
-                format!("{ip}/{bits}")
-            }
-        }
-        _ => String::new(),
-    }
 }
 
 fn write_json_range(range: &PgRange, out: &mut Vec<u8>) -> Result<(), WireError> {

@@ -1,14 +1,14 @@
 //! Python `TableIrSpec` dataclass -> Rust `TableDef` parser and SVG ERD entrypoint.
 
 use pgdorm_ir::{
-    to_svg_erd_focus, CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexColumnOrder,
-    IndexDef, PartitionSpec, PartitionStrategy, ReferentialAction, TableDef, TempMode,
-    TemporalConstraint, UniqueConstraint,
+    to_svg_erd_focus, CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef,
+    ReferentialAction, TableDef, TempMode, TemporalConstraint, UniqueConstraint,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::convert::PyPgTypeArg;
+use crate::ddl::specs::{parse_index_orders, parse_partition_spec, validate_opclass};
 
 #[derive(FromPyObject)]
 struct PyGeneratedSpec {
@@ -162,20 +162,6 @@ fn parse_foreign_key(fk: PyForeignKeyIrSpec) -> PyResult<ForeignKeyDef> {
     })
 }
 
-fn parse_partition_by(spec: Option<PyPartitionSpec>) -> PyResult<Option<PartitionSpec>> {
-    let Some(p) = spec else {
-        return Ok(None);
-    };
-    let strategy: PartitionStrategy = p
-        .strategy
-        .parse()
-        .map_err(|e: pgdorm_ir::IrError| PyValueError::new_err(e.to_string()))?;
-    Ok(Some(PartitionSpec {
-        strategy,
-        columns: p.columns,
-    }))
-}
-
 fn parse_temp_mode(temp_mode: Option<&str>) -> PyResult<Option<TempMode>> {
     match temp_mode {
         None => Ok(None),
@@ -223,14 +209,8 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
         .indexes
         .into_iter()
         .map(|idx| -> PyResult<IndexDef> {
-            let column_orders = idx
-                .column_orders
-                .iter()
-                .map(|o| {
-                    o.parse::<IndexColumnOrder>()
-                        .map_err(|e| PyValueError::new_err(e.to_string()))
-                })
-                .collect::<PyResult<Vec<_>>>()?;
+            validate_opclass(idx.opclass.as_deref())?;
+            let column_orders = parse_index_orders(&idx.column_orders)?;
             Ok(IndexDef {
                 name: idx.name,
                 columns: idx.columns,
@@ -278,7 +258,10 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
         indexes,
         temporal_constraints,
         checks,
-        partition_by: parse_partition_by(spec.partition_by)?,
+        partition_by: spec
+            .partition_by
+            .map(|p| parse_partition_spec(&p.strategy, p.columns))
+            .transpose()?,
         temp_mode: parse_temp_mode(spec.temp_mode.as_deref())?,
         unlogged: spec.unlogged,
     })

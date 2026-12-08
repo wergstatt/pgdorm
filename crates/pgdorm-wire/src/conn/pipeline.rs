@@ -37,6 +37,42 @@ struct PipelineResponses {
     pg_err: Option<WireError>,
 }
 
+pub(crate) struct BatchBufs {
+    pub(crate) parsed: Vec<((u64, Vec<u32>), String)>,
+    pub(crate) used_names: Vec<String>,
+    pub(crate) stmts: BytesMut,
+    pub(crate) post_close: BytesMut,
+}
+
+impl BatchBufs {
+    pub(crate) fn with_capacity(cap: usize) -> Self {
+        Self {
+            parsed: Vec::new(),
+            used_names: Vec::new(),
+            stmts: BytesMut::with_capacity(cap),
+            post_close: BytesMut::new(),
+        }
+    }
+}
+
+pub(crate) fn is_drop_table_sql(sql: &str) -> bool {
+    sql.trim_start()
+        .get(..10)
+        .is_some_and(|p| p.eq_ignore_ascii_case("DROP TABLE"))
+}
+
+pub(crate) fn is_read_only_select_sql(sql: &str) -> bool {
+    let s = sql.trim_start();
+    if s.starts_with("SELECT") {
+        return true;
+    }
+    s.starts_with("WITH")
+        && !s.contains("INSERT INTO ")
+        && !s.contains("UPDATE ")
+        && !s.contains("DELETE FROM ")
+        && !s.contains("MERGE INTO ")
+}
+
 /// Overlay `Bind`'s requested result formats onto `ColumnMeta` (`Describe` always reports `0`).
 pub(crate) fn overlay_result_formats(cols: &mut [ColumnMeta], result_formats: &[i16]) {
     for (i, col) in cols.iter_mut().enumerate() {
@@ -46,6 +82,36 @@ pub(crate) fn overlay_result_formats(cols: &mut [ColumnMeta], result_formats: &[
             *result_formats.get(i).unwrap_or(&1)
         };
     }
+}
+
+fn collect_text_fallback_retries(
+    queries: &[CompiledQuery],
+    pending: &[PreparedBind],
+    results: &[QueryResult],
+) -> Vec<(usize, CompiledQuery)> {
+    results
+        .iter()
+        .enumerate()
+        .filter_map(|(i, res)| {
+            if pending[i].need_parse
+                && is_read_only_select_sql(&pending[i].sql)
+                && res
+                    .columns
+                    .iter()
+                    .any(|c| c.format == 1 && !is_binary_supported_oid(c.pg_oid))
+            {
+                let mut q = queries[i].clone();
+                q.result_formats = res
+                    .columns
+                    .iter()
+                    .map(|c| i16::from(is_binary_supported_oid(c.pg_oid)))
+                    .collect();
+                Some((i, q))
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 impl PgConn {
@@ -86,13 +152,13 @@ impl PgConn {
     }
 
     /// Encode `Parse` (if cold) + `Bind` + optional `Describe(P)` + `Execute("", 0)` + `Close(P)`
-    /// into `stmt_buf`, queuing any LRU eviction `Close(S)` onto `self.write_buf` first.
+    /// into `bufs.stmts`, queuing LRU eviction `Close(S)` onto `self.write_buf` (or `bufs.post_close`
+    /// if the evicted statement was already referenced earlier in this batch).
     pub(crate) fn prepare_and_bind(
         &mut self,
         query: &CompiledQuery,
         force_unnamed: bool,
-        batch_parsed: &mut Vec<((u64, Vec<u32>), String)>,
-        stmt_buf: &mut BytesMut,
+        bufs: &mut BatchBufs,
     ) -> Result<PreparedBind, WireError> {
         let param_oids: Vec<u32> = query.param_types.iter().map(|t| t.pg_oid()).collect();
         let cache_key = (query.shape_hash, param_oids.clone());
@@ -102,7 +168,7 @@ impl PgConn {
             .flatten();
         let in_batch = (cached.is_none() && cacheable)
             .then(|| {
-                batch_parsed
+                bufs.parsed
                     .iter()
                     .find(|(k, _)| k == &cache_key)
                     .map(|(_, n)| n.clone())
@@ -113,21 +179,34 @@ impl PgConn {
         } else if let Some(name) = in_batch {
             (name, false, None)
         } else if cacheable {
-            if self.stmt_cache.len() + batch_parsed.len() >= STMT_CACHE_CAPACITY {
+            if self.stmt_cache.len() + bufs.parsed.len() >= STMT_CACHE_CAPACITY {
                 if let Some((_, old)) = self.stmt_cache.pop_lru() {
-                    frontend::close(b'S', &old.name, &mut self.write_buf)?;
+                    let close_dst = if bufs.used_names.iter().any(|n| n == &old.name) {
+                        &mut bufs.post_close
+                    } else {
+                        &mut self.write_buf
+                    };
+                    frontend::close(b'S', &old.name, close_dst)?;
                 }
             }
             self.next_stmt_id += 1;
             let name = format!("s{}", self.next_stmt_id);
-            batch_parsed.push((cache_key.clone(), name.clone()));
+            bufs.parsed.push((cache_key.clone(), name.clone()));
             (name, true, None)
         } else {
             (String::new(), true, None)
         };
+        if !stmt_name.is_empty() {
+            bufs.used_names.push(stmt_name.clone());
+        }
         if need_parse {
-            frontend::parse(&stmt_name, &query.sql, param_oids.iter().copied(), stmt_buf)?;
-            frontend::describe(b'S', &stmt_name, stmt_buf)?;
+            frontend::parse(
+                &stmt_name,
+                &query.sql,
+                param_oids.iter().copied(),
+                &mut bufs.stmts,
+            )?;
+            frontend::describe(b'S', &stmt_name, &mut bufs.stmts)?;
         }
         let param_formats = query
             .param_types
@@ -157,7 +236,7 @@ impl PgConn {
                     .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Sync + Send>)
             },
             result_formats.iter().copied(),
-            stmt_buf,
+            &mut bufs.stmts,
         )
         .map_err(|e| match e {
             frontend::BindError::Conversion(err) => WireError::Codec(err.to_string()),
@@ -165,10 +244,10 @@ impl PgConn {
         })?;
         // Transaction pooling (PgBouncer) can switch backends after ALTER COLUMN TYPE without 0A000.
         if !need_parse && self.pool_mode == PoolMode::Transaction {
-            frontend::describe(b'P', "", stmt_buf)?;
+            frontend::describe(b'P', "", &mut bufs.stmts)?;
         }
-        frontend::execute("", 0, stmt_buf)?;
-        frontend::close(b'P', "", stmt_buf)?;
+        frontend::execute("", 0, &mut bufs.stmts)?;
+        frontend::close(b'P', "", &mut bufs.stmts)?;
         Ok(PreparedBind {
             sql: query.sql.clone(),
             op_tag: query.op_tag.clone(),
@@ -354,19 +433,19 @@ impl PgConn {
         hooks: &FlushHooks,
         force_unnamed: bool,
     ) -> Result<Vec<QueryResult>, WireError> {
+        self.drain_pending_reply().await?;
         self.write_buf.clear();
         let mut pending: Vec<PreparedBind> = Vec::with_capacity(queries.len());
-        let mut batch_parsed: Vec<((u64, Vec<u32>), String)> = Vec::new();
-        // Queue all LRU eviction Close(S) messages at the front of the pipeline so a mid-pipeline
-        // error in user statements can never cause PostgreSQL to skip statement deallocation.
-        let mut stmt_buf = BytesMut::with_capacity(2048);
+        // Queue unrelated LRU eviction Close(S) at the front of the pipeline and defer any
+        // eviction of a statement referenced in this batch until after stmt_buf.
+        let mut bufs = BatchBufs::with_capacity(2048);
         for query in queries {
-            let prep =
-                self.prepare_and_bind(query, force_unnamed, &mut batch_parsed, &mut stmt_buf)?;
+            let prep = self.prepare_and_bind(query, force_unnamed, &mut bufs)?;
             pending.push(prep);
         }
 
-        self.write_buf.extend_from_slice(&stmt_buf);
+        self.write_buf.extend_from_slice(&bufs.stmts);
+        self.write_buf.extend_from_slice(&bufs.post_close);
         frontend::sync(&mut self.write_buf);
 
         let bytes_sent = self.write_buf.len();
@@ -375,7 +454,7 @@ impl PgConn {
         self.flush_write().await?;
 
         let PipelineResponses {
-            results,
+            mut results,
             newly_described,
             pg_err,
         } = self.read_pipeline_responses(&pending).await?;
@@ -398,25 +477,26 @@ impl PgConn {
         let stmt_count = pending.len() as u64;
         let hits = pending.iter().filter(|p| !p.need_parse).count() as u64;
 
-        // Cold unknown-OID text-format fallback (E1): re-execute once with `format = 0` for unknown OIDs.
-        if pg_err.is_none()
-            && queries.len() == 1
-            && results.len() == 1
-            && pending[0].need_parse
-            && pending[0].cacheable
-            && {
-                let s = pending[0].sql.trim_start();
-                (s.starts_with("SELECT") || s.starts_with("WITH"))
-                    && results[0]
-                        .columns
-                        .iter()
-                        .any(|c| c.format == 1 && !is_binary_supported_oid(c.pg_oid))
+        if pg_err.is_none() && queries.iter().any(|q| is_drop_table_sql(&q.sql)) {
+            self.clear_temp_initialized();
+        }
+        // Cold unknown-OID text-format fallback (E1): re-execute read-only SELECTs once with
+        // explicit text format for unsupported OIDs (never re-executing DML/writable CTEs!).
+        let ended_tx = queries.last().is_some_and(|q| q.sql == "COMMIT");
+        if pg_err.is_none() && !ended_tx && results.len() == queries.len() {
+            let retry_indices = collect_text_fallback_retries(queries, &pending, &results);
+            if !retry_indices.is_empty() {
+                if let Some(counters) = &hooks.counters {
+                    counters.record_flush(stmt_count, hits, stmt_count.saturating_sub(hits), false);
+                }
+                let retry_qs: Vec<CompiledQuery> =
+                    retry_indices.iter().map(|(_, q)| q.clone()).collect();
+                let retried = Box::pin(self.exec_pipeline_once(&retry_qs, hooks, false)).await?;
+                for ((orig_idx, _), fixed) in retry_indices.into_iter().zip(retried) {
+                    results[orig_idx] = fixed;
+                }
+                return Ok(results);
             }
-        {
-            if let Some(counters) = &hooks.counters {
-                counters.record_flush(stmt_count, hits, stmt_count.saturating_sub(hits), false);
-            }
-            return Box::pin(self.exec_pipeline_once(queries, hooks, false)).await;
         }
         hooks.emit_result(
             FlushSummary {
@@ -452,20 +532,26 @@ impl PgConn {
     }
 
     /// Run `EXPLAIN (FORMAT JSON...)` inside a rolled-back transaction, optionally setting
-    /// `SET LOCAL enable_seqscan = off` for deterministic small-table index usability checks!
+    /// `SET LOCAL enable_seqscan = off` and transaction-local `search_path`.
     pub async fn explain_compiled(
         &mut self,
         query: &CompiledQuery,
         disable_seqscan: bool,
         analyze: bool,
         buffers: bool,
+        search_path: Option<&str>,
     ) -> Result<String, WireError> {
-        let begin_sql = if disable_seqscan {
-            "BEGIN; SET LOCAL enable_seqscan = off;"
-        } else {
-            "BEGIN;"
-        };
-        self.execute_simple(begin_sql).await?;
+        let mut begin_sql = String::from("BEGIN;");
+        if let Some(sp) = search_path {
+            let escaped = sp.replace('\'', "''");
+            begin_sql.push_str(" SELECT set_config('search_path', '");
+            begin_sql.push_str(&escaped);
+            begin_sql.push_str("', true);");
+        }
+        if disable_seqscan {
+            begin_sql.push_str(" SET LOCAL enable_seqscan = off;");
+        }
+        self.execute_simple(&begin_sql).await?;
 
         let explain_q = compile_explain(query, analyze, buffers);
         let no_hooks = FlushHooks::default();

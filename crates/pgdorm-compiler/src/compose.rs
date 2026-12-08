@@ -4,13 +4,13 @@
 use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
-    sql_enum, DeleteStmt, Expr, InsertFromSelectStmt, InsertStmt, InsertValue, OrderBy,
+    sql_enum, DeleteStmt, Expr, InsertFromSelectStmt, InsertStmt, InsertValue, MergeStmt, OrderBy,
     SelectColumn, SelectItem, SelectStmt, UpdateStmt,
 };
 use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::{
-    write_delete, write_insert, write_insert_from_select, write_insert_value, write_select,
-    write_update,
+    write_delete, write_insert, write_insert_from_select, write_insert_value, write_merge,
+    write_select, write_update,
 };
 use crate::writer::{CompiledQuery, OrderQualify, SqlWriter};
 
@@ -176,6 +176,7 @@ pub enum QueryAst {
     InsertFromSelect(Box<InsertFromSelectStmt>),
     Update(Box<UpdateStmt>),
     Delete(Box<DeleteStmt>),
+    Merge(Box<MergeStmt>),
 }
 
 pub(crate) fn write_query_ast(w: &mut SqlWriter, ast: &QueryAst) {
@@ -187,6 +188,7 @@ pub(crate) fn write_query_ast(w: &mut SqlWriter, ast: &QueryAst) {
         QueryAst::InsertFromSelect(stmt) => write_insert_from_select(w, stmt),
         QueryAst::Update(stmt) => write_update(w, stmt),
         QueryAst::Delete(stmt) => write_delete(w, stmt),
+        QueryAst::Merge(stmt) => write_merge(w, stmt),
     }
 }
 
@@ -380,6 +382,23 @@ pub fn compile_insert_subtype(stmt: &InsertSubtypeStmt) -> CompiledQuery {
 /// so chunking at 50 fields and concatenating with `||` avoids the 100-argument planner cliff.
 pub const MAX_JSONB_OBJECT_FIELDS: usize = 50;
 
+fn format_json_kv_call(fn_name: &str, q_alias: &str, fields: &[(String, String)]) -> String {
+    let mut s = format!("{fn_name}(");
+    for (i, (key, col)) in fields.iter().enumerate() {
+        if i > 0 {
+            s.push_str(", ");
+        }
+        s.push('\'');
+        s.push_str(&key.replace('\'', "''"));
+        s.push_str("', ");
+        s.push_str(q_alias);
+        s.push('.');
+        s.push_str(&quote_ident(col));
+    }
+    s.push(')');
+    s
+}
+
 /// Emit a chunked `jsonb_build_object(...) [|| jsonb_build_object(...)]` expression
 /// (50 fields per chunk so PostgreSQL's 100-argument `FUNC_MAX_ARGS` limit is never hit).
 pub fn format_chunked_jsonb_object(table_alias: &str, fields: &[(String, String)]) -> String {
@@ -387,25 +406,11 @@ pub fn format_chunked_jsonb_object(table_alias: &str, fields: &[(String, String)
         return "'{}'::jsonb".to_string();
     }
     let q_alias = quote_ident(table_alias);
-    let mut chunks = Vec::new();
-    for chunk in fields.chunks(MAX_JSONB_OBJECT_FIELDS) {
-        let mut s = String::from("jsonb_build_object(");
-        for (i, (key, col)) in chunk.iter().enumerate() {
-            if i > 0 {
-                s.push_str(", ");
-            }
-            let escaped_key = key.replace('\'', "''");
-            s.push('\'');
-            s.push_str(&escaped_key);
-            s.push_str("', ");
-            s.push_str(&q_alias);
-            s.push('.');
-            s.push_str(&quote_ident(col));
-        }
-        s.push(')');
-        chunks.push(s);
-    }
-    chunks.join(" || ")
+    fields
+        .chunks(MAX_JSONB_OBJECT_FIELDS)
+        .map(|chunk| format_json_kv_call("jsonb_build_object", &q_alias, chunk))
+        .collect::<Vec<_>>()
+        .join(" || ")
 }
 
 #[derive(Debug, Clone)]
@@ -429,27 +434,27 @@ pub struct LateralJsonbStmt {
     pub use_json: bool,
 }
 
-fn write_filtered_parent_cte(
-    w: &mut SqlWriter,
-    parent_schema: &Option<String>,
-    parent_table: &str,
-    parent_cols: &[String],
-    parent_key: &str,
-    filter: &Expr,
-) {
+fn write_filtered_parent_cte(w: &mut SqlWriter, stmt: &LateralJsonbStmt, filter: &Expr) {
     let mut cte_cols = Vec::new();
-    for col in parent_cols
+    for col in stmt
+        .parent_cols
         .iter()
         .map(String::as_str)
-        .chain(std::iter::once(parent_key))
+        .chain(std::iter::once(stmt.parent_key.as_str()))
+        .chain(
+            stmt.order_by
+                .iter()
+                .filter(|ob| !ob.column.is_empty())
+                .map(|ob| ob.column.as_str()),
+        )
     {
         if !cte_cols.iter().any(|c: &String| c == col) {
             cte_cols.push(col.to_string());
         }
     }
     let parent_cte = SelectStmt {
-        schema: parent_schema.clone(),
-        table: parent_table.to_string(),
+        schema: stmt.parent_schema.clone(),
+        table: stmt.parent_table.clone(),
         table_alias: None,
         is_cte_ref: false,
         unnest_from: None,
@@ -457,7 +462,7 @@ fn write_filtered_parent_cte(
             .into_iter()
             .map(|name| {
                 SelectItem::Column(SelectColumn {
-                    table: Some(parent_table.to_string()),
+                    table: Some(stmt.parent_table.clone()),
                     name,
                 })
             })
@@ -511,22 +516,7 @@ fn format_json_object(table_alias: &str, fields: &[(String, String)]) -> String 
             format_chunked_jsonb_object(table_alias, fields)
         );
     }
-    let q_alias = quote_ident(table_alias);
-    let mut s = String::from("json_build_object(");
-    for (i, (key, col)) in fields.iter().enumerate() {
-        if i > 0 {
-            s.push_str(", ");
-        }
-        let escaped_key = key.replace('\'', "''");
-        s.push('\'');
-        s.push_str(&escaped_key);
-        s.push_str("', ");
-        s.push_str(&q_alias);
-        s.push('.');
-        s.push_str(&quote_ident(col));
-    }
-    s.push(')');
-    s
+    format_json_kv_call("json_build_object", &quote_ident(table_alias), fields)
 }
 
 /// Compile a typed `LEFT JOIN LATERAL (... jsonb_agg/json_agg(...))` query directly via `SqlWriter`.
@@ -550,14 +540,7 @@ pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
     };
 
     if let Some(filter) = &stmt.parent_filter {
-        write_filtered_parent_cte(
-            &mut w,
-            &stmt.parent_schema,
-            &stmt.parent_table,
-            &stmt.parent_cols,
-            &stmt.parent_key,
-            filter,
-        );
+        write_filtered_parent_cte(&mut w, stmt, filter);
     }
 
     w.push_str("SELECT ");

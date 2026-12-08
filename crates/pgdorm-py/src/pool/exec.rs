@@ -28,12 +28,22 @@ pub(super) enum ExecTarget {
 impl ExecTarget {
     async fn run_compiled(&self, query: &CompiledQuery) -> PyResult<QueryResult> {
         match self {
-            Self::Pool(pool) => pool.query_compiled(query).await.map_err(wire_err_to_py),
-            Self::Tx(tx) => {
-                let mut guard = tx.lock().await;
-                guard.query_compiled(query).await.map_err(wire_err_to_py)
-            }
+            Self::Pool(pool) => pool.query_compiled(query).await,
+            Self::Tx(tx) => tx.lock().await.query_compiled(query).await,
         }
+        .map_err(wire_err_to_py)
+    }
+
+    async fn run_pipeline(
+        &self,
+        compiled: &[CompiledQuery],
+        commit: bool,
+    ) -> PyResult<Vec<QueryResult>> {
+        match self {
+            Self::Pool(pool) => pool.query_pipeline(compiled).await,
+            Self::Tx(tx) => tx.lock().await.query_pipeline(compiled, commit).await,
+        }
+        .map_err(wire_err_to_py)
     }
 
     pub(super) fn execute_compiled<'py>(
@@ -76,20 +86,8 @@ impl ExecTarget {
     ) -> PyResult<Bound<'py, PyAny>> {
         let (parent_key, child_fk) = on;
         crate::spawn_py_future(py, async move {
-            let compiled = vec![parent.inner, child.inner];
-            let mut results = match self {
-                Self::Pool(pool) => pool
-                    .query_pipeline(&compiled)
-                    .await
-                    .map_err(wire_err_to_py)?,
-                Self::Tx(tx) => {
-                    let mut guard = tx.lock().await;
-                    guard
-                        .query_pipeline(&compiled, false)
-                        .await
-                        .map_err(wire_err_to_py)?
-                }
-            };
+            let compiled = [parent.inner, child.inner];
+            let mut results = self.run_pipeline(&compiled, false).await?;
             let child_res = results.pop().ok_or_else(|| {
                 PyLookupError::new_err("nested_json: missing child pipeline result")
             })?;
@@ -132,18 +130,18 @@ impl ExecTarget {
             columns.into_iter().map(|(n, ty)| (n, ty.0)).collect();
         crate::spawn_py_future(py, async move {
             let (schema, batches) = match self {
-                Self::Pool(pool) => pool
-                    .copy_to_arrow(&copy_sql, &parsed_cols, batch_size)
-                    .await
-                    .map_err(wire_err_to_py)?,
+                Self::Pool(pool) => {
+                    pool.copy_to_arrow(&copy_sql, &parsed_cols, batch_size)
+                        .await
+                }
                 Self::Tx(tx) => {
-                    let mut guard = tx.lock().await;
-                    guard
+                    tx.lock()
+                        .await
                         .copy_to_arrow(&copy_sql, &parsed_cols, batch_size)
                         .await
-                        .map_err(wire_err_to_py)?
                 }
-            };
+            }
+            .map_err(wire_err_to_py)?;
             Ok(PyArrowStream::from_batches(schema, batches))
         })
     }
@@ -161,8 +159,8 @@ impl ExecTarget {
         let batches = extract_arrow_batches(source)?;
         crate::spawn_py_future(py, async move {
             match self {
-                Self::Pool(pool) => pool
-                    .copy_from_arrow(
+                Self::Pool(pool) => {
+                    pool.copy_from_arrow(
                         &copy_sql,
                         &parsed_types,
                         &batches,
@@ -170,10 +168,10 @@ impl ExecTarget {
                         requires_pg19,
                     )
                     .await
-                    .map_err(wire_err_to_py),
+                }
                 Self::Tx(tx) => {
-                    let mut guard = tx.lock().await;
-                    guard
+                    tx.lock()
+                        .await
                         .copy_from_arrow(
                             &copy_sql,
                             &parsed_types,
@@ -182,9 +180,9 @@ impl ExecTarget {
                             requires_pg19,
                         )
                         .await
-                        .map_err(wire_err_to_py)
                 }
             }
+            .map_err(wire_err_to_py)
         })
     }
 
@@ -197,19 +195,7 @@ impl ExecTarget {
     ) -> PyResult<Bound<'py, PyAny>> {
         let compiled: Vec<CompiledQuery> = queries.into_iter().map(|q| q.inner).collect();
         crate::spawn_py_future(py, async move {
-            let results = match self {
-                Self::Pool(pool) => pool
-                    .query_pipeline(&compiled)
-                    .await
-                    .map_err(wire_err_to_py)?,
-                Self::Tx(tx) => {
-                    let mut guard = tx.lock().await;
-                    guard
-                        .query_pipeline(&compiled, commit)
-                        .await
-                        .map_err(wire_err_to_py)?
-                }
-            };
+            let results = self.run_pipeline(&compiled, commit).await?;
             hydrate_pipeline_results(results, hydrate_classes)
         })
     }
@@ -221,10 +207,22 @@ impl ExecTarget {
     ) -> PyResult<Bound<'py, PyAny>> {
         crate::spawn_py_future(py, async move {
             match self {
-                Self::Pool(pool) => pool.execute_simple(&ddl.sql).await.map_err(wire_err_to_py),
+                Self::Pool(pool) => {
+                    if ddl.requires_pg19 && !pool.capabilities().is_pg19_or_newer() {
+                        return Err(wire_err_to_py(pgdorm_wire::WireError::UnsupportedFeature {
+                            feature: "PostgreSQL 19 DDL feature (REPACK)",
+                            required_major: 19,
+                            actual: pool.capabilities().server_version_num(),
+                        }));
+                    }
+                    pool.execute_simple(&ddl.sql).await.map_err(wire_err_to_py)
+                }
                 Self::Tx(tx) => {
                     let mut guard = tx.lock().await;
-                    guard.execute_ddl(&ddl.sql).await.map_err(wire_err_to_py)
+                    let mut q = pgdorm_wire::tx::control_query(ddl.sql);
+                    q.requires_pg19 = ddl.requires_pg19;
+                    guard.query_compiled(&q).await.map_err(wire_err_to_py)?;
+                    Ok(())
                 }
             }
         })

@@ -12,13 +12,6 @@ from tests.test_support.dorm import Booking, DoorEvent, Dormitory, Guest
 from tests.test_support.factories import seed_full_dorm
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "create_partition interpolates for_values verbatim through simple-query DDL, "
-        "executing injected DELETE FROM desk.booking and emptying desk.booking"
-    ),
-)
 async def test_create_partition_rejects_injected_for_values_clause(dorm_db: TestDB) -> None:
     env = await seed_full_dorm(dorm_db)
     assert len(env.bookings) > 0
