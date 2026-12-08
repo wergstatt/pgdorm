@@ -1,9 +1,12 @@
 //! PyO3 compiled query handles (`RustCompiledQuery`) and wire trace recorder (`RustTraceRecorder`).
 
 mod compose;
+pub(crate) mod coverage;
 mod insert_select;
 mod joins;
 pub(crate) mod specs;
+
+use std::sync::Arc;
 
 use crate::convert::{extract_pg_type, py_to_value};
 use crate::expr::PyExpr;
@@ -12,6 +15,7 @@ use compose::{
     build_cti_insert, build_insert_subtype, build_lateral_jsonb, build_merge, build_set_op,
     build_with_ctes, map_order_by, parse_on_conflict, parse_returning_items, parse_update_sets,
 };
+pub use coverage::{AttachedProbe, PyBranchSpec, PyCoverageProbe, PyCoverageSchemaSpec};
 use insert_select::{build_insert_many, parse_insert_values};
 use joins::{
     parse_from_tables, parse_group_by, parse_join_clauses, parse_unnest_table, PyFromTableSpec,
@@ -35,12 +39,25 @@ use specs::{
 #[derive(Clone)]
 pub struct PyCompiledQuery {
     pub inner: CompiledQuery,
-    pub ast: Option<QueryAst>,
+    pub ast: Option<Arc<QueryAst>>,
+    pub probe: Option<Arc<AttachedProbe>>,
 }
 
 impl PyCompiledQuery {
     pub(crate) fn from_compiled(inner: CompiledQuery) -> Self {
-        Self { inner, ast: None }
+        Self {
+            inner,
+            ast: None,
+            probe: None,
+        }
+    }
+
+    pub(crate) fn from_ast(inner: CompiledQuery, ast: QueryAst) -> Self {
+        Self {
+            inner,
+            ast: Some(Arc::new(ast)),
+            probe: None,
+        }
     }
 }
 
@@ -117,10 +134,7 @@ impl PyCompiledQuery {
             tag: spec.tag,
         };
         let inner = compile_select(&stmt);
-        Ok(Self {
-            inner,
-            ast: Some(QueryAst::Select(Box::new(stmt))),
-        })
+        Ok(Self::from_ast(inner, QueryAst::Select(Box::new(stmt))))
     }
 
     #[staticmethod]
@@ -136,10 +150,10 @@ impl PyCompiledQuery {
             returning: parse_returning_items(spec.returning)?,
             tag: spec.tag,
         };
-        Ok(Self {
-            inner: compile_insert(&stmt),
-            ast: Some(QueryAst::Insert(Box::new(stmt))),
-        })
+        Ok(Self::from_ast(
+            compile_insert(&stmt),
+            QueryAst::Insert(Box::new(stmt)),
+        ))
     }
 
     #[staticmethod]
@@ -159,10 +173,10 @@ impl PyCompiledQuery {
             returning: parse_returning_items(spec.returning.unwrap_or_default())?,
             tag: spec.tag,
         };
-        Ok(Self {
-            inner: compile_update(&stmt),
-            ast: Some(QueryAst::Update(Box::new(stmt))),
-        })
+        Ok(Self::from_ast(
+            compile_update(&stmt),
+            QueryAst::Update(Box::new(stmt)),
+        ))
     }
 
     #[staticmethod]
@@ -183,10 +197,10 @@ impl PyCompiledQuery {
             returning: parse_returning_items(returning.unwrap_or_default())?,
             tag,
         };
-        Ok(Self {
-            inner: compile_delete(&stmt),
-            ast: Some(QueryAst::Delete(Box::new(stmt))),
-        })
+        Ok(Self::from_ast(
+            compile_delete(&stmt),
+            QueryAst::Delete(Box::new(stmt)),
+        ))
     }
 
     #[staticmethod]
@@ -296,7 +310,7 @@ impl PyCompiledQuery {
 
     #[staticmethod]
     fn compile_insert_from_select<'py>(spec: PyInsertFromSelectSpec<'py>) -> PyResult<Self> {
-        let source = spec.source.ast.ok_or_else(|| {
+        let source = spec.source.ast.as_deref().cloned().ok_or_else(|| {
             PyValueError::new_err("INSERT ... SELECT source must be a Select, SetOp, or WithQuery")
         })?;
         let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict)?;
@@ -309,16 +323,20 @@ impl PyCompiledQuery {
             returning: parse_returning_items(spec.returning)?,
             tag: spec.tag,
         };
-        Ok(Self {
-            inner: compile_insert_from_select(&stmt),
-            ast: Some(QueryAst::InsertFromSelect(Box::new(stmt))),
-        })
+        Ok(Self::from_ast(
+            compile_insert_from_select(&stmt),
+            QueryAst::InsertFromSelect(Box::new(stmt)),
+        ))
     }
 
     fn wrap_server_json(&self, single_object: bool) -> PyResult<Self> {
         let inner = wrap_server_json(&self.inner, single_object)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(Self::from_compiled(inner))
+        Ok(Self {
+            inner,
+            ast: self.ast.clone(),
+            probe: self.probe.clone(),
+        })
     }
 
     #[staticmethod]
@@ -370,6 +388,7 @@ impl PyCompiledQuery {
         Self {
             inner,
             ast: self.ast.clone(),
+            probe: self.probe.clone(),
         }
     }
 
@@ -379,7 +398,19 @@ impl PyCompiledQuery {
         Self {
             inner,
             ast: self.ast.clone(),
+            probe: self.probe.clone(),
         }
+    }
+
+    fn attach_coverage_probe(&self, schema: PyCoverageSchemaSpec) -> (Self, PyCoverageProbe) {
+        let (attached, py_probe) =
+            PyCoverageProbe::from_compiled(self.ast.as_deref(), &self.inner, schema);
+        let cloned = Self {
+            inner: self.inner.clone(),
+            ast: self.ast.clone(),
+            probe: attached,
+        };
+        (cloned, py_probe)
     }
 
     #[getter]
@@ -419,7 +450,10 @@ impl PyCompiledQuery {
                 )));
             }
         }
-        inner.param_slots.clear();
-        Ok(Self { inner, ast: None })
+        Ok(Self {
+            inner,
+            ast: self.ast.clone(),
+            probe: None,
+        })
     }
 }

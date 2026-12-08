@@ -35,7 +35,7 @@ fn extract_list_values(
 }
 
 fn require_select_subquery(subquery: &PyCompiledQuery, msg: &str) -> PyResult<Box<SelectStmt>> {
-    match &subquery.ast {
+    match subquery.ast.as_deref() {
         Some(pgdorm_compiler::QueryAst::Select(sel)) => Ok(sel.clone()),
         _ => Err(PyValueError::new_err(msg.to_string())),
     }

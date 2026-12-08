@@ -179,8 +179,9 @@ fn parse_merge_source(
             .select_query
             .ok_or_else(|| PyValueError::new_err("MERGE USING select requires select_query"))?
             .ast
+            .as_deref()
         {
-            Some(QueryAst::Select(sel)) => Ok(MergeSource::Select(sel)),
+            Some(QueryAst::Select(sel)) => Ok(MergeSource::Select(sel.clone())),
             _ => Err(PyValueError::new_err(
                 "MERGE USING select requires a SELECT query",
             )),
@@ -236,10 +237,10 @@ pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
         tag: spec.tag,
     };
     let inner = compile_merge(&stmt);
-    Ok(PyCompiledQuery {
+    Ok(PyCompiledQuery::from_ast(
         inner,
-        ast: Some(QueryAst::Merge(Box::new(stmt))),
-    })
+        QueryAst::Merge(Box::new(stmt)),
+    ))
 }
 
 pub(super) fn build_set_op(
@@ -259,14 +260,14 @@ pub(super) fn build_set_op(
         "except_all" => SetOpKind::ExceptAll,
         other => return Err(PyValueError::new_err(format!("unknown set op: {other}"))),
     };
-    let left_ast = left
-        .ast
-        .clone()
-        .ok_or_else(|| PyValueError::new_err("SetOp left operand must be a SELECT/SetOp/With"))?;
-    let right_ast = right
-        .ast
-        .clone()
-        .ok_or_else(|| PyValueError::new_err("SetOp right operand must be a SELECT/SetOp/With"))?;
+    let left_ast =
+        left.ast.as_deref().cloned().ok_or_else(|| {
+            PyValueError::new_err("SetOp left operand must be a SELECT/SetOp/With")
+        })?;
+    let right_ast =
+        right.ast.as_deref().cloned().ok_or_else(|| {
+            PyValueError::new_err("SetOp right operand must be a SELECT/SetOp/With")
+        })?;
     let stmt = SetOpStmt {
         op: kind,
         left: left_ast,
@@ -276,10 +277,10 @@ pub(super) fn build_set_op(
         tag,
     };
     let inner = compile_set_op(&stmt);
-    Ok(PyCompiledQuery {
+    Ok(PyCompiledQuery::from_ast(
         inner,
-        ast: Some(QueryAst::SetOp(Box::new(stmt))),
-    })
+        QueryAst::SetOp(Box::new(stmt)),
+    ))
 }
 
 pub(super) fn build_with_ctes(
@@ -323,12 +324,14 @@ pub(super) fn build_with_ctes(
         let base_ast = cte
             .base
             .ast
+            .as_deref()
+            .cloned()
             .ok_or_else(|| PyValueError::new_err("CTE base must be a SELECT/SetOp/With"))?;
         let step_ast = match cte.recursive_step {
             None => None,
             Some((ua, q)) => Some((
                 ua,
-                q.ast.ok_or_else(|| {
+                q.ast.as_deref().cloned().ok_or_else(|| {
                     PyValueError::new_err("CTE recursive step must be a SELECT/SetOp/With")
                 })?,
             )),
@@ -346,7 +349,8 @@ pub(super) fn build_with_ctes(
     }
     let main_ast = main
         .ast
-        .clone()
+        .as_deref()
+        .cloned()
         .ok_or_else(|| PyValueError::new_err("WITH main query must be a SELECT/SetOp/With"))?;
     let stmt = WithStmt {
         ctes: parsed,
@@ -354,14 +358,14 @@ pub(super) fn build_with_ctes(
         tag,
     };
     let inner = compile_with_ctes(&stmt);
-    Ok(PyCompiledQuery {
+    Ok(PyCompiledQuery::from_ast(
         inner,
-        ast: Some(QueryAst::With(Box::new(stmt))),
-    })
+        QueryAst::With(Box::new(stmt)),
+    ))
 }
 
 pub(super) fn build_lateral_jsonb(spec: PyLateralJsonbSpec) -> PyCompiledQuery {
-    PyCompiledQuery::from_compiled(compile_lateral_jsonb(&LateralJsonbStmt {
+    let stmt = LateralJsonbStmt {
         parent_schema: spec.parent_schema,
         parent_table: spec.parent_table,
         parent_cols: spec.parent_cols,
@@ -378,7 +382,9 @@ pub(super) fn build_lateral_jsonb(spec: PyLateralJsonbSpec) -> PyCompiledQuery {
         limit: spec.limit,
         tag: spec.tag,
         use_json: spec.use_json,
-    }))
+    };
+    let inner = compile_lateral_jsonb(&stmt);
+    PyCompiledQuery::from_ast(inner, QueryAst::LateralJsonb(Box::new(stmt)))
 }
 
 pub(super) fn build_cti_insert(spec: PyCtiInsertSpec<'_>) -> PyResult<PyCompiledQuery> {

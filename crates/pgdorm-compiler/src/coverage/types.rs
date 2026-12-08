@@ -1,0 +1,186 @@
+//! Core types for structural SQL AST branch coverage.
+
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+
+use crate::writer::CompiledQuery;
+
+/// 17 structural SQL branch kinds (1-to-1 with `pgdorm.enums.SqlBranchKind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SqlBranchKind {
+    WhereClause,
+    WherePredicate,
+    HavingClause,
+    HavingPredicate,
+    QualifyClause,
+    QualifyPredicate,
+    AggFilterClause,
+    AggFilterPredicate,
+    CaseArm,
+    CoalesceArg,
+    NullifOutcome,
+    JoinMatch,
+    SetOpBranch,
+    RecursiveCte,
+    DmlMatch,
+    OnConflictOutcome,
+    MergeArm,
+}
+
+impl SqlBranchKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::WhereClause => "where_clause",
+            Self::WherePredicate => "where_predicate",
+            Self::HavingClause => "having_clause",
+            Self::HavingPredicate => "having_predicate",
+            Self::QualifyClause => "qualify_clause",
+            Self::QualifyPredicate => "qualify_predicate",
+            Self::AggFilterClause => "agg_filter_clause",
+            Self::AggFilterPredicate => "agg_filter_predicate",
+            Self::CaseArm => "case_arm",
+            Self::CoalesceArg => "coalesce_arg",
+            Self::NullifOutcome => "nullif_outcome",
+            Self::JoinMatch => "join_match",
+            Self::SetOpBranch => "set_op_branch",
+            Self::RecursiveCte => "recursive_cte",
+            Self::DmlMatch => "dml_match",
+            Self::OnConflictOutcome => "on_conflict_outcome",
+            Self::MergeArm => "merge_arm",
+        }
+    }
+}
+
+/// Static catalog entry for one structural SQL branch outcome.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SqlBranchSpec {
+    pub index: usize,
+    pub branch_id: String,
+    pub kind: SqlBranchKind,
+    pub outcome: String,
+    pub sql_fragment: String,
+    pub description: String,
+}
+
+/// When the probe executes relative to the main user query in a pipeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeTiming {
+    /// Runs after the main statement inside the same snapshot (`SELECT`, `SetOp`, read `With`, `LateralJsonb`).
+    ReadOnly,
+    /// Runs before the main statement on the pre-mutation snapshot (`UPDATE`, `DELETE`, `INSERT`, `MERGE`).
+    BeforeMain,
+}
+
+/// Branch outcomes derived from `CommandComplete` `rows_affected` (zero extra wire SQL when sole rules).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResultDerivedRule {
+    DmlNonZero { branch_index: usize },
+    DmlZero { branch_index: usize },
+    OnConflictInserted { branch_index: usize },
+    OnConflictSkipped { branch_index: usize },
+}
+
+/// Reason a query cannot be safely shadow-probed without side effects or divergence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProbeSkipReason {
+    WritableCte,
+    VolatileFunction(String),
+    SkipLocked,
+    NoAst,
+}
+
+impl ProbeSkipReason {
+    pub fn reason_string(&self) -> String {
+        match self {
+            Self::WritableCte => "writable_cte".to_owned(),
+            Self::VolatileFunction(name) => format!("volatile_function:{name}"),
+            Self::SkipLocked => "skip_locked".to_owned(),
+            Self::NoAst => "no_ast".to_owned(),
+        }
+    }
+}
+
+impl fmt::Display for ProbeSkipReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.reason_string())
+    }
+}
+
+/// Schema-level nullability and declared safe-function metadata supplied by Python.
+#[derive(Debug, Clone, Default)]
+pub struct SchemaNullability {
+    /// Table name (or `schema.table`) -> ordered non-null column names (PK listed first).
+    pub not_null_cols: HashMap<String, Vec<String>>,
+    /// Lowercased declared `IMMUTABLE` / `STABLE` user `@pg.function` names.
+    pub safe_funcs: HashSet<String>,
+}
+
+impl SchemaNullability {
+    pub fn from_pairs(
+        not_null_cols: impl IntoIterator<Item = (String, Vec<String>)>,
+        safe_funcs: impl IntoIterator<Item = String>,
+    ) -> Self {
+        let mut map = HashMap::new();
+        for (tbl, cols) in not_null_cols {
+            map.insert(tbl, cols);
+        }
+        let funcs = safe_funcs
+            .into_iter()
+            .map(|f| f.to_ascii_lowercase())
+            .collect();
+        Self {
+            not_null_cols: map,
+            safe_funcs: funcs,
+        }
+    }
+
+    pub fn lookup_not_null(&self, schema: Option<&str>, table: &str) -> Option<&[String]> {
+        if let Some(s) = schema {
+            let qualified = format!("{s}.{table}");
+            if let Some(cols) = self.not_null_cols.get(&qualified) {
+                return Some(cols.as_slice());
+            }
+        }
+        self.not_null_cols.get(table).map(Vec::as_slice)
+    }
+
+    pub fn is_col_not_null(&self, schema: Option<&str>, table: &str, col: &str) -> bool {
+        self.lookup_not_null(schema, table)
+            .is_some_and(|cols| cols.iter().any(|c| c == col))
+    }
+
+    pub fn first_not_null_col(&self, schema: Option<&str>, table: &str) -> Option<&str> {
+        self.lookup_not_null(schema, table)
+            .and_then(|cols| cols.first())
+            .map(String::as_str)
+    }
+
+    pub fn is_user_safe_func(&self, name: &str) -> bool {
+        let lower = name.to_ascii_lowercase();
+        if self.safe_funcs.contains(&lower) {
+            return true;
+        }
+        if let Some((_, short)) = lower.rsplit_once('.') {
+            return self.safe_funcs.contains(short);
+        }
+        false
+    }
+}
+
+/// Compiled structural SQL branch probe paired with its static branch catalog.
+#[derive(Debug, Clone)]
+pub struct CoverageProbe {
+    pub branches: Vec<SqlBranchSpec>,
+    /// `None` when branchless or when all branches are purely `ResultDerivedRule`.
+    pub probe_query: Option<CompiledQuery>,
+    pub timing: ProbeTiming,
+    /// Maps `probe_bool_array[k]` -> `branch_index` in `branches`.
+    pub sql_branch_indices: Vec<usize>,
+    pub result_derived: Vec<ResultDerivedRule>,
+    /// When `true`, `probe_query` returns 2 columns `(bool[], int8)` for targetless `INSERT ... SELECT ON CONFLICT`.
+    pub needs_attempted_count: bool,
+    /// Static attempted row count (`Some(1)` for `Insert`, `Some(len)` for `InsertMany`).
+    pub static_attempted_rows: Option<u64>,
+    /// True if the query carries a `FOR UPDATE` / `FOR SHARE` row lock (standalone pool uses `READ COMMITTED`).
+    pub has_row_lock: bool,
+}

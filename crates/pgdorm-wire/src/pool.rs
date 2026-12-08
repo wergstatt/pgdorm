@@ -16,6 +16,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use crate::codec::is_binary_supported_oid;
 use crate::config::{PgConfig, PoolMode};
 use crate::conn::pipeline::is_read_only_select_sql;
+use crate::conn::probe::{standalone_begin_sql, ProbedQuery, SlotKind, WireProbeOutcome};
 use crate::conn::{
     apply_pooler_search_path, classify_simple_exec, pooler_search_path_guc,
     set_local_search_path_query, spawn_cancel_request, PgConn, SimpleExecMode,
@@ -573,6 +574,59 @@ impl PgPool {
         .await
     }
 
+    async fn exec_probed_on_guard(
+        &self,
+        guard: &mut PooledConn,
+        items: &[ProbedQuery],
+    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, WireError> {
+        let hooks = self.flush_hooks(guard.take_wait_us());
+        let sp = pooler_search_path_guc(self.config());
+        let conn = guard.conn_or_err()?;
+
+        let mut prefix = vec![(
+            control_query(standalone_begin_sql(items).to_owned()),
+            SlotKind::WrapperControl,
+        )];
+        if let Some(sp_guc) = sp {
+            prefix.push((
+                set_local_search_path_query(sp_guc),
+                SlotKind::WrapperControl,
+            ));
+        }
+        let suffix = vec![(control_query("COMMIT".to_owned()), SlotKind::WrapperControl)];
+
+        let mut pairs = match conn
+            .query_pipeline_with_probes(prefix.clone(), items, suffix.clone(), &hooks, true)
+            .await
+        {
+            Ok(res) => res,
+            Err(err) if err.is_stale_plan() && conn.is_idle() => {
+                conn.stmt_cache.clear();
+                conn.query_pipeline_with_probes(prefix, items, suffix, &hooks, true)
+                    .await?
+            }
+            Err(err) => return Err(err),
+        };
+        retry_unknown_oid_selects(conn, items, &mut pairs).await?;
+        Ok(pairs)
+    }
+
+    /// Execute `items` in a 1-RTT probed pipeline wrapped in a standalone transaction
+    /// (`REPEATABLE READ READ ONLY` for unlocked reads, `READ COMMITTED` for DML/locking).
+    pub async fn query_pipeline_with_probes(
+        &self,
+        items: &[ProbedQuery],
+    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, WireError> {
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.with_reused_retry(|mut guard| async move {
+            let res = self.exec_probed_on_guard(&mut guard, items).await;
+            (guard, res)
+        })
+        .await
+    }
+
     pub async fn explain_compiled(
         &self,
         query: &CompiledQuery,
@@ -684,6 +738,45 @@ async fn finish_pooler_sp_tx<T>(
 
 /// Report a simple-protocol statement (`CREATE INDEX CONCURRENTLY`, schema DDL) as one flush, so
 /// traces and RTT counters see every round trip, not only extended-protocol pipelines.
+pub(crate) async fn retry_unknown_oid_selects(
+    conn: &mut PgConn,
+    items: &[ProbedQuery],
+    pairs: &mut [(QueryResult, WireProbeOutcome)],
+) -> Result<(), WireError> {
+    let retries: Vec<(usize, CompiledQuery)> = pairs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (res, _))| {
+            let q = &items[i].query;
+            if is_read_only_select_sql(&q.sql)
+                && res
+                    .columns
+                    .iter()
+                    .any(|c| c.format == 1 && !is_binary_supported_oid(c.pg_oid))
+            {
+                let mut fixed = q.clone();
+                fixed.result_formats = res
+                    .columns
+                    .iter()
+                    .map(|c| i16::from(is_binary_supported_oid(c.pg_oid)))
+                    .collect();
+                Some((i, fixed))
+            } else {
+                None
+            }
+        })
+        .collect();
+    if retries.is_empty() {
+        return Ok(());
+    }
+    let qs: Vec<CompiledQuery> = retries.iter().map(|(_, q)| q.clone()).collect();
+    let fixed_res = conn.query_pipeline(&qs, &FlushHooks::default()).await?;
+    for ((orig_idx, _), fixed) in retries.into_iter().zip(fixed_res) {
+        pairs[orig_idx].0 = fixed;
+    }
+    Ok(())
+}
+
 fn emit_simple_flush(hooks: &FlushHooks, sql: &str, started: Instant, err: Option<&WireError>) {
     let wall_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
     hooks.emit_result(

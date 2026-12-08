@@ -10,7 +10,7 @@ use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::write_select;
 use crate::writer::{CompiledQuery, SqlWriter};
 
-fn write_from_tables(w: &mut SqlWriter, kw: &str, tables: &[FromTable]) {
+pub(crate) fn write_from_tables(w: &mut SqlWriter, kw: &str, tables: &[FromTable]) {
     if tables.is_empty() {
         return;
     }
@@ -68,7 +68,7 @@ pub fn compile_delete(stmt: &DeleteStmt) -> CompiledQuery {
     w.finish()
 }
 
-fn write_merge_source(w: &mut SqlWriter, source: &MergeSource) -> bool {
+pub(crate) fn write_merge_source(w: &mut SqlWriter, source: &MergeSource) -> bool {
     match source {
         MergeSource::Table {
             schema,

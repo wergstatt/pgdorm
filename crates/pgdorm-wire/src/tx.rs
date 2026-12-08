@@ -10,9 +10,10 @@ use pgdorm_compiler::CompiledQuery;
 use pgdorm_ir::{PgType, Value};
 
 use crate::config::PoolMode;
+use crate::conn::probe::{ProbedQuery, SlotKind, WireProbeOutcome};
 use crate::error::WireError;
 use crate::observer::FlushHooks;
-use crate::pool::PooledConn;
+use crate::pool::{retry_unknown_oid_selects, PooledConn};
 use crate::row::QueryResult;
 
 /// Transaction isolation level.
@@ -334,6 +335,99 @@ impl PgTx {
             .query_pipeline(std::slice::from_ref(query), false)
             .await?;
         Ok(results.remove(0))
+    }
+
+    /// Execute `items` with interleaved `SAVEPOINT _pgdorm_cov` coverage probing inside this
+    /// pinned transaction, always prepending lazy `BEGIN` + `local_settings` before any probe.
+    pub async fn query_pipeline_with_probes(
+        &mut self,
+        items: &[ProbedQuery],
+        commit: bool,
+    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, WireError> {
+        self.drain_active_stream().await?;
+        if items.is_empty() && !commit {
+            return Ok(Vec::new());
+        }
+        let hooks = self.take_hooks();
+        let prefix: Vec<(CompiledQuery, SlotKind)> = if !self.started {
+            self.started = true;
+            self.build_preamble()
+                .into_iter()
+                .map(|q| (q, SlotKind::VisibleControl))
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        let mut active_items: Vec<ProbedQuery> = Vec::with_capacity(items.len());
+        let mut item_map: Vec<Option<usize>> = Vec::with_capacity(items.len());
+        let mut batch_temp_inits: Vec<String> = Vec::new();
+        {
+            let conn = self
+                .conn
+                .as_mut()
+                .and_then(|c| c.conn_mut())
+                .ok_or_else(|| WireError::Protocol("transaction already finished".into()))?;
+            for item in items {
+                if let Some(key) = &item.query.temp_init_key {
+                    if conn.pool_mode() == PoolMode::Transaction {
+                        return Err(WireError::Protocol(format!(
+                            "temp table {key:?} uses ON COMMIT DELETE ROWS caching, which is incompatible with pool_mode='transaction'; use on_commit='drop'"
+                        )));
+                    }
+                    if conn.is_temp_initialized(key) || self.pending_temp_inits.contains(key) {
+                        item_map.push(None);
+                        continue;
+                    }
+                    batch_temp_inits.push(key.clone());
+                }
+                item_map.push(Some(active_items.len()));
+                active_items.push(item.clone());
+            }
+        }
+        let suffix = if commit {
+            vec![(control_query("COMMIT".to_owned()), SlotKind::VisibleControl)]
+        } else {
+            Vec::new()
+        };
+
+        let conn = self.conn_mut()?;
+        let mut active_pairs = conn
+            .query_pipeline_with_probes(prefix, &active_items, suffix, &hooks, false)
+            .await?;
+        if !commit {
+            retry_unknown_oid_selects(conn, &active_items, &mut active_pairs).await?;
+        }
+
+        self.pending_temp_inits.extend(batch_temp_inits);
+        if items
+            .iter()
+            .any(|it| crate::conn::pipeline::is_drop_table_sql(&it.query.sql))
+        {
+            self.pending_temp_inits.clear();
+        }
+        if commit {
+            let keys: Vec<String> = self.pending_temp_inits.drain().collect();
+            if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
+                for key in keys {
+                    c.mark_temp_initialized(key);
+                }
+            }
+            self.finished = true;
+            self.conn.take();
+        }
+
+        let mut out = Vec::with_capacity(items.len());
+        for mapped in item_map {
+            match mapped {
+                None => out.push((QueryResult::default(), WireProbeOutcome::Skipped)),
+                Some(idx) => out.push(std::mem::replace(
+                    &mut active_pairs[idx],
+                    (QueryResult::default(), WireProbeOutcome::Skipped),
+                )),
+            }
+        }
+        Ok(out)
     }
 
     /// Stream `COPY (...) TO STDOUT (FORMAT BINARY)` inside this transaction.

@@ -88,7 +88,7 @@ fn write_group_expr(w: &mut SqlWriter, expr: &Expr, qualify: bool, cache: &[(&Ex
     }
 }
 
-pub(super) fn write_group_by_clause(
+pub(crate) fn write_group_by_clause(
     w: &mut SqlWriter,
     group_by: &[GroupByItem],
     qualify: bool,
@@ -122,7 +122,7 @@ pub(super) fn write_group_by_clause(
     });
 }
 
-pub(super) fn write_unnest_table(w: &mut SqlWriter, u: &UnnestTable) {
+pub(crate) fn write_unnest_table(w: &mut SqlWriter, u: &UnnestTable) {
     w.push_str("unnest(");
     for (i, (ty, arr)) in u
         .column_types
@@ -142,7 +142,7 @@ pub(super) fn write_unnest_table(w: &mut SqlWriter, u: &UnnestTable) {
     w.push_str(", ord)");
 }
 
-pub(super) fn write_join_clause(w: &mut SqlWriter, j: &JoinClause) {
+pub(crate) fn write_join_clause(w: &mut SqlWriter, j: &JoinClause) {
     w.push_str("\n");
     let cross_filtered = matches!(j.kind, JoinKind::Cross) && j.extra_filter.is_some();
     w.push_str(if cross_filtered {
@@ -212,7 +212,7 @@ pub(super) fn write_join_clause(w: &mut SqlWriter, j: &JoinClause) {
     }
 }
 
-fn hoist_windows(expr: &Expr, hoisted: &mut Vec<(String, Expr)>) -> Expr {
+pub(crate) fn hoist_windows(expr: &Expr, hoisted: &mut Vec<(String, Expr)>) -> Expr {
     match expr {
         Expr::Func(f) if f.over.is_some() => {
             let alias = format!("_q_w{}", hoisted.len());

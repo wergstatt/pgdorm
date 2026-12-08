@@ -164,8 +164,7 @@ fn write_insert_many_unnest(w: &mut SqlWriter, stmt: &InsertManyStmt) {
     w.push_str(", ord)\nORDER BY u.ord");
 }
 
-pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
-    let mut w = SqlWriter::new(stmt.tag.as_deref());
+pub(crate) fn write_insert_many(w: &mut SqlWriter, stmt: &InsertManyStmt) {
     w.push_str("INSERT INTO ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
     w.write_ident_parens(&stmt.columns);
@@ -181,14 +180,19 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
             .iter()
             .any(|d| matches!(d, Some((_, None))));
     if needs_values {
-        write_insert_many_values(&mut w, stmt);
+        write_insert_many_values(w, stmt);
     } else {
-        write_insert_many_unnest(&mut w, stmt);
+        write_insert_many_unnest(w, stmt);
     }
     if let Some(oc) = &stmt.on_conflict {
-        write_on_conflict(&mut w, oc);
+        write_on_conflict(w, oc);
     }
     w.write_returning(&stmt.returning);
+}
+
+pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
+    let mut w = SqlWriter::new(stmt.tag.as_deref());
+    write_insert_many(&mut w, stmt);
     w.finish()
 }
 

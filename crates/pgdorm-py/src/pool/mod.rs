@@ -75,16 +75,59 @@ impl PySession {
         hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let slot = Arc::clone(&self.conn);
-        let compiled = query.inner;
         crate::spawn_py_future(py, async move {
             let mut guard = slot.lock().await;
             let conn = guard.as_mut().ok_or_else(|| {
                 wire_err_to_py(WireError::Protocol("after_connect session closed".into()))
             })?;
-            let res = conn
-                .query_compiled(&compiled, &FlushHooks::default())
-                .await
-                .map_err(wire_err_to_py)?;
+            let res = if let Some(attached) = &query.probe {
+                if let Some(wp) = attached.to_wire_probe() {
+                    let item = pgdorm_wire::ProbedQuery {
+                        query: query.inner,
+                        probe: Some(wp),
+                    };
+                    let (prefix, suffix, rollback_on_err) = if conn.is_idle() {
+                        (
+                            vec![(
+                                pgdorm_wire::tx::control_query("BEGIN".to_owned()),
+                                pgdorm_wire::conn::probe::SlotKind::WrapperControl,
+                            )],
+                            vec![(
+                                pgdorm_wire::tx::control_query("COMMIT".to_owned()),
+                                pgdorm_wire::conn::probe::SlotKind::WrapperControl,
+                            )],
+                            true,
+                        )
+                    } else {
+                        (Vec::new(), Vec::new(), false)
+                    };
+                    let mut pairs = conn
+                        .query_pipeline_with_probes(
+                            prefix,
+                            &[item],
+                            suffix,
+                            &FlushHooks::default(),
+                            rollback_on_err,
+                        )
+                        .await
+                        .map_err(wire_err_to_py)?;
+                    let (qr, outcome) = pairs.remove(0);
+                    attached.record_outcome(outcome, qr.rows_affected);
+                    qr
+                } else {
+                    let qr = conn
+                        .query_compiled(&query.inner, &FlushHooks::default())
+                        .await
+                        .map_err(wire_err_to_py)?;
+                    attached
+                        .record_outcome(pgdorm_wire::WireProbeOutcome::Skipped, qr.rows_affected);
+                    qr
+                }
+            } else {
+                conn.query_compiled(&query.inner, &FlushHooks::default())
+                    .await
+                    .map_err(wire_err_to_py)?
+            };
             hydrate_query_result(res, hydrate_cls)
         })
     }

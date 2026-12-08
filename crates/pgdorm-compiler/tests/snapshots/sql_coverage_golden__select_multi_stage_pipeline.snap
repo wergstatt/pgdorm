@@ -1,0 +1,50 @@
+---
+source: crates/pgdorm-compiler/tests/sql_coverage_golden.rs
+expression: staged_sql
+---
+WITH _cov_p0 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (notes) IS NOT NULL) > 0,
+    count(*) FILTER (WHERE CASE WHEN (notes) IS NULL THEN ($1) IS NOT NULL ELSE false END) > 0,
+    count(*) FILTER (WHERE (capacity > $2) IS TRUE) > 0,
+    count(*) FILTER (WHERE (capacity > $3) IS FALSE) > 0,
+    count(*) FILTER (WHERE CASE WHEN (capacity > $4) IS TRUE THEN (capacity > $5) IS TRUE ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN (capacity > $6) IS TRUE THEN CASE WHEN (capacity > $7) IS NOT TRUE THEN true ELSE false END ELSE false END) > 0
+  ] AS b
+  FROM dorm.room
+),
+_cov_p1 AS (
+  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0, count(*) FILTER (WHERE _c2) > 0, count(*) FILTER (WHERE _c3) > 0] AS b
+  FROM (
+    SELECT ((sum(capacity)) IS NOT NULL) AS _c0, (CASE WHEN (sum(capacity)) IS NULL THEN ($8) IS NOT NULL ELSE false END) AS _c1, ((count(*) > $9) IS TRUE) AS _c2, ((count(*) > $10) IS FALSE) AS _c3
+    FROM dorm.room
+    GROUP BY coalesce(notes, $11), ROLLUP (room_id), CUBE (capacity), GROUPING SETS ((name))
+  ) AS _cov_g
+),
+_cov_p2 AS (
+  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0, count(*) FILTER (WHERE _c2) > 0, count(*) FILTER (WHERE _c3) > 0] AS b
+  FROM (
+    SELECT ((notes) IS NOT NULL) AS _c0, (CASE WHEN (notes) IS NULL THEN ($12) IS NOT NULL ELSE false END) AS _c1, ((row_number() OVER (PARTITION BY room_id) = $13) IS TRUE) AS _c2, ((row_number() OVER (PARTITION BY room_id) = $14) IS FALSE) AS _c3
+    FROM dorm.room
+    GROUP BY coalesce(notes, $15), ROLLUP (room_id), CUBE (capacity), GROUPING SETS ((name))
+    HAVING count(*) > $16
+  ) AS _cov_w
+),
+_cov_p3 AS (
+  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0, count(*) FILTER (WHERE _c2) > 0, count(*) FILTER (WHERE _c3) > 0] AS b
+  FROM (
+    SELECT _c0, _c1, _c2, _c3
+    FROM (
+      SELECT DISTINCT ON (room_id) ((notes) IS NOT NULL) AS _c0, (CASE WHEN (notes) IS NULL THEN ($17) IS NOT NULL ELSE false END) AS _c1, (((capacity) = ($18)) IS TRUE) AS _c2, (((capacity) = ($19)) IS NOT TRUE) AS _c3, row_number() OVER (PARTITION BY room_id) AS _q_w0
+      FROM dorm.room
+      GROUP BY coalesce(notes, $20), ROLLUP (room_id), CUBE (capacity), GROUPING SETS ((name))
+      HAVING count(*) > $21
+      ORDER BY nullif(capacity, $22) ASC
+    ) AS _cov_q
+    WHERE _q_w0 = $23
+    LIMIT $24
+    OFFSET $25
+  ) AS _cov_b
+)
+SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b
+FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3

@@ -10,6 +10,7 @@
 
 pub mod ast;
 pub mod compose;
+pub mod coverage;
 pub mod ddl;
 pub mod ddl_expr;
 pub mod ddl_ops;
@@ -32,6 +33,11 @@ pub use compose::{
     compile_with_ctes, format_chunked_jsonb_object, CteCycle, CteDef, CteMaterialized, CteSearch,
     CtiInsertStep, CtiInsertStmt, InsertSubtypeStmt, LateralJsonbStmt, QueryAst, SearchOrder,
     SetOpKind, SetOpStmt, WithStmt, MAX_JSONB_OBJECT_FIELDS,
+};
+pub use coverage::{
+    check_probe_safety, compile_coverage_probe, compile_coverage_probe_with_slots,
+    finalize_probe_hits, CoverageProbe, ProbeSkipReason, ProbeTiming, ResultDerivedRule,
+    SchemaNullability, SqlBranchKind, SqlBranchSpec,
 };
 pub use ddl::compile_create_table;
 pub use ddl_expr::{compile_ddl_expr, compile_plpgsql_expr};

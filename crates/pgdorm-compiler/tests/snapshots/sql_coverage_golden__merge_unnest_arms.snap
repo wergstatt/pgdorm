@@ -1,0 +1,23 @@
+---
+source: crates/pgdorm-compiler/tests/sql_coverage_golden.rs
+expression: p_merge.probe_query.as_ref().unwrap().sql
+---
+WITH _cov_mgsrc_0 AS (
+  SELECT * FROM (
+  SELECT u.room_id, u.name
+  FROM unnest($1, $2) WITH ORDINALITY AS u(room_id, name, ord)
+  ORDER BY u.ord
+) AS _ms
+),
+_cov_p0 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE t.room_id IS NOT NULL) > 0,
+    count(*) FILTER (WHERE CASE WHEN t.room_id IS NOT NULL THEN (s.name) IS NOT NULL ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN t.room_id IS NOT NULL THEN CASE WHEN (s.name) IS NULL THEN ($3) IS NOT NULL ELSE false END ELSE false END) > 0,
+    count(*) FILTER (WHERE NOT (t.room_id IS NOT NULL)) > 0
+  ] AS b
+  FROM _cov_mgsrc_0 AS s
+  LEFT JOIN dorm.room AS t ON t.room_id = s.room_id AND (t.capacity > $4)
+)
+SELECT _cov_p0.b
+FROM _cov_p0
