@@ -250,15 +250,39 @@ async def test_empty_schemas_external_fk_validation_and_op_fk_closure(pg_db: Tes
     # Snapshot with only internal/self FKs has zero external FKs to verify.
     await pgm_catalog.validate_external_fks(pg_db, pgm.snapshot_from_tables(Region, schema="core"))
 
-    # External FK targeting a missing table fails cleanly; once created, validation succeeds.
+    # External FK targeting a missing table or non-table view fails cleanly.
     await pg_db.drop_schema("ops", cascade=True)
     await pg_db.drop_schema("core", cascade=True)
     room_snap = pgm.snapshot_from_tables(Room, schema="ops")
     with pytest.raises(pgm.MigrationError, match=r"references missing table core\."):
         await pgm_catalog.validate_external_fks(pg_db, room_snap)
 
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.CreateSchema(schema="core"),
+        pgm.CreateOrReplaceView(
+            schema="core",
+            name="dormitory",
+            definition="SELECT 1::bigint AS dormitory_id",
+        ),
+        schema="core",
+    )
+    with pytest.raises(pgm.MigrationError, match=r"references missing table core\."):
+        await pgm_catalog.validate_external_fks(pg_db, room_snap)
+    await pg_db.drop_schema("core", cascade=True)
+
     await pgm.sync_schema(
         pg_db, (Region, RoomCategoryType, Dormitory), schemas=("core",), title="setup_core_ext_fk"
+    )
+    # A dropped column on the external target table is ignored during validation and introspection.
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.AddColumn(
+            table="dormitory",
+            column=pgm.ColumnSnapshot(name="dropped_note", pg_type="text", nullable=True),
+        ),
+        pgm.DropColumn(table="dormitory", column="dropped_note"),
+        schema="core",
     )
     await pgm_catalog.validate_external_fks(pg_db, room_snap)
 
@@ -271,6 +295,12 @@ async def test_empty_schemas_external_fk_validation_and_op_fk_closure(pg_db: Tes
     )
     with pytest.raises(pgm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
         await pgm.upgrade_schema(pg_db, [m_outward_fk], schema="ops", schemas=("ops",))
+
+    # Introspecting `ops` resolves external FK columns on `core.dormitory` past dropped columns.
+    await pg_db.create_schema("ops", if_not_exists=True)
+    await pg_db.create_all(Room)
+    ops_snap = await pgm.introspect_schema(pg_db, "ops")
+    assert any(fk.ref_table == "dormitory" for fk in ops_snap.tables["room"].foreign_keys)
 
 
 async def test_drift_without_tables_and_adopt_apply_cli(pg_db: TestDB, tmp_path: Path) -> None:

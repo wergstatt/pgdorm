@@ -329,3 +329,14 @@ async def test_onboarding_sql_case(
         full_live = await pgm.introspect_schema(pg_db, pg_db.schema)
         for ign in ignore_tables:
             assert ign in full_live.tables
+
+    if migrate_serial_tables:
+        dorm_cls = next(t for t in app.tables if t.__pg_table__ == "dormitory")
+        assert issubclass(dorm_cls, pg.Table)
+        await pg_db.execute(
+            pg.delete(dorm_cls).allow_full_table(reason="verify empty-table identity restart")
+        )
+        assert (
+            await pgm.sync_identity_from_max(pg_db, dorm_cls, "dormitory_id", schema=pg_db.schema)
+            == 1
+        )

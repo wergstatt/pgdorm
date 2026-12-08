@@ -5,8 +5,10 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
-from pgdorm.testing import TestDB
+from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Dormitory, Region, RoomCategoryType
+from tests.test_support.onboarding import load_sql_schema
+from tests.test_support.sql import clean_sql
 
 
 async def test_programmable_ops_reject_arbitrary_raw_sql_and_enforce_hazards(
@@ -248,3 +250,101 @@ async def test_object_mirror_and_scaffold_reject_path_traversal_in_pg_identifier
 
     await pgm.scaffold_from_db(pg_db, schema=sch, migrations_dir=mig_dir)
     assert _sql_files_outside(tmp_path, mig_dir) == []
+
+
+async def test_ledger_history_steps_and_events_isolate_rows_by_target_schema(
+    pg_db: TestDB,
+) -> None:
+    await pg_db.create_schema("core", if_not_exists=True)
+    rec_core = await pgm.sync_schema(pg_db, (Region,), title="init_core_region", schema="core")
+    assert rec_core is not None
+
+    other_schema = pg_db.schema
+    other_mig = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="init_other_schema",
+        ops=(
+            pgm.CreateTable(
+                table=pgm.TableSnapshot(
+                    name="region",
+                    schema=other_schema,
+                    columns=(
+                        pgm.ColumnSnapshot(
+                            name="region_id", pg_type="bigint", primary_key=True, identity=True
+                        ),
+                        pgm.ColumnSnapshot(name="code", pg_type="text"),
+                    ),
+                )
+            ),
+        ),
+    )
+    applied_other = await pgm.upgrade_schema(pg_db, [other_mig], schema=other_schema)
+    assert len(applied_other) == 1
+
+    core_history = await pgm.migration_history(pg_db, schema="core")
+    assert [r.target_schema for r in core_history] == ["core"]
+    core_ids = {r.migration_id for r in core_history}
+
+    core_steps = await pgm.migration_steps(pg_db, schema="core")
+    assert core_steps
+    assert all(s.migration_id in core_ids for s in core_steps)
+
+    core_events = await pgm.migration_events(pg_db, schema="core")
+    assert core_events
+    assert all(e.migration_id in core_ids for e in core_events)
+
+
+async def test_baseline_schema_succeeds_after_failed_migration_attempt(pg_db: TestDB) -> None:
+    await pg_db.create_schema("core", if_not_exists=True)
+    await pg_db.create_all(Region)
+
+    bad_mig = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="failed_before_baseline",
+        ops=(pgm.DropColumn(table="nonexistent_region_tbl", column="x"),),
+    )
+    with pytest.raises(pg.PostgresError):
+        await pgm.upgrade_schema(pg_db, [bad_mig], schema="core", allow_destructive=True)
+
+    base = await pgm.baseline_schema(pg_db, (Region,), schema="core", title="adopt_after_fail")
+    assert base.migration_status_type_id is pgm.MigrationStatus.APPLIED
+    hist = await pgm.migration_history(pg_db, schema="core")
+    assert [h.migration_status_type_id for h in hist] == [
+        pgm.MigrationStatus.FAILED,
+        pgm.MigrationStatus.APPLIED,
+    ]
+
+
+async def test_introspect_and_audit_handle_rules_dropped_columns_and_cross_schema_enums(
+    pg_db: TestDB, pg_info: PgContainerInfo
+) -> None:
+    await pg_db.create_schema("core", if_not_exists=True)
+    await pgm.sync_schema(pg_db, (Region,), title="init_region_audit", schema="core")
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.AddColumn(
+            table="region",
+            column=pgm.ColumnSnapshot(name="legacy_note", pg_type="text", nullable=True),
+        ),
+        pgm.DropColumn(table="region", column="legacy_note"),
+        schema="core",
+    )
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        clean_sql(
+            f"""
+            CREATE TYPE core.region_tier AS ENUM ('primary', 'secondary');
+            CREATE TYPE "{pg_db.schema}".unrelated_mood AS ENUM ('calm', 'sleepy');
+            CREATE RULE region_noop_rule AS ON INSERT TO core.region
+                DO ALSO UPDATE core.region SET name = name WHERE false;
+            """
+        ),
+    )
+
+    live = await pgm.introspect_schema(pg_db, "core")
+    assert live.view_dependencies == ()
+    assert "legacy_note" not in {c.name for c in live.tables["region"].columns}
+
+    report = await pgm.audit_schema(pg_db, schema="core")
+    assert report.schema == "core"

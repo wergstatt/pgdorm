@@ -564,3 +564,11 @@ async def test_onboarding_modernize_and_uuidv7_surrogate_live(
     )
     assert len(role_ids) == 2
     assert all(isinstance(r[0], UUID) and r[0].version == 7 for r in role_ids)
+
+    await pg_db.execute(
+        pg.delete(Account).allow_full_table(reason="verify empty-table identity restart")
+    )
+    empty_next_id = await pgm.sync_identity_from_max(
+        pg_db, Account, "account_id", schema=pg_db.schema
+    )
+    assert empty_next_id == 1

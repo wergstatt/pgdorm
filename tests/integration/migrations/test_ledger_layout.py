@@ -100,3 +100,19 @@ async def test_a_foreign_layout_stamp_triggers_a_self_migration(
     stamps = await pool.all(pg.select(stamp).columns(fingerprint))
     assert len(stamps) == 1
     assert stamps[0][0] != foreign
+
+
+async def test_a_foreign_layout_stamp_still_answers_ledger_history_queries(
+    pool: pg.Pool, private_dsn: str, pg_info: PgContainerInfo
+) -> None:
+    await pool.create_schema("core", if_not_exists=True)
+    await pgm.sync_schema(pool, (Region,), title="init_region", schema="core")
+    stamp = _stamp_table()
+    await pool.execute(
+        pg.update(stamp)
+        .set(fingerprint=uuid4())
+        .allow_full_table(reason="simulate foreign ledger layout stamp")
+    )
+    async with await _fresh_pool(private_dsn, pg_info) as other:
+        history = await pgm.migration_history(other, schema="core")
+        assert [h.title for h in history] == ["init_region"]

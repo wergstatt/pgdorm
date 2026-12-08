@@ -5,8 +5,6 @@ from pgdorm.migrate._catalog._pg_catalog import PgClass, PgDepend, PgNamespace, 
 from pgdorm.model import JsonValue
 from pgdorm.query import ResultRow, Select, select
 
-_SYSTEM_SCHEMAS = ("pg_catalog", "information_schema")
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ViewDependencySnapshot:
@@ -48,7 +46,6 @@ def build_view_deps_query(table_oids: Sequence[int]) -> Select[ResultRow]:
             PgDepend.refobjid.in_any(list(table_oids))
             & (PgDepend.deptype == "n")
             & view_cls.relkind.in_any(["v", "m"])
-            & ~view_nsp.nspname.in_any(list(_SYSTEM_SCHEMAS))
         )
     )
 
