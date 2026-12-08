@@ -1,6 +1,6 @@
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import ClassVar, Literal
 from uuid import UUID
 
@@ -9,10 +9,12 @@ from pgdorm.enums import IndexMethod, IndexOrder, OnDelete
 from pgdorm.migrate._catalog import (
     PG_MAX_IDENT_BYTES,
     ColumnSnapshot,
+    CreateIndexDdlSpec,
     DdlAction,
     DdlColSpec,
     FkSnapshot,
     HazardLevel,
+    IndexSnapshot,
     LockMode,
     MigrationError,
     MigrationHazard,
@@ -21,6 +23,8 @@ from pgdorm.migrate._catalog import (
     TableSnapshot,
     clamp_pg_ident,
     normalize_pg_type,
+    validate_opclass,
+    validate_sql_fragment,
 )
 from pgdorm.migrate.enums import DependencyState
 from pgdorm.model import EXTENSION_SCHEMA, DdlFkSpec
@@ -28,13 +32,15 @@ from pgdorm.routine import registered_functions
 
 type _SeqDataType = Literal["smallint", "integer", "bigint"]
 
-
-_NEXTVAL_RE = re.compile(
-    r"^\s*nextval\(\s*'((?:[^']|'')+)'(?:::regclass)?\s*\)\s*$",
+_NEXTVAL_RE = re.compile(r"^\s*nextval\(\s*'((?:[^']|'')+)'(?:::regclass)?\s*\)\s*$", re.IGNORECASE)
+_IDENT_PART_RE = re.compile(r'"((?:[^"]|"")+)"|([^".\s]+)')
+_IDENT_RE = re.compile(r'"([^"]+)"|\b([a-z_][a-z0-9_]*)\b', re.IGNORECASE)
+_VOLATILE_FN_RE = re.compile(
+    r"\b(uuidv7|gen_random_uuid|uuid_generate_v\d|random|clock_timestamp|timeofday|nextval)\s*\(",
     re.IGNORECASE,
 )
-
-_IDENT_PART_RE = re.compile(r'"((?:[^"]|"")+)"|([^".\s]+)')
+_VARCHAR_LEN_RE = re.compile(r"^character varying\((\d+)\)$")
+_NUMERIC_PREC_RE = re.compile(r"^numeric\((\d+)(?:,(\d+))?\)$")
 
 _SEQ_DATA_TYPES: frozendict[str, _SeqDataType] = frozendict(
     {
@@ -45,14 +51,39 @@ _SEQ_DATA_TYPES: frozendict[str, _SeqDataType] = frozendict(
         "int": "integer",
     }
 )
+NORM_TO_WIRE_TYPE: frozendict[str, str] = frozendict(
+    {"smallint": "int2", "integer": "int4", "bigint": "int8", "uuid": "uuid", "text": "text"}
+)
+
+
+def split_table(
+    table: str, default_schema: str, explicit_schema: str | None = None
+) -> tuple[str, str]:
+    if explicit_schema:
+        return explicit_schema, table.rsplit(".", 1)[-1]
+    if "." in table:
+        sch, bare = table.split(".", 1)
+        return sch, bare
+    return default_schema, table
+
+
+def hazard(
+    level: HazardLevel,
+    code: str,
+    table: str | None,
+    message: str,
+    suggestion: str | None = None,
+) -> MigrationHazard:
+    return MigrationHazard(
+        level=level, code=code, table=table, message=message, suggestion=suggestion
+    )
 
 
 def _split_regclass_ident(raw: str) -> tuple[str | None, str] | None:
     parts: list[str] = []
     pos = 0
     while pos < len(raw):
-        match = _IDENT_PART_RE.match(raw, pos)
-        if match is None:
+        if (match := _IDENT_PART_RE.match(raw, pos)) is None:
             return None
         quoted, unquoted = match.groups()
         parts.append(quoted.replace('""', '"') if quoted is not None else unquoted)
@@ -63,19 +94,13 @@ def _split_regclass_ident(raw: str) -> tuple[str | None, str] | None:
             pos += 1
     if len(parts) == 1:
         return (None, parts[0])
-    if len(parts) == 2:
-        return (parts[0], parts[1])
-    return None
+    return (parts[0], parts[1]) if len(parts) == 2 else None
 
 
 def parse_nextval_sequence(default_sql: str | None) -> tuple[str | None, str] | None:
-    if default_sql is None:
+    if default_sql is None or (match := _NEXTVAL_RE.match(default_sql)) is None:
         return None
-    match = _NEXTVAL_RE.match(default_sql)
-    if match is None:
-        return None
-    inner = match.group(1).replace("''", "'").strip()
-    return _split_regclass_ident(inner)
+    return _split_regclass_ident(match.group(1).replace("''", "'").strip())
 
 
 def sequence_data_type(pg_type: str) -> _SeqDataType:
@@ -83,60 +108,28 @@ def sequence_data_type(pg_type: str) -> _SeqDataType:
 
 
 def sequence_ddls_for_columns(
-    columns: Sequence[ColumnSnapshot],
-    *,
-    table_schema: str,
-    table_name: str,
+    columns: Sequence[ColumnSnapshot], *, table_schema: str, table_name: str
 ) -> tuple[list[RustCompiledDdl], list[RustCompiledDdl]]:
     before: list[RustCompiledDdl] = []
     after: list[RustCompiledDdl] = []
     for col in columns:
-        parsed = parse_nextval_sequence(col.default_sql)
-        if parsed is None:
+        if (parsed := parse_nextval_sequence(col.default_sql)) is None:
             continue
-        parsed_schema, seq_name = parsed
-        seq_schema = parsed_schema or table_schema
+        seq_schema = parsed[0] or table_schema
         before.append(
             RustCompiledDdl.create_sequence(
                 seq_schema,
-                seq_name,
+                parsed[1],
                 data_type=sequence_data_type(col.pg_type),
                 if_not_exists=True,
             )
         )
         after.append(
             RustCompiledDdl.alter_sequence_owned_by(
-                seq_schema,
-                seq_name,
-                table_schema,
-                table_name,
-                col.name,
+                seq_schema, parsed[1], table_schema, table_name, col.name
             )
         )
     return before, after
-
-
-_IDENT_RE = re.compile(r'"([^"]+)"|\b([a-z_][a-z0-9_]*)\b', re.IGNORECASE)
-
-_VOLATILE_FN_RE = re.compile(
-    r"\b(uuidv7|gen_random_uuid|uuid_generate_v\d|random|clock_timestamp|timeofday|nextval)\s*\(",
-    re.IGNORECASE,
-)
-
-_VARCHAR_LEN_RE = re.compile(r"^character varying\((\d+)\)$")
-
-_NUMERIC_PREC_RE = re.compile(r"^numeric\((\d+)(?:,(\d+))?\)$")
-
-
-NORM_TO_WIRE_TYPE: frozendict[str, str] = frozendict(
-    {
-        "smallint": "int2",
-        "integer": "int4",
-        "bigint": "int8",
-        "uuid": "uuid",
-        "text": "text",
-    }
-)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -180,12 +173,11 @@ def uq_cols_key(cols: tuple[str, ...]) -> str:
 
 def expr_referenced_columns(expr_sql: str, known_columns: set[str]) -> frozenset[str]:
     """Extract column names from `known_columns` referenced in a SQL expression."""
-    found: set[str] = set()
-    for m in _IDENT_RE.finditer(expr_sql):
-        ident = m.group(1) or m.group(2)
-        if ident in known_columns:
-            found.add(ident)
-    return frozenset(found)
+    return frozenset(
+        ident
+        for m in _IDENT_RE.finditer(expr_sql)
+        if (ident := m.group(1) or m.group(2)) in known_columns
+    )
 
 
 def is_volatile_default(default_sql: str | None) -> bool:
@@ -213,9 +205,9 @@ def _is_safe_numeric_widening(old_n: str, new_n: str) -> bool:
     new_num = _NUMERIC_PREC_RE.match(new_n)
     if not new_num:
         return False
-    old_p, old_s = int(old_num.group(1)), int(old_num.group(2) or 0)
-    new_p, new_s = int(new_num.group(1)), int(new_num.group(2) or 0)
-    return new_s == old_s and new_p >= old_p
+    return int(new_num.group(2) or 0) == int(old_num.group(2) or 0) and int(
+        new_num.group(1)
+    ) >= int(old_num.group(1))
 
 
 def is_safe_type_widening(old_type: str | None, new_type: str) -> bool:
@@ -223,24 +215,24 @@ def is_safe_type_widening(old_type: str | None, new_type: str) -> bool:
     if not old_type:
         return False
     old_n, new_n = normalize_pg_type(old_type), normalize_pg_type(new_type)
-    if old_n == new_n:
-        return True
-    return _is_safe_varchar_widening(old_n, new_n) or _is_safe_numeric_widening(old_n, new_n)
+    return (
+        old_n == new_n
+        or _is_safe_varchar_widening(old_n, new_n)
+        or _is_safe_numeric_widening(old_n, new_n)
+    )
 
 
 def ident_len_hazards(name: str, table: str) -> tuple[MigrationHazard, ...]:
     if len(name.encode("utf-8")) <= PG_MAX_IDENT_BYTES:
         return ()
     return (
-        MigrationHazard(
-            level=HazardLevel.BREAKING,
-            code="identifier_too_long",
-            table=table,
-            message=(
-                f"Identifier {name!r} exceeds PostgreSQL's 63-byte NAMEDATALEN limit "
-                "and would be silently truncated."
-            ),
-            suggestion=f"Shorten identifier to <= 63 bytes (e.g. {clamp_pg_ident(name)!r}).",
+        hazard(
+            HazardLevel.BREAKING,
+            "identifier_too_long",
+            table,
+            f"Identifier {name!r} exceeds PostgreSQL's 63-byte NAMEDATALEN limit "
+            "and would be silently truncated.",
+            f"Shorten identifier to <= 63 bytes (e.g. {clamp_pg_ident(name)!r}).",
         ),
     )
 
@@ -248,18 +240,14 @@ def ident_len_hazards(name: str, table: str) -> tuple[MigrationHazard, ...]:
 def resolve_table_key(snap: SchemaSnapshot, table: str, schema: str | None = None) -> str:
     if table in snap.tables:
         return table
-    eff_schema = schema or snap.schema
-    qualified = f"{eff_schema}.{table}"
-    if qualified in snap.tables:
-        return qualified
-    return table
+    qualified = f"{schema or snap.schema}.{table}"
+    return qualified if qualified in snap.tables else table
 
 
 def require_table(
     snap: SchemaSnapshot, table: str, op_kind: str, *, schema: str | None = None
 ) -> TableSnapshot:
-    key = resolve_table_key(snap, table, schema)
-    tbl = snap.tables.get(key)
+    tbl = snap.tables.get(resolve_table_key(snap, table, schema))
     if tbl is None:
         raise MigrationError(f"Cannot apply {op_kind}: table {table!r} does not exist")
     return tbl
@@ -293,6 +281,8 @@ def update_column(
 
 
 def col_spec(col: ColumnSnapshot) -> DdlColSpec:
+    validate_sql_fragment(col.default_sql, label=f"default on {col.name!r}")
+    validate_sql_fragment(col.generated_expr, label=f"generated expression on {col.name!r}")
     return DdlColSpec(
         name=col.name,
         pg_type=col.pg_type,
@@ -335,28 +325,33 @@ def fk_spec(fk: FkSnapshot) -> DdlFkSpec:
     )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CreateIndexDdlSpec:
-    schema: str
-    table: str
-    name: str
-    columns: list[str]
-    unique: bool = False
-    nulls_not_distinct: bool = False
-    concurrently: bool = False
-    where_sql: str | None = None
-    column_orders: Sequence[IndexOrder] | None = None
-    using: IndexMethod | None = None
-    opclass: str | None = None
-    exprs: list[str | None] = field(default_factory=list)
+def index_ddl_spec(
+    schema: str, table: str, idx: IndexSnapshot, *, concurrently: bool = False
+) -> CreateIndexDdlSpec:
+    validate_opclass(idx.opclass)
+    validate_sql_fragment(idx.where_sql, label=f"index WHERE on {idx.name!r}")
+    for e in idx.exprs:
+        validate_sql_fragment(e, label=f"index expression on {idx.name!r}")
+    return CreateIndexDdlSpec(
+        schema=schema,
+        table=table,
+        name=idx.name,
+        columns=list(idx.columns),
+        unique=idx.unique,
+        nulls_not_distinct=idx.nulls_not_distinct,
+        concurrently=concurrently,
+        where_sql=idx.where_sql,
+        column_orders=[IndexOrder(o) for o in idx.column_orders] or None,
+        using=IndexMethod(idx.using.lower()),
+        opclass=idx.opclass,
+        exprs=list(idx.exprs),
+    )
 
 
 def parse_seed_pk(raw: str, pg_type: str) -> int | UUID | str:
     if pg_type in ("smallint", "integer", "bigint"):
         return int(raw)
-    if pg_type == "uuid":
-        return UUID(raw)
-    return raw
+    return UUID(raw) if pg_type == "uuid" else raw
 
 
 def max_hazard_level(hazards: tuple[MigrationHazard, ...]) -> HazardLevel:
@@ -423,9 +418,12 @@ class _TableOp(_BaseOp):
     def target_table(self) -> str | None:
         return self.table
 
+    def _bare_table(self) -> str:
+        return self.table.rsplit(".", 1)[-1]
+
     def _two_phase(
         self,
-        ctx: CompileContext,
+        schema: str,
         cname: str,
         add_ddl: RustCompiledDdl,
         add_desc: str,
@@ -436,13 +434,23 @@ class _TableOp(_BaseOp):
         return (
             self._step(add_ddl, add_desc, lock=lock, hazard=HazardLevel.LOCK_SENSITIVE, retry=True),
             self._step(
-                RustCompiledDdl.validate_constraint(ctx.schema, self.table, cname),
+                RustCompiledDdl.validate_constraint(schema, self._bare_table(), cname),
                 val_desc,
                 op_kind="validate_constraint",
                 separate_tx=True,
                 lock=LockMode.SHARE_UPDATE_EXCLUSIVE,
             ),
         )
+
+
+class _ColumnOp(_TableOp):
+    __slots__ = ()
+    column: str
+
+    def _update_col(
+        self, snapshot: SchemaSnapshot, fn: Callable[[ColumnSnapshot], ColumnSnapshot]
+    ) -> SchemaSnapshot:
+        return update_column(snapshot, self.table, self.column, self.op_kind, fn)
 
 
 def index_function_ddls(tbl: TableSnapshot) -> list[RustCompiledDdl]:
@@ -456,7 +464,6 @@ def index_function_ddls(tbl: TableSnapshot) -> list[RustCompiledDdl]:
         for qname, fn in reg.items():
             if qname not in seen_fns and f"{qname}(" in expr:
                 seen_fns.add(qname)
-                for ext in fn.extensions:
-                    fn_ddls.append(create_extension_ddl(ext, EXTENSION_SCHEMA))
+                fn_ddls.extend(create_extension_ddl(ext, EXTENSION_SCHEMA) for ext in fn.extensions)
                 fn_ddls.extend(fn.to_ddl())
     return fn_ddls

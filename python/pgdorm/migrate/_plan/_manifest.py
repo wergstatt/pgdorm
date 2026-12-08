@@ -89,44 +89,11 @@ class Migration:
         return format_migration_slug(self.version, self.title)
 
 
-def _validate_table_schemas(
-    managed: frozenset[str], default_schema: str, tables: Sequence[AnyTable]
-) -> None:
-    for tbl in tables:
-        if tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None:
-            continue
-        sch = tbl.__pg_schema__ or default_schema
-        if sch not in managed:
-            raise MigrationError(
-                f"Table {sch}.{tbl.__pg_table__!r} is outside MigrationApp.schemas "
-                f"{sorted(managed)!r}."
-            )
-
-
-def _validate_view_schemas(
-    managed: frozenset[str], default_schema: str, views: Sequence[type[View]]
-) -> None:
-    for view in views:
-        sch = view.__pg_schema__ or default_schema
-        if sch not in managed:
-            raise MigrationError(
-                f"View {sch}.{view.__pg_table__!r} is outside MigrationApp.schemas "
-                f"{sorted(managed)!r}."
-            )
-
-
-def _validate_routine_schemas(
-    managed: frozenset[str], routines: Sequence[SqlFunction[object] | LegacyRoutineLike]
-) -> None:
-    for routine in routines:
-        if not isinstance(routine, SqlFunction):
-            continue
-        for var in routine.variants:
-            if var.schema not in managed:
-                raise MigrationError(
-                    f"Function {var.schema}.{var.name!r} is outside MigrationApp.schemas "
-                    f"{sorted(managed)!r}."
-                )
+def _check_member_schema(kind: str, sch: str, name: str, managed: frozenset[str]) -> None:
+    if sch not in managed:
+        raise MigrationError(
+            f"{kind} {sch}.{name!r} is outside MigrationApp.schemas {sorted(managed)!r}."
+        )
 
 
 def _validate_app_schema_membership(
@@ -136,9 +103,19 @@ def _validate_app_schema_membership(
     views: Sequence[type[View]],
     routines: Sequence[SqlFunction[object] | LegacyRoutineLike],
 ) -> None:
-    _validate_table_schemas(managed, default_schema, tables)
-    _validate_view_schemas(managed, default_schema, views)
-    _validate_routine_schemas(managed, routines)
+    for tbl in tables:
+        if not (tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None):
+            _check_member_schema(
+                "Table", tbl.__pg_schema__ or default_schema, tbl.__pg_table__, managed
+            )
+    for view in views:
+        _check_member_schema(
+            "View", view.__pg_schema__ or default_schema, view.__pg_table__, managed
+        )
+    for routine in routines:
+        if isinstance(routine, SqlFunction):
+            for var in routine.variants:
+                _check_member_schema("Function", var.schema, var.name, managed)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -208,23 +185,16 @@ class MigrationApp:
             routines=self.routines,
             default_schema=self.schema,
             existing=ProgrammableDefs(
-                views=existing_views,
-                functions=existing_functions,
-                triggers=existing_triggers,
+                views=existing_views, functions=existing_functions, triggers=existing_triggers
             ),
             canonical=ProgrammableDefs(
-                views=canonical_views,
-                functions=canonical_functions,
-                triggers=canonical_triggers,
+                views=canonical_views, functions=canonical_functions, triggers=canonical_triggers
             ),
         )
 
 
 def discover_migrations(package: str) -> tuple[Migration, ...]:
-    """Import every non-private module in ``package`` and return sorted ``Migration`` values.
-
-    Rejects duplicate versions and invalid version strings via ``validate_migration_versions``.
-    """
+    """Import every non-private module in ``package`` and return sorted ``Migration`` values."""
     pkg = importlib.import_module(package)
     pkg_path = getattr(pkg, "__path__", None)
     if pkg_path is None:
@@ -267,10 +237,9 @@ def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None)
         f"    version={plan.version!r},",
         f"    title={plan.title!r},",
         "    ops=(",
+        *(f"        {_render_op_expr(op)}," for op in plan.ops),
+        "    ),",
     ]
-    for op in plan.ops:
-        lines.append(f"        {_render_op_expr(op)},")
-    lines.append("    ),")
     if plan.before_snapshot_hash is not None:
         lines.append(f"    before_snapshot_hash={plan.before_snapshot_hash!r},")
     if plan.after_snapshot_hash is not None:
@@ -289,7 +258,6 @@ def _render_value(val: object) -> str:
 
 def _render_op_expr(op: MigrationOp) -> str:
     if isinstance(op, RunPython):
-        fn_name = getattr(op.fn, "__name__", op.name)
-        return f"pgm.RunPython(name={op.name!r}, fn={fn_name})"
+        return f"pgm.RunPython(name={op.name!r}, fn={getattr(op.fn, '__name__', op.name)})"
     args = ", ".join(f"{f.name}={_render_value(getattr(op, f.name))}" for f in fields(op))
     return f"pgm.{type(op).__name__}({args})"

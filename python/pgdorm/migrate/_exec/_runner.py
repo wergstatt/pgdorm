@@ -19,23 +19,19 @@ from pgdorm.migrate._exec._batch import (
     ManagedScope,
     introspect_for_tables,
     plan_with_snapshot,
+    type_tables,
 )
 from pgdorm.migrate._exec._ledger import latest_applied, list_applied, record_baseline
 from pgdorm.migrate._exec._schema import MigrationModeType, MigrationRecord
-from pgdorm.migrate._exec._step_exec import (
-    enforce_hazards,
-    execute_plan,
-    execute_step,
-    type_tables,
-)
+from pgdorm.migrate._exec._step_exec import enforce_hazards, execute_plan, execute_step
 from pgdorm.migrate._exec._verify import (
     build_drift_report,
     check_migration_ops_fk_closure,
+    forbid_reserved_schema,
     require_write_pool,
     resolve_managed_schemas,
     resolve_schema,
     verify_live_snapshot_hash,
-    verify_snapshot_hash,
 )
 from pgdorm.migrate._plan import (
     Migration,
@@ -61,6 +57,8 @@ __all__ = [
     "upgrade_schema",
 ]
 
+_DEFAULT_LOCK_POLICY = LockPolicy()
+
 
 def _verify_applied_versioned(
     applied_versioned: Sequence[MigrationRecord],
@@ -81,10 +79,10 @@ def _verify_applied_versioned(
                 f"Applied migration {rec.version!r} ({rec.title}) is missing from local "
                 "migrations list."
             )
-        if not verify_checksums:
-            continue
-        expected_sum = compute_checksum(local.version, local.ops)
-        if expected_sum != rec.checksum:
+        if (
+            verify_checksums
+            and (expected_sum := compute_checksum(local.version, local.ops)) != rec.checksum
+        ):
             raise ChecksumMismatchError(
                 f"Checksum mismatch for applied migration {local.version!r} ({local.title}): "
                 f"DB has {str(rec.checksum)[:8]}..., local has {str(expected_sum)[:8]}..."
@@ -108,13 +106,12 @@ def resolve_pending_migrations(
         None,
     )
     local_by_version = {m.version: m for m in migrations}
-    max_local = max(local_by_version) if local_by_version else None
     _verify_applied_versioned(
         applied_versioned,
         local_by_version,
         verify_checksums=verify_checksums,
         allow_newer_migrations=allow_newer_migrations,
-        max_local_version=max_local,
+        max_local_version=max(local_by_version) if local_by_version else None,
     )
 
     applied_versions = {r.version for r in applied}
@@ -126,8 +123,9 @@ def resolve_pending_migrations(
     ]
     if applied_versioned:
         latest_applied_ver = applied_versioned[-1].version
-        out_of_order = next((m for m in pending if m.version < latest_applied_ver), None)
-        if out_of_order is not None:
+        if (
+            out_of_order := next((m for m in pending if m.version < latest_applied_ver), None)
+        ) is not None:
             raise HistoryDivergenceError(
                 f"Unapplied migration {out_of_order.version!r} ({out_of_order.title}) precedes "
                 f"already-applied version {latest_applied_ver!r}; versions must be append-only."
@@ -143,6 +141,7 @@ async def apply_ddl(
 ) -> MigrationPlan:
     """Compile and execute typed `MigrationOp`s directly without writing to the ledger."""
     target_schema = schema or conn._search_path or "public"
+    forbid_reserved_schema(target_schema)
     plan = compile_plan(ops, schema=target_schema, online=online)
     for step in plan.steps:
         await execute_step(conn, step)
@@ -190,15 +189,9 @@ async def plan_migration(
     target_schema = resolve_schema(pool, schema)
     managed = resolve_managed_schemas(target_schema, tables, schemas)
     scope = ManagedScope(
-        target_schema=target_schema,
-        tables=tables,
-        schemas=managed,
-        ignore_tables=ignore_tables,
+        target_schema=target_schema, tables=tables, schemas=managed, ignore_tables=ignore_tables
     )
     return await plan_with_snapshot(pool, scope, title=title, online=online)
-
-
-_DEFAULT_LOCK_POLICY = LockPolicy()
 
 
 async def sync_schema(  # noqa: PLR0913
@@ -222,8 +215,7 @@ async def sync_schema(  # noqa: PLR0913
     managed = resolve_managed_schemas(target_schema, tables, schemas)
     if tables:
         raw_check = snapshot_from_tables(*tables, schema=target_schema)
-        outward = check_desired_fk_closure(raw_check, frozenset(managed))
-        if outward:
+        if outward := check_desired_fk_closure(raw_check, frozenset(managed)):
             raise MigrationError(format_fk_closure_error(outward, managed))
     live = await introspect_for_tables(
         pool, target_schema, tables, ignore_tables, type_tables(tables), schemas=managed
@@ -234,25 +226,22 @@ async def sync_schema(  # noqa: PLR0913
         latest = await latest_applied(pool, target_schema=target_schema)
         latest_loaded = True
         report = build_drift_report(target_schema, live, latest[1] if latest is not None else None)
-        if report.items:
+        if not report.in_sync:
+            total = (
+                len(report.items)
+                + len(report.invalid_indexes)
+                + len(report.unvalidated_constraints)
+            )
             raise DriftError(
                 f"Out-of-band schema drift detected in {target_schema!r} "
-                f"({len(report.items)} difference(s)); inspect check_drift() or pass "
-                "allow_drift=True.",
+                f"({total} difference(s)); inspect check_drift() or pass allow_drift=True.",
                 report=report,
             )
     plan_scope = ManagedScope(
-        target_schema=target_schema,
-        tables=tables,
-        schemas=managed,
-        ignore_tables=ignore_tables,
+        target_schema=target_schema, tables=tables, schemas=managed, ignore_tables=ignore_tables
     )
     plan = await plan_with_snapshot(
-        pool,
-        plan_scope,
-        title=clean_title,
-        online=online,
-        before_snapshot=live,
+        pool, plan_scope, title=clean_title, online=online, before_snapshot=live
     )
     if plan.is_empty:
         return None
@@ -320,10 +309,7 @@ async def upgrade_schema(  # noqa: PLR0913
         enforce_hazards(plan, allow_destructive=allow_destructive, allow_breaking=allow_breaking)
     before_snapshot: SchemaSnapshot | None = None
     exec_scope = ManagedScope(
-        target_schema=target_schema,
-        tables=tables,
-        schemas=managed,
-        ignore_tables=ignore_tables,
+        target_schema=target_schema, tables=tables, schemas=managed, ignore_tables=ignore_tables
     )
     hazards = HazardPolicy(allow_destructive=allow_destructive, allow_breaking=allow_breaking)
     for mig, plan in compiled:
@@ -338,6 +324,8 @@ async def upgrade_schema(  # noqa: PLR0913
             verify_live_snapshot_hash(
                 live_before, mig.before_snapshot_hash, phase="before", slug=plan.slug
             )
+        after_hash = mig.after_snapshot_hash
+        slug = plan.slug
         rec, before_snapshot = await execute_plan(
             pool,
             plan,
@@ -346,15 +334,16 @@ async def upgrade_schema(  # noqa: PLR0913
             parent_version=parent_version,
             hazards=hazards,
             lock_policy=lock_policy,
+            verify_after=(
+                (
+                    lambda snap, h=after_hash, s=slug: verify_live_snapshot_hash(
+                        snap, h, phase="after", slug=s
+                    )
+                )
+                if after_hash is not None
+                else None
+            ),
         )
-        if mig.after_snapshot_hash is not None:
-            verify_snapshot_hash(
-                rec.after_snapshot_hash or "",
-                mig.after_snapshot_hash,
-                schema=target_schema,
-                phase="after",
-                slug=plan.slug,
-            )
         results.append(rec)
         parent_version = rec.version
     return results
@@ -374,8 +363,7 @@ async def baseline_schema(
     require_write_pool(pool)
     clean_title = validate_migration_title(title)
     target_schema = resolve_schema(pool, schema)
-    existing = await list_applied(pool, target_schema=target_schema)
-    if existing:
+    if existing := await list_applied(pool, target_schema=target_schema):
         raise HistoryDivergenceError(
             f"Cannot baseline schema {target_schema!r}: already has {len(existing)} applied "
             "migration(s)."
@@ -384,12 +372,11 @@ async def baseline_schema(
         pool, target_schema, tables, ignore_tables, type_tables(tables), schemas=schemas
     )
     ver = as_of.version if as_of is not None else new_migration_version()
-    checksum = compute_checksum(ver, ())
     return await record_baseline(
         pool,
         target_schema=target_schema,
         version=ver,
         title=clean_title,
-        checksum=checksum,
+        checksum=compute_checksum(ver, ()),
         snapshot=live,
     )

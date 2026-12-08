@@ -7,6 +7,7 @@ from pgdorm.migrate._catalog import SchemaSnapshot
 from pgdorm.migrate._plan._op_base import (
     OperationDependency,
     expr_referenced_columns,
+    split_table,
 )
 from pgdorm.migrate._plan._ops import (
     AddColumn,
@@ -41,22 +42,31 @@ def _defer_table_fks(
         if fk.name in defer_set:
             continue
         rs = fk.ref_schema or schema
-        hits_added_col = any((rs, fk.ref_table, rc) in added_cols for rc in fk.ref_columns)
-        hits_added_uq = (rs, fk.ref_table, frozenset(fk.ref_columns)) in added_uniques
-        if hits_added_col or hits_added_uq:
+        if (
+            any((rs, fk.ref_table, rc) in added_cols for rc in fk.ref_columns)
+            or (
+                rs,
+                fk.ref_table,
+                frozenset(fk.ref_columns),
+            )
+            in added_uniques
+        ):
             newly_deferred.append(fk.name)
-            extra_fks.append(AddForeignKey(table=op.table.name, fk=fk))
+            extra_fks.append(AddForeignKey(table=op.table.name, schema=op.table.schema, fk=fk))
     if not newly_deferred:
         return op, []
-    merged = tuple(sorted(defer_set | set(newly_deferred)))
-    return replace(op, defer_fks=merged), extra_fks
+    return replace(op, defer_fks=tuple(sorted(defer_set | set(newly_deferred)))), extra_fks
 
 
 def _defer_cross_op_fks(ops: list[MigrationOp], *, schema: str) -> list[MigrationOp]:
     """Defer inline FKs on new tables that target columns/UNIQUEs added to existing tables."""
-    added_cols = {(schema, op.table, op.column.name) for op in ops if isinstance(op, AddColumn)}
+    added_cols = {
+        (*split_table(op.table, schema), op.column.name) for op in ops if isinstance(op, AddColumn)
+    }
     added_uniques = {
-        (schema, op.table, frozenset(op.unique.columns)) for op in ops if isinstance(op, AddUnique)
+        (*split_table(op.table, schema), frozenset(op.unique.columns))
+        for op in ops
+        if isinstance(op, AddUnique)
     }
     if not added_cols and not added_uniques:
         return ops
@@ -77,20 +87,14 @@ def _defer_cross_op_fks(ops: list[MigrationOp], *, schema: str) -> list[Migratio
 
 
 def op_provides(
-    op: MigrationOp,
-    schema: str,
-    *,
-    current: SchemaSnapshot | None = None,
+    op: MigrationOp, schema: str, *, current: SchemaSnapshot | None = None
 ) -> frozenset[OperationDependency]:
     """Return typed `OperationDependency` states produced by executing `op`."""
     return op.provides(schema, current=current)
 
 
 def op_requires(
-    op: MigrationOp,
-    schema: str,
-    *,
-    known_cols_by_table: dict[str, set[str]],
+    op: MigrationOp, schema: str, *, known_cols_by_table: dict[str, set[str]]
 ) -> frozenset[OperationDependency]:
     """Return typed `OperationDependency` states that must hold before executing `op`."""
     return op.requires(schema, known_cols_by_table=known_cols_by_table)
@@ -102,7 +106,9 @@ def _known_columns_by_table(
     cols: dict[str, set[str]] = defaultdict(set)
     if current is not None:
         for tname, tbl in current.tables.items():
-            cols[tname].update(c.name for c in tbl.columns)
+            cnames = {c.name for c in tbl.columns}
+            cols[tname].update(cnames)
+            cols[tbl.name].update(cnames)
     for op in ops:
         if isinstance(op, CreateTable):
             cols[op.table.name].update(c.name for c in op.table.columns)
@@ -112,10 +118,7 @@ def _known_columns_by_table(
 
 
 def order_ops_by_dependencies(
-    ops: Sequence[MigrationOp],
-    *,
-    schema: str,
-    current: SchemaSnapshot | None = None,
+    ops: Sequence[MigrationOp], *, schema: str, current: SchemaSnapshot | None = None
 ) -> list[MigrationOp]:
     """Deterministically order migration ops via `graphlib.TopologicalSorter` (`DJ1`)."""
     op_list = _defer_cross_op_fks(list(ops), schema=schema)
@@ -127,11 +130,12 @@ def order_ops_by_dependencies(
 
     ts: TopologicalSorter[int] = TopologicalSorter()
     for idx, op in enumerate(op_list):
-        preds: list[int] = []
-        for req in op_requires(op, schema, known_cols_by_table=known_cols):
-            for prov in providers.get(req, ()):
-                if prov != idx:  # pragma: no branch - an op never provides its own prerequisite
-                    preds.append(prov)
+        preds = [
+            prov
+            for req in op_requires(op, schema, known_cols_by_table=known_cols)
+            for prov in providers.get(req, ())
+            if prov != idx  # pragma: no branch - an op never provides its own prerequisite
+        ]
         ts.add(idx, *preds)
 
     ts.prepare()

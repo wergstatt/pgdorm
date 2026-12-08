@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from typing import Literal
 
 from pgdorm.migrate._catalog import (
+    PGDORM_SCHEMA,
     CrossBoundaryFk,
     DriftError,
     DriftItem,
@@ -13,7 +14,7 @@ from pgdorm.migrate._catalog import (
     format_fk_closure_error,
 )
 from pgdorm.migrate._plan import AddForeignKey, CreateTable, MigrationOp, detect_drift
-from pgdorm.model import AnyTable
+from pgdorm.model import AnyTable, SchemaLintError
 from pgdorm.runtime import Pool
 
 
@@ -22,8 +23,17 @@ def require_write_pool(pool: Pool) -> None:
         raise TypeError("Migration operations require a read-write `pgdorm.Pool`, not `ReadPool`")
 
 
+def forbid_reserved_schema(*schemas: str) -> None:
+    if PGDORM_SCHEMA in schemas:
+        raise SchemaLintError(
+            f"Schema {PGDORM_SCHEMA!r} is reserved for the internal migration ledger."
+        )
+
+
 def resolve_schema(pool: Pool, schema: str | None) -> str:
-    return schema or pool._search_path or "public"
+    target = schema or pool._search_path or "public"
+    forbid_reserved_schema(target)
+    return target
 
 
 def build_drift_report(
@@ -49,7 +59,9 @@ def resolve_managed_schemas(
 ) -> tuple[str, ...]:
     """Resolve explicit managed schemas, or infer them from `tables` / `pending_ops`."""
     if schemas is not None:
-        return tuple(dict.fromkeys(schemas))
+        resolved = tuple(dict.fromkeys(schemas))
+        forbid_reserved_schema(*resolved)
+        return resolved
     found = {
         t.__pg_schema__ or target_schema
         for t in tables
@@ -59,7 +71,9 @@ def resolve_managed_schemas(
         found = {
             op.table.schema for op in pending_ops if isinstance(op, CreateTable) and op.table.schema
         }
-    return tuple(sorted(found)) if found else (target_schema,)
+    resolved = tuple(sorted(found)) if found else (target_schema,)
+    forbid_reserved_schema(*resolved)
+    return resolved
 
 
 def verify_snapshot_hash(
@@ -89,9 +103,7 @@ def verify_snapshot_hash(
 
 
 def _op_fk_violations(
-    op: MigrationOp,
-    managed_schemas: frozenset[str],
-    default_schema: str,
+    op: MigrationOp, managed_schemas: frozenset[str], default_schema: str
 ) -> list[CrossBoundaryFk]:
     if isinstance(op, CreateTable):
         src_schema = op.table.schema or default_schema
@@ -108,12 +120,13 @@ def _op_fk_violations(
             if (fk.ref_schema or src_schema) not in managed_schemas
         ]
     if isinstance(op, AddForeignKey):
-        ref_schema = op.fk.ref_schema or default_schema
+        src_schema = op.schema or default_schema
+        ref_schema = op.fk.ref_schema or src_schema
         if ref_schema not in managed_schemas:
             return [
                 CrossBoundaryFk(
                     constraint_name=op.fk.name,
-                    source_schema=default_schema,
+                    source_schema=src_schema,
                     source_table=op.table,
                     target_schema=ref_schema,
                     target_table=op.fk.ref_table,
@@ -124,13 +137,12 @@ def _op_fk_violations(
 
 
 def check_migration_ops_fk_closure(
-    ops: Sequence[MigrationOp],
-    managed_schemas: frozenset[str],
-    default_schema: str,
+    ops: Sequence[MigrationOp], managed_schemas: frozenset[str], default_schema: str
 ) -> None:
     """Reject `CreateTable` or `AddForeignKey` ops targeting schemas outside `managed_schemas`."""
-    violations = [v for op in ops for v in _op_fk_violations(op, managed_schemas, default_schema)]
-    if violations:
+    if violations := [
+        v for op in ops for v in _op_fk_violations(op, managed_schemas, default_schema)
+    ]:
         raise MigrationError(format_fk_closure_error(violations, sorted(managed_schemas)))
 
 
@@ -142,9 +154,5 @@ def verify_live_snapshot_hash(
     slug: str,
 ) -> None:
     verify_snapshot_hash(
-        live.canonical_hash(),
-        expected_hash,
-        schema=live.schema,
-        phase=phase,
-        slug=slug,
+        live.canonical_hash(), expected_hash, schema=live.schema, phase=phase, slug=slug
     )

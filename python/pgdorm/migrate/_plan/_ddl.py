@@ -1,3 +1,4 @@
+from collections import defaultdict
 from collections.abc import Sequence
 
 from pgdorm.migrate._catalog import (
@@ -8,7 +9,7 @@ from pgdorm.migrate._catalog import (
     ViewDependencySnapshot,
 )
 from pgdorm.migrate._plan._manifest import MigrationPlan
-from pgdorm.migrate._plan._op_base import CompileContext
+from pgdorm.migrate._plan._op_base import CompileContext, hazard
 from pgdorm.migrate._plan._ops import (
     AlterColumnType,
     CreateTable,
@@ -41,16 +42,17 @@ def view_dependency_hazards(
         return ()
 
     if isinstance(op, DropTable):
-        target_desc = f"table '{op.table}'"
-        action = "Dropping"
-        matched = [d for d in current.view_dependencies if d.table_name == op.table]
+        bare = op.table.rsplit(".", 1)[-1]
+        target_desc, action = f"table '{bare}'", "Dropping"
+        matched = [d for d in current.view_dependencies if d.table_name == bare]
     elif isinstance(op, (DropColumn, AlterColumnType)):
-        target_desc = f"column '{op.table}.{op.column}'"
+        bare = op.table.rsplit(".", 1)[-1]
+        target_desc = f"column '{bare}.{op.column}'"
         action = "Dropping" if isinstance(op, DropColumn) else "Retyping"
         matched = [
             d
             for d in current.view_dependencies
-            if d.table_name == op.table and d.column_name == op.column
+            if d.table_name == bare and d.column_name == op.column
         ]
     else:
         return ()
@@ -64,17 +66,13 @@ def view_dependency_hazards(
     )
     labels = ", ".join(_format_view_label(d, current.schema) for d in unique_views)
     return (
-        MigrationHazard(
-            level=HazardLevel.BREAKING,
-            code="view_dependency",
-            table=op.table,
-            message=(
-                f"{action} {target_desc} is blocked by dependent unmanaged {labels}; "
-                "PostgreSQL rejects DDL while dependent views exist."
-            ),
-            suggestion=(
-                "Drop the dependent view(s) before this migration and recreate them afterward."
-            ),
+        hazard(
+            HazardLevel.BREAKING,
+            "view_dependency",
+            op.table,
+            f"{action} {target_desc} is blocked by dependent unmanaged {labels}; "
+            "PostgreSQL rejects DDL while dependent views exist.",
+            "Drop the dependent view(s) before this migration and recreate them afterward.",
         ),
     )
 
@@ -95,13 +93,42 @@ def compile_op_steps(
 
 
 def _collect_table_schemas(*snaps: SchemaSnapshot | None) -> dict[str, str]:
+    by_bare: dict[str, set[str]] = defaultdict(set)
     table_schemas: dict[str, str] = {}
     for snap in snaps:
-        if snap is not None:
-            for tbl in snap.tables.values():
-                if tbl.schema:
-                    table_schemas[tbl.name] = tbl.schema
+        if snap is None:
+            continue
+        for tbl in snap.tables.values():
+            if tbl.schema:
+                by_bare[tbl.name].add(tbl.schema)
+                table_schemas[f"{tbl.schema}.{tbl.name}"] = tbl.schema
+    for bare, schemas in by_bare.items():
+        if len(schemas) == 1:
+            table_schemas[bare] = next(iter(schemas))
     return table_schemas
+
+
+def _resolve_op_target(
+    op: MigrationOp,
+    *,
+    schema: str,
+    new_tables: set[tuple[str, str]],
+    table_schemas: dict[str, str],
+) -> tuple[str, bool]:
+    if isinstance(op, CreateTable):
+        t_sch = op.table.schema or schema
+        new_tables.add((t_sch, op.table.name))
+        if op.table.schema:
+            table_schemas[f"{t_sch}.{op.table.name}"] = t_sch
+            table_schemas.setdefault(op.table.name, t_sch)
+    target = op.target_table
+    if not target:
+        return schema, False
+    if "." in target:
+        eff_schema, bare_target = target.split(".", 1)
+    else:
+        eff_schema, bare_target = table_schemas.get(target, schema), target
+    return eff_schema, (eff_schema, bare_target) in new_tables
 
 
 def compile_plan(
@@ -119,17 +146,13 @@ def compile_plan(
     clean_title = validate_migration_title(title)
     steps: list[MigrationStep] = []
     hazards: list[MigrationHazard] = []
-    new_tables: set[str] = set()
+    new_tables: set[tuple[str, str]] = set()
     table_schemas = _collect_table_schemas(current_snapshot, target_snapshot)
 
     for op in ops:
-        if isinstance(op, CreateTable):
-            new_tables.add(op.table.name)
-            if op.table.schema:
-                table_schemas[op.table.name] = op.table.schema
-        target = op.target_table
-        is_new = target is not None and target in new_tables
-        eff_schema = table_schemas.get(target, schema) if target else schema
+        eff_schema, is_new = _resolve_op_target(
+            op, schema=schema, new_tables=new_tables, table_schemas=table_schemas
+        )
         op_hazards = (
             *analyze_op_hazards(op, is_new_table=is_new),
             *view_dependency_hazards(op, current_snapshot),
@@ -140,9 +163,9 @@ def compile_plan(
                 op, schema=eff_schema, online=online, is_new_table=is_new, op_hazards=op_hazards
             )
         )
-        if isinstance(op, RenameTable) and op.old_name in new_tables:
-            new_tables.remove(op.old_name)
-            new_tables.add(op.new_name)
+        if isinstance(op, RenameTable) and (eff_schema, op.old_name) in new_tables:
+            new_tables.remove((eff_schema, op.old_name))
+            new_tables.add((eff_schema, op.new_name))
 
     return MigrationPlan(
         version=ver,

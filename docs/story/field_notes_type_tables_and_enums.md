@@ -146,7 +146,7 @@ ALTER TYPE suite_tier_new RENAME TO suite_tier;
 With a `pg.TypeTable`, PostgreSQL's own Foreign Key protects you from leaving orphaned rows (`SQLSTATE 23503`), and retiring `HAMMOCK_LOFT` is a 1-RTT pipelined `UPDATE` + `DELETE`:
 
 <!-- dorm:code type_table_evolution#retire_category_safely -->
-```python title="examples/type_table_evolution.py · retire_category_safely" hl_lines="11 29"
+```python title="examples/type_table_evolution.py · retire_category_safely" hl_lines="12 33"
 async def retire_category_safely(pool: pg.Pool) -> None:
     # 1. PostgreSQL's Foreign Key blocks retiring POD while room 201 still references it.
     try:
@@ -154,6 +154,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
             pool,
             (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room),
             title="retire_pod_blocked",
+            allow_destructive=True,
         )
     except pg.RestrictViolationError as exc:
         print(f"orphan blocked: sqlstate={exc.sqlstate} table={exc.table_name}")
@@ -166,7 +167,10 @@ async def retire_category_safely(pool: pg.Pool) -> None:
         .where(V2Tables.Room.room_category_type_id == V2.RoomCategoryType.POD)
     )
     await pgm.sync_schema(
-        pool, (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room), title="retire_pod_category"
+        pool,
+        (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room),
+        title="retire_pod_category",
+        allow_destructive=True,
     )
     remaining = [
         cat.code
@@ -190,7 +194,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
 
 <!-- dorm:wire type_table_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 180 statements in 74 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 193 statements in 74 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 13 statements omitted · full transcript in examples/__wire__/type_table_evolution.sql
@@ -206,18 +210,23 @@ INSERT INTO ops.room (dormitory_id, number, floor, room_category_type_id, max_we
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8), ($9, $10, $11, $12, $13, $14, $15, $16), ($17, $18, $19, $20, $21, $22, $23, $24);
 -- → 3 affected
 
--- ── round trip 3 · 4 statements pipelined ──
+-- ── round trip 3 · 5 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC;
 -- → 2 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 4 rows
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
@@ -227,7 +236,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 4 · 9 statements pipelined ──
+-- ── round trip 4 · 10 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -267,6 +276,10 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
 -- → 174 rows
+SELECT polrelid, polname
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC;
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC;
@@ -286,18 +299,23 @@ WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = A
 ORDER BY conname ASC;
 -- → 4 rows
 
--- ── round trip 7 · 4 statements pipelined ──
+-- ── round trip 7 · 5 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC;
 -- → 2 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 4 rows
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
@@ -307,7 +325,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 8 · 9 statements pipelined ──
+-- ── round trip 8 · 10 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -347,6 +365,10 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
 -- → 174 rows
+SELECT polrelid, polname
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC;
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC;
@@ -387,35 +409,7 @@ BEGIN;
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
 
--- ── round trip 15 ──
-SELECT oid, nspname
-FROM pg_catalog.pg_namespace
-WHERE nspname = $1;
-
--- ── round trip 16 ──
-CREATE SCHEMA IF NOT EXISTS _pgdorm;
-
--- ── round trip 17 · 4 statements pipelined ──
-SELECT nspname
-FROM pg_catalog.pg_namespace
-WHERE nspname = ANY($1)
-ORDER BY nspname ASC;
--- → 1 row
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
-SELECT objid, refobjid
-FROM pg_catalog.pg_depend
-WHERE deptype = $1;
--- → 348 rows
-SELECT oid, extname
-FROM pg_catalog.pg_extension
-ORDER BY extname ASC;
--- → 4 rows
-
--- … 137 more statements in examples/__wire__/type_table_evolution.sql
+-- … 152 more statements in examples/__wire__/type_table_evolution.sql
 ```
 
 </details>

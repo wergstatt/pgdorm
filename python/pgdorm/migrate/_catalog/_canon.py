@@ -57,7 +57,7 @@ type _PkFuncCheck = tuple[str, str, tuple[tuple[str | None, str], ...]]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class _ScratchIndexDdlSpec:
+class CreateIndexDdlSpec:
     schema: str
     table: str
     name: str
@@ -89,39 +89,32 @@ def clear_canon_cache() -> None:
 
 
 def _table_ddl_key(tbl: TableSnapshot) -> _TableDdlKey:
-    cols = tuple(
-        (
-            c.name,
-            c.pg_type,
-            c.nullable,
-            c.primary_key,
-            c.identity,
-            c.default_sql,
-            c.generated_expr,
-            c.generated_stored,
-        )
-        for c in tbl.columns
+    return (
+        tuple(
+            (
+                c.name,
+                c.pg_type,
+                c.nullable,
+                c.primary_key,
+                c.identity,
+                c.default_sql,
+                c.generated_expr,
+                c.generated_stored,
+            )
+            for c in tbl.columns
+        ),
+        tuple((chk.name, chk.expr_sql) for chk in tbl.checks),
+        tuple((idx.name, idx.columns, idx.where_sql, idx.exprs) for idx in tbl.indexes),
     )
-    chks = tuple((chk.name, chk.expr_sql) for chk in tbl.checks)
-    idxs = tuple((idx.name, idx.columns, idx.where_sql, idx.exprs) for idx in tbl.indexes)
-    return (cols, chks, idxs)
-
-
-def _scratch_ddl(scratch_name: str, tbl: TableSnapshot) -> RustCompiledDdl:
-    chk_specs = [(chk.name, chk.expr_sql) for chk in tbl.checks]
-    return RustCompiledDdl.create_temp_scratch(scratch_name, list(tbl.columns), chk_specs)
 
 
 def can_canon_index_exprs(exprs: tuple[str | None, ...], declared_funcs: frozenset[str]) -> bool:
-    if not any(exprs):
-        return False
-    for expr in exprs:
-        if expr is None:
-            continue
-        for fschema, fname in extract_default_func_names(expr):
-            if fschema not in (None, "pg_catalog") or fname in declared_funcs:
-                return False
-    return True
+    return any(exprs) and all(
+        fschema in (None, "pg_catalog") and fname not in declared_funcs
+        for expr in exprs
+        if expr is not None
+        for fschema, fname in extract_default_func_names(expr)
+    )
 
 
 def _scratch_index_ddls(
@@ -139,16 +132,15 @@ def _scratch_index_ddls(
             cix_name = f"_pgdorm_cix_{tbl_idx}_{idx_pos}"
             cix_to_target[cix_name] = (tname, idx.name, canon_exprs)
             cols = list(idx.columns) if canon_exprs or not any(idx.exprs) else [tbl.columns[0].name]
-            exprs = list(idx.exprs) if canon_exprs else []
             ddls.append(
                 RustCompiledDdl.create_index(
-                    _ScratchIndexDdlSpec(
+                    CreateIndexDdlSpec(
                         schema="pg_temp",
                         table=scratch,
                         name=cix_name,
                         columns=cols,
                         where_sql=idx.where_sql,
-                        exprs=exprs,
+                        exprs=list(idx.exprs) if canon_exprs else [],
                     )
                 )
             )
@@ -164,10 +156,8 @@ def _parse_canon_index_rows(
 ) -> None:
     for rel, cix_name, raw_indkey, raw_nkey, raw_pred, raw_indexdef in rows:
         tname, orig_idx_name, canon_exprs = cix_to_target[str(cix_name)]
-        if raw_pred is not None:
-            norm_where = normalize_sql_expr(str(raw_pred))
-            if norm_where is not None:  # pragma: no branch
-                wheres_by_table[tname][orig_idx_name] = norm_where
+        if raw_pred is not None and (norm_where := normalize_sql_expr(str(raw_pred))) is not None:
+            wheres_by_table[tname][orig_idx_name] = norm_where
         if not canon_exprs:
             continue
         key_attnums = as_int_list(raw_indkey)[: as_int(raw_nkey)]
@@ -184,20 +174,16 @@ def _collect_pk_func_checks(tables: Iterable[TableSnapshot]) -> tuple[list[_PkFu
     pk_checks: list[_PkFuncCheck] = []
     all_names: set[str] = set()
     for tbl in tables:
-        part_cols = (
-            frozenset(tbl.partition_by.columns) if tbl.partition_by is not None else frozenset()
-        )
+        part_cols = frozenset(tbl.partition_by.columns) if tbl.partition_by else frozenset()
         for c in tbl.columns:
             if (
-                not c.primary_key
-                or c.name in part_cols
-                or c.identity
-                or c.generated_expr is not None
-                or c.default_sql is None
+                c.primary_key
+                and c.name not in part_cols
+                and not c.identity
+                and c.generated_expr is None
+                and c.default_sql is not None
+                and (refs := extract_default_func_names(c.default_sql))
             ):
-                continue
-            refs = extract_default_func_names(c.default_sql)
-            if refs:
                 pk_checks.append((tbl.name, c.name, refs))
                 all_names.update(fname for _, fname in refs)
     return pk_checks, all_names
@@ -209,17 +195,10 @@ def _verify_proc_volatilities(
     vol_map: dict[tuple[str, str], str] = {}
     for nsp, name, vol in rows:
         key = (str(nsp).lower(), str(name).lower())
-        # If overloaded, treat as volatile if any overload is volatile.
         if vol_map.get(key) != "v":
             vol_map[key] = str(vol)
     for tname, cname, refs in pk_checks:
         check_pk_func_volatility(tname, cname, refs, vol_map, schema)
-
-
-def _store_canon_cache(key: _CanonCacheKey, value: _CanonTableResult) -> None:
-    if len(_CANON_CACHE) >= _MAX_CANON_CACHE:  # pragma: no cover - eviction guard
-        _CANON_CACHE.clear()
-    _CANON_CACHE[key] = value
 
 
 def _apply_canon_results(
@@ -227,34 +206,35 @@ def _apply_canon_results(
 ) -> SchemaSnapshot:
     new_tables: dict[str, TableSnapshot] = {}
     for tname, tbl in desired.tables.items():
-        res = results.get(tname)
-        if res is None:
+        if (res := results.get(tname)) is None:
             new_tables[tname] = tbl
             continue
-        new_cols = tuple(
-            replace(
-                c,
-                default_sql=res.defaults.get(c.name, c.default_sql)
-                if (c.default_sql is not None and not c.identity and c.generated_expr is None)
-                else c.default_sql,
-                generated_expr=res.defaults.get(c.name, c.generated_expr)
-                if c.generated_expr is not None
-                else None,
-            )
-            for c in tbl.columns
+        new_tables[tname] = replace(
+            tbl,
+            columns=tuple(
+                replace(
+                    c,
+                    default_sql=res.defaults.get(c.name, c.default_sql)
+                    if (c.default_sql is not None and not c.identity and c.generated_expr is None)
+                    else c.default_sql,
+                    generated_expr=res.defaults.get(c.name, c.generated_expr)
+                    if c.generated_expr is not None
+                    else None,
+                )
+                for c in tbl.columns
+            ),
+            checks=tuple(
+                replace(chk, expr_sql=res.checks.get(chk.name, chk.expr_sql)) for chk in tbl.checks
+            ),
+            indexes=tuple(
+                replace(
+                    idx,
+                    where_sql=res.index_wheres.get(idx.name, idx.where_sql),
+                    exprs=res.index_exprs.get(idx.name, idx.exprs),
+                )
+                for idx in tbl.indexes
+            ),
         )
-        new_checks = tuple(
-            replace(chk, expr_sql=res.checks.get(chk.name, chk.expr_sql)) for chk in tbl.checks
-        )
-        new_indexes = tuple(
-            replace(
-                idx,
-                where_sql=res.index_wheres.get(idx.name, idx.where_sql),
-                exprs=res.index_exprs.get(idx.name, idx.exprs),
-            )
-            for idx in tbl.indexes
-        )
-        new_tables[tname] = replace(tbl, columns=new_cols, checks=new_checks, indexes=new_indexes)
     return replace(desired, tables=new_tables)
 
 
@@ -286,7 +266,10 @@ async def _fetch_uncached_canon(
             else None
         )
         for scratch, (_, tbl, _) in zip(scratch_to_orig, uncached, strict=True):
-            pipe._add_compiled(ddl_as_query(_scratch_ddl(scratch, tbl)))
+            ddl = RustCompiledDdl.create_temp_scratch(
+                scratch, list(tbl.columns), [(chk.name, chk.expr_sql) for chk in tbl.checks]
+            )
+            pipe._add_compiled(ddl_as_query(ddl))
         for idx_ddl in idx_ddls:
             pipe._add_compiled(ddl_as_query(idx_ddl))
         scratch_rel = (PgClass.relnamespace == func("pg_catalog.pg_my_temp_schema")) & (
@@ -358,13 +341,10 @@ async def _fetch_uncached_canon(
         tname: {} for tname, _, _ in uncached
     }
     for rel, num, expr in defaults.all():
-        norm = normalize_sql_expr(str(expr))
-        if norm is not None:  # pragma: no branch
-            cname = attname[(str(rel), as_int(num))]
-            defs_by_table[scratch_to_orig[str(rel)]][cname] = norm
+        if (norm := normalize_sql_expr(str(expr))) is not None:  # pragma: no branch
+            defs_by_table[scratch_to_orig[str(rel)]][attname[(str(rel), as_int(num))]] = norm
     for rel, conname, condef in checks.all():
-        tname = scratch_to_orig[str(rel)]
-        checks_by_table[tname][str(conname)] = strip_check_wrapper(str(condef))
+        checks_by_table[scratch_to_orig[str(rel)]][str(conname)] = strip_check_wrapper(str(condef))
     if idxs_handle is not None:
         _parse_canon_index_rows(
             idxs_handle.all(), cix_to_target, col_map_by_rel, wheres_by_table, exprs_by_table
@@ -378,7 +358,9 @@ async def _fetch_uncached_canon(
             index_wheres=frozendict(wheres_by_table[tname]),
             index_exprs=frozendict(exprs_by_table[tname]),
         )
-        _store_canon_cache(cache_key, table_res)
+        if len(_CANON_CACHE) >= _MAX_CANON_CACHE:  # pragma: no cover - eviction guard
+            _CANON_CACHE.clear()
+        _CANON_CACHE[cache_key] = table_res
         fetched[tname] = table_res
     return fetched
 
@@ -395,14 +377,12 @@ async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> 
     if not targets:
         return desired
 
-    ver = pool.server_version_num
-    search_path = pool._search_path or ""
+    ver, search_path = pool.server_version_num, pool._search_path or ""
     results: dict[str, _CanonTableResult] = {}
     uncached: list[tuple[str, TableSnapshot, _CanonCacheKey]] = []
     for tname, tbl in targets:
         cache_key = (ver, search_path, desired.schema, _table_ddl_key(tbl))
-        cached = _CANON_CACHE.get(cache_key)
-        if cached is not None:
+        if (cached := _CANON_CACHE.get(cache_key)) is not None:
             results[tname] = cached
         else:
             uncached.append((tname, tbl, cache_key))
@@ -416,18 +396,13 @@ async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> 
 
 def extract_default_func_names(default_sql: str) -> tuple[tuple[str | None, str], ...]:
     """Extract `(schema_or_none, func_name)` pairs invoked by a `DEFAULT` SQL expression."""
-    seen: set[tuple[str | None, str]] = set()
-    out: list[tuple[str | None, str]] = []
+    seen: dict[tuple[str | None, str], None] = {}
     for match in _FUNC_CALL_RE.finditer(default_sql):
-        schema_part = match.group(1)
-        fn_name = match.group(2).lower()
+        schema_part, fn_name = match.group(1), match.group(2).lower()
         if schema_part is None and fn_name in _SQL_SYNTAX_CALLS:
             continue
-        key = (schema_part.lower() if schema_part is not None else None, fn_name)
-        if key not in seen:  # pragma: no branch
-            seen.add(key)
-            out.append(key)
-    return tuple(out)
+        seen[(schema_part.lower() if schema_part is not None else None, fn_name)] = None
+    return tuple(seen)
 
 
 def check_pk_func_volatility(
@@ -450,8 +425,7 @@ def check_pk_func_volatility(
             else ((schema, fname), ("pg_catalog", fname), ("public", fname))
         )
         for cand in candidates:  # pragma: no branch
-            vol = proc_volatilities.get(cand)
-            if vol is not None:
+            if (vol := proc_volatilities.get(cand)) is not None:
                 resolved.append((f"{cand[0]}.{cand[1]}", vol))
                 break
     if not resolved or any(vol == "v" for _, vol in resolved):

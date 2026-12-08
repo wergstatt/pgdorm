@@ -1,5 +1,3 @@
-from collections.abc import Mapping
-
 from pgdorm._pgdorm import auto_fk_indexes, clamp_pg_ident, quote_ident
 from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
@@ -40,80 +38,69 @@ def _canonical_on_delete(action: str | None, cols: tuple[str, ...]) -> str | Non
     if simple := _SIMPLE_ON_DELETE.get(norm):
         return simple
     if norm == "set_null":
-        if cols:
-            cols_sql = ", ".join(quote_ident(c) for c in cols)
-            return f"SET NULL ({cols_sql})"
-        return "SET NULL"
+        return f"SET NULL ({', '.join(quote_ident(c) for c in cols)})" if cols else "SET NULL"
     return norm.upper()  # pragma: no cover - defensive fallback for non-standard action
 
 
 def _build_columns_and_uniques(
-    tbl: TableIrSpec,
-    pk_cols: tuple[str, ...],
-    server_managed_cols: frozenset[str],
-    col_comments: Mapping[str, str | None] = frozendict(),
+    tbl: TableIrSpec, pk_cols: tuple[str, ...], raw_tbl: AnyTable
 ) -> tuple[tuple[ColumnSnapshot, ...], tuple[UniqueSnapshot, ...]]:
-    cols: list[ColumnSnapshot] = []
-    uniques: list[UniqueSnapshot] = []
-
-    for c in tbl.columns:
-        cols.append(
-            ColumnSnapshot(
-                name=c.name,
-                pg_type=normalize_pg_type(c.pg_type),
-                nullable=c.nullable,
-                not_null_constraint=None if c.nullable else auto_nn_ident(tbl.name, c.name),
-                not_null_validated=True,
-                primary_key=c.primary_key,
-                identity=c.identity,
-                default_sql=normalize_sql_expr(c.default_sql),
-                generated_expr=normalize_sql_expr(c.generated.expr_sql) if c.generated else None,
-                generated_stored=bool(c.generated.stored) if c.generated else False,
-                server_managed=c.name in server_managed_cols,
-                comment=col_comments.get(c.name),
-            )
+    col_descs = raw_tbl.__pg_columns__
+    cols = tuple(
+        ColumnSnapshot(
+            name=c.name,
+            pg_type=normalize_pg_type(c.pg_type),
+            nullable=c.nullable,
+            not_null_constraint=None if c.nullable else auto_nn_ident(tbl.name, c.name),
+            not_null_validated=True,
+            primary_key=c.primary_key,
+            identity=c.identity,
+            default_sql=normalize_sql_expr(c.default_sql),
+            generated_expr=normalize_sql_expr(c.generated.expr_sql) if c.generated else None,
+            generated_stored=bool(c.generated.stored) if c.generated else False,
+            server_managed=bool(col_descs[c.name].server_managed) if c.name in col_descs else False,
+            comment=col_descs[c.name].comment if c.name in col_descs else None,
         )
-        if c.unique and not (len(pk_cols) == 1 and pk_cols[0] == c.name):
-            uniques.append(
-                UniqueSnapshot(
-                    name=auto_uq_ident(tbl.name, (c.name,)),
-                    columns=(c.name,),
-                    nulls_not_distinct=c.nulls_not_distinct,
-                )
-            )
-
-    for uq in tbl.unique_constraints:
-        uq_name = uq.name or auto_uq_ident(tbl.name, uq.columns)
-        uniques.append(
-            UniqueSnapshot(
-                name=uq_name, columns=uq.columns, nulls_not_distinct=uq.nulls_not_distinct
-            )
+        for c in tbl.columns
+    )
+    uniques = [
+        UniqueSnapshot(
+            name=auto_uq_ident(tbl.name, (c.name,)),
+            columns=(c.name,),
+            nulls_not_distinct=c.nulls_not_distinct,
         )
-    return tuple(cols), tuple(sorted(uniques, key=lambda u: u.name))
+        for c in tbl.columns
+        if c.unique and pk_cols != (c.name,)
+    ]
+    uniques.extend(
+        UniqueSnapshot(
+            name=uq.name or auto_uq_ident(tbl.name, uq.columns),
+            columns=uq.columns,
+            nulls_not_distinct=uq.nulls_not_distinct,
+        )
+        for uq in tbl.unique_constraints
+    )
+    return cols, tuple(sorted(uniques, key=lambda u: u.name))
 
 
 def _build_fks_and_indexes(
     tbl: TableIrSpec, schema: str
 ) -> tuple[tuple[FkSnapshot, ...], tuple[IndexSnapshot, ...]]:
-    indexes: list[IndexSnapshot] = []
-    for idx_spec in tbl.indexes:
-        norm_where = normalize_sql_expr(idx_spec.where_sql)
-        indexes.append(
-            IndexSnapshot(
-                name=clamp_pg_ident(idx_spec.name),
-                columns=idx_spec.columns,
-                column_orders=idx_spec.column_orders,
-                unique=idx_spec.unique,
-                nulls_not_distinct=idx_spec.nulls_not_distinct,
-                where_sql=norm_where,
-                valid=True,
-                using=idx_spec.using,
-                opclass=idx_spec.opclass,
-                exprs=tuple(
-                    normalize_sql_expr(e) if e is not None else None for e in idx_spec.exprs
-                ),
-            )
+    indexes = [
+        IndexSnapshot(
+            name=clamp_pg_ident(s.name),
+            columns=s.columns,
+            column_orders=s.column_orders,
+            unique=s.unique,
+            nulls_not_distinct=s.nulls_not_distinct,
+            where_sql=normalize_sql_expr(s.where_sql),
+            valid=True,
+            using=s.using,
+            opclass=s.opclass,
+            exprs=tuple(normalize_sql_expr(e) if e is not None else None for e in s.exprs),
         )
+        for s in tbl.indexes
+    ]
     indexes.extend(
         IndexSnapshot(
             name=name,
@@ -124,37 +111,28 @@ def _build_fks_and_indexes(
         )
         for name, cols, where_sql in auto_fk_indexes(tbl)
     )
-
-    fks: list[FkSnapshot] = []
-    for fk_spec in tbl.foreign_keys:
-        fk_name = fk_spec.name or auto_fk_ident(
-            tbl.name, fk_spec.columns, fk_spec.ref_table, fk_spec.ref_columns
+    fks = [
+        FkSnapshot(
+            name=s.name or auto_fk_ident(tbl.name, s.columns, s.ref_table, s.ref_columns),
+            columns=s.columns,
+            ref_schema=s.ref_schema or schema,
+            ref_table=s.ref_table,
+            ref_columns=s.ref_columns,
+            on_delete=_canonical_on_delete(s.on_delete, s.on_delete_columns),
+            validated=s.enforced,
+            deferrable=s.deferrable,
+            initially_deferred=s.initially_deferred,
+            enforced=s.enforced,
         )
-        fks.append(
-            FkSnapshot(
-                name=fk_name,
-                columns=fk_spec.columns,
-                ref_schema=fk_spec.ref_schema or schema,
-                ref_table=fk_spec.ref_table,
-                ref_columns=fk_spec.ref_columns,
-                on_delete=_canonical_on_delete(fk_spec.on_delete, fk_spec.on_delete_columns),
-                validated=fk_spec.enforced,
-                deferrable=fk_spec.deferrable,
-                initially_deferred=fk_spec.initially_deferred,
-                enforced=fk_spec.enforced,
-            )
-        )
+        for s in tbl.foreign_keys
+    ]
     return tuple(sorted(fks, key=lambda f: f.name)), tuple(sorted(indexes, key=lambda i: i.name))
 
 
 def _snapshot_one_table(tbl: AnyTable, schema: str) -> TableSnapshot:
     spec = tbl._to_ir_spec()
     pk_cols = spec.pk_order or tuple(c.name for c in spec.columns if c.primary_key)
-    server_managed_cols = frozenset(
-        name for name, col_desc in tbl.__pg_columns__.items() if col_desc.server_managed
-    )
-    col_comments = {name: c.comment for name, c in tbl.__pg_columns__.items() if c.comment}
-    cols, uniques = _build_columns_and_uniques(spec, pk_cols, server_managed_cols, col_comments)
+    cols, uniques = _build_columns_and_uniques(spec, pk_cols, tbl)
     fks, indexes = _build_fks_and_indexes(spec, schema)
     temporals = tuple(
         sorted(
@@ -238,17 +216,16 @@ def snapshot_from_tables(
         if multi or (bool(app_schemas) and app_schemas[0] not in ("public", schema))
         else ()
     )
-    table_snaps: dict[str, TableSnapshot] = {}
-    for tbl in active:
-        eff_schema = tbl.__pg_schema__ or schema
-        snap = _snapshot_one_table(tbl, eff_schema)
-        key = f"{eff_schema}.{snap.name}" if multi else snap.name
-        table_snaps[key] = snap
-    exts = required_extensions(tables)
+    table_snaps = {
+        (f"{eff_schema}.{snap.name}" if multi else snap.name): snap
+        for tbl in active
+        for eff_schema in (tbl.__pg_schema__ or schema,)
+        for snap in (_snapshot_one_table(tbl, eff_schema),)
+    }
     return SchemaSnapshot(
         schema=schema,
         schemas=emit_schemas,
         tables=table_snaps,
-        extensions=exts,
+        extensions=required_extensions(tables),
         schema_comment=schema_comment,
     )

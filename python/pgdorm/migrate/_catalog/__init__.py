@@ -10,6 +10,7 @@ from pgdorm.migrate._catalog._boundary_pg import (
     format_fk_closure_error,
 )
 from pgdorm.migrate._catalog._canon import (
+    CreateIndexDdlSpec,
     can_canon_index_exprs,
     canonicalize_snapshot_with_pg,
     check_pk_func_volatility,
@@ -60,7 +61,10 @@ from pgdorm.migrate._catalog._models import (
     normalize_pg_type,
     normalize_sql_body,
     normalize_sql_expr,
+    normalize_sql_sig,
     sql_body_sha256,
+    validate_opclass,
+    validate_sql_fragment,
 )
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAm,
@@ -106,6 +110,7 @@ __all__ = [
     "CheckSnapshot",
     "ChecksumMismatchError",
     "ColumnSnapshot",
+    "CreateIndexDdlSpec",
     "CrossBoundaryFk",
     "DdlAction",
     "DdlCheckSpec",
@@ -185,8 +190,11 @@ __all__ = [
     "normalize_pg_type",
     "normalize_sql_body",
     "normalize_sql_expr",
+    "normalize_sql_sig",
     "pooler_search_path",
     "snapshot_from_tables",
     "sql_body_sha256",
     "validate_external_fks",
+    "validate_opclass",
+    "validate_sql_fragment",
 ]

@@ -12,6 +12,7 @@ from pgdorm.migrate._catalog import (
     PythonAction,
     QueryAction,
     SchemaSnapshot,
+    validate_sql_fragment,
 )
 from pgdorm.migrate._plan._op_base import (
     NORM_TO_WIRE_TYPE,
@@ -21,9 +22,11 @@ from pgdorm.migrate._plan._op_base import (
     _TableOp,
     dep,
     dep_absent,
+    hazard,
     ident_len_hazards,
     parse_seed_pk,
     require_table,
+    split_table,
     with_table,
 )
 from pgdorm.migrate.enums import GrantScope
@@ -38,8 +41,7 @@ def check_type_table_immutability(
 ) -> None:
     old_map = dict(old_seeds)
     for pk_val, new_code in new_seeds:
-        old_code = old_map.get(pk_val)
-        if old_code is not None and old_code != new_code:
+        if (old_code := old_map.get(pk_val)) is not None and old_code != new_code:
             raise SchemaLintError(
                 f"TypeTable {table!r}: cannot update code for existing id={pk_val} "
                 f"({old_code!r} -> {new_code!r}); TypeTable (id, code) pairs are immutable — "
@@ -58,11 +60,10 @@ def build_sync_type_table_diff(
     check_type_table_immutability(tname, cur_seeds, des_seeds)
     if pk_info is None:  # pragma: no cover - TypeTable always has a PK
         return []
-    pk_col, pk_ty = pk_info
     removed = bool({k for k, _ in cur_seeds} - {k for k, _ in des_seeds})
     return [
         SyncTypeTable(
-            table=tname, pk_column=pk_col, pk_pg_type=pk_ty, seeds=des_seeds, prune=removed
+            table=tname, pk_column=pk_info[0], pk_pg_type=pk_info[1], seeds=des_seeds, prune=removed
         )
     ]
 
@@ -78,35 +79,48 @@ class SyncTypeTable(_TableOp):
     prune: bool = False
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
+        tbl = require_table(snapshot, self.table, self.op_kind, schema=self.schema)
         check_type_table_immutability(self.table, tbl.type_seeds, self.seeds)
         return with_table(snapshot, replace(tbl, type_seeds=tuple(sorted(self.seeds))))
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        if not self.prune:
+            return ()
+        return (
+            hazard(
+                HazardLevel.DESTRUCTIVE,
+                "prune_type_table_rows",
+                self.table,
+                f"Pruning removed rows from TypeTable {self.table!r} permanently deletes data.",
+                "Pass allow_destructive=True after verifying no rows reference pruned members.",
+            ),
+        )
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff = self.schema or schema
-        return frozenset({dep("type_seeds", eff, self.table)})
+        eff, bare = split_table(self.table, schema, self.schema)
+        return frozenset({dep("type_seeds", eff, bare)})
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff = self.schema or schema
-        return frozenset({dep("table", eff, self.table)})
+        eff, bare = split_table(self.table, schema, self.schema)
+        return frozenset({dep("table", eff, bare)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         if not self.seeds:
             return ()
-        eff_schema = self.schema or ctx.schema
+        eff, bare = split_table(self.table, ctx.schema, self.schema)
         wire_ty = NORM_TO_WIRE_TYPE.get(self.pk_pg_type, self.pk_pg_type)
         typed_seeds = [(parse_seed_pk(k, self.pk_pg_type), v) for k, v in self.seeds]
         seed_q = RustCompiledQuery.compile_type_table_seed(
-            eff_schema, self.table, self.pk_column, wire_ty, typed_seeds
+            eff, bare, self.pk_column, wire_ty, typed_seeds
         )
-        steps: list[MigrationStep] = [
+        steps = [
             MigrationStep(
                 action=QueryAction(query=seed_q),
-                description=f"Seed new TypeTable rows for {self.table}",
+                description=f"Seed new TypeTable rows for {bare}",
                 op_kind=self.op_kind,
                 target_table=self.table,
                 lock_mode=LockMode.NONE,
@@ -114,19 +128,16 @@ class SyncTypeTable(_TableOp):
         ]
         if self.prune:
             prune_q = RustCompiledQuery.compile_type_table_prune(
-                eff_schema,
-                self.table,
-                self.pk_column,
-                wire_ty,
-                [pk_val for pk_val, _ in typed_seeds],
+                eff, bare, self.pk_column, wire_ty, [pk_val for pk_val, _ in typed_seeds]
             )
             steps.append(
                 MigrationStep(
                     action=QueryAction(query=prune_q),
-                    description=f"Prune removed TypeTable rows for {self.table}",
+                    description=f"Prune removed TypeTable rows for {bare}",
                     op_kind=self.op_kind,
                     target_table=self.table,
                     lock_mode=LockMode.NONE,
+                    hazard_level=HazardLevel.DESTRUCTIVE,
                 )
             )
         return tuple(steps)
@@ -157,47 +168,43 @@ class BackfillEnumFk(_TableOp):
     type_schema: str | None = None
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        require_table(snapshot, self.table, self.op_kind)
+        require_table(snapshot, self.table, self.op_kind, schema=self.schema)
         return snapshot
-
-    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        return ()
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff = self.schema or schema
+        eff, bare = split_table(self.table, schema, self.schema)
         return frozenset(
             {
-                dep("backfill", eff, self.table, self.fk_col),
-                dep_absent("col_dep", eff, self.table, self.old_col),
+                dep("backfill", eff, bare, self.fk_col),
+                dep_absent("col_dep", eff, bare, self.old_col),
             }
         )
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff = self.schema or schema
+        eff, bare = split_table(self.table, schema, self.schema)
         t_eff = self.type_schema or eff
         return frozenset(
             {
-                dep("table", eff, self.table),
-                dep("col", eff, self.table, self.fk_col),
+                dep("table", eff, bare),
+                dep("col", eff, bare, self.fk_col),
                 dep("table", t_eff, self.type_table),
                 dep("type_seeds", t_eff, self.type_table),
             }
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff_schema = self.schema or ctx.schema
-        eff_type_schema = self.type_schema or eff_schema
+        eff, bare = split_table(self.table, ctx.schema, self.schema)
         ddl = RustCompiledDdl.backfill_enum_fk(
             BackfillEnumFkSpec(
-                schema=eff_schema,
-                table=self.table,
+                schema=eff,
+                table=bare,
                 fk_col=self.fk_col,
                 old_col=self.old_col,
-                type_schema=eff_type_schema,
+                type_schema=self.type_schema or eff,
                 type_table=self.type_table,
                 type_pk=self.type_pk,
             )
@@ -205,7 +212,7 @@ class BackfillEnumFk(_TableOp):
         return (
             self._step(
                 ddl,
-                f"Backfill {self.table}.{self.fk_col} from {self.old_col} via {self.type_table}",
+                f"Backfill {bare}.{self.fk_col} from {self.old_col} via {self.type_table}",
                 lock=LockMode.NONE,
             ),
         )
@@ -217,11 +224,10 @@ class AnalyzeTable(_TableOp):
     table: str
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        ddl = RustCompiledDdl.analyze_table(ctx.schema, self.table)
+        eff, bare = split_table(self.table, ctx.schema)
+        ddl = RustCompiledDdl.analyze_table(eff, bare)
         return (
-            self._step(
-                ddl, f"Analyze {self.table}", lock=LockMode.SHARE_UPDATE_EXCLUSIVE, retry=True
-            ),
+            self._step(ddl, f"Analyze {bare}", lock=LockMode.SHARE_UPDATE_EXCLUSIVE, retry=True),
         )
 
 
@@ -252,39 +258,33 @@ class RepackTable(_TableOp):
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         if self.concurrently:
             return (
-                MigrationHazard(
-                    level=HazardLevel.LOCK_SENSITIVE,
-                    code="repack_table_concurrently",
-                    table=self.table,
-                    message=(
-                        f"REPACK (CONCURRENTLY) on {self.table!r} requires PostgreSQL 19+, "
-                        "logical decoding, a free replication slot, and a brief exclusive swap."
-                    ),
-                    suggestion=(
-                        "Verify `pgdorm doctor` reports REPACK (CONCURRENTLY) ready "
-                        "in `server_version` before running."
-                    ),
+                hazard(
+                    HazardLevel.LOCK_SENSITIVE,
+                    "repack_table_concurrently",
+                    self.table,
+                    f"REPACK (CONCURRENTLY) on {self.table!r} requires PostgreSQL 19+, "
+                    "logical decoding, a free replication slot, and a brief exclusive swap.",
+                    "Verify `pgdorm doctor` reports REPACK (CONCURRENTLY) ready "
+                    "in `server_version` before running.",
                 ),
             )
         return (
-            MigrationHazard(
-                level=HazardLevel.LOCK_SENSITIVE,
-                code="repack_table_exclusive",
-                table=self.table,
-                message=(
-                    f"Non-concurrent REPACK on {self.table!r} holds ACCESS EXCLUSIVE "
-                    "for the full table rewrite, blocking all reads and writes."
-                ),
-                suggestion="Use concurrently=True (the default) for online compaction.",
+            hazard(
+                HazardLevel.LOCK_SENSITIVE,
+                "repack_table_exclusive",
+                self.table,
+                f"Non-concurrent REPACK on {self.table!r} holds ACCESS EXCLUSIVE "
+                "for the full table rewrite, blocking all reads and writes.",
+                "Use concurrently=True (the default) for online compaction.",
             ),
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff_schema = self.schema or ctx.schema
+        eff, bare = split_table(self.table, ctx.schema, self.schema)
         ddl = RustCompiledDdl.repack_table(
             RepackTableDdlSpec(
-                schema=eff_schema,
-                table=self.table,
+                schema=eff,
+                table=bare,
                 using_index=self.using_index,
                 concurrently=self.concurrently,
                 analyze=self.analyze,
@@ -295,7 +295,7 @@ class RepackTable(_TableOp):
         return (
             self._step(
                 ddl,
-                f"Repack{mode} {self.table}",
+                f"Repack{mode} {bare}",
                 lock=(
                     LockMode.SHARE_UPDATE_EXCLUSIVE
                     if self.concurrently
@@ -315,10 +315,11 @@ class EnableRls(_TableOp):
     force: bool = True
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff, bare = split_table(self.table, ctx.schema)
         steps = [
             self._step(
-                RustCompiledDdl.enable_rls(ctx.schema, self.table, force=False),
-                f"Enable RLS on {self.table}",
+                RustCompiledDdl.enable_rls(eff, bare, force=False),
+                f"Enable RLS on {bare}",
                 hazard=HazardLevel.LOCK_SENSITIVE,
                 retry=True,
             )
@@ -326,8 +327,8 @@ class EnableRls(_TableOp):
         if self.force:
             steps.append(
                 self._step(
-                    RustCompiledDdl.enable_rls(ctx.schema, self.table, force=True),
-                    f"Force RLS on {self.table}",
+                    RustCompiledDdl.enable_rls(eff, bare, force=True),
+                    f"Force RLS on {bare}",
                     hazard=HazardLevel.LOCK_SENSITIVE,
                     retry=True,
                 )
@@ -347,11 +348,20 @@ class CreatePolicy(_TableOp):
         return ident_len_hazards(self.name, self.table)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        validate_sql_fragment(self.using_sql, label=f"policy USING on {self.name!r}")
+        validate_sql_fragment(self.with_check_sql, label=f"policy WITH CHECK on {self.name!r}")
+        eff, bare = split_table(self.table, ctx.schema)
         ddl = RustCompiledDdl.create_policy(
-            ctx.schema, self.table, self.name, self.using_sql, with_check_sql=self.with_check_sql
+            eff, bare, self.name, self.using_sql, with_check_sql=self.with_check_sql
         )
-        desc = f"Create RLS policy {self.name} on {self.table}"
-        return (self._step(ddl, desc, hazard=HazardLevel.LOCK_SENSITIVE, retry=True),)
+        return (
+            self._step(
+                ddl,
+                f"Create RLS policy {self.name} on {bare}",
+                hazard=HazardLevel.LOCK_SENSITIVE,
+                retry=True,
+            ),
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -366,8 +376,11 @@ class GrantSchema(_BaseOp):
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         ddl = RustCompiledDdl.grant_schema(self.schema, self.role, self.scope)
-        desc = f"Grant {self.scope} on {self.schema} to {self.role}"
-        return (self._step(ddl, desc, lock=LockMode.NONE),)
+        return (
+            self._step(
+                ddl, f"Grant {self.scope} on {self.schema} to {self.role}", lock=LockMode.NONE
+            ),
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -383,7 +396,8 @@ class DropSequence(_BaseOp):
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:  # pragma: no cover - exercised by live PG serial tests
         if self.table is not None and self.column is not None:
-            return frozenset({dep_absent("default", schema, self.table, self.column)})
+            eff, bare = split_table(self.table, schema)
+            return frozenset({dep_absent("default", eff, bare, self.column)})
         return frozenset()
 
     def compile_steps(
@@ -395,7 +409,7 @@ class DropSequence(_BaseOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SetTablePersistence(_BaseOp):
+class SetTablePersistence(_TableOp):
     op_kind: ClassVar[str] = "set_table_persistence"
     table: str
     unlogged: bool
@@ -408,34 +422,37 @@ class SetTablePersistence(_BaseOp):
         if is_new_table:
             return ()
         mode = "UNLOGGED" if self.unlogged else "LOGGED"
+        level = HazardLevel.DESTRUCTIVE if self.unlogged else HazardLevel.LOCK_SENSITIVE
+        msg = (
+            f"Downgrading {self.table!r} to UNLOGGED disables crash durability and WAL replication "
+            "(table truncates on crash/failover) and rewrites under ACCESS EXCLUSIVE."
+            if self.unlogged
+            else f"Changing table persistence to {mode} rewrites the table under ACCESS EXCLUSIVE."
+        )
         return (
-            MigrationHazard(
-                level=HazardLevel.LOCK_SENSITIVE,
-                code="table_persistence_rewrite",
-                table=self.table,
-                message=(
-                    f"Changing table persistence to {mode} rewrites the table under "
-                    "ACCESS EXCLUSIVE lock."
-                ),
+            hazard(
+                level,
+                "table_persistence_rewrite",
+                self.table,
+                msg,
+                "Pass allow_destructive=True if crash-unsafe UNLOGGED storage is intended."
+                if self.unlogged
+                else None,
             ),
         )
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        return frozenset({dep("table", schema, self.table)})
+        eff, bare = split_table(self.table, schema)
+        return frozenset({dep("table", eff, bare)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        ddl = RustCompiledDdl.set_table_persistence(ctx.schema, self.table, self.unlogged)
+        eff, bare = split_table(self.table, ctx.schema)
+        ddl = RustCompiledDdl.set_table_persistence(eff, bare, self.unlogged)
         mode = "UNLOGGED" if self.unlogged else "LOGGED"
-        return (
-            self._step(
-                ddl,
-                f"Set table {self.table} to {mode}",
-                lock=LockMode.ACCESS_EXCLUSIVE,
-                hazard=HazardLevel.LOCK_SENSITIVE,
-            ),
-        )
+        level = HazardLevel.DESTRUCTIVE if self.unlogged else HazardLevel.LOCK_SENSITIVE
+        return (self._step(ddl, f"Set table {bare} to {mode}", hazard=level),)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -460,25 +477,26 @@ class SetComment(_BaseOp):
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        if self.kind == "table" and self.table:
-            return frozenset({dep("table", schema, self.table)})
-        if self.kind == "column" and self.table and self.column:
-            return frozenset(
-                {dep("table", schema, self.table), dep("col", schema, self.table, self.column)}
-            )
+        if self.table and self.kind == "table":
+            eff, bare = split_table(self.table, schema)
+            return frozenset({dep("table", eff, bare)})
+        if self.table and self.kind == "column" and self.column:
+            eff, bare = split_table(self.table, schema)
+            return frozenset({dep("table", eff, bare), dep("col", eff, bare, self.column)})
         return frozenset()
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff_schema = ctx.schema
-        eff_table = self.table
-        if eff_table and "." in eff_table:  # pragma: no cover - schema-qualified table name
-            eff_schema, eff_table = eff_table.split(".", 1)
+        eff_schema, eff_table = (
+            split_table(self.table, ctx.schema) if self.table else (ctx.schema, None)
+        )
         ddl = RustCompiledDdl.set_comment(
             self.kind, eff_schema, eff_table, self.column, self.comment
         )
-        target = self.table or ctx.schema
-        if self.column:
-            target = f"{target}.{self.column}"
+        target = (
+            f"{self.table or ctx.schema}.{self.column}"
+            if self.column
+            else (self.table or ctx.schema)
+        )
         action = "Set" if self.comment is not None else "Clear"
         return (self._step(ddl, f"{action} comment on {self.kind} {target}"),)
 

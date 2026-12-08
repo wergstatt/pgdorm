@@ -43,7 +43,7 @@ AddColumn(*, table: str, column: pgdorm.migrate._catalog._models.ColumnSnapshot)
 <!-- dorm:sig pgdorm.migrate:AddColumnIdentity -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class AddColumnIdentity(_TableOp):
+class AddColumnIdentity(_ColumnOp):
     op_kind: ClassVar[str] = "add_column_identity"
     table: str
     column: str
@@ -117,7 +117,7 @@ AddUnique(*, table: str, unique: pgdorm.migrate._catalog._models.UniqueSnapshot,
 <!-- dorm:sig pgdorm.migrate:AlterColumnExpression -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class AlterColumnExpression(_TableOp):
+class AlterColumnExpression(_ColumnOp):
     op_kind: ClassVar[str] = "alter_column_expression"
     table: str
     column: str
@@ -134,7 +134,7 @@ AlterColumnExpression(*, table: str, column: str, old_expr: str | None = None, n
 <!-- dorm:sig pgdorm.migrate:AlterColumnType -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class AlterColumnType(_TableOp):
+class AlterColumnType(_ColumnOp):
     op_kind: ClassVar[str] = "alter_column_type"
     table: str
     column: str
@@ -264,7 +264,7 @@ CreateTable(*, table: pgdorm.migrate._catalog._models.TableSnapshot, defer_fks: 
 <!-- dorm:sig pgdorm.migrate:DropColumn -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropColumn(_TableOp):
+class DropColumn(_ColumnOp):
     op_kind: ClassVar[str] = "drop_column"
     table: str
     column: str
@@ -280,7 +280,7 @@ DropColumn(*, table: str, column: str)
 <!-- dorm:sig pgdorm.migrate:DropColumnDefault -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropColumnDefault(_TableOp):
+class DropColumnDefault(_ColumnOp):
     op_kind: ClassVar[str] = "drop_column_default"
     table: str
     column: str
@@ -294,7 +294,7 @@ DropColumnDefault(*, table: str, column: str)
 <!-- dorm:sig pgdorm.migrate:DropColumnIdentity -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropColumnIdentity(_TableOp):
+class DropColumnIdentity(_ColumnOp):
     op_kind: ClassVar[str] = "drop_column_identity"
     table: str
     column: str
@@ -339,7 +339,7 @@ DropIndex(*, table: str, name: str, partitioned: bool = False)
 <!-- dorm:sig pgdorm.migrate:DropNotNull -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropNotNull(_TableOp):
+class DropNotNull(_ColumnOp):
     op_kind: ClassVar[str] = "drop_not_null"
     table: str
     column: str
@@ -610,7 +610,7 @@ Online table repack (`REPACK [(CONCURRENTLY, ANALYZE)] <table> [USING INDEX <idx
 <!-- dorm:sig pgdorm.migrate:RestartIdentity -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class RestartIdentity(_TableOp):
+class RestartIdentity(_ColumnOp):
     op_kind: ClassVar[str] = "restart_identity"
     table: str
     column: str
@@ -642,7 +642,7 @@ RunPython(*, name: str, fn: collections.abc.Callable[[pgdorm.runtime._executors.
 <!-- dorm:sig pgdorm.migrate:SetColumnDefault -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SetColumnDefault(_TableOp):
+class SetColumnDefault(_ColumnOp):
     op_kind: ClassVar[str] = "set_column_default"
     table: str
     column: str
@@ -657,7 +657,7 @@ SetColumnDefault(*, table: str, column: str, default_sql: str)
 <!-- dorm:sig pgdorm.migrate:SetNotNull -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SetNotNull(_TableOp):
+class SetNotNull(_ColumnOp):
     op_kind: ClassVar[str] = "set_not_null"
     table: str
     column: str

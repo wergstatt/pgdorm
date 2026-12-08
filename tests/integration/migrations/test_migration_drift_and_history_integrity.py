@@ -7,13 +7,6 @@ from tests.test_support.dorm import Dormitory, Region, RoomCategoryType
 from tests.test_support.onboarding import load_sql_schema
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "upgrade_schema commits DDL and marks the migration APPLIED before verifying "
-        "after_snapshot_hash, leaving both DB and _pgdorm.migration mutated after DriftError"
-    ),
-)
 async def test_after_snapshot_hash_mismatch_does_not_persist_ddl_or_mark_applied(
     pg_db: TestDB,
 ) -> None:
@@ -43,14 +36,6 @@ async def test_after_snapshot_hash_mismatch_does_not_persist_ddl_or_mark_applied
     assert "20990101_000101" not in applied_versions
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Online step grouping executes transactional ADD FOREIGN KEY ahead of "
-        "non-transactional CREATE UNIQUE INDEX CONCURRENTLY + ADD UNIQUE USING INDEX, "
-        "failing with SQLSTATE 42830"
-    ),
-)
 async def test_online_migration_preserves_dependency_order_across_concurrent_unique_and_fk(
     pg_db: TestDB,
 ) -> None:
@@ -88,13 +73,6 @@ async def test_online_migration_preserves_dependency_order_across_concurrent_uni
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "CHECK and partial-index signature comparison folds entire SQL expressions to "
-        "lowercase, reporting in_sync=True after case-sensitive string literals drift"
-    ),
-)
 async def test_drift_detection_catches_case_sensitive_string_literal_changes(
     pg_db: TestDB,
 ) -> None:
@@ -147,13 +125,6 @@ async def test_drift_detection_catches_case_sensitive_string_literal_changes(
     assert len(report.items) >= 2
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "canonical_hash omits constraint enforced state, yielding identical hashes before "
-        "and after altering a CHECK constraint to NOT ENFORCED"
-    ),
-)
 async def test_canonical_snapshot_hash_reflects_constraint_enforced_state(pg_db: TestDB) -> None:
     await pg_db.create_schema("core", if_not_exists=True)
     await pgm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
@@ -186,13 +157,6 @@ async def test_canonical_snapshot_hash_reflects_constraint_enforced_state(pg_db:
     assert snap_enforced.canonical_hash() != snap_not_enforced.canonical_hash()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "check_drift returns in_sync=True when all rows of a TypeTable are deleted "
-        "because empty live seeds short-circuit TypeTable seed diffing"
-    ),
-)
 async def test_drift_detection_catches_wiped_type_table_rows(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
@@ -207,13 +171,6 @@ async def test_drift_detection_catches_wiped_type_table_rows(
     assert report.items
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "check_drift returns in_sync=True after RLS is disabled, its policy is dropped, "
-        "and a view created by a versioned migration is dropped out-of-band"
-    ),
-)
 async def test_drift_detection_catches_disabled_rls_dropped_policy_and_dropped_view(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
@@ -252,13 +209,6 @@ async def test_drift_detection_catches_disabled_rls_dropped_policy_and_dropped_v
     assert report.items
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "sync_schema(allow_drift=False) inspects only report.items and proceeds without "
-        "raising DriftError when live DB has unvalidated NOT VALID constraints"
-    ),
-)
 async def test_sync_schema_allow_drift_false_blocks_on_unvalidated_constraints(
     pg_db: TestDB,
 ) -> None:

@@ -54,10 +54,61 @@ def test_set_table_persistence_op_diff_and_hazards() -> None:
     assert op.hazards(is_new_table=True) == ()
     hazards = op.hazards(is_new_table=False)
     assert len(hazards) == 1
-    assert hazards[0].level is pgm.HazardLevel.LOCK_SENSITIVE
+    assert hazards[0].level is pgm.HazardLevel.DESTRUCTIVE
+    logged_op = pgm.diff_snapshots(base, logged_snap)[0]
+    assert logged_op.hazards(is_new_table=False)[0].level is pgm.HazardLevel.LOCK_SENSITIVE
     assert op.apply(logged_snap).tables["room_availability"].unlogged is True
     plan = pgm.compile_plan([op], schema="dorm")
     assert "SET UNLOGGED" in (plan.steps[0].sql or "")
+
+
+def test_ddl_fragment_validation_multischema_keying_and_drift_guards() -> None:
+    bad_idx = pgm.CreateIndex(
+        table="region",
+        index=pgm.IndexSnapshot(
+            name="ix_bad", columns=("code",), opclass="text_ops); DROP TABLE x"
+        ),
+    )
+    with pytest.raises(ValueError, match="Invalid index opclass"):
+        pgm.compile_plan([bad_idx], schema="core")
+
+    for bad_expr in ("true; SELECT 1", "true)", "(true", "'unclosed"):
+        bad_chk = pgm.AddCheck(
+            table="region", check=pgm.CheckSnapshot(name="ck_bad", expr_sql=bad_expr)
+        )
+        with pytest.raises(ValueError, match="Invalid CHECK"):
+            pgm.compile_plan([bad_chk], schema="core")
+
+    # Multi-schema identical table names target only the mutated schema.
+    cols = (
+        pgm.ColumnSnapshot(name="region_id", pg_type="bigint", primary_key=True, identity=True),
+        pgm.ColumnSnapshot(name="note", pg_type="text", nullable=True),
+    )
+    t1 = pgm.TableSnapshot(name="region", schema="tenant_a", columns=cols)
+    t2 = pgm.TableSnapshot(name="region", schema="tenant_b", columns=cols)
+    cur = pgm.SchemaSnapshot(
+        schema="tenant_a",
+        schemas=("tenant_a", "tenant_b"),
+        tables={"tenant_a.region": t1, "tenant_b.region": t2},
+    )
+    des = replace(
+        cur, tables={"tenant_a.region": replace(t1, columns=cols[:1]), "tenant_b.region": t2}
+    )
+    ops = pgm.diff_snapshots(cur, des)
+    plan = pgm.compile_plan(ops, schema="tenant_a", current_snapshot=cur, target_snapshot=des)
+    assert "tenant_a.region" in (plan.steps[0].sql or "")
+    assert "tenant_b" not in (plan.steps[0].sql or "")
+
+    # Drift detection covers wiped TypeTable seeds, RLS state, policies, and DropConstraint.
+    rec_t = replace(
+        t1, type_seeds=(("1", "a"),), rls_enabled=True, rls_forced=True, policies=("p1",)
+    )
+    drift = pgm.detect_drift(
+        pgm.SchemaSnapshot(schema="tenant_a", tables={"region": rec_t}),
+        pgm.SchemaSnapshot(schema="tenant_a", tables={"region": t1}),
+    )
+    assert {item.kind for item in drift.items} >= {"sync_type_table", "enable_rls", "create_policy"}
+    assert pgm.DropConstraint(table="missing", name="ck").provides("core", current=cur)
 
 
 def test_model_comments_and_policy_diff() -> None:

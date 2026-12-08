@@ -7,6 +7,7 @@ from pgdorm._pgdorm import quote_ident
 from pgdorm.enums import PoolMode
 from pgdorm.migrate._catalog._models import (
     ColumnSnapshot,
+    _balanced_outer_parens,
     normalize_pg_type,
     normalize_sql_expr,
 )
@@ -29,15 +30,13 @@ def as_int_list(v: PgValue) -> list[int]:
 
 
 _FK_ACTIONS = frozendict({"r": "RESTRICT", "c": "CASCADE", "d": "SET DEFAULT"})
+_MANAGED_INDEX_METHODS = frozenset({"btree", "gin", "gist", "brin", "hash"})
+_ORDER_TOKENS = frozenset({"asc", "desc", "nulls", "first", "last"})
+_TRAILING_ORDER_SUFFIXES = (" nulls first", " nulls last", " desc", " asc")
 
 
 def pooler_search_path(pool: Pool) -> dict[str, str]:
-    """Transaction-local `search_path` making a transaction-pooled `Pool` resolve like a direct one.
-
-    Poolers reject the `-c search_path="<schema>",public` startup option direct pools send, so the
-    server keeps `"$user", public`: unqualified names in `<schema>` stop resolving, and
-    `format_type()` / `pg_get_*def()` schema-qualify them (an enum renders as `t_x.mood`).
-    """
+    """Transaction-local `search_path` matching direct mode on transaction poolers."""
     if pool.pool_mode is PoolMode.TRANSACTION and pool._search_path:
         return {"search_path": '"' + pool._search_path.replace('"', '""') + '",public'}
     return {}
@@ -45,11 +44,7 @@ def pooler_search_path(pool: Pool) -> dict[str, str]:
 
 @asynccontextmanager
 async def catalog_pipeline(conn: Pool | Transaction) -> AsyncGenerator[Pipeline]:
-    """`conn.pipeline()` whose server-rendered catalog text matches direct mode on a pooler.
-
-    The pinned `search_path` rides one fused BEGIN + set_config + reads + COMMIT flush (0 extra
-    RTTs).
-    """
+    """`conn.pipeline()` whose server-rendered catalog text matches direct mode on a pooler."""
     if isinstance(conn, Pool) and (pinned := pooler_search_path(conn)):
         async with conn.transaction(local_settings=pinned) as tx, tx.pipeline(commit=True) as pipe:
             yield pipe
@@ -66,10 +61,6 @@ def decode_indoptions(raw_opts: list[int], nkey: int) -> tuple[str, ...]:
     return orders if any(orders) else ()
 
 
-_MANAGED_INDEX_METHODS: frozenset[str] = frozenset({"btree", "gin", "gist", "brin", "hash"})
-_ORDER_TOKENS: frozenset[str] = frozenset({"asc", "desc", "nulls", "first", "last"})
-
-
 def unmanaged_index_reason(
     am_str: str, key_attnums: list[int], natts: int, nkey: int
 ) -> str | None:
@@ -83,15 +74,12 @@ def _split_top_level_commas(s: str) -> list[str]:
     parts: list[str] = []
     depth, start = 0, 0
     for i, ch in enumerate(s):
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
+        if ch in "()":
+            depth += 1 if ch == "(" else -1
         elif ch == "," and depth == 0:
             parts.append(s[start:i].strip())
             start = i + 1
-    tail = s[start:].strip()
-    if tail:  # pragma: no branch
+    if tail := s[start:].strip():  # pragma: no branch
         parts.append(tail)
     return parts
 
@@ -109,41 +97,18 @@ def _extract_indexdef_body(indexdef: str) -> str | None:
     return None  # pragma: no cover - pg_get_indexdef has balanced parens
 
 
-_TRAILING_ORDER_SUFFIXES: tuple[str, ...] = (
-    " nulls first",
-    " nulls last",
-    " desc",
-    " asc",
-)
-
-
 def _strip_expr_order_suffix(raw: str) -> str:
     s = raw.strip()
-    while True:
-        low = s.lower()
-        matched = next((suf for suf in _TRAILING_ORDER_SUFFIXES if low.endswith(suf)), None)
-        if matched is None:
-            return s
+    while matched := next((suf for suf in _TRAILING_ORDER_SUFFIXES if s.lower().endswith(suf)), ""):
         s = s[: -len(matched)].rstrip()
-
-
-def _has_balanced_outer_parens(s: str) -> bool:
-    if not (s.startswith("(") and s.endswith(")")):
-        return False
-    depth = 0
-    for i, ch in enumerate(s):
-        depth += (ch == "(") - (ch == ")")
-        if depth == 0 and i < len(s) - 1:  # pragma: no cover - pg_get_indexdef wraps compound exprs
-            return False
-    return depth == 0
+    return s
 
 
 def _parse_expr_key(raw_k: str) -> tuple[str, str]:
     expr_txt = _strip_expr_order_suffix(raw_k)
-    if _has_balanced_outer_parens(expr_txt):  # pragma: no branch
+    if expr_txt.startswith("(") and expr_txt.endswith(")") and _balanced_outer_parens(expr_txt):
         expr_txt = expr_txt[1:-1].strip()
-    slug = f"expr_{hashlib.blake2b(expr_txt.encode(), digest_size=4).hexdigest()}"
-    return slug, expr_txt
+    return f"expr_{hashlib.blake2b(expr_txt.encode(), digest_size=4).hexdigest()}", expr_txt
 
 
 def _extract_opclass(raw_k: str) -> str | None:
@@ -175,11 +140,6 @@ def parse_indexdef_keys(
     return tuple(cols), (tuple(exprs) if any(e is not None for e in exprs) else ()), opclass
 
 
-def format_attr_pg_type(raw_type: str, attndims: int) -> str:  # pragma: no cover
-    norm = normalize_pg_type(raw_type)
-    return f"{norm}{'[]' * (attndims - 1)}" if attndims >= 2 and norm.endswith("[]") else norm
-
-
 def extract_comments(
     tbl_rows: Sequence[ResultRow], sc_rows: Sequence[ResultRow]
 ) -> tuple[dict[int, str | None], str | None]:
@@ -191,9 +151,7 @@ def extract_comments(
 def format_col_type(raw_fmt: str, atttypid: int, user_type_nsp: Mapping[int, str]) -> str:
     fmt = normalize_pg_type(raw_fmt)
     nsp = user_type_nsp.get(atttypid)
-    if nsp is not None and "." not in fmt:
-        return f"{nsp}.{fmt}"
-    return fmt
+    return f"{nsp}.{fmt}" if nsp is not None and "." not in fmt else fmt
 
 
 def build_table_columns(

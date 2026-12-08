@@ -1,4 +1,4 @@
-"""CLI commands for syncing and checking the canonical SQL object mirror."""
+"""CLI commands for migrations, adoption, and canonical SQL object mirrors."""
 
 import json
 from pathlib import Path
@@ -66,12 +66,24 @@ from pgdorm.migrate.enums import AdoptOutputFormat
 from pgdorm.model import JsonObject, JsonValue
 
 
+def _fmt_out(as_json: bool, payload: JsonValue, text: str) -> str:
+    return json.dumps(payload, indent=2) if as_json else text
+
+
+def write_migration_file(
+    out_dir: Path | None, slug: str, content: str, *, suffix: str = ""
+) -> CmdResult:
+    if out_dir is None:
+        return CmdResult(output=content, trailing_newline=False)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"{slug}.py"
+    out_path.write_text(content, encoding="utf-8")
+    return CmdResult(output=f"Wrote {out_path}{suffix}")
+
+
 def _resolve_adoption_target(adoption: str | None, app_target: str) -> str:
     """Resolve `--adoption`, defaulting to `<app_module>:ADOPTION_MAP` when omitted."""
-    if adoption is not None:
-        return adoption
-    mod_name = app_target.split(":", 1)[0]
-    return f"{mod_name}:ADOPTION_MAP"
+    return adoption if adoption is not None else f"{app_target.split(':', 1)[0]}:ADOPTION_MAP"
 
 
 async def cmd_adopt_plan(ctx: AppContext, cmd: AdoptPlanCmd) -> CmdResult:
@@ -92,16 +104,15 @@ async def cmd_adopt_plan(ctx: AppContext, cmd: AdoptPlanCmd) -> CmdResult:
         out = render_phased_sql(ap)
     else:
         parts = [format_plan(ap.plan, as_json=False)]
-        renamed_tables = [
+        if renamed := [
             f"{src} -> {tm.target}"
             for src, tm in sorted(ap.adoption.tables.items())
             if tm.target != src
-        ]
-        if renamed_tables:
+        ]:
             parts.append(
                 "\nLEGACY NAME IMPACTS (direct renames; zero compatibility views created):"
             )
-            parts.extend(f"  - table {entry}" for entry in renamed_tables)
+            parts.extend(f"  - table {entry}" for entry in renamed)
         if ap.impact_warnings:
             parts.append("\nIMPACT WARNINGS (unmanaged objects):")
             parts.extend(
@@ -125,14 +136,11 @@ async def cmd_adopt_apply(ctx: AppContext, cmd: AdoptApplyCmd) -> CmdResult:
         allow_unmapped_drops=cmd.allow_unmapped_drops,
     )
     if cmd.dry_run:
-        out = (
-            json.dumps(ap.to_dict(), indent=2)
-            if ctx.as_json
-            else format_plan(ap.plan, as_json=False)
+        return CmdResult(
+            output=_fmt_out(ctx.as_json, ap.to_dict(), format_plan(ap.plan, as_json=False))
         )
-        return CmdResult(output=out)
     if ap.plan.is_empty:  # pragma: no cover - already adopted no-op
-        return CmdResult(output=json.dumps(None, indent=2) if ctx.as_json else "Already adopted.")
+        return CmdResult(output=_fmt_out(ctx.as_json, None, "Already adopted."))
     latest = await latest_applied(ctx.pool, target_schema=ctx.schema)
     try:
         rec, _ = await execute_plan(
@@ -147,8 +155,7 @@ async def cmd_adopt_apply(ctx: AppContext, cmd: AdoptApplyCmd) -> CmdResult:
             mode=MigrationModeEnum.SYNC,
             parent_version=latest[0].version if latest is not None else None,
             hazards=HazardPolicy(
-                allow_destructive=cmd.allow_destructive,
-                allow_breaking=cmd.allow_breaking,
+                allow_destructive=cmd.allow_destructive, allow_breaking=cmd.allow_breaking
             ),
             lock_policy=ctx.app.lock_policy,
         )
@@ -166,12 +173,11 @@ async def cmd_adopt_apply(ctx: AppContext, cmd: AdoptApplyCmd) -> CmdResult:
         "duration_ms": rec.duration_ms,
         "steps": len(ap.plan.steps),
     }
-    output = (
-        json.dumps(summary, indent=2)
-        if ctx.as_json
-        else f"Adopted {rec.slug} ({rec.title}) in {rec.duration_ms}ms."
+    return CmdResult(
+        output=_fmt_out(
+            ctx.as_json, summary, f"Adopted {rec.slug} ({rec.title}) in {rec.duration_ms}ms."
+        )
     )
-    return CmdResult(output=output)
 
 
 async def _live_object_snapshot(ctx: AppContext) -> SchemaSnapshot:
@@ -192,10 +198,7 @@ async def _live_object_snapshot(ctx: AppContext) -> SchemaSnapshot:
         )
         views.extend(
             ViewSnapshot(
-                schema=sch,
-                name=v.name,
-                materialized=v.materialized,
-                definition=v.definition or "",
+                schema=sch, name=v.name, materialized=v.materialized, definition=v.definition or ""
             )
             for v in ext.views
             if v.definition
@@ -216,43 +219,37 @@ async def _live_object_snapshot(ctx: AppContext) -> SchemaSnapshot:
 
 
 async def cmd_objects_sync(ctx: AppContext, cmd: ObjectsSyncCmd) -> CmdResult:
-    snap = await _live_object_snapshot(ctx)
-    res = sync_object_mirror(snap, ctx.migrations_dir, prune=cmd.prune)
+    res = sync_object_mirror(await _live_object_snapshot(ctx), ctx.migrations_dir, prune=cmd.prune)
     payload: JsonObject = {
         "written": [str(p) for p in res.written],
         "removed": [str(p) for p in res.removed],
         "unchanged": [str(p) for p in res.unchanged],
     }
-    out = (
-        json.dumps(payload, indent=2)
-        if ctx.as_json
-        else f"Synced object mirror in {ctx.migrations_dir}: "
+    text = (
+        f"Synced object mirror in {ctx.migrations_dir}: "
         f"{len(res.written)} written, {len(res.removed)} removed, {len(res.unchanged)} unchanged."
     )
-    return CmdResult(output=out)
+    return CmdResult(output=_fmt_out(ctx.as_json, payload, text))
 
 
 async def cmd_objects_check(ctx: AppContext) -> CmdResult:
-    snap = await _live_object_snapshot(ctx)
-    res = check_object_mirror(snap, ctx.migrations_dir)
+    res = check_object_mirror(await _live_object_snapshot(ctx), ctx.migrations_dir)
     payload: JsonObject = {
         "in_sync": res.in_sync,
         "drifts": [{"kind": d.kind, "path": str(d.path)} for d in res.drifts],
     }
-    out = (
-        json.dumps(payload, indent=2)
-        if ctx.as_json
-        else (
-            "Object mirror is in sync."
-            if res.in_sync
-            else "\n".join(f"[{d.kind.upper()}] {d.path}" for d in res.drifts)
-        )
+    text = (
+        "Object mirror is in sync."
+        if res.in_sync
+        else "\n".join(f"[{d.kind.upper()}] {d.path}" for d in res.drifts)
     )
-    return CmdResult(output=out, exit_code=0 if res.in_sync else 2)
+    return CmdResult(output=_fmt_out(ctx.as_json, payload, text), exit_code=0 if res.in_sync else 2)
 
 
-def _render_empty_migration(version: str, title: str) -> str:
-    return (
+def run_new_command(cmd: NewCmd) -> CmdResult:
+    version = new_migration_version()
+    slug = Migration(version=version, title=cmd.title, ops=()).slug
+    content = (
         '"""Data or custom migration generated by `pgdorm migration new`."""\n\n'
         "import pgdorm as pg\n"
         "import pgdorm.migrate as pgm\n\n"
@@ -260,44 +257,25 @@ def _render_empty_migration(version: str, title: str) -> str:
         "#     ...\n\n"
         "MIGRATION = pgm.Migration(\n"
         f"    version={version!r},\n"
-        f"    title={title!r},\n"
+        f"    title={cmd.title!r},\n"
         "    ops=(\n"
         '        # pgm.RunPython(name="backfill", fn=backfill),\n'
         "    ),\n"
         ")\n"
     )
-
-
-def run_new_command(cmd: NewCmd) -> CmdResult:
-    version = new_migration_version()
-    slug = Migration(version=version, title=cmd.title, ops=()).slug
-    content = _render_empty_migration(version, cmd.title)
-    if cmd.out_dir is not None:
-        cmd.out_dir.mkdir(parents=True, exist_ok=True)
-        out_path = cmd.out_dir / f"{slug}.py"
-        out_path.write_text(content, encoding="utf-8")
-        return CmdResult(output=f"Wrote {out_path}")
-    return CmdResult(output=content, trailing_newline=False)
+    return write_migration_file(cmd.out_dir, slug, content)
 
 
 def _starter_files(pkg: str) -> dict[str, str]:
     return {
         "pyproject.toml": (
-            "[project]\n"
-            f'name = "{pkg}"\n'
-            'version = "0.1.0"\n'
-            'requires-python = ">=3.15"\n'
-            'dependencies = ["pgdorm"]\n\n'
-            "[dependency-groups]\n"
-            'dev = ["pgdorm[cli]"]\n\n'
-            "[tool.pgdorm]\n"
-            f'app = "{pkg}.db:APP"\n'
+            f'[project]\nname = "{pkg}"\nversion = "0.1.0"\nrequires-python = ">=3.15"\n'
+            'dependencies = ["pgdorm"]\n\n[dependency-groups]\ndev = ["pgdorm[cli]"]\n\n'
+            f'[tool.pgdorm]\napp = "{pkg}.db:APP"\n'
         ),
         f"{pkg}/__init__.py": "",
         f"{pkg}/models.py": (
-            "from datetime import date\n"
-            "import pgdorm as pg\n"
-            "from pgdorm import Col\n\n\n"
+            "from datetime import date\nimport pgdorm as pg\nfrom pgdorm import Col\n\n\n"
             'class Region(pg.Table, schema="public"):\n'
             "    region_id: Col[int] = pg.pk(default=pg.identity())\n"
             "    code: Col[str] = pg.col(unique=True)\n"
@@ -313,21 +291,15 @@ def _starter_files(pkg: str) -> dict[str, str]:
             "TABLES: tuple[type[pg.Table], ...] = (Region, Dormitory)\n"
         ),
         f"{pkg}/db.py": (
-            "import pgdorm.migrate as pgm\n"
-            f"from {pkg}.models import TABLES\n\n"
-            "APP = pgm.MigrationApp(\n"
-            '    schemas=("public",),\n'
-            "    tables=TABLES,\n"
-            f'    migrations=pgm.discover_migrations("{pkg}.migrations"),\n'
-            ")\n"
+            f"import pgdorm.migrate as pgm\nfrom {pkg}.models import TABLES\n\n"
+            'APP = pgm.MigrationApp(\n    schemas=("public",),\n    tables=TABLES,\n'
+            f'    migrations=pgm.discover_migrations("{pkg}.migrations"),\n)\n'
         ),
         f"{pkg}/migrations/__init__.py": (
             f'"""Versioned migrations for `{pkg}` (auto-discovered)."""\n'
         ),
         "tests/test_migrations.py": (
-            "import pgdorm as pg\n"
-            "import pgdorm.migrate as pgm\n"
-            f"from {pkg}.db import APP\n\n\n"
+            f"import pgdorm as pg\nimport pgdorm.migrate as pgm\nfrom {pkg}.db import APP\n\n\n"
             "async def test_migrations_upgrade_cleanly(pg_db: pg.Pool) -> None:\n"
             "    await pgm.upgrade_schema(pg_db, APP.migrations, tables=APP.tables)\n"
             "    report = await pgm.check_drift(pg_db, tables=APP.tables)\n"
@@ -337,15 +309,13 @@ def _starter_files(pkg: str) -> dict[str, str]:
 
 
 def run_init_command(cmd: InitCmd) -> CmdResult:
-    root = cmd.directory
-    created: list[str] = []
+    root, created = cmd.directory, []
     for rel, content in _starter_files(cmd.package).items():
         path = root / Path(rel)
-        if path.exists():
-            continue
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-        created.append(rel)
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+            created.append(rel)
     if not created:
         return CmdResult(output=f"Nothing to create in {root} (all starter files exist).")
     return CmdResult(output=f"Initialized {cmd.package!r} in {root} ({len(created)} files).")
@@ -371,8 +341,7 @@ async def _cmd_status(ctx: AppContext) -> CmdResult:
     drift_status = (
         "unknown" if not drift.has_baseline else ("clean" if drift.in_sync else "DRIFTED")
     )
-    latest_version = hist[-1].version if hist else None
-    pending_ops = len(plan.ops)
+    latest_version, pending_ops = (hist[-1].version if hist else None), len(plan.ops)
     summary: JsonObject = {
         "schema": ctx.schema,
         "ledger_schema": PGDORM_SCHEMA,
@@ -383,17 +352,11 @@ async def _cmd_status(ctx: AppContext) -> CmdResult:
         "pending_ops": pending_ops,
         "pending_steps": len(plan.steps),
     }
-    output = (
-        json.dumps(summary, indent=2)
-        if ctx.as_json
-        else (
-            f"schema={ctx.schema} ledger={PGDORM_SCHEMA} "
-            f"latest={latest_version or '<none>'} "
-            f"drift={drift_status} "
-            f"pending_ops={pending_ops}"
-        )
+    text = (
+        f"schema={ctx.schema} ledger={PGDORM_SCHEMA} "
+        f"latest={latest_version or '<none>'} drift={drift_status} pending_ops={pending_ops}"
     )
-    return CmdResult(output=output)
+    return CmdResult(output=_fmt_out(ctx.as_json, summary, text))
 
 
 async def _cmd_plan(ctx: AppContext, cmd: PlanCmd) -> CmdResult:
@@ -407,9 +370,7 @@ async def _cmd_plan(ctx: AppContext, cmd: PlanCmd) -> CmdResult:
         ignore_tables=ctx.ignore_tables,
     )
     out = format_plan(plan, as_json=ctx.as_json)
-    if not ctx.as_json:
-        out += format_rename_hints(plan.ops)
-    return CmdResult(output=out)
+    return CmdResult(output=out if ctx.as_json else out + format_rename_hints(plan.ops))
 
 
 async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
@@ -427,9 +388,7 @@ async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
         ignore_tables=ctx.ignore_tables,
     )
     if rec is None:
-        return CmdResult(
-            output=json.dumps(None, indent=2) if ctx.as_json else "Already up to date."
-        )
+        return CmdResult(output=_fmt_out(ctx.as_json, None, "Already up to date."))
     summary: JsonObject = {
         "version": rec.version,
         "title": rec.title,
@@ -437,12 +396,11 @@ async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
         "status": rec.migration_status_type_id.name,
         "duration_ms": rec.duration_ms,
     }
-    output = (
-        json.dumps(summary, indent=2)
-        if ctx.as_json
-        else f"Synced {rec.slug} ({rec.title}) in {rec.duration_ms}ms."
+    return CmdResult(
+        output=_fmt_out(
+            ctx.as_json, summary, f"Synced {rec.slug} ({rec.title}) in {rec.duration_ms}ms."
+        )
     )
-    return CmdResult(output=output)
 
 
 async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
@@ -468,12 +426,9 @@ async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
         }
         for r in applied
     ]
-    output = (
-        json.dumps(rows_payload, indent=2)
-        if ctx.as_json
-        else f"Applied {len(applied)} migration(s)."
+    return CmdResult(
+        output=_fmt_out(ctx.as_json, rows_payload, f"Applied {len(applied)} migration(s).")
     )
-    return CmdResult(output=output)
 
 
 async def _cmd_drift(ctx: AppContext) -> CmdResult:
@@ -484,10 +439,9 @@ async def _cmd_drift(ctx: AppContext) -> CmdResult:
         tables=ctx.app.tables,
         ignore_tables=ctx.ignore_tables,
     )
-    exit_code = 3 if not report.has_baseline else (0 if report.in_sync else 2)
     return CmdResult(
         output=format_drift(report, ctx.schema, as_json=ctx.as_json),
-        exit_code=exit_code,
+        exit_code=3 if not report.has_baseline else (0 if report.in_sync else 2),
     )
 
 
@@ -509,15 +463,9 @@ async def _cmd_baseline(ctx: AppContext, cmd: BaselineCmd) -> CmdResult:
         ignore_tables=ctx.ignore_tables,
     )
     summary: JsonObject = {"version": rec.version, "title": rec.title, "slug": rec.slug}
-    output = (
-        json.dumps(summary, indent=2) if ctx.as_json else f"Baselined {ctx.schema!r} at {rec.slug}."
+    return CmdResult(
+        output=_fmt_out(ctx.as_json, summary, f"Baselined {ctx.schema!r} at {rec.slug}.")
     )
-    return CmdResult(output=output)
-
-
-async def _cmd_history(ctx: AppContext) -> CmdResult:
-    hist = await migration_history(ctx.pool, schema=ctx.schema)
-    return CmdResult(output=format_history(hist, as_json=ctx.as_json))
 
 
 async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
@@ -534,12 +482,9 @@ async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
         ops = apply_rename_overrides(plan.ops, renames=cmd.renames, rename_tables=cmd.rename_tables)
         plan = compile_plan(ops, schema=ctx.schema, title=cmd.title, online=ctx.app.online)
     rendered = render_python_migration(plan, var_name=cmd.var_name)
-    if cmd.out_dir is not None:
-        cmd.out_dir.mkdir(parents=True, exist_ok=True)
-        out_path = cmd.out_dir / f"{plan.slug}.py"
-        out_path.write_text(rendered, encoding="utf-8")
-        return CmdResult(output=f"Wrote {out_path}{format_rename_hints(plan.ops)}")
-    return CmdResult(output=rendered, trailing_newline=False)
+    return write_migration_file(
+        cmd.out_dir, plan.slug, rendered, suffix=format_rename_hints(plan.ops)
+    )
 
 
 async def _run_aux_app_command(
@@ -577,7 +522,11 @@ async def run_app_command(ctx: AppContext, cmd: AppCmd) -> CmdResult:
         case BaselineCmd():
             res = await _cmd_baseline(ctx, cmd)
         case HistoryCmd():
-            res = await _cmd_history(ctx)
+            res = CmdResult(
+                output=format_history(
+                    await migration_history(ctx.pool, schema=ctx.schema), as_json=ctx.as_json
+                )
+            )
         case RenderCmd() | AdoptPlanCmd() | AdoptApplyCmd() | ObjectsSyncCmd() | ObjectsCheckCmd():
             res = await _run_aux_app_command(ctx, cmd)
         case _:

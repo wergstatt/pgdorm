@@ -82,7 +82,7 @@ async def test_field_note_type_table_lock_free_evolution(pg_db: TestDB) -> None:
     # 2. Removing POD while room 201 references it is blocked by PostgreSQL's FK!
     v3_tables = (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room)
     with pytest.raises(pg.RestrictViolationError):
-        await pgm.sync_schema(pg_db, v3_tables, title="retire_blocked")
+        await pgm.sync_schema(pg_db, v3_tables, title="retire_blocked", allow_destructive=True)
 
     # 3. Reassign room 201 and sync V3 to prune POD cleanly.
     await pg_db.execute(
@@ -90,7 +90,7 @@ async def test_field_note_type_table_lock_free_evolution(pg_db: TestDB) -> None:
         .set(room_category_type_id=V2.RoomCategoryType.PRIVATE)
         .where(V2Tables.Room.room_category_type_id == V2.RoomCategoryType.POD)
     )
-    await pgm.sync_schema(pg_db, v3_tables, title="retire_pod_category")
+    await pgm.sync_schema(pg_db, v3_tables, title="retire_pod_category", allow_destructive=True)
     remaining = await pg_db.all(
         pg.select(V3.RoomCategoryType).order_by(V3.RoomCategoryType.pk.asc())
     )

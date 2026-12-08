@@ -129,13 +129,6 @@ async def test_expired_lease_prevents_stale_runner_from_committing_concurrent_dd
         await blocker_pool.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Migration locking keys only on primary target_schema, allowing two concurrent "
-        "multi-schema migrations over overlapping schemas to execute simultaneously"
-    ),
-)
 async def test_multi_schema_migrations_mutually_exclude_overlapping_schemas(
     pg_db: TestDB,
 ) -> None:
