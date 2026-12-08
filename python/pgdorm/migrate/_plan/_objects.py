@@ -1,5 +1,6 @@
 """Unified topological planning for programmable objects (routines -> views -> triggers)."""
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,12 +19,9 @@ from pgdorm.migrate._catalog import (
 from pgdorm.model import AnyTable
 from pgdorm.routine import SqlFunction
 from pgdorm.trigger import Trigger
-from pgdorm.view import (
-    MaterializedView,
-    View,
-    compile_create_view,
-    compile_drop_view,
-)
+from pgdorm.view import MaterializedView, View, compile_create_view, compile_drop_view
+
+_SAFE_PATH_SEG_RE = re.compile(r"[^A-Za-z0-9_-]+")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -46,31 +44,26 @@ def _norm(sql: str | None) -> str:
     return " ".join((sql or "").strip().split()).rstrip(";").lower()
 
 
-def _is_legacy_routine_unchanged(
-    routine: LegacyRoutineLike,
-    ddl_sql: str,
-    existing_functions: Mapping[str, str],
-) -> bool:
-    body_hash = sql_body_sha256(ddl_sql)
-    existing_hash = existing_functions.get(f"legacy:{routine.checksum}") or existing_functions.get(
-        body_hash
-    )
-    return existing_hash is not None and existing_hash in (routine.checksum, body_hash)
+def _unchanged(cur: str | None, des: str | None) -> bool:
+    return cur is not None and des is not None and _norm(cur) == _norm(des)
+
+
+def _step(op_kind: str, description: str, ddl: RustCompiledDdl) -> MigrationStep:
+    return MigrationStep(op_kind=op_kind, description=description, action=DdlAction(ddl=ddl))
 
 
 def _plan_sql_function(
     routine: SqlFunction[object],
     *,
-    existing_functions: Mapping[str, str],
-    canonical_functions: Mapping[str, str],
+    existing: Mapping[str, str],
+    canonical: Mapping[str, str],
     steps: list[MigrationStep],
     hazards: list[MigrationHazard],
 ) -> None:
     for variant in routine.variants:
         sig = f"{variant.schema}.{variant.name}({','.join(variant.arg_types)})"
-        cur = existing_functions.get(sig)
-        des = canonical_functions.get(sig)
-        if cur is not None and des is not None and _norm(cur) == _norm(des):
+        cur = existing.get(sig)
+        if _unchanged(cur, canonical.get(sig)):
             continue
         if cur is not None:
             hazards.append(
@@ -80,103 +73,74 @@ def _plan_sql_function(
                     message=f"Function {sig!r} definition changed and will be replaced.",
                 )
             )
-        for ddl in variant.to_ddl(or_replace=True):
-            steps.append(
-                MigrationStep(
-                    op_kind="CreateFunction",
-                    description=f"Create or replace function {sig}",
-                    action=DdlAction(ddl=ddl),
-                )
-            )
+        steps.extend(
+            _step("CreateFunction", f"Create or replace function {sig}", ddl)
+            for ddl in variant.to_ddl(or_replace=True)
+        )
 
 
 def _plan_routines(
     routines: Sequence[SqlFunction[object] | LegacyRoutineLike],
     *,
-    existing_functions: Mapping[str, str],
-    canonical_functions: Mapping[str, str],
+    existing: Mapping[str, str],
+    canonical: Mapping[str, str],
     steps: list[MigrationStep],
     hazards: list[MigrationHazard],
 ) -> None:
     for routine in routines:
         if isinstance(routine, SqlFunction):
             _plan_sql_function(
-                routine,
-                existing_functions=existing_functions,
-                canonical_functions=canonical_functions,
-                steps=steps,
-                hazards=hazards,
+                routine, existing=existing, canonical=canonical, steps=steps, hazards=hazards
             )
             continue
         ddl = routine.to_ddl()
-        if _is_legacy_routine_unchanged(routine, ddl.sql, existing_functions):
+        body_hash = sql_body_sha256(ddl.sql)
+        hit = existing.get(f"legacy:{routine.checksum}") or existing.get(body_hash)
+        if hit is not None and hit in (routine.checksum, body_hash):
             continue
         steps.append(
-            MigrationStep(
-                op_kind="LegacyRoutines",
-                description=f"Apply legacy routines ({routine.checksum[:12]})",
-                action=DdlAction(ddl=ddl),
-            )
+            _step("LegacyRoutines", f"Apply legacy routines ({routine.checksum[:12]})", ddl)
         )
-
-
-def _plan_single_view(
-    view_cls: type[View],
-    *,
-    default_schema: str,
-    existing_views: Mapping[str, str],
-    canonical_views: Mapping[str, str],
-    steps: list[MigrationStep],
-    hazards: list[MigrationHazard],
-) -> None:
-    schema = view_cls.__pg_schema__ or default_schema
-    key = f"{schema}.{view_cls.__pg_table__}"
-    cur = existing_views.get(key)
-    des = canonical_views.get(key)
-    if cur is not None and des is not None and _norm(cur) == _norm(des):
-        return
-    is_mat = issubclass(view_cls, MaterializedView)
-    if is_mat and cur is not None:
-        hazards.append(
-            MigrationHazard(
-                level=HazardLevel.BREAKING,
-                code="REBUILD",
-                message=(
-                    f"MaterializedView {key!r} definition changed and requires "
-                    "DROP + CREATE rebuild."
-                ),
-            )
-        )
-        steps.append(
-            MigrationStep(
-                op_kind="DropMaterializedView",
-                description=f"Drop materialized view {key}",
-                action=DdlAction(ddl=compile_drop_view(view_cls, if_exists=True)),
-            )
-        )
-    op_kind = "CreateMaterializedView" if is_mat else "CreateView"
-    desc = f"Create {'materialized ' if is_mat else ''}view {key}"
-    for ddl in compile_create_view(view_cls, or_replace=not is_mat, if_not_exists=is_mat):
-        steps.append(MigrationStep(op_kind=op_kind, description=desc, action=DdlAction(ddl=ddl)))
 
 
 def _plan_views(
     views: Sequence[type[View]],
     *,
     default_schema: str,
-    existing_views: Mapping[str, str],
-    canonical_views: Mapping[str, str],
+    existing: Mapping[str, str],
+    canonical: Mapping[str, str],
     steps: list[MigrationStep],
     hazards: list[MigrationHazard],
 ) -> None:
     for view_cls in views:
-        _plan_single_view(
-            view_cls,
-            default_schema=default_schema,
-            existing_views=existing_views,
-            canonical_views=canonical_views,
-            steps=steps,
-            hazards=hazards,
+        key = f"{view_cls.__pg_schema__ or default_schema}.{view_cls.__pg_table__}"
+        cur = existing.get(key)
+        if _unchanged(cur, canonical.get(key)):
+            continue
+        is_mat = issubclass(view_cls, MaterializedView)
+        if is_mat and cur is not None:
+            hazards.append(
+                MigrationHazard(
+                    level=HazardLevel.BREAKING,
+                    code="REBUILD",
+                    message=(
+                        f"MaterializedView {key!r} definition changed and requires "
+                        "DROP + CREATE rebuild."
+                    ),
+                )
+            )
+            steps.append(
+                _step(
+                    "DropMaterializedView",
+                    f"Drop materialized view {key}",
+                    compile_drop_view(view_cls, if_exists=True),
+                )
+            )
+        op_kind = "CreateMaterializedView" if is_mat else "CreateView"
+        desc = f"Create {'materialized ' if is_mat else ''}view {key}"
+        steps.extend(
+            _step(op_kind, desc, ddl)
+            for ddl in compile_create_view(view_cls, or_replace=not is_mat, if_not_exists=is_mat)
         )
 
 
@@ -184,8 +148,8 @@ def _plan_triggers(
     tables: Sequence[AnyTable],
     *,
     default_schema: str,
-    existing_triggers: Mapping[str, str],
-    canonical_triggers: Mapping[str, str],
+    existing: Mapping[str, str],
+    canonical: Mapping[str, str],
     steps: list[MigrationStep],
 ) -> None:
     for tbl in tables:
@@ -196,23 +160,17 @@ def _plan_triggers(
             if not isinstance(tr, Trigger):
                 continue  # pragma: no cover - non-Trigger TriggerSpec protocol
             key = f"{t_schema}.{tbl.__pg_table__}.{tr.name}"
-            cur = existing_triggers.get(key)
-            des = canonical_triggers.get(key)
-            if cur is not None and des is not None and _norm(cur) == _norm(des):
+            if _unchanged(existing.get(key), canonical.get(key)):
                 continue
             fn_ddl, tr_ddl = tr.compile_ddl(tbl, default_schema=default_schema, or_replace=True)
-            steps.append(
-                MigrationStep(
-                    op_kind="CreateTriggerFunction",
-                    description=f"Create or replace trigger function for {key}",
-                    action=DdlAction(ddl=fn_ddl),
-                )
-            )
-            steps.append(
-                MigrationStep(
-                    op_kind="CreateTrigger",
-                    description=f"Create or replace trigger {key}",
-                    action=DdlAction(ddl=tr_ddl),
+            steps.extend(
+                (
+                    _step(
+                        "CreateTriggerFunction",
+                        f"Create or replace trigger function for {key}",
+                        fn_ddl,
+                    ),
+                    _step("CreateTrigger", f"Create or replace trigger {key}", tr_ddl),
                 )
             )
 
@@ -231,24 +189,24 @@ def plan_programmable_objects(
     hazards: list[MigrationHazard] = []
     _plan_routines(
         routines,
-        existing_functions=existing.functions,
-        canonical_functions=canonical.functions,
+        existing=existing.functions,
+        canonical=canonical.functions,
         steps=steps,
         hazards=hazards,
     )
     _plan_views(
         views,
         default_schema=default_schema,
-        existing_views=existing.views,
-        canonical_views=canonical.views,
+        existing=existing.views,
+        canonical=canonical.views,
         steps=steps,
         hazards=hazards,
     )
     _plan_triggers(
         tables,
         default_schema=default_schema,
-        existing_triggers=existing.triggers,
-        canonical_triggers=canonical.triggers,
+        existing=existing.triggers,
+        canonical=canonical.triggers,
         steps=steps,
     )
     return tuple(steps), tuple(hazards)
@@ -279,6 +237,10 @@ class ObjectMirrorCheckResult:
         return not self.drifts
 
 
+def _safe_segment(raw: str, fallback: str) -> str:
+    return _SAFE_PATH_SEG_RE.sub("_", raw).strip("._-") or fallback
+
+
 def object_mirror_path(
     migrations_dir: Path | str,
     *,
@@ -288,8 +250,20 @@ def object_mirror_path(
     identity: str = "",
 ) -> Path:
     """Return `<migrations_dir>/objects/<schema>/<kind>/<name>__<sig8>.sql`."""
-    sig8 = identity_args_sig8(identity)
-    return Path(migrations_dir) / "objects" / schema / kind / f"{name}__{sig8}.sql"
+    safe_schema = _safe_segment(schema, "schema")
+    safe_name = _safe_segment(name, "object")
+    sig_src = (
+        identity
+        if (safe_schema == schema and safe_name == name)
+        else f"{schema}\0{name}\0{identity}"
+    )
+    return (
+        Path(migrations_dir)
+        / "objects"
+        / safe_schema
+        / kind
+        / f"{safe_name}__{identity_args_sig8(sig_src)}.sql"
+    )
 
 
 def _canonical_sql_content(sql: str) -> str:
@@ -299,47 +273,33 @@ def _canonical_sql_content(sql: str) -> str:
     return f"{body}\n" if body else ""
 
 
-def canonical_object_files(
-    snapshot: SchemaSnapshot,
-    migrations_dir: Path | str,
-) -> dict[Path, str]:
+def canonical_object_files(snapshot: SchemaSnapshot, migrations_dir: Path | str) -> dict[Path, str]:
     """Compute the deterministic map of canonical mirror paths -> normalized SQL text."""
-    files: dict[Path, str] = {}
-    for fn in sorted(snapshot.functions, key=lambda f: f.key):
-        path = object_mirror_path(
-            migrations_dir,
-            schema=fn.schema,
-            kind="functions",
-            name=fn.name,
-            identity=fn.identity_args,
-        )
-        files[path] = _canonical_sql_content(fn.definition)
-    for view in sorted(snapshot.views, key=lambda v: v.key):
-        path = object_mirror_path(
-            migrations_dir,
-            schema=view.schema,
-            kind="views",
-            name=view.name,
-            identity="materialized" if view.materialized else "",
-        )
-        files[path] = _canonical_sql_content(view.definition)
-    for trg in sorted(snapshot.triggers, key=lambda t: t.key):
-        path = object_mirror_path(
-            migrations_dir,
-            schema=trg.schema,
-            kind="triggers",
-            name=trg.name,
-            identity=trg.table,
-        )
-        files[path] = _canonical_sql_content(trg.definition)
-    return files
+    entries: list[tuple[str, ObjectMirrorKind, str, str, str]] = [
+        *(
+            (fn.schema, "functions", fn.name, fn.identity_args, fn.definition)
+            for fn in sorted(snapshot.functions, key=lambda f: f.key)
+        ),
+        *(
+            (v.schema, "views", v.name, "materialized" if v.materialized else "", v.definition)
+            for v in sorted(snapshot.views, key=lambda v: v.key)
+        ),
+        *(
+            (t.schema, "triggers", t.name, t.table, t.definition)
+            for t in sorted(snapshot.triggers, key=lambda t: t.key)
+        ),
+    ]
+    return {
+        object_mirror_path(
+            migrations_dir, schema=s, kind=k, name=n, identity=ident
+        ): _canonical_sql_content(defn)
+        for s, k, n, ident, defn in entries
+    }
 
 
 def _existing_mirror_files(migrations_dir: Path | str) -> set[Path]:
     root = Path(migrations_dir) / "objects"
-    if not root.is_dir():
-        return set()
-    return {p for p in root.rglob("*.sql") if p.is_file()}
+    return {p for p in root.rglob("*.sql") if p.is_file()} if root.is_dir() else set()
 
 
 def sync_object_mirror(
@@ -354,7 +314,6 @@ def sync_object_mirror(
     written: list[Path] = []
     unchanged: list[Path] = []
     removed: list[Path] = []
-
     for path, content in sorted(desired.items()):
         if path.is_file() and sql_body_sha256(path.read_text(encoding="utf-8")) == sql_body_sha256(
             content
@@ -364,16 +323,12 @@ def sync_object_mirror(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
         written.append(path)
-
     if prune:
         for extra in sorted(existing - set(desired)):
             extra.unlink()
             removed.append(extra)
-
     return ObjectMirrorSyncResult(
-        written=tuple(written),
-        removed=tuple(removed),
-        unchanged=tuple(unchanged),
+        written=tuple(written), removed=tuple(removed), unchanged=tuple(unchanged)
     )
 
 
@@ -385,16 +340,12 @@ def check_object_mirror(
     desired = canonical_object_files(snapshot, migrations_dir)
     existing = _existing_mirror_files(migrations_dir)
     drifts: list[ObjectMirrorDrift] = []
-
     for path, content in sorted(desired.items()):
         if not path.is_file():
             drifts.append(ObjectMirrorDrift(path=path, kind="missing"))
-            continue
-        disk_sql = path.read_text(encoding="utf-8")
-        if sql_body_sha256(disk_sql) != sql_body_sha256(content):
+        elif sql_body_sha256(path.read_text(encoding="utf-8")) != sql_body_sha256(content):
             drifts.append(ObjectMirrorDrift(path=path, kind="modified"))
-
-    for extra in sorted(existing - set(desired)):
-        drifts.append(ObjectMirrorDrift(path=extra, kind="extra"))
-
+    drifts.extend(
+        ObjectMirrorDrift(path=extra, kind="extra") for extra in sorted(existing - set(desired))
+    )
     return ObjectMirrorCheckResult(drifts=tuple(drifts))

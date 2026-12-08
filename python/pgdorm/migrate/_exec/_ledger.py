@@ -41,7 +41,7 @@ from pgdorm.migrate._exec._schema import (
     MigrationStepRecord,
 )
 from pgdorm.migrate._plan import MigrationPlan, compile_plan, diff_snapshots, op_to_dict
-from pgdorm.query import Insert, Returning, currval, insert, select, update
+from pgdorm.query import Insert, Select, currval, insert, select, update
 from pgdorm.runtime import Pool, ReadPool, Transaction
 
 _PGDORM_TYPE_TABLES = tuple(t for t in PGDORM_LEDGER_TABLES if t.__pg_is_type_table__)
@@ -114,26 +114,22 @@ async def ledger_tables_exist(pool: ReadPool) -> bool:
 
 async def read_ledger[R](pool: ReadPool, read: Callable[[], Awaitable[R]], empty: R) -> R:
     """Run a ledger read, answering `empty` when no ledger exists (retrying once if stale)."""
-    try:
-        return await _read_if_present(pool, read, empty)
-    except PostgresError as exc:
-        if not is_stale_ledger_error(exc):  # pragma: no cover - non-ledger failures propagate
-            raise
-    forget_layout(pool)
-    return await _read_if_present(pool, read, empty)
-
-
-async def _read_if_present[R](pool: ReadPool, read: Callable[[], Awaitable[R]], empty: R) -> R:
-    return await read() if await ledger_tables_exist(pool) else empty
+    for attempt in range(2):
+        try:
+            return await read() if await ledger_tables_exist(pool) else empty
+        except PostgresError as exc:
+            if attempt or not is_stale_ledger_error(exc):  # pragma: no cover
+                raise
+            forget_layout(pool)
+    return empty  # pragma: no cover
 
 
 def _runner_id() -> str:
     return f"{socket.gethostname()}:{os.getpid()}"
 
 
-def _has_legacy_name_col(live: SchemaSnapshot) -> bool:
-    mig = live.tables.get("migration")
-    return mig is not None and any(c.name == "name" for c in mig.columns)
+def _target_schema(pool: Pool, schema: str | None) -> str:
+    return schema or pool._search_path or "public"
 
 
 async def ensure_pgdorm_schema(pool: Pool) -> None:
@@ -144,19 +140,13 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
     # Serialize bootstrap/self-migration across concurrent workers via PgBouncer-safe advisory lock.
     async with pool.transaction() as tx:
         await tx.advisory_xact_lock("pgdorm:_pgdorm_bootstrap")
-        existing_ns = await tx.one_or_none(
-            select(PgNamespace).where(PgNamespace.nspname == PGDORM_SCHEMA)
-        )
-        if existing_ns is None:
+        if (
+            await tx.one_or_none(select(PgNamespace).where(PgNamespace.nspname == PGDORM_SCHEMA))
+            is None
+        ):
             await tx._execute_ddl(RustCompiledDdl.create_schema(PGDORM_SCHEMA, if_not_exists=True))
         live = await introspect_schema(tx, PGDORM_SCHEMA, type_tables=_PGDORM_TYPE_TABLES)
-        if _has_legacy_name_col(live):  # pragma: no cover - pre-0.13.1 _pgdorm ledger upgrade
-            await tx._execute_ddl(
-                RustCompiledDdl.rename_column(PGDORM_SCHEMA, "migration", "name", "title")
-            )
-            live = await introspect_schema(tx, PGDORM_SCHEMA, type_tables=_PGDORM_TYPE_TABLES)
-        ops = diff_snapshots(live, desired)
-        if ops:
+        if ops := diff_snapshots(live, desired):
             plan = compile_plan(
                 ops,
                 schema=PGDORM_SCHEMA,
@@ -192,7 +182,6 @@ async def acquire_running(
     """Reclaim an expired lease, insert the RUNNING row and its START event in one round trip."""
     await ensure_pgdorm_schema(pool)
     now_utc = datetime.now(UTC)
-    expires = now_utc + timedelta(seconds=lease_seconds)
     steal = (
         update(MigrationRecord)
         .set(
@@ -218,7 +207,7 @@ async def acquire_running(
         schema_snapshot={},
         before_snapshot_hash=plan.before_snapshot_hash,
         locked_by=_runner_id(),
-        lease_expires_at=expires,
+        lease_expires_at=now_utc + timedelta(seconds=lease_seconds),
     )
     try:
         # One Sync is one implicit transaction: a live lease rolls the reclaim back with it.
@@ -245,9 +234,9 @@ def _event_insert(
     """An event row; without `migration_id` it joins the migration inserted earlier this Sync."""
     return insert(MigrationEventRecord).values(
         MigrationEventRecord(
-            migration_id=(
-                currval(MigrationRecord.migration_id) if migration_id is None else migration_id
-            ),
+            migration_id=currval(MigrationRecord.migration_id)
+            if migration_id is None
+            else migration_id,
             migration_event_type_id=MigrationEventType(event_type),
             step_index=step_index,
             duration_ms=duration_ms,
@@ -303,23 +292,7 @@ async def complete_migration(
     pool: Pool, *, migration_id: int, snapshot: SchemaSnapshot, duration_ms: int, detail: str
 ) -> MigrationRecord:
     """Mark the migration APPLIED and append its COMPLETE event in one round trip."""
-    async with pool.pipeline() as pipe:
-        done = pipe.add(_completion(migration_id, snapshot, duration_ms))
-        pipe.add(
-            _event_insert(
-                MigrationEventTypeEnum.COMPLETE,
-                detail,
-                migration_id=migration_id,
-                duration_ms=duration_ms,
-            )
-        )
-    return done.one()
-
-
-def _completion(
-    migration_id: int, snapshot: SchemaSnapshot, duration_ms: int
-) -> Returning[MigrationRecord]:
-    return (
+    done_q = (
         update(MigrationRecord)
         .set(
             migration_status_type_id=MigrationStatusType.APPLIED,
@@ -333,6 +306,17 @@ def _completion(
         .where(MigrationRecord.migration_id == migration_id)
         .returning(MigrationRecord)
     )
+    async with pool.pipeline() as pipe:
+        done = pipe.add(done_q)
+        pipe.add(
+            _event_insert(
+                MigrationEventTypeEnum.COMPLETE,
+                detail,
+                migration_id=migration_id,
+                duration_ms=duration_ms,
+            )
+        )
+    return done.one()
 
 
 async def fail_migration(
@@ -361,6 +345,7 @@ async def record_baseline(
     checksum: UUID,
     snapshot: SchemaSnapshot,
 ) -> MigrationRecord:
+    """Atomically acquire the RUNNING slot, mark BASELINE APPLIED, and emit its event in 1 RTT."""
     await ensure_pgdorm_schema(pool)
     row = MigrationRecord(
         target_schema=target_schema,
@@ -368,7 +353,7 @@ async def record_baseline(
         parent_version=None,
         title=title,
         migration_mode_type_id=MigrationModeType.BASELINE,
-        migration_status_type_id=MigrationStatusType.APPLIED,
+        migration_status_type_id=MigrationStatusType.RUNNING,
         checksum=checksum,
         ops_json=[],
         schema_snapshot=snapshot.to_dict(),
@@ -376,53 +361,62 @@ async def record_baseline(
         finished_at=datetime.now(UTC),
         duration_ms=0,
     )
-    async with pool.pipeline() as pipe:
-        inserted = pipe.add(insert(MigrationRecord).values(row).returning(MigrationRecord))
-        pipe.add(
-            _event_insert(
-                MigrationEventTypeEnum.BASELINE,
-                f"Baselined schema {target_schema!r} at {version!r}",
-            )
+    finish = (
+        update(MigrationRecord)
+        .set(migration_status_type_id=MigrationStatusType.APPLIED)
+        .where(
+            (MigrationRecord.target_schema == target_schema)
+            & (MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING)
         )
-    return inserted.one()
+        .returning(MigrationRecord)
+    )
+    try:
+        async with pool.pipeline() as pipe:
+            pipe.add(insert(MigrationRecord).values(row))
+            applied = pipe.add(finish)
+            pipe.add(
+                _event_insert(
+                    MigrationEventTypeEnum.BASELINE,
+                    f"Baselined schema {target_schema!r} at {version!r}",
+                )
+            )
+    except UniqueViolationError as exc:
+        raise MigrationLockError(
+            f"Another migration is currently running for schema {target_schema!r}"
+        ) from exc
+    return applied.one()
+
+
+def _applied_query(target_schema: str, *, desc: bool = False) -> Select[MigrationRecord]:
+    order = MigrationRecord.migration_id.desc() if desc else MigrationRecord.migration_id.asc()
+    return (
+        select(MigrationRecord)
+        .where(
+            (MigrationRecord.target_schema == target_schema)
+            & (MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED)
+        )
+        .order_by(order)
+    )
 
 
 async def latest_applied(
     pool: Pool, *, target_schema: str
 ) -> tuple[MigrationRecord, SchemaSnapshot] | None:
-    query = (
-        select(MigrationRecord)
-        .where(
-            (MigrationRecord.target_schema == target_schema)
-            & (MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED)
-        )
-        .order_by(MigrationRecord.migration_id.desc())
-        .limit(1)
+    row = await read_ledger(
+        pool, lambda: pool.one_or_none(_applied_query(target_schema, desc=True).limit(1)), None
     )
-    row = await read_ledger(pool, lambda: pool.one_or_none(query), None)
-    if row is None:
-        return None
-    return row, SchemaSnapshot.from_dict(row.schema_snapshot)
+    return None if row is None else (row, SchemaSnapshot.from_dict(row.schema_snapshot))
 
 
 async def list_applied(pool: Pool, *, target_schema: str) -> list[MigrationRecord]:
-    query = (
-        select(MigrationRecord)
-        .where(
-            (MigrationRecord.target_schema == target_schema)
-            & (MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED)
-        )
-        .order_by(MigrationRecord.migration_id.asc())
-    )
-    return await read_ledger(pool, lambda: pool.all(query), [])
+    return await read_ledger(pool, lambda: pool.all(_applied_query(target_schema)), [])
 
 
 async def migration_history(pool: Pool, *, schema: str | None = None) -> list[MigrationRecord]:
     """Return all `_pgdorm.migration` rows for `schema` as hydrated `MigrationRecord`s."""
-    target_schema = schema or pool._search_path or "public"
     query = (
         select(MigrationRecord)
-        .where(MigrationRecord.target_schema == target_schema)
+        .where(MigrationRecord.target_schema == _target_schema(pool, schema))
         .order_by(MigrationRecord.migration_id.asc())
     )
     return await read_ledger(pool, lambda: pool.all(query), [])
@@ -431,36 +425,28 @@ async def migration_history(pool: Pool, *, schema: str | None = None) -> list[Mi
 async def migration_steps(
     pool: Pool, *, schema: str | None = None, migration_id: int | None = None
 ) -> list[MigrationStepRecord]:
-    if migration_id is not None:
-        query = (
-            select(MigrationStepRecord)
-            .where(MigrationStepRecord.migration_id == migration_id)
-            .order_by(MigrationStepRecord.step_index.asc())
+    base = select(MigrationStepRecord)
+    query = (
+        base.where(MigrationStepRecord.migration_id == migration_id).order_by(
+            MigrationStepRecord.step_index.asc()
         )
-    else:
-        query = (
-            select(MigrationStepRecord)
-            .join(MigrationRecord)
-            .where(MigrationRecord.target_schema == (schema or pool._search_path or "public"))
-            .order_by(MigrationStepRecord.migration_id.asc(), MigrationStepRecord.step_index.asc())
-        )
+        if migration_id is not None
+        else base.join(MigrationRecord)
+        .where(MigrationRecord.target_schema == _target_schema(pool, schema))
+        .order_by(MigrationStepRecord.migration_id.asc(), MigrationStepRecord.step_index.asc())
+    )
     return await read_ledger(pool, lambda: pool.all(query), [])
 
 
 async def migration_events(
     pool: Pool, *, schema: str | None = None, migration_id: int | None = None
 ) -> list[MigrationEventRecord]:
-    if migration_id is not None:
-        query = (
-            select(MigrationEventRecord)
-            .where(MigrationEventRecord.migration_id == migration_id)
-            .order_by(MigrationEventRecord.migration_event_id.asc())
+    base = select(MigrationEventRecord)
+    query = (
+        base.where(MigrationEventRecord.migration_id == migration_id)
+        if migration_id is not None
+        else base.join(MigrationRecord).where(
+            MigrationRecord.target_schema == _target_schema(pool, schema)
         )
-    else:
-        query = (
-            select(MigrationEventRecord)
-            .join(MigrationRecord)
-            .where(MigrationRecord.target_schema == (schema or pool._search_path or "public"))
-            .order_by(MigrationEventRecord.migration_event_id.asc())
-        )
+    ).order_by(MigrationEventRecord.migration_event_id.asc())
     return await read_ledger(pool, lambda: pool.all(query), [])

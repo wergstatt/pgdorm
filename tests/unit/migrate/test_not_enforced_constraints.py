@@ -20,6 +20,7 @@ from pgdorm.migrate import (
     compile_plan,
     diff_snapshots,
     legacy_check,
+    scaffold_models,
     snapshot_from_tables,
 )
 from pgdorm.migrate import (
@@ -38,6 +39,42 @@ def test_model_constraint_builders_accept_enforced_flag() -> None:
 
     leg = legacy_check("max_weight_kg >= 500")
     assert leg.enforced is True
+    assert legacy_check("max_weight_kg >= 500", enforced=False).enforced is False
+
+    scaf = scaffold_models(
+        SchemaSnapshot(
+            schema="public",
+            tables={
+                "item": TableSnapshot(
+                    name="item",
+                    schema="public",
+                    unlogged=True,
+                    columns=(
+                        ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True),
+                        ColumnSnapshot(name="parent_id", pg_type="bigint", nullable=True),
+                        ColumnSnapshot(name="amount", pg_type="integer"),
+                    ),
+                    foreign_keys=(
+                        FkSnapshot(
+                            name="fk_item_parent",
+                            columns=("parent_id",),
+                            ref_schema="public",
+                            ref_table="item",
+                            ref_columns=("item_id",),
+                            on_delete='SET NULL ("parent_id")',
+                            enforced=False,
+                        ),
+                    ),
+                    checks=(
+                        CheckSnapshot(name="ck_item_amt", expr_sql="amount > 0", enforced=False),
+                    ),
+                )
+            },
+        )
+    )
+    assert "unlogged=True" in scaf.code
+    assert "OnDelete.SET_NULL" in scaf.code
+    assert "enforced=False" in scaf.code
 
     fk_default = pg.ForeignKey(
         (Room.dormitory_id,),

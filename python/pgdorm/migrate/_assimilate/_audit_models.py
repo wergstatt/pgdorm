@@ -15,40 +15,14 @@ from pgdorm.model import JsonObject, JsonValue
 SNAKE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 SERIAL_NEXTVAL_RE = re.compile(r"nextval\s*\(", re.IGNORECASE)
 
-_BUILTIN_PG_TYPES: frozenset[str] = frozenset(
-    (
-        "boolean",
-        "smallint",
-        "integer",
-        "bigint",
-        "real",
-        "double precision",
-        "text",
-        "bytea",
-        "uuid",
-        "date",
-        "time without time zone",
-        "time with time zone",
-        "time",
-        "timetz",
-        "timestamp with time zone",
-        "timestamp without time zone",
-        "character",
-        "character varying",
-        "interval",
-        "numeric",
-        "json",
-        "jsonb",
-        "inet",
-        "cidr",
-        "int4range",
-        "int8range",
-        "daterange",
-        "tstzrange",
-        "tsvector",
-    )
-)
 # fmt: off
+_BUILTIN_PG_TYPES: frozenset[str] = frozenset((
+    "boolean", "smallint", "integer", "bigint", "real", "double precision", "text", "bytea",
+    "uuid", "date", "time without time zone", "time with time zone", "time", "timetz",
+    "timestamp with time zone", "timestamp without time zone", "character", "character varying",
+    "interval", "numeric", "json", "jsonb", "inet", "cidr", "int4range", "int8range", "daterange",
+    "tstzrange", "tsvector",
+))
 _PLURAL_EXCEPTIONS: frozenset[str] = frozenset((
     "status", "address", "business", "class", "process", "access", "series", "species",
     "news", "analysis", "basis", "alias", "canvas", "campus", "bonus", "focus", "radius",
@@ -56,8 +30,6 @@ _PLURAL_EXCEPTIONS: frozenset[str] = frozenset((
     "ethics", "bias",
 ))
 # fmt: on
-
-
 _KNOWN_PLURALS: frozenset[str] = frozenset({"apis", "menus", "uris", "urls"})
 
 
@@ -66,18 +38,19 @@ def is_likely_plural(word: str) -> bool:
     token = word.rsplit("_", 1)[-1].lower()
     if token in _KNOWN_PLURALS:
         return True
-    if len(token) <= 3 or token in _PLURAL_EXCEPTIONS:
-        return False
-    if token.endswith(("ss", "us", "is", "ous")):
-        return False
-    return token.endswith("s")
+    return (
+        len(token) > 3
+        and token not in _PLURAL_EXCEPTIONS
+        and not token.endswith(("ss", "us", "is", "ous"))
+        and token.endswith("s")
+    )
 
 
 def is_builtin_pg_type(pg_type: str) -> bool:
     base = pg_type.removesuffix("[]")
-    if base in _BUILTIN_PG_TYPES:
-        return True
-    return base.startswith(("character varying(", "character(", "numeric(", "timestamp(", "time("))
+    return base in _BUILTIN_PG_TYPES or base.startswith(
+        ("character varying(", "character(", "numeric(", "timestamp(", "time(")
+    )
 
 
 def _is_leftmost_prefix(needle: tuple[str, ...], haystack: tuple[str, ...]) -> bool:
@@ -86,15 +59,14 @@ def _is_leftmost_prefix(needle: tuple[str, ...], haystack: tuple[str, ...]) -> b
 
 def _is_fk_covered_in_snapshot(tbl: TableSnapshot, fk_cols: tuple[str, ...]) -> bool:
     pk_cols = tbl.pk_columns()
-    if pk_cols and _is_leftmost_prefix(fk_cols, pk_cols):
-        return True
-    for uq in tbl.unique_constraints:
-        if _is_leftmost_prefix(fk_cols, uq.columns):
-            return True
-    for idx in tbl.indexes:
-        if idx.where_sql is None and _is_leftmost_prefix(fk_cols, idx.columns):
-            return True
-    return False
+    return (
+        bool(pk_cols and _is_leftmost_prefix(fk_cols, pk_cols))
+        or any(_is_leftmost_prefix(fk_cols, uq.columns) for uq in tbl.unique_constraints)
+        or any(
+            idx.where_sql is None and _is_leftmost_prefix(fk_cols, idx.columns)
+            for idx in tbl.indexes
+        )
+    )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -213,41 +185,42 @@ class OnboardingReport:
     workflow_steps: tuple[OnboardingWorkflowStep, ...]
     ignored_tables: frozenset[str] = frozenset()
 
+    def _by_severity(self, sev: AuditSeverity) -> tuple[OnboardingFinding, ...]:
+        return tuple(f for f in self.findings if f.severity is sev)
+
     @property
     def migratable(self) -> bool:
         return not any(f.severity is AuditSeverity.BLOCKER for f in self.findings)
 
     @property
     def blockers(self) -> tuple[OnboardingFinding, ...]:
-        return tuple(f for f in self.findings if f.severity is AuditSeverity.BLOCKER)
+        return self._by_severity(AuditSeverity.BLOCKER)
 
     @property
     def migration_required(self) -> tuple[OnboardingFinding, ...]:
-        return tuple(f for f in self.findings if f.severity is AuditSeverity.MIGRATION_REQUIRED)
+        return self._by_severity(AuditSeverity.MIGRATION_REQUIRED)
 
     @property
     def unmanaged(self) -> tuple[OnboardingFinding, ...]:
-        return tuple(f for f in self.findings if f.severity is AuditSeverity.UNMANAGED)
+        return self._by_severity(AuditSeverity.UNMANAGED)
 
     @property
     def infos(self) -> tuple[OnboardingFinding, ...]:
-        return tuple(f for f in self.findings if f.severity is AuditSeverity.INFO)
+        return self._by_severity(AuditSeverity.INFO)
 
     def to_dict(self, *, include_definitions: bool = True) -> JsonObject:
-        def _maybe_def(d: str | None) -> str | None:
-            return d if include_definitions else None
-
+        maybe = lambda d: d if include_definitions else None  # noqa: E731
         views_json: list[JsonValue] = [
             {
                 "name": v.name,
                 "materialized": v.materialized,
                 "depends_on_tables": list(v.depends_on_tables),
-                "definition": _maybe_def(v.definition),
+                "definition": maybe(v.definition),
             }
             for v in self.extras.views
         ]
         routines_json: list[JsonValue] = [
-            {"name": r.name, "kind": r.kind, "definition": _maybe_def(r.definition)}
+            {"name": r.name, "kind": r.kind, "definition": maybe(r.definition)}
             for r in self.extras.routines
         ]
         triggers_json: list[JsonValue] = [
@@ -255,7 +228,7 @@ class OnboardingReport:
                 "name": t.name,
                 "table": t.table,
                 "function_name": t.function_name,
-                "definition": _maybe_def(t.definition),
+                "definition": maybe(t.definition),
             }
             for t in self.extras.triggers
         ]
@@ -265,7 +238,7 @@ class OnboardingReport:
                 "name": idx.name,
                 "access_method": idx.access_method,
                 "reason": idx.reason,
-                "indexdef": _maybe_def(idx.indexdef),
+                "indexdef": maybe(idx.indexdef),
             }
             for tname, tbl in sorted(self.snapshot.tables.items())
             for idx in tbl.unmanaged_indexes
@@ -327,18 +300,21 @@ class OnboardingReport:
                     if f.table and f.object_name != f.table
                     else (f.table or f.object_name)
                 )
-                lines.append(f"  [{f.severity.name}] {f.code} ({loc}): {f.message}")
-                lines.append(f"    -> {f.suggestion}")
-        if self.type_table_candidates:
-            lines.append("")
-            lines.append("TypeTable Candidates (opt in via --type-table <table>):")
-            for c in self.type_table_candidates:
-                lines.append(
-                    f"  - {c.table} (pk={c.pk_column}:{c.pk_pg_type}, "
-                    f"code={c.code_column}:{c.code_pg_type}, confidence={c.confidence}): {c.reason}"
+                lines.extend(
+                    (
+                        f"  [{f.severity.name}] {f.code} ({loc}): {f.message}",
+                        f"    -> {f.suggestion}",
+                    )
                 )
-        lines.append("")
-        lines.append("Recommended Assimilation Workflow:")
-        for s in self.workflow_steps:
-            lines.append(f"  {s.order}. [{s.phase}] {s.summary} — {s.detail}")
+        if self.type_table_candidates:
+            lines.extend(("", "TypeTable Candidates (opt in via --type-table <table>):"))
+            lines.extend(
+                f"  - {c.table} (pk={c.pk_column}:{c.pk_pg_type}, "
+                f"code={c.code_column}:{c.code_pg_type}, confidence={c.confidence}): {c.reason}"
+                for c in self.type_table_candidates
+            )
+        lines.extend(("", "Recommended Assimilation Workflow:"))
+        lines.extend(
+            f"  {s.order}. [{s.phase}] {s.summary} — {s.detail}" for s in self.workflow_steps
+        )
         return "\n".join(lines)

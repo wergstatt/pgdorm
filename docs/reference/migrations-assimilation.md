@@ -461,11 +461,7 @@ Propose an `AdoptionMap` that normalizes names and primary keys (`assimilate`).
 <!-- dorm:sig pgdorm.migrate:sync_identity_from_max -->
 ```python title="signature"
 async def sync_identity_from_max(
-    conn: Pool | Transaction,
-    table: AnyTable,
-    column: str,
-    *,
-    schema: str | None = None,
+    conn: Pool | Transaction, table: AnyTable, column: str, *, schema: str | None = None
 ) -> int: ...
 ```
 <!-- /dorm:sig -->

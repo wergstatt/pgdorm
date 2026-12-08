@@ -3,10 +3,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from pgdorm.enums import _require_enum
-from pgdorm.migrate._assimilate._adoption import (
-    AdoptionMap,
-    suggest_adoption_map,
-)
+from pgdorm.migrate._assimilate._adoption import AdoptionMap, suggest_adoption_map
 from pgdorm.migrate._assimilate._codegen_columns import (
     _TableRenderCtx,
     classify_table_fks,
@@ -29,10 +26,7 @@ from pgdorm.migrate._assimilate._codegen_types import (
     render_table_generated,
     render_type_table_block,
 )
-from pgdorm.migrate._catalog import (
-    SchemaSnapshot,
-    normalize_pg_type,
-)
+from pgdorm.migrate._catalog import SchemaSnapshot, normalize_pg_type
 from pgdorm.migrate.enums import ScaffoldMode
 
 __all__ = ["ScaffoldResult", "scaffold_models", "snake_to_pascal"]
@@ -48,19 +42,6 @@ class ScaffoldResult:
     warnings: tuple[str, ...] = ()
     extensions: tuple[str, ...] = ()
     recovered_objects: tuple[Path, ...] = ()
-
-
-def _build_class_header(
-    cls_name: str,
-    *,
-    schema: str,
-    preserved_constraints: tuple[str, ...],
-) -> str:
-    header_kwargs: list[str] = [f"schema={schema!r}"]
-    if preserved_constraints:
-        pc_lit = format_tuple_literal([repr(c) for c in sorted(preserved_constraints)])
-        header_kwargs.append(f"preserved_constraints={pc_lit}")
-    return f"class {cls_name}({', '.join(['pg.Table', *header_kwargs])}):"
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -80,21 +61,36 @@ class _RenderedTable:
     tt_enum_name: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _AppEmitOpts:
-    schemas: tuple[str, ...]
-    emit_app: bool
-    needs_pgm: bool = False
-    enum_cls_names: tuple[str, ...] = ()
-    required_extensions: tuple[str, ...] = ()
+def _build_class_header(
+    cls_name: str, *, schema: str, preserved_constraints: tuple[str, ...], unlogged: bool = False
+) -> str:
+    parts = ["pg.Table", f"schema={schema!r}"]
+    if unlogged:
+        parts.append("unlogged=True")
+    if preserved_constraints:
+        pc = format_tuple_literal([repr(c) for c in sorted(preserved_constraints)])
+        parts.append(f"preserved_constraints={pc}")
+    return f"class {cls_name}({', '.join(parts)}):"
+
+
+def _append_classmethod_tuple(
+    cls_lines: list[str], name: str, ret_type: str, items: Sequence[str]
+) -> None:
+    if items:
+        cls_lines.extend(
+            [
+                "",
+                "    @classmethod",
+                f"    def {name}(cls) -> tuple[{ret_type}, ...]:",
+                "        return (",
+                *(f"            {expr}," for expr in items),
+                "        )",
+            ]
+        )
 
 
 def _render_table_block(
-    target: str,
-    proj: ScaffoldProjection,
-    env: _ScaffoldEnv,
-    *,
-    emitted_so_far: set[str],
+    target: str, proj: ScaffoldProjection, env: _ScaffoldEnv, *, emitted_so_far: set[str]
 ) -> _RenderedTable:
     tbl = proj.projected[target]
     tbl_schema = tbl.schema or env.schema
@@ -123,11 +119,15 @@ def _render_table_block(
         cls_by_target=proj.cls_by_target,
         warnings=local_warnings,
     )
-    header_line = _build_class_header(
-        cls_name, schema=tbl_schema, preserved_constraints=classified.preserved_constraints
-    )
-    cls_lines = [header_line, *(f"    {cmt}" for cmt in classified.deferred_comments)]
-
+    cls_lines = [
+        _build_class_header(
+            cls_name,
+            schema=tbl_schema,
+            preserved_constraints=classified.preserved_constraints,
+            unlogged=tbl.unlogged,
+        ),
+        *(f"    {cmt}" for cmt in classified.deferred_comments),
+    ]
     pk_cols_list = tbl.pk_columns()
     has_temporal_pk = any(tc.is_primary_key for tc in tbl.temporal_constraints)
     multi_pk = len(pk_cols_list) > 1 and not has_temporal_pk
@@ -162,50 +162,35 @@ def _render_table_block(
         tt_enum_by_target=env.tt_enum_by_target,
     )
     cls_lines.extend(render_table_columns(ctx))
-    gen_items = render_table_generated(tbl, local_legacy)
-    if gen_items:
-        cls_lines.extend(
-            [
-                "",
-                "    @classmethod",
-                "    def __generated__(cls) -> tuple[pg.Generated, ...]:",
-                "        return (",
-                *(f"            {g_expr}," for g_expr in gen_items),
-                "        )",
-            ]
-        )
-    enum_col_renames = {
-        c.name: enum_info.pk_col_name
+    _append_classmethod_tuple(
+        cls_lines, "__generated__", "pg.Generated", render_table_generated(tbl, local_legacy)
+    )
+    enum_renames = {
+        c.name: info.pk_col_name
         for c in tbl.columns
-        if (enum_info := env.enum_info_by_type.get(normalize_pg_type(c.pg_type))) is not None
-        and c.name != enum_info.pk_col_name
+        if (info := env.enum_info_by_type.get(normalize_pg_type(c.pg_type))) is not None
+        and c.name != info.pk_col_name
     }
-    constraints_ctx = (
+    c_ctx = (
         replace(
             ctx,
-            tbl=rewrite_table_enum_cols(tbl, enum_col_renames),
+            tbl=rewrite_table_enum_cols(tbl, enum_renames),
             hints=replace(
                 hints,
-                unique_cols=frozenset(enum_col_renames.get(c, c) for c in hints.unique_cols),
-                index_cols=frozenset(enum_col_renames.get(c, c) for c in hints.index_cols),
+                unique_cols=frozenset(enum_renames.get(c, c) for c in hints.unique_cols),
+                index_cols=frozenset(enum_renames.get(c, c) for c in hints.index_cols),
             ),
-            pk_cols=tuple(enum_col_renames.get(c, c) for c in pk_cols_list),
+            pk_cols=tuple(enum_renames.get(c, c) for c in pk_cols_list),
         )
-        if enum_col_renames
+        if enum_renames
         else ctx
     )
-    constraints = render_table_constraints(constraints_ctx, is_tt=False)
-    if constraints:
-        cls_lines.extend(
-            [
-                "",
-                "    @classmethod",
-                "    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:",
-                "        return (",
-                *(f"            {c_expr}," for c_expr in constraints),
-                "        )",
-            ]
-        )
+    _append_classmethod_tuple(
+        cls_lines,
+        "__constraints__",
+        "pg.TableConstraint",
+        render_table_constraints(c_ctx, is_tt=False),
+    )
     return _RenderedTable(
         block="\n".join(cls_lines),
         imports=frozenset(local_imports),
@@ -219,28 +204,32 @@ def _assemble_scaffold_code(
     blocks: Sequence[str],
     eff_adoption: AdoptionMap,
     proj: ScaffoldProjection,
-    opts: _AppEmitOpts,
+    *,
+    schemas: tuple[str, ...],
+    emit_app: bool,
+    needs_pgm: bool,
+    app_extras: tuple[tuple[str, ...], tuple[str, ...]],
 ) -> str:
+    enum_cls_names, required_extensions = app_extras
     header_lines: list[str] = []
-    has_pgm_import = "import pgdorm.migrate as pgm" in imports
-    std_imports = sorted(i for i in imports if i != "import pgdorm.migrate as pgm")
-    if std_imports:
-        header_lines.extend(std_imports)
-        header_lines.append("")
+    if std_imports := sorted(i for i in imports if i != "import pgdorm.migrate as pgm"):
+        header_lines.extend((*std_imports, ""))
     header_lines.append("import pgdorm as pg")
-    if opts.emit_app or opts.needs_pgm or has_pgm_import:
+    if emit_app or needs_pgm or "import pgdorm.migrate as pgm" in imports:
         header_lines.append("import pgdorm.migrate as pgm")
 
     sections = ["\n".join(header_lines), *blocks]
-    if opts.emit_app:
+    if emit_app:
         sections.append(render_adoption_map(eff_adoption))
-        all_cls = [*opts.enum_cls_names, *(proj.cls_by_target[t] for t in proj.ordered_targets)]
-        tbl_tuple = format_tuple_literal(all_cls)
-        sch_tuple = format_tuple_literal([repr(s) for s in opts.schemas])
-        app_parts = [f"schemas={sch_tuple}", f"tables={tbl_tuple}"]
-        if opts.required_extensions:
-            ext_tuple = format_tuple_literal([repr(e) for e in opts.required_extensions])
-            app_parts.append(f"extensions={ext_tuple}")
+        all_cls = [*enum_cls_names, *(proj.cls_by_target[t] for t in proj.ordered_targets)]
+        app_parts = [
+            f"schemas={format_tuple_literal([repr(s) for s in schemas])}",
+            f"tables={format_tuple_literal(all_cls)}",
+        ]
+        if required_extensions:
+            app_parts.append(
+                f"extensions={format_tuple_literal([repr(e) for e in required_extensions])}"
+            )
         if eff_adoption.ignore_tables:
             ign = ", ".join(repr(t) for t in sorted(eff_adoption.ignore_tables))
             app_parts.append(f"ignore_tables=frozenset({{{ign}}})")
@@ -271,13 +260,12 @@ def scaffold_models(
     imports: set[str] = set()
     warnings: list[str] = []
     blocks: list[str] = []
-
-    raw_enums = eff_adoption.enum_types or enum_types
-    ref_enums = collect_referenced_enums(snapshot, eff_adoption.ignore_tables, raw_enums)
+    ref_enums = collect_referenced_enums(
+        snapshot, eff_adoption.ignore_tables, eff_adoption.enum_types or enum_types
+    )
     enum_info_by_type, enum_cls_names = render_assimilated_enums(
         ref_enums, set(proj.ordered_targets), warnings, blocks
     )
-
     tt_enum_by_target: dict[str, str] = {}
     env = _ScaffoldEnv(
         schema=snapshot.schema,
@@ -309,19 +297,18 @@ def scaffold_models(
         blocks,
         eff_adoption,
         proj,
-        _AppEmitOpts(
-            schemas=app_schemas,
-            emit_app=emit_app,
-            needs_pgm=uses_legacy,
-            enum_cls_names=enum_cls_names,
-            required_extensions=norm_exts,
-        ),
+        schemas=app_schemas,
+        emit_app=emit_app,
+        needs_pgm=uses_legacy,
+        app_extras=(enum_cls_names, norm_exts),
     )
-    enum_table_names = tuple(info.table_name for info in enum_info_by_type.values())
     return ScaffoldResult(
         code=code,
         adoption_map=eff_adoption,
-        table_names=(*enum_table_names, *proj.ordered_targets),
+        table_names=(
+            *(info.table_name for info in enum_info_by_type.values()),
+            *proj.ordered_targets,
+        ),
         warnings=tuple(warnings),
         extensions=norm_exts,
     )

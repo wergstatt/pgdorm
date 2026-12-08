@@ -32,6 +32,9 @@ _NEXTVAL_RE = re.compile(r"^\s*nextval\(\s*'([^']+)'(?:\s*::\s*regclass)?\s*\)\s
 _INT_MAX_VALUE: frozendict[str, int] = frozendict(
     {"smallint": 32767, "int2": 32767, "integer": 2147483647, "int4": 2147483647}
 )
+_PK_ANN: frozendict[str, object] = frozendict(
+    {"smallint": Col[Int2], "integer": Col[Int4], "bigint": Col[BigInt]}
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -49,9 +52,7 @@ class SequenceState:
     cycle: bool = False
 
     def next_value(self) -> int:
-        if self.last_value is None:
-            return self.start_value
-        return self.last_value + self.increment_by
+        return self.start_value if self.last_value is None else self.last_value + self.increment_by
 
     def compute_start_with(self, max_pk: int | None) -> int:
         next_seq = self.next_value()
@@ -65,12 +66,11 @@ class SequenceState:
         self, max_pk: int | None, *, pg_type: str | None = None
     ) -> IdentitySeqOptions:
         type_max = _INT_MAX_VALUE.get(normalize_pg_type(pg_type)) if pg_type is not None else None
-        max_val = min(self.max_value, type_max) if type_max is not None else self.max_value
         return IdentitySeqOptions(
             start_with=self.compute_start_with(max_pk),
             increment_by=self.increment_by,
             min_value=self.min_value,
-            max_value=max_val,
+            max_value=min(self.max_value, type_max) if type_max is not None else self.max_value,
             cache=self.cache_size,
             cycle=self.cycle,
         )
@@ -92,10 +92,7 @@ class SerialConversionSpec:
 
 def parse_nextval_ref(default_sql: str | None, default_schema: str) -> tuple[str, str] | None:
     """Parse `nextval('...'[::regclass])` into `(schema, sequence_name)`."""
-    if default_sql is None:
-        return None
-    m = _NEXTVAL_RE.match(default_sql)
-    if m is None:
+    if default_sql is None or (m := _NEXTVAL_RE.match(default_sql)) is None:
         return None
     raw = m.group(1).replace("''", "'").strip()
     if "." in raw:  # pragma: no cover - schema-qualified nextval
@@ -111,16 +108,12 @@ def check_unshared_sequence(
     owners: Sequence[tuple[str, str]] = (),
 ) -> None:
     """Refuse converting or dropping a sequence referenced by more than one table/column."""
-    refs: list[str] = []
-    for tbl in sorted(live.tables.values(), key=lambda t: t.name):
-        for c in tbl.columns:
-            parsed = parse_nextval_ref(c.default_sql, live.schema)
-            if parsed == (seq_schema, seq_name):
-                refs.append(f"{tbl.name}.{c.name}")
-    for owner_tbl, owner_col in owners:
-        label = f"{owner_tbl}.{owner_col}"
-        if label not in refs:  # pragma: no cover - owned sequence without default ref
-            refs.append(label)
+    refs = {
+        f"{tbl.name}.{c.name}"
+        for tbl in live.tables.values()
+        for c in tbl.columns
+        if parse_nextval_ref(c.default_sql, live.schema) == (seq_schema, seq_name)
+    } | {f"{t}.{c}" for t, c in owners}
     if len(refs) > 1:
         raise AdoptionTargetError(
             f"Sequence {seq_schema}.{seq_name} is shared by multiple columns "
@@ -138,8 +131,7 @@ def _drop_seq_op(conv: SerialConversionSpec) -> DropSequence:
 
 
 def apply_serial_conversions(
-    ops: tuple[MigrationOp, ...],
-    conversions: Sequence[SerialConversionSpec],
+    ops: tuple[MigrationOp, ...], conversions: Sequence[SerialConversionSpec]
 ) -> tuple[MigrationOp, ...]:
     """Attach live sequence options to `AddColumnIdentity` and emit `DropSequence` ops."""
     if not conversions:
@@ -148,31 +140,24 @@ def apply_serial_conversions(
     out: list[MigrationOp] = []
     dropped: set[tuple[str, str]] = set()
     for op in ops:
-        if isinstance(op, AddColumnIdentity) and (op.table, op.column) in by_target:
-            conv = by_target[(op.table, op.column)]
-            opts = conv.sequence.to_identity_options(conv.max_pk, pg_type=conv.pg_type)
-            out.extend((replace(op, seq_options=opts), _drop_seq_op(conv)))
-            dropped.add((op.table, op.column))
-        elif (
-            isinstance(op, SetColumnDefault)
-            and (op.table, op.column) in by_target
-            and by_target[(op.table, op.column)].target_default_sql is not None
-        ):
-            conv = by_target[(op.table, op.column)]
-            out.extend((op, _drop_seq_op(conv)))
-            dropped.add((op.table, op.column))
-        else:
-            out.append(op)
-    for key, conv in by_target.items():
-        if key not in dropped:  # pragma: no cover - defensive fallback
-            out.append(_drop_seq_op(conv))
+        match op:
+            case AddColumnIdentity() if (conv := by_target.get((op.table, op.column))) is not None:
+                opts = conv.sequence.to_identity_options(conv.max_pk, pg_type=conv.pg_type)
+                out.extend((replace(op, seq_options=opts), _drop_seq_op(conv)))
+                dropped.add((op.table, op.column))
+            case SetColumnDefault() if (
+                conv := by_target.get((op.table, op.column))
+            ) is not None and conv.target_default_sql is not None:
+                out.extend((op, _drop_seq_op(conv)))
+                dropped.add((op.table, op.column))
+            case _:
+                out.append(op)
+    out.extend(_drop_seq_op(conv) for key, conv in by_target.items() if key not in dropped)
     return tuple(out)
 
 
 def _pk_col_annotation(pg_type: str) -> object:
-    return {"smallint": Col[Int2], "integer": Col[Int4], "bigint": Col[BigInt]}.get(
-        normalize_pg_type(pg_type), Col[BigInt]
-    )
+    return _PK_ANN.get(normalize_pg_type(pg_type), Col[BigInt])
 
 
 async def _query_max_pk(
@@ -198,10 +183,15 @@ async def _verify_serial_default_gt_max(
 ) -> None:
     """Verify inside TX that `<default_sql>` produces a value `> coalesce(max(pk), 0)`."""
     scratch = "_pgdorm_serial_default_probe"
-    col_spec = DdlColSpec(
-        name=pk_col_name, pg_type=normalize_pg_type(pk_pg_type), default_sql=default_sql
+    ddl = RustCompiledDdl.create_temp_scratch(
+        scratch,
+        [
+            DdlColSpec(
+                name=pk_col_name, pg_type=normalize_pg_type(pk_pg_type), default_sql=default_sql
+            )
+        ],
+        [],
     )
-    ddl = RustCompiledDdl.create_temp_scratch(scratch, [col_spec], [])
     await tx._rust.execute_pipeline([ddl_as_query(ddl)], commit=False)
     ns: dict[str, object] = {
         "__annotations__": {pk_col_name: _pk_col_annotation(pk_pg_type)},
@@ -209,10 +199,10 @@ async def _verify_serial_default_gt_max(
     }
     probe_cls: type[Table] = type("SerialDefaultProbe", (Table,), ns, temp=True)
     probe_cls.__pg_table__ = scratch
-    probe_col = probe_cls.__pg_columns__[pk_col_name]
-    row = await tx.one(insert(probe_cls).values({}, by_name=True).returning(probe_col))
-    sample_val = as_int(row[0])
-    floor_val = max_pk if max_pk is not None else 0
+    row = await tx.one(
+        insert(probe_cls).values({}, by_name=True).returning(probe_cls.__pg_columns__[pk_col_name])
+    )
+    sample_val, floor_val = as_int(row[0]), max_pk if max_pk is not None else 0
     if sample_val <= floor_val:
         raise AdoptionTargetError(
             f"migrate_serial_to default {default_sql!r} on {table_name}.{pk_col_name} "
@@ -237,11 +227,10 @@ async def _fetch_owned_sequence_owners(
     )
     if not rows:  # pragma: no cover - defensive missing sequence guard
         return []
-    seq_oid = as_int(rows[0][0])
     dep_rows = await tx.all(
         select(PgDepend)
         .columns(PgDepend.refobjid, PgDepend.refobjsubid)
-        .where((PgDepend.objid == lit(seq_oid)) & (PgDepend.deptype == lit("a")))
+        .where((PgDepend.objid == lit(as_int(rows[0][0]))) & (PgDepend.deptype == lit("a")))
         .allow_seq_scan(reason="catalog lookup of sequence ownership in pg_depend")
     )
     owners: list[tuple[str, str]] = []
@@ -255,8 +244,7 @@ async def _fetch_owned_sequence_owners(
             )
             .allow_seq_scan(reason="catalog lookup of sequence owner column")
         )
-        for relname, attname in col_rows:
-            owners.append((str(relname), str(attname)))
+        owners.extend((str(relname), str(attname)) for relname, attname in col_rows)
     return owners
 
 
@@ -302,28 +290,25 @@ def _serial_targets(
     for src, tm in sorted(adoption.tables.items()):
         if not tm.migrate_serial_to_identity and tm.migrate_serial_to is None:
             continue
-        tbl = live.tables.get(src)
-        if tbl is None:  # pragma: no cover - defensive guard
+        if (tbl := live.tables.get(src)) is None:  # pragma: no cover - defensive guard
             continue
         pks = [c for c in tbl.columns if c.primary_key]
         if len(pks) != 1 or pks[0].identity:  # pragma: no cover - defensive guard
             continue
         tbl_schema = tbl.schema or live.schema
-        parsed = parse_nextval_ref(pks[0].default_sql, tbl_schema)
-        if parsed is None:  # pragma: no cover - defensive guard
+        if (
+            parsed := parse_nextval_ref(pks[0].default_sql, tbl_schema)
+        ) is None:  # pragma: no cover
             continue
-        seq_schema, seq_name = parsed
-        target_col = tm.columns.get(pks[0].name, pks[0].name)
         targets.append(
             (
                 tbl_schema,
                 tbl.name,
                 tm,
                 pks[0].name,
-                target_col,
+                tm.columns.get(pks[0].name, pks[0].name),
                 pks[0].pg_type,
-                seq_schema,
-                seq_name,
+                *parsed,
             )
         )
     return targets
@@ -339,8 +324,12 @@ async def introspect_serial_conversions(
     specs: list[SerialConversionSpec] = []
     async with pool.transaction(local_settings=pooler_search_path(pool)) as tx:
         for tbl_schema, tbl_name, tm, src_col, tgt_col, pk_type, seq_schema, seq_name in targets:
-            owners = await _fetch_owned_sequence_owners(tx, seq_schema, seq_name)
-            check_unshared_sequence(seq_schema, seq_name, live, owners)
+            check_unshared_sequence(
+                seq_schema,
+                seq_name,
+                live,
+                await _fetch_owned_sequence_owners(tx, seq_schema, seq_name),
+            )
             seq_state = await _fetch_sequence_state(tx, seq_schema, seq_name)
             max_pk = await _query_max_pk(tx, tbl_schema, tbl_name, src_col, pk_type)
             target_def = tm.migrate_serial_to.sql if tm.migrate_serial_to is not None else None

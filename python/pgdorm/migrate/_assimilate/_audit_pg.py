@@ -51,6 +51,15 @@ from pgdorm.runtime import Pipeline, Pool, Transaction
 _CONFUPD_MAP: frozendict[str, str] = frozendict(
     {"r": "RESTRICT", "c": "CASCADE", "n": "SET NULL", "d": "SET DEFAULT"}
 )
+_FALSE = False
+_PROKIND_MAP: frozendict[str, RoutineKind] = frozendict(
+    {
+        "f": RoutineKind.FUNCTION,
+        "p": RoutineKind.PROCEDURE,
+        "a": RoutineKind.AGGREGATE,
+        "w": RoutineKind.WINDOW,
+    }
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -73,9 +82,8 @@ def classify_relations(rel_rows: Sequence[ResultRow]) -> RelInventory:
     non_part_oids: list[int] = []
     row_estimates: dict[str, int] = {}
     for row in rel_rows:
-        oid_raw, name_raw, kind_raw, is_part_raw = row[0], row[1], row[2], row[3]
-        oid_i, name_s, kind_s = as_int(oid_raw), str(name_raw), str(kind_raw)
-        if kind_s in ("r", "p") and not bool(is_part_raw):
+        oid_i, name_s, kind_s = as_int(row[0]), str(row[1]), str(row[2])
+        if kind_s in ("r", "p") and not bool(row[3]):
             table_oids.append(oid_i)
             table_name_by_oid[oid_i] = name_s
             if len(row) > 4 and isinstance(row[4], (int, float)) and row[4] >= 0:
@@ -134,7 +142,7 @@ def parse_views(
         ViewInfo(
             name=vname_s,
             materialized=is_mat,
-            depends_on_tables=tuple(sorted(view_dep_tables.get(void_i, set()))),
+            depends_on_tables=tuple(sorted(view_dep_tables.get(void_i, ()))),
             definition=view_def_by_oid.get(void_i) if include_definitions else None,
         )
         for void_i, vname_s, is_mat in view_seed
@@ -158,18 +166,6 @@ def parse_attrs_and_serials(
         for rel_r, sub_r in serial_rows
     }
     return frozenset(serial_owned), frozenset(multidim)
-
-
-_FALSE = False
-
-_PROKIND_MAP: frozendict[str, RoutineKind] = frozendict(
-    {
-        "f": RoutineKind.FUNCTION,
-        "p": RoutineKind.PROCEDURE,
-        "a": RoutineKind.AGGREGATE,
-        "w": RoutineKind.WINDOW,
-    }
-)
 
 
 class _RowHandle(Protocol):
@@ -250,10 +246,7 @@ def _enqueue_table_audit(
 
 
 def _enqueue_detail_wave(
-    pipe: Pipeline,
-    rels: RelInventory,
-    def_proc_oids: list[int],
-    enum_oids: list[int],
+    pipe: Pipeline, rels: RelInventory, def_proc_oids: list[int], enum_oids: list[int]
 ) -> _AuditHandles:
     t_oids, v_oids = rels.table_oids, rels.view_oids
     proc_defs = (
@@ -284,9 +277,9 @@ def _enqueue_detail_wave(
             .join(parent_cls, via=PgInherits.inhparent)
             .where(PgInherits.inhrelid.in_any(rels.non_part_table_oids))
         )
-    trgs = cons = pols = serial_deps = attrs = None
-    if t_oids:
-        trgs, cons, pols, serial_deps, attrs = _enqueue_table_audit(pipe, t_oids)
+    trgs, cons, pols, serial_deps, attrs = (
+        _enqueue_table_audit(pipe, t_oids) if t_oids else (None,) * 5
+    )
     view_defs = (
         pipe.add(
             select(PgClass)
@@ -336,34 +329,12 @@ class _AuditWave1:
 
 
 def _build_extras(
-    wave1: _AuditWave1,
-    handles: _AuditHandles,
-    *,
-    include_definitions: bool,
+    wave1: _AuditWave1, handles: _AuditHandles, *, include_definitions: bool
 ) -> CatalogExtras:
     proc_def_by_oid = {as_int(r[0]): str(r[1]) for r in _rows(handles.proc_defs)}
-    routines = tuple(
-        RoutineInfo(
-            name=str(r[1]),
-            kind=_PROKIND_MAP.get(str(r[2]), RoutineKind.FUNCTION),
-            identity_args=str(r[4] or ""),
-            source=str(r[3] or ""),
-            definition=proc_def_by_oid.get(as_int(r[0])) if include_definitions else None,
-        )
-        for r in wave1.proc_rows
-    )
     enum_labels: dict[str, list[str]] = defaultdict(list)
     for tid_raw, lbl_raw in _rows(handles.enums):
         enum_labels[wave1.enum_names[as_int(tid_raw)]].append(str(lbl_raw))
-    triggers = tuple(
-        TriggerInfo(
-            name=str(trg_name_r),
-            table=str(tname_r),
-            function_name=str(fn_name_r),
-            definition=str(tdef_r) if (include_definitions and tdef_r is not None) else None,
-        )
-        for tname_r, trg_name_r, fn_name_r, tdef_r in _rows(handles.trgs)
-    )
     tmap = wave1.rels.table_name_by_oid
     exclusions, fk_metas = parse_constraints(_rows(handles.cons), tmap)
     serial_owned, multidim_cols = parse_attrs_and_serials(
@@ -377,8 +348,25 @@ def _build_extras(
             tmap,
             include_definitions=include_definitions,
         ),
-        routines=routines,
-        triggers=triggers,
+        routines=tuple(
+            RoutineInfo(
+                name=str(r[1]),
+                kind=_PROKIND_MAP.get(str(r[2]), RoutineKind.FUNCTION),
+                identity_args=str(r[4] or ""),
+                source=str(r[3] or ""),
+                definition=proc_def_by_oid.get(as_int(r[0])) if include_definitions else None,
+            )
+            for r in wave1.proc_rows
+        ),
+        triggers=tuple(
+            TriggerInfo(
+                name=str(trg_name_r),
+                table=str(tname_r),
+                function_name=str(fn_name_r),
+                definition=str(tdef_r) if (include_definitions and tdef_r is not None) else None,
+            )
+            for tname_r, trg_name_r, fn_name_r, tdef_r in _rows(handles.trgs)
+        ),
         pg_enums={k: tuple(v) for k, v in sorted(enum_labels.items())},
         pg_domains=wave1.domains,
         pg_composites=wave1.composites,
@@ -454,7 +442,6 @@ async def introspect_catalog_extras(
     enum_oids, enum_names, domains, composites = classify_pg_types(
         user_types, set(rels.table_name_by_oid.values()), schema=schema
     )
-    ext_names = tuple(str(r[1]) for r in ext_rows if str(r[2]) == schema)
     # `pg_get_functiondef` raises SQLSTATE 42809 on aggregates (`prokind = 'a'`).
     def_proc_oids = (
         [as_int(r[0]) for r in proc_rows if str(r[2]) != "a"] if include_definitions else []
@@ -464,7 +451,7 @@ async def introspect_catalog_extras(
     wave1 = _AuditWave1(
         rels=rels,
         proc_rows=proc_rows,
-        ext_names=ext_names,
+        ext_names=tuple(str(r[1]) for r in ext_rows if str(r[2]) == schema),
         ext_owned_tables=ext_owned_tables,
         enum_names=enum_names,
         domains=domains,
@@ -477,7 +464,7 @@ async def discover_required_extensions(
     conn: Pool | Transaction, schemas: Sequence[str]
 ) -> tuple[str, ...]:
     """Discover required extensions via `pg_depend` (`deptype IN ('n','a')` -> `deptype = 'e'`)."""
-    managed = tuple(dict.fromkeys(schemas))
+    managed = list(dict.fromkeys(schemas))
     if not managed:
         return ()
     async with catalog_pipeline(conn) as pipe:
@@ -485,19 +472,19 @@ async def discover_required_extensions(
             select(PgClass)
             .columns(PgClass.oid)
             .join(PgNamespace)
-            .where(PgNamespace.nspname.in_any(list(managed)))
+            .where(PgNamespace.nspname.in_any(managed))
         )
         h_procs = pipe.add(
             select(PgProc)
             .columns(PgProc.oid)
             .join(PgNamespace)
-            .where(PgNamespace.nspname.in_any(list(managed)))
+            .where(PgNamespace.nspname.in_any(managed))
         )
         h_types = pipe.add(
             select(PgType)
             .columns(PgType.oid)
             .join(PgNamespace)
-            .where(PgNamespace.nspname.in_any(list(managed)))
+            .where(PgNamespace.nspname.in_any(managed))
         )
         h_exts = pipe.add(
             select(PgExtension)
@@ -509,29 +496,29 @@ async def discover_required_extensions(
             .columns(PgDepend.objid, PgDepend.refobjid)
             .where(PgDepend.deptype == "e")
         )
-    ext_owner_by_oid = build_ext_owner_map(h_exts.all(), h_ext_deps.all())
+    ext_owner = build_ext_owner_map(h_exts.all(), h_ext_deps.all())
     user_oids = sorted(
         oid
-        for oid in (
-            *(as_int(r[0]) for r in h_rels.all()),
-            *(as_int(r[0]) for r in h_procs.all()),
-            *(as_int(r[0]) for r in h_types.all()),
-        )
-        if oid not in ext_owner_by_oid
+        for h in (h_rels, h_procs, h_types)
+        for r in h.all()
+        if (oid := as_int(r[0])) not in ext_owner
     )
-    if not user_oids or not ext_owner_by_oid:
+    if not user_oids or not ext_owner:
         return ()
     dep_rows = await conn.all(
         select(PgDepend)
         .columns(PgDepend.refobjid)
         .where(PgDepend.objid.in_any(user_oids) & PgDepend.deptype.in_any(["n", "a"]))
     )
-    required = {
-        ext_owner_by_oid[as_int(r[0])]
-        for r in dep_rows
-        if as_int(r[0]) in ext_owner_by_oid and ext_owner_by_oid[as_int(r[0])] != "plpgsql"
-    }
-    return tuple(sorted(required))
+    return tuple(
+        sorted(
+            {
+                ext_owner[oid]
+                for r in dep_rows
+                if (oid := as_int(r[0])) in ext_owner and ext_owner[oid] != "plpgsql"
+            }
+        )
+    )
 
 
 async def audit_schema(
@@ -552,12 +539,13 @@ async def audit_schema(
         if len(managed) > 1
         else await introspect_schema(conn, managed[0], ignore_tables=ignore_tables)
     )
-    extras = await introspect_catalog_extras(
-        conn, target_schema, include_definitions=include_definitions
+    extras = replace(
+        await introspect_catalog_extras(
+            conn, target_schema, include_definitions=include_definitions
+        ),
+        cross_boundary_fks=await find_live_cross_boundary_fks(conn, managed),
+        required_extensions=await discover_required_extensions(conn, managed),
     )
-    cross_fks = await find_live_cross_boundary_fks(conn, managed)
-    req_exts = await discover_required_extensions(conn, managed)
-    extras = replace(extras, cross_boundary_fks=cross_fks, required_extensions=req_exts)
     return analyze_onboarding(snap, extras, ignore_tables=ignore_tables)
 
 
@@ -572,20 +560,14 @@ def recover_catalog_objects(
         tables={},
         functions=tuple(
             FunctionSnapshot(
-                schema=schema,
-                name=r.name,
-                identity_args=r.identity_args,
-                definition=r.definition,
+                schema=schema, name=r.name, identity_args=r.identity_args, definition=r.definition
             )
             for r in extras.routines
             if r.definition
         ),
         views=tuple(
             ViewSnapshot(
-                schema=schema,
-                name=v.name,
-                materialized=v.materialized,
-                definition=v.definition,
+                schema=schema, name=v.name, materialized=v.materialized, definition=v.definition
             )
             for v in extras.views
             if v.definition

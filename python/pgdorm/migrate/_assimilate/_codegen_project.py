@@ -4,15 +4,10 @@ from dataclasses import dataclass, replace
 from pgdorm.migrate._assimilate._adoption import AdoptionMap, TableMapping, assimilate_table_name
 from pgdorm.migrate._assimilate._codegen_types import render_type_table_block
 from pgdorm.migrate._catalog import (
-    CheckSnapshot,
     ColumnSnapshot,
     FkSnapshot,
-    IndexSnapshot,
-    PartitionSnapshot,
     SchemaSnapshot,
     TableSnapshot,
-    TemporalSnapshot,
-    UniqueSnapshot,
     normalize_pg_type,
 )
 from pgdorm.migrate._plan import rewrite_table_column_refs
@@ -35,90 +30,60 @@ def snake_to_pascal(name: str) -> str:
 
 
 def _make_surrogate_column(target_name: str, surrogate_pk: SurrogatePkType) -> ColumnSnapshot:
-    surrogate_name = f"{target_name}_id"
-    if surrogate_pk is SurrogatePkType.UUIDV7:
-        return ColumnSnapshot(
-            name=surrogate_name,
-            pg_type="uuid",
-            nullable=False,
-            primary_key=True,
-            identity=False,
-            default_sql="uuidv7()",
-        )
+    is_uuid = surrogate_pk is SurrogatePkType.UUIDV7
     return ColumnSnapshot(
-        name=surrogate_name,
-        pg_type="bigint",
+        name=f"{target_name}_id",
+        pg_type="uuid" if is_uuid else "bigint",
         nullable=False,
         primary_key=True,
-        identity=True,
+        identity=not is_uuid,
+        default_sql="uuidv7()" if is_uuid else None,
     )
 
 
-def _rewrite_expr(
-    expr: str | None,
-    tbl_name: str,
-    mapping: TableMapping,
-) -> str | None:
+def _rewrite_expr(expr: str | None, tbl_name: str, mapping: TableMapping) -> str | None:
     if expr is None:
         return None
     target_bare = mapping.target.rsplit(".", 1)[-1]
     t_rename = (tbl_name, target_bare) if tbl_name != target_bare else None
     return rewrite_table_column_refs(
-        expr,
-        mapping.columns,
-        table_names=(tbl_name, target_bare),
-        table_rename=t_rename,
+        expr, mapping.columns, table_names=(tbl_name, target_bare), table_rename=t_rename
     )
 
 
 def _project_columns(
-    tbl: TableSnapshot,
-    mapping: TableMapping,
+    tbl: TableSnapshot, mapping: TableMapping
 ) -> tuple[tuple[ColumnSnapshot, ...], tuple[str, ...], tuple[str, ...]]:
     c_map = mapping.columns
+    old_pk = tuple(c_map.get(c, c) for c in tbl.pk_columns())
     if mapping.pk_strategy is not PkStrategy.ADD_SURROGATE:
         cols = tuple(
-            ColumnSnapshot(
+            replace(
+                c,
                 name=c_map.get(c.name, c.name),
-                pg_type=c.pg_type,
-                nullable=c.nullable,
-                primary_key=c.primary_key,
-                identity=c.identity,
-                default_sql=c.default_sql,
                 generated_expr=_rewrite_expr(c.generated_expr, tbl.name, mapping),
-                generated_stored=c.generated_stored,
             )
             for c in tbl.columns
         )
-        pk_order = tuple(c_map.get(c, c) for c in tbl.pk_columns())
-        return cols, pk_order, ()
+        return cols, old_pk, ()
 
-    old_pk = tuple(c_map.get(c, c) for c in tbl.pk_columns())
-    part_cols = (
-        tuple(c_map.get(c, c) for c in tbl.partition_by.columns)
-        if tbl.partition_by is not None
-        else ()
-    )
-    part_col_set = set(part_cols)
-    demoted = old_pk
+    part_cols = tuple(c_map.get(c, c) for c in tbl.partition_by.columns) if tbl.partition_by else ()
+    part_set = set(part_cols)
     surrogate = _make_surrogate_column(mapping.target.rsplit(".", 1)[-1], mapping.surrogate_pk)
-    projected_cols = [surrogate]
-    for c in tbl.columns:
-        renamed_c = c_map.get(c.name, c.name)
-        projected_cols.append(
-            ColumnSnapshot(
-                name=renamed_c,
-                pg_type=c.pg_type,
-                nullable=c.nullable,
-                primary_key=(renamed_c in part_col_set),
-                identity=c.identity,
-                default_sql=c.default_sql,
+    cols = (
+        surrogate,
+        *(
+            replace(
+                c,
+                name=(rc := c_map.get(c.name, c.name)),
+                primary_key=rc in part_set,
                 generated_expr=_rewrite_expr(c.generated_expr, tbl.name, mapping),
-                generated_stored=c.generated_stored,
             )
-        )
+            for c in tbl.columns
+        ),
+    )
     pk_order = (surrogate.name, *(pc for pc in part_cols if pc != surrogate.name))
-    return tuple(projected_cols), pk_order, demoted
+    return cols, pk_order, old_pk
 
 
 def _project_fks(
@@ -130,10 +95,9 @@ def _project_fks(
     *,
     is_multi: bool = False,
 ) -> tuple[FkSnapshot, ...]:
-    fks: list[FkSnapshot] = []
     tbl_schema = tbl.schema or schema
+    fks: list[FkSnapshot] = []
     for fk in tbl.foreign_keys:
-        local_cols = tuple(c_map.get(c, c) for c in fk.columns)
         ref_schema = fk.ref_schema or tbl_schema
         ref_key = f"{ref_schema}.{fk.ref_table}" if is_multi else fk.ref_table
         if (is_multi or ref_schema == tbl_schema) and ref_key in table_renames:
@@ -141,19 +105,13 @@ def _project_fks(
             ref_cmap = col_renames.get(ref_key, {})
             ref_cols = tuple(ref_cmap.get(c, c) for c in fk.ref_columns)
         else:
-            ref_tbl = fk.ref_table
-            ref_cols = fk.ref_columns
+            ref_tbl, ref_cols = fk.ref_table, fk.ref_columns
         fks.append(
-            FkSnapshot(
-                name=fk.name,
-                columns=local_cols,
-                ref_schema=fk.ref_schema,
+            replace(
+                fk,
+                columns=tuple(c_map.get(c, c) for c in fk.columns),
                 ref_table=ref_tbl,
                 ref_columns=ref_cols,
-                on_delete=fk.on_delete,
-                validated=fk.validated,
-                deferrable=fk.deferrable,
-                initially_deferred=fk.initially_deferred,
             )
         )
     return tuple(fks)
@@ -171,64 +129,43 @@ def project_table(
     """Project a live `TableSnapshot` into its target assimilated naming & PK layout."""
     c_map = mapping.columns
     cols, proj_pk_order, demoted_pk_cols = _project_columns(tbl, mapping)
-    fks = _project_fks(tbl, c_map, table_renames, col_renames, schema, is_multi=is_multi)
-    uniques = tuple(
-        UniqueSnapshot(
-            name=u.name,
-            columns=tuple(c_map.get(c, c) for c in u.columns),
-            nulls_not_distinct=u.nulls_not_distinct,
-        )
-        for u in tbl.unique_constraints
-    )
-    indexes = tuple(
-        IndexSnapshot(
-            name=idx.name,
-            columns=tuple(c_map.get(c, c) for c in idx.columns),
-            column_orders=idx.column_orders,
-            unique=idx.unique,
-            nulls_not_distinct=idx.nulls_not_distinct,
-            where_sql=_rewrite_expr(idx.where_sql, tbl.name, mapping),
-            valid=idx.valid,
-            using=idx.using,
-            opclass=idx.opclass,
-            exprs=tuple(_rewrite_expr(e, tbl.name, mapping) for e in idx.exprs),
-        )
-        for idx in tbl.indexes
-    )
-    checks = tuple(
-        CheckSnapshot(name=ck.name, expr_sql=_rewrite_expr(ck.expr_sql, tbl.name, mapping) or "")
-        for ck in tbl.checks
-    )
-    temporals = tuple(
-        TemporalSnapshot(
-            name=tc.name,
-            columns=tuple(c_map.get(c, c) for c in tc.columns),
-            range_column=c_map.get(tc.range_column, tc.range_column),
-            is_primary_key=tc.is_primary_key,
-        )
-        for tc in tbl.temporal_constraints
-    )
-    part = (
-        PartitionSnapshot(
-            strategy=tbl.partition_by.strategy,
-            columns=tuple(c_map.get(c, c) for c in tbl.partition_by.columns),
-        )
-        if tbl.partition_by is not None
-        else None
-    )
+    rw = lambda e: _rewrite_expr(e, tbl.name, mapping)  # noqa: E731
+    rn = lambda names: tuple(c_map.get(c, c) for c in names)  # noqa: E731
     return (
-        TableSnapshot(
+        replace(
+            tbl,
             name=mapping.target.rsplit(".", 1)[-1],
-            schema=tbl.schema,
             columns=cols,
             primary_key_columns=proj_pk_order,
-            primary_key_name=tbl.primary_key_name,
-            foreign_keys=fks,
-            unique_constraints=uniques,
-            indexes=indexes,
-            checks=checks,
-            temporal_constraints=temporals,
-            partition_by=part,
+            foreign_keys=_project_fks(
+                tbl, c_map, table_renames, col_renames, schema, is_multi=is_multi
+            ),
+            unique_constraints=tuple(
+                replace(u, columns=rn(u.columns)) for u in tbl.unique_constraints
+            ),
+            indexes=tuple(
+                replace(
+                    idx,
+                    columns=rn(idx.columns),
+                    where_sql=rw(idx.where_sql),
+                    exprs=tuple(rw(e) for e in idx.exprs),
+                )
+                for idx in tbl.indexes
+            ),
+            checks=tuple(replace(ck, expr_sql=rw(ck.expr_sql) or "") for ck in tbl.checks),
+            temporal_constraints=tuple(
+                replace(
+                    tc,
+                    columns=rn(tc.columns),
+                    range_column=c_map.get(tc.range_column, tc.range_column),
+                )
+                for tc in tbl.temporal_constraints
+            ),
+            partition_by=(
+                replace(tbl.partition_by, columns=rn(tbl.partition_by.columns))
+                if tbl.partition_by is not None
+                else None
+            ),
         ),
         demoted_pk_cols,
     )
@@ -241,23 +178,7 @@ def _projected_fk_ref(
     qual = f"{ref_schema}.{fk.ref_table}"
     if qual in projected:
         return qual
-    if ref_schema == tbl_schema and fk.ref_table in projected:
-        return fk.ref_table
-    return None
-
-
-def _same_schema_deps(
-    projected: Mapping[str, TableSnapshot],
-    schema: str,
-) -> dict[str, set[str]]:
-    deps: dict[str, set[str]] = {t: set() for t in projected}
-    for tname, tbl in projected.items():
-        tbl_schema = tbl.schema or schema
-        for fk in tbl.foreign_keys:
-            ref_key = _projected_fk_ref(fk, tbl_schema, projected)
-            if ref_key is not None and ref_key != tname:
-                deps[tname].add(ref_key)
-    return deps
+    return fk.ref_table if ref_schema == tbl_schema and fk.ref_table in projected else None
 
 
 def topo_order_tables(
@@ -266,12 +187,16 @@ def topo_order_tables(
     schema: str,
 ) -> tuple[str, ...]:
     """Order tables so parents precede children; break cycles deterministically."""
-    deps = _same_schema_deps(projected, schema)
+    deps: dict[str, set[str]] = {t: set() for t in projected}
+    for tname, tbl in projected.items():
+        tbl_schema = tbl.schema or schema
+        for fk in tbl.foreign_keys:
+            if (ref_key := _projected_fk_ref(fk, tbl_schema, projected)) and ref_key != tname:
+                deps[tname].add(ref_key)
     ordered: list[str] = []
     remaining = set(projected)
     while remaining:
-        ready = [t for t in remaining if not (deps[t] & remaining)]
-        pool = ready or list(remaining)
+        pool = [t for t in remaining if not (deps[t] & remaining)] or list(remaining)
         # Emit TypeTables before regular tables; break ties/cycles deterministically by name.
         pick = min(pool, key=lambda t: (0 if t in type_table_targets else 1, t))
         ordered.append(pick)
@@ -280,22 +205,18 @@ def topo_order_tables(
 
 
 def build_scaffold_projection(
-    snapshot: SchemaSnapshot,
-    eff_adoption: AdoptionMap,
+    snapshot: SchemaSnapshot, eff_adoption: AdoptionMap
 ) -> ScaffoldProjection:
     table_renames: dict[str, str] = {}
     col_renames: dict[str, Mapping[str, str]] = {}
     src_by_target: dict[str, str] = {}
     mapping_by_target: dict[str, TableMapping] = {}
-
     for src in sorted(snapshot.tables):
         if src in eff_adoption.ignore_tables:
             continue
         m = eff_adoption.tables.get(src, TableMapping(target=src, pk_strategy=PkStrategy.RENAME))
-        table_renames[src] = m.target
-        col_renames[src] = m.columns
-        src_by_target[m.target] = src
-        mapping_by_target[m.target] = m
+        table_renames[src], col_renames[src] = m.target, m.columns
+        src_by_target[m.target], mapping_by_target[m.target] = src, m
 
     is_multi = len(snapshot.schemas) > 1 or any("." in k for k in snapshot.tables)
     projected: dict[str, TableSnapshot] = {}
@@ -319,14 +240,14 @@ def build_scaffold_projection(
     for t in ordered_targets:
         bare = t.rsplit(".", 1)[-1]
         bare_counts[bare] = bare_counts.get(bare, 0) + 1
-    cls_by_target: dict[str, str] = {}
-    for t in ordered_targets:
-        bare = t.rsplit(".", 1)[-1]
-        if bare_counts[bare] > 1 and "." in t:
-            sch = t.split(".", 1)[0]
-            cls_by_target[t] = f"{snake_to_pascal(sch)}{snake_to_pascal(bare)}"
-        else:
-            cls_by_target[t] = snake_to_pascal(bare)
+    cls_by_target = {
+        t: (
+            f"{snake_to_pascal(t.split('.', 1)[0])}{snake_to_pascal(t.rsplit('.', 1)[-1])}"
+            if bare_counts[t.rsplit(".", 1)[-1]] > 1 and "." in t
+            else snake_to_pascal(t.rsplit(".", 1)[-1])
+        )
+        for t in ordered_targets
+    }
     return ScaffoldProjection(
         src_by_target=src_by_target,
         mapping_by_target=mapping_by_target,
@@ -360,20 +281,17 @@ def rewrite_table_enum_cols(
             )
             for idx in tbl.indexes
         ),
-        checks=tuple(CheckSnapshot(name=ck.name, expr_sql=rw(ck.expr_sql)) for ck in tbl.checks),
+        checks=tuple(replace(ck, expr_sql=rw(ck.expr_sql)) for ck in tbl.checks),
         temporal_constraints=tuple(
-            TemporalSnapshot(
-                name=tc.name,
+            replace(
+                tc,
                 columns=r_tuple(tc.columns),
                 range_column=rn.get(tc.range_column, tc.range_column),
-                is_primary_key=tc.is_primary_key,
             )
             for tc in tbl.temporal_constraints
         ),
         partition_by=(
-            PartitionSnapshot(
-                strategy=tbl.partition_by.strategy, columns=r_tuple(tbl.partition_by.columns)
-            )
+            replace(tbl.partition_by, columns=r_tuple(tbl.partition_by.columns))
             if tbl.partition_by is not None
             else None
         ),
@@ -395,9 +313,11 @@ def _matches_used_type(name: str, schema: str, used_types: set[str]) -> bool:
     norm = normalize_pg_type(name)
     if norm in used_types:
         return True
-    if "." not in norm and f"{schema}.{norm}" in used_types:
-        return True
-    return "." in norm and norm.rsplit(".", 1)[-1] in used_types
+    return (
+        f"{schema}.{norm}" in used_types
+        if "." not in norm
+        else norm.rsplit(".", 1)[-1] in used_types
+    )
 
 
 def collect_referenced_enums(
@@ -434,16 +354,13 @@ def render_assimilated_enums(
     emitted_cls_names: list[str] = []
     used = set(existing_targets) | {normalize_pg_type(n).rsplit(".", 1)[-1] for n in enum_types}
     for enum_name, labels in sorted(enum_types.items()):
-        short_name = enum_name.rsplit(".", 1)[-1]
-        base_target = assimilate_table_name(short_name, as_type_table=True)
-        target = base_target
-        suffix = 2
+        base_target = assimilate_table_name(enum_name.rsplit(".", 1)[-1], as_type_table=True)
+        target, suffix = base_target, 2
         while target in used:
             target = f"{base_target.removesuffix('_type')}_v{suffix}_type"
             suffix += 1
         used.add(target)
         cls_name = snake_to_pascal(target)
-        pk_col = f"{target}_id"
         rows = tuple((str(i), lbl) for i, lbl in enumerate(labels, start=1))
         blocks.append(render_type_table_block(cls_name, rows, warnings, enum_name))
         info = AssimilatedEnumInfo(
@@ -451,7 +368,7 @@ def render_assimilated_enums(
             table_name=target,
             cls_name=cls_name,
             enum_cls_name=cls_name,
-            pk_col_name=pk_col,
+            pk_col_name=f"{target}_id",
         )
         norm_name = normalize_pg_type(enum_name)
         info_by_enum[norm_name] = info

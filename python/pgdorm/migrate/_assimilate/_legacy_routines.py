@@ -1,6 +1,7 @@
 """Migrate-only legacy PL/pgSQL routine loader with checksum tracking and `plpgsql_check`."""
 
 import hashlib
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,15 +13,41 @@ from pgdorm.model import Table
 from pgdorm.query import func, lit, select, select_expr
 from pgdorm.runtime import Pool, Transaction
 
+_ROUTINE_SKIP_RE = re.compile(
+    r"\bBEGIN\s+ATOMIC\b.*?\bEND\b|--[^\n]*|/\*(?:[^*]|\*(?!/))*\*/|'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|(\$[A-Za-z0-9_]*\$).*?\1|;",
+    re.DOTALL | re.IGNORECASE,
+)
+_LEAD_COMMENT_RE = re.compile(r"^(?:\s|--[^\n]*(?:\n|$)|/\*(?:[^*]|\*(?!/))*\*/)+")
+_ROUTINE_STMT_RE = re.compile(
+    r"^(?:CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)|COMMENT\s+ON\s+(?:FUNCTION|PROCEDURE))\b",
+    re.IGNORECASE,
+)
+
 
 def _normalize_table_key(item: type[Table] | tuple[str, str]) -> tuple[str, str]:
-    if isinstance(item, tuple):
-        return item
-    return (item.__pg_schema__ or "public", item.__pg_table__)
+    return item if isinstance(item, tuple) else (item.__pg_schema__ or "public", item.__pg_table__)
 
 
-def _compute_checksum(sql: str) -> str:
-    return hashlib.sha256(sql.encode("utf-8")).hexdigest()
+def _check_routine_stmt(part: str, file_path: Path) -> None:
+    if not _ROUTINE_STMT_RE.match(part):
+        raise ValueError(
+            f"pgm.legacy_routines({file_path}) only allows CREATE/COMMENT FUNCTION/PROCEDURE DDL"
+        )
+
+
+def _validate_routine_sql(sql: str, file_path: Path) -> None:
+    start, found = 0, False
+    for m in _ROUTINE_SKIP_RE.finditer(sql):
+        if m.group(0) == ";":
+            if part := _LEAD_COMMENT_RE.sub("", sql[start : m.start()].strip()):
+                found = True
+                _check_routine_stmt(part, file_path)
+            start = m.end()
+    if tail := _LEAD_COMMENT_RE.sub("", sql[start:].strip()):
+        found = True
+        _check_routine_stmt(tail, file_path)
+    if not found:
+        raise ValueError(f"pgm.legacy_routines({file_path}) requires a non-empty SQL file")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -109,11 +136,11 @@ def legacy_routines(
     sql = file_path.read_text(encoding="utf-8").strip()
     if not sql:
         raise ValueError(f"pgm.legacy_routines({file_path}) requires a non-empty SQL file")
-    deps = tuple(_normalize_table_key(tbl) for tbl in depends_on)
+    _validate_routine_sql(sql, file_path)
     return LegacyRoutines(
         path=file_path,
         sql=sql,
-        checksum=_compute_checksum(sql),
-        depends_on=deps,
+        checksum=hashlib.sha256(sql.encode("utf-8")).hexdigest(),
+        depends_on=tuple(_normalize_table_key(tbl) for tbl in depends_on),
         check=check,
     )

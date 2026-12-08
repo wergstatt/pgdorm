@@ -203,16 +203,49 @@ def test_programmable_ops_diff_replay_compile_and_render() -> None:
     assert pgm.compile_plan(ops_mod, schema="app", title="mod_objects").has_destructive
 
     direct_ops = (
-        pgm.CreateOrReplaceFunction(schema="app", name="f_direct", definition="SELECT 1"),
+        pgm.CreateOrReplaceFunction(
+            schema="app",
+            name="f_direct",
+            definition=(
+                "CREATE OR REPLACE FUNCTION app.f_direct() RETURNS int "
+                "LANGUAGE sql AS $$ SELECT 1 $$;"
+            ),
+        ),
         pgm.DropFunction(schema="app", name="f_direct", identity_args="integer, text"),
         pgm.CreateOrReplaceView(schema="app", name="v_direct", definition="SELECT 1"),
         pgm.CreateMaterializedView(schema="app", name="mv_direct", definition="SELECT 1"),
         pgm.CreateOrReplaceTrigger(
-            schema="app", table="item", name="tr_direct", definition="CREATE TRIGGER t"
+            schema="app", table="item", name="tr_direct", definition="CREATE TRIGGER t;;"
         ),
     )
     assert all(op.body_sha256 for op in direct_ops if not isinstance(op, pgm.DropFunction))
     assert pgm.compile_plan(direct_ops, schema="app", title="direct").steps
+
+    for bad_op in (
+        pgm.CreateOrReplaceFunction(schema="app", name="bad_fn", definition="DELETE FROM app.item"),
+        pgm.CreateOrReplaceFunction(
+            schema="app",
+            name="multi_fn",
+            definition=(
+                "CREATE OR REPLACE FUNCTION app.f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$; "
+                "DELETE FROM app.item"
+            ),
+        ),
+        pgm.CreateOrReplaceView(schema="app", name="bad_v", definition="DELETE FROM app.item"),
+        pgm.CreateMaterializedView(
+            schema="app", name="bad_mv", definition="SELECT 1; DROP TABLE x"
+        ),
+        pgm.CreateOrReplaceTrigger(
+            schema="app", table="item", name="bad_tr", definition="DROP TABLE x"
+        ),
+    ):
+        with pytest.raises(ValueError, match=r"DDL|SQL"):
+            pgm.compile_plan((bad_op,), schema="app", title="bad_prog")
+
+    safe_path = pgm.object_mirror_path(
+        "/tmp/mig", schema="app", kind="views", name="../../../../escaped_view"
+    )
+    assert safe_path.resolve().is_relative_to(Path("/tmp/mig/objects").resolve())
 
     ops_drop = pgm.diff_snapshots(modified, base)
     assert pgm.apply_ops(modified, ops_drop).functions == ()

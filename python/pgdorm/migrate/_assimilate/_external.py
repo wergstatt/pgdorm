@@ -9,27 +9,22 @@ from pgdorm.migrate._plan import MigrationPlan
 
 _PIPELINE_STEP_RE = re.compile(r"\(pipeline step (\d+)(?:,[^)]*)?\)")
 _DEPENDENT_OBJECTS_SQLSTATE = "2BP01"
+_BANNER = "-- ==========================================================================="
 
 
 def parse_pipeline_step_index(exc: PostgresError) -> int | None:
     """Extract the 0-based pipeline step index from a `PostgresError` message or metadata."""
-    m = _PIPELINE_STEP_RE.search(str(exc))
-    if m is not None:
-        return int(m.group(1))
-    return exc.stmt_index
+    return (
+        int(m.group(1)) if (m := _PIPELINE_STEP_RE.search(str(exc))) is not None else exc.stmt_index
+    )
 
 
-def _append_step_context(
-    lines: list[str],
-    exc: PostgresError,
-    plan: MigrationPlan | None,
-) -> None:
+def _append_step_context(lines: list[str], exc: PostgresError, plan: MigrationPlan | None) -> None:
     step_idx = parse_pipeline_step_index(exc)
     if step_idx is not None and plan is not None and 0 <= step_idx < len(plan.steps):
         step = plan.steps[step_idx]
         lines.append(f"  Failed step [{step_idx}]: {step.description}")
-        sql = step.sql or exc.sql
-        if sql:
+        if sql := step.sql or exc.sql:
             lines.append(f"  SQL: {sql}")
         return
     if step_idx is not None:
@@ -46,10 +41,9 @@ def format_pg_error(
 ) -> str:
     """Render a clean diagnostic for a PostgreSQL error during CLI DDL execution."""
     msg = exc.message or str(exc)
-    header = (
+    lines = [
         f"PostgreSQL error [{exc.sqlstate}]: {msg}" if exc.sqlstate else f"PostgreSQL error: {msg}"
-    )
-    lines = [header]
+    ]
     if exc.detail:
         lines.append(f"  Detail: {exc.detail}")
     if exc.hint:
@@ -86,19 +80,24 @@ class ExternalPlanPhases:
         return tuple(s.sql for s in self.post_commit_steps if s.sql is not None)
 
 
-def split_plan_phases(plan: MigrationPlan) -> ExternalPlanPhases:
-    """Partition `plan.steps` into atomic TX DDL and autocommit/online post-commit steps."""
+def _split_phases(plan: MigrationPlan, *, split_queries: bool) -> ExternalPlanPhases:
     tx_steps: list[MigrationStep] = []
     post_steps: list[MigrationStep] = []
     for step in plan.steps:
-        if not step.transactional or step.separate_tx or isinstance(step.action, QueryAction):
-            post_steps.append(step)
-        else:
-            tx_steps.append(step)
+        is_post = (
+            not step.transactional
+            or step.separate_tx
+            or (split_queries and isinstance(step.action, QueryAction))
+        )
+        (post_steps if is_post else tx_steps).append(step)
     return ExternalPlanPhases(
-        transactional_steps=tuple(tx_steps),
-        post_commit_steps=tuple(post_steps),
+        transactional_steps=tuple(tx_steps), post_commit_steps=tuple(post_steps)
     )
+
+
+def split_plan_phases(plan: MigrationPlan) -> ExternalPlanPhases:
+    """Partition `plan.steps` into atomic TX DDL and autocommit/online post-commit steps."""
+    return _split_phases(plan, split_queries=True)
 
 
 def _append_rendered_step(lines: list[str], tag: str, step: MigrationStep) -> None:
@@ -109,28 +108,7 @@ def _append_rendered_step(lines: list[str], tag: str, step: MigrationStep) -> No
         lines.append(f"{step.sql};")
 
 
-_BANNER = "-- ==========================================================================="
-
-
-def _append_phase1_warnings(lines: list[str], adoption_plan: AdoptionPlan) -> None:
-    if not adoption_plan.impact_warnings:
-        return
-    lines.extend(
-        (
-            _BANNER,
-            "-- PHASE 1 (PRE-DDL): Review impacted unmanaged views, triggers, and routines",
-            "-- Drop any blocking views/matviews inside the transaction below before DDL.",
-            _BANNER,
-        )
-    )
-    for w in adoption_plan.impact_warnings:
-        lines.append(f"-- [{w.object_kind.upper()}] {w.object_name}: {w.detail}")
-        if w.definition:
-            lines.extend(f"--   {dline}" for dline in w.definition.strip().splitlines())
-    lines.append("")
-
-
-def _append_phase2_tx(
+def _append_tx_phase(
     lines: list[str], phases: ExternalPlanPhases, adoption_plan: AdoptionPlan
 ) -> None:
     lines.extend(
@@ -165,7 +143,31 @@ def _append_phase2_tx(
     lines.extend(("COMMIT;", ""))
 
 
-def _append_phase4_post(lines: list[str], phases: ExternalPlanPhases) -> None:
+def render_phased_sql(adoption_plan: AdoptionPlan) -> str:
+    """Render a reviewable 4-phase SQL blueprint for DBAs and AI agents."""
+    phases = _split_phases(adoption_plan.plan, split_queries=False)
+    lines: list[str] = [
+        f"-- pgdorm Assimilation Plan: {adoption_plan.plan.slug} ({adoption_plan.plan.title})",
+        f"-- Checksum: {adoption_plan.plan.checksum}",
+        f"-- Ignored tables: {', '.join(sorted(adoption_plan.ignored_tables)) or '(none)'}",
+        f"-- Preserved unmanaged objects: {adoption_plan.preserved_unmanaged_count}",
+        "",
+    ]
+    if adoption_plan.impact_warnings:
+        lines.extend(
+            (
+                _BANNER,
+                "-- PHASE 1 (PRE-DDL): Review impacted unmanaged views, triggers, and routines",
+                "-- Drop any blocking views/matviews inside the transaction below before DDL.",
+                _BANNER,
+            )
+        )
+        for w in adoption_plan.impact_warnings:
+            lines.append(f"-- [{w.object_kind.upper()}] {w.object_name}: {w.detail}")
+            if w.definition:
+                lines.extend(f"--   {dline}" for dline in w.definition.strip().splitlines())
+        lines.append("")
+    _append_tx_phase(lines, phases, adoption_plan)
     lines.extend(
         (
             _BANNER,
@@ -180,34 +182,4 @@ def _append_phase4_post(lines: list[str], phases: ExternalPlanPhases) -> None:
     else:
         lines.append("-- (No post-commit online steps required)")
     lines.append("")
-
-
-def _split_render_phases(plan: MigrationPlan) -> ExternalPlanPhases:
-    """Split steps for human/agent SQL blueprints, keeping transactional QueryActions in Phase 2."""
-    tx_steps: list[MigrationStep] = []
-    post_steps: list[MigrationStep] = []
-    for step in plan.steps:
-        if not step.transactional or step.separate_tx:
-            post_steps.append(step)
-        else:
-            tx_steps.append(step)
-    return ExternalPlanPhases(
-        transactional_steps=tuple(tx_steps),
-        post_commit_steps=tuple(post_steps),
-    )
-
-
-def render_phased_sql(adoption_plan: AdoptionPlan) -> str:
-    """Render a reviewable 4-phase SQL blueprint for DBAs and AI agents."""
-    phases = _split_render_phases(adoption_plan.plan)
-    lines: list[str] = [
-        f"-- pgdorm Assimilation Plan: {adoption_plan.plan.slug} ({adoption_plan.plan.title})",
-        f"-- Checksum: {adoption_plan.plan.checksum}",
-        f"-- Ignored tables: {', '.join(sorted(adoption_plan.ignored_tables)) or '(none)'}",
-        f"-- Preserved unmanaged objects: {adoption_plan.preserved_unmanaged_count}",
-        "",
-    ]
-    _append_phase1_warnings(lines, adoption_plan)
-    _append_phase2_tx(lines, phases, adoption_plan)
-    _append_phase4_post(lines, phases)
     return "\n".join(lines)

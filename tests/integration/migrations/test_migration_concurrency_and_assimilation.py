@@ -173,13 +173,6 @@ async def test_multi_schema_migrations_mutually_exclude_overlapping_schemas(
     assert any(isinstance(r, pgm.MigrationLockError) for r in results)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "baseline_schema neither acquires nor checks the RUNNING lock, writing an APPLIED "
-        "baseline while another migration is active and crashing its completion"
-    ),
-)
 async def test_baseline_schema_respects_active_running_migration_lock(pg_db: TestDB) -> None:
     await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema="core"))
     entered = asyncio.Event()
@@ -270,13 +263,6 @@ async def test_transaction_pool_mode_preserves_search_path_for_concurrent_index_
         await tx_pool.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "scaffold_from_db silently downgrades ON DELETE SET NULL (col) to OnDelete.NO_ACTION "
-        "and drops NOT ENFORCED and UNLOGGED table/constraint modifiers"
-    ),
-)
 async def test_live_scaffold_from_db_preserves_fk_set_null_cols_not_enforced_and_unlogged(
     pg_db: TestDB,
 ) -> None:
@@ -320,13 +306,6 @@ async def test_live_scaffold_from_db_preserves_fk_set_null_cols_not_enforced_and
     assert "unlogged=True" in result.code
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Multi-schema scaffold_from_db queries TypeTable rows from target_schema using the "
-        "schema-qualified key as a bare table name, crashing with SQLSTATE 42P01"
-    ),
-)
 async def test_multi_schema_scaffold_from_db_reads_type_table_rows_from_own_schema(
     pg_db: TestDB,
 ) -> None:
