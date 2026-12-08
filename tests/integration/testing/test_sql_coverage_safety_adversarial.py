@@ -182,13 +182,6 @@ async def _assert_tx_pipeline_partial_failure(
         await _run_aborted_tx()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SAFETY BUG: query_pipeline_with_probes returns Err without flushing completed "
-        "probe_outcomes[0] when stmt 1 raises UniqueViolationError (even under tx.savepoint())"
-    ),
-)
 async def test_pipeline_partial_failure_preserves_stmt0_probe_outcome(
     dorm_db: TestDB,
 ) -> None:
@@ -221,13 +214,6 @@ async def test_pipeline_partial_failure_preserves_stmt0_probe_outcome(
     assert q0.covered_count >= 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SAFETY BUG: probe.rs only remaps err.stmt_index for SlotKind::UserExec, so a deferred "
-        "constraint failure at COMMIT (SlotKind::VisibleControl) leaks internal probe-slot offset"
-    ),
-)
 async def test_pipeline_deferred_commit_failure_stmt_index_matches_unprobed(
     dorm_db: TestDB,
 ) -> None:
@@ -256,13 +242,6 @@ async def test_pipeline_deferred_commit_failure_stmt_index_matches_unprobed(
     assert cov_err.value.stmt_index == base_err.value.stmt_index
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SAFETY BUG: standalone_begin_sql treats unprobeable or branchless SELECTs (probe=None) "
-        "as read-only, wrapping mixed pool.pipeline() in REPEATABLE READ READ ONLY -> 25006"
-    ),
-)
 @pytest.mark.parametrize(
     "case_kind",
     ["skip_locked", "branchless_for_update", "nextval_select"],
@@ -987,14 +966,6 @@ async def _run_obs_queries(
     return tr
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SAFETY BUG: under PoolMode.TRANSACTION with search_path, exec_probed_on_guard marks "
-        "BEGIN/set_config('search_path')/COMMIT as WrapperControl (1 stmt) while unprobed "
-        "exec_batch_on_guard counts them (4 stmts), breaking trace/TelemetryHook/Pool.stats()"
-    ),
-)
 async def test_observability_invariance_transaction_pool_mode_with_search_path(
     dorm_db: TestDB,
 ) -> None:
@@ -1033,13 +1004,6 @@ async def test_observability_invariance_transaction_pool_mode_with_search_path(
     assert await _run(with_cov=True) == await _run(with_cov=False)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SAFETY BUG: probe.rs marks statement_timeout save/restore slots as WrapperControl "
-        "(1 stmt) while unprobed execution counts them (5 stmts), breaking trace/Pool.stats()"
-    ),
-)
 @pytest.mark.pool_mode("direct")
 async def test_observability_invariance_with_statement_timeout(
     dorm_db: TestDB,
@@ -1237,13 +1201,6 @@ async def test_transaction_pool_mode_staging_merge_under_sql_coverage(
 
 
 @pytest.mark.pool_mode("transaction")
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SAFETY BUG: exec_probed_on_guard clears stmt_cache on 0A000 without pinning the shape "
-        "to unnamed_pinned / force_unnamed, so PgBouncer 1.21+ re-hits its stale PGBOUNCER_N plan"
-    ),
-)
 async def test_transaction_pool_mode_stale_plan_0a000_recovery_under_sql_coverage(
     pg_db: TestDB,
 ) -> None:

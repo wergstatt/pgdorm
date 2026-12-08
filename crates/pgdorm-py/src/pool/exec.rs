@@ -64,7 +64,7 @@ impl ExecTarget {
                         .await
                 }
             }
-            .map_err(wire_err_to_py)?;
+            .map_err(|pe| wire_err_to_py(pe.error))?;
             let (res, outcome) = pairs.remove(0);
             attached.record_outcome(outcome, res.rows_affected);
             return Ok(res);
@@ -92,7 +92,7 @@ impl ExecTarget {
                     probe: q.probe.as_ref().and_then(|p| p.to_wire_probe()),
                 })
                 .collect();
-            let pairs = match self {
+            let res = match self {
                 Self::Pool(pool) => pool.query_pipeline_with_probes(&items).await,
                 Self::Tx(tx) => {
                     tx.lock()
@@ -100,8 +100,21 @@ impl ExecTarget {
                         .query_pipeline_with_probes(&items, commit)
                         .await
                 }
-            }
-            .map_err(wire_err_to_py)?;
+            };
+            let pairs = match res {
+                Ok(pairs) => pairs,
+                Err(pe) => {
+                    for completed in pe.completed_probes {
+                        if let Some(attached) = queries
+                            .get(completed.user_idx)
+                            .and_then(|q| q.probe.as_ref())
+                        {
+                            attached.record_outcome(completed.outcome, completed.rows_affected);
+                        }
+                    }
+                    return Err(wire_err_to_py(pe.error));
+                }
+            };
             let mut out = Vec::with_capacity(pairs.len());
             for (q, (res, outcome)) in queries.iter().zip(pairs) {
                 if let Some(attached) = &q.probe {

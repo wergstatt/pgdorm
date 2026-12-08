@@ -10,7 +10,7 @@ use pgdorm_compiler::CompiledQuery;
 use pgdorm_ir::{PgType, Value};
 
 use crate::config::PoolMode;
-use crate::conn::probe::{ProbedQuery, SlotKind, WireProbeOutcome};
+use crate::conn::probe::{ProbedPipelineError, ProbedQuery, SlotKind, WireProbeOutcome};
 use crate::error::WireError;
 use crate::observer::FlushHooks;
 use crate::pool::{retry_unknown_oid_selects, PooledConn};
@@ -343,7 +343,7 @@ impl PgTx {
         &mut self,
         items: &[ProbedQuery],
         commit: bool,
-    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, WireError> {
+    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError> {
         self.drain_active_stream().await?;
         if items.is_empty() && !commit {
             return Ok(Vec::new());
@@ -360,6 +360,7 @@ impl PgTx {
         };
 
         let mut active_items: Vec<ProbedQuery> = Vec::with_capacity(items.len());
+        let mut active_to_orig: Vec<usize> = Vec::with_capacity(items.len());
         let mut item_map: Vec<Option<usize>> = Vec::with_capacity(items.len());
         let mut batch_temp_inits: Vec<String> = Vec::new();
         {
@@ -368,12 +369,13 @@ impl PgTx {
                 .as_mut()
                 .and_then(|c| c.conn_mut())
                 .ok_or_else(|| WireError::Protocol("transaction already finished".into()))?;
-            for item in items {
+            for (orig_idx, item) in items.iter().enumerate() {
                 if let Some(key) = &item.query.temp_init_key {
                     if conn.pool_mode() == PoolMode::Transaction {
                         return Err(WireError::Protocol(format!(
                             "temp table {key:?} uses ON COMMIT DELETE ROWS caching, which is incompatible with pool_mode='transaction'; use on_commit='drop'"
-                        )));
+                        ))
+                        .into());
                     }
                     if conn.is_temp_initialized(key) || self.pending_temp_inits.contains(key) {
                         item_map.push(None);
@@ -382,6 +384,7 @@ impl PgTx {
                     batch_temp_inits.push(key.clone());
                 }
                 item_map.push(Some(active_items.len()));
+                active_to_orig.push(orig_idx);
                 active_items.push(item.clone());
             }
         }
@@ -392,9 +395,20 @@ impl PgTx {
         };
 
         let conn = self.conn_mut()?;
-        let mut active_pairs = conn
+        let mut active_pairs = match conn
             .query_pipeline_with_probes(prefix, &active_items, suffix, &hooks, false)
-            .await?;
+            .await
+        {
+            Ok(pairs) => pairs,
+            Err(mut pe) => {
+                for completed in &mut pe.completed_probes {
+                    if let Some(&orig_idx) = active_to_orig.get(completed.user_idx) {
+                        completed.user_idx = orig_idx;
+                    }
+                }
+                return Err(pe);
+            }
+        };
         if !commit {
             retry_unknown_oid_selects(conn, &active_items, &mut active_pairs).await?;
         }

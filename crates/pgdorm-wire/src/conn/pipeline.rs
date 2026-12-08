@@ -273,6 +273,51 @@ impl PgConn {
         Ok(results.remove(0))
     }
 
+    /// Collect and apply cache evictions after a `0A000` (stale plan) or `26000` (`DEALLOCATE ALL`)
+    /// error, pinning affected shapes to unnamed `""` under `PoolMode::Transaction` so PgBouncer
+    /// 1.21+ does not re-hit a stale backend `PGBOUNCER_N` plan.
+    pub(crate) fn evict_stale_plan_entries<'a>(
+        &mut self,
+        queries: impl IntoIterator<Item = &'a CompiledQuery>,
+        err: &WireError,
+    ) -> (Vec<String>, bool, bool) {
+        let is_deallocated_all = matches!(
+            err,
+            WireError::Postgres(pg) if pg.sqlstate == "26000"
+        );
+        let mut evicted = false;
+        let mut to_close = Vec::new();
+        if is_deallocated_all {
+            if !self.stmt_cache.is_empty() {
+                self.stmt_cache.clear();
+                evicted = true;
+            }
+        } else {
+            for q in queries {
+                if self.prepared_statements && q.is_safe_to_cache_prepared {
+                    let oids: Vec<u32> = q.param_types.iter().map(|t| t.pg_oid()).collect();
+                    let key = (q.shape_hash, oids);
+                    if self.pool_mode == PoolMode::Transaction {
+                        self.unnamed_pinned.insert(key.clone());
+                    }
+                    if let Some(old) = self.stmt_cache.pop(&key) {
+                        to_close.push(old.name);
+                        evicted = true;
+                    }
+                }
+            }
+        }
+        (to_close, evicted, is_deallocated_all)
+    }
+
+    pub(crate) async fn close_evicted_statements(&mut self, names: Vec<String>) {
+        if self.is_idle() {
+            for name in names {
+                self.close_statement(&name).await.ok();
+            }
+        }
+    }
+
     /// Execute `queries` in a **single PostgreSQL Extended Query pipeline round-trip** (1 `Sync`).
     ///
     /// Every statement executes individually (preserving full `pg_stat_statements` visibility)
@@ -292,33 +337,9 @@ impl PgConn {
         match self.exec_pipeline_once(queries, hooks, false).await {
             Ok(res) => Ok(res),
             Err(err) if err.is_stale_plan() => {
-                let is_deallocated_all = matches!(
-                    &err,
-                    WireError::Postgres(pg) if pg.sqlstate == "26000"
-                );
-                let mut evicted = false;
-                if is_deallocated_all {
-                    if !self.stmt_cache.is_empty() {
-                        self.stmt_cache.clear();
-                        evicted = true;
-                    }
-                } else {
-                    for q in queries {
-                        if self.prepared_statements && q.is_safe_to_cache_prepared {
-                            let oids: Vec<u32> = q.param_types.iter().map(|t| t.pg_oid()).collect();
-                            let key = (q.shape_hash, oids);
-                            if self.pool_mode == PoolMode::Transaction {
-                                self.unnamed_pinned.insert(key.clone());
-                            }
-                            if let Some(old) = self.stmt_cache.pop(&key) {
-                                if self.is_idle() {
-                                    self.close_statement(&old.name).await.ok();
-                                }
-                                evicted = true;
-                            }
-                        }
-                    }
-                }
+                let (to_close, evicted, is_deallocated_all) =
+                    self.evict_stale_plan_entries(queries, &err);
+                self.close_evicted_statements(to_close).await;
                 if evicted && self.is_idle() {
                     // PgBouncer 1.21+ deduplicates named prepared statements by SQL text on the
                     // backend, so re-parsing a new named statement still hits PgBouncer's stale

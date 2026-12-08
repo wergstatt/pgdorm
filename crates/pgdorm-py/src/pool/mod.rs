@@ -110,7 +110,7 @@ impl PySession {
                             rollback_on_err,
                         )
                         .await
-                        .map_err(wire_err_to_py)?;
+                        .map_err(|pe| wire_err_to_py(pe.error))?;
                     let (qr, outcome) = pairs.remove(0);
                     attached.record_outcome(outcome, qr.rows_affected);
                     qr
