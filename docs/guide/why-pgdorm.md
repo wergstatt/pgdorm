@@ -20,7 +20,13 @@ There is no `execute_raw` or `pg.raw(...)`. Queries, DDL, catalog introspection,
 
 - See it: [Field Note 6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md).
 
-## 4. Mistakes fail at import time
+## 4. Structural SQL AST branch coverage — "tested iff proven in PostgreSQL"
+
+100% Python branch coverage stops at the database driver boundary: every SQL `WHERE`, `HAVING`, `CASE WHEN`, `COALESCE`, `NULLIF`, outer `JOIN`, `ON CONFLICT`, and `MERGE` branch runs inside PostgreSQL, invisible to `coverage.py`. Because `pgdorm` forbids raw SQL and compiles every query from a typed Rust AST, `pytest --pgdorm-sql-cov` computes a deterministic, `NOT NULL`-pruned branch catalog and probes every branch directly in PostgreSQL — impossible in raw-SQL or string-templated ORMs. Machine-readable JSON and `term-missing` reports pinpoint missed SQL arms to the exact Python callsite, closing the feedback loop for both CI gates and agentic coding loops.
+
+- See it: [SQL Branch Coverage Guide](sql-branch-coverage.md).
+
+## 5. Mistakes fail at import time
 
 Schema and query rules are enforced before anything hits the wire:
 
@@ -31,13 +37,13 @@ Schema and query rules are enforced before anything hits the wire:
 
 - See it: [House Rules & Error Fixes](house-rules-and-errors.md).
 
-## 5. Online migrations and brownfield assimilation
+## 6. Online migrations and brownfield assimilation
 
 Versioned migrations are planned from your models, checked for lock hazards, and executed online (`CREATE INDEX CONCURRENTLY`, `NOT VALID` + `VALIDATE`). Existing databases written for Django, SQLAlchemy, SQLModel, Tortoise, Piccolo, Peewee, or Pure SQL can be audited and assimilated onto the same models.
 
 - See it: [Migrations Quickstart](migrations-quickstart.md), [Migration Cookbook](../migrations/cookbook.md), [Assimilation](../assimilation/index.md).
 
-## 6. Benchmarks, with the method shown
+## 7. Benchmarks, with the method shown
 
 Seven ORMs run seven workloads through a wire proxy that counts every round trip, byte, and Python heap allocation — with full contender code shown side by side.
 
@@ -53,5 +59,5 @@ Seven ORMs run seven workloads through a wire proxy that counts every round trip
 
 | Previous | Next |
 | :--- | ---: |
-| [← Quickstart](first-shift.md) | [Coming From Another ORM? →](coming-from-other-orms.md) |
+| [← Quickstart](first-shift.md) | [SQL Branch Coverage →](sql-branch-coverage.md) |
 <!-- /dorm:nav -->

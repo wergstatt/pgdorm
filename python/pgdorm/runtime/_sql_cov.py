@@ -1,14 +1,14 @@
 import importlib.util
 import os
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
-from typing import Protocol, Self
+from typing import Self
 
-from pgdorm._pgdorm import RustCompiledQuery
+from pgdorm._pgdorm import RustBranchSpec, RustCompiledQuery, RustCoverageProbe
 from pgdorm.enums import SqlBranchKind, Volatility
 from pgdorm.model import Table
 from pgdorm.query import Executable, extract_not_null_cols, table_not_null_cols
@@ -28,34 +28,6 @@ class CoverageSchemaSpec:
 
     not_null_cols: Sequence[tuple[str, Sequence[str]]]
     safe_funcs: Sequence[str]
-
-
-class _RustBranchSpecProto(Protocol):
-    @property
-    def index(self) -> int: ...
-    @property
-    def branch_id(self) -> str: ...
-    @property
-    def kind(self) -> str: ...
-    @property
-    def outcome(self) -> str: ...
-    @property
-    def sql_fragment(self) -> str: ...
-    @property
-    def description(self) -> str: ...
-
-
-class _RustCoverageProbeProto(Protocol):
-    @property
-    def branches(self) -> Sequence[_RustBranchSpecProto]: ...
-    @property
-    def unprobeable_reason(self) -> str | None: ...
-    def take_result(self) -> tuple[list[bool] | None, str | None]: ...
-
-
-type _AttachProbeFn = Callable[
-    [CoverageSchemaSpec], tuple[RustCompiledQuery, _RustCoverageProbeProto]
-]
 
 
 class _CovState:
@@ -175,7 +147,7 @@ def _not_null_for_tables(
     return tuple(out.items())
 
 
-def _convert_branches(raw_branches: Sequence[_RustBranchSpecProto]) -> tuple[SqlBranch, ...]:
+def _convert_branches(raw_branches: Sequence[RustBranchSpec]) -> tuple[SqlBranch, ...]:
     ordered = sorted(raw_branches, key=lambda b: b.index)
     return tuple(
         SqlBranch(
@@ -270,7 +242,7 @@ class _PendingProbe:
     shape_hash: str
     sql: str
     op_tag: str | None
-    probe: _RustCoverageProbeProto
+    probe: RustCoverageProbe
     targets: tuple[tuple[SqlCoverageRecorder, tuple[SqlCallsite, ...]], ...]
 
 
@@ -404,14 +376,11 @@ def prepare_query_probe(
     )
     if not targets:
         return compiled, None
-    attach_fn: _AttachProbeFn | None = getattr(compiled, "attach_coverage_probe", None)
-    if attach_fn is None:
-        return compiled, None
     not_null = (
         extract_not_null_cols(stmt) if stmt is not None else _not_null_for_tables(extra_tables)
     )
     spec = CoverageSchemaSpec(not_null_cols=not_null, safe_funcs=_collect_safe_funcs())
-    probed_q, probe = attach_fn(spec)
+    probed_q, probe = compiled.attach_coverage_probe(spec)
     pending = _PendingProbe(
         shape_hash=f"{compiled.shape_hash:016x}",
         sql=compiled.sql,

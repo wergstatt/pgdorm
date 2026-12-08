@@ -353,3 +353,28 @@ def test_ci_and_pre_push_rust_cov_parity() -> None:
     assert '"rust-coverage-combine"' in verify_text
     assert '"tools/rust_cov_ffi.py"' in verify_text
     assert "python3 tools/rust_cov_ffi.py combine-ci" in ci_text
+
+
+def test_ci_and_pre_push_sql_cov_and_zero_dep_testing_parity(tmp_path: Path) -> None:
+    """`pre-push` and CI enforce zero-pytest `pgdorm.testing` smoke and `sql-coverage-combine`."""
+    tasks = {t.name: t for t in build_tasks(stage="pre-push", cpus=8, cov_dir=tmp_path)}
+    wheel_cmd = " ".join(tasks["wheel-smoke"].cmd)
+    assert "pgdorm.testing" in wheel_cmd
+    assert "'pytest' not in sys.modules" in wheel_cmd
+
+    sql_combine = tasks["sql-coverage-combine"]
+    assert set(sql_combine.deps) == {"pytest-docs", "pytest-integration", "pytest-pgbouncer"}
+    assert "tools/sql_cov_combine.py" in " ".join(sql_combine.cmd)
+    for task_name in ("pytest-docs", "pytest-integration", "pytest-pgbouncer"):
+        cmd_str = " ".join(tasks[task_name].cmd)
+        assert "--pgdorm-sql-cov" in cmd_str
+        assert "--pgdorm-sql-cov-source=pgdorm" in cmd_str
+
+    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    assert "\nsql-coverage-combine:\n" in ci_text
+    assert "python tools/sql_cov_combine.py" in ci_text
+    assert "assert 'pytest' not in sys.modules" in ci_text
+    for job_name in ("integration-pg19", "docs-examples", "integration-pgbouncer"):
+        job_body = ci_text.split(f"\n{job_name}:\n", 1)[1].split("\n\n", 1)[0]
+        assert "--pgdorm-sql-cov" in job_body
+        assert "--pgdorm-sql-cov-source=pgdorm" in job_body

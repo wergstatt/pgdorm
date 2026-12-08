@@ -1,5 +1,6 @@
 import re
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
@@ -22,18 +23,35 @@ from pgdorm import (
     Table,
 )
 from pgdorm import compile as compile_query
-from pgdorm.typing import CompiledQuery, ExplainPlan, Trace
+from pgdorm.typing import (
+    CompiledQuery,
+    ExplainPlan,
+    SqlBranch,
+    SqlBranchKind,
+    SqlCallsite,
+    SqlCoverageRecorder,
+    SqlCoverageReport,
+    SqlQueryCoverage,
+    Trace,
+)
 
 __all__ = [
     "PG18_IMAGE",
     "PgContainerInfo",
     "SnapshotValue",
+    "SqlBranch",
+    "SqlBranchKind",
+    "SqlCallsite",
+    "SqlCoverageRecorder",
+    "SqlCoverageReport",
+    "SqlQueryCoverage",
     "TestDB",
     "assert_compiles",
     "compile_query",
     "make_syrupy_extension",
     "normalize_sql_for_docs",
     "postgres_container",
+    "sql_coverage",
     "write_or_check_readme",
 ]
 
@@ -106,6 +124,18 @@ class TestDB(Pool):
         super().__init__(pool._rust, search_path=schema, pool_mode=pool._pool_mode)
         self.schema = schema
         self.dsn = dsn
+
+
+@contextmanager
+def sql_coverage(
+    *,
+    sources: Sequence[str] = (),
+    include_internal: bool = False,
+) -> Generator[SqlCoverageRecorder]:
+    """Collect structural SQL AST branch coverage for queries executed inside this block."""
+    recorder = SqlCoverageRecorder(sources=sources, include_internal=include_internal)
+    with recorder:
+        yield recorder
 
 
 _SCHEMA_QUAL_RE = re.compile(r'"?(?:t_[0-9a-f]{12}|dorm_(?:ro|rw)_[a-z0-9_]+)"?\.')

@@ -122,7 +122,7 @@ Declares a named bind parameter placeholder for `prepare(...)`.
 def lit[T: PgValue](value: T, pg_type: str | None = None) -> Expr[T]: ...
 ```
 
-Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md) · [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md) · +1 more
 <!-- /dorm:sig -->
 
 Wraps a Python value as a bound SQL expression parameter.
@@ -206,7 +206,7 @@ def case[R: PgValue](
 ) -> Expr[R | None]: ...
 ```
 
-Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
 Emits a SQL `CASE WHEN ... THEN ... ELSE ... END` expression.
@@ -308,7 +308,7 @@ def coalesce[T: PgValue](
 ) -> Expr[T]: ...
 ```
 
-Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
+Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
 Emits `coalesce(arg1, arg2, ...)`.
@@ -320,7 +320,7 @@ Emits `coalesce(arg1, arg2, ...)`.
 def nullif[T: PgValue](a: ValueExpr[T] | ValueExpr[T | None], b: TypedOperand[T]) -> Expr[T | None]: ...
 ```
 
-Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
+Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
 Emits `nullif(a, b)`.

@@ -7,7 +7,7 @@
 
 This book teaches it over one very long night shift at a hostel for elephants.
 
-**[Start your first shift →](story/00_prologue.md)** · [Why pgdorm? (10-minute evaluation)](guide/why-pgdorm.md) · [60-Second Quickstart](guide/first-shift.md) · [Renovations (Migrations)](migrations/index.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md) · [Story map](story/index.md)
+**[Start your first shift →](story/00_prologue.md)** · [Why pgdorm? (10-minute evaluation)](guide/why-pgdorm.md) · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [60-Second Quickstart](guide/first-shift.md) · [Renovations (Migrations)](migrations/index.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md) · [Story map](story/index.md)
 
 !!! tip "Evaluating `pgdorm` for production?"
     Jump straight to **[House Rules & Error Fixes](guide/house-rules-and-errors.md)**, **[Field Notes](story/field_notes_uow_and_identity_map.md)**, and the **[API Reference](reference/index.md)** — or append `.md` to any page URL for clean Markdown.
@@ -46,10 +46,14 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
 <!-- /dorm:code -->
 
 <!-- site:skip -->
+## Structural SQL AST branch coverage — a first for ORMs
+
+**100% Python branch coverage still leaves your SQL blind.** Dead `WHERE` clauses, untested `CASE WHEN` arms, never-unmatched `LEFT JOIN`s, and never-conflicting `ON CONFLICT` / `MERGE` branches execute inside PostgreSQL where `coverage.py` cannot see them. Because `pgdorm` forbids raw SQL and compiles every statement from a typed Rust AST, `pytest --pgdorm-sql-cov` proves which SQL branches PostgreSQL actually evaluated — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, zero production overhead, and zero impact on `pool.trace()` RTT budgets. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
+
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**46** runnable programs · **311** outputs verified on every test run · **4,070** SQL statements captured live from PostgreSQL
+**47** runnable programs · **314** outputs verified on every test run · **4,080** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL instance, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.

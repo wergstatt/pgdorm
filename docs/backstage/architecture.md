@@ -109,7 +109,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 <!-- dorm:arch coupling -->
 | Package | Modules | Imports (efferent, Ce) | Imported by (afferent, Ca) | Instability |
 | :--- | ---: | :--- | ---: | ---: |
-| `testing` | 1 | `pgdorm`, `typing` | 0 | 1.00 |
+| `testing` | 2 | `pgdorm`, `typing` | 0 | 1.00 |
 | `pgdorm` | 1 | `runtime`, `trigger`, `view`, `routine`, `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.90 |
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `trigger`, `view`, `routine`, `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.92 |
 | `migrate` | 2 | `migrate._cli`, `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 1 | 0.86 |
@@ -119,7 +119,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate._plan` | 16 | `migrate._catalog`, `migrate.enums`, `runtime`, `trigger`, `view`, `routine`, `model`, `enums`, `_pgdorm` | 4 | 0.69 |
 | `migrate._catalog` | 13 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.50 |
 | `migrate.enums` | 1 | `enums` | 5 | 0.17 |
-| `runtime` | 11 | `trigger`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 7 | 0.50 |
+| `runtime` | 13 | `trigger`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 7 | 0.50 |
 | `trigger` | 3 | `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.56 |
 | `view` | 2 | `query`, `model`, `enums`, `_pgdorm` | 4 | 0.50 |
 | `routine` | 2 | `query`, `model`, `enums`, `_pgdorm` | 4 | 0.50 |
@@ -128,7 +128,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model` | 23 | `enums`, `_pgdorm` | 13 | 0.13 |
 | `enums` | 1 | — | 14 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (63), `pgdorm.model` (62), `pgdorm.enums` (55), `pgdorm.migrate._catalog` (38), `pgdorm.query` (26).
+**Most imported from other packages:** `pgdorm._pgdorm` (64), `pgdorm.model` (63), `pgdorm.enums` (57), `pgdorm.migrate._catalog` (38), `pgdorm.query` (27).
 
 **Widest importers:** `pgdorm.model` (19), `pgdorm.migrate._assimilate._runner` (16), `pgdorm.model._table` (15), `pgdorm.query` (13), `pgdorm.query._compile` (13).
 <!-- /dorm:arch -->

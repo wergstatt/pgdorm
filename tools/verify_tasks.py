@@ -178,9 +178,11 @@ def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
         ' && uv run --no-sync python tools/dist_smoke_check.py --dist-dir "$tmp/dist" --mode dev'
         ' && uv venv "$tmp/venv" --python 3.15'
         ' && uv pip install --python "$tmp/venv/bin/python" "$tmp"/dist/pgdorm-*.whl'
-        ' && "$tmp/venv/bin/python" -c "import pathlib, sys, pgdorm, pgdorm.migrate; '
+        ' && "$tmp/venv/bin/python" -c "'
+        "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; "
         "assert 'pydantic' not in sys.modules; "
         "assert 'cyclopts' not in sys.modules; "
+        "assert 'pytest' not in sys.modules; "
         "assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()\""
         ' && (out=$("$tmp/venv/bin/pgdorm" --help 2>&1); rc=$?; '
         'test "$rc" -eq 1 && echo "$out" | grep -q "pgdorm\\[cli\\]")'
@@ -307,6 +309,10 @@ def build_tasks(
                     "--cov=pgdorm",
                     "--cov-branch",
                     "--cov-fail-under=0",
+                    "--pgdorm-sql-cov",
+                    "--pgdorm-sql-cov-source=pgdorm",
+                    "--pgdorm-sql-cov-report=term-missing",
+                    f"--pgdorm-sql-cov-report=json:{cov_dir / 'sql-integration.json'}",
                 ),
                 deps=cov_py_deps,
                 weight=3,
@@ -328,6 +334,9 @@ def build_tasks(
                     "-m",
                     "integration",
                     "--check-readmes",
+                    "--pgdorm-sql-cov",
+                    "--pgdorm-sql-cov-source=pgdorm",
+                    f"--pgdorm-sql-cov-report=json:{cov_dir / 'sql-pgbouncer.json'}",
                 ),
                 deps=maturin_dep,
                 weight=3,
@@ -342,6 +351,9 @@ def build_tasks(
                     "--cov=pgdorm",
                     "--cov-branch",
                     "--cov-fail-under=0",
+                    "--pgdorm-sql-cov",
+                    "--pgdorm-sql-cov-source=pgdorm",
+                    f"--pgdorm-sql-cov-report=json:{cov_dir / 'sql-docs.json'}",
                 ),
                 deps=cov_py_deps,
                 weight=2,
@@ -357,6 +369,21 @@ def build_tasks(
                 deps=("pytest-unit", "pytest-docs", "pytest-integration"),
                 weight=1,
                 env_overrides=(("COVERAGE_FILE", str(cov_dir / "combined.cov")),),
+            ),
+            TaskSpec(
+                name="sql-coverage-combine",
+                cmd=(
+                    *uv,
+                    "python",
+                    "tools/sql_cov_combine.py",
+                    str(cov_dir / "sql-docs.json"),
+                    str(cov_dir / "sql-integration.json"),
+                    str(cov_dir / "sql-pgbouncer.json"),
+                    "--json-out",
+                    str(cov_dir / "sql-combined.json"),
+                ),
+                deps=("pytest-docs", "pytest-integration", "pytest-pgbouncer"),
+                weight=1,
             ),
             TaskSpec(
                 name="rust-coverage-combine",

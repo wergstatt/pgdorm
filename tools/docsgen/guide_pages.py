@@ -18,6 +18,16 @@ GUIDE_PAGES: tuple[Page, ...] = (
         tech_nav="Architectural Trade-Offs, Guardrails & Benchmarks",
     ),
     Page(
+        path="guide/sql-branch-coverage.md",
+        title="SQL Branch Coverage",
+        nav="SQL Branch Coverage",
+        kind="guide",
+        section="Get Started",
+        example="sql_branch_coverage",
+        wire=True,
+        tech_nav="Structural SQL AST Branch Coverage, Pytest Plugin & xdist",
+    ),
+    Page(
         path="guide/coming-from-other-orms.md",
         title="Coming From Another ORM?",
         nav="Coming From Another ORM?",

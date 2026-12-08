@@ -532,7 +532,7 @@ wheel-smoke-test:
     - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode dev
     - uv venv /tmp/smoke --python 3.15
     - uv pip install --python /tmp/smoke/bin/python dist/pgdorm-*.whl
-    - /tmp/smoke/bin/python -c "import pathlib, sys, pgdorm, pgdorm.migrate; print('pgdorm', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
+    - /tmp/smoke/bin/python -c "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; print('pgdorm', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
     - 'out=$(/tmp/smoke/bin/pgdorm --help 2>&1) && exit 1 || echo "$out" | grep -q "pgdorm\[cli\]"'
     - whl=$(echo dist/pgdorm-*.whl) && uv pip install --python /tmp/smoke/bin/python "${whl}[cli]"
     - /tmp/smoke/bin/pgdorm --help
@@ -561,7 +561,7 @@ release-smoke-test:
     - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode release
     - uv venv /tmp/rel-smoke --python 3.15
     - uv pip install --python /tmp/rel-smoke/bin/python dist/pgdorm-*x86_64.whl
-    - /tmp/rel-smoke/bin/python -c "import os, sys, pgdorm, pgdorm.migrate; expected = os.environ['RELEASE_VERSION']; assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules"
+    - /tmp/rel-smoke/bin/python -c "import os, sys, pgdorm, pgdorm.migrate, pgdorm.testing; expected = os.environ['RELEASE_VERSION']; assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules"
     - whl=$(echo dist/pgdorm-*x86_64.whl) && uv pip install --python /tmp/rel-smoke/bin/python "${whl}[cli]"
     - /tmp/rel-smoke/bin/pgdorm --help
     - uv venv /tmp/rel-smoke-ft --python 3.15t
@@ -575,11 +575,12 @@ integration-pg19:
   script:
     - uv pip install --python .venv/bin/python --reinstall --no-deps dist-cov/pgdorm-*.whl
     - mkdir -p rust-prof
-    - COVERAGE_FILE=integration.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/integration-%p-%m.profraw" uv run --no-sync pytest -n 4 --pg=19 -m integration --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --junitxml=junit-pg19.xml -v
+    - COVERAGE_FILE=integration.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/integration-%p-%m.profraw" uv run --no-sync pytest -n 4 --pg=19 -m integration --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=term-missing --pgdorm-sql-cov-report=json:sql-integration.json --junitxml=junit-pg19.xml -v
   artifacts:
     when: always
     paths:
       - integration.cov
+      - sql-integration.json
       - rust-prof/*.profraw
     reports:
       junit: junit-pg19.xml
@@ -621,7 +622,7 @@ docs-examples:
     - uv pip install --python .venv/bin/python --no-deps dist-cov/pgdorm-*.whl
   script:
     - mkdir -p rust-prof
-    - COVERAGE_FILE=docs.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/docs-%p-%m.profraw" uv run --no-sync pytest -m docs --cov=pgdorm --cov-branch --cov-fail-under=0 --cov-report=term-missing --junitxml=junit-docs.xml -v
+    - COVERAGE_FILE=docs.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/docs-%p-%m.profraw" uv run --no-sync pytest -m docs --cov=pgdorm --cov-branch --cov-fail-under=0 --cov-report=term-missing --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=json:sql-docs.json --junitxml=junit-docs.xml -v
     # The latest release's examples must still produce their documented output on HEAD.
     - git fetch origin --tags --quiet || true
     - LLVM_PROFILE_FILE=/dev/null uv run --no-sync python tools/compat.py old-examples -q
@@ -629,6 +630,7 @@ docs-examples:
     when: always
     paths:
       - docs.cov
+      - sql-docs.json
       - rust-prof/*.profraw
     reports:
       junit: junit-docs.xml
@@ -688,11 +690,38 @@ rust-coverage-combine:
 integration-pgbouncer:
   extends: .integration-base
   script:
-    - uv run --no-sync pytest -n 4 --pg=19 --pgbouncer -m integration --check-readmes --junitxml=junit-pgbouncer.xml -v
+    - uv run --no-sync pytest -n 4 --pg=19 --pgbouncer -m integration --check-readmes --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=json:sql-pgbouncer.json --junitxml=junit-pgbouncer.xml -v
   artifacts:
     when: always
+    paths:
+      - sql-pgbouncer.json
     reports:
       junit: junit-pgbouncer.xml
+
+sql-coverage-combine:
+  extends: .uv-python-base
+  stage: test
+  needs:
+    - job: build-dev-wheel
+      artifacts: true
+    - job: docs-examples
+      artifacts: true
+    - job: integration-pg19
+      artifacts: true
+    - job: integration-pgbouncer
+      artifacts: true
+  before_script:
+    - uv sync --locked --no-install-project --no-build --group dev
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
+  script:
+    - uv run --no-sync python tools/sql_cov_combine.py sql-docs.json sql-integration.json sql-pgbouncer.json --json-out sql-combined.json
+  artifacts:
+    when: always
+    paths:
+      - sql-combined.json
+  rules:
+    - *is-mr
+    - *is-web-or-schedule
 
 bench-regression:
   extends: .pg19-service-base

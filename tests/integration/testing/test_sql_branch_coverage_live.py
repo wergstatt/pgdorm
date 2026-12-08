@@ -1,0 +1,256 @@
+"""Live PostgreSQL 19 + PgBouncer integration tests for structural SQL AST branch coverage."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pgdorm as pg
+from pgdorm.testing import (
+    PgContainerInfo,
+    SqlBranchKind,
+    SqlCoverageRecorder,
+    SqlCoverageReport,
+    TestDB,
+    sql_coverage,
+)
+from tests.test_support.dorm import Dormitory, Guest, Room, Species
+from tests.test_support.factories import DormSeededEnv
+from tests.test_support.fixtures import worker_db_dsn
+
+
+async def test_sql_coverage_live_where_case_join_and_trace_invisibility(
+    dorm_seeded: DormSeededEnv,
+) -> None:
+    ro = dorm_seeded.pool
+    tier_label = pg.case(
+        (Guest.peanut_points >= 50, pg.lit("vip")),
+        else_=pg.lit("regular"),
+    )
+    stmt = (
+        pg.select(Guest)
+        .columns(
+            Guest.guest_id,
+            tier_label,
+            pg.coalesce(Guest.phone, pg.lit("none")),
+        )
+        .where((Guest.country == "PT") | (Guest.peanut_points >= 0))
+        .order_by(Guest.guest_id.asc())
+    )
+
+    # Coverage probes must be 100% invisible to `pool.trace()` RTT and statement counts.
+    async with ro.trace() as tr_baseline:
+        await ro.all(stmt)
+    with sql_coverage() as cov:
+        async with ro.trace() as tr:
+            rows = await ro.all(stmt)
+        assert tr.rtts == tr_baseline.rtts == 1
+        assert tr.statement_count == tr_baseline.statement_count
+        assert rows
+
+        # Outer LEFT JOIN probe (matched + unmatched rooms/dormitories).
+        left_join_q = (
+            pg.select(Dormitory)
+            .left_join(Room)
+            .columns(Dormitory.code, Room.number)
+            .order_by(Dormitory.dormitory_id.asc())
+        )
+        await ro.all(left_join_q)
+
+    report = cov.report()
+    assert report.total_branches > 0
+    assert report.covered_branches > 0
+    assert report.probe_error_queries == ()
+
+    # JSON serialization round-trip preserves exact branch counts and hit masks.
+    raw_json = report.to_json()
+    roundtripped = SqlCoverageReport.from_json(raw_json)
+    assert roundtripped.total_branches == report.total_branches
+    assert roundtripped.covered_branches == report.covered_branches
+
+
+async def test_sql_cov_fixture_live_and_read_pool(
+    dorm_seeded: DormSeededEnv,
+    sql_cov: SqlCoverageRecorder,
+) -> None:
+    ro = dorm_seeded.pool
+    existing_email = dorm_seeded.seed.guests[0].email
+    q_match = pg.select(Guest).where(Guest.email == existing_email)
+    q_miss = pg.select(Guest).where(Guest.email == "nobody@example.invalid")
+
+    async with ro.trace() as tr:
+        found = await ro.one_or_none(q_match)
+    assert found is not None
+    assert tr.rtts == 1
+
+    missing = await ro.one_or_none(q_miss)
+    assert missing is None
+
+    report = sql_cov.report()
+    assert report.total_branches >= 2
+    assert report.covered_branches == report.total_branches
+    assert report.probe_error_queries == ()
+    report.assert_min_coverage(100.0)
+
+
+async def test_sql_coverage_live_dml_on_conflict_and_pipeline_trace(
+    dorm_db: TestDB,
+) -> None:
+    seed_guest = Guest(
+        email="cov-jumbo@savanna.org",
+        first_name="Jumbo",
+        last_name="Kalahari",
+        species_type_id=Species.SAVANNA,
+        country="KE",
+        peanut_points=10,
+    )
+    await dorm_db.one(pg.insert(Guest).values(seed_guest).returning(Guest))
+
+    with sql_coverage() as cov:
+        async with (
+            dorm_db.trace() as tr,
+            dorm_db.transaction() as tx,
+            tx.pipeline(commit=True) as pipe,
+        ):
+            h_hit = pipe.add(
+                pg.update(Guest)
+                .set(peanut_points=Guest.peanut_points + 5)
+                .where(Guest.email == "cov-jumbo@savanna.org")
+                .returning(Guest.guest_id)
+            )
+            h_zero = pipe.add(
+                pg.update(Guest)
+                .set(peanut_points=Guest.peanut_points + 5)
+                .where(Guest.email == "nonexistent@savanna.org")
+                .returning(Guest.guest_id)
+            )
+        assert tr.rtts == 1
+        assert len(h_hit.all()) == 1
+        assert h_zero.all() == []
+
+        # Exercise both ON CONFLICT inserted + conflicted outcomes.
+        upsert_rows = [
+            Guest(
+                email="cov-jumbo@savanna.org",
+                first_name="Jumbo",
+                last_name="Kalahari",
+                species_type_id=Species.SAVANNA,
+                country="KE",
+                peanut_points=25,
+            ),
+            Guest(
+                email="cov-pip@borneo.org",
+                first_name="Pip",
+                last_name="Kinabatangan",
+                species_type_id=Species.PYGMY,
+                country="MY",
+                peanut_points=40,
+            ),
+        ]
+        await dorm_db.all(
+            pg.insert_many(Guest, upsert_rows)
+            .on_conflict_do_update(Guest.email, by_name=True)
+            .returning(Guest.email)
+        )
+
+    report = cov.report()
+    assert report.probe_error_queries == ()
+    covered_kinds = {b.kind for q in report.queries for b in q.covered_branches}
+    assert SqlBranchKind.DML_MATCH in covered_kinds
+    assert SqlBranchKind.ON_CONFLICT_OUTCOME in covered_kinds
+    report.assert_min_coverage(100.0)
+
+
+async def test_sql_coverage_live_sources_filter(dorm_db: TestDB) -> None:
+    # `sources=("pgdorm",)` excludes test-originated queries and attributes internal ORM queries.
+    with sql_coverage(sources=("pgdorm",)) as cov:
+        await dorm_db.all(pg.select(Guest).where(Guest.email == "missing@savanna.org"))
+        await pg.doctor(dorm_db)
+
+    report = cov.report()
+    assert report.probe_error_queries == ()
+    for q in report.queries:
+        assert all("tests/" not in cs.file for cs in q.callsites)
+
+
+def test_sql_coverage_pytest_xdist_cli_live(
+    pg_info: PgContainerInfo,
+    dorm_seeded: DormSeededEnv,
+    tmp_path: Path,
+) -> None:
+    # Spawn a real `pytest -n 2 --pgdorm-sql-cov` run against two test files hitting opposite
+    # branches of the same query shape, verifying pytest11 entry-point + xdist merge = 100%.
+    test_a = tmp_path / "test_worker_a.py"
+    test_b = tmp_path / "test_worker_b.py"
+    out_json = tmp_path / "xdist-sql-cov.json"
+    dsn = worker_db_dsn(pg_info, dorm_seeded.schema)
+    pool_mode = pg_info.pool_mode.value
+    existing_email = dorm_seeded.seed.guests[0].email
+
+    body_template = """
+import pgdorm as pg
+from tests.test_support.dorm import Guest
+
+async def test_branch_{side}() -> None:
+    pool = await pg.Pool.connect(
+        {dsn!r},
+        max_size=2,
+        pool_mode=pg.enums.PoolMode({pool_mode!r}),
+    )
+    try:
+        rows = await pool.all(pg.select(Guest).where(Guest.email == {email!r}))
+        assert len(rows) == {expected}
+    finally:
+        await pool.close()
+"""
+    test_a.write_text(
+        body_template.format(
+            side="true",
+            dsn=dsn,
+            pool_mode=pool_mode,
+            email=existing_email,
+            expected=1,
+        ),
+        encoding="utf-8",
+    )
+    test_b.write_text(
+        body_template.format(
+            side="false",
+            dsn=dsn,
+            pool_mode=pool_mode,
+            email="missing@savanna.org",
+            expected=0,
+        ),
+        encoding="utf-8",
+    )
+
+    res = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-n",
+            "2",
+            "--no-header",
+            "-o",
+            "addopts=-q",
+            "-o",
+            "asyncio_mode=auto",
+            "-o",
+            f"pythonpath={Path.cwd()} {Path.cwd() / 'examples'}",
+            "--pgdorm-sql-cov",
+            "--pgdorm-sql-cov-fail-under=100",
+            f"--pgdorm-sql-cov-report=json:{out_json}",
+            str(test_a),
+            str(test_b),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
+    assert out_json.is_file()
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    merged = SqlCoverageReport.from_payload(payload)
+    assert merged.total_branches >= 2
+    assert merged.coverage_pct == 100.0
