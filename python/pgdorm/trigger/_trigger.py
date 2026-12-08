@@ -1,11 +1,61 @@
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from pgdorm._pgdorm import RustCompiledDdl, RustExpr
 from pgdorm.enums import TriggerEvent, TriggerLevel, TriggerTiming, _require_enum
-from pgdorm.model import AnyTable, ColBase, Expr, QueryBuildError, SchemaLintError
+from pgdorm.model import (
+    AnyTable,
+    ColBase,
+    Expr,
+    QueryBuildError,
+    SchemaLintError,
+    validate_reserved_schema,
+)
 from pgdorm.plpgsql import Body, RecordRef, compile_trigger_function
+
+_WHEN_IDENT_RE = re.compile(r'(?:"([^"]+)"|\b([a-z_][a-z0-9_]*)\b)(?!\s*\()', re.IGNORECASE)
+_WHEN_KEYWORDS = frozenset(
+    {
+        "and",
+        "as",
+        "between",
+        "case",
+        "cast",
+        "distinct",
+        "else",
+        "end",
+        "false",
+        "from",
+        "ilike",
+        "in",
+        "is",
+        "like",
+        "new",
+        "not",
+        "null",
+        "old",
+        "or",
+        "tg_op",
+        "tg_table_name",
+        "tg_table_schema",
+        "then",
+        "true",
+        "when",
+    }
+)
+
+
+def _when_referenced_cols(when_sql: str | None) -> set[str]:
+    if when_sql is None:
+        return set()
+    no_str = re.sub(r"'(?:''|[^'])*'", "", when_sql)
+    return {
+        ident
+        for m in _WHEN_IDENT_RE.finditer(no_str)
+        if (ident := m.group(1) or m.group(2)).lower() not in _WHEN_KEYWORDS
+    }
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -61,19 +111,21 @@ class TriggerFunction[M]:
     security_definer: bool = False
     per_table_name: bool = False
 
+    def __post_init__(self) -> None:
+        validate_reserved_schema(f"@pg.trigger_function {self.name!r}", self.schema)
+
     def resolve_name(self, table_cls: AnyTable | None = None) -> str:
-        if self.per_table_name and table_cls is not None:
-            return f"{self.name}_{table_cls.__pg_table__}"
-        return self.name
+        return (
+            f"{self.name}_{table_cls.__pg_table__}"
+            if self.per_table_name and table_cls is not None
+            else self.name
+        )
 
     def resolve_schema(
         self, table_cls: AnyTable | None = None, default_schema: str | None = None
     ) -> str:
-        if self.schema is not None:
-            return self.schema
-        if table_cls is not None and table_cls.__pg_schema__ is not None:
-            return table_cls.__pg_schema__
-        return default_schema or "public"
+        tbl_schema = table_cls.__pg_schema__ if table_cls is not None else None
+        return self.schema or tbl_schema or default_schema or "public"
 
     def build_body(self, table_cls: AnyTable | None = None) -> tuple[Body, frozenset[str]]:
         ctx = make_trigger_context(table=table_cls)
@@ -171,6 +223,11 @@ class Trigger:
             raise QueryBuildError("Trigger requires at least one TriggerEvent.")
         for ev in self.events:
             _require_enum(ev, TriggerEvent, param="events")
+        if TriggerEvent.TRUNCATE in self.events and self.for_each is TriggerLevel.ROW:
+            raise SchemaLintError(
+                "TRUNCATE triggers require for_each=TriggerLevel.STATEMENT "
+                "(PostgreSQL forbids FOR EACH ROW)."
+            )
         if not self.name:
             object.__setattr__(self, "name", f"tr_{self.fn.name}")
 
@@ -188,7 +245,9 @@ class Trigger:
             return  # pragma: no cover - defensive guard for protocol compatibility
         _, accessed = self.fn.build_body(table_cls=table_cls)  # ty: ignore[invalid-argument-type]
         table_cols = set(getattr(table_cls, "__pg_columns__", ()))
-        missing = sorted((accessed | set(self.update_of)) - table_cols)
+        missing = sorted(
+            (accessed | set(self.update_of) | _when_referenced_cols(self.when_sql)) - table_cols
+        )
         if missing:
             raise SchemaLintError(
                 f"Table {table_cls.__name__!r}: trigger {self.name!r} references "

@@ -36,13 +36,6 @@ def test_secret_column_redacts_table_create_and_patch_repr() -> None:
 
 
 @pytest.mark.unit
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "TypeAdapter(Credential).dump_json() and dump_python() serialize secret=True column "
-        "api_token in plaintext"
-    ),
-)
 def test_secret_column_redacts_pydantic_json_serialization() -> None:
     row = Credential(email="maya@dorm.pt", api_token="sk-live-super-secret")
     adapter = TypeAdapter(Credential)

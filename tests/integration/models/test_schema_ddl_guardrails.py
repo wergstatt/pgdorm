@@ -37,13 +37,6 @@ async def test_create_partition_rejects_injected_for_values_clause(dorm_db: Test
     assert len(remaining) == len(env.bookings)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "CustomType.pg_type is interpolated unquoted into CREATE TABLE DDL, "
-        "creating an undeclared smuggled_col column in live PostgreSQL"
-    ),
-)
 async def test_custom_type_rejects_ddl_fragment_injection(pg_db: TestDB) -> None:
     with pytest.raises(pg.SchemaLintError):  # noqa: PT012
 
@@ -59,13 +52,6 @@ async def test_custom_type_rejects_ddl_fragment_injection(pg_db: TestDB) -> None
         await pg_db.create_all(CustomTypeTarget)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "TypeDecorator.impl with a custom: prefix bypasses type validation and "
-        "injects an undeclared column into CREATE TABLE DDL in live PostgreSQL"
-    ),
-)
 async def test_type_decorator_impl_rejects_ddl_fragment_injection(pg_db: TestDB) -> None:
     class InjectedDecorator(pg.TypeDecorator[str, str]):
         impl = "custom:text, dec_smuggled_col text DEFAULT current_user"
@@ -85,13 +71,6 @@ async def test_type_decorator_impl_rejects_ddl_fragment_injection(pg_db: TestDB)
         await pg_db.create_all(DecoratorTarget)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "pg.server_default interpolates unvalidated SQL verbatim into CREATE TABLE DDL, "
-        "injecting an undeclared column into live PostgreSQL"
-    ),
-)
 async def test_server_default_rejects_column_breakout_fragment(pg_db: TestDB) -> None:
     with pytest.raises((pg.SchemaLintError, ValueError)):  # noqa: PT012
 
@@ -104,13 +83,6 @@ async def test_server_default_rejects_column_breakout_fragment(pg_db: TestDB) ->
         await pg_db.create_all(DefaultBreakoutTarget)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "pg.Index(opclass=...) interpolates unvalidated SQL verbatim into CREATE INDEX DDL, "
-        "injecting a WHERE clause that turns a full index into a partial index in live PostgreSQL"
-    ),
-)
 async def test_index_opclass_rejects_raw_sql_fragment(pg_db: TestDB) -> None:
     with pytest.raises(pg.SchemaLintError):  # noqa: PT012
 
@@ -130,14 +102,6 @@ async def test_index_opclass_rejects_raw_sql_fragment(pg_db: TestDB) -> None:
         await pg_db.create_all(OpclassTarget)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Two tables sharing a 63-byte NAMEDATALEN prefix pass Registry.freeze() and create_all(); "
-        "PostgreSQL truncates both to one relation so inserts into the second table silently "
-        "persist into and are read back from the first table"
-    ),
-)
 async def test_schema_set_rejects_sixty_three_byte_table_name_collision(pg_db: TestDB) -> None:
     with pytest.raises(pg.SchemaLintError):  # noqa: PT012
 
@@ -201,13 +165,6 @@ async def test_transaction_pool_mode_rejects_delete_rows_temp_table_in_create_al
             await tx_pool.create_all(SessionTempBuffer)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Combining pg.pk() with TemporalPrimaryKey silently drops PRIMARY KEY on the ID column "
-        "in PostgreSQL, persisting duplicate ID rows while __pg_pk_order__ still names the ID"
-    ),
-)
 async def test_dual_column_pk_and_temporal_primary_key_rejected(pg_db: TestDB) -> None:
     with pytest.raises(pg.SchemaLintError):  # noqa: PT012
 
@@ -241,13 +198,6 @@ async def test_dual_column_pk_and_temporal_primary_key_rejected(pg_db: TestDB) -
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "@pg.function(schema='_pgdorm') and @pg.trigger_function(schema='_pgdorm') bypass "
-        "the _pgdorm schema reservation and create user routines inside _pgdorm in PostgreSQL"
-    ),
-)
 async def test_routines_and_triggers_reject_reserved_pgdorm_schema(pg_db: TestDB) -> None:
     try:
         with pytest.raises(pg.SchemaLintError):  # noqa: PT012
@@ -276,13 +226,6 @@ async def test_routines_and_triggers_reject_reserved_pgdorm_schema(pg_db: TestDB
         await pg_db.drop_schema("_pgdorm", if_exists=True, cascade=True)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "pg.col(secret=True, default=...) embeds the plaintext secret literal into "
-        "CREATE TABLE DEFAULT DDL and pg_attrdef in PostgreSQL"
-    ),
-)
 async def test_secret_column_rejects_plaintext_default_literal_in_ddl(pg_db: TestDB) -> None:
     with pytest.raises(pg.SchemaLintError):  # noqa: PT012
 
@@ -294,13 +237,6 @@ async def test_secret_column_rejects_plaintext_default_literal_in_ddl(pg_db: Tes
         assert all("plain-secret-in-ddl" not in sql for sql in ddls)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "pg.col(default=...) accepts mutable bytearray, BaseModel, and dataclass instances "
-        "without isolation, so mutating one row corrupts subsequent rows persisted to PostgreSQL"
-    ),
-)
 async def test_mutable_model_and_bytearray_defaults_rejected_without_default_factory(
     pg_db: TestDB,
 ) -> None:
@@ -331,14 +267,6 @@ async def test_mutable_model_and_bytearray_defaults_rejected_without_default_fac
         assert inserted.box.items == ["x"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Duplicate inline+table FK, 63-byte column collisions, 63-byte 2D-array ndims check "
-        "collisions, multi-table composite FKs, empty PartitionBy, single-col TemporalPrimaryKey, "
-        "and nullable pg.pk() bypass SchemaLintError and fail only at PostgreSQL execution"
-    ),
-)
 async def test_schema_lint_rejects_duplicate_fk_long_col_ndims_and_structural_errors(
     pg_db: TestDB,
 ) -> None:
@@ -436,13 +364,6 @@ async def test_schema_lint_rejects_duplicate_fk_long_col_ndims_and_structural_er
         await pg_db.create_all(NullablePkTable)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "validate_schema_set keys temp tables by (schema, name) even though PostgreSQL places "
-        "all temp tables in pg_temp, allowing colliding temp tables to silently no-op in create_all"
-    ),
-)
 async def test_schema_set_rejects_colliding_temp_tables_across_schemas(pg_db: TestDB) -> None:
     with pytest.raises(pg.SchemaLintError):  # noqa: PT012
 

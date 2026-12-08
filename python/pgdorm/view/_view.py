@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, ClassVar, get_type_hints
+from typing import Any, ClassVar, assert_never, get_type_hints
 
 from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.enums import IndexMethod, IndexOrder, JoinKind
@@ -12,9 +12,11 @@ from pgdorm.model import (
     Table,
     camel_to_snake,
     col,
+    compile_static_select_sql,
     extract_class_annotations,
     resolve_constraints,
     resolve_pg_type,
+    validate_reserved_schema,
 )
 from pgdorm.query import AllTableCols, Select, SelectedCols, SelectedExprs
 from pgdorm.query import compile as compile_query
@@ -47,15 +49,15 @@ def _table_map_for_select(query: Select[object]) -> tuple[dict[str, type[Table]]
     if hasattr(src, "table"):
         tbl: type[Table] = getattr(src, "table", Table)
         alias = str(getattr(src, "alias", None) or tbl.__pg_table__)
-        tables[alias] = tbl
-        tables[tbl.__pg_table__] = tbl
+        tables[alias] = tables[tbl.__pg_table__] = tbl
     for join in query._joins:
+        if join.kind in (JoinKind.RIGHT, JoinKind.FULL):
+            nullable_aliases.update(tables)
         target = join.target
         if hasattr(target, "table"):
             jtbl: type[Table] = getattr(target, "table", Table)
             jalias = str(getattr(target, "alias", None) or jtbl.__pg_table__)
-            tables[jalias] = jtbl
-            tables[jtbl.__pg_table__] = jtbl
+            tables[jalias] = tables[jtbl.__pg_table__] = jtbl
             if join.kind in (JoinKind.LEFT, JoinKind.FULL):
                 nullable_aliases.add(jalias)
                 nullable_aliases.add(jtbl.__pg_table__)
@@ -82,41 +84,42 @@ def extract_projection(
     query: Select[object],
 ) -> tuple[tuple[str, str | None, bool | None], ...]:
     """Return `(name, pg_type, nullable)` for every projected column of `query`."""
-    proj = query._projection
     tables, nullable_aliases = _table_map_for_select(query)
-    if isinstance(proj, AllTableCols):
-        src = query._source
-        if not hasattr(src, "table"):
-            raise SchemaLintError(
-                f"View {cls_name!r}: __query__() must project explicit columns or a Table."
+    match query._projection:
+        case AllTableCols():
+            src = query._source
+            if not hasattr(src, "table"):
+                raise SchemaLintError(
+                    f"View {cls_name!r}: __query__() must project explicit columns or a Table."
+                )
+            tbl: type[Table] = getattr(src, "table", Table)
+            return tuple(
+                (
+                    (c := tbl.__pg_columns__[n]).name,
+                    c.pg_type,
+                    c.nullable or (tbl.__pg_table__ in nullable_aliases),
+                )
+                for n in tbl.__pg_column_order__
             )
-        tbl: type[Table] = getattr(src, "table", Table)
-        return tuple(
-            (
-                tbl.__pg_columns__[n].name,
-                tbl.__pg_columns__[n].pg_type,
-                tbl.__pg_columns__[n].nullable,
+        case SelectedCols(cols=cols, pg_types=pg_types):
+            return tuple(
+                (name, (pg_types[idx] if idx < len(pg_types) else None) or pg_t, nullable)
+                for idx, (qual, name) in enumerate(cols)
+                for pg_t, nullable in (_lookup_col_info(tables, nullable_aliases, qual, name),)
             )
-            for n in tbl.__pg_column_order__
-        )
-    if isinstance(proj, SelectedCols):
-        out: list[tuple[str, str | None, bool | None]] = []
-        for idx, (qual, name) in enumerate(proj.cols):
-            pg_t, nullable = _lookup_col_info(tables, nullable_aliases, qual, name)
-            explicit_t = proj.pg_types[idx] if idx < len(proj.pg_types) else None
-            out.append((name, explicit_t or pg_t, nullable))
-        return tuple(out)
-    assert isinstance(proj, SelectedExprs)
-    out = []
-    for idx, (col_name, pg_t) in enumerate(proj.meta):
-        if not col_name:
-            raise SchemaLintError(
-                f"View {cls_name!r}: projected expression at position {idx} has no column name; "
-                "use .alias('<name>')."
-            )
-        src_t, nullable = _lookup_col_info(tables, nullable_aliases, None, col_name)
-        out.append((col_name, pg_t or src_t, nullable))
-    return tuple(out)
+        case SelectedExprs(meta=meta):
+            out: list[tuple[str, str | None, bool | None]] = []
+            for idx, (col_name, pg_t) in enumerate(meta):
+                if not col_name:
+                    raise SchemaLintError(
+                        f"View {cls_name!r}: projected expression at position {idx} has no "
+                        "column name; use .alias('<name>')."
+                    )
+                src_t, nullable = _lookup_col_info(tables, nullable_aliases, None, col_name)
+                out.append((col_name, pg_t or src_t, nullable))
+            return tuple(out)
+        case _ as unreachable:
+            assert_never(unreachable)
 
 
 def lint_view_projection(
@@ -149,16 +152,17 @@ def lint_view_projection(
 
 
 def _find_view_schema(mro: tuple[type, ...]) -> str | None:
-    for base in mro[1:]:
-        if base is View or base is Table:
-            continue
-        if (
-            issubclass(base, View)
+    return next(
+        (
+            sch
+            for base in mro[1:]
+            if base not in (View, Table)
+            and issubclass(base, View)
             and getattr(base, "__pg_abstract__", False)
             and (sch := getattr(base, "__pg_schema__", None)) is not None
-        ):
-            return sch
-    return None
+        ),
+        None,
+    )
 
 
 def _build_view_columns(cls: type[View]) -> tuple[dict[str, ColBase], tuple[str, ...]]:
@@ -193,8 +197,7 @@ def _validate_view_schema(cls_name: str, schema: str | None, mro: tuple[type, ..
             f'View {cls_name!r}: explicit `schema="..."` is required '
             "(or inherit from an abstract View base)."
         )
-    if resolved == "_pgdorm":
-        raise SchemaLintError(f"View {cls_name!r}: schema '_pgdorm' is reserved for pgdorm.")
+    validate_reserved_schema(f"View {cls_name!r}", resolved)
     return resolved
 
 
@@ -248,12 +251,9 @@ class View(Table, abstract=True):
         cls.__pg_table__ = camel_to_snake(cls.__name__)
         columns, order = _build_view_columns(cls)
         cls.__pg_columns__ = columns
-        cls.__pg_column_order__ = order
-        cls.__pg_own_columns__ = order
-        cls.__pg_resolved_fks__ = ()
-        cls.__pg_resolved_uniques__ = ()
-        cls.__pg_resolved_indexes__ = ()
-        cls.__pg_resolved_temporal__ = ()
+        cls.__pg_column_order__ = cls.__pg_own_columns__ = order
+        cls.__pg_resolved_fks__ = cls.__pg_resolved_uniques__ = ()
+        cls.__pg_resolved_indexes__ = cls.__pg_resolved_temporal__ = ()
         query = cls.__query__()
         if not isinstance(query, Select):
             raise SchemaLintError(
@@ -308,14 +308,14 @@ class MaterializedView(View, abstract=True):
 
 
 def validate_refresh_concurrently(view_cls: type[MaterializedView]) -> None:
-    """Lint that `REFRESH MATERIALIZED VIEW CONCURRENTLY` has a non-partial UNIQUE index."""
-    has_full_unique = any(
-        idx.unique and idx.where_sql is None for idx in view_cls.__pg_resolved_indexes__
-    )
-    if not has_full_unique:
+    """Lint that `REFRESH MATERIALIZED VIEW CONCURRENTLY` has a non-partial column UNIQUE index."""
+    if not any(
+        idx.unique and idx.where_sql is None and not idx.exprs
+        for idx in view_cls.__pg_resolved_indexes__
+    ):
         raise SchemaLintError(
             f"MaterializedView {view_cls.__name__!r}: refresh(concurrently=True) requires "
-            "at least one pg.Index(..., unique=True) without a WHERE clause."
+            "at least one column-only pg.Index(..., unique=True) without a WHERE clause."
         )
 
 
@@ -344,7 +344,7 @@ def compile_create_view(
     """Compile CREATE [MATERIALIZED] VIEW, indexes (for matviews), and optional COMMENT DDL."""
     schema = view_cls.__pg_schema__ or "public"
     name = view_cls.__pg_table__
-    query_sql = compile_query(view_cls.__query__(), search_path=schema).sql
+    query_sql = compile_static_select_sql(view_cls.__query__(), compile_query, search_path=schema)
     ddls: list[RustCompiledDdl] = []
     if view_cls.__pg_is_materialized_view__:
         ddls.append(
@@ -356,34 +356,31 @@ def compile_create_view(
                 if_not_exists=if_not_exists,
             )
         )
-        for idx in view_cls.__pg_resolved_indexes__:
-            spec = _CreateIndexSpec(
-                schema=schema,
-                table=name,
-                name=idx.name,
-                columns=list(idx.columns),
-                column_orders=list(idx.column_orders),
-                unique=idx.unique,
-                nulls_not_distinct=idx.nulls_not_distinct,
-                concurrently=False,
-                where_sql=idx.where_sql,
-                using=idx.using,
-                opclass=idx.opclass,
-                exprs=list(idx.exprs),
-            )
-            ddls.append(RustCompiledDdl.create_index(spec))
-        if view_cls.__pg_comment__ is not None:
-            ddls.append(
-                RustCompiledDdl.set_comment(
-                    "materialized_view", schema, name, None, view_cls.__pg_comment__
+        ddls.extend(
+            RustCompiledDdl.create_index(
+                _CreateIndexSpec(
+                    schema=schema,
+                    table=name,
+                    name=idx.name,
+                    columns=list(idx.columns),
+                    column_orders=list(idx.column_orders),
+                    unique=idx.unique,
+                    nulls_not_distinct=idx.nulls_not_distinct,
+                    concurrently=False,
+                    where_sql=idx.where_sql,
+                    using=idx.using,
+                    opclass=idx.opclass,
+                    exprs=list(idx.exprs),
                 )
             )
-        return ddls
-    ddls.append(RustCompiledDdl.create_view(schema, name, query_sql, or_replace=or_replace))
-    if view_cls.__pg_comment__ is not None:
-        ddls.append(
-            RustCompiledDdl.set_comment("view", schema, name, None, view_cls.__pg_comment__)
+            for idx in view_cls.__pg_resolved_indexes__
         )
+        kind = "materialized_view"
+    else:
+        ddls.append(RustCompiledDdl.create_view(schema, name, query_sql, or_replace=or_replace))
+        kind = "view"
+    if view_cls.__pg_comment__ is not None:
+        ddls.append(RustCompiledDdl.set_comment(kind, schema, name, None, view_cls.__pg_comment__))
     return ddls
 
 

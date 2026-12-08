@@ -1,5 +1,6 @@
 import hashlib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from enum import Enum
 from typing import Protocol
 
@@ -12,10 +13,12 @@ from pgdorm.model._auto_ident import (
     auto_temporal_ident,
     auto_uq_ident,
 )
-from pgdorm.model._columns import ColBase
+from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._constraints import (
     Check,
     ColRefArg,
+    DiscriminatedRootInfo,
+    DiscriminatorSpec,
     ForeignKey,
     Generated,
     Index,
@@ -32,7 +35,7 @@ from pgdorm.model._constraints import (
     _IndexOrder,
     canonical_index_order,
 )
-from pgdorm.model._defaults import ForeignKeySpec, GeneratedSpec
+from pgdorm.model._defaults import ForeignKeySpec, GeneratedSpec, _FieldSpec
 from pgdorm.model._expr import ExprBase
 from pgdorm.model._expr_ops import OrderSpec
 from pgdorm.model._ir_specs import (
@@ -43,22 +46,22 @@ from pgdorm.model._ir_specs import (
     ResolvedUnique,
     TableIrSpec,
 )
-from pgdorm.model._types import SchemaLintError, TableRef
+from pgdorm.model._types import (
+    ResolvedColType,
+    SchemaLintError,
+    TableRef,
+    TypeFormLike,
+    resolve_pg_type,
+)
 
 
-class _HookOwner(Protocol):
-    __name__: str
-
-
-class FkNamingOwner(Protocol):
-    __name__: str
-    __pg_read_only__: bool
-    __pg_temp_mode__: OnCommit | None
-
-
-def enforces_fk_names(cls: FkNamingOwner) -> bool:
-    """Read-only and temp tables mirror external or staging shapes whose names pgdorm can't own."""
+def _enforces_fk_names(cls: SchemaTableCls) -> bool:
     return not cls.__pg_read_only__ and cls.__pg_temp_mode__ is None
+
+
+def pg_ident_key(name: str) -> bytes:
+    """PostgreSQL 63-byte NAMEDATALEN prefix used for catalog identifier collision checks."""
+    return name.encode("utf-8")[:63]
 
 
 def validate_identifier(kind: str, owner: str, name: str) -> None:
@@ -91,17 +94,17 @@ def validate_unique_nulls(
                 f"{owner}.{target_desc}: `nulls=` is only valid when `unique=True`."
             )
         return False
-    if guarded:
-        return nulls is UniqueNulls.NOT_DISTINCT
-    if nullable and nulls is None:
-        raise SchemaLintError(
-            f"{owner}.{target_desc}: UNIQUE on nullable column(s) must specify "
-            "`nulls=pg.enums.UniqueNulls.DISTINCT` or `pg.enums.UniqueNulls.NOT_DISTINCT`."
-        )
-    if not nullable and nulls is not None:
-        raise SchemaLintError(
-            f"{owner}.{target_desc}: `nulls=` is redundant when all UNIQUE columns are NOT NULL."
-        )
+    if not guarded:
+        if nullable and nulls is None:
+            raise SchemaLintError(
+                f"{owner}.{target_desc}: UNIQUE on nullable column(s) must specify "
+                "`nulls=pg.enums.UniqueNulls.DISTINCT` or `pg.enums.UniqueNulls.NOT_DISTINCT`."
+            )
+        if not nullable and nulls is not None:
+            raise SchemaLintError(
+                f"{owner}.{target_desc}: `nulls=` is redundant when all UNIQUE columns "
+                "are NOT NULL."
+            )
     return nulls is UniqueNulls.NOT_DISTINCT
 
 
@@ -121,31 +124,36 @@ def validate_fk_column_name(
     )
 
 
+def _require_type_table_enum(
+    cls_name: str, local_name: str, enum_type: type[Enum] | None, ref_owner: TableRef
+) -> type[Enum]:
+    expected_enum: type[Enum] | None = getattr(ref_owner, "__pg_type_enum__", None)
+    assert expected_enum is not None
+    if enum_type is not expected_enum:
+        raise SchemaLintError(
+            f"{cls_name}.{local_name}: foreign key to TypeTable {ref_owner.__name__!r} "
+            f"must be annotated with Col[{expected_enum.__name__}] "
+            f"(or Col[{expected_enum.__name__} | None])."
+        )
+    return expected_enum
+
+
 def validate_table_fk_type_table(
-    cls: FkNamingOwner,
+    cls: SchemaTableCls,
     local_cols: tuple[str, ...],
     local_ref: ColBase,
     ref_owner: TableRef,
     ref_cols: tuple[str, ...],
 ) -> None:
-    cls_name = cls.__name__
-    for local_name, ref_name in zip(local_cols, ref_cols, strict=True):
-        if enforces_fk_names(cls):
-            validate_fk_column_name(cls_name, local_name, ref_owner.__pg_table__, ref_name)
-    if not getattr(ref_owner, "__pg_is_type_table__", False) or len(local_cols) != 1:
-        return
-    local_name = local_cols[0]
-    expected_enum = getattr(ref_owner, "__pg_type_enum__", None)
-    if local_ref.enum_type is not expected_enum:
-        enum_name = expected_enum.__name__ if expected_enum is not None else "Enum"
-        raise SchemaLintError(
-            f"{cls_name}.{local_name}: foreign key to TypeTable {ref_owner.__name__!r} "
-            f"must be annotated with Col[{enum_name}] (or Col[{enum_name} | None])."
-        )
+    if _enforces_fk_names(cls):
+        for local_name, ref_name in zip(local_cols, ref_cols, strict=True):
+            validate_fk_column_name(cls.__name__, local_name, ref_owner.__pg_table__, ref_name)
+    if getattr(ref_owner, "__pg_is_type_table__", False) and len(local_cols) == 1:
+        _require_type_table_enum(cls.__name__, local_cols[0], local_ref.enum_type, ref_owner)
 
 
 def invoke_table_hook[R](
-    cls: _HookOwner, hook_name: str, call: Callable[[], Sequence[R]]
+    cls: SchemaTableCls, hook_name: str, call: Callable[[], Sequence[R]]
 ) -> Sequence[R]:
     if hook_name not in cls.__dict__:
         return ()
@@ -170,13 +178,10 @@ def resolve_col_ref(cls_name: str, ref: ColBase, columns: dict[str, ColBase]) ->
     return ref.name
 
 
-def resolve_generated_columns(
-    cls_name: str,
-    raw_items: Sequence[Generated],
-    columns: dict[str, ColBase],
-) -> None:
+def resolve_generated(cls: SchemaTableCls, columns: dict[str, ColBase]) -> None:
+    cls_name = cls.__name__
     seen_gen: set[str] = set()
-    for item in raw_items:
+    for item in invoke_table_hook(cls, "__generated__", cls.__generated__):
         if not isinstance(item, Generated):
             raise TypeError(
                 f"{cls_name}.__generated__() items must be pg.Generated(...), got {item!r}"
@@ -210,39 +215,75 @@ def validate_partition_by(
 ) -> PartitionBy:
     if existing is not None:
         raise SchemaLintError(f"{cls_name}: duplicate PartitionBy in __constraints__.")
+    if not constraint.columns:
+        raise SchemaLintError(f"PartitionBy on {cls_name!r} requires at least one column.")
     for pcol in constraint.columns:
         if pcol not in columns:
             raise SchemaLintError(f"PartitionBy on {cls_name!r} references unknown column {pcol!r}")
     return constraint
 
 
-def register_constraint_name(cls_name: str, table_name: str, cname: str, seen: set[str]) -> None:
-    if cname in seen:
+def register_constraint_name(cls_name: str, table_name: str, cname: str, seen: set[bytes]) -> None:
+    key = pg_ident_key(cname)
+    if key in seen:
         raise SchemaLintError(
             f"Duplicate constraint name {cname!r} on table {cls_name!r} ({table_name!r})."
         )
-    seen.add(cname)
+    seen.add(key)
 
 
-def collect_inline_fks(
-    table_name: str, columns: dict[str, ColBase], order: list[str]
-) -> list[ResolvedForeignKey]:
-    return [
-        ResolvedForeignKey(
-            name=auto_fk_ident(table_name, (c.name,), c.fk.ref_table, (c.fk.ref_column,)),
-            columns=(c.name,),
-            ref_schema=c.fk.ref_schema,
-            ref_table=c.fk.ref_table,
-            ref_columns=(c.fk.ref_column,),
-            on_delete=c.fk.on_delete,
-            auto_index=c.fk.auto_index,
-            deferrable=c.fk.deferrable,
-            initially_deferred=c.fk.initially_deferred,
-            enforced=c.fk.enforced,
-        )
-        for col_name in order
-        if (c := columns[col_name]).fk is not None
-    ]
+def _fk_from_spec(table_name: str, col_name: str, fk: ForeignKeySpec) -> ResolvedForeignKey:
+    return ResolvedForeignKey(
+        name=auto_fk_ident(table_name, (col_name,), fk.ref_table, (fk.ref_column,)),
+        columns=(col_name,),
+        ref_schema=fk.ref_schema,
+        ref_table=fk.ref_table,
+        ref_columns=(fk.ref_column,),
+        on_delete=fk.on_delete,
+        auto_index=fk.auto_index,
+        deferrable=fk.deferrable,
+        initially_deferred=fk.initially_deferred,
+        enforced=fk.enforced,
+    )
+
+
+def _seed_column_and_inline_constraints(
+    cls: SchemaTableCls,
+    columns: dict[str, ColBase],
+    order: list[str],
+    seen_constraint_names: set[bytes],
+    seen_index_names: dict[str, str],
+) -> tuple[list[ResolvedForeignKey], list[ResolvedIndex]]:
+    table_name, cls_name = cls.__pg_table__, cls.__name__
+    for chk in cls.__pg_resolved_checks__:
+        if chk.name is not None:  # pragma: no branch
+            register_constraint_name(cls_name, table_name, chk.name, seen_constraint_names)
+    seen_cols: set[bytes] = set()
+    fks: list[ResolvedForeignKey] = []
+    indexes: list[ResolvedIndex] = []
+    for col_name in order:
+        col_key = pg_ident_key(col_name)
+        if col_key in seen_cols:
+            raise SchemaLintError(
+                f"Duplicate 63-byte PostgreSQL column name {col_name!r} on {cls_name!r}."
+            )
+        seen_cols.add(col_key)
+        c = columns[col_name]
+        if (len(c.pg_type) - len(c.pg_type.rstrip("[]"))) // 2 >= 2:
+            register_constraint_name(
+                cls_name, table_name, f"ck_{table_name}_{c.name}_ndims", seen_constraint_names
+            )
+        if c.fk is not None:
+            rfk = _fk_from_spec(table_name, c.name, c.fk)
+            if c.fk.ref_type_table is None:
+                assert rfk.name is not None
+                register_constraint_name(cls_name, table_name, rfk.name, seen_constraint_names)
+            fks.append(rfk)
+        if c.indexed:
+            ix_name = auto_ix_ident(table_name, (c.name,))
+            seen_index_names[ix_name] = format_index_details((c.name,))
+            indexes.append(ResolvedIndex(name=ix_name, columns=(c.name,)))
+    return fks, indexes
 
 
 def format_index_details(
@@ -260,22 +301,6 @@ def format_index_details(
     return ", ".join(parts)
 
 
-def collect_inline_col_constraints(
-    table_name: str,
-    columns: dict[str, ColBase],
-    order: list[str],
-    seen_index_names: dict[str, str],
-) -> list[ResolvedIndex]:
-    indexes: list[ResolvedIndex] = []
-    for col_name in order:
-        c = columns[col_name]
-        if c.indexed:
-            ix_name = auto_ix_ident(table_name, (c.name,))
-            seen_index_names[ix_name] = format_index_details((c.name,))
-            indexes.append(ResolvedIndex(name=ix_name, columns=(c.name,)))
-    return indexes
-
-
 def validate_unlogged_table(
     cls_name: str, *, unlogged: bool, temp: bool, partitioned: bool
 ) -> None:
@@ -289,20 +314,19 @@ def validate_unlogged_table(
 
 
 def resolve_self_fks(
-    cls: FkNamingOwner,
+    cls: SchemaTableCls,
     table_name: str,
     schema_name: str | None,
     columns: dict[str, ColBase],
     order: list[str],
     pk_order: tuple[str, ...],
-    seen_constraint_names: set[str],
+    seen_constraint_names: set[bytes],
 ) -> list[ResolvedForeignKey]:
     out: list[ResolvedForeignKey] = []
     cls_name = cls.__name__
     for col_name in order:
         c = columns[col_name]
-        sfk = c.self_fk
-        if sfk is None:
+        if (sfk := c.self_fk) is None:
             continue
         if sfk.ref_column is not None:
             if sfk.ref_column not in columns:
@@ -318,7 +342,7 @@ def resolve_self_fks(
                     "(or pass target_col=...)."
                 )
             ref_col = pk_order[0]
-        if enforces_fk_names(cls):
+        if _enforces_fk_names(cls):
             validate_fk_column_name(cls_name, c.name, table_name, ref_col)
         c.fk = ForeignKeySpec(
             ref_table=table_name,
@@ -330,22 +354,10 @@ def resolve_self_fks(
             initially_deferred=sfk.initially_deferred,
             enforced=sfk.enforced,
         )
-        fk_name = auto_fk_ident(table_name, (c.name,), table_name, (ref_col,))
-        register_constraint_name(cls_name, table_name, fk_name, seen_constraint_names)
-        out.append(
-            ResolvedForeignKey(
-                name=fk_name,
-                columns=(c.name,),
-                ref_schema=schema_name,
-                ref_table=table_name,
-                ref_columns=(ref_col,),
-                on_delete=sfk.on_delete,
-                auto_index=sfk.auto_index,
-                deferrable=sfk.deferrable,
-                initially_deferred=sfk.initially_deferred,
-                enforced=sfk.enforced,
-            )
-        )
+        rfk = _fk_from_spec(table_name, c.name, c.fk)
+        assert rfk.name is not None
+        register_constraint_name(cls_name, table_name, rfk.name, seen_constraint_names)
+        out.append(rfk)
     return out
 
 
@@ -390,10 +402,6 @@ class InheritanceTableCls[TableClsT: TableRef](SchemaTableCls, Protocol):
     __pg_cti_variants__: dict[Enum, TableClsT]
 
 
-def _register_constraint_name(cls: SchemaTableCls, cname: str, seen: set[str]) -> None:
-    register_constraint_name(cls.__name__, cls.__pg_table__, cname, seen)
-
-
 def _resolve_foreign_key_constraint(
     cls: SchemaTableCls,
     constraint: ForeignKey,
@@ -409,6 +417,10 @@ def _resolve_foreign_key_constraint(
                 f"ForeignKey referenced columns must be Col descriptors, got {type(rc).__name__}"
             )
     ref_owner: TableRef = fk_ref_cols[0].owner
+    if any(c.owner is not ref_owner for c in fk_ref_cols[1:]):
+        raise SchemaLintError(
+            f"Composite ForeignKey on {cls.__name__!r} must reference columns from a single table."
+        )
     ref_cols = tuple(c.name for c in fk_ref_cols)
     validate_table_fk_type_table(cls, local_cols, constraint.local_refs[0], ref_owner, ref_cols)
     match constraint.on_delete:
@@ -433,45 +445,44 @@ def _resolve_foreign_key_constraint(
     )
 
 
+def _expr_slug(expr_sql: str) -> str:
+    return f"expr_{hashlib.blake2b(expr_sql.encode(), digest_size=4).hexdigest()}"
+
+
 def _resolve_index_col(
     cls: SchemaTableCls,
     item: IndexColArg,
     columns: dict[str, ColBase],
     resolve_ref: Callable[[ColRefArg], str],
 ) -> tuple[str, IndexOrder, str | None]:
-    if isinstance(item, _IndexOrder):
-        return (
-            resolve_ref(item.col_ref),
-            canonical_index_order(
-                desc=item.desc, nulls_first=item.nulls_first, nulls_last=item.nulls_last
-            ),
-            None,
-        )
-    if isinstance(item, OrderSpec):
-        if not item.column:
-            raise SchemaLintError(
-                f"Index on table {cls.__name__!r} only accepts column references in OrderSpec."
+    match item:
+        case _IndexOrder(col_ref=ref, desc=d, nulls_first=nf, nulls_last=nl):
+            return (
+                resolve_ref(ref),
+                canonical_index_order(desc=d, nulls_first=nf, nulls_last=nl),
+                None,
             )
-        if item.column not in columns:
-            raise SchemaLintError(
-                f"Index on {cls.__name__!r} references unknown column {item.column!r}"
+        case OrderSpec(column=col_name, descending=d, nulls_first=nf, nulls_last=nl):
+            if not col_name:
+                raise SchemaLintError(
+                    f"Index on table {cls.__name__!r} only accepts column references in OrderSpec."
+                )
+            if col_name not in columns:
+                raise SchemaLintError(
+                    f"Index on {cls.__name__!r} references unknown column {col_name!r}"
+                )
+            return (
+                col_name,
+                canonical_index_order(desc=d, nulls_first=nf, nulls_last=nl),
+                None,
             )
-        return (
-            item.column,
-            canonical_index_order(
-                desc=item.descending, nulls_first=item.nulls_first, nulls_last=item.nulls_last
-            ),
-            None,
-        )
-    if isinstance(item, LegacyIndexExpr):
-        expr_sql = item.expr_sql
-        slug = f"expr_{hashlib.blake2b(expr_sql.encode(), digest_size=4).hexdigest()}"
-        return (slug, item.order, expr_sql)
-    if isinstance(item, ExprBase) and not isinstance(item, ColBase):
-        expr_sql = item._rust.to_ddl_sql()
-        slug = f"expr_{hashlib.blake2b(expr_sql.encode(), digest_size=4).hexdigest()}"
-        return (slug, IndexOrder.ASC, expr_sql)
-    return (resolve_ref(item), IndexOrder.ASC, None)
+        case LegacyIndexExpr(expr_sql=sql, order=order):
+            return (_expr_slug(sql), order, sql)
+        case ExprBase():
+            sql = item._rust.to_ddl_sql()
+            return (_expr_slug(sql), IndexOrder.ASC, sql)
+        case _:
+            return (resolve_ref(item), IndexOrder.ASC, None)
 
 
 def _resolve_index_constraint(
@@ -529,11 +540,6 @@ def _resolve_index_constraint(
     )
 
 
-def resolve_generated(cls: SchemaTableCls, columns: dict[str, ColBase]) -> None:
-    raw = invoke_table_hook(cls, "__generated__", cls.__generated__)
-    resolve_generated_columns(cls.__name__, raw, columns)
-
-
 def _apply_primary_key(
     refs: tuple[ColRefArg, ...],
     columns: dict[str, ColBase],
@@ -551,22 +557,18 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
     def _resolve_ref(ref: ColRefArg) -> str:
         return resolve_col_ref(cls.__name__, ref, columns)
 
-    resolved_fks = collect_inline_fks(cls.__pg_table__, columns, order)
+    def _reg(cname: str) -> None:
+        register_constraint_name(cls.__name__, cls.__pg_table__, cname, seen_constraint_names)
+
+    seen_constraint_names: set[bytes] = set()
+    seen_index_names: dict[str, str] = {}
+    resolved_fks, resolved_indexes = _seed_column_and_inline_constraints(
+        cls, columns, order, seen_constraint_names, seen_index_names
+    )
     resolved_uniques: list[ResolvedUnique] = []
     resolved_temporal: list[ResolvedTemporal] = []
-    seen_constraint_names: set[str] = set()
-    seen_index_names: dict[str, str] = {}
-
-    for chk in cls.__pg_resolved_checks__:
-        if chk.name is not None:  # pragma: no branch
-            _register_constraint_name(cls, chk.name, seen_constraint_names)
-
-    resolved_indexes = collect_inline_col_constraints(
-        cls.__pg_table__, columns, order, seen_index_names
-    )
     explicit_pk_order: list[str] = []
-    raw_constraints = invoke_table_hook(cls, "__constraints__", cls.__constraints__)
-    for constraint in raw_constraints:
+    for constraint in invoke_table_hook(cls, "__constraints__", cls.__constraints__):
         match constraint:
             case PrimaryKey(col_refs=refs):
                 _apply_primary_key(refs, columns, _resolve_ref, explicit_pk_order)
@@ -580,7 +582,7 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
                     nulls=u_nulls,
                 )
                 uq_name = auto_uq_ident(cls.__pg_table__, ucols)
-                _register_constraint_name(cls, uq_name, seen_constraint_names)
+                _reg(uq_name)
                 resolved_uniques.append(
                     ResolvedUnique(name=uq_name, columns=ucols, nulls_not_distinct=nnd)
                 )
@@ -592,20 +594,20 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
                 )
             case Check(expr_sql=expr_sql, enforced=enforced):
                 chk_name = auto_ck_ident(cls.__pg_table__, expr_sql)
-                _register_constraint_name(cls, chk_name, seen_constraint_names)
+                _reg(chk_name)
                 cls.__pg_resolved_checks__.append(
                     ResolvedCheck(name=chk_name, expr_sql=expr_sql, enforced=enforced)
                 )
             case ForeignKey():
                 rfk = _resolve_foreign_key_constraint(cls, constraint, _resolve_ref)
                 assert rfk.name is not None
-                _register_constraint_name(cls, rfk.name, seen_constraint_names)
+                _reg(rfk.name)
                 resolved_fks.append(rfk)
             case TemporalPrimaryKey(col_refs=refs) | TemporalUnique(col_refs=refs):
                 names = tuple(_resolve_ref(ref) for ref in refs)
                 is_pk = isinstance(constraint, TemporalPrimaryKey)
                 t_name = auto_temporal_ident(cls.__pg_table__, names[:-1], names[-1], is_pk=is_pk)
-                _register_constraint_name(cls, t_name, seen_constraint_names)
+                _reg(t_name)
                 resolved_temporal.append(
                     ResolvedTemporal(
                         name=t_name,
@@ -642,6 +644,132 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
     cls.__pg_resolved_uniques__ = tuple(resolved_uniques)
     cls.__pg_resolved_indexes__ = tuple(resolved_indexes)
     cls.__pg_resolved_temporal__ = tuple(resolved_temporal)
+
+
+def validate_type_table_fk(
+    cls_name: str,
+    field_name: str,
+    resolved: ResolvedColType,
+    ref_table_cls: TableRef,
+    ref_column: str,
+) -> tuple[str, type[Enum]]:
+    """Enforce `<type_table>_id` or `<role>_<type_table>_id` naming and `Col[<Enum>]` typing."""
+    validate_fk_column_name(cls_name, field_name, ref_table_cls.__pg_table__, ref_column)
+    expected_enum = _require_type_table_enum(
+        cls_name, field_name, resolved.enum_type, ref_table_cls
+    )
+    pk_cols: Mapping[str, ColBase] = getattr(ref_table_cls, "__pg_columns__", {})
+    return pk_cols[ref_column].pg_type, expected_enum
+
+
+def resolve_discriminator_pg_type(
+    cls_name: str,
+    field_name: str,
+    resolved: ResolvedColType,
+    disc_spec: DiscriminatorSpec,
+) -> tuple[str, type[Enum]]:
+    if resolved.nullable:
+        raise SchemaLintError(f"Discriminator column {cls_name}.{field_name} cannot be nullable.")
+    if resolved.pg_type == "text" or resolved.pg_type.startswith("varchar"):
+        raise SchemaLintError(
+            f"Discriminator column {cls_name}.{field_name} cannot be a string type; "
+            f"annotate with Col[{disc_spec.enum_type.__name__}]."
+        )
+    if field_name != disc_spec.ref_column:
+        raise SchemaLintError(
+            f"Discriminator column {cls_name}.{field_name} targeting TypeTable "
+            f"{disc_spec.type_table.__name__!r} must be named {disc_spec.ref_column!r}."
+        )
+    if resolved.enum_type is not disc_spec.enum_type:
+        raise SchemaLintError(
+            f"Discriminator column {cls_name}.{field_name} must be annotated with "
+            f"Col[{disc_spec.enum_type.__name__}] (from {disc_spec.type_table.__name__})."
+        )
+    return disc_spec.pg_type, disc_spec.enum_type
+
+
+def _maybe_auto_type_table_fk[TableClsT: TableRef](
+    cls: InheritanceTableCls[TableClsT],
+    resolved: ResolvedColType,
+    spec: _FieldSpec,
+) -> _FieldSpec:
+    if (
+        cls.__pg_temp_mode__ is not None
+        or cls.__pg_read_only__
+        or spec.fk is not None
+        or spec.self_fk is not None
+        or spec.discriminator is not None
+        or spec.primary_key
+        or not getattr(resolved.enum_type, "__pg_is_type_table__", False)
+    ):
+        return spec
+    # typing-boundary: TypeTable subclasses satisfy TableRef at runtime
+    auto_tt: TableRef = resolved.enum_type  # ty: ignore[invalid-assignment]
+    return replace(
+        spec,
+        fk=ForeignKeySpec(
+            ref_table=auto_tt.__pg_table__,
+            ref_column=f"{auto_tt.__pg_table__}_id",
+            ref_schema=auto_tt.__pg_schema__,
+            on_delete=OnDelete.RESTRICT,
+            ref_type_table=auto_tt,
+        ),
+    )
+
+
+def build_and_attach_col[TableClsT: TableRef](
+    cls: InheritanceTableCls[TableClsT],
+    field_name: str,
+    ann: TypeFormLike,
+    raw_spec: _FieldSpec,
+) -> tuple[ColBase, _FieldSpec]:
+    """Single-source column resolution, linting, auto TypeTable FK, and descriptor attachment."""
+    resolved = resolve_pg_type(ann, col_origin=Col)
+    spec = _maybe_auto_type_table_fk(cls, resolved, raw_spec)
+    pg_ty, enum_ty, py_ty = resolved.pg_type, resolved.enum_type, resolved.py_type
+    if spec.discriminator is not None:
+        if isinstance(cls.__pg_inheritance__, DiscriminatedRootInfo):
+            raise SchemaLintError(
+                f"{cls.__name__}: table cannot declare more than one pg.discriminator() column."
+            )
+        pg_ty, enum_ty = resolve_discriminator_pg_type(
+            cls.__name__, field_name, resolved, spec.discriminator
+        )
+        py_ty = enum_ty
+        cls.__pg_inheritance__ = DiscriminatedRootInfo(
+            discriminator_col=field_name, discriminator_spec=spec.discriminator
+        )
+    elif spec.fk is not None and spec.fk.ref_type_table is not None:
+        pg_ty, enum_ty = validate_type_table_fk(
+            cls.__name__, field_name, resolved, spec.fk.ref_type_table, spec.fk.ref_column
+        )
+    elif spec.fk is not None and not cls.__pg_read_only__ and cls.__pg_temp_mode__ is None:
+        validate_fk_column_name(cls.__name__, field_name, spec.fk.ref_table, spec.fk.ref_column)
+    if spec.stamp is not None and (pg_ty != "timestamptz" or resolved.nullable):
+        raise SchemaLintError(
+            f"{cls.__name__}.{field_name}: pg.{spec.stamp}_at() requires `Col[datetime]` "
+            f"(timestamptz NOT NULL), got {pg_ty!r}{' NULL' if resolved.nullable else ''}."
+        )
+    if not cls.__pg_read_only__:
+        validate_identifier("Column", f"{cls.__name__}.{field_name}", field_name)
+        validate_unique_nulls(
+            cls.__name__,
+            field_name,
+            unique=spec.unique,
+            nullable=resolved.nullable,
+            nulls=spec.nulls,
+        )
+    descriptor: ColBase = Col.from_resolved(
+        name=field_name,
+        resolved=resolved,
+        owner=cls,
+        spec=spec,
+        pg_type=pg_ty,
+        py_type=py_ty,
+        enum_type=enum_ty,
+    )
+    setattr(cls, field_name, descriptor)
+    return descriptor, spec
 
 
 def resolve_table_index_entries(cls: SchemaTableCls) -> tuple[tuple[str, str], ...]:

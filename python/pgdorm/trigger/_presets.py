@@ -12,6 +12,47 @@ def _col_name(col: ColBase | str) -> str:
     return col.name if isinstance(col, ColBase) else col
 
 
+def _preset_trigger(
+    preset_name: str,
+    events: tuple[TriggerEvent, ...],
+    slug: str,
+    body_fn: Callable[[TriggerContext[Any]], Body],  # typing-boundary: generic preset
+    *,
+    name: str | None = None,
+    for_each: TriggerLevel = TriggerLevel.ROW,
+    events_param: str = "events",
+) -> Trigger:
+    if not events:
+        raise QueryBuildError(f"triggers.{preset_name}() requires at least one TriggerEvent.")
+    for ev in events:
+        _require_enum(ev, TriggerEvent, param=events_param)
+    fn = TriggerFunction(name=name or slug, fn=body_fn, per_table_name=True)
+    return Trigger(
+        fn=fn,
+        timing=TriggerTiming.BEFORE,
+        events=events,
+        for_each=for_each,
+        name=name or f"tr_{slug}",
+    )
+
+
+def _immutable_guard_stmts(
+    tg: TriggerContext[Any],  # typing-boundary: generic preset
+    cols: tuple[str, ...],
+    message: str | None,
+    errcode: str,
+) -> Body:
+    stmts: list[Stmt] = [
+        if_(
+            tg.new.col(col).is_distinct_from(tg.old.col(col)),
+            raise_exception(message or f"column {col!r} is immutable", errcode=errcode),
+        )
+        for col in cols
+    ]
+    stmts.append(return_(tg.new))
+    return block(*stmts)
+
+
 def forbid(
     *events: TriggerEvent,
     message: str | None = None,
@@ -19,25 +60,17 @@ def forbid(
     name: str | None = None,
 ) -> Trigger:
     """Reject the given DML events on a table with `RAISE EXCEPTION`."""
-    if not events:
-        raise QueryBuildError("triggers.forbid() requires at least one TriggerEvent.")
-    for ev in events:
-        _require_enum(ev, TriggerEvent, param="events")
     ev_label = "/".join(str(ev).upper() for ev in events)
     msg = message or f"{ev_label} is forbidden on this table"
-    slug = "_".join(str(ev) for ev in events)
-    fn_name = name or f"forbid_{slug}"
-
-    def _body(_tg: TriggerContext[Any]) -> Body:  # typing-boundary: generic preset
-        return block(raise_exception(msg, errcode=errcode))
-
-    fn = TriggerFunction(name=fn_name, fn=_body, per_table_name=True)
-    return Trigger(
-        fn=fn,
-        timing=TriggerTiming.BEFORE,
-        events=events,
-        for_each=TriggerLevel.ROW,
-        name=name or f"tr_forbid_{slug}",
+    slug = f"forbid_{'_'.join(str(ev) for ev in events)}"
+    level = TriggerLevel.STATEMENT if TriggerEvent.TRUNCATE in events else TriggerLevel.ROW
+    return _preset_trigger(
+        "forbid",
+        events,
+        slug,
+        lambda _tg: block(raise_exception(msg, errcode=errcode)),
+        name=name,
+        for_each=level,
     )
 
 
@@ -51,28 +84,12 @@ def immutable_columns(
     if not cols:
         raise QueryBuildError("triggers.immutable_columns() requires at least one column.")
     col_names = tuple(_col_name(c) for c in cols)
-    fn_name = name or f"immutable_{'_'.join(col_names)}"
-
-    def _body(tg: TriggerContext[Any]) -> Body:  # typing-boundary: generic preset
-        stmts: list[Stmt] = []
-        for col in col_names:
-            msg = message or f"column {col!r} is immutable"
-            stmts.append(
-                if_(
-                    tg.new.col(col).is_distinct_from(tg.old.col(col)),
-                    raise_exception(msg, errcode=errcode),
-                )
-            )
-        stmts.append(return_(tg.new))
-        return block(*stmts)
-
-    fn = TriggerFunction(name=fn_name, fn=_body, per_table_name=True)
-    return Trigger(
-        fn=fn,
-        timing=TriggerTiming.BEFORE,
-        events=(TriggerEvent.UPDATE,),
-        for_each=TriggerLevel.ROW,
-        name=name or f"tr_immutable_{'_'.join(col_names)}",
+    return _preset_trigger(
+        "immutable_columns",
+        (TriggerEvent.UPDATE,),
+        f"immutable_{'_'.join(col_names)}",
+        lambda tg: _immutable_guard_stmts(tg, col_names, message, errcode),
+        name=name,
     )
 
 
@@ -86,32 +103,19 @@ def mutable_only(
     if not cols:
         raise QueryBuildError("triggers.mutable_only() requires at least one column.")
     allowed = frozenset(_col_name(c) for c in cols)
-    fn_name = name or f"mutable_only_{'_'.join(sorted(allowed))}"
 
     def _body(tg: TriggerContext[Any]) -> Body:  # typing-boundary: generic preset
         if tg.table is None:
             raise QueryBuildError("triggers.mutable_only() must be attached to a concrete Table.")
-        stmts: list[Stmt] = []
-        for col in tg.table.__pg_column_order__:
-            if col in allowed:
-                continue
-            msg = message or f"column {col!r} is immutable"
-            stmts.append(
-                if_(
-                    tg.new.col(col).is_distinct_from(tg.old.col(col)),
-                    raise_exception(msg, errcode=errcode),
-                )
-            )
-        stmts.append(return_(tg.new))
-        return block(*stmts)
+        locked = tuple(c for c in tg.table.__pg_column_order__ if c not in allowed)
+        return _immutable_guard_stmts(tg, locked, message, errcode)
 
-    fn = TriggerFunction(name=fn_name, fn=_body, per_table_name=True)
-    return Trigger(
-        fn=fn,
-        timing=TriggerTiming.BEFORE,
-        events=(TriggerEvent.UPDATE,),
-        for_each=TriggerLevel.ROW,
-        name=name or f"tr_mutable_only_{'_'.join(sorted(allowed))}",
+    return _preset_trigger(
+        "mutable_only",
+        (TriggerEvent.UPDATE,),
+        f"mutable_only_{'_'.join(sorted(allowed))}",
+        _body,
+        name=name,
     )
 
 
@@ -123,27 +127,15 @@ def stamp(
     name: str | None = None,
 ) -> Trigger:
     """Stamp `NEW.<col> := now()` (or `value`) before the given events."""
-    if not on:
-        raise QueryBuildError("triggers.stamp() requires at least one TriggerEvent in `on`.")
-    for ev in on:
-        _require_enum(ev, TriggerEvent, param="on")
     col_name = _col_name(col)
     stamp_expr: ExprBase = now() if value is None else value
-    fn_name = name or f"stamp_{col_name}"
-
-    def _body(tg: TriggerContext[Any]) -> Body:  # typing-boundary: generic preset
-        return block(
-            assign(tg.new.col(col_name), stamp_expr),
-            return_(tg.new),
-        )
-
-    fn = TriggerFunction(name=fn_name, fn=_body, per_table_name=True)
-    return Trigger(
-        fn=fn,
-        timing=TriggerTiming.BEFORE,
-        events=on,
-        for_each=TriggerLevel.ROW,
-        name=name or f"tr_stamp_{col_name}",
+    return _preset_trigger(
+        "stamp",
+        on,
+        f"stamp_{col_name}",
+        lambda tg: block(assign(tg.new.col(col_name), stamp_expr), return_(tg.new)),
+        name=name,
+        events_param="on",
     )
 
 
@@ -162,31 +154,18 @@ def write_protect_when(
     name: str | None = None,
 ) -> Trigger:
     """Reject writes when `condition` (an `EXISTS (SELECT ...)` query or `Expr[bool]`) holds."""
-    if not events:
-        raise QueryBuildError("triggers.write_protect_when() requires at least one TriggerEvent.")
-    for ev in events:
-        _require_enum(ev, TriggerEvent, param="events")
-    fn_name = name or "write_protect_when"
 
     def _body(tg: TriggerContext[Any]) -> Body:  # typing-boundary: generic preset
-        pred: Expr[bool]
-        if isinstance(condition, Select):
-            pred = exists(condition)
-        elif isinstance(condition, Expr):
-            pred = condition
-        else:
-            pred = condition(tg)
-        ret_stmt = if_(tg.is_delete(), return_(tg.old), else_=return_(tg.new))
+        match condition:
+            case Select():
+                pred: Expr[bool] = exists(condition)
+            case Expr():
+                pred = condition
+            case _:
+                pred = condition(tg)
         return block(
             if_(pred, raise_exception(message, errcode=errcode)),
-            ret_stmt,
+            if_(tg.is_delete(), return_(tg.old), else_=return_(tg.new)),
         )
 
-    fn = TriggerFunction(name=fn_name, fn=_body, per_table_name=True)
-    return Trigger(
-        fn=fn,
-        timing=TriggerTiming.BEFORE,
-        events=events,
-        for_each=TriggerLevel.ROW,
-        name=name or "tr_write_protect_when",
-    )
+    return _preset_trigger("write_protect_when", events, "write_protect_when", _body, name=name)

@@ -74,7 +74,7 @@ def make_func_expr[R = PgValue](
 
 def make_lit_expr[T: PgValue](value: T, *, pg_type: str | None = None) -> Expr[T]:
     ty = pg_type or _infer_scalar_pg_type(value)
-    return Expr(RustExpr.param(value, ty), pg_type=ty)
+    return Expr(RustExpr.param(value, ty), pg_type=ty, is_null_lit=value is None)
 
 
 @overload
@@ -122,9 +122,9 @@ def _json_default(obj: object) -> JsonValue:
         return str(obj)
     if isinstance(obj, Enum):
         val: object = obj.value
-        if val is None or isinstance(val, (bool, int, float, str)):
-            return val
-        return _json_default(val)
+        return (
+            val if val is None or isinstance(val, (bool, int, float, str)) else _json_default(val)
+        )
     if isinstance(obj, _ModelDumpable):
         return obj.model_dump(mode="json")
     if is_dataclass(obj) and not isinstance(obj, type):
@@ -135,58 +135,49 @@ def _json_default(obj: object) -> JsonValue:
 # typing-boundary: accepts arbitrary Pydantic models, dataclasses, or JSON-serializable values
 def dump_json(obj: object) -> str:
     """Serialize Python values to strict RFC 8259 JSON (rejecting NaN/Infinity, O8)."""
-    if isinstance(obj, _ModelDumpable):
-        obj = obj.model_dump(mode="json")
-    elif is_dataclass(obj) and not isinstance(obj, type):
-        obj = asdict(obj)
+    if isinstance(obj, _ModelDumpable) or (is_dataclass(obj) and not isinstance(obj, type)):
+        obj = _json_default(obj)
     return json.dumps(obj, default=_json_default, allow_nan=False)
+
+
+def _kv_rust_args(items: Sequence[tuple[str, ExprArg]]) -> list[RustExpr]:
+    return [arg for k, v in items for arg in (RustExpr.param(k, "text"), _to_rust_arg(v))]
 
 
 def json_object(**fields: ExprArg) -> Expr[JsonObject]:
     """Build a PostgreSQL `json_build_object(...)` expression, auto-chunking >50 fields."""
     items = list(fields.items())
     if len(items) <= _MAX_JSON_OBJECT_FIELDS:
-        args: list[RustExpr] = []
-        for k, v in items:
-            args.append(RustExpr.param(k, "text"))
-            args.append(_to_rust_arg(v))
-        return Expr(RustExpr.func("json_build_object", args), pg_type="json")
-    chunks: list[RustExpr] = []
-    for i in range(0, len(items), _MAX_JSON_OBJECT_FIELDS):
-        chunk_args: list[RustExpr] = []
-        for k, v in items[i : i + _MAX_JSON_OBJECT_FIELDS]:
-            chunk_args.append(RustExpr.param(k, "text"))
-            chunk_args.append(_to_rust_arg(v))
-        chunks.append(RustExpr.func("jsonb_build_object", chunk_args))
+        return Expr(RustExpr.func("json_build_object", _kv_rust_args(items)), pg_type="json")
+    chunks = [
+        RustExpr.func("jsonb_build_object", _kv_rust_args(items[i : i + _MAX_JSON_OBJECT_FIELDS]))
+        for i in range(0, len(items), _MAX_JSON_OBJECT_FIELDS)
+    ]
     acc = chunks[0]
     for nxt in chunks[1:]:
         acc = RustExpr.binary(acc, "||", nxt)
     return Expr(RustExpr.cast(acc, "json"), pg_type="json")
 
 
-def _to_jsonpath_arg(path: str | ExprArg) -> RustExpr:
-    if isinstance(path, str):
-        return RustExpr.param(path, "jsonpath")
-    return _to_rust_arg(path)
-
-
-def _jsonb_path_args(
+def _jsonb_path_expr[R](
+    fn: str,
+    pg_type: str,
     target: ExprArg,
     path: str | ExprArg,
     vars: Mapping[str, JsonValue] | ExprBase | None,
     silent: bool | Expr[bool] | None,
-) -> list[RustExpr]:
-    args: list[RustExpr] = [_to_rust_arg(target), _to_jsonpath_arg(path)]
+) -> Expr[R]:
+    path_arg = RustExpr.param(path, "jsonpath") if isinstance(path, str) else _to_rust_arg(path)
+    args: list[RustExpr] = [_to_rust_arg(target), path_arg]
     if vars is not None or silent is not None:
-        if vars is None:
-            args.append(RustExpr.param({}, "jsonb"))
-        elif isinstance(vars, ExprBase):
-            args.append(vars._rust)
-        else:
-            args.append(RustExpr.param(dict(vars), "jsonb"))
+        args.append(
+            vars._rust
+            if isinstance(vars, ExprBase)
+            else RustExpr.param(dict(vars) if vars is not None else {}, "jsonb")
+        )
         if silent is not None:
             args.append(_to_rust_arg(silent))
-    return args
+    return Expr(RustExpr.func(fn, args), pg_type=pg_type)
 
 
 def jsonb_path_exists(
@@ -196,8 +187,7 @@ def jsonb_path_exists(
     vars: Mapping[str, JsonValue] | ExprBase | None = None,
     silent: bool | Expr[bool] | None = None,
 ) -> Expr[bool]:
-    args = _jsonb_path_args(target, path, vars, silent)
-    return Expr(RustExpr.func("jsonb_path_exists", args), pg_type="bool")
+    return _jsonb_path_expr("jsonb_path_exists", "bool", target, path, vars, silent)
 
 
 def jsonb_path_match(
@@ -207,8 +197,7 @@ def jsonb_path_match(
     vars: Mapping[str, JsonValue] | ExprBase | None = None,
     silent: bool | Expr[bool] | None = None,
 ) -> Expr[bool]:
-    args = _jsonb_path_args(target, path, vars, silent)
-    return Expr(RustExpr.func("jsonb_path_match", args), pg_type="bool")
+    return _jsonb_path_expr("jsonb_path_match", "bool", target, path, vars, silent)
 
 
 def jsonb_path_query_array(
@@ -218,8 +207,7 @@ def jsonb_path_query_array(
     vars: Mapping[str, JsonValue] | ExprBase | None = None,
     silent: bool | Expr[bool] | None = None,
 ) -> Expr[list[JsonValue]]:
-    args = _jsonb_path_args(target, path, vars, silent)
-    return Expr(RustExpr.func("jsonb_path_query_array", args), pg_type="jsonb")
+    return _jsonb_path_expr("jsonb_path_query_array", "jsonb", target, path, vars, silent)
 
 
 def jsonb_path_query_first(
@@ -229,34 +217,36 @@ def jsonb_path_query_first(
     vars: Mapping[str, JsonValue] | ExprBase | None = None,
     silent: bool | Expr[bool] | None = None,
 ) -> Expr[JsonValue | None]:
-    args = _jsonb_path_args(target, path, vars, silent)
-    return Expr(RustExpr.func("jsonb_path_query_first", args), pg_type="jsonb")
+    return _jsonb_path_expr("jsonb_path_query_first", "jsonb", target, path, vars, silent)
 
 
-def _fts_args(arg: ExprArg, config: str | None) -> list[RustExpr]:
-    if config is not None:
-        return [RustExpr.cast(RustExpr.param(config, "text"), "regconfig"), _to_rust_arg(arg)]
-    return [_to_rust_arg(arg)]
+def _fts_expr(fn: str, arg: ExprArg, config: str | None, pg_type: str = "tsquery") -> Expr[str]:
+    args = (
+        [RustExpr.cast(RustExpr.param(config, "text"), "regconfig"), _to_rust_arg(arg)]
+        if config is not None
+        else [_to_rust_arg(arg)]
+    )
+    return Expr(RustExpr.func(fn, args), pg_type=pg_type)
 
 
 def to_tsvector(document: ExprArg, *, config: str | None = None) -> Expr[str]:
-    return Expr(RustExpr.func("to_tsvector", _fts_args(document, config)), pg_type="tsvector")
+    return _fts_expr("to_tsvector", document, config, pg_type="tsvector")
 
 
 def to_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]:
-    return Expr(RustExpr.func("to_tsquery", _fts_args(query, config)), pg_type="tsquery")
+    return _fts_expr("to_tsquery", query, config)
 
 
 def plainto_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]:
-    return Expr(RustExpr.func("plainto_tsquery", _fts_args(query, config)), pg_type="tsquery")
+    return _fts_expr("plainto_tsquery", query, config)
 
 
 def phraseto_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]:
-    return Expr(RustExpr.func("phraseto_tsquery", _fts_args(query, config)), pg_type="tsquery")
+    return _fts_expr("phraseto_tsquery", query, config)
 
 
 def websearch_to_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]:
-    return Expr(RustExpr.func("websearch_to_tsquery", _fts_args(query, config)), pg_type="tsquery")
+    return _fts_expr("websearch_to_tsquery", query, config)
 
 
 def ts_rank(vector: ExprArg, query: ExprArg) -> Expr[float]:
@@ -350,12 +340,7 @@ def func[R: PgValue](
 def extract(field: ExtractField, source: ColBase | ExprBase | PgValue) -> Expr[Decimal]:
     """Emit a typed PostgreSQL `extract(<FIELD> FROM <source>)` expression."""
     _require_enum(field, ExtractField, param="field")
-    src_rust = (
-        source._rust_col()
-        if isinstance(source, ColBase)
-        else (source._rust if isinstance(source, ExprBase) else make_lit_expr(source)._rust)
-    )
-    return Expr(RustExpr.extract(field, src_rust), pg_type="numeric")
+    return Expr(RustExpr.extract(field, _to_rust_arg(source)), pg_type="numeric")
 
 
 def lit[T: PgValue](value: T, pg_type: str | None = None) -> Expr[T]:
@@ -379,18 +364,8 @@ def cast[R: PgValue](
     value: ColBase | ExprBase | PgValue, pg_type: str, *, returns: type[R] | None = None
 ) -> Expr[R] | Expr[PgValue]:
     """Emit a typed PostgreSQL `cast(expr AS pg_type)` expression."""
-    match value:
-        case ColBase():
-            return value.cast(pg_type) if returns is None else value.cast(pg_type, returns=returns)
-        case ExprBase():
-            return Expr(RustExpr.cast(value._rust, pg_type), pg_type=pg_type)
-        case _:
-            lit_expr = make_lit_expr(value)
-            return (
-                lit_expr.cast(pg_type)
-                if returns is None
-                else lit_expr.cast(pg_type, returns=returns)
-            )
+    _ = returns
+    return Expr(RustExpr.cast(_to_rust_arg(value), pg_type), pg_type=pg_type)
 
 
 @overload
@@ -433,13 +408,17 @@ def tuple_(
     return Expr(RustExpr.tuple_(rust_items), tuple_types=item_types)
 
 
+def _multi_arg_func[R](name: str, first: ExprArg, rest: tuple[ExprArg, ...]) -> Expr[R]:
+    if not rest:
+        raise QueryBuildError(f"pg.{name}(...) requires at least two arguments")
+    return make_func_expr(name, (first, *rest), pg_type=_expr_pg_type(first))
+
+
 def coalesce[T: PgValue](
     first: ValueExpr[T | None] | ValueExpr[T], *rest: TypedOperand[T]
 ) -> Expr[T]:
     """Emit PostgreSQL `coalesce(a, b, ...)` returning the first non-null argument."""
-    if not rest:
-        raise QueryBuildError("pg.coalesce(...) requires at least two arguments")
-    return make_func_expr("coalesce", (first, *rest), pg_type=_expr_pg_type(first))
+    return _multi_arg_func("coalesce", first, rest)
 
 
 def nullif[T: PgValue](a: ValueExpr[T] | ValueExpr[T | None], b: TypedOperand[T]) -> Expr[T | None]:
@@ -449,13 +428,9 @@ def nullif[T: PgValue](a: ValueExpr[T] | ValueExpr[T | None], b: TypedOperand[T]
 
 def greatest[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]:
     """Emit PostgreSQL `greatest(a, b, ...)`."""
-    if not rest:
-        raise QueryBuildError("pg.greatest(...) requires at least two arguments")
-    return make_func_expr("greatest", (first, *rest), pg_type=_expr_pg_type(first))
+    return _multi_arg_func("greatest", first, rest)
 
 
 def least[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]:
     """Emit PostgreSQL `least(a, b, ...)`."""
-    if not rest:
-        raise QueryBuildError("pg.least(...) requires at least two arguments")
-    return make_func_expr("least", (first, *rest), pg_type=_expr_pg_type(first))
+    return _multi_arg_func("least", first, rest)

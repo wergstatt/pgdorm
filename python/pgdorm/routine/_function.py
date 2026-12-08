@@ -1,23 +1,26 @@
 import inspect
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Literal, get_args, get_origin
 
 from pgdorm._pgdorm import RustCompiledDdl, RustExpr
 from pgdorm.enums import Parallel, Volatility, _require_enum
 from pgdorm.model import (
     Col,
+    ColBase,
     Expr,
     ExprArg,
     ExprBase,
     SchemaLintError,
+    compile_static_select_sql,
     make_func_expr,
     resolve_pg_type,
+    validate_reserved_schema,
 )
 from pgdorm.query import ScalarExpr, Select
 from pgdorm.query import compile as compile_query
 
-_NON_IMMUTABLE_SQL_MARKERS: tuple[str, ...] = (
+_NON_IMMUTABLE_SQL_MARKERS = (
     "unaccent(",
     "now(",
     "clock_timestamp(",
@@ -25,18 +28,16 @@ _NON_IMMUTABLE_SQL_MARKERS: tuple[str, ...] = (
     "transaction_timestamp(",
     "random(",
     "gen_random_uuid(",
+    "uuidv7(",
 )
 
 
 def resolve_effective_comment(comment: str | None, volatility_override: str | None) -> str | None:
     if volatility_override is None:
         return comment
-    reason = volatility_override.strip()
-    if not reason:
+    if not (reason := volatility_override.strip()):
         raise SchemaLintError("volatility_override must be a non-empty reason string")
-    if comment is None:
-        return reason
-    return f"{comment} (volatility override: {reason})"
+    return reason if comment is None else f"{comment} (volatility override: {reason})"
 
 
 def check_volatility_guardrail(
@@ -131,14 +132,15 @@ class FunctionVariant:
             body_sql=self.body_sql,
             or_replace=or_replace,
         )
-        stmts = [RustCompiledDdl.create_function(spec)]
-        if self.comment is not None:
-            stmts.append(
-                RustCompiledDdl.set_function_comment(
-                    self.schema, self.name, list(self.arg_types), self.comment
-                )
-            )
-        return tuple(stmts)
+        fn_ddl = RustCompiledDdl.create_function(spec)
+        if self.comment is None:
+            return (fn_ddl,)
+        return (
+            fn_ddl,
+            RustCompiledDdl.set_function_comment(
+                self.schema, self.name, list(self.arg_types), self.comment
+            ),
+        )
 
     def to_drop_ddl(self, *, if_exists: bool = True, cascade: bool = False) -> RustCompiledDdl:
         return RustCompiledDdl.drop_function(
@@ -146,37 +148,34 @@ class FunctionVariant:
         )
 
 
+def _ddl_pg_type(ann: object) -> str:
+    # typing-boundary: inspect.get_annotations returns runtime annotation objects
+    return resolve_pg_type(ann, col_origin=Col).pg_type.removeprefix("custom:")  # ty: ignore[invalid-type-form]
+
+
 def _resolve_arg_annotation(param_name: str, ann: object) -> str:
     if get_origin(ann) is not Arg:
         raise SchemaLintError(
             f"@pg.function parameter {param_name!r} must be annotated with pg.Arg[T]"
         )
-    type_args = get_args(ann)
-    return resolve_pg_type(type_args[0], col_origin=Col).pg_type
-
-
-def _compile_atomic_select(select_stmt: Select[object]) -> str:
-    limit = select_stmt._limit
-    sql = (
-        compile_query(replace(select_stmt, _limit=None)).sql
-        if limit is not None
-        else compile_query(select_stmt).sql
-    )
-    return f"{sql}\nLIMIT {limit}" if limit is not None else sql
+    return _ddl_pg_type(get_args(ann)[0])
 
 
 def _compile_body(
     body_result: object, *, qualified_name: str
 ) -> tuple[Literal["return", "atomic"], str, bool]:
-    if isinstance(body_result, ScalarExpr):
-        return "atomic", _compile_atomic_select(body_result._select), True
-    if isinstance(body_result, Select):
-        return "atomic", _compile_atomic_select(body_result), True
-    if isinstance(body_result, ExprBase):
-        return "return", body_result._rust.to_ddl_sql(), False
-    raise SchemaLintError(
-        f"@pg.function {qualified_name!r} body must return a pg.Expr, pg.scalar(...), or pg.Select"
-    )
+    match body_result:
+        case ScalarExpr(_select=sel):
+            return "atomic", compile_static_select_sql(sel, compile_query), True
+        case Select():
+            return "atomic", compile_static_select_sql(body_result, compile_query), True
+        case ExprBase():
+            return "return", body_result._rust.to_ddl_sql(), False
+        case _:
+            raise SchemaLintError(
+                f"@pg.function {qualified_name!r} body must return a pg.Expr, pg.scalar(...), "
+                "or pg.Select"
+            )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -198,7 +197,7 @@ def _build_variant(fn: Callable[..., object], spec: _VariantSpec) -> FunctionVar
     annotations = inspect.get_annotations(fn, eval_str=True)
     if "return" not in annotations:
         raise SchemaLintError(f"@pg.function {spec.name!r} must declare a return type annotation")
-    returns_pg_type = resolve_pg_type(annotations["return"], col_origin=Col).pg_type
+    returns_pg_type = _ddl_pg_type(annotations["return"])
 
     sig = inspect.signature(fn)
     arg_specs: list[tuple[str, str]] = []
@@ -319,15 +318,27 @@ class SqlFunction[R]:
 
         return decorator
 
-    def _match_variant(self, arg_count: int) -> FunctionVariant:
-        for variant in self._variants:
-            if len(variant.args) == arg_count:
-                return variant
-        expected = sorted({len(v.args) for v in self._variants})
-        raise TypeError(f"{self.qualified_name}() expects {expected} arguments, got {arg_count}")
+    def _match_variant(self, args: tuple[ExprArg, ...]) -> FunctionVariant:
+        candidates = [v for v in self._variants if len(v.args) == len(args)]
+        if not candidates:
+            expected = sorted({len(v.args) for v in self._variants})
+            raise TypeError(
+                f"{self.qualified_name}() expects {expected} arguments, got {len(args)}"
+            )
+        if len(candidates) > 1:
+            arg_tys = tuple(
+                a._pg_type
+                if isinstance(a, ExprBase)
+                else (a.pg_type if isinstance(a, ColBase) else None)
+                for a in args
+            )
+            for variant in candidates:
+                if variant.arg_types == arg_tys:
+                    return variant
+        return candidates[0]
 
     def __call__(self, *args: ExprArg) -> Expr[R]:
-        variant = self._match_variant(len(args))
+        variant = self._match_variant(args)
         if _ACTIVE_CALL_TRACKERS:
             _ACTIVE_CALL_TRACKERS[-1].append((self.qualified_name, variant.volatility))
         return make_func_expr(self.qualified_name, args, pg_type=variant.returns_pg_type)
@@ -356,6 +367,7 @@ def function(
     """Declare a typed PostgreSQL 18+ SQL-standard function (`RETURN` / `BEGIN ATOMIC`)."""
     if not schema.strip():
         raise SchemaLintError("@pg.function requires a non-empty schema name")
+    validate_reserved_schema("@pg.function", schema)
 
     def decorator(fn: Callable[..., object]) -> SqlFunction[object]:
         variant = _build_variant(

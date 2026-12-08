@@ -13,13 +13,6 @@ from tests.test_support.dorm import Region
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "@pg.function returning pg.scalar(pg.select(...).where(col != literal)) emits '$1' "
-        "and drops bound parameters, so PostgreSQL silently binds '$1' to arg 1 instead"
-    ),
-)
 async def test_sql_function_atomic_select_preserves_literal_predicates(pg_db: TestDB) -> None:
     await pg_db.create_all(Region)
     await pg_db.insert(Region(code="EU", name="Europe"))
@@ -46,13 +39,6 @@ async def test_sql_function_atomic_select_preserves_literal_predicates(pg_db: Te
     assert with_eu_arg == (2,)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "check_volatility_guardrail does not flag PG 18 uuidv7(), letting an IMMUTABLE "
-        "wrapper constant-fold to duplicate UUIDs across calls"
-    ),
-)
 async def test_immutable_function_guardrail_rejects_uuidv7(pg_db: TestDB) -> None:
     await pg_db.create_all(Region)
 
@@ -68,13 +54,6 @@ async def test_immutable_function_guardrail_rejects_uuidv7(pg_db: TestDB) -> Non
         await _define_and_deploy()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SqlFunction._match_variant matches overloads by arity only, inferring int8 "
-        "return type for a (str) -> str overload and failing string comparisons with TypeError"
-    ),
-)
 async def test_overloaded_function_resolves_return_type_by_arg_type(pg_db: TestDB) -> None:
     await pg_db.create_all(Region)
 
@@ -93,13 +72,6 @@ async def test_overloaded_function_resolves_return_type_by_arg_type(pg_db: TestD
     assert row == (True,)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "@pg.function passes unresolved 'custom:<type>' strings directly to DDL, "
-        "emitting invalid 'RETURNS CUSTOM:TEXT' syntax rejected by PG with 42601"
-    ),
-)
 async def test_function_with_custom_type_annotation_emits_valid_pg_type(pg_db: TestDB) -> None:
     await pg_db.create_all(Region)
     type CustomText = Annotated[str, pg.CustomType(pg_type="text")]

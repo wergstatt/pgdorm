@@ -18,13 +18,6 @@ from tests.test_support.dorm import (
 from tests.test_support.factories import seed_full_dorm
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "propagate_sti_variant_constraints drops unique=True pg.Index definitions on STI "
-        "variants, allowing duplicate values to persist in live PostgreSQL"
-    ),
-)
 async def test_sti_variant_enforces_unique_index_in_postgres(pg_db: TestDB) -> None:
     with pytest.raises(pg.UniqueViolationError):  # noqa: PT012
 
@@ -48,13 +41,6 @@ async def test_sti_variant_enforces_unique_index_in_postgres(pg_db: TestDB) -> N
         await pg_db.execute(pg.insert(StiUniqueAlpha).values(StiUniqueAlpha(tag="dup")))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "STI variant column propagation drops max_len= and precision=/scale= modifiers, "
-        "emitting unconstrained TEXT and NUMERIC in PostgreSQL and persisting oversized values"
-    ),
-)
 async def test_sti_variant_enforces_max_len_and_numeric_precision_in_postgres(
     pg_db: TestDB,
 ) -> None:
@@ -79,13 +65,6 @@ async def test_sti_variant_enforces_max_len_and_numeric_precision_in_postgres(
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "joined=True CTI subtypes return before collect_table_triggers, silently dropping "
-        "__triggers__ so BEFORE INSERT guard triggers are never created in PostgreSQL"
-    ),
-)
 async def test_cti_subtype_creates_declared_triggers_in_postgres(pg_db: TestDB) -> None:
     with pytest.raises(pg.PostgresError, match="blocked by subtype trigger"):  # noqa: PT012
 
@@ -120,14 +99,6 @@ async def test_cti_subtype_creates_declared_triggers_in_postgres(pg_db: TestDB) 
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "joined=True CTI subtypes skip _maybe_auto_type_table_fk so TypeTable columns receive "
-        "no FOREIGN KEY constraint in PostgreSQL, allowing the lookup table to be dropped "
-        "without CASCADE and dangling enum IDs to be inserted"
-    ),
-)
 async def test_cti_subtype_enforces_auto_type_table_fk_in_postgres(pg_db: TestDB) -> None:
     with pytest.raises(pg.PostgresError):  # noqa: PT012
 
@@ -150,13 +121,6 @@ async def test_cti_subtype_enforces_auto_type_table_fk_in_postgres(pg_db: TestDB
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "joined=True CTI subtypes skip identifier, UniqueNulls, FK-name, and stamp column lints "
-        "and silently ignore temp=True"
-    ),
-)
 async def test_cti_subtype_enforces_column_lints_and_temp_rejection(pg_db: TestDB) -> None:
     with pytest.raises(pg.SchemaLintError):  # noqa: PT012
 
@@ -173,13 +137,6 @@ async def test_cti_subtype_enforces_column_lints_and_temp_rejection(pg_db: TestD
         await pg_db.create_all(CtiLintBase, CtiLintSub)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "abstract=True mixins skip _maybe_auto_type_table_fk and column lints, so concrete "
-        "subclasses create no FOREIGN KEY on inherited TypeTable columns and allow keyword columns"
-    ),
-)
 async def test_abstract_mixin_enforces_auto_type_table_fk_and_column_lints(pg_db: TestDB) -> None:
     with pytest.raises(pg.PostgresError):  # noqa: PT012
 
@@ -213,13 +170,6 @@ async def test_abstract_mixin_enforces_auto_type_table_fk_and_column_lints(pg_db
         await pg_db.create_all(BadKeywordConsumer)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "STI and CTI variant constructors accept mismatched sibling discriminators; inserting an "
-        "STI variant with a sibling discriminator persists a row hydrated as the sibling variant"
-    ),
-)
 async def test_sti_and_cti_variants_reject_mismatched_discriminator_values(
     pg_db: TestDB,
 ) -> None:
@@ -265,13 +215,6 @@ async def test_sti_and_cti_variants_reject_mismatched_discriminator_values(
         await pg_db.execute(pg.insert(LooseFirst).values(spoofed))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Create(Payment, ...).to_model() crashes with AttributeError because STI root Payment "
-        "lacks __slots__ for columns propagated from variant subclasses"
-    ),
-)
 async def test_sti_root_create_dto_to_model_and_insert(dorm_db: TestDB) -> None:
     env = await seed_full_dorm(dorm_db)
     dto = pg.Create(
@@ -286,13 +229,6 @@ async def test_sti_root_create_dto_to_model_and_insert(dorm_db: TestDB) -> None:
     assert inserted.amount == Decimal("25.00")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Registry.freeze() only freezes __mro__ ancestors leaving intermediate CTI children "
-        "unfrozen for late grandchildren, and duplicate pg.discriminator() columns overwrite"
-    ),
-)
 async def test_registry_freeze_blocks_cti_grandchild_and_table_rejects_duplicate_discriminator(
     pg_db: TestDB,
 ) -> None:

@@ -16,13 +16,6 @@ from tests.test_support.dorm import Dormitory, Region
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Unvalidated RecordRef.qualifier combined with the fixed '$$'/'$pgdorm$' "
-        "delimiter toggle breaks out of CREATE FUNCTION and executes a second DDL statement"
-    ),
-)
 async def test_plpgsql_record_ref_qualifier_blocks_multistatement_ddl(pg_db: TestDB) -> None:
     await pg_db.create_all(Region)
     qualifier = (
@@ -136,13 +129,6 @@ async def test_write_protect_when_preserves_join_clauses(pg_db: TestDB) -> None:
     assert locked_region.code == "LOCKED"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "triggers.forbid(TriggerEvent.TRUNCATE) hardcodes FOR EACH ROW, emitting invalid "
-        "DDL rejected by PostgreSQL with 0A000"
-    ),
-)
 async def test_forbid_truncate_preset_executes_on_live_pg(pg_db: TestDB) -> None:
     await pg_db.create_all(Region)
     tr = triggers.forbid(TriggerEvent.TRUNCATE)
@@ -151,13 +137,6 @@ async def test_forbid_truncate_preset_executes_on_live_pg(pg_db: TestDB) -> None
     await pg_db._rust.execute_ddl(tr_ddl)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Trigger.validate_for_table inspects function body accesses and update_of but "
-        "skips columns referenced in when=, letting broken triggers reach CREATE TRIGGER"
-    ),
-)
 async def test_trigger_validate_for_table_checks_when_predicate_columns(pg_db: TestDB) -> None:
     await pg_db.create_all(Region)
 

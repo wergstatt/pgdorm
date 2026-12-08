@@ -11,13 +11,6 @@ from tests.test_support.dorm import Code, Dormitory, Region
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "View projection linter marks only joined targets nullable on LEFT/FULL joins "
-        "and misses the nullable left source on RIGHT/FULL joins, hydrating None into Col[int]"
-    ),
-)
 async def test_view_linter_requires_nullable_left_columns_on_right_and_full_joins(
     pg_db: TestDB,
 ) -> None:
@@ -45,13 +38,6 @@ async def test_view_linter_requires_nullable_left_columns_on_right_and_full_join
         await _define_and_query()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "compile_create_view compiles __query__() with bind placeholders ($1) and drops "
-        "params, emitting invalid CREATE VIEW DDL rejected by PostgreSQL with 42P02"
-    ),
-)
 async def test_view_with_filter_literal_executes_without_unbound_param(pg_db: TestDB) -> None:
     await pg_db.create_all(Region)
     await pg_db.insert(Region(code="EU", name="Europe"))
@@ -72,13 +58,6 @@ async def test_view_with_filter_literal_executes_without_unbound_param(pg_db: Te
     assert [row.code for row in rows] == ["EU"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "validate_refresh_concurrently accepts expression-based UNIQUE indexes that "
-        "PostgreSQL rejects on REFRESH MATERIALIZED VIEW CONCURRENTLY with 55000"
-    ),
-)
 async def test_materialized_view_concurrent_refresh_rejects_expression_unique_index(
     pg_db: TestDB,
 ) -> None:

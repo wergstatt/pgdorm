@@ -1,10 +1,11 @@
 import copy
 import json
 import math
+import re
 import secrets
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, is_dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import Enum
@@ -21,8 +22,19 @@ from pgdorm.model._types import (
     SchemaLintError,
     TableRef,
     UnsetType,
+    _ModelDumpable,
     is_plain_int,
 )
+
+
+def validate_fk_deferrable(
+    on_delete: OnDelete | None, *, deferrable: bool, initially_deferred: bool
+) -> None:
+    _require_opt_enum(on_delete, OnDelete, param="on_delete")
+    if initially_deferred and not deferrable:
+        raise SchemaLintError(
+            "ForeignKey with initially_deferred=True must also set deferrable=True."
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -32,40 +44,30 @@ class GeneratedSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ForeignKeySpec:
-    ref_table: str
-    ref_column: str
-    ref_schema: str | None = None
+class _FkSpecBase:
     on_delete: OnDelete | None = None
     auto_index: bool = True
     deferrable: bool = False
     initially_deferred: bool = False
     enforced: bool = True
-    ref_type_table: TableRef | None = None
 
     def __post_init__(self) -> None:
-        _require_opt_enum(self.on_delete, OnDelete, param="on_delete")
-        if self.initially_deferred and not self.deferrable:
-            raise SchemaLintError(
-                "ForeignKey with initially_deferred=True must also set deferrable=True."
-            )
+        validate_fk_deferrable(
+            self.on_delete, deferrable=self.deferrable, initially_deferred=self.initially_deferred
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SelfForeignKeySpec:
-    ref_column: str | None = None
-    on_delete: OnDelete | None = None
-    auto_index: bool = True
-    deferrable: bool = False
-    initially_deferred: bool = False
-    enforced: bool = True
+class ForeignKeySpec(_FkSpecBase):
+    ref_table: str
+    ref_column: str
+    ref_schema: str | None = None
+    ref_type_table: TableRef | None = None
 
-    def __post_init__(self) -> None:
-        _require_opt_enum(self.on_delete, OnDelete, param="on_delete")
-        if self.initially_deferred and not self.deferrable:
-            raise SchemaLintError(
-                "ForeignKey with initially_deferred=True must also set deferrable=True."
-            )
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SelfForeignKeySpec(_FkSpecBase):
+    ref_column: str | None = None
 
 
 type StampRole = Literal["created", "updated"]
@@ -177,16 +179,69 @@ def uuidv7(*, client_generated: bool = False) -> ServerDefault:
     )
 
 
+def _validate_server_default(expr: str) -> str:
+    cleaned = expr.strip()
+    no_str = re.sub(r"'(?:''|[^'])*'", "", cleaned)
+    flat = no_str
+    while (nxt := re.sub(r"\([^()]*\)", "", flat)) != flat:
+        flat = nxt
+    if (
+        not cleaned
+        or any(tok in no_str for tok in ("'", ";", "--", "/*", "$"))
+        or any(ch in flat for ch in "(),")
+    ):
+        raise SchemaLintError(
+            f"server_default() requires a single valid non-empty SQL expression: {expr!r}"
+        )
+    return cleaned
+
+
+def _insert_clause_before(sql: str, clause: str, markers: tuple[str, ...]) -> str:
+    for marker in markers:
+        if (idx := sql.find(marker)) != -1:
+            return f"{sql[:idx]}\n{clause}{sql[idx:]}"
+    return f"{sql}\n{clause}"
+
+
+def compile_static_select_sql(
+    select_stmt: object,
+    compile_fn: Callable[..., object],
+    *,
+    search_path: str | None = None,
+) -> str:
+    """Compile a `Select` into parameter-free DDL SQL (for `@pg.function` and `View`)."""
+    compiled = compile_fn(select_stmt, search_path=search_path)
+    if not getattr(compiled, "param_types", ()):
+        return str(getattr(compiled, "sql", ""))
+    base = replace(
+        select_stmt,  # ty: ignore[invalid-argument-type]
+        _filter=None,
+        _having=None,
+        _limit=None,
+        _offset=None,
+    )
+    sql = str(getattr(compile_fn(base, search_path=search_path), "sql", ""))
+    if (flt := getattr(select_stmt, "_filter", None)) is not None:
+        where_sql = flt._rust.to_plpgsql_sql()
+        clause = f"  AND ({where_sql})" if "\nWHERE " in sql else f"WHERE {where_sql}"
+        sql = _insert_clause_before(sql, clause, ("\nGROUP BY ", "\nORDER BY "))
+    if (hav := getattr(select_stmt, "_having", None)) is not None:
+        sql = _insert_clause_before(sql, f"HAVING {hav._rust.to_plpgsql_sql()}", ("\nORDER BY ",))
+    for attr, kw in (("_limit", "LIMIT"), ("_offset", "OFFSET")):
+        if (val := getattr(select_stmt, attr, None)) is not None:
+            sql = f"{sql}\n{kw} {val}"
+    return sql
+
+
 def server_default(
     expr: str,
     *,
     client_factory: Callable[[], PgValue] | None = None,
 ) -> ServerDefault:
     """Declare a server-side PostgreSQL `DEFAULT` expression with an optional client factory."""
-    cleaned = expr.strip()
-    if not cleaned:
-        raise ValueError("server_default() requires a non-empty SQL expression.")
-    return ServerDefault(sql=cleaned, is_pk_mode=True, client_factory=client_factory)
+    return ServerDefault(
+        sql=_validate_server_default(expr), is_pk_mode=True, client_factory=client_factory
+    )
 
 
 _DEFAULT_TIME_ORDERED_EPOCH = datetime(2025, 1, 1, tzinfo=UTC)
@@ -227,18 +282,7 @@ def _quote_sql_str(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def _collection_default_sql(value: PgValue, pg_type: str) -> str | None:
-    if isinstance(value, Mapping) and pg_type in ("json", "jsonb"):
-        return _quote_sql_str(json.dumps(value, separators=(",", ":")))
-    if isinstance(value, (list, tuple)):
-        if pg_type in ("json", "jsonb"):
-            return _quote_sql_str(json.dumps(list(value), separators=(",", ":")))
-        if pg_type.endswith("[]") and not value:
-            return "'{}'"
-    return None
-
-
-def _numeric_default_sql(value: float | Decimal) -> str:
+def _scalar_numeric_sql(value: float | Decimal) -> str:
     if isinstance(value, Decimal):
         if not value.is_finite():
             raise ValueError(f"Column default requires a finite Decimal, got {value!r}")
@@ -252,24 +296,35 @@ def _numeric_default_sql(value: float | Decimal) -> str:
 
 def scalar_default_sql(value: PgValue, pg_type: str) -> str | None:
     """Convert a static Python column default into its PostgreSQL `DEFAULT` SQL literal."""
-    if value is None:
-        return None
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, Enum):
-        return str(value.value) if is_plain_int(value.value) else _quote_sql_str(str(value.value))
-    if isinstance(value, (int, float, Decimal)):
-        return _numeric_default_sql(value)
-    if isinstance(value, str):
-        return _quote_sql_str(value)
-    return _collection_default_sql(value, pg_type)
+    out: str | None = None
+    match value:
+        case None:
+            pass
+        case bool():
+            out = "true" if value else "false"
+        case Enum():
+            raw = value.value
+            out = str(raw) if is_plain_int(raw) else _quote_sql_str(str(raw))
+        case int() | float() | Decimal():
+            out = _scalar_numeric_sql(value)
+        case str():
+            out = _quote_sql_str(value)
+        case Mapping() if pg_type in ("json", "jsonb"):
+            out = _quote_sql_str(json.dumps(value, separators=(",", ":")))
+        case list() | tuple():
+            if pg_type in ("json", "jsonb"):
+                out = _quote_sql_str(json.dumps(list(value), separators=(",", ":")))
+            elif pg_type.endswith("[]") and not value:
+                out = "'{}'"
+    return out
 
 
-def _copy_default_factory(template: PgValue) -> Callable[[], PgValue]:
-    def _make() -> PgValue:
-        return copy.deepcopy(template)
-
-    return _make
+def _is_mutable_default(value: object) -> bool:
+    return isinstance(value, (bytearray, _ModelDumpable)) or (
+        is_dataclass(value)
+        and not isinstance(value, type)
+        and not getattr(getattr(type(value), "__dataclass_params__", None), "frozen", False)
+    )
 
 
 def apply_spec_type_modifiers(
@@ -302,12 +357,19 @@ def finalize_field_defaults(spec: _FieldSpec, pg_ty: str) -> _FieldSpec:
         or spec.primary_key
     ):
         return spec
+    if spec.secret and spec.default is not None:
+        raise SchemaLintError(
+            "secret=True columns cannot declare a static default literal "
+            "(would embed plaintext in DDL)."
+        )
+    if _is_mutable_default(spec.default):
+        raise SchemaLintError(
+            f"Mutable default {type(spec.default).__name__!r} requires default_factory=..."
+        )
     sql_def = scalar_default_sql(spec.default, pg_ty)
     if isinstance(spec.default, (dict, list)):
+        tpl = copy.deepcopy(spec.default)
         return replace(
-            spec,
-            default=UNSET,
-            default_factory=_copy_default_factory(copy.deepcopy(spec.default)),
-            default_sql=sql_def,
+            spec, default=UNSET, default_factory=lambda: copy.deepcopy(tpl), default_sql=sql_def
         )
     return replace(spec, default_sql=sql_def) if sql_def is not None else spec

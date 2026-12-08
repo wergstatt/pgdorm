@@ -9,16 +9,19 @@ from pgdorm.model._constraints import DiscriminatorSpec, StiVariantInfo
 from pgdorm.model._rules_constraints import (
     InheritanceTableCls,
     SchemaTableCls,
+    build_and_attach_col,
+    pg_ident_key,
     resolve_constraints,
+    resolve_discriminator_pg_type,
     resolve_generated,
     resolve_table_index_entries,
     validate_fk_column_name,
     validate_identifier,
+    validate_type_table_fk,
     validate_unique_nulls,
 )
 from pgdorm.model._types import (
     PgValue,
-    ResolvedColType,
     SchemaLintError,
     TableRef,
     is_plain_int,
@@ -27,6 +30,7 @@ from pgdorm.model._types import (
 __all__ = [
     "InheritanceTableCls",
     "SchemaTableCls",
+    "build_and_attach_col",
     "camel_to_snake",
     "format_sql_literal",
     "resolve_constraints",
@@ -37,6 +41,7 @@ __all__ = [
     "validate_identifier",
     "validate_primary_key",
     "validate_required_schema",
+    "validate_reserved_schema",
     "validate_schema_set",
     "validate_table_naming",
     "validate_type_table_fk",
@@ -50,6 +55,11 @@ _INT_PG_TYPES = frozenset({"int2", "int4", "int8"})
 def camel_to_snake(name: str) -> str:
     s1 = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", name)
     return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
+
+
+def validate_reserved_schema(owner: str, schema: str | None, *, module: object = "") -> None:
+    if schema == "_pgdorm" and module != "pgdorm.migrate._exec._schema":
+        raise SchemaLintError(f"{owner}: schema '_pgdorm' is reserved for pgdorm.")
 
 
 def validate_required_schema(cls_name: str, schema: str | None) -> str:
@@ -102,53 +112,6 @@ def format_sql_literal(value: Enum | int | UUID, pg_type: str) -> str:
     )
 
 
-def validate_type_table_fk(
-    cls_name: str,
-    field_name: str,
-    resolved: ResolvedColType,
-    ref_table_cls: TableRef,
-    ref_column: str,
-) -> tuple[str, type[Enum]]:
-    """Enforce `<type_table>_id` or `<role>_<type_table>_id` naming and `Col[<Enum>]` typing."""
-    validate_fk_column_name(cls_name, field_name, ref_table_cls.__pg_table__, ref_column)
-    expected_enum: type[Enum] | None = getattr(ref_table_cls, "__pg_type_enum__", None)
-    assert expected_enum is not None
-    if resolved.enum_type is not expected_enum:
-        raise SchemaLintError(
-            f"{cls_name}.{field_name}: foreign key to TypeTable {ref_table_cls.__name__!r} "
-            f"must be annotated with Col[{expected_enum.__name__}] "
-            f"(or Col[{expected_enum.__name__} | None])."
-        )
-    pk_cols: Mapping[str, ColBase] = getattr(ref_table_cls, "__pg_columns__", {})
-    return pk_cols[ref_column].pg_type, expected_enum
-
-
-def resolve_discriminator_pg_type(
-    cls_name: str,
-    field_name: str,
-    resolved: ResolvedColType,
-    disc_spec: DiscriminatorSpec,
-) -> tuple[str, type[Enum]]:
-    if resolved.nullable:
-        raise SchemaLintError(f"Discriminator column {cls_name}.{field_name} cannot be nullable.")
-    if resolved.pg_type == "text" or resolved.pg_type.startswith("varchar"):
-        raise SchemaLintError(
-            f"Discriminator column {cls_name}.{field_name} cannot be a string type; "
-            f"annotate with Col[{disc_spec.enum_type.__name__}]."
-        )
-    if field_name != disc_spec.ref_column:
-        raise SchemaLintError(
-            f"Discriminator column {cls_name}.{field_name} targeting TypeTable "
-            f"{disc_spec.type_table.__name__!r} must be named {disc_spec.ref_column!r}."
-        )
-    if resolved.enum_type is not disc_spec.enum_type:
-        raise SchemaLintError(
-            f"Discriminator column {cls_name}.{field_name} must be annotated with "
-            f"Col[{disc_spec.enum_type.__name__}] (from {disc_spec.type_table.__name__})."
-        )
-    return disc_spec.pg_type, disc_spec.enum_type
-
-
 def validate_variant_member(
     cls_name: str,
     variant: Enum | PgValue,
@@ -173,10 +136,20 @@ def validate_variant_member(
 def validate_primary_key(
     cls: SchemaTableCls, columns: dict[str, ColBase], order: list[str]
 ) -> None:
+    pk_cols = [n for n in order if columns[n].primary_key]
+    if any(columns[n].nullable for n in pk_cols):
+        raise SchemaLintError(
+            f"Table {cls.__name__!r} ({cls.__pg_table__!r}) primary key column(s) "
+            "cannot be nullable."
+        )
     if any(tc.is_primary_key for tc in cls.__pg_resolved_temporal__):
+        if pk_cols:
+            raise SchemaLintError(
+                f"Table {cls.__name__!r} ({cls.__pg_table__!r}) cannot combine column primary key "
+                f"{tuple(pk_cols)!r} with pg.TemporalPrimaryKey(...)."
+            )
         return
     expected_pk = f"{cls.__pg_table__}_id"
-    pk_cols = [n for n in order if columns[n].primary_key]
     if cls.__pg_partition_by__ is not None:
         part_cols = cls.__pg_partition_by__.columns
         if set(pk_cols) != {expected_pk, *part_cols}:
@@ -207,10 +180,11 @@ def validate_primary_key(
 
 def _register_table_in_schema_set(
     tbl: SchemaTableCls,
-    by_table_key: dict[tuple[str | None, str], SchemaTableCls],
+    by_table_key: dict[tuple[str | None, bytes], SchemaTableCls],
     by_index_key: dict[tuple[str | None, str], tuple[SchemaTableCls, str]],
 ) -> None:
-    tkey = (tbl.__pg_schema__, tbl.__pg_table__)
+    schema_key = "pg_temp" if tbl.__pg_temp_mode__ is not None else tbl.__pg_schema__
+    tkey = (schema_key, pg_ident_key(tbl.__pg_table__))
     if tkey in by_table_key:
         other = by_table_key[tkey]
         raise SchemaLintError(
@@ -235,7 +209,7 @@ def _register_table_in_schema_set(
 def validate_schema_set(tables: Sequence[SchemaTableCls]) -> None:
     """Validate a set of tables for duplicate physical tables or schema-wide indexes."""
     seen_classes: set[int] = set()
-    by_table_key: dict[tuple[str | None, str], SchemaTableCls] = {}
+    by_table_key: dict[tuple[str | None, bytes], SchemaTableCls] = {}
     by_index_key: dict[tuple[str | None, str], tuple[SchemaTableCls, str]] = {}
 
     for raw_tbl in tables:
