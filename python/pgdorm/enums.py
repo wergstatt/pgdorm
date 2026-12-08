@@ -35,6 +35,7 @@ __all__ = [
     "RowLockWait",
     "SearchOrder",
     "SetOpKind",
+    "SqlBranchKind",
     "TableLockMode",
     "TriggerEvent",
     "TriggerLevel",
@@ -194,6 +195,26 @@ class SetOpKind(StrEnum):
     INTERSECT_ALL = "intersect_all"
     EXCEPT = "except"
     EXCEPT_ALL = "except_all"
+
+
+class SqlBranchKind(StrEnum):
+    WHERE_CLAUSE = "where_clause"
+    WHERE_PREDICATE = "where_predicate"
+    HAVING_CLAUSE = "having_clause"
+    HAVING_PREDICATE = "having_predicate"
+    QUALIFY_CLAUSE = "qualify_clause"
+    QUALIFY_PREDICATE = "qualify_predicate"
+    AGG_FILTER_CLAUSE = "agg_filter_clause"
+    AGG_FILTER_PREDICATE = "agg_filter_predicate"
+    CASE_ARM = "case_arm"
+    COALESCE_ARG = "coalesce_arg"
+    NULLIF_OUTCOME = "nullif_outcome"
+    JOIN_MATCH = "join_match"
+    SET_OP_BRANCH = "set_op_branch"
+    RECURSIVE_CTE = "recursive_cte"
+    DML_MATCH = "dml_match"
+    ON_CONFLICT_OUTCOME = "on_conflict_outcome"
+    MERGE_ARM = "merge_arm"
 
 
 class GroupByKind(StrEnum):

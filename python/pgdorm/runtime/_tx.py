@@ -19,6 +19,7 @@ from pgdorm.query import (
 )
 from pgdorm.runtime._executors import _ReadExecutor, _WriteExecutor
 from pgdorm.runtime._pipeline import Pipeline
+from pgdorm.runtime._sql_cov import _STATE, finish_probe, prepare_query_probe
 
 
 class _PipelineContext(AbstractAsyncContextManager[Pipeline]):
@@ -192,20 +193,31 @@ class Connection:
 
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
         compiled = compile_statement(stmt, search_path=self._search_path)
+        pending = None
+        if _STATE.active:
+            compiled, pending = prepare_query_probe(stmt, compiled)
         rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt))
+        if pending is not None:
+            finish_probe(pending)
         # typing-boundary: Rust FFI hydrates runtime hydrate_cls into RetT
         return cast(list[RetT], rows)
 
     async def execute(self, stmt: Executable[object]) -> int:
         compiled = compile_statement(stmt, search_path=self._search_path)
+        pending = None
+        if _STATE.active:
+            compiled, pending = prepare_query_probe(stmt, compiled)
         _, affected = await self._rust.execute_compiled(compiled)
+        if pending is not None:
+            finish_probe(pending)
         return affected
 
     async def set_config(self, setting: str, value: str) -> None:
         expr: Expr[str] = Expr(
             RustExpr.func("set_config", [lit(setting)._rust, lit(value)._rust, lit(False)._rust])
         )
-        await self.execute(select_expr(expr))
+        compiled = compile_statement(select_expr(expr), search_path=self._search_path)
+        await self._rust.execute_compiled(compiled)
 
 
 class _TxContext(AbstractAsyncContextManager[ReadTransaction]):

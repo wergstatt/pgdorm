@@ -5,7 +5,15 @@ from typing import Literal, assert_never, overload
 
 from pgdorm._pgdorm import RustCompiledQuery, RustPgType, qualify_table, quote_ident
 from pgdorm.enums import CopyOnError, OnCommit, PoolMode, TableLockMode, _require_enum
-from pgdorm.model import AnyTable, ColBase, QueryBuildError, StiVariantInfo, Table, func
+from pgdorm.model import (
+    AnyTable,
+    ColBase,
+    QueryBuildError,
+    StiVariantInfo,
+    Table,
+    func,
+    unwrap_table_alias,
+)
 from pgdorm.query._compile_dml import (
     _compile_on_conflict,
     compile_delete,
@@ -43,6 +51,7 @@ from pgdorm.query._dml import (
     InsertSubtype,
     Merge,
     MergeSelectSource,
+    MergeUnnestSource,
     Update,
     _build_insert_many,
 )
@@ -51,7 +60,13 @@ from pgdorm.query._insert_select import (
     InsertSourceQuery,
     compile_insert_from_select,
 )
-from pgdorm.query._joins import CteSource, LateralSource, TableSource
+from pgdorm.query._joins import (
+    AsofLateralSpec,
+    CteSource,
+    LateralSource,
+    NearestLateralSpec,
+    TableSource,
+)
 from pgdorm.query._select import AllTableCols, QueryRow, Select, SelectedCols, select_expr
 from pgdorm.query._select_cols import Executable, Returning, SelectedExprs, _TaggableMixin
 
@@ -683,3 +698,128 @@ def compile_statement(
     if (formats := _result_formats_for_stmt(inner)) is not None:
         compiled = compiled.with_result_formats(formats)
     return compiled.with_statement_timeout(timeout_ms) if timeout_ms is not None else compiled
+
+
+def table_not_null_cols(tbl: AnyTable) -> tuple[str, ...]:
+    """Return ordered NOT NULL column names for `tbl`, with primary key columns first."""
+    base, _ = unwrap_table_alias(tbl)
+    pks = [n for n in base.__pg_column_order__ if base.__pg_columns__[n].primary_key]
+    rest = [
+        n
+        for n in base.__pg_column_order__
+        if not base.__pg_columns__[n].primary_key and not base.__pg_columns__[n].nullable
+    ]
+    return (*pks, *rest)
+
+
+def _record_table_not_null(
+    out: dict[str, tuple[str, ...]],
+    tbl: AnyTable,
+    *,
+    alias: str | None = None,
+) -> None:
+    base, tbl_alias = unwrap_table_alias(tbl)
+    cols = table_not_null_cols(base)
+    out.setdefault(base.__pg_table__, cols)
+    if base.__pg_schema__ is not None:
+        out.setdefault(f"{base.__pg_schema__}.{base.__pg_table__}", cols)
+    eff_alias = alias or tbl_alias
+    if eff_alias is not None:
+        out.setdefault(eff_alias, cols)
+
+
+def _collect_cte_not_null(
+    cte_obj: Cte | WriteCte, out: dict[str, tuple[str, ...]], seen: set[int]
+) -> None:
+    if id(cte_obj) in seen:
+        return
+    seen.add(id(cte_obj))
+    _collect_stmt_not_null(cte_obj.base, out, seen)
+    if isinstance(cte_obj, Cte) and cte_obj.recursive_step is not None:
+        _collect_stmt_not_null(cte_obj.recursive_step[1], out, seen)
+
+
+def _collect_source_not_null(src: object, out: dict[str, tuple[str, ...]], seen: set[int]) -> None:
+    match src:
+        case TableSource(table=tbl, alias=alias):
+            _record_table_not_null(out, tbl, alias=alias)
+        case CteSource(target=Cte() as cte_obj):
+            _collect_cte_not_null(cte_obj, out, seen)
+        case LateralSource(subquery=Select() as sub):
+            _collect_select_not_null(sub, out, seen)
+        case LateralSource(subquery=AsofLateralSpec(target=tgt) | NearestLateralSpec(target=tgt)):
+            _record_table_not_null(out, tgt.table, alias=tgt.alias)
+
+
+def _collect_select_not_null(
+    node: Select[object], out: dict[str, tuple[str, ...]], seen: set[int]
+) -> None:
+    _collect_source_not_null(node._source, out, seen)
+    for j in node._joins:
+        _collect_source_not_null(j.target, out, seen)
+    for sj in node._semi_joins:
+        _record_table_not_null(out, sj.target.table, alias=sj.target.alias)
+    for expr in (node._filter, node._having, node._qualify):
+        for sub in getattr(expr, "_subqueries", ()):
+            _collect_select_not_null(sub, out, seen)
+
+
+def _collect_dml_sources_not_null(
+    srcs: Sequence[type[Table] | object], out: dict[str, tuple[str, ...]], seen: set[int]
+) -> None:
+    for src in srcs:
+        if isinstance(src, Cte):
+            _collect_cte_not_null(src, out, seen)
+        elif isinstance(src, type) and issubclass(src, Table):
+            _record_table_not_null(out, src)
+
+
+def _collect_merge_not_null(
+    node: Merge[Table, Table], out: dict[str, tuple[str, ...]], seen: set[int]
+) -> None:
+    _record_table_not_null(out, node._table)
+    src = node._source
+    if isinstance(src, MergeUnnestSource):
+        _record_table_not_null(out, src.table)
+    elif isinstance(src, MergeSelectSource):
+        _collect_select_not_null(src.stmt, out, seen)
+    elif src is not None:
+        _record_table_not_null(out, src)
+
+
+def _collect_stmt_not_null(node: object, out: dict[str, tuple[str, ...]], seen: set[int]) -> None:
+    match node:
+        case Returning(_stmt=inner):
+            _collect_stmt_not_null(inner, out, seen)
+        case Select():
+            _collect_select_not_null(node, out, seen)
+        case SetOpBase(_left=left, _right=right):
+            _collect_stmt_not_null(left, out, seen)
+            _collect_stmt_not_null(right, out, seen)
+        case WithQuery(_ctes=ctes, _main=main) | WriteWithQuery(_ctes=ctes, _main=main):
+            for c in ctes:
+                _collect_cte_not_null(c, out, seen)
+            _collect_stmt_not_null(main, out, seen)
+        case LateralJsonb(_parent=parent, _child=child):
+            _record_table_not_null(out, parent, alias="_p")
+            _record_table_not_null(out, child, alias="_c")
+        case Insert(_table=tbl) | InsertMany(_table=tbl) | InsertSubtype(_table=tbl):
+            _record_table_not_null(out, tbl)
+        case InsertFromSelect(_table=tbl, _source=src):
+            _record_table_not_null(out, tbl)
+            _collect_stmt_not_null(src, out, seen)
+        case Update(_table=tbl, _from_tables=srcs) | Delete(_table=tbl, _using_tables=srcs):
+            _record_table_not_null(out, tbl)
+            _collect_dml_sources_not_null(srcs, out, seen)
+        case Merge():
+            _collect_merge_not_null(node, out, seen)
+        case _:
+            return
+
+
+def extract_not_null_cols(stmt: Executable[object]) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Lazily collect `(table_or_alias, not_null_cols)` pairs with PK columns first."""
+    inner: object = getattr(stmt, "_cov_stmt", stmt)
+    out: dict[str, tuple[str, ...]] = {}
+    _collect_stmt_not_null(inner, out, set())
+    return tuple(out.items())

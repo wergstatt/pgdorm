@@ -14,6 +14,7 @@ from pgdorm.query import (
     compile_statement,
     hydration_target,
 )
+from pgdorm.runtime._sql_cov import _STATE, _PendingProbe, finish_probe, prepare_query_probe
 
 
 class _PipeEntry(Protocol):
@@ -70,17 +71,20 @@ class Pipeline:
         self._search_path = search_path
         self._pool_mode: PoolMode = pool_mode
         self._commit = commit
-        self._entries: list[tuple[RustCompiledQuery, _PipeEntry]] = []
+        self._entries: list[tuple[RustCompiledQuery, _PipeEntry, _PendingProbe | None]] = []
         self._waves: list[Callable[[Pipeline], None]] = []
 
     def add[RetT](self, stmt: Executable[RetT]) -> PipeHandle[RetT]:
         compiled = compile_statement(stmt, search_path=self._search_path)
+        pending = None
+        if _STATE.active:
+            compiled, pending = prepare_query_probe(stmt, compiled)
         handle: PipeHandle[RetT] = PipeHandle(hydration_target(stmt))
-        self._entries.append((compiled, handle))
+        self._entries.append((compiled, handle, pending))
         return handle
 
     def _add_compiled(self, query: RustCompiledQuery) -> None:
-        self._entries.append((query, PipeHandle[ResultRow](None)))
+        self._entries.append((query, PipeHandle[ResultRow](None), None))
 
     def lock(
         self,
@@ -164,10 +168,10 @@ class Pipeline:
             if commit and isinstance(self._rust_exec, RustTx):
                 await self._rust_exec.commit()
             return
-        queries = [q for q, _ in self._entries]
+        queries = [q for q, _, _ in self._entries]
         entries = list(self._entries)
         self._entries.clear()
-        hydrate_classes = [h._hydrate_cls for _, h in entries]
+        hydrate_classes = [h._hydrate_cls for _, h, _ in entries]
         if isinstance(self._rust_exec, RustTx):
             results = await self._rust_exec.execute_pipeline(
                 queries, commit=commit, hydrate_classes=hydrate_classes
@@ -176,8 +180,10 @@ class Pipeline:
             results = await self._rust_exec.execute_pipeline(
                 queries, hydrate_classes=hydrate_classes
             )
-        for (_, handle), (rows, rows_affected) in zip(entries, results, strict=True):
+        for (_, handle, pending), (rows, rows_affected) in zip(entries, results, strict=True):
             handle._resolve(rows, rows_affected)
+            if pending is not None:
+                finish_probe(pending)
 
     async def _finish(self) -> None:
         wave_idx = 0

@@ -13,6 +13,13 @@ from pgdorm.runtime._trace import (
 from pgdorm.runtime._tx import Connection, ReadTransaction, Transaction
 lazy from pgdorm.runtime._doctor import DoctorCheck, DoctorReport, doctor
 lazy from pgdorm.runtime._listen import Listener, Notification
+lazy from pgdorm.runtime._sql_cov import SqlCoverageRecorder
+lazy from pgdorm.runtime._sql_cov_report import (
+    SqlBranch,
+    SqlCallsite,
+    SqlCoverageReport,
+    SqlQueryCoverage,
+)
 lazy from pgdorm.runtime._trace import (
     PoolStats,
     TelemetryHook,
@@ -38,6 +45,11 @@ __all__ = [
     "RowStream",
     "SplitRelation",
     "SplitResult",
+    "SqlBranch",
+    "SqlCallsite",
+    "SqlCoverageRecorder",
+    "SqlCoverageReport",
+    "SqlQueryCoverage",
     "TelemetryHook",
     "Trace",
     "Transaction",

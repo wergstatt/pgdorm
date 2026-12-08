@@ -24,6 +24,14 @@ class BoundQuery[RetT](Executable[RetT]):
     def _bound_hydrate_cls(self) -> HydrationTarget:
         return self._prepared._hydrate_cls
 
+    @property
+    def _cov_stmt(self) -> Executable[object] | None:
+        return self._prepared._stmt
+
+    @property
+    def _cov_def_callsite(self) -> tuple[str, int, str] | None:
+        return self._prepared._def_callsite
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ReadBoundQuery[RetT](BoundQuery[RetT], ReadQuery[RetT]):
@@ -33,7 +41,7 @@ class ReadBoundQuery[RetT](BoundQuery[RetT], ReadQuery[RetT]):
 class PreparedQuery[RetT]:
     """Compile-once, bind-many query handle skipping Python AST and Rust SQL compilation (E7)."""
 
-    __slots__ = ("_cache", "_compile_fn", "_hydrate_cls", "_param_names")
+    __slots__ = ("_cache", "_compile_fn", "_def_callsite", "_hydrate_cls", "_param_names", "_stmt")
 
     def __init__(
         self,
@@ -41,10 +49,14 @@ class PreparedQuery[RetT]:
         *,
         param_names: tuple[str, ...],
         hydrate_cls: HydrationTarget,
+        stmt: Executable[object] | None = None,
+        def_callsite: tuple[str, int, str] | None = None,
     ) -> None:
         self._compile_fn = compile_fn
         self._param_names = param_names
         self._hydrate_cls = hydrate_cls
+        self._stmt = stmt
+        self._def_callsite = def_callsite
         self._cache: dict[str | None, RustCompiledQuery] = {}
 
     def _template(self, *, search_path: str | None) -> RustCompiledQuery:
@@ -112,7 +124,12 @@ def prepare[RetT](
     if isinstance(stmt_or_fn, Executable):
         stmt = stmt_or_fn
         declared: list[str] = []
+        def_callsite: tuple[str, int, str] | None = None
     else:
+        code = getattr(stmt_or_fn, "__code__", None)
+        def_callsite = (
+            (code.co_filename, code.co_firstlineno, code.co_name) if code is not None else None
+        )
         sig = inspect.signature(stmt_or_fn)
         declared = []
         refs: list[UntypedParamRef] = []
@@ -136,6 +153,8 @@ def prepare[RetT](
         lambda sp: compile_statement(stmt, search_path=sp),
         param_names=param_names,
         hydrate_cls=hydration_target(stmt),
+        stmt=stmt,
+        def_callsite=def_callsite,
     )
     pq._cache[None] = base
     return pq
