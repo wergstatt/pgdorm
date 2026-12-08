@@ -28,7 +28,17 @@ ALLOWED_TEST_PGDORM_IMPORTS = frozenset(
     }
 )
 
-SUBPACKAGES = ("model", "query", "view", "routine", "plpgsql", "trigger", "runtime", "migrate")
+SUBPACKAGES = (
+    "model",
+    "query",
+    "view",
+    "routine",
+    "plpgsql",
+    "trigger",
+    "runtime",
+    "migrate",
+    "testing",
+)
 MIGRATE_LAYERS = ("_catalog", "_plan", "_exec", "_assimilate", "_cli")
 NESTED_SUBPACKAGES: dict[str, tuple[str, ...]] = {"migrate": MIGRATE_LAYERS}
 

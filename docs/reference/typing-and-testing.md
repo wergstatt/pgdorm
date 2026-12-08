@@ -347,6 +347,93 @@ type SnapshotValue = _SnapshotAtom | Sequence[SnapshotValue]
 
 Recursive type of values formatted by the `pgdorm` Syrupy snapshot serializer.
 
+### `SqlBranch` {#SqlBranch}
+
+<!-- dorm:sig pgdorm.testing:SqlBranch -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SqlBranch:
+    branch_id: str
+    kind: SqlBranchKind
+    outcome: str
+    sql_fragment: str
+    description: str
+```
+
+Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+<!-- /dorm:sig -->
+
+Immutable specification of a single static SQL AST branch outcome (`branch_id`, `kind`, `outcome`, `sql_fragment`, `description`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+
+### `SqlCallsite` {#SqlCallsite}
+
+<!-- dorm:sig pgdorm.testing:SqlCallsite -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SqlCallsite:
+    file: str
+    line: int
+    function: str
+```
+
+Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+<!-- /dorm:sig -->
+
+Python source location (`file`, `line`, `function`) where a profiled SQL statement was built or executed. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+
+### `SqlCoverageRecorder` {#SqlCoverageRecorder}
+
+<!-- dorm:sig pgdorm.testing:SqlCoverageRecorder -->
+```python title="signature"
+class SqlCoverageRecorder:
+    def install_session(self) -> None: ...
+    def uninstall_session(self) -> None: ...
+    def reset(self) -> None: ...
+    def report(self) -> SqlCoverageReport: ...
+```
+
+Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+<!-- /dorm:sig -->
+
+Zero-overhead-when-off collector for structural SQL AST branch coverage, usable as a context manager (`sql_coverage()`) or via the pytest `sql_cov` fixture. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+
+### `SqlCoverageReport` {#SqlCoverageReport}
+
+<!-- dorm:sig pgdorm.testing:SqlCoverageReport -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SqlCoverageReport:
+    queries: tuple[SqlQueryCoverage, ...] = ()
+```
+
+Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+<!-- /dorm:sig -->
+
+Immutable merged SQL branch coverage report supporting `format_term()`, `to_json()`, `from_json()`, `merge()`, `merge_json_files()`, and `assert_min_coverage()`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+
+### `SqlQueryCoverage` {#SqlQueryCoverage}
+
+<!-- dorm:sig pgdorm.testing:SqlQueryCoverage -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SqlQueryCoverage:
+    shape_hash: str
+    sql: str
+    op_tag: str | None = None
+    callsites: tuple[SqlCallsite, ...] = ()
+    branches: tuple[SqlBranch, ...] = ()
+    hit_mask: int = 0
+    hit_counts: tuple[int, ...] = ()
+    executions: int = 0
+    unprobeable_reason: str | None = None
+    probe_errors: tuple[str, ...] = ()
+```
+
+Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+<!-- /dorm:sig -->
+
+Per-query (`shape_hash`) SQL AST branch coverage snapshot holding static branches, arbitrary-precision `hit_mask`, per-branch `hit_counts`, callsites, `unprobeable_reason`, and `probe_errors`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+
 ### `TestDB` {#TestDB}
 
 <!-- dorm:sig pgdorm.testing:TestDB -->
@@ -437,6 +524,22 @@ Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Construct a configured `testcontainers` PostgreSQL container (`driver=None`, defaulting to `PG18_IMAGE`).
+
+### `sql_coverage` {#sql_coverage}
+
+<!-- dorm:sig pgdorm.testing:sql_coverage -->
+```python title="signature"
+def sql_coverage(
+    *,
+    sources: Sequence[str] = (),
+    include_internal: bool = False,
+) -> Generator[SqlCoverageRecorder]: ...
+```
+
+Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+<!-- /dorm:sig -->
+
+Context manager that activates structural SQL AST branch coverage for queries executed inside the block, optionally filtered by `sources` or including internal ORM queries (`include_internal=True`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
 ### `write_or_check_readme` {#write_or_check_readme}
 
@@ -630,6 +733,33 @@ class SetOpKind(StrEnum):
 <!-- /dorm:sig -->
 
 SQL set-operation combinator kind (`UNION`, `UNION_ALL`, `INTERSECT`, `INTERSECT_ALL`, `EXCEPT`, `EXCEPT_ALL`).
+
+### `SqlBranchKind` {#SqlBranchKind}
+
+<!-- dorm:sig pgdorm.typing:SqlBranchKind -->
+```python title="signature"
+class SqlBranchKind(StrEnum):
+    WHERE_CLAUSE = "where_clause"
+    WHERE_PREDICATE = "where_predicate"
+    HAVING_CLAUSE = "having_clause"
+    HAVING_PREDICATE = "having_predicate"
+    QUALIFY_CLAUSE = "qualify_clause"
+    QUALIFY_PREDICATE = "qualify_predicate"
+    AGG_FILTER_CLAUSE = "agg_filter_clause"
+    AGG_FILTER_PREDICATE = "agg_filter_predicate"
+    CASE_ARM = "case_arm"
+    COALESCE_ARG = "coalesce_arg"
+    NULLIF_OUTCOME = "nullif_outcome"
+    JOIN_MATCH = "join_match"
+    SET_OP_BRANCH = "set_op_branch"
+    RECURSIVE_CTE = "recursive_cte"
+    DML_MATCH = "dml_match"
+    ON_CONFLICT_OUTCOME = "on_conflict_outcome"
+    MERGE_ARM = "merge_arm"
+```
+<!-- /dorm:sig -->
+
+Structural SQL AST branch taxonomy (17 variants across `WHERE`, `HAVING`, `QUALIFY`, `FILTER`, `CASE`, `COALESCE`, `NULLIF`, outer joins, set ops, recursive CTEs, DML, `ON CONFLICT`, and `MERGE`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
 ## Programmable Object Types
 

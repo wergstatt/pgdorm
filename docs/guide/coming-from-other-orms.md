@@ -113,5 +113,5 @@ Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/
 
 | Previous | Next |
 | :--- | ---: |
-| [← Why pgdorm?](why-pgdorm.md) | [House Rules & Error Fixes →](house-rules-and-errors.md) |
+| [← SQL Branch Coverage](sql-branch-coverage.md) | [House Rules & Error Fixes →](house-rules-and-errors.md) |
 <!-- /dorm:nav -->

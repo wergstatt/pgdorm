@@ -24,7 +24,8 @@ Mocking your database hides every bug that matters: missing indexes, N+1 round t
 1. **Static SQL shape & tags:** assert `= ANY($1)` and trailing `/* op:... */` comments via `pool.compile(...)` with zero DB cost,
 2. **Hard RTT budgets:** assert `tr.rtts == 1` across a 3-query pipeline with `pool.trace()`,
 3. **Planner index proofs:** assert `plan.assert_no_seq_scan()` and `plan.assert_uses_index("idx_guest_directory")` via `pool.explain(..., disable_seqscan=True)`,
-4. **Always-fresh ERDs:** generate deterministic pure-Rust SVG diagrams straight from your Python tables with `pg.to_svg_erd(...)`.
+4. **Always-fresh ERDs:** generate deterministic pure-Rust SVG diagrams straight from your Python tables with `pg.to_svg_erd(...)`,
+5. **Structural SQL AST branch coverage:** prove every SQL `WHERE`, `CASE`, `JOIN`, `ON CONFLICT`, and `MERGE` branch actually executed in PostgreSQL via `pytest --pgdorm-sql-cov` or `sql_coverage()` (see the [SQL Branch Coverage Guide](../guide/sql-branch-coverage.md)).
 
 > [!WARNING]
 > **🐼 The Panda's plan**
@@ -225,6 +226,7 @@ DROP DATABASE IF EXISTS ex_testing_lab_clone WITH (FORCE);
 > - [x] Enforced a 1-RTT pipeline budget with `pool.trace()`
 > - [x] Proved index usage and ruled out sequential scans with `pool.explain()`
 > - [x] Generated a deterministic SVG schema diagram in pure Rust with `pg.to_svg_erd()`
+> - [x] Measured structural SQL AST branch coverage directly in PostgreSQL with `pytest --pgdorm-sql-cov` & `sql_coverage()` ([SQL Branch Coverage Guide](../guide/sql-branch-coverage.md))
 
 > [!TIP]
 > **🧪 Try it yourself**

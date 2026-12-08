@@ -1,0 +1,165 @@
+# Structural SQL AST branch coverage: WHERE/CASE/JOIN/DML probes, trace safety, and report merge.
+
+import asyncio
+
+import pgdorm as pg
+from _seed import seed_lisbon_dorm
+from pgdorm.testing import (
+    SqlBranch,
+    SqlBranchKind,
+    SqlCallsite,
+    SqlCoverageRecorder,
+    SqlCoverageReport,
+    SqlQueryCoverage,
+    sql_coverage,
+)
+from schema import ACT2_TABLES, DATABASE_URL, Dormitory, Guest, Room, Species
+
+SCHEMA = "ex_sql_branch_coverage"
+
+
+async def prove_where_and_case_branches(pool: pg.Pool) -> SqlCoverageReport:
+    # Measure WHERE, CASE, COALESCE, NULLIF, and LEFT JOIN branches without altering pool.trace().
+    tier = pg.case(
+        (Guest.peanut_points >= 50, pg.lit("vip")),
+        else_=pg.lit("standard"),
+    )
+    guest_summary = (
+        pg.select(Guest)
+        .columns(
+            Guest.guest_id,
+            tier,
+            pg.coalesce(Guest.phone, pg.lit("no-phone")),
+            pg.nullif(Guest.country, pg.lit("PT")),
+        )
+        .where((Guest.country == "PT") | (Guest.peanut_points >= 0))
+        .order_by(Guest.guest_id.asc())
+        .tag("desk.guest_branch_summary")
+    )
+    room_coverage_q = (
+        pg.select(Dormitory)
+        .left_join(Room)
+        .columns(Dormitory.code, Room.number)
+        .order_by(Dormitory.dormitory_id.asc())
+    )
+
+    with sql_coverage() as cov:
+        assert isinstance(cov, SqlCoverageRecorder)
+        async with pool.trace() as tr:
+            rows = await pool.all(guest_summary)
+        assert tr.rtts == 1
+        assert tr.statement_count == 1
+        await pool.all(room_coverage_q)
+
+    report = cov.report()
+    first_query: SqlQueryCoverage = report.queries[0]
+    first_branch: SqlBranch = first_query.branches[0]
+    first_callsite: SqlCallsite = first_query.callsites[0]
+    kinds = {b.kind for q in report.queries for b in q.branches}
+    assert SqlBranchKind.CASE_ARM in kinds
+    assert SqlBranchKind.JOIN_MATCH in kinds
+    assert first_branch.branch_id
+    assert first_callsite.function == "prove_where_and_case_branches"
+    print(
+        f"read queries={len(report.queries)}, rows={len(rows)}, "
+        f"rtts={tr.rtts}, probe_errors={len(report.probe_error_queries)}"
+    )
+    # => read queries=2, rows=3, rtts=1, probe_errors=0
+    return report
+
+
+async def prove_dml_upsert_and_read_pool(pool: pg.Pool) -> SqlCoverageReport:
+    # Probe UPDATE (0-row + matched), ON CONFLICT (inserted + conflicted), and ReadPool in 1 RTT.
+    ro = pool.read_only()
+    with sql_coverage() as cov:
+        async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+            h_hit = pipe.add(
+                pg.update(Guest)
+                .set(peanut_points=Guest.peanut_points + 10)
+                .where(Guest.email == "jumbo@savanna.org")
+                .returning(Guest.guest_id)
+            )
+            h_miss = pipe.add(
+                pg.update(Guest)
+                .set(peanut_points=Guest.peanut_points + 10)
+                .where(Guest.email == "nobody@savanna.org")
+                .returning(Guest.guest_id)
+            )
+        assert tr.rtts == 1
+        assert len(h_hit.all()) == 1
+        assert h_miss.all() == []
+
+        upsert_batch = [
+            Guest(
+                email="jumbo@savanna.org",
+                first_name="Jumbo",
+                last_name="Kalahari",
+                species_type_id=Species.SAVANNA,
+                country="KE",
+                peanut_points=75,
+            ),
+            Guest(
+                email="nala@okavango.org",
+                first_name="Nala",
+                last_name="Delta",
+                species_type_id=Species.SAVANNA,
+                country="BW",
+                peanut_points=10,
+            ),
+        ]
+        await pool.all(
+            pg.insert_many(Guest, upsert_batch)
+            .on_conflict_do_update(Guest.email, by_name=True)
+            .returning(Guest.email)
+        )
+        await ro.one(pg.select(Guest).where(Guest.email == "nala@okavango.org"))
+
+    report = cov.report()
+    dml_kinds = {b.kind for q in report.queries for b in q.covered_branches}
+    assert SqlBranchKind.DML_MATCH in dml_kinds
+    assert SqlBranchKind.ON_CONFLICT_OUTCOME in dml_kinds
+    print(f"dml+read covered={report.covered_branches}/{report.total_branches} in {tr.rtts} RTT")
+    # => dml+read covered=8/8 in 1 RTT
+    return report
+
+
+async def merge_and_enforce_reports(
+    read_report: SqlCoverageReport,
+    write_report: SqlCoverageReport,
+) -> None:
+    # Merge reports across suites, round-trip JSON, and enforce a minimum SQL branch floor.
+    combined = read_report.merge(write_report)
+    roundtripped = SqlCoverageReport.from_json(combined.to_json())
+    assert roundtripped.covered_branches == combined.covered_branches
+    assert roundtripped.total_branches == combined.total_branches
+    summary = combined.format_term(show_missing=True)
+    assert "TOTAL" in summary or combined.total_branches > 0
+    combined.assert_min_coverage(50.0)
+    print(f"combined queries={len(combined.queries)}, total_branches={combined.total_branches}")
+    # => combined queries=5, total_branches=23
+
+
+async def setup(pool: pg.Pool) -> None:
+    await pool.create_all(*ACT2_TABLES)
+    await seed_lisbon_dorm(pool)
+
+
+async def run(pool: pg.Pool, _: None) -> None:
+    read_report = await prove_where_and_case_branches(pool)
+    write_report = await prove_dml_upsert_and_read_pool(pool)
+    await merge_and_enforce_reports(read_report, write_report)
+
+
+async def main() -> None:
+    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    try:
+        await pool.drop_schema(SCHEMA, cascade=True)
+        await pool.create_schema(SCHEMA)
+        await setup(pool)
+        await run(pool, None)
+    finally:
+        await pool.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

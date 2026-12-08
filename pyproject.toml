@@ -54,6 +54,9 @@ Changelog = "https://gitlab.com/wergstatt/pgdorm/-/releases"
 [project.scripts]
 pgdorm = "pgdorm.migrate._cli:main"
 
+[project.entry-points.pytest11]
+pgdorm = "_pgdorm_pytest"
+
 [dependency-groups]
 dev = [
     "complexipy>=9.0",
@@ -97,6 +100,7 @@ bench = [
 
 [tool.maturin]
 python-source = "python"
+python-packages = ["pgdorm", "_pgdorm_pytest"]
 module-name = "pgdorm._pgdorm"
 manifest-path = "crates/pgdorm-py/Cargo.toml"
 features = ["pyo3/extension-module"]
@@ -185,6 +189,7 @@ max-args = 8
 
 [tool.ruff.lint.isort]
 known-first-party = [
+    "_pgdorm_pytest",
     "pgdorm",
     "tests",
     "schema",

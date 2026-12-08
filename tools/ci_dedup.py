@@ -12,6 +12,7 @@ from pathlib import Path
 __all__ = [
     "COVERAGE_JOBS",
     "JOB_SATISFIERS",
+    "SQL_COVERAGE_JOBS",
     "VERIFY_JOBS",
     "WHEEL_CONSUMERS",
     "fetch_succeeded_jobs",
@@ -35,6 +36,7 @@ VERIFY_JOBS: tuple[str, ...] = (
     "coverage-combine",
     "rust-coverage-combine",
     "integration-pgbouncer",
+    "sql-coverage-combine",
     "bench-regression",
 )
 
@@ -54,6 +56,15 @@ COVERAGE_JOBS: frozenset[str] = frozenset(
     }
 )
 
+SQL_COVERAGE_JOBS: frozenset[str] = frozenset(
+    {
+        "docs-examples",
+        "integration-pg19",
+        "integration-pgbouncer",
+        "sql-coverage-combine",
+    }
+)
+
 WHEEL_CONSUMERS: frozenset[str] = frozenset(
     {
         "unit-and-architecture",
@@ -63,6 +74,7 @@ WHEEL_CONSUMERS: frozenset[str] = frozenset(
         "docs-examples",
         "rust-coverage-combine",
         "integration-pgbouncer",
+        "sql-coverage-combine",
         "bench-regression",
     }
 )
@@ -169,6 +181,8 @@ def select_remaining_jobs(succeeded: AbstractSet[str]) -> tuple[str, ...]:
 
     if remaining & {"coverage-combine", "rust-coverage-combine"}:
         remaining.update(COVERAGE_JOBS)
+    if "sql-coverage-combine" in remaining:
+        remaining.update(SQL_COVERAGE_JOBS)
 
     if not remaining:
         return ()

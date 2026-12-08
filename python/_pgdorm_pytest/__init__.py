@@ -1,0 +1,93 @@
+"""Lazy `pytest11` bootstrap shim for `pgdorm` structural SQL AST branch coverage.
+
+Lives outside `pgdorm/` so pytest plugin discovery never imports `pgdorm` before
+`pytest-cov` starts coverage measurement.
+"""
+
+from collections.abc import Iterator
+
+import pytest
+
+lazy from pgdorm.testing import _pytest_plugin
+lazy from pgdorm.typing import SqlCoverageRecorder
+
+
+def _is_enabled(config: pytest.Config) -> bool:
+    return bool(
+        getattr(config.option, "pgdorm_sql_cov", False)
+        or getattr(config.option, "pgdorm_sql_cov_source", None)
+        or getattr(config.option, "pgdorm_sql_cov_fail_under", None) is not None
+        or getattr(config.option, "pgdorm_sql_cov_report", None)
+    )
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    group = parser.getgroup("pgdorm", "PostgreSQL structural SQL AST branch coverage")
+    group.addoption(
+        "--pgdorm-sql-cov",
+        action="store_true",
+        default=False,
+        help="Enable session-wide structural SQL AST branch coverage.",
+    )
+    group.addoption(
+        "--pgdorm-sql-cov-source",
+        action="append",
+        default=[],
+        metavar="PKG_OR_PATH",
+        help="Repeatable package or path filter for SQL coverage attribution (mirrors --cov).",
+    )
+    group.addoption(
+        "--pgdorm-sql-cov-fail-under",
+        action="store",
+        type=float,
+        default=None,
+        metavar="MIN",
+        help="Fail test run if SQL branch coverage is below MIN (0..100). Auto-enables collection.",
+    )
+    group.addoption(
+        "--pgdorm-sql-cov-report",
+        action="append",
+        default=[],
+        metavar="SPEC",
+        help="Repeatable report spec: 'term', 'term-missing' (default), or 'json:<path>'.",
+    )
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_configure(config: pytest.Config) -> None:
+    if not _is_enabled(config):
+        return
+    _pytest_plugin.pytest_configure(config)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node: object, error: object) -> None:
+    config: object = getattr(node, "config", None)
+    if isinstance(config, pytest.Config) and _is_enabled(config):
+        _pytest_plugin.pytest_testnodedown(node, error)
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    if _is_enabled(session.config):
+        _pytest_plugin.pytest_sessionfinish(session)
+
+
+def pytest_terminal_summary(
+    terminalreporter: pytest.TerminalReporter,
+    config: pytest.Config,
+) -> None:
+    if _is_enabled(config):
+        _pytest_plugin.pytest_terminal_summary(terminalreporter, config)
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    if _is_enabled(config):
+        _pytest_plugin.pytest_unconfigure(config)
+
+
+@pytest.fixture
+def sql_cov() -> Iterator[SqlCoverageRecorder]:
+    """Function-scoped recorder yielding structural SQL branch coverage for one test."""
+    recorder = SqlCoverageRecorder()
+    with recorder:
+        yield recorder

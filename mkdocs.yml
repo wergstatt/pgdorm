@@ -122,6 +122,7 @@ nav:
   - "Get Started":
       - "Quickstart": guide/first-shift.md
       - "Why pgdorm?": guide/why-pgdorm.md
+      - "SQL Branch Coverage": guide/sql-branch-coverage.md
       - "Coming From Another ORM?": guide/coming-from-other-orms.md
       - "House Rules & Error Fixes": guide/house-rules-and-errors.md
       - "Production Guides":

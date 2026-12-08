@@ -312,6 +312,7 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("InsertSubtypeCompileSpec", "_InsertSubtypeCompileSpecProto"),
         ("RepackTableDdlSpec", "_RepackTableDdlSpecProto"),
         ("ConnectSpec", "_ConnectSpecProto"),
+        ("CoverageSchemaSpec", "_CoverageSchemaSpecProto"),
     )
     registered_protos = {proto_name for _, proto_name in pairs}
     unregistered_protos = sorted(

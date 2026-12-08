@@ -70,6 +70,7 @@ def test_ci_dedup_tier0_only_hit_runs_wheel_integration_and_coverage() -> None:
         "coverage-combine",
         "rust-coverage-combine",
         "integration-pgbouncer",
+        "sql-coverage-combine",
         "bench-regression",
     }
     assert set(remaining) == expected

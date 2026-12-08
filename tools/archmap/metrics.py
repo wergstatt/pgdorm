@@ -18,6 +18,7 @@ class BudgetLimits:
     function_cognitive: int
     docs_branch_cov: float
     rust_diff_cov: float
+    sql_branch_cov: float
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -47,6 +48,10 @@ class Budget:
     @property
     def rust_diff_cov(self) -> float:
         return self.limits.rust_diff_cov
+
+    @property
+    def sql_branch_cov(self) -> float:
+        return self.limits.sql_branch_cov
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -148,6 +153,7 @@ def load_budget(path: Path = BUDGET_TOML) -> Budget:
             function_cognitive=int(raw_limits["function_cognitive"]),
             docs_branch_cov=float(raw_limits.get("docs_branch_cov", 70.0)),
             rust_diff_cov=float(raw_limits.get("rust_diff_cov", 90.0)),
+            sql_branch_cov=float(raw_limits.get("sql_branch_cov", 50.0)),
         ),
         function_args_caps=frozendict(
             {str(k): int(v) for k, v in data.get("function_args", {}).items()}
@@ -274,6 +280,7 @@ def render_budget(budget: Budget, *, accept_new_debt: bool) -> str:
             f"rust_diff_cov = {budget.rust_diff_cov}  "
             "# Added/modified Rust executable line coverage floor (%)"
         ),
+        f"sql_branch_cov = {budget.sql_branch_cov}  # Combined SQL AST branch coverage floor (%)",
         "",
         "# Grandfathered functions over `function_args`: path::function = parameter cap.",
         "[function_args]",
