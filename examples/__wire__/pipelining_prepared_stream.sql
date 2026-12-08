@@ -54,7 +54,7 @@ ORDER BY number ASC
 
 -- flush 6 · 1 RTT
 -- [1]
-COMMIT
+ROLLBACK
 
 -- flush 7 · 1 RTT
 -- [1]

@@ -404,7 +404,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM security.security_shift WHERE (security_shift.shift_code = NEW.shift_code) AND (closed_at IS NOT NULL)) THEN
+  IF EXISTS (SELECT 1 FROM security.security_shift WHERE (security_shift.shift_code = NEW.shift_code) AND (security_shift.closed_at IS NOT NULL)) THEN
     RAISE EXCEPTION 'cannot log against a closed security shift' USING ERRCODE = 'restrict_violation';
   END IF;
   RETURN NEW;
@@ -430,7 +430,7 @@ PARALLEL SAFE
 BEGIN ATOMIC
   SELECT nightly_price
   FROM desk.rate
-  WHERE dormitory_id = dorm_id AND valid_during @> stay_date
+  WHERE (rate.dormitory_id = dorm_id) AND (rate.valid_during @> stay_date)
   LIMIT 1;
 END
 

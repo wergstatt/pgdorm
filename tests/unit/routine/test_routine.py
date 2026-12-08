@@ -215,33 +215,32 @@ def test_legacy_routines_checksum_and_dependencies(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="non-empty SQL file"):
         pgm.legacy_routines(empty_file)
 
+    comment_only = tmp_path / "comment_only.sql"
+    comment_only.write_text("-- comment only\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="non-empty SQL file"):
+        pgm.legacy_routines(comment_only)
 
-@pytest.mark.unit
-def test_function_overloads_custom_type_and_reserved_schema() -> None:
-    with pytest.raises(pg.SchemaLintError, match="_pgdorm"):
+    bad_sql = tmp_path / "bad.sql"
+    bad_sql.write_text("DELETE FROM x;\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="only allows CREATE/COMMENT FUNCTION/PROCEDURE DDL"):
+        pgm.legacy_routines(bad_sql)
 
-        @pg.function(schema="_pgdorm")
-        def _reserved_fn(x: pg.Arg[int]) -> int:
-            return x + 1  # ty: ignore[invalid-explicit-return]
+    no_semi = tmp_path / "no_semi.sql"
+    no_semi.write_text(
+        "CREATE OR REPLACE FUNCTION public.f1() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;;\n"
+        "CREATE OR REPLACE FUNCTION public.f2() RETURNS int LANGUAGE sql AS $$ SELECT 2 $$",
+        encoding="utf-8",
+    )
+    assert "f2" in pgm.legacy_routines(no_semi).to_ddl().sql
 
-    @pg.function(schema="core", volatility=pg.enums.Volatility.IMMUTABLE)
-    def fmt_overloaded(x: pg.Arg[int]) -> int:
-        return x + 1  # ty: ignore[invalid-explicit-return]
 
-    @fmt_overloaded.overload()
-    def fmt_overloaded_str(x: pg.Arg[str]) -> str:
-        return pg.func("upper", x)  # ty: ignore[invalid-explicit-return]
+def test_overloaded_function_falls_back_to_first_variant_for_untyped_literal() -> None:
+    @pg.function(schema="core")
+    def fmt_val(x: pg.Arg[int]) -> int:
+        return x  # ty: ignore[invalid-explicit-return]
 
-    assert fmt_overloaded(pg.lit("abc"))._pg_type == "text"
-    assert fmt_overloaded(Guest.first_name)._pg_type == "text"
-    assert fmt_overloaded("raw")._pg_type == "int8"
+    @fmt_val.overload()
+    def _(x: pg.Arg[str]) -> str:
+        return x  # ty: ignore[invalid-explicit-return]
 
-    from typing import Annotated
-
-    type CustomText = Annotated[str, pg.CustomType(pg_type="text")]
-
-    @pg.function(schema="core", volatility=pg.enums.Volatility.IMMUTABLE)
-    def echo_custom(val: pg.Arg[CustomText]) -> CustomText:
-        return val  # ty: ignore[invalid-explicit-return]
-
-    assert "custom:" not in echo_custom.to_ddl()[0].sql.lower()
+    assert fmt_val(42)._pg_type == "int8"

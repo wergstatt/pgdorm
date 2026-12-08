@@ -145,6 +145,10 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     def ts_match(self, q: str | ValueExpr[str] | ValueExpr[str | None]) -> Expr[bool]: ...
     def collate(self, collation: str) -> Expr[T]: ...
     def at_time_zone(self, tz: str | Expr[str]) -> Expr[datetime]: ...
+    @overload
+    def cast[R: PgValue](self, pg_type: str, *, returns: type[R]) -> Expr[R]: ...
+    @overload
+    def cast(self, pg_type: str, *, returns: None = None) -> Expr[PgValue]: ...
 ```
 
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +10 more
@@ -407,9 +411,8 @@ Returns a typed `Col[int]` descriptor for PostgreSQL's `xmin` system column on `
 
 <!-- dorm:sig pgdorm:PrimaryKey -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class PrimaryKey:
-    col_refs: tuple[ColRefArg, ...]
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class PrimaryKey(_ColRefsConstraint): ...
 ```
 <!-- /dorm:sig -->
 
@@ -438,8 +441,7 @@ Declares a composite or table-level `FOREIGN KEY` constraint inside `__constrain
 <!-- dorm:sig pgdorm:Unique -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Unique:
-    col_refs: tuple[ColRefArg, ...]
+class Unique(_ColRefsConstraint):
     nulls: UniqueNulls | None = None
 ```
 
@@ -487,8 +489,7 @@ Declares a B-tree, unique, or partial (`where_sql=...`) index inside `__indexes_
 <!-- dorm:sig pgdorm:TemporalPrimaryKey -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalPrimaryKey:
-    col_refs: tuple[ColRefArg, ...]
+class TemporalPrimaryKey(_ColRefsConstraint): ...
 ```
 <!-- /dorm:sig -->
 
@@ -498,9 +499,8 @@ Declares a PostgreSQL `PRIMARY KEY (..., <range_col> WITHOUT OVERLAPS)` constrai
 
 <!-- dorm:sig pgdorm:TemporalUnique -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalUnique:
-    col_refs: tuple[ColRefArg, ...]
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class TemporalUnique(_ColRefsConstraint): ...
 ```
 <!-- /dorm:sig -->
 

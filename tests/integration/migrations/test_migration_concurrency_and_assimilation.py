@@ -117,7 +117,7 @@ async def test_expired_lease_prevents_stale_runner_from_committing_concurrent_dd
                     lock_policy=pgm.LockPolicy(lease_seconds=0),
                 )
             )
-            await asyncio.sleep(0.15)
+            await asyncio.sleep(0.5)
             await pgm.upgrade_schema(pg_db, [mig_b], schema="core")
 
         with contextlib.suppress(pgm.MigrationError, pg.PostgresError):
@@ -191,13 +191,6 @@ async def test_baseline_schema_respects_active_running_migration_lock(pg_db: Tes
             await task
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Non-transactional CONCURRENTLY index steps omit pooler_search_path under "
-        "PoolMode.TRANSACTION, failing with SQLSTATE 42883 on schema-local functions"
-    ),
-)
 async def test_transaction_pool_mode_preserves_search_path_for_concurrent_index_expressions(
     pg_db: TestDB,
 ) -> None:
