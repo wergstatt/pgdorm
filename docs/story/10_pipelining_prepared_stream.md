@@ -226,7 +226,7 @@ ORDER BY number ASC;
 -- → 12 rows
 
 -- ── round trip 6 ──
-COMMIT;
+ROLLBACK;
 
 -- ── round trip 7 ──
 BEGIN READ ONLY;

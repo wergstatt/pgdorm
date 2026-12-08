@@ -289,7 +289,7 @@ UPDATE desk.guest
 SET peanut_points = guest.peanut_points + bonus_batch.bonus
 FROM bonus_batch
 WHERE guest.email = bonus_batch.email
-RETURNING first_name, peanut_points;
+RETURNING guest.first_name, guest.peanut_points;
 -- → 2 rows
 ```
 

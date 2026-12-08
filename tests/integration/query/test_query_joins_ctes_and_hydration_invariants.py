@@ -58,13 +58,6 @@ async def test_join_on_or_predicate_and_cross_join_enforce_sti_variant_scope(
     assert leaked_cross == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Aliased expressions compare against bare column alias instead of underlying expression, "
-        "silently evaluating WHERE max_weight_kg > 5000 (5 rows) instead of * 2 > 5000 (7 rows)"
-    ),
-)
 async def test_aliased_expression_comparison_evaluates_expression_not_table_column(
     dorm_seeded: DormSeededEnv,
 ) -> None:
@@ -147,13 +140,6 @@ async def test_insert_many_on_cti_subtype_persists_parent_and_child_rows(
     assert inserted[0].summary == "sweep hay"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Unbound read CTEs referenced inside EXISTS subqueries or Merge.using() are not hoisted "
-        "into a WITH clause, failing on live PostgreSQL with 42P01 undefined_table"
-    ),
-)
 async def test_unbound_ctes_in_exists_subquery_and_merge_are_hoisted(dorm_db: TestDB) -> None:
     await seed_full_dorm(dorm_db)
     vip_guests = pg.cte(
@@ -290,10 +276,6 @@ async def test_join_require_using_rejects_explicit_on_predicate(
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Col == pg.lit(None) bypasses the == None guardrail and emits WHERE phone = NULL",
-)
 async def test_col_equality_with_lit_none_is_rejected(
     dorm_seeded: DormSeededEnv,
 ) -> None:

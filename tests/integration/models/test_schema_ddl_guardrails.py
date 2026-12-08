@@ -135,13 +135,6 @@ async def test_schema_set_rejects_sixty_three_byte_table_name_collision(pg_db: T
         assert leaked == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Pool.create_all() under PoolMode.TRANSACTION creates a session-lived "
-        "ON COMMIT DELETE ROWS temp table instead of rejecting it"
-    ),
-)
 async def test_transaction_pool_mode_rejects_delete_rows_temp_table_in_create_all(
     pg_db: TestDB,
 ) -> None:

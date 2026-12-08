@@ -62,7 +62,7 @@ SET
   featured = $2
 FROM desk.guest
 WHERE guest_review.guest_id = guest.guest_id AND guest.peanut_points >= $3
-RETURNING title, score
+RETURNING guest_review.title, guest_review.score
 
 -- flush 8 · 1 RTT
 -- [1] → 1 row
@@ -77,7 +77,7 @@ WITH purged AS (
   DELETE FROM desk.guest_review
   USING desk.guest
   WHERE guest_review.guest_id = guest.guest_id AND guest_review.score >= $1
-  RETURNING title, score
+  RETURNING guest_review.title, guest_review.score
 )
 INSERT INTO desk.guest_review_archive (guest_id, title, score)
 SELECT $2, title, score
