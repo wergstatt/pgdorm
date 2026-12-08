@@ -1,15 +1,6 @@
-import pytest
-
 import pgdorm.migrate as pgm
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "translate_pg_predicate splits on AND before OR, inverting SQL boolean precedence "
-        "from a = 1 OR (b = 2 AND c = 3) into ((a == 1) | (b == 2)) & (c == 3)"
-    ),
-)
 def test_scaffold_models_preserves_sql_and_or_precedence_in_check_predicates() -> None:
     tbl = pgm.TableSnapshot(
         name="item",

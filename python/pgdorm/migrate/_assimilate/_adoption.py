@@ -1,4 +1,3 @@
-import builtins
 import keyword
 import re
 from collections.abc import Mapping, Sequence
@@ -7,12 +6,14 @@ from dataclasses import dataclass
 from pgdorm._pgdorm import is_pg_keyword
 from pgdorm.enums import _require_enum
 from pgdorm.migrate._assimilate._audit import (
+    BUILTIN_NAMES,
     TypeTableCandidate,
     is_legacy_migration_table,
     is_likely_plural,
 )
 from pgdorm.migrate._catalog import (
     PG_MAX_IDENT_BYTES,
+    ColumnSnapshot,
     FkSnapshot,
     SchemaSnapshot,
     TableSnapshot,
@@ -24,26 +25,19 @@ from pgdorm.migrate.enums import PkStrategy, ScaffoldMode, SurrogatePkType
 from pgdorm.model import JsonObject, ServerDefault
 
 _SURROGATE_PK_TYPES: frozenset[str] = frozenset({"smallint", "integer", "bigint", "uuid"})
-
 _LEGACY_UUID_FN_PREFIXES: tuple[str, ...] = (
     "gen_random_uuid(",
     "uuid_generate_v4(",
     "uuid_generate_v1(",
     "uuid_generate_v1mc(",
 )
-
 _CAMEL_1 = re.compile(r"(.)([A-Z][a-z]+)")
-
 _CAMEL_2 = re.compile(r"([a-z0-9])([A-Z])")
-
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9_]+")
-
 _MULTI_UNDER_RE = re.compile(r"_+")
-
 _IES_DROP_S_ONLY: frozenset[str] = frozenset(
     {"movies", "cookies", "zombies", "calories", "brownies", "goalies", "aunties"}
 )
-
 _SES_TO_SIS_STEMS: frozenset[str] = frozenset(
     {"analy", "ba", "cri", "diagno", "hypothe", "synthe", "the"}
 )
@@ -59,31 +53,32 @@ def is_legacy_uuid_default(default_sql: str | None) -> bool:
     return low.startswith(_LEGACY_UUID_FN_PREFIXES)
 
 
-def is_serial_pk(tbl: TableSnapshot) -> bool:
+def _single_pk(tbl: TableSnapshot) -> ColumnSnapshot | None:
     pks = [c for c in tbl.columns if c.primary_key]
+    return pks[0] if len(pks) == 1 else None
+
+
+def is_serial_pk(tbl: TableSnapshot) -> bool:
+    pk = _single_pk(tbl)
     return (
-        len(pks) == 1
-        and not pks[0].identity
-        and pks[0].default_sql is not None
-        and pks[0].default_sql.strip().lower().startswith("nextval(")
+        pk is not None
+        and not pk.identity
+        and pk.default_sql is not None
+        and pk.default_sql.strip().lower().startswith("nextval(")
     )
 
 
 def is_legacy_uuid_pk(tbl: TableSnapshot) -> bool:
-    pks = [c for c in tbl.columns if c.primary_key]
-    return len(pks) == 1 and pks[0].pg_type == "uuid" and is_legacy_uuid_default(pks[0].default_sql)
+    pk = _single_pk(tbl)
+    return pk is not None and pk.pg_type == "uuid" and is_legacy_uuid_default(pk.default_sql)
 
 
 def _to_snake_ident(raw: str) -> str:
-    s = _CAMEL_1.sub(r"\1_\2", raw.strip())
-    s = _CAMEL_2.sub(r"\1_\2", s).lower()
-    s = _NON_ALNUM_RE.sub("_", s)
-    s = _MULTI_UNDER_RE.sub("_", s).strip("_")
+    s = _CAMEL_2.sub(r"\1_\2", _CAMEL_1.sub(r"\1_\2", raw.strip())).lower()
+    s = _MULTI_UNDER_RE.sub("_", _NON_ALNUM_RE.sub("_", s)).strip("_")
     if not s:
         return "item"
-    if s[0].isdigit():
-        s = f"t_{s}"
-    return s
+    return f"t_{s}" if s[0].isdigit() else s
 
 
 def singularize_ident(snake: str) -> str:
@@ -107,13 +102,9 @@ def singularize_ident(snake: str) -> str:
     return f"{prefix}{sep}{sing}" if sep else sing
 
 
-_BUILTIN_NAMES: frozenset[str] = frozenset(dir(builtins))
-
-
 def is_builtin_class_name(snake: str) -> bool:
     """Return True when the PascalCase class name for `snake` shadows a Python builtin."""
-    pascal = "".join(part.capitalize() for part in snake.split("_") if part)
-    return pascal in _BUILTIN_NAMES
+    return "".join(part.capitalize() for part in snake.split("_") if part) in BUILTIN_NAMES
 
 
 def _strip_table_prefix(snake: str, strip_prefixes: Sequence[str]) -> str:
@@ -125,33 +116,28 @@ def _strip_table_prefix(snake: str, strip_prefixes: Sequence[str]) -> str:
 
 
 def assimilate_table_name(
-    raw: str,
-    *,
-    as_type_table: bool = False,
-    strip_prefixes: Sequence[str] = (),
+    raw: str, *, as_type_table: bool = False, strip_prefixes: Sequence[str] = ()
 ) -> str:
     """Compute a compliant singular `snake_case` target table name for full assimilation."""
     s = singularize_ident(_strip_table_prefix(_to_snake_ident(raw), strip_prefixes))
     if as_type_table:
         base = singularize_ident(s.removesuffix("_type"))
-        if keyword.iskeyword(base):
-            base = f"{base}_val"
-        return f"{base}_type"
+        return f"{base}_val_type" if keyword.iskeyword(base) else f"{base}_type"
     if s == "type":
         return "kind_record"
     if s.endswith("_type"):
         return f"{singularize_ident(s.removesuffix('_type'))}_kind"
-    if keyword.iskeyword(s) or is_pg_keyword(s) or is_builtin_class_name(s):
-        s = f"{s}_record"
-    return s
+    return (
+        f"{s}_record"
+        if (keyword.iskeyword(s) or is_pg_keyword(s) or is_builtin_class_name(s))
+        else s
+    )
 
 
 def assimilate_column_name(raw: str) -> str:
     """Compute a compliant `snake_case` Python identifier for a column."""
     s = _to_snake_ident(raw)
-    if keyword.iskeyword(s) or is_pg_keyword(s):
-        return f"{s}_val"
-    return s
+    return f"{s}_val" if (keyword.iskeyword(s) or is_pg_keyword(s)) else s
 
 
 def choose_pk_strategy(tbl: TableSnapshot, target_name: str) -> PkStrategy:
@@ -162,13 +148,15 @@ def choose_pk_strategy(tbl: TableSnapshot, target_name: str) -> PkStrategy:
     if tbl.partition_by is not None:
         if len(pk_cols) >= 2:
             part_cols = frozenset(tbl.partition_by.columns)
-            non_part_pks = [c for c in pk_cols if c.name not in part_cols]
-            if len(non_part_pks) == 1 and non_part_pks[0].pg_type in _SURROGATE_PK_TYPES:
-                return PkStrategy.KEEP if non_part_pks[0].name == expected_pk else PkStrategy.RENAME
+            non_part = [c for c in pk_cols if c.name not in part_cols]
+            if len(non_part) == 1 and non_part[0].pg_type in _SURROGATE_PK_TYPES:
+                return PkStrategy.KEEP if non_part[0].name == expected_pk else PkStrategy.RENAME
         return PkStrategy.ADD_SURROGATE
-    if len(pk_cols) != 1 or pk_cols[0].pg_type not in _SURROGATE_PK_TYPES:
-        return PkStrategy.ADD_SURROGATE
-    return PkStrategy.RENAME
+    return (
+        PkStrategy.RENAME
+        if (len(pk_cols) == 1 and pk_cols[0].pg_type in _SURROGATE_PK_TYPES)
+        else PkStrategy.ADD_SURROGATE
+    )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -215,9 +203,7 @@ class AdoptionMap:
             object.__setattr__(self, "tables", frozendict(self.tables))
         if not isinstance(self.enum_types, frozendict):
             object.__setattr__(
-                self,
-                "enum_types",
-                frozendict({k: tuple(v) for k, v in self.enum_types.items()}),
+                self, "enum_types", frozendict({k: tuple(v) for k, v in self.enum_types.items()})
             )
 
     def target_for(self, source_table: str) -> str:
@@ -274,32 +260,23 @@ class AdoptionPlan:
 
 
 def _unique_target_name(
-    src: str,
-    *,
-    is_tt: bool,
-    used_targets: set[str],
-    strip_prefixes: Sequence[str] = (),
+    src: str, *, is_tt: bool, used_targets: set[str], strip_prefixes: Sequence[str] = ()
 ) -> str:
-    base_target = clamp_pg_ident(
+    base = clamp_pg_ident(
         assimilate_table_name(src, as_type_table=is_tt, strip_prefixes=strip_prefixes)
     )
-    target = base_target
-    suffix = 2
+    target, suffix = base, 2
     while target in used_targets:
-        raw = (
-            f"{base_target.removesuffix('_type')}_v{suffix}_type"
-            if is_tt
-            else f"{base_target}_v{suffix}"
+        target = clamp_pg_ident(
+            f"{base.removesuffix('_type')}_v{suffix}_type" if is_tt else f"{base}_v{suffix}"
         )
-        target = clamp_pg_ident(raw)
         suffix += 1
     used_targets.add(target)
     return target
 
 
 def _disambiguate_legacy_col(pk_target: str, taken: set[str]) -> str:
-    cand = clamp_pg_ident(f"legacy_{pk_target}")
-    suffix = 2
+    cand, suffix = clamp_pg_ident(f"legacy_{pk_target}"), 2
     while cand in taken:
         cand = clamp_pg_ident(f"legacy_{pk_target}_{suffix}")
         suffix += 1
@@ -320,11 +297,7 @@ def _pk_will_claim(
 
 
 def _suggest_column_renames(
-    tbl: TableSnapshot,
-    *,
-    target: str,
-    strat: PkStrategy,
-    code_column: str | None,
+    tbl: TableSnapshot, *, target: str, strat: PkStrategy, code_column: str | None
 ) -> dict[str, str]:
     pk_target = clamp_pg_ident(f"{target}_id")
     part_cols = frozenset(tbl.partition_by.columns) if tbl.partition_by is not None else frozenset()
@@ -354,19 +327,13 @@ def _is_direct_fk_match(fk_col: str, ref_table: str) -> bool:
     return fk_col in (f"{ref_table}_id", f"{singularize_ident(ref_table)}_id")
 
 
-def _fk_sort_key(fk: FkSnapshot) -> int:
-    return 0 if len(fk.columns) == 1 and _is_direct_fk_match(fk.columns[0], fk.ref_table) else 1
-
-
 def _dedup_fk_role(role: str, proj_ref_col: str) -> str:
     if not role:  # pragma: no cover - callers only pass non-empty roles
         return ""
-    ref_stem = proj_ref_col.removesuffix("_id") if proj_ref_col.endswith("_id") else proj_ref_col
     role_tokens = role.split("_")
-    ref_tokens = ref_stem.split("_")
+    ref_tokens = proj_ref_col.removesuffix("_id").split("_")
     for k in range(min(len(role_tokens), len(ref_tokens)), 0, -1):
-        suffix_part = "_".join(role_tokens[-k:])
-        prefix_part = "_".join(ref_tokens[:k])
+        suffix_part, prefix_part = "_".join(role_tokens[-k:]), "_".join(ref_tokens[:k])
         if suffix_part == prefix_part or singularize_ident(suffix_part) == prefix_part:
             return "_".join(role_tokens[:-k])
     return role
@@ -376,8 +343,7 @@ def _clamp_fk_ident(role: str, proj_ref_col: str) -> str:
     desired = f"{role}_{proj_ref_col}" if role else proj_ref_col
     if len(desired.encode("utf-8")) <= PG_MAX_IDENT_BYTES:
         return desired
-    suffix_bytes = len(f"_{proj_ref_col}".encode())
-    max_role = PG_MAX_IDENT_BYTES - suffix_bytes
+    max_role = PG_MAX_IDENT_BYTES - len(f"_{proj_ref_col}".encode())
     if max_role > 0:
         trimmed = role.encode("utf-8")[:max_role].decode("utf-8", errors="ignore").rstrip("_")
         if trimmed:  # pragma: no branch - non-empty role prefix
@@ -400,8 +366,7 @@ def _suggest_fk_col_name(
     if (is_type_table or _is_direct_fk_match(fk_col, ref_src)) and proj_ref_col not in taken:
         return proj_ref_col
     raw_role = (cur_col.removesuffix("_id") if proj_ref_col.endswith("_id") else cur_col).strip("_")
-    role = _dedup_fk_role(raw_role, proj_ref_col)
-    desired = _clamp_fk_ident(role, proj_ref_col)
+    desired = _clamp_fk_ident(_dedup_fk_role(raw_role, proj_ref_col), proj_ref_col)
     return None if desired in taken else desired
 
 
@@ -418,13 +383,12 @@ def _align_single_fk(
     for fk_col, ref_col in zip(fk.columns, fk.ref_columns, strict=True):
         if fk_col in locked_pks:
             continue
-        proj_ref_col = ref_cmap.get(ref_col, ref_col)
         cur_col = cmap.get(fk_col, fk_col)
         desired = _suggest_fk_col_name(
             cur_col,
             fk_col,
             fk.ref_table,
-            proj_ref_col,
+            ref_cmap.get(ref_col, ref_col),
             is_type_table=is_type_table,
             taken=taken,
         )
@@ -434,6 +398,10 @@ def _align_single_fk(
             taken.add(desired)
             changed = True
     return changed
+
+
+def _fk_sort_key(fk: FkSnapshot) -> int:
+    return 0 if len(fk.columns) == 1 and _is_direct_fk_match(fk.columns[0], fk.ref_table) else 1
 
 
 def _align_table_fks(
@@ -486,7 +454,6 @@ def _build_table_mapping(
 ) -> TableMapping | None:
     mig_serial = not is_tt and strat is PkStrategy.RENAME and is_serial_pk(tbl)
     mig_uuid = modernize and not is_tt and strat is PkStrategy.RENAME and is_legacy_uuid_pk(tbl)
-    eff_surrogate = surrogate_pk if strat is PkStrategy.ADD_SURROGATE else SurrogatePkType.BIGINT
     if not (
         target != src
         or cmap
@@ -503,36 +470,8 @@ def _build_table_mapping(
         pk_strategy=strat,
         migrate_serial_to_identity=mig_serial,
         migrate_uuid_to_uuidv7=mig_uuid,
-        surrogate_pk=eff_surrogate,
+        surrogate_pk=surrogate_pk if strat is PkStrategy.ADD_SURROGATE else SurrogatePkType.BIGINT,
     )
-
-
-def _align_all_table_fks(
-    snapshot: SchemaSnapshot,
-    col_maps: dict[str, dict[str, str]],
-    target_by_src: dict[str, str],
-    type_tables: frozenset[str],
-    pk_strategy_by_src: Mapping[str, PkStrategy],
-    *,
-    is_multi: bool = False,
-) -> None:
-    """Iteratively align FK columns until chained composite FKs converge."""
-    for _ in range(len(target_by_src) + 1):
-        changed = False
-        for src in sorted(target_by_src):
-            if _align_table_fks(
-                snapshot.tables[src],
-                snapshot.schema,
-                col_maps[src],
-                col_maps,
-                target_by_src,
-                type_tables,
-                pk_strategy_by_src[src],
-                is_multi=is_multi,
-            ):
-                changed = True
-        if not changed:
-            break
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -564,8 +503,7 @@ def _effective_type_tables(snapshot: SchemaSnapshot, opts: SuggestOptions) -> fr
 
 
 def suggest_adoption_with_options(
-    snapshot: SchemaSnapshot,
-    options: SuggestOptions | None = None,
+    snapshot: SchemaSnapshot, options: SuggestOptions | None = None
 ) -> AdoptionMap:
     """Propose an `AdoptionMap` normalizing legacy names and primary keys."""
     opts = options if options is not None else SuggestOptions()
@@ -576,54 +514,65 @@ def suggest_adoption_with_options(
     }
     is_multi = len(snapshot.schemas) > 1 or any("." in k for k in snapshot.tables)
     cand_by_table = {c.table: c for c in opts.candidates}
-    frozen_type_tables = _effective_type_tables(snapshot, opts)
-    used_targets_by_schema: dict[str, set[str]] = {}
+    frozen_tt = _effective_type_tables(snapshot, opts)
+    used_by_schema: dict[str, set[str]] = {}
     target_by_src: dict[str, str] = {}
-    pk_strategy_by_src: dict[str, PkStrategy] = {}
+    strat_by_src: dict[str, PkStrategy] = {}
     col_maps: dict[str, dict[str, str]] = {}
 
     for src in sorted(snapshot.tables):
         if src in auto_ignore:
             continue
         tbl = snapshot.tables[src]
-        tbl_schema = tbl.schema or snapshot.schema
-        is_tt = src in frozen_type_tables
-        used_targets = used_targets_by_schema.setdefault(tbl_schema, set())
+        is_tt = src in frozen_tt
+        used = used_by_schema.setdefault(tbl.schema or snapshot.schema, set())
         target_bare = _unique_target_name(
-            tbl.name, is_tt=is_tt, used_targets=used_targets, strip_prefixes=opts.strip_prefixes
+            tbl.name, is_tt=is_tt, used_targets=used, strip_prefixes=opts.strip_prefixes
         )
-        target_by_src[src] = f"{tbl_schema}.{target_bare}" if is_multi else target_bare
+        target_by_src[src] = (
+            f"{tbl.schema or snapshot.schema}.{target_bare}" if is_multi else target_bare
+        )
         strat = choose_pk_strategy(tbl, target_bare)
-        pk_strategy_by_src[src] = strat
+        strat_by_src[src] = strat
         code_col = cand_by_table[src].code_column if (is_tt and src in cand_by_table) else None
         col_maps[src] = _suggest_column_renames(
             tbl, target=target_bare, strat=strat, code_column=code_col
         )
 
-    _align_all_table_fks(
-        snapshot,
-        col_maps,
-        target_by_src,
-        frozen_type_tables,
-        pk_strategy_by_src,
-        is_multi=is_multi,
-    )
+    # Iteratively align FK columns until chained composite FKs converge.
+    for _ in range(len(target_by_src) + 1):
+        if not any(
+            _align_table_fks(
+                snapshot.tables[src],
+                snapshot.schema,
+                col_maps[src],
+                col_maps,
+                target_by_src,
+                frozen_tt,
+                strat_by_src[src],
+                is_multi=is_multi,
+            )
+            for src in sorted(target_by_src)
+        ):
+            break
 
-    mappings: dict[str, TableMapping] = {}
-    for src, target in target_by_src.items():
-        tm = _build_table_mapping(
-            src,
-            target,
-            snapshot.tables[src],
-            strat=pk_strategy_by_src[src],
-            is_tt=src in frozen_type_tables,
-            cmap=col_maps[src],
-            modernize=opts.modernize,
-            surrogate_pk=opts.surrogate_pk,
+    mappings = {
+        src: tm
+        for src, target in target_by_src.items()
+        if (
+            tm := _build_table_mapping(
+                src,
+                target,
+                snapshot.tables[src],
+                strat=strat_by_src[src],
+                is_tt=src in frozen_tt,
+                cmap=col_maps[src],
+                modernize=opts.modernize,
+                surrogate_pk=opts.surrogate_pk,
+            )
         )
-        if tm is not None:
-            mappings[src] = tm
-
+        is not None
+    }
     return AdoptionMap(
         tables=mappings,
         ignore_tables=frozenset(auto_ignore),

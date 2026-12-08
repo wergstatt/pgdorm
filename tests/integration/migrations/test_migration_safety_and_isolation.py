@@ -9,13 +9,6 @@ from pgdorm.testing import TestDB
 from tests.test_support.dorm import Dormitory, Region, RoomCategoryType
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "CreateOrReplaceFunction executes arbitrary raw SQL with HazardLevel.SAFE, "
-        "deleting all rows from core.region under allow_destructive=False"
-    ),
-)
 async def test_programmable_ops_reject_arbitrary_raw_sql_and_enforce_hazards(
     pg_db: TestDB,
 ) -> None:
@@ -261,13 +254,6 @@ def _sql_files_outside(root: Path, boundary: Path) -> list[Path]:
     ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "object_mirror_path interpolates unvalidated PG view names directly into Path, "
-        "writing SQL mirror files outside migrations_dir"
-    ),
-)
 async def test_object_mirror_and_scaffold_reject_path_traversal_in_pg_identifiers(
     pg_db: TestDB,
     tmp_path: Path,

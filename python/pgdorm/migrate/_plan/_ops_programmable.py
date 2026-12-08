@@ -1,5 +1,6 @@
-"""First-class view and materialized view `MigrationOp`s."""
+"""First-class view, materialized view, function, and trigger `MigrationOp`s."""
 
+import re
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
@@ -23,35 +24,133 @@ from pgdorm.migrate._plan._op_base import (
     dep_absent,
 )
 
+_SQL_SKIP_BASE = (
+    r"--[^\n]*|/\*(?:[^*]|\*(?!/))*\*/|'(?:''|[^'])*'"
+    r'|"(?:""|[^"])*"|(\$[A-Za-z0-9_]*\$).*?\1|;'
+)
+_SQL_SKIP_RE = re.compile(_SQL_SKIP_BASE, re.DOTALL)
+_FUNC_SKIP_RE = re.compile(
+    rf"\bBEGIN\s+ATOMIC\b.*?\bEND\b|{_SQL_SKIP_BASE}", re.DOTALL | re.IGNORECASE
+)
+_LEAD_COMMENT_RE = re.compile(r"^(?:\s|--[^\n]*(?:\n|$)|/\*(?:[^*]|\*(?!/))*\*/)+")
+_QUERY_BODY_RE = re.compile(r"^(?:SELECT|WITH|VALUES|TABLE)\b", re.IGNORECASE)
+_CREATE_VIEW_RE = re.compile(
+    r"^CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?VIEW\b", re.IGNORECASE
+)
+_CREATE_MATVIEW_RE = re.compile(r"^CREATE\s+MATERIALIZED\s+VIEW\b", re.IGNORECASE)
+_CREATE_FUNC_RE = re.compile(
+    r"^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b", re.IGNORECASE
+)
+_CREATE_TRIGGER_RE = re.compile(
+    r"^CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\b", re.IGNORECASE
+)
 
-def _is_query_body(definition: str) -> bool:
-    first = definition.lstrip().split(None, 1)[0].lower() if definition.strip() else ""
-    return first in ("select", "with", "values", "table")
+
+def _split_top_level_sql(sql: str, *, allow_atomic: bool = False) -> list[str]:
+    scanner = _FUNC_SKIP_RE if allow_atomic else _SQL_SKIP_RE
+    stmts: list[str] = []
+    start = 0
+    for m in scanner.finditer(sql):
+        if m.group(0) == ";":
+            if part := sql[start : m.start()].strip():
+                stmts.append(part)
+            start = m.end()
+    if tail := sql[start:].strip():
+        stmts.append(tail)
+    return stmts
+
+
+def _validate_ddl(
+    definition: str,
+    pattern: re.Pattern[str],
+    label: str,
+    *,
+    allow_query: bool = False,
+    allow_atomic: bool = False,
+) -> tuple[str, bool]:
+    """Validate `definition` is a single matching DDL (or view query body) statement."""
+    stmts = _split_top_level_sql(definition, allow_atomic=allow_atomic)
+    if len(stmts) != 1:
+        raise ValueError(f"{label} requires a single DDL statement, got {len(stmts)}.")
+    stmt = stmts[0]
+    head = _LEAD_COMMENT_RE.sub("", stmt)
+    if allow_query and _QUERY_BODY_RE.match(head):
+        return stmt, True
+    if pattern.match(head):
+        return stmt, False
+    raise ValueError(f"{label} rejected non-matching SQL statement: {head[:60]!r}")
+
+
+def _upsert[T: ViewSnapshot | FunctionSnapshot | TriggerSnapshot](
+    items: tuple[T, ...], item: T
+) -> tuple[T, ...]:
+    kept = [x for x in items if x.key != item.key]
+    kept.append(item)
+    return tuple(sorted(kept, key=lambda x: x.key))
+
+
+def _norm_args(identity_args: str) -> str:
+    return " ".join(identity_args.strip().lower().split())
+
+
+def _drop_hazard(
+    code: str, message: str, suggestion: str, *, table: str | None = None
+) -> tuple[MigrationHazard, ...]:
+    return (
+        MigrationHazard(
+            level=HazardLevel.DESTRUCTIVE,
+            code=code,
+            table=table,
+            message=message,
+            suggestion=suggestion,
+        ),
+    )
+
+
+class _SchemaObjOp(_BaseOp):
+    __slots__ = ()
+    schema: str
+    name: str
+
+    def _schema_req(self) -> frozenset[OperationDependency]:
+        return (
+            frozenset({dep("schema", self.schema, "")}) if self.schema != "public" else frozenset()
+        )
+
+
+class _CreateObjOp(_SchemaObjOp):
+    __slots__ = ()
+    definition: str
+    body_sha256: str
+
+    def __post_init__(self) -> None:
+        if not self.body_sha256 and self.definition:
+            object.__setattr__(self, "body_sha256", sql_body_sha256(self.definition))
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        del schema, known_cols_by_table
+        return self._schema_req()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CreateOrReplaceView(_BaseOp):
+class CreateOrReplaceView(_CreateObjOp):
     op_kind: ClassVar[str] = "create_or_replace_view"
     schema: str
     name: str
     definition: str
     body_sha256: str = ""
 
-    def __post_init__(self) -> None:
-        if not self.body_sha256 and self.definition:
-            object.__setattr__(self, "body_sha256", sql_body_sha256(self.definition))
-
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        new_view = ViewSnapshot(
+        v = ViewSnapshot(
             schema=self.schema,
             name=self.name,
             definition=self.definition,
             materialized=False,
             body_sha256=self.body_sha256,
         )
-        kept = [v for v in snapshot.views if v.key != new_view.key]
-        kept.append(new_view)
-        return replace(snapshot, views=tuple(sorted(kept, key=lambda v: v.key)))
+        return replace(snapshot, views=_upsert(snapshot.views, v))
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
@@ -59,21 +158,15 @@ class CreateOrReplaceView(_BaseOp):
         del schema, current
         return frozenset({dep("view", self.schema, "", self.name)})
 
-    def requires(
-        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del schema, known_cols_by_table
-        if self.schema != "public":
-            return frozenset({dep("schema", self.schema, "")})
-        return frozenset()
-
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         del ctx
-        stripped = self.definition.strip()
+        stmt, is_q = _validate_ddl(
+            self.definition, _CREATE_VIEW_RE, "CreateOrReplaceView", allow_query=True
+        )
         ddl = (
-            RustCompiledDdl.create_view(self.schema, self.name, stripped, or_replace=True)
-            if _is_query_body(stripped)
-            else RustCompiledDdl.legacy_routine(stripped)
+            RustCompiledDdl.create_view(self.schema, self.name, stmt, or_replace=True)
+            if is_q
+            else RustCompiledDdl.legacy_routine(stmt)
         )
         return (
             self._step(
@@ -83,7 +176,7 @@ class CreateOrReplaceView(_BaseOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropView(_BaseOp):
+class DropView(_SchemaObjOp):
     op_kind: ClassVar[str] = "drop_view"
     schema: str
     name: str
@@ -91,18 +184,16 @@ class DropView(_BaseOp):
     cascade: bool = False
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        kept = tuple(v for v in snapshot.views if v.key != (self.schema, self.name))
-        return replace(snapshot, views=kept)
+        return replace(
+            snapshot, views=tuple(v for v in snapshot.views if v.key != (self.schema, self.name))
+        )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
-        return (
-            MigrationHazard(
-                level=HazardLevel.DESTRUCTIVE,
-                code="drop_view",
-                message=f"Dropping view '{self.schema}.{self.name}'.",
-                suggestion="Pass allow_destructive=True if dropping this view is intentional.",
-            ),
+        return _drop_hazard(
+            "drop_view",
+            f"Dropping view '{self.schema}.{self.name}'.",
+            "Pass allow_destructive=True if dropping this view is intentional.",
         )
 
     def provides(
@@ -127,7 +218,7 @@ class DropView(_BaseOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CreateMaterializedView(_BaseOp):
+class CreateMaterializedView(_CreateObjOp):
     op_kind: ClassVar[str] = "create_materialized_view"
     schema: str
     name: str
@@ -136,21 +227,15 @@ class CreateMaterializedView(_BaseOp):
     if_not_exists: bool = False
     body_sha256: str = ""
 
-    def __post_init__(self) -> None:
-        if not self.body_sha256 and self.definition:
-            object.__setattr__(self, "body_sha256", sql_body_sha256(self.definition))
-
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        new_view = ViewSnapshot(
+        v = ViewSnapshot(
             schema=self.schema,
             name=self.name,
             definition=self.definition,
             materialized=True,
             body_sha256=self.body_sha256,
         )
-        kept = [v for v in snapshot.views if v.key != new_view.key]
-        kept.append(new_view)
-        return replace(snapshot, views=tuple(sorted(kept, key=lambda v: v.key)))
+        return replace(snapshot, views=_upsert(snapshot.views, v))
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
@@ -162,36 +247,33 @@ class CreateMaterializedView(_BaseOp):
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         del schema, known_cols_by_table
-        reqs = {dep_absent("view", self.schema, "", self.name)}
-        if self.schema != "public":
-            reqs.add(dep("schema", self.schema, ""))
-        return frozenset(reqs)
+        return self._schema_req() | {dep_absent("view", self.schema, "", self.name)}
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         del ctx
-        stripped = self.definition.strip()
+        stmt, is_q = _validate_ddl(
+            self.definition, _CREATE_MATVIEW_RE, "CreateMaterializedView", allow_query=True
+        )
         ddl = (
             RustCompiledDdl.create_materialized_view(
                 self.schema,
                 self.name,
-                stripped,
+                stmt,
                 with_data=self.with_data,
                 if_not_exists=self.if_not_exists,
             )
-            if _is_query_body(stripped)
-            else RustCompiledDdl.legacy_routine(stripped)
+            if is_q
+            else RustCompiledDdl.legacy_routine(stmt)
         )
         return (
             self._step(
-                ddl,
-                f"Create materialized view {self.schema}.{self.name}",
-                lock=LockMode.SHARE,
+                ddl, f"Create materialized view {self.schema}.{self.name}", lock=LockMode.SHARE
             ),
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropMaterializedView(_BaseOp):
+class DropMaterializedView(_SchemaObjOp):
     op_kind: ClassVar[str] = "drop_materialized_view"
     schema: str
     name: str
@@ -199,18 +281,16 @@ class DropMaterializedView(_BaseOp):
     cascade: bool = False
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        kept = tuple(v for v in snapshot.views if v.key != (self.schema, self.name))
-        return replace(snapshot, views=kept)
+        return replace(
+            snapshot, views=tuple(v for v in snapshot.views if v.key != (self.schema, self.name))
+        )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
-        return (
-            MigrationHazard(
-                level=HazardLevel.DESTRUCTIVE,
-                code="drop_materialized_view",
-                message=f"Dropping materialized view '{self.schema}.{self.name}'.",
-                suggestion="Pass allow_destructive=True if dropping this matview is intentional.",
-            ),
+        return _drop_hazard(
+            "drop_materialized_view",
+            f"Dropping materialized view '{self.schema}.{self.name}'.",
+            "Pass allow_destructive=True if dropping this matview is intentional.",
         )
 
     def provides(
@@ -234,18 +314,8 @@ class DropMaterializedView(_BaseOp):
         )
 
 
-def _norm_args(identity_args: str) -> str:
-    return " ".join(identity_args.strip().lower().split())
-
-
-def _split_arg_types(identity_args: str) -> list[str]:
-    if not identity_args.strip():
-        return []
-    return [part.strip() for part in identity_args.split(",") if part.strip()]
-
-
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CreateOrReplaceFunction(_BaseOp):
+class CreateOrReplaceFunction(_CreateObjOp):
     op_kind: ClassVar[str] = "create_or_replace_function"
     schema: str
     name: str
@@ -253,46 +323,40 @@ class CreateOrReplaceFunction(_BaseOp):
     definition: str
     body_sha256: str = ""
 
-    def __post_init__(self) -> None:
-        if not self.body_sha256 and self.definition:
-            object.__setattr__(self, "body_sha256", sql_body_sha256(self.definition))
-
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        new_fn = FunctionSnapshot(
+        fn = FunctionSnapshot(
             schema=self.schema,
             name=self.name,
             identity_args=self.identity_args,
             definition=self.definition,
             body_sha256=self.body_sha256,
         )
-        kept = [fn for fn in snapshot.functions if fn.key != new_fn.key]
-        kept.append(new_fn)
-        return replace(snapshot, functions=tuple(sorted(kept, key=lambda f: f.key)))
+        return replace(snapshot, functions=_upsert(snapshot.functions, fn))
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
         del schema, current
-        sig = f"{self.name}({_norm_args(self.identity_args)})"
-        return frozenset({dep("function", self.schema, "", sig)})
-
-    def requires(
-        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del schema, known_cols_by_table
-        if self.schema != "public":
-            return frozenset({dep("schema", self.schema, "")})
-        return frozenset()
+        return frozenset(
+            {dep("function", self.schema, "", f"{self.name}({_norm_args(self.identity_args)})")}
+        )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         del ctx
-        ddl = RustCompiledDdl.legacy_routine(self.definition)
-        desc = f"Create or replace function {self.schema}.{self.name}({self.identity_args})"
-        return (self._step(ddl, desc, lock=LockMode.NONE),)
+        stmt, _ = _validate_ddl(
+            self.definition, _CREATE_FUNC_RE, "CreateOrReplaceFunction", allow_atomic=True
+        )
+        return (
+            self._step(
+                RustCompiledDdl.legacy_routine(stmt),
+                f"Create or replace function {self.schema}.{self.name}({self.identity_args})",
+                lock=LockMode.NONE,
+            ),
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropFunction(_BaseOp):
+class DropFunction(_SchemaObjOp):
     op_kind: ClassVar[str] = "drop_function"
     schema: str
     name: str
@@ -301,46 +365,48 @@ class DropFunction(_BaseOp):
     cascade: bool = False
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        target_key = (self.schema, self.name, _norm_args(self.identity_args))
-        kept = tuple(fn for fn in snapshot.functions if fn.key != target_key)
-        return replace(snapshot, functions=kept)
+        key = (self.schema, self.name, _norm_args(self.identity_args))
+        return replace(snapshot, functions=tuple(fn for fn in snapshot.functions if fn.key != key))
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
         sig = f"{self.schema}.{self.name}({self.identity_args})"
-        return (
-            MigrationHazard(
-                level=HazardLevel.DESTRUCTIVE,
-                code="drop_function",
-                message=f"Dropping function {sig!r} permanently removes it.",
-                suggestion="Pass allow_destructive=True if removing this routine is intentional.",
-            ),
+        return _drop_hazard(
+            "drop_function",
+            f"Dropping function {sig!r} permanently removes it.",
+            "Pass allow_destructive=True if removing this routine is intentional.",
         )
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
         del schema, current
-        sig = f"{self.name}({_norm_args(self.identity_args)})"
-        return frozenset({dep_absent("function", self.schema, "", sig)})
+        return frozenset(
+            {
+                dep_absent(
+                    "function", self.schema, "", f"{self.name}({_norm_args(self.identity_args)})"
+                )
+            }
+        )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         del ctx
+        arg_types = [p.strip() for p in self.identity_args.split(",") if p.strip()]
         ddl = RustCompiledDdl.drop_function(
-            self.schema,
-            self.name,
-            _split_arg_types(self.identity_args),
-            if_exists=self.if_exists,
-            cascade=self.cascade,
+            self.schema, self.name, arg_types, if_exists=self.if_exists, cascade=self.cascade
         )
-        desc = f"Drop function {self.schema}.{self.name}({self.identity_args})"
         return (
-            self._step(ddl, desc, lock=LockMode.ACCESS_EXCLUSIVE, hazard=HazardLevel.DESTRUCTIVE),
+            self._step(
+                ddl,
+                f"Drop function {self.schema}.{self.name}({self.identity_args})",
+                lock=LockMode.ACCESS_EXCLUSIVE,
+                hazard=HazardLevel.DESTRUCTIVE,
+            ),
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CreateOrReplaceTrigger(_BaseOp):
+class CreateOrReplaceTrigger(_CreateObjOp):
     op_kind: ClassVar[str] = "create_or_replace_trigger"
     schema: str
     table: str
@@ -348,25 +414,19 @@ class CreateOrReplaceTrigger(_BaseOp):
     definition: str
     body_sha256: str = ""
 
-    def __post_init__(self) -> None:
-        if not self.body_sha256 and self.definition:
-            object.__setattr__(self, "body_sha256", sql_body_sha256(self.definition))
-
     @property
     def target_table(self) -> str | None:
         return self.table
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        new_trg = TriggerSnapshot(
+        trg = TriggerSnapshot(
             schema=self.schema,
             table=self.table,
             name=self.name,
             definition=self.definition,
             body_sha256=self.body_sha256,
         )
-        kept = [tr for tr in snapshot.triggers if tr.key != new_trg.key]
-        kept.append(new_trg)
-        return replace(snapshot, triggers=tuple(sorted(kept, key=lambda t: t.key)))
+        return replace(snapshot, triggers=_upsert(snapshot.triggers, trg))
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
@@ -382,13 +442,18 @@ class CreateOrReplaceTrigger(_BaseOp):
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         del ctx
-        ddl = RustCompiledDdl.legacy_routine(self.definition.strip())
-        desc = f"Create or replace trigger {self.schema}.{self.table}.{self.name}"
-        return (self._step(ddl, desc, lock=LockMode.SHARE_ROW_EXCLUSIVE),)
+        stmt, _ = _validate_ddl(self.definition, _CREATE_TRIGGER_RE, "CreateOrReplaceTrigger")
+        return (
+            self._step(
+                RustCompiledDdl.legacy_routine(stmt),
+                f"Create or replace trigger {self.schema}.{self.table}.{self.name}",
+                lock=LockMode.SHARE_ROW_EXCLUSIVE,
+            ),
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropTrigger(_BaseOp):
+class DropTrigger(_SchemaObjOp):
     op_kind: ClassVar[str] = "drop_trigger"
     schema: str
     table: str
@@ -401,21 +466,16 @@ class DropTrigger(_BaseOp):
         return self.table
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        kept = tuple(
-            tr for tr in snapshot.triggers if tr.key != (self.schema, self.table, self.name)
-        )
-        return replace(snapshot, triggers=kept)
+        key = (self.schema, self.table, self.name)
+        return replace(snapshot, triggers=tuple(tr for tr in snapshot.triggers if tr.key != key))
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
-        return (
-            MigrationHazard(
-                level=HazardLevel.DESTRUCTIVE,
-                code="drop_trigger",
-                table=self.table,
-                message=f"Dropping trigger {self.name!r} on {self.schema}.{self.table}.",
-                suggestion="Pass allow_destructive=True if dropping this trigger is intentional.",
-            ),
+        return _drop_hazard(
+            "drop_trigger",
+            f"Dropping trigger {self.name!r} on {self.schema}.{self.table}.",
+            "Pass allow_destructive=True if dropping this trigger is intentional.",
+            table=self.table,
         )
 
     def provides(
@@ -429,7 +489,11 @@ class DropTrigger(_BaseOp):
         ddl = RustCompiledDdl.drop_trigger(
             self.schema, self.table, self.name, if_exists=self.if_exists, cascade=self.cascade
         )
-        desc = f"Drop trigger {self.schema}.{self.table}.{self.name}"
         return (
-            self._step(ddl, desc, lock=LockMode.ACCESS_EXCLUSIVE, hazard=HazardLevel.DESTRUCTIVE),
+            self._step(
+                ddl,
+                f"Drop trigger {self.schema}.{self.table}.{self.name}",
+                lock=LockMode.ACCESS_EXCLUSIVE,
+                hazard=HazardLevel.DESTRUCTIVE,
+            ),
         )
