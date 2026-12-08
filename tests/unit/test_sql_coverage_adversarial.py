@@ -401,13 +401,6 @@ async def test_concurrent_asyncio_tasks_contextvar_isolation_with_session_record
             prior_session.install_session()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PYTEST/REPORT BUG: out-of-order SqlCoverageRecorder.__exit__ calls ContextVar.reset "
-        "on stale tokens, leaking the already-exited outer recorder into _SCOPED_RECORDERS."
-    ),
-)
 def test_out_of_order_recorder_exit_must_not_leak_contextvar() -> None:
     internal = _load_sql_cov_internal()
     saved_scoped = internal._SCOPED_RECORDERS.get()
@@ -425,14 +418,6 @@ def test_out_of_order_recorder_exit_must_not_leak_contextvar() -> None:
         internal._STATE.active = saved_active
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PYTEST/REPORT BUG: exiting SqlCoverageRecorder from a different Context raises "
-        "ValueError inside ContextVar.reset before decrementing _STATE.active, leaking "
-        "_STATE.active > 0 permanently."
-    ),
-)
 def test_cross_context_recorder_exit_must_not_leak_active_counter() -> None:
     internal = _load_sql_cov_internal()
     saved_scoped = internal._SCOPED_RECORDERS.get()
@@ -478,13 +463,6 @@ def test_sources_resolution_symlinks_sibling_prefix_and_missing_modules(tmp_path
     assert rec_missing._match_callsites(cs_real, None) is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PYTEST/REPORT BUG: _NORM_PATH_CACHE memoizes relative paths without keying on CWD, "
-        "so SqlCoverageRecorder(sources=('rel_pkg',)) resolves to a stale directory after chdir."
-    ),
-)
 def test_relative_source_path_respects_cwd_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -541,14 +519,6 @@ def test_prepared_callable_defined_in_module_a_attributed_when_run_in_module_b(
                 sys.modules.pop(key, None)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PYTEST/REPORT BUG: pg.prepare(Executable) hardcodes def_callsite=None instead of "
-        "capturing the defining frame, so PreparedQuery statements defined in module A are "
-        "dropped when executed from test module B with sources=('A',)."
-    ),
-)
 def test_prepared_statement_defined_in_module_a_attributed_when_run_in_module_b(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -583,14 +553,6 @@ def test_prepared_statement_defined_in_module_a_attributed_when_run_in_module_b(
                 sys.modules.pop(key, None)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PYTEST/REPORT BUG: pg.prepare(fn) reads fn.__code__ without inspect.unwrap(fn), "
-        "so a @functools.wraps-decorated query factory in module A is misattributed to the "
-        "decorator module and dropped under sources=('A',)."
-    ),
-)
 def test_prepared_decorated_callable_unwraps_to_defining_module_a(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -667,13 +629,6 @@ def test_from_json_and_from_payload_reject_corrupt_syntax_and_invalid_values() -
         SqlCoverageReport.from_payload({"schema_version": 1, "queries": [bad_kind_q]})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PYTEST/REPORT BUG: SqlCoverageReport.from_payload accepts negative hit_mask_hex "
-        "(e.g. '-1'), turning two's-complement -1 into 100% covered branches via bitmasking."
-    ),
-)
 def test_from_payload_rejects_negative_hit_mask_hex() -> None:
     payload = {
         "schema_version": 1,
@@ -683,13 +638,6 @@ def test_from_payload_rejects_negative_hit_mask_hex() -> None:
         SqlCoverageReport.from_payload(payload)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PYTEST/REPORT BUG: SqlCoverageReport.from_payload silently accepts arbitrary JSON "
-        "objects missing 'queries' (e.g. '{}') and ignores unsupported schema_version values."
-    ),
-)
 def test_from_json_rejects_missing_queries_and_unsupported_schema_version() -> None:
     with pytest.raises((KeyError, ValueError)):
         SqlCoverageReport.from_json("{}")
@@ -697,13 +645,6 @@ def test_from_json_rejects_missing_queries_and_unsupported_schema_version() -> N
         SqlCoverageReport.from_json('{"schema_version": 999, "queries": []}')
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PYTEST/REPORT BUG: SqlCoverageReport.from_payload silently accepts negative executions, "
-        "negative hit_counts, and hit_counts lengths that do not match len(branches)."
-    ),
-)
 def test_from_payload_rejects_negative_counts_and_hit_counts_length_mismatch() -> None:
     with pytest.raises(ValueError, match="executions"):
         SqlCoverageReport.from_payload(
@@ -722,13 +663,6 @@ def test_from_payload_rejects_negative_counts_and_hit_counts_length_mismatch() -
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PYTEST/REPORT BUG: duplicate shape_hash entries in from_payload are double-counted "
-        "in total_branches and then silently overwritten (dropping coverage) on .merge()."
-    ),
-)
 def test_from_payload_duplicate_shape_hash_must_not_lose_coverage_on_merge() -> None:
     payload = {
         "schema_version": 1,
@@ -747,14 +681,6 @@ def test_from_payload_duplicate_shape_hash_must_not_lose_coverage_on_merge() -> 
     assert merged.covered_branches == 2
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PYTEST/REPORT BUG: SqlCoverageReport.merge silently drops/truncates branches and "
-        "hit_counts when two reports share a shape_hash with different branch counts or IDs, "
-        "leaking stray hit_mask bits and breaking commutativity."
-    ),
-)
 def test_merge_mismatched_branch_counts_on_same_shape_hash_raises() -> None:
     q2 = SqlQueryCoverage(
         shape_hash="mismatch00000001",
@@ -776,14 +702,6 @@ def test_merge_mismatched_branch_counts_on_same_shape_hash_raises() -> None:
         SqlCoverageReport(queries=(q2,)).merge(SqlCoverageReport(queries=(q5,)))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PYTEST/REPORT BUG: merging a probeable covered query with an unprobeable query "
-        "on the same shape_hash silently erases all covered branches by setting "
-        "unprobeable_reason while retaining non-empty branches and hit_mask."
-    ),
-)
 def test_merge_probeable_and_unprobeable_same_shape_hash_raises() -> None:
     q_ok = SqlQueryCoverage(
         shape_hash="probeconflict001",
@@ -871,14 +789,6 @@ def test_fail_under_zero_vs_positive_on_empty_and_all_unprobeable_runs(tmp_path:
     assert combine_main([str(unp_file), "--fail-under", "0.1"]) == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PYTEST/REPORT BUG: SqlCoverageReport.assert_min_coverage(float('nan')) and "
-        "tools/sql_cov_combine.py fail_under=nan/-1/150 skip NaN/range checks and silently "
-        "pass 0%-covered reports."
-    ),
-)
 def test_assert_min_coverage_and_combine_reject_nan_and_out_of_range(tmp_path: Path) -> None:
     zero_cov = SqlCoverageReport(
         queries=(
@@ -965,3 +875,34 @@ def test_xdist_worker_crash_surfaces_incomplete_worker_warning(tmp_path: Path) -
     assert out_json.is_file()
     parsed = json.loads(out_json.read_text(encoding="utf-8"))
     assert parsed["schema_version"] == 1
+
+
+def test_compound_expr_preserves_subquery_not_null_metadata() -> None:
+    sub_dorm = pg.select(Dormitory).where(Dormitory.code == "LIS")
+    sub_room = pg.select(Room).where(Room.number == "101")
+    sub_scalar = pg.select(Room).columns(pg.count()).where(Room.floor > 0)
+
+    compound_and = pg.select(Guest).where((Guest.peanut_points > 0) & pg.exists(sub_dorm))
+    assert "dormitory" in dict(extract_not_null_cols(compound_and))
+
+    compound_or = pg.select(Guest).where((Guest.peanut_points > 0) | pg.exists(sub_room))
+    assert "room" in dict(extract_not_null_cols(compound_or))
+
+    negated = pg.select(Guest).where(~pg.exists(sub_dorm))
+    assert "dormitory" in dict(extract_not_null_cols(negated))
+
+    bool_helpers = pg.select(Guest).where(
+        pg.and_(Guest.peanut_points > 0, pg.or_(pg.exists(sub_dorm), pg.exists(sub_room)))
+    )
+    assert {"dormitory", "room"} <= set(dict(extract_not_null_cols(bool_helpers)))
+
+    scalar_cmp = pg.select(Guest).where(Guest.peanut_points > pg.scalar(sub_scalar))
+    assert "room" in dict(extract_not_null_cols(scalar_cmp))
+
+    case_sub = pg.select(Guest).where(
+        pg.case((pg.exists(sub_dorm), pg.lit(1)), else_=pg.lit(0)) == 1
+    )
+    assert "dormitory" in dict(extract_not_null_cols(case_sub))
+
+    upd_sub = pg.update(Guest).set(peanut_points=1).where(pg.exists(sub_dorm))
+    assert "dormitory" in dict(extract_not_null_cols(upd_sub))

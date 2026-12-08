@@ -751,17 +751,25 @@ def _collect_source_not_null(src: object, out: dict[str, tuple[str, ...]], seen:
             _record_table_not_null(out, tgt.table, alias=tgt.alias)
 
 
+def _collect_expr_subqueries_not_null(
+    expr: object, out: dict[str, tuple[str, ...]], seen: set[int]
+) -> None:
+    for sub in getattr(expr, "_subqueries", ()):
+        _collect_select_not_null(sub, out, seen)
+
+
 def _collect_select_not_null(
     node: Select[object], out: dict[str, tuple[str, ...]], seen: set[int]
 ) -> None:
     _collect_source_not_null(node._source, out, seen)
     for j in node._joins:
         _collect_source_not_null(j.target, out, seen)
+        _collect_expr_subqueries_not_null(getattr(j.predicate, "expr", None), out, seen)
     for sj in node._semi_joins:
         _record_table_not_null(out, sj.target.table, alias=sj.target.alias)
+        _collect_expr_subqueries_not_null(sj.predicate, out, seen)
     for expr in (node._filter, node._having, node._qualify):
-        for sub in getattr(expr, "_subqueries", ()):
-            _collect_select_not_null(sub, out, seen)
+        _collect_expr_subqueries_not_null(expr, out, seen)
 
 
 def _collect_dml_sources_not_null(
@@ -808,9 +816,13 @@ def _collect_stmt_not_null(node: object, out: dict[str, tuple[str, ...]], seen: 
         case InsertFromSelect(_table=tbl, _source=src):
             _record_table_not_null(out, tbl)
             _collect_stmt_not_null(src, out, seen)
-        case Update(_table=tbl, _from_tables=srcs) | Delete(_table=tbl, _using_tables=srcs):
+        case (
+            Update(_table=tbl, _from_tables=srcs, _filter=flt)
+            | Delete(_table=tbl, _using_tables=srcs, _filter=flt)
+        ):
             _record_table_not_null(out, tbl)
             _collect_dml_sources_not_null(srcs, out, seen)
+            _collect_expr_subqueries_not_null(flt, out, seen)
         case Merge():
             _collect_merge_not_null(node, out, seen)
         case _:

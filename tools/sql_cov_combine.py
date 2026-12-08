@@ -22,12 +22,14 @@ def combine_sql_coverage(
     """Merge JSON reports from `inputs`, optionally write `json_out`, and check `fail_under`."""
     if not inputs:
         raise ValueError("At least one SQL coverage JSON report path is required.")
+    threshold = load_budget().sql_branch_cov if fail_under is None else fail_under
+    if not (0.0 <= threshold <= 100.0):
+        raise ValueError(f"fail_under must be between 0.0 and 100.0, got {threshold}")
     report = SqlCoverageReport.merge_json_files(inputs)
     if json_out is not None:
         json_out.parent.mkdir(parents=True, exist_ok=True)
         json_out.write_text(report.to_json(), encoding="utf-8")
 
-    threshold = load_budget().sql_branch_cov if fail_under is None else fail_under
     if threshold > 0.0 and report.total_branches == 0:
         return (
             report,

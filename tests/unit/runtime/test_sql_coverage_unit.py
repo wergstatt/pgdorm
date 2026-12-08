@@ -335,6 +335,95 @@ def test_report_payload_validation_errors() -> None:
                 ]
             }
         )
+    with pytest.raises(ValueError, match="Missing required 'queries'"):
+        SqlCoverageReport.from_payload({})
+    with pytest.raises(ValueError, match="schema_version"):
+        SqlCoverageReport.from_payload({"schema_version": 99, "queries": []})
+    with pytest.raises(ValueError, match="schema_version"):
+        SqlCoverageReport.from_payload({"schema_version": True, "queries": []})
+    with pytest.raises(ValueError, match="hit_mask_hex"):
+        SqlCoverageReport.from_payload(
+            {
+                "schema_version": 1,
+                "queries": [
+                    {"shape_hash": "a", "sql": "SELECT 1", "hit_mask_hex": "-1", "executions": 1}
+                ],
+            }
+        )
+    with pytest.raises(ValueError, match="hit_counts length"):
+        SqlCoverageReport.from_payload(
+            {
+                "schema_version": 1,
+                "queries": [
+                    {
+                        "shape_hash": "a",
+                        "sql": "SELECT 1",
+                        "hit_mask_hex": "0",
+                        "hit_counts": [1],
+                        "executions": 1,
+                    }
+                ],
+            }
+        )
+    with pytest.raises(ValueError, match="hit_counts entries"):
+        SqlCoverageReport.from_payload(
+            {
+                "schema_version": 1,
+                "queries": [
+                    {
+                        "shape_hash": "a",
+                        "sql": "SELECT 1",
+                        "hit_mask_hex": "0",
+                        "branches": [
+                            {
+                                "branch_id": "b0",
+                                "kind": "where_predicate",
+                                "outcome": "true",
+                                "sql_fragment": "x",
+                                "description": "x",
+                            }
+                        ],
+                        "hit_counts": [-1],
+                        "executions": 1,
+                    }
+                ],
+            }
+        )
+    with pytest.raises(ValueError, match="executions must be non-negative"):
+        SqlCoverageReport.from_payload(
+            {
+                "schema_version": 1,
+                "queries": [
+                    {"shape_hash": "a", "sql": "SELECT 1", "hit_mask_hex": "0", "executions": -1}
+                ],
+            }
+        )
+    q_one = SqlQueryCoverage(
+        shape_hash="dup",
+        sql="SELECT 1",
+        branches=(_make_branch(0),),
+        hit_mask=1,
+        hit_counts=(1,),
+        executions=1,
+    )
+    q_two = SqlQueryCoverage(
+        shape_hash="dup",
+        sql="SELECT 1",
+        branches=(_make_branch(0), _make_branch(1)),
+        hit_mask=0,
+        hit_counts=(0, 0),
+        executions=1,
+    )
+    q_unp = SqlQueryCoverage(
+        shape_hash="dup",
+        sql="SELECT 1",
+        executions=1,
+        unprobeable_reason="no_ast",
+    )
+    with pytest.raises(ValueError, match="incompatible branches"):
+        SqlCoverageReport(queries=(q_one,)).merge(SqlCoverageReport(queries=(q_two,)))
+    with pytest.raises(ValueError, match="probeable and unprobeable"):
+        SqlCoverageReport(queries=(q_one,)).merge(SqlCoverageReport(queries=(q_unp,)))
 
 
 def test_recorder_lifecycle_and_sources_filtering(tmp_path: Path) -> None:
@@ -559,6 +648,52 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
     assert "room" in dict(extract_not_null_cols(bound_fn))
 
     pq_stmt = prepare(pg.select(Room).where(Room.max_guests > pg.param("min_g", int)))
+    assert pq_stmt.param_names == ("min_g",)
+    assert "max_guests" in pq_stmt.sql
     bound_stmt = pq_stmt.bind(min_g=2)
-    assert bound_stmt._cov_def_callsite is None
+    assert bound_stmt._bound_hydrate_cls is Room
+    assert bound_stmt._compile_bound(search_path="alt_schema").sql
+    assert bound_stmt._cov_def_callsite is not None
+    assert bound_stmt._cov_def_callsite[0].endswith("test_sql_coverage_unit.py")
     assert "room" in dict(extract_not_null_cols(bound_stmt))
+
+    pq_dml = prepare(pg.delete(Task).where(Task.task_id == pg.param("tid", int)))
+    bound_dml = pq_dml.bind(1)
+    assert bound_dml._cov_def_callsite is not None
+    with pytest.raises(TypeError, match="at most 1 positional"):
+        pq_dml.bind(1, 2)
+    with pytest.raises(TypeError, match="multiple values for parameter"):
+        pq_dml.bind(1, tid=2)
+    with pytest.raises(TypeError, match=r"does not support \*args or \*\*kwargs"):
+        prepare(lambda *_args: pg.select(Room))
+
+
+def test_sql_cov_internal_edge_branches() -> None:
+    import importlib
+
+    sql_cov_mod = importlib.import_module("pgdorm.runtime._sql_cov")
+    # _not_null_for_tables with schema-qualified (Region) and schema-less (StageGuestFeed) tables
+    nn_map = dict(sql_cov_mod._not_null_for_tables((Region, StageGuestFeed)))
+    assert "region" in nn_map
+    assert "stage_guest_feed" in nn_map
+
+    # _MutableQueryEntry op_tag backfill and probe_error recording
+    entry = sql_cov_mod._MutableQueryEntry(
+        shape_hash="0123456789abcdef",
+        sql="SELECT 1",
+        op_tag=None,
+        branches=(),
+        unprobeable_reason=None,
+    )
+    entry.record(op_tag="late.tag", callsites=(), hits=None, probe_error="probe boom")
+    frozen = entry.freeze()
+    assert frozen.op_tag == "late.tag"
+    assert frozen.probe_errors == ("probe boom",)
+
+    # prepare_query_probe returns (compiled, None) when no recorder is active
+    from pgdorm.query import compile_statement
+
+    compiled = compile_statement(pg.select(Region))
+    probed, pending = sql_cov_mod.prepare_query_probe(pg.select(Region), compiled)
+    assert probed is compiled
+    assert pending is None

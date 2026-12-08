@@ -3,12 +3,11 @@
 import asyncio
 import importlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 from typing import Protocol, cast
-
-import pytest
 
 import pgdorm as pg
 from pgdorm.testing import (
@@ -147,6 +146,7 @@ async def test_case_arm_{label}() -> None:
         capture_output=True,
         text=True,
         check=False,
+        env={**os.environ, "COVERAGE_FILE": str(tmp_path / ".coverage")},
     )
     assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     merged = SqlCoverageReport.from_json(out_json.read_text(encoding="utf-8"))
@@ -310,6 +310,7 @@ async def test_exec_{side}() -> None:
         capture_output=True,
         text=True,
         check=False,
+        env={**os.environ, "COVERAGE_FILE": str(tmp_path / ".coverage")},
     )
     combined = proc.stdout + "\n" + proc.stderr
     assert proc.returncode == 0, combined
@@ -326,14 +327,6 @@ async def test_exec_{side}() -> None:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PYTEST/REPORT BUG: pg.prepare(Executable) drops def_callsite, so executing a "
-        "statement-form PreparedQuery from test module B with --pgdorm-sql-cov-source=A "
-        "attributes 0 branches to module A and fails --pgdorm-sql-cov-fail-under=100."
-    ),
-)
 def test_live_cross_module_prepared_statement_attribution(
     pg_info: PgContainerInfo,
     dorm_seeded: DormSeededEnv,
@@ -390,6 +383,7 @@ def test_live_cross_module_prepared_statement_attribution(
         capture_output=True,
         text=True,
         check=False,
+        env={**os.environ, "COVERAGE_FILE": str(tmp_path / ".coverage")},
     )
     assert proc.returncode == 0, proc.stdout
 
@@ -440,6 +434,7 @@ def test_live_all_unprobeable_run_fail_under_zero_vs_positive(
         capture_output=True,
         text=True,
         check=False,
+        env={**os.environ, "COVERAGE_FILE": str(tmp_path / ".coverage")},
     )
     assert res_zero.returncode == 0, res_zero.stdout
     data = json.loads(out_json.read_text(encoding="utf-8"))
@@ -451,6 +446,7 @@ def test_live_all_unprobeable_run_fail_under_zero_vs_positive(
         capture_output=True,
         text=True,
         check=False,
+        env={**os.environ, "COVERAGE_FILE": str(tmp_path / ".coverage")},
     )
     assert res_pos.returncode != 0
     assert "0 coverable SQL branches" in res_pos.stdout

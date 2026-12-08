@@ -135,35 +135,47 @@ async def test_multi_schema_migrations_mutually_exclude_overlapping_schemas(
     s1, s2 = "lock_s1", "lock_s2"
     await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema=s1), pgm.CreateSchema(schema=s2))
 
+    entered = asyncio.Event()
+    proceed = asyncio.Event()
     active = 0
     overlapped = False
 
-    async def tracked_work(_tx: pg.Transaction) -> None:
+    async def hold_work(_tx: pg.Transaction) -> None:
         nonlocal active, overlapped
         active += 1
         if active > 1:
             overlapped = True
-        await asyncio.sleep(0.15)
+        entered.set()
+        await proceed.wait()
+        active -= 1
+
+    async def contending_work(_tx: pg.Transaction) -> None:
+        nonlocal active, overlapped
+        active += 1
+        if active > 1:
+            overlapped = True
         active -= 1
 
     mig1 = pgm.Migration(
         version="20990101_000204",
         title="multi_a",
-        ops=(pgm.RunPython(name="work_a", fn=tracked_work),),
+        ops=(pgm.RunPython(name="work_a", fn=hold_work),),
     )
     mig2 = pgm.Migration(
         version="20990101_000205",
         title="multi_b",
-        ops=(pgm.RunPython(name="work_b", fn=tracked_work),),
+        ops=(pgm.RunPython(name="work_b", fn=contending_work),),
     )
 
-    results = await asyncio.gather(
-        pgm.upgrade_schema(pg_db, [mig1], schema=s1, schemas=(s1, s2)),
-        pgm.upgrade_schema(pg_db, [mig2], schema=s2, schemas=(s2, s1)),
-        return_exceptions=True,
-    )
+    task1 = asyncio.create_task(pgm.upgrade_schema(pg_db, [mig1], schema=s1, schemas=(s1, s2)))
+    await entered.wait()
+    try:
+        with pytest.raises(pgm.MigrationLockError):
+            await pgm.upgrade_schema(pg_db, [mig2], schema=s2, schemas=(s2, s1))
+    finally:
+        proceed.set()
+        await task1
     assert not overlapped
-    assert any(isinstance(r, pgm.MigrationLockError) for r in results)
 
 
 async def test_baseline_schema_respects_active_running_migration_lock(pg_db: TestDB) -> None:
