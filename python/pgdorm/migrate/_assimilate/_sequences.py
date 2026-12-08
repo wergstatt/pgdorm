@@ -218,11 +218,7 @@ async def _fetch_owned_sequence_owners(
         select(PgClass)
         .join(PgNamespace)
         .columns(PgClass.oid)
-        .where(
-            (PgNamespace.nspname == lit(seq_schema))
-            & (PgClass.relname == lit(seq_name))
-            & (PgClass.relkind == lit("S"))
-        )
+        .where((PgNamespace.nspname == lit(seq_schema)) & (PgClass.relname == lit(seq_name)))
         .allow_seq_scan(reason="catalog lookup of sequence oid")
     )
     if not rows:  # pragma: no cover - defensive missing sequence guard

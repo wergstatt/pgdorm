@@ -6,7 +6,7 @@ function_args = 8  # Max non-self/cls parameters per function
 function_cognitive = 15  # SonarSource default threshold
 docs_branch_cov = 70.0  # Docs example branch coverage floor (%)
 rust_diff_cov = 90.0  # Added/modified Rust executable line coverage floor (%)
-sql_branch_cov = 50.0  # Combined SQL AST branch coverage floor (%)
+sql_branch_cov = 95.0  # Combined SQL AST branch coverage floor (%)
 
 # Grandfathered functions over `function_args`: path::function = parameter cap.
 [function_args]
