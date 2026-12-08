@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 import pgdorm as pg
 from pgdorm.testing import (
     PgContainerInfo,
@@ -14,6 +16,7 @@ from pgdorm.testing import (
     TestDB,
     sql_coverage,
 )
+from pgdorm.typing import Connection
 from tests.test_support.dorm import Dormitory, Guest, Room, Species
 from tests.test_support.factories import DormSeededEnv
 from tests.test_support.fixtures import worker_db_dsn
@@ -189,6 +192,7 @@ def test_sql_coverage_pytest_xdist_cli_live(
 
     body_template = """
 import pgdorm as pg
+from pgdorm.typing import Connection
 from tests.test_support.dorm import Guest
 
 async def test_branch_{side}() -> None:
@@ -254,3 +258,70 @@ async def test_branch_{side}() -> None:
     merged = SqlCoverageReport.from_payload(payload)
     assert merged.total_branches >= 2
     assert merged.coverage_pct == 100.0
+
+
+async def test_sql_coverage_inactive_fast_path_and_connection_execute(
+    dorm_db: TestDB,
+    pg_info: PgContainerInfo,
+    request: pytest.FixtureRequest,
+) -> None:
+    import importlib
+
+    # 1. Exercise Connection.execute under active sql_coverage() via after_connect.
+    dsn = worker_db_dsn(pg_info, dorm_db.schema)
+
+    async def _after_connect_exec(conn: Connection) -> None:
+        await conn.all(pg.select(Guest).where(Guest.guest_id == -1))
+        await conn.execute(
+            pg.update(Guest).set(peanut_points=Guest.peanut_points).where(Guest.guest_id == -1)
+        )
+
+    with sql_coverage():
+        p_active = await pg.Pool.connect(
+            dsn,
+            max_size=1,
+            pool_mode=pg_info.pool_mode,
+            after_connect=_after_connect_exec,
+        )
+        try:
+            await p_active.all(pg.select(Guest).where(Guest.guest_id == -1))
+        finally:
+            await p_active.close()
+
+    # 2. Temporarily pause any session recorder to exercise the zero-overhead inactive fast path.
+    plugin_mod = importlib.import_module("pgdorm.testing._pytest_plugin")
+    state = request.config.stash.get(plugin_mod._STATE_KEY, None)
+    if state is not None:
+        state.recorder.uninstall_session()
+    try:
+        q = pg.select(Guest).where(Guest.guest_id == -1)
+        await dorm_db.all(q)
+        await dorm_db.get(Guest, -1)
+        await dorm_db.json(q)
+        await dorm_db.arrow(q)
+        await dorm_db.nested_json(
+            pg.select(Dormitory),
+            pg.select(Room),
+            on=(Dormitory.dormitory_id, Room.dormitory_id),
+            alias="rooms",
+        )
+        async for _ in dorm_db.stream(q):
+            pass
+        await dorm_db.execute(
+            pg.update(Guest).set(peanut_points=Guest.peanut_points).where(Guest.guest_id == -1)
+        )
+        async with dorm_db.pipeline() as pipe:
+            pipe.add(q)
+        p_inactive = await pg.Pool.connect(
+            dsn,
+            max_size=1,
+            pool_mode=pg_info.pool_mode,
+            after_connect=_after_connect_exec,
+        )
+        try:
+            await p_inactive.all(q)
+        finally:
+            await p_inactive.close()
+    finally:
+        if state is not None:
+            state.recorder.install_session()

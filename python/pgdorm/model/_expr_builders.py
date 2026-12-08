@@ -20,7 +20,7 @@ from uuid import UUID
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import ExtractField, _require_enum
 from pgdorm.model._columns import Col, ColBase, TableAlias
-from pgdorm.model._expr import Expr, ExprArg, ExprBase
+from pgdorm.model._expr import Expr, ExprArg, ExprBase, _make_expr
 from pgdorm.model._expr_ops import (
     _FUNC_NAME_RE,
     OrderSpec,
@@ -99,7 +99,12 @@ def case(
         raise ValueError("pg.case(...) requires at least one (condition, result) tuple")
     rust_whens = [(cond._rust, _to_rust_arg(val)) for cond, val in whens]
     rust_else = None if isinstance(else_, UnsetType) else _to_rust_arg(else_)
-    return Expr(RustExpr.case(rust_whens, rust_else), pg_type=pg_type)
+    return _make_expr(
+        RustExpr.case(rust_whens, rust_else),
+        *(item for pair in whens for item in pair),
+        else_,
+        pg_type=pg_type,
+    )
 
 
 # typing-boundary: json.dumps default hook accepts arbitrary Pydantic/dataclass/scalar values

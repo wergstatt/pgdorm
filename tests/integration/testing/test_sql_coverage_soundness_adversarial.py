@@ -10,8 +10,6 @@ every confirmed bug and passing invariant proof.
 
 from datetime import date
 
-import pytest
-
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
@@ -399,14 +397,6 @@ async def test_3vl_concat_ws_nullable_separator_emits_unknown(dorm_db: TestDB) -
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: Expr binary operators (& / |) drop `_subqueries`, so "
-        "extract_not_null_cols loses schema NOT NULL metadata for tables inside subqueries "
-        "combined with AND/OR and emits impossible `unknown` branches"
-    ),
-)
 async def test_3vl_subquery_inside_compound_where_loses_not_null_metadata(dorm_db: TestDB) -> None:
     await dorm_db.one(pg.insert(Dormitory).values(_dorm("LIS")).returning(Dormitory))
     await dorm_db.one(

@@ -1,5 +1,5 @@
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -96,8 +96,16 @@ def _merge_hit_counts(
 
 
 def _merge_query(left: SqlQueryCoverage, right: SqlQueryCoverage) -> SqlQueryCoverage:
-    branches = left.branches or right.branches
-    unprobeable = left.unprobeable_reason or right.unprobeable_reason
+    if (left.unprobeable_reason is None) != (right.unprobeable_reason is None):
+        raise ValueError(
+            f"Cannot merge probeable and unprobeable coverage for shape {left.shape_hash!r}"
+        )
+    if tuple(b.branch_id for b in left.branches) != tuple(b.branch_id for b in right.branches):
+        raise ValueError(
+            f"Cannot merge incompatible branches for shape {left.shape_hash!r}: "
+            f"{len(left.branches)} vs {len(right.branches)} branches"
+        )
+    branches = left.branches
     return replace(
         left,
         op_tag=left.op_tag or right.op_tag,
@@ -106,9 +114,17 @@ def _merge_query(left: SqlQueryCoverage, right: SqlQueryCoverage) -> SqlQueryCov
         hit_mask=left.hit_mask | right.hit_mask,
         hit_counts=_merge_hit_counts(left.hit_counts, right.hit_counts, len(branches)),
         executions=left.executions + right.executions,
-        unprobeable_reason=unprobeable,
+        unprobeable_reason=left.unprobeable_reason,
         probe_errors=tuple(dict.fromkeys((*left.probe_errors, *right.probe_errors))),
     )
+
+
+def _merge_queries(queries: Iterable[SqlQueryCoverage]) -> tuple[SqlQueryCoverage, ...]:
+    by_hash: dict[str, SqlQueryCoverage] = {}
+    for q in queries:
+        existing = by_hash.get(q.shape_hash)
+        by_hash[q.shape_hash] = q if existing is None else _merge_query(existing, q)
+    return tuple(sorted(by_hash.values(), key=_query_sort_key))
 
 
 def _short_path(file_path: str) -> str:
@@ -261,17 +277,32 @@ def _parse_branch(item: Mapping[str, object]) -> SqlBranch:
 
 def _parse_query(item: Mapping[str, object]) -> SqlQueryCoverage:
     mask_hex = _require_str(item, "hit_mask_hex")
+    hit_mask = int(mask_hex, 16) if mask_hex else 0
+    if hit_mask < 0:
+        raise ValueError(f"hit_mask_hex must be non-negative, got {mask_hex!r}")
     branches = tuple(_parse_branch(b) for b in _require_mapping_list(item, "branches"))
-    hit_counts = _require_int_tuple(item, "hit_counts")
+    if item.get("hit_counts") is None:
+        hit_counts = tuple(0 for _ in branches)
+    else:
+        hit_counts = _require_int_tuple(item, "hit_counts")
+        if len(hit_counts) != len(branches):
+            raise ValueError(
+                f"hit_counts length ({len(hit_counts)}) does not match branches ({len(branches)})"
+            )
+        if any(c < 0 for c in hit_counts):
+            raise ValueError("hit_counts entries must be non-negative")
+    executions = _require_int(item, "executions")
+    if executions < 0:
+        raise ValueError(f"executions must be non-negative, got {executions}")
     return SqlQueryCoverage(
         shape_hash=_require_str(item, "shape_hash"),
         sql=_require_str(item, "sql"),
         op_tag=_require_opt_str(item, "op_tag"),
         callsites=tuple(_parse_callsite(cs) for cs in _require_mapping_list(item, "callsites")),
         branches=branches,
-        hit_mask=int(mask_hex, 16) if mask_hex else 0,
-        hit_counts=hit_counts or tuple(0 for _ in branches),
-        executions=_require_int(item, "executions"),
+        hit_mask=hit_mask,
+        hit_counts=hit_counts,
+        executions=executions,
         unprobeable_reason=_require_opt_str(item, "unprobeable_reason"),
         probe_errors=_require_str_tuple(item, "probe_errors"),
     )
@@ -311,14 +342,10 @@ class SqlCoverageReport:
         return tuple(q for q in self.queries if q.probe_errors)
 
     def merge(self, other: SqlCoverageReport) -> SqlCoverageReport:
-        by_hash: dict[str, SqlQueryCoverage] = {q.shape_hash: q for q in self.queries}
-        for q in other.queries:
-            existing = by_hash.get(q.shape_hash)
-            by_hash[q.shape_hash] = q if existing is None else _merge_query(existing, q)
-        return SqlCoverageReport(queries=tuple(sorted(by_hash.values(), key=_query_sort_key)))
+        return SqlCoverageReport(queries=_merge_queries((*self.queries, *other.queries)))
 
     def assert_min_coverage(self, min_pct: float = 100.0) -> None:
-        if min_pct < 0.0 or min_pct > 100.0:
+        if not (0.0 <= min_pct <= 100.0):
             raise ValueError(f"min_pct must be between 0.0 and 100.0, got {min_pct}")
         if min_pct > 0.0 and self.total_branches == 0:
             raise AssertionError(
@@ -404,8 +431,17 @@ class SqlCoverageReport:
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, object]) -> SqlCoverageReport:
-        queries = tuple(_parse_query(item) for item in _require_mapping_list(payload, "queries"))
-        return cls(queries=tuple(sorted(queries, key=_query_sort_key)))
+        if "schema_version" in payload:
+            version = payload.get("schema_version")
+            if isinstance(version, bool) or version != _SCHEMA_VERSION:
+                raise ValueError(
+                    f"Unsupported SqlCoverageReport schema_version: {version!r} "
+                    f"(expected {_SCHEMA_VERSION})"
+                )
+        if "queries" not in payload:
+            raise ValueError("Missing required 'queries' key in SqlCoverageReport payload")
+        parsed = (_parse_query(item) for item in _require_mapping_list(payload, "queries"))
+        return cls(queries=_merge_queries(parsed))
 
     @classmethod
     def from_json(cls, raw: str) -> SqlCoverageReport:

@@ -1,4 +1,5 @@
 import inspect
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import overload
@@ -117,6 +118,11 @@ def prepare[RetT](
 ) -> PreparedQuery[RetT]: ...
 
 
+def _frame_callsite(depth: int) -> tuple[str, int, str]:
+    frame = sys._getframe(depth)
+    return (frame.f_code.co_filename, frame.f_lineno, frame.f_code.co_name)
+
+
 def prepare[RetT](
     stmt_or_fn: Executable[RetT] | Callable[..., Executable[RetT]],
 ) -> PreparedQuery[RetT]:
@@ -124,11 +130,14 @@ def prepare[RetT](
     if isinstance(stmt_or_fn, Executable):
         stmt = stmt_or_fn
         declared: list[str] = []
-        def_callsite: tuple[str, int, str] | None = None
+        def_callsite: tuple[str, int, str] | None = _frame_callsite(2)
     else:
-        code = getattr(stmt_or_fn, "__code__", None)
+        unwrapped = inspect.unwrap(stmt_or_fn)
+        code = getattr(unwrapped, "__code__", None)
         def_callsite = (
-            (code.co_filename, code.co_firstlineno, code.co_name) if code is not None else None
+            (code.co_filename, code.co_firstlineno, code.co_name)
+            if code is not None
+            else _frame_callsite(2)
         )
         sig = inspect.signature(stmt_or_fn)
         declared = []

@@ -61,12 +61,23 @@ _NORM_PATH_CACHE: dict[str, str] = {}
 
 
 def _norm_path(raw: str) -> str:
+    if not Path(raw).is_absolute():
+        return os.path.realpath(raw)
     cached = _NORM_PATH_CACHE.get(raw)
     if cached is not None:
         return cached
     resolved = os.path.realpath(raw)
     _NORM_PATH_CACHE[raw] = resolved
     return resolved
+
+
+def _drop_last_recorder(
+    recorders: tuple[SqlCoverageRecorder, ...], target: SqlCoverageRecorder
+) -> tuple[SqlCoverageRecorder, ...]:
+    idx = len(recorders) - 1
+    while idx >= 0 and recorders[idx] is not target:
+        idx -= 1
+    return (*recorders[:idx], *recorders[idx + 1 :]) if idx >= 0 else recorders
 
 
 def _is_under_root(path_str: str, root_str: str) -> bool:
@@ -277,9 +288,17 @@ class SqlCoverageRecorder:
         return self
 
     def __exit__(self, *exc: object) -> None:
-        if self._ctx_tokens:
-            _SCOPED_RECORDERS.reset(self._ctx_tokens.pop())
+        if not self._ctx_tokens:
+            return
+        token = self._ctx_tokens.pop()
+        current = _SCOPED_RECORDERS.get()
+        try:
+            _SCOPED_RECORDERS.reset(token)
+        finally:
             _STATE.active -= 1
+        expected = _drop_last_recorder(current, self)
+        if _SCOPED_RECORDERS.get() != expected:
+            _SCOPED_RECORDERS.set(expected)
 
     def install_session(self) -> None:
         """Install this recorder as the process-wide session collector (idempotent)."""
