@@ -238,13 +238,6 @@ async def test_update_from_returning_target_column_qualifies_ambiguous_name(
     assert len(rows) >= 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Select.qualify() emits ambiguous outer column names for joined duplicate columns (42702) "
-        "and references unprojected ORDER BY columns outside the _q subquery (42703)"
-    ),
-)
 async def test_select_qualify_handles_joined_duplicate_columns_and_unprojected_order_by(
     dorm_seeded: DormSeededEnv,
 ) -> None:
@@ -266,13 +259,6 @@ async def test_select_qualify_handles_joined_duplicate_columns_and_unprojected_o
     assert len(ordered_rows) >= 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "lateral_jsonb().where().order_by() on an unprojected parent column emits ORDER BY _p.name "
-        "while WITH _p omits name, failing on live PostgreSQL with 42703 undefined_column"
-    ),
-)
 async def test_lateral_jsonb_filtered_order_by_unprojected_parent_column(
     dorm_seeded: DormSeededEnv,
 ) -> None:

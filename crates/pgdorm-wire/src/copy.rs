@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use arrow_array::RecordBatch;
-use arrow_schema::Schema;
+use arrow_array::{Array, ArrayRef, Decimal128Array, RecordBatch};
+use arrow_schema::{DataType, Field, Schema};
 use bytes::{Buf, BufMut, BytesMut};
 use pgdorm_ir::{PgType, Value};
 use postgres_protocol::message::backend::Message;
@@ -26,7 +26,7 @@ const COPY_CHUNK_TARGET_BYTES: usize = 64 * 1024;
 ///
 /// Consumes bytes as each `CopyData` message arrives and flushes Arrow `RecordBatch`es every
 /// `batch_size` rows so raw wire bytes are never buffered unboundedly for large exports.
-struct IncrementalCopyDecoder<'a> {
+pub struct IncrementalCopyDecoder<'a> {
     columns: &'a [(String, PgType)],
     oids: Vec<u32>,
     batch_size: usize,
@@ -38,7 +38,7 @@ struct IncrementalCopyDecoder<'a> {
 }
 
 impl<'a> IncrementalCopyDecoder<'a> {
-    fn new(columns: &'a [(String, PgType)], batch_size: usize) -> Self {
+    pub fn new(columns: &'a [(String, PgType)], batch_size: usize) -> Self {
         let batch_size = batch_size.max(1);
         let oids = columns.iter().map(|(_, ty)| ty.pg_oid()).collect();
         Self {
@@ -53,7 +53,7 @@ impl<'a> IncrementalCopyDecoder<'a> {
         }
     }
 
-    fn push(&mut self, data: &[u8]) -> Result<(), WireError> {
+    pub fn push(&mut self, data: &[u8]) -> Result<(), WireError> {
         if self.eof {
             return Ok(());
         }
@@ -148,7 +148,7 @@ impl<'a> IncrementalCopyDecoder<'a> {
         Ok(())
     }
 
-    fn finish(mut self) -> Result<(Arc<Schema>, Vec<RecordBatch>), WireError> {
+    pub fn finish(mut self) -> Result<(Arc<Schema>, Vec<RecordBatch>), WireError> {
         if !self.header_done {
             return Err(WireError::Protocol("invalid PGCOPY binary header".into()));
         }
@@ -157,6 +157,9 @@ impl<'a> IncrementalCopyDecoder<'a> {
                 .push(rows_to_record_batch(self.columns, &self.chunk_rows)?);
             self.chunk_rows.clear();
         }
+        if self.batches.len() > 1 {
+            harmonize_decimal_scales(&mut self.batches)?;
+        }
         let schema = self
             .batches
             .first()
@@ -164,6 +167,73 @@ impl<'a> IncrementalCopyDecoder<'a> {
             .unwrap_or_else(|| Arc::new(pg_columns_to_arrow_schema(self.columns, &[])));
         Ok((schema, self.batches))
     }
+}
+
+fn harmonize_decimal_scales(batches: &mut [RecordBatch]) -> Result<(), WireError> {
+    let ncols = batches[0].num_columns();
+    let mut target_scales: Vec<Option<i8>> = vec![None; ncols];
+    let mut needs_rewrite = false;
+    for (col_idx, target_scale) in target_scales.iter_mut().enumerate() {
+        let mut min_s = i8::MAX;
+        let mut max_s = i8::MIN;
+        for b in batches.iter() {
+            if let DataType::Decimal128(_, s) = b.schema().field(col_idx).data_type() {
+                min_s = min_s.min(*s);
+                max_s = max_s.max(*s);
+            }
+        }
+        if min_s < max_s {
+            *target_scale = Some(max_s);
+            needs_rewrite = true;
+        }
+    }
+    if !needs_rewrite {
+        return Ok(());
+    }
+    let fields: Vec<Field> = batches[0]
+        .schema()
+        .fields()
+        .iter()
+        .enumerate()
+        .map(|(i, f)| match target_scales[i] {
+            Some(max_s) => Field::new(f.name(), DataType::Decimal128(38, max_s), f.is_nullable()),
+            None => f.as_ref().clone(),
+        })
+        .collect();
+    let unified = Arc::new(Schema::new(fields));
+    for batch in batches.iter_mut() {
+        let mut cols: Vec<ArrayRef> = Vec::with_capacity(ncols);
+        for (col_idx, col) in batch.columns().iter().enumerate() {
+            if let (Some(max_s), DataType::Decimal128(_, cur_s)) =
+                (target_scales[col_idx], col.data_type())
+            {
+                if *cur_s < max_s {
+                    let mult = 10_i128.pow((max_s - *cur_s) as u32);
+                    let arr = col
+                        .as_any()
+                        .downcast_ref::<Decimal128Array>()
+                        .ok_or_else(|| WireError::Codec("expected Decimal128Array".into()))?;
+                    let rescaled: Decimal128Array = arr
+                        .try_unary(|v| {
+                            v.checked_mul(mult).ok_or_else(|| {
+                                arrow_schema::ArrowError::ArithmeticOverflow(
+                                    "Decimal128 rescale overflow".into(),
+                                )
+                            })
+                        })
+                        .map_err(|e| WireError::Codec(e.to_string()))?
+                        .with_precision_and_scale(38, max_s)
+                        .map_err(|e| WireError::Codec(e.to_string()))?;
+                    cols.push(Arc::new(rescaled));
+                    continue;
+                }
+            }
+            cols.push(Arc::clone(col));
+        }
+        *batch = RecordBatch::try_new(Arc::clone(&unified), cols)
+            .map_err(|e| WireError::Codec(format!("failed to harmonize Arrow batch: {e}")))?;
+    }
+    Ok(())
 }
 
 impl PgConn {

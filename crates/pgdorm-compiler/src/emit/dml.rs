@@ -1,6 +1,6 @@
 //! UPDATE, DELETE, and MERGE SQL emitters.
 
-use pgdorm_ir::Value;
+use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
     DeleteStmt, FromTable, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt,
@@ -89,6 +89,29 @@ fn write_merge_source(w: &mut SqlWriter, source: &MergeSource) -> bool {
             column_arrays,
             ..
         } => {
+            if column_types.iter().any(|t| matches!(t, PgType::Array(_))) {
+                let row_count = column_arrays.first().map_or(0, Vec::len);
+                w.push_str("(\n  SELECT * FROM (VALUES ");
+                for row_idx in 0..row_count {
+                    if row_idx > 0 {
+                        w.push_str(", ");
+                    }
+                    w.push_str("(");
+                    for (col_idx, (ty, arr)) in
+                        column_types.iter().zip(column_arrays.iter()).enumerate()
+                    {
+                        if col_idx > 0 {
+                            w.push_str(", ");
+                        }
+                        w.push_param(arr[row_idx].clone(), ty.clone());
+                    }
+                    w.push_str(")");
+                }
+                w.push_str(") AS u(");
+                w.write_idents(columns);
+                w.push_str(")\n)");
+                return true;
+            }
             w.push_str("(\n  SELECT ");
             w.write_sep(columns, ", ", |w, col| {
                 w.push_str("u.");
@@ -186,16 +209,16 @@ fn write_merge_returning(w: &mut SqlWriter, returning: &[MergeReturningItem]) {
     });
 }
 
-pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
-    let mut w = SqlWriter::new(stmt.tag.as_deref());
-    w.default_schema = stmt.target_schema.clone();
+pub(crate) fn write_merge(w: &mut SqlWriter, stmt: &MergeStmt) {
+    let prev_schema = std::mem::replace(&mut w.default_schema, stmt.target_schema.clone());
+    let prev_aliases = std::mem::take(&mut w.table_aliases);
     w.push_str("MERGE INTO ");
     w.push_str(&qualify_table(
         stmt.target_schema.as_deref(),
         &stmt.target_table,
     ));
     w.push_str(" AS t\nUSING ");
-    let source_is_temp = write_merge_source(&mut w, &stmt.source);
+    let uncacheable = write_merge_source(w, &stmt.source);
     w.push_str(" AS s\nON ");
     w.write_sep(&stmt.on, " AND ", |w, (tcol, scol)| {
         w.push_str("t.");
@@ -203,29 +226,34 @@ pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
         w.push_str(" = s.");
         w.push_str(&quote_ident(scol));
     });
-    if let Some(tf) = &stmt.target_filter {
-        w.push_str(" AND (");
-        w.write_expr(tf, 0, true);
-        w.push_str(")");
-    }
     let source_table: Option<&str> = match &stmt.source {
         MergeSource::Table { table, .. } => Some(table.as_str()),
         MergeSource::Unnest { table, .. } => table.as_deref(),
         MergeSource::Select(sub) => sub.table_alias.as_deref().or(Some(sub.table.as_str())),
     };
-    if let Some(src_tbl) = source_table {
+    w.table_aliases.push((stmt.target_table.clone(), "t"));
+    if let Some(src_tbl) = source_table.filter(|&s| s != stmt.target_table) {
         w.table_aliases.push((src_tbl.to_owned(), "s"));
     }
-    if source_table != Some(stmt.target_table.as_str()) {
-        w.table_aliases.push((stmt.target_table.clone(), "t"));
+    if let Some(tf) = &stmt.target_filter {
+        w.push_str(" AND (");
+        w.write_expr(tf, 0, true);
+        w.push_str(")");
     }
     for clause in &stmt.clauses {
-        write_merge_clause(&mut w, clause);
+        write_merge_clause(w, clause);
     }
-    write_merge_returning(&mut w, &stmt.returning);
-    if source_is_temp {
+    write_merge_returning(w, &stmt.returning);
+    if uncacheable {
         w.mark_uncacheable();
     }
+    w.table_aliases = prev_aliases;
+    w.default_schema = prev_schema;
+}
+
+pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
+    let mut w = SqlWriter::new(stmt.tag.as_deref());
+    write_merge(&mut w, stmt);
     w.finish()
 }
 

@@ -6,6 +6,7 @@ use pgdorm_ir::{
     NUMERIC_POS,
 };
 
+use crate::codec::array::read_be_i32;
 use crate::codec::{decode_value, encode_value};
 use crate::error::WireError;
 
@@ -58,43 +59,37 @@ pub(super) fn decode_record(bytes: &[u8]) -> Result<Value, WireError> {
 
 /// Encode arbitrary-precision `PgNumeric` into PostgreSQL binary `NUMERIC` (base-10000 digits).
 pub(super) fn encode_numeric(n: &PgNumeric, buf: &mut BytesMut) {
-    match n {
-        PgNumeric::NaN => {
-            buf.put_u16(0);
-            buf.put_i16(0);
-            buf.put_u16(NUMERIC_NAN);
-            buf.put_u16(0);
-        }
-        PgNumeric::PosInfinity => {
-            buf.put_u16(0);
-            buf.put_i16(0);
-            buf.put_u16(NUMERIC_PINF);
-            buf.put_u16(0);
-        }
-        PgNumeric::NegInfinity => {
-            buf.put_u16(0);
-            buf.put_i16(0);
-            buf.put_u16(NUMERIC_NINF);
-            buf.put_u16(0);
-        }
-        PgNumeric::Finite {
-            negative,
-            weight,
-            dscale,
-            digits,
-        } => {
-            let sign = if *negative && !digits.is_empty() {
-                NUMERIC_NEG
-            } else {
-                NUMERIC_POS
-            };
-            buf.put_u16(digits.len() as u16);
-            buf.put_i16(if digits.is_empty() { 0 } else { *weight });
-            buf.put_u16(sign);
-            buf.put_u16(*dscale);
-            for &digit in digits {
-                buf.put_u16(digit);
-            }
+    let special = match n {
+        PgNumeric::NaN => Some(NUMERIC_NAN),
+        PgNumeric::PosInfinity => Some(NUMERIC_PINF),
+        PgNumeric::NegInfinity => Some(NUMERIC_NINF),
+        PgNumeric::Finite { .. } => None,
+    };
+    if let Some(sign) = special {
+        buf.put_u16(0);
+        buf.put_i16(0);
+        buf.put_u16(sign);
+        buf.put_u16(0);
+        return;
+    }
+    if let PgNumeric::Finite {
+        negative,
+        weight,
+        dscale,
+        digits,
+    } = n
+    {
+        let sign = if *negative && !digits.is_empty() {
+            NUMERIC_NEG
+        } else {
+            NUMERIC_POS
+        };
+        buf.put_u16(digits.len() as u16);
+        buf.put_i16(if digits.is_empty() { 0 } else { *weight });
+        buf.put_u16(sign);
+        buf.put_u16(*dscale);
+        for &digit in digits {
+            buf.put_u16(digit);
         }
     }
 }
@@ -144,47 +139,51 @@ pub(super) fn decode_numeric(bytes: &[u8]) -> Result<PgNumeric, WireError> {
     }
 }
 
-fn read_be_i32(bytes: &[u8], offset: usize, err: &'static str) -> Result<i32, WireError> {
-    let arr: [u8; 4] = bytes
-        .get(offset..offset + 4)
-        .ok_or_else(|| WireError::Codec(err.into()))?
-        .try_into()
-        .map_err(|_| WireError::Codec(err.into()))?;
-    Ok(i32::from_be_bytes(arr))
-}
-
 pub(super) fn encode_range(range: &PgRange, buf: &mut BytesMut) -> Result<(), WireError> {
     if range.empty {
         buf.put_u8(RANGE_EMPTY);
         return Ok(());
     }
     let mut flags: u8 = 0;
-    if range.lower.is_none() {
-        flags |= RANGE_LB_INF;
-    } else if range.lower_inc {
-        flags |= RANGE_LB_INC;
-    }
-    if range.upper.is_none() {
-        flags |= RANGE_UB_INF;
-    } else if range.upper_inc {
-        flags |= RANGE_UB_INC;
-    }
+    flags |= match (&range.lower, range.lower_inc) {
+        (None, _) => RANGE_LB_INF,
+        (Some(_), true) => RANGE_LB_INC,
+        (Some(_), false) => 0,
+    };
+    flags |= match (&range.upper, range.upper_inc) {
+        (None, _) => RANGE_UB_INF,
+        (Some(_), true) => RANGE_UB_INC,
+        (Some(_), false) => 0,
+    };
     buf.put_u8(flags);
 
     let mut elem_buf = BytesMut::new();
-    if let Some(lower) = &range.lower {
+    for bound in [&range.lower, &range.upper].into_iter().flatten() {
         elem_buf.clear();
-        encode_value(lower, &mut elem_buf)?;
-        buf.put_i32(elem_buf.len() as i32);
-        buf.put_slice(&elem_buf);
-    }
-    if let Some(upper) = &range.upper {
-        elem_buf.clear();
-        encode_value(upper, &mut elem_buf)?;
+        encode_value(bound, &mut elem_buf)?;
         buf.put_i32(elem_buf.len() as i32);
         buf.put_slice(&elem_buf);
     }
     Ok(())
+}
+
+fn decode_range_bound(
+    bytes: &[u8],
+    pos: &mut usize,
+    is_inf: bool,
+    elem_oid: u32,
+) -> Result<Option<Box<Value>>, WireError> {
+    if is_inf {
+        return Ok(None);
+    }
+    let len = read_be_i32(bytes, *pos, "range bound len truncated")? as usize;
+    *pos += 4;
+    if *pos + len > bytes.len() {
+        return Err(WireError::Codec("range bound value truncated".into()));
+    }
+    let v = decode_value(&bytes[*pos..*pos + len], elem_oid)?;
+    *pos += len;
+    Ok(Some(Box::new(v)))
 }
 
 pub(super) fn decode_range(bytes: &[u8], sub: RangeSubType) -> Result<Value, WireError> {
@@ -206,29 +205,8 @@ pub(super) fn decode_range(bytes: &[u8], sub: RangeSubType) -> Result<Value, Wir
     }
     let mut pos = 1usize;
     let elem_oid = sub.elem_oid();
-    let lower = if (flags & RANGE_LB_INF) == 0 {
-        let len = read_be_i32(bytes, pos, "range lower len truncated")? as usize;
-        pos += 4;
-        if pos + len > bytes.len() {
-            return Err(WireError::Codec("range lower value truncated".into()));
-        }
-        let v = decode_value(&bytes[pos..pos + len], elem_oid)?;
-        pos += len;
-        Some(Box::new(v))
-    } else {
-        None
-    };
-    let upper = if (flags & RANGE_UB_INF) == 0 {
-        let len = read_be_i32(bytes, pos, "range upper len truncated")? as usize;
-        pos += 4;
-        if pos + len > bytes.len() {
-            return Err(WireError::Codec("range upper value truncated".into()));
-        }
-        let v = decode_value(&bytes[pos..pos + len], elem_oid)?;
-        Some(Box::new(v))
-    } else {
-        None
-    };
+    let lower = decode_range_bound(bytes, &mut pos, (flags & RANGE_LB_INF) != 0, elem_oid)?;
+    let upper = decode_range_bound(bytes, &mut pos, (flags & RANGE_UB_INF) != 0, elem_oid)?;
 
     Ok(Value::Range(
         sub,

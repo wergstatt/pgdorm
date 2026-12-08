@@ -3,20 +3,23 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use bytes::BytesMut;
 use pgdorm_compiler::CompiledQuery;
 use postgres_protocol::message::backend::Message;
 use postgres_protocol::message::frontend;
 
-use crate::conn::pipeline::overlay_result_formats;
+use crate::conn::pipeline::{overlay_result_formats, BatchBufs};
 use crate::conn::{
-    parse_command_tag_rows, parse_pg_error, parse_row_description, PgConn, PreparedEntry,
+    parse_command_tag_rows, parse_pg_error, parse_row_description, pooler_search_path_guc,
+    set_local_search_path_query, PgConn, PreparedEntry,
 };
 use crate::error::WireError;
 use crate::observer::{ExecutedStmt, FlushHooks, FlushSummary};
 use crate::pool::{PgPool, PooledConn};
 use crate::row::{ColumnMeta, PgRow, QueryResult};
-use crate::tx::PgTx;
+use crate::tx::{
+    control_query, restore_local_statement_timeout_query,
+    save_and_set_local_statement_timeout_query, set_local_statement_timeout_query, PgTx,
+};
 
 /// Wire state for an active streaming query on a `PgConn`.
 pub struct PgStreamState {
@@ -36,6 +39,7 @@ pub struct PgStreamState {
     recv_before: usize,
     started: Instant,
     pg_err: Option<WireError>,
+    restore_timeout: bool,
 }
 
 impl PgStreamState {
@@ -54,11 +58,12 @@ impl PgConn {
         query: &CompiledQuery,
     ) -> Result<PgStreamState, WireError> {
         self.check_query_capabilities(query)?;
+        self.drain_pending_reply().await?;
         self.write_buf.clear();
-        let mut batch_parsed = Vec::new();
-        let mut stmt_buf = BytesMut::with_capacity(512);
-        let prep = self.prepare_and_bind(query, false, &mut batch_parsed, &mut stmt_buf)?;
-        self.write_buf.extend_from_slice(&stmt_buf);
+        let mut bufs = BatchBufs::with_capacity(512);
+        let prep = self.prepare_and_bind(query, false, &mut bufs)?;
+        self.write_buf.extend_from_slice(&bufs.stmts);
+        self.write_buf.extend_from_slice(&bufs.post_close);
         frontend::sync(&mut self.write_buf);
 
         let bytes_sent = self.write_buf.len();
@@ -83,6 +88,7 @@ impl PgConn {
             recv_before,
             started,
             pg_err: None,
+            restore_timeout: false,
         })
     }
 
@@ -197,9 +203,23 @@ pub struct PgRowStream {
     state: PgStreamState,
     hooks: FlushHooks,
     batch_size: usize,
+    in_implicit_tx: bool,
 }
 
 impl PgRowStream {
+    async fn finish_implicit_tx(guard: &mut PooledConn, ok: bool) {
+        if let Ok(conn) = guard.conn_or_err() {
+            if conn.tx_status() == b'T' || conn.tx_status() == b'E' {
+                let end = if ok && conn.tx_status() == b'T' {
+                    "COMMIT"
+                } else {
+                    "ROLLBACK"
+                };
+                let _ = conn.execute_simple(end).await;
+            }
+        }
+    }
+
     pub async fn next_batch(&mut self) -> Result<Option<QueryResult>, WireError> {
         let Some(guard) = self.guard.as_mut() else {
             return Ok(None);
@@ -211,15 +231,24 @@ impl PgRowStream {
         match res {
             Ok(Some(batch)) => {
                 if self.state.is_finished() {
+                    if self.in_implicit_tx {
+                        Self::finish_implicit_tx(guard, true).await;
+                    }
                     self.guard.take();
                 }
                 Ok(Some(batch))
             }
             Ok(None) => {
+                if self.in_implicit_tx {
+                    Self::finish_implicit_tx(guard, true).await;
+                }
                 self.guard.take();
                 Ok(None)
             }
             Err(err) => {
+                if self.in_implicit_tx {
+                    Self::finish_implicit_tx(guard, false).await;
+                }
                 guard.discard_if_transport_err(&err);
                 self.guard.take();
                 Err(err)
@@ -242,9 +271,32 @@ impl PgPool {
     ) -> Result<PgRowStream, WireError> {
         let mut guard = self.acquire().await?;
         let hooks = self.flush_hooks(guard.take_wait_us());
+        let sp = pooler_search_path_guc(self.config());
+        let in_implicit_tx = sp.is_some() || query.statement_timeout_ms.is_some();
+        if in_implicit_tx {
+            let mut preamble = vec![control_query("BEGIN".to_string())];
+            if let Some(sp_guc) = sp {
+                preamble.push(set_local_search_path_query(sp_guc));
+            }
+            if let Some(ms) = query.statement_timeout_ms {
+                preamble.push(set_local_statement_timeout_query(ms));
+            }
+            if let Err(err) = guard
+                .conn_or_err()?
+                .query_pipeline(&preamble, &FlushHooks::default())
+                .await
+            {
+                PgRowStream::finish_implicit_tx(&mut guard, false).await;
+                guard.discard_if_transport_err(&err);
+                return Err(err);
+            }
+        }
         let state = match guard.conn_or_err()?.start_stream(query).await {
             Ok(s) => s,
             Err(err) => {
+                if in_implicit_tx {
+                    PgRowStream::finish_implicit_tx(&mut guard, false).await;
+                }
                 guard.discard_if_transport_err(&err);
                 return Err(err);
             }
@@ -254,17 +306,31 @@ impl PgPool {
             state,
             hooks,
             batch_size: batch_size.max(1),
+            in_implicit_tx,
         })
     }
 }
 
 impl PgTx {
+    async fn maybe_restore_stream_timeout(&mut self, restore: bool) {
+        if restore {
+            if let Ok(conn) = self.conn_mut() {
+                if conn.tx_status() == b'T' {
+                    let q = restore_local_statement_timeout_query();
+                    let _ = conn.query_pipeline(&[q], &FlushHooks::default()).await;
+                }
+            }
+        }
+    }
+
     /// Drain any in-flight incremental stream on this tx so subsequent commands stay synced.
     pub async fn drain_active_stream(&mut self) -> Result<(), WireError> {
         if let Some((mut state, hooks)) = self.active_stream.take() {
+            let restore = state.restore_timeout;
             if let Ok(conn) = self.conn_mut() {
                 conn.drain_stream(&mut state, &hooks).await?;
             }
+            self.maybe_restore_stream_timeout(restore).await;
         }
         Ok(())
     }
@@ -274,8 +340,17 @@ impl PgTx {
         self.drain_active_stream().await?;
         self.ensure_started().await?;
         let hooks = self.take_hooks();
+        let restore_timeout = if let Some(ms) = query.statement_timeout_ms {
+            let q = save_and_set_local_statement_timeout_query(ms);
+            let conn = self.conn_mut()?;
+            conn.query_pipeline(&[q], &FlushHooks::default()).await?;
+            true
+        } else {
+            false
+        };
         let conn = self.conn_mut()?;
-        let state = conn.start_stream(query).await?;
+        let mut state = conn.start_stream(query).await?;
+        state.restore_timeout = restore_timeout;
         self.active_stream = Some((Box::new(state), hooks));
         Ok(())
     }
@@ -291,6 +366,9 @@ impl PgTx {
         let res = conn.next_stream_batch(&mut state, batch_size, &hooks).await;
         if !state.is_finished() && res.is_ok() {
             self.active_stream = Some((state, hooks));
+        } else {
+            self.maybe_restore_stream_timeout(state.restore_timeout)
+                .await;
         }
         res
     }

@@ -15,7 +15,11 @@ fn leaf_elem_type(mut ty: &PgType) -> &PgType {
     ty
 }
 
-fn read_be_i32(bytes: &[u8], offset: usize, err: &'static str) -> Result<i32, WireError> {
+pub(super) fn read_be_i32(
+    bytes: &[u8],
+    offset: usize,
+    err: &'static str,
+) -> Result<i32, WireError> {
     let arr: [u8; 4] = bytes
         .get(offset..offset + 4)
         .ok_or_else(|| WireError::Codec(err.into()))?
@@ -25,12 +29,7 @@ fn read_be_i32(bytes: &[u8], offset: usize, err: &'static str) -> Result<i32, Wi
 }
 
 fn read_be_u32(bytes: &[u8], offset: usize, err: &'static str) -> Result<u32, WireError> {
-    let arr: [u8; 4] = bytes
-        .get(offset..offset + 4)
-        .ok_or_else(|| WireError::Codec(err.into()))?
-        .try_into()
-        .map_err(|_| WireError::Codec(err.into()))?;
-    Ok(u32::from_be_bytes(arr))
+    read_be_i32(bytes, offset, err).map(|v| v as u32)
 }
 
 fn collect_nd_array<'a>(

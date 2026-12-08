@@ -5,33 +5,30 @@ mod insert_select;
 mod joins;
 pub(crate) mod specs;
 
-use crate::convert::py_to_value;
+use crate::convert::{extract_pg_type, py_to_value};
 use crate::expr::PyExpr;
-use crate::schema::PyTableIrSpec;
+use crate::schema::{parse_table_def, PyTableIrSpec};
 use compose::{
     build_cti_insert, build_insert_subtype, build_lateral_jsonb, build_merge, build_set_op,
-    build_with_ctes, map_order_by, parse_on_conflict, parse_returning_items,
+    build_with_ctes, map_order_by, parse_on_conflict, parse_returning_items, parse_update_sets,
 };
-use insert_select::{
-    build_insert_from_select, build_insert_many, build_temp_analyze, build_temp_ddl,
-    build_temp_index, build_type_table_prune, build_type_table_seed, parse_insert_values,
-    wrap_query_server_json, PyInsertFromSelectSpec,
-};
+use insert_select::{build_insert_many, parse_insert_values};
 use joins::{
-    build_delete, build_update, parse_group_by, parse_join_clauses, parse_unnest_table,
-    PyFromTableSpec,
+    parse_from_tables, parse_group_by, parse_join_clauses, parse_unnest_table, PyFromTableSpec,
 };
 use pgdorm_compiler::{
-    compile_insert, compile_select, CompiledQuery, InsertStmt, QueryAst, SelectColumn, SelectItem,
-    SelectStmt,
+    compile_create_table, compile_ddl, compile_delete, compile_insert, compile_insert_from_select,
+    compile_select, compile_type_table_prune, compile_type_table_seed, compile_update,
+    wrap_server_json, CompiledQuery, DdlStmt, DeleteStmt, InsertFromSelectStmt, InsertStmt,
+    QueryAst, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-use specs::PyCteDefSpec;
 use specs::{
-    parse_row_lock, PyCtiInsertSpec, PyInsertManySpec, PyInsertSpec, PyInsertSubtypeSpec,
-    PyLateralJsonbSpec, PyMergeSpec, PyOrderBySpec, PyReturningSpec, PySelectSpec, PyUpdateSpec,
+    parse_row_lock, PyCteDefSpec, PyCtiInsertSpec, PyInsertFromSelectSpec, PyInsertManySpec,
+    PyInsertSpec, PyInsertSubtypeSpec, PyLateralJsonbSpec, PyMergeSpec, PyOrderBySpec,
+    PyReturningSpec, PySelectSpec, PyUpdateSpec,
 };
 
 #[pyclass(name = "RustCompiledQuery", frozen, from_py_object)]
@@ -152,7 +149,20 @@ impl PyCompiledQuery {
 
     #[staticmethod]
     fn compile_update<'py>(spec: PyUpdateSpec<'py>) -> PyResult<Self> {
-        build_update(spec)
+        let sets = parse_update_sets(&spec.table, spec.sets)?;
+        let stmt = UpdateStmt {
+            schema: spec.schema,
+            table: spec.table,
+            sets,
+            from: parse_from_tables(spec.from_tables),
+            filter: spec.filter.map(|e| e.inner),
+            returning: parse_returning_items(spec.returning.unwrap_or_default())?,
+            tag: spec.tag,
+        };
+        Ok(Self {
+            inner: compile_update(&stmt),
+            ast: Some(QueryAst::Update(Box::new(stmt))),
+        })
     }
 
     #[staticmethod]
@@ -165,7 +175,18 @@ impl PyCompiledQuery {
         tag: Option<String>,
         using_tables: Option<Vec<PyFromTableSpec>>,
     ) -> PyResult<Self> {
-        build_delete(schema, table, filter, returning, tag, using_tables)
+        let stmt = DeleteStmt {
+            schema,
+            table,
+            using: parse_from_tables(using_tables),
+            filter: filter.map(|e| e.inner),
+            returning: parse_returning_items(returning.unwrap_or_default())?,
+            tag,
+        };
+        Ok(Self {
+            inner: compile_delete(&stmt),
+            ast: Some(QueryAst::Delete(Box::new(stmt))),
+        })
     }
 
     #[staticmethod]
@@ -177,7 +198,19 @@ impl PyCompiledQuery {
         pk_pg_type: &Bound<'_, PyAny>,
         seeds: &Bound<'_, PyList>,
     ) -> PyResult<Self> {
-        build_type_table_seed(schema, table, pk_column, pk_pg_type, seeds)
+        let pk_ty = extract_pg_type(pk_pg_type)?;
+        let mut parsed = Vec::with_capacity(seeds.len());
+        for item in seeds.iter() {
+            let (pk_any, code_str): (Bound<'_, PyAny>, String) = item.extract()?;
+            parsed.push((py_to_value(&pk_any, &pk_ty)?, code_str));
+        }
+        Ok(Self::from_compiled(compile_type_table_seed(
+            schema.as_deref(),
+            &table,
+            &pk_column,
+            &pk_ty,
+            &parsed,
+        )))
     }
 
     #[staticmethod]
@@ -189,7 +222,18 @@ impl PyCompiledQuery {
         pk_pg_type: &Bound<'_, PyAny>,
         keep_pks: &Bound<'_, PyList>,
     ) -> PyResult<Self> {
-        build_type_table_prune(schema, table, pk_column, pk_pg_type, keep_pks)
+        let pk_ty = extract_pg_type(pk_pg_type)?;
+        let parsed = keep_pks
+            .iter()
+            .map(|item| py_to_value(&item, &pk_ty))
+            .collect::<PyResult<Vec<_>>>()?;
+        Ok(Self::from_compiled(compile_type_table_prune(
+            schema.as_deref(),
+            &table,
+            &pk_column,
+            &pk_ty,
+            &parsed,
+        )))
     }
 
     #[staticmethod]
@@ -200,12 +244,26 @@ impl PyCompiledQuery {
         columns: Vec<String>,
         temp_init_key: Option<String>,
     ) -> Self {
-        build_temp_index(table, name, columns, temp_init_key)
+        let sql = compile_ddl(&DdlStmt::CreateIndex {
+            schema: "pg_temp".to_string(),
+            table,
+            name,
+            columns,
+            unique: false,
+            nulls_not_distinct: false,
+            concurrently: false,
+            where_sql: None,
+        });
+        Self::from_compiled(CompiledQuery::from_ddl_sql(sql, temp_init_key))
     }
 
     #[staticmethod]
     fn compile_temp_analyze(table: String) -> Self {
-        build_temp_analyze(table)
+        let sql = compile_ddl(&DdlStmt::AnalyzeTable {
+            schema: "pg_temp".to_string(),
+            table,
+        });
+        Self::from_compiled(CompiledQuery::from_ddl_sql(sql, None))
     }
 
     #[staticmethod]
@@ -229,16 +287,38 @@ impl PyCompiledQuery {
         table_spec: PyTableIrSpec,
         temp_init_key: Option<String>,
     ) -> PyResult<Vec<Self>> {
-        build_temp_ddl(table_spec, temp_init_key)
+        let table = parse_table_def(table_spec)?;
+        Ok(compile_create_table(&table, None)
+            .into_iter()
+            .map(|sql| Self::from_compiled(CompiledQuery::from_ddl_sql(sql, temp_init_key.clone())))
+            .collect())
     }
 
     #[staticmethod]
     fn compile_insert_from_select<'py>(spec: PyInsertFromSelectSpec<'py>) -> PyResult<Self> {
-        build_insert_from_select(spec)
+        let source = spec.source.ast.ok_or_else(|| {
+            PyValueError::new_err("INSERT ... SELECT source must be a Select, SetOp, or WithQuery")
+        })?;
+        let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict)?;
+        let stmt = InsertFromSelectStmt {
+            schema: spec.schema,
+            table: spec.table,
+            columns: spec.columns,
+            source,
+            on_conflict,
+            returning: parse_returning_items(spec.returning)?,
+            tag: spec.tag,
+        };
+        Ok(Self {
+            inner: compile_insert_from_select(&stmt),
+            ast: Some(QueryAst::InsertFromSelect(Box::new(stmt))),
+        })
     }
 
     fn wrap_server_json(&self, single_object: bool) -> PyResult<Self> {
-        wrap_query_server_json(self, single_object)
+        let inner = wrap_server_json(&self.inner, single_object)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self::from_compiled(inner))
     }
 
     #[staticmethod]

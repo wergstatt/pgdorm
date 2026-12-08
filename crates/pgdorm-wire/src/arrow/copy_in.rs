@@ -11,16 +11,16 @@ use arrow_array::{
 };
 use arrow_schema::DataType;
 use bytes::{BufMut, BytesMut};
-use pgdorm_ir::{PgNumeric, PgType, Value};
+use pgdorm_ir::{
+    civil_from_pg_days, civil_from_pg_micros, format_inet_addr, PgNumeric, PgType, Value,
+    PG_EPOCH_UNIX_DAYS, PG_EPOCH_UNIX_US,
+};
 use postgres_protocol::IsNull;
 use std::net::IpAddr;
 use uuid::Uuid;
 
 use crate::codec::encode_value;
 use crate::error::WireError;
-
-const PG_EPOCH_UNIX_US: i64 = 946_684_800_000_000;
-const PG_EPOCH_UNIX_DAYS: i32 = 10_957;
 
 pub fn arrow_cell_to_value(
     array: &dyn Array,
@@ -60,10 +60,10 @@ pub fn arrow_cell_to_value(
         PgType::Date => extract_date_value(array, row_idx),
         PgType::Time => extract_time_value(array, row_idx),
         PgType::Timestamp => Ok(Value::TimestampMicros(
-            extract_timestamp_us(array, row_idx)?.saturating_sub(PG_EPOCH_UNIX_US),
+            extract_timestamp_us(array, row_idx, false)?.saturating_sub(PG_EPOCH_UNIX_US),
         )),
         PgType::Timestamptz => Ok(Value::TimestamptzMicros(
-            extract_timestamp_us(array, row_idx)?.saturating_sub(PG_EPOCH_UNIX_US),
+            extract_timestamp_us(array, row_idx, true)?.saturating_sub(PG_EPOCH_UNIX_US),
         )),
         PgType::Inet => parse_inet_value(&extract_str(array, row_idx)?, false),
         PgType::Cidr => parse_inet_value(&extract_str(array, row_idx)?, true),
@@ -78,14 +78,22 @@ pub fn arrow_cell_to_value(
     }
 }
 
+macro_rules! downcast_match {
+    ($arr:expr, $row:expr, $expected:literal; $($ty:ty => |$v:ident| $body:expr),+ $(,)?) => {{
+        let any = $arr.as_any();
+        $(if let Some(a) = any.downcast_ref::<$ty>() {
+            let $v = a.value($row);
+            return Ok($body);
+        })+
+        Err(arrow_type_err($expected, $arr))
+    }};
+}
+
 fn extract_f32_value(array: &dyn Array, row_idx: usize) -> Result<Value, WireError> {
-    if let Some(a) = array.as_any().downcast_ref::<Float32Array>() {
-        Ok(Value::Float4(a.value(row_idx)))
-    } else if let Some(a) = array.as_any().downcast_ref::<Float64Array>() {
-        Ok(Value::Float4(a.value(row_idx) as f32))
-    } else {
-        Err(arrow_type_err("Float32", array))
-    }
+    downcast_match!(array, row_idx, "Float32";
+        Float32Array => |v| Value::Float4(v),
+        Float64Array => |v| Value::Float4(v as f32),
+    )
 }
 
 fn extract_f64_value(array: &dyn Array, row_idx: usize) -> Result<Value, WireError> {
@@ -93,10 +101,10 @@ fn extract_f64_value(array: &dyn Array, row_idx: usize) -> Result<Value, WireErr
         Ok(Value::Float8(a.value(row_idx)))
     } else if let Some(a) = array.as_any().downcast_ref::<Float32Array>() {
         Ok(Value::Float8(f64::from(a.value(row_idx))))
-    } else if let Ok(i) = extract_i64(array, row_idx) {
-        Ok(Value::Float8(i as f64))
     } else {
-        Err(arrow_type_err("Float64", array))
+        extract_i64(array, row_idx)
+            .map(|i| Value::Float8(i as f64))
+            .map_err(|_| arrow_type_err("Float64", array))
     }
 }
 
@@ -109,36 +117,26 @@ fn extract_uuid_value(array: &dyn Array, row_idx: usize) -> Result<Value, WireEr
         Ok(Value::Uuid(Uuid::from_bytes(raw)))
     } else {
         let s = extract_str(array, row_idx)?;
-        let u = Uuid::parse_str(&s)
-            .map_err(|e| WireError::Codec(format!("invalid UUID '{s}': {e}")))?;
-        Ok(Value::Uuid(u))
+        Uuid::parse_str(&s)
+            .map(Value::Uuid)
+            .map_err(|e| WireError::Codec(format!("invalid UUID '{s}': {e}")))
     }
 }
 
 fn extract_date_value(array: &dyn Array, row_idx: usize) -> Result<Value, WireError> {
-    if let Some(a) = array.as_any().downcast_ref::<Date32Array>() {
-        Ok(Value::DateDays(a.value(row_idx) - PG_EPOCH_UNIX_DAYS))
-    } else if let Some(a) = array.as_any().downcast_ref::<Date64Array>() {
-        let days = (a.value(row_idx) / 86_400_000) as i32;
-        Ok(Value::DateDays(days - PG_EPOCH_UNIX_DAYS))
-    } else {
-        Err(arrow_type_err("Date32/Date64", array))
-    }
+    downcast_match!(array, row_idx, "Date32/Date64";
+        Date32Array => |v| Value::DateDays(v - PG_EPOCH_UNIX_DAYS),
+        Date64Array => |v| Value::DateDays(v.div_euclid(86_400_000) as i32 - PG_EPOCH_UNIX_DAYS),
+    )
 }
 
 fn extract_time_value(array: &dyn Array, row_idx: usize) -> Result<Value, WireError> {
-    let micros = if let Some(a) = array.as_any().downcast_ref::<Time64MicrosecondArray>() {
-        a.value(row_idx)
-    } else if let Some(a) = array.as_any().downcast_ref::<Time64NanosecondArray>() {
-        a.value(row_idx) / 1_000
-    } else if let Some(a) = array.as_any().downcast_ref::<Time32MillisecondArray>() {
-        i64::from(a.value(row_idx)) * 1_000
-    } else if let Some(a) = array.as_any().downcast_ref::<Time32SecondArray>() {
-        i64::from(a.value(row_idx)) * 1_000_000
-    } else {
-        return Err(arrow_type_err("Time32/Time64", array));
-    };
-    Ok(Value::TimeMicros(micros))
+    downcast_match!(array, row_idx, "Time32/Time64";
+        Time64MicrosecondArray => |v| Value::TimeMicros(v),
+        Time64NanosecondArray => |v| Value::TimeMicros(v.div_euclid(1_000)),
+        Time32MillisecondArray => |v| Value::TimeMicros(i64::from(v) * 1_000),
+        Time32SecondArray => |v| Value::TimeMicros(i64::from(v) * 1_000_000),
+    )
 }
 
 fn extract_numeric_value(array: &dyn Array, row_idx: usize) -> Result<Value, WireError> {
@@ -186,18 +184,22 @@ fn extract_array_value(
     Ok(Value::Array(inner.clone(), items))
 }
 
-fn extract_timestamp_us(array: &dyn Array, row_idx: usize) -> Result<i64, WireError> {
-    if let Some(a) = array.as_any().downcast_ref::<TimestampMicrosecondArray>() {
-        Ok(a.value(row_idx))
-    } else if let Some(a) = array.as_any().downcast_ref::<TimestampMillisecondArray>() {
-        Ok(a.value(row_idx).saturating_mul(1_000))
-    } else if let Some(a) = array.as_any().downcast_ref::<TimestampSecondArray>() {
-        Ok(a.value(row_idx).saturating_mul(1_000_000))
-    } else if let Some(a) = array.as_any().downcast_ref::<TimestampNanosecondArray>() {
-        Ok(a.value(row_idx) / 1_000)
-    } else {
-        Err(arrow_type_err("Timestamp", array))
+fn extract_timestamp_us(
+    array: &dyn Array,
+    row_idx: usize,
+    require_tz: bool,
+) -> Result<i64, WireError> {
+    if require_tz && matches!(array.data_type(), DataType::Timestamp(_, None)) {
+        return Err(WireError::Codec(
+            "TIMESTAMPTZ requires a timezone-aware Arrow Timestamp array".into(),
+        ));
     }
+    downcast_match!(array, row_idx, "Timestamp";
+        TimestampMicrosecondArray => |v| v,
+        TimestampMillisecondArray => |v| v.saturating_mul(1_000),
+        TimestampSecondArray => |v| v.saturating_mul(1_000_000),
+        TimestampNanosecondArray => |v| v.div_euclid(1_000),
+    )
 }
 
 fn parse_inet_value(raw: &str, is_cidr: bool) -> Result<Value, WireError> {
@@ -226,47 +228,31 @@ fn parse_inet_value(raw: &str, is_cidr: bool) -> Result<Value, WireError> {
 }
 
 fn extract_i64(array: &dyn Array, row_idx: usize) -> Result<i64, WireError> {
-    if let Some(a) = array.as_any().downcast_ref::<Int64Array>() {
-        Ok(a.value(row_idx))
-    } else if let Some(a) = array.as_any().downcast_ref::<Int32Array>() {
-        Ok(i64::from(a.value(row_idx)))
-    } else if let Some(a) = array.as_any().downcast_ref::<Int16Array>() {
-        Ok(i64::from(a.value(row_idx)))
-    } else if let Some(a) = array.as_any().downcast_ref::<Int8Array>() {
-        Ok(i64::from(a.value(row_idx)))
-    } else if let Some(a) = array.as_any().downcast_ref::<UInt32Array>() {
-        Ok(i64::from(a.value(row_idx)))
-    } else if let Some(a) = array.as_any().downcast_ref::<UInt16Array>() {
-        Ok(i64::from(a.value(row_idx)))
-    } else if let Some(a) = array.as_any().downcast_ref::<UInt8Array>() {
-        Ok(i64::from(a.value(row_idx)))
-    } else {
-        Err(arrow_type_err("Integer", array))
-    }
+    downcast_match!(array, row_idx, "Integer";
+        Int64Array => |v| v,
+        Int32Array => |v| i64::from(v),
+        Int16Array => |v| i64::from(v),
+        Int8Array => |v| i64::from(v),
+        UInt32Array => |v| i64::from(v),
+        UInt16Array => |v| i64::from(v),
+        UInt8Array => |v| i64::from(v),
+    )
 }
 
 fn extract_str(array: &dyn Array, row_idx: usize) -> Result<String, WireError> {
-    if let Some(a) = array.as_any().downcast_ref::<StringViewArray>() {
-        Ok(a.value(row_idx).to_owned())
-    } else if let Some(a) = array.as_any().downcast_ref::<StringArray>() {
-        Ok(a.value(row_idx).to_owned())
-    } else if let Some(a) = array.as_any().downcast_ref::<LargeStringArray>() {
-        Ok(a.value(row_idx).to_owned())
-    } else {
-        Err(arrow_type_err("Utf8/Utf8View/LargeUtf8", array))
-    }
+    downcast_match!(array, row_idx, "Utf8/Utf8View/LargeUtf8";
+        StringViewArray => |v| v.to_owned(),
+        StringArray => |v| v.to_owned(),
+        LargeStringArray => |v| v.to_owned(),
+    )
 }
 
 fn extract_bytes(array: &dyn Array, row_idx: usize) -> Result<Vec<u8>, WireError> {
-    if let Some(a) = array.as_any().downcast_ref::<BinaryViewArray>() {
-        Ok(a.value(row_idx).to_vec())
-    } else if let Some(a) = array.as_any().downcast_ref::<BinaryArray>() {
-        Ok(a.value(row_idx).to_vec())
-    } else if let Some(a) = array.as_any().downcast_ref::<LargeBinaryArray>() {
-        Ok(a.value(row_idx).to_vec())
-    } else {
-        Err(arrow_type_err("Binary/BinaryView", array))
-    }
+    downcast_match!(array, row_idx, "Binary/BinaryView";
+        BinaryViewArray => |v| v.to_vec(),
+        BinaryArray => |v| v.to_vec(),
+        LargeBinaryArray => |v| v.to_vec(),
+    )
 }
 
 fn arrow_type_err(expected: &str, array: &dyn Array) -> WireError {
@@ -349,28 +335,36 @@ pub fn encode_batch_copy_text(
 }
 
 fn format_inet_text(family: u8, bits: u8, addr: &[u8], is_cidr: bool) -> Result<String, WireError> {
-    if family == 2 && addr.len() == 4 {
-        let ip = std::net::Ipv4Addr::new(addr[0], addr[1], addr[2], addr[3]);
-        return Ok(if !is_cidr && bits == 32 {
-            ip.to_string()
-        } else {
-            format!("{ip}/{bits}")
-        });
-    }
-    if family == 3 && addr.len() == 16 {
-        let mut octets = [0u8; 16];
-        octets.copy_from_slice(addr);
-        let ip = std::net::Ipv6Addr::from(octets);
-        return Ok(if !is_cidr && bits == 128 {
-            ip.to_string()
-        } else {
-            format!("{ip}/{bits}")
-        });
-    }
-    Err(WireError::Codec("invalid INET/CIDR address".into()))
+    format_inet_addr(family, bits, addr, is_cidr)
+        .ok_or_else(|| WireError::Codec("invalid INET/CIDR address".into()))
 }
 
-fn value_to_pg_text(val: &Value) -> Result<String, WireError> {
+fn format_pg_array_text(items: &[Value]) -> Result<String, WireError> {
+    let mut s = String::from("{");
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        match item {
+            Value::Null => s.push_str("NULL"),
+            other => {
+                let inner = value_to_pg_text(other)?;
+                s.push('"');
+                for ch in inner.chars() {
+                    if ch == '"' || ch == '\\' {
+                        s.push('\\');
+                    }
+                    s.push(ch);
+                }
+                s.push('"');
+            }
+        }
+    }
+    s.push('}');
+    Ok(s)
+}
+
+pub(crate) fn value_to_pg_text(val: &Value) -> Result<String, WireError> {
     match val {
         Value::Null => Ok("\\N".to_owned()),
         Value::Bool(b) => Ok(if *b { "t" } else { "f" }.to_owned()),
@@ -392,37 +386,36 @@ fn value_to_pg_text(val: &Value) -> Result<String, WireError> {
             }
             Ok(s)
         }
+        Value::DateDays(i32::MAX)
+        | Value::TimestampMicros(i64::MAX)
+        | Value::TimestamptzMicros(i64::MAX) => Ok("infinity".to_owned()),
+        Value::DateDays(i32::MIN)
+        | Value::TimestampMicros(i64::MIN)
+        | Value::TimestamptzMicros(i64::MIN) => Ok("-infinity".to_owned()),
         Value::DateDays(days) => {
-            if *days == i32::MAX {
-                return Ok("infinity".to_owned());
-            }
-            if *days == i32::MIN {
-                return Ok("-infinity".to_owned());
-            }
-            let pg_us = i64::from(*days) * 86_400_000_000;
-            let (y, m, d, _, _, _, _) = crate::json::civil_from_pg_micros(pg_us)
-                .ok_or_else(|| WireError::Codec("DATE out of range".into()))?;
+            let (y, m, d) = civil_from_pg_days(*days);
             Ok(format!("{y:04}-{m:02}-{d:02}"))
         }
         Value::TimeMicros(us) => {
             let total_s = us.div_euclid(1_000_000);
             let rem_us = us.rem_euclid(1_000_000);
-            let h = total_s / 3600;
-            let m = (total_s % 3600) / 60;
-            let s = total_s % 60;
-            Ok(format!("{h:02}:{m:02}:{s:02}.{rem_us:06}"))
-        }
-        Value::TimestampMicros(pg_us) => {
-            if *pg_us == i64::MAX {
-                return Ok("infinity".to_owned());
-            }
-            if *pg_us == i64::MIN {
-                return Ok("-infinity".to_owned());
-            }
-            let (y, mo, d, h, m, s, rem_us) = crate::json::civil_from_pg_micros(*pg_us)
-                .ok_or_else(|| WireError::Codec("TIMESTAMP out of range".into()))?;
             Ok(format!(
-                "{y:04}-{mo:02}-{d:02} {h:02}:{m:02}:{s:02}.{rem_us:06}"
+                "{:02}:{:02}:{:02}.{rem_us:06}",
+                total_s / 3600,
+                (total_s % 3600) / 60,
+                total_s % 60,
+            ))
+        }
+        Value::TimestampMicros(pg_us) | Value::TimestamptzMicros(pg_us) => {
+            let (y, mo, d, h, m, s, rem_us) = civil_from_pg_micros(*pg_us)
+                .ok_or_else(|| WireError::Codec("TIMESTAMP out of range".into()))?;
+            let tz = if matches!(val, Value::TimestamptzMicros(_)) {
+                "+00"
+            } else {
+                ""
+            };
+            Ok(format!(
+                "{y:04}-{mo:02}-{d:02} {h:02}:{m:02}:{s:02}.{rem_us:06}{tz}"
             ))
         }
         Value::Interval {
@@ -430,37 +423,29 @@ fn value_to_pg_text(val: &Value) -> Result<String, WireError> {
             days,
             micros,
         } => Ok(format!("{months} mon {days} day {micros} us")),
-        Value::TimestamptzMicros(pg_us) => {
-            let unix_us = pg_us.saturating_add(PG_EPOCH_UNIX_US);
-            let secs = unix_us.div_euclid(1_000_000);
-            let rem_us = unix_us.rem_euclid(1_000_000);
-            Ok(format!("to_timestamp({secs}.{rem_us:06})"))
-        }
-        Value::Array(_, items) => {
-            let mut s = String::from("{");
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    s.push(',');
-                }
-                match item {
-                    Value::Null => s.push_str("NULL"),
-                    other => {
-                        let inner = value_to_pg_text(other)?;
-                        s.push('"');
-                        for ch in inner.chars() {
-                            if ch == '"' || ch == '\\' {
-                                s.push('\\');
-                            }
-                            s.push(ch);
-                        }
-                        s.push('"');
-                    }
-                }
+        Value::Array(_, items) => format_pg_array_text(items),
+        Value::Range(_, r) => {
+            if r.empty {
+                return Ok("empty".to_owned());
             }
-            s.push('}');
-            Ok(s)
+            let lo = r
+                .lower
+                .as_deref()
+                .map(value_to_pg_text)
+                .transpose()?
+                .unwrap_or_default();
+            let hi = r
+                .upper
+                .as_deref()
+                .map(value_to_pg_text)
+                .transpose()?
+                .unwrap_or_default();
+            Ok(format!(
+                "{}{lo},{hi}{}",
+                if r.lower_inc { '[' } else { '(' },
+                if r.upper_inc { ']' } else { ')' },
+            ))
         }
-        Value::Range(_, _) => Err(WireError::Codec("Range unsupported in COPY TEXT".into())),
         Value::Record(_) => Err(WireError::Codec("Record unsupported in COPY TEXT".into())),
     }
 }

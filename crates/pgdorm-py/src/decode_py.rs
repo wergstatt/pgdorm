@@ -3,7 +3,8 @@
 use std::ffi::{c_char, c_long, c_void};
 
 use pgdorm_ir::types::oid;
-use pgdorm_wire::{civil_from_pg_micros, write_pg_numeric_ascii, write_pg_numeric_buf, PgRow};
+use pgdorm_ir::{civil_from_pg_days, civil_from_pg_micros};
+use pgdorm_wire::{write_pg_numeric_ascii, write_pg_numeric_buf, PgRow};
 use pyo3::exceptions::PyValueError;
 use pyo3::ffi;
 use pyo3::prelude::*;
@@ -142,8 +143,12 @@ fn decode_temporal_to_py(
             if days == i32::MIN {
                 return Ok(cache.pg_inf_neg.clone_ref(py));
             }
-            let (y, m, d, ..) = civil_from_pg_micros(i64::from(days) * 86_400 * 1_000_000)
-                .ok_or_else(|| PyValueError::new_err("PostgreSQL DATE out of Python date range"))?;
+            let (y, m, d) = civil_from_pg_days(days);
+            if !(1..=9999).contains(&y) {
+                return Err(PyValueError::new_err(
+                    "PostgreSQL DATE out of Python date range",
+                ));
+            }
             vectorcall_datetime_like(
                 py,
                 cache.date_cls.as_ptr(),

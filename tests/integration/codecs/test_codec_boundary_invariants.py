@@ -22,13 +22,6 @@ from tests.test_support.dorm import (
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "DATE values beyond year ~294276 AD wrap i64 microsecond multiplication in release "
-        "builds, silently decoding '586541-04-11' as 1987-03-24 in both Python and JSON"
-    ),
-)
 async def test_extreme_pg_date_rejects_out_of_python_range_without_wraparound(
     pg_db: TestDB,
 ) -> None:
@@ -42,13 +35,6 @@ async def test_extreme_pg_date_rejects_out_of_python_range_without_wraparound(
     assert client_json["d"] == server_json["d"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Inside multi-statement pipelines and transaction first queries, non-binary OIDs "
-        "(macaddr, tsvector) skip the text-format fallback and decode raw binary bytes as UTF-8"
-    ),
-)
 async def test_unknown_oid_binary_fallback_inside_transaction_and_json(pg_db: TestDB) -> None:
     q_mac = pg.select_expr(pg.cast(pg.lit("41:42:43:44:45:46"), "macaddr").alias("m"))
     q_tsv = pg.select_expr(pg.func("to_tsvector", pg.lit("hello world")).alias("t"))
@@ -63,10 +49,6 @@ async def test_unknown_oid_binary_fallback_inside_transaction_and_json(pg_db: Te
     assert "'hello':1 'world':2" in str(tsv_row[0])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="TIME bind conversion silently drops tzinfo on timezone-aware datetime.time",
-)
 async def test_time_column_rejects_timezone_aware_time(pg_db: TestDB) -> None:
     await pg_db.create_all(Region, Dormitory)
     aware_time = time(14, 0, tzinfo=timezone(timedelta(hours=5)))
@@ -87,25 +69,11 @@ async def test_time_column_rejects_timezone_aware_time(pg_db: TestDB) -> None:
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "INTERVAL decoding collapses calendar months via months * 30, turning "
-        "INTERVAL '1 year' into timedelta(days=360) and losing 5-6 days per year"
-    ),
-)
 async def test_interval_month_and_year_semantics_preserved(pg_db: TestDB) -> None:
     row = await pg_db.one(pg.select_expr(pg.cast(pg.lit("1 year"), "interval")))
     assert row[0] != timedelta(days=360)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "JsonMode.CLIENT appends UTC 'Z' to naive TIMESTAMP and formats BC dates as "
-        "astronomical year '0000-01-01', diverging from JsonMode.SERVER"
-    ),
-)
 async def test_json_client_vs_server_parity_for_naive_timestamp_and_bc_date(
     pg_db: TestDB,
 ) -> None:
@@ -120,10 +88,6 @@ async def test_json_client_vs_server_parity_for_naive_timestamp_and_bc_date(
     assert bc_client == bc_server
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Integer bind conversion silently coerces Python bool True into integer 1",
-)
 async def test_int_column_rejects_python_bool(pg_db: TestDB) -> None:
     await pg_db.create_all(SpeciesType, LoyaltyTierType, Guest)
     with pytest.raises(TypeError):
@@ -139,13 +103,6 @@ async def test_int_column_rejects_python_bool(pg_db: TestDB) -> None:
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "DDL range literal formatting passes PgInfinity sentinel i32::MIN to civil date "
-        "math, emitting invalid '-5877611-06-22' instead of '-infinity'"
-    ),
-)
 async def test_ddl_daterange_with_pg_infinity_emits_infinity_literal(pg_db: TestDB) -> None:
     _ = pg_db
     rng = pg.Range(

@@ -14,6 +14,8 @@ pub mod oid {
     pub const CIDR: u32 = 650;
     pub const FLOAT4: u32 = 700;
     pub const FLOAT8: u32 = 701;
+    pub const MACADDR8: u32 = 774;
+    pub const MACADDR: u32 = 829;
     pub const INET: u32 = 869;
     pub const DATE: u32 = 1082;
     pub const TIME: u32 = 1083;
@@ -291,5 +293,114 @@ impl PgType {
             };
         }
         for_simple_pg_types!(match_from)
+    }
+}
+
+fn is_valid_ident_segment(seg: &str) -> bool {
+    if let Some(inner) = seg.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+        if inner.is_empty() || inner.contains('\0') {
+            return false;
+        }
+        let mut chars = inner.chars();
+        while let Some(c) = chars.next() {
+            if c == '"' && chars.next() != Some('"') {
+                return false;
+            }
+        }
+        return true;
+    }
+    let mut chars = seg.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+}
+
+/// Validate a 1- or 2-segment PostgreSQL identifier path (`ident` or `schema.ident`, optionally quoted).
+pub fn validate_sql_ident_path(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    // Split on '.' outside double-quoted segments.
+    let mut parts = Vec::with_capacity(2);
+    let mut start = 0usize;
+    let mut in_quotes = false;
+    let bytes = trimmed.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                if in_quotes && bytes.get(i + 1) == Some(&b'"') {
+                    i += 1;
+                } else {
+                    in_quotes = !in_quotes;
+                }
+            }
+            b'.' if !in_quotes => {
+                parts.push(&trimmed[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if in_quotes {
+        return false;
+    }
+    parts.push(&trimmed[start..]);
+    (1..=2).contains(&parts.len()) && parts.into_iter().all(is_valid_ident_segment)
+}
+
+fn is_valid_typmod(mod_str: &str) -> bool {
+    let mut count = 0usize;
+    for part in mod_str.split(',') {
+        let p = part.trim();
+        if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        count += 1;
+    }
+    (1..=2).contains(&count)
+}
+
+/// Strictly validate a custom PostgreSQL type specification (preventing DDL/CAST SQL injection).
+pub fn validate_custom_pg_type(raw: &str) -> Result<(), crate::IrError> {
+    let err = || crate::IrError::InvalidCustomType {
+        raw: raw.to_owned(),
+    };
+    let mut s = raw.trim();
+    if s.is_empty() || s.contains('\0') {
+        return Err(err());
+    }
+    while let Some(stripped) = s.strip_suffix("[]") {
+        s = stripped.trim_end();
+    }
+    let lower = s.to_ascii_lowercase();
+    let tz_stripped = [" with time zone", " without time zone"]
+        .into_iter()
+        .find_map(|suf| {
+            lower
+                .ends_with(suf)
+                .then(|| s[..s.len() - suf.len()].trim_end())
+        });
+    let target = tz_stripped.unwrap_or(s);
+    let base = match target.split_once('(') {
+        Some((b, rest)) => match rest.strip_suffix(')') {
+            Some(m) if is_valid_typmod(m) => b.trim_end(),
+            _ => return Err(err()),
+        },
+        None => target,
+    };
+    let ok = if tz_stripped.is_some() {
+        matches!(base.to_ascii_lowercase().as_str(), "time" | "timestamp")
+    } else {
+        matches!(
+            base.to_ascii_lowercase().as_str(),
+            "character varying" | "double precision" | "bit varying"
+        ) || validate_sql_ident_path(base)
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(err())
     }
 }

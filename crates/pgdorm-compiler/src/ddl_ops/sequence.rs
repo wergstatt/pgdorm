@@ -3,7 +3,7 @@
 use pgdorm_ir::{PgType, TableDef};
 
 use crate::ddl::{qualify_table, quote_ident};
-use crate::ddl_ops::DdlStmt;
+use crate::ddl_ops::{drop_obj_sql, DdlStmt};
 
 /// Parse `nextval('...'[::regclass])` into `(optional_schema, sequence_name)`.
 pub(crate) fn parse_nextval_sequence(default_sql: &str) -> Option<(Option<String>, String)> {
@@ -167,11 +167,12 @@ pub(super) fn compile_sequence_ddl(stmt: &DdlStmt) -> String {
             schema,
             name,
             if_exists,
-        } => {
-            let ie = if *if_exists { "IF EXISTS " } else { "" };
-            let seq = qualify_table(Some(schema), name);
-            format!("DROP SEQUENCE {ie}{seq}")
-        }
+        } => drop_obj_sql(
+            "SEQUENCE",
+            &qualify_table(Some(schema), name),
+            *if_exists,
+            false,
+        ),
         _ => unreachable!("non-sequence DDL routed to compile_sequence_ddl"),
     }
 }

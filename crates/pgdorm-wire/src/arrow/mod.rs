@@ -3,18 +3,16 @@
 use std::sync::Arc;
 
 use arrow_array::builder::{
-    BinaryViewBuilder, BooleanBuilder, Decimal128Builder, Float64Builder, Int16Builder,
-    Int32Builder, Int64Builder, ListBuilder, StringViewBuilder, TimestampMicrosecondBuilder,
+    ArrayBuilder, BinaryViewBuilder, BooleanBuilder, Date32Builder, Decimal128Builder,
+    Float64Builder, Int16Builder, Int32Builder, Int64Builder, ListBuilder, StringViewBuilder,
+    Time64MicrosecondBuilder, TimestampMicrosecondBuilder,
 };
-use arrow_array::{ArrayRef, RecordBatch};
+use arrow_array::{new_empty_array, ArrayRef, RecordBatch};
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
-use pgdorm_ir::{PgType, Value};
+use pgdorm_ir::{PgType, Value, PG_EPOCH_UNIX_DAYS, PG_EPOCH_UNIX_US};
 
 use crate::error::WireError;
 use crate::row::QueryResult;
-
-/// Microseconds between Unix epoch (1970-01-01) and PostgreSQL epoch (2000-01-01).
-pub const PG_EPOCH_UNIX_US: i64 = 946_684_800_000_000;
 
 /// Build an Arrow `Schema` for a sequence of `(column_name, PgType)`.
 pub fn pg_columns_to_arrow_schema(columns: &[(String, PgType)], numeric_scales: &[u8]) -> Schema {
@@ -34,24 +32,52 @@ fn pg_type_to_arrow(ty: &PgType, numeric_scale: u8) -> DataType {
         PgType::Bool => DataType::Boolean,
         PgType::Int2 => DataType::Int16,
         PgType::Int4 => DataType::Int32,
-        PgType::Int8 => DataType::Int64,
+        PgType::Int8 | PgType::Xid => DataType::Int64,
         PgType::Float4 | PgType::Float8 => DataType::Float64,
-        PgType::Xid => DataType::Int64,
         PgType::Bytea => DataType::BinaryView,
+        PgType::Date => DataType::Date32,
+        PgType::Time => DataType::Time64(TimeUnit::Microsecond),
+        PgType::Timestamp => DataType::Timestamp(TimeUnit::Microsecond, None),
         PgType::Timestamptz => DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
         PgType::Numeric { scale, .. } => {
             let s = scale
-                .map(|v| v.min(28) as i8)
+                .map(|v| v.min(38) as i8)
                 .unwrap_or(numeric_scale as i8);
             DataType::Decimal128(38, s)
         }
         PgType::Array(inner) => DataType::List(Arc::new(Field::new(
             "item",
-            pg_type_to_arrow(inner, 0),
+            pg_type_to_arrow(inner, numeric_scale),
             true,
         ))),
         _ => DataType::Utf8View,
     }
+}
+
+fn max_value_array_depth(val: &Value) -> u8 {
+    match val {
+        Value::Array(_, items) => 1 + items.iter().map(max_value_array_depth).max().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+fn max_numeric_scale_in_value(val: &Value) -> u16 {
+    match val {
+        Value::Numeric(n) => n.dscale(),
+        Value::Array(_, items) => items
+            .iter()
+            .map(max_numeric_scale_in_value)
+            .max()
+            .unwrap_or(0),
+        _ => 0,
+    }
+}
+
+fn leaf_pg_type(mut ty: &PgType) -> &PgType {
+    while let PgType::Array(inner) = ty {
+        ty = inner;
+    }
+    ty
 }
 
 /// Convert a `QueryResult` (Extended Query binary `DataRow`s) into an Arrow `RecordBatch`.
@@ -81,43 +107,51 @@ pub fn rows_to_record_batch(
     columns: &[(String, PgType)],
     rows: &[Vec<Value>],
 ) -> Result<RecordBatch, WireError> {
+    let mut eff_cols: Vec<(String, PgType)> = Vec::with_capacity(columns.len());
     let mut numeric_scales = vec![0u8; columns.len()];
-    for (col_idx, (_, ty)) in columns.iter().enumerate() {
-        if let PgType::Numeric { scale: None, .. } = ty {
-            let mut max_scale = 0u16;
-            for row in rows {
-                if let Value::Numeric(n) = &row[col_idx] {
-                    max_scale = max_scale.max(n.dscale());
-                }
+    for (col_idx, (name, ty)) in columns.iter().enumerate() {
+        let mut eff_ty = ty.clone();
+        if matches!(eff_ty, PgType::Array(_)) {
+            let max_depth = rows
+                .iter()
+                .map(|r| max_value_array_depth(&r[col_idx]))
+                .max()
+                .unwrap_or(0);
+            while eff_ty.array_dims() < max_depth {
+                eff_ty = PgType::Array(Box::new(eff_ty));
             }
-            numeric_scales[col_idx] = max_scale.min(28) as u8;
         }
+        if matches!(leaf_pg_type(&eff_ty), PgType::Numeric { scale: None, .. }) {
+            let max_scale = rows
+                .iter()
+                .map(|r| max_numeric_scale_in_value(&r[col_idx]))
+                .max()
+                .unwrap_or(0);
+            numeric_scales[col_idx] = max_scale.min(38) as u8;
+        }
+        eff_cols.push((name.clone(), eff_ty));
     }
 
-    let schema = Arc::new(pg_columns_to_arrow_schema(columns, &numeric_scales));
-    if columns.is_empty() {
+    let schema = Arc::new(pg_columns_to_arrow_schema(&eff_cols, &numeric_scales));
+    if eff_cols.is_empty() {
         return Ok(RecordBatch::new_empty(schema));
     }
 
-    let mut arrays: Vec<ArrayRef> = Vec::with_capacity(columns.len());
-    for (col_idx, (_, ty)) in columns.iter().enumerate() {
-        arrays.push(build_column_array(
-            ty,
-            numeric_scales[col_idx],
-            rows,
-            col_idx,
-        )?);
+    let mut arrays: Vec<ArrayRef> = Vec::with_capacity(eff_cols.len());
+    for (col_idx, (_, ty)) in eff_cols.iter().enumerate() {
+        let col_vals: Vec<&Value> = rows.iter().map(|r| &r[col_idx]).collect();
+        arrays.push(build_values_array(ty, numeric_scales[col_idx], &col_vals)?);
     }
 
     RecordBatch::try_new(schema, arrays)
         .map_err(|e| WireError::Codec(format!("failed to build Arrow RecordBatch: {e}")))
 }
 
-macro_rules! build_scalar_col {
-    ($rows:expr, $col_idx:expr, $builder:expr, $label:expr, $( $pat:pat => $val:expr ),+ $(,)?) => {{
+macro_rules! build_scalar_arr {
+    ($vals:expr, $builder:expr, $label:expr, $( $pat:pat => $val:expr ),+ $(,)?) => {{
         let mut b = $builder;
-        for r in $rows {
-            match &r[$col_idx] {
+        for v in $vals {
+            match v {
                 Value::Null => b.append_null(),
                 $( $pat => b.append_value($val), )+
                 other => return Err(unexpected_val($label, other)),
@@ -127,32 +161,31 @@ macro_rules! build_scalar_col {
     }};
 }
 
-fn build_text_col(rows: &[Vec<Value>], col_idx: usize) -> ArrayRef {
-    let mut b = StringViewBuilder::with_capacity(rows.len());
-    for r in rows {
-        match &r[col_idx] {
+fn build_text_arr(vals: &[&Value]) -> Result<ArrayRef, WireError> {
+    let mut b = StringViewBuilder::with_capacity(vals.len());
+    for v in vals {
+        match v {
             Value::Null => b.append_null(),
             Value::Text(s) | Value::Json(s) | Value::Jsonb(s) => b.append_value(s),
-            Value::Uuid(u) => b.append_value(u.to_string()),
-            other => b.append_value(format!("{other:?}")),
+            Value::Record(fields) => b.append_value(format!("{fields:?}")),
+            other => b.append_value(copy_in::value_to_pg_text(other)?),
         }
     }
-    Arc::new(b.finish())
+    Ok(Arc::new(b.finish()))
 }
 
-fn build_numeric_col(
+fn build_numeric_arr(
     scale: Option<u16>,
     numeric_scale: u8,
-    rows: &[Vec<Value>],
-    col_idx: usize,
+    vals: &[&Value],
 ) -> Result<ArrayRef, WireError> {
     let eff_scale = scale
-        .map(|v| v.min(28) as u32)
-        .unwrap_or(numeric_scale as u32);
-    let mut b = Decimal128Builder::with_capacity(rows.len())
+        .map(|v| v.min(38) as u32)
+        .unwrap_or(u32::from(numeric_scale));
+    let mut b = Decimal128Builder::with_capacity(vals.len())
         .with_data_type(DataType::Decimal128(38, eff_scale as i8));
-    for r in rows {
-        match &r[col_idx] {
+    for v in vals {
+        match v {
             Value::Null => b.append_null(),
             Value::Numeric(n) => {
                 let mantissa = n
@@ -166,146 +199,116 @@ fn build_numeric_col(
     Ok(Arc::new(b.finish()))
 }
 
-fn build_column_array(
-    ty: &PgType,
-    numeric_scale: u8,
-    rows: &[Vec<Value>],
-    col_idx: usize,
-) -> Result<ArrayRef, WireError> {
-    let n = rows.len();
-    match ty {
-        PgType::Bool => build_scalar_col!(
-            rows,
-            col_idx,
-            BooleanBuilder::with_capacity(n),
-            "BOOL",
-            Value::Bool(v) => *v
-        ),
-        PgType::Int2 => build_scalar_col!(
-            rows,
-            col_idx,
-            Int16Builder::with_capacity(n),
-            "INT2",
-            Value::Int2(v) => *v
-        ),
-        PgType::Int4 => build_scalar_col!(
-            rows,
-            col_idx,
-            Int32Builder::with_capacity(n),
-            "INT4",
-            Value::Int4(v) => *v
-        ),
-        PgType::Int8 => build_scalar_col!(
-            rows,
-            col_idx,
-            Int64Builder::with_capacity(n),
-            "INT8",
-            Value::Int8(v) => *v
-        ),
-        PgType::Float4 | PgType::Float8 => build_scalar_col!(
-            rows,
-            col_idx,
-            Float64Builder::with_capacity(n),
-            "FLOAT8",
-            Value::Float4(v) => f64::from(*v),
-            Value::Float8(v) => *v
-        ),
-        PgType::Bytea => build_scalar_col!(
-            rows,
-            col_idx,
-            BinaryViewBuilder::with_capacity(n),
-            "BYTEA",
-            Value::Bytea(bytes) => bytes
-        ),
-        PgType::Timestamptz => build_scalar_col!(
-            rows,
-            col_idx,
-            TimestampMicrosecondBuilder::with_capacity(n).with_timezone("UTC"),
-            "TIMESTAMPTZ",
-            Value::TimestamptzMicros(pg_us) => pg_us.saturating_add(PG_EPOCH_UNIX_US)
-        ),
-        PgType::Numeric { scale, .. } => build_numeric_col(*scale, numeric_scale, rows, col_idx),
-        PgType::Xid => build_scalar_col!(
-            rows,
-            col_idx,
-            Int64Builder::with_capacity(n),
-            "XID",
-            Value::Int8(v) => *v
-        ),
-        PgType::Record => build_scalar_col!(
-            rows,
-            col_idx,
-            StringViewBuilder::with_capacity(n),
-            "RECORD",
-            Value::Record(fields) => format!("{fields:?}")
-        ),
-        PgType::Array(inner) => build_list_array(inner, rows, col_idx),
-        _ => Ok(build_text_col(rows, col_idx)),
+struct FixedArrayBuilder {
+    arr: Option<ArrayRef>,
+    len: usize,
+}
+
+impl ArrayBuilder for FixedArrayBuilder {
+    fn len(&self) -> usize {
+        self.len
+    }
+    fn finish(&mut self) -> ArrayRef {
+        self.arr
+            .take()
+            .unwrap_or_else(|| new_empty_array(&DataType::Null))
+    }
+    fn finish_cloned(&self) -> ArrayRef {
+        self.arr
+            .as_ref()
+            .map_or_else(|| new_empty_array(&DataType::Null), Arc::clone)
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+    fn into_box_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+        self
     }
 }
 
-fn build_list_array(
+fn build_list_arr(
     inner: &PgType,
-    rows: &[Vec<Value>],
-    col_idx: usize,
+    numeric_scale: u8,
+    vals: &[&Value],
 ) -> Result<ArrayRef, WireError> {
-    macro_rules! build_primitive_list {
-        ($builder:expr, $pat:pat => $val:expr, $label:expr) => {{
-            let mut lb = ListBuilder::new($builder);
-            for r in rows {
-                match &r[col_idx] {
-                    Value::Null => lb.append_null(),
-                    Value::Array(_, items) => {
-                        for item in items {
-                            match item {
-                                Value::Null => lb.values().append_null(),
-                                $pat => lb.values().append_value($val),
-                                other => return Err(unexpected_val($label, other)),
-                            }
-                        }
-                        lb.append(true);
-                    }
-                    other => return Err(unexpected_val($label, other)),
-                }
+    let mut flat: Vec<&Value> = Vec::new();
+    let mut lens: Vec<Option<usize>> = Vec::with_capacity(vals.len());
+    for v in vals {
+        match v {
+            Value::Null => lens.push(None),
+            Value::Array(_, items) => {
+                lens.push(Some(items.len()));
+                flat.extend(items.iter());
             }
-            Ok(Arc::new(lb.finish()))
-        }};
+            other => return Err(unexpected_val("ARRAY", other)),
+        }
     }
-
-    match inner {
-        PgType::Bool => {
-            build_primitive_list!(BooleanBuilder::new(), Value::Bool(v) => *v, "BOOL[]")
-        }
-        PgType::Int2 => build_primitive_list!(Int16Builder::new(), Value::Int2(v) => *v, "INT2[]"),
-        PgType::Int4 => build_primitive_list!(Int32Builder::new(), Value::Int4(v) => *v, "INT4[]"),
-        PgType::Int8 => build_primitive_list!(Int64Builder::new(), Value::Int8(v) => *v, "INT8[]"),
-        PgType::Float8 => {
-            build_primitive_list!(Float64Builder::new(), Value::Float8(v) => *v, "FLOAT8[]")
-        }
-        PgType::Text | PgType::Varchar(_) | PgType::Jsonb | PgType::Uuid => {
-            let mut lb = ListBuilder::new(StringViewBuilder::new());
-            for r in rows {
-                match &r[col_idx] {
-                    Value::Null => lb.append_null(),
-                    Value::Array(_, items) => {
-                        for item in items {
-                            match item {
-                                Value::Null => lb.values().append_null(),
-                                Value::Text(s) | Value::Jsonb(s) => lb.values().append_value(s),
-                                Value::Uuid(u) => lb.values().append_value(u.to_string()),
-                                other => return Err(unexpected_val("TEXT[]", other)),
-                            }
-                        }
-                        lb.append(true);
-                    }
-                    other => return Err(unexpected_val("TEXT[]", other)),
-                }
+    let child = build_values_array(inner, numeric_scale, &flat)?;
+    let field = Arc::new(Field::new("item", child.data_type().clone(), true));
+    let mut lb = ListBuilder::new(FixedArrayBuilder {
+        arr: Some(child),
+        len: 0,
+    })
+    .with_field(field);
+    for len_opt in lens {
+        match len_opt {
+            None => lb.append_null(),
+            Some(n) => {
+                lb.values().len += n;
+                lb.append(true);
             }
-            Ok(Arc::new(lb.finish()))
         }
-        other => Err(WireError::Codec(format!(
-            "unsupported Arrow list element type: {other:?}"
-        ))),
+    }
+    Ok(Arc::new(lb.finish()))
+}
+
+fn build_values_array(
+    ty: &PgType,
+    numeric_scale: u8,
+    vals: &[&Value],
+) -> Result<ArrayRef, WireError> {
+    let n = vals.len();
+    match ty {
+        PgType::Bool => {
+            build_scalar_arr!(vals, BooleanBuilder::with_capacity(n), "BOOL", Value::Bool(v) => *v)
+        }
+        PgType::Int2 => {
+            build_scalar_arr!(vals, Int16Builder::with_capacity(n), "INT2", Value::Int2(v) => *v)
+        }
+        PgType::Int4 => {
+            build_scalar_arr!(vals, Int32Builder::with_capacity(n), "INT4", Value::Int4(v) => *v)
+        }
+        PgType::Int8 | PgType::Xid => {
+            build_scalar_arr!(vals, Int64Builder::with_capacity(n), "INT8", Value::Int8(v) => *v)
+        }
+        PgType::Float4 | PgType::Float8 => build_scalar_arr!(
+            vals, Float64Builder::with_capacity(n), "FLOAT8",
+            Value::Float4(v) => f64::from(*v),
+            Value::Float8(v) => *v
+        ),
+        PgType::Bytea => {
+            build_scalar_arr!(vals, BinaryViewBuilder::with_capacity(n), "BYTEA", Value::Bytea(b) => b)
+        }
+        PgType::Date => {
+            build_scalar_arr!(vals, Date32Builder::with_capacity(n), "DATE", Value::DateDays(d) => d.saturating_add(PG_EPOCH_UNIX_DAYS))
+        }
+        PgType::Time => {
+            build_scalar_arr!(vals, Time64MicrosecondBuilder::with_capacity(n), "TIME", Value::TimeMicros(us) => *us)
+        }
+        PgType::Timestamp => build_scalar_arr!(
+            vals, TimestampMicrosecondBuilder::with_capacity(n), "TIMESTAMP",
+            Value::TimestampMicros(pg_us) => pg_us.saturating_add(PG_EPOCH_UNIX_US)
+        ),
+        PgType::Timestamptz => build_scalar_arr!(
+            vals, TimestampMicrosecondBuilder::with_capacity(n).with_timezone("UTC"), "TIMESTAMPTZ",
+            Value::TimestamptzMicros(pg_us) => pg_us.saturating_add(PG_EPOCH_UNIX_US)
+        ),
+        PgType::Numeric { scale, .. } => build_numeric_arr(*scale, numeric_scale, vals),
+        PgType::Array(inner) => build_list_arr(inner, numeric_scale, vals),
+        _ => build_text_arr(vals),
     }
 }
 
@@ -314,7 +317,7 @@ fn unexpected_val(expected: &str, got: &Value) -> WireError {
 }
 
 /// Extract a single cell from an Arrow array at `row_idx` into a `pgdorm_ir::Value`.
-mod copy_in;
+pub mod copy_in;
 pub use copy_in::{arrow_cell_to_value, encode_batch_copy_binary, encode_batch_copy_text};
 
 #[cfg(test)]

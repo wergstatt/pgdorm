@@ -11,30 +11,20 @@ use super::{
 };
 
 fn format_identity_options(opts: &IdentitySeqOptions) -> Option<String> {
-    let mut parts: Vec<String> = Vec::new();
-    if let Some(v) = opts.start_with {
-        parts.push(format!("START WITH {v}"));
-    }
-    if let Some(v) = opts.increment_by {
-        parts.push(format!("INCREMENT BY {v}"));
-    }
-    if let Some(v) = opts.min_value {
-        parts.push(format!("MINVALUE {v}"));
-    }
-    if let Some(v) = opts.max_value {
-        parts.push(format!("MAXVALUE {v}"));
-    }
-    if let Some(v) = opts.cache {
-        parts.push(format!("CACHE {v}"));
-    }
+    let mut parts: Vec<String> = [
+        ("START WITH", opts.start_with),
+        ("INCREMENT BY", opts.increment_by),
+        ("MINVALUE", opts.min_value),
+        ("MAXVALUE", opts.max_value),
+        ("CACHE", opts.cache),
+    ]
+    .into_iter()
+    .filter_map(|(kw, val)| val.map(|v| format!("{kw} {v}")))
+    .collect();
     if let Some(cyc) = opts.cycle {
         parts.push(if cyc { "CYCLE" } else { "NO CYCLE" }.to_owned());
     }
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join(" "))
-    }
+    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 fn alter_col_sql(schema: &str, table: &str, col: &str, sql: &str) -> String {
@@ -416,21 +406,12 @@ pub(super) fn compile_comment_ddl(stmt: &DdlStmt) -> String {
 pub(super) fn compile_backfill_enum_fk(spec: &BackfillEnumFkSpec) -> String {
     let target = qualify_table(Some(&spec.schema), &spec.table);
     let type_tbl = qualify_table(Some(&spec.type_schema), &spec.type_table);
-    let mut w = crate::writer::SqlWriter::new(None);
-    w.push_str("UPDATE ");
-    w.push_str(&target);
-    w.push_str("\nSET ");
-    w.push_str(&quote_ident(&spec.fk_col));
-    w.push_str(" = _tt.");
-    w.push_str(&quote_ident(&spec.type_pk));
-    w.push_str("\nFROM ");
-    w.push_str(&type_tbl);
-    w.push_str(" AS _tt\nWHERE ");
-    w.push_str(&target);
-    w.push_str(".");
-    w.push_str(&quote_ident(&spec.old_col));
-    w.push_str("::TEXT = _tt.code");
-    w.sql
+    format!(
+        "UPDATE {target}\nSET {} = _tt.{}\nFROM {type_tbl} AS _tt\nWHERE {target}.{}::TEXT = _tt.code",
+        quote_ident(&spec.fk_col),
+        quote_ident(&spec.type_pk),
+        quote_ident(&spec.old_col),
+    )
 }
 
 #[cfg(test)]

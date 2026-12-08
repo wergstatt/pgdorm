@@ -108,6 +108,22 @@ fn emit_stmt(out: &mut String, stmt: &PlpgsqlStmt, depth: usize) {
     }
 }
 
+fn pick_dollar_delim(body: &str) -> String {
+    if !body.contains("$$") {
+        return "$$".to_owned();
+    }
+    if !body.contains("$pgdorm$") {
+        return "$pgdorm$".to_owned();
+    }
+    for n in 1u64.. {
+        let cand = format!("$pgdorm_{n}$");
+        if !body.contains(&cand) {
+            return cand;
+        }
+    }
+    unreachable!()
+}
+
 pub(crate) fn compile_create_trigger_function(
     schema: &str,
     name: &str,
@@ -118,11 +134,7 @@ pub(crate) fn compile_create_trigger_function(
     let mut body = String::from("BEGIN\n");
     emit_stmts(&mut body, stmts, 1);
     body.push_str("END;");
-    let delim = if body.contains("$$") {
-        "$pgdorm$"
-    } else {
-        "$$"
-    };
+    let delim = pick_dollar_delim(&body);
 
     let mut out = String::with_capacity(body.len() + 128);
     out.push_str(if or_replace {
@@ -136,11 +148,11 @@ pub(crate) fn compile_create_trigger_function(
         out.push_str("\nSECURITY DEFINER");
     }
     out.push_str("\nAS ");
-    out.push_str(delim);
+    out.push_str(&delim);
     out.push('\n');
     out.push_str(&body);
     out.push('\n');
-    out.push_str(delim);
+    out.push_str(&delim);
     out
 }
 

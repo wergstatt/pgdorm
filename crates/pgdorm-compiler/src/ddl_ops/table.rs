@@ -7,7 +7,7 @@ use crate::ddl::{
 
 use crate::layout::push_indented;
 
-use super::{alter_table, format_column_ddl, DdlStmt, GrantScope};
+use super::{alter_table, drop_obj_sql, format_column_ddl, DdlStmt, GrantScope};
 
 /// Format multi-line `CREATE TABLE` body with 2-space indent and a blank line separating
 /// columns from constraints (ordered: PK -> UNIQUE -> TEMPORAL -> FK -> CHECK).
@@ -132,11 +132,7 @@ pub(super) fn compile_schema_and_table_ddl(stmt: &DdlStmt) -> String {
             schema,
             if_exists,
             cascade,
-        } => {
-            let ex = if *if_exists { "IF EXISTS " } else { "" };
-            let cas = if *cascade { " CASCADE" } else { "" };
-            format!("DROP SCHEMA {ex}{}{cas}", quote_ident(schema))
-        }
+        } => drop_obj_sql("SCHEMA", &quote_ident(schema), *if_exists, *cascade),
         DdlStmt::CreateTable { .. } => compile_create_table_ddl(stmt),
         DdlStmt::CreateTempScratch {
             name,
@@ -176,13 +172,12 @@ pub(super) fn compile_schema_and_table_ddl(stmt: &DdlStmt) -> String {
             schema,
             table,
             cascade,
-        } => {
-            let cas = if *cascade { " CASCADE" } else { "" };
-            format!(
-                "DROP TABLE IF EXISTS {}{cas}",
-                qualify_table(schema.as_deref(), table)
-            )
-        }
+        } => drop_obj_sql(
+            "TABLE",
+            &qualify_table(schema.as_deref(), table),
+            true,
+            *cascade,
+        ),
         DdlStmt::RenameTable {
             schema,
             old_name,

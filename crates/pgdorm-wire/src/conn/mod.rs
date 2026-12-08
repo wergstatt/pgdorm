@@ -50,6 +50,8 @@ pub struct PgConn {
     /// True from the moment bytes are flushed to PostgreSQL until the terminal `ReadyForQuery` arrives.
     /// Guards against returning a desynchronized socket to the pool when an async task is cancelled.
     pub(crate) in_flight: bool,
+    /// True while `write_all` is mid-flight; if cancelled before completion, framing cannot be drained.
+    pub(crate) write_dirty: bool,
     /// `(process_id, secret_key)` from `BackendKeyData` for out-of-band `CancelRequest`.
     pub(super) backend_key: Option<(i32, i32)>,
     cancel_host: PgHost,
@@ -87,6 +89,7 @@ impl PgConn {
             initialized_temp_tables: HashSet::new(),
             tx_status: b'I',
             in_flight: false,
+            write_dirty: false,
             backend_key: None,
             cancel_host: host.clone(),
             pool_mode: config.pool_mode,
@@ -277,8 +280,32 @@ impl PgConn {
         self.initialized_temp_tables.insert(key);
     }
 
+    pub fn clear_temp_initialized(&mut self) {
+        self.initialized_temp_tables.clear();
+    }
+
+    /// If a previous command on this connection was cancelled after flushing to PostgreSQL,
+    /// drain its remaining backend messages up to `ReadyForQuery` so the wire stays synchronized.
+    pub(crate) async fn drain_pending_reply(&mut self) -> Result<(), WireError> {
+        if !self.in_flight {
+            return Ok(());
+        }
+        if self.write_dirty {
+            return Err(WireError::Protocol(
+                "connection desynchronized during cancelled write".into(),
+            ));
+        }
+        loop {
+            if let Message::ReadyForQuery(rfq) = self.read_message().await? {
+                self.mark_ready(rfq.status());
+                return Ok(());
+            }
+        }
+    }
+
     /// Execute a simple DDL or utility SQL statement (no bind parameters).
     pub async fn execute_simple(&mut self, sql: &str) -> Result<(), WireError> {
+        self.drain_pending_reply().await?;
         self.write_buf.clear();
         frontend::query(sql, &mut self.write_buf)?;
         self.flush_write().await?;
@@ -318,7 +345,9 @@ impl PgConn {
 
     pub(crate) async fn flush_write(&mut self) -> Result<(), WireError> {
         self.in_flight = true;
+        self.write_dirty = true;
         self.stream.write_all(&self.write_buf).await?;
+        self.write_dirty = false;
         Ok(())
     }
 
@@ -428,7 +457,10 @@ pub(crate) fn format_config_search_path_option(config: &PgConfig) -> Option<Stri
 }
 
 pub(crate) fn format_search_path_option(search_path: &str) -> String {
-    let escaped = search_path.replace('\\', "\\\\").replace('"', "\"\"");
+    let escaped = search_path
+        .replace('\\', "\\\\")
+        .replace('"', "\"\"")
+        .replace(' ', "\\ ");
     format!("-c search_path=\"{escaped}\",public")
 }
 
@@ -466,10 +498,17 @@ pub(crate) fn set_local_search_path_query(guc: String) -> CompiledQuery {
     }
 }
 
-pub(crate) fn needs_bare_simple_exec(sql: &str) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SimpleExecMode {
+    Normal,
+    ConcurrentSearchPath,
+    Bare,
+}
+
+pub(crate) fn classify_simple_exec(sql: &str) -> SimpleExecMode {
     let trimmed = sql.trim();
     if trimmed.is_empty() {
-        return true;
+        return SimpleExecMode::Bare;
     }
     let upper = trimmed.to_ascii_uppercase();
     if matches!(upper.as_str(), "BEGIN" | "COMMIT" | "ROLLBACK")
@@ -477,10 +516,16 @@ pub(crate) fn needs_bare_simple_exec(sql: &str) -> bool {
         || upper.starts_with("BEGIN;")
         || upper.starts_with("COMMIT;")
         || upper.starts_with("ROLLBACK;")
+        || upper.starts_with("CREATE DATABASE ")
+        || upper.starts_with("DROP DATABASE ")
+        || upper.contains("VACUUM")
     {
-        return true;
+        return SimpleExecMode::Bare;
     }
-    upper.contains("CONCURRENTLY") || upper.contains("VACUUM")
+    if upper.contains("CONCURRENTLY") {
+        return SimpleExecMode::ConcurrentSearchPath;
+    }
+    SimpleExecMode::Normal
 }
 
 pub(crate) fn apply_pooler_search_path(config: &PgConfig, options: &mut TxOptions) {

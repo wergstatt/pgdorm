@@ -15,9 +15,10 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::codec::is_binary_supported_oid;
 use crate::config::{PgConfig, PoolMode};
+use crate::conn::pipeline::is_read_only_select_sql;
 use crate::conn::{
-    apply_pooler_search_path, needs_bare_simple_exec, pooler_search_path_guc,
-    set_local_search_path_query, spawn_cancel_request, PgConn,
+    apply_pooler_search_path, classify_simple_exec, pooler_search_path_guc,
+    set_local_search_path_query, spawn_cancel_request, PgConn, SimpleExecMode,
 };
 use crate::error::WireError;
 use crate::listen::PgListener;
@@ -26,7 +27,10 @@ use crate::observer::{
     TraceRecorder,
 };
 use crate::row::QueryResult;
-use crate::tx::{control_query, set_local_statement_timeout_query, PgTx, TxOptions};
+use crate::tx::{
+    control_query, restore_local_statement_timeout_query,
+    save_and_set_local_statement_timeout_query, PgTx, TxOptions,
+};
 
 pub type AfterConnectHook = Arc<
     dyn Fn(PgConn) -> Pin<Box<dyn Future<Output = Result<PgConn, WireError>> + Send>> + Send + Sync,
@@ -410,34 +414,58 @@ impl PgPool {
 
 impl PgPool {
     pub async fn execute_simple(&self, sql: &str) -> Result<(), WireError> {
-        let sp = if needs_bare_simple_exec(sql) {
-            None
-        } else {
-            pooler_search_path_guc(self.config())
+        let mode = classify_simple_exec(sql);
+        let sp = match mode {
+            SimpleExecMode::Bare => None,
+            SimpleExecMode::Normal | SimpleExecMode::ConcurrentSearchPath => {
+                pooler_search_path_guc(self.config())
+            }
         };
+        let is_drop_table = sql
+            .trim_start()
+            .get(..10)
+            .is_some_and(|p| p.eq_ignore_ascii_case("DROP TABLE"));
         self.with_reused_retry(|mut guard| {
             let sp = sp.clone();
             async move {
                 let hooks = self.flush_hooks(guard.take_wait_us());
-                let sent = match sp {
-                    Some(sp) => {
-                        let escaped = sp.replace('\'', "''");
-                        format!(
-                            "BEGIN; SELECT set_config('search_path', '{escaped}', true); {sql}; COMMIT;"
-                        )
-                    }
-                    None => sql.to_string(),
-                };
                 let started = Instant::now();
-                let res = match guard.conn_or_err() {
+                let (sent, res) = match guard.conn_or_err() {
                     Ok(conn) => {
-                        let res = conn.execute_simple(&sent).await;
+                        let (sent, res) = match (mode, sp) {
+                            (SimpleExecMode::ConcurrentSearchPath, Some(sp)) => {
+                                let set_res = conn
+                                    .execute_simple(&format!("SET search_path = {sp}"))
+                                    .await;
+                                let run_res = match set_res {
+                                    Ok(()) => conn.execute_simple(sql).await,
+                                    Err(e) => Err(e),
+                                };
+                                let _ = conn.execute_simple("RESET search_path").await;
+                                (sql.to_string(), run_res)
+                            }
+                            (SimpleExecMode::Normal, Some(sp)) => {
+                                let escaped = sp.replace('\'', "''");
+                                let sent = format!(
+                                    "BEGIN; SELECT set_config('search_path', '{escaped}', true); {sql}; COMMIT;"
+                                );
+                                let res = conn.execute_simple(&sent).await;
+                                (sent, res)
+                            }
+                            _ => (sql.to_string(), conn.execute_simple(sql).await),
+                        };
                         if res.is_err() && (conn.tx_status() == b'E' || conn.tx_status() == b'T') {
                             let _ = conn.execute_simple("ROLLBACK").await;
                         }
-                        res
+                        if res.is_ok() && is_drop_table {
+                            conn.clear_temp_initialized();
+                            for idle in self.inner.idle.lock().iter_mut() {
+                                idle.clear_temp_initialized();
+                            }
+                        }
+                        (sent, res)
                     }
-                    Err(e) => Err(e),
+                    Err(e) => (sql.to_string(), Err(e)),
                 };
                 emit_simple_flush(&hooks, &sent, started, res.as_ref().err());
                 (guard, res)
@@ -446,63 +474,86 @@ impl PgPool {
         .await
     }
 
-    async fn run_compiled_on_guard(
+    async fn exec_batch_on_guard(
         &self,
         guard: &mut PooledConn,
-        query: &CompiledQuery,
-    ) -> Result<QueryResult, WireError> {
+        queries: &[CompiledQuery],
+    ) -> Result<Vec<QueryResult>, WireError> {
         let hooks = self.flush_hooks(guard.take_wait_us());
         let sp = pooler_search_path_guc(self.config());
+        let any_timeout = queries.iter().any(|q| q.statement_timeout_ms.is_some());
         let conn = guard.conn_or_err()?;
-        if sp.is_some() || query.statement_timeout_ms.is_some() {
-            let mut batch = Vec::with_capacity(5);
-            batch.push(control_query("BEGIN".to_string()));
-            if let Some(sp) = sp {
-                batch.push(set_local_search_path_query(sp));
-            }
-            if let Some(ms) = query.statement_timeout_ms {
-                batch.push(set_local_statement_timeout_query(ms));
-            }
-            let target_idx = batch.len();
-            batch.push(query.clone());
-            batch.push(control_query("COMMIT".to_string()));
-            match conn.query_pipeline(&batch, &hooks).await {
-                Ok(mut results) => {
-                    let needs_text_retry = query.is_safe_to_cache_prepared
-                        && {
-                            let s = query.sql.trim_start();
-                            s.starts_with("SELECT") || s.starts_with("WITH")
-                        }
-                        && results[target_idx]
-                            .columns
-                            .iter()
-                            .any(|c| c.format == 1 && !is_binary_supported_oid(c.pg_oid));
-                    if needs_text_retry {
-                        let mut retried = conn.query_pipeline(&batch, &hooks).await?;
-                        Ok(retried.remove(target_idx))
-                    } else {
-                        Ok(results.remove(target_idx))
-                    }
-                }
-                Err(err) => {
-                    if conn.tx_status() == b'E' || conn.tx_status() == b'T' {
-                        let _ = conn.execute_simple("ROLLBACK").await;
-                    }
-                    if err.is_stale_plan() {
-                        let mut retried = conn.query_pipeline(&batch, &hooks).await?;
-                        return Ok(retried.remove(target_idx));
-                    }
-                    Err(err)
-                }
-            }
-        } else {
-            conn.query_compiled(query, &hooks).await
+        if sp.is_none() && !any_timeout {
+            return conn.query_pipeline(queries, &hooks).await;
         }
+        let mut batch = Vec::with_capacity(queries.len() * 3 + 3);
+        batch.push(control_query("BEGIN".to_string()));
+        if let Some(sp) = sp {
+            batch.push(set_local_search_path_query(sp));
+        }
+        let mut result_indices = Vec::with_capacity(queries.len());
+        for q in queries {
+            if let Some(ms) = q.statement_timeout_ms {
+                batch.push(save_and_set_local_statement_timeout_query(ms));
+                result_indices.push(batch.len());
+                batch.push(q.clone());
+                batch.push(restore_local_statement_timeout_query());
+            } else {
+                result_indices.push(batch.len());
+                batch.push(q.clone());
+            }
+        }
+        batch.push(control_query("COMMIT".to_string()));
+
+        let mut raw = match conn.query_pipeline(&batch, &hooks).await {
+            Ok(r) => r,
+            Err(err) => {
+                if conn.tx_status() == b'E' || conn.tx_status() == b'T' {
+                    let _ = conn.execute_simple("ROLLBACK").await;
+                }
+                if err.is_stale_plan() {
+                    conn.query_pipeline(&batch, &hooks).await?
+                } else {
+                    return Err(err);
+                }
+            }
+        };
+        let needs_text_retry = result_indices.iter().enumerate().any(|(qi, &bi)| {
+            is_read_only_select_sql(&queries[qi].sql)
+                && raw[bi]
+                    .columns
+                    .iter()
+                    .any(|c| c.format == 1 && !is_binary_supported_oid(c.pg_oid))
+        });
+        if needs_text_retry {
+            for (qi, &bi) in result_indices.iter().enumerate() {
+                if is_read_only_select_sql(&queries[qi].sql)
+                    && raw[bi]
+                        .columns
+                        .iter()
+                        .any(|c| c.format == 1 && !is_binary_supported_oid(c.pg_oid))
+                {
+                    batch[bi].result_formats = raw[bi]
+                        .columns
+                        .iter()
+                        .map(|c| i16::from(is_binary_supported_oid(c.pg_oid)))
+                        .collect();
+                }
+            }
+            raw = conn.query_pipeline(&batch, &hooks).await?;
+        }
+        Ok(result_indices
+            .into_iter()
+            .map(|bi| std::mem::take(&mut raw[bi]))
+            .collect())
     }
 
     pub async fn query_compiled(&self, query: &CompiledQuery) -> Result<QueryResult, WireError> {
         self.with_reused_retry(|mut guard| async move {
-            let res = self.run_compiled_on_guard(&mut guard, query).await;
+            let res = self
+                .exec_batch_on_guard(&mut guard, std::slice::from_ref(query))
+                .await
+                .map(|mut v| v.remove(0));
             (guard, res)
         })
         .await
@@ -515,39 +566,9 @@ impl PgPool {
         if queries.is_empty() {
             return Ok(Vec::new());
         }
-        let sp = pooler_search_path_guc(self.config());
-        self.with_reused_retry(|mut guard| {
-            let sp = sp.clone();
-            async move {
-                let hooks = self.flush_hooks(guard.take_wait_us());
-                let res = match guard.conn_or_err() {
-                    Ok(conn) => {
-                        if let Some(sp) = sp {
-                            let mut batch = Vec::with_capacity(queries.len() + 3);
-                            batch.push(control_query("BEGIN".to_string()));
-                            batch.push(set_local_search_path_query(sp));
-                            batch.extend(queries.iter().cloned());
-                            batch.push(control_query("COMMIT".to_string()));
-                            match conn.query_pipeline(&batch, &hooks).await {
-                                Ok(mut results) => {
-                                    results.pop();
-                                    Ok(results.split_off(2))
-                                }
-                                Err(err) => {
-                                    if conn.tx_status() == b'E' || conn.tx_status() == b'T' {
-                                        let _ = conn.execute_simple("ROLLBACK").await;
-                                    }
-                                    Err(err)
-                                }
-                            }
-                        } else {
-                            conn.query_pipeline(queries, &hooks).await
-                        }
-                    }
-                    Err(e) => Err(e),
-                };
-                (guard, res)
-            }
+        self.with_reused_retry(|mut guard| async move {
+            let res = self.exec_batch_on_guard(&mut guard, queries).await;
+            (guard, res)
         })
         .await
     }
@@ -559,10 +580,11 @@ impl PgPool {
         analyze: bool,
         buffers: bool,
     ) -> Result<String, WireError> {
+        let sp = pooler_search_path_guc(self.config());
         self.with_conn(|mut guard| async move {
             let res = match guard.conn_or_err() {
                 Ok(conn) => {
-                    conn.explain_compiled(query, disable_seqscan, analyze, buffers)
+                    conn.explain_compiled(query, disable_seqscan, analyze, buffers, sp.as_deref())
                         .await
                 }
                 Err(e) => Err(e),
@@ -583,22 +605,11 @@ impl PgPool {
         self.with_conn(|mut guard| async move {
             let res = match guard.conn_or_err() {
                 Ok(conn) => {
-                    if let Some(sp) = sp {
-                        let escaped = sp.replace('\'', "''");
-                        let begin =
-                            format!("BEGIN; SELECT set_config('search_path', '{escaped}', true);");
-                        if let Err(err) = conn.execute_simple(&begin).await {
-                            return (guard, Err(err));
-                        }
-                        let res = conn.copy_to_arrow(copy_sql, columns, batch_size).await;
-                        let end = if res.is_ok() { "COMMIT" } else { "ROLLBACK" };
-                        if let Err(err) = conn.execute_simple(end).await {
-                            return (guard, res.and(Err(err)));
-                        }
-                        res
-                    } else {
-                        conn.copy_to_arrow(copy_sql, columns, batch_size).await
+                    if let Err(err) = begin_pooler_sp_tx(conn, sp.as_deref()).await {
+                        return (guard, Err(err));
                     }
+                    let res = conn.copy_to_arrow(copy_sql, columns, batch_size).await;
+                    finish_pooler_sp_tx(conn, sp.is_some(), res).await
                 }
                 Err(e) => Err(e),
             };
@@ -620,37 +631,13 @@ impl PgPool {
         self.with_conn(|mut guard| async move {
             let res = match guard.conn_or_err() {
                 Ok(conn) => {
-                    if let Some(sp) = sp {
-                        let escaped = sp.replace('\'', "''");
-                        let begin =
-                            format!("BEGIN; SELECT set_config('search_path', '{escaped}', true);");
-                        if let Err(err) = conn.execute_simple(&begin).await {
-                            return (guard, Err(err));
-                        }
-                        let res = conn
-                            .copy_from_arrow(
-                                copy_sql,
-                                col_types,
-                                batches,
-                                text_format,
-                                requires_pg19,
-                            )
-                            .await;
-                        let end = if res.is_ok() { "COMMIT" } else { "ROLLBACK" };
-                        if let Err(err) = conn.execute_simple(end).await {
-                            return (guard, res.and(Err(err)));
-                        }
-                        res
-                    } else {
-                        conn.copy_from_arrow(
-                            copy_sql,
-                            col_types,
-                            batches,
-                            text_format,
-                            requires_pg19,
-                        )
-                        .await
+                    if let Err(err) = begin_pooler_sp_tx(conn, sp.as_deref()).await {
+                        return (guard, Err(err));
                     }
+                    let res = conn
+                        .copy_from_arrow(copy_sql, col_types, batches, text_format, requires_pg19)
+                        .await;
+                    finish_pooler_sp_tx(conn, sp.is_some(), res).await
                 }
                 Err(e) => Err(e),
             };
@@ -670,6 +657,29 @@ impl PgPool {
         let hooks = self.flush_hooks(guard.take_wait_us());
         Ok(PgTx::new(guard, hooks, options))
     }
+}
+
+async fn begin_pooler_sp_tx(conn: &mut PgConn, sp: Option<&str>) -> Result<(), WireError> {
+    if let Some(sp) = sp {
+        let escaped = sp.replace('\'', "''");
+        let begin = format!("BEGIN; SELECT set_config('search_path', '{escaped}', true);");
+        conn.execute_simple(&begin).await?;
+    }
+    Ok(())
+}
+
+async fn finish_pooler_sp_tx<T>(
+    conn: &mut PgConn,
+    in_tx: bool,
+    res: Result<T, WireError>,
+) -> Result<T, WireError> {
+    if in_tx {
+        let end = if res.is_ok() { "COMMIT" } else { "ROLLBACK" };
+        if let Err(err) = conn.execute_simple(end).await {
+            return res.and(Err(err));
+        }
+    }
+    res
 }
 
 /// Report a simple-protocol statement (`CREATE INDEX CONCURRENTLY`, schema DDL) as one flush, so

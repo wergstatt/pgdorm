@@ -2,9 +2,10 @@
 
 use pgdorm_ir::push_quoted_ident;
 
+use crate::ast::sql_enum;
 use crate::ddl::{qualify_table, quote_ident};
 use crate::ddl_ops::ast::DdlStmt;
-use crate::ddl_ops::format_pg_type_sql;
+use crate::ddl_ops::{drop_obj_sql, format_pg_type_sql};
 use crate::layout::indent_continuations;
 
 pub(super) fn compile_view_ddl(stmt: &DdlStmt) -> String {
@@ -16,20 +17,22 @@ pub(super) fn compile_view_ddl(stmt: &DdlStmt) -> String {
             or_replace,
         } => {
             let replace = if *or_replace { "OR REPLACE " } else { "" };
-            let target = qualify_table(Some(schema), name);
-            format!("CREATE {replace}VIEW {target} AS\n{query_sql}")
+            format!(
+                "CREATE {replace}VIEW {} AS\n{query_sql}",
+                qualify_table(Some(schema), name)
+            )
         }
         DdlStmt::DropView {
             schema,
             name,
             if_exists,
             cascade,
-        } => {
-            let ie = if *if_exists { "IF EXISTS " } else { "" };
-            let casc = if *cascade { " CASCADE" } else { "" };
-            let target = qualify_table(Some(schema), name);
-            format!("DROP VIEW {ie}{target}{casc}")
-        }
+        } => drop_obj_sql(
+            "VIEW",
+            &qualify_table(Some(schema), name),
+            *if_exists,
+            *cascade,
+        ),
         DdlStmt::CreateMaterializedView {
             schema,
             name,
@@ -38,13 +41,15 @@ pub(super) fn compile_view_ddl(stmt: &DdlStmt) -> String {
             if_not_exists,
         } => {
             let ine = if *if_not_exists { "IF NOT EXISTS " } else { "" };
-            let target = qualify_table(Some(schema), name);
             let data = if *with_data {
                 "WITH DATA"
             } else {
                 "WITH NO DATA"
             };
-            format!("CREATE MATERIALIZED VIEW {ine}{target} AS\n{query_sql}\n{data}")
+            format!(
+                "CREATE MATERIALIZED VIEW {ine}{} AS\n{query_sql}\n{data}",
+                qualify_table(Some(schema), name)
+            )
         }
         DdlStmt::RefreshMaterializedView {
             schema,
@@ -53,21 +58,23 @@ pub(super) fn compile_view_ddl(stmt: &DdlStmt) -> String {
             with_data,
         } => {
             let conc = if *concurrently { "CONCURRENTLY " } else { "" };
-            let target = qualify_table(Some(schema), name);
             let data = if *with_data { "" } else { " WITH NO DATA" };
-            format!("REFRESH MATERIALIZED VIEW {conc}{target}{data}")
+            format!(
+                "REFRESH MATERIALIZED VIEW {conc}{}{data}",
+                qualify_table(Some(schema), name)
+            )
         }
         DdlStmt::DropMaterializedView {
             schema,
             name,
             if_exists,
             cascade,
-        } => {
-            let ie = if *if_exists { "IF EXISTS " } else { "" };
-            let casc = if *cascade { " CASCADE" } else { "" };
-            let target = qualify_table(Some(schema), name);
-            format!("DROP MATERIALIZED VIEW {ie}{target}{casc}")
-        }
+        } => drop_obj_sql(
+            "MATERIALIZED VIEW",
+            &qualify_table(Some(schema), name),
+            *if_exists,
+            *cascade,
+        ),
         _ => unreachable!("compile_view_ddl only handles view DDL statements"),
     }
 }
@@ -181,18 +188,20 @@ pub struct FunctionArg {
     pub pg_type: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FunctionVolatility {
-    Immutable,
-    Stable,
-    Volatile,
+sql_enum! {
+    pub enum FunctionVolatility {
+        Immutable => ("immutable", "IMMUTABLE"),
+        Stable => ("stable", "STABLE"),
+        Volatile => ("volatile", "VOLATILE"),
+    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FunctionParallel {
-    Safe,
-    Restricted,
-    Unsafe,
+sql_enum! {
+    pub enum FunctionParallel {
+        Safe => ("safe", "PARALLEL SAFE"),
+        Restricted => ("restricted", "PARALLEL RESTRICTED"),
+        Unsafe => ("unsafe", "PARALLEL UNSAFE"),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,22 +231,6 @@ pub(super) fn format_arg_types(arg_types: &[String]) -> String {
         .join(", ")
 }
 
-fn format_volatility(volatility: FunctionVolatility) -> &'static str {
-    match volatility {
-        FunctionVolatility::Immutable => "IMMUTABLE",
-        FunctionVolatility::Stable => "STABLE",
-        FunctionVolatility::Volatile => "VOLATILE",
-    }
-}
-
-fn format_parallel(parallel: FunctionParallel) -> &'static str {
-    match parallel {
-        FunctionParallel::Safe => "PARALLEL SAFE",
-        FunctionParallel::Restricted => "PARALLEL RESTRICTED",
-        FunctionParallel::Unsafe => "PARALLEL UNSAFE",
-    }
-}
-
 pub(super) fn compile_routine_ddl(stmt: &DdlStmt) -> String {
     match stmt {
         DdlStmt::CreateFunction {
@@ -255,8 +248,8 @@ pub(super) fn compile_routine_ddl(stmt: &DdlStmt) -> String {
             let qualified = qualify_table(Some(schema), name);
             let args_sql = format_args(args);
             let ret_sql = format_pg_type_sql(returns);
-            let vol_sql = format_volatility(*volatility);
-            let par_sql = format_parallel(*parallel);
+            let vol_sql = volatility.as_sql();
+            let par_sql = parallel.as_sql();
             let strict_line = if *strict { "STRICT\n" } else { "" };
             let body_sql = match body {
                 FunctionBody::ReturnExpr(expr) => format!("RETURN {expr}"),
@@ -277,11 +270,12 @@ pub(super) fn compile_routine_ddl(stmt: &DdlStmt) -> String {
             if_exists,
             cascade,
         } => {
-            let exists = if *if_exists { "IF EXISTS " } else { "" };
-            let qualified = qualify_table(Some(schema), name);
-            let types_sql = format_arg_types(arg_types);
-            let cascade_sql = if *cascade { " CASCADE" } else { "" };
-            format!("DROP FUNCTION {exists}{qualified}({types_sql}){cascade_sql}")
+            let target = format!(
+                "{}({})",
+                qualify_table(Some(schema), name),
+                format_arg_types(arg_types)
+            );
+            drop_obj_sql("FUNCTION", &target, *if_exists, *cascade)
         }
         _ => unreachable!("compile_routine_ddl only handles CreateFunction / DropFunction"),
     }
@@ -360,54 +354,27 @@ mod routine_tests {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TriggerTiming {
-    Before,
-    After,
-    InsteadOf,
-}
-
-impl TriggerTiming {
-    const fn as_sql(self) -> &'static str {
-        match self {
-            Self::Before => "BEFORE",
-            Self::After => "AFTER",
-            Self::InsteadOf => "INSTEAD OF",
-        }
+sql_enum! {
+    pub enum TriggerTiming {
+        Before => ("before", "BEFORE"),
+        After => ("after", "AFTER"),
+        InsteadOf => ("instead_of", "INSTEAD OF"),
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TriggerEvent {
-    Insert,
-    Update,
-    Delete,
-    Truncate,
-}
-
-impl TriggerEvent {
-    const fn as_sql(self) -> &'static str {
-        match self {
-            Self::Insert => "INSERT",
-            Self::Update => "UPDATE",
-            Self::Delete => "DELETE",
-            Self::Truncate => "TRUNCATE",
-        }
+sql_enum! {
+    pub enum TriggerEvent {
+        Insert => ("insert", "INSERT"),
+        Update => ("update", "UPDATE"),
+        Delete => ("delete", "DELETE"),
+        Truncate => ("truncate", "TRUNCATE"),
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TriggerLevel {
-    Row,
-    Statement,
-}
-
-impl TriggerLevel {
-    const fn as_sql(self) -> &'static str {
-        match self {
-            Self::Row => "ROW",
-            Self::Statement => "STATEMENT",
-        }
+sql_enum! {
+    pub enum TriggerLevel {
+        Row => ("row", "ROW"),
+        Statement => ("statement", "STATEMENT"),
     }
 }
 
@@ -477,17 +444,12 @@ pub(crate) fn compile_drop_trigger(
     if_exists: bool,
     cascade: bool,
 ) -> String {
-    let mut out = String::from("DROP TRIGGER ");
-    if if_exists {
-        out.push_str("IF EXISTS ");
-    }
-    push_quoted_ident(&mut out, name);
-    out.push_str(" ON ");
-    out.push_str(&qualify_table(Some(schema), table));
-    if cascade {
-        out.push_str(" CASCADE");
-    }
-    out
+    let target = format!(
+        "{} ON {}",
+        quote_ident(name),
+        qualify_table(Some(schema), table)
+    );
+    drop_obj_sql("TRIGGER", &target, if_exists, cascade)
 }
 
 #[cfg(test)]

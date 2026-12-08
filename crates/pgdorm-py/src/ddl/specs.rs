@@ -2,9 +2,11 @@
 
 use pgdorm_compiler::{
     ddl::{format_create_index_sql, CreateIndexSqlSpec},
-    BackfillEnumFkSpec, DdlColumn, DdlFk, DdlStmt, GrantScope,
+    BackfillEnumFkSpec, DdlColumn, DdlFk, DdlStmt, GrantScope, IdentitySeqOptions,
 };
-use pgdorm_ir::{IndexColumnOrder, PartitionSpec, PartitionStrategy, ReferentialAction};
+use pgdorm_ir::{
+    validate_sql_ident_path, IndexColumnOrder, PartitionSpec, PartitionStrategy, ReferentialAction,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -164,16 +166,7 @@ pub(crate) fn build_create_table(spec: PyCreateTableSpec) -> PyResult<DdlStmt> {
         .collect::<PyResult<Vec<_>>>()?;
     let partition_by = spec
         .partition_by
-        .map(|part| {
-            let strategy: PartitionStrategy = part
-                .strategy
-                .parse()
-                .map_err(|e: pgdorm_ir::IrError| PyValueError::new_err(e.to_string()))?;
-            Ok::<_, PyErr>(PartitionSpec {
-                strategy,
-                columns: part.columns,
-            })
-        })
+        .map(|part| parse_partition_spec(&part.strategy, part.columns))
         .transpose()?;
     Ok(DdlStmt::CreateTable {
         schema: spec.schema,
@@ -200,6 +193,60 @@ pub(crate) fn build_create_table(spec: PyCreateTableSpec) -> PyResult<DdlStmt> {
     })
 }
 
+fn validate_partition_for_values(raw: &str) -> PyResult<()> {
+    let trimmed = raw.trim();
+    let upper = trimmed.to_ascii_uppercase();
+    let valid_head = ["IN ", "IN(", "FROM ", "FROM(", "WITH ", "WITH("]
+        .iter()
+        .any(|p| upper.starts_with(p));
+    if !valid_head || trimmed.contains('\0') {
+        return Err(PyValueError::new_err(format!(
+            "invalid partition FOR VALUES clause: {raw:?}"
+        )));
+    }
+    let bytes = trimmed.as_bytes();
+    let (mut in_single, mut depth, mut i) = (false, 0i32, 0usize);
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\'' if in_single && bytes.get(i + 1) == Some(&b'\'') => i += 1,
+            b'\'' => in_single = !in_single,
+            _ if in_single => {}
+            b';' => {
+                return Err(PyValueError::new_err(
+                    "partition FOR VALUES clause must not contain ';'",
+                ))
+            }
+            b'-' if bytes.get(i + 1) == Some(&b'-') => {
+                return Err(PyValueError::new_err(
+                    "partition FOR VALUES clause must not contain SQL comments",
+                ));
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                return Err(PyValueError::new_err(
+                    "partition FOR VALUES clause must not contain SQL comments",
+                ));
+            }
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth < 0 {
+                    return Err(PyValueError::new_err(
+                        "unbalanced parentheses in partition FOR VALUES clause",
+                    ));
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if in_single || depth != 0 {
+        return Err(PyValueError::new_err(
+            "unterminated quote or parentheses in partition FOR VALUES clause",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn build_create_partition(
     schema: Option<String>,
     parent: String,
@@ -207,10 +254,13 @@ pub(crate) fn build_create_partition(
     for_values: Option<String>,
     is_default: bool,
 ) -> PyResult<DdlStmt> {
-    if !is_default && for_values.is_none() {
-        return Err(PyValueError::new_err(
-            "create_partition requires either `for_values=...` or `default=True`",
-        ));
+    if !is_default {
+        let Some(ref fv) = for_values else {
+            return Err(PyValueError::new_err(
+                "create_partition requires either `for_values=...` or `default=True`",
+            ));
+        };
+        validate_partition_for_values(fv)?;
     }
     Ok(DdlStmt::CreatePartition {
         schema,
@@ -232,16 +282,39 @@ pub(crate) fn parse_grant_scope(scope: &str) -> PyResult<GrantScope> {
     }
 }
 
-pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> PyResult<String> {
-    let orders = spec
-        .column_orders
-        .unwrap_or_default()
-        .iter()
+pub(crate) fn validate_opclass(opclass: Option<&str>) -> PyResult<()> {
+    if let Some(oc) = opclass.map(str::trim).filter(|s| !s.is_empty()) {
+        if !validate_sql_ident_path(oc) {
+            return Err(PyValueError::new_err(format!(
+                "invalid PostgreSQL index operator class: {oc:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn parse_index_orders(raw: &[String]) -> PyResult<Vec<IndexColumnOrder>> {
+    raw.iter()
         .map(|o| {
             o.parse::<IndexColumnOrder>()
                 .map_err(|e| PyValueError::new_err(e.to_string()))
         })
-        .collect::<PyResult<Vec<_>>>()?;
+        .collect()
+}
+
+pub(crate) fn parse_partition_spec(
+    strategy: &str,
+    columns: Vec<String>,
+) -> PyResult<PartitionSpec> {
+    let strategy: PartitionStrategy = strategy
+        .parse()
+        .map_err(|e: pgdorm_ir::IrError| PyValueError::new_err(e.to_string()))?;
+    Ok(PartitionSpec { strategy, columns })
+}
+
+pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> PyResult<String> {
+    validate_opclass(spec.opclass.as_deref())?;
+    let orders = parse_index_orders(&spec.column_orders.unwrap_or_default())?;
     let method = spec
         .using
         .as_deref()
@@ -263,116 +336,16 @@ pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> PyResult<Stri
     }))
 }
 
-pub fn build_temporal_constraint(
-    schema: String,
-    table: String,
-    name: String,
-    columns: Vec<String>,
-    range_column: String,
-    is_primary_key: bool,
-) -> DdlStmt {
-    DdlStmt::AddTemporalConstraint {
-        schema,
-        table,
-        name,
-        columns,
-        range_column,
-        is_primary_key,
-    }
-}
-
-pub fn build_alter_column_type(
-    schema: String,
-    table: String,
-    column: String,
-    new_type: String,
-    using_sql: Option<String>,
-) -> DdlStmt {
-    DdlStmt::AlterColumnType {
-        schema,
-        table,
-        column,
-        new_type,
-        using_sql,
-    }
-}
-
-pub fn build_temp_scratch(
-    name: String,
-    columns: Vec<PyDdlColSpec>,
-    checks: Vec<(String, String)>,
-) -> DdlStmt {
-    DdlStmt::CreateTempScratch {
-        name,
-        columns: columns.into_iter().map(Into::into).collect(),
-        checks,
-    }
-}
-
-pub fn build_col_identity(
-    schema: String,
-    table: String,
-    column: String,
-    add: bool,
-    seq_options: Option<PyIdentitySeqOptions>,
-) -> DdlStmt {
-    if add {
-        let options = seq_options.map(|o| pgdorm_compiler::IdentitySeqOptions {
+impl From<PyIdentitySeqOptions> for IdentitySeqOptions {
+    fn from(o: PyIdentitySeqOptions) -> Self {
+        Self {
             start_with: o.start_with,
             increment_by: o.increment_by,
             min_value: o.min_value,
             max_value: o.max_value,
             cache: o.cache,
             cycle: o.cycle,
-        });
-        DdlStmt::AddColumnIdentity {
-            schema,
-            table,
-            column,
-            options,
         }
-    } else {
-        DdlStmt::DropColumnIdentity {
-            schema,
-            table,
-            column,
-        }
-    }
-}
-
-pub(crate) fn build_create_database(name: String, template: Option<String>) -> DdlStmt {
-    DdlStmt::CreateDatabase { name, template }
-}
-
-pub(crate) fn build_drop_database(name: String, if_exists: bool, force: bool) -> DdlStmt {
-    DdlStmt::DropDatabase {
-        name,
-        if_exists,
-        force,
-    }
-}
-
-pub(crate) fn build_rename_table(schema: String, old_name: String, new_name: String) -> DdlStmt {
-    DdlStmt::RenameTable {
-        schema,
-        old_name,
-        new_name,
-    }
-}
-
-pub(crate) fn build_add_column(schema: String, table: String, column: PyDdlColSpec) -> DdlStmt {
-    DdlStmt::AddColumn {
-        schema,
-        table,
-        column: column.into(),
-    }
-}
-
-pub(crate) fn build_drop_column(schema: String, table: String, column: String) -> DdlStmt {
-    DdlStmt::DropColumn {
-        schema,
-        table,
-        column,
     }
 }
 
@@ -387,30 +360,16 @@ pub(crate) struct PyBackfillEnumFkSpec {
     pub(crate) type_pk: String,
 }
 
-pub(crate) fn build_backfill_enum_fk(spec: PyBackfillEnumFkSpec) -> DdlStmt {
-    DdlStmt::BackfillEnumFk {
-        spec: BackfillEnumFkSpec {
-            schema: spec.schema,
-            table: spec.table,
-            fk_col: spec.fk_col,
-            old_col: spec.old_col,
-            type_schema: spec.type_schema,
-            type_table: spec.type_table,
-            type_pk: spec.type_pk,
-        },
-    }
-}
-
-pub(crate) fn build_rename_column(
-    schema: String,
-    table: String,
-    old_name: String,
-    new_name: String,
-) -> DdlStmt {
-    DdlStmt::RenameColumn {
-        schema,
-        table,
-        old_name,
-        new_name,
+impl From<PyBackfillEnumFkSpec> for BackfillEnumFkSpec {
+    fn from(s: PyBackfillEnumFkSpec) -> Self {
+        Self {
+            schema: s.schema,
+            table: s.table,
+            fk_col: s.fk_col,
+            old_col: s.old_col,
+            type_schema: s.type_schema,
+            type_table: s.type_table,
+            type_pk: s.type_pk,
+        }
     }
 }

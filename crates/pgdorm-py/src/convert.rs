@@ -1,7 +1,9 @@
 //! Direct Python <-> Rust `pgdorm_ir::Value` and `PgType` conversion using `GILOnceCell` caches.
 
-use pgdorm_ir::{PgNumeric, PgRange, PgType, RangeSubType, Value};
-use pgdorm_wire::civil_from_pg_micros;
+use pgdorm_ir::{
+    civil_from_pg_days, civil_from_pg_micros, validate_custom_pg_type, validate_sql_ident_path,
+    PgNumeric, PgRange, PgType, RangeSubType, Value,
+};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -101,6 +103,11 @@ fn py_to_temporal(
             Ok(Value::DateDays(delta.getattr("days")?.extract()?))
         }
         PgType::Time => {
+            if !obj.getattr("tzinfo")?.is_none() {
+                return Err(PyTypeError::new_err(
+                    "TIME requires a naive datetime.time without tzinfo",
+                ));
+            }
             let h: i64 = obj.getattr("hour")?.extract()?;
             let m: i64 = obj.getattr("minute")?.extract()?;
             let s: i64 = obj.getattr("second")?.extract()?;
@@ -143,40 +150,40 @@ fn py_to_inet(
     cache: &PyTypeCache,
     is_cidr: bool,
 ) -> PyResult<Value> {
-    let (family, bits, addr) = if obj.hasattr("network_address")? {
-        let version: u8 = obj.getattr("version")?.extract()?;
-        let family = if version == 4 { 2u8 } else { 3u8 };
-        let bits: u8 = obj.getattr("prefixlen")?.extract()?;
-        let addr: Vec<u8> = obj
-            .getattr("network_address")?
-            .getattr("packed")?
-            .extract()?;
-        (family, bits, addr)
+    let (target, bits, addr) = if obj.hasattr("network_address")? {
+        (
+            obj.clone(),
+            obj.getattr("prefixlen")?.extract()?,
+            obj.getattr("network_address")?
+                .getattr("packed")?
+                .extract()?,
+        )
     } else if is_cidr {
         let kwargs = PyDict::new(py);
         kwargs.set_item("strict", false)?;
         let net = cache.ip_network_fn.bind(py).call((obj,), Some(&kwargs))?;
-        let version: u8 = net.getattr("version")?.extract()?;
-        let family = if version == 4 { 2u8 } else { 3u8 };
-        let bits: u8 = net.getattr("prefixlen")?.extract()?;
-        let addr: Vec<u8> = net
+        let bits = net.getattr("prefixlen")?.extract()?;
+        let addr = net
             .getattr("network_address")?
             .getattr("packed")?
             .extract()?;
-        (family, bits, addr)
+        (net, bits, addr)
     } else {
         let iface = cache.ip_interface_fn.bind(py).call1((obj,))?;
-        let version: u8 = iface.getattr("version")?.extract()?;
-        let family = if version == 4 { 2u8 } else { 3u8 };
-        let bits: u8 = iface.getattr("network")?.getattr("prefixlen")?.extract()?;
-        let addr: Vec<u8> = iface.getattr("packed")?.extract()?;
-        (family, bits, addr)
+        let bits = iface.getattr("network")?.getattr("prefixlen")?.extract()?;
+        let addr = iface.getattr("packed")?.extract()?;
+        (iface, bits, addr)
     };
-    if is_cidr {
-        Ok(Value::Cidr { family, bits, addr })
+    let family = if target.getattr("version")?.extract::<u8>()? == 4 {
+        2u8
     } else {
-        Ok(Value::Inet { family, bits, addr })
-    }
+        3u8
+    };
+    Ok(if is_cidr {
+        Value::Cidr { family, bits, addr }
+    } else {
+        Value::Inet { family, bits, addr }
+    })
 }
 
 fn py_to_range(obj: &Bound<'_, PyAny>, sub: RangeSubType) -> PyResult<Value> {
@@ -210,18 +217,11 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
     let cache = py_types(py)?;
     if obj.is(cache.pg_inf_pos.bind(py)) || obj.is(cache.pg_inf_neg.bind(py)) {
         let is_pos = obj.is(cache.pg_inf_pos.bind(py));
+        let ts_val = if is_pos { i64::MAX } else { i64::MIN };
         return match pg_type {
             PgType::Date => Ok(Value::DateDays(if is_pos { i32::MAX } else { i32::MIN })),
-            PgType::Timestamp => Ok(Value::TimestampMicros(if is_pos {
-                i64::MAX
-            } else {
-                i64::MIN
-            })),
-            PgType::Timestamptz => Ok(Value::TimestamptzMicros(if is_pos {
-                i64::MAX
-            } else {
-                i64::MIN
-            })),
+            PgType::Timestamp => Ok(Value::TimestampMicros(ts_val)),
+            PgType::Timestamptz => Ok(Value::TimestamptzMicros(ts_val)),
             _ => Err(PyTypeError::new_err(format!(
                 "PgInfinity is only supported for DATE, TIMESTAMP, and TIMESTAMPTZ, not {pg_type:?}"
             ))),
@@ -232,6 +232,13 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
     }
     match pg_type {
         PgType::Bool => Ok(Value::Bool(obj.extract::<bool>()?)),
+        PgType::Int2 | PgType::Int4 | PgType::Int8 | PgType::Xid
+            if obj.is_instance_of::<PyBool>() =>
+        {
+            Err(PyTypeError::new_err(
+                "boolean is not valid for integer parameter",
+            ))
+        }
         PgType::Int2 => Ok(Value::Int2(obj.extract::<i16>()?)),
         PgType::Int4 => Ok(Value::Int4(obj.extract::<i32>()?)),
         PgType::Xid => Ok(Value::Int4(obj.extract::<u32>()? as i32)),
@@ -300,8 +307,12 @@ fn temporal_value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
             if days == i32::MIN {
                 return Ok(cache.pg_inf_neg.clone_ref(py));
             }
-            let (y, m, d, ..) = civil_from_pg_micros(i64::from(days) * 86_400 * 1_000_000)
-                .ok_or_else(|| PyValueError::new_err("PostgreSQL DATE out of Python date range"))?;
+            let (y, m, d) = civil_from_pg_days(days);
+            if !(1..=9999).contains(&y) {
+                return Err(PyValueError::new_err(
+                    "PostgreSQL DATE out of Python date range",
+                ));
+            }
             Ok(cache.date_cls.bind(py).call1((y, m, d))?.unbind())
         }
         Value::TimeMicros(us) => {
@@ -314,23 +325,7 @@ fn temporal_value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
             );
             Ok(cache.time_cls.bind(py).call1((h, m, s, rem))?.unbind())
         }
-        Value::TimestampMicros(pg_us) => {
-            if pg_us == i64::MAX {
-                return Ok(cache.pg_inf_pos.clone_ref(py));
-            }
-            if pg_us == i64::MIN {
-                return Ok(cache.pg_inf_neg.clone_ref(py));
-            }
-            let (y, mo, d, h, mi, s, us) = civil_from_pg_micros(pg_us).ok_or_else(|| {
-                PyValueError::new_err("PostgreSQL TIMESTAMP out of Python datetime range")
-            })?;
-            Ok(cache
-                .datetime_cls
-                .bind(py)
-                .call1((y, mo, d, h, mi, s, us))?
-                .unbind())
-        }
-        Value::TimestamptzMicros(pg_us) => {
+        Value::TimestampMicros(pg_us) | Value::TimestamptzMicros(pg_us) => {
             if pg_us == i64::MAX {
                 return Ok(cache.pg_inf_pos.clone_ref(py));
             }
@@ -339,27 +334,46 @@ fn temporal_value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
             }
             let (y, mo, d, h, mi, s, us) = civil_from_pg_micros(pg_us).ok_or_else(|| {
                 PyValueError::new_err(
-                    "PostgreSQL TIMESTAMPTZ out-of-range value \
-                     cannot be represented as Python datetime",
+                    "PostgreSQL TIMESTAMP/TIMESTAMPTZ out of Python datetime range",
                 )
             })?;
-            Ok(cache
-                .datetime_cls
-                .bind(py)
-                .call1((y, mo, d, h, mi, s, us, cache.utc_tz.bind(py)))?
-                .unbind())
+            let dt = if matches!(val, Value::TimestamptzMicros(_)) {
+                cache.datetime_cls.bind(py).call1((
+                    y,
+                    mo,
+                    d,
+                    h,
+                    mi,
+                    s,
+                    us,
+                    cache.utc_tz.bind(py),
+                ))?
+            } else {
+                cache
+                    .datetime_cls
+                    .bind(py)
+                    .call1((y, mo, d, h, mi, s, us))?
+            };
+            Ok(dt.unbind())
         }
         Value::Interval {
             micros,
             days,
             months,
         } => {
-            let total_days = i64::from(days) + i64::from(months) * 30;
-            Ok(cache
-                .timedelta_cls
-                .bind(py)
-                .call1((total_days, 0, micros))?
-                .unbind())
+            if months == 0 {
+                Ok(cache
+                    .timedelta_cls
+                    .bind(py)
+                    .call1((i64::from(days), 0, micros))?
+                    .unbind())
+            } else {
+                let dict = PyDict::new(py);
+                dict.set_item("months", months)?;
+                dict.set_item("days", days)?;
+                dict.set_item("microseconds", micros)?;
+                Ok(dict.into_any().unbind())
+            }
         }
         _ => unreachable!("non-temporal Value passed to temporal_value_to_py"),
     }
@@ -550,9 +564,7 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
         });
     }
     if let Some(custom_name) = spec.strip_prefix("custom:") {
-        if custom_name.is_empty() {
-            return Err(PyTypeError::new_err("custom PgType name must be non-empty"));
-        }
+        validate_custom_pg_type(custom_name).map_err(|e| PyTypeError::new_err(e.to_string()))?;
         return Ok(PgType::Custom(custom_name.to_string()));
     }
     match spec {
@@ -588,9 +600,7 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
             precision: None,
             scale: None,
         }),
-        other if pgdorm_compiler::validate_func_name(other).is_ok() => {
-            Ok(PgType::Custom(other.to_string()))
-        }
+        other if validate_sql_ident_path(other) => Ok(PgType::Custom(other.to_string())),
         other => Err(PyTypeError::new_err(format!(
             "unknown PgType spec: {other}"
         ))),

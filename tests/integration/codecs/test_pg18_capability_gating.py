@@ -10,13 +10,6 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.mark.pg("==18")
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "RepackTable bypasses client-side PG 19 capability gating on PG 18, sending "
-        "'REPACK' over the wire and failing with raw PostgresError [42601]"
-    ),
-)
 async def test_repack_table_rejected_before_wire_on_pg18(pg_db: TestDB) -> None:
     assert not pg_db.is_pg19
     await pg_db.create_all(Region)

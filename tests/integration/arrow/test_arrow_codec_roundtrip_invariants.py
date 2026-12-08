@@ -24,13 +24,6 @@ from tests.test_support.dorm import (
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "COPY TEXT encodes TIMESTAMPTZ as invalid 'to_timestamp(...)' literals, silently "
-        "dropping every valid row (0 inserted instead of 2) under CopyOnError.IGNORE"
-    ),
-)
 async def test_copy_from_arrow_ignore_preserves_valid_timestamptz_rows(pg_db: TestDB) -> None:
     await pg_db.create_all(SecurityShift)
     ts = datetime(2025, 6, 15, 12, 0, 0, tzinfo=UTC)
@@ -51,13 +44,6 @@ async def test_copy_from_arrow_ignore_preserves_valid_timestamptz_rows(pg_db: Te
 
 
 @pytest.mark.pg(">=19")
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "COPY TEXT encodes TIMESTAMPTZ as invalid 'to_timestamp(...)' literals, silently "
-        "persisting NULL closed_at values under CopyOnError.SET_NULL in PoolMode.TRANSACTION"
-    ),
-)
 async def test_copy_from_arrow_set_null_preserves_timestamptz_in_transaction_pool_mode(
     pg_db: TestDB, pg_info: PgContainerInfo
 ) -> None:
@@ -89,13 +75,6 @@ async def test_copy_from_arrow_set_null_preserves_timestamptz_in_transaction_poo
         ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "copy_to_arrow infers Decimal128 scale independently per batch while exporting "
-        "batch 1's schema for the stream, multiplying later-batch values by 10^(s2-s1)"
-    ),
-)
 async def test_copy_to_arrow_multibatch_unconstrained_numeric_preserves_values(
     pg_db: TestDB,
 ) -> None:
@@ -178,13 +157,6 @@ async def test_copy_from_arrow_applies_type_decorator_bind_transform(pg_db: Test
     assert found[0].email == "upper.case@dorm.example"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Arrow export serializes DATE, TIME, TIMESTAMP, and INET values as Rust Debug "
-        "strings (e.g. 'DateDays(9146)', 'TimeMicros(...)') instead of Arrow values"
-    ),
-)
 async def test_arrow_export_preserves_temporal_network_and_range_values(pg_db: TestDB) -> None:
     await pg_db.create_all(Region, Dormitory)
     await pg_db.insert(
@@ -207,13 +179,6 @@ async def test_arrow_export_preserves_temporal_network_and_range_values(pg_db: T
     assert exported["check_in"] == [time(14, 0)]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Arrow NUMERIC export clamps scale at 28, silently truncating non-zero scale-30 "
-        "Decimal values to zero (Decimal('0E-28'))"
-    ),
-)
 async def test_arrow_export_preserves_high_scale_numeric_values(pg_db: TestDB) -> None:
     await pg_db.create_all(SpeciesType, LoyaltyTierType, Guest, GuestReview)
     guest = await pg_db.one(
@@ -276,13 +241,6 @@ async def test_copy_to_arrow_joined_select_resolves_joined_table_columns(pg_db: 
     assert exported == {"title": ["joined-row"], "email": ["join-copy@dorm.example"]}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Arrow list builder rejects float4[], numeric[], timestamptz[], and 2D int4[][] "
-        "arrays despite binary wire support"
-    ),
-)
 async def test_arrow_list_export_supports_float4_numeric_and_2d_arrays(pg_db: TestDB) -> None:
     stmt = pg.select_expr(
         pg.cast(pg.lit("{1.5,2.5}"), "float4[]").alias("f4"),
@@ -294,13 +252,6 @@ async def test_arrow_list_export_supports_float4_numeric_and_2d_arrays(pg_db: Te
     assert exported["mat"] == [[[1, 2], [3, 4]]]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "COPY BINARY truncates pre-1970 nanosecond Arrow timestamps toward zero "
-        "(-500 ns -> 1970-01-01T00:00:00Z instead of 1969-12-31T23:59:59.999999Z)"
-    ),
-)
 async def test_copy_from_arrow_pre_1970_nanosecond_timestamp_floors_to_1969(
     pg_db: TestDB,
 ) -> None:
@@ -316,13 +267,6 @@ async def test_copy_from_arrow_pre_1970_nanosecond_timestamp_floors_to_1969(
     assert stored.closed_at == datetime(1969, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "COPY BINARY silently accepts timezone-naive Arrow Timestamp(us, None) for "
-        "TIMESTAMPTZ columns instead of rejecting naive timestamps"
-    ),
-)
 async def test_copy_from_arrow_rejects_naive_timestamp_for_timestamptz(pg_db: TestDB) -> None:
     await pg_db.create_all(SecurityShift)
     naive_tbl = pa.table(

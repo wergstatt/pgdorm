@@ -39,13 +39,6 @@ async def test_plpgsql_record_ref_qualifier_blocks_multistatement_ddl(pg_db: Tes
     assert created == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "compile_trigger_function only toggles between '$$' and '$pgdorm$', so a "
-        "raise_exception message containing both tokens breaks CREATE FUNCTION with 42601"
-    ),
-)
 async def test_plpgsql_raise_exception_message_handles_both_dollar_delimiters(
     pg_db: TestDB,
 ) -> None:
@@ -58,13 +51,6 @@ async def test_plpgsql_raise_exception_message_handles_both_dollar_delimiters(
     await pg_db._rust.execute_ddl(ddl)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PL/pgSQL expression emitter drops NEW./OLD. qualifiers and quotes TG_OP inside "
-        "is_null(), func(), and ~ (NOT), failing at runtime with 42703"
-    ),
-)
 async def test_plpgsql_preserves_record_qualifiers_and_tg_op_in_predicates_and_funcs(
     pg_db: TestDB,
 ) -> None:
@@ -90,13 +76,6 @@ async def test_plpgsql_preserves_record_qualifiers_and_tg_op_in_predicates_and_f
     assert inserted.code == "eu"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "write_protect_when drops JOIN clauses in PL/pgSQL EXISTS subqueries, creating a "
-        "trigger that fails with 42P01 missing FROM-clause entry on every write"
-    ),
-)
 async def test_write_protect_when_preserves_join_clauses(pg_db: TestDB) -> None:
     await pg_db.create_all(Region, Dormitory)
     open_region = await pg_db.insert(Region(code="OPEN", name="Open Region"))

@@ -18,13 +18,6 @@ from tests.test_support.dorm import (
 from tests.test_support.factories import seed_full_dorm
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Single-pass tag sanitization turns '**//' into '*/', breaking out of /* op:... */ "
-        "on live PostgreSQL to exfiltrate desk.guest emails and delete all desk.payment rows"
-    ),
-)
 async def test_op_tag_prevents_comment_breakout_on_select_and_delete(dorm_db: TestDB) -> None:
     seed = await seed_full_dorm(dorm_db)
     guest_rel = f"{Guest.__pg_schema__}.{Guest.__pg_table__}"
@@ -58,13 +51,6 @@ async def test_op_tag_prevents_comment_breakout_on_select_and_delete(dorm_db: Te
     assert len(remaining) == len(seed.payments)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Unvalidated custom: type specs in pg.cast() and .in_any() emit raw SQL fragments into "
-        "CAST(... AS ...), exfiltrating desk.guest emails and wiping desk.payment despite WHERE"
-    ),
-)
 async def test_custom_type_cast_rejects_raw_sql_fragments_on_select_and_delete(
     dorm_db: TestDB,
 ) -> None:
@@ -119,13 +105,6 @@ async def test_custom_type_cast_rejects_raw_sql_fragments_on_select_and_delete(
     assert len(remaining) == len(seed.payments)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Writable CTE returning an unknown-OID column (tsvector) on a cold connection executes "
-        "the data-modifying UPDATE twice, persisting +20 peanut_points instead of +10"
-    ),
-)
 async def test_writable_cte_returning_tsvector_executes_dml_once(dorm_db: TestDB) -> None:
     seed = await seed_full_dorm(dorm_db)
     target = seed.guests[0]
@@ -162,13 +141,6 @@ async def test_writable_cte_returning_tsvector_executes_dml_once(dorm_db: TestDB
     assert persisted.peanut_points == orig_points + 10
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Merge.using_rows() passes 2D array columns to unnest(), flattening 2 existing Room rows "
-        "into 4 source rows and inserting 2 phantom rows while breaking array column assignment"
-    ),
-)
 async def test_merge_using_rows_with_array_column_preserves_row_cardinality_and_type(
     dorm_db: TestDB,
 ) -> None:

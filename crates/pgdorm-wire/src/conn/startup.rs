@@ -263,7 +263,7 @@ mod tests {
     fn escapes_search_path_quotes_and_backslashes() {
         assert_eq!(
             format_search_path_option(r#"my "weird"\schema"#),
-            r#"-c search_path="my ""weird""\\schema",public"#
+            r#"-c search_path="my\ ""weird""\\schema",public"#
         );
     }
 }

@@ -1,10 +1,12 @@
 //! Sealed PyO3 DDL handle (`RustCompiledDdl`) — Python cannot pass raw SQL strings to `execute_ddl`.
 
 mod objects;
-mod specs;
+pub(crate) mod specs;
 
 use pgdorm_compiler::{
-    compile_create_extension, compile_ddl, ddl_ops::SequenceDataType, CompileError, DdlStmt,
+    compile_create_extension, compile_ddl,
+    ddl_ops::{CommentTarget, SequenceDataType},
+    CompileError, DdlStmt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -18,12 +20,14 @@ use specs::*;
 #[derive(Clone)]
 pub struct PyCompiledDdl {
     pub(crate) sql: String,
+    pub(crate) requires_pg19: bool,
 }
 
 impl PyCompiledDdl {
     pub(crate) fn from_stmt(stmt: &DdlStmt) -> Self {
         Self {
             sql: compile_ddl(stmt),
+            requires_pg19: matches!(stmt, DdlStmt::RepackTable { .. }),
         }
     }
 }
@@ -41,7 +45,16 @@ impl PyCompiledDdl {
         table_spec: PyTableIrSpec,
         default_schema: Option<String>,
     ) -> PyResult<Vec<Self>> {
-        ddl_create_table_from_ir(table_spec, default_schema)
+        let table = crate::schema::parse_table_def(table_spec)?;
+        Ok(
+            pgdorm_compiler::compile_create_table(&table, default_schema.as_deref())
+                .into_iter()
+                .map(|sql| Self {
+                    sql,
+                    requires_pg19: false,
+                })
+                .collect(),
+        )
     }
 
     #[staticmethod]
@@ -50,12 +63,21 @@ impl PyCompiledDdl {
         columns: Vec<PyDdlColSpec>,
         checks: Vec<(String, String)>,
     ) -> Self {
-        Self::from_stmt(&build_temp_scratch(name, columns, checks))
+        Self::from_stmt(&DdlStmt::CreateTempScratch {
+            name,
+            columns: columns.into_iter().map(Into::into).collect(),
+            checks,
+        })
     }
 
     #[staticmethod]
     fn alter_column_expression(s: String, t: String, c: String, expr_sql: String) -> Self {
-        ddl_alter_column_expr(s, t, c, expr_sql)
+        Self::from_stmt(&DdlStmt::AlterColumnExpression {
+            schema: s,
+            table: t,
+            column: c,
+            expr_sql,
+        })
     }
 
     #[staticmethod]
@@ -66,18 +88,21 @@ impl PyCompiledDdl {
         column: String,
         seq_options: Option<PyIdentitySeqOptions>,
     ) -> Self {
-        Self::from_stmt(&build_col_identity(
+        Self::from_stmt(&DdlStmt::AddColumnIdentity {
             schema,
             table,
             column,
-            true,
-            seq_options,
-        ))
+            options: seq_options.map(Into::into),
+        })
     }
 
     #[staticmethod]
     fn drop_column_identity(schema: String, table: String, column: String) -> Self {
-        Self::from_stmt(&build_col_identity(schema, table, column, false, None))
+        Self::from_stmt(&DdlStmt::DropColumnIdentity {
+            schema,
+            table,
+            column,
+        })
     }
 
     #[staticmethod]
@@ -89,38 +114,49 @@ impl PyCompiledDdl {
         range_column: String,
         is_primary_key: bool,
     ) -> Self {
-        Self::from_stmt(&build_temporal_constraint(
+        Self::from_stmt(&DdlStmt::AddTemporalConstraint {
             schema,
             table,
             name,
             columns,
             range_column,
             is_primary_key,
-        ))
+        })
     }
 
     #[staticmethod]
     #[pyo3(signature = (name, template=None))]
     fn create_database(name: String, template: Option<String>) -> Self {
-        Self::from_stmt(&build_create_database(name, template))
+        Self::from_stmt(&DdlStmt::CreateDatabase { name, template })
     }
 
     #[staticmethod]
     #[pyo3(signature = (name, if_exists=true, force=false))]
     fn drop_database(name: String, if_exists: bool, force: bool) -> Self {
-        Self::from_stmt(&build_drop_database(name, if_exists, force))
+        Self::from_stmt(&DdlStmt::DropDatabase {
+            name,
+            if_exists,
+            force,
+        })
     }
 
     #[staticmethod]
     #[pyo3(signature = (schema, if_not_exists=true))]
     fn create_schema(schema: String, if_not_exists: bool) -> Self {
-        ddl_create_schema(schema, if_not_exists)
+        Self::from_stmt(&DdlStmt::CreateSchema {
+            schema,
+            if_not_exists,
+        })
     }
 
     #[staticmethod]
     #[pyo3(signature = (schema, if_exists=true, cascade=false))]
     fn drop_schema(schema: String, if_exists: bool, cascade: bool) -> Self {
-        ddl_drop_schema(schema, if_exists, cascade)
+        Self::from_stmt(&DdlStmt::DropSchema {
+            schema,
+            if_exists,
+            cascade,
+        })
     }
 
     #[staticmethod]
@@ -144,27 +180,48 @@ impl PyCompiledDdl {
     #[staticmethod]
     #[pyo3(signature = (schema, table, cascade=false))]
     fn drop_table(schema: Option<String>, table: String, cascade: bool) -> Self {
-        ddl_drop_table(schema, table, cascade)
+        Self::from_stmt(&DdlStmt::DropTable {
+            schema,
+            table,
+            cascade,
+        })
     }
 
     #[staticmethod]
     fn rename_table(schema: String, old_name: String, new_name: String) -> Self {
-        Self::from_stmt(&build_rename_table(schema, old_name, new_name))
+        Self::from_stmt(&DdlStmt::RenameTable {
+            schema,
+            old_name,
+            new_name,
+        })
     }
 
     #[staticmethod]
     fn add_column(schema: String, table: String, column: PyDdlColSpec) -> Self {
-        Self::from_stmt(&build_add_column(schema, table, column))
+        Self::from_stmt(&DdlStmt::AddColumn {
+            schema,
+            table,
+            column: column.into(),
+        })
     }
 
     #[staticmethod]
     fn drop_column(schema: String, table: String, column: String) -> Self {
-        Self::from_stmt(&build_drop_column(schema, table, column))
+        Self::from_stmt(&DdlStmt::DropColumn {
+            schema,
+            table,
+            column,
+        })
     }
 
     #[staticmethod]
     fn rename_column(schema: String, table: String, old_name: String, new_name: String) -> Self {
-        Self::from_stmt(&build_rename_column(schema, table, old_name, new_name))
+        Self::from_stmt(&DdlStmt::RenameColumn {
+            schema,
+            table,
+            old_name,
+            new_name,
+        })
     }
 
     #[staticmethod]
@@ -176,34 +233,60 @@ impl PyCompiledDdl {
         new_type: String,
         using_sql: Option<String>,
     ) -> Self {
-        Self::from_stmt(&build_alter_column_type(
-            schema, table, column, new_type, using_sql,
-        ))
+        Self::from_stmt(&DdlStmt::AlterColumnType {
+            schema,
+            table,
+            column,
+            new_type,
+            using_sql,
+        })
     }
 
     #[staticmethod]
     fn set_column_default(s: String, t: String, c: String, default_sql: String) -> Self {
-        ddl_set_col_default(s, t, c, default_sql)
+        Self::from_stmt(&DdlStmt::SetColumnDefault {
+            schema: s,
+            table: t,
+            column: c,
+            default_sql,
+        })
     }
 
     #[staticmethod]
     fn drop_column_default(schema: String, table: String, column: String) -> Self {
-        ddl_drop_col_default(schema, table, column)
+        Self::from_stmt(&DdlStmt::DropColumnDefault {
+            schema,
+            table,
+            column,
+        })
     }
 
     #[staticmethod]
     fn add_not_null_not_valid(s: String, t: String, c: String, constraint_name: String) -> Self {
-        ddl_add_not_null_nv(s, t, c, constraint_name)
+        Self::from_stmt(&DdlStmt::AddNotNullNotValid {
+            schema: s,
+            table: t,
+            column: c,
+            constraint_name,
+        })
     }
 
     #[staticmethod]
     fn set_not_null(s: String, t: String, column: String) -> Self {
-        ddl_set_not_null(s, t, column)
+        Self::from_stmt(&DdlStmt::SetNotNull {
+            schema: s,
+            table: t,
+            column,
+        })
     }
 
     #[staticmethod]
     fn drop_not_null(s: String, t: String, column: String) -> Self {
-        ddl_drop_not_null(s, t, column)
+        Self::from_stmt(&DdlStmt::DropNotNull {
+            schema: s,
+            table: t,
+            column,
+        })
     }
 
     #[staticmethod]
@@ -215,7 +298,13 @@ impl PyCompiledDdl {
         not_valid: bool,
         enforced: bool,
     ) -> PyResult<Self> {
-        ddl_add_fk(schema, table, fk, not_valid, enforced)
+        Ok(Self::from_stmt(&DdlStmt::AddForeignKey {
+            schema,
+            table,
+            fk: fk.try_into()?,
+            not_valid,
+            enforced,
+        }))
     }
 
     #[staticmethod]
@@ -228,7 +317,14 @@ impl PyCompiledDdl {
         not_valid: bool,
         enforced: bool,
     ) -> Self {
-        ddl_add_check(s, t, n, expr, not_valid, enforced)
+        Self::from_stmt(&DdlStmt::AddCheck {
+            schema: s,
+            table: t,
+            name: n,
+            expr_sql: expr,
+            not_valid,
+            enforced,
+        })
     }
 
     #[staticmethod]
@@ -238,7 +334,12 @@ impl PyCompiledDdl {
         name: String,
         enforced: bool,
     ) -> Self {
-        ddl_alter_constraint_enforced(schema, table, name, enforced)
+        Self::from_stmt(&DdlStmt::AlterConstraintEnforced {
+            schema,
+            table,
+            name,
+            enforced,
+        })
     }
 
     #[staticmethod]
@@ -250,55 +351,98 @@ impl PyCompiledDdl {
         columns: Vec<String>,
         nulls_not_distinct: bool,
     ) -> Self {
-        ddl_add_unique(schema, table, name, columns, nulls_not_distinct)
+        Self::from_stmt(&DdlStmt::AddUnique {
+            schema,
+            table,
+            name,
+            columns,
+            nulls_not_distinct,
+        })
     }
 
     #[staticmethod]
     fn add_unique_using_index(s: String, t: String, name: String, index_name: String) -> Self {
-        ddl_add_unique_using_index(s, t, name, index_name)
+        Self::from_stmt(&DdlStmt::AddUniqueUsingIndex {
+            schema: s,
+            table: t,
+            name,
+            index_name,
+        })
     }
 
     #[staticmethod]
     fn add_primary_key(schema: String, table: String, name: String, columns: Vec<String>) -> Self {
-        ddl_add_primary_key(schema, table, name, columns)
+        Self::from_stmt(&DdlStmt::AddPrimaryKey {
+            schema,
+            table,
+            name,
+            columns,
+        })
     }
 
     #[staticmethod]
     fn restart_identity(schema: String, table: String, column: String, start_with: i64) -> Self {
-        ddl_restart_identity(schema, table, column, start_with)
+        Self::from_stmt(&DdlStmt::RestartIdentity {
+            schema,
+            table,
+            column,
+            start_with,
+        })
     }
 
     #[staticmethod]
     fn drop_constraint(schema: String, table: String, name: String) -> Self {
-        ddl_drop_constraint(schema, table, name)
+        Self::from_stmt(&DdlStmt::DropConstraint {
+            schema,
+            table,
+            name,
+        })
     }
 
     #[staticmethod]
     fn rename_constraint(s: String, t: String, old_name: String, new_name: String) -> Self {
-        ddl_rename_constraint(s, t, old_name, new_name)
+        Self::from_stmt(&DdlStmt::RenameConstraint {
+            schema: s,
+            table: t,
+            old_name,
+            new_name,
+        })
     }
 
     #[staticmethod]
     fn rename_index(s: String, old_name: String, new_name: String) -> Self {
-        ddl_rename_index(s, old_name, new_name)
+        Self::from_stmt(&DdlStmt::RenameIndex {
+            schema: s,
+            old_name,
+            new_name,
+        })
     }
 
     #[staticmethod]
     fn validate_constraint(schema: String, table: String, name: String) -> Self {
-        ddl_validate_constraint(schema, table, name)
+        Self::from_stmt(&DdlStmt::ValidateConstraint {
+            schema,
+            table,
+            name,
+        })
     }
 
     #[staticmethod]
     fn create_index(spec: PyCreateIndexSpec) -> PyResult<Self> {
         Ok(Self {
             sql: compile_create_index_sql(spec)?,
+            requires_pg19: false,
         })
     }
 
     #[staticmethod]
     #[pyo3(signature = (schema, name, concurrently=false))]
     fn drop_index(schema: String, name: String, concurrently: bool) -> Self {
-        ddl_drop_index(schema, name, concurrently)
+        Self::from_stmt(&DdlStmt::DropIndex {
+            schema,
+            name,
+            concurrently,
+        })
     }
 
     #[staticmethod]
@@ -320,7 +464,11 @@ impl PyCompiledDdl {
     #[staticmethod]
     #[pyo3(signature = (schema, table, force=false))]
     fn enable_rls(schema: String, table: String, force: bool) -> Self {
-        ddl_enable_rls(schema, table, force)
+        Self::from_stmt(&DdlStmt::EnableRls {
+            schema,
+            table,
+            force,
+        })
     }
 
     #[staticmethod]
@@ -332,12 +480,22 @@ impl PyCompiledDdl {
         using_sql: String,
         with_check_sql: Option<String>,
     ) -> Self {
-        ddl_create_policy(s, t, n, using_sql, with_check_sql)
+        Self::from_stmt(&DdlStmt::CreatePolicy {
+            schema: s,
+            table: t,
+            name: n,
+            using_sql,
+            with_check_sql,
+        })
     }
 
     #[staticmethod]
     fn grant_schema(schema: String, role: String, scope: &str) -> PyResult<Self> {
-        ddl_grant_schema(schema, role, scope)
+        Ok(Self::from_stmt(&DdlStmt::GrantSchema {
+            schema,
+            role,
+            scope: parse_grant_scope(scope)?,
+        }))
     }
 
     #[staticmethod]
@@ -348,23 +506,45 @@ impl PyCompiledDdl {
         data_type: &str,
         if_not_exists: bool,
     ) -> PyResult<Self> {
-        ddl_create_sequence(schema, name, data_type, if_not_exists)
+        let data_type: SequenceDataType = data_type
+            .parse()
+            .map_err(|e: CompileError| PyValueError::new_err(e.to_string()))?;
+        Ok(Self::from_stmt(&DdlStmt::CreateSequence {
+            schema,
+            name,
+            data_type,
+            if_not_exists,
+        }))
     }
 
     #[staticmethod]
     fn alter_sequence_owned_by(s: String, n: String, ts: String, t: String, c: String) -> Self {
-        ddl_alter_sequence_owned_by(s, n, ts, t, c)
+        Self::from_stmt(&DdlStmt::AlterSequenceOwnedBy {
+            schema: s,
+            name: n,
+            table_schema: ts,
+            table: t,
+            column: c,
+        })
     }
 
     #[staticmethod]
     #[pyo3(signature = (schema, name, if_exists=true))]
     fn drop_sequence(schema: String, name: String, if_exists: bool) -> Self {
-        ddl_drop_sequence(schema, name, if_exists)
+        Self::from_stmt(&DdlStmt::DropSequence {
+            schema,
+            name,
+            if_exists,
+        })
     }
 
     #[staticmethod]
     fn set_table_persistence(s: String, t: String, unlogged: bool) -> Self {
-        ddl_set_table_persistence(s, t, unlogged)
+        Self::from_stmt(&DdlStmt::SetTablePersistence {
+            schema: s,
+            table: t,
+            unlogged,
+        })
     }
 
     #[staticmethod]
@@ -382,13 +562,23 @@ impl PyCompiledDdl {
     #[staticmethod]
     #[pyo3(signature = (schema, name, query_sql, or_replace=true))]
     fn create_view(schema: String, name: String, query_sql: String, or_replace: bool) -> Self {
-        ddl_create_view(schema, name, query_sql, or_replace)
+        Self::from_stmt(&DdlStmt::CreateView {
+            schema,
+            name,
+            query_sql,
+            or_replace,
+        })
     }
 
     #[staticmethod]
     #[pyo3(signature = (schema, name, if_exists=true, cascade=false))]
     fn drop_view(schema: String, name: String, if_exists: bool, cascade: bool) -> Self {
-        ddl_drop_view(schema, name, if_exists, cascade)
+        Self::from_stmt(&DdlStmt::DropView {
+            schema,
+            name,
+            if_exists,
+            cascade,
+        })
     }
 
     #[staticmethod]
@@ -400,7 +590,13 @@ impl PyCompiledDdl {
         with_data: bool,
         if_not_exists: bool,
     ) -> Self {
-        ddl_create_matview(schema, name, query_sql, with_data, if_not_exists)
+        Self::from_stmt(&DdlStmt::CreateMaterializedView {
+            schema,
+            name,
+            query_sql,
+            with_data,
+            if_not_exists,
+        })
     }
 
     #[staticmethod]
@@ -411,7 +607,12 @@ impl PyCompiledDdl {
         concurrently: bool,
         with_data: bool,
     ) -> Self {
-        ddl_refresh_matview(schema, name, concurrently, with_data)
+        Self::from_stmt(&DdlStmt::RefreshMaterializedView {
+            schema,
+            name,
+            concurrently,
+            with_data,
+        })
     }
 
     #[staticmethod]
@@ -422,7 +623,12 @@ impl PyCompiledDdl {
         if_exists: bool,
         cascade: bool,
     ) -> Self {
-        ddl_drop_matview(schema, name, if_exists, cascade)
+        Self::from_stmt(&DdlStmt::DropMaterializedView {
+            schema,
+            name,
+            if_exists,
+            cascade,
+        })
     }
 
     #[staticmethod]
@@ -439,7 +645,13 @@ impl PyCompiledDdl {
         if_exists: bool,
         cascade: bool,
     ) -> Self {
-        ddl_drop_function(schema, name, arg_types, if_exists, cascade)
+        Self::from_stmt(&DdlStmt::DropFunction {
+            schema,
+            name,
+            arg_types,
+            if_exists,
+            cascade,
+        })
     }
 
     #[staticmethod]
@@ -450,7 +662,14 @@ impl PyCompiledDdl {
         arg_types: Vec<String>,
         comment: Option<String>,
     ) -> Self {
-        ddl_set_function_comment(schema, name, arg_types, comment)
+        Self::from_stmt(&DdlStmt::SetComment {
+            target: CommentTarget::Function {
+                schema,
+                name,
+                arg_types,
+            },
+            comment,
+        })
     }
 
     #[staticmethod]
@@ -460,7 +679,7 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     fn backfill_enum_fk(spec: PyBackfillEnumFkSpec) -> Self {
-        Self::from_stmt(&build_backfill_enum_fk(spec))
+        Self::from_stmt(&DdlStmt::BackfillEnumFk { spec: spec.into() })
     }
 
     #[staticmethod]
@@ -476,7 +695,12 @@ impl PyCompiledDdl {
     #[staticmethod]
     #[pyo3(signature = (schema, name, if_exists=true, cascade=false))]
     fn drop_trigger_function(schema: String, name: String, if_exists: bool, cascade: bool) -> Self {
-        ddl_drop_trigger_function(schema, name, if_exists, cascade)
+        Self::from_stmt(&DdlStmt::DropTriggerFunction {
+            schema,
+            name,
+            if_exists,
+            cascade,
+        })
     }
 
     #[staticmethod]
@@ -493,7 +717,13 @@ impl PyCompiledDdl {
         if_exists: bool,
         cascade: bool,
     ) -> Self {
-        ddl_drop_trigger(schema, table, name, if_exists, cascade)
+        Self::from_stmt(&DdlStmt::DropTrigger {
+            schema,
+            table,
+            name,
+            if_exists,
+            cascade,
+        })
     }
 }
 
@@ -501,65 +731,14 @@ impl PyCompiledDdl {
 pub fn create_extension_ddl(name: &str, schema: &str) -> PyCompiledDdl {
     PyCompiledDdl {
         sql: compile_create_extension(name, schema),
+        requires_pg19: false,
     }
 }
 
 /// Wrap DDL as an unprepared control query so a whole schema can share one pipeline (one RTT).
 #[pyfunction]
 pub fn ddl_as_query(ddl: PyCompiledDdl) -> PyCompiledQuery {
-    PyCompiledQuery::from_compiled(pgdorm_wire::tx::control_query(ddl.sql))
-}
-
-pub(crate) fn ddl_create_table_from_ir(
-    table_spec: crate::schema::PyTableIrSpec,
-    default_schema: Option<String>,
-) -> PyResult<Vec<PyCompiledDdl>> {
-    let table = crate::schema::parse_table_def(table_spec)?;
-    Ok(
-        pgdorm_compiler::compile_create_table(&table, default_schema.as_deref())
-            .into_iter()
-            .map(|sql| PyCompiledDdl { sql })
-            .collect(),
-    )
-}
-
-pub(crate) fn ddl_create_sequence(
-    schema: String,
-    name: String,
-    data_type: &str,
-    if_not_exists: bool,
-) -> PyResult<PyCompiledDdl> {
-    let data_type: SequenceDataType = data_type
-        .parse()
-        .map_err(|e: CompileError| PyValueError::new_err(e.to_string()))?;
-    Ok(PyCompiledDdl::from_stmt(&DdlStmt::CreateSequence {
-        schema,
-        name,
-        data_type,
-        if_not_exists,
-    }))
-}
-
-pub(crate) fn ddl_alter_sequence_owned_by(
-    schema: String,
-    name: String,
-    table_schema: String,
-    table: String,
-    column: String,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::AlterSequenceOwnedBy {
-        schema,
-        name,
-        table_schema,
-        table,
-        column,
-    })
-}
-
-pub(crate) fn ddl_drop_sequence(schema: String, name: String, if_exists: bool) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::DropSequence {
-        schema,
-        name,
-        if_exists,
-    })
+    let mut q = pgdorm_wire::tx::control_query(ddl.sql);
+    q.requires_pg19 = ddl.requires_pg19;
+    PyCompiledQuery::from_compiled(q)
 }

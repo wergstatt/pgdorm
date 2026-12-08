@@ -160,3 +160,110 @@ fn auto_index_fk_skips_table_unique_leftmost_prefix() {
         )
     );
 }
+
+#[test]
+fn validates_sql_ident_paths_and_custom_pg_types() {
+    use pgdorm_ir::{
+        civil_from_pg_days, civil_from_pg_micros, format_inet_addr, validate_custom_pg_type,
+        validate_sql_ident_path,
+    };
+
+    for ok_ident in [
+        "citext",
+        "public.ltree",
+        "\"Role\"",
+        "\"My\"\"Schema\".\"UserRole\"",
+        "pg_catalog.gist_trgm_ops",
+        "col$1",
+    ] {
+        assert!(
+            validate_sql_ident_path(ok_ident),
+            "expected valid: {ok_ident}"
+        );
+    }
+    for bad_ident in [
+        "",
+        "   ",
+        "123bad",
+        "a.b.c",
+        "\"unterminated",
+        "\"bad\"quote\"",
+        "\"\"",
+        "\"a\0b\"",
+        "foo; DROP TABLE x",
+        "a.b c",
+    ] {
+        assert!(
+            !validate_sql_ident_path(bad_ident),
+            "expected invalid: {bad_ident}"
+        );
+    }
+
+    for ok_ty in [
+        "citext",
+        "public.ltree",
+        "\"Role\"",
+        "character(5)",
+        "character varying(64)",
+        "numeric(10, 2)",
+        "vector(1536)[]",
+        "time(6) with time zone",
+        "timestamp without time zone[]",
+        "double precision",
+        "bit varying(16)",
+    ] {
+        assert!(
+            validate_custom_pg_type(ok_ty).is_ok(),
+            "expected ok: {ok_ty}"
+        );
+    }
+    for bad_ty in [
+        "",
+        "   ",
+        "text\0",
+        "text; DROP TABLE x",
+        "text DEFAULT 'x'",
+        "numeric()",
+        "numeric(1, 2, 3)",
+        "numeric(abc)",
+        "numeric(10",
+        "int with time zone",
+        "foo bar",
+    ] {
+        assert!(
+            validate_custom_pg_type(bad_ty).is_err(),
+            "expected err: {bad_ty}"
+        );
+    }
+
+    // Extreme PG dates and BC dates without i64 microsecond overflow
+    assert_eq!(civil_from_pg_days(0), (2000, 1, 1));
+    assert_eq!(civil_from_pg_days(206_920_000), (568_527, 9, 20));
+    assert_eq!(civil_from_pg_days(-730_485), (0, 1, 1)); // 0001-01-01 BC
+    assert_eq!(civil_from_pg_micros(0), Some((2000, 1, 1, 0, 0, 0, 0)));
+    assert_eq!(civil_from_pg_micros(i64::MAX), None);
+
+    // INET/CIDR formatting
+    assert_eq!(
+        format_inet_addr(2, 32, &[10, 0, 0, 1], false).as_deref(),
+        Some("10.0.0.1")
+    );
+    assert_eq!(
+        format_inet_addr(2, 24, &[10, 0, 0, 1], false).as_deref(),
+        Some("10.0.0.1/24")
+    );
+    assert_eq!(
+        format_inet_addr(2, 32, &[10, 0, 0, 1], true).as_deref(),
+        Some("10.0.0.1/32")
+    );
+    assert_eq!(
+        format_inet_addr(3, 128, &std::net::Ipv6Addr::LOCALHOST.octets(), false).as_deref(),
+        Some("::1")
+    );
+    assert_eq!(
+        format_inet_addr(3, 64, &std::net::Ipv6Addr::LOCALHOST.octets(), true).as_deref(),
+        Some("::1/64")
+    );
+    assert_eq!(format_inet_addr(2, 32, &[1, 2, 3], false), None);
+    assert_eq!(format_inet_addr(9, 24, &[1, 2, 3, 4], false), None);
+}

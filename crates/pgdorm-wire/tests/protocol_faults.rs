@@ -1,5 +1,5 @@
 //! Deterministic loopback TCP fault-injector tests for `pgdorm-wire`.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::too_many_lines)]
 //!
 //! Real PostgreSQL cannot deterministically inject 1-byte TCP splits, mid-pipeline EOF,
 //! async future cancellation mid-flight, or synthetic `26000`/`0A000` retry responses.
@@ -521,6 +521,709 @@ fn malformed_data_row_column_count_returns_protocol_error() {
             .err()
             .unwrap();
         assert!(matches!(err, WireError::Protocol(_)));
+        srv.await.unwrap();
+    });
+}
+
+fn notification_frame(pid: i32, channel: &str, payload: &str) -> Vec<u8> {
+    let mut body = Vec::new();
+    body.extend_from_slice(&pid.to_be_bytes());
+    body.extend_from_slice(channel.as_bytes());
+    body.push(0);
+    body.extend_from_slice(payload.as_bytes());
+    body.push(0);
+    let mut out = Vec::new();
+    put_msg(&mut out, b'A', &body);
+    out
+}
+
+fn row_desc_single(name: &str, oid: i32, fmt: i16) -> Vec<u8> {
+    let mut p = Vec::new();
+    p.extend_from_slice(&1i16.to_be_bytes());
+    p.extend_from_slice(name.as_bytes());
+    p.push(0);
+    p.extend_from_slice(&0i32.to_be_bytes());
+    p.extend_from_slice(&0i16.to_be_bytes());
+    p.extend_from_slice(&oid.to_be_bytes());
+    p.extend_from_slice(&(-1i16).to_be_bytes());
+    p.extend_from_slice(&(-1i32).to_be_bytes());
+    p.extend_from_slice(&fmt.to_be_bytes());
+    let mut out = Vec::new();
+    put_msg(&mut out, b'T', &p);
+    out
+}
+
+#[test]
+fn listener_buffers_notifications_received_during_listen_and_unlisten() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = read_startup(&mut s).await;
+            write_handshake(&mut s, "18.1").await;
+
+            // LISTEN ch1 -> server delivers an async NotificationResponse BEFORE CommandComplete!
+            let _ = read_until_sync(&mut s).await;
+            let mut resp = Vec::new();
+            resp.extend_from_slice(&notification_frame(77, "ch1", "early-msg"));
+            resp.extend_from_slice(&command_complete_frame("LISTEN"));
+            resp.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&resp).await.unwrap();
+
+            // UNLISTEN ch1 -> another async notification before CommandComplete
+            let _ = read_until_sync(&mut s).await;
+            let mut resp2 = Vec::new();
+            resp2.extend_from_slice(&notification_frame(78, "ch1", "second-msg"));
+            resp2.extend_from_slice(&command_complete_frame("UNLISTEN"));
+            resp2.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&resp2).await.unwrap();
+
+            // LISTEN bad_ch -> ErrorResponse
+            let _ = read_until_sync(&mut s).await;
+            let mut resp3 = Vec::new();
+            resp3.extend_from_slice(&error_frame("42601", "bad channel"));
+            resp3.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&resp3).await.unwrap();
+
+            // Live async notification delivered directly to recv(), then keep socket open until drop
+            s.write_all(&notification_frame(79, "ch1", "live-msg"))
+                .await
+                .unwrap();
+            let mut eof = [0u8; 1];
+            let _ = s.read(&mut eof).await;
+        });
+
+        let cfg =
+            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
+        assert!(pgdorm_wire::PgListener::connect(
+            &cfg.clone().with_pool_mode(PoolMode::Transaction),
+            &["ch1".into()]
+        )
+        .await
+        .is_err());
+        let mut pg_l = pgdorm_wire::PgListener::connect(&cfg, &["ch1".into()])
+            .await
+            .unwrap();
+        pg_l.unlisten("ch1").await.unwrap();
+        assert!(pg_l.listen("bad_ch").await.is_err());
+        let n1 = pg_l.recv(Some(1000)).await.unwrap().unwrap();
+        assert_eq!(n1.payload, "early-msg");
+        let n2 = pg_l.recv(Some(1000)).await.unwrap().unwrap();
+        assert_eq!(n2.payload, "second-msg");
+        let n3 = pg_l.recv(Some(1000)).await.unwrap().unwrap();
+        assert_eq!(n3.payload, "live-msg");
+        assert!(pg_l.recv(Some(20)).await.unwrap().is_none());
+        drop(pg_l);
+        srv.await.unwrap();
+    });
+}
+
+#[test]
+fn unknown_oid_text_fallback_retries_select_and_skips_dml() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = read_startup(&mut s).await;
+            write_handshake(&mut s, "18.1").await;
+
+            // Wave 1: SELECT returning unknown OID 99999 in binary format -> triggers retry
+            let _ = read_until_sync(&mut s).await;
+            let mut r1 = Vec::new();
+            put_msg(&mut r1, b'1', &[]);
+            put_msg(&mut r1, b't', &0i16.to_be_bytes());
+            r1.extend_from_slice(&row_desc_single("x", 99_999, 1));
+            put_msg(&mut r1, b'2', &[]);
+            r1.extend_from_slice(&data_row_single_text("raw"));
+            r1.extend_from_slice(&command_complete_frame("SELECT 1"));
+            put_msg(&mut r1, b'3', &[]);
+            r1.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r1).await.unwrap();
+
+            // Wave 2: Retry of SELECT with text format (prepared hit -> no ParseComplete)
+            let _ = read_until_sync(&mut s).await;
+            let mut r2 = Vec::new();
+            put_msg(&mut r2, b'2', &[]);
+            r2.extend_from_slice(&data_row_single_text("clean-text"));
+            r2.extend_from_slice(&command_complete_frame("SELECT 1"));
+            put_msg(&mut r2, b'3', &[]);
+            r2.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r2).await.unwrap();
+
+            // Wave 3: Writable CTE / INSERT RETURNING unknown OID -> must NOT retry
+            let _ = read_until_sync(&mut s).await;
+            let mut r3 = Vec::new();
+            put_msg(&mut r3, b'1', &[]);
+            put_msg(&mut r3, b't', &0i16.to_be_bytes());
+            r3.extend_from_slice(&row_desc_single("x", 99_999, 1));
+            put_msg(&mut r3, b'2', &[]);
+            r3.extend_from_slice(&data_row_single_text("once"));
+            r3.extend_from_slice(&command_complete_frame("INSERT 0 1"));
+            put_msg(&mut r3, b'3', &[]);
+            r3.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r3).await.unwrap();
+        });
+
+        let cfg =
+            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
+        let mut conn = PgConn::connect(&cfg).await.unwrap();
+        let res = conn
+            .query_compiled(
+                &simple_select_query("SELECT x FROM t"),
+                &FlushHooks::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            res.rows[0].decode_col(0).unwrap(),
+            Value::Text("clean-text".into())
+        );
+
+        let dml =
+            simple_select_query("WITH w AS (INSERT INTO t VALUES (1) RETURNING x) SELECT x FROM w");
+        let res2 = conn
+            .query_compiled(&dml, &FlushHooks::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            res2.rows[0].decode_col(0).unwrap(),
+            Value::Text("once".into())
+        );
+        srv.await.unwrap();
+    });
+}
+
+#[test]
+fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_rollback() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let _ = read_startup(&mut s).await;
+                    write_handshake(&mut s, "19.0").await;
+                    let mut in_tx = false;
+                    let mut stale_once = false;
+
+                    loop {
+                        let mut hdr = [0u8; 5];
+                        if s.read_exact(&mut hdr).await.is_err() {
+                            break;
+                        }
+                        let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
+                        let mut body = vec![0u8; len - 4];
+                        if s.read_exact(&mut body).await.is_err() {
+                            break;
+                        }
+                        // Collect every frontend message up to Sync ('S') or Flush ('H')
+                        let mut msgs: Vec<(u8, Vec<u8>)> = vec![(hdr[0], body)];
+                        if hdr[0] != b'Q' && hdr[0] != b'S' && hdr[0] != b'H' {
+                            loop {
+                                let mut h2 = [0u8; 5];
+                                if s.read_exact(&mut h2).await.is_err() {
+                                    return;
+                                }
+                                let l2 = i32::from_be_bytes([h2[1], h2[2], h2[3], h2[4]]) as usize;
+                                let mut b2 = vec![0u8; l2 - 4];
+                                if s.read_exact(&mut b2).await.is_err() {
+                                    return;
+                                }
+                                let tag = h2[0];
+                                msgs.push((tag, b2));
+                                if tag == b'S' || tag == b'H' {
+                                    break;
+                                }
+                            }
+                        }
+                        let mut resp = Vec::new();
+                        let mut failed = false;
+                        let mut cur_sql = String::new();
+                        let mut last_tag = 0u8;
+                        for (tag, payload) in &msgs {
+                            last_tag = *tag;
+                            match *tag {
+                                b'Q' => {
+                                    let q_str = String::from_utf8_lossy(payload);
+                                    if q_str.contains("FAIL_SET_SP") {
+                                        resp.extend_from_slice(&error_frame("42000", "set sp err"));
+                                        resp.extend_from_slice(&ready_frame(if in_tx {
+                                            b'E'
+                                        } else {
+                                            b'I'
+                                        }));
+                                        continue;
+                                    }
+                                    if q_str.starts_with("BEGIN") {
+                                        in_tx = true;
+                                    } else if q_str.starts_with("COMMIT")
+                                        || q_str.starts_with("ROLLBACK")
+                                    {
+                                        in_tx = false;
+                                    }
+                                    if q_str.contains("COPY") && q_str.contains("TO STDOUT") {
+                                        if q_str.contains("FAIL_COPY") {
+                                            resp.extend_from_slice(&error_frame(
+                                                "42000",
+                                                "copy out err",
+                                            ));
+                                            resp.extend_from_slice(&ready_frame(if in_tx {
+                                                b'E'
+                                            } else {
+                                                b'I'
+                                            }));
+                                        } else {
+                                            put_msg(&mut resp, b'H', &[1, 0, 1, 0, 1]);
+                                            let mut body = Vec::new();
+                                            body.extend_from_slice(b"PGCOPY\n\xff\r\n\0");
+                                            body.extend_from_slice(&0i32.to_be_bytes());
+                                            body.extend_from_slice(&0i32.to_be_bytes());
+                                            body.extend_from_slice(&1i16.to_be_bytes());
+                                            body.extend_from_slice(&4i32.to_be_bytes());
+                                            body.extend_from_slice(&42i32.to_be_bytes());
+                                            body.extend_from_slice(&(-1i16).to_be_bytes());
+                                            put_msg(&mut resp, b'd', &body);
+                                            put_msg(&mut resp, b'c', &[]);
+                                            resp.extend_from_slice(&command_complete_frame(
+                                                "COPY 1",
+                                            ));
+                                            resp.extend_from_slice(&ready_frame(if in_tx {
+                                                b'T'
+                                            } else {
+                                                b'I'
+                                            }));
+                                        }
+                                        continue;
+                                    }
+                                    if q_str.contains("COPY") && q_str.contains("FROM STDIN") {
+                                        if q_str.contains("FAIL_COPY") {
+                                            resp.extend_from_slice(&error_frame(
+                                                "42000",
+                                                "copy in err",
+                                            ));
+                                            resp.extend_from_slice(&ready_frame(if in_tx {
+                                                b'E'
+                                            } else {
+                                                b'I'
+                                            }));
+                                            continue;
+                                        }
+                                        let mut cin = Vec::new();
+                                        put_msg(&mut cin, b'G', &[1, 0, 1, 0, 1]);
+                                        if s.write_all(&cin).await.is_err() {
+                                            return;
+                                        }
+                                        loop {
+                                            let mut h3 = [0u8; 5];
+                                            if s.read_exact(&mut h3).await.is_err() {
+                                                return;
+                                            }
+                                            let l3 =
+                                                u32::from_be_bytes([h3[1], h3[2], h3[3], h3[4]])
+                                                    as usize;
+                                            let mut b3 = vec![0u8; l3.saturating_sub(4)];
+                                            if !b3.is_empty()
+                                                && s.read_exact(&mut b3).await.is_err()
+                                            {
+                                                return;
+                                            }
+                                            if h3[0] == b'c' || h3[0] == b'f' {
+                                                break;
+                                            }
+                                        }
+                                        resp.extend_from_slice(&command_complete_frame("COPY 1"));
+                                        resp.extend_from_slice(&ready_frame(if in_tx {
+                                            b'T'
+                                        } else {
+                                            b'I'
+                                        }));
+                                        continue;
+                                    }
+                                    for _ in 0..q_str.matches(';').count().max(1) {
+                                        resp.extend_from_slice(&command_complete_frame("OK"));
+                                    }
+                                    resp.extend_from_slice(&ready_frame(if in_tx {
+                                        b'T'
+                                    } else {
+                                        b'I'
+                                    }));
+                                }
+                                b'P' => {
+                                    cur_sql = String::from_utf8_lossy(payload).into_owned();
+                                    if !failed {
+                                        if cur_sql.contains("FAIL_START_STREAM") {
+                                            resp.extend_from_slice(&error_frame(
+                                                "42601",
+                                                "parse err",
+                                            ));
+                                            failed = true;
+                                        } else {
+                                            put_msg(&mut resp, b'1', &[]);
+                                        }
+                                    }
+                                }
+                                b'D' => {
+                                    if !failed {
+                                        put_msg(&mut resp, b't', &0i16.to_be_bytes());
+                                        if cur_sql.contains("UNK_OID") {
+                                            resp.extend_from_slice(&row_desc_single(
+                                                "col", 99_999, 1,
+                                            ));
+                                        } else {
+                                            resp.extend_from_slice(&row_desc_single("col", 25, 0));
+                                        }
+                                    }
+                                }
+                                b'B' => {
+                                    if !failed {
+                                        if payload.windows(11).any(|w| w == b"FAIL_SET_SP") {
+                                            resp.extend_from_slice(&error_frame(
+                                                "42000",
+                                                "bad sp param",
+                                            ));
+                                            failed = true;
+                                        } else {
+                                            put_msg(&mut resp, b'2', &[]);
+                                        }
+                                    }
+                                }
+                                b'E' => {
+                                    if !failed {
+                                        if cur_sql.contains("STALE_0A000") && !stale_once {
+                                            stale_once = true;
+                                            resp.extend_from_slice(&error_frame(
+                                                "0A000",
+                                                "cached plan must not change result type",
+                                            ));
+                                            failed = true;
+                                        } else if cur_sql.contains("FAIL_TX") {
+                                            resp.extend_from_slice(&error_frame("42000", "boom"));
+                                            failed = true;
+                                        } else if cur_sql.contains("SUSPEND_STREAM") {
+                                            resp.extend_from_slice(&data_row_single_text("row1"));
+                                            put_msg(&mut resp, b's', &[]);
+                                        } else {
+                                            if cur_sql.contains("BEGIN") {
+                                                in_tx = true;
+                                            } else if cur_sql.contains("COMMIT")
+                                                || (cur_sql.contains("ROLLBACK")
+                                                    && !cur_sql.contains("SAVEPOINT"))
+                                            {
+                                                in_tx = false;
+                                            }
+                                            if cur_sql.contains("EXPLAIN") {
+                                                resp.extend_from_slice(&data_row_single_text(
+                                                    "Seq Scan",
+                                                ));
+                                            } else if cur_sql.contains("ONE_ROW_STREAM") {
+                                                resp.extend_from_slice(&data_row_single_text(
+                                                    "done",
+                                                ));
+                                            }
+                                            resp.extend_from_slice(&command_complete_frame(
+                                                "SELECT 1",
+                                            ));
+                                        }
+                                    }
+                                }
+                                b'C' => {
+                                    if !failed {
+                                        put_msg(&mut resp, b'3', &[]);
+                                    }
+                                }
+                                b'S' => {
+                                    resp.extend_from_slice(&ready_frame(if failed {
+                                        b'E'
+                                    } else if in_tx {
+                                        b'T'
+                                    } else {
+                                        b'I'
+                                    }));
+                                }
+                                _ => {}
+                            }
+                        }
+                        let _ = last_tag;
+                        if s.write_all(&resp).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+
+        let cfg = PgConfig::from_dsn(
+            &format!("postgresql://u:p@127.0.0.1:{port}/db"),
+            Some("my schema".into()),
+        )
+        .unwrap()
+        .with_pool_mode(PoolMode::Transaction);
+        let pool = PgPool::connect(cfg, 2).await.unwrap();
+        // Warm 2 connections so one sits idle during DROP TABLE
+        let tx_hold = pool.begin(pgdorm_wire::TxOptions::default()).await.unwrap();
+        let _ = pool
+            .query_compiled(&simple_select_query("SELECT 2"))
+            .await
+            .unwrap();
+        drop(tx_hold);
+
+        // Simple exec modes: Normal, ConcurrentSearchPath, Bare, DROP TABLE
+        pool.execute_simple("CREATE TABLE t (id int)")
+            .await
+            .unwrap();
+        pool.execute_simple("CREATE INDEX CONCURRENTLY ix ON t (id)")
+            .await
+            .unwrap();
+        pool.execute_simple("CREATE DATABASE scratch")
+            .await
+            .unwrap();
+        pool.execute_simple("DROP TABLE t").await.unwrap();
+
+        // PoolMode::Transaction ConcurrentSearchPath error path (SET search_path fails)
+        let bad_sp_cfg = PgConfig::from_dsn(
+            &format!("postgresql://u:p@127.0.0.1:{port}/db"),
+            Some("FAIL_SET_SP".into()),
+        )
+        .unwrap()
+        .with_pool_mode(PoolMode::Transaction);
+        let bad_sp_pool = PgPool::connect(bad_sp_cfg, 1).await.unwrap();
+        assert!(bad_sp_pool
+            .execute_simple("CREATE INDEX CONCURRENTLY ix ON t (id)")
+            .await
+            .is_err());
+        // open_stream preamble failure triggers finish_implicit_tx rollback
+        assert!(bad_sp_pool
+            .open_stream(&simple_select_query("SELECT 1"), 10)
+            .await
+            .is_err());
+        bad_sp_pool.close();
+
+        // Stale plan 0A000 retry inside PoolMode::Transaction implicit batch
+        let _ = pool
+            .query_compiled(&simple_select_query("SELECT 'STALE_0A000'"))
+            .await
+            .unwrap();
+
+        // EXPLAIN with search_path + per-query statement_timeout_ms
+        let mut q = simple_select_query("SELECT 1");
+        q.statement_timeout_ms = Some(500);
+        let plan = pool.explain_compiled(&q, true, false, false).await.unwrap();
+        assert!(plan.contains("Seq Scan"));
+
+        // Pool query & multi-query pipeline with statement_timeout_ms + pooler search_path
+        let _ = pool.query_compiled(&q).await.unwrap();
+        let _ = pool
+            .query_pipeline(&[q.clone(), simple_select_query("SELECT 2")])
+            .await
+            .unwrap();
+        // Unknown-OID read-only text fallback through PoolMode::Transaction (SELECT + WITH)
+        let _ = pool
+            .query_compiled(&simple_select_query("SELECT 'UNK_OID'"))
+            .await
+            .unwrap();
+        let _ = pool
+            .query_compiled(&simple_select_query(
+                "WITH cte AS (SELECT 1) SELECT 'UNK_OID' FROM cte",
+            ))
+            .await
+            .unwrap();
+        // Error inside implicit pooler tx triggers ROLLBACK recovery
+        assert!(pool
+            .query_compiled(&simple_select_query("SELECT 'FAIL_TX'"))
+            .await
+            .is_err());
+
+        // Pool COPY TO/FROM Arrow with PoolMode::Transaction + search_path (Ok & Err paths)
+        let (_schema, batches) = pool
+            .copy_to_arrow(
+                "COPY (SELECT 42) TO STDOUT (FORMAT BINARY)",
+                &[("v".into(), pgdorm_ir::PgType::Int4)],
+                10,
+            )
+            .await
+            .unwrap();
+        assert_eq!(batches.len(), 1);
+        assert!(pool
+            .copy_to_arrow(
+                "COPY (SELECT 'FAIL_COPY') TO STDOUT (FORMAT BINARY)",
+                &[("v".into(), pgdorm_ir::PgType::Int4)],
+                10,
+            )
+            .await
+            .is_err());
+        let inserted = pool
+            .copy_from_arrow(
+                "COPY t (v) FROM STDIN (FORMAT BINARY)",
+                &[pgdorm_ir::PgType::Int4],
+                &batches,
+                false,
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(inserted, 1);
+        assert!(pool
+            .copy_from_arrow(
+                "COPY t (v) FROM STDIN (FORMAT BINARY) /* FAIL_COPY */",
+                &[pgdorm_ir::PgType::Int4],
+                &batches,
+                false,
+                false,
+            )
+            .await
+            .is_err());
+
+        // Pool open_stream with statement_timeout_ms + pooler search_path (finished, err, suspended, start err)
+        let mut st = pool.open_stream(&q, 10).await.unwrap();
+        let _ = st.next_batch().await.unwrap();
+        let _ = st.next_batch().await.unwrap();
+        st.close();
+        let mut one_row_q = simple_select_query("SELECT 'ONE_ROW_STREAM'");
+        one_row_q.statement_timeout_ms = Some(250);
+        let mut st_one = pool.open_stream(&one_row_q, 10).await.unwrap();
+        assert!(st_one.next_batch().await.unwrap().is_some());
+        assert!(st_one.next_batch().await.unwrap().is_none());
+        let mut st_err = pool
+            .open_stream(&simple_select_query("SELECT 'FAIL_TX_STREAM'"), 10)
+            .await
+            .unwrap();
+        assert!(st_err.next_batch().await.is_err());
+        let mut bad_start_q = simple_select_query("SELECT $1");
+        bad_start_q.params = vec![Value::Record(vec![Value::Int4(1)])];
+        bad_start_q.param_types = vec![pgdorm_ir::PgType::Text];
+        assert!(pool.open_stream(&bad_start_q, 10).await.is_err());
+        let mut st2 = pool
+            .open_stream(&simple_select_query("SELECT 'SUSPEND_STREAM'"), 1)
+            .await
+            .unwrap();
+        let b = st2.next_batch().await.unwrap();
+        assert!(b.is_some());
+        st2.close();
+
+        // Pinned Tx in transaction mode: savepoint + timeout + stream drain + DROP TABLE
+        let mut tx = pool.begin(pgdorm_wire::TxOptions::default()).await.unwrap();
+        let _ = tx.query_compiled(&q).await.unwrap();
+        let sp = tx.savepoint().await.unwrap();
+        let temp_q = CompiledQuery::from_ddl_sql(
+            "CREATE TEMP TABLE stg (id int)".into(),
+            Some("stg".into()),
+        );
+        assert!(tx.query_compiled(&temp_q).await.is_err());
+        tx.rollback_to_savepoint(&sp).await.unwrap();
+        tx.start_stream(&q).await.unwrap();
+        let _ = tx.next_stream_batch(10).await.unwrap();
+        tx.start_stream(&simple_select_query("SELECT 'SUSPEND_STREAM'"))
+            .await
+            .unwrap();
+        tx.drain_active_stream().await.unwrap();
+        let _ = tx
+            .query_compiled(&CompiledQuery::from_ddl_sql("DROP TABLE stg".into(), None))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        pool.close();
+        drop(pool);
+
+        // Direct pool: savepoint temp init rollback + DROP TABLE clears temp cache
+        let direct_cfg = PgConfig::from_dsn(
+            &format!("postgresql://u:p@127.0.0.1:{port}/db"),
+            Some("my schema".into()),
+        )
+        .unwrap();
+        let direct_pool = PgPool::connect(direct_cfg, 1).await.unwrap();
+        let _ = direct_pool.query_compiled(&q).await.unwrap();
+        let mut dtx = direct_pool
+            .begin(pgdorm_wire::TxOptions::default())
+            .await
+            .unwrap();
+        let sp2 = dtx.savepoint().await.unwrap();
+        let _ = dtx.query_compiled(&temp_q).await.unwrap();
+        dtx.rollback_to_savepoint(&sp2).await.unwrap();
+        let sp3 = dtx.savepoint().await.unwrap();
+        let _ = dtx.query_compiled(&temp_q).await.unwrap();
+        dtx.release_savepoint(&sp3).await.unwrap();
+        dtx.commit().await.unwrap();
+        direct_pool.execute_simple("DROP TABLE stg").await.unwrap();
+        // Fill prepared-statement LRU cache (256) and trigger both in-batch & post-close evictions
+        let q_first = simple_select_query("SELECT 10000");
+        let _ = direct_pool.query_compiled(&q_first).await.unwrap();
+        let fill: Vec<CompiledQuery> = (10001..10260)
+            .map(|i| simple_select_query(&format!("SELECT {i}")))
+            .collect();
+        let _ = direct_pool.query_pipeline(&fill).await.unwrap();
+        let mut in_batch_evict = vec![simple_select_query("SELECT 10005")];
+        for i in 10260..10265 {
+            in_batch_evict.push(simple_select_query(&format!("SELECT {i}")));
+        }
+        let _ = direct_pool.query_pipeline(&in_batch_evict).await.unwrap();
+        direct_pool.close();
+        drop(direct_pool);
+        srv.abort();
+    });
+}
+
+#[test]
+fn cancelled_in_flight_tx_query_drains_pending_reply_cleanly() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let send_late = Arc::new(tokio::sync::Notify::new());
+        let send_late_srv = Arc::clone(&send_late);
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = read_startup(&mut s).await;
+            write_handshake(&mut s, "18.1").await;
+
+            // Wave 1 (cancelled by client while awaiting response)
+            let _ = read_until_sync(&mut s).await;
+            send_late_srv.notified().await;
+            let mut late = Vec::new();
+            put_msg(&mut late, b'1', &[]);
+            put_msg(&mut late, b't', &0i16.to_be_bytes());
+            late.extend_from_slice(&row_desc_single("v", 25, 0));
+            put_msg(&mut late, b'2', &[]);
+            late.extend_from_slice(&data_row_single_text("STALE_ROW"));
+            late.extend_from_slice(&command_complete_frame("SELECT 1"));
+            put_msg(&mut late, b'3', &[]);
+            late.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&late).await.unwrap();
+
+            // Wave 2 (fresh query after cancellation — must get FRESH_ROW, not STALE_ROW!)
+            let _ = read_until_sync(&mut s).await;
+            let mut fresh = Vec::new();
+            put_msg(&mut fresh, b'1', &[]);
+            put_msg(&mut fresh, b't', &0i16.to_be_bytes());
+            fresh.extend_from_slice(&row_desc_single("v", 25, 0));
+            put_msg(&mut fresh, b'2', &[]);
+            fresh.extend_from_slice(&data_row_single_text("FRESH_ROW"));
+            fresh.extend_from_slice(&command_complete_frame("SELECT 1"));
+            put_msg(&mut fresh, b'3', &[]);
+            fresh.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&fresh).await.unwrap();
+        });
+
+        let cfg =
+            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
+        let mut conn = PgConn::connect(&cfg).await.unwrap();
+        let q1 = simple_select_query("SELECT 'STALE_ROW'");
+        let _ = tokio::time::timeout(
+            Duration::from_millis(40),
+            conn.query_compiled(&q1, &FlushHooks::default()),
+        )
+        .await;
+        // Release the delayed response, then run a fresh query on the same connection
+        send_late.notify_one();
+        let q2 = simple_select_query("SELECT 'FRESH_ROW'");
+        let res = conn
+            .query_compiled(&q2, &FlushHooks::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            res.rows[0].decode_col(0).unwrap(),
+            Value::Text("FRESH_ROW".into())
+        );
         srv.await.unwrap();
     });
 }

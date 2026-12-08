@@ -22,6 +22,16 @@ impl PyTx {
     fn target(&self) -> ExecTarget {
         ExecTarget::Tx(Arc::clone(&self.inner))
     }
+
+    fn spawn_tx<'py, T, F, Fut>(&self, py: Python<'py>, f: F) -> PyResult<Bound<'py, PyAny>>
+    where
+        T: for<'a> IntoPyObject<'a> + Send + 'static,
+        F: FnOnce(Arc<AsyncMutex<PgTx>>) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = Result<T, pgdorm_wire::WireError>> + Send + 'static,
+    {
+        let tx = Arc::clone(&self.inner);
+        crate::spawn_py_future(py, async move { f(tx).await.map_err(wire_err_to_py) })
+    }
 }
 
 #[pymethods]
@@ -113,18 +123,12 @@ impl PyTx {
     }
 
     fn savepoint<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let tx = Arc::clone(&self.inner);
-        crate::spawn_py_future(py, async move {
-            let mut guard = tx.lock().await;
-            guard.savepoint().await.map_err(wire_err_to_py)
-        })
+        self.spawn_tx(py, |tx| async move { tx.lock().await.savepoint().await })
     }
 
     fn release_savepoint<'py>(&self, py: Python<'py>, name: String) -> PyResult<Bound<'py, PyAny>> {
-        let tx = Arc::clone(&self.inner);
-        crate::spawn_py_future(py, async move {
-            let mut guard = tx.lock().await;
-            guard.release_savepoint(&name).await.map_err(wire_err_to_py)
+        self.spawn_tx(py, |tx| async move {
+            tx.lock().await.release_savepoint(&name).await
         })
     }
 
@@ -133,13 +137,8 @@ impl PyTx {
         py: Python<'py>,
         name: String,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let tx = Arc::clone(&self.inner);
-        crate::spawn_py_future(py, async move {
-            let mut guard = tx.lock().await;
-            guard
-                .rollback_to_savepoint(&name)
-                .await
-                .map_err(wire_err_to_py)
+        self.spawn_tx(py, |tx| async move {
+            tx.lock().await.rollback_to_savepoint(&name).await
         })
     }
 
@@ -156,19 +155,11 @@ impl PyTx {
     }
 
     fn commit<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let tx = Arc::clone(&self.inner);
-        crate::spawn_py_future(py, async move {
-            let mut guard = tx.lock().await;
-            guard.commit().await.map_err(wire_err_to_py)
-        })
+        self.spawn_tx(py, |tx| async move { tx.lock().await.commit().await })
     }
 
     fn rollback<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let tx = Arc::clone(&self.inner);
-        crate::spawn_py_future(py, async move {
-            let mut guard = tx.lock().await;
-            guard.rollback().await.map_err(wire_err_to_py)
-        })
+        self.spawn_tx(py, |tx| async move { tx.lock().await.rollback().await })
     }
 }
 

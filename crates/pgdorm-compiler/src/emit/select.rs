@@ -144,7 +144,12 @@ pub(super) fn write_unnest_table(w: &mut SqlWriter, u: &UnnestTable) {
 
 pub(super) fn write_join_clause(w: &mut SqlWriter, j: &JoinClause) {
     w.push_str("\n");
-    w.push_str(j.kind.as_sql());
+    let cross_filtered = matches!(j.kind, JoinKind::Cross) && j.extra_filter.is_some();
+    w.push_str(if cross_filtered {
+        "JOIN"
+    } else {
+        j.kind.as_sql()
+    });
     if let Some(sub) = &j.lateral_subquery {
         w.push_str(" LATERAL ");
         w.with_indented_parens(|w| write_query_ast(w, sub));
@@ -189,14 +194,18 @@ pub(super) fn write_join_clause(w: &mut SqlWriter, j: &JoinClause) {
         }
         JoinCondition::OnExpr(expr) => {
             w.push_str(" ON ");
-            w.write_expr(expr, 0, true);
+            let prec = if j.extra_filter.is_some() { 2 } else { 0 };
+            w.write_expr(expr, prec, true);
             if let Some(extra) = &j.extra_filter {
                 w.push_str(" AND ");
                 w.write_expr(extra, 2, true);
             }
         }
         JoinCondition::None => {
-            if !matches!(j.kind, JoinKind::Cross) && j.lateral_subquery.is_some() {
+            if let Some(extra) = &j.extra_filter {
+                w.push_str(" ON ");
+                w.write_expr(extra, 0, true);
+            } else if !matches!(j.kind, JoinKind::Cross) && j.lateral_subquery.is_some() {
                 w.push_str(" ON TRUE");
             }
         }
@@ -331,23 +340,73 @@ fn hoist_windows_misc(expr: &Expr, hoisted: &mut Vec<(String, Expr)>) -> Expr {
     }
 }
 
-fn outer_projection_names(items: &[SelectItem]) -> Option<Vec<&str>> {
-    let mut names = Vec::new();
-    for item in items {
-        match item {
-            SelectItem::Distinct(_) => {}
-            SelectItem::Column(col) => names.push(col.name.as_str()),
+type OuterQualifyCols = Vec<(String, Option<String>)>;
+
+fn prepare_qualify_items(
+    stmt: &SelectStmt,
+    inner_stmt: &mut SelectStmt,
+) -> (Option<OuterQualifyCols>, SelectStmt) {
+    let mut seen: Vec<String> = Vec::new();
+    let mut outer_proj: Option<OuterQualifyCols> = Some(Vec::new());
+    for (idx, item) in inner_stmt.items.iter_mut().enumerate() {
+        let orig_name = match item {
+            SelectItem::Distinct(_) => continue,
+            SelectItem::Column(col) => col.name.clone(),
             SelectItem::Expr {
                 alias: Some(alias), ..
-            } => names.push(alias.as_str()),
+            } => alias.clone(),
             SelectItem::Expr {
                 expr: Expr::Column { name, .. },
                 alias: None,
-            } => names.push(name.as_str()),
-            SelectItem::Expr { alias: None, .. } => return None,
+            } => name.clone(),
+            SelectItem::Expr { alias: None, .. } => {
+                outer_proj = None;
+                continue;
+            }
+        };
+        if seen.iter().any(|s| s == &orig_name) {
+            let internal = format!("_q_c{idx}");
+            match item {
+                SelectItem::Column(col) => {
+                    *item = SelectItem::Expr {
+                        expr: Expr::Column {
+                            table: col.table.clone(),
+                            name: col.name.clone(),
+                        },
+                        alias: Some(internal.clone()),
+                    };
+                }
+                SelectItem::Expr { alias, .. } => *alias = Some(internal.clone()),
+                SelectItem::Distinct(_) => {}
+            }
+            if let Some(proj) = &mut outer_proj {
+                proj.push((internal, Some(orig_name)));
+            }
+        } else {
+            seen.push(orig_name.clone());
+            if let Some(proj) = &mut outer_proj {
+                proj.push((orig_name, None));
+            }
         }
     }
-    (!names.is_empty()).then_some(names)
+    let mut tail_stmt = stmt.clone();
+    for (idx, ob) in tail_stmt.order_by.iter_mut().enumerate() {
+        if !(ob.expr.is_none() && !ob.column.is_empty() && seen.contains(&ob.column)) {
+            let alias = format!("_q_o{idx}");
+            let expr = ob.expr.clone().unwrap_or_else(|| Expr::Column {
+                table: ob.table.clone(),
+                name: ob.column.clone(),
+            });
+            inner_stmt.items.push(SelectItem::Expr {
+                expr,
+                alias: Some(alias.clone()),
+            });
+            ob.table = None;
+            ob.column = alias;
+            ob.expr = None;
+        }
+    }
+    (outer_proj.filter(|p| !p.is_empty()), tail_stmt)
 }
 
 pub(super) fn write_select_with_qualify(
@@ -359,7 +418,15 @@ pub(super) fn write_select_with_qualify(
 ) {
     let mut hoisted = Vec::new();
     let rewritten = hoist_windows(qualify_expr, &mut hoisted);
-    if hoisted.is_empty() {
+    let mut inner_stmt = stmt.clone();
+    let orig_item_count = inner_stmt.items.len();
+    let (outer_proj, tail_stmt) = prepare_qualify_items(stmt, &mut inner_stmt);
+    let added_extra = !hoisted.is_empty() || inner_stmt.items.len() > orig_item_count;
+    let renamed_dups = outer_proj
+        .as_ref()
+        .is_some_and(|p| p.iter().any(|(_, a)| a.is_some()));
+
+    if !added_extra && !renamed_dups {
         w.push_str("SELECT *\nFROM ");
         w.with_indented_parens(|w| write_select_body(w, stmt, false, force_qualify, exists_one));
         w.push_str(" AS _q\nWHERE ");
@@ -368,14 +435,19 @@ pub(super) fn write_select_with_qualify(
         return;
     }
 
-    if let Some(names) = outer_projection_names(&stmt.items) {
+    if let Some(proj) = outer_proj {
         w.push_str("SELECT ");
-        w.write_sep(&names, ", ", |w, n| w.push_str(&quote_ident(n)));
+        w.write_sep(&proj, ", ", |w, (src, alias)| {
+            w.push_str(&quote_ident(src));
+            if let Some(a) = alias {
+                w.push_str(" AS ");
+                w.push_str(&quote_ident(a));
+            }
+        });
         w.push_str("\nFROM ");
     } else {
         w.push_str("SELECT *\nFROM ");
     }
-    let mut inner_stmt = stmt.clone();
     for (alias, win_expr) in hoisted {
         inner_stmt.items.push(SelectItem::Expr {
             expr: win_expr,
@@ -385,5 +457,5 @@ pub(super) fn write_select_with_qualify(
     w.with_indented_parens(|w| write_select_body(w, &inner_stmt, false, force_qualify, exists_one));
     w.push_str(" AS _q\nWHERE ");
     w.write_expr(&rewritten, 0, false);
-    write_select_tail(w, stmt, false);
+    write_select_tail(w, &tail_stmt, false);
 }

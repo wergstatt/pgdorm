@@ -24,8 +24,11 @@ pub use schema::{
     IndexMethod, PartitionSpec, PartitionStrategy, ReferentialAction, TableDef, TempMode,
     TemporalConstraint, UniqueConstraint,
 };
-pub use types::{PgType, RangeSubType};
-pub use value::{PgRange, Value};
+pub use types::{validate_custom_pg_type, validate_sql_ident_path, PgType, RangeSubType};
+pub use value::{
+    civil_from_pg_days, civil_from_pg_micros, format_inet_addr, PgRange, Value, PG_EPOCH_UNIX_DAYS,
+    PG_EPOCH_UNIX_SECS, PG_EPOCH_UNIX_US,
+};
 
 use thiserror::Error;
 
@@ -70,6 +73,9 @@ pub enum IrError {
 
     #[error("invalid partition strategy: {raw:?}")]
     InvalidPartitionStrategy { raw: String },
+
+    #[error("invalid custom PostgreSQL type: {raw:?}")]
+    InvalidCustomType { raw: String },
 }
 
 /// Server version capabilities negotiated during PostgreSQL startup handshake.
