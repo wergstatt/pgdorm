@@ -34,13 +34,6 @@ class _BookingWithRequiredRoomRow:
     room: _NestedRoomRow
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "JOIN ... ON (... OR ...) omits parentheses before AND <sti_filter> and CROSS JOIN drops "
-        "the STI extra_filter, leaking BankTransfer and VoucherPayment rows through CardPayment"
-    ),
-)
 async def test_join_on_or_predicate_and_cross_join_enforce_sti_variant_scope(
     dorm_seeded: DormSeededEnv,
 ) -> None:
@@ -124,13 +117,6 @@ async def test_merge_target_column_rhs_and_self_merge_preserve_target_alias(
     assert "t.floor + $1" in self_compiled.sql
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "FULL JOIN into nested .into(Model) skips the outer-join nullability check and hydrates "
-        "None into non-optional nested fields (_NestedRoomRow(room_id=None, number=None))"
-    ),
-)
 async def test_full_join_nested_into_enforces_optional_types(
     dorm_seeded: DormSeededEnv,
 ) -> None:
@@ -146,13 +132,6 @@ async def test_full_join_nested_into_enforces_optional_types(
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "insert_many(CleaningTask) skips CTI multi-table writable-CTE compilation and emits "
-        "inherited parent columns into ops.cleaning_task, failing with PG 42703"
-    ),
-)
 async def test_insert_many_on_cti_subtype_persists_parent_and_child_rows(
     dorm_db: TestDB,
 ) -> None:
@@ -204,13 +183,6 @@ async def test_unbound_ctes_in_exists_subquery_and_merge_are_hoisted(dorm_db: Te
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "on_conflict_do_update and Merge.when_matched_update allow overwriting immutable "
-        "created_at stamp columns in live PostgreSQL despite Update.set() forbidding it"
-    ),
-)
 async def test_upsert_and_merge_reject_overwriting_created_at_stamp(dorm_db: TestDB) -> None:
     seed = await seed_full_dorm(dorm_db)
     g0 = seed.guests[0]
@@ -252,13 +224,6 @@ async def test_upsert_and_merge_reject_overwriting_created_at_stamp(dorm_db: Tes
     assert merge_rejected
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Update.from_().returning(Target.col) emits unqualified RETURNING booking_id when the "
-        "FROM table shares the column name, failing on live PostgreSQL with 42702 ambiguous column"
-    ),
-)
 async def test_update_from_returning_target_column_qualifies_ambiguous_name(
     dorm_db: TestDB,
 ) -> None:
@@ -326,10 +291,6 @@ async def test_lateral_jsonb_filtered_order_by_unprojected_parent_column(
     assert len(rows) >= 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Select.join(..., on=..., require_using=True) ignores require_using=True and emits ON",
-)
 async def test_join_require_using_rejects_explicit_on_predicate(
     dorm_seeded: DormSeededEnv,
 ) -> None:

@@ -85,7 +85,7 @@ def cti_parent_joins(
     return tuple(joins)
 
 
-def _pairs_expr(pairs: tuple[tuple[str, str, str, str], ...]) -> Expr[bool]:
+def pairs_expr(pairs: tuple[tuple[str, str, str, str], ...]) -> Expr[bool]:
     return reduce(
         operator.and_,
         (
@@ -105,7 +105,7 @@ def _discriminated(spec: JoinSpec, tbl: AnyTable, anc: type[Table], qual: str) -
             f"discriminator on {anc.__name__!r}; outer-join {anc.__name__!r} instead"
         )
     disc = anc.__pg_columns__[info.disjoint.discriminator_col]._with_alias(qual)
-    pred = _pairs_expr(spec.predicate.pairs) & disc._eq_raw(info.disjoint.variant)
+    pred = pairs_expr(spec.predicate.pairs) & disc._eq_raw(info.disjoint.variant)
     return JoinSpec(
         kind=spec.kind,
         target=_ancestor_source(anc, qual),
@@ -129,7 +129,7 @@ def _inner_on_expr_join(
         )
     last = parents[-1]
     assert isinstance(last.predicate, OnJoin)
-    pred = _pairs_expr(last.predicate.pairs) & spec.predicate.expr
+    pred = pairs_expr(last.predicate.pairs) & spec.predicate.expr
     return (
         JoinSpec(kind=JoinKind.CROSS, target=spec.target, predicate=CrossJoin()),
         *parents[:-1],

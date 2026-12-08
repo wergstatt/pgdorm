@@ -16,7 +16,7 @@ from pgdorm._pgdorm import (
 )
 from pgdorm.enums import IsolationLevel, PoolMode, _require_enum
 from pgdorm.model import Table
-from pgdorm.query import Executable, HydrationTarget, Select
+from pgdorm.query import Executable, HydrationTarget, ReadQuery, Select
 from pgdorm.runtime._executors import RowStream, _ReadExecutor
 from pgdorm.runtime._pipeline import PipeHandle, Pipeline
 from pgdorm.runtime._split import (
@@ -95,7 +95,7 @@ class ReadPool(_ReadExecutor):
             default_schema: str | None = search_path
             wire_search_path: str | list[str] | None = search_path
         else:
-            schemas = list(search_path) if search_path is not None else []
+            schemas = list(search_path or ())
             default_schema = schemas[0] if len(schemas) == 1 else None
             wire_search_path = schemas or None
         wrapped_hook: Callable[[RustSession], Awaitable[None]] | None = None
@@ -138,39 +138,45 @@ class ReadPool(_ReadExecutor):
         rust_tx = await self._rust.begin(read_only=True)
         try:
             results = await rust_tx.execute_pipeline(
-                [compiled],
-                commit=True,
-                hydrate_classes=[hydrate_cls],
+                [compiled], commit=True, hydrate_classes=[hydrate_cls]
             )
         except BaseException:
             await rust_tx.rollback()
             raise
-        rows, _ = results[0]
-        return rows
+        return results[0][0]
+
+    async def _run_in_ro[R](self, fn: Callable[[RustPool | RustTx], Awaitable[R]]) -> R:
+        if not self._read_only_wrap:
+            return await fn(self._rust)
+        async with self.read_transaction() as tx:
+            return await fn(tx._rust)
 
     async def _run_read_json(
         self, compiled: RustCompiledQuery, *, single_object: bool, server_mode: bool = False
     ) -> bytes:
-        if not self._read_only_wrap:
-            return await self._rust.execute_json(compiled, single_object, server_mode)
-        async with self.read_transaction() as tx:
-            return await tx._rust.execute_json(compiled, single_object, server_mode)
+        return await self._run_in_ro(lambda r: r.execute_json(compiled, single_object, server_mode))
 
     async def _run_read_arrow(self, compiled: RustCompiledQuery) -> ArrowStream:
-        if not self._read_only_wrap:
-            return await _ReadExecutor._run_read_arrow(self, compiled)
-        async with self.read_transaction() as tx:
-            return await tx._rust.execute_arrow(compiled)
+        return await self._run_in_ro(lambda r: r.execute_arrow(compiled))
 
     async def _run_copy_to_arrow(
         self, copy_sql: str, col_specs: list[tuple[str, RustPgType]], *, batch_size: int
     ) -> ArrowStream:
-        if not self._read_only_wrap:
-            return await _ReadExecutor._run_copy_to_arrow(
-                self, copy_sql, col_specs, batch_size=batch_size
-            )
-        async with self.read_transaction() as tx:
-            return await tx._rust.copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
+        return await self._run_in_ro(
+            lambda r: r.copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
+        )
+
+    async def _run_nested_json(
+        self,
+        parent: RustCompiledQuery,
+        child: RustCompiledQuery,
+        on: tuple[str, str],
+        alias: str,
+        omit_child_fk: bool,
+    ) -> bytes:
+        return await self._run_in_ro(
+            lambda r: r.execute_nested_json(parent, child, on, alias, omit_child_fk)
+        )
 
     def _stream_compiled[RetT](
         self,
@@ -194,15 +200,14 @@ class ReadPool(_ReadExecutor):
 
         async def _close() -> None:
             if tx_box:
-                await tx_box.pop().commit()
+                await tx_box.pop().rollback()
 
         return RowStream(_open, on_close=_close)
 
     def set_telemetry(self, hook: TelemetryHook | None) -> None:
-        if hook is None:
-            self._rust.set_telemetry_callback(None)
-        else:
-            self._rust.set_telemetry_callback(lambda raw: hook.on_flush(wire_flush_from_raw(raw)))
+        self._rust.set_telemetry_callback(
+            None if hook is None else (lambda raw: hook.on_flush(wire_flush_from_raw(raw)))
+        )
 
     def stats(self) -> PoolStats:
         return PoolStats.from_raw(self._rust.stats())
@@ -263,11 +268,14 @@ class ReadPool(_ReadExecutor):
         buffers: bool = False,
     ) -> ExplainPlan:
         compiled = self._compile(stmt)
+        if self._read_only_wrap and not isinstance(stmt, ReadQuery):
+            rust_tx = await self._rust.begin(read_only=True)
+            try:
+                await rust_tx.execute_compiled(compiled)
+            finally:
+                await rust_tx.rollback()
         raw_json = await self._rust.explain_compiled(
-            compiled,
-            disable_seqscan=disable_seqscan,
-            analyze=analyze,
-            buffers=buffers,
+            compiled, disable_seqscan=disable_seqscan, analyze=analyze, buffers=buffers
         )
         return ExplainPlan(compiled.sql, raw_json)
 
@@ -302,26 +310,16 @@ class ReadPool(_ReadExecutor):
             parents = await tx.all(parent_stmt)
             if not parents or not relations:
                 await rust_tx.commit()
-                return SplitResult(
-                    parents=tuple(parents),
-                    children={r.name: {} for r in relations},
-                )
-            child_specs = build_child_queries(parents, relations)
+                return SplitResult(parents=tuple(parents), children={r.name: {} for r in relations})
             handles: list[tuple[SplitRelationProto, PipeHandle[Table]]] = []
             async with _PipelineContext(
                 Pipeline(
-                    rust_tx,
-                    search_path=self._search_path,
-                    pool_mode=self._pool_mode,
-                    commit=True,
+                    rust_tx, search_path=self._search_path, pool_mode=self._pool_mode, commit=True
                 )
             ) as pipe:
-                for rel, q in child_specs:
-                    handles.append((rel, pipe.add(q)))
+                handles = [(rel, pipe.add(q)) for rel, q in build_child_queries(parents, relations)]
             grouped = group_split_children(
-                parents,
-                [(rel, h.all()) for rel, h in handles],
-                dedup=dedup,
+                parents, [(rel, h.all()) for rel, h in handles], dedup=dedup
             )
             return SplitResult(parents=tuple(parents), children=grouped)
         except BaseException:

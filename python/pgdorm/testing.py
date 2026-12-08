@@ -79,9 +79,11 @@ class PgContainerInfo:
 
     @property
     def dsn(self) -> str:
-        if self.dsn_override is not None:
-            return self.dsn_override
-        return f"postgresql://{self.user}:{self.password}@{self.host}:{self.port}/{self.database}"
+        return (
+            self.dsn_override
+            if self.dsn_override is not None
+            else f"postgresql://{self.user}:{self.password}@{self.host}:{self.port}/{self.database}"
+        )
 
     @property
     def pool_mode(self) -> pgdorm.enums.PoolMode:
@@ -155,77 +157,70 @@ def _format_type_name(val: SnapshotValue) -> str:
 
 
 @singledispatch
-def _format_value(val: SnapshotValue, indent: int = 0) -> str:
-    _ = indent
+def _format_value(val: SnapshotValue, _indent: int = 0) -> str:
     return repr(val)
 
 
 @_format_value.register(Table)
 def _(val: Table, indent: int = 0) -> str:
-    pad, inner_pad = " " * indent, " " * (indent + 2)
+    pad, inner = " " * indent, " " * (indent + 2)
     cls = type(val)
-    lines = [f"{cls.__name__}("]
-    for col_name in cls.__pg_column_order__:
-        c = cls.__pg_columns__[col_name]
-        v: SnapshotValue = getattr(val, c.slot_name)
-        lines.append(
-            f"{inner_pad}{col_name}: {_format_type_name(v)} = {_format_value(v, indent + 2)},"
-        )
-    lines.append(f"{pad})")
-    return "\n".join(lines)
+    body = [
+        f"{inner}{n}: {_format_type_name(v := getattr(val, cls.__pg_columns__[n].slot_name))} "
+        f"= {_format_value(v, indent + 2)},"
+        for n in cls.__pg_column_order__
+    ]
+    return "\n".join([f"{cls.__name__}(", *body, f"{pad})"])
 
 
 @_format_value.register(Range)
 def _(val: Range[PgValue], indent: int = 0) -> str:
     if val.empty:
         return "Range(empty)"
-    lb = "[" if val.lower_inc else "("
-    ub = "]" if val.upper_inc else ")"
+    lb, ub = "[" if val.lower_inc else "(", "]" if val.upper_inc else ")"
     return f"Range({lb}{_format_value(val.lower, indent)}, {_format_value(val.upper, indent)}{ub})"
 
 
 @_format_value.register(Enum)
-def _(val: Enum, indent: int = 0) -> str:
-    _ = indent
+def _(val: Enum, _indent: int = 0) -> str:
     return f"{type(val).__name__}.{val.name}"
 
 
 @_format_value.register(UUID)
-def _(val: UUID, indent: int = 0) -> str:
-    _ = indent
+def _(val: UUID, _indent: int = 0) -> str:
     return f"<UUID(v{val.version})>"
 
 
 @_format_value.register(datetime)
-def _(val: datetime, indent: int = 0) -> str:
-    _ = indent
+def _(val: datetime, _indent: int = 0) -> str:
     if val.tzinfo is None:
         return "<datetime(naive)>"
-    tz = "UTC" if val.tzinfo == UTC else str(val.tzinfo)
-    return f"<datetime({tz})>"
+    return f"<datetime({'UTC' if val.tzinfo == UTC else val.tzinfo})>"
 
 
 @_format_value.register(ExplainPlan)
 def _(val: ExplainPlan, indent: int = 0) -> str:
-    pad, inner_pad = " " * indent, " " * (indent + 2)
-    norm_sql = normalize_sql_for_docs(val.sql)
-    sql_lines = "\n".join(f"{inner_pad}  {ln}" if ln else "" for ln in norm_sql.splitlines())
-    tree_lines = "\n".join(f"{inner_pad}  {ln}" for ln in val.format_structure().splitlines())
-    return f"ExplainPlan(\n{inner_pad}sql:\n{sql_lines}\n{inner_pad}plan:\n{tree_lines}\n{pad})"
+    pad, inner = " " * indent, " " * (indent + 2)
+    sql_lines = "\n".join(
+        f"{inner}  {ln}" if ln else "" for ln in normalize_sql_for_docs(val.sql).splitlines()
+    )
+    tree_lines = "\n".join(f"{inner}  {ln}" for ln in val.format_structure().splitlines())
+    return f"ExplainPlan(\n{inner}sql:\n{sql_lines}\n{inner}plan:\n{tree_lines}\n{pad})"
 
 
 @_format_value.register(Trace)
 def _(val: Trace, indent: int = 0) -> str:
-    pad, inner_pad = " " * indent, " " * (indent + 2)
+    pad, inner = " " * indent, " " * (indent + 2)
     lines = [f"Trace(rtts={val.rtts}, statements={val.statement_count}, flushes=["]
     for ev in val.events:
-        lines.append(f"{inner_pad}Wave(sync={ev.sync_count}, sql=[")
+        lines.append(f"{inner}Wave(sync={ev.sync_count}, sql=[")
         for st in ev.statements:
-            norm = normalize_sql_for_docs(st.sql)
-            indented = "\n".join(f"{inner_pad}    {ln}" if ln else "" for ln in norm.splitlines())
-            lines.append(f"{inner_pad}  ---")
-            lines.append(indented)
-        lines.append(f"{inner_pad}]),")
+            indented = "\n".join(
+                f"{inner}    {ln}" if ln else ""
+                for ln in normalize_sql_for_docs(st.sql).splitlines()
+            )
+            lines.extend((f"{inner}  ---", indented))
+        lines.append(f"{inner}]),")
     lines.append(f"{pad}])")
     return "\n".join(lines)
 
@@ -234,16 +229,12 @@ def _(val: Trace, indent: int = 0) -> str:
 def _(val: list[SnapshotValue], indent: int = 0) -> str:
     if not val:
         return "[]"
-    match val[0]:
-        case Table():
-            pad, inner_pad = " " * indent, " " * (indent + 2)
-            lines = ["["]
-            for item in val:
-                lines.append(f"{inner_pad}{_format_value(item, indent + 2)},")
-            lines.append(f"{pad}]")
-            return "\n".join(lines)
-        case _:
-            return "[" + ", ".join(_format_value(x, indent) for x in val) + "]"
+    if isinstance(val[0], Table):
+        pad, inner = " " * indent, " " * (indent + 2)
+        return "\n".join(
+            ["[", *(f"{inner}{_format_value(x, indent + 2)}," for x in val), f"{pad}]"]
+        )
+    return "[" + ", ".join(_format_value(x, indent) for x in val) + "]"
 
 
 @_format_value.register(tuple)
@@ -300,25 +291,19 @@ def postgres_container(
         _lazy_docker: DockerClient | None = None
 
         def __init__(self) -> None:
-            self.env = {}
-            self.ports = {}
-            self.volumes = {}
-            self.tmpfs = {}
+            self.env, self.ports, self.volumes, self.tmpfs, self._kwargs = {}, {}, {}, {}, {}
             self.image = testcontainers_config.hub_image_name_prefix + image
-            self._container = None
             self._command = command
-            self._name = None
-            self._network = None
-            self._network_aliases = None
-            self._kwargs = {}
-            self._wait_strategy = None
-            self._cached_container_info = None
+            self._container = self._name = self._network = self._network_aliases = None
+            self._wait_strategy = self._cached_container_info = None
             self._transferable_specs = []
-            self.username = username
-            self.password = password
-            self.dbname = dbname
-            self.port = 5432
-            self.driver = ""
+            self.username, self.password, self.dbname, self.port, self.driver = (
+                username,
+                password,
+                dbname,
+                5432,
+                "",
+            )
             self.with_exposed_ports(self.port)
 
         def get_docker_client(self) -> DockerClient:

@@ -45,7 +45,7 @@ class UnnestSource:
         )
 
     def as_(self, alias: str) -> UnnestSource:
-        if not alias or not alias.strip():
+        if not alias.strip():
             raise QueryBuildError("UnnestSource.as_(alias) requires a non-empty alias")
         return replace(self, alias=alias)
 
@@ -60,9 +60,8 @@ class UnnestSource:
     def col(self, col_name: str, py_type: None = None) -> Expr[PgValue]: ...
 
     def col[R: PgValue](
-        self, col_name: str, py_type: type[R] | None = None
+        self, col_name: str, _py_type: type[R] | None = None
     ) -> Expr[R] | Expr[PgValue]:
-        _ = py_type
         if col_name != "ord" and col_name not in self.columns:
             raise QueryBuildError(
                 f"Unknown column {col_name!r} on UnnestSource {self.alias!r}; "
@@ -89,12 +88,9 @@ def _infer_col_type(col_name: str, values: Sequence[PgValue]) -> RustPgType:
 
 
 def unnest(**cols: Sequence[PgValue]) -> UnnestSource:
-    """Build a typed `unnest($1::T[], ...) WITH ORDINALITY` table source for `SELECT`/`JOIN`."""
     if not cols:
         raise QueryBuildError("pg.unnest(...) requires at least one column sequence")
-    col_names: list[str] = []
-    col_types: list[RustPgType] = []
-    col_arrays: list[tuple[PgValue, ...]] = []
+    col_names, col_types, col_arrays = [], [], []
     expected_len: int | None = None
     for name, raw_vals in cols.items():
         if isinstance(raw_vals, (str, bytes, bytearray)) or not isinstance(raw_vals, Sequence):
@@ -113,9 +109,7 @@ def unnest(**cols: Sequence[PgValue]) -> UnnestSource:
         col_types.append(_infer_col_type(name, vals))
         col_arrays.append(vals)
     return UnnestSource(
-        columns=tuple(col_names),
-        column_types=tuple(col_types),
-        column_arrays=tuple(col_arrays),
+        columns=tuple(col_names), column_types=tuple(col_types), column_arrays=tuple(col_arrays)
     )
 
 
@@ -241,35 +235,29 @@ class _FkCandidate:
     lint_msg: str | None
 
     def describe(self) -> str:
-        if self.fk_owner_qual == self.target_table:
-            return (
-                f"{self.target_table}({', '.join(self.target_cols)}) -> "
-                f"{self.left_table}({', '.join(self.left_cols)})"
-            )
-        return (
-            f"{self.left_table}({', '.join(self.left_cols)}) -> "
-            f"{self.target_table}({', '.join(self.target_cols)})"
+        a, ac, b, bc = (
+            (self.target_table, self.target_cols, self.left_table, self.left_cols)
+            if self.fk_owner_qual == self.target_table
+            else (self.left_table, self.left_cols, self.target_table, self.target_cols)
         )
+        return f"{a}({', '.join(ac)}) -> {b}({', '.join(bc)})"
 
 
 def _is_fk_indexed(table: AnyTable, fk: ResolvedForeignKey) -> bool:
     if fk.auto_index:
         return True
     fk_cols = fk.columns
-    pk_cols = tuple(n for n in table.__pg_column_order__ if table.__pg_columns__[n].primary_key)
-    if len(fk_cols) <= len(pk_cols) and pk_cols[: len(fk_cols)] == fk_cols:
-        return True
-    for uq in table.__pg_resolved_uniques__:
-        if len(fk_cols) <= len(uq.columns) and uq.columns[: len(fk_cols)] == fk_cols:
-            return True
-    for idx in table.__pg_resolved_indexes__:
-        if (
-            idx.where_sql is None
-            and len(fk_cols) <= len(idx.columns)
-            and idx.columns[: len(fk_cols)] == fk_cols
-        ):
-            return True
-    return len(fk_cols) == 1 and table.__pg_columns__[fk_cols[0]].unique
+    n = len(fk_cols)
+    pk = tuple(c for c in table.__pg_column_order__ if table.__pg_columns__[c].primary_key)
+    return (
+        pk[:n] == fk_cols
+        or any(uq.columns[:n] == fk_cols for uq in table.__pg_resolved_uniques__)
+        or any(
+            idx.where_sql is None and idx.columns[:n] == fk_cols
+            for idx in table.__pg_resolved_indexes__
+        )
+        or (n == 1 and table.__pg_columns__[fk_cols[0]].unique)
+    )
 
 
 def _qualifier_of(table_like: AnyTable) -> str:
@@ -277,8 +265,7 @@ def _qualifier_of(table_like: AnyTable) -> str:
 
 
 def _base_table(table_like: AnyTable) -> AnyTable:
-    base, _ = unwrap_table_alias(table_like)
-    return base
+    return unwrap_table_alias(table_like)[0]
 
 
 def has_fk_relation(existing_tables: tuple[AnyTable, ...], target: AnyTable) -> bool:
@@ -286,90 +273,64 @@ def has_fk_relation(existing_tables: tuple[AnyTable, ...], target: AnyTable) -> 
     return bool(_fk_candidates(existing_tables, target))
 
 
+def _child_fk_candidates(
+    left_base: AnyTable, left_qual: str, owner_base: AnyTable, owner_qual: str
+) -> list[_FkCandidate]:
+    left_key = (left_base.__pg_schema__, left_base.__pg_table__)
+    return [
+        _FkCandidate(
+            left_table=left_qual,
+            left_cols=fk.ref_columns,
+            target_table=owner_qual,
+            target_cols=fk.columns,
+            fk_owner_qual=owner_qual,
+            fk_local_cols=fk.columns,
+            lint_msg=None
+            if _is_fk_indexed(owner_base, fk)
+            else (
+                f"JoinLint: joining {left_qual!r} -> {owner_qual!r} on unindexed FK "
+                f"({', '.join(fk.columns)}). Enable auto_index=True or call "
+                ".allow_seq_scan(reason=...)."
+            ),
+        )
+        for fk in owner_base.__pg_resolved_fks__
+        if (fk.ref_schema, fk.ref_table) == left_key
+    ]
+
+
 def _fk_candidates(existing_tables: tuple[AnyTable, ...], target: AnyTable) -> list[_FkCandidate]:
-    target_base = _base_table(target)
-    target_qual = _qualifier_of(target)
-    candidates: list[_FkCandidate] = []
-    for left in existing_tables:
-        candidates.extend(_ancestor_fk_candidates(left, target))
-        left_base = _base_table(left)
-        left_qual = _qualifier_of(left)
-        for fk in target_base.__pg_resolved_fks__:
-            if (fk.ref_schema, fk.ref_table) == (left_base.__pg_schema__, left_base.__pg_table__):
-                lint_msg = (
-                    None
-                    if _is_fk_indexed(target_base, fk)
-                    else (
-                        f"JoinLint: joining {left_qual!r} -> {target_qual!r} "
-                        f"on unindexed FK ({', '.join(fk.columns)}). Enable auto_index=True or "
-                        "call .allow_seq_scan(reason=...)."
-                    )
-                )
-                candidates.append(
-                    _FkCandidate(
-                        left_table=left_qual,
-                        left_cols=fk.ref_columns,
-                        target_table=target_qual,
-                        target_cols=fk.columns,
-                        fk_owner_qual=target_qual,
-                        fk_local_cols=fk.columns,
-                        lint_msg=lint_msg,
-                    )
-                )
-
-        for fk in left_base.__pg_resolved_fks__:
-            if (fk.ref_schema, fk.ref_table) == (
-                target_base.__pg_schema__,
-                target_base.__pg_table__,
-            ):
-                candidates.append(
-                    _FkCandidate(
-                        left_table=left_qual,
-                        left_cols=fk.columns,
-                        target_table=target_qual,
-                        target_cols=fk.ref_columns,
-                        fk_owner_qual=left_qual,
-                        fk_local_cols=fk.columns,
-                        lint_msg=None,
-                    )
-                )
-
-    return candidates
-
-
-def _ancestor_fk_candidates(left: AnyTable, target: AnyTable) -> list[_FkCandidate]:
-    """Foreign keys a joined-table subtype inherits: they live on its ancestors' tables."""
     target_base, target_alias = unwrap_table_alias(target)
-    left_base = _base_table(left)
-    left_qual = _qualifier_of(left)
-    out: list[_FkCandidate] = []
+    target_qual = target_alias or target_base.__pg_table__
+    target_key = (target_base.__pg_schema__, target_base.__pg_table__)
+    ancestors: list[tuple[AnyTable, str]] = []
     cur = target_base
     while isinstance(cur.__pg_inheritance__, CtiSubtypeInfo):
         anc = cur = cur.__pg_inheritance__.parent
-        if anc is left_base:
-            continue
-        anc_qual = cti_qualifier(target_alias, anc.__pg_table__, target_base.__pg_table__)
-        for fk in anc.__pg_resolved_fks__:
-            if (fk.ref_schema, fk.ref_table) != (left_base.__pg_schema__, left_base.__pg_table__):
-                continue
-            out.append(
-                _FkCandidate(
-                    left_table=left_qual,
-                    left_cols=fk.ref_columns,
-                    target_table=anc_qual,
-                    target_cols=fk.columns,
-                    fk_owner_qual=anc_qual,
-                    fk_local_cols=fk.columns,
-                    lint_msg=None
-                    if _is_fk_indexed(anc, fk)
-                    else (
-                        f"JoinLint: joining {left_qual!r} -> {anc_qual!r} on unindexed FK "
-                        f"({', '.join(fk.columns)}). Enable auto_index=True or call "
-                        ".allow_seq_scan(reason=...)."
-                    ),
-                )
+        ancestors.append(
+            (anc, cti_qualifier(target_alias, anc.__pg_table__, target_base.__pg_table__))
+        )
+    candidates: list[_FkCandidate] = []
+    for left in existing_tables:
+        left_base = _base_table(left)
+        left_qual = _qualifier_of(left)
+        for anc, anc_qual in ancestors:
+            if anc is not left_base:
+                candidates.extend(_child_fk_candidates(left_base, left_qual, anc, anc_qual))
+        candidates.extend(_child_fk_candidates(left_base, left_qual, target_base, target_qual))
+        candidates.extend(
+            _FkCandidate(
+                left_table=left_qual,
+                left_cols=fk.columns,
+                target_table=target_qual,
+                target_cols=fk.ref_columns,
+                fk_owner_qual=left_qual,
+                fk_local_cols=fk.columns,
+                lint_msg=None,
             )
-    return out
+            for fk in left_base.__pg_resolved_fks__
+            if (fk.ref_schema, fk.ref_table) == target_key
+        )
+    return candidates
 
 
 def _via_parent_hint(
@@ -420,9 +381,11 @@ def _filter_via_candidates(
 
 
 def _physical_columns(table: AnyTable) -> Collection[str]:
-    if isinstance(table.__pg_inheritance__, CtiSubtypeInfo):
-        return table.__pg_own_columns__
-    return table.__pg_columns__
+    return (
+        table.__pg_own_columns__
+        if isinstance(table.__pg_inheritance__, CtiSubtypeInfo)
+        else table.__pg_columns__
+    )
 
 
 def _using_cols_unambiguous(

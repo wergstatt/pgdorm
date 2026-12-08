@@ -41,9 +41,7 @@ from pgdorm.query._select_cols import SelectedExprs
 
 
 def resolve_schema(tbl: AnyTable, search_path: str | None) -> str | None:
-    if tbl.__pg_temp_mode__ is not None:
-        return "pg_temp"
-    return tbl.__pg_schema__ or search_path
+    return "pg_temp" if tbl.__pg_temp_mode__ is not None else (tbl.__pg_schema__ or search_path)
 
 
 def compile_type_table_seed(
@@ -78,33 +76,26 @@ def compile_create_partition(
 
 
 def and_filter(base: Expr[bool] | None, extra: Expr[bool] | None) -> Expr[bool] | None:
-    if base is None:
-        return extra
-    if extra is None:
-        return base
-    return base & extra
+    if base is None or extra is None:
+        return extra if base is None else base
+    combined = base & extra
+    subs = (*getattr(base, "_subqueries", ()), *getattr(extra, "_subqueries", ()))
+    return _SubqueryExpr(combined._rust, subqueries=subs) if subs else combined
 
 
 def relation_filter(
-    tbl: AnyTable,
-    *,
-    qualifier: str | None = None,
-    include_user_filters: bool = True,
+    tbl: AnyTable, *, qualifier: str | None = None, include_user_filters: bool = True
 ) -> Expr[bool] | None:
-    """Return implicit default predicates for `tbl` (STI discriminator + `default_filter`s)."""
     combined: Expr[bool] | None = None
-    if isinstance(tbl.__pg_inheritance__, StiVariantInfo):
-        sti_info = tbl.__pg_inheritance__
+    if isinstance(sti_info := tbl.__pg_inheritance__, StiVariantInfo):
         col = tbl.__pg_columns__[sti_info.discriminator_col]
-        if qualifier is not None:
-            col = col._with_alias(qualifier)
-        combined = col._eq_raw(sti_info.variant)
+        combined = (col._with_alias(qualifier) if qualifier is not None else col)._eq_raw(
+            sti_info.variant
+        )
     if include_user_filters and tbl.__pg_filters__:
         target: AnyTable = tbl.alias(qualifier) if qualifier is not None else tbl
         for fn in tbl.__pg_filters__:
-            pred = fn(target)
-            if pred is not None:
-                combined = and_filter(combined, pred)
+            combined = and_filter(combined, fn(target))
     return combined
 
 
@@ -141,52 +132,54 @@ def _compile_nearest_arm(
 def _compile_lateral_subquery(
     sub: object, *, search_path: str | None, unfiltered_reason: str | None = None
 ) -> RustCompiledQuery:
-    if isinstance(sub, AsofLateralSpec):
-        ob = OrderSpec(
-            table=column_qualifier(sub.target.table, sub.target.alias, sub.order_col),
-            column=sub.order_col,
-            descending=sub.descending,
-        )
-        asof_sel: Select[object] = Select(
-            _source=sub.target,
-            _joins=cti_parent_joins(sub.target.table, sub.target.alias, using=True),
-            _filter=sub.predicate,
-            _order_by=(ob,),
-            _limit=1,
-            _unfiltered_reason=unfiltered_reason,
-        )
-        return compile_select(asof_sel, search_path=search_path)
-    if isinstance(sub, NearestLateralSpec):
-        le_arm = _compile_nearest_arm(
-            sub,
-            sub.le_predicate,
-            sub.le_dist,
-            descending=True,
-            search_path=search_path,
-            unfiltered_reason=unfiltered_reason,
-        )
-        gt_arm = _compile_nearest_arm(
-            sub,
-            sub.gt_predicate,
-            sub.gt_dist,
-            descending=False,
-            search_path=search_path,
-            unfiltered_reason=unfiltered_reason,
-        )
-        return RustCompiledQuery.compile_set_op(
-            SetOpKind.UNION_ALL,
-            le_arm,
-            gt_arm,
-            [
-                OrderSpec(table=None, column="_pgdorm_dist", descending=False),
-                OrderSpec(table=None, column=sub.order_col, descending=False),
-            ],
-            sub.k,
-            None,
-        )
-    if isinstance(sub, Select):
-        return compile_select(sub, search_path=search_path)
-    raise TypeError(f"pg.lateral() expects a Select query, got {type(sub).__name__}")
+    match sub:
+        case AsofLateralSpec():
+            ob = OrderSpec(
+                table=column_qualifier(sub.target.table, sub.target.alias, sub.order_col),
+                column=sub.order_col,
+                descending=sub.descending,
+            )
+            asof_sel: Select[object] = Select(
+                _source=sub.target,
+                _joins=cti_parent_joins(sub.target.table, sub.target.alias, using=True),
+                _filter=sub.predicate,
+                _order_by=(ob,),
+                _limit=1,
+                _unfiltered_reason=unfiltered_reason,
+            )
+            return compile_select(asof_sel, search_path=search_path)
+        case NearestLateralSpec():
+            le_arm = _compile_nearest_arm(
+                sub,
+                sub.le_predicate,
+                sub.le_dist,
+                descending=True,
+                search_path=search_path,
+                unfiltered_reason=unfiltered_reason,
+            )
+            gt_arm = _compile_nearest_arm(
+                sub,
+                sub.gt_predicate,
+                sub.gt_dist,
+                descending=False,
+                search_path=search_path,
+                unfiltered_reason=unfiltered_reason,
+            )
+            return RustCompiledQuery.compile_set_op(
+                SetOpKind.UNION_ALL,
+                le_arm,
+                gt_arm,
+                [
+                    OrderSpec(table=None, column="_pgdorm_dist", descending=False),
+                    OrderSpec(table=None, column=sub.order_col, descending=False),
+                ],
+                sub.k,
+                None,
+            )
+        case Select():
+            return compile_select(sub, search_path=search_path)
+        case _:
+            raise TypeError(f"pg.lateral() expects a Select query, got {type(sub).__name__}")
 
 
 def _compile_join_spec(
@@ -195,40 +188,44 @@ def _compile_join_spec(
     search_path: str | None,
     include_user_filters: bool = True,
     unfiltered_reason: str | None = None,
-) -> JoinCompileSpec:
-    spec = JoinCompileSpec(kind=j.kind)
+) -> tuple[JoinCompileSpec, Expr[bool] | None]:
+    rel_f: Expr[bool] | None = None
     match j.target:
         case TableSource(table=j_tbl, alias=j_alias):
             rel_f = relation_filter(
                 j_tbl, qualifier=j_alias, include_user_filters=include_user_filters
             )
-            spec = replace(
-                spec,
+            spec = JoinCompileSpec(
+                kind=j.kind,
                 schema=resolve_schema(j_tbl, search_path),
                 table=j_tbl.__pg_table__,
                 alias=j_alias,
-                extra_filter=rel_f._rust if rel_f is not None else None,
             )
         case CteSource(name=cte_name):
-            spec = replace(spec, table=cte_name)
+            spec = JoinCompileSpec(kind=j.kind, table=cte_name)
         case LateralSource(subquery=sub, alias=lat_alias):
             compiled_lat = _compile_lateral_subquery(
                 sub, search_path=search_path, unfiltered_reason=unfiltered_reason
             )
-            spec = replace(spec, alias=lat_alias, lateral_subquery=compiled_lat)
+            spec = JoinCompileSpec(kind=j.kind, alias=lat_alias, lateral_subquery=compiled_lat)
         case UnnestSource() as u:
-            spec = replace(spec, alias=u.alias, unnest=u._to_compile_spec())
+            spec = JoinCompileSpec(kind=j.kind, alias=u.alias, unnest=u._to_compile_spec())
         case _:
             assert_never(j.target)
     match j.predicate:
         case UsingJoin(cols=ucols):
-            return replace(spec, using_cols=list(ucols))
+            return replace(spec, using_cols=list(ucols)), None
         case OnJoin(pairs=opairs):
-            return replace(spec, on_pairs=[JoinOnPairSpec.from_tuple(p) for p in opairs])
+            return replace(
+                spec,
+                on_pairs=[JoinOnPairSpec.from_tuple(p) for p in opairs],
+                extra_filter=rel_f._rust if rel_f is not None else None,
+            ), None
         case OnExprJoin(expr=oexpr):
-            return replace(spec, on_expr=oexpr._rust)
+            on_rust = oexpr._rust if rel_f is None else (oexpr & rel_f)._rust
+            return replace(spec, on_expr=on_rust), None
         case CrossJoin():
-            return spec
+            return spec, rel_f
         case _:
             assert_never(j.predicate)
 
@@ -334,6 +331,15 @@ def _resolve_projection(
             assert_never(stmt._projection)
 
 
+def compile_table_select(
+    tbl: AnyTable, *, search_path: str | None, unfiltered_reason: str | None = None
+) -> RustCompiledQuery:
+    return compile_select(
+        Select(_source=TableSource(table=tbl), _unfiltered_reason=unfiltered_reason),
+        search_path=search_path,
+    )
+
+
 def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> RustCompiledQuery:
     _check_join_lint(stmt)
 
@@ -343,19 +349,18 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
     )
     eff_filter = _apply_semi_joins(stmt, eff_filter, search_path=search_path)
     cols, select_exprs = _resolve_projection(stmt, tbl, table_alias)
-    joins_spec = (
-        [
-            _compile_join_spec(
+    joins_spec: list[JoinCompileSpec] | None = None
+    if stmt._joins:
+        joins_spec = []
+        for j in stmt._joins:
+            jspec, cross_f = _compile_join_spec(
                 j,
                 search_path=search_path,
                 include_user_filters=use_user_filters,
                 unfiltered_reason=stmt._unfiltered_reason,
             )
-            for j in stmt._joins
-        ]
-        if stmt._joins
-        else None
-    )
+            joins_spec.append(jspec)
+            eff_filter = and_filter(eff_filter, cross_f)
     return RustCompiledQuery.compile_select(
         SelectCompileSpec(
             schema=schema,
@@ -380,29 +385,49 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
     )
 
 
+class _SubqueryExpr[T](Expr[T]):
+    __slots__ = ("_subqueries",)
+    _subqueries: tuple[Select[object], ...]
+
+    def __init__(
+        self,
+        rust: RustExpr,
+        *,
+        subqueries: tuple[Select[object], ...],
+        pg_type: str | None = None,
+    ) -> None:
+        super().__init__(rust, pg_type=pg_type)
+        self._subqueries = subqueries
+
+
+class ScalarExpr[T](_SubqueryExpr[T]):
+    """Typed scalar subquery expression usable in queries and `@pg.function` bodies."""
+
+    __slots__ = ()
+
+    @property
+    def _select(self) -> Select[object]:
+        return self._subqueries[0]
+
+
 def exists[RetT](sub: Select[RetT]) -> Expr[bool]:
-    return Expr(RustExpr.exists(compile_select(sub, search_path=None), False))
+    return _SubqueryExpr(
+        RustExpr.exists(compile_select(sub, search_path=None), False), subqueries=(sub,)
+    )
 
 
 def not_exists[RetT](sub: Select[RetT]) -> Expr[bool]:
-    return Expr(RustExpr.exists(compile_select(sub, search_path=None), True))
+    return _SubqueryExpr(
+        RustExpr.exists(compile_select(sub, search_path=None), True), subqueries=(sub,)
+    )
 
 
 def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> Expr[PgValue]:
-    return Expr(RustExpr.scalar_subquery(compile_select(sub, search_path=None)), pg_type=pg_type)
-
-
-class ScalarExpr[T](Expr[T]):
-    """Typed scalar subquery expression usable in queries and `@pg.function` bodies."""
-
-    __slots__ = ("_select",)
-    _select: Select[object]
-
-    def __init__(
-        self, rust: RustExpr, *, select: Select[object], pg_type: str | None = None
-    ) -> None:
-        super().__init__(rust, pg_type=pg_type)
-        self._select = select
+    return _SubqueryExpr(
+        RustExpr.scalar_subquery(compile_select(sub, search_path=None)),
+        subqueries=(sub,),
+        pg_type=pg_type,
+    )
 
 
 def scalar[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> ScalarExpr[PgValue]:
@@ -415,15 +440,25 @@ def scalar[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> ScalarExpr
     ):
         pg_type = sub._projection.pg_types[0]
     return ScalarExpr(
-        RustExpr.scalar_subquery(compile_select(sub, search_path=None)), select=sub, pg_type=pg_type
+        RustExpr.scalar_subquery(compile_select(sub, search_path=None)),
+        subqueries=(sub,),
+        pg_type=pg_type,
+    )
+
+
+def _in_subquery_expr[RetT](
+    lhs: ColBase | ExprBase, sub: Select[RetT], *, negated: bool
+) -> Expr[bool]:
+    lhs_rust = lhs._rust_col() if isinstance(lhs, ColBase) else lhs._rust
+    return _SubqueryExpr(
+        RustExpr.in_subquery(lhs_rust, compile_select(sub, search_path=None), negated),
+        subqueries=(sub,),
     )
 
 
 def in_subquery[RetT](lhs: ColBase | ExprBase, sub: Select[RetT]) -> Expr[bool]:
-    lhs_rust = lhs._rust_col() if isinstance(lhs, ColBase) else lhs._rust
-    return Expr(RustExpr.in_subquery(lhs_rust, compile_select(sub, search_path=None), False))
+    return _in_subquery_expr(lhs, sub, negated=False)
 
 
 def not_in_subquery[RetT](lhs: ColBase | ExprBase, sub: Select[RetT]) -> Expr[bool]:
-    lhs_rust = lhs._rust_col() if isinstance(lhs, ColBase) else lhs._rust
-    return Expr(RustExpr.in_subquery(lhs_rust, compile_select(sub, search_path=None), True))
+    return _in_subquery_expr(lhs, sub, negated=True)

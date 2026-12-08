@@ -23,14 +23,15 @@ from pgdorm.query._by_name import (
     InsertOverrideValue,
     build_insert_by_name,
     build_insert_many_plan,
+    check_writable_target,
     extract_excluded,
     is_col_omitted,
     merge_assignments,
-    pg_type_family,
     resolve_typed_insert,
     resolve_typed_insert_many,
     table_present_cols,
     validate_required_target_cols,
+    validate_writable_columns,
 )
 from pgdorm.query._insert_select import (
     InsertFromSelect,
@@ -45,6 +46,7 @@ from pgdorm.query._select_cols import (
     Executable,
     SelectedExprs,
     UpdateValue,
+    _and_pred,
     _FilterableReturningMixin,
     _ReturningMixin,
     ensure_writable,
@@ -56,33 +58,14 @@ type MergeCompiledValue = str | RustExpr
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class MergeMatchedUpdate:
-    sets: tuple[tuple[str, MergeCompiledValue], ...]
+class MergeClause:
+    matched: bool
+    action: Literal["update", "insert", "delete", "do_nothing"]
+    pairs: tuple[tuple[str, MergeCompiledValue], ...] = ()
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class MergeMatchedDelete:
-    pass
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class MergeNotMatchedInsert:
-    columns: tuple[tuple[str, MergeCompiledValue], ...]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class MergeNotMatchedDoNothing:
-    pass
-
-
-type MergeClause = (
-    MergeMatchedUpdate | MergeMatchedDelete | MergeNotMatchedInsert | MergeNotMatchedDoNothing
-)
-
-
-_MERGE_MATCHED_DELETE = MergeMatchedDelete()
-
-_MERGE_NOT_MATCHED_DO_NOTHING = MergeNotMatchedDoNothing()
+_MERGE_MATCHED_DELETE = MergeClause(matched=True, action="delete")
+_MERGE_NOT_MATCHED_DO_NOTHING = MergeClause(matched=False, action="do_nothing")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -128,14 +111,12 @@ def _collect_merge_col_map(
         merged[k] = v
     if require_non_empty and not merged:
         raise QueryBuildError(f"Merge.{clause} requires at least one column mapping")
-    if unknown := sorted(set(merged) - set(table.__pg_columns__)):
-        raise QueryBuildError(
-            f"Unknown target column(s) in Merge.{clause} on {table.__name__}: {unknown}"
-        )
-    if gen := [n for n in merged if table.__pg_columns__[n].generated is not None]:
-        raise QueryBuildError(
-            f"Cannot write generated column {gen[0]!r} in Merge.{clause} on {table.__name__}"
-        )
+    validate_writable_columns(
+        table,
+        merged,
+        f"Merge.{clause}",
+        allow_created_stamp=(clause == "when_not_matched_insert"),
+    )
     return merged
 
 
@@ -199,32 +180,14 @@ def _check_auto_target(
     target: type[Table], name: str, src_ty: str | None, skip_cols: set[str], clause: str
 ) -> bool:
     tcol = target.__pg_columns__.get(name)
-    if tcol is None or tcol.generated is not None:
-        raise QueryBuildError(
-            f"Source column {name!r} does not match a writable column on {target.__name__} "
-            f"in Merge.{clause}(by_name=True); exclude it or map explicitly"
-        )
-    if clause == "when_matched_update" and (
-        name in skip_cols or tcol.primary_key or tcol.identity or tcol.server_managed
+    if (
+        tcol is not None
+        and clause == "when_matched_update"
+        and (name in skip_cols or tcol.primary_key or tcol.identity or tcol.server_managed)
     ):
         return False
-    if src_ty is not None and pg_type_family(src_ty) != pg_type_family(tcol.pg_type):
-        raise QueryBuildError(
-            f"Incompatible column type in Merge.{clause}(by_name=True) on {target.__name__}: "
-            f"source {name!r} ({src_ty}) vs target {tcol.name!r} ({tcol.pg_type})"
-        )
+    check_writable_target(target, name, src_ty, f"Merge.{clause}")
     return True
-
-
-def _validate_resolved_pairs(
-    target: type[Table], pairs: dict[str, MergeCompiledValue], clause: str
-) -> None:
-    if not pairs:
-        raise QueryBuildError(
-            f"Merge.{clause}(by_name=True) matched 0 columns on {target.__name__}"
-        )
-    if clause == "when_not_matched_insert":
-        validate_required_target_cols(target, pairs, f"Merge.{clause}")
 
 
 def _resolve_by_name[TargetT: Table, SourceT: Table](
@@ -256,7 +219,12 @@ def _resolve_by_name[TargetT: Table, SourceT: Table](
         (tname, val.name if isinstance(val, ColBase) else val._rust)
         for tname, val in explicit.items()
     )
-    _validate_resolved_pairs(stmt._table, pairs, clause)
+    if not pairs:
+        raise QueryBuildError(
+            f"Merge.{clause}(by_name=True) matched 0 columns on {stmt._table.__name__}"
+        )
+    if not is_update:
+        validate_required_target_cols(stmt._table, pairs, f"Merge.{clause}")
     return tuple(pairs.items())
 
 
@@ -293,20 +261,16 @@ class Merge[TargetT: Table, SourceT: Table](
     def on(self, *keys: ColBase | tuple[ColBase, ColBase]) -> Merge[TargetT, SourceT]:
         pairs: list[tuple[str, str]] = []
         for k in keys:
-            if isinstance(k, ColBase):
-                pairs.append((k.name, k.name))
-            elif (
-                isinstance(k, tuple)
-                and len(k) == 2
-                and isinstance(k[0], ColBase)
-                and isinstance(k[1], ColBase)
-            ):
-                pairs.append((k[0].name, k[1].name))
-            else:
-                raise QueryBuildError(
-                    f"Merge.on(...) expects Col or (TargetCol, SourceCol) pairs, got "
-                    f"{type(k).__name__}; use .on(Target.col) or .on((Target.col, Source.col))"
-                )
+            match k:
+                case ColBase():
+                    pairs.append((k.name, k.name))
+                case (ColBase() as left, ColBase() as right):
+                    pairs.append((left.name, right.name))
+                case _:
+                    raise QueryBuildError(
+                        f"Merge.on(...) expects Col or (TargetCol, SourceCol) pairs, got "
+                        f"{type(k).__name__}; use .on(Target.col) or .on((Target.col, Source.col))"
+                    )
         return replace(self, _on=(*self._on, *pairs))
 
     def _resolve_pairs(
@@ -317,18 +281,16 @@ class Merge[TargetT: Table, SourceT: Table](
         exclude: Sequence[ColBase | str],
         clause: str,
     ) -> tuple[tuple[str, MergeCompiledValue], ...]:
-        if not by_name:
-            if exclude:
-                raise QueryBuildError(f"Merge.{clause}(exclude=...) requires by_name=True")
-            col_map = _collect_merge_col_map(self._table, assignments, kwargs, clause)
-            return tuple(
-                (tcol, val.name if isinstance(val, ColBase) else val._rust)
-                for tcol, val in col_map.items()
-            )
         explicit = _collect_merge_col_map(
-            self._table, assignments, kwargs, clause, require_non_empty=False
+            self._table, assignments, kwargs, clause, require_non_empty=not by_name
         )
-        return _resolve_by_name(self, explicit, exclude, clause)
+        if by_name:
+            return _resolve_by_name(self, explicit, exclude, clause)
+        if exclude:
+            raise QueryBuildError(f"Merge.{clause}(exclude=...) requires by_name=True")
+        return tuple(
+            (tc, v.name if isinstance(v, ColBase) else v._rust) for tc, v in explicit.items()
+        )
 
     def when_matched_update(
         self,
@@ -338,7 +300,9 @@ class Merge[TargetT: Table, SourceT: Table](
         **sets: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]:
         pairs = self._resolve_pairs(assignments, sets, by_name, exclude, "when_matched_update")
-        return replace(self, _clauses=(*self._clauses, MergeMatchedUpdate(sets=pairs)))
+        return replace(
+            self, _clauses=(*self._clauses, MergeClause(matched=True, action="update", pairs=pairs))
+        )
 
     def when_matched_delete(self) -> Merge[TargetT, SourceT]:
         return replace(self, _clauses=(*self._clauses, _MERGE_MATCHED_DELETE))
@@ -351,7 +315,10 @@ class Merge[TargetT: Table, SourceT: Table](
         **cols: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]:
         pairs = self._resolve_pairs(assignments, cols, by_name, exclude, "when_not_matched_insert")
-        return replace(self, _clauses=(*self._clauses, MergeNotMatchedInsert(columns=pairs)))
+        return replace(
+            self,
+            _clauses=(*self._clauses, MergeClause(matched=False, action="insert", pairs=pairs)),
+        )
 
     def when_not_matched_do_nothing(self) -> Merge[TargetT, SourceT]:
         return replace(self, _clauses=(*self._clauses, _MERGE_NOT_MATCHED_DO_NOTHING))
@@ -462,10 +429,9 @@ class _FilteredDmlMixin[T: Table](_FilterableReturningMixin[T]):
         return replace(self, _allow_full_table_reason=reason)
 
     def where(self, predicate: Expr[bool] | None) -> Self:
-        if predicate is None:
-            return self
-        combined = predicate if self._filter is None else (self._filter & predicate)
-        return replace(self, _filter=combined)
+        return (
+            self if predicate is None else replace(self, _filter=_and_pred(self._filter, predicate))
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -486,12 +452,7 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
         merged.update(
             {col_name: val for col_name, val in values.items() if not isinstance(val, UnsetType)}
         )
-        if gen := [n for n in merged if self._table.__pg_columns__[n].generated is not None]:
-            raise QueryBuildError(f"Cannot UPDATE generated column {gen[0]!r}")
-        if stamped := [n for n in merged if self._table.__pg_columns__[n].stamp is not None]:
-            raise QueryBuildError(
-                f"Cannot UPDATE {stamped[0]!r}: pgdorm maintains created_at/updated_at stamps"
-            )
+        validate_writable_columns(self._table, merged, "Update.set", allow_updated_stamp=False)
         ordered = tuple(
             (name, merged[name]) for name in self._table.__pg_column_order__ if name in merged
         )

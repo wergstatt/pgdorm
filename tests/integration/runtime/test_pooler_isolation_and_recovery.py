@@ -192,3 +192,19 @@ async def test_direct_pool_search_path_with_spaces_connects_cleanly(
             await pool.close()
     finally:
         await dorm_db.drop_schema(schema_name, if_exists=True, cascade=True)
+
+
+async def test_transaction_pool_mode_create_all_allows_permanent_tables(pg_db: TestDB) -> None:
+    pool = await pg.Pool.connect(
+        pg_db.dsn,
+        max_size=1,
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        prepared_statements=False,
+    )
+    try:
+        ddls = await pool.create_all(Region)
+        assert any("region" in d for d in ddls)
+        inserted = await pool.insert(Region(code="TX-REG", name="TxPoolRegion"))
+        assert inserted.code == "TX-REG"
+    finally:
+        await pool.close()

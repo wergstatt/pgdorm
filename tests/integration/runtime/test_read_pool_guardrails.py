@@ -7,13 +7,6 @@ from tests.test_support.dorm import Region
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "ReadPool.nested_json executes outside BEGIN READ ONLY, allowing INSERT statements "
-        "to commit rows permanently to PostgreSQL"
-    ),
-)
 async def test_read_pool_nested_json_enforces_read_only_transaction(
     dorm_db: TestDB,
 ) -> None:
@@ -38,13 +31,6 @@ async def test_read_pool_nested_json_enforces_read_only_transaction(
     assert persisted is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "ReadPool.explain(..., analyze=True) runs BEGIN without READ ONLY and accepts DML, "
-        "executing INSERT plans and permanently advancing PostgreSQL sequences"
-    ),
-)
 async def test_read_pool_explain_analyze_rejects_dml_mutations(
     dorm_db: TestDB,
 ) -> None:
@@ -62,13 +48,6 @@ async def test_read_pool_explain_analyze_rejects_dml_mutations(
     assert after.region_id == before.region_id + 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "ReadPool.stream() does not close its underlying read-only transaction when iteration "
-        "raises a PostgresError, leaking the pool permit and exhausting the pool"
-    ),
-)
 async def test_read_pool_stream_releases_connection_on_sql_error(
     dorm_db: TestDB,
 ) -> None:

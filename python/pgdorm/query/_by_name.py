@@ -72,17 +72,50 @@ def extract_excluded(
     return excl
 
 
+def _has_no_default(c: ColBase) -> bool:
+    return (
+        c.default is UNSET
+        and c.default_factory is None
+        and c.default_sql is None
+        and c.generated is None
+        and not c.identity
+        and not c.server_managed
+    )
+
+
+def validate_writable_columns(
+    table: type[Table],
+    cols: Collection[str],
+    context: str,
+    *,
+    allow_updated_stamp: bool = True,
+    allow_created_stamp: bool = False,
+) -> None:
+    if unknown := sorted(set(cols) - set(table.__pg_columns__)):
+        raise QueryBuildError(
+            f"Unknown target column(s) in {context} on {table.__name__}: {unknown}"
+        )
+    for name in cols:
+        c = table.__pg_columns__[name]
+        if c.generated is not None:
+            raise QueryBuildError(
+                f"Cannot write generated column {name!r} in {context} on {table.__name__}"
+            )
+        if (c.stamp == "created" and not allow_created_stamp) or (
+            c.stamp is not None and not allow_updated_stamp
+        ):
+            raise QueryBuildError(
+                f"Cannot UPDATE {name!r}: pgdorm maintains created_at/updated_at stamps"
+            )
+
+
 def validate_required_target_cols(
     target: type[Table], provided: Collection[str], context: str
 ) -> None:
     missing = [
         n
         for n in target.__pg_column_order__
-        if n not in provided
-        and not (c := target.__pg_columns__[n]).nullable
-        and isinstance(c.default, UnsetType)
-        and (c.default_factory, c.default_sql, c.generated) == (None, None, None)
-        and not (c.identity or c.server_managed)
+        if n not in provided and not (c := target.__pg_columns__[n]).nullable and _has_no_default(c)
     ]
     if missing:
         raise QueryBuildError(
@@ -170,12 +203,13 @@ def apply_explicit_conflict_sets(
 
 
 def fixed_variant(target: type[Table]) -> tuple[str, PgValue] | None:
-    inh = target.__pg_inheritance__
-    if isinstance(inh, StiVariantInfo):
-        return (inh.discriminator_col, inh.variant)
-    if isinstance(inh, CtiSubtypeInfo) and inh.disjoint is not None:
-        return (inh.disjoint.discriminator_col, inh.disjoint.variant)
-    return None
+    match target.__pg_inheritance__:
+        case StiVariantInfo(discriminator_col=col, variant=var):
+            return (col, var)
+        case CtiSubtypeInfo(disjoint=d) if d is not None:
+            return (d.discriminator_col, d.variant)
+        case _:
+            return None
 
 
 def check_writable_target(target: type[Table], name: str, src_ty: str | None, context: str) -> None:
@@ -224,11 +258,9 @@ type ClassifiedRows = tuple[PlanSource, list[str], dict[str, str], dict[str, tup
 def _classify_table_rows(
     rows: tuple[object, ...], cls: type[Table], target: type[Table], ctx: str
 ) -> ClassifiedRows:
-    trows: list[Table] = []
-    for r in rows:
-        if not isinstance(r, cls):
-            raise QueryBuildError(f"{ctx}(by_name=True) expected homogeneous {cls.__name__} rows")
-        trows.append(r)
+    trows = [r for r in rows if isinstance(r, cls)]
+    if len(trows) != len(rows):
+        raise QueryBuildError(f"{ctx}(by_name=True) expected homogeneous {cls.__name__} rows")
     same = cls is target
     fields, types, info = [], {}, {}
     for idx, name in enumerate(cls.__pg_column_order__):
@@ -247,69 +279,47 @@ def _classify_table_rows(
 def _classify_mapping_rows(
     rows: tuple[object, ...], target: type[Table], ctx: str
 ) -> ClassifiedRows:
-    first = rows[0]
-    mrows: list[Mapping[str, PgValue]] = []
-    if isinstance(first, Create):
+    if isinstance(first := rows[0], Create):
         ctbl = first.target
-        for r in rows:
-            if not isinstance(r, Create) or r.target is not ctbl:
-                raise QueryBuildError(f"{ctx}(by_name=True) expected Create[{ctbl.__name__}] rows")
-            mrows.append(r._values)
+        mrows = [r._values for r in rows if isinstance(r, Create) and r.target is ctbl]
+        if len(mrows) != len(rows):
+            raise QueryBuildError(f"{ctx}(by_name=True) expected Create[{ctbl.__name__}] rows")
         fields = list(dict.fromkeys(k for m in mrows for k in m))
         types = {} if ctbl is target else {k: ctbl.__pg_columns__[k].pg_type for k in fields}
         return MappingRows(rows=tuple(mrows)), fields, types, {}
-    for r in rows:
-        if not isinstance(r, Mapping):
-            raise QueryBuildError(f"{ctx}(by_name=True) expected homogeneous Mapping rows")
-        mrows.append(r)
-    return (
-        MappingRows(rows=tuple(mrows)),
-        list(dict.fromkeys(str(k) for m in mrows for k in m)),
-        {},
-        {},
-    )
+    mrows = [r for r in rows if isinstance(r, Mapping)]
+    if len(mrows) != len(rows):
+        raise QueryBuildError(f"{ctx}(by_name=True) expected homogeneous Mapping rows")
+    fields = list(dict.fromkeys(str(k) for m in mrows for k in m))
+    return MappingRows(rows=tuple(mrows)), fields, {}, {}
 
 
 def classify_rows(rows: tuple[object, ...], target: type[Table], ctx: str) -> ClassifiedRows:
-    first = rows[0]
-    if isinstance(first, Table):
-        return _classify_table_rows(rows, type(first), target, ctx)
-    if isinstance(first, (Create, Mapping)):
-        return _classify_mapping_rows(rows, target, ctx)
-    if (names := attr_field_names(first)) is not None:
-        if any(type(r) is not type(first) for r in rows):
+    match rows[0]:
+        case Table() as first:
+            return _classify_table_rows(rows, type(first), target, ctx)
+        case Create() | Mapping():
+            return _classify_mapping_rows(rows, target, ctx)
+        case first if (names := attr_field_names(first)) is not None:
+            if any(type(r) is not type(first) for r in rows):
+                raise QueryBuildError(
+                    f"{ctx}(by_name=True) expected homogeneous {type(first).__name__} rows"
+                )
+            return AttrRows(rows=rows), names, {}, {}
+        case first:
             raise QueryBuildError(
-                f"{ctx}(by_name=True) expected homogeneous {type(first).__name__} rows"
+                f"{ctx}(by_name=True) unsupported source type: {type(first).__name__}"
             )
-        return AttrRows(rows=rows), names, {}, {}
-    raise QueryBuildError(f"{ctx}(by_name=True) unsupported source type: {type(first).__name__}")
 
 
 def can_default_insert(tbl: type[Table]) -> bool:
     """Return True when every non-generated column is nullable, identity, or has a default."""
-    return all(
-        c.generated is not None
-        or c.nullable
-        or c.identity
-        or c.default_sql is not None
-        or c.default is not UNSET
-        or c.default_factory is not None
-        for c in tbl.__pg_columns__.values()
-    )
+    return all(c.nullable or not _has_no_default(c) for c in tbl.__pg_columns__.values())
 
 
 def default_insert_nulls(tbl: type[Table]) -> tuple[str, ...]:
     """Nullable columns without any default: a default-only insert binds them to NULL."""
-    return tuple(
-        name
-        for name, c in tbl.__pg_columns__.items()
-        if c.generated is None
-        and c.nullable
-        and not c.identity
-        and c.default_sql is None
-        and c.default is UNSET
-        and c.default_factory is None
-    )
+    return tuple(n for n, c in tbl.__pg_columns__.items() if c.nullable and _has_no_default(c))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -337,12 +347,9 @@ def _validate_overrides(
         raise QueryBuildError(
             f"Unknown override column(s) in Insert.values on {table.__name__}: {unknown}"
         )
-    active: dict[str, _ActiveInsertOverride] = {}
-    for k, v in overrides.items():
-        if not isinstance(v, UnsetType):
-            if table.__pg_columns__[k].generated is not None:
-                raise QueryBuildError(f"Cannot write generated column {k!r} in Insert.values")
-            active[k] = v
+    active = {k: v for k, v in overrides.items() if not isinstance(v, UnsetType)}
+    if gen := [k for k in active if table.__pg_columns__[k].generated is not None]:
+        raise QueryBuildError(f"Cannot write generated column {gen[0]!r} in Insert.values")
     return active
 
 
@@ -359,13 +366,7 @@ def _instantiate_insert_model[T: Table](
     extra_omitted = 0
     for idx, name in enumerate(table.__pg_column_order__):
         c = table.__pg_columns__[name]
-        if (
-            name not in pg_kwargs
-            and c.nullable
-            and isinstance(c.default, UnsetType)
-            and (c.default_factory, c.default_sql, c.generated) == (None, None, None)
-            and not (c.identity or c.server_managed)
-        ):
+        if name not in pg_kwargs and c.nullable and _has_no_default(c):
             pg_kwargs[name] = None
             extra_omitted |= 1 << idx
     inst = table(**pg_kwargs)
@@ -411,11 +412,12 @@ def _apply_typed_overrides[T: Table](
     omitted_mask = inst._pg_omitted_mask
     for idx, name in enumerate(table.__pg_column_order__):
         c = table.__pg_columns__[name]
-        if name in active:
-            object.__setattr__(clone, c.slot_name, active[name])
+        in_active = name in active
+        object.__setattr__(
+            clone, c.slot_name, active[name] if in_active else getattr(inst, c.slot_name)
+        )
+        if in_active:
             omitted_mask &= ~(1 << idx)
-        else:
-            object.__setattr__(clone, c.slot_name, getattr(inst, c.slot_name))
     object.__setattr__(clone, "_pg_omitted_mask", omitted_mask)
     object.__setattr__(clone, "_pg_xmin", inst._pg_xmin)
     return clone
@@ -427,29 +429,27 @@ def resolve_typed_insert[T: Table](
     *,
     overrides: Mapping[str, InsertOverrideValue] = {},
 ) -> tuple[T, frozenset[str] | None]:
-    if isinstance(instance, Create):
-        model = instance.to_model()
-        if not isinstance(model, table):
+    match instance:
+        case Create():
+            model = instance.to_model()
+            if not isinstance(model, table):
+                raise TypeError(
+                    f"Insert({table.__name__}).values(...) got Create[{instance.target.__name__}]"
+                )
+            resolved: T = model
+            supplied: frozenset[str] | None = frozenset(instance._values)
+        case _ if isinstance(instance, table):
+            resolved, supplied = instance, None
+        case _:
             raise TypeError(
-                f"Insert({table.__name__}).values(...) got Create[{instance.target.__name__}]"
+                f"Insert({table.__name__}).values(...) expects {table.__name__} or "
+                f"Create[{table.__name__}], got {type(instance).__name__} "
+                "(pass by_name=True for DTOs/mappings)"
             )
-        resolved: T = model
-        supplied: frozenset[str] | None = frozenset(instance._values)
-    elif isinstance(instance, table):
-        resolved = instance
-        supplied = None
-    else:
-        raise TypeError(
-            f"Insert({table.__name__}).values(...) expects {table.__name__} or "
-            f"Create[{table.__name__}], got {type(instance).__name__} "
-            "(pass by_name=True for DTOs/mappings)"
-        )
-    if overrides:
-        active = _validate_overrides(table, overrides)
-        if active:
-            resolved = _apply_typed_overrides(table, resolved, active)
-            if supplied is not None:
-                supplied = supplied | frozenset(active)
+    if overrides and (active := _validate_overrides(table, overrides)):
+        resolved = _apply_typed_overrides(table, resolved, active)
+        if supplied is not None:
+            supplied |= frozenset(active)
     return resolved, supplied
 
 
@@ -465,15 +465,14 @@ def reject_insert_many_expr(table_name: str, col_name: str, col_vals: Sequence[o
 def resolve_typed_insert_many[T: Table](
     table: type[T], instances: Sequence[object]
 ) -> tuple[Table, ...]:
-    typed_rows: list[Table] = []
-    for item in instances:
-        if not isinstance(item, table):
-            raise TypeError(
-                f"insert_many({table.__name__}, ...) expects {table.__name__} instances, "
-                f"got {type(item).__name__} (pass by_name=True for DTOs/mappings)"
-            )
-        typed_rows.append(item)
-    return tuple(typed_rows)
+    typed_rows = tuple(item for item in instances if isinstance(item, table))
+    if len(typed_rows) != len(instances):
+        bad = next(item for item in instances if not isinstance(item, table))
+        raise TypeError(
+            f"insert_many({table.__name__}, ...) expects {table.__name__} instances, "
+            f"got {type(bad).__name__} (pass by_name=True for DTOs/mappings)"
+        )
+    return typed_rows
 
 
 def _spec_for_col(
@@ -484,19 +483,24 @@ def _spec_for_col(
     fv: tuple[str, PgValue] | None,
 ) -> ByNameColSpec | None:
     if name in kept:
-        if name in info:
-            idx, sc = info[name]
+        if (hit := info.get(name)) is not None:
             return ByNameColSpec(
-                col_name=name, mode="source", attr_name=sc.slot_name, src_col_idx=idx, src_col=sc
+                col_name=name,
+                mode="source",
+                attr_name=hit[1].slot_name,
+                src_col_idx=hit[0],
+                src_col=hit[1],
             )
         return ByNameColSpec(col_name=name, mode="source", attr_name=name)
     if fv is not None and name == fv[0]:
         return ByNameColSpec(col_name=name, mode="fixed", fixed_value=fv[1])
     if c.default_factory is not None:
         return ByNameColSpec(col_name=name, mode="factory", factory=c.default_factory)
-    if not isinstance(c.default, UnsetType):
-        return ByNameColSpec(col_name=name, mode="fixed", fixed_value=c.default)
-    return None
+    return (
+        ByNameColSpec(col_name=name, mode="fixed", fixed_value=c.default)
+        if not isinstance(c.default, UnsetType)
+        else None
+    )
 
 
 def build_insert_many_plan(
@@ -562,6 +566,23 @@ def _extract_source_col(
             assert_never(source)
 
 
+def extract_table_columns(
+    table: type[Table], instances: tuple[Table, ...]
+) -> tuple[list[str], list[list[PgValue]], list[tuple[list[bool], str | None] | None] | None]:
+    specs = tuple(
+        ByNameColSpec(
+            col_name=name, mode="source", attr_name=c.slot_name, src_col_idx=idx, src_col=c
+        )
+        for idx, name in enumerate(table.__pg_column_order__)
+        if (c := table.__pg_columns__[name]).generated is None
+        and not all(is_col_omitted(r, idx, c, getattr(r, c.slot_name)) for r in instances)
+    )
+    plan = ByNameInsertPlan(
+        source=TableRows(rows=instances), col_specs=specs, source_cols=frozenset()
+    )
+    return extract_plan_columns(table, plan)
+
+
 def extract_plan_columns(
     table: type[Table], plan: ByNameInsertPlan
 ) -> tuple[list[str], list[list[PgValue]], list[tuple[list[bool], str | None] | None] | None]:
@@ -576,17 +597,18 @@ def extract_plan_columns(
         if spec.mode == "source":
             col_vals, omitted = _extract_source_col(plan.source, spec, c)
             reject_insert_many_expr(table.__name__, c.name, col_vals)
-        elif spec.factory is not None:
-            col_vals = [spec.factory() for _ in range(n)]
         else:
-            col_vals = [spec.fixed_value] * n
+            col_vals = (
+                [spec.factory() for _ in range(n)]
+                if spec.factory is not None
+                else [spec.fixed_value] * n
+            )
         im_cols.append(c.name)
         col_arrays.append(
             col_vals if c.type_decorator is None else [c._bind_value(v) for v in col_vals]
         )
-        if omitted is not None:
-            has_mixed = True
-            col_defaults.append(([not flag for flag in omitted], c.default_sql))
-        else:
-            col_defaults.append(None)
+        has_mixed = has_mixed or omitted is not None
+        col_defaults.append(
+            ([not f for f in omitted], c.default_sql) if omitted is not None else None
+        )
     return im_cols, col_arrays, col_defaults if has_mixed else None

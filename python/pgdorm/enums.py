@@ -274,33 +274,29 @@ class PgInfinity(StrEnum):
     POSITIVE = "infinity"
     NEGATIVE = "-infinity"
 
+    def _cmp(self, other: object, *, want_neg: bool, allow_eq: bool) -> bool:
+        match other:
+            case PgInfinity():
+                match_dir = (self is PgInfinity.NEGATIVE) == want_neg
+                return (
+                    (match_dir or self is other) if allow_eq else (match_dir and self is not other)
+                )
+            case date():
+                return (self is PgInfinity.NEGATIVE) == want_neg
+            case _:
+                return NotImplemented
+
     def __lt__(self, other: object) -> bool:
-        if isinstance(other, PgInfinity):
-            return self is PgInfinity.NEGATIVE and other is PgInfinity.POSITIVE
-        if isinstance(other, date):
-            return self is PgInfinity.NEGATIVE
-        return NotImplemented
+        return self._cmp(other, want_neg=True, allow_eq=False)
 
     def __le__(self, other: object) -> bool:
-        if isinstance(other, PgInfinity):
-            return self is PgInfinity.NEGATIVE or other is PgInfinity.POSITIVE
-        if isinstance(other, date):
-            return self is PgInfinity.NEGATIVE
-        return NotImplemented
+        return self._cmp(other, want_neg=True, allow_eq=True)
 
     def __gt__(self, other: object) -> bool:
-        if isinstance(other, PgInfinity):
-            return self is PgInfinity.POSITIVE and other is PgInfinity.NEGATIVE
-        if isinstance(other, date):
-            return self is PgInfinity.POSITIVE
-        return NotImplemented
+        return self._cmp(other, want_neg=False, allow_eq=False)
 
     def __ge__(self, other: object) -> bool:
-        if isinstance(other, PgInfinity):
-            return self is PgInfinity.POSITIVE or other is PgInfinity.NEGATIVE
-        if isinstance(other, date):
-            return self is PgInfinity.POSITIVE
-        return NotImplemented
+        return self._cmp(other, want_neg=False, allow_eq=True)
 
 
 def _require_enum[E: StrEnum](value: E, enum_cls: type[E], *, param: str) -> E:

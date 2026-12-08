@@ -7,7 +7,7 @@ from typing import Literal, cast, overload
 
 from pgdorm._pgdorm import RustExpr, RustPool, RustSession, RustTx
 from pgdorm.enums import IsolationLevel, PoolMode, TableLockMode, _require_opt_enum
-from pgdorm.model import ColBase, Expr, Table
+from pgdorm.model import ColBase, Expr, Table, lit
 from pgdorm.query import (
     Executable,
     compile_lock_table_batch,
@@ -202,13 +202,10 @@ class Connection:
         return affected
 
     async def set_config(self, setting: str, value: str) -> None:
-        """Apply a session-scoped GUC setting once when a physical connection opens."""
-        args = [
-            RustExpr.param(setting, "text"),
-            RustExpr.param(value, "text"),
-            RustExpr.param(False, "bool"),
-        ]
-        await self.execute(select_expr(Expr(RustExpr.func("set_config", args))))
+        expr: Expr[str] = Expr(
+            RustExpr.func("set_config", [lit(setting)._rust, lit(value)._rust, lit(False)._rust])
+        )
+        await self.execute(select_expr(expr))
 
 
 class _TxContext(AbstractAsyncContextManager[ReadTransaction]):

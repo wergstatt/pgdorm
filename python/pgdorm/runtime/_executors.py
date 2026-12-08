@@ -102,9 +102,7 @@ def prepare_json_query(
 
 def translate_json_lookup_error(exc: LookupError) -> NoResultError | MultipleResultsError:
     msg = str(exc)
-    if "got 0" in msg:
-        return NoResultError(msg)
-    return MultipleResultsError(msg)
+    return NoResultError(msg) if "got 0" in msg else MultipleResultsError(msg)
 
 
 def validate_retry_args(max_attempts: int, base_delay: float, max_delay: float) -> None:
@@ -138,9 +136,13 @@ class RowStream[RetT](AsyncIterator[list[RetT]]):
         return self
 
     async def __anext__(self) -> list[RetT]:
-        if self._rust is None:
-            self._rust = await self._open_fn()
-        batch = await self._rust.next_batch()
+        try:
+            if self._rust is None:
+                self._rust = await self._open_fn()
+            batch = await self._rust.next_batch()
+        except BaseException:
+            await self.aclose()
+            raise
         if batch is None:
             await self.aclose()
             raise StopAsyncIteration
@@ -149,11 +151,13 @@ class RowStream[RetT](AsyncIterator[list[RetT]]):
 
     async def aclose(self) -> None:
         rust, self._rust = self._rust, None
-        if rust is not None:
-            await rust.close()
         cb, self._close_cb = self._close_cb, None
-        if cb is not None:
-            await cb()
+        try:
+            if rust is not None:
+                await rust.close()
+        finally:
+            if cb is not None:
+                await cb()
 
 
 class _ReadExecutor:
@@ -233,37 +237,39 @@ class _ReadExecutor:
         return await self._exec_one_or_none(stmt)
 
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None:
-        """Fetch a single row by its single-column primary key in 1 RTT (ER3)."""
         pk_col, tmpl = get_pk_template(table, self._search_path)
-        compiled = tmpl.bind_slots({"pk": pk_col._bind_value(pk_value)})
-        rows: list[T] = await self._fetch_compiled(compiled, hydrate_cls=table)
+        rows: list[T] = await self._fetch_compiled(
+            tmpl.bind_slots({"pk": pk_col._bind_value(pk_value)}), hydrate_cls=table
+        )
         return rows[0] if rows else None
 
     def _stream_compiled[RetT](
-        self,
-        compiled: RustCompiledQuery,
-        *,
-        batch_size: int,
-        hydrate_cls: HydrationTarget,
+        self, compiled: RustCompiledQuery, *, batch_size: int, hydrate_cls: HydrationTarget
     ) -> RowStream[RetT]:
         return RowStream(
             lambda: self._rust.open_stream(compiled, batch_size=batch_size, hydrate_cls=hydrate_cls)
         )
 
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]:
-        """Stream hydrated batches incrementally while preserving `Execute { max_rows: 0 }`."""
-        compiled = self._compile(stmt)
         return self._stream_compiled(
-            compiled, batch_size=batch_size, hydrate_cls=hydration_target(stmt)
+            self._compile(stmt), batch_size=batch_size, hydrate_cls=hydration_target(stmt)
         )
 
     async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
-        """Encode query results to UTF-8 JSON bytes (Rust wire encoder or server-side PG JSON)."""
         return await self._exec_json(stmt, single_object=False, mode=mode)
 
     async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
-        """Encode a single-row query result to UTF-8 JSON bytes."""
         return await self._exec_json(stmt, single_object=True, mode=mode)
+
+    async def _run_nested_json(
+        self,
+        parent: RustCompiledQuery,
+        child: RustCompiledQuery,
+        on: tuple[str, str],
+        alias: str,
+        omit_child_fk: bool,
+    ) -> bytes:
+        return await self._rust.execute_nested_json(parent, child, on, alias, omit_child_fk)
 
     async def nested_json(
         self,
@@ -274,9 +280,8 @@ class _ReadExecutor:
         alias: str,
         omit_child_fk: bool = True,
     ) -> bytes:
-        """Pipeline parent & child queries in 1 RTT and assemble nested UTF-8 JSON in Rust."""
         parent_key, child_fk = on
-        return await self._rust.execute_nested_json(
+        return await self._run_nested_json(
             self._compile(parent),
             self._compile(child),
             (parent_key.name, child_fk.name),
@@ -323,21 +328,19 @@ class _WriteExecutor(_ReadExecutor):
         return await self._exec_arrow(stmt)
 
     async def notify(self, channel: str, payload: str = "") -> None:
-        compiled = self._compile(select_expr(func("pg_notify", channel, payload)))
-        await self._rust.execute_compiled(compiled)
+        await self._rust.execute_compiled(
+            self._compile(select_expr(func("pg_notify", channel, payload)))
+        )
 
     async def execute(self, stmt: Executable[object]) -> int:
-        compiled = self._compile(stmt)
-        _, rows_affected = await self._rust.execute_compiled(compiled)
+        _, rows_affected = await self._rust.execute_compiled(self._compile(stmt))
         return rows_affected
 
     async def insert[T: Table](self, row: T | Create[T]) -> T:
-        """Insert a single row and return the hydrated model via `RETURNING` in 1 RTT (ER3)."""
         tbl: type[T] = row.target if isinstance(row, Create) else type(row)
         return await self.one(build_insert(tbl).values(row).returning(tbl))
 
     async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]:
-        """Bulk-insert rows via `UNNEST ... WITH ORDINALITY` and return hydrated models in 1 RTT."""
         if not rows:
             return []
         tbl = type(rows[0])

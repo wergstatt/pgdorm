@@ -15,15 +15,16 @@ from pgdorm.query._joins import JoinSpec, TableSource
 
 
 def _uses_validation_info(node: object) -> bool:
-    if isinstance(node, Mapping):
-        if node.get("type") == "with-info":
-            return True
-        if node.get("type") == "model":
+    match node:
+        case Mapping():
+            t = node.get("type")
+            return t == "with-info" or (
+                t != "model" and any(_uses_validation_info(v) for v in node.values())
+            )
+        case list():
+            return any(_uses_validation_info(v) for v in node)
+        case _:
             return False
-        return any(_uses_validation_info(v) for v in node.values())
-    if isinstance(node, list):
-        return any(_uses_validation_info(v) for v in node)
-    return False
 
 
 def _unwrap_model_schema(
@@ -36,12 +37,10 @@ def _unwrap_model_schema(
     definitions: list[Any] | None = None  # typing-boundary: pydantic_core CoreSchema definitions
     node: Mapping[str, object] = raw_schema
     if node.get("type") == "definitions":
-        raw_defs = node.get("definitions")
-        inner = node.get("schema")
+        raw_defs, inner = node.get("definitions"), node.get("schema")
         if not isinstance(raw_defs, list) or not isinstance(inner, Mapping):  # pragma: no cover
             return None, [], None
-        definitions = raw_defs
-        node = inner
+        definitions, node = raw_defs, inner
         if node.get("type") == "definition-ref":
             target_ref = node.get("schema_ref")
             resolved = next(
@@ -58,9 +57,7 @@ def _unwrap_model_schema(
             return None, [], None
         after_wrappers.append(node)
         node = inner
-    if node.get("type") != "model":
-        return None, [], None
-    return node, after_wrappers, definitions
+    return (node, after_wrappers, definitions) if node.get("type") == "model" else (None, [], None)
 
 
 def _extract_tuple_item_schemas(
@@ -68,17 +65,16 @@ def _extract_tuple_item_schemas(
     model_node: Mapping[str, object],
     field_order: tuple[str, ...],
 ) -> list[Any] | None:  # typing-boundary: pydantic_core dynamic CoreSchema list
+    config = model_node.get("config")
+    inner = model_node.get("schema")
     if (
         model_node.get("custom_init")
         or model_node.get("root_model")
         or getattr(model, "__private_attributes__", None)
+        or (isinstance(config, Mapping) and config.get("extra_fields_behavior") == "allow")
+        or not isinstance(inner, Mapping)
+        or inner.get("type") != "model-fields"
     ):
-        return None
-    config = model_node.get("config")
-    if isinstance(config, Mapping) and config.get("extra_fields_behavior") == "allow":
-        return None
-    inner = model_node.get("schema")
-    if not isinstance(inner, Mapping) or inner.get("type") != "model-fields":
         return None
     fields_map = inner.get("fields")
     if (
@@ -105,20 +101,14 @@ def compile_pydantic_tuple_validator(
     model: type[object],
     field_order: tuple[str, ...],
 ) -> Any | None:  # typing-boundary: returns lazy pydantic_core.SchemaValidator or None
-    """Compile & cache a positional tuple `SchemaValidator` for `(model, field_order)`.
-
-    Returns `None` when the model relies on `mode="before"`/`wrap`/`plain` model validators,
-    validation aliases, `extra="allow"`, missing defaulted fields, private attributes, or
-    `ValidationInfo` field validators — callers then fall back to `model_validate(kwargs)`.
-    """
     raw_schema = getattr(model, "__pydantic_core_schema__", None)
     if not isinstance(raw_schema, Mapping):
         return None
     model_node, after_wrappers, definitions = _unwrap_model_schema(raw_schema)
-    if model_node is None:
-        return None
-    item_schemas = _extract_tuple_item_schemas(model, model_node, field_order)
-    if item_schemas is None:
+    if (
+        model_node is None
+        or (item_schemas := _extract_tuple_item_schemas(model, model_node, field_order)) is None
+    ):
         return None
 
     fields_set = frozenset(field_order)
@@ -127,8 +117,7 @@ def compile_pydantic_tuple_validator(
         if getattr(model, "__pydantic_post_init__", None)
         else None
     )
-    _new = object.__new__
-    _setattr = object.__setattr__
+    _new, _setattr = object.__new__, object.__setattr__
 
     def _build(vals: tuple[object, ...]) -> object:
         inst = _new(model)
@@ -142,8 +131,7 @@ def compile_pydantic_tuple_validator(
 
     # typing-boundary: pydantic_core dynamic CoreSchema dict
     built: Any = core_schema.no_info_after_validator_function(
-        _build,
-        core_schema.tuple_schema(item_schemas),
+        _build, core_schema.tuple_schema(item_schemas)
     )
     for wrapper in reversed(after_wrappers):
         # typing-boundary: pydantic_core dynamic CoreSchema dict
@@ -169,14 +157,15 @@ class _BoundSource:
 
 
 def _is_row_model(obj: object) -> bool:
-    if not isinstance(obj, type) or issubclass(obj, Table):
-        return False
-    if dataclasses.is_dataclass(obj):
-        return True
-    nt_fields: object = getattr(obj, "_fields", None)
-    if issubclass(obj, tuple) and isinstance(nt_fields, tuple):
-        return True
-    return isinstance(getattr(obj, "model_fields", None), Mapping)
+    return (
+        isinstance(obj, type)
+        and not issubclass(obj, Table)
+        and (
+            dataclasses.is_dataclass(obj)
+            or (issubclass(obj, tuple) and isinstance(getattr(obj, "_fields", None), tuple))
+            or isinstance(getattr(obj, "model_fields", None), Mapping)
+        )
+    )
 
 
 def _is_kw_only(model: type[object]) -> bool:
@@ -186,21 +175,34 @@ def _is_kw_only(model: type[object]) -> bool:
 
 
 def _unwrap_nested_model(ann: object) -> tuple[type[object], bool] | None:
-    origin = typing.get_origin(ann)
-    if origin is types.UnionType or origin is typing.Union:
+    if typing.get_origin(ann) in (types.UnionType, typing.Union):
         args = typing.get_args(ann)
         non_none = [a for a in args if a is not type(None)]
-        if len(non_none) == 1 and _is_row_model(non_none[0]):
-            return non_none[0], len(non_none) < len(args)
-        return None
-    if _is_row_model(ann) and isinstance(ann, type):
-        return ann, False
-    return None
+        return (
+            (non_none[0], len(non_none) < len(args))
+            if len(non_none) == 1 and _is_row_model(non_none[0])
+            else None
+        )
+    return (ann, False) if isinstance(ann, type) and _is_row_model(ann) else None
 
 
 def _scalar_field_names(model: type[object], fields: tuple[str, ...]) -> tuple[str, ...]:
     hints = typing.get_type_hints(model)
     return tuple(f for f in fields if _unwrap_nested_model(hints.get(f)) is None)
+
+
+def _pick_unique_source(
+    hits: list[_BoundSource], parent_cls: type[object], rel_field: str, sub_cls: type[object]
+) -> _BoundSource | None:
+    if len(hits) == 1:
+        return hits[0]
+    if len(hits) > 1:
+        names = [s.qualifier for s in hits]
+        raise QueryBuildError(
+            f"Nested field {rel_field!r} ({sub_cls.__name__}) on {parent_cls.__name__} "
+            f"ambiguously matches multiple joined tables: {names}; use Table.alias({rel_field!r})"
+        )
+    return None
 
 
 def _match_joined_source(
@@ -211,26 +213,14 @@ def _match_joined_source(
     joined: tuple[_BoundSource, ...],
 ) -> _BoundSource:
     exact = [s for s in joined if rel_field in (s.alias, s.table.__pg_table__)]
-    if len(exact) == 1:
-        return exact[0]
-    if len(exact) > 1:
-        names = [s.qualifier for s in exact]
-        raise QueryBuildError(
-            f"Nested field {rel_field!r} ({sub_cls.__name__}) on {parent_cls.__name__} "
-            f"ambiguously matches multiple joined tables: {names}; use Table.alias({rel_field!r})"
-        )
+    if (hit := _pick_unique_source(exact, parent_cls, rel_field, sub_cls)) is not None:
+        return hit
     scalars = _scalar_field_names(sub_cls, sub_fields)
     by_cols = (
         [s for s in joined if all(f in s.table.__pg_columns__ for f in scalars)] if scalars else []
     )
-    if len(by_cols) == 1:
-        return by_cols[0]
-    if len(by_cols) > 1:
-        names = [s.qualifier for s in by_cols]
-        raise QueryBuildError(
-            f"Nested field {rel_field!r} ({sub_cls.__name__}) on {parent_cls.__name__} "
-            f"ambiguously matches multiple joined tables: {names}; use Table.alias({rel_field!r})"
-        )
+    if (hit := _pick_unique_source(by_cols, parent_cls, rel_field, sub_cls)) is not None:
+        return hit
     raise QueryBuildError(
         f"Nested field {rel_field!r} ({sub_cls.__name__}) on {parent_cls.__name__} "
         "does not match any joined table; add .join(...) for it"
@@ -370,31 +360,16 @@ def resolve_nested_into(
             table=j.target.table,
             qualifier=j.target.alias or j.target.table.__pg_table__,
             alias=j.target.alias,
-            nullable=j.kind is JoinKind.LEFT,
+            nullable=j.kind in (JoinKind.LEFT, JoinKind.FULL),
         )
         for j in joins
         if isinstance(j.target, TableSource)
     )
     state = _IntoWalkState(
-        root=root,
-        joined=joined,
-        leaf_cols=[],
-        leaf_pg_types=[],
-        field_getter=field_getter,
+        root=root, joined=joined, leaf_cols=[], leaf_pg_types=[], field_getter=field_getter
     )
-    plan = _build_node(
-        model,
-        fields,
-        root,
-        state,
-        nullable=False,
-        parent_nullable=False,
-    )
-    carrier: type[object] = type(
-        f"_NestedInto_{model.__name__}",
-        (),
-        {"__pg_nested_plan__": plan},
-    )
+    plan = _build_node(model, fields, root, state, nullable=False, parent_nullable=False)
+    carrier: type[object] = type(f"_NestedInto_{model.__name__}", (), {"__pg_nested_plan__": plan})
     return tuple(state.leaf_cols), tuple(state.leaf_pg_types), carrier
 
 

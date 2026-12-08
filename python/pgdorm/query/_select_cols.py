@@ -101,16 +101,19 @@ class _OrderLimitMixin(_TaggableMixin):
         return replace(self, _limit=n)
 
 
+def _and_pred(cur: Expr[bool] | None, pred: Expr[bool]) -> Expr[bool]:
+    return pred if cur is None else (cur & pred)
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _WhereOrderLimitMixin(_OrderLimitMixin):
     _filter: Expr[bool] | None = None
     _unfiltered_reason: str | None = None
 
     def where(self, predicate: Expr[bool] | None) -> Self:
-        if predicate is None:
-            return self
-        combined = predicate if self._filter is None else (self._filter & predicate)
-        return replace(self, _filter=combined)
+        return (
+            self if predicate is None else replace(self, _filter=_and_pred(self._filter, predicate))
+        )
 
     def unfiltered(self, *, reason: str) -> Self:
         """Bypass declarative table `default_filter`s (never bypasses STI discriminator scope)."""
@@ -126,11 +129,9 @@ def row_model_fields(model: type[object]) -> tuple[str, ...]:
         )
     if dataclasses.is_dataclass(model):
         return tuple(f.name for f in dataclasses.fields(model))
-    nt_fields: object = getattr(model, "_fields", None)
-    if issubclass(model, tuple) and isinstance(nt_fields, tuple):
+    if issubclass(model, tuple) and isinstance(nt_fields := getattr(model, "_fields", None), tuple):
         return tuple(str(f) for f in nt_fields)
-    model_fields: object = getattr(model, "model_fields", None)
-    if isinstance(model_fields, Mapping):
+    if isinstance(model_fields := getattr(model, "model_fields", None), Mapping):
         return tuple(str(k) for k in model_fields)
     raise TypeError(
         f".into(...) requires a @dataclass, NamedTuple, or Pydantic BaseModel, got {model!r}"
@@ -305,13 +306,15 @@ def _extract_cte_join_col(
     item: CteJoinCol, *, side: str, default_qual: str = ""
 ) -> tuple[str, str]:
     raw: object = item  # typing-boundary: runtime guard for untyped callers
-    if isinstance(raw, ColBase):
-        return raw.qualifier, raw.name
-    if isinstance(raw, ExprBase) and raw._col_ref is not None:
-        return raw._col_ref[0] or default_qual, raw._col_ref[1]
-    if isinstance(raw, str) and raw:
-        return default_qual, raw
-    raise TypeError(f"Unsupported {side} join column: {item!r}")
+    match raw:
+        case ColBase():
+            return raw.qualifier, raw.name
+        case ExprBase(_col_ref=(q, name)):
+            return q or default_qual, name
+        case str() if raw:
+            return default_qual, raw
+        case _:
+            raise TypeError(f"Unsupported {side} join column: {item!r}")
 
 
 def _to_col_seq(val: CteJoinKey) -> tuple[CteJoinCol, ...]:
