@@ -48,7 +48,12 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
 <!-- site:skip -->
 ## Structural SQL AST branch coverage — a first for ORMs
 
-**100% Python branch coverage still leaves your SQL blind.** Dead `WHERE` clauses, untested `CASE WHEN` arms, never-unmatched `LEFT JOIN`s, and never-conflicting `ON CONFLICT` / `MERGE` branches execute inside PostgreSQL where `coverage.py` cannot see them. Because `pgdorm` forbids raw SQL and compiles every statement from a typed Rust AST, `pytest --pgdorm-sql-cov` proves which SQL branches PostgreSQL actually evaluated — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, zero production overhead, and zero impact on `pool.trace()` RTT budgets. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
+**Tested inside PostgreSQL — our core differentiator.** 100% Python branch coverage still leaves your SQL blind. Because `pgdorm` forbids raw SQL and compiles every statement from a typed Rust AST, your test suite proves branches, wire round trips, and query plans directly inside live PostgreSQL:
+
+- **Structural SQL AST Branch Coverage (`pytest --pgdorm-sql-cov`)**: prove every `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran inside PostgreSQL — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, zero production overhead, and zero impact on `pool.trace()` RTT budgets. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
+- **1-RTT Wire Budgets (`pool.trace()`)**: assert exact network round trips (`tr.rtts == 1`) and constant `= ANY($1)` / `UNNEST` SQL shapes in CI so N+1 regressions fail immediately. **[See Ch. 20 · Moby's Test Lab →](story/20_testing_your_app.md)**
+- **Compile-Time & Live Index Proofs (`JoinLintError` + `pool.explain()`)**: reject unindexed joins before they reach the wire and verify PostgreSQL picks your index under `disable_seqscan=True`. **[Read House Rules →](guide/house-rules-and-errors.md)**
+- **Zero-Mock Live Wire & Probe Transcripts (`__wire__/` & `__probes__/`)**: every chapter, output, wire statement, and SQL coverage probe executes against live PostgreSQL and diffs against snapshotted transcripts. **[Go Backstage →](backstage/index.md)**
 
 ## A tutorial that can't lie to you
 

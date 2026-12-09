@@ -3,7 +3,7 @@
 *The Python ORM that loves PostgreSQL just as much as we do and never wants to connect
 to another database.*
 
-**[Docs](https://pgdorm.wergstatt.eu/)** · **[First Shift (Quickstart)](https://pgdorm.wergstatt.eu/guide/first-shift/)** · **[The Story](https://pgdorm.wergstatt.eu/story/)** · **[Assimilation](https://pgdorm.wergstatt.eu/assimilation/)** · **[Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/)**
+**[Docs](https://pgdorm.wergstatt.eu/)** · **[First Shift (Quickstart)](https://pgdorm.wergstatt.eu/guide/first-shift/)** · **[The Story](https://pgdorm.wergstatt.eu/story/)** · **[SQL Branch Coverage](https://pgdorm.wergstatt.eu/guide/sql-branch-coverage/)** · **[Assimilation](https://pgdorm.wergstatt.eu/assimilation/)** · **[Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/)**
 
 ```sh
 uv add pgdorm   # requires Python 3.15+ and PostgreSQL 18+
@@ -29,10 +29,12 @@ wildly underused — even though it's a game-changer whenever your database sits
 single millisecond away. We built 1-RTT pipelining directly into our Rust PostgreSQL v3
 binary wire client (alongside first-class PgBouncer transaction-pooling support).
 
-If you care about strict static typing and 100% test coverage, every raw SQL string feels
-like an untyped blind spot that your type checker and refactoring tools can't see. `pgdorm`
-exists to close that gap in the typing chain between your Python application and
-PostgreSQL.
+If you care about strict static typing and 100% test coverage, every raw SQL string is a
+double blind spot: your type checker can't see inside it, and `coverage.py` stops at the
+driver boundary. `pgdorm` closes both gaps. Every query compiles from a typed Rust AST,
+and **[Structural SQL AST Branch Coverage](https://pgdorm.wergstatt.eu/guide/sql-branch-coverage/)**
+(`pytest --pgdorm-sql-cov`) proves directly inside PostgreSQL that every `WHERE`,
+`CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran.
 
 ### The Benefit of Being Late
 
@@ -79,15 +81,20 @@ non-Python frameworks to prevent classic growing pains up front. It's the usual 
 on the shoulders of giants"* — pulling together what already works well into one cohesive
 tool.
 
-To keep ourselves honest, we lean heavily on automated verification:
+To keep ourselves honest, we built a zero-mock PostgreSQL verification pyramid that has
+become `pgdorm`'s core differentiator — both for humans reviewing code and for agents
+iterating in tight loops:
 [ty](https://github.com/astral-sh/ty) for strict static typing,
 [import-linter](https://github.com/import-linter/import-linter) and complexity budgets to
 keep the codebase layered and legible (see the
 [architecture docs](https://pgdorm.wergstatt.eu/backstage/architecture/)), and a thorough
 [pre-commit and pre-push](https://gitlab.com/wergstatt/pgdorm/-/blob/main/.pre-commit-config.yaml?ref_type=heads)
-suite (100% Python branch coverage, zero mocks, live PostgreSQL 18 & PgBouncer tests, and
-executable doc transcripts) so agents pay the verification cost while context is fresh
-rather than pushing surprises into CI.
+suite covering **100% Python branch coverage**, **95%+ dogfooded SQL AST branch coverage**,
+**4-crate cross-FFI Rust LLVM coverage**, **1-RTT wire & `EXPLAIN` index assertions**
+against live PostgreSQL 18/19 & PgBouncer, and **live-diffed `__wire__/` + `__probes__/`
+SQL transcripts**. Agents and contributors pay the verification cost while context is
+fresh rather than pushing surprises into CI — and you get the exact same testing toolkit
+for your own app.
 
 We already stress-test `pgdorm` by pointing clean-room agents — armed only with the PyPI
 wheel and our docs — at real open-source PostgreSQL projects to assimilate them. That keeps
@@ -105,7 +112,7 @@ moving forward together.
 ### Minimal Examples of What to Expect
 
 The [Story](https://pgdorm.wergstatt.eu/story/) walks through the full feature set against
-live PostgreSQL. Here are four quick teasers.
+live PostgreSQL. Here are five quick teasers.
 
 #### Classic Python Classes with Schema Guardrails
 
@@ -214,6 +221,34 @@ import polars as pl
 
 # PostgreSQL COPY BINARY -> Rust Arrow RecordBatches -> Polars (zero Python row objects)
 df = pl.DataFrame(await pool.copy_to_arrow(Booking))
+```
+
+#### Structural SQL AST Branch Coverage & Planner Proofs
+
+- Shipped as a built-in `pytest` plugin — zero mocks, zero production overhead, and zero
+  interference with `pool.trace()` RTT budgets or prepared-statement caches (see the
+  [SQL Branch Coverage Guide](https://pgdorm.wergstatt.eu/guide/sql-branch-coverage/) and
+  [Ch. 20 · Moby's Test Lab](https://pgdorm.wergstatt.eu/story/20_testing_your_app/)).
+
+```sh
+pytest --pgdorm-sql-cov --pgdorm-sql-cov-fail-under=95
+```
+
+```python
+from pgdorm.testing import sql_coverage
+
+# Prove SQL branches inside PostgreSQL while enforcing a strict 1-RTT wire budget
+with sql_coverage() as cov:
+    async with pool.trace() as tr:
+        rows = await pool.all(guest_summary_q)
+    assert tr.rtts == 1
+
+cov.report().assert_min_coverage(95.0)
+
+# Fail CI if PostgreSQL silently drops your index for a sequential scan
+plan = await pool.explain(dir_q, disable_seqscan=True)
+plan.assert_no_seq_scan()
+plan.assert_uses_index(dir_idx)
 ```
 
 ### Where to Go Next

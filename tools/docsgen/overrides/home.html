@@ -7,7 +7,7 @@
     <div class="md-grid dorm-home__hero">
       <div class="dorm-home__copy">
         <p class="dorm-home__eyebrow">
-          <span>100% PostgreSQL</span><span>Typed Python</span><span>Rust wire client</span>
+          <span>100% PostgreSQL</span><span>Typed Python</span><span>Rust wire client</span><span>SQL AST branch coverage</span>
         </p>
         <h1>The PostgreSQL ORM <span class="dorm-gradient-text">that never takes a night off.</span></h1>
         <p class="dorm-home__lead">
@@ -17,6 +17,7 @@
         </p>
         <div class="dorm-home__ctas">
           <a class="dorm-btn dorm-btn--primary" href="{{ 'story/00_prologue/' | url }}">Start your first shift →</a>
+          <a class="dorm-btn" href="{{ 'guide/sql-branch-coverage/' | url }}">SQL Branch Coverage</a>
           <a class="dorm-btn" href="#superpowers">See the 20 superpowers</a>
           <a class="dorm-btn" href="{{ 'migrations/' | url }}">Renovations (Migrations)</a>
           <a class="dorm-btn" href="{{ 'benchmarks/' | url }}">Benchmarks</a>
@@ -74,6 +75,37 @@
       </div>
     </section>
 
+    <section id="testing" class="dorm-testing" aria-label="Tested inside PostgreSQL">
+      <h2 class="dorm-section-title">Tested inside PostgreSQL — our core differentiator</h2>
+      <p class="dorm-section-lead">100% Python coverage still leaves your SQL blind. Because <code>pgdorm</code> compiles every statement from a typed Rust AST with zero raw SQL, your tests prove branches, round trips, and query plans directly inside live PostgreSQL.</p>
+      <div class="dorm-testing__grid">
+        <a class="dorm-testing__card dorm-testing__card--cov" href="{{ 'guide/sql-branch-coverage/' | url }}">
+          <span class="dorm-testing__kicker">AST Branch Coverage</span>
+          <strong>Structural SQL AST Branch Coverage</strong>
+          <span class="dorm-testing__desc">Prove every <code>WHERE</code>, <code>CASE WHEN</code>, <code>COALESCE</code>, <code>LEFT JOIN</code>, <code>ON CONFLICT</code>, and <code>MERGE</code> branch actually ran inside PostgreSQL — with <code>NOT NULL</code> pruning and zero production overhead.</span>
+          <span class="dorm-testing__chips"><code>pytest --pgdorm-sql-cov</code></span>
+        </a>
+        <a class="dorm-testing__card dorm-testing__card--wire" href="{{ 'story/20_testing_your_app/' | url }}">
+          <span class="dorm-testing__kicker">Wire Verification</span>
+          <strong>1-RTT Wire Budgets</strong>
+          <span class="dorm-testing__desc">Assert exact network round trips and constant <code>= ANY($1)</code> / <code>UNNEST</code> SQL shapes in CI so an accidental N+1 loop fails tests before it reaches production.</span>
+          <span class="dorm-testing__chips"><code>pool.trace()</code><code>tr.rtts == 1</code></span>
+        </a>
+        <a class="dorm-testing__card dorm-testing__card--plan" href="{{ 'story/20_testing_your_app/' | url }}">
+          <span class="dorm-testing__kicker">Planner Guardrails</span>
+          <strong>Compile-Time &amp; Live Index Proofs</strong>
+          <span class="dorm-testing__desc">Catch unindexed joins at compile time with <code>JoinLintError</code> and prove PostgreSQL picks your index under <code>disable_seqscan=True</code> via live <code>EXPLAIN</code> assertions.</span>
+          <span class="dorm-testing__chips"><code>JoinLintError</code><code>pool.explain()</code></span>
+        </a>
+        <a class="dorm-testing__card dorm-testing__card--transcripts" href="{{ 'backstage/' | url }}">
+          <span class="dorm-testing__kicker">Zero-Mock Truth</span>
+          <strong>Zero-Mock Live Wire &amp; Probe Transcripts</strong>
+          <span class="dorm-testing__desc">Every chapter, output, wire statement, and SQL coverage probe executes against live PostgreSQL and diffs against snapshotted transcripts — no mocks, no hand-copied SQL.</span>
+          <span class="dorm-testing__chips"><code>__wire__/</code><code>__probes__/</code></span>
+        </a>
+      </div>
+    </section>
+
     <section id="superpowers" class="dorm-bento" aria-label="Superpowers">
       <h2 class="dorm-section-title">20 chapters, 20 PostgreSQL superpowers</h2>
       <p class="dorm-section-lead">One night shift in five acts. Each chapter is one runnable script solving a problem the naive way can't.</p>
@@ -87,7 +119,7 @@
               </div>
               <p class="dorm-act-group__tagline">{{ act.tagline }}</p>
             </div>
-            <div class="dorm-bento__grid" style="--act-cols: {{ act.chapters | length }}">
+            <div class="dorm-bento__grid" style="--act-cols: {{ [act.chapters | length, 4] | min }}" data-act-cols="{{ [act.chapters | length, 4] | min }}">
               {% for ch in act.chapters %}
                 <a class="dorm-card dorm-card--act{{ ch.act }}" href="{{ ch.url | url }}">
                   <span class="dorm-card__num">Ch. {{ ch.chapter }}</span>
