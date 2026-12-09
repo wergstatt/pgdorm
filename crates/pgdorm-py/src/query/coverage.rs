@@ -22,6 +22,7 @@ pub struct PyCoverageSchemaSpec {
 #[derive(Clone)]
 pub struct PyBranchSpec {
     pub index: usize,
+    pub decision_id: u32,
     pub branch_id: String,
     pub kind: String,
     pub outcome: String,
@@ -33,6 +34,7 @@ impl From<&SqlBranchSpec> for PyBranchSpec {
     fn from(spec: &SqlBranchSpec) -> Self {
         Self {
             index: spec.index,
+            decision_id: spec.decision_id,
             branch_id: spec.branch_id.clone(),
             kind: spec.kind.as_str().to_owned(),
             outcome: spec.outcome.clone(),
@@ -165,6 +167,18 @@ impl PyCoverageProbe {
     #[getter]
     fn unprobeable_reason(&self) -> Option<&str> {
         self.unprobeable_reason.as_deref()
+    }
+
+    #[getter]
+    fn probe_sql(&self) -> Option<&str> {
+        self.attached
+            .as_ref()
+            .and_then(|a| a.probe.probe_query.as_ref().map(|q| q.sql.as_str()))
+    }
+
+    #[getter]
+    fn probe_timing(&self) -> Option<&str> {
+        self.attached.as_ref().map(|a| a.probe.timing.as_str())
     }
 
     fn take_result(&self) -> (Option<Vec<bool>>, Option<String>) {

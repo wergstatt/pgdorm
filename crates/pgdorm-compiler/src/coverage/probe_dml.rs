@@ -11,10 +11,11 @@ use crate::ast::{
 };
 use crate::compose::write_query_ast;
 use crate::coverage::extract::{
-    extract_clause_branches, extract_expr_branches, rewrite_excluded_in_expr,
-    rewrite_probe_bool_post_image, BranchCatalog, ExtractCtx, ProbeBool, StageProbes,
+    extract_clause_branches, extract_expr_branches, extract_pred_tree, is_compound_logic,
+    render_expr_fragment, rewrite_excluded_in_expr, rewrite_probe_bool_post_image, BranchCatalog,
+    ExtractCtx, ProbeBool, StageProbes,
 };
-use crate::coverage::nullability::NullabilityEnv;
+use crate::coverage::nullability::{expr_can_be_null, NullabilityEnv};
 use crate::coverage::probe_select::{
     strip_locks_in_ast, CustomCte, CustomFrom, ProbePlan, ProbeStage,
 };
@@ -156,16 +157,17 @@ pub(crate) fn collect_delete_probe(
 }
 
 fn push_dml_match_branches(catalog: &mut BranchCatalog, table: &str, verb: &str) {
+    let decision_id = catalog.next_decision_id();
     let frag = format!("{verb} {table}");
     catalog.push_result_derived(
-        SqlBranchKind::DmlMatch,
+        (decision_id, SqlBranchKind::DmlMatch),
         "non_zero_rows",
         frag.clone(),
         format!("{verb} on `{table}` affected >= 1 row"),
         |branch_index| ResultDerivedRule::DmlNonZero { branch_index },
     );
     catalog.push_result_derived(
-        SqlBranchKind::DmlMatch,
+        (decision_id, SqlBranchKind::DmlMatch),
         "zero_rows",
         frag,
         format!("{verb} on `{table}` affected 0 rows"),
@@ -305,28 +307,12 @@ pub(crate) fn collect_insert_probe(
             }
         }
     }
-    if stmt.on_conflict.is_none() {
-        let col_map = build_insert_value_map(&stmt.columns, &stmt.values);
-        let mut ret_stage = StageProbes::default();
-        {
-            let mut rctx = ExtractCtx {
-                env: &env,
-                qualify: false,
-                skip_agg_internals: false,
-                catalog,
-                stage: &mut ret_stage,
-            };
-            for item in &stmt.returning {
-                if let ReturningItem::Expr { expr, .. } = item {
-                    if expr_target_cols_available(expr, &stmt.table, &|c| col_map.contains_key(c)) {
-                        extract_expr_branches(expr, &[], &mut rctx);
-                    }
-                }
-            }
-        }
-        append_transformed_stage(&mut val_stage, ret_stage, |pb| {
-            rewrite_probe_bool_post_image(&pb, &[stmt.table.as_str()], &col_map, None)
-        });
+    let is_targetless_oc = stmt
+        .on_conflict
+        .as_ref()
+        .is_some_and(|oc| oc.target_columns.is_empty());
+    if stmt.on_conflict.is_none() || is_targetless_oc {
+        append_insert_single_returning(stmt, &env, is_targetless_oc, catalog, &mut val_stage);
     }
     if !val_stage.is_empty() {
         let stage_idx = plan.push_stage(
@@ -380,6 +366,43 @@ pub(crate) fn collect_insert_probe(
         plan,
     );
     None
+}
+
+fn append_insert_single_returning(
+    stmt: &InsertStmt,
+    env: &NullabilityEnv<'_>,
+    gate_on_rows_affected: bool,
+    catalog: &mut BranchCatalog,
+    val_stage: &mut StageProbes,
+) {
+    let col_map = build_insert_value_map(&stmt.columns, &stmt.values);
+    let mut ret_stage = StageProbes::default();
+    {
+        let mut rctx = ExtractCtx {
+            env,
+            qualify: false,
+            skip_agg_internals: false,
+            catalog,
+            stage: &mut ret_stage,
+        };
+        for item in &stmt.returning {
+            if let ReturningItem::Expr { expr, .. } = item {
+                if expr_target_cols_available(expr, &stmt.table, &|c| col_map.contains_key(c)) {
+                    extract_expr_branches(expr, &[], &mut rctx);
+                }
+            }
+        }
+    }
+    if gate_on_rows_affected {
+        for &(branch_index, _) in &ret_stage.probes {
+            catalog
+                .result_derived
+                .push(ResultDerivedRule::GateOnRowsAffected { branch_index });
+        }
+    }
+    append_transformed_stage(val_stage, ret_stage, |pb| {
+        rewrite_probe_bool_post_image(&pb, &[stmt.table.as_str()], &col_map, None)
+    });
 }
 
 fn build_insert_value_map(columns: &[String], values: &[InsertValue]) -> HashMap<String, Expr> {
@@ -437,6 +460,7 @@ pub(crate) fn collect_insert_many_probe(
                         stmt: stmt.clone(),
                     },
                     src_cte_name: src_cte,
+                    gate_on_rows_affected: false,
                 },
                 (&env, schema),
                 catalog,
@@ -447,6 +471,27 @@ pub(crate) fn collect_insert_many_probe(
     };
     if oc.target_columns.is_empty() {
         push_targetless_on_conflict(catalog, &stmt.table);
+        if !stmt.columns.is_empty() && has_returning_exprs(&stmt.returning) {
+            let idx = plan.stages.len();
+            let src_cte = format!("_cov_msrc_{idx}");
+            collect_plain_insert_cte_returning(
+                PlainInsertReturningSpec {
+                    table: &stmt.table,
+                    schema_name: stmt.schema.clone(),
+                    columns: &stmt.columns,
+                    returning: &stmt.returning,
+                    src_cte_def: CustomCte::InsertMany {
+                        name: src_cte.clone(),
+                        stmt: stmt.clone(),
+                    },
+                    src_cte_name: src_cte,
+                    gate_on_rows_affected: true,
+                },
+                (&env, schema),
+                catalog,
+                plan,
+            );
+        }
         return Some(row_count);
     }
     if stmt.columns.is_empty() {
@@ -524,6 +569,7 @@ pub(crate) fn collect_insert_from_select_probe(
                         source: stmt.source.clone(),
                     },
                     src_cte_name: src_cte,
+                    gate_on_rows_affected: false,
                 },
                 (&env, schema),
                 catalog,
@@ -535,6 +581,28 @@ pub(crate) fn collect_insert_from_select_probe(
     if oc.target_columns.is_empty() {
         push_targetless_on_conflict(catalog, &stmt.table);
         plan.attempted_count_source = Some(stmt.source.clone());
+        if !stmt.columns.is_empty() && has_returning_exprs(&stmt.returning) {
+            let idx = plan.stages.len();
+            let src_cte = format!("_cov_ssrc_{idx}");
+            collect_plain_insert_cte_returning(
+                PlainInsertReturningSpec {
+                    table: &stmt.table,
+                    schema_name: stmt.schema.clone(),
+                    columns: &stmt.columns,
+                    returning: &stmt.returning,
+                    src_cte_def: CustomCte::InsertFromSelect {
+                        name: src_cte.clone(),
+                        columns: stmt.columns.clone(),
+                        source: stmt.source.clone(),
+                    },
+                    src_cte_name: src_cte,
+                    gate_on_rows_affected: true,
+                },
+                (&env, schema),
+                catalog,
+                plan,
+            );
+        }
         return;
     }
     let idx = plan.stages.len();
@@ -597,6 +665,7 @@ struct PlainInsertReturningSpec<'a> {
     returning: &'a [ReturningItem],
     src_cte_def: CustomCte,
     src_cte_name: String,
+    gate_on_rows_affected: bool,
 }
 
 fn collect_plain_insert_cte_returning(
@@ -626,6 +695,13 @@ fn collect_plain_insert_cte_returning(
     }
     if ret_stage.is_empty() {
         return;
+    }
+    if spec.gate_on_rows_affected {
+        for &(branch_index, _) in &ret_stage.probes {
+            catalog
+                .result_derived
+                .push(ResultDerivedRule::GateOnRowsAffected { branch_index });
+        }
     }
     let mut stage = StageProbes::default();
     append_transformed_stage(&mut stage, ret_stage, |pb| {
@@ -705,16 +781,17 @@ struct OnConflictStageSpec<'a> {
 }
 
 fn push_targetless_on_conflict(catalog: &mut BranchCatalog, table: &str) {
+    let decision_id = catalog.next_decision_id();
     let frag = format!("ON CONFLICT DO NOTHING ({table})");
     catalog.push_result_derived(
-        SqlBranchKind::OnConflictOutcome,
+        (decision_id, SqlBranchKind::OnConflictOutcome),
         "inserted",
         frag.clone(),
         format!("INSERT INTO `{table}` inserted >= 1 row"),
         |branch_index| ResultDerivedRule::OnConflictInserted { branch_index },
     );
     catalog.push_result_derived(
-        SqlBranchKind::OnConflictOutcome,
+        (decision_id, SqlBranchKind::OnConflictOutcome),
         "conflicted",
         frag,
         format!("INSERT INTO `{table}` skipped >= 1 conflicting row"),
@@ -730,12 +807,13 @@ fn push_targeted_on_conflict_stage(
 ) {
     let (env, schema) = env_schema;
     let mut stage = StageProbes::default();
+    let decision_id = catalog.next_decision_id();
     let cols_desc = spec.oc.target_columns.join(", ");
     let frag = format!("ON CONFLICT ({cols_desc})");
     let not_conflict = ProbeBool::Not(Box::new(spec.is_conflict.clone()));
     catalog.push_sql(
         &mut stage.probes,
-        SqlBranchKind::OnConflictOutcome,
+        (decision_id, SqlBranchKind::OnConflictOutcome),
         "inserted",
         frag.clone(),
         format!("ON CONFLICT ({cols_desc}) took INSERT path"),
@@ -743,8 +821,7 @@ fn push_targeted_on_conflict_stage(
     );
     extract_on_conflict_action_probes(
         &spec.oc.action,
-        &cols_desc,
-        &frag,
+        (decision_id, &cols_desc, &frag),
         &spec.is_conflict,
         env,
         catalog,
@@ -841,13 +918,13 @@ fn append_on_conflict_returning_probes(
 
 fn extract_on_conflict_action_probes(
     action: &OnConflictAction,
-    cols_desc: &str,
-    frag: &str,
+    meta: (u32, &str, &str),
     is_conflict: &ProbeBool,
     env: &NullabilityEnv<'_>,
     catalog: &mut BranchCatalog,
     stage: &mut StageProbes,
 ) {
+    let (decision_id, cols_desc, frag) = meta;
     match action {
         OnConflictAction::DoUpdate {
             sets,
@@ -856,7 +933,7 @@ fn extract_on_conflict_action_probes(
             let rewritten_wc = rewrite_excluded_in_expr(wc, "s");
             catalog.push_sql(
                 &mut stage.probes,
-                SqlBranchKind::OnConflictOutcome,
+                (decision_id, SqlBranchKind::OnConflictOutcome),
                 "conflict_updated",
                 frag,
                 format!("ON CONFLICT ({cols_desc}) DO UPDATE WHERE matched"),
@@ -867,7 +944,7 @@ fn extract_on_conflict_action_probes(
             );
             catalog.push_sql(
                 &mut stage.probes,
-                SqlBranchKind::OnConflictOutcome,
+                (decision_id, SqlBranchKind::OnConflictOutcome),
                 "conflict_skipped",
                 frag,
                 format!("ON CONFLICT ({cols_desc}) DO UPDATE WHERE filtered out"),
@@ -883,12 +960,33 @@ fn extract_on_conflict_action_probes(
                 catalog,
                 stage,
             };
-            extract_clause_branches(
-                &rewritten_wc,
-                (SqlBranchKind::WhereClause, SqlBranchKind::WherePredicate),
-                std::slice::from_ref(is_conflict),
-                &mut ctx,
-            );
+            // `conflict_updated`/`conflict_skipped` already serve as the clause decision; only
+            // decompose compound/`BETWEEN` predicates or emit a single-atom nullable `unknown`.
+            if is_compound_logic(&rewritten_wc) || matches!(rewritten_wc, Expr::Between { .. }) {
+                extract_pred_tree(
+                    &rewritten_wc,
+                    SqlBranchKind::WherePredicate,
+                    std::slice::from_ref(is_conflict),
+                    &mut ctx,
+                );
+            } else {
+                if expr_can_be_null(&rewritten_wc, env) {
+                    let unk_decision_id = ctx.catalog.next_decision_id();
+                    let wc_frag = render_expr_fragment(&rewritten_wc, ctx.qualify);
+                    ctx.catalog.push_sql(
+                        &mut ctx.stage.probes,
+                        (unk_decision_id, SqlBranchKind::WherePredicate),
+                        "unknown",
+                        wc_frag.clone(),
+                        format!("predicate `{wc_frag}` is UNKNOWN (NULL)"),
+                        ProbeBool::guarded(
+                            std::slice::from_ref(is_conflict),
+                            ProbeBool::IsNull(rewritten_wc.clone()),
+                        ),
+                    );
+                }
+                extract_expr_branches(&rewritten_wc, std::slice::from_ref(is_conflict), &mut ctx);
+            }
             let set_guards = vec![is_conflict.clone(), ProbeBool::IsTrue(rewritten_wc)];
             extract_conflict_set_exprs(sets, &set_guards, &mut ctx);
         }
@@ -898,7 +996,7 @@ fn extract_on_conflict_action_probes(
         } => {
             catalog.push_sql(
                 &mut stage.probes,
-                SqlBranchKind::OnConflictOutcome,
+                (decision_id, SqlBranchKind::OnConflictOutcome),
                 "conflicted",
                 frag,
                 format!("ON CONFLICT ({cols_desc}) hit conflict path"),
@@ -916,7 +1014,7 @@ fn extract_on_conflict_action_probes(
         OnConflictAction::DoNothing | OnConflictAction::DoSelect { .. } => {
             catalog.push_sql(
                 &mut stage.probes,
-                SqlBranchKind::OnConflictOutcome,
+                (decision_id, SqlBranchKind::OnConflictOutcome),
                 "conflicted",
                 frag,
                 format!("ON CONFLICT ({cols_desc}) hit conflict path"),
@@ -979,18 +1077,31 @@ pub(crate) fn collect_merge_probe(
     let is_matched = ProbeBool::ColNotNull(Some("t".to_owned()), match_col);
     let not_matched = ProbeBool::Not(Box::new(is_matched.clone()));
 
+    let src_cte = format!("_cov_mgsrc_{}", plan.stages.len());
+    let emitted_src_cte = push_merge_target_filter_stage(
+        stmt,
+        (&src_cte, &is_matched),
+        (&env, schema, &table_aliases),
+        catalog,
+        plan,
+    );
+
     let mut stage = StageProbes::default();
     collect_merge_clause_probes(stmt, &is_matched, &not_matched, &env, catalog, &mut stage);
     if stage.is_empty() {
         return;
     }
-    let src_cte = format!("_cov_mgsrc_{}", plan.stages.len());
+    let ctes = if emitted_src_cte {
+        Vec::new()
+    } else {
+        vec![CustomCte::MergeSourceCte {
+            name: src_cte.clone(),
+            source: stmt.source.clone(),
+        }]
+    };
     let stage_idx = plan.push_stage(
         ProbeStage::DmlCustomCtes {
-            ctes: vec![CustomCte::MergeSourceCte {
-                name: src_cte.clone(),
-                source: stmt.source.clone(),
-            }],
+            ctes,
             from_sql: CustomFrom::SrcLeftJoinTarget {
                 src_cte,
                 target_schema: stmt.target_schema.clone(),
@@ -1010,6 +1121,67 @@ pub(crate) fn collect_merge_probe(
     plan.collect_deferred_subqueries(stage.subqueries, stage_idx, schema, catalog);
 }
 
+fn push_merge_target_filter_stage(
+    stmt: &MergeStmt,
+    src_and_match: (&str, &ProbeBool),
+    ctx_env: (
+        &NullabilityEnv<'_>,
+        &SchemaNullability,
+        &[(String, &'static str)],
+    ),
+    catalog: &mut BranchCatalog,
+    plan: &mut ProbePlan,
+) -> bool {
+    let Some(tf) = &stmt.target_filter else {
+        return false;
+    };
+    let (src_cte, is_matched) = src_and_match;
+    let (env, schema, table_aliases) = ctx_env;
+    let mut tf_stage = StageProbes::default();
+    {
+        let mut ctx = ExtractCtx {
+            env,
+            qualify: true,
+            skip_agg_internals: false,
+            catalog,
+            stage: &mut tf_stage,
+        };
+        extract_pred_tree(
+            tf,
+            SqlBranchKind::JoinPredicate,
+            std::slice::from_ref(is_matched),
+            &mut ctx,
+        );
+    }
+    if tf_stage.is_empty() && tf_stage.subqueries.is_empty() {
+        return false;
+    }
+    let tf_idx = plan.push_stage(
+        ProbeStage::DmlCustomCtes {
+            ctes: vec![CustomCte::MergeSourceCte {
+                name: src_cte.to_owned(),
+                source: stmt.source.clone(),
+            }],
+            from_sql: CustomFrom::SrcLeftJoinTarget {
+                src_cte: src_cte.to_owned(),
+                target_schema: stmt.target_schema.clone(),
+                target_table: stmt.target_table.clone(),
+                target_alias: "t".to_owned(),
+                on_pairs: stmt.on.clone(),
+                target_filter: None,
+                nnd_cte: None,
+            },
+            probes: tf_stage.probes,
+            qualify: true,
+            table_aliases: table_aliases.to_vec(),
+            default_schema: stmt.target_schema.clone(),
+        },
+        tf_stage.gates,
+    );
+    plan.collect_deferred_subqueries(tf_stage.subqueries, tf_idx, schema, catalog);
+    true
+}
+
 fn collect_merge_clause_probes(
     stmt: &MergeStmt,
     is_matched: &ProbeBool,
@@ -1026,9 +1198,11 @@ fn collect_merge_clause_probes(
             catalog,
             stage,
         };
-        if let Some(tf) = &stmt.target_filter {
-            extract_expr_branches(tf, &[], &mut ctx);
-        }
+        let decision_id = if stmt.clauses.is_empty() {
+            0
+        } else {
+            ctx.catalog.next_decision_id()
+        };
         for (i, clause) in stmt.clauses.iter().enumerate() {
             let (outcome, cond_bool, desc) = if clause.matched {
                 (
@@ -1050,7 +1224,7 @@ fn collect_merge_clause_probes(
             };
             ctx.catalog.push_sql(
                 &mut ctx.stage.probes,
-                SqlBranchKind::MergeArm,
+                (decision_id, SqlBranchKind::MergeArm),
                 outcome,
                 frag,
                 desc,
@@ -1426,6 +1600,12 @@ pub(crate) fn write_custom_from(w: &mut SqlWriter, from: &CustomFrom) {
                     w.write_expr(pf, 0, true);
                 }
             }
+        }
+        CustomFrom::Subquery { ast, alias } => {
+            w.push_str("\nFROM ");
+            w.with_indented_parens(|w| write_query_ast(w, ast));
+            w.push_str(" AS ");
+            w.push_str(alias);
         }
     }
 }

@@ -5,7 +5,7 @@ use std::fmt;
 
 use crate::writer::CompiledQuery;
 
-/// 17 structural SQL branch kinds (1-to-1 with `pgdorm.enums.SqlBranchKind`).
+/// 19 structural SQL branch kinds (1-to-1 with `pgdorm.enums.SqlBranchKind`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SqlBranchKind {
     WhereClause,
@@ -17,9 +17,11 @@ pub enum SqlBranchKind {
     AggFilterClause,
     AggFilterPredicate,
     CaseArm,
+    CasePredicate,
     CoalesceArg,
     NullifOutcome,
     JoinMatch,
+    JoinPredicate,
     SetOpBranch,
     RecursiveCte,
     DmlMatch,
@@ -39,9 +41,11 @@ impl SqlBranchKind {
             Self::AggFilterClause => "agg_filter_clause",
             Self::AggFilterPredicate => "agg_filter_predicate",
             Self::CaseArm => "case_arm",
+            Self::CasePredicate => "case_predicate",
             Self::CoalesceArg => "coalesce_arg",
             Self::NullifOutcome => "nullif_outcome",
             Self::JoinMatch => "join_match",
+            Self::JoinPredicate => "join_predicate",
             Self::SetOpBranch => "set_op_branch",
             Self::RecursiveCte => "recursive_cte",
             Self::DmlMatch => "dml_match",
@@ -55,6 +59,7 @@ impl SqlBranchKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SqlBranchSpec {
     pub index: usize,
+    pub decision_id: u32,
     pub branch_id: String,
     pub kind: SqlBranchKind,
     pub outcome: String,
@@ -71,13 +76,34 @@ pub enum ProbeTiming {
     BeforeMain,
 }
 
+impl ProbeTiming {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ReadOnly => "read_only",
+            Self::BeforeMain => "before_main",
+        }
+    }
+}
+
 /// Branch outcomes derived from `CommandComplete` `rows_affected` (zero extra wire SQL when sole rules).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResultDerivedRule {
-    DmlNonZero { branch_index: usize },
-    DmlZero { branch_index: usize },
-    OnConflictInserted { branch_index: usize },
-    OnConflictSkipped { branch_index: usize },
+    DmlNonZero {
+        branch_index: usize,
+    },
+    DmlZero {
+        branch_index: usize,
+    },
+    OnConflictInserted {
+        branch_index: usize,
+    },
+    OnConflictSkipped {
+        branch_index: usize,
+    },
+    /// Clears a pre-computed SQL probe hit when `rows_affected == 0` (e.g. targetless `ON CONFLICT DO NOTHING RETURNING`).
+    GateOnRowsAffected {
+        branch_index: usize,
+    },
 }
 
 /// Reason a query cannot be safely shadow-probed without side effects or divergence.
@@ -85,6 +111,7 @@ pub enum ResultDerivedRule {
 pub enum ProbeSkipReason {
     WritableCte,
     VolatileFunction(String),
+    SetReturningExpr(String),
     SkipLocked,
     NoAst,
 }
@@ -94,6 +121,7 @@ impl ProbeSkipReason {
         match self {
             Self::WritableCte => "writable_cte".to_owned(),
             Self::VolatileFunction(name) => format!("volatile_function:{name}"),
+            Self::SetReturningExpr(name) => format!("set_returning_expr:{name}"),
             Self::SkipLocked => "skip_locked".to_owned(),
             Self::NoAst => "no_ast".to_owned(),
         }
@@ -157,13 +185,10 @@ impl SchemaNullability {
 
     pub fn is_user_safe_func(&self, name: &str) -> bool {
         let lower = name.to_ascii_lowercase();
-        if self.safe_funcs.contains(&lower) {
-            return true;
+        if lower.contains('.') {
+            return self.safe_funcs.contains(&lower);
         }
-        if let Some((_, short)) = lower.rsplit_once('.') {
-            return self.safe_funcs.contains(short);
-        }
-        false
+        self.safe_funcs.contains(&lower) || self.safe_funcs.contains(&format!("public.{lower}"))
     }
 }
 

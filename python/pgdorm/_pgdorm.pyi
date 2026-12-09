@@ -114,9 +114,11 @@ type _SqlBranchKind = Literal[
     "agg_filter_clause",
     "agg_filter_predicate",
     "case_arm",
+    "case_predicate",
     "coalesce_arg",
     "nullif_outcome",
     "join_match",
+    "join_predicate",
     "set_op_branch",
     "recursive_cte",
     "dml_match",
@@ -1517,6 +1519,8 @@ class RustBranchSpec:
     @property
     def index(self) -> int: ...
     @property
+    def decision_id(self) -> int: ...
+    @property
     def branch_id(self) -> _FreeText: ...
     @property
     def kind(self) -> _SqlBranchKind: ...
@@ -1532,6 +1536,10 @@ class RustCoverageProbe:
     def branches(self) -> list[RustBranchSpec]: ...
     @property
     def unprobeable_reason(self) -> _FreeText | None: ...
+    @property
+    def probe_sql(self) -> _FreeText | None: ...
+    @property
+    def probe_timing(self) -> _FreeText | None: ...
     def take_result(self) -> tuple[list[bool] | None, _FreeText | None]: ...
 
 class RustCompiledQuery:

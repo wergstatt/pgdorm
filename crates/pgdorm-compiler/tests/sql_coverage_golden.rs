@@ -2592,3 +2592,815 @@ fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
         assert!(p_mg.probe_query.is_some());
     }
 }
+
+#[test]
+fn unified_builtins_3vl_nullability_srf_and_strict_schema_matching() {
+    let schema = SchemaNullability::from_pairs(
+        [(
+            "dorm.room".into(),
+            vec!["room_id".into(), "capacity".into(), "name".into()],
+        )],
+        ["public.pub_fn".into(), "app.rank_room".into()],
+    );
+    let i32_p = |n: i32| Expr::Param {
+        value: Value::Int4(n),
+        pg_type: PgType::Int4,
+    };
+    let txt_p = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+
+    // 1) All 12 statistical aggregates are recognized as aggregates (not placed in Stage 1 FILTER);
+    //    `corr` emits `unknown` on NOT NULL cols, while `regr_count` prunes `unknown` (NeverNull).
+    for stat_agg in [
+        "corr",
+        "covar_pop",
+        "covar_samp",
+        "regr_avgx",
+        "regr_avgy",
+        "regr_intercept",
+        "regr_r2",
+        "regr_slope",
+        "regr_sxx",
+        "regr_sxy",
+        "regr_syy",
+    ] {
+        let mut s = base_select("room");
+        s.items = vec![SelectItem::Expr {
+            expr: Expr::Case {
+                whens: vec![(
+                    Expr::Binary {
+                        left: Box::new(func(
+                            stat_agg,
+                            vec![col(Some("room"), "capacity"), col(Some("room"), "room_id")],
+                        )),
+                        op: BinOp::Gt,
+                        right: Box::new(i32_p(0)),
+                    },
+                    txt_p("pos"),
+                )],
+                else_expr: Some(Box::new(txt_p("neg"))),
+            },
+            alias: Some("stat_lbl".into()),
+        }];
+        s.having = Some(Expr::Binary {
+            left: Box::new(func(
+                stat_agg,
+                vec![col(Some("room"), "capacity"), col(Some("room"), "room_id")],
+            )),
+            op: BinOp::Gt,
+            right: Box::new(i32_p(0)),
+        });
+        let p = compile_coverage_probe(&QueryAst::Select(Box::new(s)), &schema).unwrap();
+        let sql = &p.probe_query.as_ref().unwrap().sql;
+        assert!(
+            sql.contains("_cov_g") && sql.contains("_cov_b"),
+            "{stat_agg} must be placed in post-agg stages, got:\n{sql}"
+        );
+        assert!(
+            p.branches
+                .iter()
+                .any(|b| b.kind == SqlBranchKind::HavingPredicate && b.outcome == "unknown"),
+            "{stat_agg} must emit reachable `unknown` branch"
+        );
+    }
+
+    let mut s_rc = base_select("room");
+    s_rc.having = Some(Expr::Binary {
+        left: Box::new(func(
+            "regr_count",
+            vec![col(Some("room"), "capacity"), col(Some("room"), "room_id")],
+        )),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(0)),
+    });
+    let p_rc = compile_coverage_probe(&QueryAst::Select(Box::new(s_rc)), &schema).unwrap();
+    assert!(
+        !p_rc.branches.iter().any(|b| b.outcome == "unknown"),
+        "regr_count is NeverNull and must prune `unknown`"
+    );
+
+    // 2) PG 3VL nullability fixes (false-nullable -> 2VL, false-non-null -> 3VL).
+    let where_has_unknown = |pred: Expr| {
+        let mut s = base_select("room");
+        s.filter = Some(pred);
+        let p = compile_coverage_probe(&QueryAst::Select(Box::new(s)), &schema).unwrap();
+        p.branches.iter().any(|b| b.outcome == "unknown")
+    };
+    let eq_txt = |lhs: Expr| Expr::Binary {
+        left: Box::new(lhs),
+        op: BinOp::Eq,
+        right: Box::new(txt_p("x")),
+    };
+    let gt_zero = |lhs: Expr| Expr::Binary {
+        left: Box::new(lhs),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(0)),
+    };
+
+    // Non-nullable outcomes (no impossible `unknown`):
+    assert!(!where_has_unknown(eq_txt(func(
+        "greatest",
+        vec![col(Some("room"), "notes"), txt_p("fallback")],
+    ))));
+    assert!(where_has_unknown(eq_txt(func(
+        "greatest",
+        vec![col(Some("room"), "notes"), col(Some("room"), "other_null")],
+    ))));
+    assert!(!where_has_unknown(eq_txt(func(
+        "least",
+        vec![col(Some("room"), "notes"), txt_p("fallback")],
+    ))));
+    assert!(!where_has_unknown(eq_txt(func(
+        "array_cat",
+        vec![col(Some("room"), "notes"), txt_p("{a}")],
+    ))));
+    assert!(!where_has_unknown(eq_txt(func(
+        "format",
+        vec![txt_p("%s"), col(Some("room"), "notes")],
+    ))));
+    assert!(!where_has_unknown(eq_txt(func(
+        "string_to_array",
+        vec![col(Some("room"), "name"), col(Some("room"), "notes")],
+    ))));
+    assert!(!where_has_unknown(eq_txt(func(
+        "quote_nullable",
+        vec![col(Some("room"), "notes")],
+    ))));
+    assert!(!where_has_unknown(eq_txt(func(
+        "pg_typeof",
+        vec![col(Some("room"), "notes")],
+    ))));
+    assert!(!where_has_unknown(eq_txt(func(
+        "jsonb_build_object",
+        vec![txt_p("k"), col(Some("room"), "notes")],
+    ))));
+    assert!(!where_has_unknown(eq_txt(func(
+        "array_append",
+        vec![col(Some("room"), "notes"), col(Some("room"), "notes")],
+    ))));
+    assert!(!where_has_unknown(eq_txt(func(
+        "lower",
+        vec![col(Some("room"), "name")],
+    ))));
+
+    // Reachable `unknown` outcomes even on NOT NULL args:
+    for nullable_fn in [
+        "array_length",
+        "array_lower",
+        "array_upper",
+        "array_dims",
+        "array_ndims",
+        "jsonb_path_match",
+        "jsonb_path_match_tz",
+        "current_setting",
+        "pg_get_viewdef",
+        "pg_get_indexdef",
+        "pg_get_functiondef",
+        "format_type",
+        "current_schema",
+    ] {
+        assert!(
+            where_has_unknown(gt_zero(func(nullable_fn, vec![col(Some("room"), "name")]))),
+            "{nullable_fn} must emit reachable `unknown`"
+        );
+    }
+    // Range overload of lower()/upper() emits `unknown` for range constructors and casts:
+    assert!(where_has_unknown(gt_zero(func(
+        "lower",
+        vec![func("int4range", vec![i32_p(1), i32_p(5)])],
+    ))));
+    assert!(where_has_unknown(gt_zero(func(
+        "upper",
+        vec![Expr::Cast {
+            expr: Box::new(col(Some("room"), "name")),
+            pg_type: PgType::Range(pgdorm_ir::RangeSubType::Int4),
+        }],
+    ))));
+
+    // 3) Newly added PG 18/19 safe builtins probe cleanly; deceptively STABLE traps stay excluded.
+    assert_pg19_safe_traps_srf_and_strict_schema(&schema);
+}
+
+fn assert_pg19_safe_traps_srf_and_strict_schema(schema: &SchemaNullability) {
+    let i32_p = |n: i32| Expr::Param {
+        value: Value::Int4(n),
+        pg_type: PgType::Int4,
+    };
+    let txt_p = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+    let gt_zero = |lhs: Expr| Expr::Binary {
+        left: Box::new(lhs),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(0)),
+    };
+    for safe_fn in [
+        "casefold",
+        "array_sort",
+        "array_reverse",
+        "pg_backend_pid",
+        "pg_input_is_valid",
+        "session_user",
+        "any_value",
+        "range_agg",
+    ] {
+        let mut s = base_select("room");
+        s.filter = Some(gt_zero(func(safe_fn, vec![col(Some("room"), "name")])));
+        let p = compile_coverage_probe(&QueryAst::Select(Box::new(s)), schema).unwrap();
+        assert!(
+            p.probe_query.is_some() || !p.branches.is_empty(),
+            "PG 18/19 safe builtin `{safe_fn}` should be probeable"
+        );
+    }
+    for trap in [
+        "statement_timestamp",
+        "txid_current",
+        "pg_current_xact_id",
+        "pg_current_snapshot",
+        "ts_rewrite",
+        "isnan",
+    ] {
+        let mut s = base_select("room");
+        s.filter = Some(gt_zero(func(trap, Vec::new())));
+        assert_eq!(
+            compile_coverage_probe(&QueryAst::Select(Box::new(s)), schema).unwrap_err(),
+            ProbeSkipReason::VolatileFunction(trap.to_owned())
+        );
+    }
+
+    // 4) SRFs in Expr::Func return ProbeSkipReason::SetReturningExpr.
+    for srf_name in [
+        "unnest",
+        "jsonb_array_elements_text",
+        "json_each",
+        "jsonb_object_keys",
+        "jsonb_path_query",
+        "regexp_matches",
+        "regexp_split_to_table",
+    ] {
+        let mut s = base_select("room");
+        s.items = vec![SelectItem::Expr {
+            expr: func(
+                "coalesce",
+                vec![func(srf_name, vec![col(Some("room"), "notes")]), txt_p("x")],
+            ),
+            alias: Some("v".into()),
+        }];
+        let err = compile_coverage_probe(&QueryAst::Select(Box::new(s)), schema).unwrap_err();
+        assert_eq!(err, ProbeSkipReason::SetReturningExpr(srf_name.to_owned()));
+        assert_eq!(err.to_string(), format!("set_returning_expr:{srf_name}"));
+    }
+
+    // 5) Strict schema matching in SchemaNullability::is_user_safe_func (no cross-schema spoofing).
+    assert!(schema.is_user_safe_func("pub_fn"));
+    assert!(schema.is_user_safe_func("public.pub_fn"));
+    assert!(schema.is_user_safe_func("app.rank_room"));
+    assert!(!schema.is_user_safe_func("other.pub_fn"));
+    assert!(!schema.is_user_safe_func("other.rank_room"));
+    assert!(!schema.is_user_safe_func("pg_catalog.pub_fn"));
+    assert!(!schema.is_user_safe_func("rank_room"));
+}
+
+#[test]
+fn golden_sqlfpc_upgrades_and_soundness_fixes() {
+    let schema = dorm_schema();
+    let i32_p = |n: i32| Expr::Param {
+        value: Value::Int4(n),
+        pg_type: PgType::Int4,
+    };
+    let txt_p = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+
+    // 1) Ungrouped scalar aggregate on empty input & OFFSET emits `count(*) AS _cov_agg_anchor`
+    //    in GroupedSelect, WindowQualify, BoundedProj, and BoundedProj with QUALIFY.
+    let mut ungrp = base_select("room");
+    ungrp.items = vec![
+        SelectItem::Expr {
+            expr: func("count", vec![Expr::Star]),
+            alias: Some("n".into()),
+        },
+        SelectItem::Expr {
+            expr: Expr::Case {
+                whens: vec![(
+                    Expr::Binary {
+                        left: Box::new(i32_p(1)),
+                        op: BinOp::Gt,
+                        right: Box::new(i32_p(0)),
+                    },
+                    txt_p("a"),
+                )],
+                else_expr: Some(Box::new(txt_p("b"))),
+            },
+            alias: Some("lbl".into()),
+        },
+    ];
+    ungrp.having = Some(Expr::Binary {
+        left: Box::new(i32_p(1)),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(0)),
+    });
+    ungrp.offset = Some(1);
+    let p_ungrp = compile_coverage_probe(&QueryAst::Select(Box::new(ungrp)), &schema).unwrap();
+    insta::assert_snapshot!(
+        "ungrouped_scalar_agg_anchor",
+        p_ungrp.probe_query.as_ref().unwrap().sql
+    );
+
+    // Also cover ungrouped WindowQualify + BoundedProj with QUALIFY.
+    let mut ungrp_q = base_select("room");
+    ungrp_q.items = vec![
+        SelectItem::Expr {
+            expr: func("count", vec![Expr::Star]),
+            alias: Some("n".into()),
+        },
+        SelectItem::Expr {
+            expr: Expr::Case {
+                whens: vec![(
+                    Expr::Binary {
+                        left: Box::new(i32_p(1)),
+                        op: BinOp::Gt,
+                        right: Box::new(i32_p(0)),
+                    },
+                    txt_p("a"),
+                )],
+                else_expr: Some(Box::new(txt_p("b"))),
+            },
+            alias: Some("lbl".into()),
+        },
+    ];
+    ungrp_q.qualify = Some(Expr::Binary {
+        left: Box::new(Expr::Func(Box::new(FuncExpr {
+            name: FuncName::parse("row_number").unwrap(),
+            args: Vec::new(),
+            distinct: false,
+            order_by: Vec::new(),
+            within_group: Vec::new(),
+            filter: None,
+            over: Some(WindowSpec {
+                partition_by: Vec::new(),
+                order_by: Vec::new(),
+                frame: None,
+            }),
+        }))),
+        op: BinOp::Eq,
+        right: Box::new(i32_p(1)),
+    });
+    let p_uq = compile_coverage_probe(&QueryAst::Select(Box::new(ungrp_q)), &schema).unwrap();
+    let uq_sql = &p_uq.probe_query.as_ref().unwrap().sql;
+    assert_eq!(uq_sql.matches("_cov_agg_anchor").count(), 2);
+
+    // 2) COALESCE with middle NOT NULL column omits impossible `all_null`, and shares one decision_id.
+    let mut co_mid = base_select("room");
+    co_mid.items = vec![SelectItem::Expr {
+        expr: func(
+            "coalesce",
+            vec![
+                col(Some("room"), "notes"),
+                col(Some("room"), "name"),
+                col(Some("room"), "extra_null"),
+            ],
+        ),
+        alias: Some("v".into()),
+    }];
+    let p_co = compile_coverage_probe(&QueryAst::Select(Box::new(co_mid)), &schema).unwrap();
+    assert!(!p_co.branches.iter().any(|b| b.outcome == "all_null"));
+    assert_eq!(p_co.branches.len(), 3);
+    assert!(p_co.branches.iter().all(|b| b.decision_id == 0));
+
+    // 3) WHERE NOT (a > 0 AND b = 'vip') unwraps Expr::Not -> emits WhereClause + guarded predicates.
+    let mut not_and = base_select("room");
+    not_and.filter = Some(Expr::Not(Box::new(Expr::Binary {
+        left: Box::new(Expr::Binary {
+            left: Box::new(col(Some("room"), "capacity")),
+            op: BinOp::Gt,
+            right: Box::new(i32_p(0)),
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::Binary {
+            left: Box::new(col(Some("room"), "name")),
+            op: BinOp::Eq,
+            right: Box::new(txt_p("vip")),
+        }),
+    })));
+    let p_not = compile_coverage_probe(&QueryAst::Select(Box::new(not_and)), &schema).unwrap();
+    assert_eq!(
+        p_not
+            .branches
+            .iter()
+            .filter(|b| b.kind == SqlBranchKind::WhereClause)
+            .count(),
+        2
+    );
+    assert_eq!(
+        p_not
+            .branches
+            .iter()
+            .filter(|b| b.kind == SqlBranchKind::WherePredicate)
+            .count(),
+        4
+    );
+    // Single-atom WHERE NOT (a > 0) stays single-atom (no WhereClause).
+    let mut not_single = base_select("room");
+    not_single.filter = Some(Expr::Not(Box::new(Expr::Binary {
+        left: Box::new(col(Some("room"), "capacity")),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(0)),
+    })));
+    let p_ns = compile_coverage_probe(&QueryAst::Select(Box::new(not_single)), &schema).unwrap();
+    assert!(!p_ns
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::WhereClause));
+
+    // 4) Compound CASE WHEN (a > 0 AND b = 'vip') emits CasePredicate + CaseArm with grouped decision_ids.
+    let mut case_cmp = base_select("room");
+    case_cmp.items = vec![SelectItem::Expr {
+        expr: Expr::Case {
+            whens: vec![(
+                Expr::Binary {
+                    left: Box::new(Expr::Binary {
+                        left: Box::new(col(Some("room"), "capacity")),
+                        op: BinOp::Gt,
+                        right: Box::new(i32_p(0)),
+                    }),
+                    op: BinOp::And,
+                    right: Box::new(Expr::Binary {
+                        left: Box::new(col(Some("room"), "name")),
+                        op: BinOp::Eq,
+                        right: Box::new(txt_p("vip")),
+                    }),
+                },
+                txt_p("high"),
+            )],
+            else_expr: Some(Box::new(txt_p("low"))),
+        },
+        alias: Some("tier".into()),
+    }];
+    let p_case = compile_coverage_probe(&QueryAst::Select(Box::new(case_cmp)), &schema).unwrap();
+    insta::assert_snapshot!(
+        "compound_case_predicate",
+        p_case.probe_query.as_ref().unwrap().sql
+    );
+    let case_arm_dids: Vec<u32> = p_case
+        .branches
+        .iter()
+        .filter(|b| b.kind == SqlBranchKind::CaseArm)
+        .map(|b| b.decision_id)
+        .collect();
+    assert_eq!(case_arm_dids.len(), 2);
+    assert_eq!(case_arm_dids[0], case_arm_dids[1]);
+    assert_eq!(
+        p_case
+            .branches
+            .iter()
+            .filter(|b| b.kind == SqlBranchKind::CasePredicate)
+            .count(),
+        4
+    );
+
+    // 5) BETWEEN 3-region split (NOT NULL -> 3 outcomes, nullable -> 4 outcomes) under one decision_id.
+    let mut btw_nn = base_select("room");
+    btw_nn.filter = Some(Expr::Between {
+        expr: Box::new(col(Some("room"), "capacity")),
+        low: Box::new(i32_p(3)),
+        high: Box::new(i32_p(10)),
+        negated: false,
+    });
+    let p_btw = compile_coverage_probe(&QueryAst::Select(Box::new(btw_nn)), &schema).unwrap();
+    insta::assert_snapshot!(
+        "between_three_region",
+        p_btw.probe_query.as_ref().unwrap().sql
+    );
+    let outcomes: Vec<&str> = p_btw.branches.iter().map(|b| b.outcome.as_str()).collect();
+    assert_eq!(outcomes, vec!["in_range", "below_low", "above_high"]);
+    assert!(p_btw.branches.iter().all(|b| b.decision_id == 0));
+
+    let mut btw_null = base_select("room");
+    btw_null.filter = Some(Expr::Between {
+        expr: Box::new(col(Some("room"), "notes")),
+        low: Box::new(txt_p("a")),
+        high: Box::new(txt_p("z")),
+        negated: true,
+    });
+    let p_btwn = compile_coverage_probe(&QueryAst::Select(Box::new(btw_null)), &schema).unwrap();
+    let n_outcomes: Vec<&str> = p_btwn.branches.iter().map(|b| b.outcome.as_str()).collect();
+    assert_eq!(
+        n_outcomes,
+        vec!["in_range", "below_low", "above_high", "unknown"]
+    );
+    assert!(p_btwn.branches.iter().all(|b| b.decision_id == 0));
+
+    // 6) SetOp ORDER BY CASE expression extraction.
+    let set_ob = SetOpStmt {
+        op: SetOpKind::Union,
+        left: QueryAst::Select(Box::new(base_select("room"))),
+        right: QueryAst::Select(Box::new(base_select("room"))),
+        order_by: vec![OrderBy {
+            table: None,
+            column: String::new(),
+            expr: Some(Expr::Case {
+                whens: vec![(
+                    Expr::Binary {
+                        left: Box::new(col(None, "name")),
+                        op: BinOp::Eq,
+                        right: Box::new(txt_p("VIP")),
+                    },
+                    i32_p(0),
+                )],
+                else_expr: Some(Box::new(i32_p(1))),
+            }),
+            descending: false,
+            nulls_first: false,
+            nulls_last: false,
+        }],
+        limit: None,
+        tag: None,
+    };
+    let p_set_ob = compile_coverage_probe(&QueryAst::SetOp(Box::new(set_ob)), &schema).unwrap();
+    insta::assert_snapshot!(
+        "set_op_order_by_case",
+        p_set_ob.probe_query.as_ref().unwrap().sql
+    );
+    assert!(p_set_ob
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::CaseArm));
+}
+
+#[test]
+fn soundness_row_lock_recursion_targetless_returning_and_conflict_dedup() {
+    let schema = dorm_schema();
+    let i32_p = |n: i32| Expr::Param {
+        value: Value::Int4(n),
+        pg_type: PgType::Int4,
+    };
+    let txt_p = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+
+    // 7) ast_has_row_lock recursion into EXISTS, IN subquery, ScalarSubquery, LATERAL, SetOp, LateralJsonb.
+    let mut set_ob = SetOpStmt {
+        op: SetOpKind::Union,
+        left: QueryAst::Select(Box::new(base_select("room"))),
+        right: QueryAst::Select(Box::new(base_select("room"))),
+        order_by: vec![OrderBy {
+            table: None,
+            column: String::new(),
+            expr: None,
+            descending: false,
+            nulls_first: false,
+            nulls_last: false,
+        }],
+        limit: None,
+        tag: None,
+    };
+    let mut locked_inner = base_select("booking");
+    locked_inner.for_lock = Some(RowLock {
+        mode: LockMode::ForShare,
+        wait: RowLockWait::Wait,
+        of_tables: Vec::new(),
+    });
+    let mut outer_exists = base_select("room");
+    outer_exists.filter = Some(Expr::Exists {
+        subquery: Box::new(locked_inner.clone()),
+        negated: false,
+    });
+    assert!(
+        compile_coverage_probe(&QueryAst::Select(Box::new(outer_exists)), &schema)
+            .unwrap()
+            .has_row_lock
+    );
+    let mut outer_in = base_select("room");
+    outer_in.filter = Some(Expr::InSubquery {
+        expr: Box::new(col(Some("room"), "room_id")),
+        subquery: Box::new(locked_inner.clone()),
+        negated: false,
+    });
+    assert!(
+        compile_coverage_probe(&QueryAst::Select(Box::new(outer_in)), &schema)
+            .unwrap()
+            .has_row_lock
+    );
+    let mut outer_lat = base_select("room");
+    outer_lat.joins.push(JoinClause {
+        kind: JoinKind::Left,
+        schema: None,
+        table: String::new(),
+        alias: Some("lat".into()),
+        condition: JoinCondition::None,
+        extra_filter: None,
+        lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(locked_inner.clone())))),
+        unnest: None,
+    });
+    assert!(
+        compile_coverage_probe(&QueryAst::Select(Box::new(outer_lat)), &schema)
+            .unwrap()
+            .has_row_lock
+    );
+    set_ob.order_by[0].expr = Some(Expr::ScalarSubquery(Box::new(locked_inner.clone())));
+    assert!(
+        compile_coverage_probe(&QueryAst::SetOp(Box::new(set_ob)), &schema)
+            .unwrap()
+            .has_row_lock
+    );
+    let lat_jsonb_locked = QueryAst::LateralJsonb(Box::new(LateralJsonbStmt {
+        parent_schema: Some("dorm".into()),
+        parent_table: "room".into(),
+        parent_cols: vec!["room_id".into()],
+        parent_key: "room_id".into(),
+        parent_filter: Some(Expr::Exists {
+            subquery: Box::new(locked_inner),
+            negated: false,
+        }),
+        child_schema: Some("dorm".into()),
+        child_table: "booking".into(),
+        child_fk: "room_id".into(),
+        json_fields: vec![("id".into(), "booking_id".into())],
+        child_filter: None,
+        child_order_by: Vec::new(),
+        alias: "bookings".into(),
+        order_by: Vec::new(),
+        limit: None,
+        use_json: false,
+        tag: None,
+    }));
+    assert!(
+        compile_coverage_probe(&lat_jsonb_locked, &schema)
+            .unwrap()
+            .has_row_lock
+    );
+
+    // 8) Targetless ON CONFLICT DO NOTHING RETURNING <expr> (Insert, InsertMany, InsertFromSelect)
+    //    extracts RETURNING branches and gates them on rows_affected > 0!
+    let ret_case = vec![ReturningItem::Expr {
+        expr: Expr::Case {
+            whens: vec![(
+                Expr::Binary {
+                    left: Box::new(col(Some("room"), "capacity")),
+                    op: BinOp::Gt,
+                    right: Box::new(i32_p(4)),
+                },
+                txt_p("big"),
+            )],
+            else_expr: Some(Box::new(txt_p("small"))),
+        },
+        alias: Some("sz".into()),
+    }];
+    let ins_tl = QueryAst::Insert(Box::new(InsertStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["name".into(), "capacity".into()],
+        values: vec![
+            InsertValue::Param(Value::Text("A".into()), PgType::Text),
+            InsertValue::Param(Value::Int4(8), PgType::Int4),
+        ],
+        on_conflict: Some(OnConflict {
+            target_columns: Vec::new(),
+            action: OnConflictAction::DoNothing,
+        }),
+        returning: ret_case.clone(),
+        tag: None,
+    }));
+    let p_ins_tl = compile_coverage_probe(&ins_tl, &schema).unwrap();
+    assert!(p_ins_tl
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::CaseArm));
+    // Inserted (rows_affected = 1): RETURNING CaseArm hit is preserved!
+    let hits_ok = finalize_probe_hits(&p_ins_tl, &[true, false], 1, None);
+    assert_eq!(hits_ok, vec![true, false, true, false]);
+    // Conflicted (rows_affected = 0): GateOnRowsAffected zeroes RETURNING CaseArm hit!
+    let hits_skip = finalize_probe_hits(&p_ins_tl, &[true, false], 0, None);
+    assert_eq!(hits_skip, vec![false, false, false, true]);
+
+    let ins_many_tl = QueryAst::InsertMany(Box::new(InsertManyStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["name".into(), "capacity".into()],
+        column_types: vec![PgType::Text, PgType::Int4],
+        column_arrays: vec![vec![Value::Text("A".into())], vec![Value::Int4(8)]],
+        column_defaults: Vec::new(),
+        on_conflict: Some(OnConflict {
+            target_columns: Vec::new(),
+            action: OnConflictAction::DoNothing,
+        }),
+        returning: ret_case.clone(),
+        tag: None,
+    }));
+    let p_im_tl = compile_coverage_probe(&ins_many_tl, &schema).unwrap();
+    assert!(p_im_tl
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::CaseArm));
+    assert!(p_im_tl.probe_query.is_some());
+
+    let ins_sel_tl = QueryAst::InsertFromSelect(Box::new(InsertFromSelectStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["name".into(), "capacity".into()],
+        source: QueryAst::Select(Box::new(base_select("room"))),
+        on_conflict: Some(OnConflict {
+            target_columns: Vec::new(),
+            action: OnConflictAction::DoNothing,
+        }),
+        returning: ret_case,
+        tag: None,
+    }));
+    let p_is_tl = compile_coverage_probe(&ins_sel_tl, &schema).unwrap();
+    assert!(p_is_tl.needs_attempted_count);
+    assert!(p_is_tl
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::CaseArm));
+
+    // 9) ON CONFLICT DO UPDATE WHERE dedup: nullable single-atom emits only `unknown`;
+    //    compound WHERE emits predicates without duplicate WhereClause.
+    let ins_oc_null = QueryAst::Insert(Box::new(InsertStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["room_id".into(), "notes".into()],
+        values: vec![
+            InsertValue::Param(Value::Int8(1), PgType::Int8),
+            InsertValue::Param(Value::Text("x".into()), PgType::Text),
+        ],
+        on_conflict: Some(OnConflict {
+            target_columns: vec!["room_id".into()],
+            action: OnConflictAction::DoUpdate {
+                sets: vec![(
+                    "notes".into(),
+                    UpdateValue::Param(Value::Text("y".into()), PgType::Text),
+                )],
+                where_clause: Some(Box::new(Expr::Binary {
+                    left: Box::new(col(Some("room"), "notes")),
+                    op: BinOp::Ne,
+                    right: Box::new(Expr::Excluded("notes".into())),
+                })),
+            },
+        }),
+        returning: Vec::new(),
+        tag: None,
+    }));
+    let p_oc_null = compile_coverage_probe(&ins_oc_null, &schema).unwrap();
+    let wp_outcomes: Vec<&str> = p_oc_null
+        .branches
+        .iter()
+        .filter(|b| b.kind == SqlBranchKind::WherePredicate)
+        .map(|b| b.outcome.as_str())
+        .collect();
+    assert_eq!(wp_outcomes, vec!["unknown"]);
+
+    let ins_oc_cmp = QueryAst::Insert(Box::new(InsertStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["room_id".into(), "capacity".into()],
+        values: vec![
+            InsertValue::Param(Value::Int8(1), PgType::Int8),
+            InsertValue::Param(Value::Int4(5), PgType::Int4),
+        ],
+        on_conflict: Some(OnConflict {
+            target_columns: vec!["room_id".into()],
+            action: OnConflictAction::DoUpdate {
+                sets: vec![(
+                    "capacity".into(),
+                    UpdateValue::Param(Value::Int4(5), PgType::Int4),
+                )],
+                where_clause: Some(Box::new(Expr::Binary {
+                    left: Box::new(Expr::Binary {
+                        left: Box::new(col(Some("room"), "capacity")),
+                        op: BinOp::Lt,
+                        right: Box::new(Expr::Excluded("capacity".into())),
+                    }),
+                    op: BinOp::And,
+                    right: Box::new(Expr::Binary {
+                        left: Box::new(col(Some("room"), "capacity")),
+                        op: BinOp::Gt,
+                        right: Box::new(i32_p(0)),
+                    }),
+                })),
+            },
+        }),
+        returning: Vec::new(),
+        tag: None,
+    }));
+    let p_oc_cmp = compile_coverage_probe(&ins_oc_cmp, &schema).unwrap();
+    assert!(!p_oc_cmp
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::WhereClause));
+    assert_eq!(
+        p_oc_cmp
+            .branches
+            .iter()
+            .filter(|b| b.kind == SqlBranchKind::WherePredicate)
+            .count(),
+        4
+    );
+    assert_eq!(ProbeTiming::ReadOnly.as_str(), "read_only");
+    assert_eq!(ProbeTiming::BeforeMain.as_str(), "before_main");
+}

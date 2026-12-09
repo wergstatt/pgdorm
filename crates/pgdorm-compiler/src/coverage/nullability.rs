@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{BinOp, Expr, GroupByItem, JoinKind, SelectStmt};
+use crate::coverage::builtins::{lookup_builtin, NullabilityRule};
 use crate::coverage::types::SchemaNullability;
 
 /// Query-scoped nullability context derived strictly from AST structure and `SchemaNullability`.
@@ -257,83 +258,43 @@ pub fn expr_can_be_null(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
 }
 
 fn func_can_be_null(raw_name: &str, args: &[Expr], env: &NullabilityEnv<'_>) -> bool {
-    let lower = raw_name.to_ascii_lowercase();
-    let base = lower.strip_prefix("pg_catalog.").unwrap_or(&lower);
-    match base {
-        // Always non-null built-ins.
-        "count"
-        | "row_number"
-        | "rank"
-        | "dense_rank"
-        | "ntile"
-        | "cume_dist"
-        | "percent_rank"
-        | "grouping"
-        | "now"
-        | "current_date"
-        | "current_timestamp"
-        | "transaction_timestamp"
-        | "current_database"
-        | "current_user"
-        | "num_nulls"
-        | "num_nonnulls"
-        | "concat" => false,
+    if let Some(meta) = lookup_builtin(raw_name) {
+        if matches!(meta.name, "lower" | "upper") && args.len() == 1 && is_range_expr(&args[0]) {
+            return true;
+        }
+        return match meta.nullability {
+            NullabilityRule::NeverNull => false,
+            NullabilityRule::AlwaysCanBeNull => true,
+            NullabilityRule::AllArgsNullable => args.iter().all(|a| expr_can_be_null(a, env)),
+            NullabilityRule::FirstArgNullable => {
+                args.first().is_none_or(|a| expr_can_be_null(a, env))
+            }
+            NullabilityRule::Strict => args.iter().any(|a| expr_can_be_null(a, env)),
+        };
+    }
+    // User-defined or unknown functions default to strict arg nullability.
+    args.iter().any(|a| expr_can_be_null(a, env))
+}
 
-        // `concat_ws(sep, ...)` returns NULL iff the separator argument can be NULL.
-        "concat_ws" => args.first().is_none_or(|sep| expr_can_be_null(sep, env)),
-
-        // COALESCE is non-null iff any argument is provably non-null.
-        "coalesce" => args.iter().all(|a| expr_can_be_null(a, env)),
-
-        // Functions that can return NULL even on non-null inputs.
-        "nullif"
-        | "sum"
-        | "avg"
-        | "min"
-        | "max"
-        | "bool_and"
-        | "bool_or"
-        | "every"
-        | "bit_and"
-        | "bit_or"
-        | "bit_xor"
-        | "array_agg"
-        | "string_agg"
-        | "json_agg"
-        | "jsonb_agg"
-        | "json_object_agg"
-        | "jsonb_object_agg"
-        | "lag"
-        | "lead"
-        | "first_value"
-        | "last_value"
-        | "nth_value"
-        | "stddev"
-        | "stddev_pop"
-        | "stddev_samp"
-        | "variance"
-        | "var_pop"
-        | "var_samp"
-        | "percentile_cont"
-        | "percentile_disc"
-        | "mode"
-        | "to_regclass"
-        | "to_regtype"
-        | "obj_description"
-        | "col_description"
-        | "shobj_description"
-        | "pg_get_expr"
-        | "pg_get_serial_sequence"
-        | "regexp_match"
-        | "regexp_substr"
-        | "array_position"
-        | "json_extract_path"
-        | "jsonb_extract_path"
-        | "json_extract_path_text"
-        | "jsonb_extract_path_text"
-        | "jsonb_path_query_first" => true,
-
-        // Strict scalar built-ins: nullable iff any argument is nullable.
-        _ => args.iter().any(|a| expr_can_be_null(a, env)),
+fn is_range_expr(expr: &Expr) -> bool {
+    match expr {
+        Expr::Cast { pg_type, .. }
+        | Expr::Param { pg_type, .. }
+        | Expr::ParamSlot { pg_type, .. } => matches!(pg_type, pgdorm_ir::PgType::Range(_)),
+        Expr::Func(f) => {
+            let lower = f.name.as_str().to_ascii_lowercase();
+            let base = lower.strip_prefix("pg_catalog.").unwrap_or(&lower);
+            matches!(
+                base,
+                "int4range"
+                    | "int8range"
+                    | "numrange"
+                    | "daterange"
+                    | "tsrange"
+                    | "tstzrange"
+                    | "range_merge"
+            )
+        }
+        _ => false,
     }
 }

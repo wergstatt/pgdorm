@@ -11,6 +11,7 @@ use crate::ast::{
     SelectStmt, UpdateStmt, UpdateValue, WindowSpec,
 };
 use crate::compose::{write_query_ast, CteDef, LateralJsonbStmt, QueryAst, SetOpStmt, WithStmt};
+use crate::coverage::builtins::{lookup_builtin, BuiltinKind};
 use crate::coverage::nullability::{expr_can_be_null, NullabilityEnv};
 use crate::coverage::types::{ResultDerivedRule, SqlBranchKind, SqlBranchSpec};
 use crate::ddl::quote_ident;
@@ -171,23 +172,32 @@ impl StageProbes {
 pub(crate) struct BranchCatalog {
     pub(crate) branches: Vec<SqlBranchSpec>,
     pub(crate) result_derived: Vec<ResultDerivedRule>,
+    next_decision: u32,
 }
 
 impl BranchCatalog {
+    pub(crate) fn next_decision_id(&mut self) -> u32 {
+        let id = self.next_decision;
+        self.next_decision += 1;
+        id
+    }
+
     pub(crate) fn push_sql(
         &mut self,
         probes: &mut Vec<(usize, ProbeBool)>,
-        kind: SqlBranchKind,
+        meta: (u32, SqlBranchKind),
         outcome: impl Into<String>,
         sql_fragment: impl Into<String>,
         description: impl Into<String>,
         probe: ProbeBool,
     ) -> usize {
+        let (decision_id, kind) = meta;
         let index = self.branches.len();
         let outcome = outcome.into();
         let branch_id = format!("b{index}:{}:{outcome}", kind.as_str());
         self.branches.push(SqlBranchSpec {
             index,
+            decision_id,
             branch_id,
             kind,
             outcome,
@@ -200,17 +210,19 @@ impl BranchCatalog {
 
     pub(crate) fn push_result_derived(
         &mut self,
-        kind: SqlBranchKind,
+        meta: (u32, SqlBranchKind),
         outcome: impl Into<String>,
         sql_fragment: impl Into<String>,
         description: impl Into<String>,
         make_rule: impl FnOnce(usize) -> ResultDerivedRule,
     ) -> usize {
+        let (decision_id, kind) = meta;
         let index = self.branches.len();
         let outcome = outcome.into();
         let branch_id = format!("b{index}:{}:{outcome}", kind.as_str());
         self.branches.push(SqlBranchSpec {
             index,
+            decision_id,
             branch_id,
             kind,
             outcome,
@@ -243,10 +255,11 @@ pub(crate) fn extract_clause_branches(
 ) {
     let (clause_kind, pred_kind) = kinds;
     if is_compound_logic(expr) {
+        let decision_id = ctx.catalog.next_decision_id();
         let frag = render_expr_fragment(expr, ctx.qualify);
         ctx.catalog.push_sql(
             &mut ctx.stage.probes,
-            clause_kind,
+            (decision_id, clause_kind),
             "kept",
             frag.clone(),
             format!("{} evaluates true (row kept)", clause_kind.as_str()),
@@ -254,7 +267,7 @@ pub(crate) fn extract_clause_branches(
         );
         ctx.catalog.push_sql(
             &mut ctx.stage.probes,
-            clause_kind,
+            (decision_id, clause_kind),
             "filtered_out",
             frag,
             format!(
@@ -267,17 +280,18 @@ pub(crate) fn extract_clause_branches(
     extract_pred_tree(expr, pred_kind, outer_guards, ctx);
 }
 
-fn is_compound_logic(expr: &Expr) -> bool {
-    matches!(
-        expr,
+pub(crate) fn is_compound_logic(expr: &Expr) -> bool {
+    match expr {
         Expr::Binary {
             op: BinOp::And | BinOp::Or,
             ..
-        }
-    )
+        } => true,
+        Expr::Not(inner) => is_compound_logic(inner),
+        _ => false,
+    }
 }
 
-fn extract_pred_tree(
+pub(crate) fn extract_pred_tree(
     expr: &Expr,
     pred_kind: SqlBranchKind,
     guards: &[ProbeBool],
@@ -307,11 +321,20 @@ fn extract_pred_tree(
         Expr::Not(inner) if is_compound_logic(inner) => {
             extract_pred_tree(inner, pred_kind, guards, ctx);
         }
+        Expr::Between {
+            expr: val,
+            low,
+            high,
+            ..
+        } => {
+            extract_between_branches(expr, (val, low, high), pred_kind, guards, ctx);
+        }
         atom => {
+            let decision_id = ctx.catalog.next_decision_id();
             let frag = render_expr_fragment(atom, ctx.qualify);
             ctx.catalog.push_sql(
                 &mut ctx.stage.probes,
-                pred_kind,
+                (decision_id, pred_kind),
                 "true",
                 frag.clone(),
                 format!("predicate `{frag}` is TRUE"),
@@ -319,7 +342,7 @@ fn extract_pred_tree(
             );
             ctx.catalog.push_sql(
                 &mut ctx.stage.probes,
-                pred_kind,
+                (decision_id, pred_kind),
                 "false",
                 frag.clone(),
                 format!("predicate `{frag}` is FALSE"),
@@ -328,7 +351,7 @@ fn extract_pred_tree(
             if expr_can_be_null(atom, ctx.env) {
                 ctx.catalog.push_sql(
                     &mut ctx.stage.probes,
-                    pred_kind,
+                    (decision_id, pred_kind),
                     "unknown",
                     frag.clone(),
                     format!("predicate `{frag}` is UNKNOWN (NULL)"),
@@ -338,6 +361,76 @@ fn extract_pred_tree(
             extract_expr_branches(atom, guards, ctx);
         }
     }
+}
+
+fn extract_between_branches(
+    between_expr: &Expr,
+    bounds: (&Expr, &Expr, &Expr),
+    pred_kind: SqlBranchKind,
+    guards: &[ProbeBool],
+    ctx: &mut ExtractCtx<'_, '_>,
+) {
+    let (val, low, high) = bounds;
+    let decision_id = ctx.catalog.next_decision_id();
+    let frag = render_expr_fragment(between_expr, ctx.qualify);
+    let in_range = Expr::Binary {
+        left: Box::new(Expr::Binary {
+            left: Box::new(val.clone()),
+            op: BinOp::Ge,
+            right: Box::new(low.clone()),
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::Binary {
+            left: Box::new(val.clone()),
+            op: BinOp::Le,
+            right: Box::new(high.clone()),
+        }),
+    };
+    let below_low = Expr::Binary {
+        left: Box::new(val.clone()),
+        op: BinOp::Lt,
+        right: Box::new(low.clone()),
+    };
+    let above_high = Expr::Binary {
+        left: Box::new(val.clone()),
+        op: BinOp::Gt,
+        right: Box::new(high.clone()),
+    };
+    ctx.catalog.push_sql(
+        &mut ctx.stage.probes,
+        (decision_id, pred_kind),
+        "in_range",
+        frag.clone(),
+        format!("predicate `{frag}` is in range (low <= x <= high)"),
+        ProbeBool::guarded(guards, ProbeBool::IsTrue(in_range)),
+    );
+    ctx.catalog.push_sql(
+        &mut ctx.stage.probes,
+        (decision_id, pred_kind),
+        "below_low",
+        frag.clone(),
+        format!("predicate `{frag}` is below lower bound (x < low)"),
+        ProbeBool::guarded(guards, ProbeBool::IsTrue(below_low)),
+    );
+    ctx.catalog.push_sql(
+        &mut ctx.stage.probes,
+        (decision_id, pred_kind),
+        "above_high",
+        frag.clone(),
+        format!("predicate `{frag}` is above upper bound (x > high)"),
+        ProbeBool::guarded(guards, ProbeBool::IsTrue(above_high)),
+    );
+    if expr_can_be_null(between_expr, ctx.env) {
+        ctx.catalog.push_sql(
+            &mut ctx.stage.probes,
+            (decision_id, pred_kind),
+            "unknown",
+            frag.clone(),
+            format!("predicate `{frag}` is UNKNOWN (NULL)"),
+            ProbeBool::guarded(guards, ProbeBool::IsNull(between_expr.clone())),
+        );
+    }
+    extract_expr_branches(between_expr, guards, ctx);
 }
 
 /// Extract `CASE`, `COALESCE`, `NULLIF`, `FILTER (WHERE ...)`, and uncorrelated subquery branches.
@@ -505,18 +598,23 @@ fn extract_case_branches(
     guards: &[ProbeBool],
     ctx: &mut ExtractCtx<'_, '_>,
 ) {
+    let decision_id = ctx.catalog.next_decision_id();
     let mut fallthrough = guards.to_vec();
     for (i, (cond, res)) in whens.iter().enumerate() {
         let frag = render_expr_fragment(cond, ctx.qualify);
         ctx.catalog.push_sql(
             &mut ctx.stage.probes,
-            SqlBranchKind::CaseArm,
+            (decision_id, SqlBranchKind::CaseArm),
             format!("when[{i}]"),
             frag.clone(),
             format!("CASE WHEN[{i}] `{frag}` taken"),
             ProbeBool::guarded(&fallthrough, ProbeBool::IsTrue(cond.clone())),
         );
-        extract_expr_branches(cond, &fallthrough, ctx);
+        if is_compound_logic(cond) || matches!(cond, Expr::Between { .. }) {
+            extract_pred_tree(cond, SqlBranchKind::CasePredicate, &fallthrough, ctx);
+        } else {
+            extract_expr_branches(cond, &fallthrough, ctx);
+        }
         let mut res_guards = fallthrough.clone();
         res_guards.push(ProbeBool::IsTrue(cond.clone()));
         extract_expr_branches(res, &res_guards, ctx);
@@ -528,7 +626,7 @@ fn extract_case_branches(
     );
     ctx.catalog.push_sql(
         &mut ctx.stage.probes,
-        SqlBranchKind::CaseArm,
+        (decision_id, SqlBranchKind::CaseArm),
         "else",
         else_frag,
         "CASE ELSE arm taken".to_owned(),
@@ -550,6 +648,7 @@ fn extract_func_branches(func: &FuncExpr, guards: &[ProbeBool], ctx: &mut Extrac
         return;
     }
     if base == "nullif" && func.args.len() == 2 {
+        let decision_id = ctx.catalog.next_decision_id();
         let (a, b) = (&func.args[0], &func.args[1]);
         let frag = format!(
             "nullif({}, {})",
@@ -558,7 +657,7 @@ fn extract_func_branches(func: &FuncExpr, guards: &[ProbeBool], ctx: &mut Extrac
         );
         ctx.catalog.push_sql(
             &mut ctx.stage.probes,
-            SqlBranchKind::NullifOutcome,
+            (decision_id, SqlBranchKind::NullifOutcome),
             "equal",
             frag.clone(),
             format!("`{frag}` arguments equal (returns NULL)"),
@@ -566,7 +665,7 @@ fn extract_func_branches(func: &FuncExpr, guards: &[ProbeBool], ctx: &mut Extrac
         );
         ctx.catalog.push_sql(
             &mut ctx.stage.probes,
-            SqlBranchKind::NullifOutcome,
+            (decision_id, SqlBranchKind::NullifOutcome),
             "not_equal",
             frag.clone(),
             format!("`{frag}` arguments distinct (returns first arg)"),
@@ -605,12 +704,13 @@ fn extract_func_branches(func: &FuncExpr, guards: &[ProbeBool], ctx: &mut Extrac
 }
 
 fn extract_coalesce_branches(args: &[Expr], guards: &[ProbeBool], ctx: &mut ExtractCtx<'_, '_>) {
+    let decision_id = ctx.catalog.next_decision_id();
     let mut prior_nulls = guards.to_vec();
     for (i, arg) in args.iter().enumerate() {
         let frag = render_expr_fragment(arg, ctx.qualify);
         ctx.catalog.push_sql(
             &mut ctx.stage.probes,
-            SqlBranchKind::CoalesceArg,
+            (decision_id, SqlBranchKind::CoalesceArg),
             format!("arg[{i}]"),
             frag.clone(),
             format!("coalesce arg[{i}] `{frag}` selected (non-null)"),
@@ -620,11 +720,11 @@ fn extract_coalesce_branches(args: &[Expr], guards: &[ProbeBool], ctx: &mut Extr
         prior_nulls.push(ProbeBool::IsNull(arg.clone()));
     }
     if let Some(last) = args.last() {
-        if expr_can_be_null(last, ctx.env) {
+        if args.iter().all(|a| expr_can_be_null(a, ctx.env)) {
             let frag = render_expr_fragment(last, ctx.qualify);
             ctx.catalog.push_sql(
                 &mut ctx.stage.probes,
-                SqlBranchKind::CoalesceArg,
+                (decision_id, SqlBranchKind::CoalesceArg),
                 "all_null",
                 frag,
                 "all coalesce arguments evaluated to NULL".to_owned(),
@@ -680,37 +780,7 @@ pub(crate) fn expr_contains_aggregate(expr: &Expr) -> bool {
 }
 
 fn is_aggregate_func_name(raw: &str) -> bool {
-    let lower = raw.to_ascii_lowercase();
-    let base = lower.strip_prefix("pg_catalog.").unwrap_or(&lower);
-    matches!(
-        base,
-        "count"
-            | "sum"
-            | "avg"
-            | "min"
-            | "max"
-            | "bool_and"
-            | "bool_or"
-            | "every"
-            | "bit_and"
-            | "bit_or"
-            | "bit_xor"
-            | "array_agg"
-            | "string_agg"
-            | "json_agg"
-            | "jsonb_agg"
-            | "json_object_agg"
-            | "jsonb_object_agg"
-            | "stddev"
-            | "stddev_pop"
-            | "stddev_samp"
-            | "variance"
-            | "var_pop"
-            | "var_samp"
-            | "percentile_cont"
-            | "percentile_disc"
-            | "mode"
-    )
+    lookup_builtin(raw).is_some_and(|m| m.kind == BuiltinKind::Aggregate)
 }
 
 /// Returns `true` if `expr` contains any window function (`OVER (...)`).
