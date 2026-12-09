@@ -1,4 +1,4 @@
-"""Adversarial safety, error-fidelity, and observability tests for SQL AST branch coverage."""
+"""Savepoint isolation, error fidelity, PgBouncer/ReadPool safety, and trace invariance for SQL AST branch coverage."""
 
 import asyncio
 import json

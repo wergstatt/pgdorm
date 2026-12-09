@@ -1,4 +1,4 @@
-"""Adversarial unit tests for SQL AST branch coverage recorder, report, plugin, and combiner."""
+"""Unit tests for SQL AST branch coverage reporting, merge invariants, and callsite attribution."""
 
 import argparse
 import asyncio

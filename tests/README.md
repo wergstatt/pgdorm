@@ -55,7 +55,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
-| [`tests/unit/`](./unit/) | `test_cte_hoist_unnest_ergonomics`, `test_public_submodules`, `test_py315_features`, `test_sql_coverage_adversarial`, `test_sql_coverage_plugin`, `test_testing_helpers` | `test_support.dorm` |
+| [`tests/unit/`](./unit/) | `test_cte_hoist_unnest_ergonomics`, `test_public_submodules`, `test_py315_features`, `test_sql_coverage_plugin`, `test_sql_coverage_reporting_and_attribution`, `test_testing_helpers` | `test_support.dorm` |
 | [`docs/`](./unit/docs/) | `test_doc_guide_snippets` | `test_support.dorm` |
 | [`migrate/`](./unit/migrate/) | `test_adoption_and_external`, `test_audit_pure`, `test_brownfield_bind_and_adoption`, `test_closed_world_and_objects`, `test_codegen_pure`, `test_ddl_wire_features`, `test_defaults_and_serial_conversion`, `test_ergonomics`, `test_ident_and_type_canonicalization`, `test_index_canon_enum_backfill_and_composite_fk`, `test_migrate_pure`, `test_migrate_surface`, `test_migration_versioning`, `test_multischema_and_enums`, `test_multischema_cli`, `test_not_enforced_constraints`, `test_onboarding_assimilate_rules`, `test_owned_sequences`, `test_prerequisites`, `test_programmable_objects_plan`, `test_replay_and_order`, `test_required_extensions`, `test_scaffold_and_constraints`, `test_scaffold_hardening`, `test_scaffold_predicate_precedence` | `test_support.dorm` |
 | [`migrations/`](./unit/migrations/) | `test_adoption_expression_rewrite`, `test_deferrable_fks`, `test_view_dependency_hazards` | `test_support.dorm` |
@@ -104,7 +104,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | [`runtime/web/`](./integration/runtime/web/) | `test_web`, `typecheck` | `test_support.dorm` |
 | [`runtime/wire/`](./integration/runtime/wire/) | `test_resilience_and_ergonomics`, `test_wire`, `typecheck` | `test_support.dorm` |
 | [`staging/`](./integration/staging/) | `schema`, `test_staging`, `typecheck` | `test_support.dorm`, `test_support.factories` |
-| [`testing/`](./integration/testing/) | `test_sql_branch_coverage_live`, `test_sql_coverage_pytest_adversarial`, `test_sql_coverage_safety_adversarial`, `test_sql_coverage_soundness_adversarial` | `test_support.dorm`, `test_support.factories`, `test_support.fixtures`, `test_support.pg_catalog` |
+| [`testing/`](./integration/testing/) | `test_sql_branch_coverage_live`, `test_sql_coverage_branch_semantics`, `test_sql_coverage_isolation_and_observability`, `test_sql_coverage_xdist_and_concurrency` | `test_support.dorm`, `test_support.factories`, `test_support.fixtures`, `test_support.pg_catalog` |
 | [`trigger/`](./integration/trigger/) | `test_trigger_and_plpgsql_invariants`, `test_trigger_pg` | `test_support.dorm`, `test_support.factories` |
 | [`view/`](./integration/view/) | `test_view_invariants_live`, `test_view_live` | `test_support.dorm`, `test_support.factories` |
 

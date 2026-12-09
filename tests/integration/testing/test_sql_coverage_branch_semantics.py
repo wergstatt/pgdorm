@@ -1,11 +1,8 @@
-"""Adversarial live-PostgreSQL 19 soundness tests for structural SQL AST branch coverage.
+"""Live PostgreSQL 19 branch-evaluation semantics for structural SQL AST branch coverage.
 
-Every test probes the core soundness contract:
-    "a SQL branch is marked covered iff PostgreSQL actually evaluated that branch."
-
-Confirmed soundness violations are marked
-``@pytest.mark.xfail(strict=True, reason="SOUNDNESS BUG: ...")`` so the suite exits 0 while pinning
-every confirmed bug and passing invariant proof.
+Verifies that a SQL branch is marked covered iff PostgreSQL actually evaluated that branch across
+3-valued logic, short-circuit guards, 6-stage SELECT pipelines, CTEs/SetOps/LATERAL, and DML
+pre-/post-images.
 """
 
 from datetime import date

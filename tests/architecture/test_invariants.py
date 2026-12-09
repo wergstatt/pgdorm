@@ -322,7 +322,7 @@ def _is_docstring_stmt(stmt: ast.stmt) -> bool:
 
 
 _PROCESS_TOKEN_RE = re.compile(
-    r"(?i)(?:^|_)(?:wave\d+[a-z]?|w\d+[a-z]?|p[0-4]|issue\d*|bug\d*|bugs|fixes|hotfix|pr\d+|mr\d+|sprint\d*)(?:_|$)"
+    r"(?i)(?:^|_)(?:wave\d+[a-z]?|w\d+[a-z]?|p[0-4]|issue\d*|bug\d*|bugs|fixes|hotfix|pr\d+|mr\d+|sprint\d*|adversarial|pentest|redteam)(?:_|$)"
 )
 _PROCESS_PASCAL_RE = re.compile(r"^(?:Wave\d+[a-z]?|W\d+[a-z]?|Issue\d+|Bug\d+)[A-Z]")
 _PROCESS_COMMENT_RE = re.compile(
