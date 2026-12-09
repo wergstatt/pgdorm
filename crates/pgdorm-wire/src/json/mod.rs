@@ -283,7 +283,7 @@ fn write_raw_pg_value(slice: &[u8], pg_oid: u32, out: &mut Vec<u8>) -> Result<()
             out.push(b'"');
         }
         oid::DATE => write_json_date(i32::from_be_bytes(fixed_slice(slice, "date")?), out),
-        oid::TIME => write_json_time(i64::from_be_bytes(fixed_slice(slice, "time")?), out),
+        oid::TIME => write_json_time(i64::from_be_bytes(fixed_slice(slice, "time")?), out)?,
         oid::TIMESTAMP | oid::TIMESTAMPTZ => {
             write_json_timestamp(
                 i64::from_be_bytes(fixed_slice(slice, "timestamp")?),
@@ -319,7 +319,7 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
             out.push(b'"');
         }
         Value::DateDays(d) => write_json_date(*d, out),
-        Value::TimeMicros(us) => write_json_time(*us, out),
+        Value::TimeMicros(us) => write_json_time(*us, out)?,
         Value::TimestampMicros(us) => write_json_timestamp(*us, false, out)?,
         Value::TimestamptzMicros(us) => write_json_timestamp(*us, true, out)?,
         Value::Interval {
@@ -327,10 +327,16 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
             days,
             months,
         } => {
-            let _ = write!(
-                ByteWriter(out),
-                "{{\"months\":{months},\"days\":{days},\"microseconds\":{micros}}}"
-            );
+            if (*months, *days, *micros) == (i32::MAX, i32::MAX, i64::MAX) {
+                out.extend_from_slice(b"\"infinity\"");
+            } else if (*months, *days, *micros) == (i32::MIN, i32::MIN, i64::MIN) {
+                out.extend_from_slice(b"\"-infinity\"");
+            } else {
+                let _ = write!(
+                    ByteWriter(out),
+                    "{{\"months\":{months},\"days\":{days},\"microseconds\":{micros}}}"
+                );
+            }
         }
         Value::Numeric(d) => {
             out.push(b'"');

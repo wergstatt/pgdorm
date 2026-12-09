@@ -217,3 +217,58 @@ fn json_formats_cidr_inet_and_pg_infinity_sentinels() {
     write_raw_pg_value(&wire, oid::TIMESTAMPTZ, &mut out).unwrap();
     assert_eq!(std::str::from_utf8(&out).unwrap(), "\"-infinity\"");
 }
+
+#[test]
+fn json_time_bounds_and_interval_infinity_sentinels() {
+    let mut out = Vec::new();
+    // TIME '24:00:00' (86_400_000_000 us) is valid in PostgreSQL JSON formatting.
+    let mut wire = BytesMut::new();
+    encode_value(&Value::TimeMicros(86_400_000_000), &mut wire).unwrap();
+    write_raw_pg_value(&wire, oid::TIME, &mut out).unwrap();
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "\"24:00:00.000000\"");
+
+    // Out-of-range TIME values must fail cleanly instead of corrupting ASCII.
+    out.clear();
+    assert!(write_json_value(&Value::TimeMicros(-1), &mut out).is_err());
+    assert!(write_json_value(&Value::TimeMicros(86_400_000_001), &mut out).is_err());
+
+    // INTERVAL 'infinity', '-infinity', and finite values.
+    out.clear();
+    write_json_value(
+        &Value::Interval {
+            micros: i64::MAX,
+            days: i32::MAX,
+            months: i32::MAX,
+        },
+        &mut out,
+    )
+    .unwrap();
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "\"infinity\"");
+
+    out.clear();
+    write_json_value(
+        &Value::Interval {
+            micros: i64::MIN,
+            days: i32::MIN,
+            months: i32::MIN,
+        },
+        &mut out,
+    )
+    .unwrap();
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "\"-infinity\"");
+
+    out.clear();
+    write_json_value(
+        &Value::Interval {
+            micros: 500,
+            days: 2,
+            months: 1,
+        },
+        &mut out,
+    )
+    .unwrap();
+    assert_eq!(
+        std::str::from_utf8(&out).unwrap(),
+        "{\"months\":1,\"days\":2,\"microseconds\":500}"
+    );
+}

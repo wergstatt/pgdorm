@@ -19,8 +19,12 @@ pub struct NullabilityEnv<'a> {
     pub default_rel: Option<String>,
     /// Relations on the nullable side of an outer join (`LEFT` / `RIGHT` / `FULL`).
     pub nullable_relations: HashSet<String>,
-    /// Columns made nullable by `ROLLUP` / `CUBE` / `GROUPING SETS` in post-`GROUP BY` stages.
-    pub nullable_group_cols: HashSet<String>,
+    /// Non-physical relations (CTEs, `LATERAL` subqueries, `UNNEST` sources) whose alias
+    /// must never fall back to a same-named physical table in `SchemaNullability`.
+    pub shadowed_relations: HashSet<String>,
+    /// Columns made nullable by `ROLLUP` / `CUBE` / `GROUPING SETS` in post-`GROUP BY` stages,
+    /// keyed by `(normalized_table_qualifier, column_name)`.
+    pub nullable_group_cols: HashSet<(Option<String>, String)>,
 }
 
 impl<'a> NullabilityEnv<'a> {
@@ -42,6 +46,7 @@ impl<'a> NullabilityEnv<'a> {
             default_table: Some(entry),
             default_rel: Some(alias.unwrap_or(table).to_owned()),
             nullable_relations: HashSet::new(),
+            shadowed_relations: HashSet::new(),
             nullable_group_cols: HashSet::new(),
         }
     }
@@ -61,24 +66,39 @@ impl<'a> NullabilityEnv<'a> {
             default_table: None,
             default_rel: None,
             nullable_relations: HashSet::new(),
+            shadowed_relations: HashSet::new(),
             nullable_group_cols: HashSet::new(),
         };
         let mut seen_relations: Vec<String> = Vec::new();
-        if !stmt.table.is_empty() && stmt.unnest_from.is_none() {
-            let entry = (stmt.schema.clone(), stmt.table.clone());
+        if let Some(u) = &stmt.unnest_from {
+            env.shadowed_relations.insert(u.alias.clone());
+            seen_relations.push(u.alias.clone());
+            env.default_rel = Some(u.alias.clone());
+        } else if !stmt.table.is_empty() {
             let base_rel = stmt
                 .table_alias
                 .as_deref()
                 .unwrap_or(&stmt.table)
                 .to_owned();
-            env.alias_to_table.insert(base_rel.clone(), entry.clone());
+            if stmt.is_cte_ref {
+                env.shadowed_relations.insert(base_rel.clone());
+            } else {
+                let entry = (stmt.schema.clone(), stmt.table.clone());
+                env.alias_to_table.insert(base_rel.clone(), entry.clone());
+                env.default_table = Some(entry);
+            }
             seen_relations.push(base_rel.clone());
             env.default_rel = Some(base_rel);
-            env.default_table = Some(entry);
         }
         for j in stmt.joins.iter().take(join_count) {
-            let rel_name = j.alias.as_deref().unwrap_or(&j.table).to_owned();
-            if j.lateral_subquery.is_none() && j.unnest.is_none() && !j.table.is_empty() {
+            let rel_name = if let Some(u) = &j.unnest {
+                j.alias.as_deref().unwrap_or(&u.alias).to_owned()
+            } else {
+                j.alias.as_deref().unwrap_or(&j.table).to_owned()
+            };
+            if j.lateral_subquery.is_some() || j.unnest.is_some() {
+                env.shadowed_relations.insert(rel_name.clone());
+            } else if !j.table.is_empty() {
                 let entry = (j.schema.clone(), j.table.clone());
                 env.alias_to_table.insert(rel_name.clone(), entry);
             }
@@ -111,20 +131,27 @@ impl<'a> NullabilityEnv<'a> {
             default_table: self.default_table.clone(),
             default_rel: self.default_rel.clone(),
             nullable_relations: self.nullable_relations.clone(),
+            shadowed_relations: self.shadowed_relations.clone(),
             nullable_group_cols: self.nullable_group_cols.clone(),
         };
-        let mut always_present: HashSet<String> = HashSet::new();
-        let mut maybe_null: HashSet<String> = HashSet::new();
+        let default_rel = self.default_rel.as_deref();
+        let mut always_present: HashSet<(Option<String>, String)> = HashSet::new();
+        let mut maybe_null: HashSet<(Option<String>, String)> = HashSet::new();
         for item in group_by {
             match item {
                 GroupByItem::Expr(e) => {
-                    collect_col_names(std::slice::from_ref(e), &mut always_present);
+                    collect_col_keys(std::slice::from_ref(e), default_rel, &mut always_present);
                 }
                 GroupByItem::Rollup(es) | GroupByItem::Cube(es) => {
-                    collect_col_names(es, &mut maybe_null);
+                    collect_col_keys(es, default_rel, &mut maybe_null);
                 }
                 GroupByItem::GroupingSets(sets) => {
-                    collect_grouping_set_nulls(sets, &mut always_present, &mut maybe_null);
+                    collect_grouping_set_nulls(
+                        sets,
+                        default_rel,
+                        &mut always_present,
+                        &mut maybe_null,
+                    );
                 }
             }
         }
@@ -137,12 +164,18 @@ impl<'a> NullabilityEnv<'a> {
     }
 
     pub fn is_column_nullable(&self, table: Option<&str>, name: &str) -> bool {
-        if self.nullable_group_cols.contains(name) {
+        let group_key = (
+            table
+                .map(str::to_owned)
+                .or_else(|| self.default_rel.clone()),
+            name.to_owned(),
+        );
+        if self.nullable_group_cols.contains(&group_key) {
             return true;
         }
         match table {
             Some(t) => {
-                if self.nullable_relations.contains(t) {
+                if self.shadowed_relations.contains(t) || self.nullable_relations.contains(t) {
                     return true;
                 }
                 match self.alias_to_table.get(t) {
@@ -162,21 +195,36 @@ impl<'a> NullabilityEnv<'a> {
             },
         }
     }
+
+    pub fn is_column_range(&self, table: Option<&str>, name: &str) -> bool {
+        match table {
+            Some(t) if self.shadowed_relations.contains(t) => false,
+            Some(t) => match self.alias_to_table.get(t) {
+                Some((sch, phys)) => self.schema.is_col_range(sch.as_deref(), phys, name),
+                None => self.schema.is_col_range(None, t, name),
+            },
+            None => self
+                .default_table
+                .as_ref()
+                .is_some_and(|(sch, phys)| self.schema.is_col_range(sch.as_deref(), phys, name)),
+        }
+    }
 }
 
 fn collect_grouping_set_nulls(
     sets: &[Vec<Expr>],
-    always_present: &mut HashSet<String>,
-    maybe_null: &mut HashSet<String>,
+    default_rel: Option<&str>,
+    always_present: &mut HashSet<(Option<String>, String)>,
+    maybe_null: &mut HashSet<(Option<String>, String)>,
 ) {
     if sets.is_empty() {
         return;
     }
-    let per_set: Vec<HashSet<String>> = sets
+    let per_set: Vec<HashSet<(Option<String>, String)>> = sets
         .iter()
         .map(|set| {
             let mut cols = HashSet::new();
-            collect_col_names(set, &mut cols);
+            collect_col_keys(set, default_rel, &mut cols);
             cols
         })
         .collect();
@@ -193,10 +241,15 @@ fn collect_grouping_set_nulls(
     }
 }
 
-fn collect_col_names(exprs: &[Expr], out: &mut HashSet<String>) {
+fn collect_col_keys(
+    exprs: &[Expr],
+    default_rel: Option<&str>,
+    out: &mut HashSet<(Option<String>, String)>,
+) {
     for e in exprs {
-        if let Expr::Column { name, .. } = e {
-            out.insert(name.clone());
+        if let Expr::Column { table, name } = e {
+            let norm_table = table.as_deref().or(default_rel).map(str::to_owned);
+            out.insert((norm_table, name.clone()));
         }
     }
 }
@@ -259,7 +312,8 @@ pub fn expr_can_be_null(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
 
 fn func_can_be_null(raw_name: &str, args: &[Expr], env: &NullabilityEnv<'_>) -> bool {
     if let Some(meta) = lookup_builtin(raw_name) {
-        if matches!(meta.name, "lower" | "upper") && args.len() == 1 && is_range_expr(&args[0]) {
+        if matches!(meta.name, "lower" | "upper") && args.len() == 1 && is_range_expr(&args[0], env)
+        {
             return true;
         }
         return match meta.nullability {
@@ -283,8 +337,10 @@ fn func_can_be_null(raw_name: &str, args: &[Expr], env: &NullabilityEnv<'_>) -> 
     args.iter().any(|a| expr_can_be_null(a, env))
 }
 
-fn is_range_expr(expr: &Expr) -> bool {
+fn is_range_expr(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
     match expr {
+        Expr::Column { table, name } => env.is_column_range(table.as_deref(), name),
+        Expr::Excluded(name) => env.is_column_range(None, name),
         Expr::Cast { pg_type, .. }
         | Expr::Param { pg_type, .. }
         | Expr::ParamSlot { pg_type, .. } => matches!(pg_type, pgdorm_ir::PgType::Range(_)),

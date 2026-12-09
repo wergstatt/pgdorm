@@ -113,3 +113,34 @@ async def test_ddl_daterange_with_pg_infinity_emits_infinity_literal(pg_db: Test
     )
     ddl_sql = pg.lit(rng, pg_type="daterange")._rust.to_ddl_sql()
     assert ddl_sql == "'[-infinity,2025-01-01)'::daterange"
+
+
+async def test_time_24h_and_interval_infinity_boundary_vectors(pg_db: TestDB) -> None:
+    q_time24 = pg.select_expr(pg.cast(pg.lit("24:00:00"), "time").alias("t"))
+    with pytest.raises(ValueError, match="out of Python time range"):
+        await pg_db.one(q_time24)
+
+    t24_client = json.loads(await pg_db.json_one(q_time24, mode=JsonMode.CLIENT))
+    assert t24_client["t"] == "24:00:00.000000"
+
+    q_iv_inf = pg.select_expr(
+        pg.cast(pg.lit("infinity"), "interval").alias("pos"),
+        pg.cast(pg.lit("-infinity"), "interval").alias("neg"),
+    )
+    iv_pos, iv_neg = await pg_db.one(q_iv_inf)
+    assert iv_pos is PgInfinity.POSITIVE
+    assert iv_neg is PgInfinity.NEGATIVE
+
+    q_iv_rt = pg.select_expr(
+        pg.lit(PgInfinity.POSITIVE, pg_type="interval").alias("pos"),
+        pg.lit(PgInfinity.NEGATIVE, pg_type="interval").alias("neg"),
+        pg.lit([PgInfinity.NEGATIVE, PgInfinity.POSITIVE], pg_type="interval[]").alias("arr"),
+    )
+    rt_pos, rt_neg, rt_arr = await pg_db.one(q_iv_rt)
+    assert rt_pos is PgInfinity.POSITIVE
+    assert rt_neg is PgInfinity.NEGATIVE
+    assert rt_arr == [PgInfinity.NEGATIVE, PgInfinity.POSITIVE]
+
+    iv_client = json.loads(await pg_db.json_one(q_iv_inf, mode=JsonMode.CLIENT))
+    iv_server = json.loads(await pg_db.json_one(q_iv_inf, mode=JsonMode.SERVER))
+    assert iv_client == iv_server == {"pos": "infinity", "neg": "-infinity"}

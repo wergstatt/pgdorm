@@ -109,7 +109,7 @@ pub fn encode_value(value: &Value, buf: &mut BytesMut) -> Result<IsNull, WireErr
             buf.put_i32(*days);
             buf.put_i32(*months);
         }
-        Value::Numeric(n) => encode_numeric(n, buf),
+        Value::Numeric(n) => encode_numeric(n, buf)?,
         Value::Jsonb(s) => {
             buf.put_u8(1); // PostgreSQL binary JSONB version byte = 1
             buf.put_slice(s.as_bytes());
@@ -434,5 +434,31 @@ mod tests {
 
         assert!(decode_value(&[2, 24], oid::CIDR).is_err());
         assert!(decode_value(&[2, 24, 1, 3, 1, 2, 3], oid::CIDR).is_err());
+    }
+
+    #[test]
+    fn range_bound_negative_length_and_numeric_ndigits_limit_return_codec_error() {
+        // Negative range-bound length (-1 = 0xFFFF_FFFF) must fail cleanly without release wraparound panic.
+        let neg_bound = [0x02u8, 0xFF, 0xFF, 0xFF, 0xFF];
+        let err = decode_value(&neg_bound, oid::INT4RANGE).unwrap_err();
+        assert!(
+            matches!(err, WireError::Codec(ref m) if m.contains("negative range bound length"))
+        );
+
+        // Truncated range-bound payload returns Codec error cleanly.
+        let trunc_bound = [0x02u8, 0x00, 0x00, 0x00, 0x08, 1, 2];
+        let err2 = decode_value(&trunc_bound, oid::INT4RANGE).unwrap_err();
+        assert!(matches!(err2, WireError::Codec(ref m) if m.contains("truncated")));
+
+        // NUMERIC with > i16::MAX (32767) base-10000 digits must return Codec error, not truncate u16.
+        let too_wide = Value::Numeric(PgNumeric::Finite {
+            negative: false,
+            weight: 0,
+            dscale: 0,
+            digits: vec![1u16; usize::from(i16::MAX as u16) + 1],
+        });
+        let mut buf = BytesMut::new();
+        let num_err = encode_value(&too_wide, &mut buf).err().unwrap();
+        assert!(matches!(num_err, WireError::Codec(ref m) if m.contains("int16 limit")));
     }
 }

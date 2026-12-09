@@ -1116,6 +1116,7 @@ fn collect_set_op_order_by_probes(
         default_table: None,
         default_rel: None,
         nullable_relations: HashSet::new(),
+        shadowed_relations: HashSet::new(),
         nullable_group_cols: HashSet::new(),
     };
     let mut ob_stage = StageProbes::default();

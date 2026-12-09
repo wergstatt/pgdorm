@@ -67,6 +67,14 @@ fn ready_frame(status: u8) -> Vec<u8> {
 }
 
 fn error_frame(sqlstate: &str, message: &str) -> Vec<u8> {
+    error_frame_opt_routine(sqlstate, message, None)
+}
+
+fn error_frame_with_routine(sqlstate: &str, message: &str, routine: &str) -> Vec<u8> {
+    error_frame_opt_routine(sqlstate, message, Some(routine))
+}
+
+fn error_frame_opt_routine(sqlstate: &str, message: &str, routine: Option<&str>) -> Vec<u8> {
     let mut payload = Vec::new();
     payload.push(b'S');
     payload.extend_from_slice(b"ERROR\0");
@@ -76,6 +84,11 @@ fn error_frame(sqlstate: &str, message: &str) -> Vec<u8> {
     payload.push(b'M');
     payload.extend_from_slice(message.as_bytes());
     payload.push(0);
+    if let Some(r) = routine {
+        payload.push(b'R');
+        payload.extend_from_slice(r.as_bytes());
+        payload.push(0);
+    }
     payload.push(0);
     let mut out = Vec::new();
     put_msg(&mut out, b'E', &payload);
@@ -333,9 +346,10 @@ fn stale_plan_0a000_pins_unnamed_and_retries_cleanly() {
 
             let _ = read_until_sync(&mut s).await;
             let mut stale = Vec::new();
-            stale.extend_from_slice(&error_frame(
+            stale.extend_from_slice(&error_frame_with_routine(
                 "0A000",
                 "cached plan must not change result type",
+                "RevalidateCachedQuery",
             ));
             stale.extend_from_slice(&ready_frame(b'I'));
             s.write_all(&stale).await.unwrap();
@@ -896,9 +910,10 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
                                     if !failed {
                                         if cur_sql.contains("STALE_0A000") && !stale_once {
                                             stale_once = true;
-                                            resp.extend_from_slice(&error_frame(
+                                            resp.extend_from_slice(&error_frame_with_routine(
                                                 "0A000",
                                                 "cached plan must not change result type",
+                                                "RevalidateCachedQuery",
                                             ));
                                             failed = true;
                                         } else if cur_sql.contains("FAIL_TX") {
@@ -2260,9 +2275,10 @@ fn probed_transaction_pool_mode_observability_and_0a000_unnamed_recovery() {
             r2.extend_from_slice(&command_complete_frame("SELECT 1"));
             put_msg(&mut r2, b'3', &[]);
             // Cached SELECT hits 0A000
-            r2.extend_from_slice(&error_frame(
+            r2.extend_from_slice(&error_frame_with_routine(
                 "0A000",
                 "cached plan must not change result type",
+                "RevalidateCachedQuery",
             ));
             r2.extend_from_slice(&ready_frame(b'E'));
             s.write_all(&r2).await.unwrap();
@@ -2621,6 +2637,299 @@ fn probed_aborted_tx_savepoint_remap_recovery_salvage_and_before_timeout_isolati
         assert_eq!(events_after.len(), events_before + 1);
         assert!(events_after.last().unwrap().error_message.is_some());
 
+        srv.await.unwrap();
+    });
+}
+
+#[test]
+fn non_revalidate_0a000_does_not_retry_or_pin_unnamed() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let waves = Arc::new(AtomicUsize::new(0));
+        let waves_srv = Arc::clone(&waves);
+
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = read_startup(&mut s).await;
+            write_handshake(&mut s, "18.1").await;
+
+            // Wave 1: Warm the statement cache for the query shape.
+            let tags1 = read_until_sync(&mut s).await;
+            assert!(tags1.contains(&b'P'));
+            waves_srv.fetch_add(1, Ordering::SeqCst);
+            let mut ok1 = Vec::new();
+            put_msg(&mut ok1, b'1', &[]);
+            put_msg(&mut ok1, b't', &0i16.to_be_bytes());
+            ok1.extend_from_slice(&row_desc_int8_text());
+            put_msg(&mut ok1, b'2', &[]);
+            ok1.extend_from_slice(&data_row_int8_text(1, "ok"));
+            ok1.extend_from_slice(&command_complete_frame("SELECT 1"));
+            put_msg(&mut ok1, b'3', &[]);
+            ok1.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&ok1).await.unwrap();
+
+            // Wave 2: Return a non-RevalidateCachedQuery 0A000 error; client MUST NOT close or retry.
+            let tags2 = read_until_sync(&mut s).await;
+            assert!(
+                !tags2.contains(&b'P'),
+                "second call must reuse cached statement"
+            );
+            waves_srv.fetch_add(1, Ordering::SeqCst);
+            let mut err_resp = Vec::new();
+            err_resp.extend_from_slice(&error_frame_with_routine(
+                "0A000",
+                "cannot truncate a table referenced in a foreign key constraint",
+                "ExecuteTruncateGuts",
+            ));
+            err_resp.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&err_resp).await.unwrap();
+
+            // Wave 3: Subsequent call must STILL reuse cached named statement (not evicted/pinned unnamed).
+            let tags3 = read_until_sync(&mut s).await;
+            assert_eq!(
+                tags3,
+                vec![b'B', b'D', b'E', b'C', b'S'],
+                "non-revalidate 0A000 must reuse cached named statement without Parse/Close(S)"
+            );
+            waves_srv.fetch_add(1, Ordering::SeqCst);
+            let mut ok3 = Vec::new();
+            put_msg(&mut ok3, b'2', &[]);
+            ok3.extend_from_slice(&data_row_int8_text(2, "still-cached"));
+            ok3.extend_from_slice(&command_complete_frame("SELECT 1"));
+            put_msg(&mut ok3, b'3', &[]);
+            ok3.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&ok3).await.unwrap();
+        });
+
+        let mut cfg =
+            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
+        cfg.pool_mode = PoolMode::Transaction;
+        let mut conn = PgConn::connect(&cfg).await.unwrap();
+        let q = simple_select_query("SELECT id, name FROM guest");
+
+        let r1 = conn
+            .query_compiled(&q, &FlushHooks::default())
+            .await
+            .unwrap();
+        assert_eq!(r1.rows[0].decode_col(0).unwrap(), Value::Int8(1));
+
+        let err = conn
+            .query_compiled(&q, &FlushHooks::default())
+            .await
+            .unwrap_err();
+        match err {
+            WireError::Postgres(pg) => {
+                assert_eq!(pg.sqlstate, "0A000");
+                assert_eq!(pg.routine.as_deref(), Some("ExecuteTruncateGuts"));
+            }
+            other => panic!("expected 0A000 Postgres error, got {other:?}"),
+        }
+        assert_eq!(waves.load(Ordering::SeqCst), 2, "must not retry in wave 2");
+
+        let r3 = conn
+            .query_compiled(&q, &FlushHooks::default())
+            .await
+            .unwrap();
+        assert_eq!(r3.rows[0].decode_col(0).unwrap(), Value::Int8(2));
+        assert_eq!(waves.load(Ordering::SeqCst), 3);
+        srv.await.unwrap();
+    });
+}
+
+#[test]
+fn copy_in_subchunks_large_batch_within_64kib_frames() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let frame_lens = Arc::new(parking_lot::Mutex::new(Vec::<usize>::new()));
+        let frame_lens_srv = Arc::clone(&frame_lens);
+
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = read_startup(&mut s).await;
+            write_handshake(&mut s, "18.1").await;
+
+            let tags = read_until_sync(&mut s).await;
+            assert_eq!(tags, vec![b'Q']);
+            let mut copy_in = Vec::new();
+            put_msg(&mut copy_in, b'G', &[1, 0, 1, 0, 1]); // CopyInResponse (binary, 1 col)
+            s.write_all(&copy_in).await.unwrap();
+
+            loop {
+                let mut hdr = [0u8; 5];
+                s.read_exact(&mut hdr).await.unwrap();
+                let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
+                let mut body = vec![0u8; len - 4];
+                s.read_exact(&mut body).await.unwrap();
+                match hdr[0] {
+                    b'd' => frame_lens_srv.lock().push(body.len()),
+                    b'c' => break,
+                    other => panic!("unexpected COPY IN tag: {other:?}"),
+                }
+            }
+
+            let mut done = Vec::new();
+            done.extend_from_slice(&command_complete_frame("COPY 2000"));
+            done.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&done).await.unwrap();
+        });
+
+        let cfg =
+            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
+        let mut conn = PgConn::connect(&cfg).await.unwrap();
+
+        let payload_row = "x".repeat(100);
+        let arr = arrow_array::StringArray::from(vec![payload_row.as_str(); 2000]);
+        let schema = Arc::new(arrow_schema::Schema::new(vec![arrow_schema::Field::new(
+            "label",
+            arrow_schema::DataType::Utf8,
+            false,
+        )]));
+        let batch = arrow_array::RecordBatch::try_new(schema, vec![Arc::new(arr)]).unwrap();
+
+        let copied = conn
+            .copy_from_arrow(
+                "COPY t (label) FROM STDIN (FORMAT BINARY)",
+                &[pgdorm_ir::PgType::Text],
+                &[batch],
+                false,
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(copied, 2000);
+        srv.await.unwrap();
+
+        let lens = frame_lens.lock();
+        assert!(
+            lens.len() >= 4,
+            "single ~212 KiB batch must be split into >= 4 <=64 KiB CopyData frames, got {lens:?}"
+        );
+        assert!(
+            lens.iter().all(|&n| n <= 64 * 1024),
+            "every CopyData frame must be <= 64 KiB, got {lens:?}"
+        );
+    });
+}
+
+#[test]
+fn cancelled_query_followed_by_copy_drains_pending_reply() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = read_startup(&mut s).await;
+            write_handshake(&mut s, "18.1").await;
+
+            // 1) Delayed response to cancelled query before copy_to_arrow.
+            let _ = read_until_sync(&mut s).await;
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            let mut delayed = Vec::new();
+            put_msg(&mut delayed, b'1', &[]);
+            put_msg(&mut delayed, b't', &0i16.to_be_bytes());
+            delayed.extend_from_slice(&row_desc_int8_text());
+            put_msg(&mut delayed, b'2', &[]);
+            delayed.extend_from_slice(&command_complete_frame("SELECT 0"));
+            put_msg(&mut delayed, b'3', &[]);
+            delayed.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&delayed).await.unwrap();
+
+            // 2) COPY TO STDOUT after drain_pending_reply().
+            let tags_out = read_until_sync(&mut s).await;
+            assert_eq!(tags_out, vec![b'Q']);
+            let mut resp_out = Vec::new();
+            put_msg(&mut resp_out, b'H', &[1, 0, 1, 0, 1]);
+            let mut body = Vec::new();
+            body.extend_from_slice(b"PGCOPY\n\xff\r\n\0");
+            body.extend_from_slice(&0i32.to_be_bytes());
+            body.extend_from_slice(&0i32.to_be_bytes());
+            body.extend_from_slice(&1i16.to_be_bytes());
+            body.extend_from_slice(&4i32.to_be_bytes());
+            body.extend_from_slice(&7i32.to_be_bytes());
+            body.extend_from_slice(&(-1i16).to_be_bytes());
+            put_msg(&mut resp_out, b'd', &body);
+            put_msg(&mut resp_out, b'c', &[]);
+            resp_out.extend_from_slice(&command_complete_frame("COPY 1"));
+            resp_out.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&resp_out).await.unwrap();
+
+            // 3) Delayed response to cancelled query before copy_from_arrow.
+            let _ = read_until_sync(&mut s).await;
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            let mut delayed2 = Vec::new();
+            put_msg(&mut delayed2, b'2', &[]);
+            delayed2.extend_from_slice(&command_complete_frame("SELECT 0"));
+            put_msg(&mut delayed2, b'3', &[]);
+            delayed2.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&delayed2).await.unwrap();
+
+            // 4) COPY FROM STDIN after drain_pending_reply().
+            let tags_in = read_until_sync(&mut s).await;
+            assert_eq!(tags_in, vec![b'Q']);
+            let mut copy_in = Vec::new();
+            put_msg(&mut copy_in, b'G', &[1, 0, 1, 0, 1]);
+            s.write_all(&copy_in).await.unwrap();
+            loop {
+                let mut hdr = [0u8; 5];
+                s.read_exact(&mut hdr).await.unwrap();
+                let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
+                let mut b = vec![0u8; len - 4];
+                s.read_exact(&mut b).await.unwrap();
+                if hdr[0] == b'c' {
+                    break;
+                }
+            }
+            let mut done = Vec::new();
+            done.extend_from_slice(&command_complete_frame("COPY 0"));
+            done.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&done).await.unwrap();
+        });
+
+        let cfg =
+            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
+        let mut conn = PgConn::connect(&cfg).await.unwrap();
+        let q = simple_select_query("SELECT id, name FROM guest");
+
+        assert!(tokio::time::timeout(
+            Duration::from_millis(10),
+            conn.query_compiled(&q, &FlushHooks::default()),
+        )
+        .await
+        .is_err());
+        assert!(conn.is_in_flight());
+
+        let (_schema, batches) = conn
+            .copy_to_arrow(
+                "COPY (SELECT 7) TO STDOUT (FORMAT BINARY)",
+                &[("n".into(), pgdorm_ir::PgType::Int4)],
+                10,
+            )
+            .await
+            .unwrap();
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].num_rows(), 1);
+
+        assert!(tokio::time::timeout(
+            Duration::from_millis(10),
+            conn.query_compiled(&q, &FlushHooks::default()),
+        )
+        .await
+        .is_err());
+        assert!(conn.is_in_flight());
+
+        let n = conn
+            .copy_from_arrow(
+                "COPY t (n) FROM STDIN (FORMAT BINARY)",
+                &[pgdorm_ir::PgType::Int4],
+                &[],
+                false,
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(n, 0);
         srv.await.unwrap();
     });
 }

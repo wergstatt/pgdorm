@@ -19,6 +19,7 @@ pub struct PgError {
     pub constraint: Option<String>,
     pub position: Option<u32>,
     pub context: Option<String>,
+    pub routine: Option<String>,
     pub stmt_index: Option<usize>,
     pub op_tag: Option<String>,
     pub sql: Option<String>,
@@ -110,13 +111,15 @@ pub enum WireError {
 }
 
 impl WireError {
-    /// Returns true if PostgreSQL reported a stale cached plan (`0A000`) or
-    /// invalidated prepared statement (`26000`).
+    /// Returns true if PostgreSQL reported a stale cached plan (`0A000` from
+    /// `RevalidateCachedQuery`) or invalidated prepared statement (`26000`).
     pub fn is_stale_plan(&self) -> bool {
         matches!(
             self,
             WireError::Postgres(pg)
-                if pg.sqlstate == "0A000" || pg.sqlstate == "26000"
+                if pg.sqlstate == "26000"
+                    || (pg.sqlstate == "0A000"
+                        && pg.routine.as_deref() == Some("RevalidateCachedQuery"))
         )
     }
 
@@ -156,6 +159,7 @@ mod tests {
             constraint: None,
             position: Some(15),
             context: None,
+            routine: None,
             stmt_index: Some(2),
             op_tag: Some("orders.load".into()),
             sql: Some("SELECT id,\n  bad FROM orders".into()),
@@ -166,5 +170,32 @@ mod tests {
         assert!(rendered.contains("at line 2, column 4:"));
         assert!(rendered.contains("  bad FROM orders"));
         assert!(rendered.contains("   ^"));
+    }
+
+    #[test]
+    fn stale_plan_only_matches_26000_or_0a000_revalidate_cached_query() {
+        let mk = |sqlstate: &str, routine: Option<&str>| {
+            WireError::Postgres(Box::new(PgError {
+                sqlstate: sqlstate.into(),
+                message: "err".into(),
+                detail: None,
+                hint: None,
+                schema: None,
+                table: None,
+                column: None,
+                constraint: None,
+                position: None,
+                context: None,
+                routine: routine.map(str::to_owned),
+                stmt_index: None,
+                op_tag: None,
+                sql: None,
+            }))
+        };
+        assert!(mk("26000", None).is_stale_plan());
+        assert!(mk("0A000", Some("RevalidateCachedQuery")).is_stale_plan());
+        assert!(!mk("0A000", Some("ExecuteTruncateGuts")).is_stale_plan());
+        assert!(!mk("0A000", None).is_stale_plan());
+        assert!(!mk("23505", Some("RevalidateCachedQuery")).is_stale_plan());
     }
 }

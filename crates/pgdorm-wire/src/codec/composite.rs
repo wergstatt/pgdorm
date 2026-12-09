@@ -58,7 +58,7 @@ pub(super) fn decode_record(bytes: &[u8]) -> Result<Value, WireError> {
 }
 
 /// Encode arbitrary-precision `PgNumeric` into PostgreSQL binary `NUMERIC` (base-10000 digits).
-pub(super) fn encode_numeric(n: &PgNumeric, buf: &mut BytesMut) {
+pub(super) fn encode_numeric(n: &PgNumeric, buf: &mut BytesMut) -> Result<(), WireError> {
     let special = match n {
         PgNumeric::NaN => Some(NUMERIC_NAN),
         PgNumeric::PosInfinity => Some(NUMERIC_PINF),
@@ -70,7 +70,7 @@ pub(super) fn encode_numeric(n: &PgNumeric, buf: &mut BytesMut) {
         buf.put_i16(0);
         buf.put_u16(sign);
         buf.put_u16(0);
-        return;
+        return Ok(());
     }
     if let PgNumeric::Finite {
         negative,
@@ -79,12 +79,19 @@ pub(super) fn encode_numeric(n: &PgNumeric, buf: &mut BytesMut) {
         digits,
     } = n
     {
+        let ndigits = i16::try_from(digits.len()).map_err(|_| {
+            WireError::Codec(format!(
+                "NUMERIC digit count {} exceeds PostgreSQL int16 limit ({})",
+                digits.len(),
+                i16::MAX
+            ))
+        })?;
         let sign = if *negative && !digits.is_empty() {
             NUMERIC_NEG
         } else {
             NUMERIC_POS
         };
-        buf.put_u16(digits.len() as u16);
+        buf.put_i16(ndigits);
         buf.put_i16(if digits.is_empty() { 0 } else { *weight });
         buf.put_u16(sign);
         buf.put_u16(*dscale);
@@ -92,6 +99,7 @@ pub(super) fn encode_numeric(n: &PgNumeric, buf: &mut BytesMut) {
             buf.put_u16(digit);
         }
     }
+    Ok(())
 }
 
 /// Decode PostgreSQL binary `NUMERIC` directly into arbitrary-precision `PgNumeric`.
@@ -176,9 +184,11 @@ fn decode_range_bound(
     if is_inf {
         return Ok(None);
     }
-    let len = read_be_i32(bytes, *pos, "range bound len truncated")? as usize;
+    let raw_len = read_be_i32(bytes, *pos, "range bound len truncated")?;
+    let len = usize::try_from(raw_len)
+        .map_err(|_| WireError::Codec(format!("negative range bound length: {raw_len}")))?;
     *pos += 4;
-    if *pos + len > bytes.len() {
+    if pos.checked_add(len).is_none_or(|end| end > bytes.len()) {
         return Err(WireError::Codec("range bound value truncated".into()));
     }
     let v = decode_value(&bytes[*pos..*pos + len], elem_oid)?;

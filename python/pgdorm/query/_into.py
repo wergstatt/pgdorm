@@ -170,8 +170,16 @@ def _is_row_model(obj: object) -> bool:
 
 def _is_kw_only(model: type[object]) -> bool:
     if dataclasses.is_dataclass(model):
-        return any(f.kw_only for f in dataclasses.fields(model))
+        return any(f.kw_only for f in dataclasses.fields(model) if f.init)
     return isinstance(getattr(model, "model_fields", None), Mapping)
+
+
+def _is_optional_hint(ann: object) -> bool:
+    if ann is None or ann is object or ann is Any:  # typing-boundary: dynamic untyped annotation
+        return True
+    return typing.get_origin(ann) in (types.UnionType, typing.Union) and type(
+        None
+    ) in typing.get_args(ann)
 
 
 def _unwrap_nested_model(ann: object) -> tuple[type[object], bool] | None:
@@ -234,16 +242,16 @@ def _resolve_scalar(
     joined: tuple[_BoundSource, ...],
     *,
     is_root: bool,
-) -> tuple[tuple[str, str], str]:
+) -> tuple[tuple[str, str], str, _BoundSource]:
     if field_name in current.table.__pg_columns__:
         col = current.table.__pg_columns__[field_name]
         qual = column_qualifier(current.table, current.alias, field_name)
-        return (qual, field_name), col.pg_type
+        return (qual, field_name), col.pg_type, current
     if is_root and joined:
         hits = [s for s in joined if field_name in s.table.__pg_columns__]
         if len(hits) == 1:
             col = hits[0].table.__pg_columns__[field_name]
-            return (hits[0].qualifier, field_name), col.pg_type
+            return (hits[0].qualifier, field_name), col.pg_type, hits[0]
         if len(hits) > 1:
             names = [s.qualifier for s in hits]
             raise QueryBuildError(
@@ -285,7 +293,7 @@ def _build_node(
             matched = _match_joined_source(model, fname, sub_cls, sub_fields, state.joined)
             if (matched.nullable or parent_nullable) and not field_nullable:
                 raise QueryBuildError(
-                    f"Nested field {fname!r} on {model.__name__} targets a LEFT JOIN "
+                    f"Nested field {fname!r} on {model.__name__} targets an outer join "
                     f"({matched.qualifier!r}) and must be typed as {sub_cls.__name__} | None"
                 )
             child = _build_node(
@@ -298,9 +306,14 @@ def _build_node(
             )
             plan_fields.append((fname, child))
         else:
-            col_pair, pg_type = _resolve_scalar(
+            col_pair, pg_type, src = _resolve_scalar(
                 model, fname, current, state.joined, is_root=(current is state.root)
             )
+            if current is state.root and src.nullable and not _is_optional_hint(hints.get(fname)):
+                raise QueryBuildError(
+                    f"Field {fname!r} on {model.__name__} targets an outer-joined table "
+                    f"({src.qualifier!r}) and must be typed as optional (| None)"
+                )
             idx = len(state.leaf_cols)
             state.leaf_cols.append(col_pair)
             state.leaf_pg_types.append(pg_type)
@@ -342,6 +355,31 @@ def resolve_into(
     return resolve_nested_into(model, fields, source, joins, field_getter)
 
 
+def _bind_join_sources(
+    source: TableSource, joins: tuple[JoinSpec, ...]
+) -> tuple[_BoundSource, tuple[_BoundSource, ...]]:
+    root = _BoundSource(
+        table=source.table,
+        qualifier=source.alias or source.table.__pg_table__,
+        alias=source.alias,
+        nullable=False,
+    )
+    seen: list[_BoundSource] = [root]
+    for j in joins:
+        if j.kind in (JoinKind.RIGHT, JoinKind.FULL):
+            seen = [dataclasses.replace(s, nullable=True) for s in seen]
+        if isinstance(j.target, TableSource):
+            seen.append(
+                _BoundSource(
+                    table=j.target.table,
+                    qualifier=j.target.alias or j.target.table.__pg_table__,
+                    alias=j.target.alias,
+                    nullable=j.kind in (JoinKind.LEFT, JoinKind.FULL),
+                )
+            )
+    return seen[0], tuple(seen[1:])
+
+
 def resolve_nested_into(
     model: type[object],
     fields: tuple[str, ...],
@@ -349,22 +387,7 @@ def resolve_nested_into(
     joins: tuple[JoinSpec, ...],
     field_getter: typing.Callable[[type[object]], tuple[str, ...]],
 ) -> tuple[tuple[tuple[str | None, str], ...], tuple[str | None, ...], type[object]]:
-    root = _BoundSource(
-        table=source.table,
-        qualifier=source.alias or source.table.__pg_table__,
-        alias=source.alias,
-        nullable=False,
-    )
-    joined = tuple(
-        _BoundSource(
-            table=j.target.table,
-            qualifier=j.target.alias or j.target.table.__pg_table__,
-            alias=j.target.alias,
-            nullable=j.kind in (JoinKind.LEFT, JoinKind.FULL),
-        )
-        for j in joins
-        if isinstance(j.target, TableSource)
-    )
+    root, joined = _bind_join_sources(source, joins)
     state = _IntoWalkState(
         root=root, joined=joined, leaf_cols=[], leaf_pg_types=[], field_getter=field_getter
     )

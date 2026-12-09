@@ -549,7 +549,13 @@ fn write_ddl_extended_value(val: &Value, out: &mut String) -> Result<(), IrError
             days,
             months,
         } => {
-            let _ = write!(out, "'{months} mon {days} day {micros} us'::interval");
+            if (*months, *days, *micros) == (i32::MAX, i32::MAX, i64::MAX) {
+                out.push_str("'infinity'::interval");
+            } else if (*months, *days, *micros) == (i32::MIN, i32::MIN, i64::MIN) {
+                out.push_str("'-infinity'::interval");
+            } else {
+                let _ = write!(out, "'{months} mon {days} day {micros} us'::interval");
+            }
         }
         Value::Inet { family, bits, addr } | Value::Cidr { family, bits, addr } => {
             let pg_type = if matches!(val, Value::Cidr { .. }) {

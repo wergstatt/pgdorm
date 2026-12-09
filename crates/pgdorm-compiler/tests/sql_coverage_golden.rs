@@ -3586,3 +3586,187 @@ fn builtins_catalog_ntile_srf_and_user_func_nullability() {
         &env,
     ));
 }
+
+#[test]
+fn nullability_handles_shadowed_relations_range_cols_and_qualified_rollup() {
+    let i32_p = |n: i32| Expr::Param {
+        value: Value::Int4(n),
+        pg_type: PgType::Int4,
+    };
+    let schema = dorm_schema().with_range_cols([
+        ("dorm.booking".into(), vec!["stay".into()]),
+        ("booking".into(), vec!["stay".into()]),
+    ]);
+
+    let has_unknown_where = |stmt: &SelectStmt| {
+        let probe =
+            compile_coverage_probe(&QueryAst::Select(Box::new(stmt.clone())), &schema).unwrap();
+        probe
+            .branches
+            .iter()
+            .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown")
+    };
+
+    // 1) CTE referencing a name identical to physical table `room` must NOT inherit NOT NULL.
+    let mut cte_sel = base_select("room");
+    cte_sel.schema = None;
+    cte_sel.is_cte_ref = true;
+    cte_sel.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("room"), "room_id")),
+        op: BinOp::Eq,
+        right: Box::new(i32_p(1)),
+    });
+    assert!(has_unknown_where(&cte_sel));
+
+    cte_sel.filter = Some(Expr::Binary {
+        left: Box::new(col(None, "room_id")),
+        op: BinOp::Eq,
+        right: Box::new(i32_p(1)),
+    });
+    assert!(has_unknown_where(&cte_sel));
+
+    // 2) UNNEST FROM-source and LATERAL / UNNEST joins aliasing physical table `room` must stay nullable.
+    let mut unnest_from_sel = base_select("room");
+    unnest_from_sel.schema = None;
+    unnest_from_sel.table.clear();
+    unnest_from_sel.unnest_from = Some(UnnestTable {
+        alias: "room".into(),
+        columns: vec!["room_id".into()],
+        column_types: vec![PgType::Int4],
+        column_arrays: vec![vec![Value::Int4(1)]],
+    });
+    unnest_from_sel.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("room"), "room_id")),
+        op: BinOp::Eq,
+        right: Box::new(i32_p(1)),
+    });
+    assert!(has_unknown_where(&unnest_from_sel));
+
+    let mut lat_sel = base_select("booking");
+    lat_sel.joins.push(JoinClause {
+        kind: JoinKind::Inner,
+        schema: None,
+        table: String::new(),
+        alias: Some("room".into()),
+        condition: JoinCondition::None,
+        extra_filter: None,
+        lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(base_select(
+            "resident",
+        ))))),
+        unnest: None,
+    });
+    lat_sel.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("room"), "room_id")),
+        op: BinOp::Eq,
+        right: Box::new(i32_p(1)),
+    });
+    assert!(has_unknown_where(&lat_sel));
+
+    let mut unnest_join_sel = base_select("booking");
+    unnest_join_sel.joins.push(JoinClause {
+        kind: JoinKind::Cross,
+        schema: None,
+        table: String::new(),
+        alias: None,
+        condition: JoinCondition::None,
+        extra_filter: None,
+        lateral_subquery: None,
+        unnest: Some(UnnestTable {
+            alias: "room".into(),
+            columns: vec!["room_id".into()],
+            column_types: vec![PgType::Int4],
+            column_arrays: vec![vec![Value::Int4(1)]],
+        }),
+    });
+    unnest_join_sel.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("room"), "room_id")),
+        op: BinOp::Eq,
+        right: Box::new(i32_p(1)),
+    });
+    assert!(has_unknown_where(&unnest_join_sel));
+
+    // 3) lower()/upper() on a NOT NULL range column (qualified, aliased, unqualified, EXCLUDED) emits `unknown`,
+    //    while lower(room.name) on a NOT NULL text column still prunes `unknown`.
+    let booking_schema = SchemaNullability::from_pairs(
+        [
+            (
+                "dorm.booking".into(),
+                vec!["booking_id".into(), "stay".into()],
+            ),
+            ("dorm.room".into(), vec!["room_id".into(), "name".into()]),
+        ],
+        Vec::<String>::new(),
+    )
+    .with_range_cols([("dorm.booking".into(), vec!["stay".into()])]);
+
+    let b_env = pgdorm_compiler::coverage::nullability::NullabilityEnv::for_table(
+        &booking_schema,
+        Some("dorm"),
+        "booking",
+        Some("b"),
+    );
+    assert!(pgdorm_compiler::coverage::nullability::expr_can_be_null(
+        &func("lower", vec![col(Some("b"), "stay")]),
+        &b_env,
+    ));
+    assert!(pgdorm_compiler::coverage::nullability::expr_can_be_null(
+        &func("upper", vec![col(None, "stay")]),
+        &b_env,
+    ));
+    assert!(pgdorm_compiler::coverage::nullability::expr_can_be_null(
+        &func("lower", vec![Expr::Excluded("stay".into())]),
+        &b_env,
+    ));
+    assert!(pgdorm_compiler::coverage::nullability::expr_can_be_null(
+        &func("lower", vec![col(Some("booking"), "stay")]),
+        &b_env,
+    ));
+    assert!(!b_env.is_column_range(Some("unknown_tbl"), "stay"));
+
+    // Shadowed relation must not falsely report as range column from physical schema,
+    // yet lower(shadowed.stay) still evaluates as nullable via strict arg nullability.
+    let shadowed_env =
+        pgdorm_compiler::coverage::nullability::NullabilityEnv::from_select(&cte_sel, &schema);
+    assert!(!shadowed_env.is_column_range(Some("room"), "stay"));
+    assert!(pgdorm_compiler::coverage::nullability::expr_can_be_null(
+        &func("lower", vec![col(Some("room"), "room_id")]),
+        &shadowed_env,
+    ));
+
+    // Non-range NOT NULL text column still prunes `unknown`.
+    let r_env = pgdorm_compiler::coverage::nullability::NullabilityEnv::for_table(
+        &booking_schema,
+        Some("dorm"),
+        "room",
+        None,
+    );
+    assert!(!pgdorm_compiler::coverage::nullability::expr_can_be_null(
+        &func("lower", vec![col(Some("room"), "name")]),
+        &r_env,
+    ));
+
+    // 4) with_grouping_nulls preserves table qualifiers: GROUP BY r.room_id, ROLLUP(b.room_id)
+    //    keeps r.room_id NOT NULL while marking b.room_id nullable.
+    let mut grp_sel = base_select("room");
+    grp_sel.table_alias = Some("r".into());
+    grp_sel.joins.push(JoinClause {
+        kind: JoinKind::Inner,
+        schema: Some("dorm".into()),
+        table: "booking".into(),
+        alias: Some("b".into()),
+        condition: JoinCondition::Using(vec!["room_id".into()]),
+        extra_filter: None,
+        lateral_subquery: None,
+        unnest: None,
+    });
+    grp_sel.group_by = vec![
+        GroupByItem::Expr(col(Some("r"), "room_id")),
+        GroupByItem::Rollup(vec![col(Some("b"), "room_id")]),
+    ];
+    let grp_env =
+        pgdorm_compiler::coverage::nullability::NullabilityEnv::from_select(&grp_sel, &schema)
+            .with_grouping_nulls(&grp_sel.group_by);
+    assert!(!grp_env.is_column_nullable(Some("r"), "room_id"));
+    assert!(!grp_env.is_column_nullable(None, "room_id"));
+    assert!(grp_env.is_column_nullable(Some("b"), "room_id"));
+}

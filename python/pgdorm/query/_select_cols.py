@@ -128,7 +128,7 @@ def row_model_fields(model: type[object]) -> tuple[str, ...]:
             "instead of .into(...)"
         )
     if dataclasses.is_dataclass(model):
-        return tuple(f.name for f in dataclasses.fields(model))
+        return tuple(f.name for f in dataclasses.fields(model) if f.init)
     if issubclass(model, tuple) and isinstance(nt_fields := getattr(model, "_fields", None), tuple):
         return tuple(str(f) for f in nt_fields)
     if isinstance(model_fields := getattr(model, "model_fields", None), Mapping):

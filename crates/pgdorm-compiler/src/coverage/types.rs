@@ -148,6 +148,8 @@ pub struct SchemaNullability {
     pub not_null_cols: HashMap<String, Vec<String>>,
     /// Lowercased declared `IMMUTABLE` / `STABLE` user `@pg.function` metadata.
     pub safe_funcs: HashMap<String, UserFuncMeta>,
+    /// Table name (or `schema.table`) -> range-typed column names (`*range`).
+    pub range_cols: HashMap<String, Vec<String>>,
 }
 
 impl SchemaNullability {
@@ -184,7 +186,30 @@ impl SchemaNullability {
         Self {
             not_null_cols: map,
             safe_funcs: funcs,
+            range_cols: HashMap::new(),
         }
+    }
+
+    pub fn with_range_cols(
+        mut self,
+        range_cols: impl IntoIterator<Item = (String, Vec<String>)>,
+    ) -> Self {
+        for (tbl, cols) in range_cols {
+            self.range_cols.insert(tbl, cols);
+        }
+        self
+    }
+
+    pub fn is_col_range(&self, schema: Option<&str>, table: &str, col: &str) -> bool {
+        if let Some(s) = schema {
+            let qualified = format!("{s}.{table}");
+            if let Some(cols) = self.range_cols.get(&qualified) {
+                return cols.iter().any(|c| c == col);
+            }
+        }
+        self.range_cols
+            .get(table)
+            .is_some_and(|cols| cols.iter().any(|c| c == col))
     }
 
     pub fn lookup_not_null(&self, schema: Option<&str>, table: &str) -> Option<&[String]> {
