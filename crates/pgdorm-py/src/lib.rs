@@ -1,6 +1,7 @@
 //! PyO3 native extension module (`pgdorm._pgdorm`).
 
 mod arrow;
+mod builtins;
 mod convert;
 mod ddl;
 mod decode_py;
@@ -20,6 +21,10 @@ use pyo3::prelude::*;
 use pyo3::IntoPyObjectExt;
 
 use crate::arrow::PyArrowStream;
+use crate::builtins::{
+    builtin_functions, deceptive_stable_builtins, is_session_mutating_builtin, lookup_builtin_func,
+    session_mutating_builtins, PyBuiltinFunc,
+};
 use crate::convert::{new_uuidv7, PyPgType};
 use crate::ddl::{create_extension_ddl, ddl_as_query, PyCompiledDdl};
 use crate::errors::register_exceptions;
@@ -122,7 +127,13 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(create_extension_ddl, m)?)?;
     m.add_function(wrap_pyfunction!(ddl_as_query, m)?)?;
     m.add_function(wrap_pyfunction!(new_uuidv7, m)?)?;
+    m.add_function(wrap_pyfunction!(builtin_functions, m)?)?;
+    m.add_function(wrap_pyfunction!(lookup_builtin_func, m)?)?;
+    m.add_function(wrap_pyfunction!(is_session_mutating_builtin, m)?)?;
+    m.add_function(wrap_pyfunction!(deceptive_stable_builtins, m)?)?;
+    m.add_function(wrap_pyfunction!(session_mutating_builtins, m)?)?;
     m.add_class::<PyArrowStream>()?;
+    m.add_class::<PyBuiltinFunc>()?;
     m.add_class::<PyListener>()?;
     m.add_class::<PyPool>()?;
     m.add_class::<PyPoolStats>()?;

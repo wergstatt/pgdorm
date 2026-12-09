@@ -14,6 +14,11 @@ use pgdorm_ir::Value;
 
 use crate::ast::{Expr, GroupByItem, JoinCondition, OrderBy, SelectItem, SelectStmt};
 use crate::compose::QueryAst;
+pub use crate::coverage::builtins::{
+    is_deceptive_stable_builtin, is_session_mutating_builtin, lookup_builtin, BuiltinFuncMeta,
+    BuiltinKind, BuiltinVolatility, NullabilityRule, BUILTIN_FUNC_TABLE, DECEPTIVE_STABLE_BUILTINS,
+    SESSION_MUTATING_BUILTINS,
+};
 use crate::coverage::extract::{substitute_slots_in_ast, BranchCatalog};
 use crate::coverage::probe_dml::{
     collect_delete_probe, collect_insert_from_select_probe, collect_insert_many_probe,
@@ -25,7 +30,7 @@ use crate::coverage::probe_select::{
 };
 pub use crate::coverage::types::{
     CoverageProbe, ProbeSkipReason, ProbeTiming, ResultDerivedRule, SchemaNullability,
-    SqlBranchKind, SqlBranchSpec,
+    SqlBranchKind, SqlBranchSpec, UserFuncMeta,
 };
 pub use crate::coverage::volatility::check_probe_safety;
 

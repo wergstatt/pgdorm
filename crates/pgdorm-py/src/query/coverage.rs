@@ -6,16 +6,58 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use pgdorm_compiler::{
     compile_coverage_probe_with_slots, finalize_probe_hits, CompiledQuery, CoverageProbe,
-    ProbeSkipReason, QueryAst, SchemaNullability, SqlBranchSpec,
+    ProbeSkipReason, QueryAst, SchemaNullability, SqlBranchSpec, UserFuncMeta,
 };
 use pgdorm_ir::Value;
 use pgdorm_wire::{ProbeSpec, WireProbeOutcome};
 use pyo3::prelude::*;
 
 #[derive(FromPyObject)]
+pub struct PyUserFuncSpec {
+    pub name: String,
+    pub volatility: String,
+    pub strict: bool,
+    pub returns_nullable: bool,
+}
+
+#[derive(FromPyObject)]
+pub enum PySafeFuncEntry {
+    Name(String),
+    Spec(PyUserFuncSpec),
+}
+
+#[derive(FromPyObject)]
 pub struct PyCoverageSchemaSpec {
     pub not_null_cols: Vec<(String, Vec<String>)>,
-    pub safe_funcs: Vec<String>,
+    pub safe_funcs: Vec<PySafeFuncEntry>,
+}
+
+impl PyCoverageSchemaSpec {
+    fn into_schema_nullability(self) -> SchemaNullability {
+        let user_funcs = self.safe_funcs.into_iter().filter_map(|entry| match entry {
+            PySafeFuncEntry::Name(name) => Some((
+                name,
+                UserFuncMeta {
+                    strict: true,
+                    returns_nullable: false,
+                },
+            )),
+            PySafeFuncEntry::Spec(spec) => {
+                // Defense-in-depth: only accept declared IMMUTABLE / STABLE user functions.
+                match spec.volatility.to_ascii_lowercase().as_str() {
+                    "immutable" | "stable" => Some((
+                        spec.name,
+                        UserFuncMeta {
+                            strict: spec.strict,
+                            returns_nullable: spec.returns_nullable,
+                        },
+                    )),
+                    _ => None,
+                }
+            }
+        });
+        SchemaNullability::from_specs(self.not_null_cols, user_funcs)
+    }
 }
 
 #[pyclass(name = "RustBranchSpec", frozen, get_all)]
@@ -100,6 +142,8 @@ impl AttachedProbe {
 pub struct PyCoverageProbe {
     branches: Vec<PyBranchSpec>,
     unprobeable_reason: Option<String>,
+    probe_sql: Option<String>,
+    probe_timing: Option<String>,
     attached: Option<Arc<AttachedProbe>>,
 }
 
@@ -108,8 +152,28 @@ impl PyCoverageProbe {
         Self {
             branches: Vec::new(),
             unprobeable_reason: Some(reason),
+            probe_sql: None,
+            probe_timing: None,
             attached: None,
         }
+    }
+
+    fn compile_probe(
+        ast: Option<&QueryAst>,
+        compiled: &CompiledQuery,
+        schema: PyCoverageSchemaSpec,
+    ) -> Result<CoverageProbe, ProbeSkipReason> {
+        let Some(ast) = ast else {
+            return Err(ProbeSkipReason::NoAst);
+        };
+        let schema_nn = schema.into_schema_nullability();
+        let mut slots: HashMap<String, Value> = HashMap::new();
+        for (slot_opt, val) in compiled.param_slots.iter().zip(compiled.params.iter()) {
+            if let Some(name) = slot_opt {
+                slots.insert(name.clone(), val.clone());
+            }
+        }
+        compile_coverage_probe_with_slots(ast, &schema_nn, &slots)
     }
 
     pub(crate) fn from_compiled(
@@ -117,20 +181,7 @@ impl PyCoverageProbe {
         compiled: &CompiledQuery,
         schema: PyCoverageSchemaSpec,
     ) -> (Option<Arc<AttachedProbe>>, Self) {
-        let Some(ast) = ast else {
-            return (
-                None,
-                Self::unprobeable(ProbeSkipReason::NoAst.reason_string()),
-            );
-        };
-        let schema_nn = SchemaNullability::from_pairs(schema.not_null_cols, schema.safe_funcs);
-        let mut slots: HashMap<String, Value> = HashMap::new();
-        for (slot_opt, val) in compiled.param_slots.iter().zip(compiled.params.iter()) {
-            if let Some(name) = slot_opt {
-                slots.insert(name.clone(), val.clone());
-            }
-        }
-        match compile_coverage_probe_with_slots(ast, &schema_nn, &slots) {
+        match Self::compile_probe(ast, compiled, schema) {
             Err(reason) => (None, Self::unprobeable(reason.reason_string())),
             Ok(probe) => {
                 let branches: Vec<PyBranchSpec> =
@@ -141,17 +192,55 @@ impl PyCoverageProbe {
                         Self {
                             branches,
                             unprobeable_reason: None,
+                            probe_sql: None,
+                            probe_timing: None,
                             attached: None,
                         },
                     );
                 }
+                let probe_sql = probe.probe_query.as_ref().map(|q| q.sql.clone());
+                let probe_timing = Some(probe.timing.as_str().to_owned());
                 let attached = Arc::new(AttachedProbe::new(probe));
                 let handle = Self {
                     branches,
                     unprobeable_reason: None,
+                    probe_sql,
+                    probe_timing,
                     attached: Some(Arc::clone(&attached)),
                 };
                 (Some(attached), handle)
+            }
+        }
+    }
+
+    pub(crate) fn inspect_compiled(
+        ast: Option<&QueryAst>,
+        compiled: &CompiledQuery,
+        schema: PyCoverageSchemaSpec,
+    ) -> Self {
+        match Self::compile_probe(ast, compiled, schema) {
+            Err(reason) => Self::unprobeable(reason.reason_string()),
+            Ok(probe) => {
+                let branches: Vec<PyBranchSpec> =
+                    probe.branches.iter().map(PyBranchSpec::from).collect();
+                if branches.is_empty() {
+                    return Self {
+                        branches,
+                        unprobeable_reason: None,
+                        probe_sql: None,
+                        probe_timing: None,
+                        attached: None,
+                    };
+                }
+                let probe_sql = probe.probe_query.as_ref().map(|q| q.sql.clone());
+                let probe_timing = Some(probe.timing.as_str().to_owned());
+                Self {
+                    branches,
+                    unprobeable_reason: None,
+                    probe_sql,
+                    probe_timing,
+                    attached: None,
+                }
             }
         }
     }
@@ -171,14 +260,12 @@ impl PyCoverageProbe {
 
     #[getter]
     fn probe_sql(&self) -> Option<&str> {
-        self.attached
-            .as_ref()
-            .and_then(|a| a.probe.probe_query.as_ref().map(|q| q.sql.as_str()))
+        self.probe_sql.as_deref()
     }
 
     #[getter]
     fn probe_timing(&self) -> Option<&str> {
-        self.attached.as_ref().map(|a| a.probe.timing.as_str())
+        self.probe_timing.as_deref()
     }
 
     fn take_result(&self) -> (Option<Vec<bool>>, Option<String>) {

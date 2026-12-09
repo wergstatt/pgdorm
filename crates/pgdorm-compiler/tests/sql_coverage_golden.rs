@@ -3404,3 +3404,185 @@ fn soundness_row_lock_recursion_targetless_returning_and_conflict_dedup() {
     assert_eq!(ProbeTiming::ReadOnly.as_str(), "read_only");
     assert_eq!(ProbeTiming::BeforeMain.as_str(), "before_main");
 }
+
+#[test]
+fn builtins_catalog_ntile_srf_and_user_func_nullability() {
+    use pgdorm_compiler::UserFuncMeta;
+
+    let i32_p = |n: i32| Expr::Param {
+        value: Value::Int4(n),
+        pg_type: PgType::Int4,
+    };
+    let txt_p = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+
+    // 1) `has_database_privilege` is now probe-safe (0 branches on scalar select).
+    let mut priv_sel = base_select("");
+    priv_sel.items = vec![SelectItem::Expr {
+        expr: func(
+            "has_database_privilege",
+            vec![func("current_database", vec![]), txt_p("CREATE")],
+        ),
+        alias: Some("can_create".into()),
+    }];
+    let p_priv =
+        compile_coverage_probe(&QueryAst::Select(Box::new(priv_sel)), &dorm_schema()).unwrap();
+    assert!(p_priv.branches.is_empty());
+
+    // 2) `ntile` is Strict: `ntile(4)` prunes `unknown`; `ntile(nullable_col)` retains `unknown`.
+    let mut ntile_nonnull = base_select("room");
+    ntile_nonnull.qualify = Some(Expr::Binary {
+        left: Box::new(func("ntile", vec![i32_p(4)])),
+        op: BinOp::Eq,
+        right: Box::new(i32_p(1)),
+    });
+    let p_ntile_nn =
+        compile_coverage_probe(&QueryAst::Select(Box::new(ntile_nonnull)), &dorm_schema()).unwrap();
+    assert!(!p_ntile_nn
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::QualifyPredicate && b.outcome == "unknown"));
+
+    let mut ntile_nullable = base_select("room");
+    ntile_nullable.qualify = Some(Expr::Binary {
+        left: Box::new(func("ntile", vec![col(Some("room"), "notes")])),
+        op: BinOp::Eq,
+        right: Box::new(i32_p(1)),
+    });
+    let p_ntile_null =
+        compile_coverage_probe(&QueryAst::Select(Box::new(ntile_nullable)), &dorm_schema())
+            .unwrap();
+    assert!(p_ntile_null
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::QualifyPredicate && b.outcome == "unknown"));
+
+    // 3) Deceptive STABLE built-ins are rejected as VolatileFunction.
+    for trap in [
+        "txid_current_snapshot",
+        "pg_cursor",
+        "pg_prepared_statement",
+    ] {
+        let mut trap_sel = base_select("room");
+        trap_sel.items = vec![SelectItem::Expr {
+            expr: func(trap, vec![]),
+            alias: Some("x".into()),
+        }];
+        let err = compile_coverage_probe(&QueryAst::Select(Box::new(trap_sel)), &dorm_schema())
+            .unwrap_err();
+        assert_eq!(err, ProbeSkipReason::VolatileFunction(trap.to_owned()));
+    }
+
+    // 4) Newly cataloged SRFs report SetReturningExpr instead of VolatileFunction.
+    for srf_name in ["generate_series", "string_to_table"] {
+        let mut srf_sel = base_select("room");
+        srf_sel.items = vec![SelectItem::Expr {
+            expr: func(srf_name, vec![i32_p(1), i32_p(3)]),
+            alias: Some("x".into()),
+        }];
+        let err = compile_coverage_probe(&QueryAst::Select(Box::new(srf_sel)), &dorm_schema())
+            .unwrap_err();
+        assert_eq!(err, ProbeSkipReason::SetReturningExpr(srf_name.to_owned()));
+    }
+
+    // 5) UserFuncMeta: strict+non-nullable prunes `unknown`; returns_nullable or non-strict keeps it.
+    let udf_schema = SchemaNullability::from_specs(
+        [(
+            "dorm.room".to_owned(),
+            vec!["room_id".to_owned(), "name".to_owned()],
+        )],
+        [
+            (
+                "desk.immutable_unaccent".to_owned(),
+                UserFuncMeta {
+                    strict: true,
+                    returns_nullable: false,
+                },
+            ),
+            (
+                "desk.nightly_price".to_owned(),
+                UserFuncMeta {
+                    strict: false,
+                    returns_nullable: true,
+                },
+            ),
+            (
+                "public.strict_nullable".to_owned(),
+                UserFuncMeta {
+                    strict: true,
+                    returns_nullable: true,
+                },
+            ),
+            (
+                "public.non_strict_nonnull".to_owned(),
+                UserFuncMeta {
+                    strict: false,
+                    returns_nullable: false,
+                },
+            ),
+        ],
+    );
+
+    let where_udf = |fn_name: &str, arg: Expr| {
+        let mut sel = base_select("room");
+        sel.filter = Some(Expr::Binary {
+            left: Box::new(func(fn_name, vec![arg])),
+            op: BinOp::Eq,
+            right: Box::new(txt_p("x")),
+        });
+        compile_coverage_probe(&QueryAst::Select(Box::new(sel)), &udf_schema).unwrap()
+    };
+
+    // Strict + non-nullable UDF on NOT NULL column -> NO `unknown` branch.
+    let p_strict_nn = where_udf("desk.immutable_unaccent", col(Some("room"), "name"));
+    assert!(!p_strict_nn
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"));
+
+    // Strict + non-nullable UDF on NULLABLE column -> KEEPS `unknown` branch.
+    let p_strict_null_arg = where_udf("desk.immutable_unaccent", col(Some("room"), "notes"));
+    assert!(p_strict_null_arg
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"));
+
+    // Non-strict + returns_nullable UDF on NOT NULL column -> KEEPS `unknown` branch.
+    let p_atomic = where_udf("desk.nightly_price", col(Some("room"), "name"));
+    assert!(p_atomic
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"));
+
+    // Strict + returns_nullable UDF (unqualified public.*) -> KEEPS `unknown` branch.
+    let p_ret_null = where_udf("strict_nullable", col(Some("room"), "name"));
+    assert!(p_ret_null
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"));
+
+    // Non-strict + returns_nullable=false UDF -> KEEPS `unknown` branch.
+    let p_non_strict = where_udf("non_strict_nonnull", col(Some("room"), "name"));
+    assert!(p_non_strict
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"));
+
+    // Unknown function fallback in `expr_can_be_null` defaults to strict arg nullability.
+    let env = pgdorm_compiler::coverage::nullability::NullabilityEnv::for_table(
+        &udf_schema,
+        Some("dorm"),
+        "room",
+        None,
+    );
+    assert!(!pgdorm_compiler::coverage::nullability::expr_can_be_null(
+        &func("unknown_ext_fn", vec![col(Some("room"), "name")]),
+        &env,
+    ));
+    assert!(pgdorm_compiler::coverage::nullability::expr_can_be_null(
+        &func("unknown_ext_fn", vec![col(Some("room"), "notes")]),
+        &env,
+    ));
+}

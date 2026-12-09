@@ -1,35 +1,66 @@
 //! Single-source metadata table for probe-safe PostgreSQL 18/19 built-in functions.
 //!
 //! Unifies volatility safety (`volatility.rs`), aggregate/SRF classification (`extract.rs`),
-//! and 3-valued nullability (`nullability.rs`) so the three can never drift.
+//! 3-valued nullability (`nullability.rs`), and Python-side built-in guardrails so none can drift.
 //!
-//! Deliberately excluded (unsafe for shadow probes — marked `unprobeable`):
-//! - `VOLATILE` functions: `random`, `random_normal`, `array_shuffle`, `array_sample`,
-//!   `uuidv4`, `uuidv7`, `gen_random_uuid`, `clock_timestamp`, `timeofday`, `nextval`,
-//!   `currval`, `setval`, `lastval`, `set_config`, `pg_notify`, `pg_sleep`, `pg_advisory_*`,
-//!   `pg_try_advisory_*`, `pg_terminate_backend`, `pg_cancel_backend`, `pg_relation_size`,
-//!   `pg_table_size`, `pg_indexes_size`, `pg_total_relation_size`, `pg_database_size`,
-//!   `pg_is_in_recovery`, `pg_sequence_last_value`.
-//! - Deceptively `STABLE`-marked (`pg_proc.provolatile = 's'`) traps that are NOT safe across
-//!   two statements in a transaction:
-//!   - `statement_timestamp`: advances between user query and shadow probe.
-//!   - `txid_current`, `pg_current_xact_id`: allocate a real XID (side effect, fails on standby).
-//!   - `pg_current_snapshot`: changes between statements under `READ COMMITTED`.
-//!   - `ts_rewrite`: overloaded — 2-arg `(tsquery, text)` executes arbitrary SQL (`VOLATILE`).
+//! Deliberately excluded from `BUILTIN_FUNC_TABLE` (unsafe for shadow probes — marked `unprobeable`):
+//! - `VOLATILE` functions (`random`, `random_normal`, `array_shuffle`, `array_sample`, `uuidv4`,
+//!   `uuidv7`, `gen_random_uuid`, `clock_timestamp`, `timeofday`, `nextval`, `currval`, `setval`,
+//!   `lastval`, `set_config`, `pg_notify`, `pg_sleep`, advisory locks, session mutators, etc.).
+//! - `DECEPTIVE_STABLE_BUILTINS`: functions marked `STABLE` (or mixed `IMMUTABLE`/`VOLATILE`)
+//!   in `pg_proc` that mutate state, allocate XIDs, advance between statements, or inspect
+//!   probe-mutated session state.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BuiltinKind {
+pub enum BuiltinKind {
     Scalar,
     Aggregate,
     Window,
     SetReturning,
 }
 
+impl BuiltinKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Scalar => "scalar",
+            Self::Aggregate => "aggregate",
+            Self::Window => "window",
+            Self::SetReturning => "set_returning",
+        }
+    }
+}
+
+/// 3-state volatility matching PostgreSQL `pg_proc.provolatile` across all non-internal overloads.
+///
+/// Every entry in `BUILTIN_FUNC_TABLE` has zero `VOLATILE` overloads. Distinguishing
+/// `MixedImmutableStable` (e.g. `length(text)` vs `length(bytea, name)`, `to_tsvector(regconfig, text)`
+/// vs `to_tsvector(text)`) avoids false rejections in `IMMUTABLE` routines while still rejecting
+/// pure-`Stable` functions like `now()` or `current_setting()`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NullabilityRule {
+pub enum BuiltinVolatility {
+    /// Every non-internal overload is `IMMUTABLE` (`provolatile = 'i'`).
+    Immutable,
+    /// Has both `IMMUTABLE` and `STABLE` overloads (zero `VOLATILE`).
+    MixedImmutableStable,
+    /// Every non-internal overload is `STABLE` (`provolatile = 's'`).
+    Stable,
+}
+
+impl BuiltinVolatility {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Immutable => "immutable",
+            Self::MixedImmutableStable => "mixed_immutable_stable",
+            Self::Stable => "stable",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NullabilityRule {
     /// Never returns `NULL` (even on empty input or `NULL` arguments).
     NeverNull,
-    /// Strict scalar: returns `NULL` iff any argument can be `NULL`.
+    /// Strict scalar/window: returns `NULL` iff any argument can be `NULL`.
     Strict,
     /// Ignores `NULL`s: returns `NULL` iff ALL arguments can be `NULL` (`coalesce`, `greatest`, `least`, `array_cat`).
     AllArgsNullable,
@@ -39,468 +70,779 @@ pub(crate) enum NullabilityRule {
     AlwaysCanBeNull,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct BuiltinFuncMeta {
-    pub(crate) name: &'static str,
-    pub(crate) kind: BuiltinKind,
-    pub(crate) nullability: NullabilityRule,
+impl NullabilityRule {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NeverNull => "never_null",
+            Self::Strict => "strict",
+            Self::AllArgsNullable => "all_args_nullable",
+            Self::FirstArgNullable => "first_arg_nullable",
+            Self::AlwaysCanBeNull => "always_can_be_null",
+        }
+    }
 }
 
-const fn scalar(name: &'static str, nullability: NullabilityRule) -> BuiltinFuncMeta {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BuiltinFuncMeta {
+    pub name: &'static str,
+    pub kind: BuiltinKind,
+    pub volatility: BuiltinVolatility,
+    pub nullability: NullabilityRule,
+}
+
+const fn scalar(
+    name: &'static str,
+    volatility: BuiltinVolatility,
+    nullability: NullabilityRule,
+) -> BuiltinFuncMeta {
     BuiltinFuncMeta {
         name,
         kind: BuiltinKind::Scalar,
+        volatility,
         nullability,
     }
 }
 
-const fn agg(name: &'static str, nullability: NullabilityRule) -> BuiltinFuncMeta {
+const fn agg(
+    name: &'static str,
+    volatility: BuiltinVolatility,
+    nullability: NullabilityRule,
+) -> BuiltinFuncMeta {
     BuiltinFuncMeta {
         name,
         kind: BuiltinKind::Aggregate,
+        volatility,
         nullability,
     }
 }
 
-const fn window(name: &'static str, nullability: NullabilityRule) -> BuiltinFuncMeta {
+const fn window(
+    name: &'static str,
+    volatility: BuiltinVolatility,
+    nullability: NullabilityRule,
+) -> BuiltinFuncMeta {
     BuiltinFuncMeta {
         name,
         kind: BuiltinKind::Window,
+        volatility,
         nullability,
     }
 }
 
-const fn srf(name: &'static str) -> BuiltinFuncMeta {
+const fn srf(name: &'static str, volatility: BuiltinVolatility) -> BuiltinFuncMeta {
     BuiltinFuncMeta {
         name,
         kind: BuiltinKind::SetReturning,
+        volatility,
         nullability: NullabilityRule::AlwaysCanBeNull,
     }
 }
 
+use BuiltinVolatility::{Immutable, MixedImmutableStable, Stable};
 use NullabilityRule::{AllArgsNullable, AlwaysCanBeNull, FirstArgNullable, NeverNull, Strict};
 
-/// Strictly sorted (`name` ascending) metadata table for side-effect-free PostgreSQL 18/19 built-ins.
-pub(crate) const BUILTIN_FUNC_TABLE: &[BuiltinFuncMeta] = &[
-    scalar("abbrev", Strict),
-    scalar("abs", Strict),
-    scalar("acos", Strict),
-    scalar("acosd", Strict),
-    scalar("acosh", Strict),
-    scalar("age", Strict),
-    agg("any_value", AlwaysCanBeNull),
-    agg("array_agg", AlwaysCanBeNull),
-    scalar("array_append", NeverNull),
-    scalar("array_cat", AllArgsNullable),
-    scalar("array_dims", AlwaysCanBeNull),
-    scalar("array_fill", Strict),
-    scalar("array_length", AlwaysCanBeNull),
-    scalar("array_lower", AlwaysCanBeNull),
-    scalar("array_ndims", AlwaysCanBeNull),
-    scalar("array_position", AlwaysCanBeNull),
-    scalar("array_positions", Strict),
-    scalar("array_prepend", NeverNull),
-    scalar("array_remove", Strict),
-    scalar("array_replace", Strict),
-    scalar("array_reverse", Strict),
-    scalar("array_sort", Strict),
-    scalar("array_to_json", Strict),
-    scalar("array_to_string", Strict),
-    scalar("array_to_tsvector", Strict),
-    scalar("array_upper", AlwaysCanBeNull),
-    scalar("ascii", Strict),
-    scalar("asin", Strict),
-    scalar("asind", Strict),
-    scalar("asinh", Strict),
-    scalar("atan", Strict),
-    scalar("atan2", Strict),
-    scalar("atan2d", Strict),
-    scalar("atand", Strict),
-    scalar("atanh", Strict),
-    agg("avg", AlwaysCanBeNull),
-    agg("bit_and", AlwaysCanBeNull),
-    scalar("bit_count", Strict),
-    scalar("bit_length", Strict),
-    agg("bit_or", AlwaysCanBeNull),
-    agg("bit_xor", AlwaysCanBeNull),
-    agg("bool_and", AlwaysCanBeNull),
-    agg("bool_or", AlwaysCanBeNull),
-    scalar("broadcast", Strict),
-    scalar("btrim", Strict),
-    scalar("cardinality", Strict),
-    scalar("casefold", Strict),
-    scalar("cbrt", Strict),
-    scalar("ceil", Strict),
-    scalar("ceiling", Strict),
-    scalar("char_length", Strict),
-    scalar("character_length", Strict),
-    scalar("chr", Strict),
-    scalar("coalesce", AllArgsNullable),
-    scalar("col_description", AlwaysCanBeNull),
-    scalar("concat", NeverNull),
-    scalar("concat_ws", FirstArgNullable),
-    scalar("convert_from", Strict),
-    scalar("convert_to", Strict),
-    agg("corr", AlwaysCanBeNull),
-    scalar("cos", Strict),
-    scalar("cosd", Strict),
-    scalar("cosh", Strict),
-    scalar("cot", Strict),
-    scalar("cotd", Strict),
-    agg("count", NeverNull),
-    agg("covar_pop", AlwaysCanBeNull),
-    agg("covar_samp", AlwaysCanBeNull),
-    scalar("crc32", Strict),
-    scalar("crc32c", Strict),
-    window("cume_dist", NeverNull),
-    scalar("current_catalog", NeverNull),
-    scalar("current_database", NeverNull),
-    scalar("current_date", NeverNull),
-    scalar("current_role", NeverNull),
-    scalar("current_schema", AlwaysCanBeNull),
-    scalar("current_schemas", Strict),
-    scalar("current_setting", AlwaysCanBeNull),
-    scalar("current_time", NeverNull),
-    scalar("current_timestamp", NeverNull),
-    scalar("current_user", NeverNull),
-    scalar("date_add", Strict),
-    scalar("date_bin", Strict),
-    scalar("date_part", Strict),
-    scalar("date_subtract", Strict),
-    scalar("date_trunc", Strict),
-    scalar("datemultirange", Strict),
-    scalar("daterange", Strict),
-    scalar("decode", Strict),
-    scalar("degrees", Strict),
-    window("dense_rank", NeverNull),
-    scalar("div", Strict),
-    scalar("encode", Strict),
-    scalar("erf", Strict),
-    scalar("erfc", Strict),
-    agg("every", AlwaysCanBeNull),
-    scalar("exp", Strict),
-    scalar("extract", Strict),
-    scalar("factorial", Strict),
-    scalar("family", Strict),
-    window("first_value", AlwaysCanBeNull),
-    scalar("floor", Strict),
-    scalar("format", FirstArgNullable),
-    scalar("format_type", AlwaysCanBeNull),
-    scalar("gamma", Strict),
-    scalar("gcd", Strict),
-    scalar("get_bit", Strict),
-    scalar("get_byte", Strict),
-    scalar("greatest", AllArgsNullable),
-    scalar("grouping", NeverNull),
-    scalar("has_column_privilege", Strict),
-    scalar("has_schema_privilege", Strict),
-    scalar("has_table_privilege", Strict),
-    scalar("host", Strict),
-    scalar("hostmask", Strict),
-    scalar("inet_client_addr", AlwaysCanBeNull),
-    scalar("inet_client_port", AlwaysCanBeNull),
-    scalar("inet_merge", Strict),
-    scalar("inet_same_family", Strict),
-    scalar("inet_server_addr", AlwaysCanBeNull),
-    scalar("inet_server_port", AlwaysCanBeNull),
-    scalar("initcap", Strict),
-    scalar("int4multirange", Strict),
-    scalar("int4range", Strict),
-    scalar("int8multirange", Strict),
-    scalar("int8range", Strict),
-    scalar("is_normalized", Strict),
-    scalar("isempty", Strict),
-    scalar("isfinite", Strict),
-    agg("json_agg", AlwaysCanBeNull),
-    agg("json_agg_strict", AlwaysCanBeNull),
-    srf("json_array_elements"),
-    srf("json_array_elements_text"),
-    scalar("json_array_length", Strict),
-    scalar("json_build_array", NeverNull),
-    scalar("json_build_object", NeverNull),
-    srf("json_each"),
-    srf("json_each_text"),
-    scalar("json_extract_path", AlwaysCanBeNull),
-    scalar("json_extract_path_text", AlwaysCanBeNull),
-    scalar("json_object", Strict),
-    agg("json_object_agg", AlwaysCanBeNull),
-    agg("json_object_agg_strict", AlwaysCanBeNull),
-    agg("json_object_agg_unique", AlwaysCanBeNull),
-    agg("json_object_agg_unique_strict", AlwaysCanBeNull),
-    srf("json_object_keys"),
-    scalar("json_populate_record", Strict),
-    scalar("json_strip_nulls", Strict),
-    scalar("json_to_record", Strict),
-    scalar("json_typeof", Strict),
-    agg("jsonb_agg", AlwaysCanBeNull),
-    agg("jsonb_agg_strict", AlwaysCanBeNull),
-    srf("jsonb_array_elements"),
-    srf("jsonb_array_elements_text"),
-    scalar("jsonb_array_length", Strict),
-    scalar("jsonb_build_array", NeverNull),
-    scalar("jsonb_build_object", NeverNull),
-    srf("jsonb_each"),
-    srf("jsonb_each_text"),
-    scalar("jsonb_extract_path", AlwaysCanBeNull),
-    scalar("jsonb_extract_path_text", AlwaysCanBeNull),
-    scalar("jsonb_insert", Strict),
-    scalar("jsonb_object", Strict),
-    agg("jsonb_object_agg", AlwaysCanBeNull),
-    agg("jsonb_object_agg_strict", AlwaysCanBeNull),
-    agg("jsonb_object_agg_unique", AlwaysCanBeNull),
-    agg("jsonb_object_agg_unique_strict", AlwaysCanBeNull),
-    srf("jsonb_object_keys"),
-    scalar("jsonb_path_exists", Strict),
-    scalar("jsonb_path_exists_tz", Strict),
-    scalar("jsonb_path_match", AlwaysCanBeNull),
-    scalar("jsonb_path_match_tz", AlwaysCanBeNull),
-    srf("jsonb_path_query"),
-    scalar("jsonb_path_query_array", Strict),
-    scalar("jsonb_path_query_array_tz", Strict),
-    scalar("jsonb_path_query_first", AlwaysCanBeNull),
-    scalar("jsonb_path_query_first_tz", AlwaysCanBeNull),
-    scalar("jsonb_populate_record", Strict),
-    scalar("jsonb_pretty", Strict),
-    scalar("jsonb_set", Strict),
-    scalar("jsonb_set_lax", Strict),
-    scalar("jsonb_strip_nulls", Strict),
-    scalar("jsonb_to_record", Strict),
-    scalar("jsonb_typeof", Strict),
-    scalar("justify_days", Strict),
-    scalar("justify_hours", Strict),
-    scalar("justify_interval", Strict),
-    window("lag", AlwaysCanBeNull),
-    window("last_value", AlwaysCanBeNull),
-    scalar("lcm", Strict),
-    window("lead", AlwaysCanBeNull),
-    scalar("least", AllArgsNullable),
-    scalar("left", Strict),
-    scalar("length", Strict),
-    scalar("lgamma", Strict),
-    scalar("ln", Strict),
-    scalar("localtime", NeverNull),
-    scalar("localtimestamp", NeverNull),
-    scalar("log", Strict),
-    scalar("log10", Strict),
-    // `lower`/`upper` stay `Strict` for text; range overloads are handled in `nullability.rs`.
-    scalar("lower", Strict),
-    scalar("lower_inc", Strict),
-    scalar("lower_inf", Strict),
-    scalar("lpad", Strict),
-    scalar("ltrim", Strict),
-    scalar("macaddr8_set7bit", Strict),
-    scalar("make_date", Strict),
-    scalar("make_interval", Strict),
-    scalar("make_time", Strict),
-    scalar("make_timestamp", Strict),
-    scalar("make_timestamptz", Strict),
-    scalar("masklen", Strict),
-    agg("max", AlwaysCanBeNull),
-    scalar("md5", Strict),
-    scalar("merge_action", NeverNull),
-    agg("min", AlwaysCanBeNull),
-    scalar("min_scale", Strict),
-    scalar("mod", Strict),
-    agg("mode", AlwaysCanBeNull),
-    scalar("multirange", Strict),
-    scalar("netmask", Strict),
-    scalar("network", Strict),
-    scalar("normalize", Strict),
-    scalar("now", NeverNull),
-    window("nth_value", AlwaysCanBeNull),
-    window("ntile", NeverNull),
-    scalar("nullif", AlwaysCanBeNull),
-    scalar("num_nonnulls", NeverNull),
-    scalar("num_nulls", NeverNull),
-    scalar("nummultirange", Strict),
-    scalar("numnode", Strict),
-    scalar("numrange", Strict),
-    scalar("obj_description", AlwaysCanBeNull),
-    scalar("octet_length", Strict),
-    scalar("overlaps", Strict),
-    scalar("overlay", Strict),
-    scalar("parse_ident", Strict),
-    window("percent_rank", NeverNull),
-    agg("percentile_cont", AlwaysCanBeNull),
-    agg("percentile_disc", AlwaysCanBeNull),
-    scalar("pg_backend_pid", NeverNull),
-    scalar("pg_client_encoding", NeverNull),
-    scalar("pg_column_size", Strict),
-    scalar("pg_current_xact_id_if_assigned", AlwaysCanBeNull),
-    scalar("pg_encoding_to_char", Strict),
-    scalar("pg_function_is_visible", Strict),
-    scalar("pg_get_constraintdef", AlwaysCanBeNull),
-    scalar("pg_get_expr", AlwaysCanBeNull),
-    scalar("pg_get_function_identity_arguments", AlwaysCanBeNull),
-    scalar("pg_get_function_result", AlwaysCanBeNull),
-    scalar("pg_get_functiondef", AlwaysCanBeNull),
-    scalar("pg_get_indexdef", AlwaysCanBeNull),
-    scalar("pg_get_partkeydef", AlwaysCanBeNull),
-    scalar("pg_get_ruledef", AlwaysCanBeNull),
-    scalar("pg_get_serial_sequence", AlwaysCanBeNull),
-    scalar("pg_get_triggerdef", AlwaysCanBeNull),
-    scalar("pg_get_userbyid", AlwaysCanBeNull),
-    scalar("pg_get_viewdef", AlwaysCanBeNull),
-    scalar("pg_has_role", Strict),
-    scalar("pg_input_error_info", Strict),
-    scalar("pg_input_is_valid", Strict),
-    scalar("pg_is_other_temp_schema", Strict),
-    scalar("pg_my_temp_schema", NeverNull),
-    scalar("pg_size_bytes", Strict),
-    scalar("pg_size_pretty", Strict),
-    scalar("pg_snapshot_xmin", Strict),
-    scalar("pg_table_is_visible", Strict),
-    scalar("pg_type_is_visible", Strict),
-    scalar("pg_typeof", NeverNull),
-    scalar("phraseto_tsquery", Strict),
-    scalar("pi", NeverNull),
-    scalar("plainto_tsquery", Strict),
-    scalar("position", Strict),
-    scalar("pow", Strict),
-    scalar("power", Strict),
-    scalar("querytree", Strict),
-    scalar("quote_ident", Strict),
-    scalar("quote_literal", Strict),
-    scalar("quote_nullable", NeverNull),
-    scalar("radians", Strict),
-    agg("range_agg", AlwaysCanBeNull),
-    agg("range_intersect_agg", AlwaysCanBeNull),
-    scalar("range_merge", Strict),
-    window("rank", NeverNull),
-    scalar("regexp_count", Strict),
-    scalar("regexp_instr", Strict),
-    scalar("regexp_like", Strict),
-    scalar("regexp_match", AlwaysCanBeNull),
-    srf("regexp_matches"),
-    scalar("regexp_replace", Strict),
-    scalar("regexp_split_to_array", Strict),
-    srf("regexp_split_to_table"),
-    scalar("regexp_substr", AlwaysCanBeNull),
-    agg("regr_avgx", AlwaysCanBeNull),
-    agg("regr_avgy", AlwaysCanBeNull),
-    agg("regr_count", NeverNull),
-    agg("regr_intercept", AlwaysCanBeNull),
-    agg("regr_r2", AlwaysCanBeNull),
-    agg("regr_slope", AlwaysCanBeNull),
-    agg("regr_sxx", AlwaysCanBeNull),
-    agg("regr_sxy", AlwaysCanBeNull),
-    agg("regr_syy", AlwaysCanBeNull),
-    scalar("repeat", Strict),
-    scalar("replace", Strict),
-    scalar("reverse", Strict),
-    scalar("right", Strict),
-    scalar("round", Strict),
-    window("row_number", NeverNull),
-    scalar("row_to_json", Strict),
-    scalar("rpad", Strict),
-    scalar("rtrim", Strict),
-    scalar("scale", Strict),
-    scalar("session_user", NeverNull),
-    scalar("set_bit", Strict),
-    scalar("set_byte", Strict),
-    scalar("set_masklen", Strict),
-    scalar("setweight", Strict),
-    scalar("sha224", Strict),
-    scalar("sha256", Strict),
-    scalar("sha384", Strict),
-    scalar("sha512", Strict),
-    scalar("shobj_description", AlwaysCanBeNull),
-    scalar("sign", Strict),
-    scalar("sin", Strict),
-    scalar("sind", Strict),
-    scalar("sinh", Strict),
-    scalar("split_part", Strict),
-    scalar("sqrt", Strict),
-    scalar("starts_with", Strict),
-    agg("stddev", AlwaysCanBeNull),
-    agg("stddev_pop", AlwaysCanBeNull),
-    agg("stddev_samp", AlwaysCanBeNull),
-    agg("string_agg", AlwaysCanBeNull),
-    scalar("string_to_array", FirstArgNullable),
-    scalar("strip", Strict),
-    scalar("strpos", Strict),
-    scalar("substr", Strict),
-    scalar("substring", Strict),
-    agg("sum", AlwaysCanBeNull),
-    scalar("tan", Strict),
-    scalar("tand", Strict),
-    scalar("tanh", Strict),
-    scalar("timezone", Strict),
-    scalar("to_bin", Strict),
-    scalar("to_char", Strict),
-    scalar("to_date", Strict),
-    scalar("to_hex", Strict),
-    scalar("to_json", Strict),
-    scalar("to_jsonb", Strict),
-    scalar("to_number", Strict),
-    scalar("to_oct", Strict),
-    scalar("to_regclass", AlwaysCanBeNull),
-    scalar("to_regcollation", AlwaysCanBeNull),
-    scalar("to_regnamespace", AlwaysCanBeNull),
-    scalar("to_regoper", AlwaysCanBeNull),
-    scalar("to_regoperator", AlwaysCanBeNull),
-    scalar("to_regproc", AlwaysCanBeNull),
-    scalar("to_regprocedure", AlwaysCanBeNull),
-    scalar("to_regrole", AlwaysCanBeNull),
-    scalar("to_regtype", AlwaysCanBeNull),
-    scalar("to_regtypemod", AlwaysCanBeNull),
-    scalar("to_timestamp", Strict),
-    scalar("to_tsquery", Strict),
-    scalar("to_tsvector", Strict),
-    scalar("transaction_timestamp", NeverNull),
-    scalar("translate", Strict),
-    scalar("trim", Strict),
-    scalar("trim_array", Strict),
-    scalar("trim_scale", Strict),
-    scalar("trunc", Strict),
-    scalar("ts_delete", Strict),
-    scalar("ts_filter", Strict),
-    scalar("ts_headline", Strict),
-    scalar("ts_rank", Strict),
-    scalar("ts_rank_cd", Strict),
-    scalar("tsmultirange", Strict),
-    scalar("tsquery_phrase", Strict),
-    scalar("tsrange", Strict),
-    scalar("tstzmultirange", Strict),
-    scalar("tstzrange", Strict),
-    scalar("tsvector_concat", Strict),
-    scalar("tsvector_to_array", Strict),
-    scalar("unicode_assigned", Strict),
-    scalar("unicode_version", NeverNull),
-    srf("unnest"),
-    // `lower`/`upper` stay `Strict` for text; range overloads are handled in `nullability.rs`.
-    scalar("upper", Strict),
-    scalar("upper_inc", Strict),
-    scalar("upper_inf", Strict),
-    scalar("uuid_extract_timestamp", Strict),
-    scalar("uuid_extract_version", Strict),
-    agg("var_pop", AlwaysCanBeNull),
-    agg("var_samp", AlwaysCanBeNull),
-    agg("variance", AlwaysCanBeNull),
-    scalar("version", NeverNull),
-    scalar("websearch_to_tsquery", Strict),
-    scalar("width_bucket", Strict),
+/// Strictly sorted (`&str` ascending) PostgreSQL functions marked `STABLE` (or mixed `i`/`v`)
+/// in `pg_proc` that are UNSAFE for shadow coverage probes because they mutate transaction state,
+/// allocate XIDs, advance between statements, inspect probe-mutated session state, or have a
+/// `VOLATILE` overload.
+pub const DECEPTIVE_STABLE_BUILTINS: &[&str] = &[
+    "pg_current_snapshot",
+    "pg_current_xact_id",
+    "pg_cursor",
+    "pg_prepared_statement",
+    "statement_timestamp",
+    "ts_rewrite",
+    "txid_current",
+    "txid_current_snapshot",
 ];
 
-/// Binary-search `BUILTIN_FUNC_TABLE` for an unqualified or `pg_catalog.`-qualified built-in name.
-pub(crate) fn lookup_builtin(raw_name: &str) -> Option<&'static BuiltinFuncMeta> {
+/// Strictly sorted (`&str` ascending) session-state-mutating functions forbidden in `pg.func()`
+/// because pooled connections skip per-checkout `RESET ALL` / `DISCARD ALL`.
+///
+/// `is_session_mutating_builtin` also matches the `lo_` prefix (all large-object descriptors).
+/// `set_config` is validated separately so transaction-local `set_config(k, v, true)` remains allowed.
+pub const SESSION_MUTATING_BUILTINS: &[&str] = &[
+    "dblink_connect",
+    "dblink_connect_u",
+    "dblink_disconnect",
+    "loread",
+    "lowrite",
+    "pg_advisory_lock",
+    "pg_advisory_lock_shared",
+    "pg_advisory_unlock",
+    "pg_advisory_unlock_all",
+    "pg_advisory_unlock_shared",
+    "pg_replication_origin_session_reset",
+    "pg_replication_origin_session_setup",
+    "pg_try_advisory_lock",
+    "pg_try_advisory_lock_shared",
+    "setseed",
+];
+
+/// Strictly sorted (`name` ascending) metadata table for side-effect-free PostgreSQL 18/19 built-ins.
+pub const BUILTIN_FUNC_TABLE: &[BuiltinFuncMeta] = &[
+    scalar("abbrev", Immutable, Strict),
+    scalar("abs", Immutable, Strict),
+    srf("aclexplode", Stable),
+    scalar("acos", Immutable, Strict),
+    scalar("acosd", Immutable, Strict),
+    scalar("acosh", Immutable, Strict),
+    scalar("age", MixedImmutableStable, Strict),
+    agg("any_value", Immutable, AlwaysCanBeNull),
+    scalar("area", Immutable, Strict),
+    agg("array_agg", Immutable, AlwaysCanBeNull),
+    scalar("array_append", Immutable, NeverNull),
+    scalar("array_cat", Immutable, AllArgsNullable),
+    scalar("array_dims", Immutable, AlwaysCanBeNull),
+    scalar("array_fill", Immutable, Strict),
+    scalar("array_length", Immutable, AlwaysCanBeNull),
+    scalar("array_lower", Immutable, AlwaysCanBeNull),
+    scalar("array_ndims", Immutable, AlwaysCanBeNull),
+    scalar("array_position", Immutable, AlwaysCanBeNull),
+    scalar("array_positions", Immutable, Strict),
+    scalar("array_prepend", Immutable, NeverNull),
+    scalar("array_remove", Immutable, Strict),
+    scalar("array_replace", Immutable, Strict),
+    scalar("array_reverse", Immutable, Strict),
+    scalar("array_sort", Immutable, Strict),
+    scalar("array_to_json", Stable, Strict),
+    scalar("array_to_string", Stable, Strict),
+    scalar("array_to_tsvector", Immutable, Strict),
+    scalar("array_upper", Immutable, AlwaysCanBeNull),
+    scalar("ascii", Immutable, Strict),
+    scalar("asin", Immutable, Strict),
+    scalar("asind", Immutable, Strict),
+    scalar("asinh", Immutable, Strict),
+    scalar("atan", Immutable, Strict),
+    scalar("atan2", Immutable, Strict),
+    scalar("atan2d", Immutable, Strict),
+    scalar("atand", Immutable, Strict),
+    scalar("atanh", Immutable, Strict),
+    agg("avg", Immutable, AlwaysCanBeNull),
+    agg("bit_and", Immutable, AlwaysCanBeNull),
+    scalar("bit_count", Immutable, Strict),
+    scalar("bit_length", Immutable, Strict),
+    agg("bit_or", Immutable, AlwaysCanBeNull),
+    agg("bit_xor", Immutable, AlwaysCanBeNull),
+    agg("bool_and", Immutable, AlwaysCanBeNull),
+    agg("bool_or", Immutable, AlwaysCanBeNull),
+    scalar("bound_box", Immutable, Strict),
+    scalar("box", Immutable, Strict),
+    scalar("broadcast", Immutable, Strict),
+    scalar("btrim", Immutable, Strict),
+    scalar("cardinality", Immutable, Strict),
+    scalar("casefold", Immutable, Strict),
+    scalar("cash_words", Immutable, Strict),
+    scalar("cbrt", Immutable, Strict),
+    scalar("ceil", Immutable, Strict),
+    scalar("ceiling", Immutable, Strict),
+    scalar("center", Immutable, Strict),
+    scalar("char_length", Immutable, Strict),
+    scalar("character_length", Immutable, Strict),
+    scalar("chr", Immutable, Strict),
+    scalar("circle", Immutable, Strict),
+    scalar("coalesce", Immutable, AllArgsNullable),
+    scalar("col_description", Stable, AlwaysCanBeNull),
+    scalar("concat", Stable, NeverNull),
+    scalar("concat_ws", Stable, FirstArgNullable),
+    scalar("convert", Stable, Strict),
+    scalar("convert_from", Stable, Strict),
+    scalar("convert_to", Stable, Strict),
+    agg("corr", Immutable, AlwaysCanBeNull),
+    scalar("cos", Immutable, Strict),
+    scalar("cosd", Immutable, Strict),
+    scalar("cosh", Immutable, Strict),
+    scalar("cot", Immutable, Strict),
+    scalar("cotd", Immutable, Strict),
+    agg("count", Immutable, NeverNull),
+    agg("covar_pop", Immutable, AlwaysCanBeNull),
+    agg("covar_samp", Immutable, AlwaysCanBeNull),
+    scalar("crc32", Immutable, Strict),
+    scalar("crc32c", Immutable, Strict),
+    window("cume_dist", Immutable, NeverNull),
+    scalar("current_catalog", Stable, NeverNull),
+    scalar("current_database", Stable, NeverNull),
+    scalar("current_date", Stable, NeverNull),
+    scalar("current_role", Stable, NeverNull),
+    scalar("current_schema", Stable, AlwaysCanBeNull),
+    scalar("current_schemas", Stable, Strict),
+    scalar("current_setting", Stable, AlwaysCanBeNull),
+    scalar("current_time", Stable, NeverNull),
+    scalar("current_timestamp", Stable, NeverNull),
+    scalar("current_user", Stable, NeverNull),
+    scalar("date_add", MixedImmutableStable, Strict),
+    scalar("date_bin", Immutable, Strict),
+    scalar("date_part", MixedImmutableStable, Strict),
+    scalar("date_subtract", MixedImmutableStable, Strict),
+    scalar("date_trunc", MixedImmutableStable, Strict),
+    scalar("datemultirange", Immutable, Strict),
+    scalar("daterange", Immutable, Strict),
+    scalar("decode", Immutable, Strict),
+    scalar("degrees", Immutable, Strict),
+    window("dense_rank", Immutable, NeverNull),
+    scalar("diagonal", Immutable, Strict),
+    scalar("diameter", Immutable, Strict),
+    scalar("div", Immutable, Strict),
+    scalar("encode", Immutable, Strict),
+    scalar("enum_first", Stable, AlwaysCanBeNull),
+    scalar("enum_last", Stable, AlwaysCanBeNull),
+    scalar("enum_range", Stable, AlwaysCanBeNull),
+    scalar("erf", Immutable, Strict),
+    scalar("erfc", Immutable, Strict),
+    scalar("error_on_null", Immutable, NeverNull),
+    agg("every", Immutable, AlwaysCanBeNull),
+    scalar("exp", Immutable, Strict),
+    scalar("extract", MixedImmutableStable, Strict),
+    scalar("factorial", Immutable, Strict),
+    scalar("family", Immutable, Strict),
+    window("first_value", Immutable, AlwaysCanBeNull),
+    scalar("floor", Immutable, Strict),
+    scalar("format", Stable, FirstArgNullable),
+    scalar("format_type", Stable, AlwaysCanBeNull),
+    scalar("gamma", Immutable, Strict),
+    scalar("gcd", Immutable, Strict),
+    srf("generate_series", MixedImmutableStable),
+    srf("generate_subscripts", Immutable),
+    scalar("get_bit", Immutable, Strict),
+    scalar("get_byte", Immutable, Strict),
+    scalar("get_current_ts_config", Stable, NeverNull),
+    scalar("getdatabaseencoding", Stable, NeverNull),
+    scalar("getpgusername", Stable, NeverNull),
+    scalar("greatest", Immutable, AllArgsNullable),
+    scalar("grouping", Immutable, NeverNull),
+    scalar("has_any_column_privilege", Stable, Strict),
+    scalar("has_column_privilege", Stable, Strict),
+    scalar("has_database_privilege", Stable, Strict),
+    scalar("has_foreign_data_wrapper_privilege", Stable, Strict),
+    scalar("has_function_privilege", Stable, Strict),
+    scalar("has_language_privilege", Stable, Strict),
+    scalar("has_largeobject_privilege", Stable, Strict),
+    scalar("has_parameter_privilege", Stable, Strict),
+    scalar("has_schema_privilege", Stable, Strict),
+    scalar("has_sequence_privilege", Stable, Strict),
+    scalar("has_server_privilege", Stable, Strict),
+    scalar("has_table_privilege", Stable, Strict),
+    scalar("has_tablespace_privilege", Stable, Strict),
+    scalar("has_type_privilege", Stable, Strict),
+    scalar("hashtext", Immutable, Strict),
+    scalar("hashtextextended", Immutable, Strict),
+    scalar("height", Immutable, Strict),
+    scalar("host", Immutable, Strict),
+    scalar("hostmask", Immutable, Strict),
+    scalar("icu_unicode_version", Immutable, AlwaysCanBeNull),
+    scalar("inet_client_addr", Stable, AlwaysCanBeNull),
+    scalar("inet_client_port", Stable, AlwaysCanBeNull),
+    scalar("inet_merge", Immutable, Strict),
+    scalar("inet_same_family", Immutable, Strict),
+    scalar("inet_server_addr", Stable, AlwaysCanBeNull),
+    scalar("inet_server_port", Stable, AlwaysCanBeNull),
+    scalar("initcap", Immutable, Strict),
+    scalar("int4multirange", Immutable, Strict),
+    scalar("int4range", Immutable, Strict),
+    scalar("int8multirange", Immutable, Strict),
+    scalar("int8range", Immutable, Strict),
+    scalar("is_normalized", Immutable, Strict),
+    scalar("isclosed", Immutable, Strict),
+    scalar("isempty", Immutable, Strict),
+    scalar("isfinite", Immutable, Strict),
+    scalar("ishorizontal", Immutable, Strict),
+    scalar("isopen", Immutable, Strict),
+    scalar("isparallel", Immutable, Strict),
+    scalar("isperp", Immutable, Strict),
+    scalar("isvertical", Immutable, Strict),
+    agg("json_agg", Stable, AlwaysCanBeNull),
+    agg("json_agg_strict", Stable, AlwaysCanBeNull),
+    srf("json_array_elements", Immutable),
+    srf("json_array_elements_text", Immutable),
+    scalar("json_array_length", Immutable, Strict),
+    scalar("json_build_array", Stable, NeverNull),
+    scalar("json_build_object", Stable, NeverNull),
+    srf("json_each", Immutable),
+    srf("json_each_text", Immutable),
+    scalar("json_extract_path", Immutable, AlwaysCanBeNull),
+    scalar("json_extract_path_text", Immutable, AlwaysCanBeNull),
+    scalar("json_object", Immutable, Strict),
+    agg("json_object_agg", Stable, AlwaysCanBeNull),
+    agg("json_object_agg_strict", Stable, AlwaysCanBeNull),
+    agg("json_object_agg_unique", Stable, AlwaysCanBeNull),
+    agg("json_object_agg_unique_strict", Stable, AlwaysCanBeNull),
+    srf("json_object_keys", Immutable),
+    scalar("json_populate_record", Stable, Strict),
+    srf("json_populate_recordset", Stable),
+    scalar("json_strip_nulls", Immutable, Strict),
+    scalar("json_to_record", Stable, Strict),
+    srf("json_to_recordset", Stable),
+    scalar("json_to_tsvector", MixedImmutableStable, Strict),
+    scalar("json_typeof", Immutable, Strict),
+    agg("jsonb_agg", Stable, AlwaysCanBeNull),
+    agg("jsonb_agg_strict", Stable, AlwaysCanBeNull),
+    srf("jsonb_array_elements", Immutable),
+    srf("jsonb_array_elements_text", Immutable),
+    scalar("jsonb_array_length", Immutable, Strict),
+    scalar("jsonb_build_array", Stable, NeverNull),
+    scalar("jsonb_build_object", Stable, NeverNull),
+    srf("jsonb_each", Immutable),
+    srf("jsonb_each_text", Immutable),
+    scalar("jsonb_extract_path", Immutable, AlwaysCanBeNull),
+    scalar("jsonb_extract_path_text", Immutable, AlwaysCanBeNull),
+    scalar("jsonb_insert", Immutable, Strict),
+    scalar("jsonb_object", Immutable, Strict),
+    agg("jsonb_object_agg", Immutable, AlwaysCanBeNull),
+    agg("jsonb_object_agg_strict", Immutable, AlwaysCanBeNull),
+    agg("jsonb_object_agg_unique", Immutable, AlwaysCanBeNull),
+    agg("jsonb_object_agg_unique_strict", Immutable, AlwaysCanBeNull),
+    srf("jsonb_object_keys", Immutable),
+    scalar("jsonb_path_exists", Immutable, Strict),
+    scalar("jsonb_path_exists_tz", Stable, Strict),
+    scalar("jsonb_path_match", Immutable, AlwaysCanBeNull),
+    scalar("jsonb_path_match_tz", Stable, AlwaysCanBeNull),
+    srf("jsonb_path_query", Immutable),
+    scalar("jsonb_path_query_array", Immutable, Strict),
+    scalar("jsonb_path_query_array_tz", Stable, Strict),
+    scalar("jsonb_path_query_first", Immutable, AlwaysCanBeNull),
+    scalar("jsonb_path_query_first_tz", Stable, AlwaysCanBeNull),
+    srf("jsonb_path_query_tz", Stable),
+    scalar("jsonb_populate_record", Stable, Strict),
+    scalar("jsonb_populate_record_valid", Stable, AlwaysCanBeNull),
+    srf("jsonb_populate_recordset", Stable),
+    scalar("jsonb_pretty", Immutable, Strict),
+    scalar("jsonb_set", Immutable, Strict),
+    scalar("jsonb_set_lax", Immutable, Strict),
+    scalar("jsonb_strip_nulls", Immutable, Strict),
+    scalar("jsonb_to_record", Stable, Strict),
+    srf("jsonb_to_recordset", Stable),
+    scalar("jsonb_to_tsvector", MixedImmutableStable, Strict),
+    scalar("jsonb_typeof", Immutable, Strict),
+    scalar("justify_days", Immutable, Strict),
+    scalar("justify_hours", Immutable, Strict),
+    scalar("justify_interval", Immutable, Strict),
+    window("lag", Immutable, AlwaysCanBeNull),
+    window("last_value", Immutable, AlwaysCanBeNull),
+    scalar("lcm", Immutable, Strict),
+    window("lead", Immutable, AlwaysCanBeNull),
+    scalar("least", Immutable, AllArgsNullable),
+    scalar("left", Immutable, Strict),
+    scalar("length", MixedImmutableStable, Strict),
+    scalar("lgamma", Immutable, Strict),
+    scalar("like_escape", Immutable, Strict),
+    scalar("line", Immutable, Strict),
+    scalar("ln", Immutable, Strict),
+    scalar("localtime", Stable, NeverNull),
+    scalar("localtimestamp", Stable, NeverNull),
+    scalar("log", Immutable, Strict),
+    scalar("log10", Immutable, Strict),
+    // `lower`/`upper` stay `Strict` for text; range overloads are handled in `nullability.rs`.
+    scalar("lower", Immutable, Strict),
+    scalar("lower_inc", Immutable, Strict),
+    scalar("lower_inf", Immutable, Strict),
+    scalar("lpad", Immutable, Strict),
+    scalar("lseg", Immutable, Strict),
+    scalar("ltrim", Immutable, Strict),
+    scalar("macaddr8_set7bit", Immutable, Strict),
+    scalar("make_date", Immutable, Strict),
+    scalar("make_interval", Immutable, Strict),
+    scalar("make_time", Immutable, Strict),
+    scalar("make_timestamp", Immutable, Strict),
+    scalar("make_timestamptz", Stable, Strict),
+    scalar("masklen", Immutable, Strict),
+    agg("max", Immutable, AlwaysCanBeNull),
+    scalar("md5", Immutable, Strict),
+    scalar("merge_action", Immutable, NeverNull),
+    agg("min", Immutable, AlwaysCanBeNull),
+    scalar("min_scale", Immutable, Strict),
+    scalar("mod", Immutable, Strict),
+    agg("mode", Immutable, AlwaysCanBeNull),
+    scalar("multirange", Immutable, Strict),
+    srf("multirange_minus_multi", Immutable),
+    scalar("mxid_age", Stable, Strict),
+    scalar("netmask", Immutable, Strict),
+    scalar("network", Immutable, Strict),
+    scalar("normalize", Immutable, Strict),
+    scalar("now", Stable, NeverNull),
+    scalar("npoints", Immutable, Strict),
+    window("nth_value", Immutable, AlwaysCanBeNull),
+    window("ntile", Immutable, Strict),
+    scalar("nullif", Immutable, AlwaysCanBeNull),
+    scalar("num_nonnulls", Immutable, NeverNull),
+    scalar("num_nulls", Immutable, NeverNull),
+    scalar("nummultirange", Immutable, Strict),
+    scalar("numnode", Immutable, Strict),
+    scalar("numrange", Immutable, Strict),
+    scalar("obj_description", Stable, AlwaysCanBeNull),
+    scalar("octet_length", Immutable, Strict),
+    scalar("overlaps", MixedImmutableStable, Strict),
+    scalar("overlay", Immutable, Strict),
+    scalar("parse_ident", Immutable, Strict),
+    scalar("pclose", Immutable, Strict),
+    window("percent_rank", Immutable, NeverNull),
+    agg("percentile_cont", Immutable, AlwaysCanBeNull),
+    agg("percentile_disc", Immutable, AlwaysCanBeNull),
+    srf("pg_available_extension_versions", Stable),
+    srf("pg_available_extensions", Stable),
+    scalar("pg_backend_pid", Stable, NeverNull),
+    scalar("pg_basetype", Stable, AlwaysCanBeNull),
+    scalar("pg_char_to_encoding", Stable, Strict),
+    scalar("pg_client_encoding", Stable, NeverNull),
+    scalar("pg_collation_for", Stable, AlwaysCanBeNull),
+    scalar("pg_collation_is_visible", Stable, Strict),
+    scalar("pg_column_compression", Stable, AlwaysCanBeNull),
+    scalar("pg_column_is_updatable", Stable, Strict),
+    scalar("pg_column_size", Stable, Strict),
+    scalar("pg_column_toast_chunk_id", Stable, AlwaysCanBeNull),
+    scalar("pg_conf_load_time", Stable, AlwaysCanBeNull),
+    srf("pg_config", Stable),
+    scalar("pg_conversion_is_visible", Stable, Strict),
+    scalar("pg_current_xact_id_if_assigned", Stable, AlwaysCanBeNull),
+    scalar("pg_describe_object", Stable, AlwaysCanBeNull),
+    scalar("pg_encoding_max_length", Immutable, Strict),
+    scalar("pg_encoding_to_char", Stable, Strict),
+    srf("pg_extension_update_paths", Stable),
+    scalar("pg_filenode_relation", Stable, AlwaysCanBeNull),
+    scalar("pg_function_is_visible", Stable, Strict),
+    scalar("pg_get_acl", Stable, AlwaysCanBeNull),
+    srf("pg_get_catalog_foreign_keys", Stable),
+    scalar("pg_get_constraintdef", Stable, AlwaysCanBeNull),
+    scalar("pg_get_expr", Stable, AlwaysCanBeNull),
+    scalar("pg_get_function_arg_default", Stable, AlwaysCanBeNull),
+    scalar("pg_get_function_arguments", Stable, AlwaysCanBeNull),
+    scalar(
+        "pg_get_function_identity_arguments",
+        Stable,
+        AlwaysCanBeNull,
+    ),
+    scalar("pg_get_function_result", Stable, AlwaysCanBeNull),
+    scalar("pg_get_function_sqlbody", Stable, AlwaysCanBeNull),
+    scalar("pg_get_functiondef", Stable, AlwaysCanBeNull),
+    scalar("pg_get_indexdef", Stable, AlwaysCanBeNull),
+    srf("pg_get_keywords", Stable),
+    scalar("pg_get_object_address", Stable, Strict),
+    scalar("pg_get_partition_constraintdef", Stable, AlwaysCanBeNull),
+    scalar("pg_get_partkeydef", Stable, AlwaysCanBeNull),
+    srf("pg_get_publication_sequences", Stable),
+    srf("pg_get_publication_tables", Stable),
+    scalar("pg_get_replica_identity_index", Stable, AlwaysCanBeNull),
+    srf("pg_get_replication_slots", Stable),
+    scalar("pg_get_ruledef", Stable, AlwaysCanBeNull),
+    scalar("pg_get_serial_sequence", Stable, AlwaysCanBeNull),
+    scalar("pg_get_statisticsobjdef", Stable, AlwaysCanBeNull),
+    scalar("pg_get_statisticsobjdef_columns", Stable, AlwaysCanBeNull),
+    scalar(
+        "pg_get_statisticsobjdef_expressions",
+        Stable,
+        AlwaysCanBeNull,
+    ),
+    scalar("pg_get_triggerdef", Stable, AlwaysCanBeNull),
+    scalar("pg_get_userbyid", Stable, AlwaysCanBeNull),
+    scalar("pg_get_viewdef", Stable, AlwaysCanBeNull),
+    scalar("pg_has_role", Stable, Strict),
+    scalar("pg_identify_object", Stable, Strict),
+    scalar("pg_identify_object_as_address", Stable, Strict),
+    scalar("pg_index_column_has_property", Stable, AlwaysCanBeNull),
+    scalar("pg_index_has_property", Stable, AlwaysCanBeNull),
+    scalar("pg_indexam_has_property", Stable, AlwaysCanBeNull),
+    scalar("pg_indexam_progress_phasename", Immutable, AlwaysCanBeNull),
+    scalar("pg_input_error_info", Stable, Strict),
+    scalar("pg_input_is_valid", Stable, Strict),
+    scalar("pg_is_other_temp_schema", Stable, Strict),
+    srf("pg_listening_channels", Stable),
+    scalar("pg_lsn", Immutable, Strict),
+    srf("pg_mcv_list_items", Stable),
+    scalar("pg_my_temp_schema", Stable, NeverNull),
+    scalar("pg_numa_available", Stable, NeverNull),
+    scalar("pg_opclass_is_visible", Stable, Strict),
+    scalar("pg_operator_is_visible", Stable, Strict),
+    scalar("pg_opfamily_is_visible", Stable, Strict),
+    srf("pg_options_to_table", Stable),
+    scalar("pg_partition_root", Immutable, AlwaysCanBeNull),
+    scalar("pg_postmaster_start_time", Stable, NeverNull),
+    scalar("pg_relation_filenode", Stable, AlwaysCanBeNull),
+    scalar("pg_relation_filepath", Stable, AlwaysCanBeNull),
+    scalar("pg_relation_is_publishable", Stable, Strict),
+    scalar("pg_relation_is_updatable", Stable, Strict),
+    scalar("pg_replication_origin_oid", Stable, AlwaysCanBeNull),
+    scalar("pg_sequence_parameters", Stable, Strict),
+    scalar("pg_settings_get_flags", Stable, AlwaysCanBeNull),
+    srf("pg_show_all_settings", Stable),
+    scalar("pg_size_bytes", Immutable, Strict),
+    scalar("pg_size_pretty", Immutable, Strict),
+    srf("pg_snapshot_xip", Immutable),
+    scalar("pg_snapshot_xmax", Immutable, Strict),
+    scalar("pg_snapshot_xmin", Immutable, Strict),
+    scalar("pg_split_walfile_name", Stable, Strict),
+    scalar("pg_statistics_obj_is_visible", Stable, Strict),
+    scalar("pg_table_is_visible", Stable, Strict),
+    srf("pg_tablespace_databases", Stable),
+    scalar("pg_tablespace_location", Stable, AlwaysCanBeNull),
+    srf("pg_timezone_abbrevs_abbrevs", Stable),
+    srf("pg_timezone_abbrevs_zone", Stable),
+    srf("pg_timezone_names", Stable),
+    scalar("pg_trigger_depth", Stable, NeverNull),
+    scalar("pg_ts_config_is_visible", Stable, Strict),
+    scalar("pg_ts_dict_is_visible", Stable, Strict),
+    scalar("pg_ts_parser_is_visible", Stable, Strict),
+    scalar("pg_ts_template_is_visible", Stable, Strict),
+    scalar("pg_type_is_visible", Stable, Strict),
+    scalar("pg_typeof", Stable, NeverNull),
+    scalar("pg_visible_in_snapshot", Immutable, Strict),
+    scalar("pg_wal_lsn_diff", Immutable, Strict),
+    scalar("pg_walfile_name", Immutable, Strict),
+    scalar("pg_walfile_name_offset", Immutable, Strict),
+    scalar("phraseto_tsquery", MixedImmutableStable, Strict),
+    scalar("pi", Immutable, NeverNull),
+    scalar("plainto_tsquery", MixedImmutableStable, Strict),
+    scalar("point", Immutable, Strict),
+    scalar("polygon", Immutable, Strict),
+    scalar("popen", Immutable, Strict),
+    scalar("position", Immutable, Strict),
+    scalar("pow", Immutable, Strict),
+    scalar("power", Immutable, Strict),
+    scalar("querytree", Immutable, Strict),
+    scalar("quote_ident", Immutable, Strict),
+    scalar("quote_literal", MixedImmutableStable, Strict),
+    scalar("quote_nullable", MixedImmutableStable, NeverNull),
+    scalar("radians", Immutable, Strict),
+    scalar("radius", Immutable, Strict),
+    agg("range_agg", Immutable, AlwaysCanBeNull),
+    agg("range_intersect_agg", Immutable, AlwaysCanBeNull),
+    scalar("range_merge", Immutable, Strict),
+    srf("range_minus_multi", Immutable),
+    window("rank", Immutable, NeverNull),
+    scalar("regexp_count", Immutable, Strict),
+    scalar("regexp_instr", Immutable, Strict),
+    scalar("regexp_like", Immutable, Strict),
+    scalar("regexp_match", Immutable, AlwaysCanBeNull),
+    srf("regexp_matches", Immutable),
+    scalar("regexp_replace", Immutable, Strict),
+    scalar("regexp_split_to_array", Immutable, Strict),
+    srf("regexp_split_to_table", Immutable),
+    scalar("regexp_substr", Immutable, AlwaysCanBeNull),
+    agg("regr_avgx", Immutable, AlwaysCanBeNull),
+    agg("regr_avgy", Immutable, AlwaysCanBeNull),
+    agg("regr_count", Immutable, NeverNull),
+    agg("regr_intercept", Immutable, AlwaysCanBeNull),
+    agg("regr_r2", Immutable, AlwaysCanBeNull),
+    agg("regr_slope", Immutable, AlwaysCanBeNull),
+    agg("regr_sxx", Immutable, AlwaysCanBeNull),
+    agg("regr_sxy", Immutable, AlwaysCanBeNull),
+    agg("regr_syy", Immutable, AlwaysCanBeNull),
+    scalar("repeat", Immutable, Strict),
+    scalar("replace", Immutable, Strict),
+    scalar("reverse", Immutable, Strict),
+    scalar("right", Immutable, Strict),
+    scalar("round", Immutable, Strict),
+    window("row_number", Immutable, NeverNull),
+    scalar("row_security_active", Stable, Strict),
+    scalar("row_to_json", Stable, Strict),
+    scalar("rpad", Immutable, Strict),
+    scalar("rtrim", Immutable, Strict),
+    scalar("satisfies_hash_partition", Immutable, AlwaysCanBeNull),
+    scalar("scale", Immutable, Strict),
+    scalar("session_user", Stable, NeverNull),
+    scalar("set_bit", Immutable, Strict),
+    scalar("set_byte", Immutable, Strict),
+    scalar("set_masklen", Immutable, Strict),
+    scalar("setweight", Immutable, Strict),
+    scalar("sha224", Immutable, Strict),
+    scalar("sha256", Immutable, Strict),
+    scalar("sha384", Immutable, Strict),
+    scalar("sha512", Immutable, Strict),
+    scalar("shobj_description", Stable, AlwaysCanBeNull),
+    scalar("sign", Immutable, Strict),
+    scalar("similar_escape", Immutable, AlwaysCanBeNull),
+    scalar("similar_to_escape", Immutable, Strict),
+    scalar("sin", Immutable, Strict),
+    scalar("sind", Immutable, Strict),
+    scalar("sinh", Immutable, Strict),
+    scalar("slope", Immutable, Strict),
+    scalar("split_part", Immutable, Strict),
+    scalar("sqrt", Immutable, Strict),
+    scalar("starts_with", Immutable, Strict),
+    agg("stddev", Immutable, AlwaysCanBeNull),
+    agg("stddev_pop", Immutable, AlwaysCanBeNull),
+    agg("stddev_samp", Immutable, AlwaysCanBeNull),
+    agg("string_agg", Immutable, AlwaysCanBeNull),
+    scalar("string_to_array", Immutable, FirstArgNullable),
+    srf("string_to_table", Immutable),
+    scalar("strip", Immutable, Strict),
+    scalar("strpos", Immutable, Strict),
+    scalar("substr", Immutable, Strict),
+    scalar("substring", Immutable, Strict),
+    agg("sum", Immutable, AlwaysCanBeNull),
+    scalar("system_user", Stable, AlwaysCanBeNull),
+    scalar("tan", Immutable, Strict),
+    scalar("tand", Immutable, Strict),
+    scalar("tanh", Immutable, Strict),
+    scalar("text", Immutable, Strict),
+    scalar("tid_block", Immutable, Strict),
+    scalar("tid_offset", Immutable, Strict),
+    scalar("timestamp", MixedImmutableStable, Strict),
+    scalar("timestamptz", MixedImmutableStable, Strict),
+    scalar("timezone", MixedImmutableStable, Strict),
+    scalar("to_ascii", Immutable, Strict),
+    scalar("to_bin", Immutable, Strict),
+    scalar("to_char", Stable, Strict),
+    scalar("to_date", Stable, Strict),
+    scalar("to_hex", Immutable, Strict),
+    scalar("to_json", Stable, Strict),
+    scalar("to_jsonb", Stable, Strict),
+    scalar("to_number", Stable, Strict),
+    scalar("to_oct", Immutable, Strict),
+    scalar("to_regclass", Stable, AlwaysCanBeNull),
+    scalar("to_regcollation", Stable, AlwaysCanBeNull),
+    scalar("to_regdatabase", Stable, AlwaysCanBeNull),
+    scalar("to_regnamespace", Stable, AlwaysCanBeNull),
+    scalar("to_regoper", Stable, AlwaysCanBeNull),
+    scalar("to_regoperator", Stable, AlwaysCanBeNull),
+    scalar("to_regproc", Stable, AlwaysCanBeNull),
+    scalar("to_regprocedure", Stable, AlwaysCanBeNull),
+    scalar("to_regrole", Stable, AlwaysCanBeNull),
+    scalar("to_regtype", Stable, AlwaysCanBeNull),
+    scalar("to_regtypemod", Stable, AlwaysCanBeNull),
+    scalar("to_timestamp", MixedImmutableStable, Strict),
+    scalar("to_tsquery", MixedImmutableStable, Strict),
+    scalar("to_tsvector", MixedImmutableStable, Strict),
+    scalar("transaction_timestamp", Stable, NeverNull),
+    scalar("translate", Immutable, Strict),
+    scalar("trim", Immutable, Strict),
+    scalar("trim_array", Immutable, Strict),
+    scalar("trim_scale", Immutable, Strict),
+    scalar("trunc", Immutable, Strict),
+    srf("ts_debug", Stable),
+    scalar("ts_delete", Immutable, Strict),
+    scalar("ts_filter", Immutable, Strict),
+    scalar("ts_headline", MixedImmutableStable, Strict),
+    scalar("ts_lexize", Immutable, AlwaysCanBeNull),
+    srf("ts_parse", MixedImmutableStable),
+    scalar("ts_rank", Immutable, Strict),
+    scalar("ts_rank_cd", Immutable, Strict),
+    srf("ts_token_type", MixedImmutableStable),
+    scalar("tsmultirange", Immutable, Strict),
+    scalar("tsquery_phrase", Immutable, Strict),
+    scalar("tsrange", Immutable, Strict),
+    scalar("tstzmultirange", Immutable, Strict),
+    scalar("tstzrange", Immutable, Strict),
+    scalar("tsvector_concat", Immutable, Strict),
+    scalar("tsvector_to_array", Immutable, Strict),
+    scalar("txid_current_if_assigned", Stable, AlwaysCanBeNull),
+    srf("txid_snapshot_xip", Immutable),
+    scalar("txid_snapshot_xmax", Immutable, Strict),
+    scalar("txid_snapshot_xmin", Immutable, Strict),
+    scalar("txid_visible_in_snapshot", Immutable, Strict),
+    scalar("unicode_assigned", Immutable, Strict),
+    scalar("unicode_version", Immutable, NeverNull),
+    scalar("unistr", Immutable, Strict),
+    srf("unnest", Immutable),
+    // `lower`/`upper` stay `Strict` for text; range overloads are handled in `nullability.rs`.
+    scalar("upper", Immutable, Strict),
+    scalar("upper_inc", Immutable, Strict),
+    scalar("upper_inf", Immutable, Strict),
+    scalar("uuid_extract_timestamp", Immutable, Strict),
+    scalar("uuid_extract_version", Immutable, Strict),
+    agg("var_pop", Immutable, AlwaysCanBeNull),
+    agg("var_samp", Immutable, AlwaysCanBeNull),
+    agg("variance", Immutable, AlwaysCanBeNull),
+    scalar("version", Stable, NeverNull),
+    scalar("websearch_to_tsquery", MixedImmutableStable, Strict),
+    scalar("width", Immutable, Strict),
+    scalar("width_bucket", Immutable, Strict),
+    scalar("xml_is_well_formed", Stable, Strict),
+    scalar("xml_is_well_formed_content", Immutable, Strict),
+    scalar("xml_is_well_formed_document", Immutable, Strict),
+    agg("xmlagg", Immutable, AlwaysCanBeNull),
+    scalar("xmlcomment", Immutable, Strict),
+    scalar("xmlexists", Immutable, Strict),
+    scalar("xmltext", Immutable, Strict),
+    scalar("xmlvalidate", Immutable, Strict),
+    scalar("xpath", Immutable, Strict),
+    scalar("xpath_exists", Immutable, Strict),
+];
+
+fn normalize_pg_catalog_name(raw_name: &str) -> Option<String> {
     let lower = raw_name.to_ascii_lowercase();
     let base = lower.strip_prefix("pg_catalog.").unwrap_or(&lower);
     if base.contains('.') {
         return None;
     }
+    Some(base.to_owned())
+}
+
+/// Binary-search `BUILTIN_FUNC_TABLE` for an unqualified or `pg_catalog.`-qualified built-in name.
+pub fn lookup_builtin(raw_name: &str) -> Option<&'static BuiltinFuncMeta> {
+    let base = normalize_pg_catalog_name(raw_name)?;
     BUILTIN_FUNC_TABLE
-        .binary_search_by_key(&base, |m| m.name)
+        .binary_search_by_key(&base.as_str(), |m| m.name)
         .ok()
         .map(|idx| &BUILTIN_FUNC_TABLE[idx])
 }
 
+/// Returns `true` if `raw_name` is a deceptively `STABLE` (or mixed `i`/`v`) PG built-in trap.
+pub fn is_deceptive_stable_builtin(raw_name: &str) -> bool {
+    let Some(base) = normalize_pg_catalog_name(raw_name) else {
+        return false;
+    };
+    DECEPTIVE_STABLE_BUILTINS
+        .binary_search(&base.as_str())
+        .is_ok()
+}
+
+/// Returns `true` if `raw_name` mutates session state across pooled connections.
+///
+/// Matches the final bare identifier after any schema prefix (so contrib `public.dblink_connect`
+/// or `extensions.dblink_connect` are caught) as well as all `lo_*` large-object descriptors.
+pub fn is_session_mutating_builtin(raw_name: &str) -> bool {
+    let base = raw_name
+        .rsplit('.')
+        .next()
+        .unwrap_or(raw_name)
+        .to_ascii_lowercase();
+    base.starts_with("lo_")
+        || SESSION_MUTATING_BUILTINS
+            .binary_search(&base.as_str())
+            .is_ok()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{lookup_builtin, BuiltinKind, NullabilityRule, BUILTIN_FUNC_TABLE};
+    use super::{
+        agg, is_deceptive_stable_builtin, is_session_mutating_builtin, lookup_builtin, scalar, srf,
+        window, BuiltinKind, BuiltinVolatility, NullabilityRule, BUILTIN_FUNC_TABLE,
+        DECEPTIVE_STABLE_BUILTINS, SESSION_MUTATING_BUILTINS,
+    };
 
     #[test]
-    fn builtin_func_table_is_strictly_sorted_and_consistent() {
+    fn builtin_tables_are_strictly_sorted_disjoint_and_consistent() {
+        // Exercise const constructors at runtime so llvm-cov instruments them.
+        assert_eq!(
+            scalar("abs", BuiltinVolatility::Immutable, NullabilityRule::Strict).kind,
+            BuiltinKind::Scalar
+        );
+        assert_eq!(
+            agg(
+                "count",
+                BuiltinVolatility::Immutable,
+                NullabilityRule::NeverNull
+            )
+            .kind,
+            BuiltinKind::Aggregate
+        );
+        assert_eq!(
+            window(
+                "ntile",
+                BuiltinVolatility::Immutable,
+                NullabilityRule::Strict
+            )
+            .kind,
+            BuiltinKind::Window
+        );
+        assert_eq!(
+            srf("unnest", BuiltinVolatility::Immutable).nullability,
+            NullabilityRule::AlwaysCanBeNull
+        );
+
+        assert_eq!(BUILTIN_FUNC_TABLE.len(), 564);
+        assert_eq!(DECEPTIVE_STABLE_BUILTINS.len(), 8);
+        assert_eq!(SESSION_MUTATING_BUILTINS.len(), 15);
+
         for pair in BUILTIN_FUNC_TABLE.windows(2) {
             assert!(
                 pair[0].name < pair[1].name,
@@ -509,35 +851,127 @@ mod tests {
                 pair[1].name
             );
         }
-        // Every aggregate must explicitly declare NeverNull (count / regr_count) or AlwaysCanBeNull.
+        for pair in DECEPTIVE_STABLE_BUILTINS.windows(2) {
+            assert!(
+                pair[0] < pair[1],
+                "DECEPTIVE_STABLE_BUILTINS out of order or duplicate: {:?} >= {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+        for pair in SESSION_MUTATING_BUILTINS.windows(2) {
+            assert!(
+                pair[0] < pair[1],
+                "SESSION_MUTATING_BUILTINS out of order or duplicate: {:?} >= {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+
+        // Pairwise disjointness across all three tables.
+        for &name in DECEPTIVE_STABLE_BUILTINS {
+            assert!(
+                lookup_builtin(name).is_none(),
+                "deceptive stable `{name}` must not be in BUILTIN_FUNC_TABLE"
+            );
+            assert!(
+                !is_session_mutating_builtin(name),
+                "deceptive stable `{name}` must not be in SESSION_MUTATING_BUILTINS"
+            );
+        }
+        for &name in SESSION_MUTATING_BUILTINS {
+            assert!(
+                lookup_builtin(name).is_none(),
+                "session mutator `{name}` must not be in BUILTIN_FUNC_TABLE"
+            );
+            assert!(
+                !is_deceptive_stable_builtin(name),
+                "session mutator `{name}` must not be in DECEPTIVE_STABLE_BUILTINS"
+            );
+        }
+
+        // Aggregate and SRF nullability invariants.
         for meta in BUILTIN_FUNC_TABLE {
-            if meta.kind == BuiltinKind::Aggregate {
-                assert!(
+            match meta.kind {
+                BuiltinKind::Aggregate => assert!(
                     matches!(
                         meta.nullability,
                         NullabilityRule::NeverNull | NullabilityRule::AlwaysCanBeNull
                     ),
                     "aggregate `{}` must be NeverNull or AlwaysCanBeNull",
                     meta.name
-                );
+                ),
+                BuiltinKind::SetReturning => assert_eq!(
+                    meta.nullability,
+                    NullabilityRule::AlwaysCanBeNull,
+                    "SRF `{}` must be AlwaysCanBeNull",
+                    meta.name
+                ),
+                BuiltinKind::Scalar | BuiltinKind::Window => {}
             }
         }
-        // Deceptively STABLE traps and dead `isnan` must stay excluded.
-        for forbidden in [
-            "isnan",
-            "statement_timestamp",
-            "txid_current",
-            "pg_current_xact_id",
-            "pg_current_snapshot",
-            "ts_rewrite",
-        ] {
-            assert!(
-                lookup_builtin(forbidden).is_none(),
-                "forbidden builtin `{forbidden}` must not be in BUILTIN_FUNC_TABLE"
-            );
-        }
-        // Non-pg_catalog schema-qualified names never match built-ins.
-        assert!(lookup_builtin("pg_catalog.lower").is_some());
+
+        // `ntile` soundness fix (proisstrict = true, pronargs = 1).
+        let ntile = lookup_builtin("ntile").unwrap();
+        assert_eq!(ntile.kind, BuiltinKind::Window);
+        assert_eq!(ntile.volatility, BuiltinVolatility::Immutable);
+        assert_eq!(ntile.nullability, NullabilityRule::Strict);
+
+        // Dead `isnan` stays excluded.
+        assert!(lookup_builtin("isnan").is_none());
+    }
+
+    #[test]
+    fn lookup_and_classification_helpers_handle_schemas_case_and_as_str() {
+        assert_eq!(BuiltinKind::Scalar.as_str(), "scalar");
+        assert_eq!(BuiltinKind::Aggregate.as_str(), "aggregate");
+        assert_eq!(BuiltinKind::Window.as_str(), "window");
+        assert_eq!(BuiltinKind::SetReturning.as_str(), "set_returning");
+
+        assert_eq!(BuiltinVolatility::Immutable.as_str(), "immutable");
+        assert_eq!(
+            BuiltinVolatility::MixedImmutableStable.as_str(),
+            "mixed_immutable_stable"
+        );
+        assert_eq!(BuiltinVolatility::Stable.as_str(), "stable");
+
+        assert_eq!(NullabilityRule::NeverNull.as_str(), "never_null");
+        assert_eq!(NullabilityRule::Strict.as_str(), "strict");
+        assert_eq!(
+            NullabilityRule::AllArgsNullable.as_str(),
+            "all_args_nullable"
+        );
+        assert_eq!(
+            NullabilityRule::FirstArgNullable.as_str(),
+            "first_arg_nullable"
+        );
+        assert_eq!(
+            NullabilityRule::AlwaysCanBeNull.as_str(),
+            "always_can_be_null"
+        );
+
+        assert!(lookup_builtin("PG_CATALOG.LOWER").is_some());
+        assert!(lookup_builtin("has_database_privilege").is_some());
         assert!(lookup_builtin("other_schema.lower").is_none());
+
+        assert!(is_deceptive_stable_builtin("statement_timestamp"));
+        assert!(is_deceptive_stable_builtin(
+            "PG_CATALOG.TXID_CURRENT_SNAPSHOT"
+        ));
+        assert!(!is_deceptive_stable_builtin("custom.statement_timestamp"));
+        assert!(!is_deceptive_stable_builtin("now"));
+
+        assert!(is_session_mutating_builtin("loread"));
+        assert!(is_session_mutating_builtin("LOWRITE"));
+        assert!(is_session_mutating_builtin("lo_open"));
+        assert!(is_session_mutating_builtin("pg_catalog.lo_unlink"));
+        assert!(is_session_mutating_builtin("public.dblink_connect"));
+        assert!(is_session_mutating_builtin("extensions.dblink_connect_u"));
+        assert!(is_session_mutating_builtin(
+            "pg_replication_origin_session_setup"
+        ));
+        assert!(is_session_mutating_builtin("setseed"));
+        assert!(!is_session_mutating_builtin("lower"));
+        assert!(!is_session_mutating_builtin("set_config"));
     }
 }
