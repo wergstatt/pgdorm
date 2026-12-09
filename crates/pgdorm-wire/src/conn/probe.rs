@@ -79,16 +79,27 @@ pub enum SlotKind {
     WrapperControl,
     /// User-visible transaction control (`PgTx` lazy `BEGIN` / `local_settings` / `COMMIT`).
     VisibleControl,
-    ProbeSavepoint,
+    ProbeSavepoint {
+        user_idx: usize,
+    },
     ProbeExec {
         user_idx: usize,
         is_before: bool,
         needs_attempted_count: bool,
     },
-    ProbeRelease,
+    ProbeRelease {
+        user_idx: usize,
+    },
     UserExec {
         user_idx: usize,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProbeSkipMode {
+    None,
+    One(usize),
+    All,
 }
 
 pub(crate) struct WireSlot {
@@ -168,7 +179,7 @@ pub(crate) fn build_interleaved_slots(
     prefix: Vec<(CompiledQuery, SlotKind)>,
     items: &[ProbedQuery],
     start_idx: usize,
-    skip_probe_for: Option<usize>,
+    skip_mode: ProbeSkipMode,
     suffix: Vec<(CompiledQuery, SlotKind)>,
 ) -> Vec<WireSlot> {
     let mut slots = Vec::with_capacity(prefix.len() + items.len() * 4 + suffix.len());
@@ -180,53 +191,23 @@ pub(crate) fn build_interleaved_slots(
         });
     }
     for (user_idx, item) in items.iter().enumerate().skip(start_idx) {
-        let skipped_before_probe = skip_probe_for == Some(user_idx);
-        let active_probe = if skipped_before_probe {
-            None
-        } else {
-            item.probe.as_ref()
+        let active_probe = match skip_mode {
+            ProbeSkipMode::All => None,
+            ProbeSkipMode::One(idx) if idx == user_idx => None,
+            _ => item.probe.as_ref(),
         };
-        let timeout_ms = item.query.statement_timeout_ms;
-        if let Some(ms) = timeout_ms {
-            if !skipped_before_probe {
-                slots.push(WireSlot {
-                    query: crate::tx::save_and_set_local_statement_timeout_query(ms),
-                    kind: SlotKind::VisibleControl,
-                    force_unnamed: false,
-                });
-            }
-        }
         match active_probe {
             Some(p) if p.timing == ProbeTiming::BeforeMain => {
                 push_probe_triplet(&mut slots, user_idx, true, p);
-                slots.push(WireSlot {
-                    query: item.query.clone(),
-                    kind: SlotKind::UserExec { user_idx },
-                    force_unnamed: false,
-                });
+                push_user_exec_slots(&mut slots, item, user_idx);
             }
             Some(p) => {
-                slots.push(WireSlot {
-                    query: item.query.clone(),
-                    kind: SlotKind::UserExec { user_idx },
-                    force_unnamed: false,
-                });
+                push_user_exec_slots(&mut slots, item, user_idx);
                 push_probe_triplet(&mut slots, user_idx, false, p);
             }
             None => {
-                slots.push(WireSlot {
-                    query: item.query.clone(),
-                    kind: SlotKind::UserExec { user_idx },
-                    force_unnamed: false,
-                });
+                push_user_exec_slots(&mut slots, item, user_idx);
             }
-        }
-        if timeout_ms.is_some() {
-            slots.push(WireSlot {
-                query: crate::tx::restore_local_statement_timeout_query(),
-                kind: SlotKind::VisibleControl,
-                force_unnamed: false,
-            });
         }
     }
     for (q, kind) in suffix {
@@ -239,10 +220,33 @@ pub(crate) fn build_interleaved_slots(
     slots
 }
 
+fn push_user_exec_slots(slots: &mut Vec<WireSlot>, item: &ProbedQuery, user_idx: usize) {
+    let timeout_ms = item.query.statement_timeout_ms;
+    if let Some(ms) = timeout_ms {
+        slots.push(WireSlot {
+            query: crate::tx::save_and_set_local_statement_timeout_query(ms),
+            kind: SlotKind::VisibleControl,
+            force_unnamed: false,
+        });
+    }
+    slots.push(WireSlot {
+        query: item.query.clone(),
+        kind: SlotKind::UserExec { user_idx },
+        force_unnamed: false,
+    });
+    if timeout_ms.is_some() {
+        slots.push(WireSlot {
+            query: crate::tx::restore_local_statement_timeout_query(),
+            kind: SlotKind::VisibleControl,
+            force_unnamed: false,
+        });
+    }
+}
+
 fn push_probe_triplet(slots: &mut Vec<WireSlot>, user_idx: usize, is_before: bool, p: &ProbeSpec) {
     slots.push(WireSlot {
         query: control_query(COV_SAVEPOINT.to_owned()),
-        kind: SlotKind::ProbeSavepoint,
+        kind: SlotKind::ProbeSavepoint { user_idx },
         force_unnamed: true,
     });
     slots.push(WireSlot {
@@ -256,7 +260,7 @@ fn push_probe_triplet(slots: &mut Vec<WireSlot>, user_idx: usize, is_before: boo
     });
     slots.push(WireSlot {
         query: control_query(COV_RELEASE.to_owned()),
-        kind: SlotKind::ProbeRelease,
+        kind: SlotKind::ProbeRelease { user_idx },
         force_unnamed: true,
     });
 }
@@ -299,10 +303,13 @@ impl PgConn {
         &mut self,
         probe: &ProbeSpec,
     ) -> Result<WireProbeOutcome, WireError> {
+        if self.tx_status == b'E' {
+            return Ok(WireProbeOutcome::Skipped);
+        }
         let slots = vec![
             WireSlot {
                 query: control_query(COV_SAVEPOINT.to_owned()),
-                kind: SlotKind::ProbeSavepoint,
+                kind: SlotKind::ProbeSavepoint { user_idx: 0 },
                 force_unnamed: true,
             },
             WireSlot {
@@ -316,7 +323,7 @@ impl PgConn {
             },
             WireSlot {
                 query: control_query(COV_RELEASE.to_owned()),
-                kind: SlotKind::ProbeRelease,
+                kind: SlotKind::ProbeRelease { user_idx: 0 },
                 force_unnamed: true,
             },
         ];
@@ -374,14 +381,18 @@ impl PgConn {
 
         let mut cur_prefix = prefix;
         let mut start_idx = 0usize;
-        let mut skip_probe_for: Option<usize> = None;
+        let mut skip_mode = if self.tx_status == b'E' && cur_prefix.is_empty() {
+            ProbeSkipMode::All
+        } else {
+            ProbeSkipMode::None
+        };
 
         loop {
             let slots = build_interleaved_slots(
                 std::mem::take(&mut cur_prefix),
                 items,
                 start_idx,
-                skip_probe_for,
+                skip_mode,
                 suffix.clone(),
             );
             let flush = self.flush_wire_slots(&slots).await?;
@@ -412,19 +423,23 @@ impl PgConn {
             }) = failed_kind
             {
                 probe_outcomes[user_idx] = WireProbeOutcome::Error(err.to_string());
-                self.recover_cov_savepoint().await?;
+                if let Err(rec_err) = self.recover_cov_savepoint().await {
+                    return Err(self
+                        .finish_probed_error(
+                            rec_err,
+                            rollback_wrapper_on_err,
+                            hooks,
+                            &metrics,
+                            collect_completed_probes(&user_results, probe_outcomes),
+                        )
+                        .await);
+                }
                 if is_before {
                     start_idx = user_idx;
-                    skip_probe_for = Some(user_idx);
+                    skip_mode = ProbeSkipMode::One(user_idx);
                 } else {
-                    if items[user_idx].query.statement_timeout_ms.is_some() {
-                        cur_prefix.push((
-                            crate::tx::restore_local_statement_timeout_query(),
-                            SlotKind::VisibleControl,
-                        ));
-                    }
                     start_idx = user_idx + 1;
-                    skip_probe_for = None;
+                    skip_mode = ProbeSkipMode::None;
                 }
                 if start_idx >= items.len() && cur_prefix.is_empty() && suffix.is_empty() {
                     break;
@@ -432,38 +447,48 @@ impl PgConn {
                 continue;
             }
 
-            let visible_before_err = metrics.visible_stmt_count as usize;
-            for idx in err_idx..slots.len() {
-                record_failed_visible_slot(&slots[idx], &flush.pending[idx], &mut metrics);
-            }
-            remap_probed_error_index(
+            record_and_remap_failed_slots(
                 &mut err,
                 failed_kind,
-                items.len(),
-                visible_before_err,
-                metrics.visible_stmt_count as usize,
+                items,
+                &slots[err_idx..],
+                &flush.pending[err_idx..],
+                &mut metrics,
             );
-            if rollback_wrapper_on_err && (self.tx_status == b'E' || self.tx_status == b'T') {
-                let _ = self.execute_simple("ROLLBACK").await;
-            }
-            emit_probed_hooks(hooks, &metrics, Some(&err));
-            return Err(ProbedPipelineError {
-                error: err,
-                completed_probes: collect_completed_probes(&user_results, probe_outcomes),
-            });
+            let completed = collect_completed_probes(&user_results, probe_outcomes);
+            return Err(self
+                .finish_probed_error(err, rollback_wrapper_on_err, hooks, &metrics, completed)
+                .await);
         }
 
         if items.iter().any(|it| is_drop_table_sql(&it.query.sql)) {
             self.clear_temp_initialized();
         }
         emit_probed_hooks(hooks, &metrics, None);
-
         let out = user_results
             .into_iter()
             .zip(probe_outcomes)
             .map(|(r, p)| (r.unwrap_or_default(), p))
             .collect();
         Ok(out)
+    }
+
+    async fn finish_probed_error(
+        &mut self,
+        error: WireError,
+        rollback_wrapper_on_err: bool,
+        hooks: &FlushHooks,
+        metrics: &FlushMetrics,
+        completed_probes: Vec<CompletedProbe>,
+    ) -> ProbedPipelineError {
+        if rollback_wrapper_on_err && (self.tx_status == b'E' || self.tx_status == b'T') {
+            let _ = self.execute_simple("ROLLBACK").await;
+        }
+        emit_probed_hooks(hooks, metrics, Some(&error));
+        ProbedPipelineError {
+            error,
+            completed_probes,
+        }
     }
 
     async fn flush_wire_slots(&mut self, slots: &[WireSlot]) -> Result<RawSlotFlush, WireError> {
@@ -568,8 +593,8 @@ fn collect_completed_slots(
             }
             SlotKind::WrapperControl
             | SlotKind::VisibleControl
-            | SlotKind::ProbeSavepoint
-            | SlotKind::ProbeRelease => {}
+            | SlotKind::ProbeSavepoint { .. }
+            | SlotKind::ProbeRelease { .. } => {}
         }
     }
 }
@@ -591,10 +616,31 @@ fn record_failed_visible_slot(slot: &WireSlot, prep: &PreparedBind, metrics: &mu
     }
 }
 
+fn record_and_remap_failed_slots(
+    err: &mut WireError,
+    failed_kind: Option<SlotKind>,
+    items: &[ProbedQuery],
+    tail_slots: &[WireSlot],
+    tail_pending: &[PreparedBind],
+    metrics: &mut FlushMetrics,
+) {
+    let visible_before_err = metrics.visible_stmt_count as usize;
+    for (slot, prep) in tail_slots.iter().zip(tail_pending) {
+        record_failed_visible_slot(slot, prep, metrics);
+    }
+    remap_probed_error_index(
+        err,
+        failed_kind,
+        items,
+        visible_before_err,
+        metrics.visible_stmt_count as usize,
+    );
+}
+
 fn remap_probed_error_index(
     err: &mut WireError,
     failed_kind: Option<SlotKind>,
-    items_len: usize,
+    items: &[ProbedQuery],
     visible_before_err: usize,
     total_visible: usize,
 ) {
@@ -603,7 +649,14 @@ fn remap_probed_error_index(
     };
     match failed_kind {
         Some(SlotKind::UserExec { user_idx }) => {
-            pg.stmt_index = (items_len > 1).then_some(user_idx);
+            pg.stmt_index = (items.len() > 1).then_some(user_idx);
+        }
+        Some(SlotKind::ProbeSavepoint { user_idx } | SlotKind::ProbeRelease { user_idx }) => {
+            pg.stmt_index = (items.len() > 1).then_some(user_idx);
+            if let Some(item) = items.get(user_idx) {
+                pg.sql = Some(item.query.sql.clone());
+                pg.op_tag = item.query.op_tag.clone();
+            }
         }
         Some(SlotKind::VisibleControl) => {
             pg.stmt_index = (total_visible > 1).then_some(visible_before_err);

@@ -1326,9 +1326,8 @@ async def test_dml_insert_on_conflict_do_update_where_and_intra_batch_dups(
         "conflict_updated": False,
         "conflict_skipped": False,
     }
-    where_ins = _hits_by_outcome(q_ins, SqlBranchKind.WHERE_PREDICATE)
-    assert where_ins["true"] is False
-    assert where_ins["false"] is False
+    # Single-atom DO UPDATE WHERE is deduplicated into ON_CONFLICT_OUTCOME.
+    assert _hits_by_outcome(q_ins, SqlBranchKind.WHERE_PREDICATE) == {}
     assert _hits_by_outcome(q_ins, SqlBranchKind.CASE_ARM) == {"when[0]": False, "else": False}
 
     # 2) Conflict failing WHERE (30 < 50 is FALSE): `conflict_skipped=True`, SET CASE NOT hit!
@@ -1342,9 +1341,7 @@ async def test_dml_insert_on_conflict_do_update_where_and_intra_batch_dups(
         "conflict_updated": False,
         "conflict_skipped": True,
     }
-    where_skip = _hits_by_outcome(q_skip, SqlBranchKind.WHERE_PREDICATE)
-    assert where_skip["true"] is False
-    assert where_skip["false"] is True
+    assert _hits_by_outcome(q_skip, SqlBranchKind.WHERE_PREDICATE) == {}
     assert _hits_by_outcome(q_skip, SqlBranchKind.CASE_ARM) == {"when[0]": False, "else": False}
 
     # 3) Conflict passing WHERE (80 > 50): `conflict_updated=True`, SET CASE hits `else` only!

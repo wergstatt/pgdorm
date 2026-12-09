@@ -1,5 +1,6 @@
 //! Structural SQL AST branch coverage compiler (`compile_coverage_probe` & `finalize_probe_hits`).
 
+pub mod builtins;
 pub mod extract;
 pub mod nullability;
 pub mod probe_dml;
@@ -11,6 +12,7 @@ use std::collections::HashMap;
 
 use pgdorm_ir::Value;
 
+use crate::ast::{Expr, GroupByItem, JoinCondition, OrderBy, SelectItem, SelectStmt};
 use crate::compose::QueryAst;
 use crate::coverage::extract::{substitute_slots_in_ast, BranchCatalog};
 use crate::coverage::probe_dml::{
@@ -139,8 +141,12 @@ fn probe_timing_for(ast: &QueryAst) -> ProbeTiming {
 
 fn ast_has_row_lock(ast: &QueryAst) -> bool {
     match ast {
-        QueryAst::Select(s) => s.for_lock.is_some(),
-        QueryAst::SetOp(s) => ast_has_row_lock(&s.left) || ast_has_row_lock(&s.right),
+        QueryAst::Select(s) => select_has_row_lock(s),
+        QueryAst::SetOp(s) => {
+            ast_has_row_lock(&s.left)
+                || ast_has_row_lock(&s.right)
+                || order_bys_have_row_lock(&s.order_by)
+        }
         QueryAst::With(w) => {
             ast_has_row_lock(&w.main)
                 || w.ctes.iter().any(|c| {
@@ -150,7 +156,95 @@ fn ast_has_row_lock(ast: &QueryAst) -> bool {
                             .is_some_and(|(_, st)| ast_has_row_lock(st))
                 })
         }
+        QueryAst::LateralJsonb(l) => {
+            opt_expr_has_row_lock(l.parent_filter.as_ref())
+                || opt_expr_has_row_lock(l.child_filter.as_ref())
+                || order_bys_have_row_lock(&l.child_order_by)
+                || order_bys_have_row_lock(&l.order_by)
+        }
         _ => false,
+    }
+}
+
+fn select_has_row_lock(s: &SelectStmt) -> bool {
+    s.for_lock.is_some()
+        || s.joins.iter().any(|j| {
+            j.lateral_subquery.as_deref().is_some_and(ast_has_row_lock)
+                || matches!(&j.condition, JoinCondition::OnExpr(e) if expr_has_row_lock(e))
+                || opt_expr_has_row_lock(j.extra_filter.as_ref())
+        })
+        || s.items.iter().any(|item| match item {
+            SelectItem::Column(_) => false,
+            SelectItem::Expr { expr, .. } => expr_has_row_lock(expr),
+            SelectItem::Distinct(es) => es.iter().any(expr_has_row_lock),
+        })
+        || opt_expr_has_row_lock(s.filter.as_ref())
+        || s.group_by.iter().any(|gb| match gb {
+            GroupByItem::Expr(e) => expr_has_row_lock(e),
+            GroupByItem::Rollup(es) | GroupByItem::Cube(es) => es.iter().any(expr_has_row_lock),
+            GroupByItem::GroupingSets(sets) => sets.iter().any(|g| g.iter().any(expr_has_row_lock)),
+        })
+        || opt_expr_has_row_lock(s.having.as_ref())
+        || opt_expr_has_row_lock(s.qualify.as_ref())
+        || order_bys_have_row_lock(&s.order_by)
+}
+
+fn opt_expr_has_row_lock(expr: Option<&Expr>) -> bool {
+    expr.is_some_and(expr_has_row_lock)
+}
+
+fn order_bys_have_row_lock(items: &[OrderBy]) -> bool {
+    items
+        .iter()
+        .any(|ob| opt_expr_has_row_lock(ob.expr.as_ref()))
+}
+
+fn expr_has_row_lock(expr: &Expr) -> bool {
+    match expr {
+        Expr::Exists { subquery, .. } | Expr::ScalarSubquery(subquery) => {
+            select_has_row_lock(subquery)
+        }
+        Expr::InSubquery { expr, subquery, .. } => {
+            expr_has_row_lock(expr) || select_has_row_lock(subquery)
+        }
+        Expr::Binary { left, right, .. } => expr_has_row_lock(left) || expr_has_row_lock(right),
+        Expr::Between {
+            expr, low, high, ..
+        } => expr_has_row_lock(expr) || expr_has_row_lock(low) || expr_has_row_lock(high),
+        Expr::Case { whens, else_expr } => {
+            whens
+                .iter()
+                .any(|(c, r)| expr_has_row_lock(c) || expr_has_row_lock(r))
+                || opt_expr_has_row_lock(else_expr.as_deref())
+        }
+        Expr::Func(f) => {
+            f.args.iter().any(expr_has_row_lock)
+                || opt_expr_has_row_lock(f.filter.as_deref())
+                || order_bys_have_row_lock(&f.order_by)
+                || order_bys_have_row_lock(&f.within_group)
+                || f.over.as_ref().is_some_and(|w| {
+                    w.partition_by.iter().any(expr_has_row_lock)
+                        || order_bys_have_row_lock(&w.order_by)
+                })
+        }
+        Expr::AtTimeZone { expr, tz } => expr_has_row_lock(expr) || expr_has_row_lock(tz),
+        Expr::EqAny { expr, .. }
+        | Expr::EqAnySlot { expr, .. }
+        | Expr::NeAll { expr, .. }
+        | Expr::IsBool { expr, .. }
+        | Expr::Collate { expr, .. }
+        | Expr::IsNull(expr)
+        | Expr::IsNotNull(expr)
+        | Expr::Not(expr)
+        | Expr::Cast { expr, .. }
+        | Expr::Extract { source: expr, .. } => expr_has_row_lock(expr),
+        Expr::Tuple(items) => items.iter().any(expr_has_row_lock),
+        Expr::Column { .. }
+        | Expr::Param { .. }
+        | Expr::ParamSlot { .. }
+        | Expr::Star
+        | Expr::Excluded(_)
+        | Expr::TableRow(_) => false,
     }
 }
 
@@ -190,6 +284,13 @@ pub fn finalize_probe_hits(
             ResultDerivedRule::OnConflictSkipped { branch_index } => {
                 if let Some(slot) = hits.get_mut(branch_index) {
                     *slot = eff_attempted.is_some_and(|a| rows_affected < a);
+                }
+            }
+            ResultDerivedRule::GateOnRowsAffected { branch_index } => {
+                if rows_affected == 0 {
+                    if let Some(slot) = hits.get_mut(branch_index) {
+                        *slot = false;
+                    }
                 }
             }
         }

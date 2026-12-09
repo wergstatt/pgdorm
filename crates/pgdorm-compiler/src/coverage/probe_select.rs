@@ -1,6 +1,6 @@
 //! 6-stage `SELECT`, `SetOp`, `WITH [RECURSIVE]`, and `LateralJsonb` coverage probe emitters.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
     BinOp, Expr, GroupByItem, JoinClause, JoinCondition, JoinKind, OrderBy, SelectItem, SelectStmt,
@@ -11,8 +11,8 @@ use crate::compose::{
 };
 use crate::coverage::extract::{
     expr_contains_aggregate, expr_contains_window, extract_agg_inner_branches,
-    extract_clause_branches, extract_expr_branches, is_subquery_correlated, map_expr_leaves,
-    write_probe_bool, BranchCatalog, ExtractCtx, ProbeBool, StageProbes,
+    extract_clause_branches, extract_expr_branches, extract_pred_tree, is_subquery_correlated,
+    map_expr_leaves, write_probe_bool, BranchCatalog, ExtractCtx, ProbeBool, StageProbes,
 };
 use crate::coverage::nullability::NullabilityEnv;
 use crate::coverage::types::{SchemaNullability, SqlBranchKind};
@@ -128,6 +128,10 @@ pub(crate) enum CustomFrom {
         parent_filter: Option<Expr>,
         order_by: Vec<OrderBy>,
         limit: Option<i64>,
+    },
+    Subquery {
+        ast: Box<QueryAst>,
+        alias: &'static str,
     },
 }
 
@@ -487,11 +491,11 @@ fn collect_single_join_on_probes(
             stage: &mut join_stage,
         };
         if let JoinCondition::OnExpr(e) = &j.condition {
-            extract_expr_branches(e, &[], &mut ctx);
+            extract_pred_tree(e, SqlBranchKind::JoinPredicate, &[], &mut ctx);
         }
         if let Some(extra) = &j.extra_filter {
             let extra_guards = join_extra_guards(&j.condition);
-            extract_expr_branches(extra, &extra_guards, &mut ctx);
+            extract_pred_tree(extra, SqlBranchKind::JoinPredicate, &extra_guards, &mut ctx);
         }
     }
     if join_stage.is_empty() && join_stage.subqueries.is_empty() {
@@ -931,9 +935,10 @@ fn push_join_match_specs(
     let frag = format!("{} {j_alias}", kind.as_sql());
     match kind {
         JoinKind::Left => {
+            let decision_id = catalog.next_decision_id();
             catalog.push_sql(
                 probes,
-                SqlBranchKind::JoinMatch,
+                (decision_id, SqlBranchKind::JoinMatch),
                 "matched",
                 frag.clone(),
                 format!("LEFT JOIN `{j_alias}` matched"),
@@ -941,7 +946,7 @@ fn push_join_match_specs(
             );
             catalog.push_sql(
                 probes,
-                SqlBranchKind::JoinMatch,
+                (decision_id, SqlBranchKind::JoinMatch),
                 "unmatched",
                 frag,
                 format!("LEFT JOIN `{j_alias}` unmatched (NULL right side)"),
@@ -949,9 +954,10 @@ fn push_join_match_specs(
             );
         }
         JoinKind::Right => {
+            let decision_id = catalog.next_decision_id();
             catalog.push_sql(
                 probes,
-                SqlBranchKind::JoinMatch,
+                (decision_id, SqlBranchKind::JoinMatch),
                 "matched",
                 frag.clone(),
                 format!("RIGHT JOIN `{j_alias}` matched"),
@@ -959,7 +965,7 @@ fn push_join_match_specs(
             );
             catalog.push_sql(
                 probes,
-                SqlBranchKind::JoinMatch,
+                (decision_id, SqlBranchKind::JoinMatch),
                 "unmatched",
                 frag,
                 format!("RIGHT JOIN `{j_alias}` unmatched (NULL left side)"),
@@ -967,9 +973,10 @@ fn push_join_match_specs(
             );
         }
         JoinKind::Full => {
+            let decision_id = catalog.next_decision_id();
             catalog.push_sql(
                 probes,
-                SqlBranchKind::JoinMatch,
+                (decision_id, SqlBranchKind::JoinMatch),
                 "matched",
                 frag.clone(),
                 format!("FULL JOIN `{j_alias}` both sides matched"),
@@ -977,7 +984,7 @@ fn push_join_match_specs(
             );
             catalog.push_sql(
                 probes,
-                SqlBranchKind::JoinMatch,
+                (decision_id, SqlBranchKind::JoinMatch),
                 "left_only",
                 frag.clone(),
                 format!("FULL JOIN `{j_alias}` left-only row"),
@@ -985,7 +992,7 @@ fn push_join_match_specs(
             );
             catalog.push_sql(
                 probes,
-                SqlBranchKind::JoinMatch,
+                (decision_id, SqlBranchKind::JoinMatch),
                 "right_only",
                 frag,
                 format!("FULL JOIN `{j_alias}` right-only row"),
@@ -1021,6 +1028,7 @@ pub(crate) fn collect_set_op_probe(
             );
         }
         SetOpKind::Intersect | SetOpKind::IntersectAll => {
+            let decision_id = catalog.next_decision_id();
             let (inter_op, diff_op) = if stmt.op == SetOpKind::IntersectAll {
                 (SetOpKind::IntersectAll, SetOpKind::ExceptAll)
             } else {
@@ -1031,7 +1039,7 @@ pub(crate) fn collect_set_op_probe(
             let right_only = make_set_op_ast(diff_op, &right_clean, &left_clean);
             catalog.push_sql(
                 &mut set_probes,
-                SqlBranchKind::SetOpBranch,
+                (decision_id, SqlBranchKind::SetOpBranch),
                 "matched",
                 op_sql,
                 format!("{op_sql} intersection non-empty"),
@@ -1039,7 +1047,7 @@ pub(crate) fn collect_set_op_probe(
             );
             catalog.push_sql(
                 &mut set_probes,
-                SqlBranchKind::SetOpBranch,
+                (decision_id, SqlBranchKind::SetOpBranch),
                 "left_only",
                 op_sql,
                 format!("{op_sql} rows only in left arm"),
@@ -1047,7 +1055,7 @@ pub(crate) fn collect_set_op_probe(
             );
             catalog.push_sql(
                 &mut set_probes,
-                SqlBranchKind::SetOpBranch,
+                (decision_id, SqlBranchKind::SetOpBranch),
                 "right_only",
                 op_sql,
                 format!("{op_sql} rows only in right arm"),
@@ -1055,6 +1063,7 @@ pub(crate) fn collect_set_op_probe(
             );
         }
         SetOpKind::Except | SetOpKind::ExceptAll => {
+            let decision_id = catalog.next_decision_id();
             let (kept_op, excl_op) = if stmt.op == SetOpKind::ExceptAll {
                 (SetOpKind::ExceptAll, SetOpKind::IntersectAll)
             } else {
@@ -1064,7 +1073,7 @@ pub(crate) fn collect_set_op_probe(
             let excluded = make_set_op_ast(excl_op, &left_clean, &right_clean);
             catalog.push_sql(
                 &mut set_probes,
-                SqlBranchKind::SetOpBranch,
+                (decision_id, SqlBranchKind::SetOpBranch),
                 "kept",
                 op_sql,
                 format!("{op_sql} kept rows from left arm"),
@@ -1072,7 +1081,7 @@ pub(crate) fn collect_set_op_probe(
             );
             catalog.push_sql(
                 &mut set_probes,
-                SqlBranchKind::SetOpBranch,
+                (decision_id, SqlBranchKind::SetOpBranch),
                 "excluded",
                 op_sql,
                 format!("{op_sql} excluded rows matched in right arm"),
@@ -1088,6 +1097,62 @@ pub(crate) fn collect_set_op_probe(
     }
     crate::coverage::collect_ast_probe(&stmt.right, schema, catalog, plan);
     plan.active_gate = prev_gate;
+    collect_set_op_order_by_probes(stmt, (&left_clean, &right_clean), schema, catalog, plan);
+}
+
+fn collect_set_op_order_by_probes(
+    stmt: &SetOpStmt,
+    arms: (&QueryAst, &QueryAst),
+    schema: &SchemaNullability,
+    catalog: &mut BranchCatalog,
+    plan: &mut ProbePlan,
+) {
+    if stmt.order_by.iter().all(|ob| ob.expr.is_none()) {
+        return;
+    }
+    let ob_env = NullabilityEnv {
+        schema,
+        alias_to_table: HashMap::new(),
+        default_table: None,
+        default_rel: None,
+        nullable_relations: HashSet::new(),
+        nullable_group_cols: HashSet::new(),
+    };
+    let mut ob_stage = StageProbes::default();
+    {
+        let mut ctx = ExtractCtx {
+            env: &ob_env,
+            qualify: false,
+            skip_agg_internals: false,
+            catalog,
+            stage: &mut ob_stage,
+        };
+        for ob in &stmt.order_by {
+            if let Some(e) = &ob.expr {
+                extract_expr_branches(e, &[], &mut ctx);
+            }
+        }
+    }
+    if ob_stage.is_empty() && ob_stage.subqueries.is_empty() {
+        return;
+    }
+    let (left_clean, right_clean) = arms;
+    let combined = make_set_op_ast(stmt.op, left_clean, right_clean);
+    let stage_idx = plan.push_stage(
+        ProbeStage::DmlCustomCtes {
+            ctes: Vec::new(),
+            from_sql: CustomFrom::Subquery {
+                ast: Box::new(combined),
+                alias: "_cov_so",
+            },
+            probes: ob_stage.probes,
+            qualify: false,
+            table_aliases: Vec::new(),
+            default_schema: None,
+        },
+        ob_stage.gates,
+    );
+    plan.collect_deferred_subqueries(ob_stage.subqueries, stage_idx, schema, catalog);
 }
 
 fn collect_set_op_union_probes(
@@ -1098,6 +1163,7 @@ fn collect_set_op_union_probes(
     out: (&mut Vec<(usize, ProbeBool)>, &mut Vec<ProbeBool>),
 ) -> Option<usize> {
     let (set_probes, gates) = out;
+    let decision_id = catalog.next_decision_id();
     let op_sql = stmt.op.as_sql();
     let union_all_lim = if stmt.op == SetOpKind::UnionAll && stmt.order_by.is_empty() {
         stmt.limit
@@ -1129,7 +1195,7 @@ fn collect_set_op_union_probes(
     };
     catalog.push_sql(
         set_probes,
-        SqlBranchKind::SetOpBranch,
+        (decision_id, SqlBranchKind::SetOpBranch),
         "left_non_empty",
         op_sql,
         format!("{op_sql} left arm produced rows"),
@@ -1137,7 +1203,7 @@ fn collect_set_op_union_probes(
     );
     catalog.push_sql(
         set_probes,
-        SqlBranchKind::SetOpBranch,
+        (decision_id, SqlBranchKind::SetOpBranch),
         "right_non_empty",
         op_sql,
         format!("{op_sql} right arm produced rows"),
@@ -1179,10 +1245,11 @@ pub(crate) fn collect_with_probe(
                 } else {
                     step.clone()
                 };
+                let decision_id = catalog.next_decision_id();
                 let frag = format!("WITH RECURSIVE {}", cte.name);
                 catalog.push_sql(
                     &mut rec_probes,
-                    SqlBranchKind::RecursiveCte,
+                    (decision_id, SqlBranchKind::RecursiveCte),
                     "base_step",
                     frag.clone(),
                     format!("recursive CTE `{}` base step produced rows", cte.name),
@@ -1190,7 +1257,7 @@ pub(crate) fn collect_with_probe(
                 );
                 catalog.push_sql(
                     &mut rec_probes,
-                    SqlBranchKind::RecursiveCte,
+                    (decision_id, SqlBranchKind::RecursiveCte),
                     "recursive_step",
                     frag.clone(),
                     format!("recursive CTE `{}` recursive step produced rows", cte.name),
@@ -1199,7 +1266,7 @@ pub(crate) fn collect_with_probe(
                 if let Some(cyc) = &cte.cycle {
                     catalog.push_sql(
                         &mut rec_probes,
-                        SqlBranchKind::RecursiveCte,
+                        (decision_id, SqlBranchKind::RecursiveCte),
                         "cycle_detected",
                         frag,
                         format!("recursive CTE `{}` detected a cycle", cte.name),
@@ -1386,9 +1453,10 @@ pub(crate) fn collect_lateral_jsonb_probe(
             .as_ref()
             .map(|pf| vec![ProbeBool::IsTrue(pf.clone())])
             .unwrap_or_default();
+        let decision_id = catalog.next_decision_id();
         catalog.push_sql(
             &mut filter_stage.probes,
-            SqlBranchKind::JoinMatch,
+            (decision_id, SqlBranchKind::JoinMatch),
             "matched",
             frag.clone(),
             format!("LATERAL `{}` had matching child rows", stmt.alias),
@@ -1399,7 +1467,7 @@ pub(crate) fn collect_lateral_jsonb_probe(
         );
         catalog.push_sql(
             &mut filter_stage.probes,
-            SqlBranchKind::JoinMatch,
+            (decision_id, SqlBranchKind::JoinMatch),
             "unmatched",
             frag,
             format!("LATERAL `{}` had no matching child rows", stmt.alias),
@@ -1463,9 +1531,10 @@ fn push_bounded_lateral_parent_stages(
         plan.collect_deferred_subqueries(filter_stage.subqueries, f_idx, schema, catalog);
     }
     let mut join_probes = Vec::new();
+    let decision_id = catalog.next_decision_id();
     catalog.push_sql(
         &mut join_probes,
-        SqlBranchKind::JoinMatch,
+        (decision_id, SqlBranchKind::JoinMatch),
         "matched",
         frag.clone(),
         format!("LATERAL `{}` had matching child rows", stmt.alias),
@@ -1473,7 +1542,7 @@ fn push_bounded_lateral_parent_stages(
     );
     catalog.push_sql(
         &mut join_probes,
-        SqlBranchKind::JoinMatch,
+        (decision_id, SqlBranchKind::JoinMatch),
         "unmatched",
         frag,
         format!("LATERAL `{}` had no matching child rows", stmt.alias),
@@ -1608,6 +1677,11 @@ pub(crate) fn strip_locks_in_ast(ast: &QueryAst) -> QueryAst {
             let mut copy = (**s).clone();
             copy.for_lock = None;
             copy.tag = None;
+            for j in &mut copy.joins {
+                if let Some(sub) = &j.lateral_subquery {
+                    j.lateral_subquery = Some(Box::new(strip_locks_in_ast(sub)));
+                }
+            }
             QueryAst::Select(Box::new(copy))
         }
         QueryAst::SetOp(s) => QueryAst::SetOp(Box::new(SetOpStmt {
@@ -1619,7 +1693,18 @@ pub(crate) fn strip_locks_in_ast(ast: &QueryAst) -> QueryAst {
             tag: None,
         })),
         QueryAst::With(s) => QueryAst::With(Box::new(WithStmt {
-            ctes: s.ctes.clone(),
+            ctes: s
+                .ctes
+                .iter()
+                .map(|c| CteDef {
+                    base: strip_locks_in_ast(&c.base),
+                    recursive_step: c
+                        .recursive_step
+                        .as_ref()
+                        .map(|(ua, st)| (*ua, strip_locks_in_ast(st))),
+                    ..c.clone()
+                })
+                .collect(),
             main: strip_locks_in_ast(&s.main),
             tag: None,
         })),
@@ -2229,6 +2314,10 @@ fn write_inner_probe_cols_aliased(
     }
 }
 
+fn needs_ungrouped_agg_anchor(stmt: &SelectStmt) -> bool {
+    stmt.group_by.is_empty() && select_has_grouping(stmt)
+}
+
 fn write_grouped_stage(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
@@ -2242,6 +2331,9 @@ fn write_grouped_stage(
     w.with_indented_parens(|w| {
         w.push_str("SELECT ");
         write_inner_probe_cols_aliased(w, probes, gates, qualify);
+        if needs_ungrouped_agg_anchor(stmt) {
+            w.push_str(", count(*) AS _cov_agg_anchor");
+        }
         write_from_and_joins(w, stmt, false, &[]);
         if let Some(filter) = &stmt.filter {
             w.push_str("\nWHERE ");
@@ -2266,6 +2358,9 @@ fn write_window_stage(
     w.with_indented_parens(|w| {
         w.push_str("SELECT ");
         write_inner_probe_cols_aliased(w, probes, gates, qualify);
+        if needs_ungrouped_agg_anchor(stmt) {
+            w.push_str(", count(*) AS _cov_agg_anchor");
+        }
         write_from_and_joins(w, stmt, false, &[]);
         if let Some(filter) = &stmt.filter {
             w.push_str("\nWHERE ");
@@ -2387,6 +2482,9 @@ fn write_bounded_with_qualify(
             w.push_str(" AS ");
             w.push_str(&quote_ident(alias));
         }
+        if needs_ungrouped_agg_anchor(stmt) {
+            w.push_str(", count(*) AS _cov_agg_anchor");
+        }
         write_from_and_joins(w, stmt, false, &[]);
         if let Some(filter) = &stmt.filter {
             w.push_str("\nWHERE ");
@@ -2488,6 +2586,9 @@ fn write_bounded_select_inner(
     write_inner_probe_cols_aliased(w, probes, gates, qualify);
     if is_plain_distinct && has_bounds {
         write_distinct_order_items(w, &stmt.items, qualify);
+    }
+    if needs_ungrouped_agg_anchor(stmt) {
+        w.push_str(", count(*) AS _cov_agg_anchor");
     }
     write_from_and_joins(w, stmt, false, &[]);
     if let Some(filter) = &stmt.filter {
