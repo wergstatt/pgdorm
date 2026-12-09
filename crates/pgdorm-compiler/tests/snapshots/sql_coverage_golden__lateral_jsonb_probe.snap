@@ -5,28 +5,42 @@ expression: lat_probe.probe_query.as_ref().unwrap().sql
 WITH _cov_p0 AS (
   SELECT ARRAY[
     count(*) FILTER (WHERE (_p.capacity > $1) IS TRUE) > 0,
-    count(*) FILTER (WHERE (_p.capacity > $2) IS FALSE) > 0,
-    count(*) FILTER (WHERE CASE WHEN (_p.capacity > $3) IS TRUE THEN EXISTS (
-    SELECT $4
-    FROM dorm.booking AS _c
-    WHERE _c.room_id = _p.room_id AND _c.booking_id > $5
-  ) ELSE false END) > 0,
-    count(*) FILTER (WHERE CASE WHEN (_p.capacity > $6) IS TRUE THEN NOT EXISTS (
-    SELECT $7
-    FROM dorm.booking AS _c
-    WHERE _c.room_id = _p.room_id AND _c.booking_id > $8
-  ) ELSE false END) > 0
+    count(*) FILTER (WHERE (_p.capacity > $2) IS FALSE) > 0
   ] AS b
   FROM dorm.room AS _p
 ),
 _cov_p1 AS (
   SELECT ARRAY[
+    count(*) FILTER (WHERE EXISTS (
+    SELECT $3
+    FROM dorm.booking AS _c
+    WHERE _c.room_id = _p.room_id AND _c.booking_id > $4
+  )) > 0,
+    count(*) FILTER (WHERE NOT EXISTS (
+    SELECT $5
+    FROM dorm.booking AS _c
+    WHERE _c.room_id = _p.room_id AND _c.booking_id > $6
+  )) > 0
+  ] AS b
+  FROM (
+    SELECT *
+    FROM dorm.room AS _p
+    WHERE _p.capacity > $7
+    LIMIT $8
+  ) AS _p
+),
+_cov_p2 AS (
+  SELECT ARRAY[
     count(*) FILTER (WHERE (_c.booking_id > $9) IS TRUE) > 0,
     count(*) FILTER (WHERE (_c.booking_id > $10) IS FALSE) > 0
   ] AS b
-  FROM dorm.room AS _p
+  FROM (
+    SELECT *
+    FROM dorm.room AS _p
+    WHERE _p.capacity > $11
+    LIMIT $12
+  ) AS _p
   JOIN dorm.booking AS _c ON _c.room_id = _p.room_id
-  WHERE _p.capacity > $11
 )
-SELECT _cov_p0.b || _cov_p1.b
-FROM _cov_p0, _cov_p1
+SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
+FROM _cov_p0, _cov_p1, _cov_p2

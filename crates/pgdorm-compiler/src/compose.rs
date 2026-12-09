@@ -112,6 +112,10 @@ pub(crate) fn write_with_ctes(w: &mut SqlWriter, stmt: &WithStmt) {
         "WITH "
     });
 
+    let prev_cte_len = w.cte_names.len();
+    for cte in &stmt.ctes {
+        w.cte_names.push(cte.name.clone());
+    }
     w.write_sep(&stmt.ctes, ",\n", |w, cte| {
         w.push_str(&quote_ident(&cte.name));
         if !cte.columns.is_empty() {
@@ -157,6 +161,7 @@ pub(crate) fn write_with_ctes(w: &mut SqlWriter, stmt: &WithStmt) {
 
     w.push_str("\n");
     write_query_ast(w, &stmt.main);
+    w.cte_names.truncate(prev_cte_len);
 }
 
 /// Compile a `WITH [RECURSIVE] ... <main_select>` composed query from ASTs.

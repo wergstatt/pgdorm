@@ -23,9 +23,7 @@ pub use insert::{compile_insert, compile_insert_many};
 pub use insert::{compile_type_table_prune, compile_type_table_seed};
 pub(crate) use insert::{write_insert, write_insert_many, write_insert_value};
 pub use json_server::wrap_server_json;
-pub(crate) use select::{
-    hoist_windows, write_group_by_clause, write_join_clause, write_unnest_table,
-};
+pub(crate) use select::{write_group_by_clause, write_join_clause, write_unnest_table};
 use select::{write_select_projection, write_select_with_qualify};
 
 pub(crate) fn write_select_body(

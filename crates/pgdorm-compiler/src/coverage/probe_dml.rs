@@ -1,16 +1,18 @@
 //! Pre-mutation shadow probes for `UPDATE`, `DELETE`, `INSERT [ON CONFLICT]`, and `MERGE`.
 
-use pgdorm_ir::Value;
+use std::collections::HashMap;
+
+use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
     DeleteStmt, Expr, InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue, MergeAction,
-    MergeReturningItem, MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction,
-    ReturningItem, UpdateStmt, UpdateValue,
+    MergeClause, MergeReturningItem, MergeSource, MergeStmt, MergeValue, OnConflict,
+    OnConflictAction, OrderBy, ReturningItem, UpdateStmt, UpdateValue,
 };
 use crate::compose::write_query_ast;
 use crate::coverage::extract::{
-    extract_clause_branches, extract_expr_branches, rewrite_excluded_in_expr, BranchCatalog,
-    ExtractCtx, ProbeBool,
+    extract_clause_branches, extract_expr_branches, rewrite_excluded_in_expr,
+    rewrite_probe_bool_post_image, BranchCatalog, ExtractCtx, ProbeBool, StageProbes,
 };
 use crate::coverage::nullability::NullabilityEnv;
 use crate::coverage::probe_select::{
@@ -19,7 +21,7 @@ use crate::coverage::probe_select::{
 use crate::coverage::types::{ResultDerivedRule, SchemaNullability, SqlBranchKind};
 use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::{write_insert_value, write_merge_source};
-use crate::writer::SqlWriter;
+use crate::writer::{OrderQualify, SqlWriter};
 
 /// Collect `DmlMatch` + `WHERE`/`SET`/`RETURNING` probes for `UPDATE`.
 pub(crate) fn collect_update_probe(
@@ -38,13 +40,19 @@ pub(crate) fn collect_update_probe(
             env.alias_to_table.insert(a.clone(), entry);
         }
     }
-    let mut probes: Vec<(usize, ProbeBool)> = Vec::new();
+    let mut stage = StageProbes::default();
+    let where_guard: Vec<ProbeBool> = stmt
+        .filter
+        .as_ref()
+        .map(|f| vec![ProbeBool::IsTrue(f.clone())])
+        .unwrap_or_default();
     {
         let mut ctx = ExtractCtx {
             env: &env,
             qualify,
+            skip_agg_internals: false,
             catalog,
-            probes: &mut probes,
+            stage: &mut stage,
         };
         if let Some(filter) = &stmt.filter {
             extract_clause_branches(
@@ -54,26 +62,40 @@ pub(crate) fn collect_update_probe(
                 &mut ctx,
             );
         }
-        let where_guard: Vec<ProbeBool> = stmt
-            .filter
-            .as_ref()
-            .map(|f| vec![ProbeBool::IsTrue(f.clone())])
-            .unwrap_or_default();
         for (_, val) in &stmt.sets {
             if let UpdateValue::Expr(e) = val {
                 extract_expr_branches(e, &where_guard, &mut ctx);
             }
         }
-        extract_returning_exprs(&stmt.returning, &where_guard, &mut ctx);
     }
-    if !probes.is_empty() {
-        plan.stages.push(ProbeStage::DmlFilter {
-            schema: stmt.schema.clone(),
-            table: stmt.table.clone(),
-            extra_tables: stmt.from.clone(),
-            probes,
+    let post_map = build_update_post_map(&stmt.sets, None);
+    let mut ret_stage = StageProbes::default();
+    {
+        let mut rctx = ExtractCtx {
+            env: &env,
             qualify,
-        });
+            skip_agg_internals: false,
+            catalog,
+            stage: &mut ret_stage,
+        };
+        extract_returning_exprs(&stmt.returning, &[], &mut rctx);
+    }
+    append_transformed_stage(&mut stage, ret_stage, |pb| {
+        let rewritten = rewrite_probe_bool_post_image(&pb, &[stmt.table.as_str()], &post_map, None);
+        ProbeBool::guarded(&where_guard, rewritten)
+    });
+    if !stage.is_empty() {
+        let stage_idx = plan.push_stage(
+            ProbeStage::DmlFilter {
+                schema: stmt.schema.clone(),
+                table: stmt.table.clone(),
+                extra_tables: stmt.from.clone(),
+                probes: stage.probes,
+                qualify,
+            },
+            stage.gates,
+        );
+        plan.collect_deferred_subqueries(stage.subqueries, stage_idx, schema, catalog);
     }
 }
 
@@ -94,13 +116,14 @@ pub(crate) fn collect_delete_probe(
             env.alias_to_table.insert(a.clone(), entry);
         }
     }
-    let mut probes: Vec<(usize, ProbeBool)> = Vec::new();
+    let mut stage = StageProbes::default();
     {
         let mut ctx = ExtractCtx {
             env: &env,
             qualify,
+            skip_agg_internals: false,
             catalog,
-            probes: &mut probes,
+            stage: &mut stage,
         };
         if let Some(filter) = &stmt.filter {
             extract_clause_branches(
@@ -117,14 +140,18 @@ pub(crate) fn collect_delete_probe(
             .unwrap_or_default();
         extract_returning_exprs(&stmt.returning, &where_guard, &mut ctx);
     }
-    if !probes.is_empty() {
-        plan.stages.push(ProbeStage::DmlFilter {
-            schema: stmt.schema.clone(),
-            table: stmt.table.clone(),
-            extra_tables: stmt.using.clone(),
-            probes,
-            qualify,
-        });
+    if !stage.is_empty() {
+        let stage_idx = plan.push_stage(
+            ProbeStage::DmlFilter {
+                schema: stmt.schema.clone(),
+                table: stmt.table.clone(),
+                extra_tables: stmt.using.clone(),
+                probes: stage.probes,
+                qualify,
+            },
+            stage.gates,
+        );
+        plan.collect_deferred_subqueries(stage.subqueries, stage_idx, schema, catalog);
     }
 }
 
@@ -158,21 +185,119 @@ fn extract_returning_exprs(
     }
 }
 
-/// Collect `INSERT` value expression and `ON CONFLICT` probes. Returns static attempted row count.
+fn build_update_post_map(
+    sets: &[(String, UpdateValue)],
+    excluded_alias: Option<&str>,
+) -> HashMap<String, Expr> {
+    let mut map = HashMap::with_capacity(sets.len());
+    for (col, val) in sets {
+        let expr = match val {
+            UpdateValue::Param(v, ty) => Expr::Param {
+                value: v.clone(),
+                pg_type: ty.clone(),
+            },
+            UpdateValue::Expr(e) => match excluded_alias {
+                Some(alias) => rewrite_excluded_in_expr(e, alias),
+                None => e.clone(),
+            },
+        };
+        map.insert(col.clone(), expr);
+    }
+    map
+}
+
+fn append_transformed_stage(
+    dst: &mut StageProbes,
+    src: StageProbes,
+    transform: impl Fn(ProbeBool) -> ProbeBool,
+) {
+    for (idx, pb) in src.probes {
+        dst.probes.push((idx, transform(pb)));
+    }
+    let gate_offset = dst.gates.len();
+    for g in src.gates {
+        dst.gates.push(transform(g));
+    }
+    for (sub, slot) in src.subqueries {
+        dst.subqueries.push((sub, slot.map(|s| s + gate_offset)));
+    }
+}
+
+fn expr_target_cols_available(
+    expr: &Expr,
+    target_table: &str,
+    has_col: &impl Fn(&str) -> bool,
+) -> bool {
+    match expr {
+        Expr::Column { table, name } => {
+            if table.as_deref().is_none_or(|t| t == target_table) {
+                has_col(name)
+            } else {
+                true
+            }
+        }
+        Expr::Binary { left, right, .. } => {
+            expr_target_cols_available(left, target_table, has_col)
+                && expr_target_cols_available(right, target_table, has_col)
+        }
+        Expr::Between {
+            expr, low, high, ..
+        } => {
+            expr_target_cols_available(expr, target_table, has_col)
+                && expr_target_cols_available(low, target_table, has_col)
+                && expr_target_cols_available(high, target_table, has_col)
+        }
+        Expr::Case { whens, else_expr } => {
+            whens.iter().all(|(c, r)| {
+                expr_target_cols_available(c, target_table, has_col)
+                    && expr_target_cols_available(r, target_table, has_col)
+            }) && else_expr
+                .as_deref()
+                .is_none_or(|e| expr_target_cols_available(e, target_table, has_col))
+        }
+        Expr::Func(f) => f
+            .args
+            .iter()
+            .all(|a| expr_target_cols_available(a, target_table, has_col)),
+        Expr::AtTimeZone { expr, tz } => {
+            expr_target_cols_available(expr, target_table, has_col)
+                && expr_target_cols_available(tz, target_table, has_col)
+        }
+        Expr::EqAny { expr, .. }
+        | Expr::EqAnySlot { expr, .. }
+        | Expr::NeAll { expr, .. }
+        | Expr::IsBool { expr, .. }
+        | Expr::Collate { expr, .. }
+        | Expr::IsNull(expr)
+        | Expr::IsNotNull(expr)
+        | Expr::Not(expr)
+        | Expr::Cast { expr, .. }
+        | Expr::Extract { source: expr, .. } => {
+            expr_target_cols_available(expr, target_table, has_col)
+        }
+        Expr::Tuple(items) => items
+            .iter()
+            .all(|e| expr_target_cols_available(e, target_table, has_col)),
+        _ => true,
+    }
+}
+
+/// Collect `INSERT` value expression, `RETURNING`, and `ON CONFLICT` probes.
 pub(crate) fn collect_insert_probe(
     stmt: &InsertStmt,
     schema: &SchemaNullability,
     catalog: &mut BranchCatalog,
     plan: &mut ProbePlan,
 ) -> Option<u64> {
-    let env = NullabilityEnv::for_table(schema, stmt.schema.as_deref(), &stmt.table, None);
-    let mut val_probes: Vec<(usize, ProbeBool)> = Vec::new();
+    let env = NullabilityEnv::for_table(schema, stmt.schema.as_deref(), &stmt.table, Some("s"));
+    let mut val_stage = StageProbes::default();
     {
         let mut ctx = ExtractCtx {
             env: &env,
             qualify: false,
+            skip_agg_internals: false,
             catalog,
-            probes: &mut val_probes,
+            stage: &mut val_stage,
         };
         for v in &stmt.values {
             if let InsertValue::Expr(e) = v {
@@ -180,9 +305,37 @@ pub(crate) fn collect_insert_probe(
             }
         }
     }
-    if !val_probes.is_empty() {
-        plan.stages
-            .push(ProbeStage::DirectBools { probes: val_probes });
+    if stmt.on_conflict.is_none() {
+        let col_map = build_insert_value_map(&stmt.columns, &stmt.values);
+        let mut ret_stage = StageProbes::default();
+        {
+            let mut rctx = ExtractCtx {
+                env: &env,
+                qualify: false,
+                skip_agg_internals: false,
+                catalog,
+                stage: &mut ret_stage,
+            };
+            for item in &stmt.returning {
+                if let ReturningItem::Expr { expr, .. } = item {
+                    if expr_target_cols_available(expr, &stmt.table, &|c| col_map.contains_key(c)) {
+                        extract_expr_branches(expr, &[], &mut rctx);
+                    }
+                }
+            }
+        }
+        append_transformed_stage(&mut val_stage, ret_stage, |pb| {
+            rewrite_probe_bool_post_image(&pb, &[stmt.table.as_str()], &col_map, None)
+        });
+    }
+    if !val_stage.is_empty() {
+        let stage_idx = plan.push_stage(
+            ProbeStage::DirectBools {
+                probes: val_stage.probes,
+            },
+            val_stage.gates,
+        );
+        plan.collect_deferred_subqueries(val_stage.subqueries, stage_idx, schema, catalog);
     }
     let Some(oc) = &stmt.on_conflict else {
         return None;
@@ -194,31 +347,73 @@ pub(crate) fn collect_insert_probe(
     if stmt.columns.is_empty() {
         return None;
     }
-    let src_cte = format!("_cov_isrc_{}", plan.stages.len());
-    let ctes = vec![CustomCte::InsertSingle {
+    let idx = plan.stages.len();
+    let src_cte = format!("_cov_isrc_{idx}");
+    let mut ctes = vec![CustomCte::InsertSingle {
         name: src_cte.clone(),
         columns: stmt.columns.clone(),
         values: stmt.values.clone(),
     }];
-    let first_tcol = oc.target_columns[0].clone();
-    let is_conflict = ProbeBool::ColNotNull(Some(stmt.table.clone()), first_tcol);
+    let (nnd_cte, target_match_col) = prepare_conflict_nulls_check(
+        idx,
+        stmt.schema.as_deref(),
+        &stmt.table,
+        &oc.target_columns,
+        schema,
+        &mut ctes,
+    );
+    let is_conflict = ProbeBool::ColNotNull(Some(stmt.table.clone()), target_match_col);
     push_targeted_on_conflict_stage(
         OnConflictStageSpec {
             schema_name: stmt.schema.clone(),
             table: &stmt.table,
+            inserted_cols: &stmt.columns,
+            returning: &stmt.returning,
             oc,
             ctes,
             src_cte,
+            nnd_cte,
             is_conflict,
         },
-        &env,
+        (&env, schema),
         catalog,
         plan,
     );
     None
 }
 
-/// Collect `INSERT MANY` `ON CONFLICT` probes (including intra-batch duplicate detection with NULLS DISTINCT).
+fn build_insert_value_map(columns: &[String], values: &[InsertValue]) -> HashMap<String, Expr> {
+    let mut map = HashMap::with_capacity(columns.len());
+    for (col, val) in columns.iter().zip(values.iter()) {
+        match val {
+            InsertValue::Param(v, ty) => {
+                map.insert(
+                    col.clone(),
+                    Expr::Param {
+                        value: v.clone(),
+                        pg_type: ty.clone(),
+                    },
+                );
+            }
+            InsertValue::ParamSlot(name, ty) => {
+                map.insert(
+                    col.clone(),
+                    Expr::ParamSlot {
+                        name: name.clone(),
+                        pg_type: ty.clone(),
+                    },
+                );
+            }
+            InsertValue::Expr(e) => {
+                map.insert(col.clone(), e.clone());
+            }
+            InsertValue::Currval { .. } => {}
+        }
+    }
+    map
+}
+
+/// Collect `INSERT MANY` `ON CONFLICT` and `RETURNING` probes.
 pub(crate) fn collect_insert_many_probe(
     stmt: &InsertManyStmt,
     schema: &SchemaNullability,
@@ -226,7 +421,28 @@ pub(crate) fn collect_insert_many_probe(
     plan: &mut ProbePlan,
 ) -> Option<u64> {
     let row_count = stmt.column_arrays.first().map_or(0, Vec::len) as u64;
+    let env = NullabilityEnv::for_table(schema, stmt.schema.as_deref(), &stmt.table, Some("s"));
     let Some(oc) = &stmt.on_conflict else {
+        if !stmt.columns.is_empty() && has_returning_exprs(&stmt.returning) {
+            let idx = plan.stages.len();
+            let src_cte = format!("_cov_msrc_{idx}");
+            collect_plain_insert_cte_returning(
+                PlainInsertReturningSpec {
+                    table: &stmt.table,
+                    schema_name: stmt.schema.clone(),
+                    columns: &stmt.columns,
+                    returning: &stmt.returning,
+                    src_cte_def: CustomCte::InsertMany {
+                        name: src_cte.clone(),
+                        stmt: stmt.clone(),
+                    },
+                    src_cte_name: src_cte,
+                },
+                (&env, schema),
+                catalog,
+                plan,
+            );
+        }
         return None;
     };
     if oc.target_columns.is_empty() {
@@ -236,24 +452,29 @@ pub(crate) fn collect_insert_many_probe(
     if stmt.columns.is_empty() {
         return None;
     }
-    let env = NullabilityEnv::for_table(schema, stmt.schema.as_deref(), &stmt.table, None);
     let idx = plan.stages.len();
     let src_cte = format!("_cov_msrc_{idx}");
     let dup_cte = format!("_cov_mdup_{idx}");
-    let ctes = vec![
-        CustomCte::InsertMany {
-            name: src_cte.clone(),
-            stmt: stmt.clone(),
-        },
-        CustomCte::DupDetect {
-            name: dup_cte.clone(),
-            src_name: src_cte,
-            target_columns: oc.target_columns.clone(),
-        },
-    ];
-    let first_tcol = oc.target_columns[0].clone();
+    let mut ctes = vec![CustomCte::InsertMany {
+        name: src_cte.clone(),
+        stmt: stmt.clone(),
+    }];
+    let (nnd_cte, target_match_col) = prepare_conflict_nulls_check(
+        idx,
+        stmt.schema.as_deref(),
+        &stmt.table,
+        &oc.target_columns,
+        schema,
+        &mut ctes,
+    );
+    ctes.push(CustomCte::DupDetect {
+        name: dup_cte.clone(),
+        src_name: src_cte,
+        target_columns: oc.target_columns.clone(),
+        nnd_cte: nnd_cte.clone(),
+    });
     let is_conflict = ProbeBool::Or(vec![
-        ProbeBool::ColNotNull(Some(stmt.table.clone()), first_tcol),
+        ProbeBool::ColNotNull(Some(stmt.table.clone()), target_match_col),
         ProbeBool::IsTrue(Expr::Column {
             table: Some("s".to_owned()),
             name: "_cov_dup".to_owned(),
@@ -263,12 +484,15 @@ pub(crate) fn collect_insert_many_probe(
         OnConflictStageSpec {
             schema_name: stmt.schema.clone(),
             table: &stmt.table,
+            inserted_cols: &stmt.columns,
+            returning: &stmt.returning,
             oc,
             ctes,
             src_cte: dup_cte,
+            nnd_cte,
             is_conflict,
         },
-        &env,
+        (&env, schema),
         catalog,
         plan,
     );
@@ -283,7 +507,29 @@ pub(crate) fn collect_insert_from_select_probe(
     plan: &mut ProbePlan,
 ) {
     crate::coverage::collect_ast_probe(&stmt.source, schema, catalog, plan);
+    let env = NullabilityEnv::for_table(schema, stmt.schema.as_deref(), &stmt.table, Some("s"));
     let Some(oc) = &stmt.on_conflict else {
+        if !stmt.columns.is_empty() && has_returning_exprs(&stmt.returning) {
+            let idx = plan.stages.len();
+            let src_cte = format!("_cov_ssrc_{idx}");
+            collect_plain_insert_cte_returning(
+                PlainInsertReturningSpec {
+                    table: &stmt.table,
+                    schema_name: stmt.schema.clone(),
+                    columns: &stmt.columns,
+                    returning: &stmt.returning,
+                    src_cte_def: CustomCte::InsertFromSelect {
+                        name: src_cte.clone(),
+                        columns: stmt.columns.clone(),
+                        source: stmt.source.clone(),
+                    },
+                    src_cte_name: src_cte,
+                },
+                (&env, schema),
+                catalog,
+                plan,
+            );
+        }
         return;
     };
     if oc.target_columns.is_empty() {
@@ -291,25 +537,30 @@ pub(crate) fn collect_insert_from_select_probe(
         plan.attempted_count_source = Some(stmt.source.clone());
         return;
     }
-    let env = NullabilityEnv::for_table(schema, stmt.schema.as_deref(), &stmt.table, None);
     let idx = plan.stages.len();
     let src_cte = format!("_cov_ssrc_{idx}");
     let dup_cte = format!("_cov_sdup_{idx}");
-    let ctes = vec![
-        CustomCte::InsertFromSelect {
-            name: src_cte.clone(),
-            columns: stmt.columns.clone(),
-            source: stmt.source.clone(),
-        },
-        CustomCte::DupDetect {
-            name: dup_cte.clone(),
-            src_name: src_cte,
-            target_columns: oc.target_columns.clone(),
-        },
-    ];
-    let first_tcol = oc.target_columns[0].clone();
+    let mut ctes = vec![CustomCte::InsertFromSelect {
+        name: src_cte.clone(),
+        columns: stmt.columns.clone(),
+        source: stmt.source.clone(),
+    }];
+    let (nnd_cte, target_match_col) = prepare_conflict_nulls_check(
+        idx,
+        stmt.schema.as_deref(),
+        &stmt.table,
+        &oc.target_columns,
+        schema,
+        &mut ctes,
+    );
+    ctes.push(CustomCte::DupDetect {
+        name: dup_cte.clone(),
+        src_name: src_cte,
+        target_columns: oc.target_columns.clone(),
+        nnd_cte: nnd_cte.clone(),
+    });
     let is_conflict = ProbeBool::Or(vec![
-        ProbeBool::ColNotNull(Some(stmt.table.clone()), first_tcol),
+        ProbeBool::ColNotNull(Some(stmt.table.clone()), target_match_col),
         ProbeBool::IsTrue(Expr::Column {
             table: Some("s".to_owned()),
             name: "_cov_dup".to_owned(),
@@ -319,23 +570,137 @@ pub(crate) fn collect_insert_from_select_probe(
         OnConflictStageSpec {
             schema_name: stmt.schema.clone(),
             table: &stmt.table,
+            inserted_cols: &stmt.columns,
+            returning: &stmt.returning,
             oc,
             ctes,
             src_cte: dup_cte,
+            nnd_cte,
             is_conflict,
         },
-        &env,
+        (&env, schema),
         catalog,
         plan,
     );
 }
 
+fn has_returning_exprs(items: &[ReturningItem]) -> bool {
+    items
+        .iter()
+        .any(|it| matches!(it, ReturningItem::Expr { .. }))
+}
+
+struct PlainInsertReturningSpec<'a> {
+    table: &'a str,
+    schema_name: Option<String>,
+    columns: &'a [String],
+    returning: &'a [ReturningItem],
+    src_cte_def: CustomCte,
+    src_cte_name: String,
+}
+
+fn collect_plain_insert_cte_returning(
+    spec: PlainInsertReturningSpec<'_>,
+    env_schema: (&NullabilityEnv<'_>, &SchemaNullability),
+    catalog: &mut BranchCatalog,
+    plan: &mut ProbePlan,
+) {
+    let (env, schema) = env_schema;
+    let src_map = build_source_alias_map(spec.columns, "s");
+    let mut ret_stage = StageProbes::default();
+    {
+        let mut rctx = ExtractCtx {
+            env,
+            qualify: true,
+            skip_agg_internals: false,
+            catalog,
+            stage: &mut ret_stage,
+        };
+        for item in spec.returning {
+            if let ReturningItem::Expr { expr, .. } = item {
+                if expr_target_cols_available(expr, spec.table, &|c| src_map.contains_key(c)) {
+                    extract_expr_branches(expr, &[], &mut rctx);
+                }
+            }
+        }
+    }
+    if ret_stage.is_empty() {
+        return;
+    }
+    let mut stage = StageProbes::default();
+    append_transformed_stage(&mut stage, ret_stage, |pb| {
+        rewrite_probe_bool_post_image(&pb, &[spec.table], &src_map, None)
+    });
+    let stage_idx = plan.push_stage(
+        ProbeStage::DmlCustomCtes {
+            ctes: vec![spec.src_cte_def],
+            from_sql: CustomFrom::CteAlias {
+                cte: spec.src_cte_name,
+                alias: "s".to_owned(),
+            },
+            probes: stage.probes,
+            qualify: true,
+            table_aliases: Vec::new(),
+            default_schema: spec.schema_name,
+        },
+        stage.gates,
+    );
+    plan.collect_deferred_subqueries(stage.subqueries, stage_idx, schema, catalog);
+}
+
+fn build_source_alias_map(columns: &[String], alias: &str) -> HashMap<String, Expr> {
+    columns
+        .iter()
+        .map(|c| {
+            (
+                c.clone(),
+                Expr::Column {
+                    table: Some(alias.to_owned()),
+                    name: c.clone(),
+                },
+            )
+        })
+        .collect()
+}
+
+fn prepare_conflict_nulls_check(
+    idx: usize,
+    schema_name: Option<&str>,
+    table: &str,
+    target_columns: &[String],
+    schema: &SchemaNullability,
+    ctes: &mut Vec<CustomCte>,
+) -> (Option<String>, String) {
+    let any_nullable = target_columns
+        .iter()
+        .any(|c| !schema.is_col_not_null(schema_name, table, c));
+    if any_nullable {
+        let nnd_cte = format!("_cov_nnd_{idx}");
+        ctes.push(CustomCte::NullsNotDistinctCheck {
+            name: nnd_cte.clone(),
+            schema: schema_name.map(str::to_owned),
+            table: table.to_owned(),
+            target_columns: target_columns.to_vec(),
+        });
+        let match_col = schema
+            .first_not_null_col(schema_name, table)
+            .unwrap_or("ctid")
+            .to_owned();
+        (Some(nnd_cte), match_col)
+    } else {
+        (None, target_columns[0].clone())
+    }
+}
+
 struct OnConflictStageSpec<'a> {
     schema_name: Option<String>,
     table: &'a str,
+    inserted_cols: &'a [String],
+    returning: &'a [ReturningItem],
     oc: &'a OnConflict,
     ctes: Vec<CustomCte>,
     src_cte: String,
+    nnd_cte: Option<String>,
     is_conflict: ProbeBool,
 }
 
@@ -359,20 +724,22 @@ fn push_targetless_on_conflict(catalog: &mut BranchCatalog, table: &str) {
 
 fn push_targeted_on_conflict_stage(
     spec: OnConflictStageSpec<'_>,
-    env: &NullabilityEnv<'_>,
+    env_schema: (&NullabilityEnv<'_>, &SchemaNullability),
     catalog: &mut BranchCatalog,
     plan: &mut ProbePlan,
 ) {
-    let mut probes: Vec<(usize, ProbeBool)> = Vec::new();
+    let (env, schema) = env_schema;
+    let mut stage = StageProbes::default();
     let cols_desc = spec.oc.target_columns.join(", ");
     let frag = format!("ON CONFLICT ({cols_desc})");
+    let not_conflict = ProbeBool::Not(Box::new(spec.is_conflict.clone()));
     catalog.push_sql(
-        &mut probes,
+        &mut stage.probes,
         SqlBranchKind::OnConflictOutcome,
         "inserted",
         frag.clone(),
         format!("ON CONFLICT ({cols_desc}) took INSERT path"),
-        ProbeBool::Not(Box::new(spec.is_conflict.clone())),
+        not_conflict.clone(),
     );
     extract_on_conflict_action_probes(
         &spec.oc.action,
@@ -381,28 +748,94 @@ fn push_targeted_on_conflict_stage(
         &spec.is_conflict,
         env,
         catalog,
-        &mut probes,
+        &mut stage,
     );
+    append_on_conflict_returning_probes(&spec, &not_conflict, env, catalog, &mut stage);
     let on_pairs = spec
         .oc
         .target_columns
         .iter()
         .map(|c| (c.clone(), c.clone()))
         .collect();
-    plan.stages.push(ProbeStage::DmlCustomCtes {
-        ctes: spec.ctes,
-        from_sql: CustomFrom::SrcLeftJoinTarget {
-            src_cte: spec.src_cte,
-            target_schema: spec.schema_name.clone(),
-            target_table: spec.table.to_owned(),
-            target_alias: spec.table.to_owned(),
-            on_pairs,
-            target_filter: None,
+    let stage_idx = plan.push_stage(
+        ProbeStage::DmlCustomCtes {
+            ctes: spec.ctes,
+            from_sql: CustomFrom::SrcLeftJoinTarget {
+                src_cte: spec.src_cte,
+                target_schema: spec.schema_name.clone(),
+                target_table: spec.table.to_owned(),
+                target_alias: spec.table.to_owned(),
+                on_pairs,
+                target_filter: None,
+                nnd_cte: spec.nnd_cte,
+            },
+            probes: stage.probes,
+            qualify: true,
+            table_aliases: Vec::new(),
+            default_schema: spec.schema_name,
         },
-        probes,
-        qualify: true,
-        table_aliases: Vec::new(),
-        default_schema: spec.schema_name,
+        stage.gates,
+    );
+    plan.collect_deferred_subqueries(stage.subqueries, stage_idx, schema, catalog);
+}
+
+fn append_on_conflict_returning_probes(
+    spec: &OnConflictStageSpec<'_>,
+    not_conflict: &ProbeBool,
+    env: &NullabilityEnv<'_>,
+    catalog: &mut BranchCatalog,
+    stage: &mut StageProbes,
+) {
+    if !has_returning_exprs(spec.returning) {
+        return;
+    }
+    let src_map = build_source_alias_map(spec.inserted_cols, "s");
+    let mut ret_stage = StageProbes::default();
+    {
+        let mut rctx = ExtractCtx {
+            env,
+            qualify: true,
+            skip_agg_internals: false,
+            catalog,
+            stage: &mut ret_stage,
+        };
+        for item in spec.returning {
+            if let ReturningItem::Expr { expr, .. } = item {
+                if expr_target_cols_available(expr, spec.table, &|c| src_map.contains_key(c)) {
+                    extract_expr_branches(expr, &[], &mut rctx);
+                }
+            }
+        }
+    }
+    if ret_stage.is_empty() {
+        return;
+    }
+    let upd_info = match &spec.oc.action {
+        OnConflictAction::DoUpdate { sets, where_clause } => {
+            let mut guards = vec![spec.is_conflict.clone()];
+            if let Some(wc) = where_clause {
+                guards.push(ProbeBool::IsTrue(rewrite_excluded_in_expr(wc, "s")));
+            }
+            Some((guards, build_update_post_map(sets, Some("s"))))
+        }
+        OnConflictAction::DoSelect { .. } => Some((vec![spec.is_conflict.clone()], HashMap::new())),
+        OnConflictAction::DoNothing => None,
+    };
+    append_transformed_stage(stage, ret_stage, |pb| {
+        let ins_pb = ProbeBool::guarded(
+            std::slice::from_ref(not_conflict),
+            rewrite_probe_bool_post_image(&pb, &[spec.table], &src_map, None),
+        );
+        match &upd_info {
+            Some((guards, post_map)) => {
+                let upd_pb = ProbeBool::guarded(
+                    guards,
+                    rewrite_probe_bool_post_image(&pb, &[spec.table], post_map, None),
+                );
+                ProbeBool::Or(vec![ins_pb, upd_pb])
+            }
+            None => ins_pb,
+        }
     });
 }
 
@@ -413,7 +846,7 @@ fn extract_on_conflict_action_probes(
     is_conflict: &ProbeBool,
     env: &NullabilityEnv<'_>,
     catalog: &mut BranchCatalog,
-    probes: &mut Vec<(usize, ProbeBool)>,
+    stage: &mut StageProbes,
 ) {
     match action {
         OnConflictAction::DoUpdate {
@@ -422,7 +855,7 @@ fn extract_on_conflict_action_probes(
         } => {
             let rewritten_wc = rewrite_excluded_in_expr(wc, "s");
             catalog.push_sql(
-                probes,
+                &mut stage.probes,
                 SqlBranchKind::OnConflictOutcome,
                 "conflict_updated",
                 frag,
@@ -433,7 +866,7 @@ fn extract_on_conflict_action_probes(
                 ),
             );
             catalog.push_sql(
-                probes,
+                &mut stage.probes,
                 SqlBranchKind::OnConflictOutcome,
                 "conflict_skipped",
                 frag,
@@ -446,8 +879,9 @@ fn extract_on_conflict_action_probes(
             let mut ctx = ExtractCtx {
                 env,
                 qualify: true,
+                skip_agg_internals: false,
                 catalog,
-                probes,
+                stage,
             };
             extract_clause_branches(
                 &rewritten_wc,
@@ -463,7 +897,7 @@ fn extract_on_conflict_action_probes(
             where_clause: None,
         } => {
             catalog.push_sql(
-                probes,
+                &mut stage.probes,
                 SqlBranchKind::OnConflictOutcome,
                 "conflicted",
                 frag,
@@ -473,14 +907,15 @@ fn extract_on_conflict_action_probes(
             let mut ctx = ExtractCtx {
                 env,
                 qualify: true,
+                skip_agg_internals: false,
                 catalog,
-                probes,
+                stage,
             };
             extract_conflict_set_exprs(sets, std::slice::from_ref(is_conflict), &mut ctx);
         }
         OnConflictAction::DoNothing | OnConflictAction::DoSelect { .. } => {
             catalog.push_sql(
-                probes,
+                &mut stage.probes,
                 SqlBranchKind::OnConflictOutcome,
                 "conflicted",
                 frag,
@@ -544,91 +979,177 @@ pub(crate) fn collect_merge_probe(
     let is_matched = ProbeBool::ColNotNull(Some("t".to_owned()), match_col);
     let not_matched = ProbeBool::Not(Box::new(is_matched.clone()));
 
-    let mut probes: Vec<(usize, ProbeBool)> = Vec::new();
-    {
-        let mut ctx = ExtractCtx {
-            env: &env,
-            qualify: true,
-            catalog,
-            probes: &mut probes,
-        };
-        collect_merge_clause_probes(stmt, &is_matched, &not_matched, &mut ctx);
-    }
-    if probes.is_empty() {
+    let mut stage = StageProbes::default();
+    collect_merge_clause_probes(stmt, &is_matched, &not_matched, &env, catalog, &mut stage);
+    if stage.is_empty() {
         return;
     }
     let src_cte = format!("_cov_mgsrc_{}", plan.stages.len());
-    plan.stages.push(ProbeStage::DmlCustomCtes {
-        ctes: vec![CustomCte::MergeSourceCte {
-            name: src_cte.clone(),
-            source: stmt.source.clone(),
-        }],
-        from_sql: CustomFrom::SrcLeftJoinTarget {
-            src_cte,
-            target_schema: stmt.target_schema.clone(),
-            target_table: stmt.target_table.clone(),
-            target_alias: "t".to_owned(),
-            on_pairs: stmt.on.clone(),
-            target_filter: stmt.target_filter.clone(),
+    let stage_idx = plan.push_stage(
+        ProbeStage::DmlCustomCtes {
+            ctes: vec![CustomCte::MergeSourceCte {
+                name: src_cte.clone(),
+                source: stmt.source.clone(),
+            }],
+            from_sql: CustomFrom::SrcLeftJoinTarget {
+                src_cte,
+                target_schema: stmt.target_schema.clone(),
+                target_table: stmt.target_table.clone(),
+                target_alias: "t".to_owned(),
+                on_pairs: stmt.on.clone(),
+                target_filter: stmt.target_filter.clone(),
+                nnd_cte: None,
+            },
+            probes: stage.probes,
+            qualify: true,
+            table_aliases,
+            default_schema: stmt.target_schema.clone(),
         },
-        probes,
-        qualify: true,
-        table_aliases,
-        default_schema: stmt.target_schema.clone(),
-    });
+        stage.gates,
+    );
+    plan.collect_deferred_subqueries(stage.subqueries, stage_idx, schema, catalog);
 }
 
 fn collect_merge_clause_probes(
     stmt: &MergeStmt,
     is_matched: &ProbeBool,
     not_matched: &ProbeBool,
-    ctx: &mut ExtractCtx<'_, '_>,
+    env: &NullabilityEnv<'_>,
+    catalog: &mut BranchCatalog,
+    stage: &mut StageProbes,
 ) {
-    if let Some(tf) = &stmt.target_filter {
-        extract_expr_branches(tf, &[], ctx);
-    }
-    for (i, clause) in stmt.clauses.iter().enumerate() {
-        let (outcome, cond_bool, desc) = if clause.matched {
-            (
-                format!("clause[{i}]:matched"),
-                is_matched.clone(),
-                format!("MERGE clause[{i}] WHEN MATCHED taken"),
-            )
-        } else {
-            (
-                format!("clause[{i}]:unmatched"),
-                not_matched.clone(),
-                format!("MERGE clause[{i}] WHEN NOT MATCHED taken"),
-            )
+    {
+        let mut ctx = ExtractCtx {
+            env,
+            qualify: true,
+            skip_agg_internals: false,
+            catalog,
+            stage,
         };
-        let frag = if clause.matched {
-            "WHEN MATCHED"
-        } else {
-            "WHEN NOT MATCHED"
-        };
-        ctx.catalog.push_sql(
-            ctx.probes,
-            SqlBranchKind::MergeArm,
-            outcome,
-            frag,
-            desc,
-            cond_bool.clone(),
-        );
-        match &clause.action {
-            MergeAction::Update { sets } => {
-                extract_merge_val_exprs(sets, std::slice::from_ref(&cond_bool), ctx);
+        if let Some(tf) = &stmt.target_filter {
+            extract_expr_branches(tf, &[], &mut ctx);
+        }
+        for (i, clause) in stmt.clauses.iter().enumerate() {
+            let (outcome, cond_bool, desc) = if clause.matched {
+                (
+                    format!("clause[{i}]:matched"),
+                    is_matched.clone(),
+                    format!("MERGE clause[{i}] WHEN MATCHED taken"),
+                )
+            } else {
+                (
+                    format!("clause[{i}]:unmatched"),
+                    not_matched.clone(),
+                    format!("MERGE clause[{i}] WHEN NOT MATCHED taken"),
+                )
+            };
+            let frag = if clause.matched {
+                "WHEN MATCHED"
+            } else {
+                "WHEN NOT MATCHED"
+            };
+            ctx.catalog.push_sql(
+                &mut ctx.stage.probes,
+                SqlBranchKind::MergeArm,
+                outcome,
+                frag,
+                desc,
+                cond_bool.clone(),
+            );
+            match &clause.action {
+                MergeAction::Update { sets } => {
+                    extract_merge_val_exprs(sets, std::slice::from_ref(&cond_bool), &mut ctx);
+                }
+                MergeAction::Insert { columns } => {
+                    extract_merge_val_exprs(columns, std::slice::from_ref(&cond_bool), &mut ctx);
+                }
+                MergeAction::Delete | MergeAction::DoNothing => {}
             }
-            MergeAction::Insert { columns } => {
-                extract_merge_val_exprs(columns, std::slice::from_ref(&cond_bool), ctx);
-            }
-            MergeAction::Delete | MergeAction::DoNothing => {}
         }
     }
-    for ret in &stmt.returning {
-        if let MergeReturningItem::Expr { expr, .. } = ret {
-            extract_expr_branches(expr, &[], ctx);
+    append_merge_returning_probes(stmt, is_matched, not_matched, env, catalog, stage);
+}
+
+fn append_merge_returning_probes(
+    stmt: &MergeStmt,
+    is_matched: &ProbeBool,
+    not_matched: &ProbeBool,
+    env: &NullabilityEnv<'_>,
+    catalog: &mut BranchCatalog,
+    stage: &mut StageProbes,
+) {
+    let mut ret_stage = StageProbes::default();
+    {
+        let mut rctx = ExtractCtx {
+            env,
+            qualify: true,
+            skip_agg_internals: false,
+            catalog,
+            stage: &mut ret_stage,
+        };
+        for ret in &stmt.returning {
+            if let MergeReturningItem::Expr { expr, .. } = ret {
+                extract_expr_branches(expr, &[], &mut rctx);
+            }
         }
     }
+    if ret_stage.is_empty() {
+        return;
+    }
+    let matched_arm = merge_clause_returning_arm(stmt.clauses.iter().find(|c| c.matched));
+    let unmatched_arm = merge_clause_returning_arm(stmt.clauses.iter().find(|c| !c.matched));
+    let target_rels = [stmt.target_table.as_str(), "t"];
+
+    append_transformed_stage(stage, ret_stage, |pb| {
+        let mut arms: Vec<ProbeBool> = Vec::with_capacity(2);
+        if let Some((act_name, col_map)) = &matched_arm {
+            let rewritten =
+                rewrite_probe_bool_post_image(&pb, &target_rels, col_map, Some(act_name));
+            arms.push(ProbeBool::guarded(
+                std::slice::from_ref(is_matched),
+                rewritten,
+            ));
+        }
+        if let Some((act_name, col_map)) = &unmatched_arm {
+            let rewritten =
+                rewrite_probe_bool_post_image(&pb, &target_rels, col_map, Some(act_name));
+            arms.push(ProbeBool::guarded(
+                std::slice::from_ref(not_matched),
+                rewritten,
+            ));
+        }
+        match arms.len() {
+            0 => ProbeBool::Not(Box::new(ProbeBool::True)),
+            1 => arms.into_iter().next().unwrap_or(ProbeBool::True),
+            _ => ProbeBool::Or(arms),
+        }
+    });
+}
+
+fn merge_clause_returning_arm(
+    clause: Option<&MergeClause>,
+) -> Option<(&'static str, HashMap<String, Expr>)> {
+    match &clause?.action {
+        MergeAction::Update { sets } => Some(("UPDATE", build_merge_val_map(sets))),
+        MergeAction::Insert { columns } => Some(("INSERT", build_merge_val_map(columns))),
+        MergeAction::Delete => Some(("DELETE", HashMap::new())),
+        MergeAction::DoNothing => None,
+    }
+}
+
+fn build_merge_val_map(items: &[(String, MergeValue)]) -> HashMap<String, Expr> {
+    let mut map = HashMap::with_capacity(items.len());
+    for (col, val) in items {
+        let expr = match val {
+            MergeValue::SourceCol(sc) => Expr::Column {
+                table: Some("s".to_owned()),
+                name: sc.clone(),
+            },
+            MergeValue::Expr(e) => e.clone(),
+        };
+        map.insert(col.clone(), expr);
+    }
+    map
 }
 
 fn extract_merge_val_exprs(
@@ -676,27 +1197,18 @@ pub(crate) fn write_custom_cte(w: &mut SqlWriter, cte: &CustomCte) {
                 }
             });
         }
+        CustomCte::NullsNotDistinctCheck {
+            name,
+            schema,
+            table,
+            target_columns,
+        } => write_nulls_not_distinct_cte(w, name, schema.as_deref(), table, target_columns),
         CustomCte::DupDetect {
             name,
             src_name,
             target_columns,
-        } => {
-            w.push_str(name);
-            w.push_str(" AS (\n  SELECT s.*, (");
-            w.write_sep(target_columns, " AND ", |w, c| {
-                w.push_str("s.");
-                w.push_str(&quote_ident(c));
-                w.push_str(" IS NOT NULL");
-            });
-            w.push_str(" AND row_number() OVER (PARTITION BY ");
-            w.write_sep(target_columns, ", ", |w, c| {
-                w.push_str("s.");
-                w.push_str(&quote_ident(c));
-            });
-            w.push_str(" ORDER BY s._cov_ord) > 1) AS _cov_dup\n  FROM ");
-            w.push_str(src_name);
-            w.push_str(" AS s\n)");
-        }
+            nnd_cte,
+        } => write_dup_detect_cte(w, name, src_name, target_columns, nnd_cte.as_deref()),
         CustomCte::MergeSourceCte { name, source } => {
             w.push_str(name);
             w.push_str(" AS (\n  SELECT * FROM ");
@@ -706,11 +1218,66 @@ pub(crate) fn write_custom_cte(w: &mut SqlWriter, cte: &CustomCte) {
     }
 }
 
+fn write_nulls_not_distinct_cte(
+    w: &mut SqlWriter,
+    name: &str,
+    schema: Option<&str>,
+    table: &str,
+    target_columns: &[String],
+) {
+    let mut sorted_cols = target_columns.to_vec();
+    sorted_cols.sort();
+    let col_vals: Vec<Value> = sorted_cols.into_iter().map(Value::Text).collect();
+    let qualified = qualify_table(schema, table);
+    w.push_str(name);
+    w.push_str(" AS (\n  SELECT EXISTS (\n    SELECT 1\n    FROM pg_catalog.pg_index AS _ix\n    WHERE _ix.indrelid = pg_catalog.to_regclass(");
+    w.push_param(Value::Text(qualified), PgType::Text);
+    w.push_str(")\n      AND _ix.indisunique\n      AND _ix.indnullsnotdistinct\n      AND _ix.indisvalid\n      AND (\n        SELECT array_agg(_a.attname::text ORDER BY _a.attname::text)\n        FROM unnest(_ix.indkey::int2[]) WITH ORDINALITY AS _u(attnum, ord)\n        JOIN pg_catalog.pg_attribute AS _a\n          ON _a.attrelid = _ix.indrelid AND _a.attnum = _u.attnum\n        WHERE _u.ord <= _ix.indnkeyatts\n      ) = ");
+    w.push_array_bind(Value::Array(PgType::Text, col_vals), &PgType::Text, None);
+    w.push_str("\n  ) AS nnd\n)");
+}
+
+fn write_dup_detect_cte(
+    w: &mut SqlWriter,
+    name: &str,
+    src_name: &str,
+    target_columns: &[String],
+    nnd_cte: Option<&str>,
+) {
+    w.push_str(name);
+    w.push_str(" AS (\n  SELECT s.*, (");
+    if nnd_cte.is_some() {
+        w.push_str("(_nnd.nnd OR (");
+    }
+    w.write_sep(target_columns, " AND ", |w, c| {
+        w.push_str("s.");
+        w.push_str(&quote_ident(c));
+        w.push_str(" IS NOT NULL");
+    });
+    if nnd_cte.is_some() {
+        w.push_str("))");
+    }
+    w.push_str(" AND row_number() OVER (PARTITION BY ");
+    w.write_sep(target_columns, ", ", |w, c| {
+        w.push_str("s.");
+        w.push_str(&quote_ident(c));
+    });
+    w.push_str(" ORDER BY s._cov_ord) > 1) AS _cov_dup\n  FROM ");
+    w.push_str(src_name);
+    w.push_str(" AS s");
+    if let Some(nnd) = nnd_cte {
+        w.push_str("\n  CROSS JOIN ");
+        w.push_str(nnd);
+        w.push_str(" AS _nnd");
+    }
+    w.push_str("\n)");
+}
+
 fn write_insert_many_source_cte(w: &mut SqlWriter, name: &str, stmt: &InsertManyStmt) {
     let needs_values = stmt
         .column_types
         .iter()
-        .any(|t| matches!(t, pgdorm_ir::PgType::Array(_)))
+        .any(|t| matches!(t, PgType::Array(_)))
         || stmt
             .column_defaults
             .iter()
@@ -782,6 +1349,12 @@ fn write_insert_many_source_cte(w: &mut SqlWriter, name: &str, stmt: &InsertMany
 
 pub(crate) fn write_custom_from(w: &mut SqlWriter, from: &CustomFrom) {
     match from {
+        CustomFrom::CteAlias { cte, alias } => {
+            w.push_str("\nFROM ");
+            w.push_str(cte);
+            w.push_str(" AS ");
+            w.push_str(&quote_ident(alias));
+        }
         CustomFrom::SrcLeftJoinTarget {
             src_cte,
             target_schema,
@@ -789,39 +1362,29 @@ pub(crate) fn write_custom_from(w: &mut SqlWriter, from: &CustomFrom) {
             target_alias,
             on_pairs,
             target_filter,
-        } => {
-            w.push_str("\nFROM ");
-            w.push_str(src_cte);
-            w.push_str(" AS s\nLEFT JOIN ");
-            w.push_str(&qualify_table(target_schema.as_deref(), target_table));
-            w.push_str(" AS ");
-            w.push_str(&quote_ident(target_alias));
-            w.push_str(" ON ");
-            w.write_sep(on_pairs, " AND ", |w, (tcol, scol)| {
-                w.push_str(&quote_ident(target_alias));
-                w.push_str(".");
-                w.push_str(&quote_ident(tcol));
-                w.push_str(" = s.");
-                w.push_str(&quote_ident(scol));
-            });
-            if let Some(tf) = target_filter {
-                w.push_str(" AND (");
-                w.write_expr(tf, 0, true);
-                w.push_str(")");
-            }
-        }
+            nnd_cte,
+        } => write_src_left_join_target(
+            w,
+            (src_cte, nnd_cte.as_deref()),
+            (target_schema.as_deref(), target_table, target_alias),
+            on_pairs,
+            target_filter.as_ref(),
+        ),
         CustomFrom::LateralParent {
             parent_schema,
             parent_table,
             parent_filter,
+            order_by,
+            limit,
         } => {
-            w.push_str("\nFROM ");
-            w.push_str(&qualify_table(parent_schema.as_deref(), parent_table));
-            w.push_str(" AS _p");
-            if let Some(pf) = parent_filter {
-                w.push_str("\nWHERE ");
-                w.write_expr(pf, 0, true);
-            }
+            write_lateral_parent_from(
+                w,
+                parent_schema.as_deref(),
+                parent_table,
+                parent_filter.as_ref(),
+                order_by,
+                *limit,
+            );
         }
         CustomFrom::LateralChildFilter {
             parent_schema,
@@ -831,19 +1394,124 @@ pub(crate) fn write_custom_from(w: &mut SqlWriter, from: &CustomFrom) {
             child_schema,
             child_table,
             child_fk,
+            order_by,
+            limit,
         } => {
-            w.push_str("\nFROM ");
-            w.push_str(&qualify_table(parent_schema.as_deref(), parent_table));
-            w.push_str(" AS _p\nJOIN ");
-            w.push_str(&qualify_table(child_schema.as_deref(), child_table));
-            w.push_str(" AS _c ON _c.");
-            w.push_str(&quote_ident(child_fk));
-            w.push_str(" = _p.");
-            w.push_str(&quote_ident(parent_key));
+            if limit.is_some() {
+                write_lateral_parent_from(
+                    w,
+                    parent_schema.as_deref(),
+                    parent_table,
+                    parent_filter.as_ref(),
+                    order_by,
+                    *limit,
+                );
+                w.push_str("\nJOIN ");
+                w.push_str(&qualify_table(child_schema.as_deref(), child_table));
+                w.push_str(" AS _c ON _c.");
+                w.push_str(&quote_ident(child_fk));
+                w.push_str(" = _p.");
+                w.push_str(&quote_ident(parent_key));
+            } else {
+                w.push_str("\nFROM ");
+                w.push_str(&qualify_table(parent_schema.as_deref(), parent_table));
+                w.push_str(" AS _p\nJOIN ");
+                w.push_str(&qualify_table(child_schema.as_deref(), child_table));
+                w.push_str(" AS _c ON _c.");
+                w.push_str(&quote_ident(child_fk));
+                w.push_str(" = _p.");
+                w.push_str(&quote_ident(parent_key));
+                if let Some(pf) = parent_filter {
+                    w.push_str("\nWHERE ");
+                    w.write_expr(pf, 0, true);
+                }
+            }
+        }
+    }
+}
+
+fn write_src_left_join_target(
+    w: &mut SqlWriter,
+    src: (&str, Option<&str>),
+    target: (Option<&str>, &str, &str),
+    on_pairs: &[(String, String)],
+    target_filter: Option<&Expr>,
+) {
+    let (src_cte, nnd_cte) = src;
+    let (target_schema, target_table, target_alias) = target;
+    w.push_str("\nFROM ");
+    w.push_str(src_cte);
+    w.push_str(" AS s");
+    if let Some(nnd) = nnd_cte {
+        w.push_str("\nCROSS JOIN ");
+        w.push_str(nnd);
+        w.push_str(" AS _nnd");
+    }
+    w.push_str("\nLEFT JOIN ");
+    w.push_str(&qualify_table(target_schema, target_table));
+    w.push_str(" AS ");
+    w.push_str(&quote_ident(target_alias));
+    w.push_str(" ON ");
+    if nnd_cte.is_some() {
+        w.push_str("((_nnd.nnd AND (");
+        write_on_pairs(w, target_alias, on_pairs, " IS NOT DISTINCT FROM ");
+        w.push_str(")) OR (NOT _nnd.nnd AND (");
+        write_on_pairs(w, target_alias, on_pairs, " = ");
+        w.push_str(")))");
+    } else {
+        write_on_pairs(w, target_alias, on_pairs, " = ");
+    }
+    if let Some(tf) = target_filter {
+        w.push_str(" AND (");
+        w.write_expr(tf, 0, true);
+        w.push_str(")");
+    }
+}
+
+fn write_on_pairs(w: &mut SqlWriter, target_alias: &str, pairs: &[(String, String)], op: &str) {
+    w.write_sep(pairs, " AND ", |w, (tcol, scol)| {
+        w.push_str(&quote_ident(target_alias));
+        w.push_str(".");
+        w.push_str(&quote_ident(tcol));
+        w.push_str(op);
+        w.push_str("s.");
+        w.push_str(&quote_ident(scol));
+    });
+}
+
+fn write_lateral_parent_from(
+    w: &mut SqlWriter,
+    parent_schema: Option<&str>,
+    parent_table: &str,
+    parent_filter: Option<&Expr>,
+    order_by: &[OrderBy],
+    limit: Option<i64>,
+) {
+    if let Some(lim) = limit {
+        w.push_str("\nFROM ");
+        w.with_indented_parens(|w| {
+            w.push_str("SELECT *\nFROM ");
+            w.push_str(&qualify_table(parent_schema, parent_table));
+            w.push_str(" AS _p");
             if let Some(pf) = parent_filter {
                 w.push_str("\nWHERE ");
                 w.write_expr(pf, 0, true);
             }
+            if !order_by.is_empty() {
+                w.push_str("\nORDER BY ");
+                w.write_order_by(order_by, OrderQualify::Fixed("_p"));
+            }
+            w.push_str("\nLIMIT ");
+            w.push_param(Value::Int8(lim), PgType::Int8);
+        });
+        w.push_str(" AS _p");
+    } else {
+        w.push_str("\nFROM ");
+        w.push_str(&qualify_table(parent_schema, parent_table));
+        w.push_str(" AS _p");
+        if let Some(pf) = parent_filter {
+            w.push_str("\nWHERE ");
+            w.write_expr(pf, 0, true);
         }
     }
 }

@@ -1657,3 +1657,938 @@ fn slot_substitution_excluded_rewriting_and_stage_edge_cases() {
     let jp = compile_coverage_probe(&QueryAst::Select(Box::new(json_sel)), &schema).unwrap();
     assert!(jp.branches.iter().any(|b| b.outcome == "unknown"));
 }
+
+#[test]
+fn soundness_3vl_nullability_and_short_circuit_gating() {
+    let schema = dorm_schema();
+    let i32_p = |n: i32| Expr::Param {
+        value: Value::Int4(n),
+        pg_type: PgType::Int4,
+    };
+    let txt_p = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+
+    // 1) Self-LEFT JOIN with alias must NOT nullify preserved left-side `room.name`.
+    let mut self_lj = base_select("room");
+    self_lj.joins.push(JoinClause {
+        kind: JoinKind::Left,
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        alias: Some("parent".into()),
+        condition: JoinCondition::On(vec![(
+            "room".into(),
+            "room_id".into(),
+            "parent".into(),
+            "room_id".into(),
+        )]),
+        extra_filter: None,
+        lateral_subquery: None,
+        unnest: None,
+    });
+    self_lj.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("room"), "name")),
+        op: BinOp::Eq,
+        right: Box::new(txt_p("Loft")),
+    });
+    let p_self_lj = compile_coverage_probe(&QueryAst::Select(Box::new(self_lj)), &schema).unwrap();
+    assert!(!p_self_lj
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"));
+
+    // 2) GROUPING SETS always-present NOT NULL col (`room_id`) + empty GROUPING SETS + concat_ws.
+    let mut gs = base_select("room");
+    gs.group_by = vec![
+        GroupByItem::Expr(col(Some("room"), "name")),
+        GroupByItem::Rollup(vec![col(Some("room"), "name")]),
+        GroupByItem::GroupingSets(vec![
+            vec![col(Some("room"), "room_id")],
+            vec![col(Some("room"), "room_id"), col(Some("room"), "capacity")],
+        ]),
+        GroupByItem::GroupingSets(Vec::new()),
+    ];
+    gs.having = Some(Expr::Binary {
+        left: Box::new(col(Some("room"), "room_id")),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(0)),
+    });
+    let p_gs = compile_coverage_probe(&QueryAst::Select(Box::new(gs)), &schema).unwrap();
+    assert!(!p_gs
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::HavingPredicate && b.outcome == "unknown"));
+
+    let mut cw_null = base_select("room");
+    cw_null.filter = Some(Expr::Binary {
+        left: Box::new(func(
+            "concat_ws",
+            vec![col(Some("room"), "notes"), col(Some("room"), "name")],
+        )),
+        op: BinOp::Eq,
+        right: Box::new(txt_p("x")),
+    });
+    let p_cw_null = compile_coverage_probe(&QueryAst::Select(Box::new(cw_null)), &schema).unwrap();
+    assert!(p_cw_null.branches.iter().any(|b| b.outcome == "unknown"));
+
+    let mut cw_nn = base_select("room");
+    cw_nn.filter = Some(Expr::Binary {
+        left: Box::new(func(
+            "concat_ws",
+            vec![txt_p("-"), col(Some("room"), "notes")],
+        )),
+        op: BinOp::Eq,
+        right: Box::new(txt_p("x")),
+    });
+    let p_cw_nn = compile_coverage_probe(&QueryAst::Select(Box::new(cw_nn)), &schema).unwrap();
+    assert!(!p_cw_nn.branches.iter().any(|b| b.outcome == "unknown"));
+
+    // 3) AND & OR short-circuit guards inside CASE WHEN + nested gated uncorrelated subqueries.
+    let mut inner_sub = base_select("booking");
+    inner_sub.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("booking"), "booking_id")),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(0)),
+    });
+    let mut mid_sub = base_select("resident");
+    mid_sub.filter = Some(Expr::Binary {
+        left: Box::new(Expr::Binary {
+            left: Box::new(col(Some("resident"), "resident_id")),
+            op: BinOp::Gt,
+            right: Box::new(i32_p(0)),
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::Binary {
+            left: Box::new(col(Some("resident"), "resident_id")),
+            op: BinOp::Lt,
+            right: Box::new(i32_p(100)),
+        }),
+    });
+    mid_sub.items.push(SelectItem::Expr {
+        expr: Expr::Case {
+            whens: vec![(
+                Expr::Binary {
+                    left: Box::new(col(Some("resident"), "resident_id")),
+                    op: BinOp::Gt,
+                    right: Box::new(i32_p(1)),
+                },
+                Expr::Exists {
+                    subquery: Box::new(inner_sub),
+                    negated: false,
+                },
+            )],
+            else_expr: Some(Box::new(Expr::Param {
+                value: Value::Bool(false),
+                pg_type: PgType::Bool,
+            })),
+        },
+        alias: Some("nested".into()),
+    });
+    let mut outer_sc = base_select("room");
+    outer_sc.items = vec![SelectItem::Expr {
+        expr: Expr::Case {
+            whens: vec![
+                (
+                    Expr::Binary {
+                        left: Box::new(Expr::Binary {
+                            left: Box::new(col(Some("room"), "capacity")),
+                            op: BinOp::Ne,
+                            right: Box::new(i32_p(0)),
+                        }),
+                        op: BinOp::And,
+                        right: Box::new(Expr::Binary {
+                            left: Box::new(func(
+                                "coalesce",
+                                vec![col(Some("room"), "notes"), txt_p("fb")],
+                            )),
+                            op: BinOp::Eq,
+                            right: Box::new(txt_p("x")),
+                        }),
+                    },
+                    i32_p(1),
+                ),
+                (
+                    Expr::Binary {
+                        left: Box::new(Expr::Binary {
+                            left: Box::new(col(Some("room"), "capacity")),
+                            op: BinOp::Eq,
+                            right: Box::new(i32_p(0)),
+                        }),
+                        op: BinOp::Or,
+                        right: Box::new(Expr::Exists {
+                            subquery: Box::new(mid_sub),
+                            negated: false,
+                        }),
+                    },
+                    i32_p(2),
+                ),
+            ],
+            else_expr: Some(Box::new(i32_p(0))),
+        },
+        alias: None,
+    }];
+    let p_sc = compile_coverage_probe(&QueryAst::Select(Box::new(outer_sc)), &schema).unwrap();
+    let sc_sql = &p_sc.probe_query.as_ref().unwrap().sql;
+    assert!(sc_sql.contains("IS NOT FALSE"));
+    assert!(sc_sql.contains("IS NOT TRUE"));
+    assert!(sc_sql.contains(".g[1]"));
+    assert!(sc_sql.contains("array_fill(false, ARRAY["));
+
+    // 4) Correlated subqueries referencing outer via ORDER BY, GROUP BY, QUALIFY, OVER, nested EXISTS, LATERAL.
+    let mut corr_outer = base_select("room");
+    corr_outer.table_alias = Some("r_out".into());
+    let mut sub_ob = base_select("booking");
+    sub_ob.order_by.push(OrderBy {
+        table: None,
+        column: String::new(),
+        descending: false,
+        nulls_first: false,
+        nulls_last: false,
+        expr: Some(Expr::Case {
+            whens: vec![(
+                Expr::Binary {
+                    left: Box::new(col(Some("booking"), "room_id")),
+                    op: BinOp::Eq,
+                    right: Box::new(col(Some("r_out"), "room_id")),
+                },
+                i32_p(0),
+            )],
+            else_expr: Some(Box::new(i32_p(1))),
+        }),
+    });
+    let mut sub_gb = base_select("booking");
+    sub_gb.group_by = vec![
+        GroupByItem::Expr(col(Some("booking"), "room_id")),
+        GroupByItem::Rollup(vec![col(Some("booking"), "booking_id")]),
+        GroupByItem::GroupingSets(vec![vec![col(Some("r_out"), "room_id")]]),
+    ];
+    let mut sub_q = base_select("booking");
+    sub_q.qualify = Some(Expr::Binary {
+        left: Box::new(Expr::Func(Box::new(FuncExpr {
+            name: FuncName::parse("row_number").unwrap(),
+            args: Vec::new(),
+            distinct: false,
+            order_by: Vec::new(),
+            within_group: Vec::new(),
+            filter: None,
+            over: Some(WindowSpec {
+                partition_by: vec![col(Some("r_out"), "room_id")],
+                order_by: Vec::new(),
+                frame: None,
+            }),
+        }))),
+        op: BinOp::Eq,
+        right: Box::new(i32_p(1)),
+    });
+    let mut nested_corr = base_select("resident");
+    nested_corr.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("resident"), "resident_id")),
+        op: BinOp::Eq,
+        right: Box::new(col(Some("r_out"), "room_id")),
+    });
+    let mut sub_nested = base_select("booking");
+    sub_nested.filter = Some(Expr::InSubquery {
+        expr: Box::new(col(Some("booking"), "booking_id")),
+        subquery: Box::new(nested_corr.clone()),
+        negated: false,
+    });
+    let mut sub_lat = base_select("booking");
+    sub_lat.joins.push(JoinClause {
+        kind: JoinKind::Left,
+        schema: None,
+        table: "lat".into(),
+        alias: Some("lat".into()),
+        condition: JoinCondition::None,
+        extra_filter: None,
+        lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(nested_corr)))),
+        unnest: None,
+    });
+    corr_outer.items = vec![
+        SelectItem::Expr {
+            expr: Expr::ScalarSubquery(Box::new(sub_ob)),
+            alias: None,
+        },
+        SelectItem::Expr {
+            expr: Expr::Exists {
+                subquery: Box::new(sub_gb),
+                negated: false,
+            },
+            alias: None,
+        },
+        SelectItem::Expr {
+            expr: Expr::Exists {
+                subquery: Box::new(sub_q),
+                negated: false,
+            },
+            alias: None,
+        },
+        SelectItem::Expr {
+            expr: Expr::Exists {
+                subquery: Box::new(sub_nested),
+                negated: false,
+            },
+            alias: None,
+        },
+        SelectItem::Expr {
+            expr: Expr::Exists {
+                subquery: Box::new(sub_lat),
+                negated: false,
+            },
+            alias: None,
+        },
+    ];
+    let p_corr = compile_coverage_probe(&QueryAst::Select(Box::new(corr_outer)), &schema).unwrap();
+    assert!(p_corr.branches.is_empty());
+}
+
+#[test]
+fn soundness_six_stage_select_distinct_qualify_and_join_on() {
+    let schema = dorm_schema();
+    let i32_p = |n: i32| Expr::Param {
+        value: Value::Int4(n),
+        pg_type: PgType::Int4,
+    };
+    let txt_p = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+
+    // 1) Aggregate internals inside HAVING, QUALIFY, and complex expressions (Between, AtTimeZone, Tuple, Cast, Window).
+    let filtered_cnt = Expr::Func(Box::new(FuncExpr {
+        name: FuncName::parse("count").unwrap(),
+        args: vec![Expr::Star],
+        distinct: false,
+        order_by: Vec::new(),
+        within_group: Vec::new(),
+        filter: Some(Box::new(Expr::Binary {
+            left: Box::new(col(Some("room"), "capacity")),
+            op: BinOp::Gt,
+            right: Box::new(i32_p(2)),
+        })),
+        over: None,
+    }));
+    let sum_case = func(
+        "sum",
+        vec![Expr::Case {
+            whens: vec![(
+                Expr::Binary {
+                    left: Box::new(col(Some("room"), "capacity")),
+                    op: BinOp::Gt,
+                    right: Box::new(i32_p(5)),
+                },
+                i32_p(1),
+            )],
+            else_expr: Some(Box::new(i32_p(0))),
+        }],
+    );
+    let mut agg_sel = base_select("room");
+    agg_sel.items = vec![
+        SelectItem::Expr {
+            expr: func("coalesce", vec![sum_case.clone(), i32_p(0)]),
+            alias: Some("sc".into()),
+        },
+        SelectItem::Expr {
+            expr: Expr::Between {
+                expr: Box::new(Expr::Cast {
+                    expr: Box::new(sum_case.clone()),
+                    pg_type: PgType::Int8,
+                }),
+                low: Box::new(i32_p(0)),
+                high: Box::new(i32_p(100)),
+                negated: false,
+            },
+            alias: None,
+        },
+        SelectItem::Expr {
+            expr: Expr::Tuple(vec![Expr::AtTimeZone {
+                expr: Box::new(Expr::Func(Box::new(FuncExpr {
+                    name: FuncName::parse("max").unwrap(),
+                    args: vec![col(Some("room"), "name")],
+                    distinct: false,
+                    order_by: Vec::new(),
+                    within_group: Vec::new(),
+                    filter: None,
+                    over: Some(WindowSpec {
+                        partition_by: vec![sum_case.clone()],
+                        order_by: vec![OrderBy {
+                            table: None,
+                            column: String::new(),
+                            descending: false,
+                            nulls_first: false,
+                            nulls_last: false,
+                            expr: Some(sum_case.clone()),
+                        }],
+                        frame: None,
+                    }),
+                }))),
+                tz: Box::new(txt_p("UTC")),
+            }]),
+            alias: None,
+        },
+    ];
+    agg_sel.group_by = vec![GroupByItem::Expr(col(Some("room"), "name"))];
+    agg_sel.having = Some(Expr::Binary {
+        left: Box::new(filtered_cnt.clone()),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(0)),
+    });
+    agg_sel.qualify = Some(Expr::Binary {
+        left: Box::new(col(None, "sc")),
+        op: BinOp::Gt,
+        right: Box::new(filtered_cnt),
+    });
+    agg_sel.order_by = vec![OrderBy {
+        table: Some("room".into()),
+        column: "name".into(),
+        descending: true,
+        nulls_first: true,
+        nulls_last: false,
+        expr: None,
+    }];
+    agg_sel.limit = Some(2);
+    let p_agg = compile_coverage_probe(&QueryAst::Select(Box::new(agg_sel)), &schema).unwrap();
+    let agg_sql = &p_agg.probe_query.as_ref().unwrap().sql;
+    assert!(agg_sql.contains("_cov_q_pass"));
+    assert!(agg_sql.contains("NULLS FIRST"));
+
+    // 2) SELECT DISTINCT with ORDER BY (both unbounded and LIMIT 1 -> projects user items).
+    let mut dist_lim = base_select("room");
+    dist_lim.items = vec![
+        SelectItem::Distinct(Vec::new()),
+        SelectItem::Column(SelectColumn {
+            table: Some("room".into()),
+            name: "name".into(),
+        }),
+        SelectItem::Expr {
+            expr: Expr::Case {
+                whens: vec![(
+                    Expr::Binary {
+                        left: Box::new(col(Some("room"), "capacity")),
+                        op: BinOp::Gt,
+                        right: Box::new(i32_p(3)),
+                    },
+                    txt_p("big"),
+                )],
+                else_expr: Some(Box::new(txt_p("small"))),
+            },
+            alias: Some("sz".into()),
+        },
+        SelectItem::Expr {
+            expr: col(Some("room"), "room_id"),
+            alias: Some("_c9".into()),
+        },
+    ];
+    dist_lim.order_by = vec![OrderBy {
+        table: Some("room".into()),
+        column: "name".into(),
+        descending: false,
+        nulls_first: false,
+        nulls_last: true,
+        expr: None,
+    }];
+    dist_lim.limit = Some(1);
+    let p_dl = compile_coverage_probe(&QueryAst::Select(Box::new(dist_lim)), &schema).unwrap();
+    let dl_sql = &p_dl.probe_query.as_ref().unwrap().sql;
+    assert!(dl_sql.contains("SELECT DISTINCT"));
+    assert!(dl_sql.contains("AS _cov_u1"));
+    assert!(dl_sql.contains("AS sz"));
+    assert!(dl_sql.contains("AS _cov_u3"));
+
+    // 3) ORDER BY CASE under GROUP BY + HAVING + LIMIT 1 (runs in WindowQualify without LIMIT!).
+    let mut ob_grp = base_select("room");
+    ob_grp.group_by = vec![GroupByItem::Expr(col(Some("room"), "name"))];
+    ob_grp.order_by = vec![OrderBy {
+        table: None,
+        column: String::new(),
+        descending: false,
+        nulls_first: false,
+        nulls_last: false,
+        expr: Some(Expr::Case {
+            whens: vec![(
+                Expr::Binary {
+                    left: Box::new(func("count", vec![Expr::Star])),
+                    op: BinOp::Gt,
+                    right: Box::new(i32_p(1)),
+                },
+                i32_p(1),
+            )],
+            else_expr: Some(Box::new(i32_p(2))),
+        }),
+    }];
+    ob_grp.limit = Some(1);
+    let p_ob = compile_coverage_probe(&QueryAst::Select(Box::new(ob_grp)), &schema).unwrap();
+    assert!(!p_ob.probe_query.as_ref().unwrap().sql.contains("LIMIT"));
+
+    // 4) LEFT JOIN ON CASE (OnExpr AND On(pairs) + extra_filter) -> pre-join CROSS JOIN probe!
+    let mut lj_on = base_select("room");
+    lj_on.joins.push(JoinClause {
+        kind: JoinKind::Left,
+        schema: Some("dorm".into()),
+        table: "booking".into(),
+        alias: None,
+        condition: JoinCondition::OnExpr(Expr::Binary {
+            left: Box::new(Expr::Binary {
+                left: Box::new(col(Some("room"), "room_id")),
+                op: BinOp::Eq,
+                right: Box::new(col(Some("booking"), "room_id")),
+            }),
+            op: BinOp::And,
+            right: Box::new(Expr::Case {
+                whens: vec![(
+                    Expr::Binary {
+                        left: Box::new(col(Some("booking"), "booking_id")),
+                        op: BinOp::Gt,
+                        right: Box::new(i32_p(0)),
+                    },
+                    Expr::Param {
+                        value: Value::Bool(true),
+                        pg_type: PgType::Bool,
+                    },
+                )],
+                else_expr: Some(Box::new(Expr::Param {
+                    value: Value::Bool(false),
+                    pg_type: PgType::Bool,
+                })),
+            }),
+        }),
+        extra_filter: Some(func(
+            "coalesce",
+            vec![col(Some("booking"), "notes"), txt_p("ok")],
+        )),
+        lateral_subquery: None,
+        unnest: None,
+    });
+    lj_on.joins.push(JoinClause {
+        kind: JoinKind::Left,
+        schema: Some("dorm".into()),
+        table: "resident".into(),
+        alias: Some("res".into()),
+        condition: JoinCondition::On(vec![
+            (
+                "room".into(),
+                "room_id".into(),
+                "res".into(),
+                "resident_id".into(),
+            ),
+            (
+                "room".into(),
+                "capacity".into(),
+                "res".into(),
+                "resident_id".into(),
+            ),
+        ]),
+        extra_filter: Some(Expr::Binary {
+            left: Box::new(func(
+                "nullif",
+                vec![col(Some("res"), "resident_id"), i32_p(0)],
+            )),
+            op: BinOp::Gt,
+            right: Box::new(i32_p(0)),
+        }),
+        lateral_subquery: None,
+        unnest: None,
+    });
+    let p_lj = compile_coverage_probe(&QueryAst::Select(Box::new(lj_on)), &schema).unwrap();
+    assert!(p_lj
+        .probe_query
+        .as_ref()
+        .unwrap()
+        .sql
+        .contains("CROSS JOIN"));
+}
+
+#[test]
+fn soundness_set_ops_recursive_cycle_and_bounded_lateral() {
+    let schema = dorm_schema();
+    let i32_p = |n: i32| Expr::Param {
+        value: Value::Int4(n),
+        pg_type: PgType::Int4,
+    };
+
+    // 1) EXCEPT ALL, INTERSECT ALL, UNION ALL LIMIT 1, UNION ALL LIMIT 0.
+    let mut left_s = base_select("room");
+    left_s.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("room"), "capacity")),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(5)),
+    });
+    let mut right_s = base_select("room");
+    right_s.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("room"), "capacity")),
+        op: BinOp::Le,
+        right: Box::new(i32_p(5)),
+    });
+    for (op, lim, expected_sql) in [
+        (SetOpKind::ExceptAll, None, "EXCEPT ALL"),
+        (SetOpKind::IntersectAll, None, "INTERSECT ALL"),
+        (SetOpKind::UnionAll, Some(1), "AS _cov_lc"),
+        (SetOpKind::UnionAll, Some(0), "NOT (true)"),
+    ] {
+        let ast = QueryAst::SetOp(Box::new(SetOpStmt {
+            op,
+            left: QueryAst::Select(Box::new(left_s.clone())),
+            right: QueryAst::Select(Box::new(right_s.clone())),
+            order_by: Vec::new(),
+            limit: lim,
+            tag: None,
+        }));
+        let p = compile_coverage_probe(&ast, &schema).unwrap();
+        assert!(p.probe_query.as_ref().unwrap().sql.contains(expected_sql));
+    }
+
+    // 2) WITH RECURSIVE joining CTE on schema-qualified table + CYCLE SetOp step.
+    let mut step_join = base_select("room");
+    step_join.joins.push(JoinClause {
+        kind: JoinKind::Inner,
+        schema: None,
+        table: "tree".into(),
+        alias: None,
+        condition: JoinCondition::On(vec![(
+            "room".into(),
+            "room_id".into(),
+            "tree".into(),
+            "room_id".into(),
+        )]),
+        extra_filter: None,
+        lateral_subquery: None,
+        unnest: None,
+    });
+    let mut step_setop = SetOpStmt {
+        op: SetOpKind::UnionAll,
+        left: QueryAst::Select(Box::new(step_join)),
+        right: QueryAst::Select(Box::new(SelectStmt {
+            schema: None,
+            table: "tree".into(),
+            table_alias: None,
+            is_cte_ref: true,
+            ..base_select("tree")
+        })),
+        order_by: Vec::new(),
+        limit: None,
+        tag: None,
+    };
+    step_setop.order_by.clear();
+    let with_ast = QueryAst::With(Box::new(WithStmt {
+        ctes: vec![CteDef {
+            name: "tree".into(),
+            columns: vec!["room_id".into(), "name".into()],
+            recursive: true,
+            materialized: None,
+            base: QueryAst::Select(Box::new(base_select("room"))),
+            recursive_step: Some((true, QueryAst::SetOp(Box::new(step_setop)))),
+            search: None,
+            cycle: Some(CteCycle {
+                columns: vec!["room_id".into()],
+                set_column: "is_cycle".into(),
+                using_column: "path".into(),
+            }),
+        }],
+        main: QueryAst::Select(Box::new(SelectStmt {
+            schema: None,
+            table: "tree".into(),
+            table_alias: None,
+            is_cte_ref: true,
+            ..base_select("tree")
+        })),
+        tag: None,
+    }));
+    let p_rec = compile_coverage_probe(&with_ast, &schema).unwrap();
+    let rec_sql = &p_rec.probe_query.as_ref().unwrap().sql;
+    assert!(!rec_sql.contains("dorm.tree"));
+    assert!(rec_sql.contains("_cov_nc_tree"));
+
+    // 3) LateralJsonb with LIMIT + ORDER BY + parent_filter + child_filter.
+    let lat = QueryAst::LateralJsonb(Box::new(LateralJsonbStmt {
+        parent_schema: Some("dorm".into()),
+        parent_table: "room".into(),
+        parent_cols: vec!["room_id".into()],
+        parent_key: "room_id".into(),
+        child_schema: Some("dorm".into()),
+        child_table: "booking".into(),
+        child_fk: "room_id".into(),
+        json_fields: vec![("id".into(), "booking_id".into())],
+        alias: "bs".into(),
+        child_order_by: Vec::new(),
+        parent_filter: Some(Expr::Binary {
+            left: Box::new(col(Some("room"), "capacity")),
+            op: BinOp::Gt,
+            right: Box::new(i32_p(0)),
+        }),
+        child_filter: Some(Expr::Binary {
+            left: Box::new(col(Some("booking"), "booking_id")),
+            op: BinOp::Gt,
+            right: Box::new(i32_p(0)),
+        }),
+        order_by: vec![OrderBy {
+            table: None,
+            column: "room_id".into(),
+            descending: false,
+            nulls_first: false,
+            nulls_last: false,
+            expr: None,
+        }],
+        limit: Some(1),
+        tag: None,
+        use_json: false,
+    }));
+    let p_lat = compile_coverage_probe(&lat, &schema).unwrap();
+    let lat_sql = &p_lat.probe_query.as_ref().unwrap().sql;
+    assert!(lat_sql.contains("ORDER BY _p.room_id ASC"));
+    assert!(lat_sql.contains("LIMIT $"));
+}
+
+#[test]
+fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
+    let schema = dorm_schema();
+    let i32_p = |n: i32| Expr::Param {
+        value: Value::Int4(n),
+        pg_type: PgType::Int4,
+    };
+    let txt_p = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+    let ret_case = |col_name: &str| ReturningItem::Expr {
+        expr: Expr::Case {
+            whens: vec![(
+                Expr::Binary {
+                    left: Box::new(col(Some("room"), col_name)),
+                    op: BinOp::Gt,
+                    right: Box::new(i32_p(50)),
+                },
+                txt_p("hi"),
+            )],
+            else_expr: Some(Box::new(txt_p("lo"))),
+        },
+        alias: None,
+    };
+
+    // 1) UPDATE ... RETURNING post-image (Param + Expr sets + EqIsTrue/And/Or/Not coverage).
+    let upd = QueryAst::Update(Box::new(UpdateStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        sets: vec![
+            (
+                "capacity".into(),
+                UpdateValue::Param(Value::Int4(100), PgType::Int4),
+            ),
+            (
+                "notes".into(),
+                UpdateValue::Expr(func(
+                    "coalesce",
+                    vec![col(Some("room"), "notes"), txt_p("n")],
+                )),
+            ),
+        ],
+        from: Vec::new(),
+        filter: Some(Expr::Binary {
+            left: Box::new(col(Some("room"), "room_id")),
+            op: BinOp::Eq,
+            right: Box::new(i32_p(1)),
+        }),
+        returning: vec![
+            ret_case("capacity"),
+            ReturningItem::Expr {
+                expr: func("nullif", vec![col(Some("room"), "notes"), txt_p("x")]),
+                alias: None,
+            },
+        ],
+        tag: None,
+    }));
+    let p_upd = compile_coverage_probe(&upd, &schema).unwrap();
+    assert!(p_upd
+        .probe_query
+        .as_ref()
+        .unwrap()
+        .sql
+        .contains("CASE WHEN"));
+
+    // 2) Plain INSERT, INSERT MANY, INSERT FROM SELECT with RETURNING CASE.
+    let ins_ret = QueryAst::Insert(Box::new(InsertStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["room_id".into(), "capacity".into(), "notes".into()],
+        values: vec![
+            InsertValue::Param(Value::Int8(1), PgType::Int8),
+            InsertValue::ParamSlot("cap".into(), PgType::Int4),
+            InsertValue::Expr(txt_p("hi")),
+        ],
+        on_conflict: None,
+        returning: vec![
+            ret_case("capacity"),
+            ret_case("unlisted_col"),
+            ReturningItem::Expr {
+                expr: Expr::Between {
+                    expr: Box::new(col(Some("room"), "capacity")),
+                    low: Box::new(i32_p(0)),
+                    high: Box::new(i32_p(99)),
+                    negated: false,
+                },
+                alias: None,
+            },
+            ReturningItem::Expr {
+                expr: Expr::Tuple(vec![Expr::AtTimeZone {
+                    expr: Box::new(Expr::Cast {
+                        expr: Box::new(col(Some("room"), "notes")),
+                        pg_type: PgType::Text,
+                    }),
+                    tz: Box::new(txt_p("UTC")),
+                }]),
+                alias: None,
+            },
+        ],
+        tag: None,
+    }));
+    let p_ir = compile_coverage_probe(&ins_ret, &schema).unwrap();
+    assert!(p_ir
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::CaseArm));
+
+    let im_ret = QueryAst::InsertMany(Box::new(InsertManyStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["room_id".into(), "capacity".into()],
+        column_types: vec![PgType::Int8, PgType::Int4],
+        column_arrays: vec![vec![Value::Int8(1)], vec![Value::Int4(100)]],
+        column_defaults: Vec::new(),
+        on_conflict: None,
+        returning: vec![ret_case("capacity")],
+        tag: None,
+    }));
+    let p_imr = compile_coverage_probe(&im_ret, &schema).unwrap();
+    assert!(p_imr
+        .probe_query
+        .as_ref()
+        .unwrap()
+        .sql
+        .contains("FROM _cov_msrc_0 AS s"));
+
+    let ifs_ret = QueryAst::InsertFromSelect(Box::new(InsertFromSelectStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["room_id".into(), "capacity".into()],
+        source: QueryAst::Select(Box::new(base_select("room"))),
+        on_conflict: None,
+        returning: vec![ret_case("capacity")],
+        tag: None,
+    }));
+    let p_ifsr = compile_coverage_probe(&ifs_ret, &schema).unwrap();
+    assert!(p_ifsr
+        .probe_query
+        .as_ref()
+        .unwrap()
+        .sql
+        .contains("FROM _cov_ssrc_0 AS s"));
+
+    // 3) ON CONFLICT on nullable column `notes` (NULLS NOT DISTINCT check + RETURNING across DO NOTHING / DO UPDATE / DO SELECT).
+    for action in [
+        OnConflictAction::DoNothing,
+        OnConflictAction::DoSelect { lock: None },
+        OnConflictAction::DoUpdate {
+            sets: vec![(
+                "capacity".into(),
+                UpdateValue::Expr(Expr::Excluded("capacity".into())),
+            )],
+            where_clause: Some(Box::new(Expr::Binary {
+                left: Box::new(col(Some("room"), "capacity")),
+                op: BinOp::Lt,
+                right: Box::new(Expr::Excluded("capacity".into())),
+            })),
+        },
+    ] {
+        let im_nnd = QueryAst::InsertMany(Box::new(InsertManyStmt {
+            schema: Some("dorm".into()),
+            table: "room".into(),
+            columns: vec!["notes".into(), "capacity".into()],
+            column_types: vec![PgType::Text, PgType::Int4],
+            column_arrays: vec![
+                vec![Value::Null, Value::Null],
+                vec![Value::Int4(10), Value::Int4(20)],
+            ],
+            column_defaults: Vec::new(),
+            on_conflict: Some(OnConflict {
+                target_columns: vec!["notes".into()],
+                action,
+            }),
+            returning: vec![ret_case("capacity")],
+            tag: None,
+        }));
+        let p_nnd = compile_coverage_probe(&im_nnd, &schema).unwrap();
+        let sql = &p_nnd.probe_query.as_ref().unwrap().sql;
+        assert!(sql.contains("indnullsnotdistinct"));
+        assert!(sql.contains("IS NOT DISTINCT FROM"));
+    }
+
+    // 4) MERGE RETURNING: (Update + DoNothing), (Delete + Insert + merge_action()), (DoNothing + DoNothing).
+    for clauses in [
+        vec![
+            MergeClause {
+                matched: true,
+                action: MergeAction::Update {
+                    sets: vec![
+                        ("notes".into(), MergeValue::Expr(txt_p("VIP"))),
+                        ("capacity".into(), MergeValue::SourceCol("capacity".into())),
+                    ],
+                },
+            },
+            MergeClause {
+                matched: false,
+                action: MergeAction::DoNothing,
+            },
+        ],
+        vec![
+            MergeClause {
+                matched: true,
+                action: MergeAction::Delete,
+            },
+            MergeClause {
+                matched: false,
+                action: MergeAction::Insert {
+                    columns: vec![("notes".into(), MergeValue::SourceCol("notes".into()))],
+                },
+            },
+        ],
+        vec![
+            MergeClause {
+                matched: true,
+                action: MergeAction::DoNothing,
+            },
+            MergeClause {
+                matched: false,
+                action: MergeAction::DoNothing,
+            },
+        ],
+    ] {
+        let mg = QueryAst::Merge(Box::new(MergeStmt {
+            target_schema: Some("dorm".into()),
+            target_table: "room".into(),
+            source: MergeSource::Table {
+                schema: None,
+                table: "staging".into(),
+                is_temp: true,
+            },
+            on: vec![("room_id".into(), "room_id".into())],
+            target_filter: None,
+            clauses,
+            returning: vec![MergeReturningItem::Expr {
+                expr: Expr::Case {
+                    whens: vec![(
+                        Expr::Binary {
+                            left: Box::new(func("merge_action", Vec::new())),
+                            op: BinOp::Eq,
+                            right: Box::new(txt_p("UPDATE")),
+                        },
+                        col(Some("room"), "notes"),
+                    )],
+                    else_expr: Some(Box::new(txt_p("other"))),
+                },
+                alias: None,
+            }],
+            tag: None,
+        }));
+        let p_mg = compile_coverage_probe(&mg, &schema).unwrap();
+        assert!(p_mg.probe_query.is_some());
+    }
+}
