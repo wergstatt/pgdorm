@@ -1,4 +1,4 @@
-"""Savepoint isolation, error fidelity, PgBouncer/ReadPool safety, and trace invariance for SQL AST branch coverage."""
+"""Savepoint isolation, error fidelity, PgBouncer/ReadPool safety, and trace invariance."""
 
 import asyncio
 import json
