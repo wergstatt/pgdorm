@@ -1,35 +1,36 @@
 # `pgdorm` Test Suite
 
-Every claim pgdorm makes is a test: the SQL it emits, the round trips it needs, the migrations it plans and the examples in the docs. Nothing is mocked; anything that talks to a database talks to a real PostgreSQL server.
+Every claim `pgdorm` makes is a test: the SQL it emits, the round trips it needs, the query plans it chooses, the migrations it plans, and the examples in the docs. Nothing is mocked — the 4-tier verification pyramid (`unit`, `integration`, `docs`, and `typing` + `architecture`) runs against live PostgreSQL 18/19 and PgBouncer, shares one canonical Dormitory schema (`examples/schema/` via `tests/test_support/dorm.py`), and dogfoods Structural SQL AST Branch Coverage (`--pgdorm-sql-cov`, enforced at `>= 95%` by `sql-coverage-combine`) alongside 100% Python branch coverage and 4-crate cross-FFI Rust LLVM coverage.
 
 ## Running the tests
 
 | Goal | Command |
 | :--- | :--- |
-| Quick check, no database | `uv run --no-sync pytest -m "unit or typing or architecture"` |
-| Everything except docs and cases | `uv run --no-sync pytest -m "not docs and not cases"` |
-| Tutorials and real-app cases | `uv run --no-sync pytest -m "docs or cases"` |
+| Quick check, no database | `uv run --no-sync pytest -m "unit or typing or architecture" --snapshot-warn-unused` |
+| Live PostgreSQL integration + SQL AST branch coverage | `uv run --no-sync pytest -n 4 --pg=19 -m integration --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm` |
+| Tutorials & docs (`__wire__/` + `__probes__/` SQL) | `uv run --no-sync pytest -m docs` |
+| Full pre-push DAG (100% Py, `>= 95%` `sql-coverage-combine`, Rust LLVM) | `uv run --no-sync python tools/verify.py --stage pre-push` |
 | Refresh this page | `uv run --no-sync pytest --update-readmes` |
 
-Tests that need PostgreSQL start a throwaway container on their own.
+Tests that need PostgreSQL start a throwaway container on their own (pass `--pg=18,19` and `--pgbouncer` for the full server/pooler matrix).
 
 ## What each kind of test proves
 
 | Folder | Marker | Needs PostgreSQL | Proves that… | Modules |
 | :--- | :--- | :---: | :--- | :---: |
 | [`tests/unit/`](./unit/) | `unit` | no | Pure logic: SQL compilation, schema rules, migration planning | 67 |
-| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against a real PostgreSQL server, directly and behind PgBouncer | 117 |
-| [`tests/docs/`](./docs/) | `docs` | yes | Every tutorial runs and prints exactly what the docs claim, SQL included | 3 |
+| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against live PostgreSQL 18/19, directly and behind PgBouncer, with 1-RTT, `EXPLAIN`, and SQL AST branch coverage proofs | 117 |
+| [`tests/docs/`](./docs/) | `docs` | yes | Every tutorial runs and prints exactly what the docs claim, live `__wire__/` and `__probes__/` SQL included | 3 |
 | [`tests/compat/`](./compat/) | `unit` | no | Older release snapshots still load and diff | 1 |
 | [`tests/typing/`](./typing/) | `typing` | no | Correct code type-checks; wrong code is rejected | 2 |
 | [`tests/architecture/`](./architecture/) | `architecture` | no | Layering, size budgets and repository-wide rules hold | 9 |
-| [`tests/test_support/`](./test_support/) | `—` | — | Shared fixtures, seed data and database helpers (no tests) | 9 |
+| [`tests/test_support/`](./test_support/) | `—` | — | Shared Dormitory schema (`dorm.py`), fixtures, seed data and database helpers (no tests) | 9 |
 
 ## Where the code lives
 
 ![Codebase SLOC breakdown](../docs/assets/art/diagrams/codebase_loc.svg)
 
-*Non-blank, non-comment lines. The inner ring groups the repository; the outer ring splits it further. Both the library and its tests are split into the ORM (model, query, runtime) and the migration engine (`migrate`). Rust test code includes inline `#[cfg(test)]` blocks. Refresh with `uv run --no-sync python tools/archmap loc-chart`.*
+*Non-blank, non-comment SLOC across the repository. The inner ring splits production code into **Rust** (`crates/*/src/`) and **Python** (`python/pgdorm/` plus `python/_pgdorm_pytest/`) alongside Tests, Docs & Examples, and Tools & Bench; the outer ring breaks each down further and surfaces **SQL branch coverage** across Rust, Python, and the test suite (inline Rust `#[cfg(test)]` blocks are counted under Tests). Refresh with `uv run --no-sync python tools/archmap loc-chart`.*
 
 ## Rules the repository enforces
 
