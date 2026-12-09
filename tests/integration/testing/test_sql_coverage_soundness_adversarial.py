@@ -259,14 +259,6 @@ async def test_3vl_outer_joins_nullify_not_null_columns(dorm_db: TestDB) -> None
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: NullabilityEnv::from_select inserts bare j.table into nullable_relations "
-        "on self-LEFT JOIN with alias, polluting the preserved left-side NOT NULL columns with "
-        "impossible `unknown` branches"
-    ),
-)
 async def test_3vl_self_left_join_must_not_pollute_left_table_nullability(dorm_db: TestDB) -> None:
     root = await dorm_db.one(
         pg.insert(Region).values(Region(code="WORLD", name="World")).returning(Region)
@@ -354,14 +346,6 @@ async def test_3vl_rollup_cube_grouping_sets_nullify_not_null_columns(dorm_db: T
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: NullabilityEnv::with_grouping_nulls marks every column mentioned in "
-        "GROUPING SETS as nullable even when a NOT NULL column appears in every grouping set, "
-        "emitting an unreachable `unknown` branch"
-    ),
-)
 async def test_3vl_grouping_sets_always_present_not_null_col_no_impossible_unknown(
     dorm_db: TestDB,
 ) -> None:
@@ -393,14 +377,6 @@ async def test_3vl_grouping_sets_always_present_not_null_col_no_impossible_unkno
     assert "unknown" not in having_hits
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: func_can_be_null classifies `concat_ws` as unconditionally non-null, "
-        "omitting the `unknown` outcome even though PostgreSQL returns NULL when the separator "
-        "argument is NULL"
-    ),
-)
 async def test_3vl_concat_ws_nullable_separator_emits_unknown(dorm_db: TestDB) -> None:
     await dorm_db.one(
         pg.insert(Guest).values(_guest("cw@savanna.org", phone=None)).returning(Guest)
@@ -565,14 +541,6 @@ async def test_short_circuit_case_coalesce_nullif_div_by_zero(dorm_db: TestDB) -
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: extract_expr_branches does not guard RHS of AND/OR with short-circuit "
-        "guards inside CASE WHEN conditions, causing a PostgreSQL 22012 division-by-zero probe "
-        "crash when PostgreSQL short-circuits"
-    ),
-)
 async def test_short_circuit_and_inside_case_condition_div_by_zero(dorm_db: TestDB) -> None:
     await dorm_db.one(
         pg.insert(Guest)
@@ -595,13 +563,6 @@ async def test_short_circuit_and_inside_case_condition_div_by_zero(dorm_db: Test
     assert q.probe_errors == ()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: extract_expr_branches does not guard RHS of AND/OR inside CASE WHEN "
-        "conditions, falsely marking a short-circuited COALESCE arm as covered"
-    ),
-)
 async def test_short_circuit_and_inside_case_condition_false_positive_hit(dorm_db: TestDB) -> None:
     await dorm_db.one(
         pg.insert(Guest)
@@ -627,14 +588,6 @@ async def test_short_circuit_and_inside_case_condition_false_positive_hit(dorm_d
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: extract_expr_branches pushes uncorrelated subqueries unconditionally "
-        "ignoring enclosing short-circuit guards, marking subquery branches covered even when "
-        "PostgreSQL short-circuits and never executes the subquery"
-    ),
-)
 async def test_short_circuit_uncorrelated_subquery_inside_untaken_branch(dorm_db: TestDB) -> None:
     await dorm_db.one(pg.insert(Dormitory).values(_dorm("LIS")).returning(Dormitory))
     await dorm_db.one(
@@ -741,13 +694,6 @@ async def test_select_stage3_agg_filter_and_arg_guarding(dorm_db: TestDB) -> Non
     assert _hits_by_outcome(q, SqlBranchKind.HAVING_PREDICATE) == {"true": False, "false": True}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: GroupedSelect stage (write_grouped_stage) omits HAVING and LIMIT, "
-        "falsely marking post-aggregate SELECT-list CASE arms covered on filtered-out groups"
-    ),
-)
 async def test_select_post_agg_case_must_respect_having(dorm_db: TestDB) -> None:
     await dorm_db.all(
         pg.insert_many(
@@ -775,13 +721,6 @@ async def test_select_post_agg_case_must_respect_having(dorm_db: TestDB) -> None
     assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": False}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: GroupedSelect stage omits HAVING, causing a 22012 division-by-zero probe "
-        "crash when HAVING guards a post-aggregate division in the SELECT list"
-    ),
-)
 async def test_select_post_agg_case_having_div_by_zero_guard(dorm_db: TestDB) -> None:
     await dorm_db.all(
         pg.insert_many(
@@ -811,13 +750,6 @@ async def test_select_post_agg_case_having_div_by_zero_guard(dorm_db: TestDB) ->
     assert q.probe_errors == ()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: collect_select_items_probes routes COALESCE(sum(CASE ...), 0) into "
-        "GroupedSelect, emitting ungrouped column probes inside GROUP BY and failing with PG 42803"
-    ),
-)
 async def test_select_coalesce_wrapping_agg_with_row_level_case(dorm_db: TestDB) -> None:
     await dorm_db.all(
         pg.insert_many(
@@ -843,13 +775,6 @@ async def test_select_coalesce_wrapping_agg_with_row_level_case(dorm_db: TestDB)
     assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": True}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: HAVING containing aggregate FILTER (WHERE <row_col>) extracts row-level "
-        "AggFilterPredicate probes into GroupedSelect (GROUP BY), failing with PG 42803"
-    ),
-)
 async def test_select_having_with_agg_filter_must_not_probe_error(dorm_db: TestDB) -> None:
     await dorm_db.all(
         pg.insert_many(
@@ -877,13 +802,6 @@ async def test_select_having_with_agg_filter_must_not_probe_error(dorm_db: TestD
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: WindowQualify stage omits LIMIT/OFFSET/QUALIFY, so a window-bearing "
-        "SELECT-list CASE runs on row 2 excluded by LIMIT 1 and falsely marks `else` covered"
-    ),
-)
 async def test_select_window_case_must_respect_limit(dorm_db: TestDB) -> None:
     await dorm_db.all(
         pg.insert_many(
@@ -912,13 +830,6 @@ async def test_select_window_case_must_respect_limit(dorm_db: TestDB) -> None:
     assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": False}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: write_bounded_select_inner emits `SELECT DISTINCT (<probe_bools>) ... "
-        "ORDER BY <user_col>` without projecting ORDER BY columns, crashing with PG 42P10"
-    ),
-)
 async def test_select_distinct_with_order_by_must_not_probe_error(dorm_db: TestDB) -> None:
     await dorm_db.all(
         pg.insert_many(
@@ -946,13 +857,6 @@ async def test_select_distinct_with_order_by_must_not_probe_error(dorm_db: TestD
     assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": True}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: write_bounded_stage only projects `_c0..` and hoisted window columns "
-        "inside `_cov_q`, failing with PG 42703 when QUALIFY also references a plain table column"
-    ),
-)
 async def test_select_qualify_with_non_window_predicate_and_stage6_case(dorm_db: TestDB) -> None:
     await dorm_db.all(
         pg.insert_many(
@@ -983,13 +887,6 @@ async def test_select_qualify_with_non_window_predicate_and_stage6_case(dorm_db:
     assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": False}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: collect_select_probe puts ORDER BY expressions into BoundedProj (after "
-        "LIMIT 1), missing CASE arms PostgreSQL actually evaluated on rows 2..N while sorting"
-    ),
-)
 async def test_select_order_by_case_under_limit_must_capture_all_sorted_rows(
     dorm_db: TestDB,
 ) -> None:
@@ -1091,13 +988,6 @@ async def test_subqueries_lateral_and_set_ops_soundness(dorm_db: TestDB) -> None
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: collect_set_op_probe emits set-semantics EXCEPT for EXCEPT ALL, "
-        "falsely marking `kept=False` when bag-semantics EXCEPT ALL actually returns rows"
-    ),
-)
 async def test_set_op_except_all_bag_semantics_soundness(dorm_db: TestDB) -> None:
     await dorm_db.all(
         pg.insert_many(
@@ -1197,14 +1087,6 @@ async def test_with_recursive_search_and_cycle_soundness(dorm_db: TestDB) -> Non
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: write_flat_select_stage sets w.default_schema to the table's schema "
-        "(`core`), causing write_join_clause on a CTE join inside a recursive step to emit "
-        "`JOIN core.<cte_name>` and fail with PG 42P01"
-    ),
-)
 async def test_with_recursive_step_joining_cte_schema_qualifies_cte_name(dorm_db: TestDB) -> None:
     r0 = await dorm_db.one(
         pg.insert(Region).values(Region(code="SC0", name="Root")).returning(Region)
@@ -1233,14 +1115,6 @@ async def test_with_recursive_step_joining_cte_schema_qualifies_cte_name(dorm_db
     assert q.probe_errors == ()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: collect_with_probe probes the recursive step against the full final CTE "
-        "including `is_cycle = true` rows that PostgreSQL's CYCLE clause never feeds back into "
-        "the working table, falsely marking unreachable step branches as covered"
-    ),
-)
 async def test_with_recursive_cycle_step_probe_must_not_feed_cycle_rows(dorm_db: TestDB) -> None:
     r0 = await dorm_db.one(
         pg.insert(Region).values(Region(code="CY0", name="Root")).returning(Region)
@@ -1294,13 +1168,6 @@ async def test_with_recursive_cycle_step_probe_must_not_feed_cycle_rows(dorm_db:
     assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": False, "else": True}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: collect_lateral_jsonb_probe ignores `stmt.limit` / `stmt.order_by`, "
-        "falsely marking `JoinMatch:unmatched` covered from parent rows excluded by LIMIT 1"
-    ),
-)
 async def test_lateral_jsonb_limit_must_bound_join_match(dorm_db: TestDB) -> None:
     d1, _d2 = await dorm_db.all(
         pg.insert_many(Dormitory, [_dorm("L1"), _dorm("L2")]).returning(Dormitory)
@@ -1331,13 +1198,6 @@ async def test_lateral_jsonb_limit_must_bound_join_match(dorm_db: TestDB) -> Non
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: collect_set_op_probe ignores `SetOpStmt.limit`, probing the unexecuted "
-        "right arm of `UNION ALL ... LIMIT 1` and falsely marking `right_non_empty=True`"
-    ),
-)
 async def test_set_op_union_all_limit_must_not_probe_unexecuted_right_arm(dorm_db: TestDB) -> None:
     await dorm_db.all(
         pg.insert_many(
@@ -1362,13 +1222,6 @@ async def test_set_op_union_all_limit_must_not_probe_unexecuted_right_arm(dorm_d
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: collect_join_and_where_probes evaluates JOIN ON CASE expressions in "
-        "FlatSelect after LEFT JOIN null-extension, falsely marking `else` hit on unmatched rows"
-    ),
-)
 async def test_left_join_on_case_must_not_evaluate_on_null_extended_rows(dorm_db: TestDB) -> None:
     d1, _d2 = await dorm_db.all(
         pg.insert_many(Dormitory, [_dorm("J1"), _dorm("J2")]).returning(Dormitory)
@@ -1391,13 +1244,6 @@ async def test_left_join_on_case_must_not_evaluate_on_null_extended_rows(dorm_db
     assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": False}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: chained `LEFT JOIN B ... RIGHT JOIN C` causes C's unmatched rows "
-        "(A=NULL, B=NULL, C=c) to satisfy `B.pk IS NULL`, falsely marking `LEFT JOIN B` unmatched"
-    ),
-)
 async def test_chained_left_join_then_right_join_must_not_falsify_left_join_unmatched(
     dorm_db: TestDB,
 ) -> None:
@@ -1432,14 +1278,6 @@ async def test_chained_left_join_then_right_join_must_not_falsify_left_join_unma
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: is_subquery_correlated ignores ORDER BY, so a correlated scalar subquery "
-        "referencing the outer table only in ORDER BY becomes a standalone probe where "
-        "`room.dormitory_id = d.dormitory_id` degenerates into `dormitory_id = dormitory_id`"
-    ),
-)
 async def test_correlated_subquery_referencing_outer_in_order_by_misclassified(
     dorm_db: TestDB,
 ) -> None:
@@ -1557,14 +1395,6 @@ async def test_dml_insert_on_conflict_do_update_where_and_intra_batch_dups(
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: ON CONFLICT DO UPDATE WHERE rewrites EXCLUDED.<col> to `s.<col>` without "
-        "registering alias `s` in NullabilityEnv, emitting an unreachable `unknown` branch for "
-        "NOT NULL EXCLUDED columns"
-    ),
-)
 async def test_dml_on_conflict_where_excluded_not_null_must_not_emit_unknown(
     dorm_db: TestDB,
 ) -> None:
@@ -1623,14 +1453,6 @@ async def test_dml_insert_many_null_keys_distinct(pg_db: TestDB) -> None:
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: DupDetect and SrcLeftJoinTarget hardcode NULLS DISTINCT semantics "
-        "(`s.col IS NOT NULL` and `t.col = s.col`), falsely reporting `conflicted=False` on a "
-        "UNIQUE NULLS NOT DISTINCT index when PostgreSQL skips duplicate NULL keys"
-    ),
-)
 async def test_dml_insert_many_null_keys_nulls_not_distinct_conflict(pg_db: TestDB) -> None:
     await create_dorm_schema(pg_db)
 
@@ -1813,13 +1635,6 @@ async def test_dml_update_from_where_and_delete_using_where(dorm_db: TestDB) -> 
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: UPDATE ... RETURNING expressions are probed BeforeMain on pre-update row "
-        "values rather than post-update values, marking the opposite CASE arm as covered"
-    ),
-)
 async def test_dml_update_returning_case_must_observe_post_update_values(dorm_db: TestDB) -> None:
     await dorm_db.one(
         pg.insert(Guest).values(_guest("ret@savanna.org", peanut_points=10)).returning(Guest)
@@ -1838,13 +1653,6 @@ async def test_dml_update_returning_case_must_observe_post_update_values(dorm_db
     assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": False}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: collect_insert_probe ignores `stmt.returning`, omitting all CASE/COALESCE/"
-        "NULLIF branches inside `INSERT ... RETURNING`"
-    ),
-)
 async def test_dml_insert_returning_case_tracks_branches(dorm_db: TestDB) -> None:
     with sql_coverage() as cov:
         rows = await dorm_db.all(
@@ -1925,14 +1733,6 @@ async def test_dml_merge_basic_matched_and_unmatched_arms(dorm_db: TestDB) -> No
     assert _hits_by_outcome(q_u, SqlBranchKind.CASE_ARM) == {"when[0]": False, "else": False}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: collect_merge_clause_probes extracts MERGE RETURNING expressions with no "
-        "guard (`&[]`), falsely marking CASE arms covered on WHEN NOT MATCHED THEN DO NOTHING rows "
-        "that never emit RETURNING tuples"
-    ),
-)
 async def test_dml_merge_returning_must_not_evaluate_on_do_nothing_rows(
     dorm_db: TestDB,
 ) -> None:
@@ -1966,13 +1766,6 @@ async def test_dml_merge_returning_must_not_evaluate_on_do_nothing_rows(
     assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": False, "else": False}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SOUNDNESS BUG: MERGE ... RETURNING expressions are probed BeforeMain on pre-update target "
-        "columns rather than post-update values, marking the opposite CASE arm as covered"
-    ),
-)
 async def test_dml_merge_returning_case_must_observe_post_update_values(dorm_db: TestDB) -> None:
     await dorm_db.one(
         pg.insert(Guest).values(_guest("mret@savanna.org", phone="555-OLD")).returning(Guest)

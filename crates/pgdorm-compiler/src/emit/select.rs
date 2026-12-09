@@ -159,8 +159,13 @@ pub(crate) fn write_join_clause(w: &mut SqlWriter, j: &JoinClause) {
         w.push_str(" ");
         write_unnest_table(w, unnest);
     } else {
+        let is_cte = j.schema.is_none() && w.cte_names.iter().any(|c| c == &j.table);
         let q = qualify_table(
-            j.schema.as_deref().or(w.default_schema.as_deref()),
+            j.schema.as_deref().or(if is_cte {
+                None
+            } else {
+                w.default_schema.as_deref()
+            }),
             &j.table,
         );
         w.push_str(" ");

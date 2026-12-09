@@ -12,21 +12,26 @@ WITH RECURSIVE tree (room_id, name) AS NOT MATERIALIZED (
 )
 SEARCH BREADTH FIRST BY room_id SET seq
 CYCLE room_id SET is_cycle USING path,
+_cov_nc_tree AS (
+  SELECT *
+  FROM tree
+  WHERE is_cycle IS FALSE
+),
 _cov_p0 AS (
   SELECT ARRAY[
     count(*) FILTER (WHERE (depth < $2) IS TRUE) > 0,
     count(*) FILTER (WHERE (depth < $3) IS FALSE) > 0,
     count(*) FILTER (WHERE (depth < $4) IS NULL) > 0
   ] AS b
-  FROM tree
+  FROM _cov_nc_tree AS tree
 ),
 _cov_p1 AS (
   SELECT ARRAY[EXISTS (
     SELECT room_id, name
     FROM dorm.room
   ), EXISTS (
-    SELECT tree_id, name
-    FROM tree
+    SELECT tree.tree_id, tree.name
+    FROM _cov_nc_tree AS tree
     WHERE depth < $5
   ), EXISTS (
     SELECT $6

@@ -61,6 +61,7 @@ pub(crate) struct SqlWriter {
     pub(crate) requires_pg19: bool,
     pub(crate) default_schema: Option<String>,
     pub(crate) table_aliases: Vec<(String, &'static str)>,
+    pub(crate) cte_names: Vec<String>,
 }
 
 impl SqlWriter {
@@ -77,6 +78,7 @@ impl SqlWriter {
             requires_pg19: false,
             default_schema: None,
             table_aliases: Vec::new(),
+            cte_names: Vec::new(),
         }
     }
 

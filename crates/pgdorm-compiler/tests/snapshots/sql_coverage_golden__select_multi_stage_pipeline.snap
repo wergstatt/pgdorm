@@ -14,37 +14,50 @@ WITH _cov_p0 AS (
   FROM dorm.room
 ),
 _cov_p1 AS (
-  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0, count(*) FILTER (WHERE _c2) > 0, count(*) FILTER (WHERE _c3) > 0] AS b
+  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0] AS b
   FROM (
-    SELECT ((sum(capacity)) IS NOT NULL) AS _c0, (CASE WHEN (sum(capacity)) IS NULL THEN ($8) IS NOT NULL ELSE false END) AS _c1, ((count(*) > $9) IS TRUE) AS _c2, ((count(*) > $10) IS FALSE) AS _c3
+    SELECT ((count(*) > $8) IS TRUE) AS _c0, ((count(*) > $9) IS FALSE) AS _c1
     FROM dorm.room
-    GROUP BY coalesce(notes, $11), ROLLUP (room_id), CUBE (capacity), GROUPING SETS ((name))
+    GROUP BY coalesce(notes, $10), ROLLUP (room_id), CUBE (capacity), GROUPING SETS ((name))
   ) AS _cov_g
 ),
 _cov_p2 AS (
-  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0, count(*) FILTER (WHERE _c2) > 0, count(*) FILTER (WHERE _c3) > 0] AS b
+  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0] AS b
   FROM (
-    SELECT ((notes) IS NOT NULL) AS _c0, (CASE WHEN (notes) IS NULL THEN ($12) IS NOT NULL ELSE false END) AS _c1, ((row_number() OVER (PARTITION BY room_id) = $13) IS TRUE) AS _c2, ((row_number() OVER (PARTITION BY room_id) = $14) IS FALSE) AS _c3
+    SELECT ((row_number() OVER (PARTITION BY room_id) = $11) IS TRUE) AS _c0, ((row_number() OVER (PARTITION BY room_id) = $12) IS FALSE) AS _c1
     FROM dorm.room
-    GROUP BY coalesce(notes, $15), ROLLUP (room_id), CUBE (capacity), GROUPING SETS ((name))
-    HAVING count(*) > $16
+    GROUP BY coalesce(notes, $13), ROLLUP (room_id), CUBE (capacity), GROUPING SETS ((name))
+    HAVING count(*) > $14
   ) AS _cov_w
 ),
 _cov_p3 AS (
-  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0, count(*) FILTER (WHERE _c2) > 0, count(*) FILTER (WHERE _c3) > 0] AS b
+  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0] AS b
   FROM (
-    SELECT _c0, _c1, _c2, _c3
+    SELECT _c0, _c1
     FROM (
-      SELECT DISTINCT ON (room_id) ((notes) IS NOT NULL) AS _c0, (CASE WHEN (notes) IS NULL THEN ($17) IS NOT NULL ELSE false END) AS _c1, (((capacity) = ($18)) IS TRUE) AS _c2, (((capacity) = ($19)) IS NOT TRUE) AS _c3, row_number() OVER (PARTITION BY room_id) AS _q_w0
+      SELECT (((capacity) = ($15)) IS TRUE) AS _c0, (((capacity) = ($16)) IS NOT TRUE) AS _c1, row_number() OVER (PARTITION BY room_id) = $17 IS TRUE AS _cov_q_pass
       FROM dorm.room
-      GROUP BY coalesce(notes, $20), ROLLUP (room_id), CUBE (capacity), GROUPING SETS ((name))
-      HAVING count(*) > $21
-      ORDER BY nullif(capacity, $22) ASC
+      GROUP BY coalesce(notes, $18), ROLLUP (room_id), CUBE (capacity), GROUPING SETS ((name))
+      HAVING count(*) > $19
     ) AS _cov_q
-    WHERE _q_w0 = $23
-    LIMIT $24
-    OFFSET $25
+    WHERE _cov_q_pass
+  ) AS _cov_b
+),
+_cov_p4 AS (
+  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0, count(*) FILTER (WHERE _c2) > 0, count(*) FILTER (WHERE _c3) > 0, count(*) FILTER (WHERE _c4) > 0, count(*) FILTER (WHERE _c5) > 0] AS b
+  FROM (
+    SELECT DISTINCT ON (_cov_d0) _c0, _c1, _c2, _c3, _c4, _c5
+    FROM (
+      SELECT ((sum(capacity)) IS NOT NULL) AS _c0, (CASE WHEN (sum(capacity)) IS NULL THEN ($20) IS NOT NULL ELSE false END) AS _c1, ((notes) IS NOT NULL) AS _c2, (CASE WHEN (notes) IS NULL THEN ($21) IS NOT NULL ELSE false END) AS _c3, ((notes) IS NOT NULL) AS _c4, (CASE WHEN (notes) IS NULL THEN ($22) IS NOT NULL ELSE false END) AS _c5, row_number() OVER (PARTITION BY room_id) = $23 IS TRUE AS _cov_q_pass, room_id AS _cov_d0, nullif(capacity, $24) AS _cov_o0
+      FROM dorm.room
+      GROUP BY coalesce(notes, $25), ROLLUP (room_id), CUBE (capacity), GROUPING SETS ((name))
+      HAVING count(*) > $26
+    ) AS _cov_q
+    WHERE _cov_q_pass
+    ORDER BY _cov_o0 ASC
+    LIMIT $27
+    OFFSET $28
   ) AS _cov_b
 )
-SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b
-FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3
+SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b
+FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4

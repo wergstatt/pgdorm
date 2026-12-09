@@ -5,12 +5,25 @@ expression: sql
 WITH _cov_p0 AS (
   SELECT ARRAY[
     count(*) FILTER (WHERE b.booking_id IS NOT NULL) > 0,
-    count(*) FILTER (WHERE b.booking_id IS NULL) > 0,
+    count(*) FILTER (WHERE b.booking_id IS NULL) > 0
+  ] AS b
+  FROM unknown_base AS ub
+  LEFT JOIN dorm.booking AS b ON ub.room_id = b.room_id AND b.notes IS NOT NULL
+),
+_cov_p1 AS (
+  SELECT ARRAY[
     count(*) FILTER (WHERE ub._cov_base IS NOT NULL) > 0,
-    count(*) FILTER (WHERE ub._cov_base IS NULL) > 0,
-    count(*) FILTER (WHERE (ub._cov_base IS NOT NULL AND u._cov_j2 IS NOT NULL)) > 0,
-    count(*) FILTER (WHERE (ub._cov_base IS NOT NULL AND u._cov_j2 IS NULL)) > 0,
-    count(*) FILTER (WHERE (ub._cov_base IS NULL AND u._cov_j2 IS NOT NULL)) > 0,
+    count(*) FILTER (WHERE ub._cov_base IS NULL) > 0
+  ] AS b
+  FROM (SELECT true AS _cov_base, * FROM unknown_base) AS ub
+  LEFT JOIN dorm.booking AS b ON ub.room_id = b.room_id AND b.notes IS NOT NULL
+  RIGHT JOIN (SELECT true AS _cov_j1, * FROM cte_r) AS cte_r USING (room_id)
+),
+_cov_p2 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE ((ub._cov_base IS NOT NULL OR b.booking_id IS NOT NULL OR cte_r._cov_j1 IS NOT NULL) AND u._cov_j2 IS NOT NULL)) > 0,
+    count(*) FILTER (WHERE ((ub._cov_base IS NOT NULL OR b.booking_id IS NOT NULL OR cte_r._cov_j1 IS NOT NULL) AND u._cov_j2 IS NULL)) > 0,
+    count(*) FILTER (WHERE ((ub._cov_base IS NULL AND b.booking_id IS NULL AND cte_r._cov_j1 IS NULL) AND u._cov_j2 IS NOT NULL)) > 0,
     count(*) FILTER (WHERE lat._cov_j3 IS NOT NULL) > 0,
     count(*) FILTER (WHERE lat._cov_j3 IS NULL) > 0,
     count(*) FILTER (WHERE (ub.room_id IN (
@@ -75,19 +88,19 @@ WITH _cov_p0 AS (
     WHERE resident_id > $9
   ) AS _cov_lat) AS lat ON TRUE
 ),
-_cov_p1 AS (
+_cov_p3 AS (
   SELECT ARRAY[
     count(*) FILTER (WHERE (resident_id > $10) IS TRUE) > 0,
     count(*) FILTER (WHERE (resident_id > $11) IS FALSE) > 0
   ] AS b
   FROM dorm.resident
 ),
-_cov_p2 AS (
+_cov_p4 AS (
   SELECT ARRAY[
     count(*) FILTER (WHERE (capacity > $12) IS TRUE) > 0,
     count(*) FILTER (WHERE (capacity > $13) IS FALSE) > 0
   ] AS b
   FROM dorm.room
 )
-SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
-FROM _cov_p0, _cov_p1, _cov_p2
+SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b
+FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4

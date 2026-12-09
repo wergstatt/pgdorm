@@ -39,6 +39,10 @@ pub(crate) enum ProbeBool {
     },
     ExistsAst(Box<QueryAst>),
     NotExistsAst(Box<QueryAst>),
+    LtInt8Count {
+        ast: Box<QueryAst>,
+        limit: i64,
+    },
 }
 
 impl ProbeBool {
@@ -85,6 +89,15 @@ pub(crate) fn write_probe_bool(w: &mut SqlWriter, pb: &ProbeBool, qualify: bool)
         ProbeBool::NotExistsAst(ast) => {
             w.push_str("NOT EXISTS ");
             w.with_indented_parens(|w| write_query_ast(w, ast));
+        }
+        ProbeBool::LtInt8Count { ast, limit } => {
+            w.push_str("((SELECT count(*) FROM (SELECT 1 FROM ");
+            w.with_indented_parens(|w| write_query_ast(w, ast));
+            w.push_str(" AS _cov_l LIMIT ");
+            w.push_param(Value::Int8(*limit), pgdorm_ir::PgType::Int8);
+            w.push_str(") AS _cov_lc) < ");
+            w.push_param(Value::Int8(*limit), pgdorm_ir::PgType::Int8);
+            w.push_str(")");
         }
     }
 }
@@ -139,12 +152,25 @@ pub(crate) fn render_expr_fragment(expr: &Expr, qualify: bool) -> String {
     w.sql
 }
 
+/// Per-stage accumulated probe booleans, reachability gates, and deferred uncorrelated subqueries.
+#[derive(Default)]
+pub(crate) struct StageProbes {
+    pub(crate) probes: Vec<(usize, ProbeBool)>,
+    pub(crate) gates: Vec<ProbeBool>,
+    pub(crate) subqueries: Vec<(SelectStmt, Option<usize>)>,
+}
+
+impl StageProbes {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.probes.is_empty() && self.gates.is_empty()
+    }
+}
+
 /// Shared catalog accumulating static branch specs and result-derived rules across all stages.
 #[derive(Default)]
 pub(crate) struct BranchCatalog {
     pub(crate) branches: Vec<SqlBranchSpec>,
     pub(crate) result_derived: Vec<ResultDerivedRule>,
-    pub(crate) uncorrelated_subqueries: Vec<SelectStmt>,
 }
 
 impl BranchCatalog {
@@ -200,8 +226,9 @@ impl BranchCatalog {
 pub(crate) struct ExtractCtx<'a, 'b> {
     pub(crate) env: &'a NullabilityEnv<'b>,
     pub(crate) qualify: bool,
+    pub(crate) skip_agg_internals: bool,
     pub(crate) catalog: &'a mut BranchCatalog,
-    pub(crate) probes: &'a mut Vec<(usize, ProbeBool)>,
+    pub(crate) stage: &'a mut StageProbes,
 }
 
 /// Extract branches for a top-level boolean clause (`WHERE`, `HAVING`, `QUALIFY`, `FILTER`).
@@ -218,7 +245,7 @@ pub(crate) fn extract_clause_branches(
     if is_compound_logic(expr) {
         let frag = render_expr_fragment(expr, ctx.qualify);
         ctx.catalog.push_sql(
-            ctx.probes,
+            &mut ctx.stage.probes,
             clause_kind,
             "kept",
             frag.clone(),
@@ -226,7 +253,7 @@ pub(crate) fn extract_clause_branches(
             ProbeBool::guarded(outer_guards, ProbeBool::IsTrue(expr.clone())),
         );
         ctx.catalog.push_sql(
-            ctx.probes,
+            &mut ctx.stage.probes,
             clause_kind,
             "filtered_out",
             frag,
@@ -283,7 +310,7 @@ fn extract_pred_tree(
         atom => {
             let frag = render_expr_fragment(atom, ctx.qualify);
             ctx.catalog.push_sql(
-                ctx.probes,
+                &mut ctx.stage.probes,
                 pred_kind,
                 "true",
                 frag.clone(),
@@ -291,7 +318,7 @@ fn extract_pred_tree(
                 ProbeBool::guarded(guards, ProbeBool::IsTrue(atom.clone())),
             );
             ctx.catalog.push_sql(
-                ctx.probes,
+                &mut ctx.stage.probes,
                 pred_kind,
                 "false",
                 frag.clone(),
@@ -300,7 +327,7 @@ fn extract_pred_tree(
             );
             if expr_can_be_null(atom, ctx.env) {
                 ctx.catalog.push_sql(
-                    ctx.probes,
+                    &mut ctx.stage.probes,
                     pred_kind,
                     "unknown",
                     frag.clone(),
@@ -324,9 +351,21 @@ pub(crate) fn extract_expr_branches(
             extract_case_branches(whens, else_expr.as_deref(), guards, ctx);
         }
         Expr::Func(f) => extract_func_branches(f, guards, ctx),
-        Expr::Binary { left, right, .. } => {
+        Expr::Binary { left, op, right } => {
             extract_expr_branches(left, guards, ctx);
-            extract_expr_branches(right, guards, ctx);
+            match op {
+                BinOp::And => {
+                    let mut right_guards = guards.to_vec();
+                    right_guards.push(ProbeBool::IsNotFalse((**left).clone()));
+                    extract_expr_branches(right, &right_guards, ctx);
+                }
+                BinOp::Or => {
+                    let mut right_guards = guards.to_vec();
+                    right_guards.push(ProbeBool::IsNotTrue((**left).clone()));
+                    extract_expr_branches(right, &right_guards, ctx);
+                }
+                _ => extract_expr_branches(right, guards, ctx),
+            }
         }
         Expr::Between {
             expr, low, high, ..
@@ -337,17 +376,13 @@ pub(crate) fn extract_expr_branches(
         }
         Expr::Exists { subquery, .. } | Expr::ScalarSubquery(subquery) => {
             if !is_subquery_correlated(subquery, ctx.env) {
-                ctx.catalog
-                    .uncorrelated_subqueries
-                    .push((**subquery).clone());
+                record_uncorrelated_subquery(subquery, guards, ctx.stage);
             }
         }
         Expr::InSubquery { expr, subquery, .. } => {
             extract_expr_branches(expr, guards, ctx);
             if !is_subquery_correlated(subquery, ctx.env) {
-                ctx.catalog
-                    .uncorrelated_subqueries
-                    .push((**subquery).clone());
+                record_uncorrelated_subquery(subquery, guards, ctx.stage);
             }
         }
         Expr::AtTimeZone { expr, tz } => {
@@ -378,6 +413,92 @@ pub(crate) fn extract_expr_branches(
     }
 }
 
+fn record_uncorrelated_subquery(
+    subquery: &SelectStmt,
+    guards: &[ProbeBool],
+    stage: &mut StageProbes,
+) {
+    let gate_idx = if guards.is_empty() {
+        None
+    } else {
+        let idx = stage.gates.len();
+        let gate = if guards.len() == 1 {
+            guards[0].clone()
+        } else {
+            ProbeBool::guarded(guards, ProbeBool::True)
+        };
+        stage.gates.push(gate);
+        Some(idx)
+    };
+    stage.subqueries.push((subquery.clone(), gate_idx));
+}
+
+/// Extract row-level branches inside aggregate `FILTER` and arguments into a pre-`GROUP BY` stage.
+pub(crate) fn extract_agg_inner_branches(
+    expr: &Expr,
+    where_guard: &[ProbeBool],
+    ctx: &mut ExtractCtx<'_, '_>,
+) {
+    match expr {
+        Expr::Func(f) if is_aggregate_func(f) => extract_func_branches(f, where_guard, ctx),
+        Expr::Func(f) => {
+            for arg in &f.args {
+                extract_agg_inner_branches(arg, where_guard, ctx);
+            }
+            if let Some(win) = &f.over {
+                for pe in &win.partition_by {
+                    extract_agg_inner_branches(pe, where_guard, ctx);
+                }
+                for ob in &win.order_by {
+                    if let Some(e) = &ob.expr {
+                        extract_agg_inner_branches(e, where_guard, ctx);
+                    }
+                }
+            }
+        }
+        Expr::Binary { left, right, .. } => {
+            extract_agg_inner_branches(left, where_guard, ctx);
+            extract_agg_inner_branches(right, where_guard, ctx);
+        }
+        Expr::Between {
+            expr, low, high, ..
+        } => {
+            extract_agg_inner_branches(expr, where_guard, ctx);
+            extract_agg_inner_branches(low, where_guard, ctx);
+            extract_agg_inner_branches(high, where_guard, ctx);
+        }
+        Expr::Case { whens, else_expr } => {
+            for (c, r) in whens {
+                extract_agg_inner_branches(c, where_guard, ctx);
+                extract_agg_inner_branches(r, where_guard, ctx);
+            }
+            if let Some(el) = else_expr.as_deref() {
+                extract_agg_inner_branches(el, where_guard, ctx);
+            }
+        }
+        Expr::AtTimeZone { expr, tz } => {
+            extract_agg_inner_branches(expr, where_guard, ctx);
+            extract_agg_inner_branches(tz, where_guard, ctx);
+        }
+        Expr::EqAny { expr, .. }
+        | Expr::EqAnySlot { expr, .. }
+        | Expr::NeAll { expr, .. }
+        | Expr::IsBool { expr, .. }
+        | Expr::Collate { expr, .. }
+        | Expr::IsNull(expr)
+        | Expr::IsNotNull(expr)
+        | Expr::Not(expr)
+        | Expr::Cast { expr, .. }
+        | Expr::Extract { source: expr, .. } => extract_agg_inner_branches(expr, where_guard, ctx),
+        Expr::Tuple(items) => {
+            for item in items {
+                extract_agg_inner_branches(item, where_guard, ctx);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn extract_case_branches(
     whens: &[(Expr, Expr)],
     else_expr: Option<&Expr>,
@@ -388,7 +509,7 @@ fn extract_case_branches(
     for (i, (cond, res)) in whens.iter().enumerate() {
         let frag = render_expr_fragment(cond, ctx.qualify);
         ctx.catalog.push_sql(
-            ctx.probes,
+            &mut ctx.stage.probes,
             SqlBranchKind::CaseArm,
             format!("when[{i}]"),
             frag.clone(),
@@ -406,7 +527,7 @@ fn extract_case_branches(
         |el| format!("ELSE {}", render_expr_fragment(el, ctx.qualify)),
     );
     ctx.catalog.push_sql(
-        ctx.probes,
+        &mut ctx.stage.probes,
         SqlBranchKind::CaseArm,
         "else",
         else_frag,
@@ -419,6 +540,9 @@ fn extract_case_branches(
 }
 
 fn extract_func_branches(func: &FuncExpr, guards: &[ProbeBool], ctx: &mut ExtractCtx<'_, '_>) {
+    if ctx.skip_agg_internals && is_aggregate_func(func) {
+        return;
+    }
     let lower = func.name.as_str().to_ascii_lowercase();
     let base = lower.strip_prefix("pg_catalog.").unwrap_or(&lower);
     if base == "coalesce" && !func.args.is_empty() {
@@ -433,7 +557,7 @@ fn extract_func_branches(func: &FuncExpr, guards: &[ProbeBool], ctx: &mut Extrac
             render_expr_fragment(b, ctx.qualify)
         );
         ctx.catalog.push_sql(
-            ctx.probes,
+            &mut ctx.stage.probes,
             SqlBranchKind::NullifOutcome,
             "equal",
             frag.clone(),
@@ -441,7 +565,7 @@ fn extract_func_branches(func: &FuncExpr, guards: &[ProbeBool], ctx: &mut Extrac
             ProbeBool::guarded(guards, ProbeBool::EqIsTrue(a.clone(), b.clone())),
         );
         ctx.catalog.push_sql(
-            ctx.probes,
+            &mut ctx.stage.probes,
             SqlBranchKind::NullifOutcome,
             "not_equal",
             frag.clone(),
@@ -485,7 +609,7 @@ fn extract_coalesce_branches(args: &[Expr], guards: &[ProbeBool], ctx: &mut Extr
     for (i, arg) in args.iter().enumerate() {
         let frag = render_expr_fragment(arg, ctx.qualify);
         ctx.catalog.push_sql(
-            ctx.probes,
+            &mut ctx.stage.probes,
             SqlBranchKind::CoalesceArg,
             format!("arg[{i}]"),
             frag.clone(),
@@ -499,7 +623,7 @@ fn extract_coalesce_branches(args: &[Expr], guards: &[ProbeBool], ctx: &mut Extr
         if expr_can_be_null(last, ctx.env) {
             let frag = render_expr_fragment(last, ctx.qualify);
             ctx.catalog.push_sql(
-                ctx.probes,
+                &mut ctx.stage.probes,
                 SqlBranchKind::CoalesceArg,
                 "all_null",
                 frag,
@@ -510,16 +634,17 @@ fn extract_coalesce_branches(args: &[Expr], guards: &[ProbeBool], ctx: &mut Extr
     }
 }
 
+pub(crate) fn is_aggregate_func(f: &FuncExpr) -> bool {
+    f.over.is_none()
+        && (f.filter.is_some()
+            || !f.within_group.is_empty()
+            || is_aggregate_func_name(f.name.as_str()))
+}
+
 /// Returns `true` if `expr` contains any SQL aggregate function (without an `OVER` window).
 pub(crate) fn expr_contains_aggregate(expr: &Expr) -> bool {
     match expr {
-        Expr::Func(f) => {
-            let is_agg = f.over.is_none()
-                && (f.filter.is_some()
-                    || !f.within_group.is_empty()
-                    || is_aggregate_func_name(f.name.as_str()));
-            is_agg || f.args.iter().any(expr_contains_aggregate)
-        }
+        Expr::Func(f) => is_aggregate_func(f) || f.args.iter().any(expr_contains_aggregate),
         Expr::Binary { left, right, .. } => {
             expr_contains_aggregate(left) || expr_contains_aggregate(right)
         }
@@ -623,45 +748,81 @@ pub(crate) fn expr_contains_window(expr: &Expr) -> bool {
 /// Conservatively check whether `subquery` references any table/alias from the outer `env`.
 pub(crate) fn is_subquery_correlated(subquery: &SelectStmt, outer: &NullabilityEnv<'_>) -> bool {
     let mut inner_rels: HashSet<&str> = HashSet::new();
-    if !subquery.table.is_empty() {
-        inner_rels.insert(&subquery.table);
-    }
     if let Some(a) = &subquery.table_alias {
         inner_rels.insert(a);
+    } else if !subquery.table.is_empty() {
+        inner_rels.insert(&subquery.table);
     }
     for j in &subquery.joins {
-        inner_rels.insert(&j.table);
         if let Some(a) = &j.alias {
             inner_rels.insert(a);
+        } else if !j.table.is_empty() {
+            inner_rels.insert(&j.table);
         }
     }
     let check_ref = |tbl: &str| !inner_rels.contains(tbl) && outer.alias_to_table.contains_key(tbl);
+    select_refs_outer(subquery, &check_ref)
+}
+
+fn select_refs_outer(subquery: &SelectStmt, check_ref: &impl Fn(&str) -> bool) -> bool {
     subquery
         .filter
         .as_ref()
-        .is_some_and(|e| expr_refs_outer(e, &check_ref))
+        .is_some_and(|e| expr_refs_outer(e, check_ref))
         || subquery
             .having
             .as_ref()
-            .is_some_and(|e| expr_refs_outer(e, &check_ref))
+            .is_some_and(|e| expr_refs_outer(e, check_ref))
+        || subquery
+            .qualify
+            .as_ref()
+            .is_some_and(|e| expr_refs_outer(e, check_ref))
+        || order_bys_ref_outer(&subquery.order_by, check_ref)
+        || group_bys_ref_outer(&subquery.group_by, check_ref)
         || subquery.items.iter().any(|item| match item {
-            SelectItem::Expr { expr, .. } => expr_refs_outer(expr, &check_ref),
-            SelectItem::Column(c) => c.table.as_deref().is_some_and(&check_ref),
-            SelectItem::Distinct(es) => es.iter().any(|e| expr_refs_outer(e, &check_ref)),
+            SelectItem::Expr { expr, .. } => expr_refs_outer(expr, check_ref),
+            SelectItem::Column(c) => c.table.as_deref().is_some_and(check_ref),
+            SelectItem::Distinct(es) => es.iter().any(|e| expr_refs_outer(e, check_ref)),
         })
         || subquery.joins.iter().any(|j| {
             let cond_outer = match &j.condition {
                 JoinCondition::On(pairs) => pairs
                     .iter()
                     .any(|(lt, _, rt, _)| check_ref(lt) || check_ref(rt)),
-                JoinCondition::OnExpr(e) => expr_refs_outer(e, &check_ref),
+                JoinCondition::OnExpr(e) => expr_refs_outer(e, check_ref),
                 JoinCondition::Using(_) | JoinCondition::None => false,
             };
             cond_outer
                 || j.extra_filter
                     .as_ref()
-                    .is_some_and(|e| expr_refs_outer(e, &check_ref))
+                    .is_some_and(|e| expr_refs_outer(e, check_ref))
+                || j.lateral_subquery.as_deref().is_some_and(|ast| match ast {
+                    QueryAst::Select(s) => select_refs_outer(s, check_ref),
+                    _ => false,
+                })
         })
+}
+
+fn order_bys_ref_outer(items: &[OrderBy], is_outer: &impl Fn(&str) -> bool) -> bool {
+    items.iter().any(|ob| {
+        ob.table.as_deref().is_some_and(is_outer)
+            || ob
+                .expr
+                .as_ref()
+                .is_some_and(|e| expr_refs_outer(e, is_outer))
+    })
+}
+
+fn group_bys_ref_outer(items: &[GroupByItem], is_outer: &impl Fn(&str) -> bool) -> bool {
+    items.iter().any(|gb| match gb {
+        GroupByItem::Expr(e) => expr_refs_outer(e, is_outer),
+        GroupByItem::Rollup(es) | GroupByItem::Cube(es) => {
+            es.iter().any(|e| expr_refs_outer(e, is_outer))
+        }
+        GroupByItem::GroupingSets(sets) => sets
+            .iter()
+            .any(|s| s.iter().any(|e| expr_refs_outer(e, is_outer))),
+    })
 }
 
 fn expr_refs_outer(expr: &Expr, is_outer: &impl Fn(&str) -> bool) -> bool {
@@ -690,6 +851,18 @@ fn expr_refs_outer(expr: &Expr, is_outer: &impl Fn(&str) -> bool) -> bool {
                 || f.filter
                     .as_deref()
                     .is_some_and(|e| expr_refs_outer(e, is_outer))
+                || order_bys_ref_outer(&f.order_by, is_outer)
+                || order_bys_ref_outer(&f.within_group, is_outer)
+                || f.over.as_ref().is_some_and(|w| {
+                    w.partition_by.iter().any(|p| expr_refs_outer(p, is_outer))
+                        || order_bys_ref_outer(&w.order_by, is_outer)
+                })
+        }
+        Expr::Exists { subquery, .. } | Expr::ScalarSubquery(subquery) => {
+            select_refs_outer(subquery, is_outer)
+        }
+        Expr::InSubquery { expr, subquery, .. } => {
+            expr_refs_outer(expr, is_outer) || select_refs_outer(subquery, is_outer)
         }
         Expr::AtTimeZone { expr, tz } => {
             expr_refs_outer(expr, is_outer) || expr_refs_outer(tz, is_outer)
@@ -711,15 +884,79 @@ fn expr_refs_outer(expr: &Expr, is_outer: &impl Fn(&str) -> bool) -> bool {
 
 /// Rewrite `Expr::Excluded(col)` -> `Expr::Column { table: Some(src_alias), name: col }` for `ON CONFLICT` probes.
 pub(crate) fn rewrite_excluded_in_expr(expr: &Expr, src_alias: &str) -> Expr {
-    match expr {
-        Expr::Excluded(col) => Expr::Column {
+    map_expr_leaves(expr, &|e| match e {
+        Expr::Excluded(col) => Some(Expr::Column {
             table: Some(src_alias.to_owned()),
             name: col.clone(),
+        }),
+        _ => None,
+    })
+}
+
+/// Rewrite column references and optional `merge_action()` inside a `ProbeBool` for post-image `RETURNING` probes.
+pub(crate) fn rewrite_probe_bool_post_image(
+    pb: &ProbeBool,
+    target_rels: &[&str],
+    col_map: &HashMap<String, Expr>,
+    merge_action_val: Option<&str>,
+) -> ProbeBool {
+    let rewrite = |e: &Expr| -> Expr {
+        map_expr_leaves(e, &|leaf| match leaf {
+            Expr::Column { table, name }
+                if table.as_deref().is_none_or(|t| target_rels.contains(&t)) =>
+            {
+                col_map.get(name).cloned()
+            }
+            Expr::Func(f)
+                if merge_action_val.is_some()
+                    && f.name.as_str().eq_ignore_ascii_case("merge_action") =>
+            {
+                merge_action_val.map(|act| Expr::Param {
+                    value: Value::Text(act.to_owned()),
+                    pg_type: pgdorm_ir::PgType::Text,
+                })
+            }
+            _ => None,
+        })
+    };
+    map_probe_bool_exprs(pb, &rewrite)
+}
+
+fn map_probe_bool_exprs(pb: &ProbeBool, f: &impl Fn(&Expr) -> Expr) -> ProbeBool {
+    match pb {
+        ProbeBool::IsTrue(e) => ProbeBool::IsTrue(f(e)),
+        ProbeBool::IsFalse(e) => ProbeBool::IsFalse(f(e)),
+        ProbeBool::IsNotTrue(e) => ProbeBool::IsNotTrue(f(e)),
+        ProbeBool::IsNotFalse(e) => ProbeBool::IsNotFalse(f(e)),
+        ProbeBool::IsNull(e) => ProbeBool::IsNull(f(e)),
+        ProbeBool::IsNotNull(e) => ProbeBool::IsNotNull(f(e)),
+        ProbeBool::EqIsTrue(a, b) => ProbeBool::EqIsTrue(f(a), f(b)),
+        ProbeBool::EqIsNotTrue(a, b) => ProbeBool::EqIsNotTrue(f(a), f(b)),
+        ProbeBool::And(parts) => {
+            ProbeBool::And(parts.iter().map(|p| map_probe_bool_exprs(p, f)).collect())
+        }
+        ProbeBool::Or(parts) => {
+            ProbeBool::Or(parts.iter().map(|p| map_probe_bool_exprs(p, f)).collect())
+        }
+        ProbeBool::Not(inner) => ProbeBool::Not(Box::new(map_probe_bool_exprs(inner, f))),
+        ProbeBool::Guarded { guards, check } => ProbeBool::Guarded {
+            guards: guards.iter().map(|g| map_probe_bool_exprs(g, f)).collect(),
+            check: Box::new(map_probe_bool_exprs(check, f)),
         },
+        other => other.clone(),
+    }
+}
+
+/// Top-down non-recursive leaf replacement over `Expr` (does not re-walk returned replacements).
+pub(crate) fn map_expr_leaves(expr: &Expr, f: &impl Fn(&Expr) -> Option<Expr>) -> Expr {
+    if let Some(repl) = f(expr) {
+        return repl;
+    }
+    match expr {
         Expr::Binary { left, op, right } => Expr::Binary {
-            left: Box::new(rewrite_excluded_in_expr(left, src_alias)),
+            left: Box::new(map_expr_leaves(left, f)),
             op: *op,
-            right: Box::new(rewrite_excluded_in_expr(right, src_alias)),
+            right: Box::new(map_expr_leaves(right, f)),
         },
         Expr::Between {
             expr,
@@ -727,53 +964,44 @@ pub(crate) fn rewrite_excluded_in_expr(expr: &Expr, src_alias: &str) -> Expr {
             high,
             negated,
         } => Expr::Between {
-            expr: Box::new(rewrite_excluded_in_expr(expr, src_alias)),
-            low: Box::new(rewrite_excluded_in_expr(low, src_alias)),
-            high: Box::new(rewrite_excluded_in_expr(high, src_alias)),
+            expr: Box::new(map_expr_leaves(expr, f)),
+            low: Box::new(map_expr_leaves(low, f)),
+            high: Box::new(map_expr_leaves(high, f)),
             negated: *negated,
         },
         Expr::Case { whens, else_expr } => Expr::Case {
             whens: whens
                 .iter()
-                .map(|(c, r)| {
-                    (
-                        rewrite_excluded_in_expr(c, src_alias),
-                        rewrite_excluded_in_expr(r, src_alias),
-                    )
-                })
+                .map(|(c, r)| (map_expr_leaves(c, f), map_expr_leaves(r, f)))
                 .collect(),
             else_expr: else_expr
                 .as_deref()
-                .map(|e| Box::new(rewrite_excluded_in_expr(e, src_alias))),
+                .map(|e| Box::new(map_expr_leaves(e, f))),
         },
-        Expr::Func(f) => Expr::Func(Box::new(FuncExpr {
-            name: f.name.clone(),
-            args: f
-                .args
-                .iter()
-                .map(|a| rewrite_excluded_in_expr(a, src_alias))
-                .collect(),
-            distinct: f.distinct,
-            order_by: f.order_by.clone(),
-            within_group: f.within_group.clone(),
-            filter: f
+        Expr::Func(func) => Expr::Func(Box::new(FuncExpr {
+            name: func.name.clone(),
+            args: func.args.iter().map(|a| map_expr_leaves(a, f)).collect(),
+            distinct: func.distinct,
+            order_by: func.order_by.clone(),
+            within_group: func.within_group.clone(),
+            filter: func
                 .filter
                 .as_deref()
-                .map(|e| Box::new(rewrite_excluded_in_expr(e, src_alias))),
-            over: f.over.clone(),
+                .map(|e| Box::new(map_expr_leaves(e, f))),
+            over: func.over.clone(),
         })),
-        other => rewrite_excluded_unary(other, src_alias),
+        other => map_expr_leaves_unary(other, f),
     }
 }
 
-fn rewrite_excluded_unary(expr: &Expr, src_alias: &str) -> Expr {
+fn map_expr_leaves_unary(expr: &Expr, f: &impl Fn(&Expr) -> Option<Expr>) -> Expr {
     match expr {
         Expr::EqAny {
             expr,
             elem_type,
             values,
         } => Expr::EqAny {
-            expr: Box::new(rewrite_excluded_in_expr(expr, src_alias)),
+            expr: Box::new(map_expr_leaves(expr, f)),
             elem_type: elem_type.clone(),
             values: values.clone(),
         },
@@ -782,7 +1010,7 @@ fn rewrite_excluded_unary(expr: &Expr, src_alias: &str) -> Expr {
             elem_type,
             values,
         } => Expr::NeAll {
-            expr: Box::new(rewrite_excluded_in_expr(expr, src_alias)),
+            expr: Box::new(map_expr_leaves(expr, f)),
             elem_type: elem_type.clone(),
             values: values.clone(),
         },
@@ -791,35 +1019,30 @@ fn rewrite_excluded_unary(expr: &Expr, src_alias: &str) -> Expr {
             expected,
             negated,
         } => Expr::IsBool {
-            expr: Box::new(rewrite_excluded_in_expr(expr, src_alias)),
+            expr: Box::new(map_expr_leaves(expr, f)),
             expected: *expected,
             negated: *negated,
         },
-        Expr::IsNull(e) => Expr::IsNull(Box::new(rewrite_excluded_in_expr(e, src_alias))),
-        Expr::IsNotNull(e) => Expr::IsNotNull(Box::new(rewrite_excluded_in_expr(e, src_alias))),
-        Expr::Not(e) => Expr::Not(Box::new(rewrite_excluded_in_expr(e, src_alias))),
+        Expr::IsNull(e) => Expr::IsNull(Box::new(map_expr_leaves(e, f))),
+        Expr::IsNotNull(e) => Expr::IsNotNull(Box::new(map_expr_leaves(e, f))),
+        Expr::Not(e) => Expr::Not(Box::new(map_expr_leaves(e, f))),
         Expr::Cast { expr, pg_type } => Expr::Cast {
-            expr: Box::new(rewrite_excluded_in_expr(expr, src_alias)),
+            expr: Box::new(map_expr_leaves(expr, f)),
             pg_type: pg_type.clone(),
         },
         Expr::Extract { field, source } => Expr::Extract {
             field: *field,
-            source: Box::new(rewrite_excluded_in_expr(source, src_alias)),
+            source: Box::new(map_expr_leaves(source, f)),
         },
         Expr::Collate { expr, collation } => Expr::Collate {
-            expr: Box::new(rewrite_excluded_in_expr(expr, src_alias)),
+            expr: Box::new(map_expr_leaves(expr, f)),
             collation: collation.clone(),
         },
         Expr::AtTimeZone { expr, tz } => Expr::AtTimeZone {
-            expr: Box::new(rewrite_excluded_in_expr(expr, src_alias)),
-            tz: Box::new(rewrite_excluded_in_expr(tz, src_alias)),
+            expr: Box::new(map_expr_leaves(expr, f)),
+            tz: Box::new(map_expr_leaves(tz, f)),
         },
-        Expr::Tuple(items) => Expr::Tuple(
-            items
-                .iter()
-                .map(|e| rewrite_excluded_in_expr(e, src_alias))
-                .collect(),
-        ),
+        Expr::Tuple(items) => Expr::Tuple(items.iter().map(|e| map_expr_leaves(e, f)).collect()),
         other => other.clone(),
     }
 }
