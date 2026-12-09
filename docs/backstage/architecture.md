@@ -187,18 +187,33 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, structural SQL branch coverage spans four clean architectural layers with zero overhead when disabled:
 
-```mermaid
-flowchart LR
-    C["pgdorm-compiler::coverage · Static 3VL / 6-stage branch catalog & shadow probe SQL"]
-    W["pgdorm-wire::conn::probe · 1-RTT interleaved SAVEPOINT _pgdorm_cov invisible slots"]
-    P["pgdorm-py::query::coverage · Zero-overhead optional AttachedProbe FFI handle"]
-    PY["_pgdorm_pytest + pgdorm.testing + pgdorm.runtime · xdist merge & 95% floor"]
-
-    C --> W
-    W --> P
-    C --> P
-    P --> PY
-```
+<div class="dorm-flow" role="figure" aria-label="Structural SQL AST branch coverage four-layer architecture">
+  <div class="dorm-flow__steps">
+    <div class="dorm-flow__node dorm-flow__node--ok">
+      <span class="dorm-flow__kicker">1 · Compiler</span>
+      <span class="dorm-flow__title"><code>pgdorm-compiler::coverage</code></span>
+      <span class="dorm-flow__desc">Static 3VL / 6-stage branch catalog &amp; shadow probe SQL</span>
+    </div>
+    <span class="dorm-flow__arrow" aria-hidden="true"></span>
+    <div class="dorm-flow__node">
+      <span class="dorm-flow__kicker">2 · Wire Engine</span>
+      <span class="dorm-flow__title"><code>pgdorm-wire::conn::probe</code></span>
+      <span class="dorm-flow__desc">1-RTT interleaved <code>SAVEPOINT _pgdorm_cov</code> invisible slots</span>
+    </div>
+    <span class="dorm-flow__arrow" aria-hidden="true"></span>
+    <div class="dorm-flow__node dorm-flow__node--rust">
+      <span class="dorm-flow__kicker">3 · FFI Boundary</span>
+      <span class="dorm-flow__title"><code>pgdorm-py::<wbr>query::<wbr>coverage</code></span>
+      <span class="dorm-flow__desc">Zero-overhead optional <code>AttachedProbe</code> FFI handle</span>
+    </div>
+    <span class="dorm-flow__arrow" aria-hidden="true"></span>
+    <div class="dorm-flow__node dorm-flow__node--amber">
+      <span class="dorm-flow__kicker">4 · Python &amp; Pytest</span>
+      <span class="dorm-flow__title"><code>_pgdorm_pytest</code> + <code>pgdorm.runtime</code></span>
+      <span class="dorm-flow__desc"><code>xdist</code> merge, CI exports &amp; 95% floor</span>
+    </div>
+  </div>
+</div>
 
 - **Compiler (`pgdorm-compiler::coverage`):** Extracts a deterministic, value-invariant branch catalog from `(QueryAst, SchemaNullability)` across 6 stages (safety/volatility check, `NOT NULL` 3-valued logic pruning, SELECT/CTE/set-op & DML branch extraction, short-circuit barrier wrapping, shadow probe SQL emission, and `CommandComplete` result-derived hit finalization).
 - **Wire engine (`pgdorm-wire::conn::probe`):** Interleaves unnamed shadow probes inside self-healing `SAVEPOINT _pgdorm_cov` / `RELEASE SAVEPOINT _pgdorm_cov` slots in the same 1-RTT pipeline `Sync` batch. Probe and wrapper slots are classified as non-visible (`SlotKind::is_visible() == false`), so `pool.trace()`, `TelemetryHook`, `PoolCounters`, prepared-statement caches, and `examples/__wire__/` never drift.
