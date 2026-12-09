@@ -318,7 +318,7 @@ async def _fetch_uncached_canon(
                     func("pg_catalog.pg_get_expr", PgIndex.indpred, PgIndex.indrelid),
                     func("pg_catalog.pg_get_indexdef", PgIndex.indexrelid),
                 )
-                .where(scratch_rel & idx_cls.relname.in_any(list(cix_to_target)))
+                .where(scratch_rel)
                 .allow_seq_scan(reason="catalog lookup of freshly created temp scratch indexes")
             )
             if cix_to_target

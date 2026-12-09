@@ -6,7 +6,7 @@ from decimal import Decimal
 from enum import Enum
 from typing import Protocol, runtime_checkable
 
-from pgdorm._pgdorm import RustExpr
+from pgdorm._pgdorm import RustExpr, is_session_mutating_builtin
 from pgdorm.model._types import (
     SCALAR_PG_TYPES,
     PgValue,
@@ -113,24 +113,6 @@ def resolve_cmp_param_pg_type(lhs_pg: str | None, rhs: object) -> str | None:
 
 
 _FUNC_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?$")
-
-
-# Pooled connections skip per-checkout RESET ALL / DISCARD ALL by design, so pg.func()
-# forbids session-mutating functions that would leak state to the next borrower.
-_SESSION_MUTATING_FUNCS = frozenset(
-    {
-        "pg_advisory_lock",
-        "pg_advisory_lock_shared",
-        "pg_try_advisory_lock",
-        "pg_try_advisory_lock_shared",
-        "pg_advisory_unlock",
-        "pg_advisory_unlock_shared",
-        "pg_advisory_unlock_all",
-        "dblink_connect",
-        "dblink_connect_u",
-        "dblink_disconnect",
-    }
-)
 
 
 class ValueExpr[T]:
@@ -249,13 +231,12 @@ class _FuncCallSpec:
 
 
 def _check_session_safe_func(name: str, args: Sequence[object]) -> None:
-    fn = name.rsplit(".", 1)[-1].lower()
-    if fn in _SESSION_MUTATING_FUNCS or fn.startswith("lo_"):
+    if is_session_mutating_builtin(name):
         raise QueryBuildError(
             f"pg.func({name!r}, ...) is forbidden because it mutates session state across pooled "
             "connections; use transaction-scoped alternatives (e.g. tx.advisory_xact_lock())."
         )
-    if fn == "set_config" and (len(args) < 3 or args[2] is not True):
+    if name.rsplit(".", 1)[-1].lower() == "set_config" and (len(args) < 3 or args[2] is not True):
         raise QueryBuildError(
             "pg.func('set_config', ...) requires literal True for is_local so settings stay "
             "transaction-scoped; use pool.transaction(local_settings=...) or Connection.set_config "

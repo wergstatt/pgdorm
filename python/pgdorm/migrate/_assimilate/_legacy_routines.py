@@ -8,9 +8,9 @@ from pathlib import Path
 
 from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.enums import RoutineCheck, _require_enum
-from pgdorm.migrate._catalog import MigrationError, PgExtension
+from pgdorm.migrate._catalog import MigrationError, extension_installed
 from pgdorm.model import Table
-from pgdorm.query import func, lit, select, select_expr
+from pgdorm.query import func, lit, select_expr
 from pgdorm.runtime import Pool, Transaction
 
 _ROUTINE_SKIP_RE = re.compile(
@@ -103,18 +103,17 @@ class LegacyRoutines:
         await tx._rust.execute_ddl(ddl)
         if not should_check or not routine_signatures:  # pragma: no cover
             return []
-        ext_row = await tx.one_or_none(
-            select(PgExtension)
-            .columns(PgExtension.extname)
-            .where(PgExtension.extname == "plpgsql_check")
-        )
-        if ext_row is None:
+        if not await extension_installed(tx, "plpgsql_check"):
             return []
         # pragma: no cover - requires optional plpgsql_check extension
         diagnostics: list[str] = []  # pragma: no cover
         for sig in routine_signatures:  # pragma: no cover
             rows = await tx.all(
-                select_expr(func("plpgsql_check_function", lit(sig), returns=str).alias("diag"))
+                select_expr(
+                    func("plpgsql_check_function", lit(sig), returns=str).alias("diag")
+                ).allow_unprobeable(
+                    reason="optional third-party plpgsql_check_function SRF diagnostic"
+                )
             )
             diagnostics.extend(str(r[0]) for r in rows if r[0])
         if diagnostics:  # pragma: no cover

@@ -215,7 +215,12 @@ class WriteWithQuery[RetT = ResultRow](_TaggableMixin, Executable[RetT]):
     def into[M](self, model: type[M]) -> WriteWithQuery[M]:
         row_model_fields(model)
         base: WriteWithQuery[M] = WriteWithQuery(_ctes=self._ctes, _main=self._main, _into=model)
-        return replace(base, _tag=self._tag, _timeout_ms=self._timeout_ms)
+        return replace(
+            base,
+            _tag=self._tag,
+            _timeout_ms=self._timeout_ms,
+            _allow_unprobeable_reason=self._allow_unprobeable_reason,
+        )
 
 
 @overload

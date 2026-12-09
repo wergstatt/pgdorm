@@ -44,32 +44,27 @@ def _write_text(path: Path, content: str) -> None:
 def _write_exports(
     report: SqlCoverageReport,
     *,
-    json_out: Path | None,
-    lcov_out: Path | None,
-    cobertura_out: Path | None,
-    codequality_out: Path | None,
+    exports: ExportPaths,
     base_dir: Path | None,
 ) -> None:
-    if json_out is not None:
-        _write_text(json_out, report.to_json())
-    if lcov_out is not None:
-        _write_text(lcov_out, report.to_lcov(base_dir=base_dir))
-    if cobertura_out is not None:
-        _write_text(cobertura_out, report.to_cobertura(base_dir=base_dir))
-    if codequality_out is not None:
-        _write_text(codequality_out, report.to_codequality(base_dir=base_dir))
+    if exports.json_out is not None:
+        _write_text(exports.json_out, report.to_json())
+    if exports.lcov_out is not None:
+        _write_text(exports.lcov_out, report.to_lcov(base_dir=base_dir))
+    if exports.cobertura_out is not None:
+        _write_text(exports.cobertura_out, report.to_cobertura(base_dir=base_dir))
+    if exports.codequality_out is not None:
+        _write_text(exports.codequality_out, report.to_codequality(base_dir=base_dir))
 
 
 def combine_sql_coverage(
     inputs: Sequence[Path],
     *,
-    json_out: Path | None = None,
-    lcov_out: Path | None = None,
-    cobertura_out: Path | None = None,
-    codequality_out: Path | None = None,
+    exports: ExportPaths = ExportPaths(),
     base_dir: Path | None = None,
     fail_under: float | None = None,
     fail_on_probe_error: bool = True,
+    fail_on_unprobeable: bool = False,
 ) -> tuple[SqlCoverageReport, float, str | None]:
     """Merge JSON reports from `inputs`, write requested exports, and check CI gates."""
     if not inputs:
@@ -78,14 +73,7 @@ def combine_sql_coverage(
     if not (0.0 <= threshold <= 100.0):
         raise ValueError(f"fail_under must be between 0.0 and 100.0, got {threshold}")
     report = SqlCoverageReport.merge_json_files(inputs)
-    _write_exports(
-        report,
-        json_out=json_out,
-        lcov_out=lcov_out,
-        cobertura_out=cobertura_out,
-        codequality_out=codequality_out,
-        base_dir=base_dir,
-    )
+    _write_exports(report, exports=exports, base_dir=base_dir)
 
     if fail_on_probe_error and report.probe_error_queries:
         return (
@@ -93,6 +81,15 @@ def combine_sql_coverage(
             threshold,
             f"SQL coverage observed {len(report.probe_error_queries)} query(ies) with "
             "probe errors (--fail-on-probe-error).",
+        )
+    if fail_on_unprobeable and report.unacknowledged_unprobeable_queries:
+        unack = report.unacknowledged_unprobeable_queries
+        return (
+            report,
+            threshold,
+            f"SQL coverage observed {len(unack)} unacknowledged unprobeable query(ies) "
+            "(--fail-on-unprobeable); refactor to the coverage-verifiable arm "
+            "or call .allow_unprobeable(reason=...).",
         )
     if threshold > 0.0 and report.total_branches == 0:
         return (
@@ -128,6 +125,10 @@ def _run_cli(
         bool,
         Parameter(help="Fail if any query recorded SQL coverage probe errors."),
     ] = True,
+    fail_on_unprobeable: Annotated[
+        bool,
+        Parameter(help="Fail if any unprobeable query lacks .allow_unprobeable(reason=...)."),
+    ] = False,
     show_missing: Annotated[
         bool,
         Parameter(help="Print missed SQL branches in the terminal summary."),
@@ -135,13 +136,11 @@ def _run_cli(
 ) -> int:
     report, threshold, failure = combine_sql_coverage(
         inputs,
-        json_out=exports.json_out,
-        lcov_out=exports.lcov_out,
-        cobertura_out=exports.cobertura_out,
-        codequality_out=exports.codequality_out,
+        exports=exports,
         base_dir=base_dir,
         fail_under=fail_under,
         fail_on_probe_error=fail_on_probe_error,
+        fail_on_unprobeable=fail_on_unprobeable,
     )
     print(report.format_term(show_missing=show_missing, base_dir=base_dir))
     if failure is not None:

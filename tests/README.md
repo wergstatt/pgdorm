@@ -19,7 +19,7 @@ Tests that need PostgreSQL start a throwaway container on their own (pass `--pg=
 | Folder | Marker | Needs PostgreSQL | Proves that… | Modules |
 | :--- | :--- | :---: | :--- | :---: |
 | [`tests/unit/`](./unit/) | `unit` | no | Pure logic: SQL compilation, schema rules, migration planning | 67 |
-| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against live PostgreSQL 18/19, directly and behind PgBouncer, with 1-RTT, `EXPLAIN`, and SQL AST branch coverage proofs | 117 |
+| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against live PostgreSQL 18/19, directly and behind PgBouncer, with 1-RTT, `EXPLAIN`, and SQL AST branch coverage proofs | 119 |
 | [`tests/docs/`](./docs/) | `docs` | yes | Every tutorial runs and prints exactly what the docs claim, live `__wire__/` and `__probes__/` SQL included | 3 |
 | [`tests/compat/`](./compat/) | `unit` | no | Older release snapshots still load and diff | 1 |
 | [`tests/typing/`](./typing/) | `typing` | no | Correct code type-checks; wrong code is rejected | 2 |
@@ -70,7 +70,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 </details>
 
 <details>
-<summary><strong><code>tests/integration/</code></strong> — 34 scopes · 117 modules</summary>
+<summary><strong><code>tests/integration/</code></strong> — 34 scopes · 119 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
@@ -84,7 +84,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | [`features/pg19/`](./integration/features/pg19/) | `test_pg19` | `test_support.dorm` |
 | [`graph/`](./integration/graph/) | `test_lateral_and_split`, `test_recursive_cte`, `test_set_ops` | `test_support.dorm`, `test_support.factories` |
 | [`migrate/`](./integration/migrate/) | `test_constraint_convergence`, `test_multischema_and_extensions` | `test_support.dorm`, `test_support.onboarding` |
-| [`migrations/`](./integration/migrations/) | `schema`, `test_adoption_atomicity`, `test_adoption_expression_rewrite`, `test_brownfield_bind_roundtrip`, `test_cli`, `test_data_preservation`, `test_defaults_and_serial_conversion`, `test_deferrable_fks`, `test_ledger_layout`, `test_locks_and_recovery`, `test_migration_concurrency_and_assimilation`, `test_migration_drift_and_history_integrity`, `test_migration_safety_and_isolation`, `test_online_ddl_and_hazards`, `test_owned_sequences`, `test_pool_mode_roundtrip`, `test_required_extensions`, `test_roundtrip_property`, `test_starter_e2e`, `test_sync_lifecycle`, `test_type_roundtrip`, `test_versioned_and_evolution`, `test_view_dependency_hazards`, `typecheck` | `test_support.dorm`, `test_support.fixtures`, `test_support.ladder`, `test_support.onboarding`, `test_support.sql` |
+| [`migrations/`](./integration/migrations/) | `schema`, `test_adoption_atomicity`, `test_adoption_expression_rewrite`, `test_brownfield_bind_roundtrip`, `test_cli`, `test_data_preservation`, `test_defaults_and_serial_conversion`, `test_deferrable_fks`, `test_ledger_layout`, `test_locks_and_recovery`, `test_migration_concurrency_and_assimilation`, `test_migration_drift_and_history_integrity`, `test_migration_safety_and_isolation`, `test_migration_sql_coverage`, `test_online_ddl_and_hazards`, `test_owned_sequences`, `test_pool_mode_roundtrip`, `test_required_extensions`, `test_roundtrip_property`, `test_starter_e2e`, `test_sync_lifecycle`, `test_type_roundtrip`, `test_versioned_and_evolution`, `test_view_dependency_hazards`, `typecheck` | `test_support.dorm`, `test_support.fixtures`, `test_support.ladder`, `test_support.onboarding`, `test_support.sql` |
 | [`migrations/onboarding/`](./integration/migrations/onboarding/) | `test_onboarding_cases`, `test_onboarding_cli`, `test_plan_canon_backfill_and_composite_fk` | `test_support.dorm`, `test_support.onboarding`, `test_support.sql` |
 | [`models/`](./integration/models/) | `test_index_names`, `test_inheritance_and_hydration_guardrails`, `test_schema_ddl_guardrails`, `test_timestamp_stamps` | `test_support`, `test_support.dorm`, `test_support.factories` |
 | [`models/grid/`](./integration/models/grid/) | `test_grid`, `typecheck` | `test_support.dorm`, `test_support.factories` |
@@ -105,7 +105,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | [`runtime/web/`](./integration/runtime/web/) | `test_web`, `typecheck` | `test_support.dorm` |
 | [`runtime/wire/`](./integration/runtime/wire/) | `test_resilience_and_ergonomics`, `test_wire`, `typecheck` | `test_support.dorm` |
 | [`staging/`](./integration/staging/) | `schema`, `test_staging`, `typecheck` | `test_support.dorm`, `test_support.factories` |
-| [`testing/`](./integration/testing/) | `test_sql_branch_coverage_live`, `test_sql_coverage_branch_semantics`, `test_sql_coverage_isolation_and_observability`, `test_sql_coverage_xdist_and_concurrency` | `test_support.dorm`, `test_support.factories`, `test_support.fixtures`, `test_support.pg_catalog` |
+| [`testing/`](./integration/testing/) | `test_pg_catalog_builtins_parity`, `test_sql_branch_coverage_live`, `test_sql_coverage_branch_semantics`, `test_sql_coverage_isolation_and_observability`, `test_sql_coverage_xdist_and_concurrency` | `test_support.dorm`, `test_support.factories`, `test_support.fixtures`, `test_support.pg_catalog` |
 | [`trigger/`](./integration/trigger/) | `test_trigger_and_plpgsql_invariants`, `test_trigger_pg` | `test_support.dorm`, `test_support.factories` |
 | [`view/`](./integration/view/) | `test_view_invariants_live`, `test_view_live` | `test_support.dorm`, `test_support.factories` |
 
@@ -157,4 +157,4 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (208 test modules across 50 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (210 test modules across 50 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.

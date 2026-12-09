@@ -766,6 +766,7 @@
 /reference/queries-and-dml/#not_in_subquery-not_in_subquery
 /reference/queries-and-dml/#compilation-preparation-execution-contracts
 /reference/queries-and-dml/#compile-compile
+/reference/queries-and-dml/#inspect_coverage-inspect_coverage
 /reference/queries-and-dml/#compiledquery-compiledquery
 /reference/queries-and-dml/#prepare-prepare
 /reference/queries-and-dml/#preparedquery-preparedquery
@@ -1162,6 +1163,7 @@
 /reference/typing-and-testing/#make_syrupy_extension-make_syrupy_extension
 /reference/typing-and-testing/#normalize_sql_for_docs-normalize_sql_for_docs
 /reference/typing-and-testing/#postgres_container-postgres_container
+/reference/typing-and-testing/#inspect_coverage-inspect_coverage
 /reference/typing-and-testing/#sql_coverage-sql_coverage
 /reference/typing-and-testing/#write_or_check_readme-write_or_check_readme
 /reference/typing-and-testing/#pgdormenums-strict-strenum-option-namespace

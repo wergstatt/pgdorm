@@ -36,6 +36,7 @@ def test_testing_module_all_is_explicit_and_sorted() -> None:
         "TestDB",
         "assert_compiles",
         "compile_query",
+        "inspect_coverage",
         "make_syrupy_extension",
         "normalize_sql_for_docs",
         "postgres_container",

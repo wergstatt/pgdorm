@@ -40,6 +40,7 @@ class ProbeQuery:
     branches: tuple[ProbeBranch, ...]
     probe_sql: str | None
     unprobeable_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -114,8 +115,12 @@ def _format_query_block(idx: int, q: ProbeQuery) -> list[str]:
         "--",
     ]
     if q.unprobeable_reason is not None:
+        ack_part = (
+            f", ack: {q.unprobeable_ack_reason}" if q.unprobeable_ack_reason is not None else ""
+        )
         lines.append(
-            f"-- SKIP: unprobeable ({q.unprobeable_reason}) — excluded from coverable denominator"
+            f"-- SKIP: unprobeable ({q.unprobeable_reason}{ack_part}) "
+            "— excluded from coverable denominator"
         )
         return lines
     lines.extend(_format_branch_lines(q.branches))

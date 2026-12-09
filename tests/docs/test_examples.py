@@ -202,6 +202,7 @@ def _build_probe_transcript(slug: str, report: SqlCoverageReport) -> str:
                 branches=tuple(p_branches),
                 probe_sql=normalize_sql_for_docs(q.probe_sql) if q.probe_sql is not None else None,
                 unprobeable_reason=q.unprobeable_reason,
+                unprobeable_ack_reason=q.unprobeable_ack_reason,
             )
         )
     return probes.format_probes(

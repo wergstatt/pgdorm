@@ -10,6 +10,7 @@ from pgdorm.query._compile import (
     compile_stage_batch,
     compile_statement,
     extract_not_null_cols,
+    extract_unprobeable_ack_reason,
     hydration_target,
     table_not_null_cols,
 )
@@ -197,6 +198,7 @@ __all__ = [
     "exists",
     "extract",
     "extract_not_null_cols",
+    "extract_unprobeable_ack_reason",
     "first_value",
     "func",
     "greatest",

@@ -13,7 +13,7 @@ from pgdorm.runtime._trace import (
 from pgdorm.runtime._tx import Connection, ReadTransaction, Transaction
 lazy from pgdorm.runtime._doctor import DoctorCheck, DoctorReport, doctor
 lazy from pgdorm.runtime._listen import Listener, Notification
-lazy from pgdorm.runtime._sql_cov import SqlCoverageRecorder
+lazy from pgdorm.runtime._sql_cov import SqlCoverageRecorder, inspect_coverage
 lazy from pgdorm.runtime._sql_cov_report import (
     SqlBranch,
     SqlCallsite,
@@ -55,5 +55,6 @@ __all__ = [
     "Transaction",
     "WireFlushInfo",
     "doctor",
+    "inspect_coverage",
     "refresh",
 ]

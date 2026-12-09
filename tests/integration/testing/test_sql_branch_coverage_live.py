@@ -364,3 +364,52 @@ async def test_sql_coverage_inactive_fast_path_and_connection_execute(
     finally:
         if state is not None:
             state.recorder.install_session()
+
+
+async def test_sql_coverage_live_allow_unprobeable_and_stale_ack(
+    dorm_db: TestDB,
+) -> None:
+    seed_guest = Guest(
+        email="ack-probe@savanna.org",
+        first_name="Ack",
+        last_name="Elephant",
+        species_type_id=Species.SAVANNA,
+        country="KE",
+        peanut_points=30,
+    )
+    await dorm_db.one(pg.insert(Guest).values(seed_guest).returning(Guest))
+
+    with sql_coverage() as cov:
+        # 1. Acknowledged unprobeable query (uuidv7)
+        await dorm_db.one(
+            pg.select_expr(pg.func("uuidv7")).allow_unprobeable(reason="live uuidv7 probe")
+        )
+        # 2. Unacknowledged unprobeable query (random)
+        await dorm_db.one(pg.select_expr(pg.func("random")))
+        # 3. Probeable query with stale .allow_unprobeable -> STILL probed & counted!
+        await dorm_db.one_or_none(
+            pg.select(Guest)
+            .where(Guest.email == "ack-probe@savanna.org")
+            .allow_unprobeable(reason="stale workaround")
+        )
+        await dorm_db.one_or_none(
+            pg.select(Guest)
+            .where(Guest.email == "missing-ack@savanna.org")
+            .allow_unprobeable(reason="stale workaround")
+        )
+
+    report = cov.report()
+    assert report.probe_error_queries == ()
+    assert len(report.acknowledged_unprobeable_queries) == 1
+    assert report.acknowledged_unprobeable_queries[0].unprobeable_ack_reason == "live uuidv7 probe"
+    assert len(report.unacknowledged_unprobeable_queries) == 1
+    assert report.unacknowledged_unprobeable_queries[0].unprobeable_reason == (
+        "volatile_function:random"
+    )
+    assert len(report.stale_unprobeable_acks) == 1
+    assert report.total_branches >= 2
+    assert report.covered_branches == report.total_branches
+    term = report.format_term()
+    assert "SKIP (ack: live uuidv7 probe)" in term
+    assert "SKIP (UNACKNOWLEDGED)" in term
+    assert "STALE_ACK" in term

@@ -714,7 +714,7 @@ sql-coverage-combine:
     - uv sync --locked --no-install-project --no-build --group dev
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
   script:
-    - uv run --no-sync python tools/sql_cov_combine.py sql-docs.json sql-integration.json sql-pgbouncer.json --base-dir "${CI_PROJECT_DIR}" --json-out sql-combined.json --lcov-out sql-coverage.lcov --cobertura-out sql-coverage.xml --codequality-out gl-sql-cov-codequality.json
+    - uv run --no-sync python tools/sql_cov_combine.py sql-docs.json sql-integration.json sql-pgbouncer.json --base-dir "${CI_PROJECT_DIR}" --json-out sql-combined.json --lcov-out sql-coverage.lcov --cobertura-out sql-coverage.xml --codequality-out gl-sql-cov-codequality.json --fail-on-unprobeable
   coverage: '/TOTAL: \d+\/\d+ branches \((\d+(?:\.\d+)?)%\)/'
   artifacts:
     when: always

@@ -4,8 +4,8 @@ from dataclasses import dataclass, replace
 from typing import ClassVar, Literal
 from uuid import UUID
 
-from pgdorm._pgdorm import RustCompiledDdl, create_extension_ddl
-from pgdorm.enums import IndexMethod, IndexOrder, OnDelete
+from pgdorm._pgdorm import RustCompiledDdl, create_extension_ddl, lookup_builtin_func
+from pgdorm.enums import IndexMethod, IndexOrder, OnDelete, Volatility
 from pgdorm.migrate._catalog import (
     PG_MAX_IDENT_BYTES,
     ColumnSnapshot,
@@ -35,9 +35,38 @@ type _SeqDataType = Literal["smallint", "integer", "bigint"]
 _NEXTVAL_RE = re.compile(r"^\s*nextval\(\s*'((?:[^']|'')+)'(?:::regclass)?\s*\)\s*$", re.IGNORECASE)
 _IDENT_PART_RE = re.compile(r'"((?:[^"]|"")+)"|([^".\s]+)')
 _IDENT_RE = re.compile(r'"([^"]+)"|\b([a-z_][a-z0-9_]*)\b', re.IGNORECASE)
-_VOLATILE_FN_RE = re.compile(
-    r"\b(uuidv7|gen_random_uuid|uuid_generate_v\d|random|clock_timestamp|timeofday|nextval)\s*\(",
-    re.IGNORECASE,
+_SINGLE_QUOTED_RE = re.compile(r"'(?:[^']|'')*'")
+_CALL_IDENT_RE = re.compile(r"\b([a-z_][a-z0-9_$]*(?:\.[a-z_][a-z0-9_$]*)?)\s*\(", re.IGNORECASE)
+_NON_FUNC_CALL_TOKENS = frozenset(
+    {
+        "all",
+        "and",
+        "any",
+        "array",
+        "bit",
+        "case",
+        "cast",
+        "char",
+        "character",
+        "decimal",
+        "double",
+        "exists",
+        "float",
+        "in",
+        "interval",
+        "not",
+        "numeric",
+        "or",
+        "row",
+        "some",
+        "time",
+        "timestamp",
+        "timestamptz",
+        "values",
+        "varbit",
+        "varchar",
+        "varying",
+    }
 )
 _VARCHAR_LEN_RE = re.compile(r"^character varying\((\d+)\)$")
 _NUMERIC_PREC_RE = re.compile(r"^numeric\((\d+)(?:,(\d+))?\)$")
@@ -180,8 +209,24 @@ def expr_referenced_columns(expr_sql: str, known_columns: set[str]) -> frozenset
     )
 
 
+def _is_non_volatile_callee(raw_name: str) -> bool:
+    lower = raw_name.lower()
+    if lower in _NON_FUNC_CALL_TOKENS or lookup_builtin_func(lower) is not None:
+        return True
+    reg = registered_functions()
+    key = lower if "." in lower else f"public.{lower}"
+    if (udf := reg.get(key)) is not None:
+        return bool(udf.variants) and all(
+            v.volatility in (Volatility.IMMUTABLE, Volatility.STABLE) for v in udf.variants
+        )
+    return False
+
+
 def is_volatile_default(default_sql: str | None) -> bool:
-    return bool(default_sql and _VOLATILE_FN_RE.search(default_sql))
+    if not default_sql:
+        return False
+    stripped = _SINGLE_QUOTED_RE.sub("''", default_sql)
+    return any(not _is_non_volatile_callee(m.group(1)) for m in _CALL_IDENT_RE.finditer(stripped))
 
 
 def _is_safe_varchar_widening(old_n: str, new_n: str) -> bool:

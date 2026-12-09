@@ -125,6 +125,14 @@ class PgType(Table, schema="pg_catalog", read_only=True):
     typnamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
     typtype: Col[str] = col()
     typbasetype: Col[int] = col()
+    typinput: Col[int] = col()
+    typoutput: Col[int] = col()
+    typreceive: Col[int] = col()
+    typsend: Col[int] = col()
+    typmodin: Col[int] = col()
+    typmodout: Col[int] = col()
+    typanalyze: Col[int] = col()
+    typsubscript: Col[int] = col()
 
 
 class PgEnum(Table, schema="pg_catalog", read_only=True):
@@ -144,6 +152,10 @@ class PgProc(Table, schema="pg_catalog", read_only=True):
     pronamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
     prokind: Col[str] = col()
     provolatile: Col[str] = col()
+    proisstrict: Col[bool] = col()
+    proretset: Col[bool] = col()
+    pronargs: Col[Int2] = col()
+    prorettype: Col[int] = col()
     prosrc: Col[str] = col()
 
 
@@ -212,3 +224,38 @@ class PgSequences(Table, schema="pg_catalog", read_only=True):
     cycle: Col[bool] = col()
     cache_size: Col[int] = col()
     last_value: Col[int | None] = col()
+
+
+class PgOperator(Table, schema="pg_catalog", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_operator`."""
+
+    oid: Col[int] = pk()
+    oprcode: Col[int] = col()
+
+
+class PgCast(Table, schema="pg_catalog", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_cast`."""
+
+    oid: Col[int] = pk()
+    castfunc: Col[int] = col()
+
+
+class PgAmproc(Table, schema="pg_catalog", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_amproc`."""
+
+    oid: Col[int] = pk()
+    amproc: Col[int] = col()
+
+
+class PgAggregate(Table, schema="pg_catalog", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_aggregate`."""
+
+    aggfnoid: Col[int] = pk()
+    aggtransfn: Col[int] = col()
+    aggfinalfn: Col[int] = col()
+    aggcombinefn: Col[int] = col()
+    aggserialfn: Col[int] = col()
+    aggdeserialfn: Col[int] = col()
+    aggmtransfn: Col[int] = col()
+    aggminvtransfn: Col[int] = col()
+    aggmfinalfn: Col[int] = col()

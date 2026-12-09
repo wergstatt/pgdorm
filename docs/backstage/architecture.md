@@ -231,7 +231,7 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 <!-- dorm:arch budget -->
 - **Parameter count:** 15 Python functions take more than 8 parameters.
 - **Cognitive complexity:** 11 Python functions score over 15.
-- **Coverage floors:** SQL AST branches ≥ 95.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
+- **Coverage floors:** SQL AST branches ≥ 99.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
 
 <details markdown="1">
 <summary>Grandfathered functions (cognitive-complexity caps)</summary>

@@ -205,6 +205,7 @@ lazy from pgdorm.runtime import (
     DoctorCheck,
     DoctorReport,
     doctor,
+    inspect_coverage,
 )
 
 # fmt: off
@@ -239,8 +240,9 @@ __all__ = [
     "exists", "extract", "first_value", "fk", "func", "function", "generated", "greatest",
     "grouping",
     "grouping_sets", "groups_between", "identity", "in_subquery", "insert", "insert_many",
-    "insert_subtype", "intersect", "json_object", "jsonb_agg", "jsonb_path_exists",
-    "jsonb_path_match", "jsonb_path_query_array", "jsonb_path_query_first", "lag", "last_value",
+    "insert_subtype", "inspect_coverage", "intersect", "json_object", "jsonb_agg",
+    "jsonb_path_exists", "jsonb_path_match", "jsonb_path_query_array", "jsonb_path_query_first",
+    "lag", "last_value",
     "lateral", "lateral_json", "lateral_jsonb", "lead", "least", "lit", "max", "merge",
     "merge_action", "min", "min_postgres_version", "new", "new_uuidv7", "not_exists",
     "not_in_subquery", "now", "nullif",

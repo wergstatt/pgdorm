@@ -232,7 +232,7 @@ def _event_insert(
     duration_ms: int | None = None,
 ) -> Insert[MigrationEventRecord]:
     """An event row; without `migration_id` it joins the migration inserted earlier this Sync."""
-    return insert(MigrationEventRecord).values(
+    stmt = insert(MigrationEventRecord).values(
         MigrationEventRecord(
             migration_id=currval(MigrationRecord.migration_id)
             if migration_id is None
@@ -242,6 +242,13 @@ def _event_insert(
             duration_ms=duration_ms,
             detail=detail,
         )
+    )
+    return (
+        stmt.allow_unprobeable(
+            reason="uses currval() chained to preceding pipelined migration INSERT in 1 RTT"
+        )
+        if migration_id is None
+        else stmt
     )
 
 

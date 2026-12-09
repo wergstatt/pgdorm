@@ -222,7 +222,11 @@ async def _probe_prepared_and_rls(pool: ReadPool) -> list[DoctorCheck]:
 
 
 async def _probe_pg18_and_catalog(pool: ReadPool) -> list[DoctorCheck]:
-    [(generated_uuid,)] = await pool.all(select_expr(func("uuidv7")))
+    [(generated_uuid,)] = await pool.all(
+        select_expr(func("uuidv7")).allow_unprobeable(
+            reason="probes native PostgreSQL 18 volatile uuidv7() generation"
+        )
+    )
     uuid_ok = isinstance(generated_uuid, UUID) and generated_uuid.version == 7
     cat_rows = await pool.all(select(PgNamespace).where(PgNamespace.nspname == "pg_catalog"))
     plan = await pool.explain(select_expr(lit(1)), disable_seqscan=False)

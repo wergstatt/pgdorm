@@ -835,3 +835,14 @@ def extract_not_null_cols(stmt: Executable[object]) -> tuple[tuple[str, tuple[st
     out: dict[str, tuple[str, ...]] = {}
     _collect_stmt_not_null(inner, out, set())
     return tuple(out.items())
+
+
+def extract_unprobeable_ack_reason(stmt: Executable[object] | None) -> str | None:
+    """Return the trimmed `.allow_unprobeable(reason=...)` annotation on `stmt`, if any."""
+    if stmt is None:
+        return None
+    inner: object = getattr(stmt, "_cov_stmt", stmt)
+    if isinstance(inner, Returning):
+        inner = inner._stmt
+    reason: str | None = getattr(inner, "_allow_unprobeable_reason", None)
+    return reason
