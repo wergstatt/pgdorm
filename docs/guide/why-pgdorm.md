@@ -22,9 +22,14 @@ There is no `execute_raw` or `pg.raw(...)`. Queries, DDL, catalog introspection,
 
 ## 4. Structural SQL AST branch coverage — "tested iff proven in PostgreSQL"
 
-100% Python branch coverage stops at the database driver boundary: every SQL `WHERE`, `HAVING`, `CASE WHEN`, `COALESCE`, `NULLIF`, outer `JOIN`, `ON CONFLICT`, and `MERGE` branch runs inside PostgreSQL, invisible to `coverage.py`. Because `pgdorm` forbids raw SQL and compiles every query from a typed Rust AST, `pytest --pgdorm-sql-cov` computes a deterministic, `NOT NULL`-pruned branch catalog and probes every branch directly in PostgreSQL — impossible in raw-SQL or string-templated ORMs. Machine-readable JSON and `term-missing` reports pinpoint missed SQL arms to the exact Python callsite, closing the feedback loop for both CI gates and agentic coding loops.
+**Tested inside PostgreSQL is `pgdorm`'s core differentiator.** 100% Python branch coverage stops at the database driver boundary: every SQL `WHERE`, `HAVING`, `CASE WHEN`, `COALESCE`, `NULLIF`, outer `JOIN`, `ON CONFLICT`, and `MERGE` branch runs inside PostgreSQL, invisible to `coverage.py`. Because `pgdorm` forbids raw SQL and compiles every query from a typed Rust AST, your test suite proves four guarantees directly against live PostgreSQL with zero mocks:
 
-- See it: [SQL Branch Coverage Guide](sql-branch-coverage.md).
+- **Structural SQL AST branch coverage (`pytest --pgdorm-sql-cov`)**: computes a deterministic, `NOT NULL`-pruned branch catalog and probes every SQL branch directly in PostgreSQL — impossible in raw-SQL or string-templated ORMs — pinpointing missed SQL arms to exact Python callsites for both CI gates and agentic coding loops.
+- **1-RTT wire budgets (`pool.trace()`)**: asserts exact network round trips (`tr.rtts == 1`) and constant prepared-statement shapes in CI, without probe interference.
+- **Compile-time & live index proofs (`JoinLintError` + `pool.explain()`)**: rejects unindexed joins before anything hits the wire and asserts PostgreSQL uses your index under `disable_seqscan=True`.
+- **Zero-mock live wire & probe transcripts (`__wire__/` & `__probes__/`)**: executes every tutorial chapter against live PostgreSQL and diffs outputs, wire SQL, and coverage probes on every build.
+
+- See it: [SQL Branch Coverage Guide](sql-branch-coverage.md), [Ch. 20 · Moby's Test Lab](../story/20_testing_your_app.md).
 
 ## 5. Mistakes fail at import time
 
