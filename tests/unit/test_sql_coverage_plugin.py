@@ -172,6 +172,9 @@ def test_plugin_cli_validation_errors(request: pytest.FixtureRequest) -> None:
         ["--pgdorm-sql-cov-fail-under=nan"],
         ["--pgdorm-sql-cov-report=html"],
         ["--pgdorm-sql-cov-report=json:"],
+        ["--pgdorm-sql-cov-report=lcov:"],
+        ["--pgdorm-sql-cov-report=cobertura:"],
+        ["--pgdorm-sql-cov-report=codequality:"],
     ):
         cfg = _make_config(plugin, bad_args)
         with pytest.raises(pytest.UsageError):
@@ -255,16 +258,24 @@ def test_plugin_xdist_worker_and_controller_merge(
     plugin.pytest_sessionfinish(_DummySession(worker_no_out))
     plugin.pytest_unconfigure(worker_no_out)
 
-    # 2. Controller merges two complementary worker payloads -> 100%, writes JSON, warns on crash.
+    # 2. Controller merges two complementary worker payloads -> 100%, writes all 4 formats.
     out_json = tmp_path / "nested" / "sql-cov.json"
+    out_lcov = tmp_path / "nested" / "sql-cov.lcov"
+    out_cob = tmp_path / "nested" / "sql-cov.xml"
+    out_cq = tmp_path / "nested" / "gl-sql-cov.json"
     ctrl_cfg = _make_config(
         plugin,
         [
             "--pgdorm-sql-cov-source=pgdorm",
             "--pgdorm-sql-cov-source=app",
             "--pgdorm-sql-cov-fail-under=100",
+            "--pgdorm-sql-cov-fail-on-probe-error",
+            f"--pgdorm-sql-cov-base-dir={tmp_path}",
             "--pgdorm-sql-cov-report=term",
             f"--pgdorm-sql-cov-report=json:{out_json}",
+            f"--pgdorm-sql-cov-report=lcov:{out_lcov}",
+            f"--pgdorm-sql-cov-report=cobertura:{out_cob}",
+            f"--pgdorm-sql-cov-report=codequality:{out_cq}",
         ],
     )
     plugin.pytest_configure(ctrl_cfg)
@@ -283,10 +294,6 @@ def test_plugin_xdist_worker_and_controller_merge(
         None,
     )
     plugin.pytest_testnodedown(
-        _DummyWorkerNode(ctrl_cfg, workeroutput={}, worker_id="gw2"),
-        "worker terminated",
-    )
-    plugin.pytest_testnodedown(
         _DummyWorkerNode(ctrl_cfg, workeroutput={}, worker_id="gw3"),
         None,
     )
@@ -294,6 +301,12 @@ def test_plugin_xdist_worker_and_controller_merge(
     plugin.pytest_sessionfinish(ctrl_session)
     assert ctrl_session.exitstatus == pytest.ExitCode.OK
     assert out_json.is_file()
+    assert out_lcov.is_file()
+    assert out_cob.is_file()
+    assert out_cq.is_file()
+    assert "SF:app/queries.py" in out_lcov.read_text(encoding="utf-8")
+    assert "coverage-04.dtd" in out_cob.read_text(encoding="utf-8")
+    assert json.loads(out_cq.read_text(encoding="utf-8")) == []
     written = json.loads(out_json.read_text(encoding="utf-8"))
     merged = SqlCoverageReport.from_payload(written)
     assert merged.covered_branches == 2
@@ -303,8 +316,63 @@ def test_plugin_xdist_worker_and_controller_merge(
     ctrl_rep = _DummyTerminalReporter()
     plugin.pytest_terminal_summary(ctrl_rep, ctrl_cfg)
     assert ctrl_rep.sections == ["-:pgdorm SQL branch coverage"]
-    assert any("incomplete xdist SQL coverage worker" in ln for ln, _ in ctrl_rep.lines)
     plugin.pytest_unconfigure(ctrl_cfg)
+
+    # 2b. Crashed xdist worker fails the session even when surviving workers hit 100%.
+    crash_cfg = _make_config(
+        plugin,
+        [
+            "--pgdorm-sql-cov",
+            "--pgdorm-sql-cov-fail-under=100",
+            "--pgdorm-sql-cov-report=term-missing",
+        ],
+    )
+    plugin.pytest_configure(crash_cfg)
+    plugin.pytest_testnodedown(
+        _DummyWorkerNode(
+            crash_cfg, workeroutput={"pgdorm_sql_cov": merged.to_payload()}, worker_id="gw0"
+        ),
+        None,
+    )
+    plugin.pytest_testnodedown(
+        _DummyWorkerNode(crash_cfg, workeroutput={}, worker_id="gw2"),
+        "worker terminated",
+    )
+    crash_session = _DummySession(crash_cfg)
+    plugin.pytest_sessionfinish(crash_session)
+    assert crash_session.exitstatus == pytest.ExitCode.TESTS_FAILED
+    crash_rep = _DummyTerminalReporter()
+    plugin.pytest_terminal_summary(crash_rep, crash_cfg)
+    assert any("incomplete xdist SQL coverage worker" in ln for ln, _ in crash_rep.lines)
+    assert any("Incomplete xdist SQL coverage workers" in ln for ln, _ in crash_rep.lines)
+    plugin.pytest_unconfigure(crash_cfg)
+
+    # 2c. --pgdorm-sql-cov-fail-on-probe-error fails on probe_error_queries.
+    err_report = SqlCoverageReport(
+        queries=(
+            SqlQueryCoverage(
+                shape_hash="err0000000000001",
+                sql="SELECT 1",
+                branches=r0.queries[0].branches,
+                hit_mask=0b11,
+                hit_counts=(1, 1),
+                executions=1,
+                probe_errors=("statement timeout",),
+            ),
+        )
+    )
+    err_cfg = _make_config(plugin, ["--pgdorm-sql-cov-fail-on-probe-error"])
+    plugin.pytest_configure(err_cfg)
+    plugin.pytest_testnodedown(
+        _DummyWorkerNode(
+            err_cfg, workeroutput={"pgdorm_sql_cov": err_report.to_payload()}, worker_id="gw0"
+        ),
+        None,
+    )
+    err_session = _DummySession(err_cfg)
+    plugin.pytest_sessionfinish(err_session)
+    assert err_session.exitstatus == pytest.ExitCode.TESTS_FAILED
+    plugin.pytest_unconfigure(err_cfg)
 
     # 3. Partial merged coverage below fail-under fails and json-only skips term section.
     json_only = tmp_path / "partial.json"
@@ -349,14 +417,48 @@ def test_sql_cov_combine_cli_and_floor_enforcement(tmp_path: Path) -> None:
     p0 = tmp_path / "part0.json"
     p1 = tmp_path / "part1.json"
     empty_p = tmp_path / "empty.json"
+    err_p = tmp_path / "probe_err.json"
     out_p = tmp_path / "combined" / "merged.json"
+    out_lcov = tmp_path / "combined" / "merged.lcov"
+    out_cob = tmp_path / "combined" / "merged.xml"
+    out_cq = tmp_path / "combined" / "merged-cq.json"
     p0.write_text(_sample_report(hit_mask=0b01, hit_counts=(1, 0)).to_json(), encoding="utf-8")
     p1.write_text(_sample_report(hit_mask=0b10, hit_counts=(0, 1)).to_json(), encoding="utf-8")
     empty_p.write_text(SqlCoverageReport().to_json(), encoding="utf-8")
+    err_q = SqlQueryCoverage(
+        shape_hash="err9999999999999",
+        sql="SELECT 1",
+        branches=_sample_report(hit_mask=0b11, hit_counts=(1, 1)).queries[0].branches,
+        hit_mask=0b11,
+        hit_counts=(1, 1),
+        executions=1,
+        probe_errors=("probe crash",),
+    )
+    err_p.write_text(SqlCoverageReport(queries=(err_q,)).to_json(), encoding="utf-8")
 
-    rc_ok = combine_main([str(p0), str(p1), "--json-out", str(out_p), "--fail-under", "100"])
+    rc_ok = combine_main(
+        [
+            str(p0),
+            str(p1),
+            "--json-out",
+            str(out_p),
+            "--lcov-out",
+            str(out_lcov),
+            "--cobertura-out",
+            str(out_cob),
+            "--codequality-out",
+            str(out_cq),
+            "--base-dir",
+            str(tmp_path),
+            "--fail-under",
+            "100",
+        ]
+    )
     assert rc_ok == 0
     assert out_p.is_file()
+    assert out_lcov.is_file()
+    assert out_cob.is_file()
+    assert out_cq.is_file()
     assert SqlCoverageReport.from_json(out_p.read_text(encoding="utf-8")).coverage_pct == 100.0
 
     rc_fail_partial = combine_main([str(p0), "--fail-under", "80", "--no-show-missing"])
@@ -364,6 +466,10 @@ def test_sql_cov_combine_cli_and_floor_enforcement(tmp_path: Path) -> None:
 
     rc_fail_empty = combine_main([str(empty_p), "--fail-under", "10"])
     assert rc_fail_empty == 1
+
+    # Default --fail-on-probe-error fails even at 100% coverage; --no-fail-on-probe-error passes.
+    assert combine_main([str(err_p), "--fail-under", "100"]) == 1
+    assert combine_main([str(err_p), "--fail-under", "100", "--no-fail-on-probe-error"]) == 0
 
 
 def test_pytest11_shim_does_not_import_pgdorm_eagerly() -> None:

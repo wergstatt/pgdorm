@@ -1,4 +1,5 @@
 import inspect
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, get_args, get_origin
@@ -20,15 +21,44 @@ from pgdorm.model import (
 from pgdorm.query import ScalarExpr, Select
 from pgdorm.query import compile as compile_query
 
-_NON_IMMUTABLE_SQL_MARKERS = (
+_VOLATILE_SQL_MARKERS = (
+    "random(",
+    "random_normal(",
+    "array_shuffle(",
+    "array_sample(",
+    "gen_random_uuid(",
+    "uuidv4(",
+    "uuidv7(",
+    "clock_timestamp(",
+    "timeofday(",
+    "nextval(",
+    "currval(",
+    "setval(",
+    "lastval(",
+    "set_config(",
+    "pg_notify(",
+    "pg_sleep(",
+    "pg_advisory_",
+    "pg_try_advisory_",
+    "txid_current(",
+    "pg_current_xact_id(",
+)
+
+_STABLE_ONLY_SQL_MARKERS = (
     "unaccent(",
     "now(",
-    "clock_timestamp(",
     "statement_timestamp(",
     "transaction_timestamp(",
-    "random(",
-    "gen_random_uuid(",
-    "uuidv7(",
+    "current_setting(",
+)
+
+_NON_IMMUTABLE_SQL_MARKERS = (*_STABLE_ONLY_SQL_MARKERS, *_VOLATILE_SQL_MARKERS)
+
+_SQL_VALUE_FUNC_RE = re.compile(
+    r"\b("
+    r"current_timestamp|current_date|current_time|localtime|localtimestamp"
+    r"|current_user|session_user|current_schema"
+    r")\b"
 )
 
 
@@ -40,17 +70,20 @@ def resolve_effective_comment(comment: str | None, volatility_override: str | No
     return reason if comment is None else f"{comment} (volatility override: {reason})"
 
 
-def check_volatility_guardrail(
+def _find_sql_marker(lowered: str, markers: tuple[str, ...]) -> str | None:
+    for marker in markers:
+        if marker in lowered:
+            return marker.rstrip("(_")
+    return None
+
+
+def _check_immutable_guardrail(
     *,
     qualified_name: str,
-    volatility: Volatility,
-    volatility_override: str | None,
     reads_table: bool,
-    body_sql: str,
+    lowered: str,
     called_fns: list[tuple[str, Volatility]],
 ) -> None:
-    if volatility is not Volatility.IMMUTABLE or volatility_override is not None:
-        return
     if reads_table:
         raise SchemaLintError(
             f"IMMUTABLE function {qualified_name!r} reads a table; "
@@ -62,13 +95,62 @@ def check_volatility_guardrail(
                 f"IMMUTABLE function {qualified_name!r} calls non-immutable function "
                 f"{callee!r} ({callee_vol.value}); pass volatility_override='<reason>'"
             )
-    lowered = body_sql.lower()
-    for marker in _NON_IMMUTABLE_SQL_MARKERS:
-        if marker in lowered:
+    if (hit := _find_sql_marker(lowered, _NON_IMMUTABLE_SQL_MARKERS)) is not None:
+        raise SchemaLintError(
+            f"IMMUTABLE function {qualified_name!r} invokes non-immutable SQL function "
+            f"{hit!r}; pass volatility_override='<reason>'"
+        )
+    if (m := _SQL_VALUE_FUNC_RE.search(lowered)) is not None:
+        raise SchemaLintError(
+            f"IMMUTABLE function {qualified_name!r} invokes non-immutable SQL function "
+            f"{m.group(1)!r}; pass volatility_override='<reason>'"
+        )
+
+
+def _check_stable_guardrail(
+    *,
+    qualified_name: str,
+    lowered: str,
+    called_fns: list[tuple[str, Volatility]],
+) -> None:
+    for callee, callee_vol in called_fns:
+        if callee_vol is Volatility.VOLATILE:
             raise SchemaLintError(
-                f"IMMUTABLE function {qualified_name!r} invokes non-immutable SQL function "
-                f"{marker[:-1]!r}; pass volatility_override='<reason>'"
+                f"STABLE function {qualified_name!r} calls volatile function "
+                f"{callee!r}; pass volatility_override='<reason>'"
             )
+    if (hit := _find_sql_marker(lowered, _VOLATILE_SQL_MARKERS)) is not None:
+        raise SchemaLintError(
+            f"STABLE function {qualified_name!r} invokes volatile SQL function "
+            f"{hit!r}; pass volatility_override='<reason>'"
+        )
+
+
+def check_volatility_guardrail(
+    *,
+    qualified_name: str,
+    volatility: Volatility,
+    volatility_override: str | None,
+    reads_table: bool,
+    body_sql: str,
+    called_fns: list[tuple[str, Volatility]],
+) -> None:
+    if volatility is Volatility.VOLATILE or volatility_override is not None:
+        return
+    lowered = body_sql.lower()
+    if volatility is Volatility.IMMUTABLE:
+        _check_immutable_guardrail(
+            qualified_name=qualified_name,
+            reads_table=reads_table,
+            lowered=lowered,
+            called_fns=called_fns,
+        )
+    else:
+        _check_stable_guardrail(
+            qualified_name=qualified_name,
+            lowered=lowered,
+            called_fns=called_fns,
+        )
 
 
 _ACTIVE_CALL_TRACKERS: list[list[tuple[str, Volatility]]] = []

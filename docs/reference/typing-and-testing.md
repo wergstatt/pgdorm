@@ -358,12 +358,13 @@ class SqlBranch:
     outcome: str
     sql_fragment: str
     description: str
+    decision_id: int = 0
 ```
 
 Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
-Immutable specification of a single static SQL AST branch outcome (`branch_id`, `kind`, `outcome`, `sql_fragment`, `description`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+Immutable specification of a single static SQL AST branch outcome (`branch_id`, `kind`, `outcome`, `sql_fragment`, `description`, `decision_id`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
 ### `SqlCallsite` {#SqlCallsite}
 
@@ -374,12 +375,13 @@ class SqlCallsite:
     file: str
     line: int
     function: str
+    is_definition: bool = False
 ```
 
 Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
-Python source location (`file`, `line`, `function`) where a profiled SQL statement was built or executed. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+Python source location (`file`, `line`, `function`, `is_definition`) where a profiled SQL statement was built or executed. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
 ### `SqlCoverageRecorder` {#SqlCoverageRecorder}
 
@@ -404,12 +406,13 @@ Zero-overhead-when-off collector for structural SQL AST branch coverage, usable 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SqlCoverageReport:
     queries: tuple[SqlQueryCoverage, ...] = ()
+    root: str | None = None
 ```
 
 Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
-Immutable merged SQL branch coverage report supporting `format_term()`, `to_json()`, `from_json()`, `merge()`, `merge_json_files()`, and `assert_min_coverage()`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+Immutable merged SQL branch coverage report supporting `format_term()`, `to_json()`, `from_json()`, `to_lcov()`, `to_cobertura()`, `to_codequality()`, `merge()`, `merge_json_files()`, and `assert_min_coverage()`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
 ### `SqlQueryCoverage` {#SqlQueryCoverage}
 
@@ -427,12 +430,14 @@ class SqlQueryCoverage:
     executions: int = 0
     unprobeable_reason: str | None = None
     probe_errors: tuple[str, ...] = ()
+    probe_sql: str | None = None
+    probe_timing: str | None = None
 ```
 
 Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
-Per-query (`shape_hash`) SQL AST branch coverage snapshot holding static branches, arbitrary-precision `hit_mask`, per-branch `hit_counts`, callsites, `unprobeable_reason`, and `probe_errors`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+Per-query (`shape_hash`) SQL AST branch coverage snapshot holding static branches, arbitrary-precision `hit_mask`, per-branch `hit_counts`, callsites, `unprobeable_reason`, `probe_errors`, and optional opt-in `probe_sql`/`probe_timing`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
 ### `TestDB` {#TestDB}
 
@@ -536,7 +541,7 @@ def sql_coverage(
 ) -> Generator[SqlCoverageRecorder]: ...
 ```
 
-Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
 Context manager that activates structural SQL AST branch coverage for queries executed inside the block, optionally filtered by `sources` or including internal ORM queries (`include_internal=True`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
@@ -748,9 +753,11 @@ class SqlBranchKind(StrEnum):
     AGG_FILTER_CLAUSE = "agg_filter_clause"
     AGG_FILTER_PREDICATE = "agg_filter_predicate"
     CASE_ARM = "case_arm"
+    CASE_PREDICATE = "case_predicate"
     COALESCE_ARG = "coalesce_arg"
     NULLIF_OUTCOME = "nullif_outcome"
     JOIN_MATCH = "join_match"
+    JOIN_PREDICATE = "join_predicate"
     SET_OP_BRANCH = "set_op_branch"
     RECURSIVE_CTE = "recursive_cte"
     DML_MATCH = "dml_match"
@@ -759,7 +766,7 @@ class SqlBranchKind(StrEnum):
 ```
 <!-- /dorm:sig -->
 
-Structural SQL AST branch taxonomy (17 variants across `WHERE`, `HAVING`, `QUALIFY`, `FILTER`, `CASE`, `COALESCE`, `NULLIF`, outer joins, set ops, recursive CTEs, DML, `ON CONFLICT`, and `MERGE`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+Structural SQL AST branch taxonomy (19 variants across `WHERE`, `HAVING`, `QUALIFY`, `FILTER`, `CASE`, `COALESCE`, `NULLIF`, outer joins, set ops, recursive CTEs, DML, `ON CONFLICT`, and `MERGE`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
 ## Programmable Object Types
 

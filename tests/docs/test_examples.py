@@ -12,9 +12,18 @@ from typing import Any
 import pytest
 
 import pgdorm.migrate as pgm
-from docsgen import wire
+from docsgen import probes, wire
 from pgdorm import typing as pgt
-from pgdorm.testing import PgContainerInfo, TestDB, normalize_sql_for_docs
+from pgdorm.testing import (
+    PgContainerInfo,
+    SqlCoverageRecorder,
+    SqlCoverageReport,
+    SqlQueryCoverage,
+    TestDB,
+    normalize_sql_for_docs,
+)
+
+_PROBE_EXAMPLES: frozenset[str] = frozenset({"sql_branch_coverage", "testing_your_app"})
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # `tools/compat.py old-examples` points this at a released tag's examples: behaviour must hold.
@@ -135,6 +144,106 @@ def _guard_round_trip_budget(example_path: Path, snapshot: Path, flushes: list[w
         )
 
 
+def _diagnosis_for_decision(
+    q: SqlQueryCoverage,
+    decision_indices: list[int],
+) -> str:
+    hit_outcomes = [q.branches[i].outcome for i in decision_indices if (q.hit_mask >> i) & 1]
+    if not hit_outcomes:
+        return "never evaluated"
+    if len(hit_outcomes) == 1:
+        return f"always {hit_outcomes[0]}"
+    return ""
+
+
+def _build_probe_transcript(slug: str, report: SqlCoverageReport) -> str:
+    probe_queries: list[probes.ProbeQuery] = []
+    branchless = 0
+    for q in report.queries:
+        if q.unprobeable_reason is None and q.total_count == 0:
+            branchless += 1
+        by_decision: dict[int, list[int]] = {}
+        for idx, b in enumerate(q.branches):
+            by_decision.setdefault(b.decision_id, []).append(idx)
+        diag_by_decision = {
+            did: _diagnosis_for_decision(q, idxs) for did, idxs in by_decision.items()
+        }
+        p_branches: list[probes.ProbeBranch] = []
+        for idx, b in enumerate(q.branches):
+            is_hit = bool((q.hit_mask >> idx) & 1)
+            cnt = q.hit_counts[idx] if idx < len(q.hit_counts) else (1 if is_hit else 0)
+            diag = "" if is_hit else diag_by_decision[b.decision_id]
+            p_branches.append(
+                probes.ProbeBranch(
+                    index=idx + 1,
+                    hit=is_hit,
+                    hit_count=cnt,
+                    kind=b.kind.value,
+                    outcome=b.outcome,
+                    sql_fragment=normalize_sql_for_docs(b.sql_fragment),
+                    diagnosis=diag,
+                )
+            )
+        if q.callsites:
+            cs = q.callsites[0]
+            loc = f"{cs.file}:{cs.line} ({cs.function})"
+            label = f"{loc} [{q.op_tag}]" if q.op_tag else loc
+        else:
+            label = f"[{q.op_tag}] ({q.shape_hash[:8]})" if q.op_tag else q.shape_hash[:12]
+        probe_queries.append(
+            probes.ProbeQuery(
+                label=label,
+                op_tag=q.op_tag,
+                covered=q.covered_count,
+                total=q.total_count,
+                executions=q.executions,
+                timing=q.probe_timing,
+                app_sql=normalize_sql_for_docs(q.sql),
+                branches=tuple(p_branches),
+                probe_sql=normalize_sql_for_docs(q.probe_sql) if q.probe_sql is not None else None,
+                unprobeable_reason=q.unprobeable_reason,
+            )
+        )
+    return probes.format_probes(
+        slug,
+        probe_queries,
+        branchless=branchless,
+        unprobeable=len(report.unprobeable_queries),
+        probe_errors=len(report.probe_error_queries),
+    )
+
+
+def _check_or_update_probe_snapshot(
+    example_path: Path,
+    slug_name: str,
+    probe_recorder: SqlCoverageRecorder,
+    *,
+    update: bool,
+) -> None:
+    transcript = _build_probe_transcript(slug_name, probe_recorder.report())
+    snapshot = probes.probes_path(slug_name)
+    if update:
+        snapshot.parent.mkdir(parents=True, exist_ok=True)
+        snapshot.write_text(transcript, encoding="utf-8")
+        return
+    recorded = snapshot.read_text(encoding="utf-8") if snapshot.is_file() else ""
+    if transcript != recorded:
+        diff = "\n".join(
+            difflib.unified_diff(
+                recorded.splitlines(),
+                transcript.splitlines(),
+                fromfile=f"examples/__probes__/{snapshot.name} (snapshot)",
+                tofile=f"{example_path.name} (live probes)",
+                lineterm="",
+            )
+        )
+        raise AssertionError(
+            f"Probe transcript drift in {example_path.name} "
+            "(run `uv run --no-sync pytest tests/docs/test_examples.py --update-examples`):\n"
+            f"{diff}"
+        )
+
+
 def _discover_example_params() -> list[Any]:
     params: list[Any] = []
     for path in _discover_example_paths():
@@ -179,6 +288,18 @@ async def test_example_sqllogictest(
     } or slug_name.startswith("mig_"):
         await pgm.ensure_pgdorm_schema(pg_db)
 
+    # Released examples prove behaviour (`# =>` output); their SQL may legitimately improve.
+    canonical_wire = pg_info.major_version == 19 and not pg_info.pgbouncer and not COMPAT_EXAMPLES
+    probe_recorder = (
+        SqlCoverageRecorder(
+            sources=(str(example_path),),
+            capture_probe_sql=True,
+            root=REPO_ROOT,
+        )
+        if canonical_wire and slug_name in _PROBE_EXAMPLES
+        else None
+    )
+
     recorder = _WireRecorder()
     buf = io.StringIO()
     prev_dsn = os.environ.get("DATABASE_URL")
@@ -188,7 +309,8 @@ async def test_example_sqllogictest(
         ctx: Any = await setup_fn(pg_db) if callable(setup_fn) else None
 
         pg_db.set_telemetry(recorder)
-        with contextlib.redirect_stdout(buf):
+        probe_cm = probe_recorder if probe_recorder is not None else contextlib.nullcontext()
+        with probe_cm, contextlib.redirect_stdout(buf):
             if ctx is not None or len(inspect.signature(run_fn).parameters) >= 2:
                 await run_fn(pg_db, ctx)
             else:
@@ -208,8 +330,6 @@ async def test_example_sqllogictest(
     # and PgBouncer's unnamed statements may legitimately differ in the SQL that goes out.
     transcript = wire.format_transcript(slug_name, recorder.flushes)
     snapshot = wire.wire_path(slug_name)
-    # Released examples prove behaviour (`# =>` output); their SQL may legitimately improve.
-    canonical_wire = pg_info.major_version == 19 and not pg_info.pgbouncer and not COMPAT_EXAMPLES
 
     if bool(request.config.getoption("--update-examples")):
         _rewrite_expected_lines(example_path, actual)
@@ -217,6 +337,10 @@ async def test_example_sqllogictest(
             _guard_round_trip_budget(example_path, snapshot, recorder.flushes)
             snapshot.parent.mkdir(parents=True, exist_ok=True)
             snapshot.write_text(transcript, encoding="utf-8")
+            if probe_recorder is not None:
+                _check_or_update_probe_snapshot(
+                    example_path, slug_name, probe_recorder, update=True
+                )
         return
 
     if canonical_wire:
@@ -235,6 +359,8 @@ async def test_example_sqllogictest(
                 f"Wire transcript drift in {example_path.name} "
                 f"(run `uv run --no-sync pytest tests/test_examples.py --update-examples`):\n{diff}"
             )
+        if probe_recorder is not None:
+            _check_or_update_probe_snapshot(example_path, slug_name, probe_recorder, update=False)
 
     if COMPAT_EXAMPLES:
         expected = [_PG_MAJOR_RE.sub("major>=<PG>", line) for line in expected]

@@ -10,7 +10,16 @@ import pytest
 from pgdorm.typing import SqlCoverageRecorder, SqlCoverageReport
 
 _XDIST_PAYLOAD_KEY = "pgdorm_sql_cov"
-_JSON_PREFIX = "json:"
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _ReportTargets:
+    show_term: bool
+    show_missing: bool
+    json_paths: tuple[Path, ...]
+    lcov_paths: tuple[Path, ...]
+    cobertura_paths: tuple[Path, ...]
+    codequality_paths: tuple[Path, ...]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -18,9 +27,9 @@ class _CliOptions:
     enabled: bool
     sources: tuple[str, ...]
     fail_under: float | None
-    show_term: bool
-    show_missing: bool
-    json_paths: tuple[Path, ...]
+    fail_on_probe_error: bool
+    base_dir: Path | None
+    targets: _ReportTargets
 
 
 class _PluginState:
@@ -64,12 +73,35 @@ def _parse_fail_under(raw: object) -> float | None:
     return value
 
 
-def _parse_report_specs(
-    specs: Sequence[str], *, enabled: bool
-) -> tuple[bool, bool, tuple[Path, ...]]:
+def _parse_prefixed_path(
+    spec: str,
+    targets_by_prefix: tuple[tuple[str, list[Path]], ...],
+) -> bool:
+    for prefix, dest in targets_by_prefix:
+        if spec.startswith(prefix):
+            path_text = spec.removeprefix(prefix).strip()
+            if not path_text:
+                raise pytest.UsageError(
+                    f"--pgdorm-sql-cov-report='{prefix}<path>' requires a non-empty file path."
+                )
+            dest.append(Path(path_text))
+            return True
+    return False
+
+
+def _parse_report_specs(specs: Sequence[str], *, enabled: bool) -> _ReportTargets:
     show_term = False
     show_missing = False
     json_paths: list[Path] = []
+    lcov_paths: list[Path] = []
+    cobertura_paths: list[Path] = []
+    codequality_paths: list[Path] = []
+    targets_by_prefix = (
+        ("json:", json_paths),
+        ("lcov:", lcov_paths),
+        ("cobertura:", cobertura_paths),
+        ("codequality:", codequality_paths),
+    )
     for raw in specs:
         spec = raw.strip()
         if spec == "term":
@@ -77,21 +109,23 @@ def _parse_report_specs(
         elif spec == "term-missing":
             show_term = True
             show_missing = True
-        elif spec.startswith(_JSON_PREFIX):
-            path_text = spec.removeprefix(_JSON_PREFIX).strip()
-            if not path_text:
-                raise pytest.UsageError(
-                    "--pgdorm-sql-cov-report='json:<path>' requires a non-empty file path."
-                )
-            json_paths.append(Path(path_text))
-        else:
+        elif not _parse_prefixed_path(spec, targets_by_prefix):
             raise pytest.UsageError(
                 f"Invalid --pgdorm-sql-cov-report spec: {raw!r}. "
-                "Expected 'term', 'term-missing', or 'json:<path>'."
+                "Expected 'term', 'term-missing', 'json:<path>', 'lcov:<path>', "
+                "'cobertura:<path>', or 'codequality:<path>'."
             )
     if enabled and not specs:
-        return True, True, ()
-    return show_term, show_missing, tuple(json_paths)
+        show_term = True
+        show_missing = True
+    return _ReportTargets(
+        show_term=show_term,
+        show_missing=show_missing,
+        json_paths=tuple(json_paths),
+        lcov_paths=tuple(lcov_paths),
+        cobertura_paths=tuple(cobertura_paths),
+        codequality_paths=tuple(codequality_paths),
+    )
 
 
 def _parse_cli_options(config: pytest.Config) -> _CliOptions:
@@ -99,16 +133,19 @@ def _parse_cli_options(config: pytest.Config) -> _CliOptions:
     raw_sources: list[str] = list(config.getoption("--pgdorm-sql-cov-source") or ())
     sources = tuple(s.strip() for s in raw_sources if s.strip())
     fail_under = _parse_fail_under(config.getoption("--pgdorm-sql-cov-fail-under"))
+    fail_on_probe_error = bool(config.getoption("--pgdorm-sql-cov-fail-on-probe-error"))
+    raw_base_dir: object = config.getoption("--pgdorm-sql-cov-base-dir")
+    base_dir = Path(str(raw_base_dir)) if raw_base_dir is not None else None
     raw_reports: list[str] = list(config.getoption("--pgdorm-sql-cov-report") or ())
-    enabled = flag_cov or fail_under is not None or bool(sources)
-    show_term, show_missing, json_paths = _parse_report_specs(raw_reports, enabled=enabled)
+    enabled = flag_cov or fail_under is not None or bool(sources) or fail_on_probe_error
+    targets = _parse_report_specs(raw_reports, enabled=enabled)
     return _CliOptions(
         enabled=enabled,
         sources=sources,
         fail_under=fail_under,
-        show_term=show_term,
-        show_missing=show_missing,
-        json_paths=json_paths,
+        fail_on_probe_error=fail_on_probe_error,
+        base_dir=base_dir,
+        targets=targets,
     )
 
 
@@ -127,6 +164,28 @@ def _evaluate_fail_under(report: SqlCoverageReport, threshold: float | None) -> 
             f"is below --pgdorm-sql-cov-fail-under={threshold:.1f}%."
         )
     return None
+
+
+def _evaluate_failures(
+    report: SqlCoverageReport,
+    options: _CliOptions,
+    incomplete_workers: Sequence[str],
+) -> str | None:
+    if incomplete_workers:
+        details = "; ".join(incomplete_workers)
+        return f"Incomplete xdist SQL coverage workers ({len(incomplete_workers)}): {details}"
+    if options.fail_on_probe_error and report.probe_error_queries:
+        return (
+            f"SQL coverage observed {len(report.probe_error_queries)} query(ies) with "
+            "probe errors (--pgdorm-sql-cov-fail-on-probe-error)."
+        )
+    return _evaluate_fail_under(report, options.fail_under)
+
+
+def _write_report_files(paths: tuple[Path, ...], content: str) -> None:
+    for path in paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
 
 
 def _store_worker_payload(config: pytest.Config, report: SqlCoverageReport) -> None:
@@ -159,11 +218,27 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Fail test run if SQL branch coverage is below MIN (0..100). Auto-enables collection.",
     )
     group.addoption(
+        "--pgdorm-sql-cov-fail-on-probe-error",
+        action="store_true",
+        default=False,
+        help="Fail test run if any SQL coverage probe raised an error. Auto-enables collection.",
+    )
+    group.addoption(
+        "--pgdorm-sql-cov-base-dir",
+        action="store",
+        default=None,
+        metavar="DIR",
+        help="Base directory for repo-relative POSIX paths in exported SQL coverage reports.",
+    )
+    group.addoption(
         "--pgdorm-sql-cov-report",
         action="append",
         default=[],
         metavar="SPEC",
-        help="Repeatable report spec: 'term', 'term-missing' (default), or 'json:<path>'.",
+        help=(
+            "Repeatable report spec: 'term', 'term-missing' (default), 'json:<path>', "
+            "'lcov:<path>', 'cobertura:<path>', or 'codequality:<path>'."
+        ),
     )
 
 
@@ -212,11 +287,18 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
         merged = merged.merge(worker_report)
     state.final_report = merged
 
-    for json_path in state.options.json_paths:
-        json_path.parent.mkdir(parents=True, exist_ok=True)
-        json_path.write_text(merged.to_json(), encoding="utf-8")
+    targets = state.options.targets
+    base_dir = state.options.base_dir
+    if targets.json_paths:
+        _write_report_files(targets.json_paths, merged.to_json())
+    if targets.lcov_paths:
+        _write_report_files(targets.lcov_paths, merged.to_lcov(base_dir=base_dir))
+    if targets.cobertura_paths:
+        _write_report_files(targets.cobertura_paths, merged.to_cobertura(base_dir=base_dir))
+    if targets.codequality_paths:
+        _write_report_files(targets.codequality_paths, merged.to_codequality(base_dir=base_dir))
 
-    failure = _evaluate_fail_under(merged, state.options.fail_under)
+    failure = _evaluate_failures(merged, state.options, state.incomplete_workers)
     state.failure_reason = failure
     if failure is not None and session.exitstatus in (
         pytest.ExitCode.OK,
@@ -232,10 +314,13 @@ def pytest_terminal_summary(
     state = config.stash.get(_STATE_KEY, None)
     if state is None or state.is_worker or state.final_report is None:
         return
-    if state.options.show_term:
+    if state.options.targets.show_term:
         terminalreporter.section("pgdorm SQL branch coverage", sep="-")
         terminalreporter.write_line(
-            state.final_report.format_term(show_missing=state.options.show_missing)
+            state.final_report.format_term(
+                show_missing=state.options.targets.show_missing,
+                base_dir=state.options.base_dir,
+            )
         )
     for warning in state.incomplete_workers:
         terminalreporter.write_line(

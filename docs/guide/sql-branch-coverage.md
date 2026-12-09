@@ -61,8 +61,10 @@ pytest -n 4 --pgdorm-sql-cov --pgdorm-sql-cov-fail-under=90 \
 | :--- | :--- |
 | `--pgdorm-sql-cov` | Enable session-wide SQL AST branch coverage. |
 | `--pgdorm-sql-cov-source=<pkg_or_path>` | Repeatable attribution filter (mirrors `pytest-cov`'s `--cov`). Auto-enables collection. |
-| `--pgdorm-sql-cov-fail-under=<pct>` | Float in `0..100`; fails CI if combined coverage is below `<pct>`, **or** if `<pct> > 0` and 0 coverable SQL branches ran (guards against vacuous passes). Auto-enables collection. |
-| `--pgdorm-sql-cov-report=<spec>` | Repeatable: `term`, `term-missing` (default when active), or `json:<path>` (auto-creates parent directories). |
+| `--pgdorm-sql-cov-fail-under=<pct>` | Float in `0..100`; fails CI if combined coverage is below `<pct>`, **or** if `<pct> > 0` and 0 coverable SQL branches ran (guards against vacuous passes), **or** if any `pytest-xdist` worker crashed before reporting. Auto-enables collection. |
+| `--pgdorm-sql-cov-fail-on-probe-error` | Fails the test run if any SQL coverage probe raised an error instead of silently ignoring broken probes. Auto-enables collection. |
+| `--pgdorm-sql-cov-base-dir=<dir>` | Base directory used to normalize repo-relative POSIX paths in exported terminal, LCOV, Cobertura, and Code Quality reports. |
+| `--pgdorm-sql-cov-report=<spec>` | Repeatable: `term`, `term-missing` (default when active), `json:<path>`, `lcov:<path>`, `cobertura:<path>`, or `codequality:<path>` (auto-creates parent directories). |
 
 Under `pytest-xdist` (`-n 4`), each worker serializes a compact primitive payload into `config.workeroutput`, and the controller merges all workers by `ShapeHash` (bitwise OR of hit masks, summed hit counts, unioned callsites) before printing `term-missing`, writing JSON, and enforcing `--pgdorm-sql-cov-fail-under`.
 
@@ -294,6 +296,17 @@ flowchart LR
     C -- "Yes" --> E["Green CI floor (--pgdorm-sql-cov-fail-under)"]
 ```
 
+### Standard CI & IDE export formats
+
+`SqlCoverageReport` exports directly to four zero-dependency formats (via `to_json()`, `to_lcov()`, `to_cobertura()`, `to_codequality()`, `--pgdorm-sql-cov-report=...`, or `tools/sql_cov_combine.py`):
+
+| Format | CLI spec | Primary consumers |
+| :--- | :--- | :--- |
+| **JSON** | `json:<path>` | `tools/sql_cov_combine.py`, `pytest-xdist` merging, coding agents (`schema_version: 1`, repo-relative POSIX paths) |
+| **LCOV** | `lcov:<path>` | VS Code *Coverage Gutters* (yellow partial-branch gutters via `BRDA:`), Codecov, `genhtml` |
+| **Cobertura XML** | `cobertura:<path>` | Strict `coverage-04.dtd` (`<conditions>` with `jump`/`switch` types) for GitLab MR widgets, Jenkins, Azure DevOps |
+| **GitLab Code Quality** | `codequality:<path>` | GitLab Free inline MR diff annotations (`artifacts:reports:codequality`) highlighting missed SQL branches even when Python line coverage is green |
+
 ### Compact JSON report format
 
 The JSON artifact written by `--pgdorm-sql-cov-report=json:artifacts/sql-cov.json` is versioned (`schema_version: 1`) and self-describing, making it straightforward to parse in CI annotations or agent loops:
@@ -301,6 +314,7 @@ The JSON artifact written by `--pgdorm-sql-cov-report=json:artifacts/sql-cov.jso
 ```json title="artifacts/sql-cov.json (excerpt)"
 {
   "schema_version": 1,
+  "root": "/workspace/myapp",
   "summary": {
     "total_branches": 22,
     "covered_branches": 18,
@@ -318,11 +332,12 @@ The JSON artifact written by `--pgdorm-sql-cov-report=json:artifacts/sql-cov.jso
       "callsites": [{ "file": "myapp/guests.py", "line": 42, "function": "list_guests" }],
       "branches": [
         {
-          "branch_id": "case_arm:0:when[0]",
+          "branch_id": "b0:case_arm:when[0]",
           "kind": "case_arm",
           "outcome": "when[0]",
           "sql_fragment": "peanut_points >= $1",
-          "description": "CASE WHEN[0] `peanut_points >= $1` taken"
+          "description": "CASE WHEN[0] `peanut_points >= $1` taken",
+          "decision_id": 0
         }
       ],
       "hit_mask_hex": "1bff",
@@ -588,6 +603,119 @@ COMMIT;
 
 </details>
 <!-- /dorm:wire -->
+
+### Live compiled SQL coverage probes
+
+Expand the live probe transcript captured directly from PostgreSQL during `tests/docs/test_examples.py` (`examples/__probes__/sql_branch_coverage.sql`):
+
+<!-- dorm:probes sql_branch_coverage -->
+<details class="wire" markdown="1">
+<summary>🔬 Compiled SQL coverage probes: 15/23 branches (65.2%) across 5 queries (captured live on PostgreSQL)</summary>
+
+```sql
+-- ══ query 1 · examples/sql_branch_coverage.py:49 (prove_where_and_case_branches) [desk.guest_branch_summary] ══
+-- coverage: 6/13 branches (46.2%) · 1 exec
+--
+-- application SQL:
+--   SELECT guest_id, CASE WHEN peanut_points >= $1 THEN $2 ELSE $3 END, coalesce(phone, $4), nullif(country, $5)
+--   FROM desk.guest
+--   WHERE country = $6 OR peanut_points >= $7
+--   ORDER BY guest_id ASC
+--   /* op:desk.guest_branch_summary */
+--
+-- branches (13 total):
+--   [ 1] [HIT  1x] where_clause:kept         — country = $1 OR peanut_points >= $2
+--   [ 2] [MISS 0x] where_clause:filtered_out — country = $1 OR peanut_points >= $2
+--   [ 3] [MISS 0x] where_predicate:true      — country = $1
+--   [ 4] [HIT  1x] where_predicate:false     — country = $1
+--   [ 5] [MISS 0x] where_predicate:unknown   — country = $1
+--   [ 6] [HIT  1x] where_predicate:true      — peanut_points >= $1
+--   [ 7] [MISS 0x] where_predicate:false     — peanut_points >= $1
+--   [ 8] [MISS 0x] case_arm:when[0]          — peanut_points >= $1
+--   [ 9] [HIT  1x] case_arm:else             — ELSE $1
+--   [10] [MISS 0x] coalesce_arg:arg[0]       — phone
+--   [11] [HIT  1x] coalesce_arg:arg[1]       — $1
+--   [12] [MISS 0x] nullif_outcome:equal      — nullif(country, $1)
+--   [13] [HIT  1x] nullif_outcome:not_equal  — nullif(country, $1)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 2 · examples/sql_branch_coverage.py:52 (prove_where_and_case_branches) ══
+-- coverage: 1/2 branches (50.0%) · 1 exec
+--
+-- application SQL:
+--   SELECT dormitory.code, room.number
+--   FROM core.dormitory
+--   LEFT JOIN ops.room USING (dormitory_id)
+--   ORDER BY dormitory.dormitory_id ASC
+--
+-- branches (2 total):
+--   [ 1] [HIT  1x] join_match:matched   — LEFT JOIN room
+--   [ 2] [MISS 0x] join_match:unmatched — LEFT JOIN room  (always matched)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 3 · examples/sql_branch_coverage.py:76 (prove_dml_upsert_and_read_pool) ══
+-- coverage: 4/4 branches (100.0%) · 2 execs
+--
+-- application SQL:
+--   UPDATE desk.guest
+--   SET peanut_points = peanut_points + $1
+--   WHERE email = $2
+--   RETURNING guest_id
+--
+-- branches (4 total):
+--   [ 1] [HIT  1x] dml_match:non_zero_rows — UPDATE guest
+--   [ 2] [HIT  1x] dml_match:zero_rows     — UPDATE guest
+--   [ 3] [HIT  1x] where_predicate:true    — email = $1
+--   [ 4] [HIT  2x] where_predicate:false   — email = $1
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 4 · examples/sql_branch_coverage.py:110 (prove_dml_upsert_and_read_pool) ══
+-- coverage: 2/2 branches (100.0%) · 1 exec
+--
+-- application SQL:
+--   INSERT INTO desk.guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
+--   SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
+--   FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
+--   ORDER BY u.ord
+--   ON CONFLICT (email) DO UPDATE SET
+--     first_name = EXCLUDED.first_name,
+--     last_name = EXCLUDED.last_name,
+--     species_type_id = EXCLUDED.species_type_id,
+--     phone = EXCLUDED.phone,
+--     country = EXCLUDED.country,
+--     birth_date = EXCLUDED.birth_date,
+--     loyalty_tier_type_id = EXCLUDED.loyalty_tier_type_id,
+--     peanut_points = EXCLUDED.peanut_points,
+--     preferences = EXCLUDED.preferences,
+--     marketing_opt_in = EXCLUDED.marketing_opt_in
+--   RETURNING email
+--
+-- branches (2 total):
+--   [ 1] [HIT  1x] on_conflict_outcome:inserted   — ON CONFLICT (email)
+--   [ 2] [HIT  1x] on_conflict_outcome:conflicted — ON CONFLICT (email)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 5 · examples/sql_branch_coverage.py:115 (prove_dml_upsert_and_read_pool) ══
+-- coverage: 2/2 branches (100.0%) · 1 exec
+--
+-- application SQL:
+--   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+--   FROM desk.guest
+--   WHERE email = $1
+--
+-- branches (2 total):
+--   [ 1] [HIT  1x] where_predicate:true  — email = $1
+--   [ 2] [HIT  1x] where_predicate:false — email = $1
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+```
+
+</details>
+<!-- /dorm:probes -->
 
 > [!NOTE]
 > **Also in `pgdorm`:** See [Chapter 20 — Moby's Test Lab](../story/20_testing_your_app.md) for the full zero-mock testing pyramid (`compile`, `trace`, `explain`, `to_svg_erd`, and `sql_coverage`) and the [Typing & Testing Reference](../reference/typing-and-testing.md#sql_coverage) for every API signature.
