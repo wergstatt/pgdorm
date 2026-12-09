@@ -31,11 +31,16 @@
 /guide/sql-branch-coverage/#the-blind-spot-in-100-python-coverage
 /guide/sql-branch-coverage/#core-promise-tested-iff-proven-in-postgresql
 /guide/sql-branch-coverage/#1-quickstart-with-pytest-pgdorm-sql-cov
+/guide/sql-branch-coverage/#what-the-terminal-report-looks-like
+/guide/sql-branch-coverage/#persisting-defaults-in-pyprojecttoml
 /guide/sql-branch-coverage/#2-programmatic-sql_coverage-and-the-sql_cov-fixture
 /guide/sql-branch-coverage/#3-dml-on-conflict-pipelines-and-readpool
 /guide/sql-branch-coverage/#4-merging-reports-across-suites-and-enforcing-floors
 /guide/sql-branch-coverage/#5-honest-accounting-for-unprobeable-queries
-/guide/sql-branch-coverage/#6-supercharging-ci-and-agentic-coding-loops
+/guide/sql-branch-coverage/#6-ci-pipeline-integration-agentic-coding-loops
+/guide/sql-branch-coverage/#compact-json-report-format
+/guide/sql-branch-coverage/#github-actions
+/guide/sql-branch-coverage/#gitlab-ci
 /guide/sql-branch-coverage/#live-wire-transcript
 /guide/coming-from-other-orms/
 /guide/coming-from-other-orms/#coming-from-another-orm
@@ -1202,6 +1207,7 @@
 /backstage/architecture/#inside-each-package
 /backstage/architecture/#coupling
 /backstage/architecture/#rust-crates
+/backstage/architecture/#structural-sql-ast-branch-coverage
 /backstage/architecture/#complexity-parameter-budget
 /backstage/architecture/#hotspots
 /backstage/architecture/#commands

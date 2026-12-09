@@ -133,10 +133,22 @@ async def merge_and_enforce_reports(
     assert roundtripped.covered_branches == combined.covered_branches
     assert roundtripped.total_branches == combined.total_branches
     summary = combined.format_term(show_missing=True)
-    assert "TOTAL" in summary or combined.total_branches > 0
+    assert "TOTAL:" in summary
     combined.assert_min_coverage(50.0)
-    print(f"combined queries={len(combined.queries)}, total_branches={combined.total_branches}")
-    # => combined queries=5, total_branches=23
+    lines = summary.splitlines()
+    misses = [ln.strip().split(" (", 1)[0] for ln in lines if "MISS " in ln]
+    for line in (lines[0], *misses, lines[-1].rsplit(" (", 1)[0]):
+        print(line)
+    # => pgdorm SQL Branch Coverage
+    # => MISS where_clause:filtered_out — country = $1 OR peanut_points >= $2
+    # => MISS where_predicate:true — country = $1
+    # => MISS where_predicate:unknown — country = $1
+    # => MISS where_predicate:false — peanut_points >= $1
+    # => MISS case_arm:when[0] — peanut_points >= $1
+    # => MISS coalesce_arg:arg[0] — phone
+    # => MISS nullif_outcome:equal — nullif(country, $1)
+    # => MISS join_match:unmatched — LEFT JOIN room
+    # => TOTAL: 15/23 branches (65.2%) across 5 queries
 
 
 async def setup(pool: pg.Pool) -> None:

@@ -92,6 +92,12 @@ DIAGRAMS: tuple[Diagram, ...] = (
         build=lambda: modules_dot(python_graph(), MIGRATE, "migrate"),
     ),
     Diagram(
+        stem="arch-testing",
+        title="Module dependencies inside pgdorm.testing",
+        source="python",
+        build=lambda: modules_dot(python_graph(), ("pgdorm.testing",), "testing"),
+    ),
+    Diagram(
         stem="arch-crates",
         title="Cargo workspace crates and how they depend on each other",
         source="cargo",
