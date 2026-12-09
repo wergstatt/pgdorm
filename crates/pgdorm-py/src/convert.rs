@@ -222,8 +222,21 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
             PgType::Date => Ok(Value::DateDays(if is_pos { i32::MAX } else { i32::MIN })),
             PgType::Timestamp => Ok(Value::TimestampMicros(ts_val)),
             PgType::Timestamptz => Ok(Value::TimestamptzMicros(ts_val)),
+            PgType::Interval => Ok(if is_pos {
+                Value::Interval {
+                    micros: i64::MAX,
+                    days: i32::MAX,
+                    months: i32::MAX,
+                }
+            } else {
+                Value::Interval {
+                    micros: i64::MIN,
+                    days: i32::MIN,
+                    months: i32::MIN,
+                }
+            }),
             _ => Err(PyTypeError::new_err(format!(
-                "PgInfinity is only supported for DATE, TIMESTAMP, and TIMESTAMPTZ, not {pg_type:?}"
+                "PgInfinity is only supported for DATE, TIMESTAMP, TIMESTAMPTZ, and INTERVAL, not {pg_type:?}"
             ))),
         };
     }
@@ -316,8 +329,13 @@ fn temporal_value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
             Ok(cache.date_cls.bind(py).call1((y, m, d))?.unbind())
         }
         Value::TimeMicros(us) => {
-            let secs = us.div_euclid(1_000_000);
-            let rem = us.rem_euclid(1_000_000) as u32;
+            if !(0..86_400_000_000).contains(&us) {
+                return Err(PyValueError::new_err(
+                    "PostgreSQL TIME out of Python time range (00:00:00..24:00:00)",
+                ));
+            }
+            let secs = us / 1_000_000;
+            let rem = (us % 1_000_000) as u32;
             let (h, m, s) = (
                 (secs / 3_600) as u8,
                 ((secs % 3_600) / 60) as u8,
@@ -361,6 +379,12 @@ fn temporal_value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
             days,
             months,
         } => {
+            if (months, days, micros) == (i32::MAX, i32::MAX, i64::MAX) {
+                return Ok(cache.pg_inf_pos.clone_ref(py));
+            }
+            if (months, days, micros) == (i32::MIN, i32::MIN, i64::MIN) {
+                return Ok(cache.pg_inf_neg.clone_ref(py));
+            }
             if months == 0 {
                 Ok(cache
                     .timedelta_cls

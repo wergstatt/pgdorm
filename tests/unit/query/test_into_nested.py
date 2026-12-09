@@ -1,6 +1,6 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import NamedTuple, Optional
+from typing import Annotated, NamedTuple, Optional
 
 import pytest
 from pydantic import BaseModel
@@ -198,3 +198,143 @@ def test_nested_into_error_guardrails() -> None:
 
     with pytest.raises(pg.QueryBuildError, match="does not exist on Guest"):
         pg.select(Booking).join(Guest).into(_ParentWithBadChild)
+
+
+def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins() -> None:
+    @dataclass(frozen=True, slots=True)
+    class _RightWithRequiredRoot:
+        booking_id: int
+        payment: _PaymentBM
+
+    with pytest.raises(pg.QueryBuildError, match=r"targets an outer-joined table.*optional"):
+        pg.select(Booking).join(Payment, kind=pg.enums.JoinKind.RIGHT).into(_RightWithRequiredRoot)
+
+    @dataclass(frozen=True, slots=True)
+    class _RightWithOptionalRoot:
+        booking_id: Annotated[int | None, "nullable via RIGHT JOIN"]
+        payment: _PaymentBM
+
+    q_right = (
+        pg.select(Booking).join(Payment, kind=pg.enums.JoinKind.RIGHT).into(_RightWithOptionalRoot)
+    )
+    sql_right = pg.compile(q_right).sql
+    assert "booking.booking_id" in sql_right
+    assert "payment.payment_id" in sql_right
+
+    @dataclass(frozen=True, slots=True)
+    class _RightWithRequiredPriorJoined:
+        booking_id: int | None
+        guest: _GuestNT
+        payment: _PaymentBM
+
+    with pytest.raises(pg.QueryBuildError, match=r"must be typed as _GuestNT \| None"):
+        (
+            pg.select(Booking)
+            .join(Guest)
+            .join(Payment, kind=pg.enums.JoinKind.RIGHT)
+            .into(_RightWithRequiredPriorJoined)
+        )
+
+    @dataclass(frozen=True, slots=True)
+    class _FullWithRequiredPriorJoined:
+        booking_id: int | None
+        guest: _GuestNT
+        payment: _PaymentBM | None
+
+    with pytest.raises(pg.QueryBuildError, match=r"must be typed as _GuestNT \| None"):
+        (
+            pg.select(Booking)
+            .join(Guest)
+            .join(Payment, kind=pg.enums.JoinKind.FULL)
+            .into(_FullWithRequiredPriorJoined)
+        )
+
+    @dataclass(frozen=True, slots=True)
+    class _FullAllOptional:
+        booking_id: int | None
+        guest: _GuestNT | None
+        payment: _PaymentBM | None
+
+    sql_full = pg.compile(
+        pg.select(Booking)
+        .join(Guest)
+        .join(Payment, kind=pg.enums.JoinKind.FULL)
+        .into(_FullAllOptional)
+    ).sql
+    assert "guest.guest_id" in sql_full
+    assert "payment.amount" in sql_full
+
+    @dataclass(frozen=True, slots=True)
+    class _LeftFlatRequiredScalar:
+        booking_id: int
+        email: str
+
+    with pytest.raises(pg.QueryBuildError, match=r"targets an outer-joined table.*optional"):
+        pg.select(Booking).join(Guest, kind=pg.enums.JoinKind.LEFT).into(_LeftFlatRequiredScalar)
+
+    @dataclass(frozen=True, slots=True)
+    class _LeftFlatOptionalScalar:
+        booking_id: int
+        email: str | None
+
+    assert (
+        "guest.email"
+        in pg.compile(
+            pg.select(Booking)
+            .join(Guest, kind=pg.enums.JoinKind.LEFT)
+            .into(_LeftFlatOptionalScalar)
+        ).sql
+    )
+
+    @dataclass(frozen=True, slots=True)
+    class _RightWithObjectRoot:
+        booking_id: object
+        payment: _PaymentBM
+
+    assert (
+        "booking.booking_id"
+        in pg.compile(
+            pg.select(Booking)
+            .join(Payment, kind=pg.enums.JoinKind.RIGHT)
+            .into(_RightWithObjectRoot)
+        ).sql
+    )
+
+    @dataclass(frozen=True, slots=True)
+    class _WithCteJoin:
+        booking_id: int
+        guest: _GuestNT
+
+    paid_cte = pg.cte("paid", pg.select(Payment).columns(Payment.booking_id))
+    assert (
+        "booking.booking_id"
+        in pg.compile(
+            pg.select(Booking)
+            .join_cte(
+                paid_cte,
+                Booking.booking_id,
+                paid_cte.col("booking_id"),
+                kind=pg.enums.JoinKind.LEFT,
+            )
+            .join(Guest)
+            .into(_WithCteJoin)
+        ).sql
+    )
+
+
+def test_dataclass_init_false_fields_are_excluded_from_into_projection() -> None:
+    @dataclass(frozen=True, slots=True)
+    class _GuestCardWithComputed:
+        guest_id: int
+        first_name: str
+        last_name: str
+        full_name: str = field(init=False)
+
+        def __post_init__(self) -> None:
+            object.__setattr__(self, "full_name", f"{self.first_name} {self.last_name}")
+
+    compiled = pg.compile(pg.select(Guest).into(_GuestCardWithComputed))
+    assert "guest_id" in compiled.sql
+    assert "first_name" in compiled.sql
+    assert "last_name" in compiled.sql
+    assert "full_name" not in compiled.sql

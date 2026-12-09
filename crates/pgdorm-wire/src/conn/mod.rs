@@ -398,6 +398,7 @@ pub(crate) fn parse_pg_error(err: &ErrorResponseBody) -> WireError {
         constraint: None,
         position: None,
         context: None,
+        routine: None,
         stmt_index: None,
         op_tag: None,
         sql: None,
@@ -416,6 +417,7 @@ pub(crate) fn parse_pg_error(err: &ErrorResponseBody) -> WireError {
             b'n' => pg.constraint = Some(val()),
             b'P' => pg.position = val().parse::<u32>().ok(),
             b'W' => pg.context = Some(val()),
+            b'R' => pg.routine = Some(val()),
             _ => {}
         }
     }

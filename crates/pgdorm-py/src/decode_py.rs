@@ -158,8 +158,13 @@ fn decode_temporal_to_py(
         }
         oid::TIME => {
             let us = i64::from_be_bytes(fixed_bytes(slice, "time")?);
-            let secs = us.div_euclid(1_000_000);
-            let rem = us.rem_euclid(1_000_000);
+            if !(0..86_400_000_000).contains(&us) {
+                return Err(PyValueError::new_err(
+                    "PostgreSQL TIME out of Python time range (00:00:00..24:00:00)",
+                ));
+            }
+            let secs = us / 1_000_000;
+            let rem = us % 1_000_000;
             vectorcall_datetime_like(
                 py,
                 cache.time_cls.as_ptr(),

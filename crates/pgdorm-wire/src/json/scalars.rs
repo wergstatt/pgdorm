@@ -127,9 +127,16 @@ pub(crate) fn write_json_date(days: i32, out: &mut Vec<u8>) {
     out.push(b'"');
 }
 
-pub(crate) fn write_json_time(us: i64, out: &mut Vec<u8>) {
-    let secs = us.div_euclid(1_000_000);
-    let rem = us.rem_euclid(1_000_000) as u32;
+const PG_TIME_MAX_MICROS: i64 = 86_400_000_000;
+
+pub(crate) fn write_json_time(us: i64, out: &mut Vec<u8>) -> Result<(), WireError> {
+    if !(0..=PG_TIME_MAX_MICROS).contains(&us) {
+        return Err(WireError::Codec(format!(
+            "PostgreSQL TIME microseconds {us} out of valid range 0..={PG_TIME_MAX_MICROS}"
+        )));
+    }
+    let secs = us / 1_000_000;
+    let rem = (us % 1_000_000) as u32;
     let h = (secs / 3_600) as u8;
     let m = ((secs % 3_600) / 60) as u8;
     let s = (secs % 60) as u8;
@@ -144,6 +151,7 @@ pub(crate) fn write_json_time(us: i64, out: &mut Vec<u8>) {
     push_6digits(rem, &mut buf, 10);
     buf[16] = b'"';
     out.extend_from_slice(&buf);
+    Ok(())
 }
 
 pub(crate) fn write_json_f64(v: f64, out: &mut Vec<u8>) {

@@ -386,6 +386,29 @@ fn plpgsql_expr_preserves_record_refs_and_subquery_joins_and_inf_ranges() {
     .unwrap();
     assert_eq!(ts_rng, "'(-infinity,infinity]'::tstzrange");
 
+    // PG 17+ INTERVAL +/-infinity DDL literals
+    let pos_iv = compile_ddl_expr(&Expr::Param {
+        value: Value::Interval {
+            micros: i64::MAX,
+            days: i32::MAX,
+            months: i32::MAX,
+        },
+        pg_type: PgType::Interval,
+    })
+    .unwrap();
+    assert_eq!(pos_iv, "'infinity'::interval");
+
+    let neg_iv = compile_ddl_expr(&Expr::Param {
+        value: Value::Interval {
+            micros: i64::MIN,
+            days: i32::MIN,
+            months: i32::MIN,
+        },
+        pg_type: PgType::Interval,
+    })
+    .unwrap();
+    assert_eq!(neg_iv, "'-infinity'::interval");
+
     // Dollar delimiter collision avoidance across $$, $pgdorm$, $pgdorm_1$
     let fn_sql = compile_ddl(&DdlStmt::CreateTriggerFunction {
         schema: "public".into(),

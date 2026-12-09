@@ -244,6 +244,7 @@ impl PgConn {
         columns: &[(String, PgType)],
         batch_size: usize,
     ) -> Result<(Arc<Schema>, Vec<RecordBatch>), WireError> {
+        self.drain_pending_reply().await?;
         self.write_buf.clear();
         frontend::query(copy_sql, &mut self.write_buf)?;
         self.flush_write().await?;
@@ -300,6 +301,7 @@ impl PgConn {
             });
         }
 
+        self.drain_pending_reply().await?;
         self.write_buf.clear();
         frontend::query(copy_sql, &mut self.write_buf)?;
         self.flush_write().await?;
@@ -393,14 +395,18 @@ impl PgConn {
     }
 
     async fn send_copy_data(&mut self, data: &[u8]) -> Result<(), WireError> {
-        self.write_buf.clear();
-        // PG v3 CopyData message: 'd' + i32(len + 4) + payload
-        let msg_len = i32::try_from(data.len() + 4)
-            .map_err(|_| WireError::Protocol("CopyData chunk too large".into()))?;
-        self.write_buf.put_u8(b'd');
-        self.write_buf.put_i32(msg_len);
-        self.write_buf.put_slice(data);
-        self.flush_write().await
+        // Sub-chunk into <= 64 KiB CopyData frames so a single large Arrow RecordBatch never
+        // exceeds PostgreSQL's 1 GiB MaxAllocSize (0x3fffffff) or bloats `write_buf`.
+        for piece in data.chunks(COPY_CHUNK_TARGET_BYTES) {
+            self.write_buf.clear();
+            // PG v3 CopyData message: 'd' + i32(len + 4) + payload
+            let msg_len = (piece.len() + 4) as i32;
+            self.write_buf.put_u8(b'd');
+            self.write_buf.put_i32(msg_len);
+            self.write_buf.put_slice(piece);
+            self.flush_write().await?;
+        }
+        Ok(())
     }
 
     async fn drain_until_ready(&mut self) -> Result<(), WireError> {

@@ -130,3 +130,13 @@ def test_postgres_container_helper_and_lazy_import(monkeypatch: pytest.MonkeyPat
     ctr = postgres_container(command="postgres -c fsync=off")
     assert ctr.image == PG18_IMAGE
     assert ctr._command == "postgres -c fsync=off"
+
+
+async def test_template_database_unentered_clone_raises() -> None:
+    from pgdorm.testing import TemplateDatabase
+
+    tpl = TemplateDatabase("postgresql://u:p@127.0.0.1:5432/db")
+    assert tpl.name is None
+    with pytest.raises(RuntimeError, match="must be entered"):
+        async with tpl.clone():
+            pass  # pragma: no cover
