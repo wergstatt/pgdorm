@@ -1,7 +1,7 @@
 # Chapter 20 — Moby's Test Lab
 
 <!-- dorm:hero -->
-**Path 5 · Chapter 20** · 🕛 Launch Day · 18:00 · ⏱ 10 min read · 🥜🥜◌◌◌
+**Path 5 · Chapter 20** · 🕛 Launch Day · 18:00 · ⏱ 11 min read · 🥜🥜◌◌◌
 
 `pool.trace()` · `tr.rtts` · `assert_uses_index()` · `compile()` · `to_svg_erd()`
 
@@ -232,7 +232,7 @@ DROP DATABASE IF EXISTS ex_testing_lab_clone WITH (FORCE);
 
 ```sql
 -- ══ query 1 · examples/testing_your_app.py:40 (verify_app_invariants) ══
--- coverage: 1/2 branches (50.0%) · 1 exec
+-- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
 --   SELECT dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
@@ -243,10 +243,15 @@ DROP DATABASE IF EXISTS ex_testing_lab_clone WITH (FORCE);
 --   [ 1] [HIT  1x] where_predicate:true  — dormitory_id = $1
 --   [ 2] [MISS 0x] where_predicate:false — dormitory_id = $1  (always true)
 --
--- shadow probe SQL: none (branches derived from PostgreSQL command result)
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+SELECT ARRAY[
+  count(*) FILTER (WHERE (dormitory_id = $1) IS TRUE) > 0, -- [ 1] HIT
+  count(*) FILTER (WHERE (dormitory_id = $2) IS FALSE) > 0 -- [ 2] MISS
+]
+FROM core.dormitory;
 
 -- ══ query 2 · examples/testing_your_app.py:41 (verify_app_invariants) ══
--- coverage: 1/2 branches (50.0%) · 1 exec
+-- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
 --   SELECT room_id, dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service
@@ -257,10 +262,15 @@ DROP DATABASE IF EXISTS ex_testing_lab_clone WITH (FORCE);
 --   [ 1] [HIT  1x] where_predicate:true  — dormitory_id = $1
 --   [ 2] [MISS 0x] where_predicate:false — dormitory_id = $1  (always true)
 --
--- shadow probe SQL: none (branches derived from PostgreSQL command result)
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+SELECT ARRAY[
+  count(*) FILTER (WHERE (dormitory_id = $1) IS TRUE) > 0, -- [ 1] HIT
+  count(*) FILTER (WHERE (dormitory_id = $2) IS FALSE) > 0 -- [ 2] MISS
+]
+FROM ops.room;
 
 -- ══ query 3 · examples/testing_your_app.py:42 (verify_app_invariants) [desk.lookup_herd] ══
--- coverage: 2/2 branches (100.0%) · 1 exec
+-- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
 --   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
@@ -273,7 +283,12 @@ DROP DATABASE IF EXISTS ex_testing_lab_clone WITH (FORCE);
 --   [ 1] [HIT  1x] where_predicate:true  — email = ANY($1)
 --   [ 2] [HIT  1x] where_predicate:false — email = ANY($1)
 --
--- shadow probe SQL: none (branches derived from PostgreSQL command result)
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+SELECT ARRAY[
+  count(*) FILTER (WHERE (email = ANY($1)) IS TRUE) > 0, -- [ 1] HIT
+  count(*) FILTER (WHERE (email = ANY($2)) IS FALSE) > 0 -- [ 2] HIT
+]
+FROM desk.guest;
 ```
 
 </details>
