@@ -701,7 +701,7 @@ dependencies = [
 
 [[package]]
 name = "pgdorm-compiler"
-version = "0.107.0"
+version = "0.108.0"
 dependencies = [
  "insta",
  "itoa",
@@ -713,7 +713,7 @@ dependencies = [
 
 [[package]]
 name = "pgdorm-ir"
-version = "0.107.0"
+version = "0.108.0"
 dependencies = [
  "proptest",
  "sha2",
@@ -723,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "pgdorm-py"
-version = "0.107.0"
+version = "0.108.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -739,7 +739,7 @@ dependencies = [
 
 [[package]]
 name = "pgdorm-wire"
-version = "0.107.0"
+version = "0.108.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
