@@ -80,6 +80,9 @@ def render_budget() -> str:
             f"{b.function_args} parameters.",
             f"- **Cognitive complexity:** {len(b.functions)} Python functions score over "
             f"{b.function_cognitive}.",
+            f"- **Coverage floors:** SQL AST branches ≥ {b.sql_branch_cov:.1f}%, "
+            f"docs example branches ≥ {b.docs_branch_cov:.1f}%, "
+            f"added/modified Rust lines ≥ {b.rust_diff_cov:.1f}%.",
             "",
             '<details markdown="1">',
             "<summary>Grandfathered functions (cognitive-complexity caps)</summary>",

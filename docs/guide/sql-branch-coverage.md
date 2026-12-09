@@ -66,6 +66,42 @@ pytest -n 4 --pgdorm-sql-cov --pgdorm-sql-cov-fail-under=90 \
 
 Under `pytest-xdist` (`-n 4`), each worker serializes a compact primitive payload into `config.workeroutput`, and the controller merges all workers by `ShapeHash` (bitwise OR of hit masks, summed hit counts, unioned callsites) before printing `term-missing`, writing JSON, and enforcing `--pgdorm-sql-cov-fail-under`.
 
+### What the terminal report looks like
+
+Running `pytest --pgdorm-sql-cov --pgdorm-sql-cov-fail-under=90` prints a per-query summary with exact Python callsites, every missed SQL branch, any unprobeable statements, and the floor check:
+
+```text
+------------------------ pgdorm SQL branch coverage ------------------------
+pgdorm SQL Branch Coverage
+  myapp/guests.py:42 (list_guests) [desk.guest_branch_summary]: 10/13 (76.9%) [4 execs]
+    MISS where_predicate:unknown — country = $1 (predicate `country = $1` is UNKNOWN (NULL))
+    MISS case_arm:when[0] — peanut_points >= $1 (CASE WHEN[0] `peanut_points >= $1` taken)
+    MISS nullif_outcome:equal — nullif(country, $1) (`nullif(country, $1)` arguments equal (returns NULL))
+  myapp/rooms.py:19 (list_dorm_rooms): 1/2 (50.0%) [2 execs]
+    MISS join_match:unmatched — LEFT JOIN room (LEFT JOIN `room` unmatched (NULL right side))
+  myapp/billing.py:88 (upsert_guests): 7/7 (100.0%) [3 execs]
+
+Unprobeable queries (1):
+  SKIP myapp/audit.py:31 (archive_and_prune) — writable_cte
+TOTAL: 18/22 branches (81.8%) across 6 queries (1 branchless, 1 unprobeable, 0 probe errors)
+FAIL: SQL branch coverage 81.82% (18/22) is below --pgdorm-sql-cov-fail-under=90.0%.
+```
+
+### Persisting defaults in `pyproject.toml`
+
+Add the flags to `[tool.pytest.ini_options]` so every local run and CI job enforces the same source filter, JSON artifact, and branch floor automatically:
+
+```toml title="pyproject.toml"
+[tool.pytest.ini_options]
+addopts = [
+  "--pgdorm-sql-cov",
+  "--pgdorm-sql-cov-source=myapp",
+  "--pgdorm-sql-cov-fail-under=90",
+  "--pgdorm-sql-cov-report=term-missing",
+  "--pgdorm-sql-cov-report=json:artifacts/sql-cov.json",
+]
+```
+
 ---
 
 ## 2. Programmatic `sql_coverage()` and the `sql_cov` fixture
@@ -201,7 +237,7 @@ async def prove_dml_upsert_and_read_pool(pool: pg.Pool) -> SqlCoverageReport:
 Combine JSON reports across separate test tiers (for example docs examples, direct PostgreSQL integration tests, and PgBouncer transaction-pooling tests) with `report.merge(...)` or `SqlCoverageReport.merge_json_files(...)`:
 
 <!-- dorm:code sql_branch_coverage#merge_and_enforce_reports -->
-```python title="examples/sql_branch_coverage.py · merge_and_enforce_reports" hl_lines="14"
+```python title="examples/sql_branch_coverage.py · merge_and_enforce_reports" hl_lines="17 18 19 20 21 22 23 24 25 26"
 async def merge_and_enforce_reports(
     read_report: SqlCoverageReport,
     write_report: SqlCoverageReport,
@@ -212,10 +248,22 @@ async def merge_and_enforce_reports(
     assert roundtripped.covered_branches == combined.covered_branches
     assert roundtripped.total_branches == combined.total_branches
     summary = combined.format_term(show_missing=True)
-    assert "TOTAL" in summary or combined.total_branches > 0
+    assert "TOTAL:" in summary
     combined.assert_min_coverage(50.0)
-    print(f"combined queries={len(combined.queries)}, total_branches={combined.total_branches}")
-    # => combined queries=5, total_branches=23
+    lines = summary.splitlines()
+    misses = [ln.strip().split(" (", 1)[0] for ln in lines if "MISS " in ln]
+    for line in (lines[0], *misses, lines[-1].rsplit(" (", 1)[0]):
+        print(line)
+    # => pgdorm SQL Branch Coverage
+    # => MISS where_clause:filtered_out — country = $1 OR peanut_points >= $2
+    # => MISS where_predicate:true — country = $1
+    # => MISS where_predicate:unknown — country = $1
+    # => MISS where_predicate:false — peanut_points >= $1
+    # => MISS case_arm:when[0] — peanut_points >= $1
+    # => MISS coalesce_arg:arg[0] — phone
+    # => MISS nullif_outcome:equal — nullif(country, $1)
+    # => MISS join_match:unmatched — LEFT JOIN room
+    # => TOTAL: 15/23 branches (65.2%) across 5 queries
 ```
 <!-- /dorm:code -->
 
@@ -233,9 +281,9 @@ Some PostgreSQL statements cannot be safely shadow-probed without double-executi
 
 ---
 
-## 6. Supercharging CI and agentic coding loops
+## 6. CI pipeline integration & agentic coding loops
 
-Because `--pgdorm-sql-cov-report=json:<path>` emits every missed SQL branch with its exact Python callsite (`file`, `line`, `function`), `sql_fragment`, `kind`, and `outcome`, coding agents and CI gates can close the loop automatically:
+Because `--pgdorm-sql-cov-report=json:<path>` emits every missed SQL branch with its exact Python callsite (`file`, `line`, `function`), `sql_fragment`, `kind`, and `outcome`, CI gates and coding agents can close the loop automatically:
 
 ```mermaid
 flowchart LR
@@ -246,11 +294,236 @@ flowchart LR
     C -- "Yes" --> E["Green CI floor (--pgdorm-sql-cov-fail-under)"]
 ```
 
+### Compact JSON report format
+
+The JSON artifact written by `--pgdorm-sql-cov-report=json:artifacts/sql-cov.json` is versioned (`schema_version: 1`) and self-describing, making it straightforward to parse in CI annotations or agent loops:
+
+```json title="artifacts/sql-cov.json (excerpt)"
+{
+  "schema_version": 1,
+  "summary": {
+    "total_branches": 22,
+    "covered_branches": 18,
+    "missed_branches": 4,
+    "coverage_pct": 81.81818181818183,
+    "total_queries": 6,
+    "branchless_queries": 1,
+    "unprobeable_queries": 1,
+    "probe_error_queries": 0
+  },
+  "queries": [
+    {
+      "shape_hash": "8a3f9c2e1b04d7a1",
+      "op_tag": "desk.guest_branch_summary",
+      "callsites": [{ "file": "myapp/guests.py", "line": 42, "function": "list_guests" }],
+      "branches": [
+        {
+          "branch_id": "case_arm:0:when[0]",
+          "kind": "case_arm",
+          "outcome": "when[0]",
+          "sql_fragment": "peanut_points >= $1",
+          "description": "CASE WHEN[0] `peanut_points >= $1` taken"
+        }
+      ],
+      "hit_mask_hex": "1bff",
+      "hit_counts": [4, 2, 0],
+      "executions": 4,
+      "covered_count": 10,
+      "total_count": 13,
+      "coverage_pct": 76.92307692307693
+    }
+  ],
+  "unprobeable_queries": [
+    {
+      "shape_hash": "c91e04b722f0a118",
+      "op_tag": null,
+      "reason": "writable_cte",
+      "callsites": [{ "file": "myapp/audit.py", "line": 31, "function": "archive_and_prune" }]
+    }
+  ],
+  "probe_error_queries": []
+}
+```
+
+### GitHub Actions
+
+For a single job, run `pytest -n auto` directly with `--pgdorm-sql-cov-fail-under=90`. When your suite splits across direct PostgreSQL and PgBouncer transaction-pooling jobs, upload each JSON shard and enforce the combined floor in a merge job with `SqlCoverageReport.merge_json_files(...)`:
+
+```yaml title=".github/workflows/sql-coverage.yml"
+name: SQL branch coverage
+on: [push, pull_request]
+
+jobs:
+  # Single-job fast gate (xdist workers merge automatically on the pytest controller)
+  sql-cov-single:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: |
+          uv run pytest -n auto \
+            --pgdorm-sql-cov \
+            --pgdorm-sql-cov-source=myapp \
+            --pgdorm-sql-cov-fail-under=90 \
+            --pgdorm-sql-cov-report=term-missing \
+            --pgdorm-sql-cov-report=json:artifacts/sql-cov.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sql-cov-single
+          path: artifacts/sql-cov.json
+
+  # Multi-job matrix: collect direct PG + PgBouncer shards, then enforce one merged floor
+  sql-cov-matrix:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: direct
+            extra_args: ""
+          - name: pgbouncer
+            extra_args: "--pgbouncer"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: |
+          uv run pytest -n auto ${{ matrix.extra_args }} \
+            --pgdorm-sql-cov \
+            --pgdorm-sql-cov-source=myapp \
+            --pgdorm-sql-cov-report=json:artifacts/sql-cov-${{ matrix.name }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sql-cov-${{ matrix.name }}
+          path: artifacts/sql-cov-${{ matrix.name }}.json
+
+  sql-cov-merge:
+    needs: sql-cov-matrix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sql-cov-*
+          merge-multiple: true
+          path: artifacts
+      - run: |
+          uv run python -c "
+          from pathlib import Path
+          from pgdorm.testing import SqlCoverageReport
+          report = SqlCoverageReport.merge_json_files(sorted(Path('artifacts').glob('sql-cov-*.json')))
+          print(report.format_term(show_missing=True))
+          report.assert_min_coverage(90.0)
+          "
+```
+
+### GitLab CI
+
+The same single-job and multi-job matrix merge pattern in `.gitlab-ci.yml`:
+
+```yaml title=".gitlab-ci.yml"
+stages:
+  - test
+  - verify
+
+sql-cov-single:
+  stage: test
+  script:
+    - >
+      uv run pytest -n auto
+      --pgdorm-sql-cov
+      --pgdorm-sql-cov-source=myapp
+      --pgdorm-sql-cov-fail-under=90
+      --pgdorm-sql-cov-report=term-missing
+      --pgdorm-sql-cov-report=json:artifacts/sql-cov.json
+  artifacts:
+    when: always
+    paths:
+      - artifacts/sql-cov.json
+
+sql-cov-direct:
+  stage: test
+  script:
+    - >
+      uv run pytest -n auto
+      --pgdorm-sql-cov
+      --pgdorm-sql-cov-source=myapp
+      --pgdorm-sql-cov-report=json:artifacts/sql-cov-direct.json
+  artifacts:
+    paths:
+      - artifacts/sql-cov-direct.json
+
+sql-cov-pgbouncer:
+  stage: test
+  script:
+    - >
+      uv run pytest -n auto --pgbouncer
+      --pgdorm-sql-cov
+      --pgdorm-sql-cov-source=myapp
+      --pgdorm-sql-cov-report=json:artifacts/sql-cov-pgbouncer.json
+  artifacts:
+    paths:
+      - artifacts/sql-cov-pgbouncer.json
+
+sql-cov-merge:
+  stage: verify
+  needs: [sql-cov-direct, sql-cov-pgbouncer]
+  script:
+    - >
+      uv run python -c "
+      from pgdorm.testing import SqlCoverageReport;
+      report = SqlCoverageReport.merge_json_files([
+          'artifacts/sql-cov-direct.json',
+          'artifacts/sql-cov-pgbouncer.json',
+      ]);
+      print(report.format_term(show_missing=True));
+      report.assert_min_coverage(90.0)
+      "
+```
+
 ---
 
 ## Live wire transcript
 
-Notice that the live wire transcript below shows **only** the application SQL statements — coverage probes stay completely invisible to `pool.trace()` and wire recorders:
+Why does the live wire transcript below show **only** the application SQL statements while coverage probes ran against PostgreSQL on every single query?
+
+`pgdorm-wire` interleaves each unnamed shadow probe inside a self-healing `SAVEPOINT _pgdorm_cov` frame in the **same 1-RTT pipeline `Sync` batch**, then marks wrapper and probe frames non-visible (`SlotKind::is_visible() == false`) before firing telemetry hooks:
+
+| What crosses the PostgreSQL TCP socket (1 `Sync` / 1 RTT) | What `pool.trace()`, `TelemetryHook`, and `examples/__wire__/` observe |
+| :--- | :--- |
+| `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;` *(invisible wrapper)* | *(omitted)* |
+| `SAVEPOINT _pgdorm_cov;` *(invisible)* | *(omitted)* |
+| Unnamed shadow probe `SELECT ARRAY[count(*) FILTER (WHERE ...) > 0, ...] FROM desk.guest;` *(invisible, uncached)* | *(omitted)* |
+| `RELEASE SAVEPOINT _pgdorm_cov;` *(invisible)* | *(omitted)* |
+| Application query (`SELECT guest_id, ... /* op:desk.guest_branch_summary */;`) | **Recorded** (`tr.rtts == 1`, `tr.statement_count == 1`) |
+| `COMMIT;` *(invisible wrapper)* | *(omitted)* |
+
+```sql title="Inside 1 Sync / 1 RTT on the TCP socket (round trip 1 with --pgdorm-sql-cov active)"
+-- Invisible standalone snapshot wrapper (read-only queries only):
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+-- Invisible self-healing probe frame (unnamed statement, no /* op:... */ tag):
+SAVEPOINT _pgdorm_cov;
+SELECT ARRAY[
+  count(*) FILTER (WHERE (country = $1 OR peanut_points >= $2) IS TRUE) > 0,
+  count(*) FILTER (WHERE (country = $1 OR peanut_points >= $2) IS NOT TRUE) > 0,
+  count(*) FILTER (WHERE CASE WHEN (country = $1 OR peanut_points >= $2) IS TRUE
+                              THEN (peanut_points >= $3) IS TRUE ELSE false END) > 0
+  -- ...one 2-valued short-circuit-safe boolean per static AST branch
+]
+FROM desk.guest;
+RELEASE SAVEPOINT _pgdorm_cov;
+-- Visible application query (the only statement delivered to pool.trace() & TelemetryHook):
+SELECT guest_id, CASE WHEN peanut_points >= $1 THEN $2 ELSE $3 END,
+       coalesce(phone, $4), nullif(country, $5)
+FROM desk.guest
+WHERE country = $6 OR peanut_points >= $7
+ORDER BY guest_id ASC
+/* op:desk.guest_branch_summary */;
+COMMIT;
+```
+
+Because `TelemetryHook` receives only visible user slots, `pool.trace()` round-trip assertions (`assert tr.rtts == 1`), `PoolCounters`, prepared-statement caches, and the live wire transcript captured below stay 100% undisturbed:
 
 <!-- dorm:wire sql_branch_coverage -->
 <details class="wire" markdown="1">

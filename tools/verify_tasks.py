@@ -41,6 +41,7 @@ TOOL_TESTS: tuple[str, ...] = (
     "tools/test_docsgen_timeless.py",
     "tools/test_verify.py",
     "tools/test_archmap_local_tables.py",
+    "tools/test_loc_chart.py",
     "tools/test_rust_cov_check.py",
     "tools/test_rust_cov_ffi.py",
 )

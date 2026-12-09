@@ -12,7 +12,7 @@
 
 ![pgdorm codebase SLOC breakdown](../assets/art/diagrams/codebase_loc.svg)
 
-Non-blank, non-comment SLOC across the repository (excluding vendored `upstream/` fixtures). Rust crates are split into production code (`crates/*/src/`) vs. tests (`crates/*/tests/` and inline `#[cfg(test)]` blocks).
+Non-blank, non-comment SLOC across the repository (excluding vendored `upstream/` fixtures). Production code is split cleanly into **Rust** (`crates/*/src/`, separating inline `#[cfg(test)]` blocks into tests) and **Python** (`python/pgdorm/` plus `python/_pgdorm_pytest/`), with **SQL branch coverage** surfaced as a first-class slice across Rust, Python, and the test suite.
 
 ## How to read the maps
 
@@ -89,7 +89,7 @@ A few rules have no import-linter contract type and stay as AST checks in `tests
 </details>
 
 <details markdown="1">
-<summary><code>pgdorm.runtime</code>: pools, transactions, telemetry and the doctor</summary>
+<summary><code>pgdorm.runtime</code>: pools, transactions, telemetry, SQL branch coverage, and the doctor</summary>
 
 ![Module dependencies inside pgdorm.runtime](../assets/art/diagrams/arch-runtime.svg)
 
@@ -99,6 +99,13 @@ A few rules have no import-linter contract type and stay as AST checks in `tests
 <summary><code>pgdorm.migrate</code>: five sub-layers, from catalog snapshots up to the CLI</summary>
 
 ![Module dependencies inside the five pgdorm.migrate sub-layers](../assets/art/diagrams/arch-migrate.svg)
+
+</details>
+
+<details markdown="1">
+<summary><code>pgdorm.testing</code>: testing toolkit &amp; pytest SQL branch coverage plugin</summary>
+
+![Module dependencies inside pgdorm.testing](../assets/art/diagrams/arch-testing.svg)
 
 </details>
 
@@ -156,14 +163,14 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 </details>
 
 <details markdown="1">
-<summary><code>pgdorm-compiler</code>: SQL AST, writer and DDL emitter</summary>
+<summary><code>pgdorm-compiler</code>: SQL AST, writer, DDL emitter, and SQL branch coverage probes</summary>
 
 ![Module dependencies inside the pgdorm-compiler crate](../assets/art/diagrams/arch-rust-compiler.svg)
 
 </details>
 
 <details markdown="1">
-<summary><code>pgdorm-wire</code>: the Tokio PostgreSQL v3 binary wire client</summary>
+<summary><code>pgdorm-wire</code>: the Tokio PostgreSQL v3 binary wire client &amp; interleaved SQL coverage probe slots</summary>
 
 ![Module dependencies inside the pgdorm-wire crate](../assets/art/diagrams/arch-rust-wire.svg)
 
@@ -176,6 +183,28 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 </details>
 
+## Structural SQL AST branch coverage
+
+Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, structural SQL branch coverage spans four clean architectural layers with zero overhead when disabled:
+
+```mermaid
+flowchart LR
+    C["pgdorm-compiler::coverage · Static 3VL / 6-stage branch catalog & shadow probe SQL"]
+    W["pgdorm-wire::conn::probe · 1-RTT interleaved SAVEPOINT _pgdorm_cov invisible slots"]
+    P["pgdorm-py::query::coverage · Zero-overhead optional AttachedProbe FFI handle"]
+    PY["_pgdorm_pytest + pgdorm.testing + pgdorm.runtime · xdist merge & 95% floor"]
+
+    C --> W
+    W --> P
+    C --> P
+    P --> PY
+```
+
+- **Compiler (`pgdorm-compiler::coverage`):** Extracts a deterministic, value-invariant branch catalog from `(QueryAst, SchemaNullability)` across 6 stages (safety/volatility check, `NOT NULL` 3-valued logic pruning, SELECT/CTE/set-op & DML branch extraction, short-circuit barrier wrapping, shadow probe SQL emission, and `CommandComplete` result-derived hit finalization).
+- **Wire engine (`pgdorm-wire::conn::probe`):** Interleaves unnamed shadow probes inside self-healing `SAVEPOINT _pgdorm_cov` / `RELEASE SAVEPOINT _pgdorm_cov` slots in the same 1-RTT pipeline `Sync` batch. Probe and wrapper slots are classified as non-visible (`SlotKind::is_visible() == false`), so `pool.trace()`, `TelemetryHook`, `PoolCounters`, prepared-statement caches, and `examples/__wire__/` never drift.
+- **FFI boundary (`pgdorm-py::query::coverage`):** Attaches an optional `Option<Arc<AttachedProbe>>` handle onto compiled queries only when coverage is active; in production the field stays `None` with zero allocations or stack inspection.
+- **Python runtime & pytest plugin (`pgdorm.runtime._sql_cov*`, `pgdorm.testing`, `_pgdorm_pytest`):** Aggregates branch hits by `ShapeHash`, merges `pytest-xdist` worker payloads on the controller, renders `term-missing` / JSON reports, and enforces `pgdorm`'s own `sql_branch_cov = 95.0%` self-dogfooding ratchet in `tools/archmap/budget.toml`. See the [Structural SQL AST Branch Coverage guide](../guide/sql-branch-coverage.md) for usage and CI recipes.
+
 ## Complexity & parameter budget
 
 `tools/archmap/budget.toml` turns complexity and signature budgets into a ratchet, and `tests/architecture/test_archmap.py` enforces it:
@@ -187,6 +216,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 <!-- dorm:arch budget -->
 - **Parameter count:** 15 Python functions take more than 8 parameters.
 - **Cognitive complexity:** 11 Python functions score over 15.
+- **Coverage floors:** SQL AST branches ≥ 95.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
 
 <details markdown="1">
 <summary>Grandfathered functions (cognitive-complexity caps)</summary>

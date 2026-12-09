@@ -32,10 +32,12 @@ _CFG_TEST_RE = re.compile(r"#\[cfg\([^)]*\btest\b[^)]*\)\]")
 _FONT_MONO = '"JetBrains Mono",ui-monospace,Menlo,monospace'
 _FONT_SANS = 'Geist,system-ui,-apple-system,"Segoe UI",sans-serif'
 
-# Fixed slice order and one shade apiece keep the ORM / migrations split visible.
+# Fixed slice order and distinct shades per category highlight the Rust vs Python split
+# and surface SQL branch coverage across both languages and the test suite.
 _COLORS: frozendict[str, str] = frozendict(
     {
-        "Core": "#3b4bdb",
+        "Rust": "#c2410c",
+        "Python": "#3b4bdb",
         "Tests": "#0c8f78",
         "Docs & Examples": "#d97706",
         "Tools & Bench": "#64748b",
@@ -43,23 +45,48 @@ _COLORS: frozendict[str, str] = frozendict(
 )
 _SLICES: frozendict[str, tuple[tuple[str, str], ...]] = frozendict(
     {
-        "Core": (
-            ("Rust core (crates)", "#28339e"),
-            ("Python ORM (model · query · runtime)", "#4f61e8"),
-            ("Python migrations (migrate)", "#8b5cf6"),
+        "Rust": (
+            ("SQL & DDL compiler", "#9a3412"),
+            ("Wire protocol & Arrow", "#c2410c"),
+            ("SQL branch coverage", "#ea580c"),
+            ("Schema IR & ERD", "#f97316"),
+            ("PyO3 FFI bridge", "#fb923c"),
+        ),
+        "Python": (
+            ("Schema migrations & assimilation", "#28339e"),
+            ("Models, types & routines", "#3b4bdb"),
+            ("Typed query builder", "#5b6cf0"),
+            ("Pools, pipelines & runtime", "#7c3aed"),
+            ("SQL coverage & testing", "#a855f7"),
         ),
         "Tests": (
-            ("ORM tests", "#0a7562"),
-            ("migration tests", "#7c3aed"),
-            ("real-app cases", "#18b89b"),
-            ("architecture & support", "#48d6bc"),
-            ("Rust tests", "#075e4f"),
+            ("ORM & runtime tests", "#0a7562"),
+            ("Migration tests", "#0f9d84"),
+            ("SQL branch coverage tests", "#14b8a6"),
+            ("Rust crate tests", "#065f46"),
+            ("Architecture & support", "#5eead4"),
+            ("Real-app cases", "#2dd4bf"),
         ),
-        "Docs & Examples": (("docs (.md/.css/.js)", "#e68a19"), ("examples (.py/.sql)", "#f59e0b")),
-        "Tools & Bench": (("tools (.py)", "#7b8ba1"), ("bench (.py)", "#94a3b8")),
+        "Docs & Examples": (
+            ("Documentation", "#d97706"),
+            ("Executable examples & wire SQL", "#f59e0b"),
+        ),
+        "Tools & Bench": (
+            ("Docsgen, archmap & CI tools", "#64748b"),
+            ("ORM benchmark suite", "#94a3b8"),
+        ),
     }
 )
 _MIGRATION_TEST_DIRS = frozenset({"migrate", "migrations"})
+_PROD_CATEGORIES = frozenset({"Rust", "Python"})
+_RUST_CRATE_LABELS: frozendict[str, str] = frozendict(
+    {
+        "pgdorm-compiler": "SQL & DDL compiler",
+        "pgdorm-wire": "Wire protocol & Arrow",
+        "pgdorm-ir": "Schema IR & ERD",
+        "pgdorm-py": "PyO3 FFI bridge",
+    }
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -144,40 +171,77 @@ def _add(buckets: dict[tuple[str, str], int], cat: str, label: str, n: int) -> N
 
 _SIMPLE_TOP_BUCKETS: frozendict[str, tuple[str, str]] = frozendict(
     {
-        "docs": ("Docs & Examples", "docs (.md/.css/.js)"),
-        "examples": ("Docs & Examples", "examples (.py/.sql)"),
-        "tools": ("Tools & Bench", "tools (.py)"),
-        "bench": ("Tools & Bench", "bench (.py)"),
+        "docs": ("Docs & Examples", "Documentation"),
+        "examples": ("Docs & Examples", "Executable examples & wire SQL"),
+        "tools": ("Tools & Bench", "Docsgen, archmap & CI tools"),
+        "bench": ("Tools & Bench", "ORM benchmark suite"),
     }
 )
+
+
+def _is_sql_cov_test_path(rel_parts: tuple[str, ...]) -> bool:
+    return any("sql_coverage" in part or "sql_branch_coverage" in part for part in rel_parts)
+
+
+def rust_label(rel_parts: tuple[str, ...]) -> str:
+    """Bucket a Rust `crates/<crate>/src/...` file into its functional slice."""
+    crate = rel_parts[1] if len(rel_parts) > 1 else ""
+    sub = rel_parts[3:] if len(rel_parts) > 3 else ()
+    if (
+        (crate == "pgdorm-compiler" and "coverage" in sub)
+        or (crate == "pgdorm-wire" and sub == ("conn", "probe.rs"))
+        or (crate == "pgdorm-py" and sub == ("query", "coverage.rs"))
+    ):
+        return "SQL branch coverage"
+    return _RUST_CRATE_LABELS.get(crate, "SQL & DDL compiler")
 
 
 def _classify_rust(
     path: Path, rel_parts: tuple[str, ...], buckets: dict[tuple[str, str], int]
 ) -> None:
     if "tests" in rel_parts:
-        _add(buckets, "Tests", "Rust tests", _count_sloc(path))
+        label = (
+            "SQL branch coverage tests" if _is_sql_cov_test_path(rel_parts) else "Rust crate tests"
+        )
+        _add(buckets, "Tests", label, _count_sloc(path))
         return
     prod, tst = split_rust_sloc(path.read_text(encoding="utf-8", errors="ignore"))
-    _add(buckets, "Core", "Rust core (crates)", prod)
-    _add(buckets, "Tests", "Rust tests", tst)
+    _add(buckets, "Rust", rust_label(rel_parts), prod)
+    _add(buckets, "Tests", "Rust crate tests", tst)
+
+
+_PYTHON_SUB_LABELS: frozendict[str, str] = frozendict(
+    {
+        "migrate": "Schema migrations & assimilation",
+        "query": "Typed query builder",
+        "testing": "SQL coverage & testing",
+    }
+)
 
 
 def python_label(rel_parts: tuple[str, ...]) -> str:
-    """`python/pgdorm/migrate/...` is the migrations engine; everything else is the ORM."""
-    is_migrate = len(rel_parts) >= 3 and rel_parts[1] == "pgdorm" and rel_parts[2] == "migrate"
-    return "Python migrations (migrate)" if is_migrate else "Python ORM (model · query · runtime)"
+    """Bucket a `python/...` file into migrations, query, runtime, coverage/testing, or models."""
+    if len(rel_parts) >= 2 and rel_parts[1] == "_pgdorm_pytest":
+        return "SQL coverage & testing"
+    sub = rel_parts[2] if len(rel_parts) >= 3 and rel_parts[1] == "pgdorm" else ""
+    if sub == "runtime":
+        if rel_parts[-1].startswith("_sql_cov"):
+            return "SQL coverage & testing"
+        return "Pools, pipelines & runtime"
+    return _PYTHON_SUB_LABELS.get(sub, "Models, types & routines")
 
 
 def tests_label(rel_parts: tuple[str, ...]) -> str:
-    """Bucket a `tests/...` path into ORM, migration, case or support tests."""
+    """Bucket a `tests/...` path into ORM, migration, SQL coverage, case, or support tests."""
+    if _is_sql_cov_test_path(rel_parts):
+        return "SQL branch coverage tests"
     sub = rel_parts[1] if len(rel_parts) > 2 else ""
     if sub == "cases":
-        return "real-app cases"
+        return "Real-app cases"
     if sub in {"unit", "integration"}:
         area = rel_parts[2] if len(rel_parts) > 3 else ""
-        return "migration tests" if area in _MIGRATION_TEST_DIRS else "ORM tests"
-    return "architecture & support"
+        return "Migration tests" if area in _MIGRATION_TEST_DIRS else "ORM & runtime tests"
+    return "Architecture & support"
 
 
 def _classify_path(
@@ -189,7 +253,7 @@ def _classify_path(
         return
     sloc = _count_sloc(path)
     if top == "python":
-        _add(buckets, "Core", python_label(rel_parts), sloc)
+        _add(buckets, "Python", python_label(rel_parts), sloc)
     elif top == "tests":
         _add(buckets, "Tests", tests_label(rel_parts), sloc)
     elif top in _SIMPLE_TOP_BUCKETS:
@@ -274,9 +338,12 @@ def _render_rings(categories: tuple[Category, ...], total: int, cx: float, cy: f
     return out
 
 
-def _render_legend(categories: tuple[Category, ...], total: int, x0: float) -> list[str]:
+def _render_legend(
+    categories: tuple[Category, ...], total: int, x0: float
+) -> tuple[list[str], float]:
     out: list[str] = []
     y = 44.0
+    last_text_y = y
     for cat in categories:
         pct = 100.0 * cat.sloc / total
         out.append(
@@ -287,6 +354,7 @@ def _render_legend(categories: tuple[Category, ...], total: int, x0: float) -> l
             f'<text x="{x0 + 18:.0f}" y="{y:.1f}" class="cat-lbl">'
             f"{escape(cat.name)} — {_fmt_k(cat.sloc)} ({pct:.1f}%)</text>"
         )
+        last_text_y = y
         y += 20.0
         for sl in cat.slices:
             spct = 100.0 * sl.sloc / total
@@ -298,19 +366,22 @@ def _render_legend(categories: tuple[Category, ...], total: int, x0: float) -> l
                 f'<text x="{x0 + 32:.0f}" y="{y:.1f}" class="sub-lbl">{escape(sl.label)}</text>'
             )
             out.append(
-                f'<text x="{x0 + 390:.0f}" y="{y:.1f}" text-anchor="end" class="sub-num">'
+                f'<text x="{x0 + 395:.0f}" y="{y:.1f}" text-anchor="end" class="sub-num">'
                 f"{sl.sloc:,} ({spct:.1f}%)</text>"
             )
+            last_text_y = y
             y += 16.5
         y += 8.0
-    return out
+    return out, last_text_y
 
 
 def render_svg(categories: tuple[Category, ...]) -> str:
     total = sum(c.sloc for c in categories)
-    core = next((c.sloc for c in categories if c.name == "Core"), 0)
-    non_core_pct = 100.0 * (total - core) / total if total else 0.0
-    cx, cy = 210.0, 215.0
+    prod_sloc = sum(c.sloc for c in categories if c.name in _PROD_CATEGORIES)
+    non_prod_pct = 100.0 * (total - prod_sloc) / total if total else 0.0
+    legend_lines, legend_bottom = _render_legend(categories, total, 435.0)
+    height = max(430, math.ceil(legend_bottom + 24))
+    cx, cy = 210.0, height / 2
     css = (
         f".loc-bg{{fill:var(--dorm-d-bg,#ffffff)}}"
         f".ring{{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1.5}}"
@@ -324,18 +395,18 @@ def render_svg(categories: tuple[Category, ...]) -> str:
         "--dorm-d-bg:#121726;--dorm-d-ink:#f3f4f8;--dorm-d-muted:#8e96ab}}"
     )
     parts = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 430" role="img" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 {height}" role="img" '
         'aria-label="pgdorm codebase SLOC breakdown" style="max-width:860px;margin-inline:auto">',
         f"<style>{css}</style>",
-        '<rect width="860" height="430" rx="12" class="loc-bg"/>',
+        f'<rect width="860" height="{height}" rx="12" class="loc-bg"/>',
         *_render_rings(categories, total, cx, cy),
         f'<text x="{cx:.0f}" y="{cy - 8:.0f}" text-anchor="middle" '
         f'class="kpi-big">{_fmt_k(total)}</text>',
         f'<text x="{cx:.0f}" y="{cy + 12:.0f}" text-anchor="middle" '
         'class="kpi-sub">SLOC total</text>',
         f'<text x="{cx:.0f}" y="{cy + 28:.0f}" text-anchor="middle" class="kpi-sub">'
-        f"{non_core_pct:.0f}% tests, docs &amp; tools</text>",
-        *_render_legend(categories, total, 435.0),
+        f"{non_prod_pct:.0f}% tests, docs &amp; tools</text>",
+        *legend_lines,
         "</svg>\n",
     ]
     return "\n".join(parts)
