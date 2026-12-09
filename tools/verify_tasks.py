@@ -382,6 +382,7 @@ def build_tasks(
                     str(cov_dir / "sql-pgbouncer.json"),
                     "--json-out",
                     str(cov_dir / "sql-combined.json"),
+                    "--fail-on-unprobeable",
                 ),
                 deps=("pytest-docs", "pytest-integration", "pytest-pgbouncer"),
                 weight=1,

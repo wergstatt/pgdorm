@@ -45,9 +45,14 @@ class SqlQueryCoverage:
     hit_counts: tuple[int, ...] = ()
     executions: int = 0
     unprobeable_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
     probe_errors: tuple[str, ...] = ()
     probe_sql: str | None = None
     probe_timing: str | None = None
+
+    @property
+    def is_probeable(self) -> bool:
+        return self.unprobeable_reason is None
 
     @property
     def total_count(self) -> int:
@@ -103,6 +108,12 @@ def _merge_opt_str(left: str | None, right: str | None) -> str | None:
     return min(left, right)
 
 
+def _merge_ack_reason(left: str | None, right: str | None) -> str | None:
+    if left is None or right is None:
+        return None
+    return min(left, right)
+
+
 def _query_sort_key(q: SqlQueryCoverage) -> tuple[str, int, str]:
     if q.callsites:
         first = q.callsites[0]
@@ -141,6 +152,9 @@ def _merge_query(left: SqlQueryCoverage, right: SqlQueryCoverage) -> SqlQueryCov
         hit_counts=_merge_hit_counts(left.hit_counts, right.hit_counts, len(branches)),
         executions=left.executions + right.executions,
         unprobeable_reason=left.unprobeable_reason,
+        unprobeable_ack_reason=_merge_ack_reason(
+            left.unprobeable_ack_reason, right.unprobeable_ack_reason
+        ),
         probe_errors=tuple(sorted({*left.probe_errors, *right.probe_errors})),
         probe_sql=_merge_opt_str(left.probe_sql, right.probe_sql),
         probe_timing=_merge_opt_str(left.probe_timing, right.probe_timing),
@@ -196,7 +210,24 @@ def _format_unprobeable_section(queries: tuple[SqlQueryCoverage, ...], base_dir:
         return []
     lines = ["", f"Unprobeable queries ({len(queries)}):"]
     for q in queries:
-        lines.append(f"  SKIP {_query_label(q, base_dir)} — {q.unprobeable_reason}")
+        status = (
+            f"SKIP (ack: {q.unprobeable_ack_reason})"
+            if q.unprobeable_ack_reason is not None
+            else "SKIP (UNACKNOWLEDGED)"
+        )
+        lines.append(f"  {status} {_query_label(q, base_dir)} — {q.unprobeable_reason}")
+    return lines
+
+
+def _format_stale_ack_section(queries: tuple[SqlQueryCoverage, ...], base_dir: Path) -> list[str]:
+    if not queries:
+        return []
+    lines = ["", f"Note: stale .allow_unprobeable(...) acknowledgments ({len(queries)}):"]
+    for q in queries:
+        lines.append(
+            f"  STALE_ACK {_query_label(q, base_dir)} — "
+            f"query is now probeable (ack: {q.unprobeable_ack_reason})"
+        )
     return lines
 
 
@@ -451,6 +482,42 @@ def _build_codequality_findings(
     return findings
 
 
+def _build_unprobeable_codequality_findings(
+    queries: tuple[SqlQueryCoverage, ...],
+    base_dir: Path,
+) -> list[dict[str, object]]:
+    items: list[tuple[str, int, str, SqlQueryCoverage]] = []
+    for q in queries:
+        if q.unprobeable_reason is None or q.unprobeable_ack_reason is not None or not q.callsites:
+            continue
+        cs = q.callsites[0]
+        rel_path = _rel_posix_path(cs.file, base_dir)
+        items.append((rel_path, cs.line, q.shape_hash, q))
+    items.sort(key=lambda item: (item[0], item[1], item[2]))
+    findings: list[dict[str, object]] = []
+    for rel_path, line_no, shape_hash, q in items:
+        fp = hashlib.sha256(f"{shape_hash}:unprobeable:{rel_path}:{line_no}".encode()).hexdigest()[
+            :32
+        ]
+        findings.append(
+            {
+                "description": (
+                    f"Unacknowledged unprobeable SQL query ({q.unprobeable_reason}): "
+                    "refactor to the coverage-verifiable arm or call "
+                    ".allow_unprobeable(reason=...)"
+                ),
+                "check_name": "pgdorm.sql_coverage.unprobeable",
+                "fingerprint": fp,
+                "severity": "major",
+                "location": {
+                    "path": rel_path,
+                    "lines": {"begin": line_no},
+                },
+            }
+        )
+    return findings
+
+
 def _callsite_to_dict(cs: SqlCallsite) -> dict[str, object]:
     if cs.is_definition:
         return {"file": cs.file, "line": cs.line, "function": cs.function, "is_definition": True}
@@ -484,6 +551,7 @@ def _query_to_dict(q: SqlQueryCoverage) -> dict[str, object]:
         "hit_counts": list(q.hit_counts),
         "executions": q.executions,
         "unprobeable_reason": q.unprobeable_reason,
+        "unprobeable_ack_reason": q.unprobeable_ack_reason,
         "probe_errors": list(q.probe_errors),
         "covered_count": q.covered_count,
         "total_count": q.total_count,
@@ -622,6 +690,7 @@ def _parse_query(item: Mapping[str, object]) -> SqlQueryCoverage:
         hit_counts=hit_counts,
         executions=executions,
         unprobeable_reason=_require_opt_str(item, "unprobeable_reason"),
+        unprobeable_ack_reason=_require_opt_str(item, "unprobeable_ack_reason"),
         probe_errors=tuple(sorted(set(_require_str_tuple(item, "probe_errors")))),
         probe_sql=_require_opt_str(item, "probe_sql"),
         probe_timing=_require_opt_str(item, "probe_timing"),
@@ -657,6 +726,30 @@ class SqlCoverageReport:
     @property
     def unprobeable_queries(self) -> tuple[SqlQueryCoverage, ...]:
         return tuple(q for q in self.queries if q.unprobeable_reason is not None)
+
+    @property
+    def acknowledged_unprobeable_queries(self) -> tuple[SqlQueryCoverage, ...]:
+        return tuple(
+            q
+            for q in self.queries
+            if q.unprobeable_reason is not None and q.unprobeable_ack_reason is not None
+        )
+
+    @property
+    def unacknowledged_unprobeable_queries(self) -> tuple[SqlQueryCoverage, ...]:
+        return tuple(
+            q
+            for q in self.queries
+            if q.unprobeable_reason is not None and q.unprobeable_ack_reason is None
+        )
+
+    @property
+    def stale_unprobeable_acks(self) -> tuple[SqlQueryCoverage, ...]:
+        return tuple(
+            q
+            for q in self.queries
+            if q.unprobeable_reason is None and q.unprobeable_ack_reason is not None
+        )
 
     @property
     def probe_error_queries(self) -> tuple[SqlQueryCoverage, ...]:
@@ -699,13 +792,20 @@ class SqlCoverageReport:
             if show_missing and q.missed_branches:
                 lines.extend(_format_missed_lines(q))
         unprobeable = self.unprobeable_queries
+        unack_count = len(self.unacknowledged_unprobeable_queries)
         probe_errs = self.probe_error_queries
         lines.extend(_format_unprobeable_section(unprobeable, resolved))
+        lines.extend(_format_stale_ack_section(self.stale_unprobeable_acks, resolved))
         lines.extend(_format_probe_error_section(probe_errs, resolved))
+        unprobeable_part = (
+            f"{len(unprobeable)} unprobeable [{unack_count} unacknowledged]"
+            if unprobeable
+            else "0 unprobeable"
+        )
         lines.append(
             f"TOTAL: {self.covered_branches}/{self.total_branches} branches "
             f"({self.coverage_pct:.1f}%) across {len(self.queries)} queries "
-            f"({branchless} branchless, {len(unprobeable)} unprobeable, "
+            f"({branchless} branchless, {unprobeable_part}, "
             f"{len(probe_errs)} probe errors)"
         )
         return "\n".join(lines)
@@ -789,10 +889,13 @@ class SqlCoverageReport:
         findings: list[dict[str, object]] = []
         for rel_path, entries in by_file.items():
             findings.extend(_build_codequality_findings(rel_path, entries))
+        findings.extend(_build_unprobeable_codequality_findings(self.queries, resolved))
         return json.dumps(findings, indent=indent)
 
     def to_payload(self) -> dict[str, object]:
         unprobeable = self.unprobeable_queries
+        ack_unprobeable = self.acknowledged_unprobeable_queries
+        unack_unprobeable = self.unacknowledged_unprobeable_queries
         probe_errs = self.probe_error_queries
         branchless = sum(
             1 for q in self.queries if q.unprobeable_reason is None and q.total_count == 0
@@ -808,6 +911,8 @@ class SqlCoverageReport:
                 "total_queries": len(self.queries),
                 "branchless_queries": branchless,
                 "unprobeable_queries": len(unprobeable),
+                "acknowledged_unprobeable_queries": len(ack_unprobeable),
+                "unacknowledged_unprobeable_queries": len(unack_unprobeable),
                 "probe_error_queries": len(probe_errs),
             },
             "queries": [_query_to_dict(q) for q in self.queries],
@@ -816,6 +921,7 @@ class SqlCoverageReport:
                     "shape_hash": q.shape_hash,
                     "op_tag": q.op_tag,
                     "reason": q.unprobeable_reason,
+                    "ack_reason": q.unprobeable_ack_reason,
                     "sql": q.sql,
                     "callsites": [_callsite_to_dict(cs) for cs in q.callsites],
                 }

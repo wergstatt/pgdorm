@@ -27,6 +27,7 @@ from pgdorm import (
     Pool,
     Range,
     Table,
+    inspect_coverage,
 )
 from pgdorm import compile as compile_query
 from pgdorm.typing import (
@@ -55,6 +56,7 @@ __all__ = [
     "TestDB",
     "assert_compiles",
     "compile_query",
+    "inspect_coverage",
     "isolated_db",
     "make_syrupy_extension",
     "normalize_sql_for_docs",

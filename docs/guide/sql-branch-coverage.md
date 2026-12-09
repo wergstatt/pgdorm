@@ -638,7 +638,7 @@ Expand the live probe transcript captured directly from PostgreSQL during `tests
 <summary>🔬 Compiled SQL coverage probes: 15/23 branches (65.2%) across 5 queries (captured live on PostgreSQL)</summary>
 
 ```sql
--- ══ query 1 · examples/sql_branch_coverage.py:49 (prove_where_and_case_branches) [desk.guest_branch_summary] ══
+-- ══ query 1 · examples/sql_branch_coverage.py:50 (prove_where_and_case_branches) [desk.guest_branch_summary] ══
 -- coverage: 6/13 branches (46.2%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -681,7 +681,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 2 · examples/sql_branch_coverage.py:52 (prove_where_and_case_branches) ══
+-- ══ query 2 · examples/sql_branch_coverage.py:53 (prove_where_and_case_branches) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -702,7 +702,7 @@ SELECT ARRAY[
 FROM core.dormitory
 LEFT JOIN ops.room USING (dormitory_id);
 
--- ══ query 3 · examples/sql_branch_coverage.py:76 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 3 · examples/sql_branch_coverage.py:77 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 4/4 branches (100.0%) · 2 execs · timing: before_main
 --
 -- application SQL:
@@ -724,7 +724,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 4 · examples/sql_branch_coverage.py:110 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 4 · examples/sql_branch_coverage.py:111 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: before_main
 --
 -- application SQL:
@@ -769,7 +769,7 @@ _cov_p0 AS (
 SELECT _cov_p0.b
 FROM _cov_p0;
 
--- ══ query 5 · examples/sql_branch_coverage.py:115 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 5 · examples/sql_branch_coverage.py:116 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:

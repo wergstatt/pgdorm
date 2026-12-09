@@ -71,6 +71,14 @@ async def fetch_existing_schemas(
     return tuple(str(r[0]) for r in rows)
 
 
+async def extension_installed(conn: Pool | Transaction, extname: str) -> bool:
+    """Return whether PostgreSQL extension `extname` is installed in `pg_catalog.pg_extension`."""
+    row = await conn.one_or_none(
+        select(PgExtension).columns(PgExtension.extname).where(PgExtension.extname == extname)
+    )
+    return row is not None
+
+
 type _ExtFkRef = tuple[str, str, str, str, str, tuple[str, ...]]
 
 

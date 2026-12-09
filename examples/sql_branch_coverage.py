@@ -11,6 +11,7 @@ from pgdorm.testing import (
     SqlCoverageRecorder,
     SqlCoverageReport,
     SqlQueryCoverage,
+    inspect_coverage,
     sql_coverage,
 )
 from schema import ACT2_TABLES, DATABASE_URL, Dormitory, Guest, Room, Species
@@ -151,6 +152,18 @@ async def merge_and_enforce_reports(
     # => TOTAL: 15/23 branches (65.2%) across 5 queries
 
 
+def inspect_static_coverage() -> None:
+    # Statically inspect verifiable and acknowledged unprobeable queries without PostgreSQL.
+    verifiable = pg.inspect_coverage(pg.select(Guest).where(Guest.peanut_points >= 50))
+    assert verifiable.is_probeable is True
+    assert verifiable.probe_sql is not None
+    unprobeable = inspect_coverage(
+        pg.select_expr(pg.func("uuidv7")).allow_unprobeable(reason="volatile uuidv7 generation")
+    )
+    assert unprobeable.is_probeable is False
+    assert unprobeable.unprobeable_ack_reason == "volatile uuidv7 generation"
+
+
 async def setup(pool: pg.Pool) -> None:
     await pool.create_all(*ACT2_TABLES)
     await seed_lisbon_dorm(pool)
@@ -160,6 +173,7 @@ async def run(pool: pg.Pool, _: None) -> None:
     read_report = await prove_where_and_case_branches(pool)
     write_report = await prove_dml_upsert_and_read_pool(pool)
     await merge_and_enforce_reports(read_report, write_report)
+    inspect_static_coverage()
 
 
 async def main() -> None:

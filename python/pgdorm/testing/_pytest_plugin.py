@@ -28,6 +28,7 @@ class _CliOptions:
     sources: tuple[str, ...]
     fail_under: float | None
     fail_on_probe_error: bool
+    fail_on_unprobeable: bool
     base_dir: Path | None
     targets: _ReportTargets
 
@@ -134,16 +135,24 @@ def _parse_cli_options(config: pytest.Config) -> _CliOptions:
     sources = tuple(s.strip() for s in raw_sources if s.strip())
     fail_under = _parse_fail_under(config.getoption("--pgdorm-sql-cov-fail-under"))
     fail_on_probe_error = bool(config.getoption("--pgdorm-sql-cov-fail-on-probe-error"))
+    fail_on_unprobeable = bool(config.getoption("--pgdorm-sql-cov-fail-on-unprobeable"))
     raw_base_dir: object = config.getoption("--pgdorm-sql-cov-base-dir")
     base_dir = Path(str(raw_base_dir)) if raw_base_dir is not None else None
     raw_reports: list[str] = list(config.getoption("--pgdorm-sql-cov-report") or ())
-    enabled = flag_cov or fail_under is not None or bool(sources) or fail_on_probe_error
+    enabled = (
+        flag_cov
+        or fail_under is not None
+        or bool(sources)
+        or fail_on_probe_error
+        or fail_on_unprobeable
+    )
     targets = _parse_report_specs(raw_reports, enabled=enabled)
     return _CliOptions(
         enabled=enabled,
         sources=sources,
         fail_under=fail_under,
         fail_on_probe_error=fail_on_probe_error,
+        fail_on_unprobeable=fail_on_unprobeable,
         base_dir=base_dir,
         targets=targets,
     )
@@ -178,6 +187,13 @@ def _evaluate_failures(
         return (
             f"SQL coverage observed {len(report.probe_error_queries)} query(ies) with "
             "probe errors (--pgdorm-sql-cov-fail-on-probe-error)."
+        )
+    if options.fail_on_unprobeable and report.unacknowledged_unprobeable_queries:
+        unack = report.unacknowledged_unprobeable_queries
+        return (
+            f"SQL coverage observed {len(unack)} unacknowledged unprobeable query(ies) "
+            "(--pgdorm-sql-cov-fail-on-unprobeable); refactor to the coverage-verifiable arm "
+            "or call .allow_unprobeable(reason=...)."
         )
     return _evaluate_fail_under(report, options.fail_under)
 
@@ -222,6 +238,15 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         default=False,
         help="Fail test run if any SQL coverage probe raised an error. Auto-enables collection.",
+    )
+    group.addoption(
+        "--pgdorm-sql-cov-fail-on-unprobeable",
+        action="store_true",
+        default=False,
+        help=(
+            "Fail test run if any executed query is unprobeable without "
+            ".allow_unprobeable(reason=...). Auto-enables collection."
+        ),
     )
     group.addoption(
         "--pgdorm-sql-cov-base-dir",

@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, get_args, get_origin
 
-from pgdorm._pgdorm import RustCompiledDdl, RustExpr
+from pgdorm._pgdorm import RustCompiledDdl, RustExpr, lookup_builtin_func
 from pgdorm.enums import Parallel, Volatility, _require_enum
 from pgdorm.model import (
     Col,
@@ -21,44 +21,78 @@ from pgdorm.model import (
 from pgdorm.query import ScalarExpr, Select
 from pgdorm.query import compile as compile_query
 
-_VOLATILE_SQL_MARKERS = (
-    "random(",
-    "random_normal(",
-    "array_shuffle(",
-    "array_sample(",
-    "gen_random_uuid(",
-    "uuidv4(",
-    "uuidv7(",
-    "clock_timestamp(",
-    "timeofday(",
-    "nextval(",
-    "currval(",
-    "setval(",
-    "lastval(",
-    "set_config(",
-    "pg_notify(",
-    "pg_sleep(",
-    "pg_advisory_",
-    "pg_try_advisory_",
-    "txid_current(",
-    "pg_current_xact_id(",
+_SINGLE_QUOTED_RE = re.compile(r"'(?:[^']|'')*'")
+_CALL_IDENT_RE = re.compile(r"\b([a-z_][a-z0-9_$]*(?:\.[a-z_][a-z0-9_$]*)?)\s*\(", re.IGNORECASE)
+_NON_FUNC_CALL_TOKENS = frozenset(
+    {
+        "all",
+        "and",
+        "any",
+        "array",
+        "as",
+        "bit",
+        "by",
+        "case",
+        "cast",
+        "char",
+        "character",
+        "decimal",
+        "distinct",
+        "double",
+        "else",
+        "except",
+        "exists",
+        "filter",
+        "float",
+        "from",
+        "having",
+        "in",
+        "intersect",
+        "interval",
+        "into",
+        "join",
+        "not",
+        "numeric",
+        "on",
+        "or",
+        "over",
+        "partition",
+        "qualify",
+        "returning",
+        "row",
+        "select",
+        "set",
+        "some",
+        "then",
+        "time",
+        "timestamp",
+        "timestamptz",
+        "union",
+        "using",
+        "values",
+        "varbit",
+        "varchar",
+        "varying",
+        "when",
+        "where",
+        "with",
+    }
 )
-
-_STABLE_ONLY_SQL_MARKERS = (
-    "unaccent(",
-    "now(",
-    "statement_timestamp(",
-    "transaction_timestamp(",
-    "current_setting(",
+_BARE_STABLE_SQL_VALUE_FUNCS = (
+    "current_catalog",
+    "current_date",
+    "current_role",
+    "current_schema",
+    "current_time",
+    "current_timestamp",
+    "current_user",
+    "localtime",
+    "localtimestamp",
+    "session_user",
 )
-
-_NON_IMMUTABLE_SQL_MARKERS = (*_STABLE_ONLY_SQL_MARKERS, *_VOLATILE_SQL_MARKERS)
-
-_SQL_VALUE_FUNC_RE = re.compile(
-    r"\b("
-    r"current_timestamp|current_date|current_time|localtime|localtimestamp"
-    r"|current_user|session_user|current_schema"
-    r")\b"
+_BARE_SQL_VALUE_FUNC_RE = re.compile(
+    r"\b(" + "|".join(_BARE_STABLE_SQL_VALUE_FUNCS) + r")\b",
+    re.IGNORECASE,
 )
 
 
@@ -70,18 +104,20 @@ def resolve_effective_comment(comment: str | None, volatility_override: str | No
     return reason if comment is None else f"{comment} (volatility override: {reason})"
 
 
-def _find_sql_marker(lowered: str, markers: tuple[str, ...]) -> str | None:
-    for marker in markers:
-        if marker in lowered:
-            return marker.rstrip("(_")
-    return None
+def _iter_untracked_sql_calls(stripped_lower: str, tracked: frozenset[str]) -> tuple[str, ...]:
+    out: list[str] = []
+    for match in _CALL_IDENT_RE.finditer(stripped_lower):
+        name = match.group(1)
+        if name not in _NON_FUNC_CALL_TOKENS and name not in tracked:
+            out.append(name)
+    return tuple(out)
 
 
 def _check_immutable_guardrail(
     *,
     qualified_name: str,
     reads_table: bool,
-    lowered: str,
+    stripped_lower: str,
     called_fns: list[tuple[str, Volatility]],
 ) -> None:
     if reads_table:
@@ -95,12 +131,15 @@ def _check_immutable_guardrail(
                 f"IMMUTABLE function {qualified_name!r} calls non-immutable function "
                 f"{callee!r} ({callee_vol.value}); pass volatility_override='<reason>'"
             )
-    if (hit := _find_sql_marker(lowered, _NON_IMMUTABLE_SQL_MARKERS)) is not None:
-        raise SchemaLintError(
-            f"IMMUTABLE function {qualified_name!r} invokes non-immutable SQL function "
-            f"{hit!r}; pass volatility_override='<reason>'"
-        )
-    if (m := _SQL_VALUE_FUNC_RE.search(lowered)) is not None:
+    tracked = frozenset(c.lower() for c, _ in called_fns)
+    for fn_name in _iter_untracked_sql_calls(stripped_lower, tracked):
+        meta = lookup_builtin_func(fn_name)
+        if meta is None or meta.volatility == "stable":
+            raise SchemaLintError(
+                f"IMMUTABLE function {qualified_name!r} invokes non-immutable SQL function "
+                f"{fn_name!r}; pass volatility_override='<reason>'"
+            )
+    if (m := _BARE_SQL_VALUE_FUNC_RE.search(stripped_lower)) is not None:
         raise SchemaLintError(
             f"IMMUTABLE function {qualified_name!r} invokes non-immutable SQL function "
             f"{m.group(1)!r}; pass volatility_override='<reason>'"
@@ -110,7 +149,7 @@ def _check_immutable_guardrail(
 def _check_stable_guardrail(
     *,
     qualified_name: str,
-    lowered: str,
+    stripped_lower: str,
     called_fns: list[tuple[str, Volatility]],
 ) -> None:
     for callee, callee_vol in called_fns:
@@ -119,11 +158,13 @@ def _check_stable_guardrail(
                 f"STABLE function {qualified_name!r} calls volatile function "
                 f"{callee!r}; pass volatility_override='<reason>'"
             )
-    if (hit := _find_sql_marker(lowered, _VOLATILE_SQL_MARKERS)) is not None:
-        raise SchemaLintError(
-            f"STABLE function {qualified_name!r} invokes volatile SQL function "
-            f"{hit!r}; pass volatility_override='<reason>'"
-        )
+    tracked = frozenset(c.lower() for c, _ in called_fns)
+    for fn_name in _iter_untracked_sql_calls(stripped_lower, tracked):
+        if lookup_builtin_func(fn_name) is None:
+            raise SchemaLintError(
+                f"STABLE function {qualified_name!r} invokes volatile SQL function "
+                f"{fn_name!r}; pass volatility_override='<reason>'"
+            )
 
 
 def check_volatility_guardrail(
@@ -137,18 +178,18 @@ def check_volatility_guardrail(
 ) -> None:
     if volatility is Volatility.VOLATILE or volatility_override is not None:
         return
-    lowered = body_sql.lower()
+    stripped_lower = _SINGLE_QUOTED_RE.sub("''", body_sql).lower()
     if volatility is Volatility.IMMUTABLE:
         _check_immutable_guardrail(
             qualified_name=qualified_name,
             reads_table=reads_table,
-            lowered=lowered,
+            stripped_lower=stripped_lower,
             called_fns=called_fns,
         )
     else:
         _check_stable_guardrail(
             qualified_name=qualified_name,
-            lowered=lowered,
+            stripped_lower=stripped_lower,
             called_fns=called_fns,
         )
 
@@ -194,6 +235,7 @@ class FunctionVariant:
     strict: bool
     body_kind: Literal["return", "atomic"]
     body_sql: str
+    returns_nullable: bool = False
     comment: str | None = None
     extensions: tuple[str, ...] = ()
 
@@ -279,7 +321,8 @@ def _build_variant(fn: Callable[..., object], spec: _VariantSpec) -> FunctionVar
     annotations = inspect.get_annotations(fn, eval_str=True)
     if "return" not in annotations:
         raise SchemaLintError(f"@pg.function {spec.name!r} must declare a return type annotation")
-    returns_pg_type = _ddl_pg_type(annotations["return"])
+    resolved_ret = resolve_pg_type(annotations["return"], col_origin=Col)
+    returns_pg_type = resolved_ret.pg_type.removeprefix("custom:")
 
     sig = inspect.signature(fn)
     arg_specs: list[tuple[str, str]] = []
@@ -322,6 +365,7 @@ def _build_variant(fn: Callable[..., object], spec: _VariantSpec) -> FunctionVar
         strict=spec.strict,
         body_kind=body_kind,
         body_sql=body_sql,
+        returns_nullable=resolved_ret.nullable or body_kind == "atomic",
         comment=effective_comment,
         extensions=tuple(dict.fromkeys(spec.extensions)),
     )

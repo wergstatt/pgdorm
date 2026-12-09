@@ -472,6 +472,80 @@ def test_sql_cov_combine_cli_and_floor_enforcement(tmp_path: Path) -> None:
     assert combine_main([str(err_p), "--fail-under", "100", "--no-fail-on-probe-error"]) == 0
 
 
+def test_fail_on_unprobeable_plugin_and_combine_cli(
+    request: pytest.FixtureRequest, tmp_path: Path
+) -> None:
+    plugin = _load_plugin_module(request.config)
+    q_unack = SqlQueryCoverage(
+        shape_hash="unack00000000001",
+        sql="SELECT random()",
+        executions=1,
+        unprobeable_reason="volatile_function:random",
+    )
+    q_ack = SqlQueryCoverage(
+        shape_hash="ack0000000000001",
+        sql="SELECT uuidv7()",
+        executions=1,
+        unprobeable_reason="volatile_function:uuidv7",
+        unprobeable_ack_reason="health check",
+    )
+    q_stale = SqlQueryCoverage(
+        shape_hash="stale00000000001",
+        sql="SELECT 1",
+        branches=_sample_report(hit_mask=0b11, hit_counts=(1, 1)).queries[0].branches,
+        hit_mask=0b11,
+        hit_counts=(1, 1),
+        executions=1,
+        unprobeable_ack_reason="now probeable",
+    )
+
+    rep_unack = SqlCoverageReport(queries=(q_unack, q_stale))
+    rep_ack = SqlCoverageReport(queries=(q_ack, q_stale))
+
+    # Plugin: --pgdorm-sql-cov-fail-on-unprobeable auto-enables, fails on unack, passes on ack/stale
+    cfg_fail = _make_config(plugin, ["--pgdorm-sql-cov-fail-on-unprobeable"])
+    plugin.pytest_configure(cfg_fail)
+    plugin.pytest_testnodedown(
+        _DummyWorkerNode(
+            cfg_fail, workeroutput={"pgdorm_sql_cov": rep_unack.to_payload()}, worker_id="gw0"
+        ),
+        None,
+    )
+    sess_fail = _DummySession(cfg_fail)
+    plugin.pytest_sessionfinish(sess_fail)
+    assert sess_fail.exitstatus == pytest.ExitCode.TESTS_FAILED
+    term_fail = _DummyTerminalReporter()
+    plugin.pytest_terminal_summary(term_fail, cfg_fail)
+    assert any("--pgdorm-sql-cov-fail-on-unprobeable" in ln for ln, _ in term_fail.lines)
+    plugin.pytest_unconfigure(cfg_fail)
+
+    cfg_ok = _make_config(plugin, ["--pgdorm-sql-cov-fail-on-unprobeable"])
+    plugin.pytest_configure(cfg_ok)
+    plugin.pytest_testnodedown(
+        _DummyWorkerNode(
+            cfg_ok, workeroutput={"pgdorm_sql_cov": rep_ack.to_payload()}, worker_id="gw0"
+        ),
+        None,
+    )
+    sess_ok = _DummySession(cfg_ok)
+    plugin.pytest_sessionfinish(sess_ok)
+    assert sess_ok.exitstatus == pytest.ExitCode.OK
+    plugin.pytest_unconfigure(cfg_ok)
+
+    # tools/sql_cov_combine.py --fail-on-unprobeable
+    p_unack = tmp_path / "unack.json"
+    p_ack = tmp_path / "ack.json"
+    p_unack.write_text(rep_unack.to_json(), encoding="utf-8")
+    p_ack.write_text(rep_ack.to_json(), encoding="utf-8")
+
+    assert combine_main([str(p_unack), "--fail-under", "100"]) == 0
+    assert combine_main([str(p_unack), "--fail-under", "100", "--fail-on-unprobeable"]) == 1
+    assert combine_main([str(p_ack), "--fail-under", "100", "--fail-on-unprobeable"]) == 0
+    _, _, fail_msg = combine_sql_coverage([p_unack], fail_under=100.0, fail_on_unprobeable=True)
+    assert fail_msg is not None
+    assert "--fail-on-unprobeable" in fail_msg
+
+
 def test_pytest11_shim_does_not_import_pgdorm_eagerly() -> None:
     proc = subprocess.run(
         [

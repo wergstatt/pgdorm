@@ -364,7 +364,9 @@ def test_ci_and_pre_push_sql_cov_and_zero_dep_testing_parity(tmp_path: Path) -> 
 
     sql_combine = tasks["sql-coverage-combine"]
     assert set(sql_combine.deps) == {"pytest-docs", "pytest-integration", "pytest-pgbouncer"}
-    assert "tools/sql_cov_combine.py" in " ".join(sql_combine.cmd)
+    sql_combine_cmd = " ".join(sql_combine.cmd)
+    assert "tools/sql_cov_combine.py" in sql_combine_cmd
+    assert "--fail-on-unprobeable" in sql_combine_cmd
     for task_name in ("pytest-docs", "pytest-integration", "pytest-pgbouncer"):
         cmd_str = " ".join(tasks[task_name].cmd)
         assert "--pgdorm-sql-cov" in cmd_str
@@ -372,7 +374,9 @@ def test_ci_and_pre_push_sql_cov_and_zero_dep_testing_parity(tmp_path: Path) -> 
 
     ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
     assert "\nsql-coverage-combine:\n" in ci_text
-    assert "python tools/sql_cov_combine.py" in ci_text
+    sql_combine_job = ci_text.split("\nsql-coverage-combine:\n", 1)[1].split("\n\n", 1)[0]
+    assert "python tools/sql_cov_combine.py" in sql_combine_job
+    assert "--fail-on-unprobeable" in sql_combine_job
     assert "assert 'pytest' not in sys.modules" in ci_text
     for job_name in ("integration-pg19", "docs-examples", "integration-pgbouncer"):
         job_body = ci_text.split(f"\n{job_name}:\n", 1)[1].split("\n\n", 1)[0]

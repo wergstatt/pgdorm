@@ -958,17 +958,31 @@ def test_docsgen_probes_format_parse_find_and_render() -> None:
         probe_sql=None,
         unprobeable_reason="volatile_function:random",
     )
-    formatted = probes.format_probes("demo", (q_probed, q_skip), unprobeable=1)
+    q_skip_ack = probes.ProbeQuery(
+        label="examples/demo.py:25 (run_demo)",
+        op_tag=None,
+        covered=0,
+        total=0,
+        executions=1,
+        timing=None,
+        app_sql="SELECT uuidv7()",
+        branches=(),
+        probe_sql=None,
+        unprobeable_reason="volatile_function:uuidv7",
+        unprobeable_ack_reason="live health probe",
+    )
+    formatted = probes.format_probes("demo", (q_probed, q_skip, q_skip_ack), unprobeable=2)
     assert "-- [ 1] HIT" in formatted
     assert "-- [ 2] MISS" in formatted
     assert "(always true)" in formatted
     assert "SKIP: unprobeable (volatile_function:random)" in formatted
+    assert "SKIP: unprobeable (volatile_function:uuidv7, ack: live health probe)" in formatted
 
     parsed = probes.parse_probes("demo", formatted)
     assert parsed.covered == 1
     assert parsed.total == 2
-    assert parsed.n_queries == 2
-    assert len(parsed.blocks) == 2
+    assert parsed.n_queries == 3
+    assert len(parsed.blocks) == 3
 
     found = probes.find_query(parsed, "demo.q1")
     assert found is not None
@@ -976,7 +990,7 @@ def test_docsgen_probes_format_parse_find_and_render() -> None:
     assert probes.find_query(parsed, "nonexistent_tag") is None
 
     body, summary = probes.render_book_probes(parsed)
-    assert "1/2 branches (50.0%) across 2 queries" in summary
+    assert "1/2 branches (50.0%) across 3 queries" in summary
     assert "-- ══ query 1" in body
 
     with pytest.raises(ValueError, match="missing `-- summary:`"):

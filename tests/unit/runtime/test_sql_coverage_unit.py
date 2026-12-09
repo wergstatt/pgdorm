@@ -37,11 +37,13 @@ from pgdorm.typing import (
     SqlQueryCoverage as TypingSqlQueryCoverage,
 )
 from tests.test_support.dorm import (
+    Bath,
     Booking,
     CleaningTask,
     DoorEvent,
     Dormitory,
     Guest,
+    MudBath,
     Region,
     Room,
     Species,
@@ -230,7 +232,7 @@ def test_report_merge_term_json_and_assertions(tmp_path: Path) -> None:
     assert "volatile_function:random" in term_missing
     assert "Probe errors (1):" in term_missing
     assert "probe timeout" in term_missing
-    assert "1 branchless, 1 unprobeable, 1 probe errors" in term_missing
+    assert "1 branchless, 1 unprobeable [1 unacknowledged], 1 probe errors" in term_missing
 
     term_compact = merged.format_term(show_missing=False)
     assert "MISS " not in term_compact
@@ -801,10 +803,14 @@ def test_sql_cov_internal_edge_branches() -> None:
         rec_probe = SqlCoverageRecorder(capture_probe_sql=True, root=Path.cwd())
         assert rec_probe._capture_probe_sql is True
         safe_funcs = sql_cov_mod._collect_safe_funcs()
-        assert "desk._cov_safe_probe_udf" in safe_funcs
-        assert "_cov_safe_probe_udf" not in safe_funcs
-        assert "desk._cov_vol_probe_udf" not in safe_funcs
-        assert all("." in name for name in safe_funcs)
+        safe_by_name = {sf.name: sf for sf in safe_funcs}
+        assert "desk._cov_safe_probe_udf" in safe_by_name
+        assert "_cov_safe_probe_udf" not in safe_by_name
+        assert "desk._cov_vol_probe_udf" not in safe_by_name
+        assert all("." in sf.name for sf in safe_funcs)
+        assert safe_by_name["desk._cov_safe_probe_udf"].volatility is pg.enums.Volatility.IMMUTABLE
+        assert safe_by_name["desk._cov_safe_probe_udf"].strict is False
+        assert safe_by_name["desk._cov_safe_probe_udf"].returns_nullable is False
     finally:
         registered_functions().pop("desk._cov_safe_probe_udf", None)
         registered_functions().pop("desk._cov_vol_probe_udf", None)
@@ -1127,13 +1133,474 @@ def test_deterministic_xdist_merge_and_exporters_lcov_cobertura_codequality(
 
     # Code Quality verification: GitLab Free schema + 32-char SHA-256 fingerprints + diagnoses
     cq_items = json.loads(ab.to_codequality(base_dir=root_dir))
-    assert len(cq_items) == 9  # 6 missed in q1 + 1 missed in q2 + 2 missed in q3
+    assert len(cq_items) == 10  # 6 missed in q1 + 1 missed in q2 + 2 missed in q3 + 1 unack skip
     assert all(len(item["fingerprint"]) == 32 for item in cq_items)
-    assert all(item["severity"] == "minor" for item in cq_items)
-    descs = [item["description"] for item in cq_items]
+    branch_items = [
+        item for item in cq_items if item["check_name"] != "pgdorm.sql_coverage.unprobeable"
+    ]
+    unp_items = [
+        item for item in cq_items if item["check_name"] == "pgdorm.sql_coverage.unprobeable"
+    ]
+    assert len(branch_items) == 9
+    assert all(item["severity"] == "minor" for item in branch_items)
+    assert len(unp_items) == 1
+    assert unp_items[0]["severity"] == "major"
+    assert "volatile_function:random" in unp_items[0]["description"]
+    descs = [item["description"] for item in branch_items]
     assert any("always true" in d for d in descs)
     assert any("always false" in d for d in descs)
     assert any("never evaluated" in d for d in descs)
     assert any("case_arm:when[1]): col_6 > 0" in d for d in descs)  # 2+ hit outcomes -> no "always"
-    # 100% covered report produces []
-    assert json.loads(SqlCoverageReport(queries=(q4_full,)).to_codequality(base_dir=root_dir)) == []
+    # 100% covered report and acknowledged unprobeable queries produce []
+    q_ack_unp = SqlQueryCoverage(
+        shape_hash="ackskip0000000001",
+        sql="SELECT uuidv7()",
+        callsites=(cs_def,),
+        executions=1,
+        unprobeable_reason="volatile_function:uuidv7",
+        unprobeable_ack_reason="live health probe",
+    )
+    assert (
+        json.loads(
+            SqlCoverageReport(queries=(q4_full, q_ack_unp)).to_codequality(base_dir=root_dir)
+        )
+        == []
+    )
+
+
+def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
+    from datetime import date
+
+    from pgdorm.testing import inspect_coverage as testing_inspect_coverage
+
+    assert pg.inspect_coverage is testing_inspect_coverage
+
+    # Verifiable SELECT with WHERE branches
+    sel = pg.select(Guest).where(Guest.peanut_points > 10).tag("desk.vip_guests")
+    cov_sel = pg.inspect_coverage(sel)
+    assert cov_sel.is_probeable is True
+    assert cov_sel.unprobeable_reason is None
+    assert cov_sel.unprobeable_ack_reason is None
+    assert cov_sel.op_tag == "desk.vip_guests"
+    assert cov_sel.executions == 0
+    assert len(cov_sel.branches) >= 2
+    assert cov_sel.hit_counts == (0,) * len(cov_sel.branches)
+    assert cov_sel.probe_sql is not None
+    assert cov_sel.probe_timing == "read_only"
+
+    # Branchless SELECT -> probe_sql=None, probe_timing=None
+    cov_branchless = pg.inspect_coverage(pg.select(Region))
+    assert cov_branchless.is_probeable is True
+    assert cov_branchless.branches == ()
+    assert cov_branchless.probe_sql is None
+    assert cov_branchless.probe_timing is None
+
+    # Verifiable UPDATE, MERGE, SetOp, WithQuery, LateralJsonb, Returning
+    upd = pg.update(Guest).set(peanut_points=10).where(Guest.guest_id == 1)
+    cov_upd = pg.inspect_coverage(upd)
+    assert cov_upd.is_probeable is True
+    assert cov_upd.probe_timing == "before_main"
+    assert any(b.kind is SqlBranchKind.DML_MATCH for b in cov_upd.branches)
+
+    cov_ret = pg.inspect_coverage(upd.returning(Guest.guest_id))
+    assert cov_ret.is_probeable is True
+    assert len(cov_ret.branches) == len(cov_upd.branches)
+
+    mrg = (
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(peanut_points=StageGuestFeed.peanut_points)
+    )
+    assert pg.inspect_coverage(mrg).is_probeable is True
+
+    set_op = pg.union_all(
+        pg.select(Region).where(Region.code == "EU"),
+        pg.select(Region).where(Region.code == "NA"),
+    )
+    assert pg.inspect_coverage(set_op).is_probeable is True
+
+    read_cte = pg.cte("eu_regions", pg.select(Region).where(Region.code == "EU"))
+    cov_with = pg.inspect_coverage(
+        pg.with_(read_cte, query=pg.select(read_cte).columns(read_cte.col("region_id")))
+    )
+    assert cov_with.is_probeable is True
+
+    lat = lateral_jsonb(
+        Dormitory,
+        Room,
+        on=(Dormitory.dormitory_id, Room.dormitory_id),
+        fields=[Room.number],
+        alias="rooms",
+    ).where(Dormitory.code == "LIS")
+    assert pg.inspect_coverage(lat).is_probeable is True
+
+    # Un-bound PreparedQuery and BoundQuery preserve branches and allow_unprobeable
+    prep = prepare(
+        lambda min_pts: (
+            pg.select(Guest)
+            .where(Guest.peanut_points >= min_pts)
+            .allow_unprobeable(reason="  stale check  ")
+        )
+    )
+    cov_prep = pg.inspect_coverage(prep)
+    assert cov_prep.is_probeable is True
+    assert len(cov_prep.branches) >= 2
+    assert cov_prep.unprobeable_ack_reason == "stale check"
+    cov_bound = pg.inspect_coverage(prep.bind(min_pts=25))
+    assert cov_bound.shape_hash == cov_prep.shape_hash
+    assert cov_bound.unprobeable_ack_reason == "stale check"
+
+    # All 5 ProbeSkipReason kinds
+    wcte = pg.cte(
+        "bumped",
+        pg.update(Guest)
+        .set(peanut_points=Guest.peanut_points + 1)
+        .where(Guest.guest_id == 1)
+        .returning(Guest.guest_id),
+    )
+    cov_wcte = pg.inspect_coverage(
+        pg.with_(wcte, query=pg.select(wcte).columns(wcte.col("guest_id"))).allow_unprobeable(
+            reason="atomic bump"
+        )
+    )
+    assert cov_wcte.is_probeable is False
+    assert cov_wcte.unprobeable_reason == "writable_cte"
+    assert cov_wcte.unprobeable_ack_reason == "atomic bump"
+
+    cov_vol = pg.inspect_coverage(pg.select_expr(pg.func("uuidv7")))
+    assert cov_vol.is_probeable is False
+    assert cov_vol.unprobeable_reason == "volatile_function:uuidv7"
+
+    cov_srf = pg.inspect_coverage(pg.select_expr(pg.func("generate_series", 1, 3)))
+    assert cov_srf.is_probeable is False
+    assert cov_srf.unprobeable_reason == "set_returning_expr:generate_series"
+
+    cov_skip = pg.inspect_coverage(
+        pg.select(Task).where(Task.done.is_false()).for_update(skip_locked=True)
+    )
+    assert cov_skip.is_probeable is False
+    assert cov_skip.unprobeable_reason == "skip_locked"
+
+    cov_cti = pg.inspect_coverage(
+        pg.insert(MudBath)
+        .values(
+            MudBath(
+                room_id=1,
+                installed_on=date(2026, 1, 1),
+                capacity_liters=500,
+                mud_temp_c=38,
+            )
+        )
+        .allow_unprobeable(reason="multi-table CTI insert")
+    )
+    assert cov_cti.is_probeable is False
+    assert cov_cti.unprobeable_reason == "no_ast"
+    assert cov_cti.unprobeable_ack_reason == "multi-table CTI insert"
+
+
+def test_allow_unprobeable_all_builders_wrappers_and_validation() -> None:
+    from dataclasses import dataclass
+    from datetime import date
+
+    from pgdorm.query import extract_unprobeable_ack_reason
+
+    @dataclass
+    class _IdRow:
+        guest_id: int
+
+    # Empty or whitespace-only reason raises QueryBuildError
+    for bad in ("", "   ", "\t\n"):
+        with pytest.raises(pg.QueryBuildError, match="non-empty reason"):
+            pg.select(Region).allow_unprobeable(reason=bad)
+
+    assert extract_unprobeable_ack_reason(None) is None
+
+    # ShapeHash & SQL are 100% invariant under .allow_unprobeable(...)
+    base_q = pg.select(Guest).where(Guest.peanut_points > 5)
+    ack_q = base_q.allow_unprobeable(reason="  trimmed reason  ")
+    c_base = pg.compile(base_q)
+    c_ack = pg.compile(ack_q)
+    assert c_base.sql == c_ack.sql
+    assert c_base.shape_hash == c_ack.shape_hash
+    assert extract_unprobeable_ack_reason(ack_q) == "trimmed reason"
+
+    # All 12 builder classes + Returning (before/after) + Insert.from_select + WriteWithQuery.into
+    sample_region = Region(code="EU", name="Europe")
+    wcte = pg.cte(
+        "w",
+        pg.update(Guest).set(peanut_points=1).where(Guest.guest_id == 1).returning(Guest.guest_id),
+    )
+    rcte = pg.cte("r", pg.select(Region))
+
+    builders: list[pg.Executable[object]] = [
+        pg.select(Region).allow_unprobeable(reason="sel"),
+        pg.union_all(pg.select(Region), pg.select(Region)).allow_unprobeable(reason="setop"),
+        pg.with_(rcte, query=pg.select(rcte)).allow_unprobeable(reason="with"),
+        pg.with_(wcte, query=pg.select(wcte)).allow_unprobeable(reason="wwith").into(_IdRow),
+        lateral_jsonb(
+            Dormitory,
+            Room,
+            on=(Dormitory.dormitory_id, Room.dormitory_id),
+            fields=[Room.number],
+            alias="rooms",
+        ).allow_unprobeable(reason="lat"),
+        pg.insert(Region).values(sample_region).allow_unprobeable(reason="ins"),
+        pg.insert_many(Region, [sample_region]).allow_unprobeable(reason="insm"),
+        pg.insert(Region)
+        .allow_unprobeable(reason="ins_from_sel")
+        .from_select(
+            pg.select(Region).columns(Region.code, Region.name), [Region.code, Region.name]
+        ),
+        pg.insert_subtype(Bath, room_fixture_id=1, capacity_liters=300).allow_unprobeable(
+            reason="sub"
+        ),
+        pg.update(Region).set(name="X").where(Region.code == "EU").allow_unprobeable(reason="upd"),
+        pg.delete(Region).where(Region.code == "EU").allow_unprobeable(reason="del"),
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(peanut_points=StageGuestFeed.peanut_points)
+        .allow_unprobeable(reason="mrg"),
+        # Returning before & after .allow_unprobeable
+        pg.update(Region)
+        .set(name="X")
+        .where(Region.code == "EU")
+        .allow_unprobeable(reason="before_ret")
+        .returning(Region.code),
+        pg.update(Region)
+        .set(name="X")
+        .where(Region.code == "EU")
+        .returning(Region.code)
+        .allow_unprobeable(reason="after_ret"),
+        pg.insert(MudBath)
+        .values(
+            MudBath(
+                room_id=1,
+                installed_on=date(2026, 1, 1),
+                capacity_liters=500,
+                mud_temp_c=38,
+            )
+        )
+        .returning(MudBath.room_fixture_id)
+        .allow_unprobeable(reason="cti_ret"),
+    ]
+    for b in builders:
+        assert extract_unprobeable_ack_reason(b) is not None
+
+
+def test_fail_closed_ack_merge_stale_acks_and_json_compat() -> None:
+    import importlib
+    import json
+
+    sql_cov_mod = importlib.import_module("pgdorm.runtime._sql_cov")
+    cs = SqlCallsite(file="app/jobs.py", line=12, function="claim_job")
+
+    # 1. Fail-closed merge algebra in SqlCoverageReport.merge
+    q_none = SqlQueryCoverage(
+        shape_hash="skip000000000001",
+        sql="SELECT uuidv7()",
+        callsites=(cs,),
+        executions=1,
+        unprobeable_reason="volatile_function:uuidv7",
+        unprobeable_ack_reason=None,
+    )
+    q_ack_a = SqlQueryCoverage(
+        shape_hash="skip000000000001",
+        sql="SELECT uuidv7()",
+        callsites=(cs,),
+        executions=1,
+        unprobeable_reason="volatile_function:uuidv7",
+        unprobeable_ack_reason="alpha reason",
+    )
+    q_ack_b = SqlQueryCoverage(
+        shape_hash="skip000000000001",
+        sql="SELECT uuidv7()",
+        callsites=(cs,),
+        executions=1,
+        unprobeable_reason="volatile_function:uuidv7",
+        unprobeable_ack_reason="beta reason",
+    )
+    r_none = SqlCoverageReport(queries=(q_none,))
+    r_a = SqlCoverageReport(queries=(q_ack_a,))
+    r_b = SqlCoverageReport(queries=(q_ack_b,))
+
+    # Fail-closed algebra: None ⊕ X = None; Some(b) ⊕ Some(a) = Some("alpha reason")
+    assert r_none.merge(r_none).queries[0].unprobeable_ack_reason is None
+    assert r_none.merge(r_a).queries[0].unprobeable_ack_reason is None
+    assert r_a.merge(r_none).queries[0].unprobeable_ack_reason is None
+    assert r_b.merge(r_a).queries[0].unprobeable_ack_reason == "alpha reason"
+    assert r_a.merge(r_b).queries[0].unprobeable_ack_reason == "alpha reason"
+
+    # Commutativity across JSON, CodeQuality, and format_term
+    assert r_a.merge(r_none).to_json() == r_none.merge(r_a).to_json()
+    assert r_a.merge(r_none).to_codequality() == r_none.merge(r_a).to_codequality()
+    assert r_a.merge(r_none).format_term() == r_none.merge(r_a).format_term()
+
+    # 2. Fail-closed merge in _MutableQueryEntry.record
+    entry = sql_cov_mod._MutableQueryEntry(
+        shape_hash="m000000000000001",
+        sql="SELECT uuidv7()",
+        op_tag=None,
+        branches=(),
+        unprobeable_reason="volatile_function:uuidv7",
+        unprobeable_ack_reason="beta",
+    )
+    entry.record(
+        op_tag=None, callsites=(cs,), hits=None, probe_error=None, unprobeable_ack_reason="beta"
+    )
+    assert entry.unprobeable_ack_reason == "beta"
+    entry.record(
+        op_tag=None, callsites=(cs,), hits=None, probe_error=None, unprobeable_ack_reason="alpha"
+    )
+    assert entry.unprobeable_ack_reason == "alpha"
+    entry.record(
+        op_tag=None, callsites=(cs,), hits=None, probe_error=None, unprobeable_ack_reason=None
+    )
+    assert entry.unprobeable_ack_reason is None
+    assert entry.freeze(root_path=Path.cwd()).unprobeable_ack_reason is None
+
+    # 3. Report properties, format_term, non-fatal stale ack note, and JSON v1 backwards-compat
+    q_stale = SqlQueryCoverage(
+        shape_hash="stale00000000001",
+        sql="SELECT region_id FROM core.region",
+        callsites=(cs,),
+        branches=(),
+        executions=1,
+        unprobeable_reason=None,
+        unprobeable_ack_reason="old workaround",
+    )
+    rep = SqlCoverageReport(queries=(q_ack_a, q_stale))
+    assert len(rep.acknowledged_unprobeable_queries) == 1
+    assert rep.unacknowledged_unprobeable_queries == ()
+    assert len(rep.stale_unprobeable_acks) == 1
+    term = rep.format_term()
+    assert "SKIP (ack: alpha reason)" in term
+    assert "STALE_ACK" in term
+    assert "old workaround" in term
+    assert "1 unprobeable [0 unacknowledged]" in term
+
+    term_unack = r_none.format_term()
+    assert "SKIP (UNACKNOWLEDGED)" in term_unack
+    assert "1 unprobeable [1 unacknowledged]" in term_unack
+
+    payload = rep.to_payload()
+    summary = payload["summary"]
+    assert isinstance(summary, dict)
+    assert summary["acknowledged_unprobeable_queries"] == 1
+    assert summary["unacknowledged_unprobeable_queries"] == 0
+    assert SqlCoverageReport.from_json(rep.to_json()) == rep
+
+    # Backwards-compatible load of pre-v0.109.0 JSON lacking `unprobeable_ack_reason`
+    legacy_payload = json.loads(r_none.to_json())
+    del legacy_payload["queries"][0]["unprobeable_ack_reason"]
+    loaded_legacy = SqlCoverageReport.from_payload(legacy_payload)
+    assert loaded_legacy.queries[0].unprobeable_ack_reason is None
+    assert len(loaded_legacy.unacknowledged_unprobeable_queries) == 1
+
+
+def test_user_func_spec_nullability_and_builtins_consolidation() -> None:
+    import importlib
+
+    from pgdorm.enums import Volatility
+    from pgdorm.routine import registered_functions
+
+    is_volatile_default = importlib.import_module(
+        "pgdorm.migrate._plan._op_base"
+    ).is_volatile_default
+    check_volatility_guardrail = importlib.import_module(
+        "pgdorm.routine._function"
+    ).check_volatility_guardrail
+
+    # 1. Session-mutating built-ins delegated to Rust FFI
+    for banned in (
+        "loread",
+        "lowrite",
+        "setseed",
+        "pg_replication_origin_session_setup",
+        "pg_replication_origin_session_reset",
+        "lo_open",
+        "public.dblink_connect",
+    ):
+        with pytest.raises(pg.QueryBuildError, match="mutates session state"):
+            pg.func(banned)
+
+    # 2. Volatile default detection delegated to Rust FFI
+    assert is_volatile_default(None) is False
+    assert is_volatile_default("uuidv4()") is True
+    assert is_volatile_default("random_normal()") is True
+    assert is_volatile_default("array_shuffle(ARRAY[1,2])") is True
+    assert is_volatile_default("public.uuid_generate_v4()") is True
+    assert is_volatile_default("'random()'") is False
+    assert is_volatile_default("0::numeric(10,2)") is False
+    assert is_volatile_default("now()") is False
+    assert is_volatile_default("coalesce(NULL, 'x')") is False
+
+    # 3. @pg.function volatility guardrail + UserFuncSpec strict vs nullable nullability pruning
+    @pg.function(schema="desk", volatility=Volatility.IMMUTABLE, strict=True)
+    def _cov_len_norm(v: pg.Arg[str]) -> int:
+        # MixedImmutableStable built-in `length` is permitted in IMMUTABLE functions
+        return pg.func("length", v, returns=int)  # ty: ignore[invalid-explicit-return]
+
+    @pg.function(schema="desk", volatility=Volatility.IMMUTABLE, strict=True)
+    def _cov_nullable_ret(v: pg.Arg[str]) -> str | None:
+        return pg.func("nullif", v, pg.lit(""), returns=str)  # ty: ignore[invalid-explicit-return]
+
+    @pg.function(schema="desk", volatility=Volatility.STABLE)
+    def _cov_stable_setting(key: pg.Arg[str]) -> str | None:
+        return pg.func("current_setting", key, True, returns=str)  # ty: ignore[invalid-explicit-return]
+
+    @pg.function(schema="desk", volatility=Volatility.VOLATILE)
+    def _cov_volatile_udf(v: pg.Arg[str]) -> str:
+        return v  # ty: ignore[invalid-explicit-return]
+
+    try:
+        assert is_volatile_default("desk._cov_len_norm('a')") is False
+        assert is_volatile_default("desk._cov_stable_setting('app.tenant')") is False
+        assert is_volatile_default("desk._cov_volatile_udf('a')") is True
+
+        # Pure STABLE built-ins (`now`, `current_setting`) and bare `CURRENT_DATE` rejected
+        with pytest.raises(pg.SchemaLintError, match="invokes non-immutable SQL function 'now'"):
+
+            @pg.function(schema="desk", volatility=Volatility.IMMUTABLE)
+            def _bad_imm_now(v: pg.Arg[str]) -> str:
+                _ = v
+                return pg.func("now", returns=str)  # ty: ignore[invalid-explicit-return]
+
+        with pytest.raises(
+            pg.SchemaLintError, match="invokes non-immutable SQL function 'current_date'"
+        ):
+            check_volatility_guardrail(
+                qualified_name="desk._bad_imm_bare_date",
+                volatility=Volatility.IMMUTABLE,
+                volatility_override=None,
+                reads_table=False,
+                body_sql="CURRENT_DATE",
+                called_fns=[],
+            )
+
+        # Strict non-nullable UDF on NOT NULL column prunes `unknown` branch
+        cov_strict = pg.inspect_coverage(pg.select(Guest).where(_cov_len_norm(Guest.email) > 3))
+        assert cov_strict.is_probeable is True
+        strict_outcomes = {
+            b.outcome for b in cov_strict.branches if b.kind is SqlBranchKind.WHERE_PREDICATE
+        }
+        assert "unknown" not in strict_outcomes
+
+        # Nullable-return UDF on NOT NULL column preserves `unknown` branch
+        cov_nullable = pg.inspect_coverage(
+            pg.select(Guest).where(_cov_nullable_ret(Guest.email) == "a@b.com")
+        )
+        assert cov_nullable.is_probeable is True
+        nullable_outcomes = {
+            b.outcome for b in cov_nullable.branches if b.kind is SqlBranchKind.WHERE_PREDICATE
+        }
+        assert "unknown" in nullable_outcomes
+    finally:
+        for key in (
+            "desk._cov_len_norm",
+            "desk._cov_nullable_ret",
+            "desk._cov_stable_setting",
+            "desk._cov_volatile_udf",
+        ):
+            registered_functions().pop(key, None)

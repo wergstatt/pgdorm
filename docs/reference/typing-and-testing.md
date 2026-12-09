@@ -429,6 +429,7 @@ class SqlQueryCoverage:
     hit_counts: tuple[int, ...] = ()
     executions: int = 0
     unprobeable_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
     probe_errors: tuple[str, ...] = ()
     probe_sql: str | None = None
     probe_timing: str | None = None
@@ -529,6 +530,22 @@ Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Construct a configured `testcontainers` PostgreSQL container (`driver=None`, defaulting to `PG18_IMAGE`).
+
+### `inspect_coverage` {#inspect_coverage}
+
+<!-- dorm:sig pgdorm.testing:inspect_coverage -->
+```python title="signature"
+def inspect_coverage(
+    stmt: Executable[object] | PreparedQuery[object],
+    *,
+    search_path: str | None = None,
+) -> SqlQueryCoverage: ...
+```
+
+Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+<!-- /dorm:sig -->
+
+Re-export of [`pgdorm.inspect_coverage`](queries-and-dml.md#inspect_coverage) for zero-Docker static SQL branch coverage inspection in unit tests.
 
 ### `sql_coverage` {#sql_coverage}
 
@@ -810,6 +827,7 @@ class FunctionVariant:
     strict: bool
     body_kind: Literal["return", "atomic"]
     body_sql: str
+    returns_nullable: bool = False
     comment: str | None = None
     extensions: tuple[str, ...] = ()
 ```

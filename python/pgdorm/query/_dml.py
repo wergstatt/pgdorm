@@ -399,6 +399,7 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
             _hydrate_table=self._hydrate_table,
             _tag=self._tag,
             _timeout_ms=self._timeout_ms,
+            _allow_unprobeable_reason=self._allow_unprobeable_reason,
         )
 
 

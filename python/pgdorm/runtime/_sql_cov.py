@@ -11,13 +11,21 @@ from typing import Self
 from pgdorm._pgdorm import RustBranchSpec, RustCompiledQuery, RustCoverageProbe
 from pgdorm.enums import SqlBranchKind, Volatility
 from pgdorm.model import Table
-from pgdorm.query import Executable, extract_not_null_cols, table_not_null_cols
+from pgdorm.query import (
+    Executable,
+    PreparedQuery,
+    compile_statement,
+    extract_not_null_cols,
+    extract_unprobeable_ack_reason,
+    table_not_null_cols,
+)
 from pgdorm.runtime._sql_cov_report import (
     SqlBranch,
     SqlCallsite,
     SqlCoverageReport,
     SqlQueryCoverage,
     _canonicalize_callsites,
+    _merge_ack_reason,
     _merge_opt_str,
     _query_sort_key,
     _rel_posix_path,
@@ -26,11 +34,21 @@ lazy from pgdorm.routine import registered_functions
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class UserFuncSpec:
+    """Declared `@pg.function` volatility and nullability metadata for coverage probes."""
+
+    name: str
+    volatility: Volatility
+    strict: bool
+    returns_nullable: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class CoverageSchemaSpec:
-    """Schema nullability and pure/stable UDF registry passed to Rust coverage compilation."""
+    """Schema nullability and user `@pg.function` metadata passed to Rust coverage compilation."""
 
     not_null_cols: Sequence[tuple[str, Sequence[str]]]
-    safe_funcs: Sequence[str]
+    safe_funcs: Sequence[UserFuncSpec | str] = ()
 
 
 class _CovState:
@@ -148,14 +166,26 @@ def _extract_def_callsite(stmt: Executable[object] | None) -> SqlCallsite | None
     return SqlCallsite(file=_norm_path(raw[0]), line=raw[1], function=raw[2], is_definition=True)
 
 
-def _collect_safe_funcs() -> tuple[str, ...]:
-    names: list[str] = []
+def _collect_safe_funcs() -> tuple[UserFuncSpec, ...]:
+    specs: list[UserFuncSpec] = []
     for fn in registered_functions().values():
         if fn.variants and all(
             v.volatility in (Volatility.IMMUTABLE, Volatility.STABLE) for v in fn.variants
         ):
-            names.append(fn.qualified_name)
-    return tuple(dict.fromkeys(names))
+            eff_vol = (
+                Volatility.STABLE
+                if any(v.volatility is Volatility.STABLE for v in fn.variants)
+                else Volatility.IMMUTABLE
+            )
+            specs.append(
+                UserFuncSpec(
+                    name=fn.qualified_name,
+                    volatility=eff_vol,
+                    strict=all(v.strict for v in fn.variants),
+                    returns_nullable=any(v.returns_nullable for v in fn.variants),
+                )
+            )
+    return tuple(specs)
 
 
 def _not_null_for_tables(
@@ -198,6 +228,7 @@ class _MutableQueryEntry:
         "probe_timing",
         "shape_hash",
         "sql",
+        "unprobeable_ack_reason",
         "unprobeable_reason",
     )
 
@@ -209,6 +240,7 @@ class _MutableQueryEntry:
         op_tag: str | None,
         branches: tuple[SqlBranch, ...],
         unprobeable_reason: str | None,
+        unprobeable_ack_reason: str | None = None,
         probe_sql: str | None = None,
         probe_timing: str | None = None,
     ) -> None:
@@ -221,6 +253,7 @@ class _MutableQueryEntry:
         self.hit_counts: list[int] = [0] * len(branches)
         self.executions: int = 0
         self.unprobeable_reason = unprobeable_reason
+        self.unprobeable_ack_reason = unprobeable_ack_reason
         self.probe_errors: list[str] = []
         self.probe_sql = probe_sql
         self.probe_timing = probe_timing
@@ -241,7 +274,13 @@ class _MutableQueryEntry:
         callsites: tuple[SqlCallsite, ...],
         hits: list[bool] | None,
         probe_error: str | None,
+        unprobeable_ack_reason: str | None = None,
     ) -> None:
+        self.unprobeable_ack_reason = (
+            unprobeable_ack_reason
+            if self.executions == 0
+            else _merge_ack_reason(self.unprobeable_ack_reason, unprobeable_ack_reason)
+        )
         self.executions += 1
         self.op_tag = _merge_opt_str(self.op_tag, op_tag)
         for cs in callsites:
@@ -265,6 +304,7 @@ class _MutableQueryEntry:
             hit_counts=tuple(self.hit_counts),
             executions=self.executions,
             unprobeable_reason=self.unprobeable_reason,
+            unprobeable_ack_reason=self.unprobeable_ack_reason,
             probe_errors=tuple(sorted(self.probe_errors)),
             probe_sql=self.probe_sql,
             probe_timing=self.probe_timing,
@@ -278,6 +318,7 @@ class _PendingProbe:
     op_tag: str | None
     probe: RustCoverageProbe
     targets: tuple[tuple[SqlCoverageRecorder, tuple[SqlCallsite, ...]], ...]
+    unprobeable_ack_reason: str | None = None
 
 
 class SqlCoverageRecorder:
@@ -403,6 +444,7 @@ class SqlCoverageRecorder:
                 op_tag=pending.op_tag,
                 branches=_convert_branches(pending.probe.branches),
                 unprobeable_reason=pending.probe.unprobeable_reason,
+                unprobeable_ack_reason=pending.unprobeable_ack_reason,
                 probe_sql=probe_sql,
                 probe_timing=probe_timing,
             )
@@ -412,6 +454,7 @@ class SqlCoverageRecorder:
             callsites=callsites,
             hits=hits,
             probe_error=probe_error,
+            unprobeable_ack_reason=pending.unprobeable_ack_reason,
         )
 
 
@@ -451,6 +494,7 @@ def prepare_query_probe(
         op_tag=compiled.op_tag,
         probe=probe,
         targets=targets,
+        unprobeable_ack_reason=extract_unprobeable_ack_reason(stmt),
     )
     return probed_q, pending
 
@@ -460,3 +504,34 @@ def finish_probe(pending: _PendingProbe) -> None:
     hits, probe_error = pending.probe.take_result()
     for rec, callsites in pending.targets:
         rec._record_probe(pending, callsites, hits, probe_error)
+
+
+def inspect_coverage(
+    stmt: Executable[object] | PreparedQuery[object],
+    *,
+    search_path: str | None = None,
+) -> SqlQueryCoverage:
+    """Statically inspect a query's SQL AST coverage plan without touching PostgreSQL."""
+    if isinstance(stmt, PreparedQuery):
+        compiled = stmt._template(search_path=search_path)
+        inner_stmt: Executable[object] | None = stmt._stmt
+    else:
+        compiled = compile_statement(stmt, search_path=search_path)
+        inner_stmt = stmt
+    not_null = extract_not_null_cols(inner_stmt) if inner_stmt is not None else ()
+    spec = CoverageSchemaSpec(not_null_cols=not_null, safe_funcs=_collect_safe_funcs())
+    probe = compiled.inspect_coverage(spec)
+    branches = _convert_branches(probe.branches)
+    return SqlQueryCoverage(
+        shape_hash=f"{compiled.shape_hash:016x}",
+        sql=compiled.sql,
+        op_tag=compiled.op_tag,
+        branches=branches,
+        hit_mask=0,
+        hit_counts=(0,) * len(branches),
+        executions=0,
+        unprobeable_reason=probe.unprobeable_reason,
+        unprobeable_ack_reason=extract_unprobeable_ack_reason(inner_stmt),
+        probe_sql=probe.probe_sql,
+        probe_timing=probe.probe_timing,
+    )

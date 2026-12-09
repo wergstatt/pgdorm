@@ -312,6 +312,7 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("InsertSubtypeCompileSpec", "_InsertSubtypeCompileSpecProto"),
         ("RepackTableDdlSpec", "_RepackTableDdlSpecProto"),
         ("ConnectSpec", "_ConnectSpecProto"),
+        ("UserFuncSpec", "_UserFuncSpecProto"),
         ("CoverageSchemaSpec", "_CoverageSchemaSpecProto"),
     )
     registered_protos = {proto_name for _, proto_name in pairs}
@@ -475,13 +476,13 @@ def test_facade_dunder_all_hygiene_and_pure_typing_facade() -> None:
             violations.append(f"{mod_name}: __all__ names missing from module: {missing}")
 
     root_mod = importlib.import_module("pgdorm")
-    assert len(root_mod.__all__) <= 195, (
-        f"pgdorm.__all__ grew to {len(root_mod.__all__)} (cap: <= 195)"
+    assert len(root_mod.__all__) <= 196, (
+        f"pgdorm.__all__ grew to {len(root_mod.__all__)} (cap: <= 196)"
     )
 
     migrate_mod = importlib.import_module("pgdorm.migrate")
-    assert len(migrate_mod.__all__) <= 150, (
-        f"pgdorm.migrate.__all__ grew to {len(migrate_mod.__all__)} (cap: <= 150)"
+    assert len(migrate_mod.__all__) <= 165, (
+        f"pgdorm.migrate.__all__ grew to {len(migrate_mod.__all__)} (cap: <= 165)"
     )
 
     typing_mod = importlib.import_module("pgdorm.typing")

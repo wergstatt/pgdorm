@@ -80,12 +80,24 @@ def _require_unfiltered_reason(reason: str) -> str:
     return reason
 
 
+def _require_unprobeable_reason(reason: str) -> str:
+    trimmed = reason.strip()
+    if not trimmed:
+        raise QueryBuildError("allow_unprobeable requires a non-empty reason")
+    return trimmed
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _TaggableMixin(_TimeoutMixin):
     _tag: str | None = None
+    _allow_unprobeable_reason: str | None = None
 
     def tag(self, op_name: str) -> Self:
         return replace(self, _tag=op_name)
+
+    def allow_unprobeable(self, *, reason: str) -> Self:
+        """Explicitly acknowledge that this statement uses the Non-Verifiable SQL coverage arm."""
+        return replace(self, _allow_unprobeable_reason=_require_unprobeable_reason(reason))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -152,6 +164,10 @@ class Returning[RetT](_TimeoutMixin, Executable[RetT]):
 
     def tag(self, op_name: str) -> Returning[RetT]:
         return replace(self, _stmt=self._stmt.tag(op_name))
+
+    def allow_unprobeable(self, *, reason: str) -> Returning[RetT]:
+        """Explicitly acknowledge that this statement uses the Non-Verifiable SQL coverage arm."""
+        return replace(self, _stmt=self._stmt.allow_unprobeable(reason=reason))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
