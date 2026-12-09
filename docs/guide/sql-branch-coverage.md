@@ -287,14 +287,39 @@ Some PostgreSQL statements cannot be safely shadow-probed without double-executi
 
 Because `--pgdorm-sql-cov-report=json:<path>` emits every missed SQL branch with its exact Python callsite (`file`, `line`, `function`), `sql_fragment`, `kind`, and `outcome`, CI gates and coding agents can close the loop automatically:
 
-```mermaid
-flowchart LR
-    A["Run pytest --pgdorm-sql-cov --pgdorm-sql-cov-report=json:sql-cov.json"] --> B["Inspect missed branches + Python callsite"]
-    B --> C{"All SQL arms tested?"}
-    C -- "No" --> D["Add test case targeting missed WHERE / CASE / JOIN / ON CONFLICT arm"]
-    D --> A
-    C -- "Yes" --> E["Green CI floor (--pgdorm-sql-cov-fail-under)"]
-```
+<div class="dorm-flow" role="figure" aria-label="CI and agentic SQL branch coverage feedback loop">
+  <div class="dorm-flow__steps">
+    <div class="dorm-flow__node">
+      <span class="dorm-flow__kicker">1 · Run</span>
+      <span class="dorm-flow__title"><code>pytest --pgdorm-sql-cov</code></span>
+      <span class="dorm-flow__desc">Emit <code>--pgdorm-sql-cov-report=json:sql-cov.json</code></span>
+    </div>
+    <span class="dorm-flow__arrow" aria-hidden="true"></span>
+    <div class="dorm-flow__node dorm-flow__node--amber">
+      <span class="dorm-flow__kicker">2 · Inspect</span>
+      <span class="dorm-flow__title">Missed SQL branches + Python callsite</span>
+      <span class="dorm-flow__desc">Pinpoint exact file, line, fragment, and outcome</span>
+    </div>
+    <span class="dorm-flow__arrow" aria-hidden="true"></span>
+    <div class="dorm-flow__node dorm-flow__node--ok">
+      <span class="dorm-flow__kicker">3 · Decision</span>
+      <span class="dorm-flow__title">All SQL arms tested?</span>
+      <span class="dorm-flow__desc">Compare against <code>--pgdorm-sql-cov-fail-under</code></span>
+    </div>
+  </div>
+  <div class="dorm-flow__branches">
+    <div class="dorm-flow__branch">
+      <span class="dorm-flow__tag dorm-flow__tag--warn">No → Loop back to step 1</span>
+      <span class="dorm-flow__title">Add test case targeting missed arm</span>
+      <span class="dorm-flow__desc">Cover the missing <code>WHERE</code>, <code>CASE</code>, <code>JOIN</code>, or <code>ON CONFLICT</code> branch and re-run.</span>
+    </div>
+    <div class="dorm-flow__branch">
+      <span class="dorm-flow__tag dorm-flow__tag--ok">Yes → Pass</span>
+      <span class="dorm-flow__title">Green CI floor</span>
+      <span class="dorm-flow__desc">Every SQL branch verified inside live PostgreSQL.</span>
+    </div>
+  </div>
+</div>
 
 ### Standard CI & IDE export formats
 

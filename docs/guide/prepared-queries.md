@@ -139,15 +139,33 @@ async def read_pool_type_safety(pool: pg.Pool) -> None:
 
 A common misconception is that `pg.prepare()` stops working behind **Rocco the Bouncer** (PgBouncer, AWS RDS Proxy, or Supabase Supavisor in transaction-pooling mode). In reality, `pgdorm` separates preparation into **two independent layers**:
 
-```mermaid
-flowchart LR
-    A["Module import (once)"] --> B["pg.prepare(stmt)"]
-    B --> C["Compiled Rust template (SQL + ShapeHash)"]
-    C --> D["Hot request: .bind(...)"]
-    D --> E{"Pool mode"}
-    E -- "Direct (prepared_statements=True)" --> F["Named PG Parse cache (0 AST compile, 0 PG parse)"]
-    E -- "Rocco / PgBouncer (prepared_statements=False)" --> G["Unnamed statement (0 AST compile, pooler-safe)"]
-```
+<div class="dorm-flow" role="figure" aria-label="Two layers of prepared queries across direct and PgBouncer pools">
+  <div class="dorm-flow__steps">
+    <div class="dorm-flow__node">
+      <span class="dorm-flow__kicker">Import (once)</span>
+      <span class="dorm-flow__title"><code>pg.prepare(stmt)</code></span>
+      <span class="dorm-flow__desc">Compiles typed Rust template (SQL + <code>ShapeHash</code>)</span>
+    </div>
+    <span class="dorm-flow__arrow" aria-hidden="true"></span>
+    <div class="dorm-flow__node dorm-flow__node--amber">
+      <span class="dorm-flow__kicker">Hot Request</span>
+      <span class="dorm-flow__title"><code>.bind(...)</code></span>
+      <span class="dorm-flow__desc">Skips Python AST &amp; Rust SQL compile on every call</span>
+    </div>
+  </div>
+  <div class="dorm-flow__branches">
+    <div class="dorm-flow__branch">
+      <span class="dorm-flow__tag dorm-flow__tag--ok">Direct · prepared_statements=True</span>
+      <span class="dorm-flow__title">Named PostgreSQL Parse cache</span>
+      <span class="dorm-flow__desc">0 AST compile, 0 PostgreSQL parse on repeat requests.</span>
+    </div>
+    <div class="dorm-flow__branch">
+      <span class="dorm-flow__tag">Rocco / PgBouncer · prepared_statements=False</span>
+      <span class="dorm-flow__title">Unnamed statement (pooler-safe)</span>
+      <span class="dorm-flow__desc">0 AST compile, zero session pinning in transaction mode.</span>
+    </div>
+  </div>
+</div>
 
 | Layer | Controlled by | What it skips | Works with `prepared_statements=False`? |
 | :--- | :--- | :--- | :--- |
