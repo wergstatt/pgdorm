@@ -1,4 +1,4 @@
-"""Live PostgreSQL 19 pytest-xdist merging, pytest-cov co-execution, and ContextVar concurrency for SQL AST branch coverage."""
+"""Live PostgreSQL 19 pytest-xdist merging, pytest-cov co-execution, and ContextVar concurrency."""
 
 import asyncio
 import importlib
