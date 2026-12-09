@@ -1,6 +1,6 @@
 # `bench/` — Opinionated PostgreSQL ORM Benchmarks
 
-> **Full disclosure:** This is an **openly opinionated benchmark** built to show what specializing exclusively for **PostgreSQL + Python + Rust** can achieve. It is **not** meant to blame general-purpose ORMs like SQLAlchemy, SQLModel, Django, Tortoise, Piccolo, or Peewee — they solve a much broader cross-database problem. Our goal is simply to measure what single-database specialization buys in wire round trips, hardware CPU instructions, memory footprint, SQL plan hygiene, and zero-copy analytics — and to be equally honest wherever `pgdorm` does *not* come out ahead.
+> **Full disclosure:** This is an **openly opinionated benchmark** built to show what specializing exclusively for **PostgreSQL 18+ + Python 3.15+ + Rust** can achieve. It is **not** meant to blame general-purpose ORMs like SQLAlchemy, SQLModel, SQLDataclass, Django, Tortoise, Piccolo, or Peewee — they solve a much broader cross-database problem. Our goal is simply to measure what single-database specialization buys in wire round trips, hardware CPU instructions, memory footprint, SQL plan hygiene, and zero-copy analytics — and to be equally honest wherever `pgdorm` does *not* come out ahead.
 
 For the full illustrated write-up (including day/night interactive charts and **🦀 Ferris' basement** deep dives), see **[Benchmarks in The Elephant Dormitory](../docs/benchmarks/index.md)**.
 
@@ -218,13 +218,31 @@ For the full illustrated write-up (including day/night interactive charts and **
 | SQLModel | **1.41B** (1.32B + 87.2M) | 22.52 MiB | 6 | 10.58 ms | 111.2 ms |
 <!-- /dorm:bench -->
 
+### 11. Deep 7-Table Stay Graph (`deep_join_graph`)
+
+![Deep 7-table stay graph CPU instructions and RTTs](../docs/assets/art/diagrams/bench-deep-join-graph.svg)
+
+<!-- dorm:bench deep_join_graph -->
+| ORM | Instr (Client + PG) | Retained/stay | RTTs | SQL shapes | Server ms | ms (med) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **pgdorm** | **50.7M** (31.1M + 19.6M) | 2.9 KiB | 2 | 0 | 1.58 ms | 5.88 ms |
+| Django ORM | **146.1M** (121.2M + 24.9M) | 6.8 KiB | 3 | 6 | 1.12 ms | 12.88 ms |
+| SQLAlchemy 2 | **151.6M** (119.7M + 31.9M) | 17.1 KiB | 5 | 0 | 2.09 ms | 16.89 ms |
+| Peewee | **156.9M** (118.9M + 38.1M) | 9.6 KiB | 3 | 6 | 2.35 ms | 14.12 ms |
+| SQLDataclass | **160.1M** (110.2M + 49.9M) | 2.5 KiB | 8 | 8 | 2.00 ms | 17.56 ms |
+| Tortoise ORM | **166.6M** (139.0M + 27.6M) | 5.8 KiB | 6 | 3 | 1.62 ms | 13.75 ms |
+| SQLModel | **170.3M** (137.9M + 32.4M) | 19.2 KiB | 5 | 0 | 1.87 ms | 18.37 ms |
+| Piccolo ORM | **251.3M** (222.3M + 29.1M) | 4.0 KiB | 8 | 0 | 1.49 ms | 20.75 ms |
+<!-- /dorm:bench -->
+
 ## Adapters
 
-Every adapter lives in [`bench/adapters/`](./adapters/__init__.py) and implements the shared [`OrmAdapter`](./base.py) contract:
+Every adapter lives in [`bench/adapters/`](./adapters/__init__.py) and implements the shared [`OrmAdapter`](./base.py) contract (8 ORMs total):
 
 - [`pgdorm_adapter.py`](./adapters/pgdorm_adapter.py) — `pgdorm` (`pgdorm-wire` Rust binary client)
 - [`sqlalchemy_adapter.py`](./adapters/sqlalchemy_adapter.py) — SQLAlchemy 2 (`asyncio` + `asyncpg`)
 - [`sqlmodel_adapter.py`](./adapters/sqlmodel_adapter.py) — SQLModel (`asyncio` + `asyncpg`)
+- [`sqldataclass_adapter.py`](./adapters/sqldataclass_adapter.py) — SQLDataclass (`psycopg` v3, sync)
 - [`django_adapter.py`](./adapters/django_adapter.py) — Django ORM (`psycopg` v3, persistent connection)
 - [`tortoise_adapter.py`](./adapters/tortoise_adapter.py) — Tortoise ORM (`asyncpg`)
 - [`piccolo_adapter.py`](./adapters/piccolo_adapter.py) — Piccolo ORM (`asyncpg`)
@@ -232,18 +250,23 @@ Every adapter lives in [`bench/adapters/`](./adapters/__init__.py) and implement
 
 ## Reproducing Locally
 
+Requires **Python 3.15+** and **PostgreSQL 18+** (tested on PostgreSQL 18 and 19).
+
 ```bash
 # 1. Install the optional `bench` dependency group and build `pgdorm` in --release mode
 uv sync --group dev --group docs --group bench
 uv run --no-sync maturin develop --release
 
-# 2. Quick smoke test (~20s across all 8 ORMs using testcontainers postgres:18-alpine)
+# 2. Quick smoke test (~20s across all 8 ORMs and 11 scenarios using testcontainers postgres:18-alpine)
 uv run --no-sync python -m bench.run --scale quick
 
 # 3. Full benchmark run (writes bench/results.json)
 uv run --no-sync python -m bench.run --scale full --output bench/results.json
 
-# 4. Regenerate SVG charts, tables in bench/README.md & docs/benchmarks/index.md, and verify
+# 4. Run the deterministic regression gate (0-flakiness __slots__, 1-RTT, Arrow heap)
+uv run --no-sync python -m bench.check
+
+# 5. Regenerate SVG charts, tables in bench/README.md & docs/benchmarks/index.md, and verify
 uv run --no-sync python tools/docsgen sync
 uv run --no-sync python tools/docsgen check
 ```

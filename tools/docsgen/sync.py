@@ -139,15 +139,17 @@ def render_examples_readme() -> str:
         "# `pgdorm` Examples — The Elephant Dormitory",
         "",
         "Every non-underscored file in this folder is a standalone, runnable PostgreSQL program "
-        "with a stable slug filename (`<slug>.py`, matching `__wire__/<slug>.sql` 1-to-1). "
+        "with a stable slug filename (`<slug>.py`, matching `__wire__/<slug>.sql` 1-to-1, plus "
+        "`__probes__/<slug>.sql` for chapters that run Structural SQL AST Branch Coverage). "
         "The index below sorts them by live line count from trivial CRUD up to partitioned "
-        "Arrow/Polars pipelines.",
+        "Arrow/Polars pipelines and live SQL branch coverage labs.",
         "",
-        "Examples share the canonical Dormitory schema in [schema.py](./schema.py) — with "
+        "Examples share the canonical Dormitory schema in [schema/](./schema/) — with "
         "explicitly registered companion tables (migration states, legacy schemas, "
-        "counter-examples) tracked in [_companions.py](./_companions.py) — and each one is a "
-        f"chapter of the illustrated tutorial, [The Elephant Dormitory]"
-        f"({rel_link(EXAMPLES_README, DOCS_DIR / 'index.md')}).",
+        "counter-examples) tracked in [_companions.py](./_companions.py) — and back the "
+        "chapters, migration paths, field notes, production guides, and standalone "
+        f"[Cookbook]({rel_link(EXAMPLES_README, DOCS_DIR / 'cookbook' / 'index.md')}) recipes "
+        f"of [The Elephant Dormitory]({rel_link(EXAMPLES_README, DOCS_DIR / 'index.md')}).",
         "",
         "## Quickstart",
         "",
@@ -165,12 +167,14 @@ def render_examples_readme() -> str:
         "",
         "Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` comments "
         "are checked against live PostgreSQL output by "
-        "[tests/docs/test_examples.py](../tests/docs/test_examples.py), and every SQL statement "
-        "a script sends is snapshotted in [`__wire__/`](./__wire__/).",
+        "[tests/docs/test_examples.py](../tests/docs/test_examples.py), every runtime SQL "
+        "statement a script sends is snapshotted in [`__wire__/`](./__wire__/), and compiled "
+        "shadow probe SQL from Structural SQL AST Branch Coverage examples is snapshotted in "
+        "[`__probes__/`](./__probes__/).",
         "",
         "## Complexity Index",
         "",
-        "| Lines | Script | Story Chapter | Summary |",
+        "| Lines | Script | Book Page | Summary |",
         "| :---: | :--- | :--- | :--- |",
     ]
     for ex in sorted(examples, key=lambda e: (e.actual_loc, e.slug)):

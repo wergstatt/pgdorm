@@ -1,8 +1,8 @@
 # `pgdorm` Examples — The Elephant Dormitory
 
-Every non-underscored file in this folder is a standalone, runnable PostgreSQL program with a stable slug filename (`<slug>.py`, matching `__wire__/<slug>.sql` 1-to-1). The index below sorts them by live line count from trivial CRUD up to partitioned Arrow/Polars pipelines.
+Every non-underscored file in this folder is a standalone, runnable PostgreSQL program with a stable slug filename (`<slug>.py`, matching `__wire__/<slug>.sql` 1-to-1, plus `__probes__/<slug>.sql` for chapters that run Structural SQL AST Branch Coverage). The index below sorts them by live line count from trivial CRUD up to partitioned Arrow/Polars pipelines and live SQL branch coverage labs.
 
-Examples share the canonical Dormitory schema in [schema.py](./schema.py) — with explicitly registered companion tables (migration states, legacy schemas, counter-examples) tracked in [_companions.py](./_companions.py) — and each one is a chapter of the illustrated tutorial, [The Elephant Dormitory](../docs/index.md).
+Examples share the canonical Dormitory schema in [schema/](./schema/) — with explicitly registered companion tables (migration states, legacy schemas, counter-examples) tracked in [_companions.py](./_companions.py) — and back the chapters, migration paths, field notes, production guides, and standalone [Cookbook](../docs/cookbook/index.md) recipes of [The Elephant Dormitory](../docs/index.md).
 
 ## Quickstart
 
@@ -14,11 +14,11 @@ uv run --no-sync python examples/hello_dorm.py
 
 Stock PostgreSQL needs zero extensions for `pgdorm` or Chapter 1. To run the optional temporal-keys chapters (Act II) and Row-Level Security chapter (Ch. 14) too, enable `btree_gist` and create the demo role once: `docker exec -i dorm-pg psql -U postgres -c "CREATE EXTENSION IF NOT EXISTS btree_gist;" -c "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;"`.
 
-Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` comments are checked against live PostgreSQL output by [tests/docs/test_examples.py](../tests/docs/test_examples.py), and every SQL statement a script sends is snapshotted in [`__wire__/`](./__wire__/).
+Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` comments are checked against live PostgreSQL output by [tests/docs/test_examples.py](../tests/docs/test_examples.py), every runtime SQL statement a script sends is snapshotted in [`__wire__/`](./__wire__/), and compiled shadow probe SQL from Structural SQL AST Branch Coverage examples is snapshotted in [`__probes__/`](./__probes__/).
 
 ## Complexity Index
 
-| Lines | Script | Story Chapter | Summary |
+| Lines | Script | Book Page | Summary |
 | :---: | :--- | :--- | :--- |
 | `084` | [`staging_and_merge_import.py`](./staging_and_merge_import.py) | [Ch. 13 — The Nightly Feed](../docs/story/13_staging_and_merge_import.md) | Ephemeral pg_temp staging (ON COMMIT DROP) fused with MERGE ... RETURNING in 1 RTT. |
 | `085` | [`mig_internship.py`](./mig_internship.py) | [Path 1 Ch. 0 — The Internship](../docs/migrations/00_internship.md) | The Internship: grow the Elephant Dormitory schema from its first table, one migration per step. |
