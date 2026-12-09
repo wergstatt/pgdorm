@@ -593,3 +593,65 @@ fn golden_create_extension_is_idempotent_and_schema_pinned() {
         "CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public"
     );
 }
+
+#[test]
+fn golden_rollback_security_ddl_ops() {
+    insta::assert_snapshot!(
+        "disable_rls_disable",
+        compile_ddl(&DdlStmt::DisableRls {
+            schema: "dorm".into(),
+            table: "booking".into(),
+            no_force: false,
+        })
+    );
+    insta::assert_snapshot!(
+        "disable_rls_no_force",
+        compile_ddl(&DdlStmt::DisableRls {
+            schema: "dorm".into(),
+            table: "booking".into(),
+            no_force: true,
+        })
+    );
+    insta::assert_snapshot!(
+        "drop_policy_if_exists",
+        compile_ddl(&DdlStmt::DropPolicy {
+            schema: "dorm".into(),
+            table: "booking".into(),
+            name: "tenant_iso".into(),
+            if_exists: true,
+        })
+    );
+    insta::assert_snapshot!(
+        "drop_policy_strict",
+        compile_ddl(&DdlStmt::DropPolicy {
+            schema: "dorm".into(),
+            table: "booking".into(),
+            name: "tenant_iso".into(),
+            if_exists: false,
+        })
+    );
+    insta::assert_snapshot!(
+        "revoke_schema_usage",
+        compile_ddl(&DdlStmt::RevokeSchema {
+            schema: "dorm".into(),
+            role: "app".into(),
+            scope: GrantScope::SchemaUsage,
+        })
+    );
+    insta::assert_snapshot!(
+        "revoke_schema_all_tables",
+        compile_ddl(&DdlStmt::RevokeSchema {
+            schema: "dorm".into(),
+            role: "app".into(),
+            scope: GrantScope::AllTables,
+        })
+    );
+    insta::assert_snapshot!(
+        "revoke_schema_all_sequences",
+        compile_ddl(&DdlStmt::RevokeSchema {
+            schema: "dorm".into(),
+            role: "app".into(),
+            scope: GrantScope::AllSequences,
+        })
+    );
+}

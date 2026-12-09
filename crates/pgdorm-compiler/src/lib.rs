@@ -36,8 +36,11 @@ pub use compose::{
 };
 pub use coverage::{
     check_probe_safety, compile_coverage_probe, compile_coverage_probe_with_slots,
-    finalize_probe_hits, CoverageProbe, ProbeSkipReason, ProbeTiming, ResultDerivedRule,
-    SchemaNullability, SqlBranchKind, SqlBranchSpec,
+    finalize_probe_hits, is_deceptive_stable_builtin, is_session_mutating_builtin, lookup_builtin,
+    BuiltinFuncMeta, BuiltinKind, BuiltinVolatility, CoverageProbe, NullabilityRule,
+    ProbeSkipReason, ProbeTiming, ResultDerivedRule, SchemaNullability, SqlBranchKind,
+    SqlBranchSpec, UserFuncMeta, BUILTIN_FUNC_TABLE, DECEPTIVE_STABLE_BUILTINS,
+    SESSION_MUTATING_BUILTINS,
 };
 pub use ddl::compile_create_table;
 pub use ddl_expr::{compile_ddl_expr, compile_plpgsql_expr};

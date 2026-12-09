@@ -1,0 +1,6 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_golden.rs
+expression: "compile_ddl(&DdlStmt::DisableRls\n{ schema: \"dorm\".into(), table: \"booking\".into(), no_force: false, })"
+---
+ALTER TABLE dorm.booking
+  DISABLE ROW LEVEL SECURITY

@@ -186,10 +186,13 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::DropIndex { .. }
         | DdlStmt::AnalyzeTable { .. }
         | DdlStmt::RepackTable { .. }
-        | DdlStmt::EnableRls { .. }
-        | DdlStmt::CreatePolicy { .. }
-        | DdlStmt::GrantSchema { .. }
         | DdlStmt::DeallocateAll => table::compile_index_and_admin_ddl(stmt),
+        DdlStmt::EnableRls { .. }
+        | DdlStmt::DisableRls { .. }
+        | DdlStmt::CreatePolicy { .. }
+        | DdlStmt::DropPolicy { .. }
+        | DdlStmt::GrantSchema { .. }
+        | DdlStmt::RevokeSchema { .. } => table::compile_security_ddl(stmt),
         DdlStmt::CreateTriggerFunction {
             schema,
             name,

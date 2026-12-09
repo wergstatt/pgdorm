@@ -306,12 +306,27 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
             *concurrently,
             *analyze,
         ),
+        DdlStmt::DeallocateAll => "DEALLOCATE ALL".to_string(),
+        _ => unreachable!("non-admin variant routed to compile_index_and_admin_ddl"),
+    }
+}
+
+pub(super) fn compile_security_ddl(stmt: &DdlStmt) -> String {
+    match stmt {
         DdlStmt::EnableRls {
             schema,
             table,
             force,
         } => {
             let verb = if *force { "FORCE" } else { "ENABLE" };
+            alter_table(schema, table, format_args!("{verb} ROW LEVEL SECURITY"))
+        }
+        DdlStmt::DisableRls {
+            schema,
+            table,
+            no_force,
+        } => {
+            let verb = if *no_force { "NO FORCE" } else { "DISABLE" };
             alter_table(schema, table, format_args!("{verb} ROW LEVEL SECURITY"))
         }
         DdlStmt::CreatePolicy {
@@ -321,13 +336,23 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
             using_sql,
             with_check_sql,
         } => format_create_policy_sql(schema, table, name, using_sql, with_check_sql.as_deref()),
+        DdlStmt::DropPolicy {
+            schema,
+            table,
+            name,
+            if_exists,
+        } => format_drop_policy_sql(schema, table, name, *if_exists),
         DdlStmt::GrantSchema {
             schema,
             role,
             scope,
         } => format_grant_schema_sql(schema, role, *scope),
-        DdlStmt::DeallocateAll => "DEALLOCATE ALL".to_string(),
-        _ => unreachable!("non-admin variant routed to compile_index_and_admin_ddl"),
+        DdlStmt::RevokeSchema {
+            schema,
+            role,
+            scope,
+        } => format_revoke_schema_sql(schema, role, *scope),
+        _ => unreachable!("non-security variant routed to compile_security_ddl"),
     }
 }
 
@@ -374,6 +399,15 @@ fn format_create_policy_sql(
     )
 }
 
+fn format_drop_policy_sql(schema: &str, table: &str, name: &str, if_exists: bool) -> String {
+    let ie = if if_exists { "IF EXISTS " } else { "" };
+    format!(
+        "DROP POLICY {ie}{} ON {}",
+        quote_ident(name),
+        qualify_table(Some(schema), table)
+    )
+}
+
 fn format_grant_schema_sql(schema: &str, role: &str, scope: GrantScope) -> String {
     let (qschema, qrole) = (quote_ident(schema), quote_ident(role));
     match scope {
@@ -381,6 +415,19 @@ fn format_grant_schema_sql(schema: &str, role: &str, scope: GrantScope) -> Strin
         GrantScope::AllTables => format!("GRANT ALL ON ALL TABLES IN SCHEMA {qschema} TO {qrole}"),
         GrantScope::AllSequences => {
             format!("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {qschema} TO {qrole}")
+        }
+    }
+}
+
+fn format_revoke_schema_sql(schema: &str, role: &str, scope: GrantScope) -> String {
+    let (qschema, qrole) = (quote_ident(schema), quote_ident(role));
+    match scope {
+        GrantScope::SchemaUsage => format!("REVOKE USAGE ON SCHEMA {qschema} FROM {qrole}"),
+        GrantScope::AllTables => {
+            format!("REVOKE ALL ON ALL TABLES IN SCHEMA {qschema} FROM {qrole}")
+        }
+        GrantScope::AllSequences => {
+            format!("REVOKE USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {qschema} FROM {qrole}")
         }
     }
 }

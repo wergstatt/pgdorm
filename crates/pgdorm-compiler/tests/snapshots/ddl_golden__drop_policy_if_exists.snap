@@ -1,0 +1,5 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_golden.rs
+expression: "compile_ddl(&DdlStmt::DropPolicy\n{\n    schema: \"dorm\".into(), table: \"booking\".into(), name: \"tenant_iso\".into(),\n    if_exists: true,\n})"
+---
+DROP POLICY IF EXISTS tenant_iso ON dorm.booking

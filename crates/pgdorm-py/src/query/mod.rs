@@ -413,6 +413,10 @@ impl PyCompiledQuery {
         (cloned, py_probe)
     }
 
+    fn inspect_coverage(&self, schema: PyCoverageSchemaSpec) -> PyCoverageProbe {
+        PyCoverageProbe::inspect_compiled(self.ast.as_deref(), &self.inner, schema)
+    }
+
     #[getter]
     fn param_slot_names(&self) -> Vec<String> {
         let mut seen = Vec::new();

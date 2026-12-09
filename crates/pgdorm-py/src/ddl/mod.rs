@@ -472,6 +472,16 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
+    #[pyo3(signature = (schema, table, no_force=false))]
+    fn disable_rls(schema: String, table: String, no_force: bool) -> Self {
+        Self::from_stmt(&DdlStmt::DisableRls {
+            schema,
+            table,
+            no_force,
+        })
+    }
+
+    #[staticmethod]
     #[pyo3(signature = (s, t, n, using_sql, with_check_sql=None))]
     fn create_policy(
         s: String,
@@ -490,8 +500,28 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
+    #[pyo3(signature = (schema, table, name, if_exists=true))]
+    fn drop_policy(schema: String, table: String, name: String, if_exists: bool) -> Self {
+        Self::from_stmt(&DdlStmt::DropPolicy {
+            schema,
+            table,
+            name,
+            if_exists,
+        })
+    }
+
+    #[staticmethod]
     fn grant_schema(schema: String, role: String, scope: &str) -> PyResult<Self> {
         Ok(Self::from_stmt(&DdlStmt::GrantSchema {
+            schema,
+            role,
+            scope: parse_grant_scope(scope)?,
+        }))
+    }
+
+    #[staticmethod]
+    fn revoke_schema(schema: String, role: String, scope: &str) -> PyResult<Self> {
+        Ok(Self::from_stmt(&DdlStmt::RevokeSchema {
             schema,
             role,
             scope: parse_grant_scope(scope)?,

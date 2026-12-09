@@ -283,6 +283,11 @@ pub enum DdlStmt {
         table: String,
         force: bool,
     },
+    DisableRls {
+        schema: String,
+        table: String,
+        no_force: bool,
+    },
     CreatePolicy {
         schema: String,
         table: String,
@@ -290,7 +295,18 @@ pub enum DdlStmt {
         using_sql: String,
         with_check_sql: Option<String>,
     },
+    DropPolicy {
+        schema: String,
+        table: String,
+        name: String,
+        if_exists: bool,
+    },
     GrantSchema {
+        schema: String,
+        role: String,
+        scope: GrantScope,
+    },
+    RevokeSchema {
         schema: String,
         role: String,
         scope: GrantScope,
