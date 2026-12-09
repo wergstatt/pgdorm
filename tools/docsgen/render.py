@@ -13,6 +13,7 @@ from docsgen import (
     bench_code,
     bench_footprint,
     bench_orm,
+    probes,
     rtt_ledger,
     wire,
 )
@@ -140,6 +141,41 @@ def render_sql(_ctx: Ctx, region: Region) -> str:
     return _fence(
         "sql", f"-- captured live from PostgreSQL · examples/__wire__/{slug}.sql\n{stmt};"
     )
+
+
+def render_probes(_ctx: Ctx, region: Region) -> str:
+    slug = region.positional[0]
+    parsed = probes.load(slug)
+    if parsed is None:
+        raise FileNotFoundError(
+            f"missing probe snapshot {probes.probes_path(slug).relative_to(REPO_ROOT)}"
+        )
+    body, summary = probes.render_book_probes(parsed)
+    return "\n".join(
+        (
+            '<details class="wire" markdown="1">',
+            f"<summary>{summary}</summary>",
+            "",
+            _fence("sql", body),
+            "",
+            "</details>",
+        )
+    )
+
+
+def render_probe(_ctx: Ctx, region: Region) -> str:
+    slug = region.positional[0]
+    needle = region.option("match") or ""
+    parsed = probes.load(slug)
+    if parsed is None:
+        raise FileNotFoundError(
+            f"missing probe snapshot {probes.probes_path(slug).relative_to(REPO_ROOT)}"
+        )
+    block = probes.find_query(parsed, needle)
+    if block is None:
+        raise KeyError(f"no probe block containing {needle!r} in examples/__probes__/{slug}.sql")
+    title = f"examples/__probes__/{slug}.sql" + (f" · {needle}" if needle else "")
+    return _fence("sql", block.text, f'title="{title}"')
 
 
 def render_cast(ctx: Ctx, _region: Region) -> str:
@@ -330,6 +366,8 @@ RENDERERS: dict[str, Callable[[Ctx, Region], str]] = {
     "nav": render_nav,
     "wire": render_wire,
     "sql": render_sql,
+    "probes": render_probes,
+    "probe": render_probe,
     "chapters": render_chapters,
     "features": render_features,
     "cast": render_cast,

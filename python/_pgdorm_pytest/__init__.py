@@ -17,6 +17,7 @@ def _is_enabled(config: pytest.Config) -> bool:
         getattr(config.option, "pgdorm_sql_cov", False)
         or getattr(config.option, "pgdorm_sql_cov_source", None)
         or getattr(config.option, "pgdorm_sql_cov_fail_under", None) is not None
+        or getattr(config.option, "pgdorm_sql_cov_fail_on_probe_error", False)
         or getattr(config.option, "pgdorm_sql_cov_report", None)
     )
 
@@ -45,11 +46,27 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Fail test run if SQL branch coverage is below MIN (0..100). Auto-enables collection.",
     )
     group.addoption(
+        "--pgdorm-sql-cov-fail-on-probe-error",
+        action="store_true",
+        default=False,
+        help="Fail test run if any SQL coverage probe raised an error. Auto-enables collection.",
+    )
+    group.addoption(
+        "--pgdorm-sql-cov-base-dir",
+        action="store",
+        default=None,
+        metavar="DIR",
+        help="Base directory for repo-relative POSIX paths in exported SQL coverage reports.",
+    )
+    group.addoption(
         "--pgdorm-sql-cov-report",
         action="append",
         default=[],
         metavar="SPEC",
-        help="Repeatable report spec: 'term', 'term-missing' (default), or 'json:<path>'.",
+        help=(
+            "Repeatable report spec: 'term', 'term-missing' (default), 'json:<path>', "
+            "'lcov:<path>', 'cobertura:<path>', or 'codequality:<path>'."
+        ),
     )
 
 

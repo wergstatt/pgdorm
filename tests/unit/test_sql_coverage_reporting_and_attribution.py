@@ -906,3 +906,78 @@ def test_compound_expr_preserves_subquery_not_null_metadata() -> None:
 
     upd_sub = pg.update(Guest).set(peanut_points=1).where(pg.exists(sub_dorm))
     assert "dormitory" in dict(extract_not_null_cols(upd_sub))
+
+
+def test_docsgen_probes_format_parse_find_and_render() -> None:
+    from docsgen import probes
+
+    q_probed = probes.ProbeQuery(
+        label="examples/demo.py:10 (run_demo) [demo.q1]",
+        op_tag="demo.q1",
+        covered=1,
+        total=2,
+        executions=1,
+        timing="read_only",
+        app_sql="SELECT guest_id\nFROM desk.guest\nWHERE email = $1",
+        branches=(
+            probes.ProbeBranch(
+                index=1,
+                hit=True,
+                hit_count=1,
+                kind="where_predicate",
+                outcome="true",
+                sql_fragment="email = $1",
+            ),
+            probes.ProbeBranch(
+                index=2,
+                hit=False,
+                hit_count=0,
+                kind="where_predicate",
+                outcome="false",
+                sql_fragment="email = $1",
+                diagnosis="always true",
+            ),
+        ),
+        probe_sql=(
+            "SELECT ARRAY[\n"
+            "  count(*) FILTER (WHERE (email = $1) IS TRUE) > 0,\n"
+            "  count(*) FILTER (WHERE (email = $2) IS FALSE) > 0\n"
+            "]\n"
+            "FROM desk.guest"
+        ),
+    )
+    q_skip = probes.ProbeQuery(
+        label="examples/demo.py:20 (run_demo)",
+        op_tag=None,
+        covered=0,
+        total=0,
+        executions=1,
+        timing=None,
+        app_sql="SELECT random()",
+        branches=(),
+        probe_sql=None,
+        unprobeable_reason="volatile_function:random",
+    )
+    formatted = probes.format_probes("demo", (q_probed, q_skip), unprobeable=1)
+    assert "-- [ 1] HIT" in formatted
+    assert "-- [ 2] MISS" in formatted
+    assert "(always true)" in formatted
+    assert "SKIP: unprobeable (volatile_function:random)" in formatted
+
+    parsed = probes.parse_probes("demo", formatted)
+    assert parsed.covered == 1
+    assert parsed.total == 2
+    assert parsed.n_queries == 2
+    assert len(parsed.blocks) == 2
+
+    found = probes.find_query(parsed, "demo.q1")
+    assert found is not None
+    assert "SELECT ARRAY[" in found.text
+    assert probes.find_query(parsed, "nonexistent_tag") is None
+
+    body, summary = probes.render_book_probes(parsed)
+    assert "1/2 branches (50.0%) across 2 queries" in summary
+    assert "-- ══ query 1" in body
+
+    with pytest.raises(ValueError, match="missing `-- summary:`"):
+        probes.parse_probes("bad", "-- no summary header\n")

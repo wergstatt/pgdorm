@@ -3,7 +3,7 @@ import os
 import sys
 from collections.abc import Sequence
 from contextvars import ContextVar, Token
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import FrameType
 from typing import Self
@@ -17,7 +17,10 @@ from pgdorm.runtime._sql_cov_report import (
     SqlCallsite,
     SqlCoverageReport,
     SqlQueryCoverage,
+    _canonicalize_callsites,
+    _merge_opt_str,
     _query_sort_key,
+    _rel_posix_path,
 )
 lazy from pgdorm.routine import registered_functions
 
@@ -69,6 +72,16 @@ def _norm_path(raw: str) -> str:
     resolved = os.path.realpath(raw)
     _NORM_PATH_CACHE[raw] = resolved
     return resolved
+
+
+def _read_int_attr(obj: object, attr: str, default: int = 0) -> int:
+    val: int = getattr(obj, attr, default)
+    return val
+
+
+def _read_opt_str_attr(obj: object, attr: str) -> str | None:
+    val: str | None = getattr(obj, attr, None)
+    return val
 
 
 def _drop_last_recorder(
@@ -132,7 +145,7 @@ def _extract_def_callsite(stmt: Executable[object] | None) -> SqlCallsite | None
     raw: tuple[str, int, str] | None = getattr(stmt, "_cov_def_callsite", None)
     if raw is None:
         return None
-    return SqlCallsite(file=_norm_path(raw[0]), line=raw[1], function=raw[2])
+    return SqlCallsite(file=_norm_path(raw[0]), line=raw[1], function=raw[2], is_definition=True)
 
 
 def _collect_safe_funcs() -> tuple[str, ...]:
@@ -141,7 +154,6 @@ def _collect_safe_funcs() -> tuple[str, ...]:
         if fn.variants and all(
             v.volatility in (Volatility.IMMUTABLE, Volatility.STABLE) for v in fn.variants
         ):
-            names.append(fn.name)
             names.append(fn.qualified_name)
     return tuple(dict.fromkeys(names))
 
@@ -167,6 +179,7 @@ def _convert_branches(raw_branches: Sequence[RustBranchSpec]) -> tuple[SqlBranch
             outcome=b.outcome,
             sql_fragment=b.sql_fragment,
             description=b.description,
+            decision_id=_read_int_attr(b, "decision_id", 0),
         )
         for b in ordered
     )
@@ -181,6 +194,8 @@ class _MutableQueryEntry:
         "hit_mask",
         "op_tag",
         "probe_errors",
+        "probe_sql",
+        "probe_timing",
         "shape_hash",
         "sql",
         "unprobeable_reason",
@@ -194,6 +209,8 @@ class _MutableQueryEntry:
         op_tag: str | None,
         branches: tuple[SqlBranch, ...],
         unprobeable_reason: str | None,
+        probe_sql: str | None = None,
+        probe_timing: str | None = None,
     ) -> None:
         self.shape_hash = shape_hash
         self.sql = sql
@@ -205,6 +222,8 @@ class _MutableQueryEntry:
         self.executions: int = 0
         self.unprobeable_reason = unprobeable_reason
         self.probe_errors: list[str] = []
+        self.probe_sql = probe_sql
+        self.probe_timing = probe_timing
 
     def apply_hits(self, hits: list[bool] | None) -> None:
         if hits is None or self.unprobeable_reason is not None:
@@ -224,8 +243,7 @@ class _MutableQueryEntry:
         probe_error: str | None,
     ) -> None:
         self.executions += 1
-        if self.op_tag is None and op_tag is not None:
-            self.op_tag = op_tag
+        self.op_tag = _merge_opt_str(self.op_tag, op_tag)
         for cs in callsites:
             if cs not in self.callsites:
                 self.callsites.append(cs)
@@ -233,18 +251,23 @@ class _MutableQueryEntry:
             self.probe_errors.append(probe_error)
         self.apply_hits(hits)
 
-    def freeze(self) -> SqlQueryCoverage:
+    def freeze(self, *, root_path: Path) -> SqlQueryCoverage:
+        normalized = (
+            replace(cs, file=_rel_posix_path(cs.file, root_path)) for cs in self.callsites
+        )
         return SqlQueryCoverage(
             shape_hash=self.shape_hash,
             sql=self.sql,
             op_tag=self.op_tag,
-            callsites=tuple(self.callsites),
+            callsites=_canonicalize_callsites(normalized),
             branches=self.branches,
             hit_mask=self.hit_mask,
             hit_counts=tuple(self.hit_counts),
             executions=self.executions,
             unprobeable_reason=self.unprobeable_reason,
-            probe_errors=tuple(self.probe_errors),
+            probe_errors=tuple(sorted(self.probe_errors)),
+            probe_sql=self.probe_sql,
+            probe_timing=self.probe_timing,
         )
 
 
@@ -261,9 +284,11 @@ class SqlCoverageRecorder:
     """Collects structural SQL AST branch coverage across executed pgdorm queries."""
 
     __slots__ = (
+        "_capture_probe_sql",
         "_ctx_tokens",
         "_entries",
         "_include_internal",
+        "_root",
         "_session_installed",
         "_source_roots",
         "_sources",
@@ -274,10 +299,14 @@ class SqlCoverageRecorder:
         *,
         sources: Sequence[str] = (),
         include_internal: bool = False,
+        capture_probe_sql: bool = False,
+        root: Path | str | None = None,
     ) -> None:
         self._source_roots = _resolve_source_roots(sources)
         self._sources = tuple(sources)
         self._include_internal = include_internal
+        self._capture_probe_sql = capture_probe_sql
+        self._root = _norm_path(str(root)) if root is not None else _norm_path(str(Path.cwd()))
         self._entries: dict[str, _MutableQueryEntry] = {}
         self._ctx_tokens: list[Token[tuple[SqlCoverageRecorder, ...]]] = []
         self._session_installed: bool = False
@@ -324,8 +353,14 @@ class SqlCoverageRecorder:
 
     def report(self) -> SqlCoverageReport:
         """Snapshot an immutable `SqlCoverageReport` from recorded executions."""
-        frozen = tuple(sorted((e.freeze() for e in self._entries.values()), key=_query_sort_key))
-        return SqlCoverageReport(queries=frozen)
+        root_path = Path(self._root)
+        frozen = tuple(
+            sorted(
+                (e.freeze(root_path=root_path) for e in self._entries.values()),
+                key=_query_sort_key,
+            )
+        )
+        return SqlCoverageReport(queries=frozen, root=self._root if frozen else None)
 
     def _matches_callsite(self, cs: SqlCallsite) -> bool:
         if self._source_roots:
@@ -354,12 +389,22 @@ class SqlCoverageRecorder:
     ) -> None:
         entry = self._entries.get(pending.shape_hash)
         if entry is None:
+            probe_sql = (
+                _read_opt_str_attr(pending.probe, "probe_sql") if self._capture_probe_sql else None
+            )
+            probe_timing = (
+                _read_opt_str_attr(pending.probe, "probe_timing")
+                if self._capture_probe_sql
+                else None
+            )
             entry = _MutableQueryEntry(
                 shape_hash=pending.shape_hash,
                 sql=pending.sql,
                 op_tag=pending.op_tag,
                 branches=_convert_branches(pending.probe.branches),
                 unprobeable_reason=pending.probe.unprobeable_reason,
+                probe_sql=probe_sql,
+                probe_timing=probe_timing,
             )
             self._entries[pending.shape_hash] = entry
         entry.record(

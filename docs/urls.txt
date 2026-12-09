@@ -38,10 +38,12 @@
 /guide/sql-branch-coverage/#4-merging-reports-across-suites-and-enforcing-floors
 /guide/sql-branch-coverage/#5-honest-accounting-for-unprobeable-queries
 /guide/sql-branch-coverage/#6-ci-pipeline-integration-agentic-coding-loops
+/guide/sql-branch-coverage/#standard-ci-ide-export-formats
 /guide/sql-branch-coverage/#compact-json-report-format
 /guide/sql-branch-coverage/#github-actions
 /guide/sql-branch-coverage/#gitlab-ci
 /guide/sql-branch-coverage/#live-wire-transcript
+/guide/sql-branch-coverage/#live-compiled-sql-coverage-probes
 /guide/coming-from-other-orms/
 /guide/coming-from-other-orms/#coming-from-another-orm
 /guide/coming-from-other-orms/#the-three-biggest-shifts

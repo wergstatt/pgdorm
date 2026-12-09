@@ -186,6 +186,9 @@ def test_sql_coverage_pytest_xdist_cli_live(
     test_a = tmp_path / "test_worker_a.py"
     test_b = tmp_path / "test_worker_b.py"
     out_json = tmp_path / "xdist-sql-cov.json"
+    out_lcov = tmp_path / "xdist-sql-cov.lcov"
+    out_cob = tmp_path / "xdist-sql-cov.xml"
+    out_cq = tmp_path / "xdist-sql-cov-cq.json"
     dsn = worker_db_dsn(pg_info, dorm_seeded.schema)
     pool_mode = pg_info.pool_mode.value
     existing_email = dorm_seeded.seed.guests[0].email
@@ -245,6 +248,11 @@ async def test_branch_{side}() -> None:
             "--pgdorm-sql-cov",
             "--pgdorm-sql-cov-fail-under=100",
             f"--pgdorm-sql-cov-report=json:{out_json}",
+            f"--pgdorm-sql-cov-report=lcov:{out_lcov}",
+            f"--pgdorm-sql-cov-report=cobertura:{out_cob}",
+            f"--pgdorm-sql-cov-report=codequality:{out_cq}",
+            f"--pgdorm-sql-cov-base-dir={tmp_path}",
+            "--pgdorm-sql-cov-fail-on-probe-error",
             str(test_a),
             str(test_b),
         ],
@@ -254,10 +262,41 @@ async def test_branch_{side}() -> None:
     )
     assert res.returncode == 0, f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
     assert out_json.is_file()
+    assert out_lcov.is_file()
+    assert out_cob.is_file()
+    assert out_cq.is_file()
+    assert "BRDA:" in out_lcov.read_text(encoding="utf-8")
+    assert "coverage-04.dtd" in out_cob.read_text(encoding="utf-8")
+    assert json.loads(out_cq.read_text(encoding="utf-8")) == []
     payload = json.loads(out_json.read_text(encoding="utf-8"))
     merged = SqlCoverageReport.from_payload(payload)
     assert merged.total_branches >= 2
     assert merged.coverage_pct == 100.0
+
+
+async def test_sql_coverage_live_order_independence_and_exporters(
+    dorm_seeded: DormSeededEnv,
+) -> None:
+    ro = dorm_seeded.pool
+    existing_email = dorm_seeded.seed.guests[0].email
+    q_hit = pg.select(Guest).where(Guest.email == existing_email)
+    q_miss = pg.select(Guest).where(Guest.email == "nobody@example.invalid")
+
+    # Order A -> B vs B -> A must produce identical branch masks and LCOV/Cobertura/CodeQuality.
+    with sql_coverage() as cov_ab:
+        await ro.one_or_none(q_hit)
+        await ro.one_or_none(q_miss)
+    with sql_coverage() as cov_ba:
+        await ro.one_or_none(q_miss)
+        await ro.one_or_none(q_hit)
+
+    rep_ab = cov_ab.report()
+    rep_ba = cov_ba.report()
+    assert rep_ab.covered_branches == rep_ba.covered_branches == rep_ab.total_branches
+    assert [q.hit_mask for q in rep_ab.queries] == [q.hit_mask for q in rep_ba.queries]
+    assert "BRF:" in rep_ab.to_lcov()
+    assert "coverage-04.dtd" in rep_ab.to_cobertura()
+    assert json.loads(rep_ab.to_codequality()) == []
 
 
 async def test_sql_coverage_inactive_fast_path_and_connection_execute(

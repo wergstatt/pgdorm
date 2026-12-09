@@ -1,7 +1,7 @@
 # Chapter 20 — Moby's Test Lab
 
 <!-- dorm:hero -->
-**Path 5 · Chapter 20** · 🕛 Launch Day · 18:00 · ⏱ 8 min read · 🥜🥜◌◌◌
+**Path 5 · Chapter 20** · 🕛 Launch Day · 18:00 · ⏱ 10 min read · 🥜🥜◌◌◌
 
 `pool.trace()` · `tr.rtts` · `assert_uses_index()` · `compile()` · `to_svg_erd()`
 
@@ -67,7 +67,7 @@ async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
 ## 2. Four invariants every production app should assert
 
 <!-- dorm:code testing_your_app#verify_app_invariants -->
-```python title="examples/testing_your_app.py · verify_app_invariants" hl_lines="13 25 41 47"
+```python title="examples/testing_your_app.py · verify_app_invariants" hl_lines="13 32 48 54"
 async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     # 1. Static SQL shape & pg_stat_statements operation tag check (no DB needed).
     lookup_q = (
@@ -82,17 +82,24 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     print(f"SQL tag verified: {compiled.op_tag}")
     # => SQL tag verified: desk.lookup_herd
 
-    # 2. Enforce strict 1-RTT budgets in CI with pool.trace().
-    async with pool.trace() as tr, pool.pipeline() as pipe:
-        h_dorm = pipe.add(pg.select(Dormitory).where(Dormitory.dormitory_id == dorm_id))
-        h_rooms = pipe.add(pg.select(Room).where(Room.dormitory_id == dorm_id))
-        h_guests = pipe.add(lookup_q)
+    # 2. Enforce strict 1-RTT budgets in CI with pool.trace() + structural SQL branch coverage.
+    with sql_coverage() as cov:
+        async with pool.trace() as tr, pool.pipeline() as pipe:
+            h_dorm = pipe.add(pg.select(Dormitory).where(Dormitory.dormitory_id == dorm_id))
+            h_rooms = pipe.add(pg.select(Room).where(Room.dormitory_id == dorm_id))
+            h_guests = pipe.add(lookup_q)
     assert tr.rtts == 1
     assert h_dorm.one().code == "LIS"
     assert len(h_rooms.all()) == 12
     assert len(h_guests.all()) == 2
-    print(f"pipeline budget verified: {tr.statement_count} statements in {tr.rtts} RTT")
-    # => pipeline budget verified: 3 statements in 1 RTT
+    cov_report = cov.report()
+    assert cov_report.probe_error_queries == ()
+    assert cov_report.covered_branches > 0
+    print(
+        f"pipeline budget verified: {tr.statement_count} statements in {tr.rtts} RTT "
+        f"(sql branches {cov_report.covered_branches}/{cov_report.total_branches})"
+    )
+    # => pipeline budget verified: 3 statements in 1 RTT (sql branches 4/6)
 
     # 3. Verify PostgreSQL chooses your index (disable_seqscan=True catches silent Seq Scans).
     dir_q = (
@@ -218,6 +225,59 @@ DROP DATABASE IF EXISTS ex_testing_lab_clone WITH (FORCE);
 
 </details>
 <!-- /dorm:wire -->
+
+<!-- dorm:probes testing_your_app -->
+<details class="wire" markdown="1">
+<summary>🔬 Compiled SQL coverage probes: 4/6 branches (66.7%) across 3 queries (captured live on PostgreSQL)</summary>
+
+```sql
+-- ══ query 1 · examples/testing_your_app.py:40 (verify_app_invariants) ══
+-- coverage: 1/2 branches (50.0%) · 1 exec
+--
+-- application SQL:
+--   SELECT dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
+--   FROM core.dormitory
+--   WHERE dormitory_id = $1
+--
+-- branches (2 total):
+--   [ 1] [HIT  1x] where_predicate:true  — dormitory_id = $1
+--   [ 2] [MISS 0x] where_predicate:false — dormitory_id = $1  (always true)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 2 · examples/testing_your_app.py:41 (verify_app_invariants) ══
+-- coverage: 1/2 branches (50.0%) · 1 exec
+--
+-- application SQL:
+--   SELECT room_id, dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service
+--   FROM ops.room
+--   WHERE dormitory_id = $1
+--
+-- branches (2 total):
+--   [ 1] [HIT  1x] where_predicate:true  — dormitory_id = $1
+--   [ 2] [MISS 0x] where_predicate:false — dormitory_id = $1  (always true)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 3 · examples/testing_your_app.py:42 (verify_app_invariants) [desk.lookup_herd] ══
+-- coverage: 2/2 branches (100.0%) · 1 exec
+--
+-- application SQL:
+--   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+--   FROM desk.guest
+--   WHERE email = ANY($1)
+--   ORDER BY last_name ASC, guest_id ASC
+--   /* op:desk.lookup_herd */
+--
+-- branches (2 total):
+--   [ 1] [HIT  1x] where_predicate:true  — email = ANY($1)
+--   [ 2] [HIT  1x] where_predicate:false — email = ANY($1)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+```
+
+</details>
+<!-- /dorm:probes -->
 
 > [!NOTE]
 > **📋 Shift report**

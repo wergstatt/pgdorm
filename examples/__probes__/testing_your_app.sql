@@ -1,0 +1,48 @@
+-- pgdorm coverage probes · example `testing_your_app`
+-- Captured live from PostgreSQL by tests/docs/test_examples.py.
+-- Regenerate: uv run --no-sync pytest tests/docs/test_examples.py --update-examples
+-- summary: 4/6 branches (66.7%) · 3 queries · 0 branchless · 0 unprobeable · 0 probe errors
+
+-- ══ query 1 · examples/testing_your_app.py:40 (verify_app_invariants) ══
+-- coverage: 1/2 branches (50.0%) · 1 exec
+--
+-- application SQL:
+--   SELECT dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
+--   FROM core.dormitory
+--   WHERE dormitory_id = $1
+--
+-- branches (2 total):
+--   [ 1] [HIT  1x] where_predicate:true  — dormitory_id = $1
+--   [ 2] [MISS 0x] where_predicate:false — dormitory_id = $1  (always true)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 2 · examples/testing_your_app.py:41 (verify_app_invariants) ══
+-- coverage: 1/2 branches (50.0%) · 1 exec
+--
+-- application SQL:
+--   SELECT room_id, dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service
+--   FROM ops.room
+--   WHERE dormitory_id = $1
+--
+-- branches (2 total):
+--   [ 1] [HIT  1x] where_predicate:true  — dormitory_id = $1
+--   [ 2] [MISS 0x] where_predicate:false — dormitory_id = $1  (always true)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 3 · examples/testing_your_app.py:42 (verify_app_invariants) [desk.lookup_herd] ══
+-- coverage: 2/2 branches (100.0%) · 1 exec
+--
+-- application SQL:
+--   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+--   FROM desk.guest
+--   WHERE email = ANY($1)
+--   ORDER BY last_name ASC, guest_id ASC
+--   /* op:desk.lookup_herd */
+--
+-- branches (2 total):
+--   [ 1] [HIT  1x] where_predicate:true  — email = ANY($1)
+--   [ 2] [HIT  1x] where_predicate:false — email = ANY($1)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)

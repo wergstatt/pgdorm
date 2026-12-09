@@ -25,6 +25,8 @@ REGION_KINDS = frozenset(
         "nav",
         "wire",
         "sql",
+        "probes",
+        "probe",
         "chapters",
         "cast",
         "stats",

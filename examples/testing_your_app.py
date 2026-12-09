@@ -12,6 +12,7 @@ from pgdorm.testing import (
     make_syrupy_extension,
     normalize_sql_for_docs,
     postgres_container,
+    sql_coverage,
 )
 from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room
 
@@ -33,17 +34,24 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     print(f"SQL tag verified: {compiled.op_tag}")
     # => SQL tag verified: desk.lookup_herd
 
-    # 2. Enforce strict 1-RTT budgets in CI with pool.trace().
-    async with pool.trace() as tr, pool.pipeline() as pipe:
-        h_dorm = pipe.add(pg.select(Dormitory).where(Dormitory.dormitory_id == dorm_id))
-        h_rooms = pipe.add(pg.select(Room).where(Room.dormitory_id == dorm_id))
-        h_guests = pipe.add(lookup_q)
+    # 2. Enforce strict 1-RTT budgets in CI with pool.trace() + structural SQL branch coverage.
+    with sql_coverage() as cov:
+        async with pool.trace() as tr, pool.pipeline() as pipe:
+            h_dorm = pipe.add(pg.select(Dormitory).where(Dormitory.dormitory_id == dorm_id))
+            h_rooms = pipe.add(pg.select(Room).where(Room.dormitory_id == dorm_id))
+            h_guests = pipe.add(lookup_q)
     assert tr.rtts == 1
     assert h_dorm.one().code == "LIS"
     assert len(h_rooms.all()) == 12
     assert len(h_guests.all()) == 2
-    print(f"pipeline budget verified: {tr.statement_count} statements in {tr.rtts} RTT")
-    # => pipeline budget verified: 3 statements in 1 RTT
+    cov_report = cov.report()
+    assert cov_report.probe_error_queries == ()
+    assert cov_report.covered_branches > 0
+    print(
+        f"pipeline budget verified: {tr.statement_count} statements in {tr.rtts} RTT "
+        f"(sql branches {cov_report.covered_branches}/{cov_report.total_branches})"
+    )
+    # => pipeline budget verified: 3 statements in 1 RTT (sql branches 4/6)
 
     # 3. Verify PostgreSQL chooses your index (disable_seqscan=True catches silent Seq Scans).
     dir_q = (
