@@ -818,7 +818,9 @@ pub(crate) fn expr_contains_window(expr: &Expr) -> bool {
 /// Conservatively check whether `subquery` references any table/alias from the outer `env`.
 pub(crate) fn is_subquery_correlated(subquery: &SelectStmt, outer: &NullabilityEnv<'_>) -> bool {
     let mut inner_rels: HashSet<&str> = HashSet::new();
-    if let Some(a) = &subquery.table_alias {
+    if let Some(u) = &subquery.unnest_from {
+        inner_rels.insert(&u.alias);
+    } else if let Some(a) = &subquery.table_alias {
         inner_rels.insert(a);
     } else if !subquery.table.is_empty() {
         inner_rels.insert(&subquery.table);
@@ -826,11 +828,16 @@ pub(crate) fn is_subquery_correlated(subquery: &SelectStmt, outer: &NullabilityE
     for j in &subquery.joins {
         if let Some(a) = &j.alias {
             inner_rels.insert(a);
+        } else if let Some(u) = &j.unnest {
+            inner_rels.insert(&u.alias);
         } else if !j.table.is_empty() {
             inner_rels.insert(&j.table);
         }
     }
-    let check_ref = |tbl: &str| !inner_rels.contains(tbl) && outer.alias_to_table.contains_key(tbl);
+    let check_ref = |tbl: &str| {
+        !inner_rels.contains(tbl)
+            && (outer.alias_to_table.contains_key(tbl) || outer.shadowed_relations.contains(tbl))
+    };
     select_refs_outer(subquery, &check_ref)
 }
 

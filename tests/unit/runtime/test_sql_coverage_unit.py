@@ -5,11 +5,13 @@ import pytest
 import pgdorm as pg
 from pgdorm.enums import SqlBranchKind
 from pgdorm.query import (
+    extract_coverage_cols,
     extract_not_null_cols,
     lateral,
     lateral_jsonb,
     prepare,
     table_not_null_cols,
+    table_range_cols,
 )
 from pgdorm.runtime import (
     SqlBranch,
@@ -765,10 +767,14 @@ def test_sql_cov_internal_edge_branches() -> None:
     import importlib
 
     sql_cov_mod = importlib.import_module("pgdorm.runtime._sql_cov")
-    # _not_null_for_tables with schema-qualified (Region) and schema-less (StageGuestFeed) tables
+    # _not_null_for_tables and _range_cols_for_tables with schema-qualified and schema-less tables
     nn_map = dict(sql_cov_mod._not_null_for_tables((Region, StageGuestFeed)))
     assert "region" in nn_map
     assert "stage_guest_feed" in nn_map
+    rng_map = dict(sql_cov_mod._range_cols_for_tables((Booking, StageGuestFeed)))
+    assert rng_map["booking"] == ("stay",)
+    assert rng_map["desk.booking"] == ("stay",)
+    assert rng_map["stage_guest_feed"] == ()
 
     # _MutableQueryEntry op_tag backfill and probe_error recording
     entry = sql_cov_mod._MutableQueryEntry(
@@ -1805,3 +1811,97 @@ def test_inspect_coverage_flags_nested_unprobeable_constructs() -> None:
         assert cov.is_probeable is False
         assert cov.unprobeable_reason == expected_reason
         assert cov.unprobeable_ack_reason is None
+
+
+def test_range_cols_srf_session_mutators_and_schema_shadowed_udf_inspection() -> None:
+    from datetime import date
+
+    from pgdorm.enums import Volatility
+    from pgdorm.routine import registered_functions
+
+    assert table_range_cols(Booking) == ("stay",)
+    assert table_range_cols(Guest) == ()
+    nn_cols, range_cols = extract_coverage_cols(pg.select(Booking))
+    assert dict(range_cols)["booking"] == ("stay",)
+    assert dict(range_cols)["desk.booking"] == ("stay",)
+    assert "booking_id" in dict(nn_cols)["booking"]
+
+    # Range lower()/upper() on NOT NULL Booking.stay must retain `unknown` via FFI range_cols.
+    cov_range_lower = pg.inspect_coverage(
+        pg.select(Booking).where(pg.func("lower", Booking.stay, returns=date) > date(2025, 1, 1))
+    )
+    assert cov_range_lower.is_probeable is True
+    assert {
+        b.outcome for b in cov_range_lower.branches if b.kind is SqlBranchKind.WHERE_PREDICATE
+    } == {"true", "false", "unknown"}
+
+    # Text lower() on NOT NULL Guest.first_name still prunes `unknown`.
+    cov_text_lower = pg.inspect_coverage(
+        pg.select(Guest).where(pg.func("lower", Guest.first_name, returns=str) == "jumbo")
+    )
+    assert {
+        b.outcome for b in cov_text_lower.branches if b.kind is SqlBranchKind.WHERE_PREDICATE
+    } == {"true", "false"}
+
+    # Strict PG functions that can return NULL on non-null args must retain `unknown`.
+    for expr in (
+        pg.func("substring", Guest.first_name, "xyz", returns=str) == "a",
+        pg.func("to_char", Booking.created_at, "YYYY", returns=str) == "2025",
+        pg.func("jsonb_path_exists", Guest.preferences, "strict $.missing", returns=bool),
+        pg.func("jsonb_path_query_first", Guest.preferences, "$.missing").is_not_null(),
+    ):
+        tbl = Booking if expr is not None and "created_at" in str(expr) else Guest
+        cov = pg.inspect_coverage(pg.select(tbl).where(expr))
+        assert cov.is_probeable is True
+        if "is_not_null" not in str(expr) and "IS NOT NULL" not in cov.sql:
+            assert "unknown" in {
+                b.outcome for b in cov.branches if b.kind is SqlBranchKind.WHERE_PREDICATE
+            }
+
+    # Deceptive STABLE xact-id inspectors are marked unprobeable.
+    for xact_fn in ("pg_current_xact_id_if_assigned", "txid_current_if_assigned"):
+        cov_x = pg.inspect_coverage(pg.select(Guest).where(pg.func(xact_fn).is_not_null()))
+        assert cov_x.unprobeable_reason == f"volatile_function:{xact_fn}"
+
+    # SRFs nested inside CASE / COALESCE / WHERE are marked set_returning_expr.
+    for stmt, expected_fn in (
+        (
+            pg.select(Guest).columns(
+                pg.case(
+                    (Guest.peanut_points > 0, pg.func("generate_series", 1, 2)), else_=pg.lit(0)
+                )
+            ),
+            "generate_series",
+        ),
+        (
+            pg.select(Guest).columns(pg.coalesce(pg.func("generate_series", 1, 2), pg.lit(0))),
+            "generate_series",
+        ),
+        (
+            pg.select(Guest).where(pg.func("jsonb_object_keys", Guest.preferences) == "x"),
+            "jsonb_object_keys",
+        ),
+    ):
+        assert pg.inspect_coverage(stmt).unprobeable_reason == f"set_returning_expr:{expected_fn}"
+
+    # Session-state-mutating built-ins are rejected at query-build time.
+    for bad_fn in ("loread", "lowrite", "setseed", "lo_open", "pg_catalog.lo_unlink"):
+        with pytest.raises(pg.QueryBuildError, match="mutates session state"):
+            pg.func(bad_fn, 1)
+
+    # Schema-shadowed UDF `desk.lower` (VOLATILE) is NOT mistaken for `pg_catalog.lower`.
+    @pg.function(schema="desk", volatility=Volatility.VOLATILE, strict=True)
+    def lower(v: pg.Arg[str]) -> str:
+        return pg.func("pg_catalog.lower", v, returns=str)  # ty: ignore[invalid-explicit-return]
+
+    try:
+        cov_shadow = pg.inspect_coverage(pg.select(Guest).where(lower(Guest.first_name) == "a"))
+        assert cov_shadow.unprobeable_reason == "volatile_function:desk.lower"
+        cov_pg = pg.inspect_coverage(
+            pg.select(Guest).where(
+                pg.func("pg_catalog.lower", Guest.first_name, returns=str) == "a"
+            )
+        )
+        assert cov_pg.is_probeable is True
+    finally:
+        registered_functions().pop("desk.lower", None)

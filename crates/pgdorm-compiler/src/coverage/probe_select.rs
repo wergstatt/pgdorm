@@ -14,7 +14,7 @@ use crate::coverage::extract::{
     extract_clause_branches, extract_expr_branches, extract_pred_tree, is_subquery_correlated,
     map_expr_leaves, write_probe_bool, BranchCatalog, ExtractCtx, ProbeBool, StageProbes,
 };
-use crate::coverage::nullability::NullabilityEnv;
+use crate::coverage::nullability::{is_cte_relation, NullabilityEnv};
 use crate::coverage::types::{SchemaNullability, SqlBranchKind};
 use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::{write_group_by_clause, write_join_clause, write_unnest_table};
@@ -146,6 +146,7 @@ pub(crate) struct PlanStage {
 #[derive(Default)]
 pub(crate) struct ProbePlan {
     pub(crate) user_ctes: Vec<CteDef>,
+    pub(crate) active_ctes: Vec<String>,
     pub(crate) stages: Vec<PlanStage>,
     pub(crate) attempted_count_source: Option<QueryAst>,
     pub(crate) active_gate: Option<(usize, usize)>,
@@ -213,7 +214,7 @@ pub(crate) fn collect_select_probe(
 ) {
     let qualify =
         !stmt.joins.is_empty() || stmt.table_alias.is_some() || stmt.unnest_from.is_some();
-    let env = NullabilityEnv::from_select(stmt, schema);
+    let env = NullabilityEnv::from_select_with_ctes(stmt, schema, &plan.active_ctes);
     let mut flat = StageProbes::default();
 
     // Stage 1-2: outer JoinMatch (pre-WHERE), pre-join JOIN ON expressions, and WHERE.
@@ -474,13 +475,9 @@ fn collect_single_join_on_probes(
     if !has_on_expr && j.extra_filter.is_none() {
         return;
     }
-    let mut join_env = NullabilityEnv::from_select_joins(stmt, idx, schema);
-    if j.lateral_subquery.is_none() && j.unnest.is_none() && !j.table.is_empty() {
-        let rel = j.alias.as_deref().unwrap_or(&j.table).to_owned();
-        join_env
-            .alias_to_table
-            .insert(rel, (j.schema.clone(), j.table.clone()));
-    }
+    let mut join_env =
+        NullabilityEnv::from_select_joins_with_ctes(stmt, idx, schema, &plan.active_ctes);
+    join_env.register_join_target(j, &plan.active_ctes);
     let mut join_stage = StageProbes::default();
     {
         let mut ctx = ExtractCtx {
@@ -772,8 +769,13 @@ fn extract_outer_join_branches(
 ) -> (bool, Vec<bool>) {
     let mut wrap_base = false;
     let mut wrapped_joins = vec![false; stmt.joins.len()];
+    let active_ctes = plan.active_ctes.clone();
     let base_alias = stmt.table_alias.as_deref().unwrap_or(&stmt.table);
-    let base_nn = if stmt.unnest_from.is_none() && !stmt.is_cte_ref && !stmt.table.is_empty() {
+    let base_nn = if stmt.unnest_from.is_none()
+        && !stmt.is_cte_ref
+        && !is_cte_relation(stmt.schema.as_deref(), &stmt.table, &active_ctes)
+        && !stmt.table.is_empty()
+    {
         schema.first_not_null_col(stmt.schema.as_deref(), &stmt.table)
     } else {
         None
@@ -796,7 +798,7 @@ fn extract_outer_join_branches(
                 &prefix,
                 idx,
                 (base_alias, base_nn),
-                schema,
+                (schema, &active_ctes),
                 (&mut p_wrap_base, &mut p_wrapped),
                 (catalog, &mut prefix_probes),
             );
@@ -814,7 +816,7 @@ fn extract_outer_join_branches(
                 stmt,
                 idx,
                 (base_alias, base_nn),
-                schema,
+                (schema, &active_ctes),
                 (&mut wrap_base, &mut wrapped_joins),
                 (catalog, probes),
             );
@@ -827,7 +829,7 @@ fn push_join_match_for_index(
     stmt: &SelectStmt,
     idx: usize,
     base: (&str, Option<&str>),
-    schema: &SchemaNullability,
+    schema_ctes: (&SchemaNullability, &[String]),
     wraps: (&mut bool, &mut [bool]),
     out: (&mut BranchCatalog, &mut Vec<(usize, ProbeBool)>),
 ) {
@@ -836,7 +838,7 @@ fn push_join_match_for_index(
     let (catalog, probes) = out;
     let j = &stmt.joins[idx];
     let j_alias = j.alias.as_deref().unwrap_or(&j.table).to_owned();
-    let r_col = join_non_null_col(j, idx, schema, wrapped_joins);
+    let r_col = join_non_null_col(j, idx, schema_ctes, wrapped_joins);
     let r_nn = ProbeBool::ColNotNull(Some(j_alias.clone()), r_col.clone());
     let r_nu = ProbeBool::ColNull(Some(j_alias.clone()), r_col);
 
@@ -845,7 +847,7 @@ fn push_join_match_for_index(
             stmt,
             idx,
             (base_alias, base_nn),
-            schema,
+            schema_ctes,
             (wrap_base, wrapped_joins),
         )
     } else {
@@ -864,10 +866,14 @@ fn push_join_match_for_index(
 fn join_non_null_col(
     j: &JoinClause,
     idx: usize,
-    schema: &SchemaNullability,
+    schema_ctes: (&SchemaNullability, &[String]),
     wrapped_joins: &mut [bool],
 ) -> String {
-    let j_nn = if j.lateral_subquery.is_none() && j.unnest.is_none() {
+    let (schema, cte_names) = schema_ctes;
+    let j_nn = if j.lateral_subquery.is_none()
+        && j.unnest.is_none()
+        && !is_cte_relation(j.schema.as_deref(), &j.table, cte_names)
+    {
         schema
             .first_not_null_col(j.schema.as_deref(), &j.table)
             .map(str::to_owned)
@@ -887,7 +893,7 @@ fn build_left_presence_checks(
     stmt: &SelectStmt,
     idx: usize,
     base: (&str, Option<&str>),
-    schema: &SchemaNullability,
+    schema_ctes: (&SchemaNullability, &[String]),
     wraps: (&mut bool, &mut [bool]),
 ) -> (ProbeBool, ProbeBool) {
     let (base_alias, base_nn) = base;
@@ -915,7 +921,7 @@ fn build_left_presence_checks(
     let mut nu_parts = vec![ProbeBool::ColNull(Some(base_alias.to_owned()), l_col)];
     for (p_idx, prev) in stmt.joins[..idx].iter().enumerate() {
         let p_alias = prev.alias.as_deref().unwrap_or(&prev.table).to_owned();
-        let p_col = join_non_null_col(prev, p_idx, schema, wrapped_joins);
+        let p_col = join_non_null_col(prev, p_idx, schema_ctes, wrapped_joins);
         nn_parts.push(ProbeBool::ColNotNull(Some(p_alias.clone()), p_col.clone()));
         nu_parts.push(ProbeBool::ColNull(Some(p_alias), p_col));
     }
@@ -1282,8 +1288,13 @@ pub(crate) fn collect_with_probe(
         }
         probed_steps.push(probed_step);
     }
+    let prev_active_len = plan.active_ctes.len();
     for (cte, probed_step) in stmt.ctes.iter().zip(probed_steps.iter()) {
         crate::coverage::collect_ast_probe(&cte.base, schema, catalog, plan);
+        plan.active_ctes.push(cte.name.clone());
+        if cte.recursive && cte.cycle.is_some() {
+            plan.active_ctes.push(format!("_cov_nc_{}", cte.name));
+        }
         if let Some(step) = probed_step {
             crate::coverage::collect_ast_probe(step, schema, catalog, plan);
         } else if let Some((_, step)) = &cte.recursive_step {
@@ -1294,6 +1305,7 @@ pub(crate) fn collect_with_probe(
         plan.push_stage(ProbeStage::DirectBools { probes: rec_probes }, Vec::new());
     }
     crate::coverage::collect_ast_probe(&stmt.main, schema, catalog, plan);
+    plan.active_ctes.truncate(prev_active_len);
 }
 
 fn build_non_cycle_cte(nc_name: &str, cte_name: &str, set_column: &str) -> CteDef {

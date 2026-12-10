@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{BinOp, Expr, GroupByItem, JoinKind, SelectStmt};
+use crate::ast::{BinOp, Expr, GroupByItem, JoinClause, JoinKind, SelectStmt};
 use crate::coverage::builtins::{lookup_builtin, NullabilityRule};
 use crate::coverage::types::SchemaNullability;
 
@@ -52,13 +52,30 @@ impl<'a> NullabilityEnv<'a> {
     }
 
     pub fn from_select(stmt: &SelectStmt, schema: &'a SchemaNullability) -> Self {
-        Self::from_select_joins(stmt, stmt.joins.len(), schema)
+        Self::from_select_with_ctes(stmt, schema, &[])
+    }
+
+    pub fn from_select_with_ctes(
+        stmt: &SelectStmt,
+        schema: &'a SchemaNullability,
+        cte_names: &[String],
+    ) -> Self {
+        Self::from_select_joins_with_ctes(stmt, stmt.joins.len(), schema, cte_names)
     }
 
     pub fn from_select_joins(
         stmt: &SelectStmt,
         join_count: usize,
         schema: &'a SchemaNullability,
+    ) -> Self {
+        Self::from_select_joins_with_ctes(stmt, join_count, schema, &[])
+    }
+
+    pub fn from_select_joins_with_ctes(
+        stmt: &SelectStmt,
+        join_count: usize,
+        schema: &'a SchemaNullability,
+        cte_names: &[String],
     ) -> Self {
         let mut env = Self {
             schema,
@@ -80,7 +97,7 @@ impl<'a> NullabilityEnv<'a> {
                 .as_deref()
                 .unwrap_or(&stmt.table)
                 .to_owned();
-            if stmt.is_cte_ref {
+            if stmt.is_cte_ref || is_cte_relation(stmt.schema.as_deref(), &stmt.table, cte_names) {
                 env.shadowed_relations.insert(base_rel.clone());
             } else {
                 let entry = (stmt.schema.clone(), stmt.table.clone());
@@ -91,17 +108,7 @@ impl<'a> NullabilityEnv<'a> {
             env.default_rel = Some(base_rel);
         }
         for j in stmt.joins.iter().take(join_count) {
-            let rel_name = if let Some(u) = &j.unnest {
-                j.alias.as_deref().unwrap_or(&u.alias).to_owned()
-            } else {
-                j.alias.as_deref().unwrap_or(&j.table).to_owned()
-            };
-            if j.lateral_subquery.is_some() || j.unnest.is_some() {
-                env.shadowed_relations.insert(rel_name.clone());
-            } else if !j.table.is_empty() {
-                let entry = (j.schema.clone(), j.table.clone());
-                env.alias_to_table.insert(rel_name.clone(), entry);
-            }
+            let rel_name = env.register_join_target(j, cte_names);
             match j.kind {
                 JoinKind::Left => {
                     env.nullable_relations.insert(rel_name.clone());
@@ -122,6 +129,24 @@ impl<'a> NullabilityEnv<'a> {
             seen_relations.push(rel_name);
         }
         env
+    }
+
+    pub fn register_join_target(&mut self, j: &JoinClause, cte_names: &[String]) -> String {
+        let rel_name = if let Some(u) = &j.unnest {
+            j.alias.as_deref().unwrap_or(&u.alias).to_owned()
+        } else {
+            j.alias.as_deref().unwrap_or(&j.table).to_owned()
+        };
+        if j.lateral_subquery.is_some()
+            || j.unnest.is_some()
+            || is_cte_relation(j.schema.as_deref(), &j.table, cte_names)
+        {
+            self.shadowed_relations.insert(rel_name.clone());
+        } else if !j.table.is_empty() {
+            let entry = (j.schema.clone(), j.table.clone());
+            self.alias_to_table.insert(rel_name.clone(), entry);
+        }
+        rel_name
     }
 
     pub fn with_grouping_nulls(&self, group_by: &[GroupByItem]) -> Self {
@@ -337,13 +362,37 @@ fn func_can_be_null(raw_name: &str, args: &[Expr], env: &NullabilityEnv<'_>) -> 
     args.iter().any(|a| expr_can_be_null(a, env))
 }
 
+pub fn is_cte_relation(schema: Option<&str>, table: &str, cte_names: &[String]) -> bool {
+    schema.is_none() && cte_names.iter().any(|c| c == table)
+}
+
+fn is_range_pg_type(pg_type: &pgdorm_ir::PgType) -> bool {
+    match pg_type {
+        pgdorm_ir::PgType::Range(_) => true,
+        pgdorm_ir::PgType::Custom(name) => {
+            let lower = name.to_ascii_lowercase();
+            let base = lower.rsplit('.').next().unwrap_or(&lower);
+            matches!(
+                base,
+                "int4multirange"
+                    | "int8multirange"
+                    | "nummultirange"
+                    | "datemultirange"
+                    | "tsmultirange"
+                    | "tstzmultirange"
+            )
+        }
+        _ => false,
+    }
+}
+
 fn is_range_expr(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
     match expr {
         Expr::Column { table, name } => env.is_column_range(table.as_deref(), name),
         Expr::Excluded(name) => env.is_column_range(None, name),
         Expr::Cast { pg_type, .. }
         | Expr::Param { pg_type, .. }
-        | Expr::ParamSlot { pg_type, .. } => matches!(pg_type, pgdorm_ir::PgType::Range(_)),
+        | Expr::ParamSlot { pg_type, .. } => is_range_pg_type(pg_type),
         Expr::Func(f) => {
             let lower = f.name.as_str().to_ascii_lowercase();
             let base = lower.strip_prefix("pg_catalog.").unwrap_or(&lower);
@@ -355,6 +404,13 @@ fn is_range_expr(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
                     | "daterange"
                     | "tsrange"
                     | "tstzrange"
+                    | "int4multirange"
+                    | "int8multirange"
+                    | "nummultirange"
+                    | "datemultirange"
+                    | "tsmultirange"
+                    | "tstzmultirange"
+                    | "multirange"
                     | "range_merge"
             )
         }

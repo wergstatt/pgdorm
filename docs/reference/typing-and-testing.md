@@ -567,7 +567,7 @@ def inspect_coverage(
 Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
-Re-export of [`pgdorm.inspect_coverage`](queries-and-dml.md#inspect_coverage) for zero-Docker static SQL branch coverage inspection in unit tests. Verifies whether a query falls into the coverage-verifiable arm (backed by the 564 `pg_proc`-verified PostgreSQL built-in catalog) or requires refactoring / `.allow_unprobeable(reason=...)` under `--pgdorm-sql-cov-fail-on-unprobeable`.
+Re-export of [`pgdorm.inspect_coverage`](queries-and-dml.md#inspect_coverage) for zero-Docker static SQL branch coverage inspection in unit tests. Verifies whether a query falls into the coverage-verifiable arm (backed by the 562 `pg_proc`-verified PostgreSQL built-in catalog) or requires refactoring / `.allow_unprobeable(reason=...)` under `--pgdorm-sql-cov-fail-on-unprobeable`.
 
 ### `isolated_db` {#isolated_db}
 
