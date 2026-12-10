@@ -1,10 +1,12 @@
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import ClassVar
+from typing import ClassVar, NoReturn
 
 from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.migrate._catalog import (
     ColumnSnapshot,
     HazardLevel,
+    IrreversibleMigrationError,
     LockMode,
     MigrationError,
     MigrationHazard,
@@ -34,7 +36,21 @@ from pgdorm.migrate._plan._op_base import (
     split_table,
     with_table,
 )
-from pgdorm.model import auto_nn_ident
+from pgdorm.migrate._plan._ops_index import CreateIndex
+from pgdorm.migrate._plan._ops_misc import SetComment
+from pgdorm.migrate._plan._serde import (
+    lookup_before_table,
+    opt_bool,
+    opt_int,
+    opt_mapping,
+    opt_str,
+    req_bool,
+    req_int,
+    req_mapping,
+    req_str,
+    require_before_column,
+)
+from pgdorm.model import JsonValue, auto_nn_ident
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -42,6 +58,13 @@ class AddColumn(_TableOp):
     op_kind: ClassVar[str] = "add_column"
     table: str
     column: ColumnSnapshot
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> AddColumn:
+        return cls(
+            table=req_str(data, "table"),
+            column=ColumnSnapshot.from_dict(req_mapping(data, "column")),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -144,12 +167,20 @@ class AddColumn(_TableOp):
             for d in (*seq_before, ddl, *seq_after)
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[DropColumn]:
+        del before
+        return (DropColumn(table=self.table, column=self.column.name),)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropColumn(_ColumnOp):
     op_kind: ClassVar[str] = "drop_column"
     table: str
     column: str
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropColumn:
+        return cls(table=req_str(data, "table"), column=req_str(data, "column"))
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -216,6 +247,22 @@ class DropColumn(_ColumnOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[AddColumn | CreateIndex | SetComment, ...]:
+        tbl, col = require_before_column(before, self.table, self.column, self.op_kind)
+        ops: list[AddColumn | CreateIndex | SetComment] = [AddColumn(table=self.table, column=col)]
+        for idx in tbl.indexes:
+            if self.column in idx.columns:
+                ops.append(
+                    CreateIndex(
+                        table=self.table, index=idx, partitioned=tbl.partition_by is not None
+                    )
+                )
+        if col.comment is not None:
+            ops.append(
+                SetComment(kind="column", table=self.table, column=col.name, comment=col.comment)
+            )
+        return tuple(ops)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AlterColumnType(_ColumnOp):
@@ -225,6 +272,16 @@ class AlterColumnType(_ColumnOp):
     old_type: str | None = None
     new_type: str
     using_sql: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> AlterColumnType:
+        return cls(
+            table=req_str(data, "table"),
+            column=req_str(data, "column"),
+            old_type=opt_str(data, "old_type"),
+            new_type=req_str(data, "new_type"),
+            using_sql=opt_str(data, "using_sql"),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         norm_ty = normalize_pg_type(self.new_type)
@@ -276,6 +333,25 @@ class AlterColumnType(_ColumnOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[AlterColumnType]:
+        if self.using_sql is not None:
+            raise IrreversibleMigrationError(
+                f"Cannot reverse 'alter_column_type' on {self.table}.{self.column}: "
+                "custom USING expression cannot be inverted safely."
+            )
+        prev_type = self.old_type
+        if prev_type is None:
+            _, col = require_before_column(before, self.table, self.column, self.op_kind)
+            prev_type = col.pg_type
+        return (
+            AlterColumnType(
+                table=self.table,
+                column=self.column,
+                old_type=self.new_type,
+                new_type=prev_type,
+            ),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AlterColumnExpression(_ColumnOp):
@@ -285,6 +361,16 @@ class AlterColumnExpression(_ColumnOp):
     old_expr: str | None = None
     new_expr: str
     stored: bool = False
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> AlterColumnExpression:
+        return cls(
+            table=req_str(data, "table"),
+            column=req_str(data, "column"),
+            old_expr=opt_str(data, "old_expr"),
+            new_expr=req_str(data, "new_expr"),
+            stored=req_bool(data, "stored", default=False),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         norm = normalize_sql_expr(self.new_expr) or self.new_expr
@@ -329,6 +415,30 @@ class AlterColumnExpression(_ColumnOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[AlterColumnExpression]:
+        tbl = lookup_before_table(before, self.table)
+        before_col = tbl.column_map().get(self.column) if tbl is not None else None
+        prev_expr = (
+            self.old_expr
+            if self.old_expr is not None
+            else (before_col.generated_expr if before_col is not None else None)
+        )
+        if prev_expr is None:
+            raise IrreversibleMigrationError(
+                f"Cannot reverse 'alter_column_expression' on {self.table}.{self.column}: "
+                "prior generated expression is missing."
+            )
+        prev_stored = before_col.generated_stored if before_col is not None else self.stored
+        return (
+            AlterColumnExpression(
+                table=self.table,
+                column=self.column,
+                old_expr=self.new_expr,
+                new_expr=prev_expr,
+                stored=prev_stored,
+            ),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class IdentitySeqOptions:
@@ -339,6 +449,17 @@ class IdentitySeqOptions:
     cache: int | None = None
     cycle: bool | None = None
 
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> IdentitySeqOptions:
+        return cls(
+            start_with=opt_int(data, "start_with"),
+            increment_by=opt_int(data, "increment_by"),
+            min_value=opt_int(data, "min_value"),
+            max_value=opt_int(data, "max_value"),
+            cache=opt_int(data, "cache"),
+            cycle=opt_bool(data, "cycle"),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddColumnIdentity(_ColumnOp):
@@ -346,6 +467,15 @@ class AddColumnIdentity(_ColumnOp):
     table: str
     column: str
     seq_options: IdentitySeqOptions | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> AddColumnIdentity:
+        raw_opts = opt_mapping(data, "seq_options")
+        return cls(
+            table=req_str(data, "table"),
+            column=req_str(data, "column"),
+            seq_options=IdentitySeqOptions.from_dict(raw_opts) if raw_opts is not None else None,
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         def _set_identity(col: ColumnSnapshot) -> ColumnSnapshot:
@@ -375,12 +505,20 @@ class AddColumnIdentity(_ColumnOp):
         ddl = RustCompiledDdl.add_column_identity(eff, bare, self.column, self.seq_options)
         return (self._step(ddl, f"Add identity on {bare}.{self.column}", retry=True),)
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[DropColumnIdentity]:
+        del before
+        return (DropColumnIdentity(table=self.table, column=self.column),)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropColumnIdentity(_ColumnOp):
     op_kind: ClassVar[str] = "drop_column_identity"
     table: str
     column: str
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropColumnIdentity:
+        return cls(table=req_str(data, "table"), column=req_str(data, "column"))
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         return self._update_col(snapshot, lambda c: replace(c, identity=False))
@@ -390,6 +528,12 @@ class DropColumnIdentity(_ColumnOp):
         ddl = RustCompiledDdl.drop_column_identity(eff, bare, self.column)
         return (self._step(ddl, f"Drop identity on {bare}.{self.column}", retry=True),)
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[AddColumnIdentity, ...]:
+        _, col = require_before_column(before, self.table, self.column, self.op_kind)
+        if not col.identity:
+            return ()
+        return (AddColumnIdentity(table=self.table, column=self.column),)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetColumnDefault(_ColumnOp):
@@ -397,6 +541,14 @@ class SetColumnDefault(_ColumnOp):
     table: str
     column: str
     default_sql: str
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> SetColumnDefault:
+        return cls(
+            table=req_str(data, "table"),
+            column=req_str(data, "column"),
+            default_sql=req_str(data, "default_sql"),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         norm = normalize_sql_expr(self.default_sql)
@@ -410,12 +562,26 @@ class SetColumnDefault(_ColumnOp):
             self._step(ddl, f"Set default on {bare}.{self.column}", retry=not ctx.is_new_table),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[DropColumnDefault | SetColumnDefault, ...]:
+        _, col = require_before_column(before, self.table, self.column, self.op_kind)
+        if col.default_sql is None:
+            return (DropColumnDefault(table=self.table, column=self.column),)
+        if col.default_sql == normalize_sql_expr(self.default_sql):
+            return ()
+        return (
+            SetColumnDefault(table=self.table, column=self.column, default_sql=col.default_sql),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropColumnDefault(_ColumnOp):
     op_kind: ClassVar[str] = "drop_column_default"
     table: str
     column: str
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropColumnDefault:
+        return cls(table=req_str(data, "table"), column=req_str(data, "column"))
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         return self._update_col(snapshot, lambda c: replace(c, default_sql=None))
@@ -433,6 +599,14 @@ class DropColumnDefault(_ColumnOp):
             self._step(ddl, f"Drop default on {bare}.{self.column}", retry=not ctx.is_new_table),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[SetColumnDefault, ...]:
+        _, col = require_before_column(before, self.table, self.column, self.op_kind)
+        if col.default_sql is None:
+            return ()
+        return (
+            SetColumnDefault(table=self.table, column=self.column, default_sql=col.default_sql),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetNotNull(_ColumnOp):
@@ -440,6 +614,14 @@ class SetNotNull(_ColumnOp):
     table: str
     column: str
     constraint_name: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> SetNotNull:
+        return cls(
+            table=req_str(data, "table"),
+            column=req_str(data, "column"),
+            constraint_name=opt_str(data, "constraint_name"),
+        )
 
     def _effective_name(self) -> str:
         return self.constraint_name or auto_nn_ident(self._bare_table(), self.column)
@@ -481,12 +663,23 @@ class SetNotNull(_ColumnOp):
         ddl = RustCompiledDdl.set_not_null(eff, bare, self.column)
         return (self._step(ddl, f"Set NOT NULL on {bare}.{self.column}"),)
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[DropNotNull, ...]:
+        tbl = lookup_before_table(before, self.table)
+        before_col = tbl.column_map().get(self.column) if tbl is not None else None
+        if before_col is not None and not before_col.nullable:
+            return ()
+        return (DropNotNull(table=self.table, column=self.column),)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropNotNull(_ColumnOp):
     op_kind: ClassVar[str] = "drop_not_null"
     table: str
     column: str
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropNotNull:
+        return cls(table=req_str(data, "table"), column=req_str(data, "column"))
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         return self._update_col(
@@ -506,6 +699,18 @@ class DropNotNull(_ColumnOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[SetNotNull, ...]:
+        _, col = require_before_column(before, self.table, self.column, self.op_kind)
+        if col.nullable:
+            return ()
+        return (
+            SetNotNull(
+                table=self.table,
+                column=self.column,
+                constraint_name=col.not_null_constraint,
+            ),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RestartIdentity(_ColumnOp):
@@ -513,6 +718,14 @@ class RestartIdentity(_ColumnOp):
     table: str
     column: str
     start_with: int
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> RestartIdentity:
+        return cls(
+            table=req_str(data, "table"),
+            column=req_str(data, "column"),
+            start_with=req_int(data, "start_with"),
+        )
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
@@ -529,4 +742,11 @@ class RestartIdentity(_ColumnOp):
                 f"Restart identity {bare}.{self.column} at {self.start_with}",
                 retry=not ctx.is_new_table,
             ),
+        )
+
+    def reverse(self, before: SchemaSnapshot) -> NoReturn:
+        del before
+        raise IrreversibleMigrationError(
+            f"Operation 'restart_identity' on {self.table}.{self.column} is irreversible "
+            "because runtime sequence state is not captured in SchemaSnapshot."
         )

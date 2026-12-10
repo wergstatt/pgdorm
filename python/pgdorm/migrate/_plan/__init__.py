@@ -6,11 +6,14 @@ from pgdorm.migrate._plan._diff import (
 )
 from pgdorm.migrate._plan._expr_rewrite import rewrite_table_column_refs
 from pgdorm.migrate._plan._manifest import (
+    MIGRATION_JSON_SCHEMA_VERSION,
     Migration,
     MigrationApp,
     MigrationPlan,
     discover_migrations,
+    render_migration_json,
     render_python_migration,
+    verify_migration_chain,
 )
 from pgdorm.migrate._plan._objects import (
     ObjectMirrorCheckResult,
@@ -43,6 +46,7 @@ from pgdorm.migrate._plan._ops import (
     CreatePolicy,
     CreateSchema,
     CreateTable,
+    DisableRls,
     DropColumn,
     DropColumnDefault,
     DropColumnIdentity,
@@ -51,6 +55,7 @@ from pgdorm.migrate._plan._ops import (
     DropIndex,
     DropMaterializedView,
     DropNotNull,
+    DropPolicy,
     DropSchema,
     DropSequence,
     DropTable,
@@ -65,6 +70,7 @@ from pgdorm.migrate._plan._ops import (
     RenameTable,
     RepackTable,
     RestartIdentity,
+    RevokeSchema,
     RunPython,
     SetColumnDefault,
     SetNotNull,
@@ -73,6 +79,7 @@ from pgdorm.migrate._plan._ops import (
     apply_op,
     apply_ops,
     compute_checksum,
+    op_from_dict,
     op_to_dict,
 )
 from pgdorm.migrate._plan._ops_column import IdentitySeqOptions
@@ -81,6 +88,7 @@ from pgdorm.migrate._plan._order import (
     expr_referenced_columns,
     order_ops_by_dependencies,
 )
+from pgdorm.migrate._plan._reverse import reverse_migration
 from pgdorm.migrate._plan._version import (
     format_migration_slug,
     format_migration_version,
@@ -92,6 +100,7 @@ from pgdorm.migrate._plan._version import (
 )
 
 __all__ = [
+    "MIGRATION_JSON_SCHEMA_VERSION",
     "AddCheck",
     "AddColumn",
     "AddColumnIdentity",
@@ -113,6 +122,7 @@ __all__ = [
     "CreatePolicy",
     "CreateSchema",
     "CreateTable",
+    "DisableRls",
     "DropColumn",
     "DropColumnDefault",
     "DropColumnIdentity",
@@ -121,6 +131,7 @@ __all__ = [
     "DropIndex",
     "DropMaterializedView",
     "DropNotNull",
+    "DropPolicy",
     "DropSchema",
     "DropSequence",
     "DropTable",
@@ -143,6 +154,7 @@ __all__ = [
     "RenameTable",
     "RepackTable",
     "RestartIdentity",
+    "RevokeSchema",
     "RunPython",
     "SetColumnDefault",
     "SetNotNull",
@@ -163,13 +175,17 @@ __all__ = [
     "format_migration_version",
     "new_migration_version",
     "object_mirror_path",
+    "op_from_dict",
     "op_to_dict",
     "order_ops_by_dependencies",
     "parse_migration_version",
+    "render_migration_json",
     "render_python_migration",
+    "reverse_migration",
     "rewrite_table_column_refs",
     "slugify_title",
     "sync_object_mirror",
     "validate_migration_title",
     "validate_migration_versions",
+    "verify_migration_chain",
 ]

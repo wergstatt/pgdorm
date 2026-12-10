@@ -15,6 +15,7 @@ from pgdorm.migrate._catalog import (
     FkSnapshot,
     HazardLevel,
     IndexSnapshot,
+    IrreversibleMigrationError,
     LockMode,
     MigrationError,
     MigrationHazard,
@@ -429,6 +430,11 @@ class _BaseOp:
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         raise NotImplementedError  # pragma: no cover
+
+    def reverse(self, before: SchemaSnapshot) -> Sequence[_BaseOp]:
+        raise IrreversibleMigrationError(
+            f"Operation {self.op_kind!r} is irreversible and cannot be rolled back automatically."
+        )
 
     def _step(
         self,

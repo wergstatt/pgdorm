@@ -101,7 +101,63 @@ async def test_cli_init_new_offline_plan_render_and_renames(
         )
         == 0
     )
+    rendered_json = capsys.readouterr().out
+    assert '"schema_version": 1' in rendered_json
+    parsed_mig = pgm.Migration.from_json(rendered_json)
+    assert parsed_mig.title == "init"
+    assert (
+        await pgm.run_cli(
+            [
+                "migration",
+                "render",
+                "--offline",
+                "--title",
+                "init",
+                "--format",
+                "python",
+                "--app",
+                "mydorm.db:APP",
+            ]
+        )
+        == 0
+    )
     assert "= pgm.Migration(" in capsys.readouterr().out
+    assert (
+        await pgm.run_cli(
+            [
+                "migration",
+                "render",
+                "--offline",
+                "--title",
+                "init",
+                "--var-name",
+                "M_INIT",
+                "--app",
+                "mydorm.db:APP",
+            ]
+        )
+        == 0
+    )
+    assert "M_INIT = pgm.Migration(" in capsys.readouterr().out
+    assert (
+        await pgm.run_cli(
+            [
+                "migration",
+                "render",
+                "--offline",
+                "--title",
+                "init",
+                "--format",
+                "json",
+                "--var-name",
+                "M_INIT",
+                "--app",
+                "mydorm.db:APP",
+            ]
+        )
+        == 1
+    )
+    assert "--var-name" in capsys.readouterr().err
     assert (
         await pgm.run_cli(
             [
@@ -118,7 +174,9 @@ async def test_cli_init_new_offline_plan_render_and_renames(
         )
         == 0
     )
-    assert "Wrote " in capsys.readouterr().out
+    out_write = capsys.readouterr().out
+    assert "Wrote " in out_write
+    assert ".json" in out_write
 
     # 4. Column rename hint + --rename & --rename-table in offline render
     (tmp_path / "mydorm" / "models.py").write_text(
@@ -163,8 +221,8 @@ async def test_cli_init_new_offline_plan_render_and_renames(
         == 0
     )
     out = capsys.readouterr().out
-    assert "RenameColumn" in out
-    assert "RenameTable" in out
+    assert '"op": "rename_column"' in out
+    assert '"op": "rename_table"' in out
 
     # 5. Invalid --rename / --rename-table specs raise ValueError
     for bad_flag, bad_val in (

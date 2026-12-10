@@ -1,6 +1,7 @@
 """CLI commands for migrations, adoption, and canonical SQL object mirrors."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import assert_never
 
@@ -21,7 +22,12 @@ from pgdorm.migrate._catalog import (
     ViewSnapshot,
 )
 from pgdorm.migrate._cli._config import import_adoption_map
-from pgdorm.migrate._cli._format import format_drift, format_history, format_plan
+from pgdorm.migrate._cli._format import (
+    format_drift,
+    format_history,
+    format_plan,
+    format_rollback_plan,
+)
 from pgdorm.migrate._cli._offline import apply_rename_overrides, format_rename_hints
 from pgdorm.migrate._cli._types import (
     AdoptApplyCmd,
@@ -38,6 +44,7 @@ from pgdorm.migrate._cli._types import (
     ObjectsSyncCmd,
     PlanCmd,
     RenderCmd,
+    RollbackCmd,
     StatusCmd,
     SyncCmd,
     UpgradeCmd,
@@ -45,24 +52,29 @@ from pgdorm.migrate._cli._types import (
 from pgdorm.migrate._exec import (
     HazardPolicy,
     ManagedScope,
+    RollbackOptions,
     baseline_schema,
     check_drift,
     execute_plan,
     latest_applied,
     migration_history,
     plan_migration,
+    plan_rollback,
+    rollback_schema,
     sync_schema,
     upgrade_schema,
 )
 from pgdorm.migrate._plan import (
     Migration,
+    MigrationPlan,
     check_object_mirror,
     compile_plan,
     new_migration_version,
+    render_migration_json,
     render_python_migration,
     sync_object_mirror,
 )
-from pgdorm.migrate.enums import AdoptOutputFormat
+from pgdorm.migrate.enums import AdoptOutputFormat, MigrationFormat
 from pgdorm.model import JsonObject, JsonValue
 
 
@@ -70,15 +82,39 @@ def _fmt_out(as_json: bool, payload: JsonValue, text: str) -> str:
     return json.dumps(payload, indent=2) if as_json else text
 
 
+def resolve_render_format(
+    output_format: MigrationFormat | None, var_name: str | None
+) -> MigrationFormat:
+    if output_format is MigrationFormat.JSON and var_name is not None:
+        raise ValueError("--var-name is only valid with --format python.")
+    if output_format is not None:
+        return output_format
+    return MigrationFormat.PYTHON if var_name is not None else MigrationFormat.JSON
+
+
 def write_migration_file(
-    out_dir: Path | None, slug: str, content: str, *, suffix: str = ""
+    out_dir: Path | None, slug: str, content: str, *, ext: str = ".py", suffix: str = ""
 ) -> CmdResult:
     if out_dir is None:
         return CmdResult(output=content, trailing_newline=False)
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{slug}.py"
+    out_path = out_dir / f"{slug}{ext}"
     out_path.write_text(content, encoding="utf-8")
     return CmdResult(output=f"Wrote {out_path}{suffix}")
+
+
+def render_migration_output(plan: MigrationPlan, cmd: RenderCmd) -> CmdResult:
+    try:
+        fmt = resolve_render_format(cmd.output_format, cmd.var_name)
+    except ValueError as exc:
+        return CmdResult(output="", stderr=f"Error: {exc}", exit_code=1)
+    if fmt is MigrationFormat.JSON:
+        rendered, ext = render_migration_json(plan), ".json"
+    else:
+        rendered, ext = render_python_migration(plan, var_name=cmd.var_name), ".py"
+    return write_migration_file(
+        cmd.out_dir, plan.slug, rendered, ext=ext, suffix=format_rename_hints(plan.ops)
+    )
 
 
 def _resolve_adoption_target(adoption: str | None, app_target: str) -> str:
@@ -480,18 +516,70 @@ async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
     )
     if cmd.renames or cmd.rename_tables:
         ops = apply_rename_overrides(plan.ops, renames=cmd.renames, rename_tables=cmd.rename_tables)
-        plan = compile_plan(ops, schema=ctx.schema, title=cmd.title, online=ctx.app.online)
-    rendered = render_python_migration(plan, var_name=cmd.var_name)
-    return write_migration_file(
-        cmd.out_dir, plan.slug, rendered, suffix=format_rename_hints(plan.ops)
+        plan = replace(
+            compile_plan(ops, schema=ctx.schema, title=cmd.title, online=ctx.app.online),
+            before_snapshot_hash=plan.before_snapshot_hash,
+            after_snapshot_hash=plan.after_snapshot_hash,
+        )
+    return render_migration_output(plan, cmd)
+
+
+async def _cmd_rollback(ctx: AppContext, cmd: RollbackCmd) -> CmdResult:
+    try:
+        if cmd.dry_run:
+            items = await plan_rollback(
+                ctx.pool,
+                steps=cmd.steps,
+                to=cmd.to,
+                schema=ctx.schema,
+                migrations=ctx.app.migrations,
+                online=ctx.app.online,
+            )
+            return CmdResult(output=format_rollback_plan(items, as_json=ctx.as_json))
+        rolled = await rollback_schema(
+            ctx.pool,
+            steps=cmd.steps,
+            to=cmd.to,
+            schema=ctx.schema,
+            migrations=ctx.app.migrations,
+            allow_destructive=cmd.allow_destructive,
+            allow_breaking=cmd.allow_breaking,
+            options=RollbackOptions(
+                schemas=ctx.schemas,
+                tables=ctx.app.tables,
+                online=ctx.app.online,
+                lock_policy=ctx.app.lock_policy,
+                verify_snapshot=cmd.verify_snapshot,
+                ignore_tables=ctx.ignore_tables,
+            ),
+        )
+    except ValueError as exc:
+        return CmdResult(output="", stderr=f"Error: {exc}", exit_code=1)
+    payload: list[JsonValue] = [
+        {
+            "version": r.version,
+            "title": r.title,
+            "slug": r.slug,
+            "status": r.migration_status_type_id.name,
+            "duration_ms": r.duration_ms,
+        }
+        for r in rolled
+    ]
+    text = (
+        "Nothing to roll back."
+        if not rolled
+        else f"Rolled back {len(rolled)} migration(s): {', '.join(r.slug for r in rolled)}"
     )
+    return CmdResult(output=_fmt_out(ctx.as_json, payload, text))
 
 
 async def _run_aux_app_command(
     ctx: AppContext,
-    cmd: RenderCmd | AdoptPlanCmd | AdoptApplyCmd | ObjectsSyncCmd | ObjectsCheckCmd,
+    cmd: RollbackCmd | RenderCmd | AdoptPlanCmd | AdoptApplyCmd | ObjectsSyncCmd | ObjectsCheckCmd,
 ) -> CmdResult:
     match cmd:
+        case RollbackCmd():
+            res = await _cmd_rollback(ctx, cmd)
         case RenderCmd():
             res = await _cmd_render(ctx, cmd)
         case AdoptPlanCmd():
@@ -527,7 +615,14 @@ async def run_app_command(ctx: AppContext, cmd: AppCmd) -> CmdResult:
                     await migration_history(ctx.pool, schema=ctx.schema), as_json=ctx.as_json
                 )
             )
-        case RenderCmd() | AdoptPlanCmd() | AdoptApplyCmd() | ObjectsSyncCmd() | ObjectsCheckCmd():
+        case (
+            RollbackCmd()
+            | RenderCmd()
+            | AdoptPlanCmd()
+            | AdoptApplyCmd()
+            | ObjectsSyncCmd()
+            | ObjectsCheckCmd()
+        ):
             res = await _run_aux_app_command(ctx, cmd)
         case _:
             assert_never(cmd)

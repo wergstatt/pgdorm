@@ -3,7 +3,12 @@ from pathlib import Path
 
 from pgdorm.enums import PoolMode
 from pgdorm.migrate._plan import MigrationApp
-from pgdorm.migrate.enums import AdoptOutputFormat, ScaffoldMode, SurrogatePkType
+from pgdorm.migrate.enums import (
+    AdoptOutputFormat,
+    MigrationFormat,
+    ScaffoldMode,
+    SurrogatePkType,
+)
 from pgdorm.runtime import Pool
 
 
@@ -100,10 +105,21 @@ class HistoryCmd:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class RollbackCmd:
+    steps: int | None = None
+    to: str | None = None
+    dry_run: bool = False
+    allow_destructive: bool = False
+    allow_breaking: bool = False
+    verify_snapshot: bool = True
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class RenderCmd:
     title: str
     out_dir: Path | None
     var_name: str | None
+    output_format: MigrationFormat | None = None
     offline: bool = False
     renames: tuple[str, ...] = ()
     rename_tables: tuple[str, ...] = ()
@@ -171,6 +187,7 @@ type AppCmd = (
     | DriftCmd
     | BaselineCmd
     | HistoryCmd
+    | RollbackCmd
     | RenderCmd
     | AdoptPlanCmd
     | AdoptApplyCmd

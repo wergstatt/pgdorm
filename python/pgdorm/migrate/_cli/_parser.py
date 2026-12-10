@@ -25,12 +25,18 @@ from pgdorm.migrate._cli._types import (
     ObjectsSyncCmd,
     PlanCmd,
     RenderCmd,
+    RollbackCmd,
     ScaffoldCmd,
     StatusCmd,
     SyncCmd,
     UpgradeCmd,
 )
-from pgdorm.migrate.enums import AdoptOutputFormat, ScaffoldMode, SurrogatePkType
+from pgdorm.migrate.enums import (
+    AdoptOutputFormat,
+    MigrationFormat,
+    ScaffoldMode,
+    SurrogatePkType,
+)
 
 _CONN_GROUP = Group("Connection & Project Options", sort_key=20)
 _CORE_GROUP = Group("Core Commands", sort_key=-20)
@@ -280,6 +286,47 @@ def _cmd_baseline(
     return ParsedCli(common=opts.to_common(), cmd=BaselineCmd(title=title, as_of=as_of))
 
 
+@_APP.command(
+    name="rollback",
+    group=_CORE_GROUP,
+    help="Roll back applied migrations automatically from ledger snapshots.",
+)
+def _cmd_rollback(
+    *,
+    steps: Annotated[
+        int | None, Parameter(help="Number of applied migrations to roll back (default: 1).")
+    ] = None,
+    to: Annotated[
+        str | None, Parameter(help="Target applied migration version to roll back down to.")
+    ] = None,
+    dry_run: Annotated[
+        bool, Parameter(negative="", help="Print planned rollback steps without executing DDL.")
+    ] = False,
+    allow_destructive: _AllowDestructive = False,
+    allow_breaking: _AllowBreaking = False,
+    verify_snapshot: Annotated[
+        bool,
+        Parameter(
+            name=(),
+            negative="--no-verify-snapshot",
+            help="Skip post-rollback pg_catalog canonical hash verification.",
+        ),
+    ] = True,
+    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
+) -> ParsedCli:
+    return ParsedCli(
+        common=opts.to_common(),
+        cmd=RollbackCmd(
+            steps=steps,
+            to=to,
+            dry_run=dry_run,
+            allow_destructive=allow_destructive,
+            allow_breaking=allow_breaking,
+            verify_snapshot=verify_snapshot,
+        ),
+    )
+
+
 @_MIGRATION_APP.command(
     name="new", help="Create an empty/data migration skeleton (no DB connection required)."
 )
@@ -294,17 +341,24 @@ def _cmd_migration_new(
 
 
 @_MIGRATION_APP.command(
-    name="render", help="Render a `pgm.Migration` Python value from current diff."
+    name="render",
+    help="Render a tamper-sealed JSON (default) or Python migration from current diff.",
 )
 def _cmd_migration_render(
     *,
     title: Annotated[str, Parameter(help="Human title for the rendered migration.")],
     out_dir: Annotated[
         Path | None,
-        Parameter(help="Optional directory to write `<version>_<slug>.py` into instead of stdout."),
+        Parameter(
+            help="Optional directory to write `<version>_<slug>.json` (or `.py`) instead of stdout."
+        ),
     ] = None,
     var_name: Annotated[
-        str | None, Parameter(help="Python variable name for the rendered migration.")
+        str | None, Parameter(help="Python variable name (implies --format python).")
+    ] = None,
+    output_format: Annotated[
+        MigrationFormat | None,
+        Parameter(name="--format", help="Output format: 'json' (default) or 'python'."),
     ] = None,
     offline: _OfflineFlag = False,
     rename: Annotated[
@@ -331,6 +385,7 @@ def _cmd_migration_render(
             title=title,
             out_dir=out_dir,
             var_name=var_name,
+            output_format=output_format,
             offline=offline,
             renames=rename,
             rename_tables=rename_table,

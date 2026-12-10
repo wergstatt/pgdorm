@@ -11,6 +11,7 @@ __all__ = [
     "ConstraintKind",
     "DependencyState",
     "GrantScope",
+    "MigrationFormat",
     "OnboardingPhase",
     "PkStrategy",
     "RoutineKind",
@@ -96,3 +97,8 @@ class AdoptOutputFormat(StrEnum):
     TEXT = "text"
     JSON = "json"
     SQL = "sql"
+
+
+class MigrationFormat(StrEnum):
+    JSON = "json"
+    PYTHON = "python"

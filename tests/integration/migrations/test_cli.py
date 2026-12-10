@@ -52,8 +52,16 @@ async def test_cli_end_to_end(
     assert rc == 0, err
     assert "[1]" in out
 
-    # 2. Render self-contained Python Migration value (stdout & --out-dir)
+    # 2. Render tamper-sealed JSON (default) and Python (--format python / --var-name) migrations
     rc, out, err = await _invoke(capsys, "migration", "render", "--title", "cli_init", *common)
+    assert rc == 0, err
+    rendered_mig = pgm.Migration.from_json(out)
+    assert rendered_mig.title == "cli_init"
+    assert rendered_mig.after_snapshot_hash is not None
+
+    rc, out, err = await _invoke(
+        capsys, "migration", "render", "--title", "cli_init", "--format", "python", *common
+    )
     assert rc == 0, err
     assert "_CLI_INIT = pgm.Migration(" in out
     assert "title='cli_init'" in out
@@ -63,7 +71,7 @@ async def test_cli_end_to_end(
         capsys, "migration", "render", "--title", "cli_init", "--out-dir", str(out_dir), *common
     )
     assert rc == 0, err
-    written = list(out_dir.glob("*_cli_init.py"))
+    written = list(out_dir.glob("*_cli_init.json"))
     assert len(written) == 1
     assert "Wrote " in out
 

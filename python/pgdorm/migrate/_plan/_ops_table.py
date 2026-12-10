@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
@@ -9,6 +9,7 @@ from pgdorm.migrate._catalog import (
     DdlColSpec,
     FkSnapshot,
     HazardLevel,
+    IrreversibleMigrationError,
     LockMode,
     MigrationError,
     MigrationHazard,
@@ -41,8 +42,22 @@ from pgdorm.migrate._plan._op_base import (
     uq_cols_key,
     with_table,
 )
+from pgdorm.migrate._plan._ops_misc import (
+    EnableRls,
+    SetComment,
+    SetTablePersistence,
+    SyncTypeTable,
+)
+from pgdorm.migrate._plan._serde import (
+    opt_str,
+    req_bool,
+    req_mapping,
+    req_str,
+    req_str_tuple,
+    require_before_table,
+)
 from pgdorm.migrate.enums import DependencyState
-from pgdorm.model import DdlFkSpec, PartitionBy
+from pgdorm.model import DdlFkSpec, JsonValue, PartitionBy
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -64,6 +79,18 @@ class CreateSchema(_BaseOp):
     schema: str
     if_not_exists: bool = True
 
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateSchema:
+        return cls(
+            schema=req_str(data, "schema"),
+            if_not_exists=req_bool(data, "if_not_exists", default=True),
+        )
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        if self.schema == snapshot.schema or self.schema in snapshot.schemas:
+            return snapshot
+        return replace(snapshot, schemas=tuple(sorted({*snapshot.schemas, self.schema})))
+
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
@@ -73,6 +100,24 @@ class CreateSchema(_BaseOp):
         ddl = RustCompiledDdl.create_schema(self.schema, if_not_exists=self.if_not_exists)
         return (self._step(ddl, f"Create schema {self.schema}", lock=LockMode.NONE),)
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[DropSchema, ...]:
+        if (
+            self.schema in ("public", before.schema)
+            or self.schema in before.schemas
+            or any((t.schema or before.schema) == self.schema for t in before.tables.values())
+        ):
+            return ()
+        return (DropSchema(schema=self.schema, if_exists=True, cascade=False),)
+
+
+def _schema_has_objects(before: SchemaSnapshot, schema: str) -> bool:
+    return (
+        any((t.schema or before.schema) == schema for t in before.tables.values())
+        or any(v.schema == schema for v in before.views)
+        or any(f.schema == schema for f in before.functions)
+        or any(tr.schema == schema for tr in before.triggers)
+    )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropSchema(_BaseOp):
@@ -80,6 +125,21 @@ class DropSchema(_BaseOp):
     schema: str
     if_exists: bool = True
     cascade: bool = False
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropSchema:
+        return cls(
+            schema=req_str(data, "schema"),
+            if_exists=req_bool(data, "if_exists", default=True),
+            cascade=req_bool(data, "cascade", default=False),
+        )
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        kept_schemas = tuple(s for s in snapshot.schemas if s != self.schema)
+        kept_tables = {
+            k: t for k, t in snapshot.tables.items() if (t.schema or snapshot.schema) != self.schema
+        }
+        return replace(snapshot, schemas=kept_schemas, tables=kept_tables)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return (
@@ -102,12 +162,27 @@ class DropSchema(_BaseOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[CreateSchema]:
+        if self.cascade and _schema_has_objects(before, self.schema):
+            raise IrreversibleMigrationError(
+                f"Cannot reverse 'drop_schema' CASCADE on {self.schema!r}: "
+                "schema contained objects whose cascaded dependents cannot be restored safely."
+            )
+        return (CreateSchema(schema=self.schema, if_not_exists=True),)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreateTable(_BaseOp):
     op_kind: ClassVar[str] = "create_table"
     table: TableSnapshot
     defer_fks: tuple[str, ...] = ()
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateTable:
+        return cls(
+            table=TableSnapshot.from_dict(req_mapping(data, "table")),
+            defer_fks=req_str_tuple(data, "defer_fks", default=()),
+        )
 
     @property
     def target_table(self) -> str | None:
@@ -199,6 +274,57 @@ class CreateTable(_BaseOp):
         ]
         return tuple(self._step(d, f"Create table {tbl.name}") for d in ddls)
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[DropTable]:
+        del before
+        return (DropTable(table=self.table.name, schema=self.table.schema, cascade=False),)
+
+
+def _has_cascade_dependents(before: SchemaSnapshot, tbl: TableSnapshot) -> bool:
+    eff_schema = tbl.schema or before.schema
+    for other in before.tables.values():
+        if other.name == tbl.name and (other.schema or before.schema) == eff_schema:
+            continue
+        other_schema = other.schema or before.schema
+        if any(
+            (fk.ref_schema or other_schema) == eff_schema and fk.ref_table == tbl.name
+            for fk in other.foreign_keys
+        ):
+            return True
+    return any(dep.table_name == tbl.name for dep in before.view_dependencies)
+
+
+def _restore_table_extras(
+    table: str, tbl: TableSnapshot
+) -> list[SetTablePersistence | SetComment | SyncTypeTable | EnableRls]:
+    extras: list[SetTablePersistence | SetComment | SyncTypeTable | EnableRls] = []
+    if tbl.unlogged:
+        extras.append(SetTablePersistence(table=table, unlogged=True))
+    if tbl.comment is not None:
+        extras.append(SetComment(kind="table", table=table, comment=tbl.comment))
+    for col in tbl.columns:
+        if col.comment is not None:
+            extras.append(
+                SetComment(kind="column", table=table, column=col.name, comment=col.comment)
+            )
+    if (
+        tbl.type_seeds
+        and len(pk_cols := tbl.pk_columns()) == 1
+        and (pk_col := tbl.column_map().get(pk_cols[0])) is not None
+    ):
+        extras.append(
+            SyncTypeTable(
+                table=table,
+                schema=tbl.schema,
+                pk_column=pk_col.name,
+                pk_pg_type=pk_col.pg_type,
+                seeds=tbl.type_seeds,
+                prune=False,
+            )
+        )
+    if tbl.rls_enabled:
+        extras.append(EnableRls(table=table, force=tbl.rls_forced))
+    return extras
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropTable(_TableOp):
@@ -206,6 +332,14 @@ class DropTable(_TableOp):
     table: str
     schema: str | None = None
     cascade: bool = False
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropTable:
+        return cls(
+            table=req_str(data, "table"),
+            schema=opt_str(data, "schema"),
+            cascade=req_bool(data, "cascade", default=False),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         require_table(snapshot, self.table, self.op_kind, schema=self.schema)
@@ -239,6 +373,22 @@ class DropTable(_TableOp):
         eff, bare = split_table(self.table, ctx.schema, self.schema)
         ddl = RustCompiledDdl.drop_table(eff, bare, cascade=self.cascade)
         return (self._step(ddl, f"Drop table {bare}", hazard=HazardLevel.DESTRUCTIVE, retry=True),)
+
+    def reverse(
+        self, before: SchemaSnapshot
+    ) -> tuple[CreateTable | SetTablePersistence | SetComment | SyncTypeTable | EnableRls, ...]:
+        tbl = require_before_table(before, self.table, self.op_kind, schema=self.schema)
+        if tbl.policies:
+            raise IrreversibleMigrationError(
+                f"Cannot reverse 'drop_table' on {self.table!r}: RLS policy expressions "
+                f"{list(tbl.policies)!r} are not stored in TableSnapshot."
+            )
+        if self.cascade and _has_cascade_dependents(before, tbl):
+            raise IrreversibleMigrationError(
+                f"Cannot reverse 'drop_table' CASCADE on {self.table!r}: "
+                "incoming foreign keys or views were cascaded."
+            )
+        return (CreateTable(table=tbl), *_restore_table_extras(self.table, tbl))
 
 
 def _rewrite_renamed_table_snapshot(
@@ -279,6 +429,14 @@ class RenameTable(_BaseOp):
     old_name: str
     new_name: str
     schema: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> RenameTable:
+        return cls(
+            old_name=req_str(data, "old_name"),
+            new_name=req_str(data, "new_name"),
+            schema=opt_str(data, "schema"),
+        )
 
     @property
     def target_table(self) -> str | None:
@@ -342,6 +500,10 @@ class RenameTable(_BaseOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[RenameTable]:
+        del before
+        return (RenameTable(old_name=self.new_name, new_name=self.old_name, schema=self.schema),)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameConstraint(_TableOp):
@@ -349,6 +511,14 @@ class RenameConstraint(_TableOp):
     table: str
     old_name: str
     new_name: str
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> RenameConstraint:
+        return cls(
+            table=req_str(data, "table"),
+            old_name=req_str(data, "old_name"),
+            new_name=req_str(data, "new_name"),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -417,6 +587,10 @@ class RenameConstraint(_TableOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[RenameConstraint]:
+        del before
+        return (RenameConstraint(table=self.table, old_name=self.new_name, new_name=self.old_name),)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameIndex(_TableOp):
@@ -424,6 +598,14 @@ class RenameIndex(_TableOp):
     table: str
     old_name: str
     new_name: str
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> RenameIndex:
+        return cls(
+            table=req_str(data, "table"),
+            old_name=req_str(data, "old_name"),
+            new_name=req_str(data, "new_name"),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -464,6 +646,10 @@ class RenameIndex(_TableOp):
                 retry=True,
             ),
         )
+
+    def reverse(self, before: SchemaSnapshot) -> tuple[RenameIndex]:
+        del before
+        return (RenameIndex(table=self.table, old_name=self.new_name, new_name=self.old_name),)
 
 
 def _rename_table_column_refs(tbl: TableSnapshot, old: str, new: str) -> TableSnapshot:
@@ -527,6 +713,15 @@ class RenameColumn(_TableOp):
     old_name: str
     new_name: str
     schema: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> RenameColumn:
+        return cls(
+            table=req_str(data, "table"),
+            old_name=req_str(data, "old_name"),
+            new_name=req_str(data, "new_name"),
+            schema=opt_str(data, "schema"),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         eff_schema, bare = split_table(self.table, snapshot.schema, self.schema)
@@ -597,3 +792,7 @@ class RenameColumn(_TableOp):
                 retry=True,
             ),
         )
+
+    def reverse(self, before: SchemaSnapshot) -> tuple[RenameColumn]:
+        del before
+        return (replace(self, old_name=self.new_name, new_name=self.old_name),)

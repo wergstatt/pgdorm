@@ -15,6 +15,7 @@ from pgdorm.migrate._plan import (
     apply_ops,
     compile_plan,
     diff_snapshots,
+    verify_migration_chain,
 )
 
 
@@ -152,6 +153,7 @@ def plan_offline(
     rename_tables: Sequence[str] = (),
 ) -> MigrationPlan:
     """Replay ``app.migrations`` in memory from empty and diff against ``app.tables``."""
+    verify_migration_chain(app.migrations)
     current = SchemaSnapshot(schema=schema, tables=frozendict())
     for mig in app.migrations:
         current = apply_ops(current, mig.ops)
@@ -168,4 +170,5 @@ def plan_offline(
     ops = apply_rename_overrides(
         diff_snapshots(current, target), renames=renames, rename_tables=rename_tables
     )
+    # Offline plans omit snapshot hashes because PG canonicalization and live extensions need a DB.
     return compile_plan(ops, schema=schema, title=title, online=app.online)

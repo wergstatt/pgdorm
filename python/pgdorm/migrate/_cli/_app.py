@@ -19,10 +19,10 @@ from pgdorm.migrate._assimilate import (
 )
 from pgdorm.migrate._catalog import MigrationError, introspect_schema, introspect_schemas
 from pgdorm.migrate._cli._commands import (
+    render_migration_output,
     run_app_command,
     run_init_command,
     run_new_command,
-    write_migration_file,
 )
 from pgdorm.migrate._cli._config import import_migration_app, load_pyproject_config
 from pgdorm.migrate._cli._format import format_plan
@@ -43,7 +43,7 @@ from pgdorm.migrate._cli._types import (
     ScaffoldCmd,
     StandaloneCmd,
 )
-from pgdorm.migrate._plan import MigrationApp, render_python_migration
+from pgdorm.migrate._plan import MigrationApp
 from pgdorm.runtime import Pool, doctor
 lazy from pgdorm.migrate._cli._parser import parse_cli_args
 
@@ -237,10 +237,7 @@ def _run_offline_app(
         renames=cmd.renames,
         rename_tables=cmd.rename_tables,
     )
-    rendered = render_python_migration(plan, var_name=cmd.var_name)
-    return _emit_result(
-        write_migration_file(cmd.out_dir, plan.slug, rendered, suffix=format_rename_hints(plan.ops))
-    )
+    return _emit_result(render_migration_output(plan, cmd))
 
 
 async def _run_online_app(

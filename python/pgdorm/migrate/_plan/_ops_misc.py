@@ -1,12 +1,14 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, NoReturn
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, create_extension_ddl
 from pgdorm.enums import _require_enum
 from pgdorm.migrate._catalog import (
     HazardLevel,
+    IrreversibleMigrationError,
     LockMode,
+    MigrationError,
     MigrationHazard,
     MigrationStep,
     PythonAction,
@@ -29,9 +31,31 @@ from pgdorm.migrate._plan._op_base import (
     split_table,
     with_table,
 )
+from pgdorm.migrate._plan._serde import (
+    lookup_before_table,
+    opt_str,
+    req_bool,
+    req_enum,
+    req_str,
+    req_str_default,
+    req_str_pairs,
+    require_before_column,
+    require_before_table,
+)
 from pgdorm.migrate.enums import GrantScope
-from pgdorm.model import EXTENSION_SCHEMA, SchemaLintError
+from pgdorm.model import EXTENSION_SCHEMA, JsonValue, SchemaLintError
 from pgdorm.runtime import Transaction
+
+type _CommentKind = Literal["schema", "table", "column", "view", "materialized_view"]
+_COMMENT_KINDS: frozendict[str, _CommentKind] = frozendict(
+    {
+        "schema": "schema",
+        "table": "table",
+        "column": "column",
+        "view": "view",
+        "materialized_view": "materialized_view",
+    }
+)
 
 
 def check_type_table_immutability(
@@ -77,6 +101,17 @@ class SyncTypeTable(_TableOp):
     pk_pg_type: str
     seeds: tuple[tuple[str, str], ...]
     prune: bool = False
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> SyncTypeTable:
+        return cls(
+            table=req_str(data, "table"),
+            schema=opt_str(data, "schema"),
+            pk_column=req_str(data, "pk_column"),
+            pk_pg_type=req_str(data, "pk_pg_type"),
+            seeds=req_str_pairs(data, "seeds"),
+            prune=req_bool(data, "prune", default=False),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind, schema=self.schema)
@@ -142,6 +177,12 @@ class SyncTypeTable(_TableOp):
             )
         return tuple(steps)
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[SyncTypeTable, ...]:
+        tbl = require_before_table(before, self.table, self.op_kind, schema=self.schema)
+        if tbl.type_seeds == self.seeds or not tbl.type_seeds:
+            return ()
+        return (replace(self, seeds=tbl.type_seeds, prune=True),)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class BackfillEnumFkSpec:
@@ -166,6 +207,18 @@ class BackfillEnumFk(_TableOp):
     type_pk: str
     schema: str | None = None
     type_schema: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> BackfillEnumFk:
+        return cls(
+            table=req_str(data, "table"),
+            fk_col=req_str(data, "fk_col"),
+            old_col=req_str(data, "old_col"),
+            type_table=req_str(data, "type_table"),
+            type_pk=req_str(data, "type_pk"),
+            schema=opt_str(data, "schema"),
+            type_schema=opt_str(data, "type_schema"),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         require_table(snapshot, self.table, self.op_kind, schema=self.schema)
@@ -217,11 +270,22 @@ class BackfillEnumFk(_TableOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> NoReturn:
+        del before
+        raise IrreversibleMigrationError(
+            f"Operation 'backfill_enum_fk' on {self.table}.{self.fk_col} mutates row values "
+            "and cannot be rolled back automatically."
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AnalyzeTable(_TableOp):
     op_kind: ClassVar[str] = "analyze_table"
     table: str
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> AnalyzeTable:
+        return cls(table=req_str(data, "table"))
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff, bare = split_table(self.table, ctx.schema)
@@ -229,6 +293,10 @@ class AnalyzeTable(_TableOp):
         return (
             self._step(ddl, f"Analyze {bare}", lock=LockMode.SHARE_UPDATE_EXCLUSIVE, retry=True),
         )
+
+    def reverse(self, before: SchemaSnapshot) -> tuple[()]:
+        del before
+        return ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -250,6 +318,16 @@ class RepackTable(_TableOp):
     using_index: str | None = None
     analyze: bool = True
     schema: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> RepackTable:
+        return cls(
+            table=req_str(data, "table"),
+            concurrently=req_bool(data, "concurrently", default=True),
+            using_index=opt_str(data, "using_index"),
+            analyze=req_bool(data, "analyze", default=True),
+            schema=opt_str(data, "schema"),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         require_table(snapshot, self.table, self.op_kind, schema=self.schema)
@@ -307,12 +385,27 @@ class RepackTable(_TableOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[()]:
+        del before
+        return ()
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class EnableRls(_TableOp):
     op_kind: ClassVar[str] = "enable_rls"
     table: str
     force: bool = True
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> EnableRls:
+        return cls(table=req_str(data, "table"), force=req_bool(data, "force", default=True))
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        if (tbl := lookup_before_table(snapshot, self.table)) is None:
+            return snapshot
+        return with_table(
+            snapshot, replace(tbl, rls_enabled=True, rls_forced=tbl.rls_forced or self.force)
+        )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff, bare = split_table(self.table, ctx.schema)
@@ -335,6 +428,83 @@ class EnableRls(_TableOp):
             )
         return tuple(steps)
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[DisableRls, ...]:
+        tbl = lookup_before_table(before, self.table)
+        need_disable = True if tbl is None else not tbl.rls_enabled
+        need_no_force = self.force and (True if tbl is None else not tbl.rls_forced)
+        if not need_disable and not need_no_force:
+            return ()
+        return (DisableRls(table=self.table, disable=need_disable, no_force=need_no_force),)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DisableRls(_TableOp):
+    op_kind: ClassVar[str] = "disable_rls"
+    table: str
+    disable: bool = True
+    no_force: bool = True
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> DisableRls:
+        return cls(
+            table=req_str(data, "table"),
+            disable=req_bool(data, "disable", default=True),
+            no_force=req_bool(data, "no_force", default=True),
+        )
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        if (tbl := lookup_before_table(snapshot, self.table)) is None:
+            return snapshot
+        return with_table(
+            snapshot,
+            replace(
+                tbl,
+                rls_enabled=False if self.disable else tbl.rls_enabled,
+                rls_forced=False if self.no_force else tbl.rls_forced,
+            ),
+        )
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        del is_new_table
+        return (
+            hazard(
+                HazardLevel.BREAKING,
+                "disable_rls",
+                self.table,
+                f"Disabling row-level security on {self.table!r} exposes previously filtered rows.",
+                "Verify tenant isolation or pass allow_breaking=True.",
+            ),
+        )
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff, bare = split_table(self.table, ctx.schema)
+        steps: list[MigrationStep] = []
+        if self.no_force:
+            steps.append(
+                self._step(
+                    RustCompiledDdl.disable_rls(eff, bare, no_force=True),
+                    f"Remove FORCE RLS on {bare}",
+                    hazard=HazardLevel.BREAKING,
+                    retry=True,
+                )
+            )
+        if self.disable:
+            steps.append(
+                self._step(
+                    RustCompiledDdl.disable_rls(eff, bare, no_force=False),
+                    f"Disable RLS on {bare}",
+                    hazard=HazardLevel.BREAKING,
+                    retry=True,
+                )
+            )
+        return tuple(steps)
+
+    def reverse(self, before: SchemaSnapshot) -> tuple[EnableRls, ...]:
+        tbl = lookup_before_table(before, self.table)
+        if tbl is not None and tbl.rls_enabled:
+            return (EnableRls(table=self.table, force=tbl.rls_forced and self.no_force),)
+        return ()
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreatePolicy(_TableOp):
@@ -343,6 +513,21 @@ class CreatePolicy(_TableOp):
     name: str
     using_sql: str
     with_check_sql: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreatePolicy:
+        return cls(
+            table=req_str(data, "table"),
+            name=req_str(data, "name"),
+            using_sql=req_str(data, "using_sql"),
+            with_check_sql=opt_str(data, "with_check_sql"),
+        )
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        if (tbl := lookup_before_table(snapshot, self.table)) is None:
+            return snapshot
+        policies = tuple(sorted({*tbl.policies, self.name}))
+        return with_table(snapshot, replace(tbl, policies=policies))
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.name, self.table)
@@ -363,6 +548,64 @@ class CreatePolicy(_TableOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[DropPolicy]:
+        del before
+        return (DropPolicy(table=self.table, name=self.name, if_exists=True),)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropPolicy(_TableOp):
+    op_kind: ClassVar[str] = "drop_policy"
+    table: str
+    name: str
+    if_exists: bool = True
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropPolicy:
+        return cls(
+            table=req_str(data, "table"),
+            name=req_str(data, "name"),
+            if_exists=req_bool(data, "if_exists", default=True),
+        )
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        if (tbl := lookup_before_table(snapshot, self.table)) is None:
+            return snapshot
+        return with_table(
+            snapshot, replace(tbl, policies=tuple(p for p in tbl.policies if p != self.name))
+        )
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        del is_new_table
+        return (
+            hazard(
+                HazardLevel.BREAKING,
+                "drop_policy",
+                self.table,
+                f"Dropping RLS policy {self.name!r} on {self.table!r} changes row visibility.",
+                "Verify tenant isolation or pass allow_breaking=True.",
+            ),
+        )
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff, bare = split_table(self.table, ctx.schema)
+        ddl = RustCompiledDdl.drop_policy(eff, bare, self.name, if_exists=self.if_exists)
+        return (
+            self._step(
+                ddl,
+                f"Drop RLS policy {self.name} on {bare}",
+                hazard=HazardLevel.BREAKING,
+                retry=True,
+            ),
+        )
+
+    def reverse(self, before: SchemaSnapshot) -> NoReturn:
+        del before
+        raise IrreversibleMigrationError(
+            f"Operation 'drop_policy' ({self.name!r} on {self.table!r}) is irreversible "
+            "because policy USING/WITH CHECK expressions are not stored in SchemaSnapshot."
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class GrantSchema(_BaseOp):
@@ -374,6 +617,14 @@ class GrantSchema(_BaseOp):
     def __post_init__(self) -> None:
         _require_enum(self.scope, GrantScope, param="scope")
 
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> GrantSchema:
+        return cls(
+            schema=req_str(data, "schema"),
+            role=req_str(data, "role"),
+            scope=req_enum(data, "scope", GrantScope, default=GrantScope.SCHEMA_USAGE),
+        )
+
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         ddl = RustCompiledDdl.grant_schema(self.schema, self.role, self.scope)
         return (
@@ -381,6 +632,57 @@ class GrantSchema(_BaseOp):
                 ddl, f"Grant {self.scope} on {self.schema} to {self.role}", lock=LockMode.NONE
             ),
         )
+
+    def reverse(self, before: SchemaSnapshot) -> tuple[RevokeSchema]:
+        del before
+        return (RevokeSchema(schema=self.schema, role=self.role, scope=self.scope),)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RevokeSchema(_BaseOp):
+    op_kind: ClassVar[str] = "revoke_schema"
+    schema: str
+    role: str
+    scope: GrantScope = GrantScope.SCHEMA_USAGE
+
+    def __post_init__(self) -> None:
+        _require_enum(self.scope, GrantScope, param="scope")
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> RevokeSchema:
+        return cls(
+            schema=req_str(data, "schema"),
+            role=req_str(data, "role"),
+            scope=req_enum(data, "scope", GrantScope, default=GrantScope.SCHEMA_USAGE),
+        )
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        del is_new_table
+        return (
+            hazard(
+                HazardLevel.BREAKING,
+                "revoke_schema",
+                None,
+                f"Revoking {self.scope} on {self.schema!r} from {self.role!r} blocks access.",
+                "Verify active roles or pass allow_breaking=True.",
+            ),
+        )
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        del ctx
+        ddl = RustCompiledDdl.revoke_schema(self.schema, self.role, self.scope)
+        return (
+            self._step(
+                ddl,
+                f"Revoke {self.scope} on {self.schema} from {self.role}",
+                lock=LockMode.NONE,
+                hazard=HazardLevel.BREAKING,
+            ),
+        )
+
+    def reverse(self, before: SchemaSnapshot) -> tuple[GrantSchema]:
+        del before
+        return (GrantSchema(schema=self.schema, role=self.role, scope=self.scope),)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -391,6 +693,16 @@ class DropSequence(_BaseOp):
     table: str | None = None
     column: str | None = None
     if_exists: bool = True
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropSequence:
+        return cls(
+            name=req_str(data, "name"),
+            seq_schema=opt_str(data, "seq_schema"),
+            table=opt_str(data, "table"),
+            column=opt_str(data, "column"),
+            if_exists=req_bool(data, "if_exists", default=True),
+        )
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
@@ -407,12 +719,26 @@ class DropSequence(_BaseOp):
         ddl = RustCompiledDdl.drop_sequence(target_schema, self.name, self.if_exists)
         return (self._step(ddl, f"Drop sequence {target_schema}.{self.name}", retry=True),)
 
+    def reverse(self, before: SchemaSnapshot) -> NoReturn:
+        del before
+        raise IrreversibleMigrationError(
+            f"Operation 'drop_sequence' ({self.name!r}) is irreversible because sequence "
+            "definitions and runtime values are not captured in SchemaSnapshot."
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetTablePersistence(_TableOp):
     op_kind: ClassVar[str] = "set_table_persistence"
     table: str
     unlogged: bool
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> SetTablePersistence:
+        return cls(
+            table=req_str(data, "table"),
+            unlogged=req_bool(data, "unlogged", default=False),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -454,14 +780,34 @@ class SetTablePersistence(_TableOp):
         level = HazardLevel.DESTRUCTIVE if self.unlogged else HazardLevel.LOCK_SENSITIVE
         return (self._step(ddl, f"Set table {bare} to {mode}", hazard=level),)
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[SetTablePersistence, ...]:
+        tbl = lookup_before_table(before, self.table)
+        prev = tbl.unlogged if tbl is not None else (not self.unlogged)
+        if prev == self.unlogged:
+            return ()
+        return (SetTablePersistence(table=self.table, unlogged=prev),)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetComment(_BaseOp):
     op_kind: ClassVar[str] = "set_comment"
-    kind: Literal["schema", "table", "column", "view", "materialized_view"]
+    kind: _CommentKind
     table: str | None = None
     column: str | None = None
     comment: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> SetComment:
+        raw_kind = req_str(data, "kind")
+        kind = _COMMENT_KINDS.get(raw_kind)
+        if kind is None:
+            raise MigrationError(f"Invalid comment target kind: {raw_kind!r}")
+        return cls(
+            kind=kind,
+            table=opt_str(data, "table"),
+            column=opt_str(data, "column"),
+            comment=opt_str(data, "comment"),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         if self.kind == "schema" or self.table is None:
@@ -500,6 +846,26 @@ class SetComment(_BaseOp):
         action = "Set" if self.comment is not None else "Clear"
         return (self._step(ddl, f"{action} comment on {self.kind} {target}"),)
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[SetComment, ...]:
+        if self.kind in ("view", "materialized_view"):
+            raise IrreversibleMigrationError(
+                f"Cannot reverse 'set_comment' on {self.kind}: prior comment is not stored."
+            )
+        if self.kind == "schema" or self.table is None:
+            prev = before.schema_comment
+        elif self.kind == "table":
+            prev = require_before_table(before, self.table, self.op_kind).comment
+        else:
+            if self.column is None:
+                raise IrreversibleMigrationError(
+                    "Cannot reverse column 'set_comment': column name is missing."
+                )
+            _, col = require_before_column(before, self.table, self.column, self.op_kind)
+            prev = col.comment
+        if prev == self.comment:
+            return ()
+        return (SetComment(kind=self.kind, table=self.table, column=self.column, comment=prev),)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RunPython(_BaseOp):
@@ -507,6 +873,15 @@ class RunPython(_BaseOp):
     name: str
     fn: Callable[[Transaction], Awaitable[None]]
     target_table: str | None = None
+    reverse_fn: Callable[[Transaction], Awaitable[None]] | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> NoReturn:
+        del data
+        raise MigrationError(
+            "Cannot deserialize 'run_python' op from structural JSON; author Python migrations "
+            "with `pgdorm migration new` or pass local `migrations=` to `rollback_schema()`."
+        )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         return (
@@ -520,6 +895,14 @@ class RunPython(_BaseOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[RunPython]:
+        del before
+        if self.reverse_fn is None:
+            raise IrreversibleMigrationError(
+                f"RunPython {self.name!r} has no reverse_fn and cannot be rolled back."
+            )
+        return (replace(self, name=f"reverse_{self.name}", fn=self.reverse_fn, reverse_fn=self.fn),)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreateExtension(_BaseOp):
@@ -529,12 +912,23 @@ class CreateExtension(_BaseOp):
     name: str
     schema: str = EXTENSION_SCHEMA
 
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateExtension:
+        return cls(
+            name=req_str(data, "name"),
+            schema=req_str_default(data, "schema", default=EXTENSION_SCHEMA),
+        )
+
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         return replace(snapshot, extensions=tuple(sorted({*snapshot.extensions, self.name})))
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         ddl = create_extension_ddl(self.name, self.schema)
         return (self._step(ddl, f"Create extension {self.name}", lock=LockMode.NONE),)
+
+    def reverse(self, before: SchemaSnapshot) -> tuple[()]:
+        del before
+        return ()
 
 
 def extension_ops(current: SchemaSnapshot, desired: SchemaSnapshot) -> list[CreateExtension]:
