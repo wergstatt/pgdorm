@@ -21,6 +21,7 @@ from pgdorm.query._compile_dml import (
     compile_insert_many,
     compile_merge,
     compile_update,
+    cti_ancestors,
 )
 from pgdorm.query._compile_select import (
     and_filter,
@@ -123,6 +124,9 @@ def _visit_select(
                 _visit_select(sub, bound, seen, order)
     for sub in getattr(node._filter, "_subqueries", ()):
         _visit_select(sub, bound, seen, order)
+    if isinstance(node._projection, SelectedExprs):
+        for sub in node._projection.subqueries:
+            _visit_node(sub, bound, seen, order)
 
 
 def _visit_node(
@@ -770,6 +774,9 @@ def _collect_select_not_null(
         _collect_expr_subqueries_not_null(sj.predicate, out, seen)
     for expr in (node._filter, node._having, node._qualify):
         _collect_expr_subqueries_not_null(expr, out, seen)
+    if isinstance(node._projection, SelectedExprs):
+        for sub in node._projection.subqueries:
+            _collect_stmt_not_null(sub, out, seen)
 
 
 def _collect_dml_sources_not_null(
@@ -778,8 +785,9 @@ def _collect_dml_sources_not_null(
     for src in srcs:
         if isinstance(src, Cte):
             _collect_cte_not_null(src, out, seen)
-        elif isinstance(src, type) and issubclass(src, Table):
-            _record_table_not_null(out, src)
+        elif hasattr(src, "__pg_table__"):
+            # typing-boundary: __pg_table__ sentinel narrows Table or TableAlias to AnyTable
+            _record_table_not_null(out, src)  # ty: ignore[invalid-argument-type]
 
 
 def _collect_merge_not_null(
@@ -821,6 +829,8 @@ def _collect_stmt_not_null(node: object, out: dict[str, tuple[str, ...]], seen: 
             | Delete(_table=tbl, _using_tables=srcs, _filter=flt)
         ):
             _record_table_not_null(out, tbl)
+            for anc, _ in cti_ancestors(tbl):
+                _record_table_not_null(out, anc)
             _collect_dml_sources_not_null(srcs, out, seen)
             _collect_expr_subqueries_not_null(flt, out, seen)
         case Merge():

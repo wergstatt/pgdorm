@@ -574,6 +574,16 @@ def _require_opt_str(mapping: Mapping[str, object], key: str) -> str | None:
     return val
 
 
+def _require_opt_nonempty_str(mapping: Mapping[str, object], key: str) -> str | None:
+    val = _require_opt_str(mapping, key)
+    if val is None:
+        return None
+    trimmed = val.strip()
+    if not trimmed:
+        raise ValueError(f"{key!r} must be a non-empty string or null")
+    return trimmed
+
+
 def _require_int(mapping: Mapping[str, object], key: str) -> int:
     val = mapping.get(key)
     if isinstance(val, bool) or not isinstance(val, int):
@@ -689,8 +699,8 @@ def _parse_query(item: Mapping[str, object]) -> SqlQueryCoverage:
         hit_mask=hit_mask,
         hit_counts=hit_counts,
         executions=executions,
-        unprobeable_reason=_require_opt_str(item, "unprobeable_reason"),
-        unprobeable_ack_reason=_require_opt_str(item, "unprobeable_ack_reason"),
+        unprobeable_reason=_require_opt_nonempty_str(item, "unprobeable_reason"),
+        unprobeable_ack_reason=_require_opt_nonempty_str(item, "unprobeable_ack_reason"),
         probe_errors=tuple(sorted(set(_require_str_tuple(item, "probe_errors")))),
         probe_sql=_require_opt_str(item, "probe_sql"),
         probe_timing=_require_opt_str(item, "probe_timing"),

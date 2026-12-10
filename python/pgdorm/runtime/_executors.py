@@ -49,13 +49,13 @@ from pgdorm.query import select as build_select
 from pgdorm.runtime._sql_cov import _STATE, finish_probe, prepare_query_probe
 
 _GET_TEMPLATE_CACHE: WeakKeyDictionary[
-    type[Table], tuple[ColBase, dict[str | None, RustCompiledQuery]]
+    type[Table], tuple[ColBase, Select[object], dict[str | None, RustCompiledQuery]]
 ] = WeakKeyDictionary()
 
 
 def get_pk_template[T: Table](
     table: type[T], search_path: str | None
-) -> tuple[ColBase, RustCompiledQuery]:
+) -> tuple[ColBase, Select[object], RustCompiledQuery]:
     entry = _GET_TEMPLATE_CACHE.get(table)
     if entry is None:
         pk_cols = [c for c in table.__pg_columns__.values() if c.primary_key]
@@ -64,17 +64,19 @@ def get_pk_template[T: Table](
                 f"{table.__name__} has {len(pk_cols)} primary key columns; "
                 "get() requires a single-column primary key"
             )
-        entry = (pk_cols[0], {})
-        _GET_TEMPLATE_CACHE[table] = entry
-    pk_col, by_schema = entry
-    tmpl = by_schema.get(search_path)
-    if tmpl is None:
+        pk_col = pk_cols[0]
         pred: Expr[bool] = Expr(
             RustExpr.binary(pk_col._rust_col(), "=", RustExpr.param_slot("pk", pk_col.rust_pg_type))
         )
-        tmpl = compile_statement(build_select(table).where(pred), search_path=search_path)
+        stmt: Select[object] = build_select(table).where(pred)
+        entry = (pk_col, stmt, {})
+        _GET_TEMPLATE_CACHE[table] = entry
+    pk_col, stmt, by_schema = entry
+    tmpl = by_schema.get(search_path)
+    if tmpl is None:
+        tmpl = compile_statement(stmt, search_path=search_path)
         by_schema[search_path] = tmpl
-    return pk_col, tmpl
+    return pk_col, stmt, tmpl
 
 
 def pick_one[R](rows: Sequence[R]) -> R:
@@ -258,11 +260,11 @@ class _ReadExecutor:
         return await self._exec_one_or_none(stmt)
 
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None:
-        pk_col, tmpl = get_pk_template(table, self._search_path)
+        pk_col, stmt, tmpl = get_pk_template(table, self._search_path)
         compiled = tmpl.bind_slots({"pk": pk_col._bind_value(pk_value)})
         pending = None
         if _STATE.active:
-            compiled, pending = prepare_query_probe(None, compiled, extra_tables=(table,))
+            compiled, pending = prepare_query_probe(stmt, compiled)
         rows: list[T] = await self._fetch_compiled(compiled, hydrate_cls=table)
         if pending is not None:
             finish_probe(pending)

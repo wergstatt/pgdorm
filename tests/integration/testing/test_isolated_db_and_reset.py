@@ -111,3 +111,49 @@ async def test_isolated_db_and_teardown_connection_leak_warning(pg_info: PgConta
     # Empty reset_tables returns [] cleanly.
     async with isolated_db(pg_info.dsn, tables=(SpeciesType,)) as db:
         assert await reset_tables(db, SpeciesType) == []
+
+
+async def test_isolated_db_connect_failure_drops_database_and_reset_tables_sql_cov(
+    pg_info: PgContainerInfo,
+) -> None:
+    if pg_info.is_external or pg_info.pgbouncer:
+        pytest.skip("isolated_db cleanup test requires direct local container")
+
+    import importlib
+
+    from pgdorm.migrate._catalog import PgNamespace
+    from pgdorm.testing import SqlCoverageRecorder
+    from tests.test_support.pg_catalog import PgDatabase
+
+    testing_mod = importlib.import_module("pgdorm.testing")
+
+    async with await pg.Pool.connect(pg_info.dsn, max_size=2) as admin:
+        before_dbs = {
+            row[0] for row in await admin.all(pg.select(PgDatabase).columns(PgDatabase.datname))
+        }
+        with pytest.raises(TypeError, match="max_size"):
+            async with isolated_db(pg_info.dsn, max_size=-1):
+                pass  # pragma: no cover
+        after_dbs = {
+            row[0] for row in await admin.all(pg.select(PgDatabase).columns(PgDatabase.datname))
+        }
+        assert after_dbs == before_dbs
+
+        # Schema fallback cleanup when Pool.connect fails after CREATE SCHEMA.
+        bad_schema = "t_connect_fail_cleanup"
+        bad_cfg = testing_mod._IsolationConfig(max_size=-1)
+        with pytest.raises(TypeError, match="max_size"):
+            async with testing_mod._open_isolated_schema(admin, pg_info.dsn, bad_schema, bad_cfg):
+                pass  # pragma: no cover
+        remaining = await admin.all(pg.select(PgNamespace).where(PgNamespace.nspname == bad_schema))
+        assert remaining == []
+
+    # reset_tables under active SqlCoverageRecorder records zero probe errors or unack skips.
+    async with isolated_db(pg_info.dsn, tables=(Region, SpeciesType, LoyaltyTierType, Guest)) as db:
+        await db.insert(Region(code="AF", name="Africa"))
+        with SqlCoverageRecorder(sources=("pgdorm.testing",)) as cov:
+            cleared = await reset_tables(db, Region, SpeciesType, LoyaltyTierType, Guest)
+        assert cleared == ["guest", "region"]
+        report = cov.report()
+        assert report.probe_error_queries == ()
+        assert report.unacknowledged_unprobeable_queries == ()

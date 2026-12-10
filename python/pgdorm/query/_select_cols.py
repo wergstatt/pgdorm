@@ -81,8 +81,7 @@ def _require_unfiltered_reason(reason: str) -> str:
 
 
 def _require_unprobeable_reason(reason: str) -> str:
-    trimmed = reason.strip()
-    if not trimmed:
+    if not isinstance(reason, str) or not (trimmed := reason.strip()):
         raise QueryBuildError("allow_unprobeable requires a non-empty reason")
     return trimmed
 
@@ -313,6 +312,7 @@ class SelectedCols:
 class SelectedExprs:
     exprs: tuple[tuple[RustExpr, str | None], ...]
     meta: tuple[tuple[str | None, str | None], ...] = ()
+    subqueries: tuple[object, ...] = ()
 
 
 type Projection = AllTableCols | SelectedCols | SelectedExprs

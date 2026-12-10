@@ -1,5 +1,5 @@
 from dataclasses import replace
-from typing import assert_never
+from typing import Self, assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr
 from pgdorm.enums import SetOpKind
@@ -395,9 +395,15 @@ class _SubqueryExpr[T](Expr[T]):
         *,
         subqueries: tuple[Select[object], ...],
         pg_type: str | None = None,
+        alias: str | None = None,
     ) -> None:
-        super().__init__(rust, pg_type=pg_type)
+        super().__init__(rust, pg_type=pg_type, alias=alias)
         self._subqueries = subqueries
+
+    def alias(self, name: str) -> Self:
+        return type(self)(
+            self._rust, subqueries=self._subqueries, pg_type=self._pg_type, alias=name
+        )
 
 
 class ScalarExpr[T](_SubqueryExpr[T]):

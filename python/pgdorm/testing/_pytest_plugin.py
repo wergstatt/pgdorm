@@ -277,6 +277,23 @@ def pytest_configure(config: pytest.Config) -> None:
     config.stash[_STATE_KEY] = _PluginState(options, recorder, is_worker=is_worker)
 
 
+def _worker_id(node: object) -> str:
+    gateway: object = getattr(node, "gateway", None)
+    return str(getattr(gateway, "id", "unknown"))
+
+
+def _ingest_worker_payload(state: _PluginState, worker_id: str, payload: object) -> None:
+    if not isinstance(payload, Mapping):
+        state.incomplete_workers.append(
+            f"{worker_id}: malformed SQL coverage payload ({type(payload).__name__})"
+        )
+        return
+    try:
+        state.worker_reports.append(SqlCoverageReport.from_payload(payload))
+    except (ValueError, TypeError) as exc:
+        state.incomplete_workers.append(f"{worker_id}: invalid SQL coverage payload ({exc})")
+
+
 @pytest.hookimpl(optionalhook=True)
 def pytest_testnodedown(node: object, error: object) -> None:
     config: object = getattr(node, "config", None)
@@ -285,15 +302,11 @@ def pytest_testnodedown(node: object, error: object) -> None:
     state = config.stash.get(_STATE_KEY, None)
     if state is None:
         return
+    worker_id = _worker_id(node)
     workeroutput: object = getattr(node, "workeroutput", None)
-    payload: object = (
-        workeroutput.get(_XDIST_PAYLOAD_KEY) if isinstance(workeroutput, Mapping) else None
-    )
-    if isinstance(payload, Mapping):
-        state.worker_reports.append(SqlCoverageReport.from_payload(payload))
-    elif error is not None:
-        gateway: object = getattr(node, "gateway", None)
-        worker_id = str(getattr(gateway, "id", "unknown"))
+    if isinstance(workeroutput, Mapping) and _XDIST_PAYLOAD_KEY in workeroutput:
+        _ingest_worker_payload(state, worker_id, workeroutput[_XDIST_PAYLOAD_KEY])
+    if error is not None:
         state.incomplete_workers.append(f"{worker_id}: {error}")
 
 

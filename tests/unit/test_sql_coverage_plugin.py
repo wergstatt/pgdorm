@@ -558,3 +558,120 @@ def test_pytest11_shim_does_not_import_pgdorm_eagerly() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
+
+
+def test_plugin_xdist_fail_closed_on_crashed_malformed_and_partial_ack_workers(
+    request: pytest.FixtureRequest, tmp_path: Path
+) -> None:
+    plugin = _load_plugin_module(request.config)
+    full = _sample_report(hit_mask=0b11, hit_counts=(1, 1))
+
+    # 1. Crashed worker that still has a payload in workeroutput MUST fail closed.
+    cfg_crash = _make_config(plugin, ["--pgdorm-sql-cov", "--pgdorm-sql-cov-fail-under=100"])
+    plugin.pytest_configure(cfg_crash)
+    plugin.pytest_testnodedown(
+        _DummyWorkerNode(
+            cfg_crash, workeroutput={"pgdorm_sql_cov": full.to_payload()}, worker_id="gw0"
+        ),
+        "worker terminated after partial output",
+    )
+    sess_crash = _DummySession(cfg_crash)
+    plugin.pytest_sessionfinish(sess_crash)
+    assert sess_crash.exitstatus == pytest.ExitCode.TESTS_FAILED
+    plugin.pytest_unconfigure(cfg_crash)
+
+    # 2. Malformed (non-mapping) or invalid payload with error=None MUST fail closed.
+    for bad_payload, expected_fragment in (
+        ("not-a-mapping", "malformed SQL coverage payload"),
+        ({"schema_version": 999, "queries": []}, "invalid SQL coverage payload"),
+        (
+            {
+                "schema_version": 1,
+                "queries": [
+                    {
+                        "shape_hash": "blank00000000001",
+                        "sql": "SELECT random()",
+                        "op_tag": None,
+                        "callsites": [],
+                        "branches": [],
+                        "hit_mask_hex": "0",
+                        "hit_counts": [],
+                        "executions": 1,
+                        "unprobeable_reason": "volatile_function:random",
+                        "unprobeable_ack_reason": "   ",
+                        "probe_errors": [],
+                    }
+                ],
+            },
+            "invalid SQL coverage payload",
+        ),
+    ):
+        cfg_bad = _make_config(plugin, ["--pgdorm-sql-cov-fail-on-unprobeable"])
+        plugin.pytest_configure(cfg_bad)
+        plugin.pytest_testnodedown(
+            _DummyWorkerNode(
+                cfg_bad, workeroutput={"pgdorm_sql_cov": bad_payload}, worker_id="gw1"
+            ),
+            None,
+        )
+        sess_bad = _DummySession(cfg_bad)
+        plugin.pytest_sessionfinish(sess_bad)
+        assert sess_bad.exitstatus == pytest.ExitCode.TESTS_FAILED
+        rep_bad = _DummyTerminalReporter()
+        plugin.pytest_terminal_summary(rep_bad, cfg_bad)
+        assert any(expected_fragment in ln for ln, _ in rep_bad.lines)
+        plugin.pytest_unconfigure(cfg_bad)
+
+    # 3. Cross-worker ack + unack merge fails closed in BOTH completion orders.
+    q_ack = SqlQueryCoverage(
+        shape_hash="shared0000000001",
+        sql="SELECT random()",
+        executions=1,
+        unprobeable_reason="volatile_function:random",
+        unprobeable_ack_reason="acknowledged on worker 0",
+    )
+    q_unack = SqlQueryCoverage(
+        shape_hash="shared0000000001",
+        sql="SELECT random()",
+        executions=1,
+        unprobeable_reason="volatile_function:random",
+        unprobeable_ack_reason=None,
+    )
+    r_ack = SqlCoverageReport(queries=(q_ack,))
+    r_unack = SqlCoverageReport(queries=(q_unack,))
+    for first, second in ((r_ack, r_unack), (r_unack, r_ack)):
+        cfg_mix = _make_config(plugin, ["--pgdorm-sql-cov-fail-on-unprobeable"])
+        plugin.pytest_configure(cfg_mix)
+        plugin.pytest_testnodedown(
+            _DummyWorkerNode(
+                cfg_mix, workeroutput={"pgdorm_sql_cov": first.to_payload()}, worker_id="gw0"
+            ),
+            None,
+        )
+        plugin.pytest_testnodedown(
+            _DummyWorkerNode(
+                cfg_mix, workeroutput={"pgdorm_sql_cov": second.to_payload()}, worker_id="gw1"
+            ),
+            None,
+        )
+        sess_mix = _DummySession(cfg_mix)
+        plugin.pytest_sessionfinish(sess_mix)
+        assert sess_mix.exitstatus == pytest.ExitCode.TESTS_FAILED
+        plugin.pytest_unconfigure(cfg_mix)
+
+    # 4. combine_sql_coverage fails closed on cross-file ack/unack and rejects blank ack JSON.
+    p_ack = tmp_path / "mix_ack.json"
+    p_unack = tmp_path / "mix_unack.json"
+    p_blank = tmp_path / "blank_ack.json"
+    p_ack.write_text(r_ack.to_json(), encoding="utf-8")
+    p_unack.write_text(r_unack.to_json(), encoding="utf-8")
+    blank_payload = r_ack.to_payload()
+    assert isinstance(blank_payload["queries"], list)
+    blank_payload["queries"][0]["unprobeable_ack_reason"] = "   "
+    p_blank.write_text(json.dumps(blank_payload), encoding="utf-8")
+
+    assert (
+        combine_main([str(p_ack), str(p_unack), "--fail-under", "0", "--fail-on-unprobeable"]) == 1
+    )
+    with pytest.raises(ValueError, match="unprobeable_ack_reason"):
+        combine_sql_coverage([p_blank], fail_under=0.0, fail_on_unprobeable=True)
