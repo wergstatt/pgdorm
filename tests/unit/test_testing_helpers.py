@@ -1,7 +1,9 @@
+import importlib
 import subprocess
 import sys
-from datetime import datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -9,27 +11,51 @@ import pgdorm as pg
 from pgdorm import typing as pgt
 from pgdorm.testing import (
     PG18_IMAGE,
+    PgContainerInfo,
+    TemplateDatabase,
     assert_compiles,
     make_syrupy_extension,
     postgres_container,
+    sql_coverage,
     write_or_check_readme,
 )
-from tests.test_support.dorm import SecurityShift
+from tests.test_support.dorm import (
+    Booking,
+    CardPayment,
+    CleaningTask,
+    DoorEventDefault,
+    Dormitory,
+    DormitoryHeadcount,
+    Guest,
+    Payment,
+    Region,
+    Room,
+    RoomCategory,
+    SecurityDeskLog,
+    SecurityShift,
+    Species,
+    SpeciesType,
+    Task,
+)
 
 
 def test_assert_compiles_metadata_and_mismatch() -> None:
     stmt = pg.select(SecurityShift).where(SecurityShift.security_shift_id == 42)
-    compiled = assert_compiles(
-        stmt,
+    expected_sql = (
         "SELECT security_shift_id, shift_code, closed_at\n"
         "FROM security.security_shift\n"
-        "WHERE security_shift_id = $1",
+        "WHERE security_shift_id = $1"
+    )
+    compiled = assert_compiles(
+        stmt,
+        expected_sql,
         param_types=("BIGINT",),
         search_path="security",
         cacheable=True,
         requires_pg19=False,
     )
     assert compiled.param_types == ("BIGINT",)
+    assert assert_compiles(stmt, expected_sql, search_path="security").sql == expected_sql
 
     with pytest.raises(AssertionError, match="Compiled SQL mismatch"):
         assert_compiles(stmt, "SELECT 1")
@@ -42,10 +68,46 @@ def test_syrupy_extension_and_readme_checks(tmp_path: Path) -> None:
     class _Loc:
         snapshot_name = "test_foo[pg18]"
 
+    assert ext_cls.get_snapshot_name(test_location=_Loc()) == "test_foo"
+    assert ext_cls.get_snapshot_name(test_location=_Loc(), index="named") == "test_foo[named]"
     assert ext_cls.get_snapshot_name(test_location=_Loc(), index=2) == "test_foo.2"
     assert "<datetime(naive)>" in ext.serialize(
         SecurityShift(shift_code="S1", closed_at=datetime(2026, 1, 1, 0, 0))
     )
+    assert ext.serialize(datetime(2026, 1, 1, 0, 0, tzinfo=UTC)) == "<datetime(UTC)>"
+    plus_two = timezone(timedelta(hours=2))
+    assert "UTC+02:00" in ext.serialize(datetime(2026, 1, 1, 0, 0, tzinfo=plus_two))
+    assert ext.serialize(uuid4()) == "<UUID(v4)>"
+    assert ext.serialize(pg.Range(empty=True)) == "Range(empty)"
+    assert (
+        ext.serialize(pg.Range(lower=1, upper=5, lower_inc=False, upper_inc=True))
+        == "Range((1, 5])"
+    )
+    assert ext.serialize((Species.SAVANNA, 1)) == "(SpeciesType.SAVANNA, 1)"
+    assert ext.serialize([pg.Range(lower=1, upper=2)]) == "[Range([1, 2))]"
+
+    empty_room = Room(
+        dormitory_id=1,
+        number="101",
+        floor=1,
+        room_category_type_id=RoomCategory.BUNK,
+        max_weight_kg=2000,
+        max_guests=2,
+        amenities=[],
+    )
+    full_room = Room(
+        dormitory_id=1,
+        number="102",
+        floor=1,
+        room_category_type_id=RoomCategory.BUNK,
+        max_weight_kg=2000,
+        max_guests=2,
+        amenities=["mud_spa"],
+    )
+    serialized_rooms = ext.serialize([empty_room, full_room])
+    assert "amenities: list = []" in serialized_rooms
+    assert "amenities: list[str] = ['mud_spa']" in serialized_rooms
+    assert ext.serialize("plain") == "'plain'"
 
     readme_p = tmp_path / "README.md"
     with pytest.raises(AssertionError, match="Missing generated artifact"):
@@ -133,10 +195,99 @@ def test_postgres_container_helper_and_lazy_import(monkeypatch: pytest.MonkeyPat
 
 
 async def test_template_database_unentered_clone_raises() -> None:
-    from pgdorm.testing import TemplateDatabase
-
     tpl = TemplateDatabase("postgresql://u:p@127.0.0.1:5432/db")
     assert tpl.name is None
+    await tpl.__aexit__(None, None, None)
     with pytest.raises(RuntimeError, match="must be entered"):
         async with tpl.clone():
             pass  # pragma: no cover
+
+
+def test_pg_container_info_and_sql_coverage_context() -> None:
+    direct = PgContainerInfo(
+        major_version=19,
+        host="127.0.0.1",
+        port=5432,
+        user="postgres",
+        password="secret",
+        database="pgdorm",
+    )
+    assert direct.dsn == "postgresql://postgres:secret@127.0.0.1:5432/pgdorm"
+    assert direct.pool_mode is pg.enums.PoolMode.DIRECT
+    assert direct.is_external is False
+
+    bouncer = PgContainerInfo(
+        major_version=19,
+        host="127.0.0.1",
+        port=6432,
+        user="postgres",
+        password="secret",
+        database="pgdorm",
+        pgbouncer=True,
+    )
+    assert bouncer.pool_mode is pg.enums.PoolMode.TRANSACTION
+
+    overridden = PgContainerInfo(
+        major_version=19,
+        host="127.0.0.1",
+        port=6432,
+        user="postgres",
+        password="secret",
+        database="pgdorm",
+        pgbouncer=True,
+        dsn_override="postgresql://ext/db",
+        pool_mode_override=pg.enums.PoolMode.DIRECT,
+    )
+    assert overridden.dsn == "postgresql://ext/db"
+    assert overridden.pool_mode is pg.enums.PoolMode.DIRECT
+    assert overridden.is_external is True
+
+    with sql_coverage(sources=("pgdorm.testing",)) as recorder:
+        report = recorder.report()
+    assert report.total_branches == 0
+
+
+def test_order_tables_for_reset_dedup_exclude_cti_and_cycles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pgdorm.model import ResolvedForeignKey
+
+    testing_mod = importlib.import_module("pgdorm.testing")
+    order_for_reset = testing_mod._order_tables_for_reset
+
+    # Deduplicates STI variants/repeats, skips TypeTable/abstract/read_only/View, honors exclude.
+    deduped = order_for_reset(
+        (
+            CardPayment,
+            Payment,
+            Guest,
+            Guest,
+            SpeciesType,
+            DoorEventDefault,
+            DormitoryHeadcount,
+            SecurityDeskLog,
+        ),
+        (Guest,),
+        default_schema="core",
+    )
+    assert deduped == (Payment,)
+
+    # CTI subtype orders before parent when parent is included, and stands alone when excluded.
+    assert order_for_reset((Task, CleaningTask), (), default_schema="core") == (CleaningTask, Task)
+    assert order_for_reset((CleaningTask,), (), default_schema="core") == (CleaningTask,)
+
+    # Multi-dependency child waits for all parents (Booking depends on Dormitory + Guest).
+    multi = order_for_reset((Region, Dormitory, Guest, Booking), (), default_schema="core")
+    assert multi.index(Booking) < multi.index(Dormitory) < multi.index(Region)
+    assert multi.index(Booking) < multi.index(Guest)
+
+    # Synthetic mutual FK cycle is broken deterministically without looping.
+    cycle_fk = ResolvedForeignKey(
+        name="fk_region_dormitory_id__dormitory",
+        columns=("region_id",),
+        ref_schema="core",
+        ref_table="dormitory",
+        ref_columns=("dormitory_id",),
+    )
+    monkeypatch.setattr(Region, "__pg_resolved_fks__", (cycle_fk,))
+    assert order_for_reset((Region, Dormitory), (), default_schema="core") == (Dormitory, Region)

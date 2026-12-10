@@ -105,7 +105,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | [`runtime/web/`](./integration/runtime/web/) | `test_web`, `typecheck` | `test_support.dorm` |
 | [`runtime/wire/`](./integration/runtime/wire/) | `test_resilience_and_ergonomics`, `test_wire`, `typecheck` | `test_support.dorm` |
 | [`staging/`](./integration/staging/) | `schema`, `test_staging`, `typecheck` | `test_support.dorm`, `test_support.factories` |
-| [`testing/`](./integration/testing/) | `test_isolated_db_and_reset`, `test_pg_catalog_builtins_parity`, `test_sql_branch_coverage_live`, `test_sql_coverage_branch_semantics`, `test_sql_coverage_isolation_and_observability`, `test_sql_coverage_xdist_and_concurrency` | `test_support.dorm`, `test_support.factories`, `test_support.fixtures`, `test_support.pg_catalog` |
+| [`testing/`](./integration/testing/) | `test_isolated_db_and_reset`, `test_pg_catalog_builtins_parity`, `test_sql_branch_coverage_live`, `test_sql_coverage_branch_semantics`, `test_sql_coverage_isolation_and_observability`, `test_sql_coverage_xdist_and_concurrency` | `test_support.dorm`, `test_support.factories`, `test_support.fixtures`, `test_support.onboarding`, `test_support.pg_catalog` |
 | [`trigger/`](./integration/trigger/) | `test_trigger_and_plpgsql_invariants`, `test_trigger_pg` | `test_support.dorm`, `test_support.factories` |
 | [`view/`](./integration/view/) | `test_view_invariants_live`, `test_view_live` | `test_support.dorm`, `test_support.factories` |
 
