@@ -823,7 +823,7 @@ FROM desk.guest;
 <!-- /dorm:probes -->
 
 > [!NOTE]
-> **Also in `pgdorm`:** See [Chapter 20 — Moby's Test Lab](../story/20_testing_your_app.md) for the full zero-mock testing pyramid (`compile`, `trace`, `explain`, `to_svg_erd`, and `sql_coverage`) and the [Typing & Testing Reference](../reference/typing-and-testing.md#sql_coverage) for every API signature.
+> **Also in `pgdorm`:** See [Chapter 20 — Moby's Test Lab](../story/20_testing_your_app.md) for the full zero-mock testing pyramid (`compile`, `trace`, `explain`, `to_svg_erd`, and `sql_coverage`), the [Probing Complex & Migration SQL Cookbook](../cookbook/probing_complex_and_migration_sql.md) for live shadow probes on multi-clause CTEs, `MERGE`, and `pgdorm.migrate` internals, and the [Typing & Testing Reference](../reference/typing-and-testing.md#sql_coverage) for every API signature.
 
 <!-- dorm:nav -->
 ---

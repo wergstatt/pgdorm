@@ -39,7 +39,7 @@ async def baseline_schema(
 ) -> MigrationRecord: ...
 ```
 
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
 <!-- /dorm:sig -->
 
 Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration`.
@@ -70,7 +70,7 @@ Compare last `_pgdorm.migration` snapshot against live `pg_catalog` state.
 async def ensure_pgdorm_schema(pool: Pool) -> None: ...
 ```
 
-Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +7 more
+Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +8 more
 <!-- /dorm:sig -->
 
 Self-hosted bootstrap & self-migration of the internal `_pgdorm` schema.
@@ -238,7 +238,7 @@ async def upgrade_schema(  # noqa: PLR0913
 ) -> list[MigrationRecord]: ...
 ```
 
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · +2 more
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · +3 more
 <!-- /dorm:sig -->
 
 Mode B: apply ordered `pgm.Migration` values with checksum & baseline verification.
@@ -299,7 +299,7 @@ async def rollback_schema(
 ) -> list[MigrationRecord]: ...
 ```
 
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
 <!-- /dorm:sig -->
 
 Roll back applied migrations newest-to-oldest (`steps=` or `to=`, mutually exclusive; defaults to `steps=1`) using persisted ledger snapshots, pre-flight hazard gates (`allow_destructive`, `allow_breaking`), atomic single-transaction execution (when all steps are transactional), and post-rollback live `pg_catalog` canonical-hash verification.
@@ -319,7 +319,7 @@ class RollbackOptions:
     ignore_tables: frozenset[str] = frozenset()
 ```
 
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
 <!-- /dorm:sig -->
 
 Execution, lock, checksum, and post-rollback snapshot verification options for `rollback_schema()`.

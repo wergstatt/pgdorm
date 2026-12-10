@@ -619,7 +619,7 @@ def sql_coverage(
 ) -> Generator[SqlCoverageRecorder]: ...
 ```
 
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
 Context manager that activates structural SQL AST branch coverage for queries executed inside the block, optionally filtered by `sources` or including internal ORM queries (`include_internal=True`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
@@ -647,7 +647,7 @@ All discrete ORM choices live under `pg.enums` (`pgdorm.enums`) and are re-expor
 import pgdorm.enums as enums  # noqa: PLR0402
 ```
 
-Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 16 — The Polar Bears Arrive](../story/16_arrow_polars_analytics.md) · +18 more
+Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 16 — The Polar Bears Arrive](../story/16_arrow_polars_analytics.md) · +19 more
 <!-- /dorm:sig -->
 
 Submodule namespace exposing all strict ORM `StrEnum` option types (`pg.enums.OnDelete.CASCADE`, `pg.enums.PoolMode.TRANSACTION`, `pg.enums.IsolationLevel.SERIALIZABLE`, etc.).

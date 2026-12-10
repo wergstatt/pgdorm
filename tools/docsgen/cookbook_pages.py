@@ -92,4 +92,17 @@ COOKBOOK_PAGES: tuple[Page, ...] = (
             "CustomType columns, freeze schemas with Registry, and handle typed error contracts."
         ),
     ),
+    Page(
+        path="cookbook/probing_complex_and_migration_sql.md",
+        title="Deep-Dive SQL Branch Coverage: CTEs, MERGE & Migration Internals",
+        nav="Probing Complex & Migration SQL",
+        kind="guide",
+        section="Cookbook",
+        example="cookbook_probing_complex_and_migration_sql",
+        wire=True,
+        description=(
+            "Inspect compiled shadow probes for multi-clause CTE/HAVING/FILTER queries, "
+            "1-RTT MERGE arms, and pgdorm.migrate's own catalog, lease-lock, and rollback SQL."
+        ),
+    ),
 )

@@ -226,5 +226,5 @@ ORDER BY room_id ASC;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Optimistic Concurrency & Algebra](optimistic_concurrency_and_algebra.md) | [Assimilation →](../assimilation/index.md) |
+| [← Optimistic Concurrency & Algebra](optimistic_concurrency_and_algebra.md) | [Probing Complex & Migration SQL →](probing_complex_and_migration_sql.md) |
 <!-- /dorm:nav -->
